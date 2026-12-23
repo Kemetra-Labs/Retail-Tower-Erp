@@ -37,6 +37,7 @@ export type Tier = "crit" | "warn" | "info";
 export type SourceId =
   | "system"
   | "salesync"
+  | "repair"
   | "erp"
   | "posting"
   | "quarantine"
@@ -105,6 +106,7 @@ export const SOURCES: readonly SourceDef[] = [
   // RTV-27: first in their tier, because a broken connection explains the rows under it.
   { id: "system", tier: "warn", unit: "checks", period: "now", canRead: system, canFix: system },
   { id: "salesync", tier: "warn", unit: "sales", period: "now", canRead: system, canFix: system },
+  { id: "repair", tier: "warn", unit: "sales", period: "now", canRead: system, canFix: system },
   { id: "erp", tier: "warn", unit: "connections", period: "now", canRead: system, canFix: system },
   { id: "posting", tier: "crit", unit: "sales", period: "30d", canRead: system, canFix: system },
   { id: "quarantine", tier: "crit", unit: "sales", period: "now", canRead: system, canFix: system },
@@ -194,6 +196,8 @@ export interface Signal {
   unit: Unit;
   /** Age of the oldest waiting record at the read, when the server sent one. */
   ageSeconds?: number;
+  /** The tenant's own limit in days behind "late", when the server sent one. */
+  limitDays?: number;
 }
 
 /** What one source's read is, as the page sees it. */
@@ -348,7 +352,8 @@ export type DotTone = "ok" | "warn" | "crit" | "off";
 /**
  * RT-1810 R1 (DESIGN.md §13.7.5, UX-05.16): a store's dot is green only when healthy is
  * established: every contributing read succeeded, none names the store, and the store list names
- * it, and no failure covers the whole business. A confirmed warning or critical issue keeps its colour even when another read is unsure.
+ * it, and no failure is reported for the whole business. A confirmed warning or critical issue
+ * keeps its colour even when another read is unsure.
  * Anything else (a failed, loading or partial read, only a Worth-a-look issue, a store the list no
  * longer names) is the neutral ring, never green.
  */

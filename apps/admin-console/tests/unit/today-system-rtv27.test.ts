@@ -53,7 +53,7 @@ const rowsOf = (ctx: Ctx, r: Readings): QueueRow[] => {
   return [...m.tiers.flatMap((t) => t.rows), ...m.others];
 };
 
-const sync = { undeliveredCount: 40, oldestUndeliveredAgeSeconds: 7200, needsRepairCount: 3 };
+const sync = { undeliveredCount: 40, oldestUndeliveredAgeSeconds: 7200, needsRepairCount: 0 };
 const erp = {
   registeredCount: 4,
   enabledCount: 3,
@@ -92,8 +92,12 @@ const CASES: [string, Component, SourceId, string, number, string, string | null
   ],
   [
     "saleSync",
-    { state: "degraded", reason: "needs_repair", facts: sync },
-    "salesync",
+    {
+      state: "degraded",
+      reason: "needs_repair",
+      facts: { ...sync, undeliveredCount: 0, needsRepairCount: 3 },
+    },
+    "repair",
     "warn",
     3,
     "sales",
@@ -183,7 +187,7 @@ describe("system failures reach Needs you", () => {
     const types = typesForStore("s1", owner, r);
     expect(types).toMatchObject({ n: 0, wide: true });
     expect(dotTone(types, true)).toBe("off");
-    expect(targetHref(id, [], "", rows[0].signal?.reason)).toBe(href);
+    expect(targetHref(id, [], "")).toBe(href);
     for (const locale of ["ar", "en"] as const) {
       const copy = rowCopyOf(todayCopyFor(locale), rows[0], null);
       expect(copy.title).not.toBe("");
@@ -200,6 +204,35 @@ describe("system failures reach Needs you", () => {
     };
     expect(dotTone(typesForStore("s1", owner, r), true)).toBe("warn");
     expect(typesForStore("s1", owner, r).n).toBe(1);
+  });
+
+  test("a late queue never hides the sales that need a repair", () => {
+    const facts = { ...sync, needsRepairCount: 3 };
+    for (const [state, reason] of [
+      ["down", "queue_stalled"],
+      ["degraded", "queue_behind"],
+    ]) {
+      const rows = rowsOf(owner, withSystem(status({ saleSync: { state, reason, facts } })));
+      expect(rows.map((r) => [r.def.id, r.n]).sort()).toEqual([
+        ["repair", 3],
+        ["salesync", 40],
+      ]);
+    }
+  });
+
+  test("trouble the known components do not explain is not all clear", () => {
+    const state = status() as Extract<PanelState<ConsoleSystemStatus>, { status: "ready" }>;
+    for (const overall of ["degraded", "down"] as const) {
+      const r = withSystem({ status: "ready", data: { ...state.data, overall } });
+      expect(rowsOf(owner, r)).toMatchObject([{ state: "error", def: { id: "system" } }]);
+    }
+  });
+
+  test("late transfers name the limit the server applied", () => {
+    const value = { state: "degraded", reason: "transfers_delayed", facts: moves };
+    const [row] = rowsOf(owner, withSystem(status({ shipmentTransfers: value })));
+    expect(rowCopyOf(todayCopyFor("en"), row, null).why).toContain("more than 3 days");
+    expect(rowCopyOf(todayCopyFor("ar"), row, null).why).toContain("أكثر من 3 أيام");
   });
 
   test("a missing or zero count is a dash, never zero and never clear", () => {
@@ -301,7 +334,20 @@ describe("silent tills", () => {
   test("no silent till on a page with more to come is not proven, never clear", () => {
     const f = tillsFound({ devices: [till("a", "s1", "online")], more: true });
     expect(f.count).toEqual({ kind: "unproven" });
-    expect(buildQueue(owner, { ...quiet, tills: { status: "ready", ...f } }).allClear).toBe(false);
+    const r: Readings = { ...quiet, tills: { status: "ready", ...f } };
+    expect(buildQueue(owner, r).allClear).toBe(false);
+    // The words must not claim a silent till that nobody saw.
+    const [row] = rowsOf(owner, r);
+    for (const locale of ["ar", "en"] as const) {
+      const c = todayCopyFor(locale);
+      expect(rowCopyOf(c, row, null)).toMatchObject(c.unproven.tills ?? {});
+      expect(rowCopyOf(c, row, null).title).not.toBe(c.source.tills.title);
+    }
+  });
+
+  test("the row opens the tills of the one store it names", () => {
+    expect(targetHref("tills", ["s1"], "")).toBe("/next/network/devices?store=s1");
+    expect(targetHref("tills", ["s1", "s2"], "")).toBe("/next/network/devices");
   });
 });
 
@@ -328,6 +374,11 @@ describe("open shifts", () => {
   test("a shift with nobody signed in is", () => {
     expect(found(body(1, 1))).toEqual({ count: { kind: "exact", count: 1 }, storeIds: ["s1"] });
   });
+  test("a cut-off summary with none found claims no stuck shift", () => {
+    const f = found({ ...body(1, 0), truncated: true });
+    const [row] = rowsOf(owner, { ...quiet, stale: { status: "ready", ...f } });
+    expect(rowCopyOf(todayCopyFor("en"), row, 15).title).toBe("Not every open shift was checked");
+  });
   test("an answer without the verdict is malformed, never zero", () => {
     const { eligibleShiftCount: _, ...rest } = body(1, 0);
     expect(openShiftsOf(rest)).toBeUndefined();
@@ -336,7 +387,7 @@ describe("open shifts", () => {
 
 describe("how long a sale has waited, in words", () => {
   const why = (locale: "ar" | "en", seconds: number, reason: SignalReason = "queue_stalled") =>
-    todayCopyFor(locale).signal[reason].why(seconds);
+    todayCopyFor(locale).signal[reason].why({ ageSeconds: seconds });
   test("minutes, then hours, then days", () => {
     expect(why("en", 1)).toContain("waited 1 minute.");
     expect(why("en", 45 * 60)).toContain("waited 45 minutes.");

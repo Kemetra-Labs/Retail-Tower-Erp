@@ -276,7 +276,8 @@ function devicesOf(data: unknown): DevicesToday | undefined {
   };
 }
 
-const DEVICE_PAGE = 50;
+/** The API maximum: "no silent till" is proven only when every till fits on the page (RTV-27). */
+const DEVICE_PAGE = 200;
 
 /** One page of active tills' health; owner, tenant admin and store manager (the API's roles). */
 export function useDeviceHealth(

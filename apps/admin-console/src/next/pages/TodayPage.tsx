@@ -184,7 +184,7 @@ function SelectedPanel({
       openShifts={reads.openShifts}
       storeIds={storeIds}
       name={name}
-      href={targetHref(row.def.id, storeIds, reads.hrefs.variance, row.signal?.reason)}
+      href={targetHref(row.def.id, storeIds, reads.hrefs.variance)}
       staleMinutes={staleMinutes}
     />
   );

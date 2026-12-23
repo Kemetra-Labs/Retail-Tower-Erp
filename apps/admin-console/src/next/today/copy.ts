@@ -1,6 +1,6 @@
 import { type Locale, useLocale } from "@/i18n";
 import { arForm, arMinutes } from "../arabicCount";
-import type { QueueRow, SignalReason, SourceId, Tier, Unit } from "./queue";
+import type { QueueRow, Signal, SignalReason, SourceId, Tier, Unit } from "./queue";
 
 /**
  * RT-1721 the Today workspace's own copy (RT-1719 sections 6, 13.4 and 14.4: the Arabic glossary).
@@ -21,8 +21,7 @@ interface SourceCopy {
 /** What a system failure says in place of its source's own words (RTV-27). */
 interface SignalCopy {
   title: string;
-  /** `age`: how long the oldest record has waited, in seconds, when known. */
-  why: (age?: number) => string;
+  why: (s: Pick<Signal, "ageSeconds" | "limitDays">) => string;
 }
 
 /** The words of one row. `target` is empty when no screen lists the records. */
@@ -77,11 +76,15 @@ export interface TodayCopy {
   nothingForRoleBody: string;
   source: Record<SourceId, SourceCopy>;
   signal: Record<SignalReason, SignalCopy>;
-  /** RTV-27: a system failure names no store; it covers all of them. */
+  /** RTV-27: the server counts a system failure for the whole business and names no store. */
   wholeBusiness: string;
   noScreen: string;
   tillNoName: string;
-  lastSeen: (seconds: number) => string;
+  lastSignal: (seconds: number) => string;
+  /** Shown with a store selected, when the row counts the whole business. */
+  widenHint: string;
+  /** Nothing was found, but not everything was read: these words claim no failure. */
+  unproven: Partial<Record<SourceId, Pick<SourceCopy, "title" | "why">>>;
   staleWhy: (minutes: number) => string;
   trend: string;
   trendNow: string;
@@ -152,14 +155,17 @@ const enAge = (seconds: number): string => {
   return unit === "m" ? enMinutes(n) : `${n} ${unit === "h" ? "hours" : "days"}`;
 };
 
+/** After منذ or «أكثر من» (genitive). */
+const arDays = (n: number): string =>
+  ["يوم", "يومين", `${n} أيام`, `${n} يومًا`, `${n} يوم`][arForm(n)];
+
 /** After منذ (genitive). Hours and days start at two, so the singular is never needed. */
 const arAge = (seconds: number): string => {
   const { unit, n } = ageParts(seconds);
   if (unit === "m") return arMinutes(n);
   const f = arForm(n);
   if (unit === "h") return f === 1 ? "ساعتين" : f === 2 ? `${n} ساعات` : `${n} ساعة`;
-  if (f === 1) return "يومين";
-  return f === 2 ? `${n} أيام` : f === 3 ? `${n} يومًا` : `${n} يوم`;
+  return arDays(n);
 };
 
 const enMinutes = (m: number): string => `${m} ${m === 1 ? "minute" : "minutes"}`;
@@ -232,54 +238,67 @@ const ar: TodayCopy = {
   nothingForRole: "لا شيء لعرضه هنا",
   nothingForRoleBody: "لا توجد بنود متاحة لدورك في هذه الصفحة.",
   staleWhy: (m) =>
-    `الوردية مفتوحة منذ أكثر من ${arMinutes(m)}، ولا يوجد أحد مسجّل الدخول على الجهاز الآن.`,
-  wholeBusiness: "يشمل كل المتاجر",
+    `الوردية مفتوحة منذ أكثر من ${arMinutes(m)}، ولا يظهر للنظام تسجيل دخول نشط لها.`,
+  wholeBusiness: "على مستوى المؤسسة كلها",
   noScreen:
     "لا توجد شاشة تعرض هذه المبيعات. حدّث الصفحة بعد بضع دقائق، وإن لم ينخفض العدد فتواصل مع الدعم.",
   tillNoName: "جهاز بلا اسم",
-  lastSeen: (s) => `آخر اتصال منذ ${arAge(s)}`,
+  lastSignal: (s) => `آخر إشارة منذ ${arAge(s)}`,
+  widenHint: "هذا العدد للمؤسسة كلها. اختر «كل المتاجر» لترى كل السجلات.",
+  unproven: {
+    tills: {
+      title: "لم تُفحص كل أجهزة الكاشير",
+      why: "عدد الأجهزة أكبر مما تقرؤه هذه الصفحة. كل ما قُرئ منها أرسل إشارة خلال آخر يوم أو لم يبدأ بعد.",
+    },
+    stale: {
+      title: "لم تُفحص كل الورديات المفتوحة",
+      why: "عدد الورديات أكبر مما تقرؤه هذه الصفحة. لا مشكلة في ما قُرئ منها.",
+    },
+  },
   signal: {
     queue_stalled: {
-      title: "توقّفت معالجة المبيعات",
-      why: (a) =>
+      title: "مبيعات عالقة في طريقها إلى الحسابات",
+      why: ({ ageSeconds: a }) =>
         a === undefined
-          ? "وصلت هذه المبيعات من الأجهزة، لكنها لا تنتقل إلى الحسابات."
-          : `وصلت هذه المبيعات من الأجهزة، لكنها لا تنتقل إلى الحسابات. أقدمها ينتظر منذ ${arAge(a)}.`,
+          ? "وصلت من الأجهزة وما زالت تنتظر المعالجة."
+          : `وصلت من الأجهزة وما زالت تنتظر المعالجة. أقدمها ينتظر منذ ${arAge(a)}.`,
     },
     queue_behind: {
-      title: "معالجة المبيعات متأخرة",
-      why: (a) =>
+      title: "مبيعات متأخرة في طريقها إلى الحسابات",
+      why: ({ ageSeconds: a }) =>
         a === undefined
-          ? "وصلت هذه المبيعات من الأجهزة، وما زالت تنتظر الانتقال إلى الحسابات."
-          : `وصلت هذه المبيعات من الأجهزة، وما زالت تنتظر الانتقال إلى الحسابات. أقدمها ينتظر منذ ${arAge(a)}.`,
+          ? "وصلت من الأجهزة وما زالت تنتظر المعالجة."
+          : `وصلت من الأجهزة وما زالت تنتظر المعالجة. أقدمها ينتظر منذ ${arAge(a)}.`,
     },
     needs_repair: {
       title: "مبيعات تحتاج إلى إصلاح",
       why: () => "وصلت إلى النظام ولم تكتمل معالجتها. افتح كل عملية لإصلاحها.",
     },
     heartbeat_stale: {
-      title: "انقطع الاتصال بـ ERPNext",
-      why: () => "توقّف الاتصال عن إرسال أي إشارة. لن تُسجَّل المبيعات في الحسابات حتى يعود الاتصال.",
+      title: "لا إشارة من موصّل ERPNext",
+      why: () => "توقّف الموصّل عن إرسال إشارته. قد لا تصل المبيعات إلى الحسابات.",
     },
     some_instances_stale: {
-      title: "بعض اتصالات ERPNext لا يرد",
-      why: () =>
-        "اتصال واحد على الأقل يعمل، وغيره لا يرد. قد يتأخر تسجيل بعض المبيعات في الحسابات.",
+      title: "لا إشارة من بعض اتصالات ERPNext",
+      why: () => "اتصال واحد على الأقل يعمل، وغيره لا يرسل إشارته. قد تتأخر بعض المبيعات.",
     },
     erp_unreachable_reported: {
-      title: "تعذّر الوصول إلى ERPNext",
+      title: "الموصّل لا يصل إلى ERPNext",
       why: () => "الموصّل يعمل، لكنه يبلّغ بأنه لا يستطيع الوصول إلى ERPNext.",
     },
     never_seen: {
       title: "اتصال ERPNext لم يبدأ بعد",
-      why: () => "الاتصال معدّ، لكنه لم يعمل حتى الآن.",
+      why: () => "الاتصال معدّ، لكن لم تصل منه أي إشارة حتى الآن.",
     },
     transfers_delayed: {
       title: "تحويلات مخزون متأخرة",
-      why: () => "ما زالت في الطريق منذ مدة أطول من الحد الذي حددته مؤسستك.",
+      why: ({ limitDays: d }) =>
+        d === undefined
+          ? "ما زالت في الطريق منذ مدة أطول من الحد."
+          : `ما زالت في الطريق منذ أكثر من ${arDays(d)}.`,
     },
     postings_stuck: {
-      title: "تحويلات مخزون لم تُسجَّل في الحسابات",
+      title: "تحويلات مخزون لم تُسجَّل في الحسابات بعد",
       why: () => "سجلات هذه التحويلات تنتظر الوصول إلى الحسابات منذ أكثر من ساعة.",
     },
     postings_need_attention: {
@@ -297,6 +316,13 @@ const ar: TodayCopy = {
     },
     salesync: {
       title: "انتقال المبيعات إلى الحسابات",
+      why: "",
+      who: "المالك أو مدير المؤسسة",
+      target: "",
+      screen: "",
+    },
+    repair: {
+      title: "مبيعات تحتاج إلى إصلاح",
       why: "",
       who: "المالك أو مدير المؤسسة",
       target: "الحسابات › إصلاح المبيعات",
@@ -317,8 +343,8 @@ const ar: TodayCopy = {
       screen: "التحويلات",
     },
     tills: {
-      title: "أجهزة كاشير لا ترسل بيانات",
-      why: "لم يصل منها شيء منذ أكثر من يوم. قد تكون عليها مبيعات لم تصل بعد.",
+      title: "أجهزة كاشير بلا إشارة",
+      why: "لم تصل منها إشارة تشغيل منذ أكثر من يوم. قد تكون عليها مبيعات لم تصل بعد.",
       who: "مدير المتجر أو مدير المؤسسة",
       target: "المتاجر والفريق › أجهزة الكاشير",
       screen: "أجهزة الكاشير",
@@ -338,8 +364,8 @@ const ar: TodayCopy = {
       screen: "الإصلاح",
     },
     stale: {
-      title: "وردية ما زالت مفتوحة ولا أحد على الجهاز",
-      why: "الوردية مفتوحة منذ مدة طويلة، ولا يوجد أحد مسجّل الدخول على الجهاز الآن.",
+      title: "وردية ما زالت مفتوحة بلا تسجيل دخول نشط",
+      why: "الوردية مفتوحة منذ مدة طويلة، ولا يظهر للنظام تسجيل دخول نشط لها.",
       who: "المالك أو مدير المؤسسة (الإغلاق الإجباري)",
       target: "المتاجر والفريق › أجهزة الكاشير",
       screen: "الورديات المفتوحة",
@@ -518,48 +544,62 @@ const en: TodayCopy = {
   allClearBody: "Nothing urgent, nothing to decide and nothing to watch in this scope.",
   nothingForRole: "Nothing to show here",
   nothingForRoleBody: "No items are available to your role on this page.",
-  staleWhy: (m) => `Open for more than ${enMinutes(m)}, and nobody is signed in on the till now.`,
-  wholeBusiness: "Covers every store",
+  staleWhy: (m) =>
+    `Open for more than ${enMinutes(m)}, and the system sees no active sign-in for it.`,
+  wholeBusiness: "Whole business",
   noScreen:
     "No screen lists these sales. Refresh in a few minutes. If the number does not fall, contact support.",
   tillNoName: "Till with no name",
-  lastSeen: (s) => `Last seen ${enAge(s)} ago`,
+  lastSignal: (s) => `Last signal ${enAge(s)} ago`,
+  widenHint: "This number is for the whole business. Select All stores to see every record.",
+  unproven: {
+    tills: {
+      title: "Not every till was checked",
+      why: "There are more tills than this page reads. Each one it read sent a signal in the last day or has not started yet.",
+    },
+    stale: {
+      title: "Not every open shift was checked",
+      why: "There are more shifts than this page reads. The ones it read are fine.",
+    },
+  },
   signal: {
     queue_stalled: {
-      title: "Sales have stopped moving to the books",
-      why: (a) =>
-        `The tills sent these sales, but they are not being processed.${a === undefined ? "" : ` The oldest has waited ${enAge(a)}.`}`,
+      title: "Sales are stuck on the way to the books",
+      why: ({ ageSeconds: a }) =>
+        `The tills sent them, and they are still waiting to be processed.${a === undefined ? "" : ` The oldest has waited ${enAge(a)}.`}`,
     },
     queue_behind: {
       title: "Sales are slow to reach the books",
-      why: (a) =>
-        `The tills sent these sales, and they are still waiting to be processed.${a === undefined ? "" : ` The oldest has waited ${enAge(a)}.`}`,
+      why: ({ ageSeconds: a }) =>
+        `The tills sent them, and they are still waiting to be processed.${a === undefined ? "" : ` The oldest has waited ${enAge(a)}.`}`,
     },
     needs_repair: {
       title: "Sales that need a repair",
       why: () => "They reached the system but could not be processed. Open each one to repair it.",
     },
     heartbeat_stale: {
-      title: "ERPNext is disconnected",
-      why: () =>
-        "The connection has stopped reporting. Sales will not reach the books until it is back.",
+      title: "No signal from the ERPNext connector",
+      why: () => "The connector has stopped reporting. Sales may not be reaching the books.",
     },
     some_instances_stale: {
-      title: "Some ERPNext connections are not answering",
+      title: "No signal from some ERPNext connections",
       why: () =>
-        "At least one connection works and others do not. Some sales may reach the books late.",
+        "At least one connection works and others have gone quiet. Some sales may be late.",
     },
     erp_unreachable_reported: {
-      title: "ERPNext cannot be reached",
+      title: "The connector cannot reach ERPNext",
       why: () => "The connector is running, but it reports that it cannot reach ERPNext.",
     },
     never_seen: {
       title: "The ERPNext connection has not started",
-      why: () => "It is set up, but it has never connected.",
+      why: () => "It is set up, but no signal has ever arrived from it.",
     },
     transfers_delayed: {
       title: "Stock transfers are late",
-      why: () => "They have been on the way for longer than the limit your organization set.",
+      why: ({ limitDays: d }) =>
+        d === undefined
+          ? "They have been on the way for longer than the limit."
+          : `They have been on the way for more than ${d} ${d === 1 ? "day" : "days"}.`,
     },
     postings_stuck: {
       title: "Stock transfers not in the books yet",
@@ -582,6 +622,13 @@ const en: TodayCopy = {
       title: "Sales moving to the books",
       why: "",
       who: "Owner or tenant admin",
+      target: "",
+      screen: "",
+    },
+    repair: {
+      title: "Sales that need a repair",
+      why: "",
+      who: "Owner or tenant admin",
       target: "Books › Sales to repair",
       screen: "Sales to repair",
     },
@@ -600,8 +647,8 @@ const en: TodayCopy = {
       screen: "Transfers",
     },
     tills: {
-      title: "Tills not sending data",
-      why: "Nothing has arrived from them for more than a day. They may hold sales that are not counted yet.",
+      title: "Tills with no signal",
+      why: "No health signal has arrived from them for more than a day. They may hold sales that are not counted yet.",
       who: "Store manager or tenant admin",
       target: "Stores & team › Tills",
       screen: "Tills",
@@ -621,8 +668,8 @@ const en: TodayCopy = {
       screen: "Repairs",
     },
     stale: {
-      title: "Shift still open with nobody signed in",
-      why: "The shift has been open for a long time, and nobody is signed in on the till now.",
+      title: "Shift still open with no active sign-in",
+      why: "The shift has been open for a long time, and the system sees no active sign-in for it.",
       who: "Owner or tenant admin (force close)",
       target: "Stores & team › Tills",
       screen: "Open shifts",
@@ -744,27 +791,22 @@ export function useTodayCopy(): TodayCopy {
 }
 
 /**
- * The words of one row: its source's, unless the server gave a reason (RTV-27) or its threshold.
- * Sales waiting in the server's queue have no screen of their own, so their target is empty.
+ * The words of one row: its source's, unless the server gave a reason (RTV-27) or its threshold, or
+ * the read proved nothing (no number), where the source's words would claim a failure nobody saw.
  */
 export function rowCopyOf(
   c: TodayCopy,
-  row: Pick<QueueRow, "def" | "signal">,
+  row: Pick<QueueRow, "def" | "signal" | "state" | "n">,
   staleMinutes: number | null,
 ): RowCopy {
-  const base = c.source[row.def.id];
+  const { id } = row.def;
+  const base = c.source[id];
   if (row.signal) {
-    const { reason, ageSeconds } = row.signal;
-    const words = c.signal[reason];
-    const waiting = reason === "queue_stalled" || reason === "queue_behind";
-    return {
-      ...base,
-      title: words.title,
-      why: words.why(ageSeconds),
-      target: waiting ? "" : base.target,
-    };
+    const words = c.signal[row.signal.reason];
+    return { ...base, title: words.title, why: words.why(row.signal) };
   }
-  return row.def.id === "stale" && staleMinutes !== null
+  if (row.state === "row" && row.n === undefined) return { ...base, ...c.unproven[id] };
+  return id === "stale" && staleMinutes !== null
     ? { ...base, why: c.staleWhy(staleMinutes) }
     : base;
 }

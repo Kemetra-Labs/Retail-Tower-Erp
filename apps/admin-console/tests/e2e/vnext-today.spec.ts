@@ -771,6 +771,11 @@ test.describe("VNext Today: truth residue (RT-1810 R1)", () => {
  */
 test.describe("VNext Today: tells the truth both ways (RTV-27)", () => {
   const SHOTS = process.env.TRUTH_SHOTS_DIR;
+  interface SyncFacts {
+    undeliveredCount: number;
+    oldestUndeliveredAgeSeconds: number | null;
+    needsRepairCount: number;
+  }
   const saleSync = (state: string, reason: string) => ({
     saleSync: {
       state,
@@ -780,7 +785,11 @@ test.describe("VNext Today: tells the truth both ways (RTV-27)", () => {
       facts:
         state === "unknown"
           ? null
-          : { undeliveredCount: 40, oldestUndeliveredAgeSeconds: 7260, needsRepairCount: 3 },
+          : ({
+              undeliveredCount: 40,
+              oldestUndeliveredAgeSeconds: 7260,
+              needsRepairCount: 0,
+            } as SyncFacts | null),
     },
   });
   const erpConnector = (state: string, reason: string) => ({
@@ -854,7 +863,7 @@ test.describe("VNext Today: tells the truth both ways (RTV-27)", () => {
       await open(page, w, h);
       const it = row(page, c.signal.queue_stalled.title);
       await expect(it.locator(".n")).toContainText("40");
-      await expect(it).toContainText(c.signal.queue_stalled.why(7260));
+      await expect(it).toContainText(c.signal.queue_stalled.why({ ageSeconds: 7260 }));
       await it.getByRole("link").click();
       const action = page.locator(".d-today-panel .d-insp__a");
       await expect(action).toContainText(c.noScreen);
@@ -910,10 +919,10 @@ test.describe("VNext Today: tells the truth both ways (RTV-27)", () => {
         await it.getByRole("link").click();
         const panel = page.locator(".d-today-panel");
         await expect(panel).toContainText("Cairo Festival City");
-        await expect(panel).toContainText(c.lastSeen(3 * 86400));
+        await expect(panel).toContainText(c.lastSignal(3 * 86400));
         await expect(panel.locator(".d-insp__a a")).toHaveAttribute(
           "href",
-          "/next/network/devices",
+          `/next/network/devices?store=${S1}`,
         );
         await shot(page, `rtv27-till-${role}-${w}-${appLocale}`);
       }
@@ -957,6 +966,30 @@ test.describe("VNext Today: tells the truth both ways (RTV-27)", () => {
       await shot(page, `rtv27-stuck-shift-${w}-${appLocale}`);
     });
   }
+
+  test("with one store selected, a whole-business count says how to see every record", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await mockNothingFound(page);
+    const repair = saleSync("degraded", "needs_repair");
+    repair.saleSync.facts = {
+      undeliveredCount: 0,
+      oldestUndeliveredAgeSeconds: null,
+      needsRepairCount: 3,
+    };
+    await setStatus(page, repair);
+    await open(page, 1440, 900);
+    await page.getByRole("button", { name: "Maadi" }).first().click();
+    await expect(page.getByRole("heading", { level: 2, name: c.latestReceipts })).toBeVisible();
+    await row(page, c.signal.needs_repair.title).getByRole("link").click();
+    const action = page.locator(".d-today-panel .d-insp__a");
+    await expect(action).toContainText(c.widenHint);
+    await expect(action.getByRole("link")).toHaveAttribute("href", "/next/books/repair");
+    await shot(page, `rtv27-repair-one-store-${appLocale}`);
+  });
 
   test("a tenant with no ERPNext is still all clear", async ({ page, appLocale }) => {
     const c = todayCopy(appLocale);

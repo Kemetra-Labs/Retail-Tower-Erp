@@ -13,12 +13,21 @@
 import type { PageCount } from "@/attention/overviewLogic";
 import type { PanelState } from "@/attention/usePanelQuery";
 import type { ConsoleSystemStatus } from "@/lib/system-status-queries";
-import { type ComponentId, type ComponentView, statusView } from "@/lib/systemStatusLogic";
+import {
+  type ComponentId,
+  type ComponentView,
+  type StatusView,
+  statusView,
+} from "@/lib/systemStatusLogic";
 import type { Reading, Signal, SignalReason, SourceId } from "./queue";
 
-export type SystemSourceId = Extract<SourceId, "system" | "salesync" | "erp" | "transfers">;
+export type SystemSourceId = Extract<
+  SourceId,
+  "system" | "salesync" | "repair" | "erp" | "transfers"
+>;
 
 type Facts = Record<string, unknown>;
+type RawComponent = { reason?: string; facts?: unknown };
 type Rule = Pick<Signal, "tier" | "unit"> & {
   count: (f: Facts, view: ComponentView) => unknown;
 };
@@ -51,12 +60,17 @@ const SETUP = new Set(["not_configured", "all_disabled"]);
 const AGED = new Set<SignalReason>(["queue_stalled", "queue_behind"]);
 
 const HIDDEN: Reading = { status: "hidden" };
+const NOTHING: Reading = { status: "ready", count: { kind: "none" }, storeIds: [] };
 
 /** A failure was reported, so a zero or malformed count is unknown, never "none". */
 function countOf(value: unknown): PageCount {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
-    ? { kind: "exact", count: value }
-    : { kind: "unproven" };
+  const count = positive(value);
+  return count === undefined ? { kind: "unproven" } : { kind: "exact", count };
+}
+
+/** The number the server sent, when it is a whole number above zero. */
+function positive(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
 function ageOf(reason: SignalReason, facts: Facts): number | undefined {
@@ -68,31 +82,56 @@ function ageOf(reason: SignalReason, facts: Facts): number | undefined {
 
 function componentReading(
   view: ComponentView,
-  raw: { reason?: string; facts?: unknown } | undefined,
+  raw: RawComponent | undefined,
   retry: () => void,
 ): Reading {
-  if (view.state === "ok") return { status: "ready", count: { kind: "none" }, storeIds: [] };
+  if (view.state === "ok") return NOTHING;
   const reason = view.reasonKey ? raw?.reason : undefined;
   if (reason && SETUP.has(reason)) return HIDDEN;
   if (!reason || !Object.hasOwn(RULES, reason)) return { status: "error", retry };
-  const known = reason as SignalReason;
-  const rule = RULES[known];
-  const facts = (raw?.facts ?? {}) as Facts;
+  return signalReading(reason as SignalReason, (raw?.facts ?? {}) as Facts, view);
+}
+
+function signalReading(reason: SignalReason, facts: Facts, view: ComponentView): Reading {
+  const rule = RULES[reason];
   return {
     status: "ready",
     count: countOf(rule.count(facts, view)),
     storeIds: [],
     signal: {
-      reason: known,
+      reason,
       tier: rule.tier,
       unit: rule.unit,
-      ageSeconds: ageOf(known, facts),
+      ageSeconds: ageOf(reason, facts),
+      limitDays: positive(facts.delayedThresholdDays),
     },
   };
 }
 
+/**
+ * Sales waiting in the queue and sales that need a repair are two different jobs, but the server
+ * names only the worse reason. The repair count is its own row, so a late queue never hides it.
+ */
+function saleSyncReadings(
+  sync: Reading,
+  view: ComponentView,
+  facts: Facts,
+): Pick<Record<SystemSourceId, Reading>, "salesync" | "repair"> {
+  if (sync.status !== "ready") return { salesync: sync, repair: HIDDEN };
+  if (sync.signal?.reason === "needs_repair") return { salesync: NOTHING, repair: sync };
+  return {
+    salesync: sync,
+    repair: positive(facts.needsRepairCount) ? signalReading("needs_repair", facts, view) : NOTHING,
+  };
+}
+
+/** The server reports trouble that none of the components this Console knows explains. */
+function unexplained({ components }: StatusView, overall: string | undefined): boolean {
+  const bad = (state: string | undefined) => state === "degraded" || state === "down";
+  return bad(overall) && !components.some((c) => bad(c.state));
+}
+
 const SOURCE_OF: Partial<Record<ComponentId, SystemSourceId>> = {
-  saleSync: "salesync",
   erpConnector: "erp",
   shipmentTransfers: "transfers",
 };
@@ -105,6 +144,7 @@ export function systemReadings(
   const out: Record<SystemSourceId, Reading> = {
     system: HIDDEN,
     salesync: HIDDEN,
+    repair: HIDDEN,
     erp: HIDDEN,
     transfers: HIDDEN,
   };
@@ -116,9 +156,16 @@ export function systemReadings(
         : { status: state.status };
     return out;
   }
-  for (const view of statusView(state.data).components) {
+  const status = statusView(state.data);
+  for (const view of status.components) {
+    const raw = state.data.components?.[view.id] as RawComponent | undefined;
+    const reading = componentReading(view, raw, refetch);
     const id = SOURCE_OF[view.id];
-    if (id) out[id] = componentReading(view, state.data.components?.[view.id], refetch);
+    if (id) out[id] = reading;
+    if (view.id === "saleSync") {
+      Object.assign(out, saleSyncReadings(reading, view, (raw?.facts ?? {}) as Facts));
+    }
   }
+  if (unexplained(status, state.data.overall)) out.system = { status: "error", retry: refetch };
   return out;
 }

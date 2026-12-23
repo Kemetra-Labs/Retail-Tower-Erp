@@ -15,12 +15,13 @@ import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
+import { DEVICES_PATH, devicesOf } from "../network/logic";
 import { Note, trapTab } from "../ui";
 import { rowLinkId } from "./Queue";
 import { type RowCopy, type TodayCopy, rowCopyOf } from "./copy";
 import { dateTimeLabel, fmtAmount, fmtInt, shortRef } from "./format";
 import { Sev } from "./parts";
-import type { Ctx, QueueRow, SignalReason, SourceId } from "./queue";
+import type { Ctx, QueueRow, SourceId } from "./queue";
 
 /**
  * RT-1721 the record panel: what happened, the count, the period, who can fix it, and the first
@@ -52,7 +53,6 @@ export function targetHref(
   id: SourceId,
   storeIds: readonly string[],
   variance: string,
-  reason?: SignalReason,
 ): string | null {
   const one = storeIds.length === 1 ? storeIds[0] : undefined;
   switch (id) {
@@ -60,13 +60,15 @@ export function targetHref(
     case "system":
       return null;
     case "salesync":
-      return reason === "needs_repair" ? "/next/books/repair" : null;
+      return null;
+    case "repair":
+      return "/next/books/repair";
     case "erp":
       return "/erp-connection";
     case "transfers":
       return "/next/stock/transfers";
     case "tills":
-      return "/next/network/devices";
+      return one ? devicesOf(one) : DEVICES_PATH;
     // RT-1808: an ERPNext rejection is listed in Books › Sync ("Rejected by ERPNext"), never in
     // Repair (the server's capture-sync queue), which by construction cannot hold it.
     case "posting":
@@ -120,7 +122,10 @@ function recordLines(
         key: str(r.deviceId) || String(i),
         a: str(r.label) || c.tillNoName,
         b: name(str(r.storeId)),
-        c: typeof r.secondsSinceHeartbeat === "number" ? c.lastSeen(r.secondsSinceHeartbeat) : null,
+        c:
+          typeof r.secondsSinceHeartbeat === "number"
+            ? c.lastSignal(r.secondsSinceHeartbeat)
+            : null,
       }));
     case "variance":
       return sample.map((r, i) => ({
@@ -334,18 +339,24 @@ function PanelAction({
   copy,
   href,
   canFix,
+  widen,
 }: Readonly<{
   c: TodayCopy;
   copy: RowCopy;
   href: string | null;
   canFix: boolean;
+  /** The count covers the whole business, but the screen it opens shows the selected store only. */
+  widen: boolean;
 }>): React.JSX.Element {
   if (href === null) return <span className="d-muted">{c.noScreen}</span>;
   return canFix ? (
-    <Link className="d-btn d-btn--primary" to={href}>
-      {copy.screen}
-      <Ic name="arrow" size="sm" flip />
-    </Link>
+    <>
+      <Link className="d-btn d-btn--primary" to={href}>
+        {copy.screen}
+        <Ic name="arrow" size="sm" flip />
+      </Link>
+      {widen ? <span className="d-muted">{c.widenHint}</span> : null}
+    </>
   ) : (
     <span className="d-muted">
       {c.viewOnlyFixedBy}
@@ -409,7 +420,13 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
         </Link>
       </div>
       <div className="d-insp__a">
-        <PanelAction c={c} copy={copy} href={href} canFix={canFix} />
+        <PanelAction
+          c={c}
+          copy={copy}
+          href={href}
+          canFix={canFix}
+          widen={row.signal !== undefined && p.session.activeStoreId !== null}
+        />
       </div>
       <div className="d-insp__b">
         <Note kind={row.tier}>
