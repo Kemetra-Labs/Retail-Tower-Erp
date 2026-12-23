@@ -175,6 +175,20 @@ async function recordImport(): Promise<void> {
   );
 }
 
+/** Wait until every change this tenant has logged is below the server's visibility horizon. */
+async function waitForSeedBelowHorizon(deadline: number): Promise<void> {
+  for (;;) {
+    const r = await h.harness!.env.admin.query<{ settled: boolean }>(
+      `SELECT COALESCE(bool_and(writer_xid::text::numeric < pg_snapshot_xmin(pg_current_snapshot())::text::numeric), true) AS settled
+         FROM catalog_change_log WHERE tenant_id = $1`,
+      [TENANT],
+    );
+    if (r.rows[0]?.settled) return;
+    if (Date.now() >= deadline) throw new Error("the seed rows never passed the visibility horizon");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 describe("RTV-19 read-down pricing shadow", () => {
   it("a tenant that was never imported records nothing", async () => {
     if (skip()) return;
@@ -196,13 +210,27 @@ describe("RTV-19 read-down pricing shadow", () => {
 
   it("a legacy change after the import watermark is import_lag on the delta read", async () => {
     if (skip()) return;
+    // The horizon is server-wide and specs share one Postgres: a transaction older than the seed
+    // rows would put the snapshot cursor below them, and the delta would serve them again.
+    await waitForSeedBelowHorizon(Date.now() + 20_000);
     const { cursor } = await snapshot();
     await h.harness!.env.admin.query(`UPDATE tenant_products SET default_price = '4.50' WHERE id = $1`, [P_LAG]);
-    mismatch.mockClear();
-    const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since: cursor });
-    expect(res.status).toBe(200);
+    // The delta read serves a change only once every lower transaction on the server has finished
+    // (RT-1625), so another spec's open transaction can hold this one back for a moment: re-read
+    // from the same cursor until served (as delta/delta.spec.ts does). An unserved change is not
+    // compared, so the counts stay exact.
+    const deadline = Date.now() + 20_000;
+    let ops: unknown[] = [];
+    while (ops.length === 0 && Date.now() < deadline) {
+      mismatch.mockClear();
+      const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since: cursor });
+      expect(res.status).toBe(200);
+      ops = (res.body as { ops: unknown[] }).ops;
+      if (ops.length === 0) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(ops).toHaveLength(1);
     expect(recorded()).toEqual({ import_lag: 1 });
-  });
+  }, 60_000);
 
   it("under pricing there is nothing to compare", async () => {
     if (skip()) return;

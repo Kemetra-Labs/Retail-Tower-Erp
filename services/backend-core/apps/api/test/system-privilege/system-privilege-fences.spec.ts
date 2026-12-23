@@ -80,13 +80,26 @@ const PLATFORM_ADMIN_ALLOWLIST = [
   "apps/worker/src/outbox/drizzle-outbox-retention.repository.ts",
   "apps/worker/src/outbox/retention.processor.ts",
   "apps/worker/src/sales/sale-redrive.repository.ts",
-  // RT-1503: the shared tenant listing of the per-tenant sweeps (was replay-purge.repository.ts);
-  // RT-1525 moved it from common/ behind the worker's tenants port.
-  "apps/worker/src/tenants/all-tenant-ids.ts",
   "apps/worker/src/worker.module.ts",
+  // RT-1503: the shared tenant listing of the per-tenant sweeps; RTV-21 moved it from the worker's
+  // tenants port here because the API's pricing startup guard needs it too. TENANT_LISTING_FILES
+  // below keeps it as narrow as it was in the worker.
+  "packages/db/src/helpers/all-tenant-ids.ts",
   "packages/db/src/middleware/tenant-context.ts",
   "packages/db/src/outbox/producer.ts",
   "packages/db/src/outbox/repository.ts",
+];
+
+/** RTV-21: the only files whose code may name `listAllTenantIds` (a platform-admin read of every tenant id). */
+const TENANT_LISTING_FILES = [
+  "apps/worker/src/ai-usage/reservation-sweep.repository.ts",
+  "apps/worker/src/catalog/catalog-import/import-retention.repository.ts",
+  "apps/worker/src/pos-cashier-admissions/replay-purge.repository.ts",
+  "apps/worker/src/sync-failure-alert/sync-failure-alert.repository.ts",
+  "apps/worker/src/tenants/index.ts",
+  "packages/db/src/helpers/all-tenant-ids.ts",
+  "packages/db/src/helpers/pricing-startup-guard.ts",
+  "packages/db/src/index.ts",
 ];
 
 describe("system privilege fences (RT-1389)", () => {
@@ -139,6 +152,11 @@ describe("system privilege fences (RT-1389)", () => {
     // RT-1551: the AI usage reservation sweep lists tenants through the shared tenants port.
     expect(PLATFORM_ADMIN_ALLOWLIST).toHaveLength(26);
     for (const file of BOOTSTRAP_FILES) expect(PLATFORM_ADMIN_ALLOWLIST).not.toContain(file);
+  });
+
+  it("only the listed files name the all-tenants listing in code (RTV-21)", () => {
+    const users = files.map(rel).filter((f) => /\blistAllTenantIds\b/.test(code(f))).sort();
+    expect(users).toEqual([...TENANT_LISTING_FILES].sort());
   });
 
   it("no privilege path uses the provisioner context", () => {
