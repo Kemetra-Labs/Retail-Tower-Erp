@@ -268,8 +268,9 @@ info:
       * **Status** is worked out by the server: `open` (nothing received),
         `partly_received`, `received` (every line in full), `closed` (nothing
         more is expected), `cancelled` (only while nothing was received).
-        Closing and cancelling cannot be undone. Both still work when the
-        supplier is inactive or the store is suspended or deleted. Listing,
+        Closing and cancelling cannot be undone. Both, and
+        reading one order, still work when the supplier is inactive or the
+        store is suspended or deleted. Listing,
         ordering and receiving follow the goods receipt's rule: a suspended
         store works, a deleted one is 404.
       * **Quantities** of an order line and `acceptedExtraQuantity` follow the
@@ -291,8 +292,8 @@ info:
              is not on that order.
           4. 422 `order_not_open`: the order is received, closed or cancelled.
           5. 422 `order_mismatch`: the order is of another supplier, a line's
-             product is not the order line's, or the receipt is dated before
-             the order.
+             product or unit is not the order line's, or the receipt is dated
+             before the order.
           6. 400: an ordered product has no `orderLineRef`, or a unit is not
              the product's stocking unit.
           7. 422 `receipt_exceeds_order`.
