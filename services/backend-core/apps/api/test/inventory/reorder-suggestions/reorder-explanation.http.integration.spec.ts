@@ -21,6 +21,7 @@ import request from "supertest";
 
 import type { ConsoleReorderExplanation } from "../../../src/inventory/reorder-suggestions/reorder-explanation.service";
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
+import { InventoryErpStockChangesModule } from "../../../src/erp-sync/erpnext-stock-import/inventory-erp-stock-changes.module";
 import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
@@ -56,7 +57,7 @@ const ajv = new Ajv({ strict: false, allErrors: true });
 addFormats(ajv);
 
 @Module({
-  imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule, InventoryPurchaseDatesModule],
+  imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule, InventoryPurchaseDatesModule, InventoryErpStockChangesModule],
 })
 class ExplanationHarness {}
 
@@ -260,17 +261,58 @@ async function receipt(productId: string, quantity: string, recorded: number, bu
   await move(productId, quantity, { at: recorded, type: "inbound", event: "purchase_receipt", ref: id });
 }
 
-async function refusedSale(body: string, state: "open" | "written-off"): Promise<string> {
+async function refusedSale(body: string, state: "open" | "written-off", soldAt: number | null = null): Promise<string> {
   const id = randomUUID();
   await db(
     `INSERT INTO sale_quarantine_items (id, tenant_id, store_id, device_id, source_system, external_id, idempotency_key,
                                         reason_kind, till_http_status, till_recorded_at, sale_body, facts_digest, state,
-                                        resolved_at, write_off_note)
+                                        resolved_at, write_off_note, summary_occurred_at)
      VALUES ($1, $2, $3, $4, 'rtv54', $1::uuid::text, $1::uuid::text, 'refused', 422, now(), $5::jsonb, repeat('a', 64), $6,
-             CASE WHEN $6 = 'open' THEN NULL ELSE now() END, CASE WHEN $6 = 'open' THEN NULL ELSE 'n' END)`,
-    [id, TENANT_A, STORE_A_X, DEVICE, body, state],
+             CASE WHEN $6 = 'open' THEN NULL ELSE now() END, CASE WHEN $6 = 'open' THEN NULL ELSE 'n' END, $7)`,
+    [id, TENANT_A, STORE_A_X, DEVICE, body, state, soldAt === null ? null : ago(soldAt)],
   );
   return id;
+}
+
+const ERP_RUN = randomUUID();
+let erpPages = 0;
+
+/** A stock ledger row of ERPNext keyed there at `at` and dated `postedAt`: imported as a movement, or left a finding. */
+async function erpRow(productId: string, o: { at: number; postedAt: number; imported?: string }): Promise<void> {
+  if (erpPages === 0) {
+    await db(
+      `INSERT INTO erp_stock_import_runs (id, tenant_id, store_id, warehouse_map_id, erpnext_warehouse_ref, status,
+                                          settle_seconds, overlap_seconds, ended_at)
+       SELECT $1, $2, $3, m.id, 'RTV54', 'completed', 300, 3900, now()
+         FROM erpnext_warehouse_map m WHERE m.tenant_id = $2::uuid AND m.store_id = $3::uuid LIMIT 1`,
+      [ERP_RUN, TENANT_A, STORE_A_X],
+    );
+  }
+  const page = randomUUID();
+  await db(`INSERT INTO erp_stock_import_pages (id, tenant_id, run_id, page_seq, max_rows) VALUES ($1, $2, $3, $4, 100)`, [
+    page,
+    TENANT_A,
+    ERP_RUN,
+    erpPages++,
+  ]);
+  const effect = o.imported === undefined ? null : randomUUID();
+  if (effect !== null) {
+    await db(
+      `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at,
+                                    received_at, created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status)
+       VALUES ($1, $2, $3, 'inbound', $4::numeric, 'ea', $5, $6, $6, $7, 'erp_external', 'erp_procurement_receipt', $1,
+               (SELECT id FROM stock_locations WHERE store_id = $3::uuid AND kind = 'primary'), 'sellable')`,
+      [effect, TENANT_A, STORE_A_X, o.imported, productId, ago(o.at), ACTOR],
+    );
+  }
+  await db(
+    `INSERT INTO erp_stock_import_rows (id, tenant_id, store_id, page_id, erpnext_warehouse_ref, ledger_entry_ref, entry_index,
+                                        voucher_type, voucher_no, erpnext_item_ref, creation, is_cancelled, actual_qty, stock_uom,
+                                        outcome, tenant_product_ref, effect_id, posting_date, posting_time)
+     VALUES ($1, $2, $3, $4, 'RTV54', $1::uuid::text, 0, 'Purchase Receipt', 'PR', 'ITEM', $5, false, 10, 'Box', $6, $7, $8,
+             ($9::timestamptz AT TIME ZONE 'UTC')::date, '10:00')`,
+    [randomUUID(), TENANT_A, STORE_A_X, page, ago(o.at), effect === null ? "finding" : "imported", productId, effect, ago(o.postedAt)],
+  );
 }
 
 async function lostDemand(productId: string, daysAgo: number): Promise<void> {
@@ -429,11 +471,16 @@ describe("RTV-54 stock trust — sales lower stock", () => {
     expect(body.stock.lastCountedAt).toBeNull();
   });
 
-  live("a refused sale of the product that still waits; a settled one or one of another product does not count", async () => {
+  live("a refused sale of the product that still waits, or that was written off after the count; one of another product does not count", async () => {
     const p = await counted();
     await refusedSale(JSON.stringify({ lines: [{ tenantProductRef: await product() }] }), "open");
-    await refusedSale(JSON.stringify({ lines: [{ tenantProductRef: p }] }), "written-off");
+    await refusedSale(JSON.stringify({ lines: [{ tenantProductRef: p }] }), "written-off", 120);
     expect(await reasonOf(p)).toBeNull();
+    for (const soldAt of [50, null]) {
+      const gone = await counted();
+      await refusedSale(JSON.stringify({ lines: [{ tenantProductRef: gone }] }), "written-off", soldAt);
+      expect(await reasonOf(gone)).toBe("refused_sale_written_off");
+    }
     await refusedSale(JSON.stringify({ lines: [{ tenantProductRef: p.toUpperCase() }] }), "open");
     expect(await reasonOf(p)).toBe("refused_sale_waiting");
   });
@@ -444,6 +491,9 @@ describe("RTV-54 stock trust — sales lower stock", () => {
     await move(p, "50", { at: 400 });
     await countNow(p, "50", COUNTED);
     await sell(p, "5", 60, { effect: true });
+    expect(await reasonOf(p)).toBeNull();
+    // Sold before the switch and received after it: it did lower stock.
+    await sell(p, "1", 85, { effect: true, received: 65 });
     expect(await reasonOf(p)).toBeNull();
     await sell(p, "5", 80, { effect: false });
     expect(await reasonOf(p)).toBe("sold_before_sales_lowered_stock");
@@ -476,6 +526,48 @@ describe("RTV-54 stock trust — sales lower stock", () => {
     const before = await counted();
     await receipt(before, "10", 30, 130);
     expect(await reasonOf(before)).toBe("recorded_after_the_count");
+  });
+
+  live("damaged stock on the books at an immediate count: its correction went to the sellable stock", async () => {
+    const p = await product();
+    await move(p, "50", { at: 400 });
+    await move(p, "10", { at: 390, status: "damaged" });
+    // 50 counted on the shelf against 60 on the books: the sellable stock says 40.
+    await countNow(p, "50", COUNTED, COUNTED, "-10");
+    expect(await reasonOf(p)).toBe("counted_with_stock_not_for_sale");
+    const cleared = await product();
+    await move(cleared, "50", { at: 400 });
+    await move(cleared, "10", { at: 390, status: "damaged" });
+    await move(cleared, "-10", { at: 380, status: "damaged" });
+    await countNow(cleared, "50", COUNTED);
+    await move(cleared, "5", { at: 50, status: "damaged" });
+    expect(await reasonOf(cleared)).toBeNull();
+  });
+
+  live("a change made in ERPNext that could not be imported, and one dated before the count", async () => {
+    const p = await counted();
+    await erpRow(p, { at: 120, postedAt: 120 });
+    expect(await reasonOf(p)).toBeNull();
+    await erpRow(p, { at: 50, postedAt: 50 });
+    expect(await reasonOf(p)).toBe("erpnext_change_not_imported");
+    const fine = await counted();
+    await erpRow(fine, { at: 40, postedAt: 40, imported: "10" });
+    expect(await reasonOf(fine)).toBeNull();
+    const backDated = await counted();
+    await erpRow(backDated, { at: 40, postedAt: 130, imported: "10" });
+    expect(await reasonOf(backDated)).toBe("recorded_after_the_count");
+  });
+
+  live("sales in another unit are not in the pace, so a trusted figure gets no cover", async () => {
+    const p = await product();
+    await move(p, "50", { at: 400 });
+    await sell(p, "1", 130, { effect: false, unit: "box" });
+    await countNow(p, "45", COUNTED, COUNTED, "-5");
+    await sell(p, "1", 60, { effect: true });
+    const body = await explain(p);
+    expect(body.stock.trust).toBe("trusted");
+    expect(body.pace.unitMismatchLines).toBe(1);
+    expect(body.cover).toEqual({ state: "not_judged", daysOfCover: null });
   });
 
   live("a back-dated count: stock that moved between the stated time and the recording", async () => {
@@ -528,6 +620,22 @@ describe("RTV-54 stock trust — Count Sessions", () => {
     const p = await stocked();
     await countSession(p, { cut: 100, observed: [99], approved: 90, correction: "-3" });
     expect((await explain(p)).stock).toEqual(expect.objectContaining({ trust: "trusted", sellableOnHand: "47.0000" }));
+  });
+
+  live("damaged stock does not disturb a session, which counts each status", async () => {
+    const p = await stocked();
+    await move(p, "10", { at: 390, status: "damaged" });
+    await countSession(p, { cut: 100, observed: [99], approved: 90 });
+    expect(await reasonOf(p)).toBeNull();
+  });
+
+  live("a movement still being written at the cut: received before it, but not in what the cut could see", async () => {
+    const p = await stocked();
+    const session = await countSession(p, { cut: 100, observed: [99], approved: 90 });
+    await db(`UPDATE count_sessions SET cut_snapshot = pg_current_snapshot() WHERE id = $1`, [session]);
+    expect(await reasonOf(p)).toBeNull();
+    await move(p, "10", { at: 101, received: 101, type: "inbound" });
+    expect(await reasonOf(p)).toBe("recorded_after_the_count");
   });
 
   live("a session not approved, or one that refused the product, is no count", async () => {
@@ -641,6 +749,57 @@ describe("RTV-54 what the records show", () => {
     ]);
     await salesLowerStockSince(days(20));
     expect((await explain(p)).causes).not.toContain("left_without_a_sale");
+  });
+
+  /** A move inside the store, as the position writer records it: one event, stock out of one place and into another. */
+  async function moveInside(p: string, quantity: string, at: number, toStatus: string | null): Promise<void> {
+    const event = randomUUID();
+    const primary = `(SELECT id FROM stock_locations WHERE store_id = $3::uuid AND kind = 'primary')`;
+    const other = randomUUID();
+    if (toStatus === null) {
+      await db(`INSERT INTO stock_locations (id, tenant_id, store_id, code, name, kind) VALUES ($1, $2, $3, 'B1', 'Back', 'storage')`, [
+        other,
+        TENANT_A,
+        STORE_A_X,
+      ]);
+    }
+    await db(
+      `INSERT INTO inventory_position_events (id, tenant_id, store_id, kind, tenant_product_ref, quantity, stocking_unit,
+                                              from_location_id, to_location_id, from_status, to_status, reason_code,
+                                              command_fingerprint, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6::numeric, 'ea', ${primary}, COALESCE($7::uuid, ${primary}), 'sellable', $8, $9,
+               md5($1::uuid::text) || md5($1::uuid::text), $10)`,
+      [
+        event,
+        TENANT_A,
+        STORE_A_X,
+        toStatus === null ? "relocation" : "status_move",
+        p,
+        quantity,
+        toStatus === null ? other : null,
+        toStatus ?? "sellable",
+        toStatus === null ? null : "quality_hold",
+        ACTOR,
+      ],
+    );
+    await move(p, `-${quantity}`, { at, event: "adjustment", ref: event });
+    await move(p, quantity, { at, event: "adjustment", ref: event, status: toStatus ?? "sellable" });
+  }
+
+  live("a move between two places of the store neither left nor arrived; stock put on hold has its own kind", async () => {
+    const p = await product();
+    await move(p, "100", { at: days(40), type: "inbound" });
+    await sellOn(p, [3], "8");
+    await moveInside(p, "50", days(2), null);
+    const moved = await explain(p);
+    expect(moved.causes).toEqual(["no_recent_delivery"]);
+    expect(moved.movements.kinds).toEqual([]);
+    expect(moved.movements.lastReceived?.quantity).toBe("100.0000");
+    await moveInside(p, "20", days(2), "quality_hold");
+    const held = await explain(p);
+    expect(held.causes).toEqual(["no_recent_delivery"]);
+    expect(held.movements.kinds).toEqual([{ kind: "taken_off_sale", quantity: "-20.0000", count: 1 }]);
+    expect(held.movements.lastReceived?.quantity).toBe("100.0000");
   });
 
   live("no recent delivery: sold, and nothing came in during the window; stock not for sale is left out", async () => {

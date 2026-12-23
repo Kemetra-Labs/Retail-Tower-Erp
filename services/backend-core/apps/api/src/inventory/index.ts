@@ -94,6 +94,7 @@ export { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "./count
  * provides `INVENTORY_PURCHASE_DATES` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from "./inventory-purchase-dates.port";
+export { INVENTORY_ERP_STOCK_CHANGES, type InventoryErpStockChanges } from "./inventory-erp-stock-changes.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the

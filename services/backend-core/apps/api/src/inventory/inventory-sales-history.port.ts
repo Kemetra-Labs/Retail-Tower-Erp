@@ -78,6 +78,12 @@ export interface InventorySalesHistory {
 
   /** RTV-54: whether a refused or held sale of the store that names the product still waits in the sale quarantine. */
   hasOpenRefusedSale(client: PoolClient, tenantId: string, storeId: string, productId: string): Promise<boolean>;
+
+  /**
+   * RTV-54: whether a refused sale of the store that names the product and was made after `after` (or whose time is not
+   * known) was written off. A write-off records no sale and moves no stock, although the goods may have left the shelf.
+   */
+  hasWrittenOffSale(client: PoolClient, tenantId: string, storeId: string, productId: string, after: string): Promise<boolean>;
 }
 
 export const INVENTORY_SALES_HISTORY = Symbol('INVENTORY_SALES_HISTORY');

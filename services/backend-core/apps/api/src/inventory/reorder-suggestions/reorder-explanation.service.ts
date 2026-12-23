@@ -21,6 +21,7 @@ import { availableStoreProducts, lostProductDemandInWindows } from "../../catalo
 import { MembershipRepository, callerStoreScope, inStoreScope } from "../../context";
 import type { ResolvedContext } from "../../context";
 import { PG_POOL } from "../../database";
+import { INVENTORY_ERP_STOCK_CHANGES, type InventoryErpStockChanges } from "../inventory-erp-stock-changes.port";
 import { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from "../inventory-purchase-dates.port";
 import { INVENTORY_SALES_HISTORY, type InventorySalesHistory, type WindowUnitsSoldRow } from "../inventory-sales-history.port";
 import { INVENTORY_STORE_DIRECTORY, type DirectoryStoreProfile, type InventoryStoreDirectory } from "../inventory-store-directory.port";
@@ -42,6 +43,8 @@ type MovementKind =
   | "transfer_out"
   | "added_by_hand"
   | "removed_by_hand"
+  | "taken_off_sale"
+  | "put_back_on_sale"
   | "count_correction"
   | "erpnext_change";
 
@@ -106,17 +109,26 @@ const RECENT_DAYS = 7;
 /** Each side of the comparison needs this many sale lines before "faster" says anything. */
 const FASTER_MIN_LINES = 5;
 
-/** Every movement of the pair that is sellable stock and not a sale, void or return, with its kind. $1..$3 the pair. */
+/**
+ * Every movement of the pair that is sellable stock and not a sale, void or return, with its kind. $1..$3 the pair. A
+ * relocation inside the store is left out, and a change of status (damaged, on hold) has its own kinds: the goods neither
+ * left the store nor arrived (`inventory_position_events`, RT-435).
+ */
 const KINDED_MOVEMENTS = `
   SELECT m.id, m.occurred_at, m.quantity,
          CASE WHEN m.origin = 'erp_external' THEN 'erpnext_change'
               WHEN m.event_type = 'purchase_receipt' THEN 'supplier_receipt'
               WHEN m.event_type = 'purchase_return' THEN 'supplier_return'
               WHEN m.movement_type IN ('transfer_in', 'transfer_out', 'count_correction') THEN m.movement_type
+              WHEN pe.kind = 'status_move' AND m.quantity < 0 THEN 'taken_off_sale'
+              WHEN pe.kind = 'status_move' THEN 'put_back_on_sale'
               WHEN m.quantity < 0 THEN 'removed_by_hand'
               ELSE 'added_by_hand' END AS kind
     FROM stock_movements m
+    LEFT JOIN inventory_position_events pe
+      ON m.event_type = 'adjustment' AND pe.tenant_id = $1::uuid AND pe.id = m.event_ref_id
    WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
+     AND pe.kind IS DISTINCT FROM 'relocation'
      AND COALESCE(m.inventory_status, 'sellable') = 'sellable'
      AND COALESCE(m.event_type, '') NOT IN ('sale', 'sale_void', 'sale_return')`;
 
@@ -127,7 +139,8 @@ const MOVEMENTS_SQL = `
    WHERE k.occurred_at >= ($4::date)::timestamp AT TIME ZONE $5
    GROUP BY k.kind
    ORDER BY array_position(ARRAY['supplier_receipt', 'transfer_in', 'added_by_hand', 'supplier_return', 'transfer_out',
-                                 'removed_by_hand', 'count_correction', 'erpnext_change'], k.kind)`;
+                                 'removed_by_hand', 'taken_off_sale', 'put_back_on_sale', 'count_correction',
+                                 'erpnext_change'], k.kind)`;
 
 const RECEIVED_KINDS = `('supplier_receipt', 'transfer_in', 'added_by_hand', 'erpnext_change')`;
 
@@ -184,6 +197,7 @@ export class ConsoleReorderExplanationService {
     @Inject(INVENTORY_STORE_DIRECTORY) private readonly stores: InventoryStoreDirectory,
     @Inject(INVENTORY_SALES_HISTORY) private readonly sales: InventorySalesHistory,
     @Inject(INVENTORY_PURCHASE_DATES) private readonly purchases: InventoryPurchaseDates,
+    @Inject(INVENTORY_ERP_STOCK_CHANGES) private readonly erp: InventoryErpStockChanges,
   ) {}
 
   /** consoleGetReorderExplanation. */
@@ -209,7 +223,7 @@ export class ConsoleReorderExplanationService {
       const activatedAt = await readSaleEffectsActivatedAt(client, input.tenantId);
       const trust = await readStockTrust(
         client,
-        { sales: this.sales, purchases: this.purchases },
+        { sales: this.sales, purchases: this.purchases, erp: this.erp },
         {
           tenantId: input.tenantId,
           storeId: store.id,
@@ -365,8 +379,9 @@ function toExplanation(
   asOf: Date,
 ): ConsoleReorderExplanation {
   const trusted = trust.reason === null;
-  // A trusted on-hand is recorded and not negative, so the list's `unknown` cannot occur here.
-  const judged = trusted && row.cover_state !== "unknown" ? row.cover_state : "not_judged";
+  // Sales in another unit are not in the pace, so a cover would be too long. A trusted on-hand is recorded and not
+  // negative, so the list's `unknown` cannot occur here.
+  const judged = trusted && row.mismatch_lines === 0 && row.cover_state !== "unknown" ? row.cover_state : "not_judged";
   return {
     storeId: row.store_id,
     storeName: row.store_name,

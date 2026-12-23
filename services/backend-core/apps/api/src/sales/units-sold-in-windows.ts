@@ -98,6 +98,15 @@ const OPEN_REFUSED_SQL = `
        AND (q.sale_body IS NULL OR position($3::text IN lower(q.sale_body::text)) > 0)
   ) AS found`;
 
+/** As above, for a refused sale nobody will ever record. */
+const WRITTEN_OFF_SQL = `
+  SELECT EXISTS (
+    SELECT 1 FROM sale_quarantine_items q
+     WHERE q.tenant_id = $1::uuid AND q.store_id = $2::uuid AND q.state = 'written-off'
+       AND (q.summary_occurred_at IS NULL OR q.summary_occurred_at > $4::timestamptz)
+       AND (q.sale_body IS NULL OR position($3::text IN lower(q.sale_body::text)) > 0)
+  ) AS found`;
+
 interface StockEventRow {
   readonly event_type: ProductStockEvent["eventType"];
   readonly event_ref_id: string;
@@ -148,6 +157,11 @@ export const inventorySalesHistory: InventorySalesHistory = {
 
   async hasOpenRefusedSale(client, tenantId, storeId, productId) {
     const r = await client.query<{ found: boolean }>(OPEN_REFUSED_SQL, [tenantId, storeId, productId.toLowerCase()]);
+    return r.rows[0]?.found === true;
+  },
+
+  async hasWrittenOffSale(client, tenantId, storeId, productId, after) {
+    const r = await client.query<{ found: boolean }>(WRITTEN_OFF_SQL, [tenantId, storeId, productId.toLowerCase(), after]);
     return r.rows[0]?.found === true;
   },
 };

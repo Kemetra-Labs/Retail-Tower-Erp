@@ -19,6 +19,7 @@ import { Module, type INestApplication } from "@nestjs/common";
 import request from "supertest";
 
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
+import { InventoryErpStockChangesModule } from "../../../src/erp-sync/erpnext-stock-import/inventory-erp-stock-changes.module";
 import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
@@ -40,7 +41,7 @@ let env: PgTestEnv | null = null;
 let app: INestApplication | null = null;
 let dockerSkipped = false;
 
-@Module({ imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule, InventoryPurchaseDatesModule] })
+@Module({ imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule, InventoryPurchaseDatesModule, InventoryErpStockChangesModule] })
 class ReorderPerfHarness {}
 
 /** Product n (1-based) of the synthetic catalogue, as SQL over an integer expression. */

@@ -19,6 +19,7 @@
  */
 import type { PoolClient } from "pg";
 
+import type { InventoryErpStockChanges } from "../inventory-erp-stock-changes.port";
 import type { InventoryPurchaseDates } from "../inventory-purchase-dates.port";
 import type { InventorySalesHistory } from "../inventory-sales-history.port";
 
@@ -29,10 +30,13 @@ export const STOCK_DISTRUST_REASONS = [
   "cannot_be_counted_yet",
   "never_counted",
   "refused_sale_waiting",
+  "refused_sale_written_off",
   "moved_while_counting",
+  "counted_with_stock_not_for_sale",
   "sales_not_lowering_stock",
   "sold_before_sales_lowered_stock",
   "recorded_after_the_count",
+  "erpnext_change_not_imported",
   "sales_missing_from_stock",
 ] as const;
 export type StockDistrustReason = (typeof STOCK_DISTRUST_REASONS)[number];
@@ -59,6 +63,7 @@ export interface StockTrustInput {
 export interface StockTrustPorts {
   readonly sales: InventorySalesHistory;
   readonly purchases: InventoryPurchaseDates;
+  readonly erp: InventoryErpStockChanges;
 }
 
 /** Instants are PostgreSQL's own text, exact to the microsecond; they are only ever handed back to it. */
@@ -71,13 +76,18 @@ interface CountRow {
   readonly count_day: string;
   readonly shown_at: Date;
   readonly instantaneous: boolean;
+  /** An immediate count, not a Count Session. */
+  readonly immediate: boolean;
+  /** What the session's cut could see (0146); null for an immediate count and for a session cut before 0146. */
+  readonly cut_snapshot: string | null;
 }
 
 /** $1 tenant, $2 store, $3 product, $4 the store's time zone. */
 const LAST_COUNT_SQL = `
   WITH counts AS (
     (SELECT c.id AS stock_count_id, LEAST(c.counted_at, c.created_at) AS count_from, c.created_at AS count_to,
-            c.created_at AS basis_at, c.created_at AS recorded_at, LEAST(c.counted_at, c.created_at) AS shown_at
+            c.created_at AS basis_at, c.created_at AS recorded_at, LEAST(c.counted_at, c.created_at) AS shown_at,
+            true AS immediate, NULL::pg_snapshot AS cut_snapshot
        FROM stock_counts c
       WHERE c.tenant_id = $1::uuid AND c.store_id = $2::uuid AND c.tenant_product_ref = $3::uuid
         AND NOT EXISTS (SELECT 1 FROM count_session_lines l
@@ -87,7 +97,7 @@ const LAST_COUNT_SQL = `
       LIMIT 1)
     UNION ALL
     (SELECT l.stock_count_id, LEAST(s.cut_at, o.first_at), GREATEST(s.cut_at, o.last_at),
-            s.cut_at, s.approved_at, GREATEST(s.cut_at, o.last_at)
+            s.cut_at, s.approved_at, GREATEST(s.cut_at, o.last_at), false, s.cut_snapshot
        FROM count_session_lines l
        JOIN count_sessions s ON s.id = l.session_id AND s.tenant_id = $1::uuid
       CROSS JOIN LATERAL (
@@ -104,7 +114,8 @@ const LAST_COUNT_SQL = `
       LIMIT 1)
   )
   SELECT stock_count_id::text, count_from::text, count_to::text, basis_at::text, shown_at,
-         (count_to AT TIME ZONE $4)::date::text AS count_day, (count_from = count_to) AS instantaneous
+         (count_to AT TIME ZONE $4)::date::text AS count_day, (count_from = count_to) AS instantaneous,
+         immediate, cut_snapshot::text
     FROM counts
    ORDER BY recorded_at DESC
    LIMIT 1`;
@@ -119,7 +130,31 @@ const MOVED_BETWEEN_SQL = `
   ) AS found`;
 
 /**
- * $1 tenant, $2 store, $3 product, $4 the count's end, $5 the instant its on-hand was read, $6 its `stock_counts` row.
+ * $1 tenant, $2 store, $3 product, $4 when an immediate count was recorded. That count is compared with the stock of
+ * EVERY status, and its whole correction goes to the sellable stock (`recordStockCount`). With damaged or held stock on
+ * the books, a person who counted only the shelf made the sellable figure wrong. A Count Session counts each status.
+ */
+const NOT_FOR_SALE_AT_SQL = `
+  SELECT EXISTS (
+    SELECT 1 FROM stock_movements m
+     WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
+       AND m.inventory_status <> 'sellable' AND m.received_at <= $4::timestamptz
+     GROUP BY m.inventory_status
+    HAVING sum(m.quantity) <> 0
+  ) AS found`;
+
+/**
+ * Whether movement `m` was not in the on-hand the count read. A session's cut keeps its snapshot, which is exact
+ * (RT-1634): a movement still being written at the cut has an earlier `received_at` and was not seen. An immediate count
+ * keeps no snapshot, so a movement being written at that very moment is missed here.
+ */
+const notRead = (at: string, snapshot: string): string =>
+  `(CASE WHEN ${snapshot}::pg_snapshot IS NULL THEN m.received_at > ${at}::timestamptz
+         ELSE NOT pg_visible_in_snapshot(m.writer_xid, ${snapshot}::pg_snapshot) END)`;
+
+/**
+ * $1 tenant, $2 store, $3 product, $4 the count's end, $5 the instant its on-hand was read, $6 its `stock_counts` row,
+ * $7 the cut's snapshot.
  * Either a movement that happened by the end of the count but reached the ledger after that reading, so the count did not
  * take it into account; or another count recorded after that reading, whose correction this one applied on top of. A late
  * event a person approved a compensation for (RT-1420) is settled. A void is not a compensation: it brings the goods back.
@@ -128,7 +163,7 @@ const LATE_MOVEMENT_SQL = `
   SELECT EXISTS (
     SELECT 1 FROM stock_movements m
      WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
-       AND m.occurred_at <= $4::timestamptz AND m.received_at > $5::timestamptz
+       AND m.occurred_at <= $4::timestamptz AND ${notRead("$5", "$7")}
        AND (m.stock_count_id IS NULL OR m.stock_count_id IS DISTINCT FROM $6::uuid)
        AND NOT EXISTS (SELECT 1 FROM count_late_compensations lc
                         WHERE lc.tenant_id = $1::uuid AND lc.late_effect_id = m.id)
@@ -138,12 +173,14 @@ const LATE_MOVEMENT_SQL = `
        AND c.created_at > $5::timestamptz AND c.id IS DISTINCT FROM $6::uuid
   ) AS found`;
 
-/** The purchase documents whose movement of the product was entered after the count. */
-const LATER_PURCHASES_SQL = `
-  SELECT DISTINCT m.event_ref_id::text AS id
+/** The purchase documents and the ERPNext changes whose movement of the product was entered after the count. */
+const LATER_DATED_SQL = `
+  SELECT DISTINCT (m.origin = 'erp_external') AS erp,
+         CASE WHEN m.origin = 'erp_external' THEN m.id ELSE m.event_ref_id END::text AS id
     FROM stock_movements m
    WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
-     AND m.event_type IN ('purchase_receipt', 'purchase_return') AND m.received_at > $4::timestamptz`;
+     AND (m.origin = 'erp_external' OR m.event_type IN ('purchase_receipt', 'purchase_return'))
+     AND ${notRead("$4", "$5")}`;
 
 /** $4..$6 the expected events (type, document, sale line): is there one the ledger has no movement for? */
 const EVENT_WITHOUT_MOVEMENT_SQL = `
@@ -187,25 +224,30 @@ async function movedWhileCounting(
 /** Goods the count already saw, entered after it. */
 async function recordedAfterTheCount(
   client: PoolClient,
-  purchases: InventoryPurchaseDates,
+  ports: StockTrustPorts,
   input: StockTrustInput,
   count: CountRow,
 ): Promise<boolean> {
   const key = [input.tenantId, input.storeId, input.productId];
-  if (await found(client, LATE_MOVEMENT_SQL, [...key, count.count_to, count.basis_at, count.stock_count_id])) return true;
-  const later = await client.query<{ id: string }>(LATER_PURCHASES_SQL, [...key, count.basis_at]);
-  return await purchases.anyDatedOnOrBefore(client, input.tenantId, later.rows.map((r) => r.id), count.count_day);
+  if (await found(client, LATE_MOVEMENT_SQL, [...key, count.count_to, count.basis_at, count.stock_count_id, count.cut_snapshot])) return true;
+  const later = await client.query<{ erp: boolean; id: string }>(LATER_DATED_SQL, [...key, count.basis_at, count.cut_snapshot]);
+  const ids = (erp: boolean): string[] => later.rows.filter((r) => r.erp === erp).map((r) => r.id);
+  return (
+    (await ports.purchases.anyDatedOnOrBefore(client, input.tenantId, ids(false), count.count_day)) ||
+    (await ports.erp.anyDatedOnOrBefore(client, input.tenantId, ids(true), count.count_day))
+  );
 }
 
-/** Whether a sale, void or return line since the count (or since sales began to lower stock) has no movement. */
+/** Whether a sale, void or return line in `(after, until]` has no movement. */
 async function saleMissingFromStock(
   client: PoolClient,
   sales: InventorySalesHistory,
   input: StockTrustInput,
   after: string,
+  until: string | null,
 ): Promise<boolean> {
   const { tenantId, storeId, productId } = input;
-  const events = await sales.stockEvents(client, tenantId, { storeId, productId, after, until: null });
+  const events = await sales.stockEvents(client, tenantId, { storeId, productId, after, until });
   if (events.length === 0) return false;
   return await found(client, EVENT_WITHOUT_MOVEMENT_SQL, [
     tenantId,
@@ -224,17 +266,23 @@ async function reasonSinceCount(
   count: CountRow,
 ): Promise<StockDistrustReason | null> {
   const { tenantId, storeId, productId, activatedAt } = input;
-  const since = { storeId, productId, after: count.count_to };
   if (await ports.sales.hasOpenRefusedSale(client, tenantId, storeId, productId)) return "refused_sale_waiting";
+  if (await ports.sales.hasWrittenOffSale(client, tenantId, storeId, productId, count.count_from)) return "refused_sale_written_off";
   if (await movedWhileCounting(client, ports.sales, input, count)) return "moved_while_counting";
+  if (count.immediate && (await found(client, NOT_FOR_SALE_AT_SQL, [tenantId, storeId, productId, count.basis_at]))) {
+    return "counted_with_stock_not_for_sale";
+  }
   if (activatedAt === null) {
-    if (await ports.sales.hasStockEvents(client, tenantId, { ...since, until: null })) return "sales_not_lowering_stock";
-  } else if (await ports.sales.hasStockEvents(client, tenantId, { ...since, until: activatedAt })) {
-    // Empty when the switch is older than the count.
+    if (await ports.sales.hasStockEvents(client, tenantId, { storeId, productId, after: count.count_to, until: null })) {
+      return "sales_not_lowering_stock";
+    }
+  } else if (await saleMissingFromStock(client, ports.sales, input, count.count_to, activatedAt)) {
+    // Nothing to find when the switch is older than the count. A sale from before the switch that arrived after it did lower stock.
     return "sold_before_sales_lowered_stock";
   }
-  if (await recordedAfterTheCount(client, ports.purchases, input, count)) return "recorded_after_the_count";
-  if (await saleMissingFromStock(client, ports.sales, input, count.count_to)) return "sales_missing_from_stock";
+  if (await recordedAfterTheCount(client, ports, input, count)) return "recorded_after_the_count";
+  if (await ports.erp.hasUnimported(client, tenantId, storeId, productId, count.count_from)) return "erpnext_change_not_imported";
+  if (await saleMissingFromStock(client, ports.sales, input, count.count_to, null)) return "sales_missing_from_stock";
   return null;
 }
 

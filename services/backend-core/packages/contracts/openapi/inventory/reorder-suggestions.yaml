@@ -135,19 +135,32 @@ info:
     `cannot_be_counted_yet` (tracked by batch or serial number, which both
     count paths refuse); `never_counted`; `refused_sale_waiting` (an open
     sale quarantine item of the store names the product, or its body is
-    gone); `moved_while_counting` (a movement, sale, void or return between
+    gone); `refused_sale_written_off` (such an item, of a sale made after the
+    count or at an unknown time, was written off: it is no sale and moved no
+    stock, yet the goods may be gone); `moved_while_counting` (a movement, sale, void or return between
     the start and the end of the count; for a session, from the earlier of
     the Count Cut and the first observation to the later of the cut and the
-    last one); `sales_not_lowering_stock` (sale inventory effects are off for
+    last one); `counted_with_stock_not_for_sale` (an immediate count while
+    the product had damaged, expired or held stock on the books: it compares
+    the count with the stock of every status and corrects the sellable stock
+    alone); `sales_not_lowering_stock` (sale inventory effects are off for
     the tenant and the product was sold, returned or voided since the count);
-    `sold_before_sales_lowered_stock` (the same, before the effects were
-    activated); `recorded_after_the_count` (a movement that happened by the
-    end of the count, or a goods receipt or supplier return dated on or
-    before that day, reached the server after the count read the on-hand, or
-    another count was recorded in between);
+    `sold_before_sales_lowered_stock` (a sale, void or return since the
+    count, from before the effects were activated, has no stock movement); `recorded_after_the_count` (a movement that happened by the
+    end of the count, or a goods receipt, supplier return or ERPNext change
+    dated on or before that day, was not in the on-hand the count read, or
+    another count was recorded in between; dates carry no time, so goods that
+    came later on the day of the count are included);
+    `erpnext_change_not_imported` (a change made in ERPNext since the count
+    was received for the product but could not be imported);
     `sales_missing_from_stock` (a sale, void or return line since the count
     has no stock movement, for example one in another unit). A cover is given
-    only for a trusted figure; otherwise `cover.state` is `not_judged`.
+    only for a trusted figure and when no sale or return line of the window is
+    in another unit (`pace.unitMismatchLines` 0: those lines are not in the
+    pace); otherwise `cover.state` is `not_judged`. Not seen by these checks:
+    an ERPNext change whose Item maps to no product, a refused sale that names
+    the product only by its barcode, and a movement being written at the very
+    moment an immediate count was recorded.
 
 
     **Causes** (`consoleGetReorderExplanation`). `causes` are facts of the
@@ -164,7 +177,9 @@ info:
     (`supplier_receipt`, `transfer_in`, `added_by_hand` or a positive
     `erpnext_change`) and nothing is in transit. `movements` lists the
     `sellable` movements since the first day of the 28-day window, by kind;
-    sales, voids and returns are left out of it.
+    sales, voids, returns and moves between two locations of the store are
+    left out of it. `taken_off_sale` and `put_back_on_sale` are changes of
+    status (damaged, on hold): the goods neither left the store nor arrived.
 
 
     **Scope.** Auth is the `cookieAuth` session only,
@@ -592,6 +607,8 @@ components:
         - transfer_out
         - added_by_hand
         - removed_by_hand
+        - taken_off_sale
+        - put_back_on_sale
         - count_correction
         - erpnext_change
     PacePart:
@@ -671,10 +688,13 @@ components:
                     - cannot_be_counted_yet
                     - never_counted
                     - refused_sale_waiting
+                    - refused_sale_written_off
                     - moved_while_counting
+                    - counted_with_stock_not_for_sale
                     - sales_not_lowering_stock
                     - sold_before_sales_lowered_stock
                     - recorded_after_the_count
+                    - erpnext_change_not_imported
                     - sales_missing_from_stock
                 - type: "null"
             lastCountedAt:
@@ -692,7 +712,7 @@ components:
             state:
               type: string
               enum: [ok, no_recent_sales, not_judged]
-              description: '`not_judged` whenever the stock is `not_trusted`.'
+              description: '`not_judged` whenever the stock is `not_trusted` or `pace.unitMismatchLines` is above 0.'
             daysOfCover:
               type: [string, "null"]
               pattern: '^[0-9]{1,30}\.[0-9]$'
@@ -734,7 +754,7 @@ components:
               $ref: "#/components/schemas/IsoDate"
             kinds:
               type: array
-              maxItems: 8
+              maxItems: 10
               description: Net quantity and number of movements per kind, only the kinds that occurred.
               items:
                 type: object
