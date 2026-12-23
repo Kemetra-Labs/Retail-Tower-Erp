@@ -1726,7 +1726,8 @@ components:
           description: >
             The most a payment may allocate: `owedAmount` less every payment
             that had no final outcome when the reading was requested, also
-            one posted since, never below zero. `0`
+            one posted since, but not one ERPNext has refused outright; never
+            below zero. `0`
             while a return blocks the invoice, while posting is switched off
             for an invoice that is in ERPNext, and once posting is on for one
             recorded before the books started. For a `before_books_start`
@@ -1794,7 +1795,7 @@ components:
           description: >
             ERPNext's unused credit less what is used by every payment that
             had no final outcome when the reading was requested, also one
-            posted since.
+            posted since, but not one ERPNext has refused outright.
     SupplierBalance:
       type: object
       additionalProperties: false
@@ -2140,7 +2141,8 @@ components:
         `balance_unavailable`; `invoiceIds` with `invoice_updating`,
         `invoice_blocked_by_return`, `invoice_not_payable`, `over_allocated`
         and `posting_off`; `returns` with `invoice_blocked_by_return` and
-        `credit_not_available`.
+        `credit_not_available`. An invoice or a return
+        refused with `posting_off` carries no details.
       properties:
         reason:
           $ref: "#/components/schemas/BalanceUnavailableReason"

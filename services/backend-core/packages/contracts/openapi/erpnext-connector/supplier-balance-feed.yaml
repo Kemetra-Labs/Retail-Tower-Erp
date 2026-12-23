@@ -430,8 +430,8 @@ components:
             The supplier's whole balance: the sum of `amount` (company
             currency) of its Payment Ledger Entries on payable accounts that
             are not delinked, for all documents, including those entered by
-            hand and the opening payables. What it holds beyond the listed documents is shown as "Other items in
-            ERPNext".
+            hand and the opening payables. What it holds beyond the documents Backend-Core knows is shown
+            as "Other items in ERPNext".
     FailedSupplierBalanceReport:
       type: object
       additionalProperties: false
