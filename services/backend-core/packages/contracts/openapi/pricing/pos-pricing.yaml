@@ -346,7 +346,8 @@ paths:
         - device: []
       description: >
         Sent after the re-anchor that detected the incidents (spec 043 §4.2),
-        and retried from the till's queue until it succeeds. Backend-Core
+        and retried from the till's queue until it is accepted or finally
+        refused (**Retry**). Backend-Core
         matches an incident to sale lines by `untrustedEpisode`, never by a
         time range.
 

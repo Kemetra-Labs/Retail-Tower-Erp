@@ -824,7 +824,7 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
   `cutover_in_progress` as `legacy`; the projection is built with `resolveTimeline`, whose bounds are already truncated
   to the millisecond as the contract requires. It clips the first and last segments to its window, so the builder uses a
   window wider than every boundary, serves the window end as `null`, drops unpriced stretches and only then applies the
-  floor; `critical` publish sets `urgent` and keeps the four-eyes rule. Acceptance: spec
+  floor. A stretch the resolver answers with `error` is never served as a price: it is a gap, and it is reported; `critical` publish sets `urgent` and keeps the four-eyes rule. Acceptance: spec
   043 §12.1 rows Contract, Projection, Auth / isolation, Acks / state and Publish lock, minus the RT-279-gated cases.
 - **B4, POS PR-P1:** B4a the shared trusted clock (POS-G4-1, the D1 fail-safe), with the existing Offer Pack tests
   green; then the local migration (`[GATED]`), the client and driver, stage → verify → promote, sellability under
