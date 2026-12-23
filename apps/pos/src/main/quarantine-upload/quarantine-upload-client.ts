@@ -9,7 +9,9 @@
  * provenance `(tenant, sourceSystem, externalId)`, so a re-send is always safe.
  *
  * Status table (the contract's "What the till does with the answer"):
- *   200 / 201                          → uploaded: Backend-Core holds the sale
+ *   200 / 201 with a receipt           → uploaded: Backend-Core holds the sale
+ *   200 / 201 without one              → retry (RTV-51: a proxy can answer 200; the till stops
+ *                                        counting an uploaded sale, so it needs the proof)
  *   400 / 409 / 413                    → refused: terminal for this upload
  *   401 / 404 / 408 / 425 / 429 / 5xx  → retry (404: an older Backend-Core
  *                                        without the route; 429: the answer's
@@ -139,7 +141,8 @@ export function createQuarantineUploadClient(
       const { status } = answer;
       const kind = kindOf(status);
       if (kind === 'uploaded') {
-        return { kind, status, receipt: receiptOf(answer.json) };
+        const receipt = receiptOf(answer.json);
+        return receipt === null ? { kind: 'retry', status } : { kind, status, receipt };
       }
       if (kind === 'refused') return { kind, status };
       const retryAfterMs =

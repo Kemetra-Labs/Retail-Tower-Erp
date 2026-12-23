@@ -99,13 +99,9 @@ describe('quarantine upload client — the answers', () => {
     });
   });
 
-  it('an unreadable 201 body is still uploaded, with no receipt', async () => {
-    const { client } = clientAnswering(201, { json: { nonsense: true } });
-    expect(await client.upload(TOKEN, BODY)).toEqual({
-      kind: 'uploaded',
-      status: 201,
-      receipt: null,
-    });
+  it.each([200, 201])('RTV-51: %i without a receipt is retried, not uploaded', async (status) => {
+    const { client } = clientAnswering(status, { json: { nonsense: true } });
+    expect(await client.upload(TOKEN, BODY)).toEqual({ kind: 'retry', status });
   });
 
   it.each([400, 409, 413])('%i → refused for good', async (status) => {

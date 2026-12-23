@@ -70,6 +70,10 @@ function wire(
       sent.push({ url: input instanceof Request ? input.url : input.toString(), init });
       if (opts.status !== undefined)
         return Promise.resolve(new Response('{}', { status: opts.status }));
+      if (sent.at(-1)?.url.endsWith('/quarantined-sales') === true)
+        return Promise.resolve(
+          new Response(JSON.stringify({ quarantineRef: 'q-1', state: 'open' }), { status: 201 }),
+        );
       return Promise.resolve(ackOf(opts.revision ?? 2));
     },
     readSendableDeviceToken: () => Promise.resolve(opts.token === undefined ? TOKEN : opts.token),

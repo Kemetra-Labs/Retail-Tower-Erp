@@ -268,7 +268,8 @@ export function deviceSeqToSend(
 
 /**
  * RTV-51: the seq an event's request already carried, for the quarantine upload of a refused sale
- * (Backend-Core records it with the item, so a sale refused before its sale handler leaves no gap).
+ * (Backend-Core since RTV-51 records it with the item, so a sale refused before its sale handler
+ * leaves no gap).
  * Undefined when it was never sent, or was sent without a number. It decides nothing and does not
  * depend on the gate. Throws {@link DeviceSeqHeldError} when unreadable: the upload waits.
  */
@@ -280,7 +281,8 @@ export function sentDeviceSeq(db: Db, kind: DeviceEventKind, eventId: string): n
 /**
  * RTV-24: the window's floor above the sale numbers an older build dropped. Those sales do not need
  * a number to be seen: an unsent, refused or held one is in the heartbeat's queue counts, and one
- * uploaded to the quarantine keeps the cut closed on Backend-Core while its item is open (RTV-33).
+ * uploaded to the quarantine keeps the cut closed on Backend-Core while its item is open (RTV-33,
+ * so that Backend-Core must be deployed before this build).
  * RTV-51: an uploaded sale therefore never holds the floor down. This till does not learn of the
  * item's repair, so holding it would keep the cut closed until the till is paired again.
  */
