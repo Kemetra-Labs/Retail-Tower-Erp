@@ -2,30 +2,48 @@
  * ConsoleReorderSuggestionsController — RT-1840: the runtime of the console reorder suggestions
  * (`inventory/reorder-suggestions.yaml`), a deterministic reorder proposal per store × product for a person to review.
  *
- *   GET /api/v1/inventory/reorder-suggestions  consoleListReorderSuggestions
+ *   GET /api/v1/inventory/reorder-suggestions                          consoleListReorderSuggestions
+ *   GET /api/v1/inventory/reorder-suggestions/{productId}/explanation  consoleGetReorderExplanation (RTV-54)
+ *
+ * Everything below holds for both.
  *
  * Auth (as `consoleListLowStock`): the HUMAN `cookieAuth` session only → `SessionOnlyAdminGuard` (every bearer is 401),
  * `TenantContextGuard`, then `RolesGuard` + `@Roles("owner", "tenant_admin", "store_manager")` (default deny → the
  * non-disclosing 404). The guards run before the query is validated, so a refused role is a 404 for any input. The store
- * scope is applied by the service; a `store_id` outside it, of another tenant or soft-deleted is the same 404. There is
- * no 403.
+ * scope is applied by the service; a `store_id` outside it, of another tenant or soft-deleted is the same 404, and so is a
+ * product the store does not carry. There is no 403.
  *
  * Refusals: a malformed, repeated or unknown query key is 400 `validation_error` (the pipe); a cursor this query did not
  * issue is the same 400 (the service). Not audited: an inventory read with no money figure, as `consoleListLowStock`
  * and `getOnHand`. Every 200 is `Cache-Control: no-store`. Console rate-limit class `expensiveRead`
  * (`classes/inventory/reorder-suggestions.rate-limit.yaml`).
  */
-import { BadRequestException, Controller, Get, Header, NotFoundException, Query, Req, UnauthorizedException, UseGuards } from "@nestjs/common";
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Header,
+  NotFoundException,
+  Param,
+  Query,
+  Req,
+  UnauthorizedException,
+  UseGuards,
+} from "@nestjs/common";
 
 import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../../auth";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { ConsoleRateLimit } from "../../console-rate-limit";
 import { TenantContextGuard, type TenantContextRequest } from "../../context";
+import { ReorderExplanationService, type ReorderExplanation } from "./reorder-explanation.service";
 import { ReorderSuggestionsCursorError } from "./reorder-suggestions.cursor";
 import {
+  ConsoleReorderExplanationQuerySchema,
   ConsoleReorderSuggestionsQuerySchema,
   REORDER_LIMIT_DEFAULT,
   REORDER_TARGET_DEFAULT,
+  ExplainedProductIdSchema,
+  type ConsoleReorderExplanationQuery,
   type ConsoleReorderSuggestionsQuery,
 } from "./reorder-suggestions.query";
 import {
@@ -47,7 +65,10 @@ function refusalOf(err: unknown): unknown {
 @Controller()
 @UseGuards(SessionOnlyAdminGuard, TenantContextGuard)
 export class ConsoleReorderSuggestionsController {
-  constructor(private readonly service: ConsoleReorderSuggestionsService) {}
+  constructor(
+    private readonly service: ConsoleReorderSuggestionsService,
+    private readonly explanations: ReorderExplanationService,
+  ) {}
 
   @Get("api/v1/inventory/reorder-suggestions")
   @UseGuards(RolesGuard)
@@ -70,6 +91,26 @@ export class ConsoleReorderSuggestionsController {
         limit: query.limit ?? REORDER_LIMIT_DEFAULT,
         cursor: query.cursor ?? null,
       })
+      .catch((err: unknown) => {
+        throw refusalOf(err);
+      });
+  }
+
+  @Get("api/v1/inventory/reorder-suggestions/:productId/explanation")
+  @UseGuards(RolesGuard)
+  @Roles("owner", "tenant_admin", "store_manager")
+  @Header("Cache-Control", "no-store")
+  // RTV-54: one pair, but every sale line of the product since its last count is checked.
+  @ConsoleRateLimit("expensiveRead")
+  async explain(
+    @Req() request: TenantContextRequest,
+    @Param("productId", new ZodValidationPipe(ExplainedProductIdSchema)) productId: string,
+    @Query(new ZodValidationPipe(ConsoleReorderExplanationQuerySchema)) query: ConsoleReorderExplanationQuery,
+  ): Promise<ReorderExplanation> {
+    const ctx = request.context;
+    if (ctx === undefined || ctx.tenantId === null) throw new UnauthorizedException("Unauthorized");
+    return await this.explanations
+      .explain({ tenantId: ctx.tenantId, context: ctx, storeId: query.store_id, productId })
       .catch((err: unknown) => {
         throw refusalOf(err);
       });

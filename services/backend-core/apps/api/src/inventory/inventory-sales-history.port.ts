@@ -7,6 +7,8 @@
  * module-boundaries baseline. Inventory declares the interface and DI token here; sales implements it
  * (`sales/inventory-sales-history.module.ts`, a `@Global()` module that only `app.module.ts` imports), so the SQL stays in
  * the module that owns the tables. Same pattern as `INVENTORY_STORE_DIRECTORY` (RT-1597).
+ *
+ * RTV-54 adds `saleLinesSince`: the sale lines a stock figure must account for since the product's last count.
  */
 import type { PoolClient } from 'pg';
 
@@ -37,16 +39,53 @@ export interface WindowUnitsSoldRow {
   readonly returnedLines: number;
 }
 
+/** Which lines `saleLinesSince` reads: one product at one store, after a count. Instants are ISO strings with microseconds. */
+export interface SaleLinesSinceQuery {
+  readonly storeId: string;
+  readonly productId: string;
+  /** When the server took the count into the figure: a sale, void or return it received later is after the count. */
+  readonly learnedAfter: string;
+  /** The moment the goods were counted: a sale made later is after the count. */
+  readonly occurredAfter: string;
+  /** The last line of the previous page, null on the first one. */
+  readonly afterLineId: string | null;
+  readonly limit: number;
+}
+
+/** What happened to one sale line around a count. */
+export interface SaleLineSince {
+  readonly saleLineId: string;
+  readonly saleId: string;
+  /** The sale was made after the count. */
+  readonly soldAfter: boolean;
+  /** The sale was made after the count, or the server received it after the count. */
+  readonly saleLearnedAfter: boolean;
+  /** The sale's void, null when it has none. */
+  readonly voidId: string | null;
+  /** The void was received after the count. */
+  readonly voidLearnedAfter: boolean;
+  /** The returns of this line received after the count. */
+  readonly returnIds: readonly string[];
+}
+
 export interface InventorySalesHistory {
   /**
    * Every store × product × unit with at least one sale line or return line in its store's window (ad-hoc lines, with no
-   * product, are not read). A store absent from `windows` reads nothing. Runs on the caller's client (tenant RLS).
+   * product, are not read). A store absent from `windows` reads nothing; `productId` limits the read to one product. Runs
+   * on the caller's client (tenant RLS).
    */
   unitsSoldInWindows(
     client: PoolClient,
     tenantId: string,
     windows: readonly StoreDateWindow[],
+    productId?: string,
   ): Promise<readonly WindowUnitsSoldRow[]>;
+
+  /**
+   * RTV-54: one page, by line id, of the product's sale lines (quantity not zero) with a sale, void or return after the
+   * count. Facts only: whether each one reached stock is the caller's question. Runs on the caller's client (tenant RLS).
+   */
+  saleLinesSince(client: PoolClient, tenantId: string, query: SaleLinesSinceQuery): Promise<readonly SaleLineSince[]>;
 }
 
 export const INVENTORY_SALES_HISTORY = Symbol('INVENTORY_SALES_HISTORY');

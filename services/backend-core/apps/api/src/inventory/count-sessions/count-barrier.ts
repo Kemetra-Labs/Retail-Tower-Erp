@@ -69,6 +69,14 @@ function queueCounts(d: BarrierDevice): ReadonlyArray<number | null> {
   return [d.pending, d.deadLetter, d.held, d.voidPending, d.voidHeld, d.returnPending, d.returnHeld];
 }
 
+/**
+ * RTV-54: the till itself reports a sale, void or return Backend-Core has not settled: a queue above zero, or an issued
+ * sequence number never recorded. What the till did not report is not a yes here (the cut asks more: `deviceReason`).
+ */
+export function reportsUnsettledEvents(d: BarrierDevice): boolean {
+  return queueCounts(d).some((n) => n !== null && n > 0) || (!seqUnknown(d) && seqMissing(d) > 0);
+}
+
 export interface BarrierWarehouse {
   readonly warehouseMapId: string;
   readonly erpnextWarehouseRef: string;

@@ -80,6 +80,8 @@ export { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "./inven
 export {
   INVENTORY_SALES_HISTORY,
   type InventorySalesHistory,
+  type SaleLineSince,
+  type SaleLinesSinceQuery,
   type StoreDateWindow,
   type WindowUnitsSoldRow,
 } from "./inventory-sales-history.port";
@@ -88,6 +90,11 @@ export {
  * inventory). Sales provides `INVENTORY_OPEN_QUARANTINE` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "./count-open-quarantine.port";
+/**
+ * RTV-54: the ERPNext stock rows the import refused, read by the stock trust rule, as an inverted port (erp-sync imports
+ * inventory). erp-sync provides `INVENTORY_ERP_STOCK_GAPS` from a `@Global()` module that only `app.module.ts` imports.
+ */
+export { INVENTORY_ERP_STOCK_GAPS, type InventoryErpStockGaps } from "./inventory-erp-stock-gaps.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the

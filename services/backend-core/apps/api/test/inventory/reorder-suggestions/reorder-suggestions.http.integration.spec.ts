@@ -37,7 +37,9 @@ import Ajv, { type ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
 import request from "supertest";
 
+import { InventoryErpStockGapsModule } from "../../../src/erp-sync/inventory-erp-stock-gaps.module";
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
+import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
 import { allContracts, contractDocument } from "../../_helpers/openapi-contract";
@@ -358,7 +360,15 @@ async function seedReorder(): Promise<void> {
   expect(live.rows.map((r) => r.id)).toEqual([STORE_A_X, STORE_A_Y, S_NEW]);
 }
 
-@Module({ imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule] })
+@Module({
+  imports: [
+    ConsoleReorderSuggestionsModule,
+    InventoryStoreDirectoryModule,
+    InventorySalesHistoryModule,
+    InventoryOpenQuarantineModule,
+    InventoryErpStockGapsModule,
+  ],
+})
 class ReorderHttpHarness {}
 
 beforeAll(async () => {

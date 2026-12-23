@@ -1,11 +1,12 @@
 /**
  * apps/api/test/inventory/reorder-suggestions/reorder-suggestions.contract.spec.ts
  *
- * RT-1840: `inventory/reorder-suggestions.yaml` (`[GATED]`, `1.0.0-draft`), served by the RT-1840 runtime
- * (`reorder-suggestions.http.integration.spec.ts`). Structural / load-only, plus AJV fixtures and runtime agreement. No
+ * RT-1840 and RTV-54: `inventory/reorder-suggestions.yaml` (`[GATED]`, `1.1.0-draft`), served by the RT-1840 runtime
+ * (`reorder-suggestions.http.integration.spec.ts`) and the RTV-54 one (`reorder-explanation.http.integration.spec.ts`,
+ * which also validates every explanation it gets). Structural / load-only, plus AJV fixtures and runtime agreement. No
  * app boot and no HTTP. Pins:
  *
- *   1. The one operation at its path and method, served: no `x-runtime-status` / `x-runtime-note` marker; the Posture
+ *   1. The two operations at their paths and methods, served: no `x-runtime-status` / `x-runtime-note` marker; the Posture
  *      paragraph names RT-1840; no operationId collision.
  *   2. Auth: `cookieAuth` only; no 403; the declared response statuses; no audit action.
  *   3. The query: `store_id`, `target_cover_days` (1..90, default 14), `limit` (1..100, default 50) and `cursor` agree
@@ -36,6 +37,8 @@ import {
 const CONTRACT_ID = "reorder-suggestions";
 const PATH = "/api/v1/inventory/reorder-suggestions";
 const OPERATION_ID = "consoleListReorderSuggestions";
+const EXPLANATION_PATH = `${PATH}/{productId}/explanation`;
+const EXPLANATION_ID = "consoleGetReorderExplanation";
 
 let doc: OpenApiDocument;
 let otherOperationIds: Set<string>;
@@ -49,9 +52,9 @@ beforeAll(() => {
   ajv.addSchema(doc as object, CONTRACT_ID);
 });
 
-function op(): OperationObject & Record<string, unknown> {
-  const found = (doc.paths?.[PATH] as Record<string, OperationObject> | undefined)?.["get"];
-  if (!found) throw new Error(`GET ${PATH} not declared`);
+function op(path = PATH): OperationObject & Record<string, unknown> {
+  const found = (doc.paths?.[path] as Record<string, OperationObject> | undefined)?.["get"];
+  if (!found) throw new Error(`GET ${path} not declared`);
   return found as OperationObject & Record<string, unknown>;
 }
 
@@ -93,39 +96,41 @@ const ROW: ReorderRow = {
   cover_key: "5",
 };
 
-describe("reorder-suggestions contract — the operation (RT-1840 runtime)", () => {
-  it("declares exactly GET /api/v1/inventory/reorder-suggestions as consoleListReorderSuggestions", () => {
+describe("reorder-suggestions contract — the operations (RT-1840 and RTV-54 runtimes)", () => {
+  it("declares exactly the list and the explanation, both GET", () => {
     expect(op().operationId).toBe(OPERATION_ID);
+    expect(op(EXPLANATION_PATH).operationId).toBe(EXPLANATION_ID);
     const declared = Object.entries(doc.paths ?? {}).flatMap(([path, item]) =>
       Object.keys(item)
         .filter((m) => m !== "parameters")
         .map((m) => `${m} ${path}`),
     );
-    expect(declared).toEqual([`get ${PATH}`]);
+    expect(declared).toEqual([`get ${PATH}`, `get ${EXPLANATION_PATH}`]);
   });
 
-  it("is served: no x-runtime-status / x-runtime-note marker", () => {
-    expect(op()["x-runtime-status"]).toBeUndefined();
-    expect(op()["x-runtime-note"]).toBeUndefined();
+  it.each([PATH, EXPLANATION_PATH])("%s is served: no x-runtime-status / x-runtime-note marker", (path) => {
+    expect(op(path)["x-runtime-status"]).toBeUndefined();
+    expect(op(path)["x-runtime-note"]).toBeUndefined();
   });
 
-  it("is 1.0.0-draft, [GATED], and states the RT-1840 posture", () => {
-    expect(doc.info?.version).toBe("1.0.0-draft");
+  it("is 1.1.0-draft, [GATED], and states the RT-1840 posture", () => {
+    expect(doc.info?.version).toBe("1.1.0-draft");
     expect(doc.info?.description).toMatch(/`\[GATED\]` contract/);
     expect(doc.info?.description).toMatch(/The runtime serves this path since RT-1840/);
   });
 
   it("collides with no operationId in any other contract", () => {
     expect(otherOperationIds.has(OPERATION_ID)).toBe(false);
+    expect(otherOperationIds.has(EXPLANATION_ID)).toBe(false);
   });
 });
 
 describe("reorder-suggestions contract — auth and responses", () => {
-  it("is cookieAuth only, with no 403 and no audit action", () => {
+  it.each([PATH, EXPLANATION_PATH])("%s is cookieAuth only, with no 403 and no audit action", (path) => {
     expect(doc.security).toEqual([{ cookieAuth: [] }]);
-    expect(op().security).toBeUndefined();
-    expect(Object.keys(op().responses ?? {}).sort()).toEqual(["200", "400", "401", "404", "429", "500"]);
-    expect(op()["x-audit-action"]).toBeUndefined();
+    expect(op(path).security).toBeUndefined();
+    expect(Object.keys(op(path).responses ?? {}).sort()).toEqual(["200", "400", "401", "404", "429", "500"]);
+    expect(op(path)["x-audit-action"]).toBeUndefined();
   });
 });
 
@@ -148,6 +153,16 @@ describe("reorder-suggestions contract — query parameters agree with the runti
     );
     expect(parameter("Cursor")).toEqual(
       expect.objectContaining({ name: "cursor", schema: expect.objectContaining({ maxLength: REORDER_CURSOR_MAX_LENGTH }) }),
+    );
+  });
+});
+
+describe("reorder-suggestions contract — the explanation's parameters", () => {
+  it("requires productId in the path and store_id in the query, both UUIDs", () => {
+    const uuid = { type: "string", format: "uuid" };
+    expect(parameter("ProductIdPath")).toEqual(expect.objectContaining({ name: "productId", in: "path", required: true, schema: uuid }));
+    expect(parameter("ExplainedStoreIdQuery")).toEqual(
+      expect.objectContaining({ name: "store_id", in: "query", required: true, schema: uuid }),
     );
   });
 });
