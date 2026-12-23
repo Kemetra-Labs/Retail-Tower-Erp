@@ -53,7 +53,7 @@ export interface PricingSegment {
   readonly pricingRevision: number;
 }
 
-interface PricingPage {
+export interface PricingPage {
   readonly pair: PricingPair;
   readonly entryCount: number;
   readonly segments: readonly PricingSegment[];

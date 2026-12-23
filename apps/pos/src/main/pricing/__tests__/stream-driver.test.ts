@@ -33,6 +33,7 @@ let server: FakePricingServer;
 let driver: PricingStreamDriver;
 let token: string | null;
 let clockStoreFails: boolean;
+let marks: ClockMarks | null;
 let pauses: number;
 let onPause: () => void;
 const logger = { info: vi.fn(), warn: vi.fn() };
@@ -48,7 +49,6 @@ function pair(pairedAt: number): void {
 
 /** A new process on the same database. */
 function start(): void {
-  let marks: ClockMarks | null = null;
   const startedAt = nowMs;
   const clock = new TrustedClock({
     monotonicMs: () => nowMs - startedAt,
@@ -107,6 +107,7 @@ beforeEach(() => {
   nowMs = T0;
   token = 'device-token';
   clockStoreFails = false;
+  marks = null;
   pauses = 0;
   onPause = () => undefined;
   server = new FakePricingServer(() => nowMs);
@@ -172,6 +173,16 @@ describe('a first price list', () => {
 });
 
 describe('a check', () => {
+  it('corrects a wrong future check time once the clock was reset', async () => {
+    await tick();
+    db.run('UPDATE pricing_sync_state SET last_check_ms = ?', [T0 + 365 * 24 * 60 * MINUTE]);
+    marks = null;
+    start();
+    nowMs += MINUTE;
+    expect(await tick()).toBe('current');
+    expect(state()).toMatchObject({ last_check_ms: nowMs });
+  });
+
   it('that finds nothing new sends the applied tag and renews the check time, also after a restart', async () => {
     await tick();
     nowMs += MINUTE;
@@ -316,9 +327,30 @@ describe('a new price list', () => {
     ],
     ['more products than announced', 'page_inconsistent', (b) => ({ ...b, nextPageToken: '0' })],
     [
-      'an empty page that is not the last',
+      'empty pages that go round in a circle',
       'page_inconsistent',
       (b) => ({ ...b, entries: [], nextPageToken: '0' }),
+    ],
+    [
+      'empty pages that never end',
+      'page_inconsistent',
+      (b, n) => ({ ...b, entries: [], nextPageToken: `p${String(n)}` }),
+    ],
+    [
+      'a price that ends before it begins',
+      'invalid_segment',
+      (b, n) =>
+        n === 2
+          ? {
+              ...b,
+              entries: [
+                {
+                  ...priceList(2, { [PRODUCT_B]: '8.0000' })[0],
+                  segments: [wireSegment({ to: '2026-11-01T00:00:00.000Z' })],
+                },
+              ],
+            }
+          : b,
     ],
     [
       'last-page totals that differ from the manifest',
@@ -356,6 +388,65 @@ describe('a new price list', () => {
     expect(await tick()).toBe('failed');
     expect(state()).toMatchObject({ failure_code: 'invalid_segment', applied_revision: 1 });
     expect(live()).toEqual(OLD_LIVE);
+  });
+
+  it('may have an empty page in the middle', async () => {
+    server.tamper = (path, body, request) => {
+      if (path !== 'snapshot') return body;
+      const at = request.query.get('page_token');
+      if (at === null) return { ...body, nextPageToken: 'gap' };
+      return at === 'gap'
+        ? { ...body, entries: [], nextPageToken: '1', contentHash: undefined }
+        : body;
+    };
+    expect(await tick()).toBe('applied');
+    expect(server.count('snapshot')).toBe(2 + 3);
+    expect(live()).toEqual({ [PRODUCT_A]: ['13.0000', 2], [PRODUCT_B]: ['8.0000', 2] });
+  });
+
+  it('is as fresh as the manifest that named it, not as its slow download', async () => {
+    const checkedAt = nowMs;
+    server.tamper = (path, body) => {
+      if (path === 'snapshot') nowMs += MINUTE;
+      return body;
+    };
+    expect(await tick()).toBe('applied');
+    expect(state()).toMatchObject({
+      last_check_ms: checkedAt,
+      applied_at_ms: checkedAt + 2 * MINUTE,
+    });
+  });
+
+  it('named by a replayed manifest keeps the earlier check time', async () => {
+    server.tamper = (path, body) =>
+      path === 'manifest'
+        ? { ...body, serverTime: new Date(nowMs - 60 * MINUTE).toISOString() }
+        : body;
+    expect(await tick()).toBe('applied');
+    expect(state()).toMatchObject({ applied_revision: 2, last_check_ms: T0 });
+  });
+
+  it('of a later time basis replaces the same number, and is asked for by both', async () => {
+    server.publish(1, NEW);
+    server.epoch = 1;
+    expect(await tick()).toBe('applied');
+    expect(state()).toMatchObject({ applied_revision: 1, applied_epoch: 1 });
+    expect(server.requests.at(-1)?.query.get('epoch')).toBe('1');
+    server.epoch = 0;
+    expect(await tick()).toBe('failed');
+    expect(state()).toMatchObject({ applied_epoch: 1, failure_code: 'downgrade' });
+  });
+
+  it('that fails twice is reported once, under a new id, with the latest reason', async () => {
+    const id = (): unknown => rows('SELECT id FROM pricing_ack_queue')[0]?.['id'];
+    server.tamper = (path, body) =>
+      path === 'snapshot' ? new Response(null, { status: 500 }) : body;
+    expect(await tick()).toBe('failed');
+    const first = id();
+    server.tamper = (path, body) => (path === 'snapshot' ? { ...body, entries: null } : body);
+    expect(await tick()).toBe('failed');
+    expect(acks()).toEqual([['failed', 2, 'malformed']]);
+    expect(id()).toBeGreaterThan(first as number);
   });
 
   it('with a lower number is refused', async () => {
@@ -435,7 +526,8 @@ describe('a new price list', () => {
     expect(await tick()).toBe('unavailable');
     expect(live()).toEqual(OLD_LIVE);
     expect(state()).toMatchObject({ applied_revision: 1, last_check_ms: T0 });
-    expect(acks()).toEqual([['received', 2, null]]);
+    expect(acks()).toEqual([]);
+    expect(server.count('snapshot')).toBe(2);
   });
 });
 
@@ -494,6 +586,26 @@ describe('the schedule', () => {
       await settle(1);
       expect(server.count('manifest')).toBe(3 + index);
     }
+  });
+
+  it('keeps the served interval after a restart, when the answer is a 304', async () => {
+    server.freshness = {
+      offlineMode: 'online_only',
+      maxStalenessSeconds: 3_600,
+      warnAfterSeconds: 60,
+      onlineWindowSeconds: 120,
+      pollIntervalSeconds: 60,
+      policySource: 'store',
+      policyRevisionId: 'p1',
+    };
+    await driver.requestTick();
+    driver.stop();
+    start();
+    await driver.requestTick();
+    expect(server.count('manifest')).toBe(2);
+    await settle(60_000);
+    expect(server.count('manifest')).toBe(3);
+    expect(state()).toMatchObject({ offline_mode: 'online_only' });
   });
 
   it('runs at once when asked, and once more when asked during a run', async () => {

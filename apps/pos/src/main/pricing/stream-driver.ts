@@ -21,6 +21,7 @@ import {
   parseManifest,
   parsePage,
   serverMsOf,
+  type PricingPage,
   type PricingPair,
   type PricingTarget,
 } from './wire.js';
@@ -28,6 +29,8 @@ import {
 const RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 300_000] as const;
 /** A list can be replaced while it is downloaded. More often than this in one tick is not normal. */
 const MAX_MANIFEST_READS = 4;
+/** At 500 products a page, far more than any Store has. Ends a download whose pages never end. */
+const MAX_PAGES = 5_000;
 
 type TickResult =
   /** The till holds the current list, or there is none to hold. */
@@ -71,6 +74,17 @@ const isHeld = (applied: AppliedState | null, target: PricingTarget): boolean =>
   applied !== null &&
   comparePairs(applied.pair, target.pair) === 0 &&
   applied.contentHash === target.contentHash;
+
+/** Why a page cannot belong to the target list, or null. `entries` counts it and all pages before. */
+function pageFault(page: PricingPage, target: PricingTarget, entries: number): ApplyFailure | null {
+  if (comparePairs(page.pair, target.pair) !== 0) return 'page_inconsistent';
+  if (entries > target.entryCount) return 'page_inconsistent';
+  if (page.segments.some((s) => s.to !== null && s.to <= s.from)) return 'invalid_segment';
+  const { total } = page;
+  if (total === null) return null;
+  const same = total.contentHash === target.contentHash && total.entryCount === target.entryCount;
+  return same ? null : 'hash_mismatch';
+}
 
 export class PricingStreamDriver {
   private stopped = false;
@@ -148,7 +162,9 @@ export class PricingStreamDriver {
 
   private async check(tick: Tick): Promise<TickResult | 'superseded'> {
     const { store, token } = tick;
-    const applied = store.open();
+    const { applied, pollIntervalSeconds } = store.open();
+    // The stored value also after a restart: a 304 does not repeat it.
+    this.pollMs = pollIntervalSeconds * 1_000;
     const monoAtStartMs = this.deps.monotonicMs();
     const answer = await this.live(this.deps.client.manifest(token, applied?.etag ?? null));
     if (answer.kind === 'unavailable') return this.unavailable('manifest', answer.status);
@@ -196,6 +212,8 @@ export class PricingStreamDriver {
     manifest: { readonly etag: string | null; readonly checkedAtMs: number | null },
   ): Promise<TickResult | 'superseded'> {
     const { store } = tick;
+    // Nothing can be applied without a trusted time, so nothing is downloaded either.
+    if (this.deps.clock.read().lowerMs === null) return this.unavailable('clock', null);
     try {
       const failure = await this.download(tick, target);
       if (failure === 'superseded') return failure;
@@ -222,6 +240,7 @@ export class PricingStreamDriver {
     target: PricingTarget,
   ): Promise<ApplyFailure | 'superseded' | null> {
     await this.live(store.clearStaging());
+    const seen = new Set<string>();
     let pageToken: string | null = null;
     let entries = 0;
     do {
@@ -230,21 +249,16 @@ export class PricingStreamDriver {
       if (answer.kind === 'unavailable') return 'transport';
       const page = parsePage(answer.body);
       if (page === null) return 'malformed';
-      if (comparePairs(page.pair, target.pair) !== 0) return 'page_inconsistent';
       entries += page.entryCount;
-      // Also what ends a download whose pages never end.
-      if (entries > target.entryCount || (page.entryCount === 0 && page.total === null)) {
-        return 'page_inconsistent';
-      }
-      if (
-        page.total !== null &&
-        (page.total.contentHash !== target.contentHash ||
-          page.total.entryCount !== target.entryCount)
-      ) {
-        return 'hash_mismatch';
-      }
+      const fault = pageFault(page, target, entries);
+      if (fault !== null) return fault;
       await this.live(store.stage(page.segments));
       pageToken = page.nextPageToken;
+      // A page may be empty and not the last: its products have no price left in this list.
+      if (pageToken !== null) {
+        if (seen.has(pageToken) || seen.size >= MAX_PAGES) return 'page_inconsistent';
+        seen.add(pageToken);
+      }
     } while (pageToken !== null);
     return this.live(store.verify(target));
   }

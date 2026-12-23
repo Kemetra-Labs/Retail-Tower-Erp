@@ -14,6 +14,8 @@ import { resolveApiBaseUrl } from './env.js';
  *
  * Before it becomes `true` there must also be a support step for a trusted clock that a wrong server
  * time pushed far ahead: until real time catches up, such a till would refuse every check.
+ * And `exponentFor` must know every currency Backend-Core sells in: it reads JOD, OMR, IQD, LYD and TND
+ * as two decimals, so a list with a three-decimal price in one of them is refused.
  */
 const PRICING_STREAM_READY = false;
 

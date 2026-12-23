@@ -12,6 +12,7 @@
 import type { DatabaseHandle } from '../db/client.js';
 import type { ClockState } from '../trusted-clock/trusted-clock.js';
 import {
+  DEFAULT_FRESHNESS,
   ProjectionCheck,
   type PricingFreshness,
   type PricingManifest,
@@ -42,6 +43,13 @@ export interface AppliedState {
   readonly pair: PricingPair;
   readonly contentHash: string;
   readonly etag: string | null;
+}
+
+interface OpenedState {
+  /** The applied pair, or null when there is none. */
+  readonly applied: AppliedState | null;
+  /** From the last manifest of this pairing; the default before the first one. */
+  readonly pollIntervalSeconds: number;
 }
 
 export class PairingChanged extends Error {
@@ -92,6 +100,7 @@ interface StateRow {
   readonly applied_revision: number | null;
   readonly applied_epoch: number;
   readonly content_hash: string;
+  readonly poll_interval_seconds: number | null;
 }
 
 type SegmentRow = Readonly<Record<string, string | number | null>>;
@@ -143,8 +152,8 @@ export class ProjectionStore {
     return ((db.prepare(SELECT_SCOPE) as Statement).get() as PairingScope | undefined) ?? null;
   }
 
-  /** The applied pair, or null when there is none. Drops the state of an earlier pairing. */
-  open(): AppliedState | null {
+  /** What this pairing holds. Drops the state of an earlier pairing. */
+  open(): OpenedState {
     return this.write(() => {
       this.sql(`DELETE FROM pricing_sync_state WHERE NOT (${SCOPE_IS})`).run(
         ...paramsOf(this.scope),
@@ -154,11 +163,17 @@ export class ProjectionStore {
          VALUES (1, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       ).run(...paramsOf(this.scope));
       const row = this.state();
-      if (row.applied_revision === null) return null;
+      const applied =
+        row.applied_revision === null
+          ? null
+          : {
+              pair: { revision: row.applied_revision, epoch: row.applied_epoch },
+              contentHash: row.content_hash,
+              etag: row.etag,
+            };
       return {
-        pair: { revision: row.applied_revision, epoch: row.applied_epoch },
-        contentHash: row.content_hash,
-        etag: row.etag,
+        applied,
+        pollIntervalSeconds: row.poll_interval_seconds ?? DEFAULT_FRESHNESS.pollIntervalSeconds,
       };
     });
   }
@@ -173,11 +188,14 @@ export class ProjectionStore {
     });
   }
 
-  /** A successful check of the applied pair. An older time never replaces a newer one. */
+  /**
+   * A successful check of the applied pair. A plain write: the trusted clock never goes back by itself,
+   * and once it was reset, a wrong time from before must not keep an old list fresh.
+   */
   recordCheck(lowerMs: number): void {
     this.write(() => {
       this.sql(
-        `UPDATE pricing_sync_state SET last_check_ms = MAX(COALESCE(last_check_ms, 0), ?)
+        `UPDATE pricing_sync_state SET last_check_ms = ?
          WHERE id = 1 AND applied_revision IS NOT NULL`,
       ).run(lowerMs);
     });
@@ -327,7 +345,8 @@ export class ProjectionStore {
 
   private state(): StateRow {
     const row = this.sql(
-      `SELECT active_generation, etag, applied_revision, applied_epoch, content_hash
+      `SELECT active_generation, etag, applied_revision, applied_epoch, content_hash,
+         poll_interval_seconds
        FROM pricing_sync_state WHERE id = 1 AND ${SCOPE_IS}`,
     ).get(...paramsOf(this.scope));
     if (row === undefined) throw new PairingChanged();
