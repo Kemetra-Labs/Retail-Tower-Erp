@@ -37,7 +37,8 @@
  *     and state cannot diverge — the 005 catalog write idiom). On-hand MAY go
  *     negative (allow-and-flag, FR-024) — never rejected here. Taking stock
  *     out of `quality_hold` / `recall_hold` is limited to owner and
- *     tenant_admin (RTV-29).
+ *     tenant_admin (RTV-29). A batch product names its batch, and a serial
+ *     product is refused (RTV-35).
  *
  * Outbox: the create path emits audit-in-transaction ONLY (mirroring the
  * shipped 005 catalog write). An async outbox event for inventory movements is
@@ -117,6 +118,7 @@ import {
   recordNotPosted,
   resolvePosition,
 } from './inventory-write.helpers';
+import { assertMovementTracking } from './tracked-product.guard';
 import { InventoryBackfill } from './inventory-backfill';
 import { takesStockOutOfHold } from './position-events/position-event.rules';
 import { assertMaySensitiveMove } from './position-events/sensitive-move.guard';
@@ -430,6 +432,7 @@ export class InventoryService {
     const { reason, stockingUnit } = this.validateManualMovementInput(input);
 
     const tenantProductRef = input.tenantProductRef ?? null;
+    const trackingIdentityId = input.trackingIdentityId ?? null;
     const movementId = newId();
     const auditId = newId();
 
@@ -441,6 +444,9 @@ export class InventoryService {
           storeIds: [input.storeId],
           tenantProductRef,
         });
+        // ---- Batch (RTV-35) ----------------------------------------------
+        await assertMovementTracking(client, { tenantProductRef, trackingIdentityId });
+
         // ---- Cross-unit check (FR-022) -----------------------------------
         // The product's established unit is the unit of its existing movements
         // at this store (no catalog stocking-unit column). Skip for ad-hoc
@@ -483,11 +489,11 @@ export class InventoryService {
              (id, tenant_id, store_id, movement_type, quantity, stocking_unit,
               tenant_product_ref, reason, occurred_at, sale_id, sale_line_id,
               terminal_event_ref, created_by, event_type, event_ref_id,
-              stock_location_id, inventory_status)
+              stock_location_id, inventory_status, tracking_identity_id)
            VALUES
              ($1, $2, $3, $4, $5::numeric(19,4), $6, $7, $8,
               COALESCE($9::timestamptz, now()), $10, $11, $12, $13, 'adjustment', $1,
-              $14, $15)
+              $14, $15, $16)
            RETURNING ${MOVEMENT_COLUMNS}`,
           [
             movementId,
@@ -505,6 +511,7 @@ export class InventoryService {
             input.userId,
             position.stockLocationId,
             position.inventoryStatus,
+            trackingIdentityId,
           ],
           { storeId: input.storeId, tenantProductRef, suppliedUnit: stockingUnit },
         );

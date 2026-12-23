@@ -45,6 +45,7 @@ class FakeInventoryService {
     tenantId: string;
     storeId: string;
     userId: string;
+    trackingIdentityId: string | null | undefined;
   } | null = null;
   // The real service resolves tenant/store/actor server-side; the controller
   // passes `userId` (the acting principal) — NOT a body-supplied `createdBy`.
@@ -52,11 +53,13 @@ class FakeInventoryService {
     tenantId: string;
     storeId: string;
     userId: string;
+    trackingIdentityId?: string | null;
   }): Promise<{ id: string; storeId: string }> {
     this.lastCreateArgs = {
       tenantId: input.tenantId,
       storeId: input.storeId,
       userId: input.userId,
+      trackingIdentityId: input.trackingIdentityId,
     };
     return {
       id: '0a000000-0000-7000-8000-00000000d0d1',
@@ -187,6 +190,30 @@ describe('createStockMovement — object-safety / mass-assignment (FR-052, §XII
     expect(fake.lastCreateArgs?.tenantId).toBe(TENANT_A); // from context, never body
     expect(fake.lastCreateArgs?.storeId).toBe(STORE_A_X); // from path, never body
     expect(fake.lastCreateArgs?.userId).toBe(USER_A); // actor from context, never body
+  });
+});
+
+describe('createStockMovement — the batch being moved (RTV-35)', () => {
+  const BATCH = '35353535-0000-4000-8000-000000000021';
+  const post = (body: Record<string, unknown>) => {
+    contextGuard.context = tenantLevelCtx();
+    return http()
+      .post(`/api/inventory/v1/stores/${STORE_A_X}/movements`)
+      .send({ movementType: 'inbound', quantity: '1.0000', stockingUnit: 'ea', ...body });
+  };
+
+  it.each([
+    ['passes the batch to the service', { trackingIdentityId: BATCH }, BATCH],
+    ['passes null when the body names none', {}, null],
+  ])('%s', async (_name, body, expected) => {
+    const res = await post(body);
+    expect(res.status).toBe(201);
+    expect(fake.lastCreateArgs?.trackingIdentityId).toBe(expected);
+  });
+
+  it('a batch that is not a UUID is a 400', async () => {
+    const res = await post({ trackingIdentityId: 'LOT-1' });
+    expect(res.status).toBe(400);
   });
 });
 

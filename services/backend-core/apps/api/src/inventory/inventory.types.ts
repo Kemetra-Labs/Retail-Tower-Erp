@@ -43,6 +43,8 @@ export interface CreateStockMovementInput {
   readonly stockLocationId?: string | null | undefined;
   /** RT-432: defaults to `sellable` (RT-290 G4-6). */
   readonly inventoryStatus?: InventoryStatus | null | undefined;
+  /** RTV-35: the batch being moved; required for a batch product, refused otherwise. */
+  readonly trackingIdentityId?: string | null | undefined;
 }
 
 /**
