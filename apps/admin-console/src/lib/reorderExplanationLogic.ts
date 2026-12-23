@@ -69,6 +69,10 @@ const KIND_KEYS: Readonly<Record<Kind, MessageKey>> = {
 export const reasonKey = (reason: string | null): MessageKey =>
   REASON_KEYS[reason as Reason] ?? "reorder.why.reason.other";
 
+/** Whether the list still works out a cover from the figure: not without a record, nor below zero. */
+export const listHasCover = (reason: string | null): boolean =>
+  reason !== "no_stock_record" && reason !== "negative_stock";
+
 /** The words of the causes this Console knows, in the server's order. */
 export const causeKeys = (causes: readonly string[]): MessageKey[] =>
   causes.flatMap((c) => CAUSE_KEYS[c as Cause] ?? []);

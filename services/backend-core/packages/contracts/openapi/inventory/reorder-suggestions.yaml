@@ -152,13 +152,15 @@ info:
     another count was recorded in between; dates carry no time, so goods that
     came later on the day of the count are included);
     `erpnext_change_not_imported` (a change made in ERPNext since the count
-    was received for the product but could not be imported);
+    was received for the product but moved no stock here: it could not be
+    imported, or it falls inside the store's ERPNext stock anchor);
     `sales_missing_from_stock` (a sale, void or return line since the count
     has no stock movement, for example one in another unit). A cover is given
     only for a trusted figure and when no sale or return line of the window is
     in another unit (`pace.unitMismatchLines` 0: those lines are not in the
     pace); otherwise `cover.state` is `not_judged`. Not seen by these checks:
-    an ERPNext change whose Item maps to no product, a refused sale that names
+    an ERPNext change whose Item maps to no product, a sale line recorded
+    without its product, a refused sale that names
     the product only by its barcode, and a movement being written at the very
     moment an immediate count was recorded.
 
@@ -169,7 +171,7 @@ info:
     window and `pace.earlier` the 21 before them, both null while the store
     has fewer than 28 covered days. `selling_faster`: the recent daily pace is
     at least 1.5 times the earlier one, with at least 5 sale lines on each
-    side, and no lost-demand record in the earlier days (an empty shelf then
+    side, no line of the window in another unit, and no lost-demand record in the earlier days (an empty shelf then
     would make normal sales look fast). `left_without_a_sale`: transfers out,
     supplier returns and removals by hand are at least a fifth of all that
     went out; only when sale inventory effects were on for the whole window.

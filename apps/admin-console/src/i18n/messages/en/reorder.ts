@@ -67,7 +67,7 @@ export const reorder: MessagesOf<typeof ar> = {
 
   "reorder.why.trusted": "The recorded stock can be trusted",
   "reorder.why.trustedBody":
-    "It was counted, and every sale that reached the server since then is in it. It does not show theft or damage nobody recorded.",
+    "It was counted, and every sale of it that reached the server since then is in the figure. A sale recorded without its product, or theft or damage nobody recorded, does not show.",
   "reorder.why.notTrusted": "The recorded stock can't be trusted yet",
   "reorder.why.listNote":
     "The list still shows days of cover and a quantity worked out from this figure. Don't rely on them for this product.",
@@ -81,11 +81,11 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.why.reason.refusedSale":
     "A sale was refused and still waits for review. It may include this product, and it is not in the figure.",
   "reorder.why.reason.writtenOffSale":
-    "A refused sale made since the last count was written off. It may include this product, and it is not in the figure.",
+    "A refused sale was written off. It was made since the last count, or its time is not known. It may include this product, and it is not in the figure.",
   "reorder.why.reason.countedWithHeld":
     "When it was last counted, the store also had damaged or held stock of this product. That count mixes the two, so the figure may be wrong.",
   "reorder.why.reason.erpnextNotImported":
-    "A stock change made in ERPNext since the last count could not be brought in, so it is not in the figure.",
+    "Stock was changed in ERPNext since the last count, and that change is not in the figure.",
   "reorder.why.reason.movedWhileCounting":
     "The product was sold or moved while it was being counted, so the count may be off.",
   "reorder.why.reason.salesOff":
@@ -115,7 +115,7 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.why.cause.left":
     "At least a fifth of what left the store was not sold: it was moved to another store, returned to the supplier or taken off by hand.",
   "reorder.why.cause.noDelivery":
-    "It sold, but nothing was received in the last 28 days and nothing is on the way from another store.",
+    "It sold, but no receipt is recorded in the last 28 days and nothing is on the way from another store.",
   "reorder.why.pace": "Sold per day: {recent} in the last 7 days, {earlier} in the 3 weeks before.",
 
   "reorder.why.moved": "What else moved since {since}",

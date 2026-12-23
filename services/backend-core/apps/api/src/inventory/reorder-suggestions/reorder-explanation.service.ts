@@ -277,7 +277,10 @@ export class ConsoleReorderExplanationService {
         perDay: p.earlier_per_day,
       },
       comparable:
-        recent.soldLines >= FASTER_MIN_LINES && earlier.soldLines >= FASTER_MIN_LINES && turnedAway.length === 0,
+        row.mismatch_lines === 0 &&
+        recent.soldLines >= FASTER_MIN_LINES &&
+        earlier.soldLines >= FASTER_MIN_LINES &&
+        turnedAway.length === 0,
     };
   }
 
@@ -356,7 +359,7 @@ interface PaceRow {
 interface Pace {
   readonly recent: PacePart;
   readonly earlier: PacePart;
-  /** Enough sale lines on both sides, and nobody turned away earlier (an empty shelf would make normal sales look fast). */
+  /** Enough sale lines on both sides, none in another unit, and nobody turned away earlier (an empty shelf would make normal sales look fast). */
   readonly comparable: boolean;
 }
 

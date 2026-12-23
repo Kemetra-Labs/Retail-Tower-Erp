@@ -173,10 +173,9 @@ const LATE_MOVEMENT_SQL = `
        AND c.created_at > $5::timestamptz AND c.id IS DISTINCT FROM $6::uuid
   ) AS found`;
 
-/** The purchase documents and the ERPNext changes whose movement of the product was entered after the count. */
+/** The purchase documents and the ERPNext import rows whose movement of the product was entered after the count. */
 const LATER_DATED_SQL = `
-  SELECT DISTINCT (m.origin = 'erp_external') AS erp,
-         CASE WHEN m.origin = 'erp_external' THEN m.id ELSE m.event_ref_id END::text AS id
+  SELECT DISTINCT (m.origin = 'erp_external') AS erp, m.event_ref_id::text AS id
     FROM stock_movements m
    WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
      AND (m.origin = 'erp_external' OR m.event_type IN ('purchase_receipt', 'purchase_return'))

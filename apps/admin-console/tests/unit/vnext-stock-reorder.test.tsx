@@ -471,7 +471,7 @@ describe("Why is it running out? (RTV-54)", () => {
     expect(screen.getByTestId("where").textContent).toBe(`/next/stock/reorder?panel=${PANEL}`);
     expect(panel.getByText("Days of cover").nextElementSibling?.textContent).toContain("5");
     expect(panel.getByText(/selling faster in the last 7 days/)).toBeTruthy();
-    expect(panel.getByText(/nothing was received in the last 28 days/)).toBeTruthy();
+    expect(panel.getByText(/no receipt is recorded in the last 28 days/)).toBeTruthy();
     expect(panel.getByText("Sent to another store").closest("li")?.textContent).toContain("-6");
     expect(panel.getByText(/Last received/).textContent).toContain("60");
     fireEvent.click(panel.getByRole("button", { name: "Close" }));
@@ -558,6 +558,8 @@ describe("Why is it running out? (RTV-54)", () => {
     mount(`/next/stock/reorder?panel=${PANEL}`);
     expect(await screen.findAllByText("Unknown")).toHaveLength(2);
     const panel = within(await screen.findByRole("dialog"));
+    // The list gives no cover either, so it is not warned about.
+    expect(panel.queryByText(/Don't rely on them for this product/)).toBeNull();
     expect(panel.getByText("Never counted")).toBeTruthy();
     expect(panel.getByText("The records show no clear reason.")).toBeTruthy();
     expect(panel.getByText("Nothing except sales, returns and voids.")).toBeTruthy();

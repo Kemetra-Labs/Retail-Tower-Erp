@@ -1,6 +1,6 @@
 import { type Locale, type MessageKey, useT } from "@/i18n";
 import type { ReorderExplanation } from "@/lib/reorder-suggestions-queries";
-import { type WhyTarget, causeKeys, kindKey, reasonKey } from "@/lib/reorderExplanationLogic";
+import { type WhyTarget, causeKeys, kindKey, listHasCover, reasonKey } from "@/lib/reorderExplanationLogic";
 import type { InventoryScope } from "@/stock-core/inventoryRead";
 import { useReorderExplanation } from "@/stock-core/useReorderSuggestions";
 import { Sheet } from "../panel/Sheet";
@@ -37,7 +37,7 @@ function Trust({ why }: Readonly<{ why: ReorderExplanation }>): React.JSX.Elemen
     <div data-testid="why-trust">
       <Note kind="warn" title={t("reorder.why.notTrusted")}>
         <p>{t(reasonKey(why.stock.reason))}</p>
-        <p>{t("reorder.why.listNote")}</p>
+        {listHasCover(why.stock.reason) ? <p>{t("reorder.why.listNote")}</p> : null}
       </Note>
     </div>
   );

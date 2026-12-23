@@ -19,6 +19,7 @@ import Ajv, { type ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
 import request from "supertest";
 
+import { ingestRows } from "../../../src/erp-sync/erpnext-stock-import/stock-import.ingest";
 import type { ConsoleReorderExplanation } from "../../../src/inventory/reorder-suggestions/reorder-explanation.service";
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
 import { InventoryErpStockChangesModule } from "../../../src/erp-sync/erpnext-stock-import/inventory-erp-stock-changes.module";
@@ -277,8 +278,19 @@ async function refusedSale(body: string, state: "open" | "written-off", soldAt: 
 const ERP_RUN = randomUUID();
 let erpPages = 0;
 
-/** A stock ledger row of ERPNext keyed there at `at` and dated `postedAt`: imported as a movement, or left a finding. */
-async function erpRow(productId: string, o: { at: number; postedAt: number; imported?: string }): Promise<void> {
+interface ErpRowSpec {
+  /** Keyed into ERPNext then. */
+  readonly at: number;
+  readonly postedAt?: number;
+  readonly voucherType?: string;
+  readonly unit?: string;
+  readonly noDetail?: boolean;
+  /** The store's anchor was read then (default: long before). */
+  readonly anchorAt?: number;
+}
+
+/** A stock ledger row of ERPNext, through the real import: +10 of the product's mapped item. */
+async function erpRow(productId: string, o: ErpRowSpec): Promise<void> {
   if (erpPages === 0) {
     await db(
       `INSERT INTO erp_stock_import_runs (id, tenant_id, store_id, warehouse_map_id, erpnext_warehouse_ref, status,
@@ -288,6 +300,12 @@ async function erpRow(productId: string, o: { at: number; postedAt: number; impo
       [ERP_RUN, TENANT_A, STORE_A_X],
     );
   }
+  await db(
+    `INSERT INTO erpnext_item_map (tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
+     SELECT $1, $2::uuid, 'IT-' || $2::uuid::text, 'confirmed', 'manual', $3, now()
+      WHERE NOT EXISTS (SELECT 1 FROM erpnext_item_map WHERE tenant_product_id = $2::uuid)`,
+    [TENANT_A, productId, ACTOR],
+  );
   const page = randomUUID();
   await db(`INSERT INTO erp_stock_import_pages (id, tenant_id, run_id, page_seq, max_rows) VALUES ($1, $2, $3, $4, 100)`, [
     page,
@@ -295,24 +313,55 @@ async function erpRow(productId: string, o: { at: number; postedAt: number; impo
     ERP_RUN,
     erpPages++,
   ]);
-  const effect = o.imported === undefined ? null : randomUUID();
-  if (effect !== null) {
-    await db(
-      `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at,
-                                    received_at, created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status)
-       VALUES ($1, $2, $3, 'inbound', $4::numeric, 'ea', $5, $6, $6, $7, 'erp_external', 'erp_procurement_receipt', $1,
-               (SELECT id FROM stock_locations WHERE store_id = $3::uuid AND kind = 'primary'), 'sellable')`,
-      [effect, TENANT_A, STORE_A_X, o.imported, productId, ago(o.at), ACTOR],
+  const location = (await db(`SELECT id FROM stock_locations WHERE store_id = $1 AND kind = 'primary'`, [STORE_A_X])) as {
+    rows: { id: string }[];
+  };
+  const client = await env!.admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`SELECT set_config('app.current_tenant', $1, true)`, [TENANT_A]);
+    await ingestRows(
+      client,
+      {
+        tenantId: TENANT_A,
+        storeId: STORE_A_X,
+        pageId: page,
+        erpnextWarehouseRef: "RTV54",
+        anchorReadAt: ago(o.anchorAt ?? 5000),
+        settleSeconds: 300,
+        primaryLocationId: location.rows[0]!.id,
+        actorId: ACTOR,
+      },
+      [
+        {
+          ledgerEntryRef: page,
+          entryIndex: 0,
+          voucherType: o.voucherType ?? "Purchase Receipt",
+          voucherNo: page,
+          voucherDetailNo: o.noDetail === true ? null : "d",
+          purpose: null,
+          isReturn: false,
+          returnAgainst: null,
+          postingDate: ago(o.postedAt ?? o.at).slice(0, 10),
+          postingTime: "10:00:00",
+          creation: ago(o.at),
+          isCancelled: false,
+          actualQty: "10",
+          stockUom: o.unit ?? "ea",
+          erpnextItemRef: { doctype: "Item", name: `IT-${productId}` },
+          erpnextBatchRef: null,
+          hasRetailProvenance: false,
+          correctionRef: null,
+        },
+      ],
     );
+    await client.query("COMMIT");
+  } catch (err: unknown) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
   }
-  await db(
-    `INSERT INTO erp_stock_import_rows (id, tenant_id, store_id, page_id, erpnext_warehouse_ref, ledger_entry_ref, entry_index,
-                                        voucher_type, voucher_no, erpnext_item_ref, creation, is_cancelled, actual_qty, stock_uom,
-                                        outcome, tenant_product_ref, effect_id, posting_date, posting_time)
-     VALUES ($1, $2, $3, $4, 'RTV54', $1::uuid::text, 0, 'Purchase Receipt', 'PR', 'ITEM', $5, false, 10, 'Box', $6, $7, $8,
-             ($9::timestamptz AT TIME ZONE 'UTC')::date, '10:00')`,
-    [randomUUID(), TENANT_A, STORE_A_X, page, ago(o.at), effect === null ? "finding" : "imported", productId, effect, ago(o.postedAt)],
-  );
 }
 
 async function lostDemand(productId: string, daysAgo: number): Promise<void> {
@@ -544,17 +593,32 @@ describe("RTV-54 stock trust — sales lower stock", () => {
     expect(await reasonOf(cleared)).toBeNull();
   });
 
-  live("a change made in ERPNext that could not be imported, and one dated before the count", async () => {
-    const p = await counted();
-    await erpRow(p, { at: 120, postedAt: 120 });
-    expect(await reasonOf(p)).toBeNull();
-    await erpRow(p, { at: 50, postedAt: 50 });
-    expect(await reasonOf(p)).toBe("erpnext_change_not_imported");
+  live("a change made in ERPNext since the count that moved no stock here, whatever the import made of it", async () => {
+    const changes: ErpRowSpec[] = [
+      { at: 50, unit: "Box" },
+      { at: 50, voucherType: "Stock Entry" },
+      { at: 50, noDetail: true },
+      // Inside the store's anchor, and within its settle margin.
+      { at: 50, anchorAt: 40 },
+      { at: 50, anchorAt: 49.99 },
+    ];
+    for (const change of changes) {
+      const p = await counted();
+      await erpRow(p, { ...change, at: 120, ...(change.anchorAt === undefined ? {} : { anchorAt: 110 }) });
+      expect(await reasonOf(p)).toBeNull();
+      await erpRow(p, change);
+      expect(await reasonOf(p)).toBe("erpnext_change_not_imported");
+    }
+  });
+
+  live("an imported ERPNext change is in the figure, unless it is dated on or before the count's day or has no date", async () => {
     const fine = await counted();
-    await erpRow(fine, { at: 40, postedAt: 40, imported: "10" });
-    expect(await reasonOf(fine)).toBeNull();
+    await erpRow(fine, { at: 40 });
+    expect((await explain(fine)).stock).toEqual(expect.objectContaining({ reason: null, sellableOnHand: "55.0000" }));
+    await db(`UPDATE erp_stock_import_rows SET posting_date = NULL, posting_time = NULL WHERE tenant_product_ref = $1`, [fine]);
+    expect(await reasonOf(fine)).toBe("recorded_after_the_count");
     const backDated = await counted();
-    await erpRow(backDated, { at: 40, postedAt: 130, imported: "10" });
+    await erpRow(backDated, { at: 40, postedAt: 130 });
     expect(await reasonOf(backDated)).toBe("recorded_after_the_count");
   });
 
@@ -724,6 +788,13 @@ describe("RTV-54 what the records show", () => {
     await sellOn(below, [10, 12, 14, 16, 18], "6");
     await sellOn(below, [2, 3, 4, 5, 6], "2.9");
     expect((await explain(below)).causes).not.toContain("selling_faster");
+
+    const units = await product();
+    await sellOn(units, [10, 12, 14, 16, 18], "6");
+    await sellOn(units, [2, 3, 4, 5, 6], "9");
+    expect((await explain(units)).causes).toContain("selling_faster");
+    await sell(units, "1", days(15), { effect: false, unit: "box" });
+    expect((await explain(units)).causes).not.toContain("selling_faster");
 
     const fewLines = await product();
     await sellOn(fewLines, [10, 12, 14, 16], "1");
