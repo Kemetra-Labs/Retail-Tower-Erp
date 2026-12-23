@@ -154,6 +154,14 @@ REPORT-ONLY. Emitted by `PreAuthRateLimitReporter` (called by `FailClosedAuthGua
 | `preauth_rate_limit_total` | counter | `cause` ∈ {`missing` (no credential), `bad_token` (a session cookie or bearer that did not authenticate)}; `outcome` ∈ {`allowed` (under 50% of the per-IP ceiling), `near_limit` (50% or more), `would_limit` (over the ceiling; still answered 401 as before), `fail_open` (limiter error, timeout or open breaker: not counted)}. One increment per failed-auth request. No IP, user or tenant label | RT-630 |
 | `preauth_rate_limit_utilisation` | histogram | `cause` as above. Value = count / limit of the client IP's window at each counted request (above 1 = over the ceiling); buckets 0.1, 0.25, 0.5, 0.75, 0.9, 1, 2, 5, 10 | RT-630 |
 
+### Support access signal (RTV-58)
+
+REPORT-ONLY. Emitted by `SupportSessionGate.admit` after a platform staff request is admitted and recorded, only when `SUPPORT_ACCESS_MODE` is `report` (default `off`: no emission). It reads no table and never refuses a request.
+
+| Signal | Type | Labels (low-cardinality only) | Source |
+|---|---|---|---|
+| `support_access_request_total` | counter | `class` ∈ {`platform`, `view`, `repair:tills`, `repair:sync`, `repair:connection`, `never`} (`support-access.registry.ts`; an unlisted route counts as `never`); `route` (route template). One increment per admitted staff request on a covered route, counted at admission: a later store, role or validation check can still refuse the request. No user, tenant or store label | RTV-58 |
+
 ### Failed sign-in signal (RT-626)
 
 ALERT ONLY, never enforced (RT-574 issue 5d: an enforced global cap would itself be a lockout DoS). Emitted by `AuthController.signIn`. Both series are exported at 0 from boot, so the Datadog monitor `p2-api-signin-fail` (`deploy/datadog/monitors.json`, `dp2.auth_signin_failure.count`) reads missing data as a broken scrape (its query has no `default_zero`, which would turn missing data into 0). Unlike `auth_failure_total`, it never counts auth-guard token failures.

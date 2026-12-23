@@ -29,6 +29,7 @@
 import { ForbiddenException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
+import { reportSupportAccess } from "./support-access.mode";
 import { withSupportSessionCtx } from "./support-session.lifecycle";
 import {
   findLiveSupportSession,
@@ -57,6 +58,8 @@ export interface GateRequest {
   readonly method: string;
   /** Route template, never the concrete path. */
   readonly route: string;
+  /** `Controller.handler`, the support access registry key. Called only in `report` mode. */
+  readonly handler: () => string;
   readonly requestId: string | null;
 }
 
@@ -94,6 +97,7 @@ export class SupportSessionGate {
       return { live, reason };
     });
     if (verdict.reason !== undefined) throw supportSessionRefusal(verdict.reason);
+    reportSupportAccess(request);
     return verdict.live;
   }
 
