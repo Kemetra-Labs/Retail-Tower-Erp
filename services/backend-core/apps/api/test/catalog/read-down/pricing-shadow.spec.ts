@@ -175,6 +175,22 @@ async function recordImport(): Promise<void> {
   );
 }
 
+/**
+ * RT-1625: the delta horizon is server-wide and spec files share this Postgres, so a committed
+ * change can wait behind another spec's open transaction (`delta.spec.ts`, `deltasUntil`). Re-read
+ * from the same cursor until the product is served; a read without rows records nothing.
+ */
+async function readDeltasUntilServed(since: string, productId: string, timeoutMs = 15_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since });
+    expect(res.status).toBe(200);
+    const { ops } = res.body as { ops: Array<{ product_id: string }> };
+    if (ops.some((op) => op.product_id === productId) || Date.now() > deadline) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 describe("RTV-19 read-down pricing shadow", () => {
   it("a tenant that was never imported records nothing", async () => {
     if (skip()) return;
@@ -199,8 +215,7 @@ describe("RTV-19 read-down pricing shadow", () => {
     const { cursor } = await snapshot();
     await h.harness!.env.admin.query(`UPDATE tenant_products SET default_price = '4.50' WHERE id = $1`, [P_LAG]);
     mismatch.mockClear();
-    const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since: cursor });
-    expect(res.status).toBe(200);
+    await readDeltasUntilServed(cursor, P_LAG);
     expect(recorded()).toEqual({ import_lag: 1 });
   });
 
