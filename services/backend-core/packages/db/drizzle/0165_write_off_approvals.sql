@@ -25,8 +25,10 @@
 -- DATA-LIFECYCLE CLASSIFICATION (XIV): BUSINESS-CLASS. UUIDs, quantities, prices, enumerated codes, bounded reasons and
 -- timestamps. No PII and no payment data.
 --
--- Lock impact: one transaction. The new tables are empty. The two ALTERs are catalog-only and take ACCESS EXCLUSIVE
--- briefly; lock_timeout 2s keeps a queued ALTER from stalling the writes behind it.
+-- Lock impact: one transaction. The new tables are empty. The two ALTERs are catalog-only and take ACCESS EXCLUSIVE.
+-- The foreign keys take SHARE ROW EXCLUSIVE on tenants, stores, stock_locations, tenant_products, tracking_identities,
+-- stock_movements and stock_counts. All are held to the end of this short transaction, so sale writes wait for that
+-- long: run it at low traffic. lock_timeout 2s bounds each wait for a lock; on a timeout nothing changed, run it again.
 --
 -- Reversal: 0165_write_off_approvals.down.sql REFUSES while a request, a record or a chosen limit exists.
 
@@ -241,8 +243,7 @@ CREATE TABLE write_off_records (
       AND reason IS NOT NULL)
     OR (source = 'count' AND request_id IS NULL AND request_line_no IS NULL AND stock_count_id IS NOT NULL
       AND reason IS NULL)),
-  CONSTRAINT write_off_records_reason CHECK (
-    reason IS NULL OR (reason ~ '[^[:space:]]' AND lower(btrim(reason)) <> 'count variance')),
+  CONSTRAINT write_off_records_reason CHECK (reason IS NULL OR reason ~ '[^[:space:]]'),
   CONSTRAINT write_off_records_two_people CHECK (
     approved_by IS NULL OR (source = 'request' AND approved_by <> recorded_by)),
   CONSTRAINT write_off_records_limit CHECK (

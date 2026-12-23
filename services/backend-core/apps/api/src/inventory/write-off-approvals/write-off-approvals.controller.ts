@@ -13,7 +13,7 @@
  * Auth: a HUMAN browser session only (`SessionOnlyAdminGuard`; every bearer is a 401), because an approval is one
  * person's own decision. `RolesGuard` admits owner, tenant_admin and store_manager (and a platform admin, who may record
  * and read). Who may approve and who may change the limit is decided by the services, from the person's own membership.
- * The store of the path is authorized object-level: a store outside the caller's scope is a non-disclosing 404. Bodies
+ * The service authorizes the store of the path: one outside the caller's scope is a non-disclosing 404. Bodies
  * are strict Zod DTOs: tenant, store and actor never come from them. The services write the audit rows.
  */
 import {
@@ -36,9 +36,8 @@ import { z } from 'zod';
 import { Roles, RolesGuard, SessionOnlyAdminGuard } from '../../auth';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { ConsoleRateLimit } from '../../console-rate-limit';
-import { resolveStoreScope, TenantContextGuard, type ResolvedContext, type TenantContextRequest } from '../../context';
 import { Idempotent } from '../../idempotency';
-import { authorizeInventoryStore } from '../inventory.controller';
+import { TenantContextGuard, type TenantContextRequest } from '../../context';
 import { WriteOffLimitSettingService, type WriteOffLimitSettingBody } from './write-off-limit-setting.service';
 import type { WriteOffRequestBody } from './write-off-request.projection';
 import { REQUEST_STATES } from './write-off-request.store';
@@ -121,7 +120,7 @@ export class WriteOffApprovalsController {
     @StoreId() storeId: string,
     @Body(new ZodValidationPipe(CreateSchema)) body: z.infer<typeof CreateSchema>,
   ): Promise<WriteOffRequestBody> {
-    return await this.requests.create(atStore(request, storeId), {
+    return await this.requests.create(callerOf(request), {
       storeId,
       note: body.note ?? null,
       replacesRequestId: body.replacesRequestId ?? null,
@@ -145,8 +144,7 @@ export class WriteOffApprovalsController {
     @Query('cursor', new ZodValidationPipe(CursorSchema)) cursor: string | undefined,
     @Query('limit', new ZodValidationPipe(LimitSchema)) limit: number,
   ): Promise<WriteOffRequestListBody> {
-    const caller = storeId === undefined ? callerOf(request) : atStore(request, storeId);
-    return await this.requests.list(caller, {
+    return await this.requests.list(callerOf(request), {
       storeId: storeId ?? null,
       state,
       canApprove: canApprove === 'true',
@@ -162,7 +160,7 @@ export class WriteOffApprovalsController {
     @StoreId() storeId: string,
     @RequestId() requestId: string,
   ): Promise<WriteOffRequestBody> {
-    return await this.requests.get(atStore(request, storeId), storeId, requestId);
+    return await this.requests.get(callerOf(request), storeId, requestId);
   }
 
   @Post(`${BASE}/:requestId/approve`)
@@ -175,7 +173,7 @@ export class WriteOffApprovalsController {
     @RequestId() requestId: string,
     @Body(new ZodValidationPipe(ApproveSchema)) body: z.infer<typeof ApproveSchema>,
   ): Promise<WriteOffRequestBody> {
-    return await this.requests.approve(atStore(request, storeId), storeId, requestId, body.confirmedOverlapIds);
+    return await this.requests.approve(callerOf(request), storeId, requestId, body.confirmedOverlapIds);
   }
 
   @Post(`${BASE}/:requestId/reject`)
@@ -188,7 +186,7 @@ export class WriteOffApprovalsController {
     @RequestId() requestId: string,
     @Body(new ZodValidationPipe(RejectSchema)) body: z.infer<typeof RejectSchema>,
   ): Promise<WriteOffRequestBody> {
-    return await this.requests.reject(atStore(request, storeId), storeId, requestId, body.reason);
+    return await this.requests.reject(callerOf(request), storeId, requestId, body.reason);
   }
 
   @Post(`${BASE}/:requestId/cancel`)
@@ -201,7 +199,7 @@ export class WriteOffApprovalsController {
     @RequestId() requestId: string,
     @Body(new ZodValidationPipe(CancelSchema)) body: z.infer<typeof CancelSchema>,
   ): Promise<WriteOffRequestBody> {
-    return await this.requests.cancel(atStore(request, storeId), storeId, requestId, body.reason ?? null);
+    return await this.requests.cancel(callerOf(request), storeId, requestId, body.reason ?? null);
   }
 
   @Get(LIMIT)
@@ -221,20 +219,8 @@ export class WriteOffApprovalsController {
   }
 }
 
-function contextOf(request: TenantContextRequest): ResolvedContext & { readonly tenantId: string; readonly userId: string } {
-  const ctx = request.context;
-  if (!ctx?.tenantId || !ctx.userId) throw new UnauthorizedException('Unauthorized');
-  return { ...ctx, tenantId: ctx.tenantId, userId: ctx.userId };
-}
-
 function callerOf(request: TenantContextRequest): RequestCaller {
-  const ctx = contextOf(request);
-  const scope = resolveStoreScope(ctx);
-  return { tenantId: ctx.tenantId, userId: ctx.userId, storeIds: scope.kind === 'tenant' ? null : scope.storeIds };
-}
-
-/** The caller, once the store of the path is known to be in their scope. */
-function atStore(request: TenantContextRequest, storeId: string): RequestCaller {
-  authorizeInventoryStore(contextOf(request), storeId);
-  return callerOf(request);
+  const context = request.context;
+  if (!context?.tenantId || !context.userId) throw new UnauthorizedException('Unauthorized');
+  return { tenantId: context.tenantId, userId: context.userId, context };
 }

@@ -78,6 +78,7 @@ export class WriteOffLimitSettingService {
   set(caller: { readonly tenantId: string; readonly userId: string }, choice: WriteOffLimitChoice): Promise<WriteOffLimitSettingBody> {
     const { tenantId, userId } = caller;
     return runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, async (client) => {
+      await lockTenantSetting(client, tenantId, 'exclusive');
       const role = await this.memberships.findRoleCodeForUserInTenant(userId, tenantId, client);
       if (role !== 'owner') {
         throw new ForbiddenException({
@@ -85,7 +86,6 @@ export class WriteOffLimitSettingService {
           message: 'Only the owner of the business can change the write-off limit.',
         });
       }
-      await lockTenantSetting(client, tenantId, 'exclusive');
       const before = toBody(await readRow(client, tenantId));
       const wanted = limitBody(
         writeOffLimitOf({ mode: choice.mode, amount: choice.mode === 'limit' ? choice.limitAmount : null }),

@@ -1190,8 +1190,10 @@ A script without the marker, such as the owner-gated
   refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no
   privilege on them (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0165 creates four new,
   empty tables, adds the limit columns to `tenant_inventory_settings` and
-  `writer_xid` to `stock_counts`, with no backfill, and needs no maintenance
-  window. Its down migration refuses while a request, a record or a chosen limit
+  `writer_xid` to `stock_counts`, with no backfill. Its foreign keys lock
+  `stock_movements`, `stores` and `tenant_products` against writes until it
+  commits, so run it at low traffic; `lock_timeout` is 2s, and after a timeout
+  nothing has changed and it can be run again. Its down migration refuses while a request, a record or a chosen limit
   is stored. **Once the runtime that reads it is deployed, every tenant starts
   with a limit of zero: every manual write-off needs a second person.**
 

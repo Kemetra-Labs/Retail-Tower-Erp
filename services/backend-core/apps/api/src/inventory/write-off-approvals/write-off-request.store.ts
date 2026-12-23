@@ -115,6 +115,8 @@ const BLOCK_SQL = `CASE
        AND m.stock_location_id = l.stock_location_id AND m.inventory_status = l.inventory_status
        AND m.tracking_identity_id IS NOT DISTINCT FROM l.tracking_identity_id
        AND m.event_type = 'adjustment' AND m.quantity < 0
+       -- Bounds the scan: "after" is decided by the snapshot below, and no writer runs for an hour.
+       AND m.received_at >= r.created_at - interval '1 hour'
        AND NOT pg_visible_in_snapshot(m.writer_xid, r.request_snapshot)
        AND NOT EXISTS (SELECT 1 FROM write_off_records w WHERE w.movement_id = m.id)) THEN 'moved'
   END`;

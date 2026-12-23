@@ -136,12 +136,11 @@ describe('createStockMovement — stock on hold leaves only for owner / tenant_a
       expect(m).toMatchObject({ movementType, inventoryStatus, quantity: '-1.0000', createdBy: userId });
     });
 
-    it('is recorded for a platform admin without a membership', async () => {
+    it('waits for a second person when a platform admin without a membership records it (RTV-28)', async () => {
       if (dockerSkipped) return;
-      const m = await service.createStockMovement(
-        movement({ userId: OUTSIDER, isPlatformAdmin: true, movementType, inventoryStatus }),
-      );
-      expect(m).toMatchObject({ movementType, inventoryStatus });
+      await expect(
+        service.createStockMovement(movement({ userId: OUTSIDER, isPlatformAdmin: true, movementType, inventoryStatus })),
+      ).rejects.toMatchObject({ response: { code: 'adjustment_approval_required', details: { cause: 'held_stock' } } });
     });
   });
 

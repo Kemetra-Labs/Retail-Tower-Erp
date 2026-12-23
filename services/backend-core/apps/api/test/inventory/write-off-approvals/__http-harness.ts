@@ -12,6 +12,7 @@ import { APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import { IdempotencyKeyStore } from '@data-pulse-2/shared';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
+import type { Pool, PoolClient } from 'pg';
 import request from 'supertest';
 
 import { TransferErpPortModule } from '../../../src/erp-sync/erpnext-posting/transfer-erp-port.module';
@@ -272,6 +273,18 @@ export function tools({ env, app }: Harness) {
 }
 
 export type Tools = ReturnType<typeof tools>;
+
+/** Until another connection waits for a lock that `tx` holds. */
+export async function waitForLock(db: Pool, tx: PoolClient): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    const r = await db.query(`SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, [
+      (tx as unknown as { processID: number }).processID,
+    ]);
+    if (r.rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('nothing waited for the lock');
+}
 
 /** Change rows that are append-only in production, to stand for time that has passed. */
 async function withoutGuards(env: PgTestEnv, sql: string, values: unknown[]): Promise<void> {

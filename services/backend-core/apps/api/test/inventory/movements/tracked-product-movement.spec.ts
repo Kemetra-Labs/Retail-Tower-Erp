@@ -377,8 +377,10 @@ describe('createStockMovement — a batch on hold or recalled (RTV-35)', () => {
     await expect(service.createStockMovement(held)).rejects.toMatchObject({
       response: { code: 'sensitive_move_forbidden' },
     });
-    const m = await service.createStockMovement({ ...held, isPlatformAdmin: true });
-    expect(m).toMatchObject({ inventoryStatus: 'quality_hold', trackingIdentityId: batch });
+    // Past the role rule, a platform admin's own say is still not enough for held stock (RTV-28).
+    await expect(service.createStockMovement({ ...held, isPlatformAdmin: true })).rejects.toMatchObject({
+      response: { code: 'adjustment_approval_required' },
+    });
   });
 
   it('sees a hold that is being placed at the same moment', async () => {

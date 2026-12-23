@@ -323,7 +323,6 @@ describe("0165 lines, overlaps and records", () => {
         [{ approved_by: RECORDER }, "write_off_records_two_people"],
         [{ ...none, source: "manual", approved_by: APPROVER }, "write_off_records_two_people"],
         [{ ...none, source: "manual", reason: null }, "write_off_records_shape"],
-        [{ ...none, source: "manual", reason: " Count variance " }, "write_off_records_reason"],
         [{ ...none, source: "manual", reason: "  " }, "write_off_records_reason"],
         [{ ...none, source: "manual", stock_count_id: COUNT }, "write_off_records_shape"],
         [{ ...none, source: "count", stock_count_id: COUNT }, "write_off_records_shape"],
@@ -332,7 +331,7 @@ describe("0165 lines, overlaps and records", () => {
         [{ request_line_no: 2 }, "fk_write_off_records_request_line"],
       ];
       for (const [o, why] of bad) expect([o, await sp(c, () => record(c, o))]).toEqual([o, why]);
-      for (const o of [{}, { ...none, source: "manual" }, { ...none, source: "count", reason: null, stock_count_id: COUNT }]) {
+      for (const o of [{}, { ...none, source: "manual" }, { ...none, source: "manual", reason: "Count variance" }, { ...none, source: "count", reason: null, stock_count_id: COUNT }]) {
         await c.query("SAVEPOINT one");
         await record(c, o);
         await c.query("ROLLBACK TO SAVEPOINT one");

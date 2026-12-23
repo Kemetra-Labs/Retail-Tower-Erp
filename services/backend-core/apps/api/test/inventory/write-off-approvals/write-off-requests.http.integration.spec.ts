@@ -6,11 +6,10 @@ import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
 
-import type { PoolClient } from 'pg';
-
+import { lockStock } from '../../../src/inventory/write-off-approvals/write-off-locks';
 import {
   ADMIN, MANAGER, MANAGER_2, MANAGER_Y, OWNER, OWNER_2, OWNER_B, PLATFORM, STAFF, STORE_A_X, STORE_A_Y, TENANT_A,
-  startHarness, stopHarness, tools, type Harness, type LineBody, type Person, type Tools,
+  startHarness, stopHarness, tools, waitForLock, type Harness, type LineBody, type Person, type Tools,
 } from './__http-harness';
 
 let harness: Harness | null = null;
@@ -40,17 +39,15 @@ async function setRole(who: Person, roleCode: string): Promise<void> {
   );
 }
 
-/** Until another connection waits for a lock that `tx` holds. */
-async function waitForLock(tx: PoolClient): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    const r = await t.db.query(
-      `SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`,
-      [(tx as unknown as { processID: number }).processID],
-    );
-    if (r.rows.length > 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error('nothing waited for the lock');
+async function setRevoked(who: Person, revoked: boolean): Promise<void> {
+  await t.db.query(
+    `UPDATE memberships SET revoked_at = CASE WHEN $3 THEN now() END WHERE tenant_id = $1 AND user_id = $2`,
+    [TENANT_A, who.userId, revoked],
+  );
+}
+
+async function setActiveStore(who: Person, storeId: string | null): Promise<void> {
+  await t.db.query(`UPDATE sessions SET active_store_id = $2 WHERE id = $1`, [who.session, storeId]);
 }
 
 describe('recording', () => {
@@ -142,6 +139,20 @@ describe('recording', () => {
     expect((await t.create(MANAGER, [t.line(product), t.line(product, { inventoryStatus: 'expired' })])).status).toBe(201);
   });
 
+  it('any wording of the reason can be approved, also "count variance"', async () => {
+    const product = await t.product();
+    const request = await created(MANAGER, [t.line(product, { kind: 'counted_shortage', reason: 'Count variance' })]);
+    expect((await t.approve(OWNER, request.id)).status).toBe(200);
+    expect(await t.onHand(product)).toBe(99);
+  });
+
+  it('a loss of more than a year ago is refused', async () => {
+    const product = await t.product();
+    const at = (days: number) => ({ occurredAt: new Date(Date.now() - days * 86_400_000).toISOString() });
+    expect((await t.create(MANAGER, [t.line(product, at(366))])).status).toBe(400);
+    expect((await t.create(MANAGER, [t.line(product, at(364))])).status).toBe(201);
+  });
+
   it('a repeated key answers with the same request; the same approval key too', async () => {
     const product = await t.product();
     const lines = [t.line(product)];
@@ -212,6 +223,41 @@ describe('who may approve', () => {
   });
 });
 
+describe('what changed while the request waited', () => {
+  it('a person whose membership ends while their approval waits for the stock no longer decides', async () => {
+    const product = await t.product();
+    const request = await created(OWNER, [t.line(product)]);
+    const tx = await t.db.connect();
+    try {
+      await tx.query('BEGIN');
+      await lockStock(tx, STORE_A_X, [product]);
+      const waiting = t.approve(MANAGER_2, request.id).then((r) => r);
+      await waitForLock(t.db, tx);
+      await setRevoked(MANAGER_2, true);
+      await tx.query('COMMIT');
+      expect(codeOf(await waiting)).toEqual([403, 'write_off_approval_forbidden']);
+      expect(await t.onHand(product)).toBe(100);
+    } finally {
+      tx.release();
+      await setRevoked(MANAGER_2, false);
+    }
+  });
+
+  it('the stock of a store that was deleted meanwhile does not change; the request can still be closed', async () => {
+    const product = await t.product();
+    const request = await created(MANAGER, [t.line(product)]);
+    try {
+      await t.db.query(`UPDATE stores SET deleted_at = now() WHERE id = $1`, [STORE_A_X]);
+      expect((await t.approve(OWNER, request.id)).status).toBe(404);
+      expect((await t.create(OWNER, [t.line(product)])).status).toBe(404);
+      expect(await t.onHand(product)).toBe(100);
+      expect((await t.reject(OWNER, request.id)).body).toMatchObject({ state: 'rejected' });
+    } finally {
+      await t.db.query(`UPDATE stores SET deleted_at = NULL WHERE id = $1`, [STORE_A_X]);
+    }
+  });
+});
+
 describe('decisions', () => {
   it('reject and cancel leave stock alone, and a decided request takes no other decision', async () => {
     const product = await t.product();
@@ -253,7 +299,9 @@ describe('expiry', () => {
     await t.age(request.id, '1 hour');
     expect((await t.get(MANAGER, request.id)).body).toMatchObject({ state: 'expired', lines: [{ tenantProductRef: product }] });
     expect((await t.get(OWNER, request.id)).body.state).toBe('expired');
-    expect((await t.get(MANAGER_2, request.id)).status).toBe(404);
+    for (const res of [await t.get(MANAGER_2, request.id), await t.approve(MANAGER_2, request.id), await t.reject(MANAGER_2, request.id)]) {
+      expect(res.status).toBe(404);
+    }
     for (const res of [await t.approve(OWNER, request.id), await t.reject(OWNER, request.id)]) {
       expect(codeOf(res)).toEqual([409, 'write_off_request_not_pending']);
     }
@@ -435,7 +483,7 @@ describe('batch products', () => {
       await tx.query('BEGIN');
       await tx.query(`SELECT 1 FROM tracking_identities WHERE id = $1 FOR UPDATE`, [batch]);
       const approval = t.approve(OWNER, request.id).then((res) => res);
-      await waitForLock(tx);
+      await waitForLock(t.db, tx);
       // What placing a hold does: the hold row, and the batch's stock moved into the hold's status.
       await tx.query(
         `INSERT INTO tracking_holds
@@ -531,6 +579,23 @@ describe('the list', () => {
     expect((await t.list(MANAGER, `?storeId=${STORE_A_Y}`)).status).toBe(404);
     expect((await t.list(OWNER, `?storeId=${STORE_A_Y}`)).body).toMatchObject({ waitingCount: 1 });
     expect((await t.list(OWNER_B)).body).toMatchObject({ items: [], waitingCount: 0 });
+  });
+
+  it('an owner or admin decides for every store of theirs, whichever is active; a manager only for the active one', async () => {
+    const product = await t.product();
+    await t.stock(product, '100', { storeId: STORE_A_Y });
+    const atX = await created(MANAGER, [t.line(product)]);
+    await t.create(MANAGER_Y, [t.line(product)], {}, STORE_A_Y).expect(201);
+    await setActiveStore(ADMIN, STORE_A_Y);
+    try {
+      expect((await t.list(ADMIN)).body).toMatchObject({ waitingCount: 2 });
+      expect((await t.list(ADMIN, `?storeId=${STORE_A_X}`)).body).toMatchObject({ waitingCount: 1 });
+      expect((await t.approve(ADMIN, atX.id)).status).toBe(200);
+    } finally {
+      await setActiveStore(ADMIN, null);
+    }
+    expect((await t.list(MANAGER_Y)).body).toMatchObject({ waitingCount: 1 });
+    expect((await t.list(MANAGER_Y, `?storeId=${STORE_A_X}`)).status).toBe(404);
   });
 
   it('"I can approve" follows the same rule as the approval', async () => {

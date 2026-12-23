@@ -5,7 +5,7 @@
 import 'reflect-metadata';
 
 import {
-  ADMIN, MANAGER, MANAGER_2, OWNER, OWNER_2, PLATFORM, STAFF, TENANT_A, startHarness, stopHarness, tools,
+  ADMIN, MANAGER, MANAGER_2, OWNER, OWNER_2, PLATFORM, STAFF, TENANT_A, startHarness, stopHarness, tools, waitForLock,
   type Harness, type Person, type Tools,
 } from './__http-harness';
 
@@ -97,6 +97,25 @@ describe('the setting', () => {
     expect((await t.getLimit(OWNER)).body).toMatchObject({ mode: 'limit', limitAmount: '0.0000', isDefault: true });
   });
 
+  it('an owner whose membership ends while the change waits no longer makes it', async () => {
+    const tx = await t.db.connect();
+    const revoke = (revoked: boolean) =>
+      t.db.query(`UPDATE memberships SET revoked_at = CASE WHEN $2 THEN now() END WHERE user_id = $1`, [OWNER_2.userId, revoked]);
+    try {
+      await tx.query('BEGIN');
+      await tx.query(`SELECT pg_advisory_xact_lock_shared(hashtextextended('tenant_inventory_settings:' || $1::text, 0))`, [TENANT_A]);
+      const waiting = t.setLimit(OWNER_2, NONE).then((r) => r);
+      await waitForLock(t.db, tx);
+      await revoke(true);
+      await tx.query('COMMIT');
+      expect((await waiting).status).toBe(403);
+    } finally {
+      tx.release();
+      await revoke(false);
+    }
+    expect((await t.getLimit(OWNER)).body).toMatchObject({ mode: 'limit', isDefault: true });
+  });
+
   it('a store employee does not reach it', async () => {
     expect((await t.getLimit(STAFF)).status).toBe(403);
   });
@@ -186,6 +205,8 @@ describe('the manual movement', () => {
     const product = await t.product();
     expect((await t.direct(MANAGER, product, { inventoryStatus: 'quality_hold' })).status).toBe(403);
     expect((await t.direct(OWNER, product, { inventoryStatus: 'quality_hold' })).status).toBe(201);
+    const staff = await t.direct(PLATFORM, product, { inventoryStatus: 'quality_hold' });
+    expect([staff.status, staff.body.error.details.cause]).toEqual([409, 'held_stock']);
   });
 
   it('says when nobody else can approve', async () => {

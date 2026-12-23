@@ -123,7 +123,7 @@ import {
   valueLines,
   type ValuedLine,
 } from './write-off-approvals/write-off-evidence';
-import { approvalNeeded, type WriteOffLimit } from './write-off-approvals/write-off-limit.rules';
+import { approvalNeeded, isSenior, type WriteOffLimit } from './write-off-approvals/write-off-limit.rules';
 import { lockRecorder, lockStock, lockTenantSetting } from './write-off-approvals/write-off-locks';
 
 // RT-1221 PR 1: the declarations below moved to inventory.types.ts /
@@ -545,8 +545,8 @@ export class InventoryService {
       limit,
       lines: [{ value: valued!.value, status }],
       recentTotal: await recentUnapprovedTotal(client, who),
-      // Held stock got here only past `assertMaySensitiveMove`.
-      recorderIsSenior: true,
+      // By membership: `assertMaySensitiveMove` also lets a platform admin through, who counts for nobody here.
+      recorderIsSenior: isSenior(await this.memberships.findRoleCodeForUserInTenant(input.userId, input.tenantId, client)),
     });
     if (cause !== null) {
       return await refuseWithoutApproval(client, { ...who, cause, limit, statuses: [status], route: 'write_off_request' });

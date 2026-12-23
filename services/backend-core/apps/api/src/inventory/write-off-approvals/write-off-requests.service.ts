@@ -18,7 +18,7 @@ import type { Pool, PoolClient } from 'pg';
 import { SELL_PATH_PRICING_PORT, type SellPathPricingPort } from '../../catalog';
 import { InvalidCursorError } from '../../common/cursor/opaque-cursor';
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
-import { MembershipRepository } from '../../context';
+import { callerStoreScope, inStoreScope, MembershipRepository, scopeStoreIds, type ResolvedContext } from '../../context';
 import { PG_POOL } from '../../database';
 import { storeDeciders, tenantDeciders } from '../../memberships';
 import { assertReferencesInTenant, assertUnitMatchesEstablished, resolvePosition } from '../inventory-write.helpers';
@@ -35,7 +35,7 @@ import {
   type ApproverRefusal,
   type WriteOffLimit,
 } from './write-off-limit.rules';
-import { lockRecorder, lockStock, lockTenantSetting } from './write-off-locks';
+import { lockLiveStore, lockRecorder, lockStock, lockTenantSetting } from './write-off-locks';
 import { decodeRequestCursor, encodeRequestCursor, type RequestListFilter } from './write-off-request.cursor';
 import { refusalFor, toRequestBodies, type WriteOffRequestBody } from './write-off-request.projection';
 import {
@@ -61,11 +61,13 @@ import {
 
 const AUDIT_TARGET_TYPE = 'write_off_request';
 
+/** The approver must confirm what already took stock out since the loss, so the loss cannot lie back without end. */
+const OLDEST_LOSS_DAYS = 365;
+
 export interface RequestCaller {
   readonly tenantId: string;
   readonly userId: string;
-  /** The stores the caller reaches; null: every store of the tenant. */
-  readonly storeIds: readonly string[] | null;
+  readonly context: ResolvedContext;
 }
 
 interface RequestLineInput {
@@ -119,12 +121,13 @@ export class WriteOffRequestsService {
 
   /** Record at once when the limit allows it, or send for approval. */
   create(caller: RequestCaller, input: CreateRequestInput): Promise<WriteOffRequestBody> {
-    return this.inTenant(caller, async (client) => {
+    return this.atStore(caller, input.storeId, async (client) => {
       const who = { tenantId: caller.tenantId, storeId: input.storeId, userId: caller.userId };
       const lines = await resolveLines(client, input);
       assertOneLinePerStock(lines);
 
       await lockTenantSetting(client, caller.tenantId, 'shared');
+      await lockLiveStore(client, input.storeId);
       await lockRecorder(client, who);
       if (input.replacesRequestId !== null) await this.closeReplaced(client, who, input.replacesRequestId);
       await lockTrackedStock(client, caller.tenantId, lines);
@@ -184,7 +187,7 @@ export class WriteOffRequestsService {
     };
     const after = query.cursor === null ? null : positionOf(query.cursor, filter);
     return this.inTenant(caller, async (client) => {
-      const reader = await this.reader(client, caller, query.storeId);
+      const reader = await this.reader(client, caller, await this.reachedStores(client, caller, query.storeId));
       const rows = await listRequests(client, reader, { ...filter, after, limit: query.limit + 1 });
       const page = rows.slice(0, query.limit);
       const last = page.at(-1);
@@ -199,7 +202,7 @@ export class WriteOffRequestsService {
   }
 
   get(caller: RequestCaller, storeId: string, requestId: string): Promise<WriteOffRequestBody> {
-    return this.inTenant(caller, (client) => this.body(client, caller, storeId, requestId));
+    return this.atStore(caller, storeId, (client) => this.body(client, caller, storeId, requestId));
   }
 
   /** Write every line, or none. `confirmedOverlapIds` are the overlaps the approver was shown. */
@@ -209,15 +212,17 @@ export class WriteOffRequestsService {
     requestId: string,
     confirmed: readonly string[],
   ): Promise<WriteOffRequestBody> {
-    return this.inTenant(caller, async (client) => {
+    return this.atStore(caller, storeId, async (client) => {
       const at = { tenantId: caller.tenantId, storeId, userId: caller.userId };
       await lockTenantSetting(client, caller.tenantId, 'shared');
+      await lockLiveStore(client, storeId);
       const request = await this.lockWaiting(client, at, requestId);
       const lines = await requestLines(client, [requestId]);
-      await assertMayDecide(client, at, request, lines);
       await lockTrackedStock(client, caller.tenantId, lines);
       await lockStock(client, storeId, lines.map((l) => l.tenantProductRef));
 
+      // Read after the last wait: a role or a store access that was taken away meanwhile no longer counts.
+      await assertMayDecide(client, at, request, lines);
       await assertNotSuperseded(client, requestId);
       const overlaps = await confirmedOverlaps(client, requestId, confirmed);
       await assertHolds(client, storeId, lines);
@@ -246,7 +251,7 @@ export class WriteOffRequestsService {
 
   /** Refuse a waiting request, by the same people who could approve it. Stock does not change. */
   reject(caller: RequestCaller, storeId: string, requestId: string, reason: string): Promise<WriteOffRequestBody> {
-    return this.inTenant(caller, async (client) => {
+    return this.atStore(caller, storeId, async (client) => {
       const at = { tenantId: caller.tenantId, storeId, userId: caller.userId };
       const request = await this.lockWaiting(client, at, requestId);
       await assertMayDecide(client, at, request, await requestLines(client, [requestId]));
@@ -258,10 +263,10 @@ export class WriteOffRequestsService {
 
   /** The recorder takes back a waiting or expired request; an owner or tenant admin may close an expired one. */
   cancel(caller: RequestCaller, storeId: string, requestId: string, reason: string | null): Promise<WriteOffRequestBody> {
-    return this.inTenant(caller, async (client) => {
+    return this.atStore(caller, storeId, async (client) => {
       const at = { tenantId: caller.tenantId, storeId, userId: caller.userId };
       const request = await lockRequest(client, at, requestId);
-      const senior = (await this.reader(client, caller, storeId)).isSenior;
+      const senior = (await this.reader(client, caller, [storeId])).isSenior;
       assertMayClose(request, caller.userId, senior);
       if (request.state !== 'pending' && request.state !== 'expired') throw notWaiting(request);
       await decideRequest(client, requestId, { state: 'cancelled', decidedBy: caller.userId, reason });
@@ -274,20 +279,39 @@ export class WriteOffRequestsService {
     return runWithTenantContext(this.pool, { tenantId: caller.tenantId, isPlatformAdmin: false }, run);
   }
 
+  /** `inTenant` for the routes of one store, once that store is known to be in the caller's reach. */
+  private atStore<T>(caller: RequestCaller, storeId: string, run: (client: PoolClient) => Promise<T>): Promise<T> {
+    return this.inTenant(caller, async (client) => {
+      await this.reachedStores(client, caller, storeId);
+      return await run(client);
+    });
+  }
+
   private async body(client: PoolClient, caller: RequestCaller, storeId: string, requestId: string): Promise<WriteOffRequestBody> {
-    const row = await findRequest(client, await this.reader(client, caller, storeId), storeId, requestId);
+    const row = await findRequest(client, await this.reader(client, caller, [storeId]), storeId, requestId);
     if (!row) throw new NotFoundException('Not Found');
     return (await toRequestBodies(client, caller, [row]))[0]!;
   }
 
-  /** What the caller sees: their stores (narrowed to `storeId`), and their own membership role. */
-  private async reader(client: PoolClient, caller: RequestCaller, storeId: string | null): Promise<RequestReader> {
+  /**
+   * The stores the caller reaches (null: every store of the tenant), narrowed to `storeId`; a store outside them is a
+   * non-disclosing 404. An owner or tenant admin decides for all their stores, whichever one is active (RT-51 D6).
+   */
+  private async reachedStores(client: PoolClient, caller: RequestCaller, storeId: string | null): Promise<readonly string[] | null> {
+    const scope = await callerStoreScope(client, this.memberships, caller);
+    if (storeId === null) return scopeStoreIds(scope);
+    if (!inStoreScope(scope, storeId)) throw new NotFoundException('Not Found');
+    return [storeId];
+  }
+
+  /** What the caller sees in `storeIds`, by their own membership role. */
+  private async reader(client: PoolClient, caller: RequestCaller, storeIds: readonly string[] | null): Promise<RequestReader> {
     const people = await tenantDeciders(client, caller.tenantId);
     const role = roleOf(people, caller.userId);
     return {
       tenantId: caller.tenantId,
       userId: caller.userId,
-      storeIds: storeId === null ? caller.storeIds : [storeId],
+      storeIds,
       isSenior: isSenior(role),
       isDecider: role !== null,
       seniorIds: people.filter((p) => isSenior(p.roleCode)).map((p) => p.userId),
@@ -296,13 +320,18 @@ export class WriteOffRequestsService {
 
   private async lockWaiting(
     client: PoolClient,
-    at: { readonly tenantId: string; readonly storeId: string },
+    at: { readonly tenantId: string; readonly storeId: string; readonly userId: string },
     requestId: string,
   ): Promise<RequestRow> {
     const request = await lockRequest(client, at, requestId);
     if (!request) throw new NotFoundException('Not Found');
-    if (request.state !== 'pending') throw notWaiting(request);
-    return request;
+    if (request.state === 'pending') return request;
+    // An expired request is shown to its recorder and to seniors only.
+    if (request.state === 'expired' && request.createdBy !== at.userId.toLowerCase()) {
+      const role = await this.memberships.findRoleCodeForUserInTenant(at.userId, at.tenantId, client);
+      if (!isSenior(role)) throw new NotFoundException('Not Found');
+    }
+    throw notWaiting(request);
   }
 
   /** Close the expired request that this one sends again, in the same transaction. */
@@ -395,12 +424,14 @@ async function assertMayDecide(
 async function resolveLines(client: PoolClient, input: CreateRequestInput): Promise<ResolvedLine[]> {
   const { storeId } = input;
   const now = Date.now();
+  const oldest = now - OLDEST_LOSS_DAYS * 86_400_000;
   const lines: ResolvedLine[] = [];
   await assertReferencesInTenant(client, { storeIds: [storeId] });
   for (const [i, line] of input.lines.entries()) {
     const quantity = parseQuantity(line.quantity);
     if (quantity <= 0n) throw new BadRequestException('quantity must be greater than zero');
     if (Date.parse(line.occurredAt) > now) throw new BadRequestException('occurredAt cannot be in the future');
+    if (Date.parse(line.occurredAt) < oldest) throw new BadRequestException(`occurredAt cannot be more than ${OLDEST_LOSS_DAYS} days ago`);
     const tenantProductRef = line.tenantProductRef?.toLowerCase() ?? null;
     const stockingUnit = line.stockingUnit.trim();
     if (tenantProductRef !== null) {
