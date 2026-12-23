@@ -5,14 +5,15 @@
  * ledger can say which batch was written off. Before RTV-35 the route had no
  * batch field and recorded such a movement with no batch at all. A product
  * tracked by serial number is refused, and the immediate stock count refuses
- * every tracked product, as Count Sessions already do.
+ * every tracked product, as Count Sessions already do. A batch on hold moves
+ * only in the hold's own status, where the RTV-29 role rule applies.
  *
  * Layer: service + DB against the RLS-active `env.app` pool. Docker-gated.
  */
 import 'reflect-metadata';
 
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 
 import {
   applyAllUpAndCreateAppRole,
@@ -27,6 +28,7 @@ import {
   TENANT_A,
   TENANT_B,
 } from '../../catalog/__support__/isolation-harness';
+import { lockProductProfiles } from '../../../src/catalog';
 import { InventoryService } from '../../../src/inventory/inventory.service';
 import type { CreateStockMovementInput } from '../../../src/inventory/inventory.types';
 
@@ -39,11 +41,25 @@ const BATCH = '35353535-0000-4000-8000-000000000021';
 const OTHER_PRODUCT_BATCH = '35353535-0000-4000-8000-000000000022';
 const SERIAL = '35353535-0000-4000-8000-000000000023';
 const TENANT_B_BATCH = '35353535-0000-4000-8000-000000000024';
+/** Letters in the ids, so an upper-case spelling differs from the stored one. */
+const LETTERS_PRODUCT = '35353535-0000-4000-8000-0000000000ab';
+const SWITCHING_PRODUCT = '35353535-0000-4000-8000-0000000000ac';
+const HELD_BATCH = '35353535-0000-4000-8000-000000000025';
+const RACED_BATCH = '35353535-0000-4000-8000-000000000026';
 const UNKNOWN_BATCH = '35353535-0000-4000-8000-0000000000ff';
 
 let env: PgTestEnv | null = null;
 let dockerSkipped = false;
 let service: InventoryService;
+
+async function placeHold(db: Pick<PoolClient, 'query'>, batch: string): Promise<void> {
+  await db.query(
+    `INSERT INTO tracking_holds
+       (id, tenant_id, tracking_identity_id, tenant_product_ref, kind, reason_code, command_fingerprint, placed_by)
+     VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'quality_hold', 'quality_hold', encode(sha256($2::uuid::text::bytea), 'hex'), $4)`,
+    [TENANT_A, batch, BATCH_PRODUCT, ACTOR],
+  );
+}
 
 beforeAll(async () => {
   try {
@@ -81,6 +97,17 @@ beforeAll(async () => {
       TENANT_A, TENANT_B,
     ],
   );
+  await env.admin.query(
+    `INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by) VALUES
+       ($1, $3, 'Letters', 'standard', $4, $4), ($2, $3, 'Switching', 'standard', $4, $4)`,
+    [LETTERS_PRODUCT, SWITCHING_PRODUCT, TENANT_A, ACTOR],
+  );
+  await env.admin.query(
+    `INSERT INTO tracking_identities (id, tenant_id, tenant_product_ref, kind, code) VALUES
+       ($1, $3, $4, 'batch', 'LOT-HELD'), ($2, $3, $4, 'batch', 'LOT-RACED')`,
+    [HELD_BATCH, RACED_BATCH, TENANT_A, BATCH_PRODUCT],
+  );
+  await placeHold(env.admin, HELD_BATCH);
   service = new InventoryService(env.app as unknown as Pool);
 }, 180_000);
 
@@ -124,6 +151,38 @@ async function expectRefused(
   await expect(promise).rejects.toBeInstanceOf(type);
   await expect(promise).rejects.toMatchObject({ response: { code } });
   expect(await writtenRows()).toEqual(before);
+}
+
+/**
+ * Start `attempt` while another transaction holds uncommitted `work`, check that
+ * it waits, commit, and expect the refusal that the committed work calls for.
+ */
+async function whileUncommitted(
+  work: (tx: PoolClient) => Promise<void>,
+  attempt: () => Promise<unknown>,
+  code: string,
+): Promise<void> {
+  const tx = await env!.admin.connect();
+  try {
+    await tx.query('BEGIN');
+    await work(tx);
+    let settled = false;
+    const outcome = attempt()
+      .then(
+        () => 'recorded',
+        (err: unknown) => (err as { response?: { code?: string } }).response?.code,
+      )
+      .finally(() => {
+        settled = true;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settled).toBe(false);
+    await tx.query('COMMIT');
+    expect(await outcome).toBe(code);
+  } finally {
+    await tx.query('ROLLBACK');
+    tx.release();
+  }
 }
 
 const MANUAL = [
@@ -195,6 +254,76 @@ describe('createStockMovement — a batch product names its batch (RTV-35)', () 
     if (dockerSkipped) return;
     const m = await service.createStockMovement(movement({ tenantProductRef }));
     expect(m).toMatchObject({ tenantProductRef, trackingIdentityId: null });
+  });
+});
+
+describe('createStockMovement — a batch on hold (RTV-35)', () => {
+  it.each(
+    (['sellable', 'return_inspection', undefined] as const).flatMap((s) =>
+      (['-1.0000', '1.0000'] as const).map((q) => [q, s] as const),
+    ),
+  )('refuses an adjustment of %s in status %s', async (quantity, inventoryStatus) => {
+    if (dockerSkipped) return;
+    await expectRefused(
+      () =>
+        service.createStockMovement(
+          movement({ movementType: 'adjustment', quantity, inventoryStatus, trackingIdentityId: HELD_BATCH }),
+        ),
+      ConflictException,
+      'tracking_identity_held',
+    );
+  });
+
+  it("still applies the RTV-29 role rule in the hold's own status", async () => {
+    if (dockerSkipped) return;
+    const held = movement({ inventoryStatus: 'quality_hold', trackingIdentityId: HELD_BATCH });
+    await expect(service.createStockMovement(held)).rejects.toMatchObject({
+      response: { code: 'sensitive_move_forbidden' },
+    });
+    const m = await service.createStockMovement({ ...held, isPlatformAdmin: true });
+    expect(m).toMatchObject({ inventoryStatus: 'quality_hold', trackingIdentityId: HELD_BATCH });
+  });
+
+  it('sees a hold that is being placed at the same moment', async () => {
+    if (dockerSkipped) return;
+    await whileUncommitted(
+      async (tx) => {
+        await tx.query(`SELECT id FROM tracking_identities WHERE id = $1 FOR UPDATE`, [RACED_BATCH]);
+        await placeHold(tx, RACED_BATCH);
+      },
+      () => service.createStockMovement(movement({ trackingIdentityId: RACED_BATCH })),
+      'tracking_identity_held',
+    );
+  });
+});
+
+describe('tracking mode (RTV-35)', () => {
+  it('sees a product that is being switched to batch tracking at the same moment', async () => {
+    if (dockerSkipped) return;
+    await whileUncommitted(
+      async (tx) => {
+        await lockProductProfiles(tx, TENANT_A, [SWITCHING_PRODUCT], 'exclusive');
+        await tx.query(`UPDATE tenant_products SET tracking_mode = 'batch' WHERE id = $1`, [SWITCHING_PRODUCT]);
+      },
+      () => service.createStockMovement(movement({ tenantProductRef: SWITCHING_PRODUCT })),
+      'tracking_identity_required',
+    );
+  });
+
+  it('accepts a product id in upper case on both routes', async () => {
+    if (dockerSkipped) return;
+    const tenantProductRef = LETTERS_PRODUCT.toUpperCase();
+    const m = await service.createStockMovement(movement({ tenantProductRef }));
+    expect(m.tenantProductRef).toBe(LETTERS_PRODUCT);
+    const c = await service.recordStockCount({
+      tenantId: TENANT_A,
+      storeId: STORE_A_X,
+      userId: ACTOR,
+      tenantProductRef,
+      countedQuantity: '1.0000',
+      stockingUnit: 'ea',
+    });
+    expect(c).toMatchObject({ countedQuantity: '1.0000' });
   });
 });
 

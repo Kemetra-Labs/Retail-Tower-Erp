@@ -90,7 +90,7 @@ export class StockCountService {
           tenantProductRef: input.tenantProductRef,
         });
         // RTV-35: one correction for the whole product cannot say which batch differs.
-        await assertCountableProduct(client, input.tenantProductRef);
+        await assertCountableProduct(client, input.tenantId, input.tenantProductRef);
         // ---- Established-unit check (FR-022) ------------------------------
         await assertUnitMatchesEstablished(
           client,

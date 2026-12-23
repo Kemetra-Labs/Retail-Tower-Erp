@@ -9,7 +9,9 @@ info:
     now needs it (409 `tracking_identity_required`), and a product tracked by
     serial number is refused (409 `serial_movement_not_supported`). A batch
     that is not one of the product's, or a batch on an untracked product or on
-    a movement with no product, is a 400 `validation_error`.
+    a movement with no product, is a 400 `validation_error`. A batch under an
+    active hold cannot be moved in `sellable` or `return_inspection` (409
+    `tracking_identity_held`): its stock is in the hold's status.
     `recordStockCount` now refuses a tracked product with the 409
     `count_tracked_product_refused` that Count Sessions already answer.
     Untracked products are unchanged.
@@ -5660,7 +5662,9 @@ components:
         of the RTV-35 refusals: `tracking_identity_required`, the product is
         tracked by batch and the movement names no batch;
         `serial_movement_not_supported`, the product is tracked by serial
-        number. Nothing is written.
+        number; `tracking_identity_held`, the batch is under an active hold and
+        the movement is in `sellable` (the default) or `return_inspection`,
+        which the hold emptied. Nothing is written.
       content:
         application/json:
           schema:

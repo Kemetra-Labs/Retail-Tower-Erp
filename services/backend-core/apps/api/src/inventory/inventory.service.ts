@@ -444,9 +444,6 @@ export class InventoryService {
           storeIds: [input.storeId],
           tenantProductRef,
         });
-        // ---- Batch (RTV-35) ----------------------------------------------
-        await assertMovementTracking(client, { tenantProductRef, trackingIdentityId });
-
         // ---- Cross-unit check (FR-022) -----------------------------------
         // The product's established unit is the unit of its existing movements
         // at this store (no catalog stocking-unit column). Skip for ad-hoc
@@ -464,6 +461,14 @@ export class InventoryService {
         const position = await resolvePosition(client, input.storeId, {
           stockLocationId: input.stockLocationId ?? null,
           inventoryStatus: input.inventoryStatus ?? null,
+        });
+
+        // ---- Batch (RTV-35) ----------------------------------------------
+        await assertMovementTracking(client, {
+          tenantId: input.tenantId,
+          tenantProductRef,
+          trackingIdentityId,
+          inventoryStatus: position.inventoryStatus,
         });
 
         // ---- Held stock (RTV-29) -----------------------------------------

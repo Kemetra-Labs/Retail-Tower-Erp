@@ -2099,6 +2099,7 @@ describe("inventory/inventory.yaml — RTV-35 tracked products on manual movemen
     expect(post(MOVEMENTS_PATH)?.responses?.["409"]?.$ref).toBe("#/components/responses/StockMovementConflict");
     expect(response("StockMovementConflict")).toContain("`tracking_identity_required`");
     expect(response("StockMovementConflict")).toContain("`serial_movement_not_supported`");
+    expect(response("StockMovementConflict")).toContain("`tracking_identity_held`");
     const count = post("/api/inventory/v1/stores/{storeId}/counts");
     expect(count?.responses?.["409"]?.$ref).toBe("#/components/responses/RecordStockCountConflict");
     expect(response("RecordStockCountConflict")).toContain("`count_sessions_active`");

@@ -159,6 +159,16 @@ exports[`RT-1221 characterization — count a count below on-hand appends a nega
     },
     {
       "params": [
+        "tracking_profile",
+        "TENANT_A",
+        [
+          "PRODUCT_A_ACTIVE",
+        ],
+      ],
+      "text": "SELECT pg_advisory_xact_lock_shared(hashtextextended($1 || ':' || $2::text || ':' || p::text, 0)) FROM unnest($3::uuid[]) WITH ORDINALITY AS u(p, n) ORDER BY n",
+    },
+    {
+      "params": [
         [
           "PRODUCT_A_ACTIVE",
         ],
@@ -417,6 +427,16 @@ exports[`RT-1221 characterization — count a count with variance records the co
     },
     {
       "params": [
+        "tracking_profile",
+        "TENANT_A",
+        [
+          "PRODUCT_A_ACTIVE",
+        ],
+      ],
+      "text": "SELECT pg_advisory_xact_lock_shared(hashtextextended($1 || ':' || $2::text || ':' || p::text, 0)) FROM unnest($3::uuid[]) WITH ORDINALITY AS u(p, n) ORDER BY n",
+    },
+    {
+      "params": [
         [
           "PRODUCT_A_ACTIVE",
         ],
@@ -598,6 +618,16 @@ exports[`RT-1221 characterization — count a zero-variance count records the co
         "PRODUCT_A_ACTIVE",
       ],
       "text": "SELECT id FROM tenant_products WHERE id = $1",
+    },
+    {
+      "params": [
+        "tracking_profile",
+        "TENANT_A",
+        [
+          "PRODUCT_A_ACTIVE",
+        ],
+      ],
+      "text": "SELECT pg_advisory_xact_lock_shared(hashtextextended($1 || ':' || $2::text || ':' || p::text, 0)) FROM unnest($3::uuid[]) WITH ORDINALITY AS u(p, n) ORDER BY n",
     },
     {
       "params": [
@@ -788,6 +818,16 @@ exports[`RT-1221 characterization — count rejects: cross-unit 1`] = `
         "PRODUCT_A_ACTIVE",
       ],
       "text": "SELECT id FROM tenant_products WHERE id = $1",
+    },
+    {
+      "params": [
+        "tracking_profile",
+        "TENANT_A",
+        [
+          "PRODUCT_A_ACTIVE",
+        ],
+      ],
+      "text": "SELECT pg_advisory_xact_lock_shared(hashtextextended($1 || ':' || $2::text || ':' || p::text, 0)) FROM unnest($3::uuid[]) WITH ORDINALITY AS u(p, n) ORDER BY n",
     },
     {
       "params": [
