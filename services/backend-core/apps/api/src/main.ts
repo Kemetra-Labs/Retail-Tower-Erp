@@ -5,6 +5,7 @@ import "reflect-metadata";
 
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { assertPricingAuthoritySupported } from "@data-pulse-2/db";
 import { type Logger } from "@data-pulse-2/shared";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
@@ -53,6 +54,11 @@ async function bootstrap(): Promise<void> {
     { count: contracts.length, ids: contracts.map((c) => c.id) },
     "openapi contracts loaded",
   );
+
+  // RTV-21 (spec 044 R2): a build without full pricing support never starts while a tenant's
+  // pricing authority is not `legacy`. Runs before Nest creates any provider.
+  const pricingGuard = await assertPricingAuthoritySupported(process.env["DATABASE_URL"]);
+  rootLogger.info(pricingGuard, "pricing startup guard passed");
 
   const app: NestExpressApplication = await NestFactory.create(AppModule, { bufferLogs: true });
 

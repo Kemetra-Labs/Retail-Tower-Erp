@@ -194,6 +194,18 @@ shift cash-up table grants (RT-17, migration 0036), and its `SELECT` on
 `memberships` and `roles`, which sign-in reads (RT-343). If step 2 is skipped, the
 API refuses to start, and the error names each missing grant.
 
+**Pricing startup guard (RTV-21, spec 044 §8.2 R2).** The API and the worker also
+refuse to start (`pricing startup guard: ...`) when any tenant's
+`tenant_pricing_authority` row is missing or is not `legacy`, unless the build
+declares full pricing support. So once a tenant has left `legacy`, never roll the
+images back to a release without that support: return every such tenant to
+`legacy` first, with the newer release's rollback (§8.2 R1). An automatic image
+revert, the lab workflow's included, that skips this leaves both services down on
+purpose. If that happens, start the newer release again. Only releases that
+contain the guard are protected: an older image starts without any check. So the
+guard ships in at least one release before the cutover tooling (spec 044 §14.5 C2)
+reaches the lab.
+
 Step 2 needs a `psql` client on the deploy host. It reads the connection from
 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and `PGSSLMODE` in
 `deploy/grants.env`, which uses the same migration-owner credential as
