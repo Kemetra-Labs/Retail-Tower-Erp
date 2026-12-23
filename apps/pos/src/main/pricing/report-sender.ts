@@ -86,10 +86,12 @@ export class PricingReportSender {
     // The rows and the token must belong to one pairing.
     const now = this.deps.currentScope();
     if (now === null || !sameScope(now, scope)) return { kind: 'idle' };
-    // One queue that cannot be sent does not hold up the other.
-    const acks = await this.sendAcks(token, this.take('pricing_ack_queue', scope) as AckRow[]);
-    if (this.deps.isStopped()) return { kind: 'idle' };
+    // Both read before the first await: after a re-pair the rows of `scope` are no longer the ones to keep.
+    const ackRows = this.take('pricing_ack_queue', scope) as AckRow[];
     const incidents = this.take('clock_incident_queue', scope) as IncidentRow[];
+    // One queue that cannot be sent does not hold up the other.
+    const acks = await this.sendAcks(token, ackRows);
+    if (this.deps.isStopped()) return { kind: 'idle' };
     const sent = (await this.sendIncidents(token, incidents)) && acks;
     return { kind: sent ? 'idle' : 'undelivered' };
   }

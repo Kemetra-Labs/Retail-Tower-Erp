@@ -218,13 +218,18 @@ describe('clock incidents', () => {
     expect(episodes()).toEqual([2, 3]);
   });
 
-  it('are dropped when the store is gone, and wait after any other answer', async () => {
+  it('are dropped together when the store is gone, and wait after any other answer', async () => {
     queueIncident(1);
+    queueIncident(2);
     answer = () => 503;
     expect(await sender.flush()).toEqual({ kind: 'undelivered' });
-    expect(episodes()).toEqual([1]);
+    expect(episodes()).toEqual([1, 2]);
     answer = () => 404;
     expect(await sender.flush()).toEqual({ kind: 'idle' });
+    expect(sent.map(episodesOf)).toEqual([
+      [1, 2],
+      [1, 2],
+    ]);
     expect(episodes()).toEqual([]);
   });
 });
@@ -258,6 +263,40 @@ describe('the pairing and the stop', () => {
     };
     expect(await sender.flush()).toEqual({ kind: 'idle' });
     expect(sent).toEqual([]);
+  });
+
+  it('keeps what a new pairing queued while the old one was sending', async () => {
+    answer = (request) => {
+      if (isAck(request)) {
+        pair(200);
+        queueIncident(9);
+        db.run('UPDATE clock_incident_queue SET paired_at = 200 WHERE untrusted_episode = 9');
+      }
+      return 202;
+    };
+    await sender.flush();
+    expect(episodes()).toEqual([9]);
+  });
+
+  it('sends nothing when it is stopped while the token is read', async () => {
+    readDeviceToken = () => {
+      stopped = true;
+      return Promise.resolve('device-token');
+    };
+    await sender.flush();
+    expect(sent).toEqual([]);
+  });
+
+  it('ends a one-by-one report at the stop', async () => {
+    queueIncident(2);
+    answer = (request) => {
+      if (isAck(request)) return 202;
+      if (episodesOf(request).length > 1) stopped = true;
+      return 400;
+    };
+    await sender.flush();
+    expect(sent.filter((s) => !isAck(s))).toHaveLength(1);
+    expect(episodes()).toEqual([1, 2]);
   });
 
   it('changes nothing after the stop', async () => {

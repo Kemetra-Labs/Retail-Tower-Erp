@@ -95,4 +95,25 @@ describe('registerPricingStream', () => {
       vi.useRealTimers();
     }
   });
+
+  it('leaves a report that is being sent at the stop in its queue', async () => {
+    vi.useFakeTimers();
+    try {
+      db.run(
+        `INSERT INTO pricing_ack_queue (tenant_id, branch_id, terminal_id, paired_at, status,
+           store_revision, time_basis_epoch, clock_state)
+         VALUES ('t', 'b', 'term', 100, 'received', 1, 0, 'anchored')`,
+      );
+      const { backendFetch, workerRegistry } = boot(true);
+      await vi.advanceTimersByTimeAsync(29_000);
+      backendFetch.mockImplementation(() => {
+        workerRegistry.stopAll();
+        return Promise.resolve(new Response(null, { status: 202 }));
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(db.exec('SELECT COUNT(*) FROM pricing_ack_queue')[0]?.values).toEqual([[1]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
