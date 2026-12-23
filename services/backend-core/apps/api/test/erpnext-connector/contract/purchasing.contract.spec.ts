@@ -46,6 +46,9 @@ const READS = [
   "consoleListSupplierReturns",
   "consoleGetSupplierBalance",
   "consoleGetSupplierBalanceReading",
+  "consoleListPurchaseOrders",
+  "consoleGetPurchaseOrder",
+  "consoleGetPurchaseOrdersSetting",
 ] as const;
 const WRITES = [
   "consoleCreateSupplier",
@@ -55,9 +58,25 @@ const WRITES = [
   "consoleCreateSupplierPayment",
   "consoleCreateSupplierReturn",
   "consoleRequestSupplierBalanceReading",
+  "consoleCreatePurchaseOrder",
+  "consoleCancelPurchaseOrder",
+  "consoleClosePurchaseOrder",
+  "consoleSetPurchaseOrdersSetting",
 ] as const;
 /** RTV-42: asking ERPNext for a reading changes no business record, so it is the one write without an audit action. */
 const NOT_AUDITED: ReadonlySet<string> = new Set(["consoleRequestSupplierBalanceReading"]);
+/** RTV-59: a whole-value PUT, naturally idempotent, so it carries no key (as the count sessions switch). */
+const NO_KEY: ReadonlySet<string> = new Set(["consoleSetPurchaseOrdersSetting"]);
+/** RTV-59 part 1 is the contract; the Backend-Core part serves these and empties this set. */
+const CONTRACT_ONLY: ReadonlySet<string> = new Set([
+  "consoleListPurchaseOrders",
+  "consoleGetPurchaseOrder",
+  "consoleGetPurchaseOrdersSetting",
+  "consoleCreatePurchaseOrder",
+  "consoleCancelPurchaseOrder",
+  "consoleClosePurchaseOrder",
+  "consoleSetPurchaseOrdersSetting",
+]);
 const RESERVED = {
   purchase_receipt: "PurchaseReceiptWorkItem",
   purchase_invoice: "PurchaseInvoiceWorkItem",
@@ -114,14 +133,20 @@ beforeAll(() => {
 // 1. Console contract: loadability, operations, security
 // ===========================================================================
 describe("RT-1690 console purchasing contract — operations and security", () => {
-  it("is an OpenAPI 3.1 draft with exactly the planned operations, all served", () => {
+  it("is an OpenAPI 3.1 draft with exactly the planned operations, all served but the RTV-59 ones", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
-    expect(asNode(consoleDoc.info).version).toBe("1.1.0-draft");
+    expect(asNode(consoleDoc.info).version).toBe("1.2.0-draft");
     const all = ops(consoleDoc);
     expect(all.map((o) => o.op.operationId).sort()).toEqual([...READS, ...WRITES].sort());
     for (const { op } of all) {
-      expect(op["x-runtime-status"]).toBeUndefined();
-      expect(op["x-runtime-note"]).toBeUndefined();
+      const id = op.operationId as string;
+      if (CONTRACT_ONLY.has(id)) {
+        expect([id, op["x-runtime-status"]]).toEqual([id, "contract-only"]);
+        expect(String(op["x-runtime-note"])).toMatch(/^RTV-59: /);
+      } else {
+        expect(op["x-runtime-status"]).toBeUndefined();
+        expect(op["x-runtime-note"]).toBeUndefined();
+      }
     }
   });
 
@@ -146,15 +171,16 @@ describe("RT-1690 console purchasing contract — operations and security", () =
     }
   });
 
-  it("every write requires Idempotency-Key, is audited and answers the RT-430 403", () => {
+  it("every write but a whole-value PUT requires Idempotency-Key, is audited and answers the RT-430 403", () => {
     for (const { op } of ops(consoleDoc)) {
       const id = op.operationId as string;
       if (!(WRITES as readonly string[]).includes(id)) continue;
-      expect([id, op["x-idempotency"]]).toEqual([id, "required"]);
+      const keyed = !NO_KEY.has(id);
+      expect([id, op["x-idempotency"]]).toEqual([id, keyed ? "required" : undefined]);
       if (NOT_AUDITED.has(id)) expect(op["x-audit-action"]).toBeUndefined();
       else expect(String(op["x-audit-action"])).toMatch(/^purchasing\./);
       const params = ((op.parameters as unknown[]) ?? []).map((p) => deref(consoleDoc, p));
-      expect(params.some((p) => p.name === "Idempotency-Key" && p.in === "header" && p.required === true)).toBe(true);
+      expect(params.some((p) => p.name === "Idempotency-Key" && p.in === "header" && p.required === true)).toBe(keyed);
       expect(asNode(asNode(op.responses)["403"]).$ref).toBe("#/components/responses/OriginRejected");
     }
   });
@@ -184,6 +210,11 @@ describe("RT-1690 console purchasing contract — instances", () => {
   let supplierBalance: ValidateFunction;
   let balanceReading: ValidateFunction;
   let error: ValidateFunction;
+  let createOrder: ValidateFunction;
+  let order: ValidateFunction;
+  let endOrder: ValidateFunction;
+  let setOrders: ValidateFunction;
+  let overOrder: ValidateFunction;
 
   beforeAll(() => {
     const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -202,6 +233,11 @@ describe("RT-1690 console purchasing contract — instances", () => {
     supplierBalance = c("SupplierBalance");
     balanceReading = c("BalanceReading");
     error = c("Error");
+    createOrder = c("CreatePurchaseOrderRequest");
+    order = c("PurchaseOrder");
+    endOrder = c("EndPurchaseOrderRequest");
+    setOrders = c("SetPurchaseOrdersSettingRequest");
+    overOrder = c("ReceiptOverOrderLine");
   });
 
   const line = { tenantProductRef: PRODUCT, quantity: "12", stockingUnit: "piece", unitCost: "8.75" };
@@ -292,6 +328,72 @@ describe("RT-1690 console purchasing contract — instances", () => {
     expect(createPayment({ ...pay, allocations: [] })).toBe(false);
     expect(createPayment({ ...pay, method: "cheque" })).toBe(false);
     expect(createPayment({ ...pay, amount: "0" })).toBe(false);
+  });
+
+  it("RTV-59: accepts an order and refuses an empty one, a zero quantity, a typed status and a body storeId", () => {
+    const body = { supplierId: SUPPLIER, orderDate: "2026-12-23", lines: [line] };
+    expect(createOrder(body)).toBe(true);
+    expect(createOrder({ ...body, expectedDate: "2026-12-27", note: "Call first" })).toBe(true);
+    expect(createOrder({ ...body, lines: [] })).toBe(false);
+    expect(createOrder({ ...body, lines: [{ ...line, quantity: "0" }] })).toBe(false);
+    expect(createOrder({ ...body, status: "received" })).toBe(false);
+    expect(createOrder({ ...body, storeId: STORE })).toBe(false);
+    expect(endOrder({})).toBe(true);
+    expect(endOrder({ reason: "Supplier is out of stock" })).toBe(true);
+    expect(endOrder({ status: "closed" })).toBe(false);
+    expect(setOrders({ enabled: true })).toBe(true);
+    expect(setOrders({})).toBe(false);
+  });
+
+  it("RTV-59: an order read shows what came, what is on the way and that it is not in ERPNext", () => {
+    const read = {
+      orderId: WORK,
+      storeId: STORE,
+      supplierId: SUPPLIER,
+      supplierName: "Nile Foods",
+      orderDate: "2026-12-23",
+      expectedDate: null,
+      recordedAt: "2026-12-23T18:00:00Z",
+      currencyCode: "EGP",
+      status: "partly_received",
+      lines: [
+        {
+          ...line,
+          lineRef: INVOICE,
+          productName: "Tea 250 g",
+          lineCost: "105",
+          receivedQuantity: "5",
+          onTheWayQuantity: "7",
+        },
+      ],
+      totalCost: "105",
+      note: null,
+      endedAt: null,
+      endReason: null,
+      erpPosting: "not_sent",
+    };
+    expect(order(read)).toBe(true);
+    expect(order({ ...read, status: "draft" })).toBe(false);
+    expect(order({ ...read, erpPosting: "posted" })).toBe(false);
+    const { erpPosting: _e, ...silent } = read;
+    expect(order(silent)).toBe(false);
+  });
+
+  it("RTV-59: a receipt may name an order and its lines; a direct invoice line may not", () => {
+    const ordered = { ...line, orderLineRef: WORK, acceptedExtraQuantity: "2" };
+    expect(createReceipt({ ...receiptBody, purchaseOrderId: INVOICE, lines: [ordered, line] })).toBe(true);
+    expect(createReceipt({ ...receiptBody, lines: [{ ...ordered, acceptedExtraQuantity: "0" }] })).toBe(false);
+    const schemas = asNode(asNode(consoleDoc.components).schemas);
+    const direct = asNode(asNode(schemas.CreateGoodsReceiptLine).properties);
+    expect(Object.keys(direct).sort()).toEqual(["quantity", "stockingUnit", "tenantProductRef", "unitCost"]);
+  });
+
+  it("RTV-59: receipt_exceeds_order says what is left and what is extra on each line", () => {
+    const over = { orderLineRef: WORK, leftQuantity: "0", extraQuantity: "3" };
+    expect(overOrder(over)).toBe(true);
+    expect(overOrder({ ...over, extraQuantity: "0" })).toBe(false);
+    const refusal = { code: "receipt_exceeds_order", message: "More than was ordered.", request_id: WORK, details: [over] };
+    expect(error({ error: refusal })).toBe(true);
   });
 
   it("RTV-42: a payment may use supplier credit, never an empty, negative or invoice-less one", () => {
