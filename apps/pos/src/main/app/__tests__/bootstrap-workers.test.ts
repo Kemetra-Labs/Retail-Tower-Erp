@@ -283,6 +283,24 @@ describe('RT-601 — worker registry: the terminal status tick', () => {
   });
 });
 
+describe('RTV-20 B4 — worker registry: the trusted clock read', () => {
+  it('stops after the workers that may still use the clock or the DB', () => {
+    const order: string[] = [];
+    const registry = createWorkerRegistry({ logger: createRecordingLogger() });
+    registry.register('terminal status tick', () => order.push('terminal status tick'));
+    registry.register('trusted clock read', () => order.push('trusted clock read'));
+    registry.register('offline grant clock tick', () => order.push('offline grant clock tick'));
+
+    registry.stopAll();
+
+    expect(order).toEqual([
+      'offline grant clock tick',
+      'trusted clock read',
+      'terminal status tick',
+    ]);
+  });
+});
+
 describe('RT-603 — worker registry: the terminal status push', () => {
   it('stops the push right after the sale-sync interval (its sync read uses the DB)', () => {
     const order: string[] = [];

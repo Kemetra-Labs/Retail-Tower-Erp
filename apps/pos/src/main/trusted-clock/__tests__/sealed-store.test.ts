@@ -198,6 +198,16 @@ describe('the incident queue', () => {
     ]);
   });
 
+  it('keeps each value of an incident in its own column', () => {
+    openStore().save(MARKS, [INCIDENT]);
+    const columns =
+      'tenant_id, branch_id, terminal_id, paired_at, kind, untrusted_episode, by_ms, ' +
+      'trusted_floor_ms, from_wall_ms, anchored_at_ms';
+    expect(rowsOf(`SELECT ${columns} FROM clock_incident_queue`)).toEqual([
+      ['t', 'b', 'term', 100, 'ran_ahead', 9, 1_000, T0, T0 + 1, T0 + 2],
+    ]);
+  });
+
   it('keeps nothing for an unpaired till', () => {
     db.run('DELETE FROM terminal_assignment');
     openStore().save(MARKS, [INCIDENT]);

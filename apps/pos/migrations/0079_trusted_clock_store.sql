@@ -21,7 +21,7 @@
 --
 --   tenant_id, branch_id, terminal_id, paired_at
 --                the pairing at the time of the write (`terminal_assignment`); only the current pairing's
---                rows may be sent
+--                rows may be sent. An episode that spans a re-pair is reported under the new pairing.
 --   *_ms         whole milliseconds since the Unix epoch. Integers, not dates: `from_wall_ms` is the till's
 --                own time and may be forged to a year no date format holds.
 --   UNIQUE       the server's idempotency key (device, kind, episode)
