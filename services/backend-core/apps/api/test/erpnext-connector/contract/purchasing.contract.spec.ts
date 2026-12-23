@@ -212,7 +212,8 @@ describe("RT-1690 console purchasing contract — instances", () => {
   let error: ValidateFunction;
   let createOrder: ValidateFunction;
   let order: ValidateFunction;
-  let endOrder: ValidateFunction;
+  let orderPage: ValidateFunction;
+  let ordersSetting: ValidateFunction;
   let setOrders: ValidateFunction;
   let overOrder: ValidateFunction;
 
@@ -235,7 +236,8 @@ describe("RT-1690 console purchasing contract — instances", () => {
     error = c("Error");
     createOrder = c("CreatePurchaseOrderRequest");
     order = c("PurchaseOrder");
-    endOrder = c("EndPurchaseOrderRequest");
+    orderPage = c("PurchaseOrderPage");
+    ordersSetting = c("PurchaseOrdersSetting");
     setOrders = c("SetPurchaseOrdersSettingRequest");
     overOrder = c("ReceiptOverOrderLine");
   });
@@ -294,6 +296,10 @@ describe("RT-1690 console purchasing contract — instances", () => {
     };
     expect(receipt(stored)).toBe(true);
     expect(receipt({ ...stored, posting: { status: "posted_ok" } })).toBe(false);
+    // RTV-59: the same receipt recorded against an order; 2 of the 12 were extra.
+    const counted = { ...stored.lines[0], orderLineRef: WORK, orderCountedQuantity: "10" };
+    expect(receipt({ ...stored, purchaseOrderId: INVOICE, lines: [counted] })).toBe(true);
+    expect(receipt({ ...stored, lines: [{ ...counted, orderCountedQuantity: "-1" }] })).toBe(false);
     expect(receipt({ ...stored, posting: { status: "posted", erpDocument: { doctype: "Journal Entry", name: "X" } } })).toBe(false);
   });
 
@@ -333,16 +339,17 @@ describe("RT-1690 console purchasing contract — instances", () => {
   it("RTV-59: accepts an order and refuses an empty one, a zero quantity, a typed status and a body storeId", () => {
     const body = { supplierId: SUPPLIER, orderDate: "2026-12-23", lines: [line] };
     expect(createOrder(body)).toBe(true);
-    expect(createOrder({ ...body, expectedDate: "2026-12-27", note: "Call first" })).toBe(true);
+    expect(createOrder({ ...body, expectedDate: "2026-12-27" })).toBe(true);
+    expect(createOrder({ ...body, note: "Call first" })).toBe(false);
     expect(createOrder({ ...body, lines: [] })).toBe(false);
     expect(createOrder({ ...body, lines: [{ ...line, quantity: "0" }] })).toBe(false);
     expect(createOrder({ ...body, status: "received" })).toBe(false);
     expect(createOrder({ ...body, storeId: STORE })).toBe(false);
-    expect(endOrder({})).toBe(true);
-    expect(endOrder({ reason: "Supplier is out of stock" })).toBe(true);
-    expect(endOrder({ status: "closed" })).toBe(false);
     expect(setOrders({ enabled: true })).toBe(true);
     expect(setOrders({})).toBe(false);
+    // A store manager reads on or off only.
+    expect(ordersSetting({ enabled: true, changedAt: null, changedBy: null })).toBe(true);
+    expect(ordersSetting({ enabled: true })).toBe(false);
   });
 
   it("RTV-59: an order read shows what came, what is on the way and that it is not in ERPNext", () => {
@@ -367,9 +374,7 @@ describe("RT-1690 console purchasing contract — instances", () => {
         },
       ],
       totalCost: "105",
-      note: null,
       endedAt: null,
-      endReason: null,
       erpPosting: "not_sent",
     };
     expect(order(read)).toBe(true);
@@ -377,6 +382,8 @@ describe("RT-1690 console purchasing contract — instances", () => {
     expect(order({ ...read, erpPosting: "posted" })).toBe(false);
     const { erpPosting: _e, ...silent } = read;
     expect(order(silent)).toBe(false);
+    expect(orderPage({ items: [read], nextPageToken: "next" })).toBe(true);
+    expect(orderPage({ items: [silent] })).toBe(false);
   });
 
   it("RTV-59: a receipt may name an order and its lines; a direct invoice line may not", () => {

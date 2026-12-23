@@ -29,8 +29,8 @@ info:
 
       * Suppliers: the tenant owner and `tenant_admin` create and edit; a
         `store_manager` reads (to pick a supplier when receiving).
-      * Goods receipts and returns to a supplier: the tenant owner,
-        `tenant_admin`, and a `store_manager` only in its store scope.
+      * Purchase orders, goods receipts and returns to a supplier: the
+        tenant owner, `tenant_admin`, and a `store_manager` only in its store scope.
       * Supplier invoices and supplier payments: the tenant owner and
         `tenant_admin` only. There is no accountant role yet (W10 A-1,
         RT-1654); when it exists it is added here additively.
@@ -116,8 +116,9 @@ info:
     corrected by a return to the supplier or (later) a cancellation event.
 
 
-    **Posture.** `1.1.0-draft`. The runtime is W10 I-10b (RT-1691), served
-    in slices; every operation is served. The Console
+    **Posture.** `1.2.0-draft`. The runtime is W10 I-10b (RT-1691), served
+    in slices; every operation is served except those marked
+    `x-runtime-status: contract-only` (RTV-59). The Console
     pages are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c
     (RT-1692). No generated client or consumer PIN changes. Landed cost
     (plan section 7.2) is not modelled.
@@ -254,38 +255,54 @@ info:
         while purchase posting is off, so ERPNext could not say what is still
         on the way. In this version no order is sent to ERPNext
         (`erpPosting: not_sent`), and one recorded now is never sent later.
+        A screen that shows orders says so.
         Fields and states map one to one to the ERPNext document; the mapping
         is on RTV-59.
       * **Switch.** Off for every tenant until the owner or a `tenant_admin`
         switches it on (`consoleSetPurchaseOrdersSetting`). While off, every
         order operation is 404, and a receipt that names an order is 422
-        `purchase_orders_off`. Switching off is refused while an order is open
-        or partly received. It is separate from the purchase posting switch.
+        `purchase_orders_off`. Switching off is refused while an order of a
+        store that is not deleted is open or partly received. An identical
+        retry of a request that was already accepted still answers with its
+        recorded response, also after the switch-off. It is separate from the purchase posting switch.
       * **Status** is worked out by the server: `open` (nothing received),
         `partly_received`, `received` (every line in full), `closed` (nothing
         more is expected), `cancelled` (only while nothing was received).
         Closing and cancelling cannot be undone. Both still work when the
-        store or the supplier is no longer active.
+        supplier is inactive or the store is suspended or deleted. Listing,
+        ordering and receiving follow the goods receipt's rule: a suspended
+        store works, a deleted one is 404.
+      * **Quantities** of an order line and `acceptedExtraQuantity` follow the
+        four decimal places of a receipt's quantity; more is 400.
       * **On the way.** A line's `onTheWayQuantity` is what was ordered less
         what was received on it, and `0` once the order is received, closed or
         cancelled. `consoleListPurchaseOrders` with `view=on_the_way` is the
         read of everything still to come to a store.
       * **Receiving against an order.** A goods receipt may name one order
         (`purchaseOrderId`), and then its lines name the order's lines
-        (`orderLineRef`). It is 422 `order_not_open` when the order is
-        received, closed or cancelled, and 422 `order_mismatch` when it is of
-        another supplier, a line's product or unit is not the order line's, or
-        the receipt is dated before the order. An order of another store is
-        404. It is 400 when, on a receipt that names an order, a product or an
-        order line appears twice, an ordered product has no `orderLineRef`, or
-        no line names an order line; and when a line names an order line but
-        the receipt names no order. Products that were not ordered may be on
-        the same receipt.
+        (`orderLineRef`). Products that were not ordered may be on the same
+        receipt. The first of these that applies is the answer:
+          1. 400: on a receipt that names an order, a product or an order line
+             appears twice, or no line names an order line; or a line names an
+             order line or an accepted extra without what it belongs to; or
+             any other fault in the body alone.
+          2. 422 `purchase_orders_off`.
+          3. 404: the order is unknown or of another store, or an order line
+             is not on that order.
+          4. 422 `order_not_open`: the order is received, closed or cancelled.
+          5. 422 `order_mismatch`: the order is of another supplier, a line's
+             product is not the order line's, or the receipt is dated before
+             the order.
+          6. 400: an ordered product has no `orderLineRef`, or a unit is not
+             the product's stocking unit.
+          7. 422 `receipt_exceeds_order`.
+        The other refusals of a receipt are unchanged and may come before or
+        between these.
       * **More than was ordered.** A receipt line always holds what really
         arrived; the order line counts only what was still left on it
         (`orderCountedQuantity`), possibly `0`. When a line brings more than
-        is left it is 422 `receipt_exceeds_order`, with what is left in
-        `error.details`, unless the line's `acceptedExtraQuantity` covers the
+        is left it is 422 `receipt_exceeds_order`, with every line whose extra
+        is not covered in `error.details`, unless the line's `acceptedExtraQuantity` covers the
         difference. A client asks the person first, because the usual cause is
         one delivery recorded twice.
       * **Afterwards.** A return to the supplier does not reopen the order. A
@@ -446,7 +463,7 @@ paths:
         Owner or `tenant_admin`. Optimistic concurrency: `version` must equal
         the supplier's current version, else 409 `version_conflict`. Writes a
         Supplier mirror intent. An inactive supplier cannot be chosen on a new
-        receipt, invoice, payment or return (422 `supplier_inactive`); its
+        order (RTV-59), receipt, invoice, payment or return (422 `supplier_inactive`); its
         history stays.
       parameters:
         - $ref: "#/components/parameters/SupplierId"
@@ -600,7 +617,7 @@ paths:
 
   /api/v1/purchasing/stores/{storeId}/purchase-orders:
     get:
-      summary: List a store's purchase orders, newest first.
+      summary: List a store's purchase orders, last recorded first.
       operationId: consoleListPurchaseOrders
       x-runtime-status: contract-only
       x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
@@ -608,7 +625,8 @@ paths:
       security:
         - cookieAuth: []
       description: >
-        Owner, `tenant_admin`, or a `store_manager` in its store scope. With
+        Owner, `tenant_admin`, or a `store_manager` in its store scope. Ordered
+        by `recordedAt`, then `orderId`, both descending. With
         `view=on_the_way`, only orders that still expect goods.
       parameters:
         - $ref: "#/components/parameters/StoreId"
@@ -663,7 +681,11 @@ paths:
       description: >
         Owner, `tenant_admin`, or a `store_manager` in its store scope. Records
         the order only: no stock movement, no debt and nothing sent to ERPNext or
-        to the supplier.
+        to the supplier. 404 for an unknown supplier or product; 422
+        `supplier_inactive` for an inactive supplier; 400 for a product named
+        twice, a unit other than the product's stocking unit, or a batch- or
+        serial-tracked product. `item_not_mapped` is never returned: a product
+        without an ERPNext Item can be ordered.
       parameters:
         - $ref: "#/components/parameters/StoreId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -761,17 +783,12 @@ paths:
         - cookieAuth: []
       description: >
         Owner, `tenant_admin`, or a `store_manager` in the order's store scope.
-        422 `order_not_open` when it already ended, 422 `order_has_receipts` when
-        something was received (close it instead).
+        422 `order_not_open` when it is received, closed or already cancelled;
+        422 `order_has_receipts` when it is partly received (close it instead).
+        No body.
       parameters:
         - $ref: "#/components/parameters/OrderId"
         - $ref: "#/components/parameters/IdempotencyKey"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EndPurchaseOrderRequest"
       responses:
         "200":
           description: >-
@@ -819,16 +836,11 @@ paths:
       description: >
         Owner, `tenant_admin`, or a `store_manager` in the order's store scope.
         For an open or partly received order; what was received stays as it is.
-        422 `order_not_open` when it already ended.
+        422 `order_not_open` when it is received, cancelled or already closed.
+        No body.
       parameters:
         - $ref: "#/components/parameters/OrderId"
         - $ref: "#/components/parameters/IdempotencyKey"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EndPurchaseOrderRequest"
       responses:
         "200":
           description: >-
@@ -904,7 +916,8 @@ paths:
         - cookieAuth: []
       description: >
         Owner or `tenant_admin`. Switching off is 409 `purchase_orders_open`
-        while any order is open or partly received. Setting the current value
+        while an order of a store that is not deleted is open or partly
+        received. Setting the current value
         again writes nothing and is not audited. A whole-value PUT, naturally
         idempotent, so it carries no `Idempotency-Key`.
       requestBody:
@@ -1935,21 +1948,12 @@ components:
           type: string
           format: date
           description: When the goods should arrive, when known. Not before `orderDate` (400).
-        note:
-          $ref: "#/components/schemas/Note"
         lines:
           type: array
           minItems: 1
           maxItems: 200
           items:
             $ref: "#/components/schemas/CreatePurchaseOrderLine"
-    EndPurchaseOrderRequest:
-      type: object
-      additionalProperties: false
-      description: The optional reason for a cancel or a close; send `{}` without one.
-      properties:
-        reason:
-          $ref: "#/components/schemas/Note"
     PurchaseOrderLine:
       type: object
       additionalProperties: false
@@ -1987,7 +1991,7 @@ components:
     PurchaseOrder:
       type: object
       additionalProperties: false
-      required: [orderId, storeId, supplierId, supplierName, orderDate, expectedDate, recordedAt, currencyCode, status, lines, totalCost, note, endedAt, endReason, erpPosting]
+      required: [orderId, storeId, supplierId, supplierName, orderDate, expectedDate, recordedAt, currencyCode, status, lines, totalCost, endedAt, erpPosting]
       properties:
         orderId:
           type: string
@@ -2024,15 +2028,10 @@ components:
         totalCost:
           $ref: "#/components/schemas/NonNegativeAmount"
           description: The sum of the line costs, excluding VAT, as agreed. Not a debt.
-        note:
-          type: [string, "null"]
         endedAt:
           type: [string, "null"]
           format: date-time
           description: When it was closed or cancelled; null otherwise.
-        endReason:
-          type: [string, "null"]
-          description: The reason given for the close or the cancel, if any.
         erpPosting:
           type: string
           enum: [not_sent]
@@ -2081,7 +2080,8 @@ components:
       description: >
         RTV-59. One item of the `error.details` list of a
         `receipt_exceeds_order` refusal: a receipt line that brings more than
-        is left on its order line, as read under the order's lock.
+        is left on its order line and whose extra is not covered, as read under
+        the order's lock. The list holds every such line.
       properties:
         orderLineRef:
           type: string
@@ -2833,7 +2833,9 @@ components:
         `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer`
         payment or none on a `cash` one, allocations that repeat an invoice,
         credits that repeat a return, amounts that do not add up to `amount`, a return that names a receipt line twice,
-        a `pageSize` outside its bounds or a foreign `pageToken`. Also the
+        a `pageSize` outside its bounds or a foreign `pageToken`. RTV-59: an
+        order date in the future, an expected date before it, a product twice
+        on an order, and the order rules of a receipt. Also the
         `IdempotencyInterceptor`'s `idempotency_key_required` /
         `idempotency_key_malformed`. Nothing is written.
       content:
@@ -2861,8 +2863,8 @@ components:
       description: >
         not_found (404), non-disclosing and identical for: a caller without
         the operation's role; a `store_manager` outside its store scope; a
-        session platform admin; an unknown supplier, store, receipt, invoice
-        or product ref, or one of another tenant. Decided before any read or
+        session platform admin; an unknown supplier, store, order,
+        order line, receipt, invoice or product ref, or one of another tenant. Decided before any read or
         write.
       content:
         application/json:
