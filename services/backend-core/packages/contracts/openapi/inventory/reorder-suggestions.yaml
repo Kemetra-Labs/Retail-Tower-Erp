@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Console Reorder Suggestions Read API
-  version: "1.1.0-draft"
+  version: "1.2.0-draft"
   description: >
     Jira RT-1840 (decisions owner-delegated 2026-12-15, recorded on RT-1824
-    c20477 and RT-1840 c20480; the explanation is Jira RTV-54). Two
+    c20477 and RT-1840 c20480; the explanation is Jira RTV-54, the list's
+    trust Jira RTV-61). Two
     read-only operations for the Admin-Console:
 
       `consoleListReorderSuggestions` — for each (store, product) pair of
@@ -34,6 +35,11 @@ info:
     by the runtime of the same change. No migration; it also reads the
     stock counts, held sales, till reports and ERPNext import findings that
     already exist. The list is unchanged.
+    `1.2.0-draft` (RTV-61, additive): every row of the list carries `trust`,
+    decided by the explanation's rule, and the list says whether sales lower
+    stock. A row whose figure is not trusted now reads `coverState`
+    `unknown`, with a null `daysOfCover` and a null `suggestedQuantity`; its
+    place in the order is unchanged. No migration.
 
 
     **Window.** Per store, the 28 complete store-local calendar days ending
@@ -102,7 +108,9 @@ info:
     `no_recent_sales` when the velocity is zero or below; otherwise `ok`,
     and then `daysOfCover` = `sellableOnHand / velocityPerDay` (exact
     quotient, rounded to one fractional digit). `daysOfCover` is null when
-    the state is not `ok`.
+    the state is not `ok`. A row that is not trusted is `unknown` too
+    (`trust`, see "Trust" below): its recorded figure is shown, and no days
+    of cover are built on it.
 
 
     **Suggested quantity.** `suggestedQuantity` = max(0, ceil(velocity ×
@@ -115,9 +123,13 @@ info:
     pack sizes, supplier lead times and budgets are not applied.
 
 
-    **Order and paging.** `ok` rows first, by the exact days of cover
-    ascending (the shortest cover first); then `no_recent_sales`; then
-    `unknown`; ties by `storeId`, then `productId`, ascending. Keyset paging:
+    **Order and paging.** The order is that of the RECORDED figures, trusted
+    or not, so an item that looks short stays near the top when its figure
+    cannot be relied on: first the rows whose recorded figures give days of
+    cover, the shortest cover first (exact value); then those without recent
+    sales; then those with an unknown or negative on-hand; ties by
+    `storeId`, then `productId`, ascending. So a row with `coverState`
+    `unknown` may stand anywhere. Keyset paging:
     `limit` rows per page (1 to 100, default 50) and an opaque `nextCursor`,
     bound to the tenant, `store_id` and `target_cover_days`; it is null on
     the last page. Each page is computed afresh, so the walk neither repeats
@@ -140,11 +152,11 @@ info:
     **Completeness.** Every figure covers what the server had received by
     `asOf`: a sale or a lost-demand record still queued on a terminal is in
     none of them, so `completeness` is always `received_only` and `gaps`
-    lists `terminals_may_hold_unsent_sales`. The figures are read in one
-    database transaction.
+    lists `terminals_may_hold_unsent_sales`. Every figure of a response is
+    read from one snapshot of the database, taken at `asOf`.
 
 
-    **Explanation: the last count.** `consoleGetReorderExplanation` calls a
+    **Trust: the last count.** Both operations call a
     figure trusted only when the product was counted at the store and nothing
     the server knows of contradicts the figure since. The last count is the
     newer of: a line of an approved Count Session that was not refused, and
@@ -154,7 +166,7 @@ info:
     `countedAt`, never later than the time it was recorded.
 
 
-    **Explanation: trust.** `trust.state` is `trusted` with a null `reason`,
+    **Trust: the reasons.** `trust.state` is `trusted` with a null `reason`,
     or `not_trusted` with the FIRST reason that applies, in this order:
     `tracked_product` (batch and serial products cannot be counted yet);
     `last_count_not_applied` (a newer approved count refused this product);
@@ -176,14 +188,15 @@ info:
     and entered after the count are such a movement when their document is
     dated on or before the store's day of the count);
     `stock_below_zero`. When the figure is not trusted, `coverState` is
-    `unknown` and `daysOfCover` is null; `sellableOnHand` is still the
-    recorded figure. When it is trusted, `coverState` and `daysOfCover` equal
-    the list's. A client treats a `reason` it does not know as not trusted;
+    `unknown` and `daysOfCover` is null, in the list also
+    `suggestedQuantity`; `sellableOnHand` is still the
+    recorded figure. For the same pair and moment both operations give the
+    same `trust`, `coverState` and `daysOfCover`. A client treats a `reason` it does not know as not trusted;
     a later version may add one. The figure and its trust are read from one
     snapshot of the database, taken at `asOf`.
 
 
-    **Explanation: what trust cannot see.** A till that is silent is not a
+    **Trust: what it cannot see.** A till that is silent is not a
     reason: see Completeness. Transfers carry the time they were entered,
     voids and customer returns the time the server received them: goods put
     on the shelf before a count and entered after it are in the figure
@@ -469,6 +482,7 @@ components:
         - askedButUnavailable
         - velocityMayUnderstate
         - suggestedQuantity
+        - trust
       properties:
         storeId:
           type: string
@@ -533,6 +547,7 @@ components:
         coverState:
           type: string
           enum: [ok, no_recent_sales, unknown]
+          description: Always `unknown` when `trust.state` is `not_trusted`.
         daysOfCover:
           type: [string, "null"]
           pattern: '^[0-9]{1,30}\.[0-9]$'
@@ -565,6 +580,8 @@ components:
             max(0, ceil(velocity × targetCoverDays) − sellableOnHand −
             inboundInTransit); "0.0000" when `no_recent_sales`; null when
             `unknown`. A proposal, never an order.
+        trust:
+          $ref: "#/components/schemas/StockTrust"
 
     StockTrust:
       type: object
@@ -810,13 +827,15 @@ components:
         - window
         - completeness
         - gaps
+        - salesLowerStock
       properties:
         rows:
           type: array
           maxItems: 100
           description: >
-            One page in contract order: `ok` by days of cover ascending, then
-            `no_recent_sales`, then `unknown`; then `storeId`, `productId`.
+            One page in contract order, that of the recorded figures: by days
+            of cover ascending, then no recent sales, then an unknown
+            on-hand; then `storeId`, `productId`.
           items:
             $ref: "#/components/schemas/ReorderSuggestion"
         nextCursor:
@@ -826,8 +845,8 @@ components:
           type: string
           format: date-time
           description: >
-            Server time after every figure was read: they cover what had been
-            received by then, and no sale still queued on a terminal.
+            Server time of the read's snapshot: every figure covers what had
+            been received by then, and no sale still queued on a terminal.
         targetCoverDays:
           type: integer
           minimum: 1
@@ -852,6 +871,11 @@ components:
           items:
             type: string
             enum: [terminals_may_hold_unsent_sales]
+        salesLowerStock:
+          type: boolean
+          description: >
+            `StockTrust.salesLowerStock` of the tenant, for a list without a
+            row too.
 
     Error:
       type: object

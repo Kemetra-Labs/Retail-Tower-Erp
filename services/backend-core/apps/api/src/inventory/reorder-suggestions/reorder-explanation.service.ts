@@ -6,7 +6,7 @@
  * Everything runs in ONE `runWithTenantContext` transaction (tenant RLS, `isPlatformAdmin: false`) that sees one snapshot,
  * so the figure and its trust are of the same moment. Every quantity crosses JavaScript as a decimal string:
  *   - the pair's figures, the store scope and the 404 are the list's own (`ConsoleReorderSuggestionsService.pairFigures`);
- *   - trust is `readStockTrust` (`inventory/stock-trust`), the one place that decides it;
+ *   - trust, and what it hides, are the list's own too (`StockTrustService`, `toReorderSuggestion`);
  *   - pace, movements, last delivery and causes are computed by ONE statement in SQL `numeric` (`RECORDS_SQL`).
  *
  * A figure that is not trusted has no days of cover (`coverState` `unknown`). The causes are given either way: they are
@@ -18,11 +18,9 @@ import type { Pool, PoolClient } from "pg";
 
 import type { ResolvedContext } from "../../context";
 import { PG_POOL } from "../../database";
-import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "../count-open-quarantine.port";
-import { INVENTORY_ERP_STOCK_GAPS, type InventoryErpStockGaps } from "../inventory-erp-stock-gaps.port";
-import { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from "../inventory-purchase-dates.port";
 import { INVENTORY_SALES_HISTORY, type InventorySalesHistory, type WindowUnitsSoldRow } from "../inventory-sales-history.port";
-import { readStockTrust, type StockPair, type StockTrust } from "../stock-trust/stock-trust";
+import type { StockPair } from "../stock-trust/stock-trust";
+import { StockTrustService } from "../stock-trust/stock-trust.service";
 import {
   ConsoleReorderSuggestionsService,
   REORDER_WINDOW_DAYS,
@@ -65,13 +63,13 @@ interface PairRecords {
 /** `ReorderExplanation` on the wire. */
 export interface ReorderExplanation
   extends Omit<ReorderSuggestion, "shortHistory" | "suggestedQuantity">, PairRecords {
-  readonly trust: StockTrust;
   readonly asOf: string;
   readonly completeness: "received_only";
   readonly gaps: readonly ["terminals_may_hold_unsent_sales"];
 }
 
 interface ReorderExplanationInput extends StockPair {
+  readonly tenantId: string;
   readonly context: ResolvedContext;
 }
 
@@ -203,24 +201,21 @@ export class ReorderExplanationService {
     @Inject(PG_POOL) private readonly pool: Pool,
     private readonly suggestions: ConsoleReorderSuggestionsService,
     @Inject(INVENTORY_SALES_HISTORY) private readonly sales: InventorySalesHistory,
-    @Inject(INVENTORY_OPEN_QUARANTINE) private readonly quarantine: InventoryOpenQuarantine,
-    @Inject(INVENTORY_ERP_STOCK_GAPS) private readonly erpGaps: InventoryErpStockGaps,
-    @Inject(INVENTORY_PURCHASE_DATES) private readonly purchaseDates: InventoryPurchaseDates,
+    private readonly trust: StockTrustService,
   ) {}
 
   /** consoleGetReorderExplanation. `ReorderNotFoundError`: the store or the product is not the caller's to read. */
   async explain(input: ReorderExplanationInput): Promise<ReorderExplanation> {
     const read = async (client: PoolClient): Promise<ReorderExplanation> => {
       const figures = await this.suggestions.pairFigures(client, input);
-      const ports = { sales: this.sales, quarantine: this.quarantine, erpGaps: this.erpGaps, purchaseDates: this.purchaseDates };
-      const trust = await readStockTrust(client, ports, { ...input, timezone: figures.timezone });
-      const records = await this.records(client, input, figures, trust.salesLowerStock);
+      const pairOf = () => ({ storeId: input.storeId, productId: input.productId, timezone: figures.timezone });
+      const [judged] = await this.trust.withTrust(client, input.tenantId, [figures.row], pairOf);
+      if (judged === undefined) throw new Error("reorder-explanation: no trust for the pair");
+      const records = await this.records(client, input, figures, judged.trust.salesLowerStock);
       const asOf = await client.query<{ as_of: Date }>("SELECT now() AS as_of");
-      const { shortHistory: _short, suggestedQuantity: _suggested, ...row } = toReorderSuggestion(figures.row);
+      const { shortHistory: _short, suggestedQuantity: _suggested, ...row } = toReorderSuggestion(judged.item, judged.trust);
       return {
         ...row,
-        ...(trust.state === "trusted" ? {} : { coverState: "unknown" as const, daysOfCover: null }),
-        trust,
         ...records,
         asOf: (asOf.rows[0]?.as_of ?? new Date()).toISOString(),
         completeness: "received_only",
@@ -230,7 +225,7 @@ export class ReorderExplanationService {
     return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, read, { oneSnapshot: true });
   }
 
-  private async records(client: PoolClient, pair: StockPair, figures: PairFigures, salesLowerStock: boolean): Promise<PairRecords> {
+  private async records(client: PoolClient, pair: ReorderExplanationInput, figures: PairFigures, salesLowerStock: boolean): Promise<PairRecords> {
     const { row, sold, timezone } = figures;
     const recentWindow = { storeId: pair.storeId, from: daysBefore(row.window_to, RECENT_DAYS - 1), to: row.window_to };
     const recent =

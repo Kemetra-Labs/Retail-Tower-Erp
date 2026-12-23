@@ -50,7 +50,6 @@ export interface SaleLinesSinceQuery {
   readonly countedUntil: string;
   /** The last line of the previous page, null on the first one. */
   readonly afterLineId: string | null;
-  readonly limit: number;
 }
 
 /** What happened to one sale line around a count. */
@@ -85,10 +84,16 @@ export interface InventorySalesHistory {
   ): Promise<readonly WindowUnitsSoldRow[]>;
 
   /**
-   * RTV-54: one page, by line id, of the product's sale lines (quantity not zero) with a sale, void or return after the
-   * count. Facts only: whether each one reached stock is the caller's question. Runs on the caller's client (tenant RLS).
+   * RTV-54: for each query, in order, one page by line id of at most `limit` of the product's sale lines (quantity not zero)
+   * with a sale, void or return after the count. Facts only: whether each one reached stock is the caller's question. Runs on
+   * the caller's client (tenant RLS).
    */
-  saleLinesSince(client: PoolClient, tenantId: string, query: SaleLinesSinceQuery): Promise<readonly SaleLineSince[]>;
+  saleLinesSince(
+    client: PoolClient,
+    tenantId: string,
+    queries: readonly SaleLinesSinceQuery[],
+    limit: number,
+  ): Promise<readonly (readonly SaleLineSince[])[]>;
 }
 
 export const INVENTORY_SALES_HISTORY = Symbol('INVENTORY_SALES_HISTORY');

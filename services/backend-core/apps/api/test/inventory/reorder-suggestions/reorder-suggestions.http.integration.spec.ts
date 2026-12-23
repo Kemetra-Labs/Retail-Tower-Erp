@@ -25,7 +25,12 @@
  *   P9    no sale and no stock → absent; P10 inactive product with stock and sales → absent; P11 unavailable at X (store
  *         override off) with stock → absent; PB tenant B → never visible.
  *
- * Owner order: ok by cover (P3@X 0.0, P8@S_NEW 1.0, P1@X 5.0, P6@X 7.0, P1@Y 24.0, P7@X 40.0, P5@X 200.0), then
+ *   P12@X 28 sold D3, on hand 3 → cover 3.0 by its recorded figures; the only product never counted (RTV-61) → unknown, no
+ *         cover, no suggestion, and still in the place of 3.0
+ *
+ * Every other product was counted at the end of the seed, so its figure is trusted and the arithmetic shows.
+ *
+ * Owner order: by recorded cover (P3@X 0.0, P8@S_NEW 1.0, P12@X 3.0, P1@X 5.0, P6@X 7.0, P1@Y 24.0, P7@X 40.0, P5@X 200.0), then
  * no_recent_sales (the shared fixture's PRODUCT_A_ACTIVE@X, then P2@X), then unknown (P4@X).
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
@@ -92,6 +97,7 @@ const P8 = a("18400008");
 const P9 = a("18400009");
 const P10 = a("1840000a");
 const P11 = a("1840000b");
+const P12 = a("1840000c");
 const PB = b("18400b01");
 
 interface Row {
@@ -114,6 +120,7 @@ interface Row {
   askedButUnavailable: { events: number; quantityRequested: number };
   velocityMayUnderstate: boolean;
   suggestedQuantity: string | null;
+  trust: { state: string; reason: string | null; salesLowerStock: boolean; lastCountedAt: string | null };
 }
 interface List {
   rows: Row[];
@@ -123,12 +130,14 @@ interface List {
   window: { from: string; to: string };
   completeness: string;
   gaps: string[];
+  salesLowerStock: boolean;
 }
 
 /** The owner's full list in contract order: [product, store]. */
 const OWNER_ORDER: ReadonlyArray<readonly [ProductId, StoreId]> = [
   [P3, STORE_A_X],
   [P8, S_NEW],
+  [P12, STORE_A_X],
   [P1, STORE_A_X],
   [P6, STORE_A_X],
   [P1, STORE_A_Y],
@@ -276,6 +285,20 @@ async function inTransit(from: StoreId, to: StoreId, productId: ProductId, quant
   );
 }
 
+/** An immediate count of the product at every store that holds it, now, of exactly what is recorded: its figure is trusted. */
+async function countAsRecorded(productId: ProductId): Promise<void> {
+  await env!.admin.query(
+    `INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
+                               counted_at, created_at, created_by)
+     SELECT gen_random_uuid(), m.tenant_id, m.store_id, m.tenant_product_ref, GREATEST(sum(m.quantity), 0), sum(m.quantity),
+            min(m.stocking_unit), now(), now(), $3
+       FROM stock_movements m
+      WHERE m.tenant_id = $1 AND m.tenant_product_ref = $2
+      GROUP BY m.tenant_id, m.store_id, m.tenant_product_ref`,
+    [TENANT_A, productId, ACTOR],
+  );
+}
+
 async function seedReorder(): Promise<void> {
   const admin = env!.admin;
   await admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rt1840-actor@example.test')`, [ACTOR]);
@@ -293,7 +316,7 @@ async function seedReorder(): Promise<void> {
     `INSERT INTO devices (id, tenant_id, store_id, label, token_hash) VALUES ($1, $2, $3, 'rt1840-x', decode(md5('rt1840-x'), 'hex'))`,
     [DEVICE_X, TENANT_A, STORE_A_X],
   );
-  for (const id of [P1, P2, P3, P4, P5, P6, P7, P8, P9, P11]) await product(id);
+  for (const id of [P1, P2, P3, P4, P5, P6, P7, P8, P9, P11, P12]) await product(id);
   await product(P10, { active: false });
   await product(PB, { tenantId: TENANT_B });
 
@@ -342,6 +365,10 @@ async function seedReorder(): Promise<void> {
   await sale(S_NEW, 15, [{ product: P8, quantity: "6" }]);
   await move(S_NEW, P8, "1");
 
+  // P12@X: looks short, was never counted.
+  await sale(STORE_A_X, 3, [{ product: P12, quantity: "28" }]);
+  await move(STORE_A_X, P12, "3");
+
   // Never listed.
   await sale(STORE_A_X, 3, [{ product: P10, quantity: "4" }]);
   await move(STORE_A_X, P10, "4");
@@ -353,6 +380,8 @@ async function seedReorder(): Promise<void> {
   await move(STORE_A_X, P11, "4");
   await sale(STORE_B_X, 3, [{ product: PB, quantity: "4" }], { tenantId: TENANT_B });
   await move(STORE_B_X, PB, "4", { tenantId: TENANT_B });
+
+  for (const id of [P1, P2, P3, P4, P5, P6, P7, P8, PRODUCT_A_ACTIVE]) await countAsRecorded(id);
 
   const live = await admin.query<{ id: string }>(
     `SELECT id::text FROM stores WHERE tenant_id = $1 AND deleted_at IS NULL ORDER BY id`,
@@ -533,6 +562,36 @@ describe("RT-1840 consoleListReorderSuggestions — the hand examples", () => {
   });
 });
 
+describe("RTV-61 consoleListReorderSuggestions — trust", () => {
+  it("a product never counted has no cover and no suggestion, in the place of its recorded figures", async () => {
+    if (skip()) return;
+    const body = ok(await get(SES_OWNER_ALL, "?limit=100"));
+    expect(find(body, P12, STORE_A_X)).toEqual(
+      expect.objectContaining({
+        sellableOnHand: "3.0000",
+        velocityPerDay: "1.0000",
+        coverState: "unknown",
+        daysOfCover: null,
+        suggestedQuantity: null,
+        trust: { state: "not_trusted", reason: "never_counted", salesLowerStock: false, lastCountedAt: null },
+      }),
+    );
+    expect(body.rows.findIndex((r) => r.productId === P12)).toBe(2);
+  });
+
+  it("the trust of a row is its own store's: the same product, sold since its count at one of them", async () => {
+    if (skip()) return;
+    const [line] = await sale(STORE_A_Y, 1, [{ product: P1, quantity: "1" }]);
+    try {
+      const body = ok(await get(SES_OWNER_ALL, "?limit=100"));
+      expect(find(body, P1, STORE_A_X).trust.state).toBe("trusted");
+      expect(find(body, P1, STORE_A_Y).trust).toEqual(expect.objectContaining({ state: "not_trusted", reason: "sales_do_not_lower_stock" }));
+    } finally {
+      await env!.admin.query(`DELETE FROM sale_lines WHERE id = $1`, [line]);
+    }
+  });
+});
+
 describe("RT-1840 consoleListReorderSuggestions — the counting rules", () => {
   it("excludes a voided sale and an ad-hoc line", async () => {
     if (skip()) return;
@@ -608,18 +667,19 @@ describe("RT-1840 consoleListReorderSuggestions — the counting rules", () => {
 });
 
 describe("RT-1840 consoleListReorderSuggestions — order, envelope and paging", () => {
-  it("orders ok by cover, then no_recent_sales, then unknown, with the envelope", async () => {
+  it("orders by recorded cover, then no recent sales, then an unknown on-hand, with the envelope", async () => {
     if (skip()) return;
     const before = Date.now();
     const body = ok(await get(SES_OWNER_ALL));
     expect(pairsOf(body)).toEqual(expectedPairs(() => true));
-    expect(body.rows.map((r) => r.daysOfCover)).toEqual(["0.0", "1.0", "5.0", "7.0", "24.0", "40.0", "200.0", null, null, null]);
+    expect(body.rows.map((r) => r.daysOfCover)).toEqual(["0.0", "1.0", null, "5.0", "7.0", "24.0", "40.0", "200.0", null, null, null]);
     expect(body).toEqual(
       expect.objectContaining({
         nextCursor: null,
         targetCoverDays: 14,
         completeness: "received_only",
         gaps: ["terminals_may_hold_unsent_sales"],
+        salesLowerStock: false,
       }),
     );
     const span = await env!.admin.query<{ f: string; t: string }>(
@@ -645,7 +705,7 @@ describe("RT-1840 consoleListReorderSuggestions — order, envelope and paging",
       pages += 1;
     } while (cursor !== null && pages < 10);
     expect(seen).toEqual(expectedPairs(() => true));
-    expect(pages).toBe(5);
+    expect(pages).toBe(6);
   });
 
   it("refuses a cursor issued for another query, and a forged one", async () => {
@@ -722,14 +782,15 @@ describe("RT-1840 consoleListReorderSuggestions — query validation", () => {
 
 // Runs last on purpose: it adds its own rows (P12@Y) and must not change the shared order the earlier blocks assert.
 describe("RT-1840 consoleListReorderSuggestions — rounding and window edges", () => {
-  const P12 = a("1840000c");
+  const P13 = a("1840000d");
 
   it("rounds the target need up before subtracting a fractional on-hand (5.5 → 6 − 2.5 = 3.5)", async () => {
     if (skip()) return;
-    await product(P12);
-    await sale(STORE_A_Y, 3, [{ product: P12, quantity: "11" }]);
-    await move(STORE_A_Y, P12, "2.5");
-    const row = find(ok(await get(SES_OWNER_ALL, `?store_id=${STORE_A_Y}&target_cover_days=14&limit=100`)), P12, STORE_A_Y);
+    await product(P13);
+    await sale(STORE_A_Y, 3, [{ product: P13, quantity: "11" }]);
+    await move(STORE_A_Y, P13, "2.5");
+    await countAsRecorded(P13);
+    const row = find(ok(await get(SES_OWNER_ALL, `?store_id=${STORE_A_Y}&target_cover_days=14&limit=100`)), P13, STORE_A_Y);
     // ceil(11 × 14 / 28) = ceil(5.5) = 6, minus 2.5 on hand = 3.5. ceil(5.5 − 2.5) would be 3; no ceil would be 3.
     expect(row).toEqual(
       expect.objectContaining({

@@ -22,21 +22,23 @@ export const inventoryOpenQuarantine: InventoryOpenQuarantine = {
     return rows.rows.map((r) => r.device_id);
   },
 
-  async mayHoldProductSince(client, tenantId, { storeId, productId, occurredAfter }) {
+  async mayHoldProductSince(client, tenantId, queries) {
     const r = await client.query<{ held: boolean }>(
       `SELECT EXISTS (
          SELECT 1
            FROM sale_quarantine_items q
-          WHERE q.tenant_id = $1::uuid AND q.store_id = $2::uuid AND q.state IN ('open', 'written-off')
-            AND (q.summary_occurred_at IS NULL OR q.summary_occurred_at > $4::timestamptz)
+          WHERE q.tenant_id = $1::uuid AND q.store_id = p."storeId" AND q.state IN ('open', 'written-off')
+            AND (q.summary_occurred_at IS NULL OR q.summary_occurred_at > p."after")
             AND CASE WHEN jsonb_typeof(q.sale_body -> 'lines') = 'array'
                      THEN EXISTS (SELECT 1 FROM jsonb_array_elements(q.sale_body -> 'lines') AS line
                                    WHERE jsonb_typeof(line) <> 'object'
-                                      OR lower(line ->> 'tenantProductRef') = lower($3))
+                                      OR lower(line ->> 'tenantProductRef') = lower(p."productId"))
                      ELSE true END
-       ) AS held`,
-      [tenantId, storeId, productId, occurredAfter],
+       ) AS held
+         FROM jsonb_to_recordset($2::jsonb) AS p(n int, "storeId" uuid, "productId" text, "after" timestamptz)
+        ORDER BY p.n`,
+      [tenantId, JSON.stringify(queries.map((q, n) => ({ n, ...q })))],
     );
-    return r.rows[0]?.held === true;
+    return r.rows.map((row) => row.held);
   },
 };

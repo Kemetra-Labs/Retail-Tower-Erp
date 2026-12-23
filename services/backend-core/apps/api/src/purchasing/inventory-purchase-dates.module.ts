@@ -10,15 +10,17 @@ import { Global, Module } from '@nestjs/common';
 import { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from '../inventory';
 
 const inventoryPurchaseDates: InventoryPurchaseDates = {
-  async anyDatedOnOrBefore(client, tenantId, documentIds, day) {
+  async anyDatedOnOrBefore(client, tenantId, queries) {
     const r = await client.query<{ found: boolean }>(
       `SELECT EXISTS (SELECT 1 FROM goods_receipts g
-                       WHERE g.tenant_id = $1::uuid AND g.id = ANY($2::uuid[]) AND g.business_date <= $3::date)
+                       WHERE g.tenant_id = $1::uuid AND g.id = ANY(p."documentIds") AND g.business_date <= p.day)
            OR EXISTS (SELECT 1 FROM supplier_returns s
-                       WHERE s.tenant_id = $1::uuid AND s.id = ANY($2::uuid[]) AND s.business_date <= $3::date) AS found`,
-      [tenantId, documentIds, day],
+                       WHERE s.tenant_id = $1::uuid AND s.id = ANY(p."documentIds") AND s.business_date <= p.day) AS found
+         FROM jsonb_to_recordset($2::jsonb) AS p(n int, "documentIds" uuid[], day date)
+        ORDER BY p.n`,
+      [tenantId, JSON.stringify(queries.map(({ documentIds, day }, n) => ({ n, documentIds, day })))],
     );
-    return r.rows[0]?.found === true;
+    return r.rows.map((row) => row.found);
   },
 };
 

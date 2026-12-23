@@ -11,10 +11,14 @@ import type { PoolClient } from 'pg';
 
 export interface InventoryPurchaseDates {
   /**
-   * Whether any of the goods receipts or supplier returns `documentIds` (a movement's `event_ref_id`) has a business date on
+   * For each query, in order: whether any of the goods receipts or supplier returns `documentIds` (a movement's `event_ref_id`) has a business date on
    * or before `day` (`YYYY-MM-DD`). Runs on the caller's client (tenant RLS).
    */
-  anyDatedOnOrBefore(client: PoolClient, tenantId: string, documentIds: readonly string[], day: string): Promise<boolean>;
+  anyDatedOnOrBefore(
+    client: PoolClient,
+    tenantId: string,
+    queries: readonly { readonly documentIds: readonly string[]; readonly day: string }[],
+  ): Promise<readonly boolean[]>;
 }
 
 export const INVENTORY_PURCHASE_DATES = Symbol('INVENTORY_PURCHASE_DATES');

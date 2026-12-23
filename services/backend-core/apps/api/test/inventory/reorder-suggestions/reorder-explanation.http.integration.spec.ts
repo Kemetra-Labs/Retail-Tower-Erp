@@ -20,6 +20,7 @@ import { InventoryErpStockGapsModule } from "../../../src/erp-sync/inventory-erp
 import { CountSessionsService, type CountCaller } from "../../../src/inventory/count-sessions/count-sessions.service";
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
 import { ConsoleReorderSuggestionsService } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.service";
+import { StockTrustService } from "../../../src/inventory/stock-trust/stock-trust.service";
 import { StockCountService } from "../../../src/inventory/stock-count.service";
 import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
@@ -70,6 +71,8 @@ let app: INestApplication | null = null;
 let seq = 0;
 const ajv = new Ajv({ strict: false, allErrors: true });
 addFormats(ajv);
+/** The reasons a list row was compared for. */
+const reasonsSeenInList = new Set<string>();
 let explanationSchema: ValidateFunction;
 let errorSchema: ValidateFunction;
 
@@ -137,7 +140,7 @@ async function purchase(p: string, quantity: string, dated: string, entered = "1
 }
 
 /** An immediate stock count that saw every movement received by then: `recorded` is when the server got it, `at` the time its author gave. */
-async function legacyCount(p: string, counted: string, o: { recorded?: string; at?: string } = {}): Promise<string> {
+async function legacyCount(p: string, counted: string, o: { recorded?: string; at?: string; store?: string } = {}): Promise<string> {
   const c = id();
   await sql(
     `INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
@@ -146,7 +149,7 @@ async function legacyCount(p: string, counted: string, o: { recorded?: string; a
              (SELECT COALESCE(sum(m.quantity), 0) FROM stock_movements m
                WHERE m.store_id = $3::uuid AND m.tenant_product_ref = $4::uuid AND m.received_at <= now() - $7::interval),
              'ea', now() - $6::interval, now() - $7::interval, $8)`,
-    [c, TENANT_A, STORE_A_X, p, counted, o.at ?? o.recorded ?? COUNT, o.recorded ?? COUNT, ACTOR],
+    [c, TENANT_A, o.store ?? STORE_A_X, p, counted, o.at ?? o.recorded ?? COUNT, o.recorded ?? COUNT, ACTOR],
   );
   return c;
 }
@@ -397,12 +400,37 @@ function get(session: string | null, url: string): request.Test {
   const req = request(app!.getHttpServer()).get(url);
   return session === null ? req : req.set("x-test-session", session);
 }
-async function explain(p: string, store = STORE_A_X): Promise<Explanation> {
+/** Every row of the store's list, page by page. */
+async function listed(store: string): Promise<Array<Record<string, unknown>>> {
+  const rows: Array<Record<string, unknown>> = [];
+  let cursor: string | null = null;
+  do {
+    const res = await get(SES_OWNER_ALL, `${LIST}?limit=100&store_id=${store}${cursor === null ? "" : `&cursor=${cursor}`}`);
+    if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${JSON.stringify(res.body)}`);
+    const body = res.body as { rows: Array<Record<string, unknown>>; nextCursor: string | null };
+    rows.push(...body.rows);
+    cursor = body.nextCursor;
+  } while (cursor !== null);
+  return rows;
+}
+async function explainOnly(p: string, store: string): Promise<Explanation> {
   const res = await get(SES_OWNER_ALL, path(p, store));
   if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${JSON.stringify(res.body)}`);
   expect(res.headers["cache-control"]).toBe("no-store");
   if (!explanationSchema(res.body)) throw new Error(`contract violation: ${JSON.stringify(explanationSchema.errors)}`);
   return res.body as Explanation;
+}
+/** Asks the list too: whatever a case sets up, a listed product reads there exactly as it is explained (RTV-61). */
+async function explain(p: string, store = STORE_A_X): Promise<Explanation> {
+  const body = await explainOnly(p, store);
+  const row = (await listed(store)).find((r) => r["productId"] === p);
+  if (row !== undefined) {
+    const { trust, coverState, daysOfCover, sellableOnHand } = body;
+    expect(row).toEqual(expect.objectContaining({ trust, coverState, daysOfCover, sellableOnHand }));
+    if (body.trust.state !== "trusted") expect(row["suggestedQuantity"]).toBeNull();
+    if (body.trust.reason !== null) reasonsSeenInList.add(body.trust.reason);
+  }
+  return body;
 }
 function refused(res: request.Response, status: number, code: string): void {
   if (res.status !== status) throw new Error(`expected ${status} ${code}, got ${res.status}: ${JSON.stringify(res.body)}`);
@@ -566,6 +594,7 @@ describe("RTV-54 trust — the count", () => {
 
   it("a batch product says it cannot be counted yet", async () => {
     const p = await product("batch");
+    await move(p, "10");
     await expectReason(p, "tracked_product");
   });
 });
@@ -685,7 +714,7 @@ describe("RTV-54 trust — sales, voids and returns that are not in stock", () =
          INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, received_at, business_date, source_system,
                             external_id, payload_hash, created_by)
          SELECT gen_random_uuid(), $1, $2, 'USD', 1, now() - interval '1 day', now() - interval '1 day', current_date - 1, 'rtv54-bulk',
-                $3::uuid::text || g, 'h', $4 FROM generate_series(1, 2100) g RETURNING id)
+                $3::uuid::text || g, 'h', $4 FROM generate_series(1, 4100) g RETURNING id)
        INSERT INTO sale_lines (id, sale_id, tenant_id, store_id, line_name, unit_price, currency_code, quantity, line_amount, tax_amount,
                                unit, tenant_product_ref)
        SELECT gen_random_uuid(), s.id, $1, $2, 'line', 1, 'USD', 0.001, 1, 0, 'ea', $3::uuid FROM s`,
@@ -1180,9 +1209,25 @@ describe("RTV-54 trust — written by the real count services", () => {
       await immediate(p, "4");
       return figures;
     });
-    expect((await expectReason(p, "never_counted")).sellableOnHand).toBe("10.0000");
+    const during = await explainOnly(p, STORE_A_X);
+    expect([during.trust.reason, during.sellableOnHand]).toEqual(["never_counted", "10.0000"]);
     spy.mockRestore();
     expect((await expectTrusted(p)).sellableOnHand).toBe("4.0000");
+  });
+
+  it("so are the figures of a list and their trust (RTV-61)", async () => {
+    await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    const real = StockTrustService.prototype.withTrust;
+    const spy = jest.spyOn(StockTrustService.prototype, "withTrust").mockImplementationOnce(async function (this: StockTrustService, ...args) {
+      await immediate(p, "4");
+      return await real.apply(this, args);
+    });
+    const during = (await listed(STORE_A_X)).find((r) => r["productId"] === p);
+    expect(during).toEqual(expect.objectContaining({ sellableOnHand: "10.0000", trust: expect.objectContaining({ reason: "never_counted" }) }));
+    spy.mockRestore();
+    await expectTrusted(p);
   });
 });
 
@@ -1195,7 +1240,7 @@ describe("RTV-54 figures", () => {
     const row = (list.body as { rows: Array<Record<string, unknown>> }).rows.find((r) => r["productId"] === p)!;
     const body = (await expectTrusted(p)) as unknown as Record<string, unknown>;
     const shared = Object.keys(row).filter((k) => !["suggestedQuantity", "shortHistory"].includes(k));
-    expect(shared).toHaveLength(17);
+    expect(shared).toHaveLength(18);
     for (const key of shared) expect([key, body[key]]).toEqual([key, row[key]]);
     expect(body["daysOfCover"]).toBe("6.0");
   });
@@ -1422,5 +1467,43 @@ describe("RTV-54 access", () => {
     const before = await count();
     await explain(p);
     expect(await count()).toEqual(before);
+  });
+});
+
+describe("RTV-61 the list and the explanation", () => {
+  /** The trust of the product at both stores, from one list of the whole scope. */
+  async function atBothStores(p: string): Promise<string[]> {
+    const res = await get(SES_OWNER_ALL, `${LIST}?limit=100`);
+    const { rows, nextCursor } = res.body as { rows: Array<Explanation>; nextCursor: string | null };
+    const found = [STORE_A_X, STORE_A_Y].map((store) => rows.find((r) => r.productId === p && r.storeId === store));
+    if (found.some((r) => r === undefined)) throw new Error(`not on the first page (more: ${String(nextCursor !== null)})`);
+    return found.map((r) => r!.trust.reason ?? "trusted");
+  }
+
+  it("one store's till, held sale or ERPNext row does not touch the same product at another store of the same page", async () => {
+    const p = await product();
+    for (const store of [STORE_A_X, STORE_A_Y]) {
+      await move(p, "10", { ago: "40 days", store });
+      await legacyCount(p, "10", { store });
+      // Sold fast before the count, so both rows are near the top of the list.
+      await sale(p, "5000", { ago: "3 days", store });
+    }
+    expect(await atBothStores(p)).toEqual(["trusted", "trusted"]);
+    await tillReport({ sale_queue_pending: 1 });
+    expect(await atBothStores(p)).toEqual(["sales_waiting_on_till", "trusted"]);
+    await tillReport();
+    await heldSale({ body: { lines: [{ tenantProductRef: p }] }, occurred: "1 day" });
+    expect(await atBothStores(p)).toEqual(["sale_held_back", "trusted"]);
+    await sql(`DELETE FROM sale_quarantine_items WHERE store_id = $1`, [STORE_A_X]);
+    await erpRow(p, "1 day");
+    expect(await atBothStores(p)).toEqual(["erp_movement_not_in_stock", "trusted"]);
+  });
+
+  it("were compared for every reason of the contract", () => {
+    const doc = contractDocument(allContracts(), CONTRACT_ID) as unknown as {
+      components: { schemas: { StockTrust: { properties: { reason: { enum: (string | null)[] } } } } };
+    };
+    const reasons = doc.components.schemas.StockTrust.properties.reason.enum.filter((r) => r !== null);
+    expect([...reasonsSeenInList].sort()).toEqual([...reasons].sort());
   });
 });

@@ -35,6 +35,9 @@
  *     else `ok` with daysOfCover = onHand / velocity.
  *   - suggestedQuantity = max(0, ceil(velocity × target) − onHand − inbound); null when `unknown`, 0 when
  *     `no_recent_sales`. askedButUnavailable is shown beside it and never added to the velocity.
+ *   - Trust (RTV-61): every listed row carries `StockTrust`; one that is not trusted is `unknown` with no days of cover and no
+ *     suggestion, exactly as its explanation says. It keeps the place its recorded figures give it, so an item that looks
+ *     short stays near the top. The page is judged after it is cut: the rule reads 100 pairs at most.
  *   - Order: `ok` by days of cover ascending (exact key), then `no_recent_sales`, then `unknown`; then store, then
  *     product. Keyset paging over that order (`reorder-suggestions.cursor.ts`).
  *
@@ -57,6 +60,8 @@ import {
 } from "../inventory-sales-history.port";
 import { INVENTORY_STORE_DIRECTORY, type DirectoryStoreProfile, type InventoryStoreDirectory } from "../inventory-store-directory.port";
 import { readOpenTransferQuantities } from "../shipment-transfers/open-transfer-quantities";
+import { readSalesLowerStock, type StockTrust } from "../stock-trust/stock-trust";
+import { StockTrustService } from "../stock-trust/stock-trust.service";
 import { decodeReorderCursor, encodeReorderCursor, type ReorderCursorBinding, type ReorderKeyset } from "./reorder-suggestions.cursor";
 import { REORDER_TARGET_DEFAULT } from "./reorder-suggestions.query";
 
@@ -86,6 +91,7 @@ export interface ReorderSuggestion {
   readonly askedButUnavailable: { readonly events: number; readonly quantityRequested: number };
   readonly velocityMayUnderstate: boolean;
   readonly suggestedQuantity: string | null;
+  readonly trust: StockTrust;
 }
 
 /** `ConsoleReorderSuggestionList`. */
@@ -97,6 +103,7 @@ export interface ConsoleReorderSuggestionList {
   readonly window: { readonly from: string; readonly to: string };
   readonly completeness: "received_only";
   readonly gaps: readonly ["terminals_may_hold_unsent_sales"];
+  readonly salesLowerStock: boolean;
 }
 
 /** A `store_id` outside the caller's scope, of another tenant or soft-deleted → 404. */
@@ -329,8 +336,12 @@ const REORDER_SQL = `
 
 const pairKey = (storeId: string, productId: string): string => `${storeId}|${productId}`;
 
-/** A `ReorderRow` as the contract's `ReorderSuggestion`; figures passed through as the statement rendered them. */
-export function toReorderSuggestion(row: ReorderRow): ReorderSuggestion {
+/**
+ * A `ReorderRow` as the contract's `ReorderSuggestion`; figures passed through as the statement rendered them. A figure that
+ * is not trusted has no cover and no suggestion (RTV-61).
+ */
+export function toReorderSuggestion(row: ReorderRow, trust: StockTrust): ReorderSuggestion {
+  const coverState = trust.state === "trusted" ? row.cover_state : "unknown";
   return {
     storeId: row.store_id,
     storeName: row.store_name,
@@ -346,11 +357,12 @@ export function toReorderSuggestion(row: ReorderRow): ReorderSuggestion {
     coveredDays: row.covered_days,
     shortHistory: row.covered_days < REORDER_WINDOW_DAYS,
     velocityPerDay: row.velocity,
-    coverState: row.cover_state,
-    daysOfCover: row.cover_state === "ok" ? row.days_of_cover : null,
+    coverState,
+    daysOfCover: coverState === "ok" ? row.days_of_cover : null,
     askedButUnavailable: { events: row.asked_events, quantityRequested: row.asked_quantity },
     velocityMayUnderstate: row.may_understate,
-    suggestedQuantity: row.cover_state === "unknown" ? null : row.suggested,
+    suggestedQuantity: coverState === "unknown" ? null : row.suggested,
+    trust,
   };
 }
 
@@ -382,11 +394,12 @@ export class ConsoleReorderSuggestionsService {
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
     @Inject(INVENTORY_STORE_DIRECTORY) private readonly stores: InventoryStoreDirectory,
     @Inject(INVENTORY_SALES_HISTORY) private readonly sales: InventorySalesHistory,
+    private readonly trust: StockTrustService,
   ) {}
 
   /** consoleListReorderSuggestions — one page of the scope's reorder proposals. */
   async list(input: ReorderInput): Promise<ConsoleReorderSuggestionList> {
-    return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
+    const read = async (client: PoolClient): Promise<ConsoleReorderSuggestionList> => {
       const profiles = await this.scopedStores(client, input);
       const binding: ReorderCursorBinding = {
         tenantId: input.tenantId,
@@ -398,19 +411,27 @@ export class ConsoleReorderSuggestionsService {
       const span = spanOfWindows(windows) ?? spanOfWindows((await client.query<StoreWindowSpan>(UTC_WINDOW_SQL)).rows);
       if (span === null) throw new Error("reorder-suggestions: the window statement returned no row");
       const rows = profiles.length === 0 ? [] : await this.compute(client, input, profiles, windows, after);
-      const asOf = await client.query<{ as_of: Date }>("SELECT clock_timestamp() AS as_of");
+      const asOf = await client.query<{ as_of: Date }>("SELECT now() AS as_of");
       const page = rows.slice(0, input.limit);
       const last = page.at(-1);
+      const zones = new Map(profiles.map((p) => [p.id, p.timezone]));
+      const judged = await this.trust.withTrust(client, input.tenantId, page, (row) => ({
+        storeId: row.store_id,
+        productId: row.product_id,
+        timezone: zones.get(row.store_id) ?? "UTC",
+      }));
       return {
-        rows: page.map(toReorderSuggestion),
+        rows: judged.map(({ item, trust }) => toReorderSuggestion(item, trust)),
         nextCursor: rows.length > input.limit && last !== undefined ? encodeReorderCursor(binding, keysetOf(last)) : null,
         asOf: (asOf.rows[0]?.as_of ?? new Date()).toISOString(),
         targetCoverDays: input.targetCoverDays,
         window: span,
         completeness: "received_only",
         gaps: ["terminals_may_hold_unsent_sales"],
+        salesLowerStock: await readSalesLowerStock(client, input.tenantId),
       };
-    });
+    };
+    return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, read, { oneSnapshot: true });
   }
 
   /**

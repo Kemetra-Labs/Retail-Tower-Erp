@@ -1,7 +1,7 @@
 /**
  * apps/api/test/inventory/reorder-suggestions/reorder-suggestions.contract.spec.ts
  *
- * RT-1840 and RTV-54: `inventory/reorder-suggestions.yaml` (`[GATED]`, `1.1.0-draft`), served by the RT-1840 runtime
+ * RT-1840, RTV-54 and RTV-61: `inventory/reorder-suggestions.yaml` (`[GATED]`, `1.2.0-draft`), served by the RT-1840 runtime
  * (`reorder-suggestions.http.integration.spec.ts`) and the RTV-54 one (`reorder-explanation.http.integration.spec.ts`,
  * which also validates every explanation it gets). Structural / load-only, plus AJV fixtures and runtime agreement. No
  * app boot and no HTTP. Pins:
@@ -26,6 +26,7 @@ import {
   REORDER_TARGET_MAX,
 } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.query";
 import { toReorderSuggestion, type ReorderRow } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.service";
+import type { StockTrust } from "../../../src/inventory/stock-trust/stock-trust";
 import {
   allContracts,
   contractDocument,
@@ -96,6 +97,9 @@ const ROW: ReorderRow = {
   cover_key: "5",
 };
 
+const TRUSTED: StockTrust = { state: "trusted", reason: null, salesLowerStock: true, lastCountedAt: "2026-12-14T09:00:00.000Z" };
+const NOT_TRUSTED: StockTrust = { state: "not_trusted", reason: "never_counted", salesLowerStock: false, lastCountedAt: null };
+
 describe("reorder-suggestions contract — the operations (RT-1840 and RTV-54 runtimes)", () => {
   it("declares exactly the list and the explanation, both GET", () => {
     expect(op().operationId).toBe(OPERATION_ID);
@@ -113,8 +117,8 @@ describe("reorder-suggestions contract — the operations (RT-1840 and RTV-54 ru
     expect(op(path)["x-runtime-note"]).toBeUndefined();
   });
 
-  it("is 1.1.0-draft, [GATED], and states the RT-1840 posture", () => {
-    expect(doc.info?.version).toBe("1.1.0-draft");
+  it("is 1.2.0-draft, [GATED], and states the RT-1840 posture", () => {
+    expect(doc.info?.version).toBe("1.2.0-draft");
     expect(doc.info?.description).toMatch(/`\[GATED\]` contract/);
     expect(doc.info?.description).toMatch(/The runtime serves this path since RT-1840/);
   });
@@ -171,10 +175,11 @@ describe("reorder-suggestions contract — the runtime's rows validate", () => {
   it("renders every cover state as a valid ReorderSuggestion", () => {
     const v = validator("ReorderSuggestion");
     const rows = [
-      toReorderSuggestion(ROW),
-      toReorderSuggestion({ ...ROW, cover_state: "no_recent_sales", days_of_cover: null, suggested: "0.0000", velocity: "0.0000" }),
-      toReorderSuggestion({ ...ROW, cover_state: "unknown", sellable: "-2.0000", suggested: null, days_of_cover: null }),
-      toReorderSuggestion({ ...ROW, on_hand_known: false, stocking_unit: null, cover_state: "unknown", units_sold: "-1.5000" }),
+      toReorderSuggestion(ROW, NOT_TRUSTED),
+      toReorderSuggestion(ROW, TRUSTED),
+      toReorderSuggestion({ ...ROW, cover_state: "no_recent_sales", days_of_cover: null, suggested: "0.0000", velocity: "0.0000" }, TRUSTED),
+      toReorderSuggestion({ ...ROW, cover_state: "unknown", sellable: "-2.0000", suggested: null, days_of_cover: null }, TRUSTED),
+      toReorderSuggestion({ ...ROW, on_hand_known: false, stocking_unit: null, cover_state: "unknown", units_sold: "-1.5000" }, TRUSTED),
     ];
     for (const row of rows) {
       if (!v(row)) throw new Error(JSON.stringify(v.errors));
@@ -184,13 +189,14 @@ describe("reorder-suggestions contract — the runtime's rows validate", () => {
   it("validates a full list envelope and refuses an unknown gap", () => {
     const v = validator("ConsoleReorderSuggestionList");
     const list = {
-      rows: [toReorderSuggestion(ROW)],
+      rows: [toReorderSuggestion(ROW, TRUSTED)],
       nextCursor: null,
       asOf: "2026-12-15T10:00:00.000Z",
       targetCoverDays: 14,
       window: { from: "2026-11-17", to: "2026-12-14" },
       completeness: "received_only",
       gaps: ["terminals_may_hold_unsent_sales"],
+      salesLowerStock: false,
     };
     if (!v(list)) throw new Error(JSON.stringify(v.errors));
     expect(v({ ...list, gaps: ["other"] })).toBe(false);

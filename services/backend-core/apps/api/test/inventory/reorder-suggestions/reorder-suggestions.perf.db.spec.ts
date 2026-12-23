@@ -145,38 +145,76 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
+/** Three walks of the whole list (the first is cold); every page is timed. */
+async function walkList(label: string): Promise<{ readonly walks: number[]; readonly rows: Array<{ trust: { state: string } }> }> {
+  const lines: string[] = [];
+  const walks: number[] = [];
+  let rows: Array<{ trust: { state: string } }> = [];
+  for (let pass = 1; pass <= 3; pass += 1) {
+    const started = performance.now();
+    const pageMs: number[] = [];
+    let cursor: string | null = null;
+    rows = [];
+    do {
+      const t0 = performance.now();
+      const query: string = `?limit=100${cursor === null ? "" : `&cursor=${cursor}`}`;
+      const res = await request(app!.getHttpServer()).get(`/api/v1/inventory/reorder-suggestions${query}`).set("x-test-session", SES_OWNER_ALL);
+      expect(res.status).toBe(200);
+      pageMs.push(performance.now() - t0);
+      const body = res.body as { rows: Array<{ trust: { state: string } }>; nextCursor: string | null };
+      rows.push(...body.rows);
+      cursor = body.nextCursor;
+    } while (cursor !== null);
+    const total = performance.now() - started;
+    walks.push(total);
+    const sorted = [...pageMs].sort((x, y) => x - y);
+    lines.push(
+      `pass=${pass} pages=${pageMs.length} rows=${rows.length} total_ms=${total.toFixed(0)} ` +
+        `page_median_ms=${sorted[Math.floor(sorted.length / 2)]!.toFixed(0)} page_max_ms=${sorted.at(-1)!.toFixed(0)}`,
+    );
+  }
+  // eslint-disable-next-line no-console
+  console.log(`${label} PERF EVIDENCE BEGIN\nsales=${SALES} products=${PRODUCTS} stores=2\n${lines.join("\n")}\n${label} PERF EVIDENCE END`);
+  return { walks, rows };
+}
+
 describe("RT-1840 consoleListReorderSuggestions at scale (50,000 sales)", () => {
   it("walks the whole list of two stores within the bound", async () => {
     if (dockerSkipped) return;
-    const lines: string[] = [];
-    const walks: number[] = [];
-    let rowCount = 0;
-    for (let pass = 1; pass <= 3; pass += 1) {
-      const started = performance.now();
-      const pageMs: number[] = [];
-      let cursor: string | null = null;
-      rowCount = 0;
-      do {
-        const t0 = performance.now();
-        const query: string = `?limit=100${cursor === null ? "" : `&cursor=${cursor}`}`;
-        const res = await request(app!.getHttpServer()).get(`/api/v1/inventory/reorder-suggestions${query}`).set("x-test-session", SES_OWNER_ALL);
-        expect(res.status).toBe(200);
-        pageMs.push(performance.now() - t0);
-        const body = res.body as { rows: unknown[]; nextCursor: string | null };
-        rowCount += body.rows.length;
-        cursor = body.nextCursor;
-      } while (cursor !== null);
-      const total = performance.now() - started;
-      walks.push(total);
-      const sorted = [...pageMs].sort((x, y) => x - y);
-      lines.push(
-        `pass=${pass} pages=${pageMs.length} rows=${rowCount} total_ms=${total.toFixed(0)} ` +
-          `page_median_ms=${sorted[Math.floor(sorted.length / 2)]!.toFixed(0)} page_max_ms=${sorted.at(-1)!.toFixed(0)}`,
-      );
-    }
-    // eslint-disable-next-line no-console
-    console.log(`RT-1840 PERF EVIDENCE BEGIN\nsales=${SALES} products=${PRODUCTS} stores=2\n${lines.join("\n")}\nRT-1840 PERF EVIDENCE END`);
-    expect(rowCount).toBeGreaterThanOrEqual(2 * PRODUCTS);
+    const { walks, rows } = await walkList("RT-1840");
+    expect(rows.length).toBeGreaterThanOrEqual(2 * PRODUCTS);
+    for (const ms of walks) expect(ms).toBeLessThan(WALK_BOUND_MS);
+  }, 300_000);
+
+  it("RTV-61: and when every product was counted before those sales, so each line is checked against its movement", async () => {
+    if (dockerSkipped) return;
+    const admin = env!.admin;
+    await admin.query(`UPDATE stock_movements SET occurred_at = now() - interval '95 days', received_at = now() - interval '95 days' WHERE reason = 'rt1840 perf'`);
+    await admin.query(
+      `INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
+                                 counted_at, created_at, created_by)
+       SELECT gen_random_uuid(), m.tenant_id, m.store_id, m.tenant_product_ref, sum(m.quantity), sum(m.quantity), 'ea',
+              now() - interval '90 days', now() - interval '90 days', $1
+         FROM stock_movements m WHERE m.reason = 'rt1840 perf' GROUP BY m.tenant_id, m.store_id, m.tenant_product_ref`,
+      [ACTOR],
+    );
+    await admin.query(
+      `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at,
+                                    received_at, created_by, event_type, event_ref_id, sale_line_id, stock_location_id, inventory_status)
+       SELECT gen_random_uuid(), l.tenant_id, l.store_id, 'outbound', -l.quantity, 'ea', l.tenant_product_ref, s.occurred_at, s.received_at,
+              $1, 'sale', s.id, l.id, k.id, 'sellable'
+         FROM sale_lines l
+         JOIN sales s ON s.id = l.sale_id AND s.source_system = 'rt1840-perf'
+         JOIN stock_locations k ON k.store_id = l.store_id AND k.kind = 'primary'`,
+      [ACTOR],
+    );
+    // More on hand than was sold, and the count saw it.
+    await admin.query(`UPDATE stock_movements SET quantity = quantity + 1000 WHERE reason = 'rt1840 perf'`);
+    await admin.query(`UPDATE stock_counts SET derived_on_hand_at_count = derived_on_hand_at_count + 2000`);
+    await admin.query("ANALYZE");
+    const { walks, rows } = await walkList("RTV-61");
+    // The voids and returns of the seed wrote no movement, so some products stay not trusted.
+    expect(rows.filter((r) => r.trust.state === "trusted").length).toBeGreaterThan(PRODUCTS / 2);
     for (const ms of walks) expect(ms).toBeLessThan(WALK_BOUND_MS);
   }, 300_000);
 });

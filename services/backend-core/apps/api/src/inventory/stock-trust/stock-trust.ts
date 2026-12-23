@@ -1,6 +1,7 @@
 /**
- * RTV-54 — whether the recorded stock of one product at one store can be trusted, and the first reason when it cannot
- * (`StockTrust` in `inventory/reorder-suggestions.yaml`). Read only.
+ * RTV-54, RTV-61 — whether the recorded stock of a product at a store can be trusted, and the first reason when it cannot
+ * (`StockTrust` in `inventory/reorder-suggestions.yaml`). Read only. A page of a list and the explanation of one product
+ * are answered by the same statements, over many pairs or one, so they cannot disagree.
  *
  * The rule: a figure is trusted only when the product was counted at the store and nothing the server knows of
  * contradicts the figure since. Never counted is never trusted. What the server cannot know (a silent till) is not a
@@ -43,7 +44,7 @@ import type { InventoryOpenQuarantine } from '../count-open-quarantine.port';
 import { readBarrierInputs, reportsUnsettledEvents } from '../count-sessions/count-barrier';
 import type { InventoryErpStockGaps } from '../inventory-erp-stock-gaps.port';
 import type { InventoryPurchaseDates } from '../inventory-purchase-dates.port';
-import type { InventorySalesHistory, SaleLineSince } from '../inventory-sales-history.port';
+import type { InventorySalesHistory } from '../inventory-sales-history.port';
 
 /** In the order they are checked: the first that applies is the answer. */
 type StockTrustReason =
@@ -77,22 +78,22 @@ interface StockTrustPorts {
 }
 
 export interface StockPair {
-  readonly tenantId: string;
   readonly storeId: string;
   readonly productId: string;
 }
 
-interface TrustInput extends StockPair {
+export interface TrustPair extends StockPair {
   /** The store's time zone. */
   readonly timezone: string;
 }
 
-/** Sale lines checked per round trip. */
-const LINE_PAGE = 2_000;
+/** Sale lines checked per round trip, shared by the pairs still being checked. */
+const LINE_PAGE = 4_000;
 
 const microseconds = (column: string): string => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 interface CountRow {
+  readonly n: number;
   readonly sales_lower_stock: boolean;
   readonly newer_refused: boolean;
   readonly newer_submitted: boolean;
@@ -118,14 +119,27 @@ interface AppliedCount {
   readonly submitSnapshot: string | null;
 }
 
-/** $1 tenant, $2 store, $3 product. Always one row. */
+/** Whether the tenant activated sale inventory effects (RT-427); $1 tenant. */
+const SALES_LOWER_STOCK = `EXISTS (SELECT 1 FROM tenant_inventory_settings t
+                  WHERE t.tenant_id = $1::uuid AND t.sale_effects_activated_at IS NOT NULL)`;
+
+/** What `StockTrust.salesLowerStock` says, for a list that may have no row to say it on. */
+export async function readSalesLowerStock(client: PoolClient, tenantId: string): Promise<boolean> {
+  const r = await client.query<{ on: boolean }>(`SELECT ${SALES_LOWER_STOCK} AS on`, [tenantId]);
+  return r.rows[0]?.on === true;
+}
+
+/** $1 tenant, $2 the pairs as JSON (`n` numbers them). One row per pair. */
 const LAST_COUNT_SQL = `
+  SELECT p.n, c.*
+    FROM jsonb_to_recordset($2::jsonb) AS p(n int, "storeId" uuid, "productId" uuid)
+   CROSS JOIN LATERAL (
   WITH lines AS (
     SELECT s.id AS session_id, s.state, s.cut_at, s.approved_at IS NOT NULL AS approved, l.refusal_code, l.stock_count_id,
            l.reset_after_seq, s.cut_snapshot::text AS cut_snapshot, s.submit_snapshot::text AS submit_snapshot
       FROM count_sessions s
-      JOIN count_session_lines l ON l.session_id = s.id AND l.tenant_product_ref = $3::uuid
-     WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid AND s.submitted_at IS NOT NULL AND s.cancelled_at IS NULL
+      JOIN count_session_lines l ON l.session_id = s.id AND l.tenant_product_ref = p."productId"
+     WHERE s.tenant_id = $1::uuid AND s.store_id = p."storeId" AND s.submitted_at IS NOT NULL AND s.cancelled_at IS NULL
   ),
   applied AS (
     SELECT cut_at AS known_at, NULL::timestamptz AS counted_at, session_id, stock_count_id, reset_after_seq, cut_snapshot, submit_snapshot
@@ -134,13 +148,12 @@ const LAST_COUNT_SQL = `
     UNION ALL
     SELECT c.created_at, LEAST(c.counted_at, c.created_at), NULL, c.id, NULL, NULL, NULL
       FROM stock_counts c
-     WHERE c.tenant_id = $1::uuid AND c.store_id = $2::uuid AND c.tenant_product_ref = $3::uuid
+     WHERE c.tenant_id = $1::uuid AND c.store_id = p."storeId" AND c.tenant_product_ref = p."productId"
        AND NOT EXISTS (SELECT 1 FROM lines WHERE lines.stock_count_id = c.id)
   ),
   latest AS (SELECT * FROM applied ORDER BY known_at DESC, session_id NULLS LAST LIMIT 1),
   since AS (SELECT COALESCE((SELECT known_at FROM latest), '-infinity'::timestamptz) AS known_at)
-  SELECT EXISTS (SELECT 1 FROM tenant_inventory_settings t
-                  WHERE t.tenant_id = $1::uuid AND t.sale_effects_activated_at IS NOT NULL) AS sales_lower_stock,
+  SELECT ${SALES_LOWER_STOCK} AS sales_lower_stock,
          EXISTS (SELECT 1 FROM lines WHERE approved AND refusal_code IS NOT NULL AND cut_at > since.known_at) AS newer_refused,
          EXISTS (SELECT 1 FROM lines WHERE state = 'submitted' AND cut_at > since.known_at) AS newer_submitted,
          ${microseconds('latest.known_at')} AS known_at,
@@ -154,19 +167,19 @@ const LAST_COUNT_SQL = `
       SELECT min(o.counted_at) AS first_at, max(o.counted_at) AS last_at
         FROM (SELECT DISTINCT ON (location_id, inventory_status) counted_at
                 FROM count_observations
-               WHERE session_id = latest.session_id AND tenant_product_ref = $3::uuid AND seq > latest.reset_after_seq
+               WHERE session_id = latest.session_id AND tenant_product_ref = p."productId" AND seq > latest.reset_after_seq
                ORDER BY location_id, inventory_status, seq DESC) o
-    ) seen ON true`;
+    ) seen ON true
+   ) c`;
 
 /**
- * $1 tenant, $2 a page of `SaleLineSince` as JSON: whether one line's movements are not what its events need. An event's
- * movements are found by `idx_stock_movements_tenant_event`.
+ * $1 tenant, $2 a page of `SaleLineSince` as JSON: the pairs with a line whose movements are not what its events need. An
+ * event's movements are found by `idx_stock_movements_tenant_event`.
  */
 const MISSING_MOVEMENT_SQL = `
-  SELECT EXISTS (
-    SELECT 1
+  SELECT DISTINCT l.pair
       FROM jsonb_to_recordset($2::jsonb)
-        AS l("saleLineId" uuid, "saleId" uuid, "soldAfterFrom" boolean, "soldAfterUntil" boolean, "saleLearnedAfter" boolean,
+        AS l(pair int, "saleLineId" uuid, "saleId" uuid, "soldAfterFrom" boolean, "soldAfterUntil" boolean, "saleLearnedAfter" boolean,
              "voidId" uuid, "voidedAfter" boolean, "returnIds" uuid[])
      CROSS JOIN LATERAL (
        SELECT EXISTS (SELECT 1 FROM stock_movements m
@@ -183,115 +196,154 @@ const MISSING_MOVEMENT_SQL = `
         OR EXISTS (SELECT 1 FROM unnest(l."returnIds") AS r(id)
                     WHERE NOT EXISTS (SELECT 1 FROM stock_movements m
                                        WHERE m.tenant_id = $1::uuid AND m.event_type = 'sale_return'
-                                         AND m.event_ref_id = r.id AND m.sale_line_id = l."saleLineId"))
-  ) AS missing`;
+                                         AND m.event_ref_id = r.id AND m.sale_line_id = l."saleLineId"))`;
+
+/** What the last two steps read of a pair and its count, as one JSON record. */
+const COUNTED_PAIRS = `
+  jsonb_to_recordset($2::jsonb)
+    AS p(n int, "storeId" uuid, "productId" uuid, timezone text, "knownAt" timestamptz, "countedFrom" timestamptz,
+         "countedUntil" timestamptz, "sessionId" uuid, "stockCountId" uuid, "cutSnapshot" text, "submitSnapshot" text)`;
 
 /**
- * $4 `knownAt`, $5..$6 when the goods were counted, $7 the session, $8 the count's own `stock_counts` row, $9 the cut's
- * snapshot (null: the received time decides), $10 the submit's, $11 the store's time zone. The count's own corrections are
- * not judged. `purchases` and `erp_rows`: the documents of the movements it had not seen and no submit settled, whose dates
- * are to be checked against `count_day`.
+ * $1 tenant, $2 `COUNTED_PAIRS`. Without a cut snapshot the received time decides what the count had seen. The count's own
+ * corrections are not judged. `purchases` and `erp_rows`: the documents of the movements it had not seen and no submit
+ * settled, whose dates are to be checked against `count_day`.
  */
 const UNCLEAR_SQL = `
   WITH judged AS (
-    SELECT m.origin, m.event_type, m.event_ref_id,
+    SELECT p.n, p."countedFrom", p."countedUntil", m.origin, m.event_type, m.event_ref_id,
            CASE WHEN m.movement_type = 'count_correction' THEN '-infinity'::timestamptz
                 WHEN m.origin = 'erp_external' THEN COALESCE(i.erp_confirmed_at, m.occurred_at)
                 ELSE m.occurred_at END AS happened_at,
-           CASE WHEN $9::text IS NULL THEN m.received_at <= $4::timestamptz
-                ELSE pg_visible_in_snapshot(m.writer_xid, $9::text::pg_snapshot) END
+           CASE WHEN p."cutSnapshot" IS NULL THEN m.received_at <= p."knownAt"
+                ELSE pg_visible_in_snapshot(m.writer_xid, p."cutSnapshot"::pg_snapshot) END
              OR EXISTS (SELECT 1 FROM count_late_compensations c
-                         WHERE c.tenant_id = m.tenant_id AND c.session_id = $7::uuid AND c.late_effect_id = m.id) AS seen,
-           COALESCE(pg_visible_in_snapshot(m.writer_xid, $10::text::pg_snapshot), false) AS judged_at_submit
-      FROM stock_movements m
+                         WHERE c.tenant_id = m.tenant_id AND c.session_id = p."sessionId" AND c.late_effect_id = m.id) AS seen,
+           COALESCE(pg_visible_in_snapshot(m.writer_xid, p."submitSnapshot"::pg_snapshot), false) AS judged_at_submit
+      FROM ${COUNTED_PAIRS}
+      JOIN stock_movements m
+        ON m.tenant_id = $1::uuid AND m.store_id = p."storeId" AND m.tenant_product_ref = p."productId"
+       AND (m.movement_type <> 'count_correction' OR m.stock_count_id IS DISTINCT FROM p."stockCountId")
       LEFT JOIN inventory_effect_integration i ON i.effect_id = m.id AND i.tenant_id = m.tenant_id
-     WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
-       AND (m.movement_type <> 'count_correction' OR m.stock_count_id IS DISTINCT FROM $8::uuid)
   ),
   placed AS (
-    SELECT judged.*, happened_at <= $6::timestamptz AS before_counted,
-           NOT seen AND NOT (judged_at_submit AND happened_at <= $6::timestamptz) AS open
+    SELECT judged.*, happened_at <= "countedUntil" AS before_counted,
+           NOT seen AND NOT (judged_at_submit AND happened_at <= "countedUntil") AS open
       FROM judged
   )
-  SELECT COALESCE(bool_or(CASE WHEN seen THEN happened_at > $5::timestamptz ELSE open AND before_counted END), false) AS unclear,
-         COALESCE(array_agg(event_ref_id::text) FILTER (WHERE open AND event_type IN ('purchase_receipt', 'purchase_return')),
-                  '{}') AS purchases,
-         COALESCE(array_agg(event_ref_id::text) FILTER (WHERE open AND origin = 'erp_external' AND event_ref_id IS NOT NULL),
-                  '{}') AS erp_rows,
-         ($6::timestamptz AT TIME ZONE $11::text)::date::text AS count_day
-    FROM placed`;
+  SELECT p.n,
+         COALESCE(bool_or(CASE WHEN f.seen THEN f.happened_at > f."countedFrom" ELSE f.open AND f.before_counted END), false)
+           AS unclear,
+         COALESCE(array_agg(f.event_ref_id::text)
+                    FILTER (WHERE f.open AND f.event_type IN ('purchase_receipt', 'purchase_return')), '{}') AS purchases,
+         COALESCE(array_agg(f.event_ref_id::text)
+                    FILTER (WHERE f.open AND f.origin = 'erp_external' AND f.event_ref_id IS NOT NULL), '{}') AS erp_rows,
+         (p."countedUntil" AT TIME ZONE p.timezone)::date::text AS count_day
+    FROM ${COUNTED_PAIRS}
+    LEFT JOIN placed f ON f.n = p.n
+   GROUP BY p.n, p."countedUntil", p.timezone`;
 
 interface UnclearRow {
+  readonly n: number;
   readonly unclear: boolean;
   readonly purchases: readonly string[];
   readonly erp_rows: readonly string[];
   readonly count_day: string;
 }
 
-/** $4 the immediate count: the stock it saw is not what was received by then, or some of it was not sellable. */
-const IMMEDIATE_UNCLEAR_SQL = `
-  SELECT COALESCE(sum(b.quantity), 0) <> c.derived_on_hand_at_count
-         OR COALESCE(bool_or(b.inventory_status <> 'sellable' AND b.quantity <> 0), false) AS unclear
-    FROM stock_counts c
+/**
+ * $1 tenant, $2 `COUNTED_PAIRS` of immediate counts: those that are clear. The stock the count saw is what was received by
+ * then, and all of it was sellable.
+ */
+const IMMEDIATE_CLEAR_SQL = `
+  SELECT p.n
+    FROM ${COUNTED_PAIRS}
+    JOIN stock_counts c ON c.id = p."stockCountId"
     LEFT JOIN LATERAL (
-      SELECT m.stock_location_id, COALESCE(m.inventory_status, 'sellable') AS inventory_status, sum(m.quantity) AS quantity
-        FROM stock_movements m
-       WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
-         AND m.received_at <= c.created_at AND m.stock_count_id IS DISTINCT FROM c.id
-       GROUP BY 1, 2
-    ) b ON true
-   WHERE c.id = $4::uuid
-   GROUP BY c.derived_on_hand_at_count`;
+      SELECT sum(b.quantity) AS quantity, bool_or(b.inventory_status <> 'sellable' AND b.quantity <> 0) AS other_status
+        FROM (SELECT COALESCE(m.inventory_status, 'sellable') AS inventory_status, sum(m.quantity) AS quantity
+                FROM stock_movements m
+               WHERE m.tenant_id = $1::uuid AND m.store_id = p."storeId" AND m.tenant_product_ref = p."productId"
+                 AND m.received_at <= c.created_at AND m.stock_count_id IS DISTINCT FROM c.id
+               GROUP BY m.stock_location_id, 1) b
+    ) s ON true
+   WHERE COALESCE(s.quantity, 0) = c.derived_on_hand_at_count AND NOT COALESCE(s.other_status, false)`;
 
+/** $1 tenant, $2 `COUNTED_PAIRS`: those whose recorded sellable stock is below zero. */
 const BELOW_ZERO_SQL = `
-  SELECT COALESCE(sum(m.quantity), 0) < 0 AS below_zero
-    FROM stock_movements m
-   WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
-     AND COALESCE(m.inventory_status, 'sellable') = 'sellable'`;
+  SELECT p.n
+    FROM ${COUNTED_PAIRS}
+    JOIN stock_movements m
+      ON m.tenant_id = $1::uuid AND m.store_id = p."storeId" AND m.tenant_product_ref = p."productId"
+     AND COALESCE(m.inventory_status, 'sellable') = 'sellable'
+   GROUP BY p.n
+  HAVING sum(m.quantity) < 0`;
 
-/** Whether the figure lacks a sale, void or return since the count; stops at the first one. */
-async function hasMissingMovement(client: PoolClient, sales: InventorySalesHistory, pair: StockPair, count: AppliedCount): Promise<boolean> {
-  let afterLineId: string | null = null;
-  for (;;) {
-    const lines: readonly SaleLineSince[] = await sales.saleLinesSince(client, pair.tenantId, {
-      storeId: pair.storeId,
-      productId: pair.productId,
-      learnedAfter: count.knownAt,
-      countedFrom: count.countedFrom,
-      countedUntil: count.countedUntil,
-      afterLineId,
-      limit: LINE_PAGE,
-    });
-    const last = lines.at(-1);
-    if (last === undefined) return false;
-    const r = await client.query<{ missing: boolean }>(MISSING_MOVEMENT_SQL, [pair.tenantId, JSON.stringify(lines)]);
-    if (r.rows[0]?.missing !== false) return true;
-    if (lines.length < LINE_PAGE) return false;
-    afterLineId = last.saleLineId;
-  }
+/** A pair with its last count; `n` is its place in the caller's list. */
+interface CountedPair extends TrustPair, AppliedCount {
+  readonly n: number;
 }
 
-async function isCountUnclear(client: PoolClient, ports: StockTrustPorts, pair: TrustInput, count: AppliedCount): Promise<boolean> {
-  const ids = [pair.tenantId, pair.storeId, pair.productId];
-  const r = await client.query<UnclearRow>(UNCLEAR_SQL, [
-    ...ids,
-    count.knownAt,
-    count.countedFrom,
-    count.countedUntil,
-    count.sessionId,
-    count.stockCountId,
-    count.cutSnapshot,
-    count.submitSnapshot,
-    pair.timezone,
+/** The places of the pairs a check answered yes for. */
+type Found = ReadonlySet<number>;
+
+/** `answers[i]` is the port's answer for `pairs[i]`. */
+const foundBy = (pairs: readonly { readonly n: number }[], answers: readonly boolean[]): Found =>
+  new Set(pairs.filter((_, i) => answers[i] !== false).map((p) => p.n));
+
+async function numbersOf(client: PoolClient, sql: string, tenantId: string, pairs: readonly CountedPair[]): Promise<Found> {
+  const r = await client.query<{ n: number }>(sql, [tenantId, JSON.stringify(pairs)]);
+  return new Set(r.rows.map((row) => row.n));
+}
+
+/** The pairs whose figure lacks a sale, void or return since the count; a pair is left at its first one. */
+async function withMissingMovement(client: PoolClient, sales: InventorySalesHistory, tenantId: string, pairs: readonly CountedPair[]): Promise<Found> {
+  const missing = new Set<number>();
+  let open = pairs.map((pair) => ({ pair, afterLineId: null as string | null }));
+  while (open.length > 0) {
+    const limit = Math.ceil(LINE_PAGE / open.length);
+    const pages = await sales.saleLinesSince(
+      client,
+      tenantId,
+      open.map(({ pair, afterLineId }) => ({
+        storeId: pair.storeId,
+        productId: pair.productId,
+        learnedAfter: pair.knownAt,
+        countedFrom: pair.countedFrom,
+        countedUntil: pair.countedUntil,
+        afterLineId,
+      })),
+      limit,
+    );
+    const lines = open.flatMap(({ pair }, i) => (pages[i] ?? []).map((line) => ({ pair: pair.n, ...line })));
+    if (lines.length === 0) return missing;
+    const r = await client.query<{ pair: number }>(MISSING_MOVEMENT_SQL, [tenantId, JSON.stringify(lines)]);
+    for (const row of r.rows) missing.add(row.pair);
+    open = open.flatMap(({ pair }, i) => {
+      const page = pages[i] ?? [];
+      const last = page.at(-1);
+      return last === undefined || page.length < limit || missing.has(pair.n) ? [] : [{ pair, afterLineId: last.saleLineId }];
+    });
+  }
+  return missing;
+}
+
+async function withUnclearCount(client: PoolClient, ports: StockTrustPorts, tenantId: string, pairs: readonly CountedPair[]): Promise<Found> {
+  const r = await client.query<UnclearRow>(UNCLEAR_SQL, [tenantId, JSON.stringify(pairs)]);
+  const bought = r.rows.filter((row) => row.purchases.length > 0);
+  const imported = r.rows.filter((row) => row.erp_rows.length > 0);
+  const documents = bought.map((row) => ({ documentIds: row.purchases, day: row.count_day }));
+  const entries = imported.map((row) => ({ rowIds: row.erp_rows, day: row.count_day }));
+  const boughtEarly = documents.length === 0 ? [] : await ports.purchaseDates.anyDatedOnOrBefore(client, tenantId, documents);
+  const importedEarly = entries.length === 0 ? [] : await ports.erpGaps.anyPostedOnOrBefore(client, tenantId, entries);
+  const immediate = pairs.filter((p) => p.sessionId === null);
+  const clear = immediate.length === 0 ? new Set<number>() : await numbersOf(client, IMMEDIATE_CLEAR_SQL, tenantId, immediate);
+  return new Set([
+    ...r.rows.filter((row) => row.unclear).map((row) => row.n),
+    ...foundBy(bought, boughtEarly),
+    ...foundBy(imported, importedEarly),
+    ...immediate.filter((p) => !clear.has(p.n)).map((p) => p.n),
   ]);
-  const moved = r.rows[0];
-  if (moved?.unclear !== false) return true;
-  const { purchases, erp_rows: erpRows, count_day: day } = moved;
-  if (purchases.length > 0 && (await ports.purchaseDates.anyDatedOnOrBefore(client, pair.tenantId, purchases, day))) return true;
-  if (erpRows.length > 0 && (await ports.erpGaps.anyPostedOnOrBefore(client, pair.tenantId, erpRows, day))) return true;
-  if (count.sessionId !== null) return false;
-  const seen = await client.query<{ unclear: boolean }>(IMMEDIATE_UNCLEAR_SQL, [...ids, count.stockCountId]);
-  return seen.rows[0]?.unclear !== false;
 }
 
 function appliedCountOf(row: CountRow): AppliedCount | null {
@@ -308,46 +360,91 @@ function appliedCountOf(row: CountRow): AppliedCount | null {
 }
 
 /**
- * Whether a till reports sales, voids or returns the server has not settled. A till last heard before the goods were
- * counted reported only what had happened by then; if that is uploaded later, `isCountUnclear` finds it.
+ * The pairs of a store where a till reports sales, voids or returns the server has not settled. A till last heard before
+ * the goods were counted reported only what had happened by then; if that is uploaded later, `withUnclearCount` finds it.
  */
-async function isTillWaiting(client: PoolClient, storeId: string, count: AppliedCount): Promise<boolean> {
-  const { devices } = await readBarrierInputs(client, storeId);
-  const countedFrom = Date.parse(count.countedFrom);
-  return devices.some((d) => reportsUnsettledEvents(d) && d.lastSeenAt !== null && d.lastSeenAt.getTime() >= countedFrom);
+async function withWaitingTill(client: PoolClient, pairs: readonly CountedPair[]): Promise<Found> {
+  const waiting = new Set<number>();
+  for (const storeId of new Set(pairs.map((p) => p.storeId))) {
+    const { devices } = await readBarrierInputs(client, storeId);
+    const heard = devices.flatMap((d) => (reportsUnsettledEvents(d) && d.lastSeenAt !== null ? [d.lastSeenAt.getTime()] : []));
+    for (const p of pairs) {
+      if (p.storeId === storeId && heard.some((at) => at >= Date.parse(p.countedFrom))) waiting.add(p.n);
+    }
+  }
+  return waiting;
 }
 
-/** The first reason not to trust the figure, or null. Each step is read only when none before it applied. */
-async function firstReason(client: PoolClient, ports: StockTrustPorts, pair: TrustInput, row: CountRow): Promise<StockTrustReason | null> {
-  const mode = (await trackingModesOfProducts(client, [pair.productId])).get(pair.productId);
-  if (mode !== undefined && mode !== 'none') return 'tracked_product';
+/** The reason a pair fails before its count is compared with anything, or null. */
+function reasonBeforeCount(row: CountRow, tracked: boolean): StockTrustReason | null {
+  if (tracked) return 'tracked_product';
   if (row.newer_refused) return 'last_count_not_applied';
   if (row.newer_submitted) return 'count_waiting_for_approval';
-  const count = appliedCountOf(row);
-  if (count === null) return 'never_counted';
-  if (await hasMissingMovement(client, ports.sales, pair, count)) {
-    return row.sales_lower_stock ? 'sales_not_in_stock' : 'sales_do_not_lower_stock';
-  }
-  const held = { storeId: pair.storeId, productId: pair.productId, occurredAfter: count.countedFrom };
-  if (await ports.quarantine.mayHoldProductSince(client, pair.tenantId, held)) return 'sale_held_back';
-  if (await isTillWaiting(client, pair.storeId, count)) return 'sales_waiting_on_till';
-  const erp = { storeId: pair.storeId, productId: pair.productId, after: count.countedFrom };
-  if (await ports.erpGaps.hasUnrecordedRowSince(client, pair.tenantId, erp)) return 'erp_movement_not_in_stock';
-  if (await isCountUnclear(client, ports, pair, count)) return 'count_unclear';
-  const below = await client.query<{ below_zero: boolean }>(BELOW_ZERO_SQL, [pair.tenantId, pair.storeId, pair.productId]);
-  return below.rows[0]?.below_zero === false ? null : 'stock_below_zero';
+  return appliedCountOf(row) === null ? 'never_counted' : null;
 }
 
-/** Runs on the caller's client, in the caller's `oneSnapshot` tenant-context transaction (RLS). The caller checked the store's scope. */
-export async function readStockTrust(client: PoolClient, ports: StockTrustPorts, pair: TrustInput): Promise<StockTrust> {
-  const r = await client.query<CountRow>(LAST_COUNT_SQL, [pair.tenantId, pair.storeId, pair.productId]);
-  const row = r.rows[0];
-  if (row === undefined) throw new Error('stock-trust: the count statement returned no row');
-  const reason = await firstReason(client, ports, pair, row);
-  return {
-    state: reason === null ? 'trusted' : 'not_trusted',
-    reason,
-    salesLowerStock: row.sales_lower_stock,
-    lastCountedAt: row.counted_from === null ? null : new Date(row.counted_from).toISOString(),
-  };
+/** The first reason of each pair that has one. Each step reads only the pairs that no step before it refused. */
+async function firstReasons(
+  client: PoolClient,
+  ports: StockTrustPorts,
+  tenantId: string,
+  pairs: readonly TrustPair[],
+  rows: readonly CountRow[],
+): Promise<ReadonlyMap<number, StockTrustReason>> {
+  const modes = await trackingModesOfProducts(client, [...new Set(pairs.map((p) => p.productId))]);
+  const reasons = new Map<number, StockTrustReason>();
+  let open: CountedPair[] = [];
+  for (const row of rows) {
+    const pair = pairs[row.n];
+    if (pair === undefined) continue;
+    const mode = modes.get(pair.productId);
+    const reason = reasonBeforeCount(row, mode !== undefined && mode !== 'none');
+    const count = appliedCountOf(row);
+    if (reason !== null) reasons.set(row.n, reason);
+    else if (count !== null) open.push({ n: row.n, ...pair, ...count });
+  }
+  const salesLowerStock = rows[0]?.sales_lower_stock === true;
+  const since = (p: CountedPair) => ({ storeId: p.storeId, productId: p.productId, after: p.countedFrom });
+  const steps: readonly (readonly [StockTrustReason, (left: readonly CountedPair[]) => Promise<Found>])[] = [
+    [salesLowerStock ? 'sales_not_in_stock' : 'sales_do_not_lower_stock', (left) => withMissingMovement(client, ports.sales, tenantId, left)],
+    ['sale_held_back', async (left) => foundBy(left, await ports.quarantine.mayHoldProductSince(client, tenantId, left.map(since)))],
+    ['sales_waiting_on_till', (left) => withWaitingTill(client, left)],
+    ['erp_movement_not_in_stock', async (left) => foundBy(left, await ports.erpGaps.hasUnrecordedRowSince(client, tenantId, left.map(since)))],
+    ['count_unclear', (left) => withUnclearCount(client, ports, tenantId, left)],
+    ['stock_below_zero', (left) => numbersOf(client, BELOW_ZERO_SQL, tenantId, left)],
+  ];
+  for (const [reason, check] of steps) {
+    if (open.length === 0) break;
+    const found = await check(open);
+    for (const n of found) reasons.set(n, reason);
+    open = open.filter((p) => !found.has(p.n));
+  }
+  return reasons;
+}
+
+/**
+ * The trust of each pair, in the order given. Runs on the caller's client, in the caller's `oneSnapshot` tenant-context
+ * transaction (RLS). The caller checked the stores' scope.
+ */
+export async function readStockTrust(
+  client: PoolClient,
+  ports: StockTrustPorts,
+  tenantId: string,
+  pairs: readonly TrustPair[],
+): Promise<readonly StockTrust[]> {
+  if (pairs.length === 0) return [];
+  const r = await client.query<CountRow>(LAST_COUNT_SQL, [tenantId, JSON.stringify(pairs.map((p, n) => ({ n, ...p })))]);
+  const rows = new Map(r.rows.map((row) => [row.n, row]));
+  const reasons = await firstReasons(client, ports, tenantId, pairs, r.rows);
+  return pairs.map((_, n) => {
+    const row = rows.get(n);
+    if (row === undefined) throw new Error('stock-trust: the count statement returned no row for a pair');
+    const reason = reasons.get(n) ?? null;
+    return {
+      state: reason === null ? 'trusted' : 'not_trusted',
+      reason,
+      salesLowerStock: row.sales_lower_stock,
+      lastCountedAt: row.counted_from === null ? null : new Date(row.counted_from).toISOString(),
+    };
+  });
 }
