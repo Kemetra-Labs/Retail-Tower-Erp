@@ -22,10 +22,14 @@ info:
 
 
     **What a reading is.** One dated answer of ERPNext for the whole tenant:
-    every submitted Purchase Invoice and debit note that carries a Retail
-    Tower key and has a balance other than zero, every cancelled one that
-    carries a Retail Tower key, and each supplier's total from ERPNext's
-    Payment Ledger. Amounts are ERPNext's own figures.
+    every submitted Purchase Invoice and debit note that carries the key of a
+    Retail Tower supplier invoice (`supplier_invoice:`) or supplier return
+    (`supplier_return:`) and has a balance other than zero, every cancelled
+    one that carries such a key, and each supplier's total from ERPNext's
+    Payment Ledger. Amounts are ERPNext's own figures. Documents with any
+    other key (the opening payables, `opening_ledger:…`) or with none are NOT
+    listed; they count in the supplier's total and are shown as "Other items
+    in ERPNext".
 
 
     **Why Backend-Core keeps it.** `stock-view.yaml` forbids a standing copy
@@ -66,9 +70,13 @@ info:
     `supbal-{requestRef}`, and the shared `IdempotencyInterceptor`
     fingerprints the whole body. A same-key, same-body retry replays the
     stored answer with `Idempotent-Replayed: true`. A Connector that reads
-    again after a crash sends a different body: if its first report was
-    recorded that is 409 `idempotency_key_conflict`, which the Connector
-    treats as done.
+    again after a crash sends a different body, which is 409
+    `idempotency_key_conflict` when the first one holds the key. The
+    Connector then stops working on this request: either the first report was
+    recorded, or the request expires and the next one starts clean. After a
+    400, which records nothing and frees the key, the Connector reports
+    `read_failed` under the same key, so the person is told that the reading
+    failed and not that the Connector is offline.
 
 
     **Size.** The report accepts a body of up to 8 MiB on this operation
@@ -184,6 +192,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
         "500":
           $ref: "#/components/responses/SystemFailure"
         "503":
@@ -255,14 +265,6 @@ components:
       type: string
       pattern: "^[A-Z]{3}$"
       description: ISO 4217 code of the ERPNext Company's default currency.
-    DocumentKind:
-      type: string
-      enum: [purchase_invoice, debit_note]
-      description: >
-        `purchase_invoice` is the ERPNext Purchase Invoice of a supplier
-        invoice (`externalId` `supplier_invoice:<invoiceRef>`); `debit_note`
-        is the Purchase Invoice return of a supplier return (`externalId`
-        `supplier_return:<returnRef>`).
     DocumentKey:
       type: string
       minLength: 1
@@ -270,7 +272,8 @@ components:
       pattern: '^(supplier_invoice|supplier_return):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
       description: >
         The Retail Tower provenance key on the ERPNext document, as
-        `posting-feed.yaml` sent it.
+        `posting-feed.yaml` sent it: `supplier_invoice:<invoiceRef>` on a
+        Purchase Invoice, `supplier_return:<returnRef>` on its debit note.
     SourceSystem:
       type: string
       minLength: 1
@@ -361,17 +364,18 @@ components:
           type: array
           maxItems: 10000
           description: >
-            Every submitted Purchase Invoice and debit note with a Retail
-            Tower key and an ERPNext `outstanding_amount` other than zero. A
-            submitted document that is not listed owes nothing.
+            Every submitted Purchase Invoice and debit note with a
+            `DocumentKey` and an ERPNext `outstanding_amount` other than zero.
+            A submitted document that is not listed owes nothing. Backend-Core
+            knows the supplier from its own record of the document.
           items:
             $ref: "#/components/schemas/OpenDocument"
         cancelledDocuments:
           type: array
           maxItems: 10000
           description: >
-            Every cancelled Purchase Invoice and debit note with a Retail
-            Tower key, unless a submitted document carries the same key.
+            Every cancelled Purchase Invoice and debit note with a
+            `DocumentKey`.
           items:
             $ref: "#/components/schemas/CancelledDocument"
         suppliers:
@@ -386,34 +390,30 @@ components:
     OpenDocument:
       type: object
       additionalProperties: false
-      required: [sourceSystem, externalId, kind, documentName, supplierRef, outstandingAmount]
+      required: [sourceSystem, externalId, documentName, outstandingAmount]
       properties:
         sourceSystem:
           $ref: "#/components/schemas/SourceSystem"
         externalId:
           $ref: "#/components/schemas/DocumentKey"
-        kind:
-          $ref: "#/components/schemas/DocumentKind"
         documentName:
           $ref: "#/components/schemas/DocumentName"
-        supplierRef:
-          $ref: "#/components/schemas/SupplierRef"
         outstandingAmount:
           $ref: "#/components/schemas/NonZeroAmount"
           description: >
-            ERPNext's `outstanding_amount`. An invoice is normally positive
+            ERPNext's `outstanding_amount`, which is in the currency of the
+            supplier's payable account; if that is not `currencyCode` the
+            Connector reports `read_failed`. An invoice is normally positive
             and a debit note with unused credit negative.
     CancelledDocument:
       type: object
       additionalProperties: false
-      required: [sourceSystem, externalId, kind, documentName]
+      required: [sourceSystem, externalId, documentName]
       properties:
         sourceSystem:
           $ref: "#/components/schemas/SourceSystem"
         externalId:
           $ref: "#/components/schemas/DocumentKey"
-        kind:
-          $ref: "#/components/schemas/DocumentKind"
         documentName:
           $ref: "#/components/schemas/DocumentName"
     SupplierTotal:
@@ -426,9 +426,10 @@ components:
         ledgerBalance:
           $ref: "#/components/schemas/NonZeroAmount"
           description: >
-            The supplier's whole balance in ERPNext's Payment Ledger, payable
-            accounts, all documents, including those entered by hand. What it
-            holds beyond the listed documents is shown as "Other items in
+            The supplier's whole balance: the sum of `amount` (company
+            currency) of its Payment Ledger Entries on payable accounts that
+            are not delinked, for all documents, including those entered by
+            hand and the opening payables. What it holds beyond the listed documents is shown as "Other items in
             ERPNext".
     FailedSupplierBalanceReport:
       type: object
@@ -501,8 +502,7 @@ components:
     ValidationFailure:
       description: >
         `validation_error` (400): an unknown key or `outcome`, a malformed
-        amount or key, a zero amount, a `kind` that does not fit its
-        `externalId`, a document or supplier listed twice, a currency other
+        amount or key, a zero amount, a document or supplier listed twice, a currency other
         than the request's, a `tenant_id` or other server-owned field, or more
         rows than `maxRows`. Nothing is recorded.
       content:
@@ -547,6 +547,28 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: >
+        425 `idempotency_in_progress`: a report with the same
+        `Idempotency-Key` is still being processed. Retry after `Retry-After`
+        seconds with the same key and body. The body is the shared
+        `IdempotencyInterceptor`'s, not the canonical envelope.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: string
+                const: idempotency_in_progress
     SystemFailure:
       description: >
         `system_failure` (500): unexpected server error, recorded server-side

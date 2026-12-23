@@ -81,7 +81,7 @@ describe("RTV-42 supplier balance feed — operations", () => {
     const key = asNode(asNode(asNode(doc.components).parameters).IdempotencyKey);
     expect(key).toMatchObject({ name: "Idempotency-Key", in: "header", required: true });
     expect(new RegExp(String(asNode(key.schema).pattern)).test(`supbal-${REF}`)).toBe(true);
-    expect(Object.keys(asNode(submit().responses)).sort()).toEqual(["200", "201", "400", "401", "403", "404", "409", "413", "500", "503"]);
+    expect(Object.keys(asNode(submit().responses)).sort()).toEqual(["200", "201", "400", "401", "403", "404", "409", "413", "425", "500", "503"]);
   });
 });
 
@@ -96,18 +96,16 @@ describe("RTV-42 supplier balance feed — instances", () => {
   const invoice = {
     sourceSystem: "retail-tower",
     externalId: `supplier_invoice:${REF}`,
-    kind: "purchase_invoice",
     documentName: "ACC-PINV-2026-00001",
-    supplierRef: SUPPLIER,
     outstandingAmount: "99.75",
   };
   const completed = {
     outcome: "completed",
     currencyCode: "EGP",
     readAt: "2026-12-23T18:00:30Z",
-    openDocuments: [invoice, { ...invoice, externalId: `supplier_return:${REF}`, kind: "debit_note", outstandingAmount: "-19.95" }],
+    openDocuments: [invoice, { ...invoice, externalId: `supplier_return:${REF}`, outstandingAmount: "-19.95" }],
     cancelledDocuments: [
-      { sourceSystem: "retail-tower", externalId: `supplier_invoice:${SUPPLIER}`, kind: "purchase_invoice", documentName: "ACC-PINV-2026-00002" },
+      { sourceSystem: "retail-tower", externalId: `supplier_invoice:${SUPPLIER}`, documentName: "ACC-PINV-2026-00002" },
     ],
     suppliers: [{ supplierRef: SUPPLIER, ledgerBalance: "129.80" }],
   };
@@ -131,7 +129,8 @@ describe("RTV-42 supplier balance feed — instances", () => {
     for (const zero of ["0", "0.00", "-0.000"]) expect([zero, report(withDoc({ outstandingAmount: zero }))]).toEqual([zero, false]);
     expect(report(withDoc({ outstandingAmount: "0.01" }))).toBe(true);
     expect(report(withDoc({ externalId: `goods_receipt:${REF}` }))).toBe(false);
-    expect(report(withDoc({ kind: "journal_entry" }))).toBe(false);
+    // Opening payables also carry a Retail Tower key; they belong in the supplier's total, not in the lists.
+    expect(report(withDoc({ externalId: `opening_ledger:${REF}#payable:${SUPPLIER}` }))).toBe(false);
     const { cancelledDocuments: _c, ...partial } = completed;
     expect(report(partial)).toBe(false);
     expect(report({ ...completed, tenant_id: REF })).toBe(false);

@@ -334,14 +334,16 @@ describe("RT-1690 console purchasing contract — instances", () => {
   });
 
   it("RTV-42: an invoice balance is known and never negative, or null", () => {
-    const owed = { state: "owed", owedAmount: "99.75", availableAmount: "49.75", creditAmount: "0", blockingReturnIds: [] };
+    const owed = { state: "owed", owedAmount: "99.75", availableAmount: "49.75", creditAmount: "0", paidNotInErpnextAmount: "0", blockingReturns: [] };
+    const blocking = { returnId: WORK, storeId: STORE, businessDate: "2026-12-22", postingStatus: "pending" };
     expect(invoiceBalance(owed)).toBe(true);
     expect(invoiceBalance({ ...owed, state: "updating", owedAmount: null, availableAmount: null })).toBe(true);
-    expect(invoiceBalance({ ...owed, availableAmount: "0", blockingReturnIds: [WORK] })).toBe(true);
+    expect(invoiceBalance({ ...owed, availableAmount: "0", blockingReturns: [blocking] })).toBe(true);
     expect(invoiceBalance({ ...owed, owedAmount: "-1" })).toBe(false);
     expect(invoiceBalance({ ...owed, state: "paid" })).toBe(false);
-    const { creditAmount: _c, ...noCredit } = owed;
-    expect(invoiceBalance(noCredit)).toBe(false);
+    // A payment ERPNext refused must stay visible on the invoice, or the supplier is paid twice.
+    const { paidNotInErpnextAmount: _p, ...silent } = owed;
+    expect(invoiceBalance(silent)).toBe(false);
   });
 
   it("RTV-42: a supplier balance carries its reading, and is honest when there is none", () => {
@@ -366,7 +368,8 @@ describe("RT-1690 console purchasing contract — instances", () => {
     for (const reason of ["never_read", "too_old", "reading_in_progress", "connector_offline", "result_too_large", "read_failed"]) {
       expect(error(refusal("balance_unavailable", { reason, lastReadingAt: null, readingRequested: true }))).toBe(true);
     }
-    expect(error(refusal("invoice_blocked_by_return", { invoiceIds: [INVOICE], returnIds: [WORK] }))).toBe(true);
+    expect(error(refusal("invoice_blocked_by_return", { invoiceIds: [INVOICE], returns: [{ returnId: WORK, storeId: STORE, businessDate: "2026-12-22", postingStatus: "rejected" }] }))).toBe(true);
+    expect(error(refusal("validation_error", [{ path: ["amount"], message: "Invalid" }]))).toBe(true); // the shared filter's issue list
     expect(error(refusal("over_allocated"))).toBe(true);
     expect(error(refusal("balance_unavailable", { reason: "offline" }))).toBe(false);
     expect(error(refusal("balance_unavailable", { tenantId: STORE }))).toBe(false);
