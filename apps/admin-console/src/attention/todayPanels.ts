@@ -170,7 +170,7 @@ export function useLowStockFound(session: OverviewSession): PanelState<LowStockF
 
 /**
  * RTV-39: "soon" on Today, in days of cover. A starting choice (the business's own delivery times
- * are not recorded anywhere); Stock › Reorder opens at the same target.
+ * are not recorded anywhere); the row opens Stock › Reorder at the same target.
  */
 export const RUNOUT_DAYS = 7;
 
@@ -185,34 +185,40 @@ export interface RunoutFound extends Found {
   configured: boolean;
 }
 
+/**
+ * The server could not measure this item: no stock level, or no usable sales (a store with no
+ * covered day yet, or sales in another unit). Never read as fine, unless it is already short.
+ */
+const isUnjudged = (r: ReorderSuggestion): boolean =>
+  r.coverState === "unknown" || (!isShort(r) && (r.coveredDays === 0 || r.unitMismatchLines > 0));
+
 const isShort = (r: ReorderSuggestion): boolean =>
   r.coverState === "ok" && r.daysOfCover !== null && Number(r.daysOfCover) < RUNOUT_DAYS;
 
 /**
  * The items that will run out within `RUNOUT_DAYS`, by the server's own figures: its cover is
  * shorter, and at that target it still suggests a reorder (so incoming stock does not cover it).
- * The order is by cover, so the count is exact once the page reaches a row past the limit.
+ * The order is by cover (served to one decimal), so a page that reaches a row past the limit has
+ * listed every short item. What it leaves out can only be unmeasured: the page's own note says those
+ * are not judged, because past 100 items a row for them would never go away.
  */
 export function runoutFoundOf(data: unknown): RunoutFound | undefined {
   const list = data as { rows?: unknown; nextCursor?: unknown } | undefined;
   if (!Array.isArray(list?.rows)) return undefined;
-  const rows = list.rows as ReorderSuggestion[];
+  const rows = (list.rows as ReorderSuggestion[]).filter((r) => r.storeStatus === "active");
   const more = typeof list.nextCursor === "string";
   const hits = rows.filter(
-    (r) =>
-      isShort(r) &&
-      r.storeStatus === "active" &&
-      r.suggestedQuantity !== null &&
-      !isZeroQuantity(r.suggestedQuantity),
+    (r) => isShort(r) && r.suggestedQuantity !== null && !isZeroQuantity(r.suggestedQuantity),
   );
-  const pastLimit = rows.some((r) => !isShort(r));
-  // Nothing found is "clear" only when every item was listed and judged: unknown is never fine.
-  const unjudged = more || rows.some((r) => r.coverState === "unknown");
-  const open = hits.length > 0 ? more && !pastLimit : unjudged;
+  // Any row counts here, an inactive store's too: the order is over all of them.
+  const cut = more && (list.rows as ReorderSuggestion[]).every(isShort);
+  const unjudged = rows.some(isUnjudged);
+  const open = cut || (hits.length === 0 && unjudged);
   return {
     count: pageCount(hits.length, open ? "more" : null),
     storeIds: [...new Set(hits.map((r) => r.storeId))],
     sample: sampleOf(hits),
+    partial: cut || unjudged,
     configured: rows.length === 0 || rows.some((r) => r.sellableOnHand !== null),
   };
 }

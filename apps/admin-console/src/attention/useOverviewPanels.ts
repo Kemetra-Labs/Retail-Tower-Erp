@@ -117,8 +117,7 @@ const isMapped = (s: StoreNegativeOnHandSummary): boolean =>
 
 /**
  * What the stores read so far prove, or null to keep walking. With an active
- * store: its row once found, omitted if the walk ends without it (a store with no
- * warehouse keeps walking until another store has one, or the list ends). Tenant-wide:
+ * store: its row once found, omitted if the walk ends without it. Tenant-wide:
  * every store, flagged as truncated when the page cap stopped the walk.
  */
 function walkOutcome(
@@ -131,35 +130,43 @@ function walkOutcome(
     return end === "more" ? null : readyStores(stores, { truncated: end === "cap", noneMapped });
   }
   const found = stores.filter((s) => s.storeId === activeStoreId);
-  if (found.length > 0 && (end !== "more" || stores.some(isMapped))) {
-    return readyStores(found, { truncated: false, noneMapped });
-  }
+  if (found.length > 0) return readyStores(found, { truncated: false, noneMapped });
   return end === "more" ? null : { kind: "hidden" };
 }
 
 /**
  * The one walk §5.2 allows: following `nextCursor` to list stores (each count is
- * per store, so nothing is summed across pages).
+ * per store, so nothing is summed across pages). `proveMapping` (Today, RTV-39): a found active
+ * store with no warehouse does not end the walk until another store has one or the list ends; a
+ * later page that fails leaves the row found, with nothing proven about the other stores.
  */
-async function readStockStores(activeStoreId: string | null): Promise<PanelRead<StockPanel>> {
+async function readStockStores(
+  activeStoreId: string | null,
+  proveMapping: boolean,
+): Promise<PanelRead<StockPanel>> {
+  let found: PanelRead<StockPanel> | null = null;
   const stores: StoreNegativeOnHandSummary[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_STORE_PAGES; page++) {
     const read = readResult(await listErpnextNegativeOnHandStores({ cursor }), storesPage);
-    if (read.kind !== "ready") return read;
+    if (read.kind !== "ready") return found ?? read;
     stores.push(...read.data.items);
     cursor = read.data.nextCursor ?? undefined;
     const outcome = walkOutcome(stores, activeStoreId, cursor ? "more" : "last");
-    if (outcome) return outcome;
+    if (outcome && !(proveMapping && cursor && !stores.some(isMapped))) return outcome;
+    found = outcome;
   }
   return walkOutcome(stores, activeStoreId, "cap") ?? { kind: "hidden" };
 }
 
-export function useStockPanel(session: OverviewSession): PanelState<StockPanel> {
+export function useStockPanel(
+  session: OverviewSession,
+  proveMapping = false,
+): PanelState<StockPanel> {
   return usePanelQuery({
-    key: overviewKey("stock", session),
+    key: overviewKey(proveMapping ? "today-stock" : "stock", session),
     gate: roleGate(canReadStockDiscrepancies(session.role)),
-    read: () => readStockStores(session.activeStoreId),
+    read: () => readStockStores(session.activeStoreId, proveMapping),
   });
 }
 

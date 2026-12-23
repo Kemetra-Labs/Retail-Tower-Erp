@@ -11,6 +11,8 @@ import {
   SOURCES,
   type SourceId,
   buildQueue,
+  dotTone,
+  typesForStore,
 } from "@/next/today/queue";
 import { lowReadingOf, stockReadingOf } from "@/next/today/useTodayReads";
 import { describe, expect, test } from "vitest";
@@ -93,10 +95,36 @@ describe("how sure the number is", () => {
     });
   });
 
-  test("nothing found is not clear while an item is unjudged", () => {
-    expect(read([fine], "next").count.kind).toBe("unproven");
-    for (const onHand of ["-3.0000", null]) {
-      const f = read([fine, unknown(onHand)]);
+  test("nothing short past the limit is clear, however long the list; a page cut short is not", () => {
+    expect(read([fine], "next")).toMatchObject({ count: { kind: "none" }, partial: false });
+    const covered = row({ suggestedQuantity: "0.0000" });
+    expect(read([covered], "next")).toMatchObject({ count: { kind: "unproven" }, partial: true });
+    // An inactive store's row past the limit still proves that the page got there.
+    expect(read([row(), { ...fine, storeStatus: "inactive" }], "next").count.kind).toBe("exact");
+  });
+
+  test("an inactive store's unknown stock is not a row", () => {
+    expect(read([fine, { ...unknown("-3.0000"), storeStatus: "inactive" }]).count.kind).toBe(
+      "none",
+    );
+  });
+
+  test("with a short item elsewhere, a store with unmeasured stock is never green", () => {
+    const f = read([row(), { ...unknown("-3.0000"), storeId: "s2" }]);
+    expect(f.count).toEqual({ kind: "exact", count: 1 });
+    const other = typesForStore("s2", owner, readingsWith(f));
+    expect(other).toMatchObject({ n: 0, unsure: true, none: false });
+    expect(dotTone(other, true)).toBe("off");
+  });
+
+  test("nothing found is not clear while a listed item is unmeasured", () => {
+    for (const bad of [
+      unknown("-3.0000"),
+      unknown(null),
+      { ...slow, coveredDays: 0 },
+      { ...slow, unitMismatchLines: 3 },
+    ]) {
+      const f = read([fine, bad]);
       expect(f.count.kind).toBe("unproven");
       const m = buildQueue(owner, readingsWith(f));
       expect(m.allClear).toBe(false);
@@ -158,8 +186,10 @@ describe("ERPNext stock with no warehouse", () => {
     }) as unknown as PanelState<StockPanel>;
 
   test("no store mapped: no row. Otherwise an unmapped store is not proven", () => {
-    expect(stockReadingOf(panel("no_warehouse_mapping", true)).status).toBe("hidden");
-    expect(stockReadingOf(panel("no_warehouse_mapping", false))).toMatchObject({
+    expect(stockReadingOf(panel("no_warehouse_mapping", true), "all").status).toBe("hidden");
+    // A member of some stores is served only those, so the others are not proven.
+    expect(stockReadingOf(panel("no_warehouse_mapping", true), "specific").status).toBe("ready");
+    expect(stockReadingOf(panel("no_warehouse_mapping", false), "all")).toMatchObject({
       status: "ready",
       count: { kind: "unproven" },
     });

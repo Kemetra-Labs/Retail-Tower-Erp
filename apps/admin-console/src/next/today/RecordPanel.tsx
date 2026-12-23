@@ -88,7 +88,7 @@ export function targetHref(
       return one ? `/next/stock/diff/${one}` : "/next/stock/diff";
     case "forced":
       return one ? `/shifts/force-closed?store=${one}` : "/shifts/force-closed";
-    // The same target as the count, so the first rows there are the ones counted here.
+    // The same target as the count: its rows are the shortest cover, listed first there.
     case "runout":
       return `/next/stock/reorder?${coverToSearch(new URLSearchParams(), RUNOUT_DAYS)}`;
     case "low":

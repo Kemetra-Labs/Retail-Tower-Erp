@@ -132,9 +132,13 @@ function stockFound(
   return { count, storeIds: hits.map((s) => s.storeId) };
 }
 
-/** RTV-39: no row when no store has an ERPNext warehouse (a setup state, like reorder levels). */
-export function stockReadingOf(state: PanelState<StockPanel>): Reading {
-  if (state.status === "ready" && state.data.noneMapped) return { status: "hidden" };
+/**
+ * RTV-39: no row when no store has an ERPNext warehouse (a setup state, like reorder levels). Only
+ * a member of every store can prove that: the server lists the others just their own stores.
+ */
+export function stockReadingOf(state: PanelState<StockPanel>, access: Ctx["access"]): Reading {
+  if (state.status === "ready" && state.data.noneMapped && access === "all")
+    return { status: "hidden" };
   return readingOf(state, (s) => {
     const f = stockFound(s.stores);
     if (!s.truncated || f.count.kind === "unproven") return f;
@@ -190,7 +194,7 @@ export function useTodayReads(): TodayReads {
   const quarantine = useQuarantineFound(session);
   const forced = useForceClosedFound(session, nowMs, FORCE_CLOSED_AUDIT_READ_ENABLED);
   const openShifts = useOpenShifts(session, access);
-  const stock = useStockPanel(session);
+  const stock = useStockPanel(session, true);
   const devices = useDeviceHealth(session, canReadDevices(session.role));
   const recent = useRecentSales(session, nowMs);
   const system = useSystemStatus(session);
@@ -208,7 +212,7 @@ export function useTodayReads(): TodayReads {
     stale: readingOf(openShifts, (os) => openShiftsFound(os, session.activeStoreId)),
     variance: readingOf(variance.state, foundMap),
     unknown: readingOf(unknown, foundMap),
-    stockdiff: stockReadingOf(stock),
+    stockdiff: stockReadingOf(stock, access),
     forced: readingOf(forced, foundMap),
     runout: lowReadingOf(runout),
     low: lowReadingOf(low),

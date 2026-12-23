@@ -244,7 +244,7 @@ const ar: TodayCopy = {
   allClear: "لا شيء ينتظرك",
   allClearBody: "لا بنود عاجلة، ولا ما يحتاج قرارًا، ولا ما يستدعي المتابعة في هذا النطاق.",
   stockNote:
-    "قرب نفاد الأصناف محسوب من المخزون المسجل. لا تخفض المبيعات هذا الرصيد دائمًا، فقد يكون أعلى من الموجود فعلًا إلى أن يُجرد الصنف، وقد ينفد صنف دون أن يظهر هنا.",
+    "قرب النفاد محسوب فقط للأصناف التي لها مخزون مسجل ومبيعات حديثة. لا تخفض المبيعات المخزون المسجل دائمًا، فقد ينفد صنف دون أن يظهر هنا إلى أن يُجرد.",
   nothingForRole: "لا شيء لعرضه هنا",
   nothingForRoleBody: "لا توجد بنود متاحة لدورك في هذه الصفحة.",
   staleWhy: (m) =>
@@ -264,7 +264,7 @@ const ar: TodayCopy = {
   unproven: {
     runout: {
       title: "أيام التغطية غير معروفة لكل الأصناف",
-      why: "بعض الأصناف بلا سجل مخزون أو رصيدها دون الصفر، أو القائمة أطول مما تقرؤه هذه الصفحة.",
+      why: "بعض الأصناف بلا سجل مخزون أو رصيدها دون الصفر أو لا يوجد لها سجل مبيعات صالح بعد، أو القائمة أطول مما تقرؤه هذه الصفحة.",
     },
     tills: {
       title: "لم تُفحص كل أجهزة الكاشير",
@@ -570,7 +570,7 @@ const en: TodayCopy = {
   allClear: "Nothing is waiting for you",
   allClearBody: "Nothing urgent, nothing to decide and nothing to watch in this scope.",
   stockNote:
-    "Running out is judged from recorded stock. Sales do not always reduce it, so it can be higher than what is on the shelf until the item is counted, and an item can run out without showing here.",
+    "Running out is judged only for items with recorded stock and recent sales. Sales do not always reduce recorded stock, so until an item is counted it can run out without showing here.",
   nothingForRole: "Nothing to show here",
   nothingForRoleBody: "No items are available to your role on this page.",
   staleWhy: (m) =>
@@ -590,7 +590,7 @@ const en: TodayCopy = {
   unproven: {
     runout: {
       title: "Days of cover are not known for every item",
-      why: "Some items have no stock record or a stock below zero, or the list is longer than this page reads.",
+      why: "Some items have no stock record, a stock below zero or no usable sales history yet, or the list is longer than this page reads.",
     },
     tills: {
       title: "Not every till was checked",

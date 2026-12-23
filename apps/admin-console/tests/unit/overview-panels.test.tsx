@@ -420,21 +420,18 @@ describe("Overview panels (RT-559, spec 009)", () => {
     expect(screen.queryByText(/Cairo Festival City/)).toBeNull();
   });
 
-  test("RTV-39: an unmapped active store reads on until a mapped one is seen, and shows once", async () => {
+  test("RTV-39: the classic page still stops at the active store, mapped or not", async () => {
     activeContext.mockReturnValue(ctx("owner", { id: A, name: "Cairo Festival City" }));
-    listErpnextNegativeOnHandStores.mockImplementation((q: { cursor?: string }) =>
-      q.cursor === "p2"
-        ? ok({ items: [summary(B, "Alexandria Corniche", "fresh", 4)], nextCursor: "p3" })
-        : ok({
-            items: [summary(A, "Cairo Festival City", "no_warehouse_mapping", 0)],
-            nextCursor: "p2",
-          }),
+    listErpnextNegativeOnHandStores.mockImplementation(() =>
+      ok({
+        items: [summary(A, "Cairo Festival City", "no_warehouse_mapping", 0)],
+        nextCursor: "p2",
+      }),
     );
     renderOverview();
     const stock = await findRow(stockLabel("Cairo Festival City"));
     expect(within(stock).getByText("Negative items: Unknown")).toBeTruthy();
-    expect(screen.queryByText(/Alexandria Corniche/)).toBeNull();
-    expect(listErpnextNegativeOnHandStores).toHaveBeenCalledTimes(2);
+    expect(listErpnextNegativeOnHandStores).toHaveBeenCalledTimes(1);
   });
 
   test("tenant-wide, the stock rows list every store the API returns across pages", async () => {
