@@ -198,9 +198,20 @@ describe("RTV-19 read-down pricing shadow", () => {
     if (skip()) return;
     const { cursor } = await snapshot();
     await h.harness!.env.admin.query(`UPDATE tenant_products SET default_price = '4.50' WHERE id = $1`, [P_LAG]);
-    mismatch.mockClear();
-    const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since: cursor });
-    expect(res.status).toBe(200);
+    // The delta read serves a change only once every lower transaction on the server has finished
+    // (RT-1625). The horizon is server-wide and specs share one Postgres, so another spec's open
+    // transaction can hold this change back for a moment: re-read from the same cursor until served
+    // (as delta.spec.ts does). An unserved change is not compared, so the counts stay exact.
+    const deadline = Date.now() + 30_000;
+    let ops: unknown[] = [];
+    while (ops.length === 0 && Date.now() < deadline) {
+      mismatch.mockClear();
+      const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since: cursor });
+      expect(res.status).toBe(200);
+      ops = (res.body as { ops: unknown[] }).ops;
+      if (ops.length === 0) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(ops).toHaveLength(1);
     expect(recorded()).toEqual({ import_lag: 1 });
   });
 
