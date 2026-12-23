@@ -300,7 +300,7 @@ def _resolved(
 		if acker.created is None:
 			raise
 		return acker.reconcile(
-			acker.created, f"{gone[0]} is posted, the rest of the return is refused: {exc.message}"
+			acker.created, f"{gone[0]} is posted, the rest is refused: {exc.code}: {exc.message}"
 		)
 
 

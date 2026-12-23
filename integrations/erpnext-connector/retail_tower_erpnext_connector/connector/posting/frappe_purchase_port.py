@@ -363,7 +363,7 @@ class FrappePurchasePort:
 			pluck="against_voucher",
 		)
 		own = frappe.db.get_value(PURCHASE_INVOICE, name, "update_outstanding_for_self")
-		return DebitNoteEffect(bool(int(own or 0)), tuple(sorted({v or "" for v in entries})))
+		return DebitNoteEffect(bool(int(own or 0)), tuple(sorted({v for v in entries if v})))
 
 	# -- Supplier payments -----------------------------------------------------------------------------
 
