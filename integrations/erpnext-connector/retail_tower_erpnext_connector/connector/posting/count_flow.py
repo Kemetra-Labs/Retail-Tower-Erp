@@ -98,12 +98,16 @@ class LedgerBalance:
 	quantity: Decimal = Decimal(0)
 	valuation_rate: Decimal = Decimal(0)
 	stock_value: Decimal = Decimal(0)
+	booked_value: Decimal = Decimal(0)  # the sum of every value movement up to the stamp
 
 	@property
 	def held_at_zero_cost(self) -> bool:
-		"""There is stock, and ERPNext values it at exactly zero (free goods). ERPNext refuses to take stock in
-		at an unknown cost, so this is never a missing one; with nothing left on hand it cannot be told."""
-		return self.quantity > 0 and self.valuation_rate == 0 and self.stock_value == 0
+		"""There is stock, and ERPNext values it at exactly zero (free goods).
+
+		After a back-dated movement ERPNext corrects later rows' quantity at once, but their rate and value only
+		when its repost job runs. Until then a costed item can show a zero; the booked value tells them apart.
+		With nothing left on hand there is no stock to value, so free and unknown cannot be told apart."""
+		return self.quantity > 0 and not (self.valuation_rate or self.stock_value or self.booked_value)
 
 
 @dataclass(frozen=True)
@@ -253,7 +257,7 @@ def cost_refusal(line: CountPostingLine, balance: LedgerBalance) -> CountRefusal
 		return None
 	return refusal(
 		"no_valuation_history",
-		f"ERPNext has no cost for {line.item_code!r} at {line.warehouse!r}, so its count cannot post",
+		f"ERPNext has no cost for {line.item_code!r} at {line.warehouse!r}, so its count cannot post now",
 		line.line_seq,
 	)
 
@@ -600,8 +604,8 @@ def _echo(
 
 	The first run may have died after the submit and before its verification or ack (a crash window),
 	or its `reconciliation_required` ack may have been lost: an echo must never turn either into a
-	`posted`. The body is unchanged when the read-back passes, so the Idempotency-Key never meets a
-	different body.
+	`posted`. The body is the first run's unless the ledger before the count changed in between: then a line
+	that is not in the document and no longer at its target is reported as refused (``_echo_outcomes``).
 	"""
 	posted_keys = {(r[0], r[1]) for r in doc.rows}
 	in_doc = [line for line in [*plan.to_post, *plan.noop] if (line.item_code, line.warehouse) in posted_keys]
@@ -614,8 +618,8 @@ def _echo(
 
 def _echo_outcomes(plan: _Plan, posted_keys: set[tuple[str, str]]) -> tuple[CountLineOutcome, ...]:
 	"""A replay's lines match the first run's: rows in the document are adjusted, lines at their target were
-	no-ops. A line that is in neither state (refused by the first run, acceptable now) is never reported as
-	counted: it stays refused, and a new count settles it."""
+	no-ops. A line in neither state was refused by the first run, or was at its target until a back-dated
+	movement. It is never reported as counted: it is refused, and a new count settles it."""
 
 	def in_doc(line: CountPostingLine) -> bool:
 		return (line.item_code, line.warehouse) in posted_keys

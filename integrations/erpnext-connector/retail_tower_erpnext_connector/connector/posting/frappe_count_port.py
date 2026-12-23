@@ -176,7 +176,7 @@ class FrappeCountPort:
 
 	@_reads
 	def balance_at(self, item_code: str, warehouse: str, stamp: SiteStamp) -> LedgerBalance:
-		from erpnext.stock.stock_ledger import get_previous_sle
+		from erpnext.stock.stock_ledger import get_previous_sle, get_stock_value_difference
 
 		sle = get_previous_sle(
 			{
@@ -190,7 +190,12 @@ class FrappeCountPort:
 			Decimal(str((sle or {}).get(field) or 0))
 			for field in ("qty_after_transaction", "valuation_rate", "stock_value")
 		)
-		return LedgerBalance(quantity, rate, value)
+		booked = Decimal(0)
+		if quantity > 0 and rate == 0:  # the only case that reads it
+			booked = Decimal(
+				str(get_stock_value_difference(item_code, warehouse, stamp.posting_date, stamp.posting_time))
+			)
+		return LedgerBalance(quantity, rate, value, round(booked, 6))  # float dust is not a value
 
 	def submit(self, payload: dict) -> str:
 		"""Insert and submit one Stock Reconciliation as a unit; any failure rolls it back (RT-48 style)."""

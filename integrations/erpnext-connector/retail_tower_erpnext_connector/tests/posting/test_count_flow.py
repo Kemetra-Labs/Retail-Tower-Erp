@@ -363,6 +363,9 @@ class TestCost:
 			cf.LedgerBalance(),  # history elsewhere, or sold out: no stock to value
 			cf.LedgerBalance(Decimal(-1)),  # sold below zero with no cost
 			cf.LedgerBalance(Decimal(3), Decimal(0), Decimal("0.5")),  # a value but no rate
+			cf.LedgerBalance(
+				Decimal(12), Decimal(0), Decimal(0), Decimal(120)
+			),  # its repost is still waiting
 		],
 	)
 	def test_a_line_without_a_known_cost_is_refused_alone_with_its_reason(self, balance):
@@ -395,6 +398,13 @@ class TestCost:
 		first, second = _ack(client)["lines"]
 		assert (first["result"], first["refusal"]["code"]) == ("rejected", "provenance_conflict")
 		assert second["result"] == "adjusted"
+
+	def test_a_noop_that_a_back_dated_movement_undid_is_not_confirmed_on_a_replay(self):
+		port = _Port()  # the first run found item 1 at 7; a back-dated receipt of 1 moved it to 8
+		port.docs = [_doc(rows=((_ITEM2, _WH, "0"),))]
+		port.balances = {(_PAIR, _WH): Decimal(8), (_ITEM2, _WH): Decimal(0)}
+		_, client, _, _ = _run(port=port)
+		assert _ack(client)["lines"][0]["refusal"]["code"] == "provenance_conflict"
 
 
 class TestDraftAwareIdempotency:

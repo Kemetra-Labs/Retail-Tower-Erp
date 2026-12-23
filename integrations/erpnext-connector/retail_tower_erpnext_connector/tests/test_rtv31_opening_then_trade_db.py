@@ -254,7 +254,7 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 		}
 		return self._post("inventory_count", f"count:{session}", body, business_date=business_date)
 
-	def _receive(self, quantity, rate, business_date):
+	def _receive(self, quantity, rate, business_date, code=ITEM):
 		doc = frappe.get_doc(
 			{
 				"doctype": "Stock Entry",
@@ -264,7 +264,7 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 				"posting_date": business_date,
 				"posting_time": "08:00:00",
 				"items": [
-					{"item_code": ITEM, "qty": quantity, "t_warehouse": self.warehouse, "basic_rate": rate}
+					{"item_code": code, "qty": quantity, "t_warehouse": self.warehouse, "basic_rate": rate}
 				],
 			}
 		)
@@ -391,3 +391,20 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 		outcome, ack = self._count(1, (FREE, "0"))
 		self.assertEqual(outcome, "posted", ack)
 		self.assertEqual(self._bin(FREE)[:2], (Decimal(0), Decimal(0)))
+
+	def test_a_cost_that_erpnext_is_still_recalculating_is_never_counted_as_zero(self):
+		"""A paid receipt dated before a sale of free stock: until ERPNext's repost runs, the last ledger row still
+		shows a zero rate, although 120 of value is already booked."""
+		self._open((FREE, "3", "0"), (ITEM, "40", "12.5"))
+		self._sell(1, FREE, "1", business_date="2026-06-03")
+		# In a test ERPNext reposts at once; on a real site its background job does it later.
+		with mock.patch.dict(frappe.flags, {"dont_execute_stock_reposts": True}):
+			self._receive(10, 12, "2026-06-02", code=FREE)
+		outcome, ack = self._count(1, (FREE, "13"), (ITEM, "42"))
+		self.assertEqual(outcome, "posted", ack)
+		refused, posted = ack["lines"]
+		self.assertEqual(
+			(refused["result"], refused["refusal"]["code"]), ("rejected", "no_valuation_history")
+		)
+		self.assertEqual(posted["result"], "adjusted")
+		self.assertEqual(self._bin(FREE)[0], Decimal(12))
