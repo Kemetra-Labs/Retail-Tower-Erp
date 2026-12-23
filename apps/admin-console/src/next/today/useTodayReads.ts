@@ -3,16 +3,16 @@ import { statusView } from "@/attention/gates";
 import { pageCount } from "@/attention/overviewLogic";
 import {
   type DevicesToday,
-  type ErpChip,
   type Found,
   type LowStockFound,
   type OpenShiftsToday,
+  systemStatusKey,
   useDeviceHealth,
-  useErpChip,
   useForceClosedFound,
   useLowStockFound,
   useOpenShifts,
   useQuarantineFound,
+  useSystemStatus,
   useUnknownFound,
   useVarianceFound,
 } from "@/attention/todayPanels";
@@ -31,6 +31,7 @@ import { OVERVIEW_KEY, type PanelState } from "@/attention/usePanelQuery";
  * failed read never takes the page down and never reads as zero.
  */
 import type { SalesSummary } from "@/lib/sales-summary-queries";
+import { type StatusState, statusView as systemView } from "@/lib/systemStatusLogic";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useStoreAccess } from "../useStoreAccess";
@@ -43,6 +44,7 @@ import {
   type SourceId,
   readinessAudience,
 } from "./queue";
+import { systemReadings } from "./system";
 
 /** A panel state as a queue reading, through `map` for a ready answer. */
 function readingOf<T>(
@@ -89,12 +91,25 @@ function postingFound(summary: SalesSummary): {
   };
 }
 
-function openShiftsFound(os: OpenShiftsToday, storeId: string | null) {
+export function openShiftsFound(os: OpenShiftsToday, storeId: string | null) {
   const stores = storeId ? os.stores.filter((s) => s.storeId === storeId) : os.stores;
-  const stale = stores.reduce((a, s) => a + s.stale, 0);
+  const stuck = stores.reduce((a, s) => a + s.stuck, 0);
   return {
-    count: pageCount(stale, os.truncated ? "more" : null),
-    storeIds: stores.filter((s) => s.stale > 0).map((s) => s.storeId),
+    count: pageCount(stuck, os.truncated ? "more" : null),
+    storeIds: stores.filter((s) => s.stuck > 0).map((s) => s.storeId),
+  };
+}
+
+/**
+ * RTV-27: tills that have sent nothing for over a day (`offline`), with the stores they belong to.
+ * The read is one page: with a further page, "none on this page" is not proven, never clear.
+ */
+export function tillsFound(d: DevicesToday): Found {
+  const silent = d.devices.filter((t) => t.liveness === "offline");
+  return {
+    count: pageCount(silent.length, d.more ? "more" : null),
+    storeIds: [...new Set(silent.map((t) => t.storeId))],
+    sample: silent.slice(0, 3) as unknown as Record<string, unknown>[],
   };
 }
 
@@ -133,7 +148,8 @@ export interface TodayReads {
   openShifts: PanelState<OpenShiftsToday>;
   devices: PanelState<DevicesToday>;
   recent: ReturnType<typeof useRecentSales>;
-  erp: PanelState<ErpChip>;
+  /** The ERPNext connection chip in the page header; null until the status is read. */
+  erp: StatusState | null;
   hrefs: { variance: string };
   showPosting: boolean;
 }
@@ -163,11 +179,14 @@ export function useTodayReads(): TodayReads {
   const stock = useStockPanel(session);
   const devices = useDeviceHealth(session, canReadDevices(session.role));
   const recent = useRecentSales(session, nowMs);
-  const erp = useErpChip(session);
+  const system = useSystemStatus(session);
+  const recheck = () => void qc.refetchQueries({ queryKey: systemStatusKey(session) });
   // The readiness read is not made for a role the row is left out for (RT-1733, D4).
   const counts = useReadinessPanel(session, readinessAudience(ctx));
 
   const readings: Readings = {
+    ...systemReadings(system, recheck),
+    tills: readingOf(devices, (d) => foundMap(tillsFound(d))),
     posting: canSeeSystemDetail(session.role)
       ? readingOf(summary, postingFound)
       : { status: "hidden" },
@@ -191,6 +210,7 @@ export function useTodayReads(): TodayReads {
   if (variance.state.status === "ready") found.variance = variance.state.data;
   if (unknown.status === "ready") found.unknown = unknown.data;
   if (low.status === "ready") found.low = low.data;
+  if (devices.status === "ready") found.tills = tillsFound(devices.data);
   if (forced.status === "ready") found.forced = forced.data;
 
   const figures = summary.status === "ready" ? todayFromSummary(summary.data) : null;
@@ -212,7 +232,10 @@ export function useTodayReads(): TodayReads {
     openShifts,
     devices,
     recent,
-    erp,
+    erp:
+      system.status === "ready"
+        ? (systemView(system.data).components.find((c) => c.id === "erpConnector")?.state ?? null)
+        : null,
     hrefs: { variance: variance.href },
     showPosting: canSeeSystemDetail(session.role),
   };

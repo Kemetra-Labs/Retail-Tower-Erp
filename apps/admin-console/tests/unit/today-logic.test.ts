@@ -218,7 +218,7 @@ describe("number agreement in Arabic and English (RT-1721 corrective)", () => {
     expect(ar.staleBanner(15)).toContain("منذ 15 دقيقة");
     expect(en.staleBanner(1)).toContain("1 minute ago");
     expect(en.staleBanner(2)).toContain("2 minutes ago");
-    expect(en.staleWhy(1)).toContain("1 minute or more");
+    expect(en.staleWhy(1)).toContain("more than 1 minute,");
     expect(ar.seen(150)).toBe("آخر اتصال منذ 3 دقائق");
   });
   test("tills that stop sending agree with the count", () => {

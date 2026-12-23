@@ -17,10 +17,10 @@ import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { Note, trapTab } from "../ui";
 import { rowLinkId } from "./Queue";
-import type { TodayCopy } from "./copy";
+import { type RowCopy, type TodayCopy, rowCopyOf } from "./copy";
 import { dateTimeLabel, fmtAmount, fmtInt, shortRef } from "./format";
 import { Sev } from "./parts";
-import type { Ctx, QueueRow, SourceId } from "./queue";
+import type { Ctx, QueueRow, SignalReason, SourceId } from "./queue";
 
 /**
  * RT-1721 the record panel: what happened, the count, the period, who can fix it, and the first
@@ -39,13 +39,34 @@ interface PanelProps {
   openShifts: PanelState<OpenShiftsToday>;
   storeIds: readonly string[];
   name: (storeId: string) => string;
-  href: string;
+  /** Null when no screen lists the records: the panel then says so instead of offering a link. */
+  href: string | null;
+  staleMinutes: number | null;
 }
 
-/** The owning screen for a source, with the store carried when exactly one store is named. */
-export function targetHref(id: SourceId, storeIds: readonly string[], variance: string): string {
+/**
+ * The owning screen for a source, with the store carried when exactly one store is named. Null when
+ * no screen lists the records (sales still waiting in the server's queue).
+ */
+export function targetHref(
+  id: SourceId,
+  storeIds: readonly string[],
+  variance: string,
+  reason?: SignalReason,
+): string | null {
   const one = storeIds.length === 1 ? storeIds[0] : undefined;
   switch (id) {
+    // A failed status read has only a retry, so its row never opens a panel.
+    case "system":
+      return null;
+    case "salesync":
+      return reason === "needs_repair" ? "/next/books/repair" : null;
+    case "erp":
+      return "/erp-connection";
+    case "transfers":
+      return "/next/stock/transfers";
+    case "tills":
+      return "/next/network/devices";
     // RT-1808: an ERPNext rejection is listed in Books › Sync ("Rejected by ERPNext"), never in
     // Repair (the server's capture-sync queue), which by construction cannot hold it.
     case "posting":
@@ -86,14 +107,21 @@ function recordLines(
       return openShifts.status !== "ready"
         ? []
         : openShifts.data.stores
-            .filter((s) => s.stale > 0 && storeIds.includes(s.storeId))
+            .filter((s) => s.stuck > 0 && storeIds.includes(s.storeId))
             .slice(0, 3)
             .map((s) => ({
               key: s.storeId,
               a: name(s.storeId),
               b: c.open(s.open),
-              c: <span className="d-crit d-num">{s.stale}</span>,
+              c: <span className="d-crit d-num">{s.stuck}</span>,
             }));
+    case "tills":
+      return sample.map((r, i) => ({
+        key: str(r.deviceId) || String(i),
+        a: str(r.label) || c.tillNoName,
+        b: name(str(r.storeId)),
+        c: typeof r.secondsSinceHeartbeat === "number" ? c.lastSeen(r.secondsSinceHeartbeat) : null,
+      }));
     case "variance":
       return sample.map((r, i) => ({
         key: str(r.shiftId) || String(i),
@@ -213,15 +241,16 @@ function PostingRecords({
 function Facts({
   c,
   row,
+  copy,
   count,
   stores,
 }: Readonly<{
   c: TodayCopy;
   row: QueueRow;
+  copy: RowCopy;
   count: string;
   stores: string;
 }>): React.JSX.Element {
-  const copy = c.source[row.def.id];
   return (
     <dl className="d-kv">
       <dt>{c.count}</dt>
@@ -240,8 +269,12 @@ function Facts({
           <dd>{c.period[row.def.period]}</dd>
         </>
       )}
-      <dt>{c.handledIn}</dt>
-      <dd>{copy.target}</dd>
+      {copy.target ? (
+        <>
+          <dt>{c.handledIn}</dt>
+          <dd>{copy.target}</dd>
+        </>
+      ) : null}
     </dl>
   );
 }
@@ -295,12 +328,38 @@ export function useSheetContainment(
   }, [ref, sheet]);
 }
 
+/** One primary action, or the words for why there is none. */
+function PanelAction({
+  c,
+  copy,
+  href,
+  canFix,
+}: Readonly<{
+  c: TodayCopy;
+  copy: RowCopy;
+  href: string | null;
+  canFix: boolean;
+}>): React.JSX.Element {
+  if (href === null) return <span className="d-muted">{c.noScreen}</span>;
+  return canFix ? (
+    <Link className="d-btn d-btn--primary" to={href}>
+      {copy.screen}
+      <Ic name="arrow" size="sm" flip />
+    </Link>
+  ) : (
+    <span className="d-muted">
+      {c.viewOnlyFixedBy}
+      {copy.who}
+    </span>
+  );
+}
+
 export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
   const { c, row, ctx, storeIds, name, href } = p;
   const [params] = useSearchParams();
   const ref = useRef<HTMLElement>(null);
   const id = row.def.id;
-  const copy = c.source[id];
+  const copy = rowCopyOf(c, row, p.staleMinutes);
   const canFix = row.def.canFix(ctx);
 
   // Declared first, so on close its cleanup lifts `inert` before the focus effect's cleanup runs (RT-1802).
@@ -319,8 +378,7 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
   const countText =
     row.n === undefined
       ? c.noFigure
-      : `${fmtInt(row.n)}${row.plus ? "+" : ""} ${c.unit(row.def.unit, row.plus ? 3 : row.n)}`;
-  const tone = row.def.tier === "info" ? "info" : row.def.tier === "warn" ? "warn" : "crit";
+      : `${fmtInt(row.n)}${row.plus ? "+" : ""} ${c.unit(row.unit, row.plus ? 3 : row.n)}`;
 
   return (
     <aside
@@ -337,7 +395,7 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
       }}
     >
       <div className="d-insp__h">
-        <Sev tier={row.def.tier} />
+        <Sev tier={row.tier} />
         <h2 id="d-today-panel-h">{copy.title}</h2>
         <span className="sp" />
         <Link
@@ -351,24 +409,20 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
         </Link>
       </div>
       <div className="d-insp__a">
-        {canFix ? (
-          <Link className="d-btn d-btn--primary" to={href}>
-            {copy.screen}
-            <Ic name="arrow" size="sm" flip />
-          </Link>
-        ) : (
-          <span className="d-muted">
-            {c.viewOnlyFixedBy}
-            {copy.who}
-          </span>
-        )}
+        <PanelAction c={c} copy={copy} href={href} canFix={canFix} />
       </div>
       <div className="d-insp__b">
-        <Note kind={tone}>
+        <Note kind={row.tier}>
           <b>{c.what}</b>
           {copy.why}
         </Note>
-        <Facts c={c} row={row} count={countText} stores={storeIds.map(name).join(", ")} />
+        <Facts
+          c={c}
+          row={row}
+          copy={copy}
+          count={countText}
+          stores={row.signal ? c.wholeBusiness : storeIds.map(name).join(", ")}
+        />
         {id === "posting" || lines.length > 0 ? (
           <div>
             <h3 className="d-h3">{c.firstRecords}</h3>

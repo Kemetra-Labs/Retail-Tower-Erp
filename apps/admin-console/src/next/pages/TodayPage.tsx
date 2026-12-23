@@ -160,12 +160,14 @@ function SelectedPanel({
   reads,
   row,
   name,
+  staleMinutes,
 }: Readonly<{
   c: TodayCopyT;
   locale: Locale;
   reads: Reads;
   row: QueueRow | undefined;
   name: (id: string) => string;
+  staleMinutes: number | null;
 }>): React.JSX.Element | null {
   if (!row) return null;
   const reading = reads.readings[row.def.id];
@@ -182,7 +184,8 @@ function SelectedPanel({
       openShifts={reads.openShifts}
       storeIds={storeIds}
       name={name}
-      href={targetHref(row.def.id, storeIds, reads.hrefs.variance)}
+      href={targetHref(row.def.id, storeIds, reads.hrefs.variance, row.signal?.reason)}
+      staleMinutes={staleMinutes}
     />
   );
 }
@@ -264,10 +267,10 @@ function PageHead({
         <span className={stale ? "d-crit" : undefined}>
           {stale ? c.staleAsOf(timeLabel(readAt)) : c.updated(timeLabel(readAt))}
         </span>
-        {reads.erp.status === "ready" ? (
+        {reads.erp ? (
           <span className="d-today-status">
-            <span className={`d-dot ${reads.erp.data === "ok" ? "" : "d-dot--warn"}`} />
-            {c.erp}: {c.erpState[reads.erp.data]}
+            <span className={`d-dot ${reads.erp === "ok" ? "" : "d-dot--warn"}`} />
+            {c.erp}: {c.erpState[reads.erp]}
           </span>
         ) : null}
       </HeadTitle>
@@ -343,7 +346,14 @@ export default function TodayPage(): React.JSX.Element {
     />
   );
   const panel = selRow ? (
-    <SelectedPanel c={c} locale={locale} reads={reads} row={selRow} name={name} />
+    <SelectedPanel
+      c={c}
+      locale={locale}
+      reads={reads}
+      row={selRow}
+      name={name}
+      staleMinutes={staleMinutes}
+    />
   ) : null;
   const single = reads.single;
   const side = (

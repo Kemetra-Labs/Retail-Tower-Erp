@@ -148,6 +148,29 @@ const till = (id: string, storeId: string, liveness: string) => ({
   minSupportedVersion: null,
 });
 
+/** The full contract body: every component healthy unless a test says otherwise (RTV-27). */
+function systemStatus(over: Record<string, unknown> = {}) {
+  const observedAt = new Date().toISOString();
+  const ok = (reason: string, link: string) => ({
+    state: "ok",
+    reason,
+    observedAt,
+    link,
+    facts: null,
+  });
+  return {
+    asOf: observedAt,
+    overall: "ok",
+    components: {
+      server: { state: "ok", reason: "answered", observedAt, link: "none" },
+      saleSync: ok("keeping_up", "sale_sync_ops"),
+      erpConnector: ok("heartbeat_fresh", "erp_connection"),
+      shipmentTransfers: ok("keeping_up", "none"),
+      ...over,
+    },
+  };
+}
+
 async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
   const calls: { method: string; url: string }[] = [];
   page.on("request", (r) => {
@@ -203,11 +226,12 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
       json({
         openShiftCount: 3,
         staleShiftCount: 1,
+        eligibleShiftCount: 1,
         staleThresholdMinutes: 720,
         truncated: false,
         stores: [
-          { storeId: S1, openShiftCount: 2, staleShiftCount: 1 },
-          { storeId: S2, openShiftCount: 1, staleShiftCount: 0 },
+          { storeId: S1, openShiftCount: 2, staleShiftCount: 1, eligibleShiftCount: 1 },
+          { storeId: S2, openShiftCount: 1, staleShiftCount: 0, eligibleShiftCount: 0 },
         ],
       }),
     ),
@@ -247,9 +271,7 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
       }),
     ),
   );
-  await page.route("**/api/v1/system-status", (r) =>
-    r.fulfill(json({ components: { erpConnector: { state: "ok" } } })),
-  );
+  await page.route("**/api/v1/system-status", (r) => r.fulfill(json(systemStatus())));
   // Count sessions already on: the "counts" source (RT-1733) leaves its row out, as for a live tenant.
   await page.route("**/api/inventory/v1/settings/count-sessions", (r) =>
     r.fulfill(json({ enabled: true, changedAt: null, changedBy: null })),
@@ -379,6 +401,67 @@ test.describe("VNext Today: owner", () => {
   });
 });
 
+/** Every source answers and finds nothing: the one state that reads "all clear". */
+async function mockNothingFound(page: Page) {
+  const empty = { items: [], nextCursor: null, next_cursor: null };
+  await page.route("**/api/v1/shift-closes**", (r) => r.fulfill(json(empty)));
+  await page.route("**/api/v1/catalog/unknown-items**", (r) => r.fulfill(json(empty)));
+  await page.route("**/api/v1/catalog/sale-sync-ops/quarantined-sales**", (r) =>
+    r.fulfill(json(empty)),
+  );
+  await page.route("**/api/v1/open-shifts/summary", (r) =>
+    r.fulfill(
+      json({
+        openShiftCount: 0,
+        staleShiftCount: 0,
+        eligibleShiftCount: 0,
+        staleThresholdMinutes: 720,
+        truncated: false,
+        stores: [],
+      }),
+    ),
+  );
+  await page.route("**/api/v1/inventory/low-stock**", (r) =>
+    r.fulfill(
+      json({
+        asOf: new Date().toISOString(),
+        completeness: "received_only",
+        storeId: null,
+        limit: 10,
+        evaluatedCount: 40,
+        belowReorderCount: 0,
+        criticalCount: 0,
+        unknownOnHandCount: 0,
+        negativeOnHandCount: 0,
+        truncated: false,
+        items: [],
+      }),
+    ),
+  );
+  await page.route("**/api/v1/device-health**", (r) =>
+    r.fulfill(
+      json({
+        items: [till("d1", S1, "online"), till("d2", S1, "online"), till("d3", S2, "online")],
+        nextCursor: null,
+      }),
+    ),
+  );
+  await page.route("**/api/v1/sales-summary**", (r) => {
+    const s = summary(new URL(r.request().url()).searchParams.get("store_id"));
+    const healthy = (k: ReturnType<typeof kpis>) => ({
+      ...k,
+      erpPosting: { posted: k.receivedSales.count, pending: 0, failed: 0, unknown: 0 },
+    });
+    for (const x of s.stores) {
+      x.days = x.days.map((d) => ({ ...d, kpis: healthy(d.kpis) }));
+      x.rangeTotals = healthy(x.rangeTotals);
+    }
+    s.scopeTotals.days = s.scopeTotals.days.map((d) => ({ ...d, kpis: healthy(d.kpis) }));
+    s.scopeTotals.rangeTotals = healthy(s.scopeTotals.rangeTotals);
+    return r.fulfill(json(s));
+  });
+}
+
 const digitsOf = (text: string): number => Number(text.replace(/[^\d]/g, ""));
 
 test.describe("VNext Today: Stores now fits its panel (RT-1721 final)", () => {
@@ -493,62 +576,7 @@ test.describe("VNext Today: consistency and honest states (RT-1721 corrective)",
   test("all clear needs every read to succeed and find nothing", async ({ page, appLocale }) => {
     const c = todayCopy(appLocale);
     await mockToday(page, ctx("owner"));
-    const empty = { items: [], nextCursor: null, next_cursor: null };
-    await page.route("**/api/v1/shift-closes**", (r) => r.fulfill(json(empty)));
-    await page.route("**/api/v1/catalog/unknown-items**", (r) => r.fulfill(json(empty)));
-    await page.route("**/api/v1/catalog/sale-sync-ops/quarantined-sales**", (r) =>
-      r.fulfill(json(empty)),
-    );
-    await page.route("**/api/v1/open-shifts/summary", (r) =>
-      r.fulfill(
-        json({
-          openShiftCount: 0,
-          staleShiftCount: 0,
-          staleThresholdMinutes: 720,
-          truncated: false,
-          stores: [],
-        }),
-      ),
-    );
-    await page.route("**/api/v1/inventory/low-stock**", (r) =>
-      r.fulfill(
-        json({
-          asOf: new Date().toISOString(),
-          completeness: "received_only",
-          storeId: null,
-          limit: 10,
-          evaluatedCount: 40,
-          belowReorderCount: 0,
-          criticalCount: 0,
-          unknownOnHandCount: 0,
-          negativeOnHandCount: 0,
-          truncated: false,
-          items: [],
-        }),
-      ),
-    );
-    await page.route("**/api/v1/device-health**", (r) =>
-      r.fulfill(
-        json({
-          items: [till("d1", S1, "online"), till("d2", S1, "online"), till("d3", S2, "online")],
-          nextCursor: null,
-        }),
-      ),
-    );
-    await page.route("**/api/v1/sales-summary**", (r) => {
-      const s = summary(new URL(r.request().url()).searchParams.get("store_id"));
-      const healthy = (k: ReturnType<typeof kpis>) => ({
-        ...k,
-        erpPosting: { posted: k.receivedSales.count, pending: 0, failed: 0, unknown: 0 },
-      });
-      for (const x of s.stores) {
-        x.days = x.days.map((d) => ({ ...d, kpis: healthy(d.kpis) }));
-        x.rangeTotals = healthy(x.rangeTotals);
-      }
-      s.scopeTotals.days = s.scopeTotals.days.map((d) => ({ ...d, kpis: healthy(d.kpis) }));
-      s.scopeTotals.rangeTotals = healthy(s.scopeTotals.rangeTotals);
-      return r.fulfill(json(s));
-    });
+    await mockNothingFound(page);
     await page.goto("/next");
     await expect(page.getByText(c.allClear)).toBeVisible();
     await expect(page.getByText(c.couldNot)).toHaveCount(0);
@@ -734,4 +762,219 @@ test.describe("VNext Today: truth residue (RT-1810 R1)", () => {
       }
     });
   }
+});
+
+/**
+ * RTV-27: with every other source healthy and empty, a reported failure (or a check that did not
+ * answer) is never "Nothing is waiting for you" and never a green store, and a normal shift is never
+ * an alarm. On a desktop and on a phone, in both languages.
+ */
+test.describe("VNext Today: tells the truth both ways (RTV-27)", () => {
+  const SHOTS = process.env.TRUTH_SHOTS_DIR;
+  const saleSync = (state: string, reason: string) => ({
+    saleSync: {
+      state,
+      reason,
+      observedAt: null,
+      link: "sale_sync_ops",
+      facts:
+        state === "unknown"
+          ? null
+          : { undeliveredCount: 40, oldestUndeliveredAgeSeconds: 7260, needsRepairCount: 3 },
+    },
+  });
+  const erpConnector = (state: string, reason: string) => ({
+    erpConnector: {
+      state,
+      reason,
+      observedAt: null,
+      link: "erp_connection",
+      facts: {
+        registeredCount: 1,
+        enabledCount: 1,
+        healthyCount: 0,
+        staleCount: 1,
+        neverSeenCount: 0,
+        erpUnreachableReportedCount: 0,
+      },
+    },
+  });
+  const setStatus = (page: Page, over: Record<string, unknown>) =>
+    page.route("**/api/v1/system-status", (r) => r.fulfill(json(systemStatus(over))));
+  const row = (page: Page, title: string) =>
+    page
+      .locator("#d-today-needs, section[aria-labelledby=d-today-needs]")
+      .locator(".d-today-row")
+      .filter({ hasText: title });
+  const greenDots = (page: Page) =>
+    page.locator("section[aria-labelledby=d-today-stores] .d-dot:not([class*='d-dot--']):visible");
+  async function open(page: Page, w: number, h: number) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto("/next");
+    await page.waitForLoadState("networkidle");
+  }
+  async function shot(page: Page, name: string) {
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+  }
+
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`ERPNext down is Act now, opens the connection screen, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = todayCopy(appLocale);
+      await mockToday(page, ctx("owner"));
+      await mockNothingFound(page);
+      await setStatus(page, erpConnector("down", "heartbeat_stale"));
+      await open(page, w, h);
+      const it = row(page, c.signal.heartbeat_stale.title);
+      await expect(it).toContainText(c.wholeBusiness);
+      await expect(page.locator(".d-today-tier--crit")).toContainText(c.tier.crit);
+      await expect(page.getByText(c.allClear)).toHaveCount(0);
+      await expect(greenDots(page)).toHaveCount(0);
+      await shot(page, `rtv27-erp-down-${w}-${appLocale}`);
+      await it.getByRole("link").click();
+      const panel = page.locator(".d-today-panel");
+      await expect(panel).toContainText(c.wholeBusiness);
+      await expect(panel.locator(".d-insp__a a")).toHaveAttribute("href", "/erp-connection");
+      await expectNoAxeViolations(page, `today erp down ${w} ${appLocale}`);
+    });
+
+    test(`stalled sales say how many and how long, and claim no screen, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = todayCopy(appLocale);
+      await mockToday(page, ctx("owner"));
+      await mockNothingFound(page);
+      await setStatus(page, saleSync("down", "queue_stalled"));
+      await open(page, w, h);
+      const it = row(page, c.signal.queue_stalled.title);
+      await expect(it.locator(".n")).toContainText("40");
+      await expect(it).toContainText(c.signal.queue_stalled.why(7260));
+      await it.getByRole("link").click();
+      const action = page.locator(".d-today-panel .d-insp__a");
+      await expect(action).toContainText(c.noScreen);
+      await expect(action.getByRole("link")).toHaveCount(0);
+      await shot(page, `rtv27-stalled-${w}-${appLocale}`);
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(over).toBeLessThanOrEqual(0);
+    });
+
+    test(`a check that timed out can be tried again, ${w}px`, async ({ page, appLocale }) => {
+      const c = todayCopy(appLocale);
+      await mockToday(page, ctx("owner"));
+      await mockNothingFound(page);
+      await setStatus(page, saleSync("unknown", "check_timed_out"));
+      await open(page, w, h);
+      const it = row(page, c.source.salesync.title);
+      await expect(it).toContainText(c.couldNot);
+      await expect(page.getByText(c.allClear)).toHaveCount(0);
+      await expect(greenDots(page)).toHaveCount(0);
+      await setStatus(page, {});
+      await it.getByRole("button", { name: c.retry }).click();
+      await expect(page.getByText(c.allClear)).toBeVisible();
+      await expect(greenDots(page)).toHaveCount(2);
+    });
+
+    test(`a silent till names its store, for an owner and a store manager, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = todayCopy(appLocale);
+      for (const role of ["owner", "store_manager"]) {
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        await mockToday(page, ctx(role));
+        await mockNothingFound(page);
+        await page.route("**/api/v1/device-health**", (r) =>
+          r.fulfill(
+            json({
+              items: [
+                { ...till("d1", S1, "offline"), secondsSinceHeartbeat: 3 * 86400 },
+                till("d2", S2, "online"),
+              ],
+              nextCursor: null,
+            }),
+          ),
+        );
+        await open(page, w, h);
+        const it = row(page, c.source.tills.title);
+        await expect(it).toHaveCount(1);
+        await expect(page.getByText(c.allClear)).toHaveCount(0);
+        await expect(greenDots(page)).toHaveCount(1);
+        await it.getByRole("link").click();
+        const panel = page.locator(".d-today-panel");
+        await expect(panel).toContainText("Cairo Festival City");
+        await expect(panel).toContainText(c.lastSeen(3 * 86400));
+        await expect(panel.locator(".d-insp__a a")).toHaveAttribute(
+          "href",
+          "/next/network/devices",
+        );
+        await shot(page, `rtv27-till-${role}-${w}-${appLocale}`);
+      }
+    });
+
+    test(`a live shift past the threshold is no alarm; a stuck one is, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = todayCopy(appLocale);
+      await mockToday(page, ctx("owner"));
+      await mockNothingFound(page);
+      const shifts = (eligible: number) =>
+        page.route("**/api/v1/open-shifts/summary", (r) =>
+          r.fulfill(
+            json({
+              openShiftCount: 1,
+              staleShiftCount: 1,
+              eligibleShiftCount: eligible,
+              staleThresholdMinutes: 15,
+              truncated: false,
+              stores: [
+                {
+                  storeId: S1,
+                  openShiftCount: 1,
+                  staleShiftCount: 1,
+                  eligibleShiftCount: eligible,
+                },
+              ],
+            }),
+          ),
+        );
+      await shifts(0);
+      await open(page, w, h);
+      await expect(page.getByText(c.allClear)).toBeVisible();
+      await expect(greenDots(page)).toHaveCount(2);
+      await shifts(1);
+      await page.getByRole("button", { name: c.refresh }).first().click();
+      await expect(row(page, c.source.stale.title)).toContainText(c.staleWhy(15));
+      await expect(greenDots(page)).toHaveCount(1);
+      await shot(page, `rtv27-stuck-shift-${w}-${appLocale}`);
+    });
+  }
+
+  test("a tenant with no ERPNext is still all clear", async ({ page, appLocale }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await mockNothingFound(page);
+    await setStatus(page, erpConnector("unknown", "not_configured"));
+    await open(page, 1440, 900);
+    await expect(page.getByText(c.allClear)).toBeVisible();
+    await expect(greenDots(page)).toHaveCount(2);
+  });
+
+  test("a store manager never asks for the system status", async ({ page, appLocale }) => {
+    const c = todayCopy(appLocale);
+    const calls = await mockToday(page, ctx("store_manager"));
+    await mockNothingFound(page);
+    await setStatus(page, erpConnector("down", "heartbeat_stale"));
+    await open(page, 1440, 900);
+    await expect(page.getByText(c.allClear)).toBeVisible();
+    expect(calls.some((x) => x.url.includes("/system-status"))).toBe(false);
+  });
 });
