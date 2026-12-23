@@ -490,27 +490,48 @@ describe("GET /api/v1/stores/:store_id", () => {
       .expect(404);
   });
 
-  it("a token reaches only the store it is bound to, as Carol's own access does: 404 elsewhere (RTV-52)", async () => {
+  it("a token reaches only the store it is bound to, on every route of one store (RTV-52)", async () => {
     if (maybeSkip()) return;
-    const read = async (boundTo: string | null, storeId: string): Promise<number> => {
+    /** The bearer header of a fresh `dashboard_api` token. */
+    const tokenOf = async (userId: string, boundTo: string | null): Promise<string> => {
       const raw = `rtv52-${newId()}-${newId()}`;
       await new AuthTokenRepository(env!.admin).issue(raw, {
         id: newId(),
         tenantId: ACME_ID,
-        userId: CAROL_ID,
+        userId,
         storeId: boundTo,
         scope: "dashboard_api",
         expiresAt: new Date(Date.now() + 3_600_000),
       });
-      const res = await http().get(`/api/v1/stores/${storeId}`).set("Authorization", `Bearer ${raw}`);
-      return res.status;
+      return `Bearer ${raw}`;
     };
+    const statuses = async (bearer: string, storeId: string) => {
+      const path = `/api/v1/stores/${storeId}`;
+      const read = await http().get(path).set("Authorization", bearer);
+      const preview = await http()
+        .get(`${path}/timezone-change-preview`)
+        .query({ timezone: "Asia/Tokyo" })
+        .set("Authorization", bearer);
+      const update = await http().patch(path).set("Authorization", bearer).send({ is_active: true });
+      return [read.status, preview.status, update.status];
+    };
+    const bound = await tokenOf(BOB_ID, STORE_ACME_BR1);
+    const unbound = await tokenOf(BOB_ID, null);
     expect({
-      ownStore: await read(STORE_ACME_BR1, STORE_ACME_BR1),
-      otherStore: await read(STORE_ACME_BR1, STORE_ACME_BR2),
-      noStore: await read(null, STORE_ACME_BR2),
-      otherTenant: await read(null, STORE_GLOBEX_BR1),
-    }).toEqual({ ownStore: 200, otherStore: 404, noStore: 404, otherTenant: 404 });
+      ownStore: await statuses(bound, STORE_ACME_BR1),
+      ownStoreUppercase: await statuses(bound, STORE_ACME_BR1.toUpperCase()),
+      otherStore: await statuses(bound, STORE_ACME_BR2),
+      noStore: await statuses(unbound, STORE_ACME_BR2),
+      otherTenant: await statuses(unbound, STORE_GLOBEX_BR1),
+      staff: await statuses(await tokenOf(CAROL_ID, STORE_ACME_BR1), STORE_ACME_BR1),
+    }).toEqual({
+      ownStore: [200, 200, 200],
+      ownStoreUppercase: [200, 200, 200],
+      otherStore: [404, 404, 404],
+      noStore: [404, 404, 404],
+      otherTenant: [404, 404, 404],
+      staff: [200, 404, 404],
+    });
   });
 
   it("cross-tenant id: 404 (RLS)", async () => {
