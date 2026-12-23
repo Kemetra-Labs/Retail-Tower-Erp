@@ -309,7 +309,7 @@ const ar: TodayCopy = {
     },
     postings_need_attention: {
       title: "تحويلات مخزون تحتاج إلى مراجعة",
-      why: () => "رُفض بعض سجلات التحويل أو لم يتأكد تسجيله في الحسابات.",
+      why: () => "رُفض بعض سجلات التحويل، أو لم يتأكد تسجيله، أو لم يُرسل إلى الحسابات أصلًا.",
     },
   },
   source: {
@@ -617,7 +617,8 @@ const en: TodayCopy = {
     },
     postings_need_attention: {
       title: "Stock transfers need a review",
-      why: () => "Some transfer records were refused or are not confirmed in the books.",
+      why: () =>
+        "Some transfer records were refused, are not confirmed, or were never sent to the books.",
     },
   },
   source: {
