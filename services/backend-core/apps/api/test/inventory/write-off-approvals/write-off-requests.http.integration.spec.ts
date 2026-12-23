@@ -6,6 +6,7 @@ import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
 
+import { CountSessionsService } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { lockStock } from '../../../src/inventory/write-off-approvals/write-off-locks';
 import {
   ADMIN, MANAGER, MANAGER_2, MANAGER_Y, OWNER, OWNER_2, OWNER_B, PLATFORM, STAFF, STORE_A_X, STORE_A_Y, TENANT_A,
@@ -418,10 +419,45 @@ describe('what happened after the request', () => {
     expect(await blocksOf(request.id)).toEqual([]);
   });
 
+  it('a loss from before a completed Count Session is refused; a later one is taken off and does not disturb the session', async () => {
+    const product = await t.product();
+    await t.db.query(`DELETE FROM stock_movements WHERE tenant_product_ref = $1 AND inventory_status <> 'sellable'`, [product]);
+    await t.db.query(`INSERT INTO tenant_inventory_settings (tenant_id, updated_by, count_sessions_enabled) VALUES ($1, $1, true)`, [TENANT_A]);
+    await t.db.query(
+      `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
+       VALUES (gen_random_uuid(), $1, $2::uuid, $2::text, 'confirmed', 'manual', $3, now())`,
+      [TENANT_A, product, OWNER.userId],
+    );
+    const location = await t.db.query<{ id: string }>(`SELECT id FROM stock_locations WHERE store_id = $1 AND kind = 'primary'`, [STORE_A_X]);
+    const counts = harness!.app.get(CountSessionsService, { strict: false });
+    const [counter, approver] = [OWNER, OWNER_2].map((who) => ({ tenantId: TENANT_A, userId: who.userId }));
+    const { id } = await counts.createSession(counter!, STORE_A_X, [product], null);
+    await counts.takeCut(counter!, STORE_A_X, id);
+    // No difference: the session writes no count and no correction.
+    await counts.recordObservations(counter!, STORE_A_X, id, [
+      { productId: product, locationId: location.rows[0]!.id, inventoryStatus: 'sellable', countedQuantity: '100', stockingUnit: 'ea' },
+    ]);
+    await counts.submit(counter!, STORE_A_X, id);
+    expect((await counts.approve(approver!, STORE_A_X, id, [])).state).toBe('confirmed');
+
+    for (const limit of [limitOf('0'), { mode: 'none', reason: 'our shop' }]) {
+      expect((await t.setLimit(OWNER, limit)).status).toBe(200);
+      const res = await t.create(MANAGER, [t.line(product)]);
+      expect(codeOf(res)).toEqual(superseded);
+      expect(res.body.error.details).toEqual({ blocks: [{ lineNo: 1, cause: 'counted' }] });
+    }
+    expect(await t.onHand(product)).toBe(100);
+    expect((await created(MANAGER, [t.line(product, { occurredAt: new Date().toISOString() })])).state).toBe('recorded');
+    expect(await t.onHand(product)).toBe(99);
+    expect((await counts.listLateEventFindings(counter!, STORE_A_X, id, null, 10)).items).toEqual([]);
+    expect((await counts.getSession(counter!, STORE_A_X, id)).state).toBe('confirmed');
+  });
+
   it.each([
-    ['blocks it, also when the count found no difference', null, [{ lineNo: 1, cause: 'counted' }]],
-    ['leaves it alone when the product was skipped', 'count_line_movement_unclear', []],
-  ])('a Count Session approved after a request that was recorded during the count %s', async (_name, refusal, blocks) => {
+    ['during the count blocks it, also when the count found no difference', false, null, [{ lineNo: 1, cause: 'counted' }]],
+    ['during the count leaves it alone when the product was skipped', false, 'count_line_movement_unclear', []],
+    ['before the count leaves it alone when the product was skipped', true, 'count_line_movement_unclear', []],
+  ])('a Count Session approved after a request that was recorded %s', async (_name, cutLater, refusal, blocks) => {
     const product = await t.product();
     const session = randomUUID();
     await t.db.query(
@@ -431,6 +467,8 @@ describe('what happened after the request', () => {
     );
     const request = await created(MANAGER, [t.line(product)]);
     expect(request.blocks).toEqual([{ lineNo: 1, cause: 'count_in_progress' }]);
+    // The same for a request from before the cut: this moves the cut after the request.
+    await t.db.query(`UPDATE count_sessions SET cut_snapshot = pg_current_snapshot() WHERE id = $1 AND $2`, [session, cutLater]);
     await t.db.query(
       `INSERT INTO count_session_lines (session_id, tenant_id, store_id, tenant_product_ref, refusal_code) VALUES ($1, $2, $3, $4, $5)`,
       [session, TENANT_A, STORE_A_X, product, refusal],

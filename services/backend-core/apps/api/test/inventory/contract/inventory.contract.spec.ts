@@ -2111,7 +2111,7 @@ describe("inventory/inventory.yaml — RTV-35 tracked products on manual movemen
   const response = (name: string) =>
     flat((inventoryDoc.components?.responses?.[name] as { description?: string } | undefined)?.description);
 
-  it("keeps the 1.29.0-draft note citing RTV-35", () => {
+  it("keeps the 1.29.0-draft note citing RTV-35; version moved on in RTV-37", () => {
     expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.29.0-draft (RTV-35, additive field and behaviour change;");
   });
@@ -2134,6 +2134,52 @@ describe("inventory/inventory.yaml — RTV-35 tracked products on manual movemen
     expect(count?.responses?.["409"]?.$ref).toBe("#/components/responses/RecordStockCountConflict");
     expect(response("RecordStockCountConflict")).toContain("`count_sessions_active`");
     expect(response("RecordStockCountConflict")).toContain("`count_tracked_product_refused`");
+  });
+});
+
+// RTV-37 — a count line whose stock moved during the count (1.30.0-draft)
+describe("inventory/inventory.yaml — RTV-37 adds the refusal count_line_movement_unclear (1.30.0-draft)", () => {
+  const flat = (text: unknown): string => String(text).replace(/\s+/g, " ");
+
+  it("keeps the 1.30.0-draft note citing RTV-37", () => {
+    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(flat(inventoryDoc.info?.description)).toContain("**1.30.0-draft (RTV-37, one new response value;");
+  });
+
+  it("lists the value beside the three existing ones and says what the person does", () => {
+    const schemas = (inventoryDoc.components?.schemas ?? {}) as Record<
+      string,
+      { properties?: Record<string, { enum?: string[]; description?: string }> }
+    >;
+    const code = schemas["CountLineRefusal"]?.properties?.["code"];
+    expect(code?.enum).toEqual([
+      "count_up_without_valuation_history",
+      "count_line_unmapped",
+      "count_line_uom_mismatch",
+      "count_line_movement_unclear",
+    ]);
+    expect(flat(code?.description)).toContain("nothing is written for it; count it again");
+  });
+});
+
+// RTV-37 — counting while the shop sells (1.31.0-draft)
+describe("inventory/inventory.yaml — RTV-37 moves the barrier from the cut to the submit (1.31.0-draft)", () => {
+  const flat = (text: unknown): string => String(text).replace(/\s+/g, " ");
+  const operation = (path: string) =>
+    (inventoryDoc.paths as Record<string, { post?: { description?: string; responses?: Record<string, { $ref?: string }> } }>)[
+      `/api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/${path}`
+    ]?.post;
+
+  it("keeps the 1.31.0-draft note citing RTV-37", () => {
+    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(flat(inventoryDoc.info?.description)).toContain("**1.31.0-draft (RTV-37, behaviour change;");
+  });
+
+  it("documents the barrier on the submit, with the blockers in the 409, and not on the cut", () => {
+    expect(flat(operation("submit")?.description)).toContain("`count_cut_barrier_not_met` until everything up to the last count is known");
+    expect(operation("submit")?.responses?.["409"]?.$ref).toBe("#/components/responses/CountCutConflict");
+    expect(flat(operation("cut")?.description)).not.toContain("count_cut_barrier_not_met");
+    expect(flat(operation("observations")?.description)).toContain("must be `cut_taken` (RTV-37");
   });
 });
 

@@ -3116,8 +3116,12 @@ paths:
         tenant_admin of the tenant records it. Each
         line follows the rules of `createStockMovement` for its product, unit,
         location and batch. Two lines for the same stock, or a time in the
-        future or more than 365 days ago, are a 400. A `counted_shortage` is accepted only when a Count
-        Session cannot correct it. Owner, tenant_admin or store_manager of the
+        future or more than 365 days ago, are a 400. A loss that is not later
+        than an approved Count Session's last count of the product is refused with
+        409 `adjustment_superseded`: that count already took it off. When the goods
+        were still there at the count, send a later `occurredAt`. A product the
+        count skipped or refused is not affected. A `counted_shortage` is accepted
+        only when a Count Session cannot correct it. Owner, tenant_admin or store_manager of the
         store; Retail Tower staff may record and read, never approve.
       security:
         - cookieAuth: []
@@ -6479,7 +6483,8 @@ components:
         409. RTV-28. `write_off_request_not_pending`: it was already decided or has
         expired (`details.state`). `write_off_request_not_expired`: only an expired
         request can be sent again. `adjustment_superseded`: stock of a line was
-        counted or moved after the request (`details.blocks`).
+        counted or moved after the request, or a Count Session counted it after the
+        loss (`details.blocks`).
         `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed.
         `counted_shortage_needs_count_session`: a Count Session can correct this
         shortage (`details.lineNo`). The batch refusals of `createStockMovement`,

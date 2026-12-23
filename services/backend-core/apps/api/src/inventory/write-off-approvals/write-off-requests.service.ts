@@ -43,6 +43,7 @@ import {
   findRequest,
   insertRequest,
   lastCountLeftUncorrected,
+  linesAlreadyCounted,
   listRequests,
   lockRequest,
   requestBlocks,
@@ -51,6 +52,7 @@ import {
   storeConfirmedOverlaps,
   takenOut,
   waitingSummary,
+  type BlockRow,
   type LineKind,
   type LineRow,
   type NewLine,
@@ -164,6 +166,7 @@ export class WriteOffRequestsService {
         },
         lines.map((line, i) => ({ ...line, ...valueColumns(valued[i]!) })),
       );
+      assertNoneSuperseded((await linesAlreadyCounted(client, requestId)).map((lineNo) => ({ lineNo, cause: 'counted' })));
       if (cause === null) {
         await writeLines(client, { ...who, requestId, approvedBy: null, limit }, await requestLines(client, [requestId]));
       }
@@ -225,7 +228,7 @@ export class WriteOffRequestsService {
 
       // Read after the last wait: a role or a store access that was taken away meanwhile no longer counts.
       await assertMayDecide(client, at, request, lines);
-      await assertNotSuperseded(client, requestId);
+      assertNoneSuperseded(await requestBlocks(client, [requestId]));
       const overlaps = await confirmedOverlaps(client, requestId, confirmed);
       await assertHolds(client, storeId, lines);
 
@@ -532,12 +535,11 @@ async function assertHolds(
   }
 }
 
-async function assertNotSuperseded(client: PoolClient, requestId: string): Promise<void> {
-  const blocks = await requestBlocks(client, [requestId]);
+function assertNoneSuperseded(blocks: readonly Pick<BlockRow, 'lineNo' | 'cause'>[]): void {
   if (blocks.length === 0) return;
   throw new ConflictException({
     code: 'adjustment_superseded',
-    message: 'Stock of this request was counted or moved after it was recorded, so approving it could take the loss off twice.',
+    message: 'Stock of this request was counted after the loss, or moved after it was recorded, so the loss could be taken off twice.',
     details: { blocks: blocks.map(({ lineNo, cause }) => ({ lineNo, cause })) },
   });
 }

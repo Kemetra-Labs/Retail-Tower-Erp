@@ -91,10 +91,24 @@ const REQUEST_COLUMNS = `r.id::text AS id, r.store_id::text AS "storeId", ${STAT
   r.decision_reason AS "decisionReason"`;
 
 /**
+ * A Count Session already saw the loss of line `l` of request `r`: it was cut or approved after the request, or the loss is
+ * not later than its last count (the shelf is counted some time after the cut, RTV-37). True as well when the count found
+ * no difference. A product that was skipped or refused was not corrected, so its loss still has to be taken off.
+ */
+const COUNTED_IN_SESSION_SQL = `EXISTS (
+    SELECT 1 FROM count_sessions s
+      LEFT JOIN count_session_lines c ON c.session_id = s.id AND c.tenant_product_ref = l.tenant_product_ref
+     WHERE s.tenant_id = r.tenant_id AND s.store_id = r.store_id AND l.tenant_product_ref = ANY(s.scope_product_ids)
+       AND s.state <> 'cancelled' AND c.refusal_code IS NULL
+       AND ((s.cut_snapshot IS NOT NULL AND pg_visible_in_snapshot(r.writer_xid, s.cut_snapshot))
+         OR s.approved_at >= r.created_at
+         OR (s.approved_at IS NOT NULL AND l.occurred_at <= (
+               SELECT max(o.counted_at) FROM count_observations o
+                WHERE o.session_id = s.id AND o.tenant_product_ref = l.tenant_product_ref AND o.seq > c.reset_after_seq))))`;
+
+/**
  * Why line `l` of request `r` is blocked, or null. "After the request" follows commits, not clocks: what the request's
  * snapshot does not show came after it, and a cut whose snapshot shows the request's transaction came after the request.
- * The shelf is counted some time after the cut (RTV-37), so a request recorded between the cut and the approval may name a
- * loss that the count already saw, with or without a correction. Only a line that was skipped or refused is clear of that.
  */
 const BLOCK_SQL = `CASE
   WHEN l.tenant_product_ref IS NULL THEN NULL
@@ -102,16 +116,7 @@ const BLOCK_SQL = `CASE
     SELECT 1 FROM count_sessions s
      WHERE s.tenant_id = r.tenant_id AND s.store_id = r.store_id AND l.tenant_product_ref = ANY(s.scope_product_ids)
        AND s.state IN ('cut_taken', 'submitted')) THEN 'count_in_progress'
-  WHEN EXISTS (
-    SELECT 1 FROM count_sessions s
-     WHERE s.tenant_id = r.tenant_id AND s.store_id = r.store_id AND l.tenant_product_ref = ANY(s.scope_product_ids)
-       AND s.state <> 'cancelled' AND s.cut_snapshot IS NOT NULL
-       AND pg_visible_in_snapshot(r.writer_xid, s.cut_snapshot)) THEN 'counted'
-  WHEN EXISTS (
-    SELECT 1 FROM count_sessions s
-      JOIN count_session_lines c ON c.session_id = s.id AND c.tenant_product_ref = l.tenant_product_ref
-     WHERE s.tenant_id = r.tenant_id AND s.store_id = r.store_id AND s.state <> 'cancelled'
-       AND s.approved_at >= r.created_at AND c.refusal_code IS NULL) THEN 'counted'
+  WHEN ${COUNTED_IN_SESSION_SQL} THEN 'counted'
   WHEN EXISTS (
     SELECT 1 FROM stock_counts c
      WHERE c.tenant_id = r.tenant_id AND c.store_id = r.store_id AND c.tenant_product_ref = l.tenant_product_ref
@@ -254,6 +259,16 @@ export async function requestLines(client: PoolClient, requestIds: readonly stri
     [requestIds],
   );
   return r.rows;
+}
+
+/** The lines of a request that is being recorded whose loss an approved Count Session already saw. */
+export async function linesAlreadyCounted(client: PoolClient, requestId: string): Promise<number[]> {
+  const r = await client.query<{ line_no: number }>(
+    `SELECT l.line_no::int AS line_no FROM write_off_requests r JOIN write_off_request_lines l ON l.request_id = r.id
+      WHERE r.id = $1 AND ${COUNTED_IN_SESSION_SQL} ORDER BY 1`,
+    [requestId],
+  );
+  return r.rows.map((row) => row.line_no);
 }
 
 /** The blocked lines of waiting requests. */
