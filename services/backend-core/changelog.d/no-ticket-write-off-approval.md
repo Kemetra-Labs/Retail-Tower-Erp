@@ -7,5 +7,5 @@
   moved after the request, and asks for a confirmation when another write-off may already include the loss.
   `/api/inventory/v1/settings/write-off-limit` reads and changes the limit; only the tenant's owner changes it, never
   Retail Tower staff. Every write-off leaves a record of its value, its limit and who approved it.
-  `inventory.yaml` 1.32.0-draft; migration 0165; grants in
+  `inventory.yaml` 1.32.0-draft; migration 0166; grants in
   `docs/operations/sql/write-off-approvals-domain-grants.sql`.

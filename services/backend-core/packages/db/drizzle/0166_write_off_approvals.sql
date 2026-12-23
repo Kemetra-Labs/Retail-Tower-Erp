@@ -1,4 +1,4 @@
--- 0165_write_off_approvals.sql
+-- 0166_write_off_approvals.sql
 --
 -- Jira RTV-28. [GATED: migration]. Merging this is covered by the owner's delegation of 2026-12-23; applying it to a lab
 -- or live database is not.
@@ -30,7 +30,7 @@
 -- stock_movements and stock_counts. All are held to the end of this short transaction, so sale writes wait for that
 -- long: run it at low traffic. lock_timeout 2s bounds each wait for a lock; on a timeout nothing changed, run it again.
 --
--- Reversal: 0165_write_off_approvals.down.sql REFUSES while a request, a record or a chosen limit exists.
+-- Reversal: 0166_write_off_approvals.down.sql REFUSES while a request, a record or a chosen limit exists.
 
 BEGIN;
 
@@ -67,7 +67,7 @@ ALTER TABLE stock_counts ADD COLUMN writer_xid xid8 NOT NULL DEFAULT '0'::xid8;
 ALTER TABLE stock_counts ALTER COLUMN writer_xid SET DEFAULT pg_current_xact_id();
 
 COMMENT ON COLUMN stock_counts.writer_xid IS
-  'RTV-28: top-level transaction id of the writer of this count (0 = written before 0165).';
+  'RTV-28: top-level transaction id of the writer of this count (0 = written before 0166).';
 
 -- =============================================================================
 -- 3. Requests

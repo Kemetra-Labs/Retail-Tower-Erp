@@ -1,5 +1,5 @@
 /**
- * RTV-28 (0165): write-off requests, their lines and confirmed overlaps, and the evidence of every write-off. All are
+ * RTV-28 (0166): write-off requests, their lines and confirmed overlaps, and the evidence of every write-off. All are
  * read and inserted; the only UPDATE is column-level (the RT-1249 mechanism): the decision on a request. A stock count
  * is read here for the first time, to tell whether one came after a request. Never DELETE or TRUNCATE. The auth lookup
  * role has BYPASSRLS, so any grant would expose every tenant's rows; `stock_counts` is already forbidden in the baseline.

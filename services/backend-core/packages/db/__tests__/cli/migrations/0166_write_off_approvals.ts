@@ -1,5 +1,5 @@
 /**
- * 0165_write_off_approvals (RTV-28): the four write-off tables and their 9 policies (SELECT and INSERT on each, UPDATE
+ * 0166_write_off_approvals (RTV-28): the four write-off tables and their 9 policies (SELECT and INSERT on each, UPDATE
  * on the requests), the five limit columns of the tenant settings, and `stock_counts.writer_xid`.
  */
 import { countColumns, countPolicies, countTables, type MigrationEntry } from "../migration-probes";
@@ -8,7 +8,7 @@ const TABLES = ["write_off_requests", "write_off_request_lines", "write_off_requ
 const LIMIT_COLUMNS = ["mode", "amount", "reason", "changed_at", "changed_by"].map((c) => `write_off_limit_${c}`);
 
 export const MIGRATION: MigrationEntry = {
-  id: "0165_write_off_approvals",
+  id: "0166_write_off_approvals",
   probe: {
     measure: async (db) => [
       await countTables(db, TABLES),

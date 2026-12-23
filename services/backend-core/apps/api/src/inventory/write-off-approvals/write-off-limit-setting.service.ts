@@ -1,7 +1,7 @@
 /**
  * The tenant's write-off limit: Jira RTV-28, runtime of `getWriteOffLimit` / `setWriteOffLimit`.
  *
- * Stored in `tenant_inventory_settings.write_off_limit_*` (0165). A tenant that never chose reads as a limit of 0 with
+ * Stored in `tenant_inventory_settings.write_off_limit_*` (0166). A tenant that never chose reads as a limit of 0 with
  * `isDefault: true`, so every write-off needs a second person.
  *
  *  - Read: owner, tenant_admin and store_manager (and a platform admin): the people the limit applies to.

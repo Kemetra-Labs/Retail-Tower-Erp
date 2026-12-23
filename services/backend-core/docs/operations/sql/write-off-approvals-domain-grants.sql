@@ -1,7 +1,7 @@
 -- Domain-role grants for the write-off approval tables (RTV-28, migration
--- 0165). See docs/operations/database-roles.md.
+-- 0166). See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0165 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0166 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on these tables). This file holds NO credential. Give psql
 -- the connection through libpq environment variables

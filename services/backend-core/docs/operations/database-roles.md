@@ -1176,7 +1176,7 @@ A script without the marker, such as the owner-gated
   down migration refuses while any setting, device state, clock incident or
   critical Change Set is stored. No runtime reads or writes them until RTV-20 B3.
 
-- **Migration `0165_write_off_approvals` (RTV-28).** Run
+- **Migration `0166_write_off_approvals` (RTV-28).** Run
   [`sql/write-off-approvals-domain-grants.sql`](sql/write-off-approvals-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
   [`deploy/README.md`](../../deploy/README.md#deploy), with the same
@@ -1184,11 +1184,11 @@ A script without the marker, such as the owner-gated
   `write_off_requests`, `write_off_request_lines`, `write_off_request_overlaps`,
   `write_off_records` and `stock_counts`, plus column-level `UPDATE` on the
   decision of a request (`state`, `decided_by`, `decided_at`,
-  `decision_reason`). 0165 triggers refuse any other change, `DELETE` and
+  `decision_reason`). 0166 triggers refuse any other change, `DELETE` and
   `TRUNCATE` for every role. No `DELETE` policy on any of them: never grant
   `DELETE` or `TRUNCATE`, nor a wider `UPDATE`. Without the grants the API
   refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no
-  privilege on them (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0165 creates four new,
+  privilege on them (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0166 creates four new,
   empty tables, adds the limit columns to `tenant_inventory_settings` and
   `writer_xid` to `stock_counts`, with no backfill. Its foreign keys lock
   `stock_movements`, `stores` and `tenant_products` against writes until it
