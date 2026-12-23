@@ -91,10 +91,15 @@ export {
  */
 export { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "./count-open-quarantine.port";
 /**
- * RTV-54: the ERPNext stock rows the import refused, read by the stock trust rule, as an inverted port (erp-sync imports
- * inventory). erp-sync provides `INVENTORY_ERP_STOCK_GAPS` from a `@Global()` module that only `app.module.ts` imports.
+ * RTV-54: the ERPNext stock rows that wrote no movement here, and posting dates, read by the stock trust rule, as an inverted
+ * port (erp-sync imports inventory). erp-sync provides `INVENTORY_ERP_STOCK_GAPS` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_ERP_STOCK_GAPS, type InventoryErpStockGaps } from "./inventory-erp-stock-gaps.port";
+/**
+ * RTV-54: the business dates of purchase documents, read by the stock trust rule, as an inverted port (purchasing imports
+ * inventory). Purchasing provides `INVENTORY_PURCHASE_DATES` from a `@Global()` module that only `app.module.ts` imports.
+ */
+export { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from "./inventory-purchase-dates.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the

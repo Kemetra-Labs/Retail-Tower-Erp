@@ -16,6 +16,7 @@ import { Module, type INestApplication } from "@nestjs/common";
 import request from "supertest";
 
 import { InventoryErpStockGapsModule } from "../../../src/erp-sync/inventory-erp-stock-gaps.module";
+import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
@@ -43,6 +44,7 @@ let dockerSkipped = false;
     InventorySalesHistoryModule,
     InventoryOpenQuarantineModule,
     InventoryErpStockGapsModule,
+    InventoryPurchaseDatesModule,
   ],
 })
 class ReorderPerfHarness {}

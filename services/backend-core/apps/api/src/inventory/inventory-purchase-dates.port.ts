@@ -1,0 +1,20 @@
+/**
+ * RTV-54 — what a stock figure needs from purchasing, as an INVERTED port: the business dates of goods receipts and supplier
+ * returns. Their movements carry the time they were entered, so the ledger alone cannot tell that the goods had moved before
+ * a count.
+ *
+ * `purchasing` imports inventory, so inventory may not import it nor name its tables in SQL. Same pattern as
+ * `INVENTORY_SALES_HISTORY`: `purchasing/inventory-purchase-dates.module.ts` provides it, a `@Global()` module that only
+ * `app.module.ts` imports.
+ */
+import type { PoolClient } from 'pg';
+
+export interface InventoryPurchaseDates {
+  /**
+   * Whether any of the goods receipts or supplier returns `documentIds` (a movement's `event_ref_id`) has a business date on
+   * or before `day` (`YYYY-MM-DD`). Runs on the caller's client (tenant RLS).
+   */
+  anyDatedOnOrBefore(client: PoolClient, tenantId: string, documentIds: readonly string[], day: string): Promise<boolean>;
+}
+
+export const INVENTORY_PURCHASE_DATES = Symbol('INVENTORY_PURCHASE_DATES');

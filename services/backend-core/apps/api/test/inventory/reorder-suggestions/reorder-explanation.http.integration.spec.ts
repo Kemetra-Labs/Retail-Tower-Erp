@@ -21,6 +21,7 @@ import { CountSessionsService, type CountCaller } from "../../../src/inventory/c
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
 import { ConsoleReorderSuggestionsService } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.service";
 import { StockCountService } from "../../../src/inventory/stock-count.service";
+import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
 import { inventoryOpenQuarantine } from "../../../src/sales/quarantine/open-quarantine-devices";
@@ -97,19 +98,42 @@ interface MoveOptions {
   readonly store?: string;
   /** The stock count a `count_correction` belongs to. */
   readonly count?: string;
+  readonly id?: string;
+  /** The document or ERPNext row of `event`; by default none that exists. */
+  readonly ref?: string;
 }
 async function move(p: string, quantity: string, o: MoveOptions = {}): Promise<string> {
-  const m = id();
+  const m = o.id ?? id();
   await sql(
     `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at,
                                   received_at, created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status, stock_count_id)
      SELECT $1::uuid, $2::uuid, $3::uuid, $4, $5::numeric, 'ea', $6, now() - $7::interval, now() - $8::interval, $9,
-            CASE WHEN $10 LIKE 'erp\\_%' THEN 'erp_external' ELSE 'retail' END, $10, CASE WHEN $10::text IS NOT NULL THEN $1::uuid END,
+            CASE WHEN $10 LIKE 'erp\\_%' THEN 'erp_external' ELSE 'retail' END, $10, CASE WHEN $10::text IS NOT NULL THEN COALESCE($13::uuid, $1::uuid) END,
             (SELECT id FROM stock_locations WHERE store_id = $3::uuid AND kind = 'primary'), $11, $12`,
     [m, TENANT_A, o.store ?? STORE_A_X, o.type ?? (quantity.startsWith("-") ? "outbound" : "inbound"), quantity, p, o.ago ?? "1 day",
-      o.learned ?? o.ago ?? "1 day", ACTOR, o.event ?? null, o.status ?? "sellable", o.count ?? null],
+      o.learned ?? o.ago ?? "1 day", ACTOR, o.event ?? null, o.status ?? "sellable", o.count ?? null,
+      o.ref ?? null],
   );
   return m;
+}
+
+const DOCUMENT_COLUMNS = "tenant_id, store_id, supplier_id, supplier_name, currency_code, total_cost, created_by, business_date, id";
+/** `$5`: how long ago the business date is, on the store's calendar. */
+const DOCUMENT_VALUES = `$1, $2, $3::uuid, 'S', 'EGP', 0, $4, (now() AT TIME ZONE '${CAIRO}' - $5::interval)::date, $6::uuid`;
+/** Goods received from a supplier (`quantity` above zero) or returned to one, dated `dated` ago and entered `entered` ago. */
+async function purchase(p: string, quantity: string, dated: string, entered = "1 day"): Promise<void> {
+  const [supplier, receipt, returned] = [id(), id(), id()];
+  await sql(`INSERT INTO suppliers (id, tenant_id, name, created_by) VALUES ($1::uuid, $2, $1::uuid::text, $3)`, [supplier, TENANT_A, ACTOR]);
+  const values = (document: string, day: string) => [TENANT_A, STORE_A_X, supplier, ACTOR, day, document];
+  const outward = quantity.startsWith("-");
+  await sql(`INSERT INTO goods_receipts (${DOCUMENT_COLUMNS}) VALUES (${DOCUMENT_VALUES})`, values(receipt, outward ? "50 days" : dated));
+  if (outward) {
+    await sql(`INSERT INTO supplier_returns (${DOCUMENT_COLUMNS}, receipt_id, reason) VALUES (${DOCUMENT_VALUES}, $7::uuid, 'damaged')`, [
+      ...values(returned, dated),
+      receipt,
+    ]);
+  }
+  await move(p, quantity, { ago: entered, event: outward ? "purchase_return" : "purchase_receipt", ref: outward ? returned : receipt });
 }
 
 /** An immediate stock count that saw every movement received by then: `recorded` is when the server got it, `at` the clerk's time. */
@@ -312,10 +336,12 @@ interface ErpRow {
   readonly item?: string;
   readonly quantity?: string;
   readonly voucher?: string;
+  /** What the import made of it; refused for its unit by default. */
+  readonly outcome?: "finding" | "covered" | "retail_provenance";
   readonly kind?: string;
 }
-/** An ERPNext stock row created `ago` that the import refused, for its unit by default. `p` null: before it looked up the product. */
-async function refusedErpRow(p: string | null, ago: string, o: ErpRow = {}): Promise<void> {
+/** An ERPNext stock row created `ago` that wrote no movement. `p` null: its product was not looked up. */
+async function erpRow(p: string | null, ago: string, o: ErpRow = {}): Promise<void> {
   const [map, run, page, row] = [id(), id(), id(), id()];
   const ref = `RTV54 ${map}`;
   await sql(`UPDATE erpnext_warehouse_map SET retired_at = now() WHERE store_id = $1 AND retired_at IS NULL`, [STORE_A_X]);
@@ -333,13 +359,29 @@ async function refusedErpRow(p: string | null, ago: string, o: ErpRow = {}): Pro
     `INSERT INTO erp_stock_import_rows (id, tenant_id, store_id, page_id, erpnext_warehouse_ref, ledger_entry_ref, entry_index,
                                         voucher_type, voucher_no, erpnext_item_ref, creation, is_cancelled, actual_qty, stock_uom,
                                         outcome, tenant_product_ref)
-     VALUES ($1::uuid, $2, $3, $4, $5, $1::uuid::text, 0, 'Purchase Receipt', $8, $9, now() - $6::interval, false, $10::numeric, 'Box', 'finding', $7)`,
-    [row, TENANT_A, STORE_A_X, page, ref, ago, p, o.voucher ?? row, o.item ?? "ITEM", o.quantity ?? "5"],
+     VALUES ($1::uuid, $2, $3, $4, $5, $1::uuid::text, 0, 'Purchase Receipt', $8, $9, now() - $6::interval, false, $10::numeric, 'Box', $11, $7)`,
+    [row, TENANT_A, STORE_A_X, page, ref, ago, p, o.voucher ?? row, o.item ?? "ITEM", o.quantity ?? "5", o.outcome ?? "finding"],
   );
+  if (o.outcome !== undefined && o.outcome !== "finding") return;
   await sql(
     `INSERT INTO erp_stock_import_findings (id, tenant_id, store_id, page_id, row_id, erpnext_warehouse_ref, kind)
      VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)`,
     [id(), TENANT_A, STORE_A_X, page, row, ref, o.kind ?? "uom_mismatch"],
+  );
+}
+/** A movement imported from ERPNext, created there `created` ago and posted there `posted` ago (null: the import kept no date). */
+async function importedErpRow(p: string, quantity: string, posted: string | null, created = "1 day"): Promise<void> {
+  const [row, effect] = [id(), id()];
+  const page = (await sql(`SELECT id FROM erp_stock_import_pages WHERE tenant_id = $1 LIMIT 1`, [TENANT_A])).rows[0] as { id: string };
+  await move(p, quantity, { ago: created, event: "erp_procurement_receipt", ref: row, id: effect });
+  await sql(
+    `INSERT INTO erp_stock_import_rows (id, tenant_id, store_id, page_id, erpnext_warehouse_ref, ledger_entry_ref, entry_index,
+                                        voucher_type, voucher_no, erpnext_item_ref, creation, is_cancelled, actual_qty, stock_uom,
+                                        outcome, tenant_product_ref, effect_id, posting_date, posting_time)
+     VALUES ($1::uuid, $2, $3, $4, 'W', $1::uuid::text, 0, 'Purchase Receipt', $1::uuid::text, 'ITEM', now() - $5::interval, false,
+             $6::numeric, 'ea', 'imported', $7, $8, (now() AT TIME ZONE '${CAIRO}' - $9::interval)::date,
+             (now() AT TIME ZONE '${CAIRO}' - $9::interval)::time)`,
+    [row, TENANT_A, STORE_A_X, page.id, created, quantity, p, effect, posted],
   );
 }
 async function mapItem(p: string, item: string): Promise<void> {
@@ -393,6 +435,7 @@ async function counted(): Promise<string> {
     InventorySalesHistoryModule,
     InventoryOpenQuarantineModule,
     InventoryErpStockGapsModule,
+    InventoryPurchaseDatesModule,
   ],
 })
 class ExplanationHarness {}
@@ -735,9 +778,9 @@ describe("RTV-54 trust — sales the server or a till holds back", () => {
 describe("RTV-54 trust — movements the count could not see", () => {
   it("an ERPNext row refused since the count; one created before it", async () => {
     const p = await counted();
-    await refusedErpRow(p, "3 days");
+    await erpRow(p, "3 days");
     await expectTrusted(p);
-    await refusedErpRow(p, "1 day");
+    await erpRow(p, "1 day");
     await expectReason(p, "erp_movement_not_in_stock");
   });
 
@@ -747,7 +790,7 @@ describe("RTV-54 trust — movements the count could not see", () => {
     const item = `ITEM ${p}`;
     const row = { item, quantity: "-5", kind: "unattributed_erp_movement" };
     await mapItem(other, `ITEM ${other}`);
-    await refusedErpRow(null, "1 day", row);
+    await erpRow(null, "1 day", row);
     await expectTrusted(p);
     // A suggested mapping nobody confirmed names no product yet.
     await sql(
@@ -766,21 +809,120 @@ describe("RTV-54 trust — movements the count could not see", () => {
 
   it("refused ERPNext rows of one voucher that add up to nothing leave the figure right", async () => {
     const p = await counted();
-    await refusedErpRow(p, "1 day", { quantity: "0" });
-    await refusedErpRow(p, "20 hours", { voucher: "PR-X" });
+    await erpRow(p, "1 day", { quantity: "0" });
+    await erpRow(p, "20 hours", { voucher: "PR-X" });
     await expectReason(p, "erp_movement_not_in_stock");
-    await refusedErpRow(p, "19 hours", { voucher: "PR-X", quantity: "-5" });
+    await erpRow(p, "19 hours", { voucher: "PR-X", quantity: "-5" });
     await expectTrusted(p);
     // Two vouchers that happen to cancel out are still two movements the figure lacks.
     const two = await counted();
-    await refusedErpRow(two, "1 day", { voucher: "PR-A" });
-    await refusedErpRow(two, "1 day", { voucher: "PR-B", quantity: "-5" });
+    await erpRow(two, "1 day", { voucher: "PR-A" });
+    await erpRow(two, "1 day", { voucher: "PR-B", quantity: "-5" });
     await expectReason(two, "erp_movement_not_in_stock");
     // The receipt was on the shelf when it was counted; only its cancellation came after.
     const q = await counted();
-    await refusedErpRow(q, "3 days", { voucher: "PR-Y" });
-    await refusedErpRow(q, "1 day", { voucher: "PR-Y", quantity: "-5" });
+    await erpRow(q, "3 days", { voucher: "PR-Y" });
+    await erpRow(q, "1 day", { voucher: "PR-Y", quantity: "-5" });
     await expectReason(q, "erp_movement_not_in_stock");
+  });
+
+  it("an ERPNext row inside the store's opening stock, created since the count; one created before it", async () => {
+    const p = await counted();
+    await mapItem(p, `ITEM ${p}`);
+    const row = { item: `ITEM ${p}`, outcome: "covered", voucher: `PR ${p}` } as const;
+    await erpRow(null, "3 days", { ...row, voucher: `OLD ${p}` });
+    await expectTrusted(p);
+    await erpRow(null, "1 day", row);
+    await expectReason(p, "erp_movement_not_in_stock");
+    // Cancelled after the opening stock was read: the import refuses the cancellation, because its original has no movement.
+    await erpRow(p, "20 hours", { voucher: row.voucher, quantity: "-5", kind: "duplicate_effect_key" });
+    await expectTrusted(p);
+  });
+
+  it("Retail Tower's own posting coming back from ERPNext says nothing new", async () => {
+    const p = await counted();
+    await mapItem(p, `ITEM ${p}`);
+    await erpRow(null, "1 day", { item: `ITEM ${p}`, outcome: "retail_provenance" });
+    await expectTrusted(p);
+  });
+
+  it.each([
+    ["goods received", "5"],
+    ["goods returned to the supplier", "-5"],
+  ])("%s on or before the day of the count, entered after it", async (_what, quantity) => {
+    const before = await counted();
+    await purchase(before, quantity, "3 days");
+    await expectReason(before, "count_unclear");
+    const sameDay = await counted();
+    await purchase(sameDay, quantity, COUNT);
+    await expectReason(sameDay, "count_unclear");
+    const after = await counted();
+    await purchase(after, quantity, "1 day");
+    await expectTrusted(after);
+  });
+
+  it("the day of the count is the store's, not UTC's", async () => {
+    // Counted half an hour after midnight in Cairo: in UTC that is still the day before.
+    const r = await sql(
+      `SELECT (now() - (date_trunc('day', now() AT TIME ZONE $1) - interval '47 hours 30 minutes') AT TIME ZONE $1)::text AS ago`,
+      [CAIRO],
+    );
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    await legacyCount(p, "10", { recorded: (r.rows[0] as { ago: string }).ago });
+    await purchase(p, "5", "2 days", "2 hours");
+    await expectReason(p, "count_unclear");
+  });
+
+  it("goods received before the count and entered before it", async () => {
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    await purchase(p, "5", "5 days", "3 days");
+    await legacyCount(p, "15");
+    await expectTrusted(p);
+  });
+
+  it("goods received on the day a session counted them, entered after its cut", async () => {
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    await sessionCount(p);
+    await purchase(p, "5", "0 days");
+    await expectTrusted(p);
+    await purchase(p, "5", COUNT);
+    await expectReason(p, "count_unclear");
+  });
+
+  it("what a session's submit judged is settled only when it was entered before the goods were counted", async () => {
+    // The cut is 2880 minutes ago, the goods were counted 2840 minutes ago, the submit is 2820 minutes ago.
+    for (const [entered, trusted] of [["2850 minutes", true], ["2830 minutes", false]] as const) {
+      const p = await product();
+      await move(p, "10", { ago: "40 days" });
+      const s = await sessionCount(p);
+      await purchase(p, "5", COUNT, entered);
+      await sql(`UPDATE count_sessions SET submit_snapshot = pg_current_snapshot() WHERE id = $1`, [s]);
+      await (trusted ? expectTrusted(p) : expectReason(p, "count_unclear"));
+    }
+  });
+
+  it("an ERPNext movement posted on or before the day of the count, created there after it", async () => {
+    const after = await counted();
+    await erpRow(null, "40 days");
+    await importedErpRow(after, "5", "1 day");
+    await expectTrusted(after);
+    const before = await counted();
+    await importedErpRow(before, "5", "3 days");
+    await expectReason(before, "count_unclear");
+    const sameDay = await counted();
+    await importedErpRow(sameDay, "5", COUNT);
+    await expectReason(sameDay, "count_unclear");
+    // Imported before the posting date was kept.
+    const unknown = await counted();
+    await importedErpRow(unknown, "5", null);
+    await expectReason(unknown, "count_unclear");
+    const settled = await product();
+    await importedErpRow(settled, "10", null, "40 days");
+    await legacyCount(settled, "10");
+    await expectTrusted(settled);
   });
 
   it("a movement from before an immediate count, learned after it", async () => {
@@ -979,7 +1121,7 @@ describe("RTV-54 trust — written by the real count services", () => {
     // The cut needs every till of the store drained, and an import that ended after it.
     await sql(`UPDATE devices SET expires_at = now() WHERE store_id = $1 AND id <> $2`, [STORE_A_X, TILL]);
     await tillReport({ device_seq_floor: 5, device_seq_last_issued: 5 }, "-1 hour");
-    await refusedErpRow(null, "40 days");
+    await erpRow(null, "40 days");
     await sql(`UPDATE erp_stock_import_runs SET ended_at = now() + interval '1 hour' WHERE store_id = $1`, [STORE_A_X]);
   });
   afterEach(async () => {

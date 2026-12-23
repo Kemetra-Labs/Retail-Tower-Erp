@@ -168,9 +168,13 @@ info:
     may include the product); `sales_waiting_on_till` (a till of the store,
     heard from since the count, reports sales, voids or returns it has not
     settled with the server); `erp_movement_not_in_stock` (stock of the
-    product moved in ERPNext since the count, in or out, and could not be
-    recorded here); `count_unclear` (stock moved around the time of the
-    count, so the figure may hold a movement twice or not at all);
+    product moved in ERPNext since the count, in or out, and is not
+    recorded here: it could not be, or ERPNext made the change before the
+    store's opening stock was read); `count_unclear` (stock moved around the
+    time of the count, so the figure may hold a movement twice or not at
+    all; goods received from or returned to a supplier, or moved in ERPNext,
+    and entered after the count are such a movement when their document is
+    dated on or before the store's day of the count);
     `stock_below_zero`. When the figure is not trusted, `coverState` is
     `unknown` and `daysOfCover` is null; `sellableOnHand` is still the
     recorded figure. When it is trusted, `coverState` and `daysOfCover` equal
@@ -180,10 +184,11 @@ info:
 
 
     **Explanation: what trust cannot see.** A till that is silent is not a
-    reason: see Completeness. Purchase receipts and Transfers carry the time
-    they were entered, voids and returns the time the server received them:
-    goods put on the shelf before a count and entered after it are in the
-    figure twice, and the figure is still trusted. An ERPNext movement of an
+    reason: see Completeness. Transfers carry the time they were entered,
+    voids and customer returns the time the server received them: goods put
+    on the shelf before a count and entered after it are in the figure
+    twice, and the figure is still trusted. So are goods from a supplier
+    whose document has a wrong date. An ERPNext movement of an
     Item that maps to no product cannot be tied to one. A till with a wrong
     clock can hide a sale made around the count.
 

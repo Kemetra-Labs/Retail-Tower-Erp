@@ -20,6 +20,7 @@ import type { ResolvedContext } from "../../context";
 import { PG_POOL } from "../../database";
 import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "../count-open-quarantine.port";
 import { INVENTORY_ERP_STOCK_GAPS, type InventoryErpStockGaps } from "../inventory-erp-stock-gaps.port";
+import { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from "../inventory-purchase-dates.port";
 import { INVENTORY_SALES_HISTORY, type InventorySalesHistory, type WindowUnitsSoldRow } from "../inventory-sales-history.port";
 import { readStockTrust, type StockPair, type StockTrust } from "../stock-trust/stock-trust";
 import {
@@ -204,14 +205,15 @@ export class ReorderExplanationService {
     @Inject(INVENTORY_SALES_HISTORY) private readonly sales: InventorySalesHistory,
     @Inject(INVENTORY_OPEN_QUARANTINE) private readonly quarantine: InventoryOpenQuarantine,
     @Inject(INVENTORY_ERP_STOCK_GAPS) private readonly erpGaps: InventoryErpStockGaps,
+    @Inject(INVENTORY_PURCHASE_DATES) private readonly purchaseDates: InventoryPurchaseDates,
   ) {}
 
   /** consoleGetReorderExplanation. `ReorderNotFoundError`: the store or the product is not the caller's to read. */
   async explain(input: ReorderExplanationInput): Promise<ReorderExplanation> {
     const read = async (client: PoolClient): Promise<ReorderExplanation> => {
       const figures = await this.suggestions.pairFigures(client, input);
-      const ports = { sales: this.sales, quarantine: this.quarantine, erpGaps: this.erpGaps };
-      const trust = await readStockTrust(client, ports, input);
+      const ports = { sales: this.sales, quarantine: this.quarantine, erpGaps: this.erpGaps, purchaseDates: this.purchaseDates };
+      const trust = await readStockTrust(client, ports, { ...input, timezone: figures.timezone });
       const records = await this.records(client, input, figures, trust.salesLowerStock);
       const asOf = await client.query<{ as_of: Date }>("SELECT now() AS as_of");
       const { shortHistory: _short, suggestedQuantity: _suggested, ...row } = toReorderSuggestion(figures.row);

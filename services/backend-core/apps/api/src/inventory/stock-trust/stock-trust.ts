@@ -26,7 +26,9 @@
  * have happened before the goods were counted, and one it had not seen after; anything else is in the figure twice or not
  * at all. "Seen" is the snapshot of the cut (RT-1634), before snapshots the received time; what the submit judged (RTV-37)
  * is settled. A late event this session compensated (RT-1424) counts as seen. Another count's correction moves no goods, so
- * it must have been seen. An immediate count has no snapshot but wrote down the stock it saw, which must be the sum of what
+ * it must have been seen. A goods receipt, a supplier return and an ERPNext movement carry the time they were entered; what
+ * the count had not seen must also be dated after the store's day of the count, or the goods may have moved before it. An
+ * immediate count has no snapshot but wrote down the stock it saw, which must be the sum of what
  * was received by then; and it compares the shelf with every status together, so stock that was not sellable makes it unclear.
  *
  * THE CALLER'S TRANSACTION MUST SEE ONE SNAPSHOT (`oneSnapshot`): the steps below, and the figure they judge, are separate
@@ -40,6 +42,7 @@ import { trackingModesOfProducts } from '../../catalog';
 import type { InventoryOpenQuarantine } from '../count-open-quarantine.port';
 import { readBarrierInputs, reportsUnsettledEvents } from '../count-sessions/count-barrier';
 import type { InventoryErpStockGaps } from '../inventory-erp-stock-gaps.port';
+import type { InventoryPurchaseDates } from '../inventory-purchase-dates.port';
 import type { InventorySalesHistory, SaleLineSince } from '../inventory-sales-history.port';
 
 /** In the order they are checked: the first that applies is the answer. */
@@ -70,12 +73,18 @@ interface StockTrustPorts {
   readonly sales: InventorySalesHistory;
   readonly quarantine: InventoryOpenQuarantine;
   readonly erpGaps: InventoryErpStockGaps;
+  readonly purchaseDates: InventoryPurchaseDates;
 }
 
 export interface StockPair {
   readonly tenantId: string;
   readonly storeId: string;
   readonly productId: string;
+}
+
+interface TrustInput extends StockPair {
+  /** The store's time zone. */
+  readonly timezone: string;
 }
 
 /** Sale lines checked per round trip. */
@@ -179,11 +188,14 @@ const MISSING_MOVEMENT_SQL = `
 
 /**
  * $4 `knownAt`, $5..$6 when the goods were counted, $7 the session, $8 the count's own `stock_counts` row, $9 the cut's
- * snapshot (null: the received time decides), $10 the submit's. The count's own corrections are not judged.
+ * snapshot (null: the received time decides), $10 the submit's, $11 the store's time zone. The count's own corrections are
+ * not judged. `purchases` and `erp_rows`: the documents of the movements it had not seen and no submit settled, whose dates
+ * are to be checked against `count_day`.
  */
 const UNCLEAR_SQL = `
   WITH judged AS (
-    SELECT CASE WHEN m.movement_type = 'count_correction' THEN '-infinity'::timestamptz
+    SELECT m.origin, m.event_type, m.event_ref_id,
+           CASE WHEN m.movement_type = 'count_correction' THEN '-infinity'::timestamptz
                 WHEN m.origin = 'erp_external' THEN COALESCE(i.erp_confirmed_at, m.occurred_at)
                 ELSE m.occurred_at END AS happened_at,
            CASE WHEN $9::text IS NULL THEN m.received_at <= $4::timestamptz
@@ -195,10 +207,26 @@ const UNCLEAR_SQL = `
       LEFT JOIN inventory_effect_integration i ON i.effect_id = m.id AND i.tenant_id = m.tenant_id
      WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
        AND (m.movement_type <> 'count_correction' OR m.stock_count_id IS DISTINCT FROM $8::uuid)
+  ),
+  placed AS (
+    SELECT judged.*, happened_at <= $6::timestamptz AS before_counted,
+           NOT seen AND NOT (judged_at_submit AND happened_at <= $6::timestamptz) AS open
+      FROM judged
   )
-  SELECT EXISTS (SELECT 1 FROM judged
-                  WHERE CASE WHEN seen THEN happened_at > $5::timestamptz
-                             ELSE happened_at <= $6::timestamptz AND NOT judged_at_submit END) AS unclear`;
+  SELECT COALESCE(bool_or(CASE WHEN seen THEN happened_at > $5::timestamptz ELSE open AND before_counted END), false) AS unclear,
+         COALESCE(array_agg(event_ref_id::text) FILTER (WHERE open AND event_type IN ('purchase_receipt', 'purchase_return')),
+                  '{}') AS purchases,
+         COALESCE(array_agg(event_ref_id::text) FILTER (WHERE open AND origin = 'erp_external' AND event_ref_id IS NOT NULL),
+                  '{}') AS erp_rows,
+         ($6::timestamptz AT TIME ZONE $11::text)::date::text AS count_day
+    FROM placed`;
+
+interface UnclearRow {
+  readonly unclear: boolean;
+  readonly purchases: readonly string[];
+  readonly erp_rows: readonly string[];
+  readonly count_day: string;
+}
 
 /** $4 the immediate count: the stock it saw is not what was received by then, or some of it was not sellable. */
 const IMMEDIATE_UNCLEAR_SQL = `
@@ -243,9 +271,9 @@ async function hasMissingMovement(client: PoolClient, sales: InventorySalesHisto
   }
 }
 
-async function isCountUnclear(client: PoolClient, pair: StockPair, count: AppliedCount): Promise<boolean> {
+async function isCountUnclear(client: PoolClient, ports: StockTrustPorts, pair: TrustInput, count: AppliedCount): Promise<boolean> {
   const ids = [pair.tenantId, pair.storeId, pair.productId];
-  const moved = await client.query<{ unclear: boolean }>(UNCLEAR_SQL, [
+  const r = await client.query<UnclearRow>(UNCLEAR_SQL, [
     ...ids,
     count.knownAt,
     count.countedFrom,
@@ -254,8 +282,13 @@ async function isCountUnclear(client: PoolClient, pair: StockPair, count: Applie
     count.stockCountId,
     count.cutSnapshot,
     count.submitSnapshot,
+    pair.timezone,
   ]);
-  if (moved.rows[0]?.unclear !== false) return true;
+  const moved = r.rows[0];
+  if (moved?.unclear !== false) return true;
+  const { purchases, erp_rows: erpRows, count_day: day } = moved;
+  if (purchases.length > 0 && (await ports.purchaseDates.anyDatedOnOrBefore(client, pair.tenantId, purchases, day))) return true;
+  if (erpRows.length > 0 && (await ports.erpGaps.anyPostedOnOrBefore(client, pair.tenantId, erpRows, day))) return true;
   if (count.sessionId !== null) return false;
   const seen = await client.query<{ unclear: boolean }>(IMMEDIATE_UNCLEAR_SQL, [...ids, count.stockCountId]);
   return seen.rows[0]?.unclear !== false;
@@ -285,7 +318,7 @@ async function isTillWaiting(client: PoolClient, storeId: string, count: Applied
 }
 
 /** The first reason not to trust the figure, or null. Each step is read only when none before it applied. */
-async function firstReason(client: PoolClient, ports: StockTrustPorts, pair: StockPair, row: CountRow): Promise<StockTrustReason | null> {
+async function firstReason(client: PoolClient, ports: StockTrustPorts, pair: TrustInput, row: CountRow): Promise<StockTrustReason | null> {
   const mode = (await trackingModesOfProducts(client, [pair.productId])).get(pair.productId);
   if (mode !== undefined && mode !== 'none') return 'tracked_product';
   if (row.newer_refused) return 'last_count_not_applied';
@@ -299,14 +332,14 @@ async function firstReason(client: PoolClient, ports: StockTrustPorts, pair: Sto
   if (await ports.quarantine.mayHoldProductSince(client, pair.tenantId, held)) return 'sale_held_back';
   if (await isTillWaiting(client, pair.storeId, count)) return 'sales_waiting_on_till';
   const erp = { storeId: pair.storeId, productId: pair.productId, after: count.countedFrom };
-  if (await ports.erpGaps.hasRefusedRowSince(client, pair.tenantId, erp)) return 'erp_movement_not_in_stock';
-  if (await isCountUnclear(client, pair, count)) return 'count_unclear';
+  if (await ports.erpGaps.hasUnrecordedRowSince(client, pair.tenantId, erp)) return 'erp_movement_not_in_stock';
+  if (await isCountUnclear(client, ports, pair, count)) return 'count_unclear';
   const below = await client.query<{ below_zero: boolean }>(BELOW_ZERO_SQL, [pair.tenantId, pair.storeId, pair.productId]);
   return below.rows[0]?.below_zero === false ? null : 'stock_below_zero';
 }
 
 /** Runs on the caller's client, in the caller's `oneSnapshot` tenant-context transaction (RLS). The caller checked the store's scope. */
-export async function readStockTrust(client: PoolClient, ports: StockTrustPorts, pair: StockPair): Promise<StockTrust> {
+export async function readStockTrust(client: PoolClient, ports: StockTrustPorts, pair: TrustInput): Promise<StockTrust> {
   const r = await client.query<CountRow>(LAST_COUNT_SQL, [pair.tenantId, pair.storeId, pair.productId]);
   const row = r.rows[0];
   if (row === undefined) throw new Error('stock-trust: the count statement returned no row');
