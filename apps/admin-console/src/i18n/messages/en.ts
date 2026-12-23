@@ -4,6 +4,7 @@
  * missing English string is a compile error.
  */
 import type { ar } from "./ar";
+import { aiManagerCatalog } from "./en/aiManagerCatalog";
 import { aiManagerOps } from "./en/aiManagerOps";
 import { aiManagerSales } from "./en/aiManagerSales";
 import { aiManagerShift } from "./en/aiManagerShift";
@@ -90,6 +91,7 @@ export const EN_MODULES = {
   redistribution,
   aiPlan,
   aiManagerSales,
+  aiManagerCatalog,
   aiManagerOps,
   aiManagerShift,
   branding,
@@ -145,6 +147,7 @@ export const en: MessagesOf<typeof ar> = {
   ...redistribution,
   ...aiPlan,
   ...aiManagerSales,
+  ...aiManagerCatalog,
   ...aiManagerOps,
   ...aiManagerShift,
   ...branding,

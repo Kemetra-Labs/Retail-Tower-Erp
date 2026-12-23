@@ -20,6 +20,7 @@ import {
 } from "../products/logic";
 import { Message } from "../products/parts";
 import { UNMATCHED_PATH } from "../products/unmatchedLogic";
+import { AskSlot } from "../sales/AskSlot";
 import { useScopedFreshness } from "../useScopedFreshness";
 import { ClassicLinks, StaleBanners, useRefreshState, useWorkspaceTitle } from "../workspace";
 import { ProductPage } from "./ProductPage";
@@ -185,6 +186,7 @@ export default function ProductsPage(): React.JSX.Element {
       <Tabs c={c} view={view} unmatched={unmatched} links={links} />
       <div className="d-today-body">
         {banners}
+        {view === "brands" ? null : <AskSlot slot={adapter.catalogAsk} label={c.askSlotLabel} />}
         <ViewBody c={c} view={view} scope={scope} scopeName={scopeName} unmatched={unmatched} />
       </div>
     </>

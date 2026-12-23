@@ -18,9 +18,9 @@ const CatalogImportUpload = lazyPage(
   () => import("@/catalog-import/CatalogImportUpload"),
   "CatalogImportUpload",
 );
-const CatalogImportWorkspace = lazyPage(
-  () => import("@/catalog-import/CatalogImportWorkspace"),
-  "CatalogImportWorkspace",
+const CatalogImportWithAsk = lazyPage(
+  () => import("@/shell/CatalogImportWithAsk"),
+  "CatalogImportWithAsk",
 );
 
 /** RT-1750: the VNext product page of a classic product address (`next/products/logic.ts`). */
@@ -40,7 +40,7 @@ export const catalogRoutes = (
     <Route element={<PlOpsPage />}>
       {/* RT-1509 (spec 049 S7): the product import workspace; the route carries the batch id (D2). */}
       <Route path="catalog/import" element={<CatalogImportUpload />} />
-      <Route path="catalog/import/:batchId/:step?" element={<CatalogImportWorkspace />} />
+      <Route path="catalog/import/:batchId/:step?" element={<CatalogImportWithAsk />} />
     </Route>
   </>
 );
