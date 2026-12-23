@@ -336,8 +336,8 @@ export class InventoryController {
    * here. A store outside the caller's scope is a NON-DISCLOSING 404
    * (FR-051) — never 403, which would leak existence.
    *
-   * Non-session principals have no membership in this slice and are left to
-   * RLS, which still scopes them to their tenant.
+   * RTV-34: the rule is the same for every principal. A bearer token carries no
+   * resolved membership access, so it reaches only a store it is bound to.
    */
   private authorizeStore(ctx: ResolvedContext, storeId: string): void {
     authorizeInventoryStore(ctx, storeId);
@@ -354,9 +354,8 @@ export function authorizeInventoryStore(ctx: ResolvedContext, storeId: string): 
   if (ctx.storeId !== null && ctx.storeId !== storeId) {
     throw new NotFoundException('Not Found');
   }
-  if (ctx.source !== 'session') return;
 
-  // 2. The membership's store access decides the rest.
+  // 2. The caller's resolved store access decides the rest; a caller without one has no store.
   const scope = resolveStoreScope(ctx);
   if (scope.kind === 'stores' && !scope.storeIds.includes(storeId)) {
     throw new NotFoundException('Not Found');
