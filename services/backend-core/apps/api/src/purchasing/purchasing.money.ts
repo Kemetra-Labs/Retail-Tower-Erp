@@ -32,11 +32,12 @@ export function fromScaled(value: bigint, scale: number): string {
   return `${negative ? '-' : ''}${whole}${scale > 0 ? `.${fraction}` : ''}`;
 }
 
-/** The same amount at a smaller scale, or null when that would lose a digit. */
+/** The same amount at a scale of at most `COST_SCALE`, or null when that would lose a digit. */
 export function atScale(value: string, scale: number): string | null {
-  const kept = value.replace(/0+$/, '').replace(/\.$/, '');
-  const scaled = toScaled(value.includes('.') ? kept : value, scale);
-  return scaled === null ? null : fromScaled(scaled, scale);
+  const stored = toScaled(value, COST_SCALE);
+  const divisor = 10n ** BigInt(COST_SCALE - scale);
+  if (stored === null || stored % divisor !== 0n) return null;
+  return fromScaled(stored / divisor, scale);
 }
 
 /** quantity (scale 4) x unit cost (scale 6), rounded half up to the currency scale (2). Both inputs are >= 0. */
