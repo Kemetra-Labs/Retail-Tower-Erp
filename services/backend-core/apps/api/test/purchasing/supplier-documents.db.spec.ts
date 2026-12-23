@@ -14,7 +14,8 @@
  *     no store) carries the hash of the body rebuilt from the frozen rows (`againstReceipts`); a `direct` invoice's
  *     intent carries the store warehouse and its effects are linked `pending`;
  *   - payments: allocations raise the invoices' paid amounts (`partly_paid` / `paid`, outstanding), 422
- *     `over_allocated`, 422 `invoice_not_payable` (another supplier, or a pending invoice while posting is on), 400 for
+ *     `over_allocated`, 422 `invoice_not_payable` (another supplier), 422 `invoice_updating` (a pending invoice while
+ *     posting is on; the RTV-42 rules are in supplier-balance.db.spec.ts), 400 for
  *     the method's store rule and an allocation sum other than `amount`; posting on writes the `supplier_payment`
  *     intent over the frozen body;
  *   - lists filter and page; another tenant's invoice is 404.
@@ -154,6 +155,23 @@ async function markPosted(externalId: string): Promise<void> {
   await admin.query(`UPDATE erpnext_posting_status SET status = 'posted', document_ref = 'DOC-1' WHERE external_id = $1`, [externalId]);
 }
 
+/** A recent supplier balance reading (RTV-42) in which ERPNext still wants `amount` on the document. */
+async function readBalance(externalId: string, amount: string): Promise<void> {
+  const r = await admin.query<{ id: string }>(
+    `INSERT INTO erpnext_supplier_balance_requests
+       (id, tenant_id, status, currency_code, max_rows, expires_at, reported_at, observed_at, report_hash, applied, is_current)
+     VALUES (gen_random_uuid(), $1, 'completed', 'EGP', 10000, now() + interval '5 minutes', now(), now(), repeat('a', 64), true, true)
+     RETURNING id::text AS id`,
+    [TENANT_A],
+  );
+  await admin.query(
+    `INSERT INTO erpnext_supplier_balance_documents
+       (tenant_id, request_id, document_name, source_system, document_kind, document_id, cancelled, outstanding_amount)
+     VALUES ($1, $2, 'DOC-1', 'retail-tower', 'supplier_invoice', split_part($3, ':', 2)::uuid, false, $4)`,
+    [TENANT_A, r.rows[0]!.id, externalId, amount],
+  );
+}
+
 const DOC_COUNTS = `SELECT (SELECT count(*) FROM supplier_invoices) + (SELECT count(*) FROM supplier_invoice_lines)
   + (SELECT count(*) FROM supplier_payments) + (SELECT count(*) FROM supplier_payment_allocations)
   + (SELECT count(*) FROM goods_receipts WHERE invoice_id IS NOT NULL)
@@ -179,6 +197,8 @@ afterAll(async () => {
 afterEach(async () => {
   if (skipped()) return;
   for (const sql of [
+    `DELETE FROM erpnext_supplier_balance_documents`,
+    `DELETE FROM erpnext_supplier_balance_requests`,
     `DELETE FROM supplier_payment_allocations`,
     `DELETE FROM supplier_payments`,
     `DELETE FROM supplier_invoice_lines`,
@@ -451,9 +471,10 @@ describe('RT-1691 supplier payments', () => {
     const invoiceId = inv['invoiceId'] as string;
     expect(await errorOf(payments().createPayment(callerA(), payment(supplierId, [{ invoiceId, amount: '7.5' }])))).toEqual({
       status: 422,
-      code: 'invoice_not_payable',
+      code: 'invoice_updating',
     });
     await markPosted(supplierInvoiceExternalId(invoiceId));
+    await readBalance(supplierInvoiceExternalId(invoiceId), '7.5');
     const p = await payments().createPayment(callerA(), payment(supplierId, [{ invoiceId, amount: '7.5' }], { reference: 'TRX-9' }));
     const paymentId = p['paymentId'] as string;
     expect(p['posting']).toMatchObject({ status: 'pending' });

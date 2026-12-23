@@ -13,10 +13,12 @@ import {
   purchaseReturnBody,
   supplierInvoiceExternalId,
   supplierPaymentBody,
+  supplierReturnExternalId,
 } from './purchasing.posting';
 import { loadReceipt, loadReceiptLines } from './purchasing.store';
 import {
   loadAllocations,
+  loadCredits,
   loadInvoice,
   loadInvoiceLines,
   loadPayment,
@@ -108,6 +110,7 @@ async function paymentSource(client: Q, id: string): Promise<PurchasePostingSour
   if (head === null) return null;
   const allocations = await loadAllocations(client, [id]);
   if (allocations.length === 0) return null;
+  const credits = await loadCredits(client, [id]);
   return sourceOf(
     head.business_date,
     supplierPaymentBody({
@@ -122,6 +125,10 @@ async function paymentSource(client: Q, id: string): Promise<PurchasePostingSour
       allocations: allocations.map((a) => ({
         invoiceExternalId: supplierInvoiceExternalId(a.invoice_id),
         amount: a.amount,
+      })),
+      credits: credits.map((c) => ({
+        returnExternalId: supplierReturnExternalId(c.return_id),
+        amount: c.amount,
       })),
     }),
   );

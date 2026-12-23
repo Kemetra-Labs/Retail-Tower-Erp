@@ -84,9 +84,8 @@ info:
     with nothing recorded; the Connector then reports `result_too_large`.
 
 
-    **Posture.** `1.0.0-draft`, contract only: both operations carry
-    `x-runtime-status: contract-only`. The Connector reader and the
-    Backend-Core runtime are later parts of RTV-42. The Connector may ship
+    **Posture.** `1.0.0-draft`, served by Backend-Core and read by the
+    Connector since RTV-42. The Connector may ship
     first: a 404 on the pull means Backend-Core does not serve the feed yet,
     and the Connector waits for its next tick. Loaded by
     `apps/api/test/erpnext-connector/contract/supplier-balance-feed.contract.spec.ts`
@@ -106,8 +105,6 @@ paths:
     get:
       summary: Ask whether a supplier balance reading is wanted.
       operationId: supplierBalancePullRequests
-      x-runtime-status: contract-only
-      x-runtime-note: RTV-42 serves this route in its Backend-Core part and consumes it in its Connector part.
       tags: [erpnext-connector]
       security:
         - connectorBearer: []
@@ -138,8 +135,6 @@ paths:
     post:
       summary: Report the supplier balance reading, or a typed failure, for a pulled request.
       operationId: supplierBalanceSubmitReport
-      x-runtime-status: contract-only
-      x-runtime-note: RTV-42 serves this route in its Backend-Core part and consumes it in its Connector part.
       x-idempotency: required
       tags: [erpnext-connector]
       security:

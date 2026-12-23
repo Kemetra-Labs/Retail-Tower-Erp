@@ -1,0 +1,65 @@
+/**
+ * Zod schema of `supplierBalanceSubmitReport` (`erpnext-connector/supplier-balance-feed.yaml` 1.0.0-draft, RTV-42).
+ * `.strict()` everywhere: an unknown key or a body-supplied `tenant_id` is a 400. Amounts are exact-decimal strings.
+ * The rules that need the pulled request (its currency and `maxRows`) live in the service; a document or a supplier
+ * listed twice is refused here.
+ */
+import { z } from "zod";
+
+const MAX_ROWS = 10_000;
+
+const NonZeroAmount = z.string().regex(/^(?!-?0+(?:\.0+)?$)-?[0-9]{1,18}(\.[0-9]{1,9})?$/);
+const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
+/** An instant in UTC, so the database can hold it whatever offset it came with; year 0 and impossible offsets are refused. */
+const Instant = z
+  .string()
+  .max(64)
+  .datetime({ offset: true })
+  .refine((v) => Date.parse(v) > 0, "not a valid instant")
+  .transform((v) => new Date(v).toISOString());
+const text = (max: number) => z.string().min(1).max(max).refine((v) => !v.includes("\u0000"), "holds a NUL character");
+
+const documentShape = {
+  sourceSystem: text(100),
+  externalId: z
+    .string()
+    .max(200)
+    .regex(/^(supplier_invoice|supplier_return):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/),
+  documentName: text(140),
+};
+
+const unique = (values: readonly string[]): boolean => new Set(values).size === values.length;
+
+const CompletedReport = z
+  .object({
+    outcome: z.literal("completed"),
+    currencyCode: CurrencyCode,
+    readAt: Instant,
+    openDocuments: z.array(z.object({ ...documentShape, outstandingAmount: NonZeroAmount }).strict()).max(MAX_ROWS),
+    cancelledDocuments: z.array(z.object(documentShape).strict()).max(MAX_ROWS),
+    suppliers: z.array(z.object({ supplierRef: z.string().uuid(), ledgerBalance: NonZeroAmount }).strict()).max(MAX_ROWS),
+  })
+  .strict();
+
+const FailedReport = z
+  .object({
+    outcome: z.literal("failed"),
+    failureCode: z.enum(["result_too_large", "read_failed"]),
+    observedAt: Instant,
+  })
+  .strict();
+
+export const SupplierBalanceReportSchema = z
+  .discriminatedUnion("outcome", [CompletedReport, FailedReport])
+  .superRefine((r, ctx) => {
+    if (r.outcome !== "completed") return;
+    if (!unique([...r.openDocuments, ...r.cancelledDocuments].map((d) => d.documentName))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A document is listed twice." });
+    }
+    if (!unique(r.suppliers.map((s) => s.supplierRef.toLowerCase()))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A supplier is listed twice." });
+    }
+  });
+
+export type SupplierBalanceReport = z.infer<typeof SupplierBalanceReportSchema>;
+export type CompletedSupplierBalanceReport = z.infer<typeof CompletedReport>;
