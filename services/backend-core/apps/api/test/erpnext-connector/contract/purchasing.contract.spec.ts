@@ -44,6 +44,8 @@ const READS = [
   "consoleGetSupplierInvoice",
   "consoleListSupplierPayments",
   "consoleListSupplierReturns",
+  "consoleGetSupplierBalance",
+  "consoleGetSupplierBalanceReading",
 ] as const;
 const WRITES = [
   "consoleCreateSupplier",
@@ -52,7 +54,10 @@ const WRITES = [
   "consoleCreateSupplierInvoice",
   "consoleCreateSupplierPayment",
   "consoleCreateSupplierReturn",
+  "consoleRequestSupplierBalanceReading",
 ] as const;
+/** RTV-42: asking ERPNext for a reading changes no business record, so it is the one write without an audit action. */
+const NOT_AUDITED: ReadonlySet<string> = new Set(["consoleRequestSupplierBalanceReading"]);
 /** RT-1691 serves every console purchasing operation (suppliers, goods receipts, invoices, payments, returns). */
 const SERVED: ReadonlySet<string> = new Set([
   "consoleListSuppliers",
@@ -128,7 +133,7 @@ beforeAll(() => {
 describe("RT-1690 console purchasing contract — operations and security", () => {
   it("is an OpenAPI 3.1 draft with exactly the planned operations; only the RT-1691 slice is served", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
-    expect(asNode(consoleDoc.info).version).toBe("1.0.0-draft");
+    expect(asNode(consoleDoc.info).version).toBe("1.1.0-draft");
     const all = ops(consoleDoc);
     expect(all.map((o) => o.op.operationId).sort()).toEqual([...READS, ...WRITES].sort());
     for (const { op } of all) {
@@ -137,7 +142,7 @@ describe("RT-1690 console purchasing contract — operations and security", () =
         expect(op["x-runtime-note"]).toBeUndefined();
       } else {
         expect(op["x-runtime-status"]).toBe("contract-only");
-        expect(String(op["x-runtime-note"])).toMatch(/RT-1691/);
+        expect(String(op["x-runtime-note"])).toMatch(/RTV-42/);
       }
     }
   });
@@ -168,7 +173,8 @@ describe("RT-1690 console purchasing contract — operations and security", () =
       const id = op.operationId as string;
       if (!(WRITES as readonly string[]).includes(id)) continue;
       expect([id, op["x-idempotency"]]).toEqual([id, "required"]);
-      expect(String(op["x-audit-action"])).toMatch(/^purchasing\./);
+      if (NOT_AUDITED.has(id)) expect(op["x-audit-action"]).toBeUndefined();
+      else expect(String(op["x-audit-action"])).toMatch(/^purchasing\./);
       const params = ((op.parameters as unknown[]) ?? []).map((p) => deref(consoleDoc, p));
       expect(params.some((p) => p.name === "Idempotency-Key" && p.in === "header" && p.required === true)).toBe(true);
       expect(asNode(asNode(op.responses)["403"]).$ref).toBe("#/components/responses/OriginRejected");
@@ -196,6 +202,10 @@ describe("RT-1690 console purchasing contract — instances", () => {
   let createInvoice: ValidateFunction;
   let createPayment: ValidateFunction;
   let createReturn: ValidateFunction;
+  let invoiceBalance: ValidateFunction;
+  let supplierBalance: ValidateFunction;
+  let balanceReading: ValidateFunction;
+  let error: ValidateFunction;
 
   beforeAll(() => {
     const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -210,6 +220,10 @@ describe("RT-1690 console purchasing contract — instances", () => {
     createInvoice = c("CreateSupplierInvoiceRequest");
     createPayment = c("CreateSupplierPaymentRequest");
     createReturn = c("CreateSupplierReturnRequest");
+    invoiceBalance = c("InvoiceBalance");
+    supplierBalance = c("SupplierBalance");
+    balanceReading = c("BalanceReading");
+    error = c("Error");
   });
 
   const line = { tenantProductRef: PRODUCT, quantity: "12", stockingUnit: "piece", unitCost: "8.75" };
@@ -302,6 +316,65 @@ describe("RT-1690 console purchasing contract — instances", () => {
     expect(createPayment({ ...pay, amount: "0" })).toBe(false);
   });
 
+  it("RTV-42: a payment may use supplier credit, never an empty, negative or invoice-less one", () => {
+    const pay = {
+      supplierId: SUPPLIER,
+      businessDate: "2026-12-23",
+      method: "bank_transfer",
+      amount: "99.75",
+      allocations: [{ invoiceId: INVOICE, amount: "119.70" }],
+      credits: [{ returnId: WORK, amount: "19.95" }],
+    };
+    expect(createPayment(pay)).toBe(true);
+    expect(createPayment({ ...pay, credits: [] })).toBe(false);
+    expect(createPayment({ ...pay, credits: null })).toBe(false);
+    expect(createPayment({ ...pay, credits: [{ returnId: WORK, amount: "-19.95" }] })).toBe(false);
+    expect(createPayment({ ...pay, amount: "0" })).toBe(false);
+    expect(createPayment({ ...pay, allocations: [] })).toBe(false);
+  });
+
+  it("RTV-42: an invoice balance is known and never negative, or null", () => {
+    const owed = { state: "owed", owedAmount: "99.75", availableAmount: "49.75", creditAmount: "0", paidNotInErpnextAmount: "0", blockingReturns: [] };
+    const blocking = { returnId: WORK, storeId: STORE, businessDate: "2026-12-22", postingStatus: "pending" };
+    expect(invoiceBalance(owed)).toBe(true);
+    expect(invoiceBalance({ ...owed, state: "updating", owedAmount: null, availableAmount: null })).toBe(true);
+    expect(invoiceBalance({ ...owed, availableAmount: "0", blockingReturns: [blocking] })).toBe(true);
+    expect(invoiceBalance({ ...owed, owedAmount: "-1" })).toBe(false);
+    expect(invoiceBalance({ ...owed, state: "paid" })).toBe(false);
+    // A payment ERPNext refused must stay visible on the invoice, or the supplier is paid twice.
+    const { paidNotInErpnextAmount: _p, ...silent } = owed;
+    expect(invoiceBalance(silent)).toBe(false);
+  });
+
+  it("RTV-42: a supplier balance carries its reading, and is honest when there is none", () => {
+    const reading = { usable: true, readingAt: "2026-12-23T18:00:00Z", problem: null, requestedAt: null };
+    const balance = {
+      supplierId: SUPPLIER,
+      currencyCode: "EGP",
+      reading,
+      erpnext: { balance: "-20.05", otherItemsAmount: "50" },
+      credits: [{ returnId: WORK, businessDate: "2026-12-20", availableAmount: "19.95" }],
+      beforeBooksStart: { owedAmount: "0", creditAmount: "0", notCalculatedCount: 0 },
+    };
+    expect(supplierBalance(balance)).toBe(true);
+    const never = { usable: false, readingAt: null, problem: "never_read", requestedAt: null };
+    expect(balanceReading(never)).toBe(true);
+    expect(supplierBalance({ ...balance, reading: never, erpnext: null, credits: [] })).toBe(true);
+    expect(balanceReading({ ...never, problem: "unknown" })).toBe(false);
+  });
+
+  it("RTV-42: a refused payment says why, when the last reading was, and what blocks it", () => {
+    const refusal = (code: string, details?: unknown): unknown => ({ error: { code, message: "m", ...(details === undefined ? {} : { details }) } });
+    for (const reason of ["never_read", "too_old", "reading_in_progress", "connector_offline", "result_too_large", "read_failed"]) {
+      expect(error(refusal("balance_unavailable", { reason, lastReadingAt: null, readingRequested: true }))).toBe(true);
+    }
+    expect(error(refusal("invoice_blocked_by_return", { invoiceIds: [INVOICE], returns: [{ returnId: WORK, storeId: STORE, businessDate: "2026-12-22", postingStatus: "rejected" }] }))).toBe(true);
+    expect(error(refusal("validation_error", [{ path: ["amount"], message: "Invalid" }]))).toBe(true); // the shared filter's issue list
+    expect(error(refusal("over_allocated"))).toBe(true);
+    expect(error(refusal("balance_unavailable", { reason: "offline" }))).toBe(false);
+    expect(error(refusal("balance_unavailable", { tenantId: STORE }))).toBe(false);
+  });
+
   it("a return names receipt lines with a positive quantity and a closed reason", () => {
     const ret = {
       receiptId: RECEIPT,
@@ -336,7 +409,7 @@ describe("RT-1690 / RT-1692 posting feed — purchase kinds", () => {
   };
 
   it("RT-1692: the feed adopted the four kinds in 1.19.0-draft (version moved on in RT-1701 and RT-1703), PostingWorkItem adopts the four kinds, one optional body each", () => {
-    expect(asNode(feedDoc.info).version).toBe("1.21.0-draft");
+    expect(asNode(feedDoc.info).version).toBe("1.22.0-draft");
     const item = asNode(schemas().PostingWorkItem);
     const props = asNode(item.properties);
     for (const [k, [body, schema]] of Object.entries(BODY)) {
@@ -370,6 +443,7 @@ describe("RT-1690 / RT-1692 posting feed — purchase kinds", () => {
       "PurchaseInvoiceLine",
       "SupplierPaymentPosting",
       "SupplierPaymentAllocation",
+      "SupplierPaymentCredit",
       "PurchaseReturnPosting",
       "PurchaseReturnLine",
     ];
@@ -489,6 +563,16 @@ describe("RT-1690 / RT-1692 posting feed — purchase kinds", () => {
       expect(paymentItem(ok)).toBe(true);
       expectAdopted(ok);
       expect(paymentItem({ ...ok, supplierPayment: { ...ok.supplierPayment, allocations: [] } })).toBe(false);
+
+      // RTV-42 (1.22.0-draft): credits are optional, and left out rather than empty or null.
+      const withCredits = (credits: unknown) => ({ ...ok, supplierPayment: { ...ok.supplierPayment, amount: "99.75", credits } });
+      const credit = { returnExternalId: `supplier_return:${WORK}`, amount: "19.95" };
+      expect(paymentItem(withCredits([credit]))).toBe(true);
+      expect(postingItem(withCredits([credit]))).toBe(true);
+      expect(paymentItem(withCredits([]))).toBe(false);
+      expect(paymentItem(withCredits(null))).toBe(false);
+      expect(paymentItem(withCredits([{ ...credit, amount: "-19.95" }]))).toBe(false);
+      expect(paymentItem(withCredits([{ ...credit, invoiceExternalId: "x" }]))).toBe(false);
     });
 
     it("validates a purchase return against a receipt", () => {

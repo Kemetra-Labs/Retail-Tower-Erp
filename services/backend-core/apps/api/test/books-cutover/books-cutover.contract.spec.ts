@@ -134,9 +134,9 @@ describe("RT-1701 / RT-1703 posting feed — opening kinds", () => {
     opening_ledger: ["openingLedger", "OpeningLedgerPosting"],
   };
 
-  it("bumps the feed to 1.21.0-draft with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
+  it("bumps the feed (now 1.22.0-draft, RTV-42) with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
     const info = asNode(feedDoc.info);
-    expect(info.version).toBe("1.21.0-draft");
+    expect(info.version).toBe("1.22.0-draft");
     const text = String(info.description);
     expect(text).toContain("RT-1701 (1.20.0-draft");
     expect(text).toContain("RT-1703 (1.21.0-draft");
