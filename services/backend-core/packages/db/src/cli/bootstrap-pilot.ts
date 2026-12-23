@@ -155,7 +155,7 @@ export class PilotConfigError extends Error {}
 function requireEnv(env: NodeJS.ProcessEnv, name: string, shape: RegExp, hint: string): string {
   const value = (env[name] ?? '').trim();
   // Never echo the value: it may be an id typed into the wrong variable.
-  if (!shape.test(value)) throw new PilotConfigError(`${name} is required — ${hint}`);
+  if (!shape.test(value)) throw new PilotConfigError(`${name} is missing or not valid — ${hint}`);
   return value;
 }
 
