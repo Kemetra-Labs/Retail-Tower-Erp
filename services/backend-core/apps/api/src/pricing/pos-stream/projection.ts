@@ -2,8 +2,8 @@
  * RTV-20 B3 — the store pricing projection of one pair `(storeRevision, timeBasisEpoch)`
  * (`pricing/pos-pricing.yaml`; spec 043 §5.1, spec 044 §14.5 B3). Pure: no I/O, no clock.
  *
- * `resolveTimeline` is the only engine. For each key it runs over a window wider than every
- * boundary; the window end is served as `to: null`; unpriced and `error` stretches are dropped
+ * `resolveTimeline` is the only engine. For each key the rows are those of a window wider than every
+ * boundary (`resolveTimelineAfter`); the window end is served as `to: null`; unpriced and `error` stretches are dropped
  * (a gap: not sellable); then the floor (the pair's publish instant) drops what ended by then. A
  * kept segment keeps its real `from`. So the rows depend on the pair and the Store's time zone
  * only, never on when they are generated.
@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 
 import { eventInterval } from "../resolution/resolve";
-import { resolveTimeline, wholeWindow } from "../resolution/timeline";
+import { resolveTimelineAfter } from "../resolution/timeline";
 import type {
   PriceResolution,
   ResolutionData,
@@ -62,6 +62,7 @@ type ErrorReason = Extract<PriceResolution, { status: "error" }>["reason"];
 
 export interface ProjectedKey {
   readonly productId: string;
+  readonly sellUnit: string;
   /** Null when no segment is left: such a key is not an entry. */
   readonly entry: ProjectionEntry | null;
   /** The reason of each stretch the resolver answered with `error` that would otherwise be served. */
@@ -103,14 +104,12 @@ export function keyProjector(
 
   return (productId, sellUnit, events) => {
     const data: ResolutionData = { book: ctx.book, memberships: ctx.memberships, events: events.map(absolute) };
-    const window = wholeWindow(productId, sellUnit, utcStore, ctx.revision, data);
-    if (window === null) return { productId, entry: null, errors: [] };
+    const timeline = resolveTimelineAfter(productId, sellUnit, utcStore, ctx.floorMs, ctx.revision, data);
+    if (timeline === null) return { productId, sellUnit, entry: null, errors: [] };
     const segments: ProjectionSegment[] = [];
     const errors: ErrorReason[] = [];
-    for (const { fromMs, toMs, result } of resolveTimeline(
-      productId, sellUnit, utcStore, window.fromMs, window.toMs, ctx.revision, data,
-    )) {
-      const open = toMs === window.toMs || toMs > LAST_INSTANT_MS;
+    for (const { fromMs, toMs, result } of timeline.segments) {
+      const open = toMs === timeline.endMs || toMs > LAST_INSTANT_MS;
       if ((!open && toMs <= ctx.floorMs) || fromMs > LAST_INSTANT_MS || result.status === "unpriced") continue;
       if (result.status === "error") {
         errors.push(result.reason);
@@ -126,7 +125,7 @@ export function keyProjector(
         provenance: { origin: "pricing", sourceScope, priceEventId, priceKind, pricingRevision: ctx.revision },
       });
     }
-    return { productId, entry: segments.length === 0 ? null : { productId, sellUnit, segments }, errors };
+    return { productId, sellUnit, entry: segments.length === 0 ? null : { productId, sellUnit, segments }, errors };
   };
 }
 

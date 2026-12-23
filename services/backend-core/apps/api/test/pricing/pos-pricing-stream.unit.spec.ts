@@ -12,7 +12,8 @@ import { appliedRevisionOf, IF_NONE_MATCH, manifestTag } from "../../src/pricing
 import { ClockIncidentReportSchema, PricingAckSchema, SnapshotQuerySchema, type PricingAck } from "../../src/pricing/pos-stream/pos-pricing.dto";
 import { keyProjector, ProjectionHasher, type ProjectionContext, type ProjectionEntry } from "../../src/pricing/pos-stream/projection";
 import { ProjectionSummaries } from "../../src/pricing/pos-stream/projection-summaries";
-import { eventInterval, resolvePrice } from "../../src/pricing/resolution/resolve";
+import * as resolver from "../../src/pricing/resolution/resolve";
+import { resolveTimeline } from "../../src/pricing/resolution/timeline";
 import type { ResolutionPriceEvent, ResolutionZoneMembership } from "../../src/pricing/resolution/types";
 
 const id = (n: number): string => `0a000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -45,6 +46,17 @@ const context = (over: Partial<ProjectionContext> = {}): ProjectionContext => ({
   ...over,
 });
 const project = (ctx: ProjectionContext, events: ResolutionPriceEvent[]) => keyProjector(ctx)(PRODUCT, "each", events);
+/** The rows spec 044 §14.5 defines: the whole timeline over a window wider than every boundary, then the floor. */
+function reference(ctx: ProjectionContext, events: ResolutionPriceEvent[]): unknown[] {
+  const [from, end] = [Date.parse("1900-01-01T00:00:00Z"), Date.parse("9000-01-01T00:00:00Z")];
+  const data = { book: ctx.book, memberships: ctx.memberships, events };
+  return resolveTimeline(PRODUCT, "each", ctx.store, from, end, ctx.revision, data).flatMap(({ fromMs, toMs, result }) =>
+    result.status === "priced" && toMs > ctx.floorMs
+      ? [[new Date(fromMs).toISOString(), toMs === end ? null : new Date(toMs).toISOString(), result.price, result.provenance.priceEventId]]
+      : [],
+  );
+}
+const rows = (entry: ProjectionEntry | null) => (entry?.segments ?? []).map((s) => [s.from, s.to, s.amount, s.provenance.priceEventId]);
 const spans = (entry: ProjectionEntry | null) => entry?.segments.map((s) => [s.from, s.to, s.amount]) ?? null;
 
 describe("projection builder", () => {
@@ -80,17 +92,22 @@ describe("projection builder", () => {
       const ctx = context({ memberships });
       const { entry } = project(ctx, events);
       const segments = entry?.segments ?? [];
+      // At every floor, so segments that began long before it are covered too.
+      for (const floorMs of [ctx.floorMs, ...anchors.map((t) => t + 90_000_000)]) {
+        const at = { ...ctx, floorMs };
+        expect([floorMs, rows(project(at, events).entry)]).toEqual([floorMs, reference(at, events)]);
+      }
 
       const boundaries = [
         ctx.floorMs,
         ...memberships.flatMap((m) => [m.effectiveFrom.getTime(), m.effectiveTo!.getTime()]),
         ...events.flatMap((e) => {
-          const interval = eventInterval(e, ctx.store.timezone)!;
+          const interval = resolver.eventInterval(e, ctx.store.timezone)!;
           return interval.to === null ? [interval.from] : [interval.from, interval.to];
         }),
       ];
       for (const t of boundaries.flatMap((b) => [b - 1, b, b + 1]).filter((ms) => ms >= ctx.floorMs)) {
-        const truth = resolvePrice(PRODUCT, "each", ctx.store, new Date(t), REVISION, { book: ctx.book, memberships, events });
+        const truth = resolver.resolvePrice(PRODUCT, "each", ctx.store, new Date(t), REVISION, { book: ctx.book, memberships, events });
         const served = segments.filter((s) => Date.parse(s.from) <= t && (s.to === null || t < Date.parse(s.to)));
         const expected = truth.status === "priced" ? [[truth.price, truth.provenance.priceEventId, truth.provenance.sourceScope]] : [];
         expect([t, served.map((s) => [s.amount, s.provenance.priceEventId, s.provenance.sourceScope])]).toEqual([t, expected]);
@@ -113,6 +130,22 @@ describe("projection builder", () => {
       ["2025-06-01T00:00:00.000Z", "2026-02-01T00:00:00.000Z", "2.0000"],
       ["2026-03-01T00:00:00.000Z", null, "3.0000"],
     ]);
+  });
+
+  it("does not resolve a long price history, and still finds where the held price really began", () => {
+    const day = (n: number): Date => new Date(Date.parse("2024-01-01T00:00:00Z") + n * 86_400_000);
+    const history = Array.from({ length: 400 }, (_, i) =>
+      event(1000 + i, { effectiveFrom: day(i), effectiveTo: day(i + 1), price: `${i + 1}.0000` }));
+    // A Store price held through all of it: its start is 400 boundaries back.
+    const held = event(100, { scope: "store", storeId: STORE, effectiveFrom: new Date("2023-01-01T00:00:00Z"), price: "5.0000" });
+    const resolved = jest.spyOn(resolver, "resolvePrice");
+    const floorMs = day(399).getTime() + 1;
+    expect(rows(project(context({ floorMs }), history).entry)).toEqual(reference(context({ floorMs }), history));
+    resolved.mockClear();
+    project(context({ floorMs }), history);
+    expect(resolved.mock.calls.length).toBeLessThan(6);
+    expect(spans(project(context({ floorMs }), [...history, held]).entry)).toEqual([["2023-01-01T00:00:00.000Z", null, "5.0000"]]);
+    resolved.mockRestore();
   });
 
   it("serves an error stretch as a gap, reports it, and keeps its neighbours; an error before the floor is not reported", () => {

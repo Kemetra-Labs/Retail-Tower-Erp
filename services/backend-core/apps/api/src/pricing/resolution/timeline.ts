@@ -49,24 +49,6 @@ function boundaries(
   return [...points].sort((x, y) => x - y);
 }
 
-/**
- * A window wider than every boundary of the key by 1 ms at each end (RTV-20 B3), or null when the
- * key has none and so never has a price. Over it, `resolveTimeline` returns every segment the key
- * ever has, and the last one ends at `toMs` only because the window does: it is open-ended.
- */
-export function wholeWindow(
-  productId: string,
-  sellUnit: string,
-  store: ResolutionStore,
-  asOfRevision: number,
-  data: ResolutionData,
-): { readonly fromMs: number; readonly toMs: number } | null {
-  const points = boundaries(productId, sellUnit, store, asOfRevision, data);
-  const first = points[0];
-  const last = points[points.length - 1];
-  return first === undefined || last === undefined ? null : { fromMs: first - 1, toMs: last + 1 };
-}
-
 /** Two resolutions are the same when every field is, whatever the key order. */
 const sameResolution = (x: PriceResolution, y: PriceResolution): boolean => isDeepStrictEqual(x, y);
 
@@ -94,6 +76,39 @@ export function resolveTimeline(
     else segments.push({ fromMs: start, toMs: end, result });
   }
   return segments;
+}
+
+/**
+ * Every segment of the key that ends after `floorMs`, whole (RTV-20 B3): what `resolveTimeline`
+ * returns over a window wider than every boundary, less some or all of what ended by the floor.
+ * `endMs` is that window's end, past the last boundary and the floor, so a segment ending there
+ * is open-ended. Null when the key has no boundary and so never has a price.
+ *
+ * Price history only grows, so it is not resolved from its start: the window opens just before the
+ * floor and moves back until the segment that holds at the floor starts inside it.
+ */
+export function resolveTimelineAfter(
+  productId: string,
+  sellUnit: string,
+  store: ResolutionStore,
+  floorMs: number,
+  asOfRevision: number,
+  data: ResolutionData,
+): { readonly segments: readonly TimelineSegment[]; readonly endMs: number } | null {
+  const points = boundaries(productId, sellUnit, store, asOfRevision, data);
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (first === undefined || last === undefined) return null;
+  const endMs = Math.max(last, floorMs) + 1;
+  // The boundary before the last one at or before the floor; below 0, the window holds everything.
+  let start = points.filter((p) => p <= floorMs).length - 2;
+  for (let step = 1; ; step *= 2) {
+    const fromMs = points[start] ?? first - 1;
+    const segments = resolveTimeline(productId, sellUnit, store, fromMs, endMs, asOfRevision, data);
+    const held = segments.find((s) => s.toMs > floorMs);
+    if (start < 0 || held === undefined || held.fromMs > fromMs) return { segments, endMs };
+    start -= step;
+  }
 }
 
 /**

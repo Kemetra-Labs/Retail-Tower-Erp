@@ -1,13 +1,20 @@
 /**
  * RTV-20 B3 — reads the keys and events of a store pricing projection, on the caller's client in
  * its tenant transaction. Rows visible at a revision stay visible at it (0121: a row is only ever
- * ended by a later revision, never edited), so several statements read one consistent projection.
+ * ended by a later revision, never edited), so the pages of one projection agree.
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
+
 import type { PoolClient } from "pg";
 
-import { loadBook, loadEvents, loadMemberships, VISIBLE_AT } from "../inquiry/price-inquiry.repository";
+import { loadBook, loadMemberships, SELECT_EVENT, toEvent, VISIBLE_AT, type EventRow } from "../inquiry/price-inquiry.repository";
 import type { ResolutionPriceEvent } from "../resolution/types";
 import { keyProjector, type ProjectedKey, type ProjectionContext } from "./projection";
+
+/** Event rows taken from the cursor at once: each batch holds the event loop while it is decoded. */
+const FETCH_ROWS = 1_000;
+/** The longest a projection holds the event loop before other requests get a turn. */
+const MAX_TURN_MS = 20;
 
 /** What names one projection: the pair, its floor, and the zone its local bounds are read in. */
 export interface ProjectionKey {
@@ -24,7 +31,7 @@ export interface PriceKey {
 }
 
 /** The Book and this Store's memberships, or null when the tenant has no Book (an empty projection). */
-export async function loadProjectionContext(client: PoolClient, key: ProjectionKey): Promise<ProjectionContext | null> {
+async function loadProjectionContext(client: PoolClient, key: ProjectionKey): Promise<ProjectionContext | null> {
   const { tenantId, storeId, timezone, revision, floorMs } = key;
   const book = await loadBook(client, tenantId);
   if (book === null) return null;
@@ -33,70 +40,57 @@ export async function loadProjectionContext(client: PoolClient, key: ProjectionK
 }
 
 /**
- * The next `limit` price keys after `after`, in wire order, that have an event this Store can use:
- * a Book event, one of its own, or one of a Zone it is ever in.
+ * The events this Store can use (a Book event, one of its own, or one of a Zone it is ever in) of
+ * the keys after `after`, in wire order of their keys. One ordered pass through a cursor, so the
+ * price table is read once whatever the number of keys. The cursor ends with the transaction.
  */
-async function nextKeys(client: PoolClient, ctx: ProjectionContext, after: PriceKey | null, limit: number): Promise<PriceKey[]> {
+async function* storeEvents(client: PoolClient, ctx: ProjectionContext, after: PriceKey | null): AsyncGenerator<ResolutionPriceEvent[]> {
   const zones = [...new Set([ctx.book.defaultZoneId, ...ctx.memberships.map((m) => m.priceZoneId)])];
-  const r = await client.query<{ product_id: string; sell_unit: string }>(
-    `SELECT DISTINCT e.product_id, e.sell_unit COLLATE "C" AS sell_unit
+  await client.query(
+    `DECLARE pos_pricing_projection NO SCROLL CURSOR FOR
+     ${SELECT_EVENT}
        FROM price_events e
       WHERE e.tenant_id = $1::uuid AND e.price_book_id = $2::uuid AND e.price_kind = 'regular'
-        AND (e.scope = 'book' OR e.store_id = $3::uuid OR e.price_zone_id = ANY($4::uuid[]))
+        AND (e.scope = 'book' OR (e.scope = 'store' AND e.store_id = $3::uuid) OR (e.scope = 'zone' AND e.price_zone_id = ANY($4::uuid[])))
         AND ${VISIBLE_AT("e", "$5")}
         AND ($6::uuid IS NULL OR (e.product_id, e.sell_unit COLLATE "C") > ($6::uuid, $7::text))
-      ORDER BY 1, 2
-      LIMIT $8`,
-    [ctx.store.tenantId, ctx.book.id, ctx.store.id, zones, ctx.revision, after?.productId ?? null, after?.sellUnit ?? null, limit],
+      ORDER BY e.product_id, e.sell_unit COLLATE "C"`,
+    [ctx.store.tenantId, ctx.book.id, ctx.store.id, zones, ctx.revision, after?.productId ?? null, after?.sellUnit ?? null],
   );
-  return r.rows.map((row) => ({ productId: row.product_id, sellUnit: row.sell_unit }));
-}
-
-const idOf = (key: PriceKey): string => `${key.productId}|${key.sellUnit}`;
-
-/** The events of `keys`, grouped by key, so each key is resolved against its own events only. */
-async function eventsByKey(
-  client: PoolClient,
-  ctx: ProjectionContext,
-  keys: readonly PriceKey[],
-): Promise<Map<string, ResolutionPriceEvent[]>> {
-  const grouped = new Map<string, ResolutionPriceEvent[]>(keys.map((k) => [idOf(k), []]));
-  for (const sellUnit of new Set(keys.map((k) => k.sellUnit))) {
-    const { events } = await loadEvents(client, {
-      tenantId: ctx.store.tenantId,
-      bookId: ctx.book.id,
-      storeId: ctx.store.id,
-      productIds: keys.filter((k) => k.sellUnit === sellUnit).map((k) => k.productId),
-      sellUnit,
-      revision: ctx.revision,
-    });
-    for (const event of events) grouped.get(idOf(event))?.push(event);
+  for (;;) {
+    const { rows } = await client.query<EventRow>(`FETCH ${FETCH_ROWS} FROM pos_pricing_projection`);
+    if (rows.length > 0) yield rows.map(toEvent);
+    if (rows.length < FETCH_ROWS) return;
+    await nextTurn();
   }
-  return grouped;
 }
 
-export interface ProjectionSlice {
-  /** Each key read, in wire order; one with no segment left has a null `entry`. */
-  readonly keys: Iterable<ProjectedKey>;
-  /** The last key read when more follow, else null. */
-  readonly next: PriceKey | null;
-}
-
-/** One slice of a projection. The keys are projected as they are iterated, so the caller can yield between them. */
-export async function readSlice(
-  client: PoolClient,
-  ctx: ProjectionContext,
-  project: ReturnType<typeof keyProjector>,
-  after: PriceKey | null,
-  limit: number,
-): Promise<ProjectionSlice> {
-  const found = await nextKeys(client, ctx, after, limit + 1);
-  const keys = found.slice(0, limit);
-  const events = await eventsByKey(client, ctx, keys);
-  return {
-    keys: (function* () {
-      for (const key of keys) yield project(key.productId, key.sellUnit, events.get(idOf(key)) ?? []);
-    })(),
-    next: found.length > limit ? (keys[keys.length - 1] ?? null) : null,
-  };
+/**
+ * Every key after `after` that has an event this Store can use, projected, in wire order; one with
+ * no segment left has a null `entry`. Stop iterating at any key. Other requests get a turn at least
+ * every `MAX_TURN_MS`. Once per transaction: the cursor has a fixed name.
+ */
+export async function* projectKeys(client: PoolClient, key: ProjectionKey, after: PriceKey | null): AsyncGenerator<ProjectedKey> {
+  const ctx = await loadProjectionContext(client, key);
+  if (ctx === null) return;
+  const project = keyProjector(ctx);
+  let events: ResolutionPriceEvent[] = [];
+  let turnStarted = performance.now();
+  for await (const batch of storeEvents(client, ctx, after)) {
+    turnStarted = performance.now();
+    for (const event of batch) {
+      const open = events[0];
+      if (open !== undefined && (open.productId !== event.productId || open.sellUnit !== event.sellUnit)) {
+        yield project(open.productId, open.sellUnit, events);
+        events = [];
+        if (performance.now() - turnStarted > MAX_TURN_MS) {
+          await nextTurn();
+          turnStarted = performance.now();
+        }
+      }
+      events.push(event);
+    }
+  }
+  const last = events[0];
+  if (last !== undefined) yield project(last.productId, last.sellUnit, events);
 }

@@ -53,6 +53,8 @@ const ACTOR = a("e1");
 const BOOK = a("b1");
 const BOOK_B = b("b1");
 const ZONE = a("d1");
+const NORTH = a("d2");
+const ELSEWHERE = a("d3");
 const [P1, P2, P3] = [a("f1"), a("f2"), a("f3")] as const;
 
 const device = (id: string) => ({ id, token: ["rtv20", "device", id].join("-") });
@@ -115,6 +117,7 @@ interface EventSeed {
   readonly from: string;
   readonly to?: string;
   readonly store?: string;
+  readonly zone?: string;
   readonly local?: boolean;
 }
 interface RevisionSeed {
@@ -155,11 +158,11 @@ async function publish(r: RevisionSeed, ends: readonly string[] = []): Promise<v
       await c.query(
         `INSERT INTO price_events (id, tenant_id, price_book_id, scope, store_id, product_id, price, currency_code, time_basis, effective_from,
                                    effective_to, effective_from_local, effective_to_local, state, published_in_revision, change_set_id, source,
-                                   created_by_user_id, correlation_id)
+                                   created_by_user_id, correlation_id, price_zone_id)
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, 'EGP', $7, $8, $9, $10, $11, 'active', $12,
-                 (SELECT change_set_id FROM pricing_revisions WHERE tenant_id = $1 AND revision_no = $12), 'change_set', $13, $13)`,
-        [tenant, book, e.store === undefined ? "book" : "store", e.store ?? null, e.product, e.price, e.local ? "store_local" : "absolute",
-          e.local ? null : from, e.local ? null : to, e.local ? from : null, e.local ? to : null, r.no, ACTOR],
+                 (SELECT change_set_id FROM pricing_revisions WHERE tenant_id = $1 AND revision_no = $12), 'change_set', $13, $13, $14)`,
+        [tenant, book, e.zone !== undefined ? "zone" : e.store === undefined ? "book" : "store", e.store ?? null, e.product, e.price, e.local ? "store_local" : "absolute",
+          e.local ? null : from, e.local ? null : to, e.local ? from : null, e.local ? to : null, r.no, ACTOR, e.zone ?? null],
       );
     }
     for (const store of r.stores) {
@@ -227,6 +230,13 @@ beforeAll(async () => {
         `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id)
          VALUES ($1, $2, $3, 'DEFAULT', 'Default', true, $4, $1)`,
         [zone, tenant, book, ACTOR],
+      );
+    }
+    for (const [zone, code] of [[NORTH, "NORTH"], [ELSEWHERE, "ELSEWHERE"]] as const) {
+      await c.query(
+        `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id)
+         VALUES ($1, $2, $3, $4, $4, false, $5, $1)`,
+        [zone, TENANT_A, BOOK, code, ACTOR],
       );
     }
   });
@@ -403,16 +413,53 @@ describe("projection", () => {
     ]);
   });
 
-  when("zone change and publish, in either order, leave the manifest and the snapshot describing the same projection", async () => {
-    const zone = () => admin.query(`UPDATE stores SET timezone = 'Asia/Dubai' WHERE id = $1`, [CAIRO]);
+  when("Zone prices: the default Zone's until the Store joins another, then that one's; a Zone it is never in is not served", async () => {
+    const [Z1, Z2, Z3] = [a("f4"), a("f5"), a("f6")];
+    await publish({
+      no: 4, stores: [CAIRO, NY], at: "2026-07-01T00:00:00Z",
+      events: [
+        { product: Z1, price: "11", zone: ZONE, from: "2026-01-01T00:00:00Z" },
+        { product: Z2, price: "12", zone: NORTH, from: "2026-01-01T00:00:00Z" },
+        { product: Z3, price: "13", zone: ELSEWHERE, from: "2026-01-01T00:00:00Z" },
+        { product: P1, price: "95", zone: ELSEWHERE, from: "2026-01-01T00:00:00Z" },
+      ],
+    });
+    await seed(async (c) => {
+      await c.query(
+        `INSERT INTO price_zone_memberships (id, tenant_id, price_book_id, price_zone_id, store_id, effective_from, published_in_revision, created_by_user_id, correlation_id)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, '2027-01-01T00:00:00Z', 4, $5, $5)`,
+        [TENANT_A, BOOK, NORTH, CAIRO, ACTOR],
+      );
+    });
+    const zoned = (entries: readonly Entry[]) => spans(entries.filter((e) => [P1, Z1, Z2, Z3].includes(e.productId)));
+    expect(zoned((await walk(D.cairo, 4)).entries)).toEqual([
+      [P1, ["2025-12-31T22:00:00.000Z", null, "100.0000", "book"]],
+      [Z1, ["2026-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", "11.0000", "zone"]],
+      [Z2, ["2027-01-01T00:00:00.000Z", null, "12.0000", "zone"]],
+    ]);
+    // New York never joins a Zone: the default one holds for good.
+    expect(zoned((await walk(D.ny, 4)).entries).slice(1)).toEqual([[Z1, ["2026-01-01T00:00:00.000Z", null, "11.0000", "zone"]]]);
+  });
+
+  when("zone change and publish in both orders, and together: the manifest and the snapshot describe the same projection", async () => {
+    const zone = (name: string) => admin.query(`UPDATE stores SET timezone = $2 WHERE id = $1`, [CAIRO, name]);
     const revision = (no: number) => publish({ no, stores: [CAIRO], at: "2026-07-01T00:00:00Z" });
-    const old = await manifest(D.cairo);
-    await Promise.all([zone(), revision(4), manifest(D.cairo), manifest(D.cairo2)]);
-    const after = await manifest(D.cairo);
-    const read = await walk(D.cairo, 4);
-    expect(after.body).toMatchObject({ storeRevision: 4, timeBasisEpoch: 0, contentHash: read.contentHash });
-    expect(after.body.contentHash).not.toBe(old.body.contentHash);
-    expect(read.entries[0]!.segments[0]!.from).toBe("2025-12-31T20:00:00.000Z");
+    const settled = async (no: number, from: string): Promise<void> => {
+      const { body } = await manifest(D.cairo);
+      const read = await walk(D.cairo, no);
+      expect(body).toMatchObject({ storeRevision: no, timeBasisEpoch: 0, contentHash: read.contentHash });
+      expect(read.entries[0]!.segments[0]!.from).toBe(from);
+    };
+    await zone("Asia/Dubai");
+    await revision(4);
+    await settled(4, "2025-12-31T20:00:00.000Z");
+    await revision(5);
+    await zone("America/New_York");
+    await settled(5, "2026-01-01T05:00:00.000Z");
+    // Together: each till in flight gets a complete answer for the pair it names.
+    const [, , ...inFlight] = await Promise.all([zone("Africa/Cairo"), revision(6), manifest(D.cairo), manifest(D.cairo2)]);
+    for (const { body } of inFlight) expect([5, 6]).toContain(body.storeRevision);
+    await settled(6, "2025-12-31T22:00:00.000Z");
   });
 
   when("more cold tills than connections, and a publish during the build: every till gets a true answer", async () => {
@@ -472,6 +519,26 @@ describe("manifest", () => {
       refused(await get("/manifest", D.cairo), 500, "internal_error");
     } finally {
       await admin.query(`INSERT INTO tenant_pricing_authority (tenant_id, authority) VALUES ($1, 'legacy')`, [TENANT_A]);
+    }
+  });
+
+  when("a cutover committing while a manifest is read never pairs `pricing` with a revision from before it", async () => {
+    const cutover = await admin.connect();
+    try {
+      await cutover.query("BEGIN");
+      await cutover.query("LOCK TABLE tenant_pricing_authority IN ACCESS EXCLUSIVE MODE");
+      const reading = manifest(D.cairo);
+      for (let blocked = 0; blocked === 0; ) {
+        const r = await admin.query(`SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'tenant_pricing_authority'::regclass`);
+        blocked = r.rows.length;
+      }
+      await publish({ no: 4, stores: [CAIRO], at: "2026-07-01T00:00:00Z" });
+      await cutover.query(`UPDATE tenant_pricing_authority SET authority = 'pricing' WHERE tenant_id = $1`, [TENANT_A]);
+      await cutover.query("COMMIT");
+      expect((await reading).body).toMatchObject({ authority: "pricing", storeRevision: 4 });
+    } finally {
+      await cutover.query("ROLLBACK");
+      cutover.release();
     }
   });
 

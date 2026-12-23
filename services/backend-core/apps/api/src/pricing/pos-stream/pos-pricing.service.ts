@@ -35,9 +35,9 @@ import {
   type OfflinePolicy,
   type StoreHead,
 } from "./pos-pricing.repository";
-import { keyProjector, TIME_BASIS_EPOCH, type ProjectionEntry } from "./projection";
+import { TIME_BASIS_EPOCH, type ProjectionEntry } from "./projection";
 import { ProjectionSummaries } from "./projection-summaries";
-import { loadProjectionContext, readSlice, type PriceKey, type ProjectionKey } from "./projection.repository";
+import { projectKeys, type PriceKey, type ProjectionKey } from "./projection.repository";
 
 export interface ManifestBody {
   readonly authority: ServedAuthority;
@@ -131,8 +131,10 @@ export class PosPricingService {
   /** `posGetPricingManifest`. `appliedTag` is the strong form of the till's `If-None-Match`. */
   manifest(scope: DeviceScope, appliedTag: string | null): Promise<ManifestAnswer> {
     return this.withSummary(scope, async (client) => {
-      const { timezone, current } = await requireHead(client, scope);
+      // Authority first: a cutover publishes and flips it together, so `pricing` is never paired
+      // with a revision from before that cutover, which a till may still have applied.
       const authority = await servedAuthority(client, scope.tenantId);
+      const { timezone, current } = await requireHead(client, scope);
       const freshness = await offlinePolicy(client, scope);
       const storeRevision = current?.revision ?? null;
       const etag = manifestTag({ storeId: scope.storeId, storeRevision, authority, policyRevisionId: freshness.policyRevisionId });
@@ -235,16 +237,22 @@ export class PosPricingService {
   }
 }
 
+/** One page: at most `limit` keys, fewer entries when some have no segment left. */
 async function readPage(
   client: PoolClient,
   key: ProjectionKey,
   after: PriceKey | null,
   limit: number,
 ): Promise<{ entries: ProjectionEntry[]; next: PriceKey | null }> {
-  const ctx = await loadProjectionContext(client, key);
-  if (ctx === null) return { entries: [], next: null };
-  const slice = await readSlice(client, ctx, keyProjector(ctx), after, limit);
   const entries: ProjectionEntry[] = [];
-  for (const { entry } of slice.keys) if (entry !== null) entries.push(entry);
-  return { entries, next: slice.next };
+  let read = 0;
+  let last: PriceKey | null = null;
+  for await (const { productId, sellUnit, entry } of projectKeys(client, key, after)) {
+    // One key more than the page holds: it exists, so there is a next page.
+    if (read === limit) return { entries, next: last };
+    if (entry !== null) entries.push(entry);
+    read += 1;
+    last = { productId, sellUnit };
+  }
+  return { entries, next: null };
 }

@@ -46,7 +46,8 @@ export interface StoreHead {
 /**
  * The Store's current revision and time zone, or null when the Store is deleted or not the
  * tenant's. The revision is read first: a zone change committed before a publish is then always
- * seen with that publish, so the two always describe a state the Store was really in.
+ * seen with that publish. A publish and then a zone change between the two reads gives the old
+ * revision with the new zone; that pair is already superseded, so its snapshot answers 409.
  */
 export async function storeHead(client: PoolClient, scope: DeviceScope): Promise<StoreHead | null> {
   const r = await client.query<{ revision_no: string; published_at: Date }>(
