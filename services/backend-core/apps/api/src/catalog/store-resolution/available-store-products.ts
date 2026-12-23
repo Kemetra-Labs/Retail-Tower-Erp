@@ -17,10 +17,13 @@ interface AvailableStoreProduct {
   readonly storeId: string;
   readonly productId: string;
   readonly productName: string;
+  /** `none` | `batch` | `serial` (RTV-54: a tracked product cannot be counted yet). */
+  readonly trackingMode: string;
 }
 
 const AVAILABLE_SQL = `
-  SELECT p.store_id::text AS "storeId", p.product_id::text AS "productId", tp.name AS "productName"
+  SELECT p.store_id::text AS "storeId", p.product_id::text AS "productId", tp.name AS "productName",
+         tp.tracking_mode AS "trackingMode"
     FROM unnest($2::uuid[], $3::uuid[]) AS p(store_id, product_id)
     JOIN tenant_products tp
       ON tp.tenant_id = $1::uuid AND tp.id = p.product_id AND tp.retired_at IS NULL AND tp.is_active

@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Console Reorder Suggestions Read API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     Jira RT-1840 (decisions owner-delegated 2026-12-15, recorded on RT-1824
-    c20477 and RT-1840 c20480). One read-only operation for the
+    c20477 and RT-1840 c20480), and RTV-54. Two read-only operations for the
     Admin-Console:
 
       `consoleListReorderSuggestions` — for each (store, product) pair of
@@ -13,6 +13,10 @@ info:
       covers at that pace, and a deterministic reorder quantity that would
       bring it to a chosen number of days of cover.
 
+      `consoleGetReorderExplanation` (RTV-54) — for one product at one
+      store, whether its recorded stock can be trusted and what the records
+      show about why it is running out.
+
     It is a PROPOSAL for a person to review, never an order: nothing is
     written, reserved, ordered or sent to ERPNext, and no model (ML or AI)
     takes part. Every figure is computed by Backend-Core with exact decimal
@@ -20,11 +24,14 @@ info:
     derives a velocity, a cover or a quantity itself (UX-13.5).
 
 
-    **Posture.** `1.0.0-draft`. `[GATED]` contract, decisions selected
+    **Posture.** `1.1.0-draft`. `[GATED]` contract, decisions selected
     under the owner delegation of 2026-12-15 (RT-1840; recommended options;
     the owner may revisit). The runtime serves this path since RT-1840. No
     migration: it reads the sales, returns, voids, lost-demand records,
-    stock ledger and open shipment Transfers that already exist.
+    stock ledger and open shipment Transfers that already exist. 1.1.0
+    (RTV-54, additive, no migration) adds `consoleGetReorderExplanation`;
+    the list is unchanged. In particular the list still gives a cover for a
+    pair whose recorded stock the explanation does not trust.
 
 
     **Window.** Per store, the 28 complete store-local calendar days ending
@@ -116,6 +123,50 @@ info:
     change between two pages moves to its new place.
 
 
+    **Stock trust** (`consoleGetReorderExplanation`). `stock.trust` is
+    `trusted` only when the product was counted and everything the server
+    received since that count is in the recorded figure exactly once. It
+    compares the record with the shelf, says nothing about ERPNext, and is no
+    claim about theft, damage or a sale still queued on a terminal. The count
+    is the one recorded last: an immediate count, or an approved Count
+    Session line that was not refused and has an observation in force
+    (counted equal included). Otherwise `not_trusted`, with the first
+    `reason` that applies: `no_stock_record` (no movement); `negative_stock`;
+    `cannot_be_counted_yet` (tracked by batch or serial number, which both
+    count paths refuse); `never_counted`; `refused_sale_waiting` (an open
+    sale quarantine item of the store names the product, or its body is
+    gone); `moved_while_counting` (a movement, sale, void or return between
+    the start and the end of the count; for a session, from the earlier of
+    the Count Cut and the first observation to the later of the cut and the
+    last one); `sales_not_lowering_stock` (sale inventory effects are off for
+    the tenant and the product was sold, returned or voided since the count);
+    `sold_before_sales_lowered_stock` (the same, before the effects were
+    activated); `recorded_after_the_count` (a movement that happened by the
+    end of the count, or a goods receipt or supplier return dated on or
+    before that day, reached the server after the count read the on-hand, or
+    another count was recorded in between);
+    `sales_missing_from_stock` (a sale, void or return line since the count
+    has no stock movement, for example one in another unit). A cover is given
+    only for a trusted figure; otherwise `cover.state` is `not_judged`.
+
+
+    **Causes** (`consoleGetReorderExplanation`). `causes` are facts of the
+    records that may explain a shortage, never a proven cause. The pace is
+    this file's `velocityPerDay`; `pace.recent` is the last 7 days of the
+    window and `pace.earlier` the 21 before them, both null while the store
+    has fewer than 28 covered days. `selling_faster`: the recent daily pace is
+    at least 1.5 times the earlier one, with at least 5 sale lines on each
+    side, and no lost-demand record in the earlier days (an empty shelf then
+    would make normal sales look fast). `left_without_a_sale`: transfers out,
+    supplier returns and removals by hand are at least a fifth of all that
+    went out; only when sale inventory effects were on for the whole window.
+    `no_recent_delivery`: something sold in the window, nothing was received
+    (`supplier_receipt`, `transfer_in`, `added_by_hand` or a positive
+    `erpnext_change`) and nothing is in transit. `movements` lists the
+    `sellable` movements since the first day of the 28-day window, by kind;
+    sales, voids and returns are left out of it.
+
+
     **Scope.** Auth is the `cookieAuth` session only,
     `SessionOnlyAdminGuard` → `TenantContextGuard` → `RolesGuard`, roles
     `owner`, `tenant_admin`, `store_manager`, with the operator-surface store
@@ -125,7 +176,9 @@ info:
     the read covers every store of that scope; with `store_id`, that one
     store. A role outside the list, and a `store_id` outside the scope,
     soft-deleted or of another tenant, are the same non-disclosing 404;
-    there is no 403.
+    there is no 403. `consoleGetReorderExplanation` takes one store and one
+    product, both required; a product that is retired, inactive, not
+    available at the store, unknown or of another tenant is the same 404.
 
 
     **Completeness.** Every figure covers what the server had received by
@@ -195,6 +248,40 @@ paths:
         "500":
           $ref: "#/components/responses/SystemFailure"
 
+  /api/v1/inventory/reorder-suggestions/explanation:
+    get:
+      summary: Why one product is running out at one store, and whether its recorded stock can be trusted.
+      operationId: consoleGetReorderExplanation
+      tags: [console-inventory]
+      description: >
+        RTV-54. The recorded stock of the product at the store and whether it
+        can be trusted, its cover when it can, its selling pace, what moved
+        besides sales, and the facts that may explain a shortage (see "Stock
+        trust" and "Causes" in the API description). Read only.
+      parameters:
+        - $ref: "#/components/parameters/RequiredStoreIdQuery"
+        - $ref: "#/components/parameters/RequiredProductIdQuery"
+      responses:
+        "200":
+          description: The explanation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsoleReorderExplanation"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
 components:
   securitySchemes:
     cookieAuth:
@@ -243,6 +330,22 @@ components:
         Limits the read to this store. Validated against the caller's store
         scope: a store outside it, soft-deleted, or of another tenant, is the
         non-disclosing 404. Absent: every store of the scope.
+    RequiredStoreIdQuery:
+      name: store_id
+      in: query
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The store. Outside the caller's scope, soft-deleted or of another tenant it is the non-disclosing 404.
+    RequiredProductIdQuery:
+      name: product_id
+      in: query
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The Tenant Catalog product. One the store does not carry is the same 404.
     TargetCoverDays:
       name: target_cover_days
       in: query
@@ -480,6 +583,218 @@ components:
             type: string
             enum: [terminals_may_hold_unsent_sales]
 
+    MovementKind:
+      type: string
+      enum:
+        - supplier_receipt
+        - supplier_return
+        - transfer_in
+        - transfer_out
+        - added_by_hand
+        - removed_by_hand
+        - count_correction
+        - erpnext_change
+    PacePart:
+      type: object
+      additionalProperties: false
+      required: [from, to, days, unitsSold, perDay]
+      properties:
+        from:
+          $ref: "#/components/schemas/IsoDate"
+        to:
+          $ref: "#/components/schemas/IsoDate"
+        days:
+          type: integer
+          minimum: 1
+        unitsSold:
+          $ref: "#/components/schemas/SignedQuantity"
+        perDay:
+          $ref: "#/components/schemas/SignedQuantity"
+
+    ConsoleReorderExplanation:
+      type: object
+      additionalProperties: false
+      required:
+        - storeId
+        - storeName
+        - productId
+        - productName
+        - stockingUnit
+        - stock
+        - cover
+        - pace
+        - movements
+        - askedButUnavailable
+        - causes
+        - asOf
+        - completeness
+        - gaps
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        storeName:
+          type: string
+          minLength: 1
+        productId:
+          type: string
+          format: uuid
+        productName:
+          type: string
+          minLength: 1
+          maxLength: 500
+        stockingUnit:
+          type: [string, "null"]
+          description: The unit of every quantity here; null when the product has no movement at the store.
+        stock:
+          type: object
+          additionalProperties: false
+          required: [sellableOnHand, inboundInTransit, trust, reason, lastCountedAt, salesLowerStock]
+          properties:
+            sellableOnHand:
+              anyOf:
+                - $ref: "#/components/schemas/SignedQuantity"
+                - type: "null"
+              description: The recorded figure, as in the list; given whether or not it can be trusted.
+            inboundInTransit:
+              $ref: "#/components/schemas/Quantity"
+            trust:
+              type: string
+              enum: [trusted, not_trusted]
+            reason:
+              description: Null exactly when `trust` is `trusted`. The first reason that applies.
+              anyOf:
+                - type: string
+                  enum:
+                    - no_stock_record
+                    - negative_stock
+                    - cannot_be_counted_yet
+                    - never_counted
+                    - refused_sale_waiting
+                    - moved_while_counting
+                    - sales_not_lowering_stock
+                    - sold_before_sales_lowered_stock
+                    - recorded_after_the_count
+                    - sales_missing_from_stock
+                - type: "null"
+            lastCountedAt:
+              type: [string, "null"]
+              format: date-time
+              description: When the count that set the figure was made (its last observation, for a session); null when never counted.
+            salesLowerStock:
+              type: boolean
+              description: Whether sale inventory effects are active for the tenant. False = a sale leaves the recorded stock unchanged.
+        cover:
+          type: object
+          additionalProperties: false
+          required: [state, daysOfCover]
+          properties:
+            state:
+              type: string
+              enum: [ok, no_recent_sales, not_judged]
+              description: '`not_judged` whenever the stock is `not_trusted`.'
+            daysOfCover:
+              type: [string, "null"]
+              pattern: '^[0-9]{1,30}\.[0-9]$'
+              description: The list's `daysOfCover`; null unless `state` is `ok`.
+        pace:
+          type: object
+          additionalProperties: false
+          required: [window, coveredDays, unitsSold, velocityPerDay, unitMismatchLines, recent, earlier]
+          properties:
+            window:
+              $ref: "#/components/schemas/DateWindow"
+            coveredDays:
+              type: integer
+              minimum: 0
+              maximum: 28
+            unitsSold:
+              $ref: "#/components/schemas/SignedQuantity"
+            velocityPerDay:
+              $ref: "#/components/schemas/SignedQuantity"
+            unitMismatchLines:
+              type: integer
+              minimum: 0
+            recent:
+              anyOf:
+                - $ref: "#/components/schemas/PacePart"
+                - type: "null"
+              description: The window's last 7 days; null below 28 covered days.
+            earlier:
+              anyOf:
+                - $ref: "#/components/schemas/PacePart"
+                - type: "null"
+              description: The 21 days before `recent`; null below 28 covered days.
+        movements:
+          type: object
+          additionalProperties: false
+          required: [since, kinds, lastReceived]
+          properties:
+            since:
+              $ref: "#/components/schemas/IsoDate"
+            kinds:
+              type: array
+              maxItems: 8
+              description: Net quantity and number of movements per kind, only the kinds that occurred.
+              items:
+                type: object
+                additionalProperties: false
+                required: [kind, quantity, count]
+                properties:
+                  kind:
+                    $ref: "#/components/schemas/MovementKind"
+                  quantity:
+                    $ref: "#/components/schemas/SignedQuantity"
+                  count:
+                    type: integer
+                    minimum: 1
+            lastReceived:
+              description: The latest receipt at any time, not only in the window; null when there is none.
+              anyOf:
+                - type: object
+                  additionalProperties: false
+                  required: [at, kind, quantity]
+                  properties:
+                    at:
+                      type: string
+                      format: date-time
+                    kind:
+                      $ref: "#/components/schemas/MovementKind"
+                    quantity:
+                      $ref: "#/components/schemas/Quantity"
+                - type: "null"
+        askedButUnavailable:
+          type: object
+          additionalProperties: false
+          required: [events, quantityRequested]
+          description: As in the list.
+          properties:
+            events:
+              type: integer
+              minimum: 0
+            quantityRequested:
+              type: integer
+              minimum: 0
+        causes:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [selling_faster, left_without_a_sale, no_recent_delivery]
+        asOf:
+          type: string
+          format: date-time
+          description: Server time after every figure was read.
+        completeness:
+          type: string
+          const: received_only
+        gaps:
+          type: array
+          items:
+            type: string
+            enum: [terminals_may_hold_unsent_sales]
+
     Error:
       type: object
       required: [error]
@@ -506,8 +821,8 @@ components:
     ValidationFailure:
       description: >
         validation_error (400): a malformed query value, an unknown query
-        key, a query key given more than once, a `store_id` that is not a
-        UUID, a `target_cover_days` outside 1..90, a `limit` outside 1..100,
+        key, a query key given more than once, a `store_id` or `product_id`
+        that is missing where required or is not a UUID, a `target_cover_days` outside 1..90, a `limit` outside 1..100,
         or a `cursor` this query did not issue. Checked after the guards and
         before any figure is read.
       content:
@@ -526,8 +841,9 @@ components:
     NotFound:
       description: >
         not_found (404), non-disclosing: a role outside `owner` /
-        `tenant_admin` / `store_manager`, or a `store_id` outside the
-        caller's store scope, soft-deleted or of another tenant.
+        `tenant_admin` / `store_manager`, a `store_id` outside the caller's
+        store scope, soft-deleted or of another tenant, or a `product_id` the
+        store does not carry.
       content:
         application/json:
           schema:

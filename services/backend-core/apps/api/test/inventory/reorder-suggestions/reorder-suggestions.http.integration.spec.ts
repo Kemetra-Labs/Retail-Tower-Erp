@@ -38,6 +38,7 @@ import addFormats from "ajv-formats";
 import request from "supertest";
 
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
+import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
 import { allContracts, contractDocument } from "../../_helpers/openapi-contract";
@@ -358,7 +359,7 @@ async function seedReorder(): Promise<void> {
   expect(live.rows.map((r) => r.id)).toEqual([STORE_A_X, STORE_A_Y, S_NEW]);
 }
 
-@Module({ imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule] })
+@Module({ imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule, InventoryPurchaseDatesModule] })
 class ReorderHttpHarness {}
 
 beforeAll(async () => {

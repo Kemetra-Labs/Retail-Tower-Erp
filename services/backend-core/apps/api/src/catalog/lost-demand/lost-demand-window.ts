@@ -26,18 +26,19 @@ const LOST_DEMAND_SQL = `
     JOIN lost_demand_events e
       ON e.tenant_id = $1::uuid AND e.store_id = w."storeId"
      AND e.business_day BETWEEN w."from" AND w."to"
-   WHERE e.item_kind = 'product'
+   WHERE e.item_kind = 'product' AND ($3::uuid IS NULL OR e.product_id = $3::uuid)
    GROUP BY e.store_id, e.product_id
    ORDER BY 1, 2`;
 
-/** The product lost demand of every store in `windows` (`from`..`to` business days, both included). */
+/** The product lost demand of every store in `windows` (`from`..`to` business days, both included), or of `productId` alone. */
 export async function lostProductDemandInWindows(
   client: PoolClient,
   tenantId: string,
   windows: readonly { readonly storeId: string; readonly from: string; readonly to: string }[],
+  productId?: string,
 ): Promise<WindowLostDemand[]> {
   if (windows.length === 0) return [];
   await client.query("SELECT set_config('app.current_store', '*', true)");
-  const r = await client.query<WindowLostDemand>(LOST_DEMAND_SQL, [tenantId, JSON.stringify(windows)]);
+  const r = await client.query<WindowLostDemand>(LOST_DEMAND_SQL, [tenantId, JSON.stringify(windows), productId ?? null]);
   return r.rows;
 }

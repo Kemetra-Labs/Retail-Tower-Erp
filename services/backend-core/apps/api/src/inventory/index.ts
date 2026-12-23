@@ -80,6 +80,8 @@ export { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "./inven
 export {
   INVENTORY_SALES_HISTORY,
   type InventorySalesHistory,
+  type ProductStockEvent,
+  type ProductStockEventQuery,
   type StoreDateWindow,
   type WindowUnitsSoldRow,
 } from "./inventory-sales-history.port";
@@ -88,6 +90,11 @@ export {
  * inventory). Sales provides `INVENTORY_OPEN_QUARANTINE` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "./count-open-quarantine.port";
+/**
+ * RTV-54: the business dates of purchase documents, as an inverted port (purchasing imports inventory). Purchasing
+ * provides `INVENTORY_PURCHASE_DATES` from a `@Global()` module that only `app.module.ts` imports.
+ */
+export { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from "./inventory-purchase-dates.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the

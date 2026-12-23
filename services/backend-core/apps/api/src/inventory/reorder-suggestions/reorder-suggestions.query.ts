@@ -22,13 +22,15 @@ const boundedInteger = (name: string, max: number) =>
     .transform(Number)
     .pipe(z.number().int().min(1).max(max));
 
+const uuid = (name: string) =>
+  z
+    .string()
+    .uuid(`${name} must be a valid UUID`)
+    .transform((id) => id.toLowerCase());
+
 export const ConsoleReorderSuggestionsQuerySchema = z
   .object({
-    store_id: z
-      .string()
-      .uuid("store_id must be a valid UUID")
-      .transform((id) => id.toLowerCase())
-      .optional(),
+    store_id: uuid("store_id").optional(),
     target_cover_days: boundedInteger("target_cover_days", REORDER_TARGET_MAX).optional(),
     limit: boundedInteger("limit", REORDER_LIMIT_MAX).optional(),
     cursor: z
@@ -41,3 +43,10 @@ export const ConsoleReorderSuggestionsQuerySchema = z
   .strict();
 
 export type ConsoleReorderSuggestionsQuery = z.infer<typeof ConsoleReorderSuggestionsQuerySchema>;
+
+/** `consoleGetReorderExplanation` (RTV-54): one store and one product, both required, nothing else. */
+export const ConsoleReorderExplanationQuerySchema = z
+  .object({ store_id: uuid("store_id"), product_id: uuid("product_id") })
+  .strict();
+
+export type ConsoleReorderExplanationQuery = z.infer<typeof ConsoleReorderExplanationQuerySchema>;

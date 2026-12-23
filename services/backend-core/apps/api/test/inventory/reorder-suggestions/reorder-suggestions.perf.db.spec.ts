@@ -6,6 +6,9 @@
  * markers. No index was added for this read (no migration in RT-1840); the hard assertion is a generous bound, so a
  * loaded shared runner does not fail the lane while a plan regression (a scan per pair) still does.
  *
+ * RTV-54: the explanation of the worst product, sold in every one of the 25,000 sales of a store since a count 60 days ago,
+ * each with its stock movement, so every sale is checked.
+ *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
 import "reflect-metadata";
@@ -16,6 +19,7 @@ import { Module, type INestApplication } from "@nestjs/common";
 import request from "supertest";
 
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
+import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../_helpers/postgres-container";
@@ -27,6 +31,8 @@ const SALES = 50_000;
 const PRODUCTS = 1_000;
 /** A whole walk (every page) of the scope must stay under this, cold or warm. */
 const WALK_BOUND_MS = 20_000;
+/** One explanation must stay under this. */
+const EXPLANATION_BOUND_MS = 5_000;
 const ACTOR = "0a000000-0000-7000-8000-000001840e02";
 const DEVICE = "0a000000-0000-7000-8000-000001840de2";
 
@@ -34,7 +40,7 @@ let env: PgTestEnv | null = null;
 let app: INestApplication | null = null;
 let dockerSkipped = false;
 
-@Module({ imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule] })
+@Module({ imports: [ConsoleReorderSuggestionsModule, InventoryStoreDirectoryModule, InventorySalesHistoryModule, InventoryPurchaseDatesModule] })
 class ReorderPerfHarness {}
 
 /** Product n (1-based) of the synthetic catalogue, as SQL over an integer expression. */
@@ -166,5 +172,64 @@ describe("RT-1840 consoleListReorderSuggestions at scale (50,000 sales)", () => 
     console.log(`RT-1840 PERF EVIDENCE BEGIN\nsales=${SALES} products=${PRODUCTS} stores=2\n${lines.join("\n")}\nRT-1840 PERF EVIDENCE END`);
     expect(rowCount).toBeGreaterThanOrEqual(2 * PRODUCTS);
     for (const ms of walks) expect(ms).toBeLessThan(WALK_BOUND_MS);
+  }, 300_000);
+
+  it("explains the busiest product within the bound (RTV-54)", async () => {
+    if (dockerSkipped) return;
+    const admin = env!.admin;
+    const busy = "0a000000-0000-7000-8000-00000000b054";
+    await admin.query(
+      `INSERT INTO tenant_products (id, tenant_id, name, tax_category, is_active, created_by, updated_by)
+       VALUES ($1, $2, 'RTV-54 busy', 'standard', true, $3, $3)`,
+      [busy, TENANT_A, ACTOR],
+    );
+    await admin.query(
+      `INSERT INTO tenant_inventory_settings (tenant_id, updated_by, sale_effects_activated_at, sale_effects_activated_by)
+       VALUES ($1, $2, now() - interval '90 days', $2)
+       ON CONFLICT (tenant_id) DO UPDATE SET sale_effects_activated_at = EXCLUDED.sale_effects_activated_at,
+                                            sale_effects_activated_by = EXCLUDED.sale_effects_activated_by`,
+      [TENANT_A, ACTOR],
+    );
+    await admin.query(
+      `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, reason,
+                                    occurred_at, received_at, created_by, inventory_status, stock_location_id)
+       VALUES (gen_random_uuid(), $1, $2, 'inbound', 100000, 'ea', $3, 'rtv54', now() - interval '70 days', now() - interval '70 days', $4, 'sellable',
+               (SELECT id FROM stock_locations WHERE store_id = $2::uuid AND kind = 'primary'))`,
+      [TENANT_A, STORE_A_X, busy, ACTOR],
+    );
+    await admin.query(
+      `INSERT INTO stock_counts (tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
+                                 counted_at, created_by, created_at)
+       VALUES ($1, $2, $3, 100000, 100000, 'ea', now() - interval '60 days', $4, now() - interval '60 days')`,
+      [TENANT_A, STORE_A_X, busy, ACTOR],
+    );
+    await admin.query(
+      `WITH l AS (
+         INSERT INTO sale_lines (id, sale_id, tenant_id, store_id, line_name, unit_price, currency_code, quantity, line_amount,
+                                 tax_amount, unit, tenant_product_ref)
+         SELECT gen_random_uuid(), s.id, s.tenant_id, s.store_id, 'l', 1, 'USD', 1, 1, 0, 'ea', $3
+           FROM sales s WHERE s.tenant_id = $1 AND s.store_id = $2 AND s.source_system = 'rt1840-perf'
+         RETURNING id, sale_id)
+       INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, reason,
+                                    occurred_at, created_by, inventory_status, stock_location_id, event_type, event_ref_id, sale_line_id)
+       SELECT gen_random_uuid(), $1, $2, 'outbound', -1, 'ea', $3, 'rtv54', now(), $4, 'sellable',
+              (SELECT id FROM stock_locations WHERE store_id = $2::uuid AND kind = 'primary'), 'sale', l.sale_id, l.id FROM l`,
+      [TENANT_A, STORE_A_X, busy, ACTOR],
+    );
+    await admin.query("ANALYZE");
+    const times: number[] = [];
+    for (let pass = 1; pass <= 3; pass += 1) {
+      const t0 = performance.now();
+      const res = await request(app!.getHttpServer())
+        .get(`/api/v1/inventory/reorder-suggestions/explanation?store_id=${STORE_A_X}&product_id=${busy}`)
+        .set("x-test-session", SES_OWNER_ALL);
+      times.push(performance.now() - t0);
+      expect(res.status).toBe(200);
+      // Only the few voided sales of the seed lack their movement.
+      expect((res.body as { stock: { reason: string } }).stock.reason).toBe("sales_missing_from_stock");
+    }
+    // eslint-disable-next-line no-console
+    console.log(`RTV-54 PERF EVIDENCE sales_of_product=${SALES / 2} ms=${times.map((t) => t.toFixed(0)).join(",")}`);
+    for (const ms of times) expect(ms).toBeLessThan(EXPLANATION_BOUND_MS);
   }, 300_000);
 });

@@ -37,6 +37,22 @@ export interface WindowUnitsSoldRow {
   readonly returnedLines: number;
 }
 
+/** One product at one store, in the instants `(after, until]` (timestamps as text, exact to the microsecond). */
+export interface ProductStockEventQuery {
+  readonly storeId: string;
+  readonly productId: string;
+  readonly after: string;
+  readonly until: string | null;
+}
+
+/** One line of a sale, void or return that should have moved stock, keyed as its stock movement is. */
+export interface ProductStockEvent {
+  readonly eventType: 'sale' | 'sale_void' | 'sale_return';
+  /** The sale, void or return (`stock_movements.event_ref_id`). */
+  readonly eventRefId: string;
+  readonly saleLineId: string;
+}
+
 export interface InventorySalesHistory {
   /**
    * Every store × product × unit with at least one sale line or return line in its store's window (ad-hoc lines, with no
@@ -46,7 +62,22 @@ export interface InventorySalesHistory {
     client: PoolClient,
     tenantId: string,
     windows: readonly StoreDateWindow[],
+    /** This product alone (RTV-54). Absent: every product. */
+    productId?: string,
   ): Promise<readonly WindowUnitsSoldRow[]>;
+
+  /**
+   * RTV-54: whether anything of the product was sold, voided or returned at the store after `after` and, when `until` is
+   * given, not later than it. A voided sale counts, as a sale and as a void. Instants, not business dates: a sale's own
+   * time is the till's `occurred_at`; a void and a return carry the time the server recorded them.
+   */
+  hasStockEvents(client: PoolClient, tenantId: string, query: ProductStockEventQuery): Promise<boolean>;
+
+  /** RTV-54: the same events, one entry per line. */
+  stockEvents(client: PoolClient, tenantId: string, query: ProductStockEventQuery): Promise<readonly ProductStockEvent[]>;
+
+  /** RTV-54: whether a refused or held sale of the store that names the product still waits in the sale quarantine. */
+  hasOpenRefusedSale(client: PoolClient, tenantId: string, storeId: string, productId: string): Promise<boolean>;
 }
 
 export const INVENTORY_SALES_HISTORY = Symbol('INVENTORY_SALES_HISTORY');
