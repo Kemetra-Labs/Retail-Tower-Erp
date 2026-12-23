@@ -10,6 +10,9 @@ consoleListSupplierInvoices: cheapRead
 consoleGetSupplierInvoice: cheapRead
 consoleListSupplierPayments: cheapRead
 consoleListSupplierReturns: cheapRead
+# RTV-42 (contract-only until served): the kept reading, never a call to ERPNext.
+consoleGetSupplierBalance: cheapRead
+consoleGetSupplierBalanceReading: cheapRead
 # Each write records a document, its stock movements and a posting intent.
 consoleCreateSupplier: write
 consoleUpdateSupplier: write
@@ -17,3 +20,5 @@ consoleCreateGoodsReceipt: write
 consoleCreateSupplierInvoice: write
 consoleCreateSupplierPayment: write
 consoleCreateSupplierReturn: write
+# RTV-42 (contract-only until served): at most one open request per tenant.
+consoleRequestSupplierBalanceReading: write

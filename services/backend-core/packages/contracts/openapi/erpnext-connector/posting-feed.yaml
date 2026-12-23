@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.21.0-draft"
+  version: "1.22.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -727,6 +727,31 @@ info:
     `#payable:<rowRef>` or `#journal`, so a re-run creates only what is
     missing; the ack's `documentRef` is the Journal Entry, else the last
     opening invoice, else the first stock part.
+
+    RTV-42 (1.22.0-draft; [GATED: OpenAPI], design version 3 approved
+    2026-12-23), one optional field: `SupplierPaymentPosting` gains
+    `credits`, the supplier credit a payment uses. Each entry names an
+    earlier `purchase_return` by its `externalId`, whose debit note has
+    unused credit in ERPNext, and the amount taken from it. THE SUM RULE
+    CHANGES for a payment with credits: allocations minus credits equals
+    `amount`, the money paid, which stays above zero. `credits` is LEFT OUT
+    when there are none, never null and never an empty list, so a payment
+    without credits has the same body and the same `payloadHash` as before.
+    WHAT THE CONNECTOR POSTS: the same one Payment Entry, with one row for
+    each invoice and one NEGATIVE row for each debit note. ERPNext accepts a
+    Payment Entry whose rows do not add up, so the Connector checks the sum
+    itself, and that each debit note is submitted, is the supplier's and has
+    enough unused credit; otherwise `permanently_rejected` / `validation`
+    with `credit_not_available: <text>` in `reason.message`. A return that is
+    not posted yet is `failed_transient` (retried), never a guess.
+    ALSO (no wire change): a `purchase_return` debit note now lowers the
+    invoice it goes against, as far as the invoice still owes the whole
+    return; otherwise ERPNext keeps the whole return as supplier credit.
+    ROLLOUT ORDER (Connector first): the Connector release that accepts
+    `credits` is the one that reports `supplier-balance-feed.yaml` readings.
+    Backend-Core MUST NOT emit `credits` for a tenant without a recent
+    completed reading, which proves that release is running. Purchase posting
+    stays off for every tenant.
 
 servers:
   - url: https://api.example.com
@@ -3035,7 +3060,8 @@ components:
         `method: cash` pays from the store's cash account (`storeId` required,
         the Mode of Payment `Cash` account of the Company); `bank_transfer`
         pays from the Company's default bank account (no `storeId`). The
-        allocations sum exactly to `amount`; the Connector refuses otherwise.
+        allocations, less the `credits` when there are any (RTV-42), sum
+        exactly to `amount`; the Connector refuses otherwise.
       properties:
         paymentRef:
           type: string
@@ -3065,6 +3091,28 @@ components:
           maxItems: 50
           items:
             $ref: "#/components/schemas/SupplierPaymentAllocation"
+        credits:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >
+            RTV-42. The supplier credit this payment uses, each return at most
+            once. Left out when there is none.
+          items:
+            $ref: "#/components/schemas/SupplierPaymentCredit"
+    SupplierPaymentCredit:
+      type: object
+      additionalProperties: false
+      required: [returnExternalId, amount]
+      properties:
+        returnExternalId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The `externalId` of the `purchase_return` whose debit note holds the credit.
+        amount:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+          description: The part of the credit used; the Connector posts it negative.
     SupplierPaymentAllocation:
       type: object
       additionalProperties: false

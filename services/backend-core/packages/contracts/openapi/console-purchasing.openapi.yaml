@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Purchasing API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     Jira RT-1690 (W10 I-10a, Epic RT-1653, `[GATED: OpenAPI]`), contract-first.
     The cost side of the tenant books, as decided by the owner on RT-1686
@@ -180,6 +180,54 @@ info:
         line raises the receipt line's `returnedQuantity`. While purchase
         posting is on, the return's posting intent carries the receipt's
         frozen warehouse and items.
+
+
+    **Version 1.1 (RTV-42, `[GATED: OpenAPI]`, design version 3 approved
+    2026-12-23): balances from ERPNext, and supplier credit.** Additive.
+    Every field and code named here is CONTRACT ONLY until the Backend-Core
+    part of RTV-42 serves it: until then `balance` is absent, `credits` is
+    refused as an unknown key (400), and the rules above hold unchanged.
+
+
+      * **Where the debt comes from.** For an invoice sent to ERPNext, what is
+        owed is ERPNext's figure in the latest reading
+        (`erpnext-connector/supplier-balance-feed.yaml`), which includes
+        returns. Backend-Core no longer computes it. For an invoice recorded
+        while purchase posting was off, which ERPNext never saw, it is the
+        total less its payments and returns, and `balance.state` says so
+        (`before_books_start`).
+      * **Reading.** `consoleGetSupplierBalanceReading` says how old the
+        reading is and what is wrong when there is none;
+        `consoleRequestSupplierBalanceReading` asks for a new one. The
+        invoices and payments screens ask when the last is older than one
+        minute.
+      * **Paying.** An invoice in ERPNext is paid only against a reading at
+        most 15 minutes old, else 422 `balance_unavailable`. What can be paid
+        is `balance.availableAmount`: ERPNext's figure less every payment
+        ERPNext had not settled when the reading was requested. Above it is
+        422 `over_allocated`. While an invoice is being updated, or has a
+        return ERPNext has not confirmed, it is 422 `invoice_updating` or
+        `invoice_blocked_by_return`. An invoice ERPNext refused or cancelled,
+        or that owes nothing, is 422 `invoice_not_payable`. The Connector
+        still makes the last check.
+      * **A refused payment records nothing**, but the request for a new
+        reading that comes with `balance_unavailable` is kept.
+        `error.details` says why, when the last reading was and that a new
+        one was asked for, so the person can wait and press Pay again. A
+        client never repeats a payment by itself.
+      * **Supplier credit.** A payment may use `credits`, each a return with
+        unused credit. Allocations less credits equal `amount`, the money
+        paid, which stays above zero. A credit that is not there is 422
+        `credit_not_available`. When a supplier has unused credit that a
+        payment does not use, the client asks the person to confirm; the
+        server does not refuse. Credits are for documents in ERPNext only.
+      * **Posting switched off.** A payment of, or a return against, a
+        document that is already in ERPNext is 422 `posting_off`, because
+        ERPNext would never hear of it.
+      * **Amounts kept for older clients.** `paidAmount` counts the recorded
+        payments, without those ERPNext refused. `outstandingAmount` equals
+        `balance.availableAmount`, and is `0` when that is null. `payment` is
+        `paid` only when nothing is owed, and never for a cancelled invoice.
 
 servers:
   - url: https://api.example.com
@@ -707,8 +755,8 @@ paths:
         - cookieAuth: []
       description: >
         Owner or `tenant_admin`. Validates the allocations (same supplier,
-        posted invoices, no over-allocation, sum equal to `amount`) and the
-        method, then writes the payment and its `supplier_payment` posting
+        posted invoices, no over-allocation, allocations less credits equal to
+        `amount`) and the method, then writes the payment and its `supplier_payment` posting
         intent in one transaction. Nothing is written for a 4xx.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -752,6 +800,128 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/suppliers/{supplierId}/balance:
+    get:
+      summary: Read what is owed to one supplier, and its unused credit.
+      operationId: consoleGetSupplierBalance
+      x-runtime-status: contract-only
+      x-runtime-note: Served by the Backend-Core part of RTV-42.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner or `tenant_admin`. The supplier's figures from the latest
+        reading, whatever its age (`reading` says how old it is), and
+        separately what was recorded before the books started.
+      parameters:
+        - $ref: "#/components/parameters/SupplierId"
+      responses:
+        "200":
+          description: The supplier's balance.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierBalance"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/supplier-balance-reading:
+    get:
+      summary: Read how old the latest supplier balance reading is.
+      operationId: consoleGetSupplierBalanceReading
+      x-runtime-status: contract-only
+      x-runtime-note: Served by the Backend-Core part of RTV-42.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: Owner or `tenant_admin`. Poll it while a new reading is awaited.
+      responses:
+        "200":
+          description: The state of the reading.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BalanceReading"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Ask ERPNext for a new supplier balance reading.
+      operationId: consoleRequestSupplierBalanceReading
+      x-runtime-status: contract-only
+      x-runtime-note: Served by the Backend-Core part of RTV-42.
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner or `tenant_admin`. No body. Opens a request unless one is
+        already open, in which case that one is returned: asking twice asks
+        ERPNext once. Not audited: it changes no business record and the
+        screens send it on opening. The answer comes from the Connector,
+        normally within a minute or two; read it with
+        `consoleGetSupplierBalanceReading`. An idempotent replay returns the
+        first answer, so use a new key for each new wish.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: >-
+            Idempotent replay (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BalanceReading"
+        "202":
+          description: A request is open.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BalanceReading"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "425":
           $ref: "#/components/responses/IdempotencyInProgress"
         "429":
@@ -1452,6 +1622,9 @@ components:
           $ref: "#/components/schemas/NonNegativeAmount"
         payment:
           $ref: "#/components/schemas/InvoicePaymentState"
+        balance:
+          $ref: "#/components/schemas/InvoiceBalance"
+          description: RTV-42, contract only until served. What is owed, and from where.
         note:
           type: [string, "null"]
         posting:
@@ -1468,6 +1641,154 @@ components:
         nextPageToken:
           type: string
 
+    # --- balances from ERPNext (RTV-42) -------------------------------------
+    BalanceUnavailableReason:
+      type: string
+      enum: [never_read, too_old, reading_in_progress, connector_offline, result_too_large, read_failed]
+      description: >
+        Why there is no reading to pay against. `never_read`: ERPNext was
+        never asked. `too_old`: the last reading is over 15 minutes old and
+        no request was open. `reading_in_progress`: a request is open and in
+        time. `connector_offline`: the last request ended with no answer.
+        `result_too_large`: ERPNext holds more open documents than one
+        reading may carry; support has to act. `read_failed`: ERPNext could
+        not be read.
+    BalanceReading:
+      type: object
+      additionalProperties: false
+      required: [usable, readingAt, problem, requestedAt]
+      properties:
+        usable:
+          type: boolean
+          description: Whether the latest reading is recent enough to pay against.
+        readingAt:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            When the latest reading was requested; the figures are at least as
+            recent as this. Null when there has never been one.
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/BalanceUnavailableReason"
+            - type: "null"
+          description: >
+            Null when `usable`. A failed newer request does not make a usable
+            reading unusable.
+        requestedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the reading now awaited was requested; null when none is.
+    InvoiceBalanceState:
+      type: string
+      enum: [before_books_start, owed, nothing_owed, updating, not_read, refused, cancelled]
+      description: >
+        `before_books_start`: recorded while purchase posting was off, so
+        never sent to ERPNext. `owed`: ERPNext's figure. `nothing_owed`:
+        posted, and not in the reading's open documents. `updating`: waiting
+        to be posted, or posted after the latest reading was requested.
+        `not_read`: posted, but there has never been a reading. `refused`:
+        ERPNext refused the invoice, or it needs attention. `cancelled`:
+        cancelled in ERPNext.
+    InvoiceBalance:
+      type: object
+      additionalProperties: false
+      required: [state, owedAmount, availableAmount, creditAmount, blockingReturnIds]
+      properties:
+        state:
+          $ref: "#/components/schemas/InvoiceBalanceState"
+        owedAmount:
+          oneOf:
+            - $ref: "#/components/schemas/NonNegativeAmount"
+            - type: "null"
+          description: >
+            What is owed. Null when it is not known (`updating`, `not_read`,
+            `refused`, `cancelled`, or a `before_books_start` invoice with
+            VAT, which Backend-Core does not calculate).
+        availableAmount:
+          oneOf:
+            - $ref: "#/components/schemas/NonNegativeAmount"
+            - type: "null"
+          description: >
+            The most a payment may allocate now: `owedAmount` less the
+            payments ERPNext had not settled at the reading. `0` while a
+            return blocks the invoice. Null when `owedAmount` is.
+        creditAmount:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: >
+            What was paid or returned beyond the invoice; separate because
+            `owedAmount` is never negative.
+        blockingReturnIds:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            format: uuid
+          description: >
+            Returns against this invoice that ERPNext has not confirmed. While
+            there is one the invoice cannot be paid.
+    SupplierCredit:
+      type: object
+      additionalProperties: false
+      required: [returnId, businessDate, availableAmount]
+      description: A return with credit left in ERPNext.
+      properties:
+        returnId:
+          type: string
+          format: uuid
+        businessDate:
+          $ref: "#/components/schemas/BusinessDate"
+        availableAmount:
+          $ref: "#/components/schemas/PositiveAmount"
+          description: >
+            ERPNext's unused credit less what waiting payments use.
+    SupplierBalance:
+      type: object
+      additionalProperties: false
+      required: [supplierId, currencyCode, reading, erpnext, credits, beforeBooksStart]
+      properties:
+        supplierId:
+          type: string
+          format: uuid
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        reading:
+          $ref: "#/components/schemas/BalanceReading"
+        erpnext:
+          description: ERPNext's figures at `reading.readingAt`; null when there has never been a reading.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [balance, otherItemsAmount]
+              properties:
+                balance:
+                  $ref: "#/components/schemas/Amount"
+                  description: The supplier's whole balance; negative means the supplier owes the tenant.
+                otherItemsAmount:
+                  $ref: "#/components/schemas/Amount"
+                  description: >
+                    The part that comes from no Retail Tower invoice or
+                    return, such as a document entered by hand in ERPNext.
+            - type: "null"
+        credits:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierCredit"
+          description: The returns whose credit a payment may use, oldest first.
+        beforeBooksStart:
+          type: object
+          additionalProperties: false
+          required: [owedAmount, creditAmount, notCalculatedCount]
+          description: The invoices recorded while purchase posting was off.
+          properties:
+            owedAmount:
+              $ref: "#/components/schemas/NonNegativeAmount"
+            creditAmount:
+              $ref: "#/components/schemas/NonNegativeAmount"
+            notCalculatedCount:
+              type: integer
+              minimum: 0
+              description: Invoices with VAT, which are left out of both amounts.
+
     # --- supplier payments --------------------------------------------------
     PaymentAllocation:
       type: object
@@ -1477,6 +1798,17 @@ components:
         invoiceId:
           type: string
           format: uuid
+        amount:
+          $ref: "#/components/schemas/PositiveAmount"
+    PaymentCredit:
+      type: object
+      additionalProperties: false
+      required: [returnId, amount]
+      properties:
+        returnId:
+          type: string
+          format: uuid
+          description: A `SupplierCredit.returnId` of the same supplier.
         amount:
           $ref: "#/components/schemas/PositiveAmount"
     CreateSupplierPaymentRequest:
@@ -1511,7 +1843,18 @@ components:
           maxItems: 50
           items:
             $ref: "#/components/schemas/PaymentAllocation"
-          description: The invoices paid, unique; the amounts sum exactly to `amount`.
+          description: >
+            The invoices paid, unique; the amounts, less the `credits` amounts,
+            sum exactly to `amount`.
+        credits:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/PaymentCredit"
+          description: >
+            RTV-42, contract only until served. The supplier credit used, each
+            return at most once. Leave it out when none is used.
         note:
           $ref: "#/components/schemas/Note"
     SupplierPayment:
@@ -1549,6 +1892,12 @@ components:
           minItems: 1
           items:
             $ref: "#/components/schemas/PaymentAllocation"
+        credits:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/PaymentCredit"
+          description: RTV-42. The supplier credit used; absent when none was.
         note:
           type: [string, "null"]
         posting:
@@ -1705,7 +2054,10 @@ components:
                 total_mismatch | receipt_not_billable | invoice_not_payable |
                 over_allocated | return_exceeds_received | receipt_not_posted |
                 closed_period | rate_limited | system_failure (plus the
-                generic 401 refusal).
+                generic 401 refusal). RTV-42 adds, once served:
+                balance_unavailable | invoice_updating |
+                invoice_blocked_by_return | credit_not_available |
+                posting_off.
             message:
               type: string
               description: Human-readable summary. No sensitive data, no cause enumeration.
@@ -1713,6 +2065,40 @@ components:
               type: string
               format: uuid
               description: Server-side correlation id; the cause is recorded server-side.
+            details:
+              $ref: "#/components/schemas/PaymentRefusalDetails"
+    PaymentRefusalDetails:
+      type: object
+      additionalProperties: false
+      description: >
+        RTV-42, contract only until served. What the person needs to know when
+        a supplier payment is refused, all about the caller's own tenant.
+        `reason`, `lastReadingAt` and `readingRequested` come with
+        `balance_unavailable`; `invoiceIds` with `invoice_updating` and
+        `invoice_blocked_by_return`; `returnIds` with
+        `invoice_blocked_by_return` and `credit_not_available`.
+      properties:
+        reason:
+          $ref: "#/components/schemas/BalanceUnavailableReason"
+        lastReadingAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the last completed reading was requested; null when there is none.
+        readingRequested:
+          type: boolean
+          description: Whether a new reading is now awaited.
+        invoiceIds:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+        returnIds:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            format: uuid
     IdempotencyInProgressBody:
       type: object
       additionalProperties: false
@@ -1730,8 +2116,8 @@ components:
         missing required field, a malformed ref, a quantity or amount that is
         not an exact decimal, a unit other than the product's stocking unit,
         `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer`
-        payment or none on a `cash` one, allocations that repeat an invoice
-        or do not sum to `amount`, a return that names a receipt line twice,
+        payment or none on a `cash` one, allocations that repeat an invoice,
+        credits that repeat a return, amounts that do not add up to `amount`, a return that names a receipt line twice,
         a `pageSize` outside its bounds or a foreign `pageToken`. Also the
         `IdempotencyInterceptor`'s `idempotency_key_required` /
         `idempotency_key_malformed`. Nothing is written.
@@ -1787,7 +2173,11 @@ components:
         supplier or not posted); `invoice_not_payable` (an invoice of another
         supplier or not posted); `over_allocated`; `receipt_not_posted` and
         `return_exceeds_received` (returns); `closed_period` (a business date
-        in a closed accounting period).
+        in a closed accounting period). RTV-42 adds, once served:
+        `balance_unavailable` (no ERPNext reading of the last 15 minutes; only
+        the request for a new one is kept), `invoice_updating`,
+        `invoice_blocked_by_return`, `credit_not_available` and `posting_off`,
+        with `error.details` where it helps the person.
       content:
         application/json:
           schema:
