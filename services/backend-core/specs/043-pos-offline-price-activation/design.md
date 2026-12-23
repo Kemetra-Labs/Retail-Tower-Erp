@@ -122,7 +122,7 @@ Leaving `suspect` or `unverified` needs a fresh anchor (a successful manifest ch
 
 Incidents are matched to lines by **`untrustedEpisode`**, not by time ranges: `from` and the lines' `pricedAt` are device-domain values while `anchoredAt` is server time, so an interval test across the two would miss exactly the lines priced with a clock that ran ahead.
 
-A wall clock that is merely fast but steady while `anchored` raises no incident: `anchored` activation never uses the wall clock. Incidents go to BC on their **own** endpoint immediately after the transition (§9.2), not on a pricing ack, and stay queued until it succeeds.
+A wall clock that is merely fast but steady while `anchored` raises no incident: `anchored` activation never uses the wall clock. Incidents go to BC on their **own** endpoint immediately after the transition (§9.2), not on a pricing ack, and stay queued until accepted or finally refused (400 or 404, per `pos-pricing.yaml`).
 
 **OS suspend.** Whether the monotonic clock advances across sleep depends on the platform, so the design does not rely on it. On Electron's `powerMonitor` `resume` event, POS **drops the anchor** and moves to `unverified`, exactly as after a restart. A store PC that sleeps overnight and wakes **offline** therefore does **not** activate the morning's scheduled prices from its wall clock. It keeps selling the prices in effect at the last trusted instant, and it shows the paused indicator until it reconnects. On reconnect it re-anchors, and every segment whose `from` has passed activates at the next scan. It does not enter `suspect` merely for sleeping. A drift seen *without* a resume event is still `suspect`.
 
@@ -341,7 +341,7 @@ A sale that started fresh and later added a stale line therefore reports `stale 
 
 `POST /api/pos/v1/pricing/acks` (device bearer, idempotent on `(device, pair, status)`): `{ status: received | applied | failed, storeRevision, timeBasisEpoch, failureCode?, deviceAppliedAt (t_lo), clockState }`. BC persists the latest per status per device (PR-05 table). An ack is evidence for Health; BC never trusts it for authority.
 
-`POST /api/pos/v1/pricing/clock-incidents` (device bearer, idempotent on `(device, kind, untrustedEpisode)`): `{ incidents: [{ kind: ran_ahead | rolled_back, untrustedEpisode, byMs, trustedFloor, from, anchoredAt }] }`. Sent right after the re-anchor that detects them, independent of acks (an incident usually appears on a plain check with no new pair), and retried from the local queue until it succeeds. BC stores them in `pricing_device_clock_incidents` and runs the §9.3 matching.
+`POST /api/pos/v1/pricing/clock-incidents` (device bearer, idempotent on `(device, kind, untrustedEpisode)`): `{ incidents: [{ kind: ran_ahead | rolled_back, untrustedEpisode, byMs, trustedFloor, from, anchoredAt }] }`. Sent right after the re-anchor that detects them, independent of acks (an incident usually appears on a plain check with no new pair), and retried from the local queue until accepted or finally refused (400 or 404, per `pos-pricing.yaml`). BC stores them in `pricing_device_clock_incidents` and runs the §9.3 matching.
 
 ### 9.3 Revalidation on sale sync
 

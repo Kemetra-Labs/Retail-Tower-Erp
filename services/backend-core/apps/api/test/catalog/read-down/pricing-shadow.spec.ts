@@ -175,20 +175,36 @@ async function recordImport(): Promise<void> {
   );
 }
 
-/**
- * RT-1625: the delta horizon is server-wide and spec files share this Postgres, so a committed
- * change can wait behind another spec's open transaction (`delta.spec.ts`, `deltasUntil`). Re-read
- * from the same cursor until the product is served; a read without rows records nothing.
- */
-async function readDeltasUntilServed(since: string, productId: string, timeoutMs = 15_000): Promise<void> {
+/** One delta read: the product ids it served. */
+async function deltaIds(since: string): Promise<string[]> {
+  const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since });
+  expect(res.status).toBe(200);
+  return (res.body as { ops: Array<{ product_id: string }> }).ops.map((op) => op.product_id);
+}
+
+async function until(done: () => Promise<boolean>, what: string, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since });
-    expect(res.status).toBe(200);
-    const { ops } = res.body as { ops: Array<{ product_id: string }> };
-    if (ops.some((op) => op.product_id === productId) || Date.now() > deadline) return;
+  while (!(await done())) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+}
+
+/**
+ * RT-1625: the visibility horizon is server-wide and spec files share this Postgres, so another
+ * spec's open transaction can hold it back (`delta.spec.ts`, `deltasUntil`). Two waits follow from
+ * that: a cursor past the seed rows, and a re-read from one cursor until the change is served. A
+ * read without rows records nothing, so waiting does not change the counts.
+ */
+async function settledCursor(): Promise<string> {
+  await until(async () => {
+    const { rows } = await h.harness!.env.admin.query(
+      `SELECT bool_and(writer_xid < pg_snapshot_xmin(pg_current_snapshot())) AS settled FROM catalog_change_log WHERE tenant_id = $1`,
+      [TENANT],
+    );
+    return rows[0]?.settled === true;
+  }, "the seed rows to pass the horizon");
+  return (await snapshot()).cursor;
 }
 
 describe("RTV-19 read-down pricing shadow", () => {
@@ -212,10 +228,11 @@ describe("RTV-19 read-down pricing shadow", () => {
 
   it("a legacy change after the import watermark is import_lag on the delta read", async () => {
     if (skip()) return;
-    const { cursor } = await snapshot();
+    const cursor = await settledCursor();
     await h.harness!.env.admin.query(`UPDATE tenant_products SET default_price = '4.50' WHERE id = $1`, [P_LAG]);
     mismatch.mockClear();
-    await readDeltasUntilServed(cursor, P_LAG);
+    await until(async () => (await deltaIds(cursor)).includes(P_LAG), "the change to be served");
+    expect(failure).not.toHaveBeenCalled();
     expect(recorded()).toEqual({ import_lag: 1 });
   });
 
