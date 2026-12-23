@@ -1556,7 +1556,7 @@ describe("inventory/inventory.yaml — RT-1419 Count Session", () => {
 
 describe("inventory/inventory.yaml — RT-1420 Count Session runtime", () => {
   it("keeps the 1.16.0 note (version moved on in RT-1423, RT-1424 and RT-1444), a wording-only note citing the owner delegation", () => {
-    expect(inventoryDoc.info?.version).toBe("1.25.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.16.0-draft (RT-1420, additive;");
     expect(description).toContain("`count_cut_barrier_not_met`");
@@ -1591,7 +1591,7 @@ describe("inventory/inventory.yaml — RT-1423 Count Session activation (1.17.0-
   const schema = (n: string) => (inventoryDoc.components?.schemas?.[n] ?? {}) as Record<string, any>;
 
   it("keeps the 1.17.0 note (version moved on in RT-1424 and RT-1444), the activation note citing the owner authorization", () => {
-    expect(inventoryDoc.info?.version).toBe("1.25.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.17.0-draft (RT-1423, additive;");
     expect(description).toContain("`count_sessions_readiness_unmet`");
@@ -1633,7 +1633,7 @@ describe("inventory/inventory.yaml — RT-1424 governed late-count compensation 
     "/api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/late-event-findings/{findingId}/compensation";
 
   it("keeps the 1.18.0 note (version moved on in RT-1444); the note cites the owner delegation and the oasdiff acknowledgement", () => {
-    expect(inventoryDoc.info?.version).toBe("1.25.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.18.0-draft (RT-1424, additive;");
     expect(description).toContain("`erp_absorbed`");
@@ -1735,7 +1735,7 @@ describe("inventory/inventory.yaml — RT-1512 shipment transfer (1.21.0-draft; 
   const U = (n: number) => `0198b000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
   it("keeps the 1.21.0 note (version moved on in RT-1517), citing the planning record, the owner rulings and the runtime issue", () => {
-    expect(inventoryDoc.info?.version).toBe("1.25.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.21.0-draft (RT-1512, additive, contract-only;");
     expect(description).toContain("RT-291 comments 17800 and 17801");
@@ -1876,7 +1876,7 @@ describe("inventory/inventory.yaml — RT-1517 shipment-Transfer activation swit
   const PATH = "/api/inventory/v1/settings/shipment-transfers";
 
   it("keeps the 1.22.0 note (version moved on in RT-1576), citing the owner decision and the legacy 409", () => {
-    expect(inventoryDoc.info?.version).toBe("1.25.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.22.0-draft (RT-1517, additive;");
     expect(description).toContain("`shipment_transfers_readiness_unmet`");
@@ -1933,7 +1933,7 @@ describe("inventory/inventory.yaml — RT-1576 OnHand.availability (1.23.0-draft
   const schema = (n: string) => (inventoryDoc.components?.schemas?.[n] ?? {}) as Record<string, any>;
 
   it("keeps the 1.23.0 note (version moved on in RT-1550), citing RT-1511 and RT-1576", () => {
-    expect(inventoryDoc.info?.version).toBe("1.25.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.23.0-draft (RT-1576, additive;");
     expect(description).toContain("RT-1511");
@@ -1960,8 +1960,8 @@ describe("inventory/inventory.yaml — RT-1576 OnHand.availability (1.23.0-draft
 
 // RT-1550 (Inventory Gate 5) — the legacy instant transfer is removed (1.24.0-draft)
 describe("inventory/inventory.yaml — RT-1550 removes createStockTransfer (1.24.0-draft)", () => {
-  it("keeps the 1.24.0-draft note citing RT-1550 and the one writable workflow (976); version moved on in RT-1842", () => {
-    expect(inventoryDoc.info?.version).toBe("1.25.0-draft");
+  it("keeps the 1.24.0-draft note citing RT-1550 and the one writable workflow (976); version moved on in RT-1842 and RTV-23", () => {
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.24.0-draft (RT-1550, breaking;");
     expect(description).toContain("(976)");
@@ -1990,8 +1990,8 @@ describe("inventory/inventory.yaml — RT-1842 emits expiring_lot (1.25.0-draft)
   type Schema = { required?: string[]; properties?: Record<string, { const?: unknown }> };
   const schema = (name: string): Schema => (inventoryDoc.components?.schemas?.[name] ?? {}) as Schema;
 
-  it("bumps to 1.25.0-draft with a note citing RT-1842, RT-50 B1 and the fixed 30-day window", () => {
-    expect(inventoryDoc.info?.version).toBe("1.25.0-draft");
+  it("keeps the 1.25.0-draft note citing RT-1842, RT-50 B1 and the fixed 30-day window; version moved on in RTV-23", () => {
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.25.0-draft (RT-1842, additive;");
     expect(description).toContain("RT-50 B1 decided 2026-12-15");
@@ -2007,5 +2007,28 @@ describe("inventory/inventory.yaml — RT-1842 emits expiring_lot (1.25.0-draft)
     ]);
     expect(s.properties?.["kind"]?.const).toBe("expiring_lot");
     expect(s.properties?.["severity"]?.const).toBe("warning");
+  });
+});
+
+// RTV-23 — a manual outbound requires a reason (1.26.0-draft)
+describe("inventory/inventory.yaml — RTV-23 requires a reason on a manual outbound (1.26.0-draft)", () => {
+  const flat = (text: string | undefined): string => (text ?? "").replace(/\s+/g, " ");
+
+  it("bumps to 1.26.0-draft with a note citing RTV-23", () => {
+    expect(inventoryDoc.info?.version).toBe("1.26.0-draft");
+    expect(flat(inventoryDoc.info?.description)).toContain("**1.26.0-draft (RTV-23, behaviour change;");
+  });
+
+  it("states the rule on the operation and on the reason field, and keeps inbound optional", () => {
+    const op = inventoryDoc.paths?.[MOVEMENTS_PATH]?.["post"] as { description?: string } | undefined;
+    expect(flat(op?.description)).toContain("`outbound` and `adjustment` require a non-blank `reason`");
+    const command = inventoryDoc.components?.schemas?.["CreateStockMovementCommand"] as {
+      required?: string[];
+      properties?: Record<string, { description?: string }>;
+    };
+    expect(flat(command.properties?.["reason"]?.description)).toContain(
+      "Required and non-blank for `outbound` and `adjustment`",
+    );
+    expect(command.required).toEqual(["movementType", "quantity", "stockingUnit"]);
   });
 });

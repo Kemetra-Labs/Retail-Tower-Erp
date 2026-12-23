@@ -232,7 +232,7 @@ describe("RT-61 inventory authorization for cookie sessions (NOBYPASSRLS role, r
     const unknown = "88888888-aaaa-4aaa-8aaa-616161616161";
     const probes: Array<[string, Record<string, unknown>]> = [
       [`/api/inventory/v1/stores/${STORE_A}/movements`, { movementType: "inbound", quantity: "1", stockingUnit: "each", tenantProductRef: unknown }],
-      [`/api/inventory/v1/stores/${STORE_A}/movements`, { movementType: "outbound", quantity: "-1", stockingUnit: "each", saleId: unknown, saleLineId: unknown }],
+      [`/api/inventory/v1/stores/${STORE_A}/movements`, { movementType: "outbound", quantity: "-1", stockingUnit: "each", reason: "store use", saleId: unknown, saleLineId: unknown }],
       [`/api/inventory/v1/stores/${STORE_A}/movements`, { movementType: "adjustment", quantity: "1", stockingUnit: "each", terminalEventRef: unknown }],
       [`/api/inventory/v1/stores/${STORE_A}/counts`, { tenantProductRef: unknown, countedQuantity: "1", stockingUnit: "each" }],
     ];

@@ -172,7 +172,7 @@ An authorized operator can record a physical stock count for a product at a stor
 **Manual movement creation**
 
 - **FR-010**: Authorized operators MUST be able to create **inbound** movements (positive quantity, with a reason).
-- **FR-011**: Authorized operators MUST be able to create **outbound** movements (negative effect), subject to FR-024.
+- **FR-011**: Authorized operators MUST be able to create **outbound** movements (negative effect, with a mandatory reason since RTV-23), subject to FR-024.
 - **FR-012**: Authorized operators MUST be able to create **adjustment** movements (signed correction with a mandatory reason) recorded as new movements, never as edits to history.
 - **FR-013**: Every stock-changing action MUST write an audit event (actor, tenant, store, operation, target, timestamp, correlationId, outcome) per Constitution §XIII.
 

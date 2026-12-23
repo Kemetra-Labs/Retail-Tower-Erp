@@ -1,7 +1,7 @@
 /**
  * inbound-outbound-adjust.spec.ts — 009-US2-MANUAL (T040, RED).
  *
- * FR-010/011/012/013 + SC-007: a manual inbound (+), outbound (−), and
+ * FR-010/011/012/013 + SC-007: a manual inbound (+), outbound (−, mandatory reason), and
  * adjustment (signed, mandatory reason) are each APPENDED as movements; the
  * derived on-hand reflects each; and each successful create writes one audit
  * event in the SAME transaction (audit and state cannot diverge — the catalog
@@ -123,8 +123,10 @@ describe('createStockMovement — inbound/outbound/adjustment appended + on-hand
       quantity: '-1.0000',
       stockingUnit: 'ea',
       tenantProductRef: PRODUCT_A_ACTIVE,
+      reason: 'store use',
     });
     expect(Number(m.quantity)).toBe(-1);
+    expect(m.reason).toBe('store use');
     const after = await service.getOnHand({
       tenantId: TENANT_A,
       storeId: STORE_A_X,

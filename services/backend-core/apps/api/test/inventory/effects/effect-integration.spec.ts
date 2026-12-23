@@ -220,6 +220,7 @@ describe('RT-425 — movement list projects origin + integration state', () => {
       quantity: '-1.0000',
       stockingUnit: 'ea',
       tenantProductRef: PRODUCT_A_ACTIVE,
+      reason: 'store use',
     });
 
     const list = await service.listStockMovements({
