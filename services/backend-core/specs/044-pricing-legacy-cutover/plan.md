@@ -821,7 +821,8 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
   interim `pricing.offline` setting. Up/down and RLS tests.
 - **B3, Backend-Core stream:** projection builder, manifest, snapshot, acks, clock incidents; `last_check_at` written
   on every manifest read, a 304 included; the manifest serves `legacy` for every tenant until a cutover, and serves
-  `cutover_in_progress` as `legacy`; `critical` publish sets `urgent` and keeps the four-eyes rule. Acceptance: spec
+  `cutover_in_progress` as `legacy`; the projection is built with `resolveTimeline`, whose bounds are already truncated
+  to the millisecond as the contract requires; `critical` publish sets `urgent` and keeps the four-eyes rule. Acceptance: spec
   043 §12.1 rows Contract, Projection, Auth / isolation, Acks / state and Publish lock, minus the RT-279-gated cases.
 - **B4, POS PR-P1:** B4a the shared trusted clock (POS-G4-1, the D1 fail-safe), with the existing Offer Pack tests
   green; then the local migration (`[GATED]`), the client and driver, stage → verify → promote, sellability under

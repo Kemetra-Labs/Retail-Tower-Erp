@@ -881,7 +881,7 @@ paths:
         stable sale reference deterministically (FR-100), with no double-apply.
         A provenance replay must carry the same sale facts (RT-1206): when the
         re-sent body, without `operatorUserId`, `admissionCheckAt`, `receipt`,
-        `safetyRevision`, `safetySyncedAt` and (RT-1565) every
+        `safetyRevision`, `safetySyncedAt`, `deviceSeq` and (RT-1565) every
         `lines[].sellerUserId` and `tenders[].receivedByUserId`, and (from the
         RTV-20 B5 runtime) `pricingContext` and every
         `lines[].pricingCapture`, hashes
@@ -2765,7 +2765,9 @@ components:
         the sale was finalized. Accepted from the RTV-20 B5 runtime; do not
         send before then. NOT part of the payload hash. NOT echoed. The
         server does not refuse a sale whose aggregate disagrees with its
-        lines.
+        lines. When no line carries `pricingCapture` (a sale under `legacy`
+        authority), `appliedRevision` is null, `stale` is false and
+        `clockState` is the till's state when the sale was finalized.
       properties:
         appliedRevision:
           type: [integer, "null"]
@@ -2774,7 +2776,7 @@ components:
           description: "The highest `pricingRevision` among the lines; null when no line has `origin: pricing`."
         stale:
           type: boolean
-          description: True when any line was priced stale.
+          description: True when any line was priced stale; false when no line carries `pricingCapture`.
         clockState:
           type: string
           enum: [anchored, unverified, suspect]

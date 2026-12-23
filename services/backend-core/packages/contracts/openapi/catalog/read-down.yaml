@@ -761,8 +761,9 @@ components:
       description: >
         `pos_upgrade_required` (409, RTV-20, spec 044 §7.3) — the tenant is on
         `pricing` authority and the request has no `X-Pos-Pricing-Capable: 1`.
-        The till keeps its last promoted catalogue and does not retry until it
-        is upgraded. Never sent for a tenant on `legacy`, and not before the
+        The till keeps its last promoted catalogue and retries only at its
+        normal interval: the read succeeds again after an upgrade, or once the
+        tenant is back on `legacy`. Never sent for a tenant on `legacy`, and not before the
         RTV-20 A2 runtime.
       content:
         application/json:

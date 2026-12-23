@@ -133,6 +133,13 @@ describe("pricing/pos-pricing.yaml — operations (RTV-20 B1)", () => {
     for (const tag of ["*", '"a", "b"', "7.0", '""', '"a b"']) expect(pattern.test(tag)).toBe(false);
   });
 
+  it("the ETag covers the pair, the authority and the settings revision, and a 304 is a check of the applied pair", () => {
+    const text = flat(operation(POS, `${BASE}/manifest`, "get").description);
+    expect(text).toContain("The tag covers `storeRevision`, `timeBasisEpoch`, `authority` and `freshness.policyRevisionId`, and nothing else");
+    expect(text).toContain("the manifest whose pair it has **applied**");
+    expect(text).toContain("`*` and a list are `400`");
+  });
+
   it("says that 24 h is not a selling stop, names the reserved path and leaves the deferred fields out", () => {
     expect(infoOf(POS).text).toContain("Staleness is not a selling stop");
     expect(infoOf(POS).text).toContain("`GET /api/pos/v1/pricing/deltas` is a reserved path");
@@ -239,6 +246,7 @@ interface Segment { from: string; to: string | null; amount: string; currencyCod
 interface Entry { productId: string; sellUnit: string; segments: Segment[] }
 interface Vector {
   name: string;
+  floor?: string;
   stored?: StoredSegment[];
   entries: Entry[];
   expected: { entryCount: number; canonical: string; contentHash: string };
@@ -261,11 +269,8 @@ function canonical(entries: readonly Entry[]): string {
     .join("");
 }
 
-/** A stored microsecond bound, rounded up to the next whole millisecond. */
-function roundUp(instant: string): string {
-  const [, whole, micros] = /^(.*\.\d{3})(\d{3})Z$/.exec(instant)!;
-  return new Date(Date.parse(`${whole}Z`) + (micros === "000" ? 0 : 1)).toISOString();
-}
+/** A stored microsecond bound, truncated to the whole millisecond. */
+const truncate = (instant: string): string => instant.replace(/(\.\d{3})\d{3}Z$/, "$1Z");
 
 describe("contentHash golden vectors (RTV-20 B1)", () => {
   const file = resolve(__dirname, "../../../../packages/contracts/fixtures/pos-pricing/content-hash-vectors.json");
@@ -281,15 +286,27 @@ describe("contentHash golden vectors (RTV-20 B1)", () => {
     expect(vector.entries.length).toBe(vector.expected.entryCount);
   });
 
+  it("the info section states the line the vectors use, field by field", () => {
+    expect(infoOf(POS).text).toContain(
+      "`[productId, sellUnit, from, to, amount, currencyCode, taxPriceBasis, origin, sourceScope, priceEventId, priceKind, pricingRevision]`",
+    );
+    expect(infoOf(POS).text).toContain("both bounds are truncated to the whole millisecond");
+  });
+
+  it("the resolver truncates the same way, so a revalidation agrees with the projection", () => {
+    expect(new Date("2027-01-01T00:00:00.000900Z").toISOString()).toBe(truncate("2027-01-01T00:00:00.000900Z"));
+  });
+
   it("an amount is hashed as served, never reformatted", () => {
     expect(named("amount-is-not-reformatted").expected.contentHash).not.toBe(named("single-open-segment").expected.contentHash);
   });
 
-  it("stored bounds are rounded up and emptied segments dropped before counting and hashing", () => {
-    const vector = named("bounds-rounded-up");
+  it("stored bounds are truncated, then emptied and past segments dropped, before counting and hashing", () => {
+    const vector = named("bounds-truncated-and-floor");
+    const floor = truncate(vector.floor!);
     const kept = vector
-      .stored!.map((s) => ({ ...s, from: roundUp(s.from), to: s.to === null ? null : roundUp(s.to) }))
-      .filter((s) => s.from !== s.to);
+      .stored!.map((s) => ({ ...s, from: truncate(s.from), to: s.to === null ? null : truncate(s.to) }))
+      .filter((s) => s.from !== s.to && (s.to === null || s.to > floor));
     const served = vector.entries.flatMap((e) =>
       e.segments.map((s) => ({ productId: e.productId, from: s.from, to: s.to, amount: s.amount, priceEventId: s.provenance.priceEventId })),
     );

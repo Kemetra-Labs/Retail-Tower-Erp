@@ -374,7 +374,7 @@ All are **additive** and belong to later `[GATED]` items. OD-6 evidence: POS val
 | `GET /api/pos/v1/pricing/deltas?fromRevision&fromEpoch` | reserved (§5.3); `snapshot_required` 409 on gap or epoch change |
 | `POST /api/pos/v1/pricing/acks` | §9.2; 202; idempotent on `(device, pair, status)` |
 | `POST /api/pos/v1/pricing/clock-incidents` | §9.2; 202; idempotent on `(device, kind, untrustedEpisode)` |
-| `serverTime` | also on every pricing response header (`X-Server-Time`) |
+| `serverTime` | also in the `X-Server-Time` header of every 2xx and 304 pricing response (RTV-20 B1) |
 
 Error vocabulary: the read-down `Error` envelope plus `pricing_revision_superseded`. Scope comes from the device row only; a foreign revision or epoch is refused non-disclosingly (§II, §XII).
 

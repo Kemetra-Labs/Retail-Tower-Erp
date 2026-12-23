@@ -184,26 +184,27 @@
       }
     },
     {
-      "name": "bounds-rounded-up",
-      "note": "Stored bounds finer than a millisecond: both are rounded up to the next millisecond, and a segment left empty is dropped before counting and hashing. The second product had only such a segment, so it is not an entry.",
+      "name": "bounds-truncated-and-floor",
+      "note": "Stored bounds finer than a millisecond are truncated. A segment left empty is dropped, and so is one that ended at or before the pair floor; a kept segment keeps its real start. The second product had only an empty segment and the third only a past one, so neither is an entry.",
+      "floor": "2027-01-01T12:00:00.000500Z",
       "stored": [
         {
           "productId": "0192f000-0000-7000-8000-000000000001",
-          "from": "2027-01-01T00:00:00.000001Z",
-          "to": "2027-01-02T00:00:00.000200Z",
+          "from": "2027-01-01T00:00:00.000900Z",
+          "to": "2027-01-02T00:00:00.001200Z",
           "amount": "12.50",
           "priceEventId": "0192f000-0000-7000-8000-000000000101"
         },
         {
           "productId": "0192f000-0000-7000-8000-000000000001",
-          "from": "2027-01-02T00:00:00.000200Z",
-          "to": "2027-01-02T00:00:00.000900Z",
+          "from": "2027-01-02T00:00:00.001200Z",
+          "to": "2027-01-02T00:00:00.001900Z",
           "amount": "99.00",
           "priceEventId": "0192f000-0000-7000-8000-000000000102"
         },
         {
           "productId": "0192f000-0000-7000-8000-000000000001",
-          "from": "2027-01-02T00:00:00.000900Z",
+          "from": "2027-01-02T00:00:00.001900Z",
           "to": null,
           "amount": "13.00",
           "priceEventId": "0192f000-0000-7000-8000-000000000103"
@@ -214,6 +215,13 @@
           "to": "2027-01-03T00:00:00.000200Z",
           "amount": "8.00",
           "priceEventId": "0192f000-0000-7000-8000-000000000104"
+        },
+        {
+          "productId": "0192f000-0000-7000-8000-000000000003",
+          "from": "2027-01-01T00:00:00.000000Z",
+          "to": "2027-01-01T12:00:00.000900Z",
+          "amount": "7.00",
+          "priceEventId": "0192f000-0000-7000-8000-000000000105"
         }
       ],
       "entries": [
@@ -222,7 +230,7 @@
           "sellUnit": "each",
           "segments": [
             {
-              "from": "2027-01-01T00:00:00.001Z",
+              "from": "2027-01-01T00:00:00.000Z",
               "to": "2027-01-02T00:00:00.001Z",
               "amount": "12.50",
               "currencyCode": "EGP",
@@ -254,8 +262,8 @@
       ],
       "expected": {
         "entryCount": 1,
-        "canonical": "[\"0192f000-0000-7000-8000-000000000001\",\"each\",\"2027-01-01T00:00:00.001Z\",\"2027-01-02T00:00:00.001Z\",\"12.50\",\"EGP\",\"inclusive\",\"pricing\",\"book\",\"0192f000-0000-7000-8000-000000000101\",\"regular\",3]\n[\"0192f000-0000-7000-8000-000000000001\",\"each\",\"2027-01-02T00:00:00.001Z\",null,\"13.00\",\"EGP\",\"inclusive\",\"pricing\",\"book\",\"0192f000-0000-7000-8000-000000000103\",\"regular\",3]\n",
-        "contentHash": "sha256:e610070feb76b2592ee1e28d7ada3a14d7749ef41b5a97a4abcff5431a47ad15"
+        "canonical": "[\"0192f000-0000-7000-8000-000000000001\",\"each\",\"2027-01-01T00:00:00.000Z\",\"2027-01-02T00:00:00.001Z\",\"12.50\",\"EGP\",\"inclusive\",\"pricing\",\"book\",\"0192f000-0000-7000-8000-000000000101\",\"regular\",3]\n[\"0192f000-0000-7000-8000-000000000001\",\"each\",\"2027-01-02T00:00:00.001Z\",null,\"13.00\",\"EGP\",\"inclusive\",\"pricing\",\"book\",\"0192f000-0000-7000-8000-000000000103\",\"regular\",3]\n",
+        "contentHash": "sha256:5413f0b85466932cd0ac246589bced74c13a7a03286a354ef07b7061ea2276a3"
       }
     }
   ]

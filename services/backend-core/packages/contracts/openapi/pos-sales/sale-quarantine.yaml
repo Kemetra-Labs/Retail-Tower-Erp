@@ -124,8 +124,9 @@ info:
         `saleBody` has the same sale facts returns the stored item: 200.
         "Same sale facts" is exactly the `captureSale` RT-1206 rule: the
         body without the fields capture leaves out of `payload_hash` (today
-        `operatorUserId`, `admissionCheckAt`, `receipt`, `safetyRevision`
-        and `safetySyncedAt`, and from the RTV-20 B5 runtime
+        `operatorUserId`, `admissionCheckAt`, `receipt`, `safetyRevision`,
+        `safetySyncedAt`, `deviceSeq`, every line's `sellerUserId` and every
+        tender's `receivedByUserId`, and from the RTV-20 B5 runtime
         `pricingContext` and every line's `pricingCapture`;
         `pos-sales/sales.yaml`), compared as canonical
         JSON (key order does not matter). Backend-Core stores a digest of
