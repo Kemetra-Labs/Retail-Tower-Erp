@@ -802,9 +802,15 @@ def test_reconciliation_rows_of_different_totals_match_by_total():
 			(_MIXED, cancelled_bundle("SBB-2", 5, ("B1", 5.0))),
 			"Delivery Note",
 		),
+		# two bundles of one total with different Batches: which row had which is not known
+		(
+			[("S1", -5), ("S2", -5), ("S3", 5), ("S4", 5)],
+			(cancelled_bundle("P2", -5, ("B2", -5.0)), cancelled_bundle("P1", -5, ("B1", -5.0))),
+			"Delivery Note",
+		),
 		([("S1", 0)], (cancelled_bundle("Z", 0),), _RECO),
 	],
-	ids=["no-bundle", "other-total", "row-without-bundle", "half", "entry-count", "zero"],
+	ids=["no-bundle", "other-total", "row-without-bundle", "half", "entry-count", "other-batch", "zero"],
 )
 def test_nothing_is_matched_unless_every_row_of_that_quantity_adds_up(rows, bundles, vt):
 	assert matched(group(rows, *bundles, vt=vt)) == {}

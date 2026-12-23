@@ -30,8 +30,9 @@ info:
 
     DELINKED ROWS (RTV-36; wording only, no field, type, pattern or version
     change). When ERPNext v16 cancels a voucher it clears
-    `serial_and_batch_bundle` on every ledger row of the bundle, and a reverse
-    row never names one. A DELINKED row is a cancelled ledger row of an Item
+    `serial_and_batch_bundle` on every ledger row that names the bundle, reverse
+    rows included. (The rows a Landed Cost Voucher reverses and re-posts name it
+    until the receipt itself is cancelled.) A DELINKED row is a cancelled ledger row of an Item
     with batch or serial tracking (the row's own `has_batch_no` or
     `has_serial_no`) that names no bundle. ERPNext keeps the cancelled bundle
     with its entries, so the connector reads a delinked row through the

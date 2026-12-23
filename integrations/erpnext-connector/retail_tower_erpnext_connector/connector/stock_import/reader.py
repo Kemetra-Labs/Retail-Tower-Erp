@@ -17,8 +17,8 @@ contract's read rule (``stock-import.yaml`` ``StockImportRequest``):
   and no serial number"), and per-serial rows would carry no extra fact. Open for the contract
   owner: a serial-and-batch Item's bundle gives one row per serial entry, so several rows can share
   one DC-4 key (voucher, detail, warehouse, Batch);
-* a DELINKED row (cancelled, batch- or serial-tracked, no bundle link: ERPNext clears the link of every
-  ledger row of a bundle it cancels, and a reverse row never had one) is expanded from the cancelled
+* a DELINKED row (cancelled, batch- or serial-tracked, no bundle link: ERPNext clears it on every
+  ledger row that names a bundle it cancels, reverse rows included) is expanded from the cancelled
   bundle it belonged to, which ERPNext keeps (:func:`match_delinked`, RTV-36). It so keeps the position,
   Batch and quantity it had before the cancellation. When no bundle can be told for certain, the row
   carries its own ``actual_qty`` and ``batch_no``: nothing is guessed;
@@ -254,8 +254,8 @@ def match_delinked(group: DelinkedGroup) -> dict[str, RawCancelledBundle]:
 	  rows of one sign are the bundles of that signed total, then those of the opposite total. This tells
 	  the two bundles of a Stock Reconciliation apart when their totals are equal and opposite. A count
 	  that does not add up (a reconciliation also posts rows with no bundle) matches nothing.
-	* Several bundles of one signed total must have the same number of entries: which row had which is not
-	  known, and a row read before the cancellation must keep its number of entries.
+	* Several bundles of one signed total must hold the same entries, because which row had which is not
+	  known (a Product Bundle that lists one Item twice).
 	"""
 	out: dict[str, RawCancelledBundle] = {}
 	for size in {abs(qty) for _, qty in group.rows if qty != 0}:
@@ -271,7 +271,7 @@ def match_delinked(group: DelinkedGroup) -> dict[str, RawCancelledBundle]:
 			reversed_ = [b for b in bundles if b.total_qty == -sign]
 			names = [name for name, qty in rows if qty == sign]
 			candidates = originals + reversed_
-			if len(names) != len(candidates) or len({len(b.entries) for b in originals}) > 1:
+			if len(names) != len(candidates) or len({b.entries for b in originals}) > 1:
 				complete = False
 				break
 			matched.update(zip(names, candidates, strict=True))
