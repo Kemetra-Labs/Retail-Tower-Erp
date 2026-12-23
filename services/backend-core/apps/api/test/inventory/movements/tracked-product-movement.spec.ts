@@ -358,6 +358,9 @@ describe('createStockMovement — a batch on hold or recalled (RTV-35)', () => {
     const batch = await batchWith('quality active', 'damaged', '1.0000');
     const both = await Promise.allSettled([adjust(batch, 'damaged', '-1.0000'), adjust(batch, 'damaged', '-1.0000')]);
     expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const refused = both.find((r) => r.status === 'rejected');
+    expect(refused?.reason).toBeInstanceOf(ConflictException);
+    expect((refused?.reason as ConflictException).getResponse()).toMatchObject({ code: 'tracking_identity_held' });
   });
 
   it("still applies the RTV-29 role rule in the hold's own status", async () => {

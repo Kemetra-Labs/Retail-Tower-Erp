@@ -124,7 +124,10 @@ async function assertHeldBatchMovement(
   if (!closerToZero) {
     throw new ConflictException({
       code: 'tracking_identity_held',
-      message: "This batch is on hold or was recalled, and does not have that quantity in this status. Name the hold's status.",
+      message:
+        change > 0n
+          ? "This batch is on hold, so stock of it can only be added in the hold's status."
+          : "This batch is on hold or was recalled, and does not have that quantity in this status. Name the hold's status.",
     });
   }
 }
