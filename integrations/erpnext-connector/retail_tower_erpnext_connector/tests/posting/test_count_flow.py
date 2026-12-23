@@ -363,9 +363,10 @@ class TestCost:
 			cf.LedgerBalance(),  # history elsewhere, or sold out: no stock to value
 			cf.LedgerBalance(Decimal(-1)),  # sold below zero with no cost
 			cf.LedgerBalance(Decimal(3), Decimal(0), Decimal("0.5")),  # a value but no rate
-			cf.LedgerBalance(
-				Decimal(12), Decimal(0), Decimal(0), Decimal(120)
-			),  # its repost is still waiting
+			# value is booked, but not on the last row
+			cf.LedgerBalance(Decimal(12), Decimal(0), Decimal(0), Decimal(120)),
+			# its repost is waiting, and the booked values cancel out
+			cf.LedgerBalance(Decimal(15), recalculating=True),
 		],
 	)
 	def test_a_line_without_a_known_cost_is_refused_alone_with_its_reason(self, balance):

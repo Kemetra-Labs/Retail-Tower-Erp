@@ -99,15 +99,18 @@ class LedgerBalance:
 	valuation_rate: Decimal = Decimal(0)
 	stock_value: Decimal = Decimal(0)
 	booked_value: Decimal = Decimal(0)  # the sum of every value movement up to the stamp
+	recalculating: bool = False  # a repost of this Item is waiting or failed, so its rate may be stale
 
 	@property
 	def held_at_zero_cost(self) -> bool:
 		"""There is stock, and ERPNext values it at exactly zero (free goods).
 
 		After a back-dated movement ERPNext corrects later rows' quantity at once, but their rate and value only
-		when its repost job runs. Until then a costed item can show a zero; the booked value tells them apart.
+		when its repost job runs. Until then a costed item can show a zero, so a waiting repost, or any booked
+		value, means the zero is not trusted.
 		With nothing left on hand there is no stock to value, so free and unknown cannot be told apart."""
-		return self.quantity > 0 and not (self.valuation_rate or self.stock_value or self.booked_value)
+		costed = self.valuation_rate or self.stock_value or self.booked_value
+		return self.quantity > 0 and not costed and not self.recalculating
 
 
 @dataclass(frozen=True)
