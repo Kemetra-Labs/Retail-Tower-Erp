@@ -44,7 +44,12 @@ import { KindPill } from "./ShiftKindPill";
 import { ShiftScopePrompt } from "./ShiftScopePrompt";
 import { ShiftTimeBar } from "./ShiftTimeBar";
 import { ShiftAskMount } from "./ask/ShiftAskMount";
-import { movementKindKey, reasonCodeKey, varianceDirectionKey } from "./shiftCloseLogic";
+import {
+  movementKindKey,
+  reasonCodeKey,
+  varianceDirection,
+  varianceDirectionKey,
+} from "./shiftCloseLogic";
 import {
   type ShiftCloseError,
   useShiftCloseDetail,
@@ -214,6 +219,9 @@ function CashSection({ detail }: Readonly<{ detail: Detail }>): React.JSX.Elemen
           ))}
         </dl>
         <p className="shift-ledger__note">{t("shift.detail.cashServed")}</p>
+        {varianceDirection(detail) === "none" ? null : (
+          <p className="shift-ledger__note">{t("cashDifferences.caution.lead")}</p>
+        )}
       </div>
     </ReceiptCard>
   );

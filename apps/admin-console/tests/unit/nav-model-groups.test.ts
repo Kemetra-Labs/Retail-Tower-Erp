@@ -155,16 +155,17 @@ describe("navigator-only destinations", () => {
     "/books-cutover",
     "/lost-demand",
     "/cashier-exceptions",
+    "/cash-differences",
   ] as const;
   const navPaths = (role: string) =>
     navigatorNav(role, SIGNALS).flatMap((g) => g.entries.map((e) => e.to));
 
-  test("the sidebar model is unchanged: none of the ten is listed", () => {
+  test("the sidebar model is unchanged: none of the eleven is listed", () => {
     expect(paths("owner")).toHaveLength(25);
     for (const to of NAV_ONLY) expect(paths("owner")).not.toContain(to);
   });
 
-  test("an owner's navigator is the sidebar entries plus the ten, in group order", () => {
+  test("an owner's navigator is the sidebar entries plus the eleven, in group order", () => {
     expect(navPaths("owner")).toEqual([
       "/",
       "/alerts",
@@ -185,6 +186,7 @@ describe("navigator-only destinations", () => {
       "/reports",
       "/lost-demand",
       "/cashier-exceptions",
+      "/cash-differences",
       "/erp-connection",
       "/sales-needing-repair",
       "/quarantined-sales",
@@ -204,9 +206,9 @@ describe("navigator-only destinations", () => {
     ]);
   });
 
-  test("the gates hold: a cashier sees none of the ten, a store manager sees all but the import, redistribution and the books cutover", () => {
+  test("the gates hold: a cashier sees none of the eleven, a store manager sees all but the import, redistribution and the books cutover", () => {
     expect(navPaths("cashier")).toEqual(paths("cashier"));
-    expect(navPaths("store_manager")).toHaveLength(23);
+    expect(navPaths("store_manager")).toHaveLength(24);
     for (const to of [
       "/purchasing",
       "/sales-daily",
@@ -215,6 +217,7 @@ describe("navigator-only destinations", () => {
       "/devices/download-pos",
       "/lost-demand",
       "/cashier-exceptions",
+      "/cash-differences",
     ]) {
       expect(navPaths("store_manager")).toContain(to);
     }

@@ -177,6 +177,7 @@ describe("ShiftCloseDetail (RT-18)", () => {
     expect(screen.getByText(/has not been verified/i)).toBeDefined();
     expect(within(variance()).getByText("-40.00 EGP")).toBeDefined();
     expect(document.body.textContent).not.toMatch(/\bverified by\b|\bmatched\b|\bresolved\b/i);
+    expect(screen.getByText(/A difference is something to review/)).toBeDefined();
   });
 
   test("no recorded approver is stated plainly", async () => {
@@ -269,6 +270,7 @@ describe("ShiftCloseDetail (RT-18)", () => {
     const figure = variance();
     expect(within(figure).getByText("0.00 EGP")).toBeDefined();
     expect(within(figure).getByText("No variance")).toBeDefined();
+    expect(screen.queryByText(/something to review/)).toBeNull();
   });
 
   test("the uniform 404 renders as not available, with a way back", async () => {
