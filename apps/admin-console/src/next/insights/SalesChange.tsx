@@ -11,7 +11,7 @@ import type {
 import { fmtQty } from "@/next/quantity";
 import { isZeroAmount, percentOf } from "@/sales-core/storeLogic";
 import { useSalesChange } from "@/sales-core/useSalesChange";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { Fragment, type ReactNode, createContext, useContext, useId, useState } from "react";
 import { Amt } from "../sales/parts";
 import { ScrollRegion } from "../table";
 import { fmtInt, shortDate } from "../today/format";
@@ -133,18 +133,27 @@ function Verdict({
   );
 }
 
+/**
+ * With one currency the tables sit directly under the panel's heading. With more, each currency has
+ * its own heading, and its tables are one level down and named with the currency.
+ */
+const CurrencyBlock = createContext<string | null>(null);
+
 function Table({
   title,
   head,
   children,
 }: Readonly<{ title: string; head: readonly string[]; children: ReactNode }>) {
   const id = useId();
+  const code = useContext(CurrencyBlock);
+  const Heading = code ? "h4" : "h3";
+  const name = code ? `${title} (${code})` : title;
   return (
     <>
-      <h4 id={id} className="d-ins-subhead">
-        {title}
-      </h4>
-      <ScrollRegion caption={title}>
+      <Heading id={id} className="d-ins-subhead">
+        {name}
+      </Heading>
+      <ScrollRegion caption={name}>
         <table className="d-table d-ins-table" aria-labelledby={id}>
           <thead>
             <tr>
@@ -418,7 +427,7 @@ function Currency({
 }>) {
   const code = currency.currencyCode;
   return (
-    <>
+    <CurrencyBlock.Provider value={headed ? code : null}>
       {headed ? <h3>{copy.currencyHeading(code)}</h3> : null}
       <Headline copy={copy} currency={currency} days={days} />
       <Verdict copy={copy} currency={currency} />
@@ -432,7 +441,7 @@ function Currency({
         days={days}
       />
       <Days copy={copy} currency={currency} days={days} locale={locale} />
-    </>
+    </CurrencyBlock.Provider>
   );
 }
 
@@ -444,7 +453,14 @@ function Answer({
   const days = copy.days(report.periodDays);
   const date = (value: string) => <bdi className="d-tnum">{shortDate(value, locale)}</bdi>;
   const body = () => {
-    if (!report.comparable) return <p>{copy.shortHistory}</p>;
+    if (!report.comparable) {
+      return (
+        <p>
+          {copy.shortHistory}
+          {report.periodDays === 28 ? ` ${copy.tryShorter}` : null}
+        </p>
+      );
+    }
     if (report.currencies.length === 0) return <p>{copy.noSalesAtAll}</p>;
     return report.currencies.map((currency) => (
       <Currency
@@ -558,9 +574,11 @@ export function SalesChangePanel({
               ]}
               onChange={setPeriod}
             />
-            <div aria-live="polite" className="d-ins-change">
-              {body()}
-            </div>
+            {/* Announces only that the answer arrived, not every table in it. */}
+            <p className="d-sr" aria-live="polite">
+              {read.report ? copy.ready : ""}
+            </p>
+            <div className="d-ins-change">{body()}</div>
           </>
         ) : null}
       </div>

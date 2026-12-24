@@ -15,7 +15,9 @@ export interface SalesChangeCopy {
   loading: string;
   unavailable: string;
   ranges: string;
+  ready: string;
   shortHistory: string;
+  tryShorter: string;
   noSalesAtAll: string;
   till: string;
   limits: string;
@@ -70,8 +72,9 @@ const AR: SalesChangeCopy = {
   loading: "جارٍ تحميل المقارنة",
   unavailable: "هذه المقارنة غير متاحة لهذا المتجر.",
   ranges: "الفترة {from} – {to}، مقابل {previousFrom} – {previousTo}.",
-  shortHistory:
-    "لم يمضِ على أول مبيعة في هذا المتجر ما يكفي لفترتين كاملتين، فلا توجد مقارنة بعد. جرّب فترة أقصر.",
+  ready: "المقارنة جاهزة",
+  shortHistory: "لا يوجد بعد سجلّ مبيعات يكفي لفترتين كاملتين، فلا توجد مقارنة.",
+  tryShorter: "جرّب فترة 7 أيام.",
   noSalesAtAll: "لا توجد مبيعات مستلمة في أي من الفترتين.",
   till: "أحد أجهزة الكاشير لم يتصل منذ وقت داخل الفترتين، وقد تكون لديه مبيعات لم تصل بعد.",
   limits:
@@ -93,7 +96,7 @@ const AR: SalesChangeCopy = {
   },
   splitJoin: "، و",
   splitEnd: ".",
-  noSales: "لا توجد مبيعات في إحدى الفترتين، فلا يمكن تقسيم الفرق.",
+  noSales: "لا توجد مبيعات في إحدى الفترتين على الأقل، فلا يمكن تقسيم الفرق.",
   tooFew: "عدد الإيصالات في إحدى الفترتين قليل، فلا يمكن تقسيم الفرق بثقة.",
   noNotable: "لا يوجد تغيّر ملحوظ بين الفترتين.",
   currencyHeading: (code) => `المبيعات بعملة ${code}`,
@@ -137,8 +140,9 @@ const EN: SalesChangeCopy = {
   loading: "Loading the comparison",
   unavailable: "This comparison is not available for this store.",
   ranges: "{from} – {to}, against {previousFrom} – {previousTo}.",
-  shortHistory:
-    "This store's first sale is too recent for two full periods, so there is no comparison yet. Try a shorter period.",
+  ready: "The comparison is ready",
+  shortHistory: "Not enough sales history yet for two full periods, so there is no comparison.",
+  tryShorter: "Try the 7-day period.",
   noSalesAtAll: "No received sales in either period.",
   till: "A till was last heard from during these periods; it may hold sales that have not arrived.",
   limits:
@@ -160,7 +164,7 @@ const EN: SalesChangeCopy = {
   },
   splitJoin: ", and ",
   splitEnd: ".",
-  noSales: "One period has no sales, so the difference cannot be split.",
+  noSales: "At least one of the periods has no sales, so the difference cannot be split.",
   tooFew: "One period has too few receipts to split the difference with confidence.",
   noNotable: "No notable change between the two periods.",
   currencyHeading: (code) => `Sales in ${code}`,

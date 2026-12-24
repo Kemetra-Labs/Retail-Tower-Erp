@@ -5,9 +5,9 @@
 import "reflect-metadata";
 
 import { STORE_A_X, STORE_B_X } from "../catalog/__support__/isolation-harness";
-import { SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
+import { SES_ADMIN_SPEC, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import { SES_MANAGER, SES_STAFF } from "./__support__/console-sales-fixture";
-import { BREAD, MILK, STORE_Q, seedConsoleSalesChangeFixture } from "./__support__/console-sales-change-fixture";
+import { BREAD, MILK, STORE_Q, STORE_R, seedConsoleSalesChangeFixture } from "./__support__/console-sales-change-fixture";
 import { expectValid, useConsoleHttpHarness } from "./__support__/console-http-harness";
 
 const PATH = "/api/v1/sales-change";
@@ -34,6 +34,8 @@ describe("consoleGetSalesChange", () => {
     if (http.skip()) return;
     delete process.env["CONSOLE_SALES_CHANGE_ENABLED"];
     await get(SES_OWNER_ALL, { store_id: STORE_Q }).expect(404);
+    // Off answers before the query is read: a malformed one is the same 404.
+    await get(SES_OWNER_ALL, { period_days: "14" }).expect(404);
     const report = await http
       .get("/api/v1/sales-by-store", SES_OWNER_ALL, { from: "2026-10-01", to: "2026-10-07", currency: "EGP" })
       .expect(200);
@@ -95,6 +97,36 @@ describe("consoleGetSalesChange", () => {
     }
     await get(SES_MANAGER, { store_id: STORE_A_X }).expect(200);
     await get(null, { store_id: STORE_Q }).expect(401);
+  });
+
+  it("cuts the two periods on the right days, per currency", async () => {
+    if (http.skip()) return;
+    const res = await get(SES_OWNER_ALL, { store_id: STORE_R }).expect(200);
+    expectValid(http.schema("ConsoleSalesChange"), res.body);
+    expect(res.body.comparable).toBe(true);
+    // A till heard yesterday, the last day of the period, raises no warning.
+    expect(res.body.tillNotHeardFrom).toBe(false);
+    const [egp, usd] = res.body.currencies;
+    // Days 1 and 7 are the period; days 8 and 14 the one before; days 0 and 15 neither.
+    expect(egp).toMatchObject({
+      currencyCode: "EGP",
+      current: { count: 2, total: "3.0000" },
+      previous: { count: 2, total: "12.0000" },
+      // Local 00:30 on the period's first day and 23:30 the day before it.
+      legacyRefunds: { current: { count: 1, total: "0.5000" }, previous: { count: 1, total: "0.2500" } },
+    });
+    expect(egp.products.notInLines).toBe("0.0000");
+    expect(usd).toMatchObject({
+      currencyCode: "USD",
+      current: { count: 1, total: "5.0000" },
+      previous: { count: 1, total: "6.0000" },
+    });
+  });
+
+  it("holds a tenant admin to their own stores", async () => {
+    if (http.skip()) return;
+    await get(SES_ADMIN_SPEC, { store_id: STORE_A_X }).expect(200);
+    await get(SES_ADMIN_SPEC, { store_id: STORE_Q }).expect(404);
   });
 
   it("refuses a malformed query", async () => {

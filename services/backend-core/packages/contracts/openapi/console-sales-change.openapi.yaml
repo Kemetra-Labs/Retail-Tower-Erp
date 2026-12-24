@@ -87,8 +87,9 @@ info:
     what the server had received by `asOf`. Sales still queued on a till,
     and sales the server refused, are not included. `tillNotHeardFrom` is
     true when a till of the store (retired and revoked ones included) was
-    last heard from on or after the start of `previous` and before the end of
-    `period`. False never proves that every sale arrived.
+    last heard from on or after the start of `previous` and before the start
+    of the last day of `period` (a till switched off overnight does not count).
+    False never proves that every sale arrived.
 
 
     **Snapshot.** Every sale, return, refund and line figure is read by ONE

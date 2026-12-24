@@ -1,3 +1,4 @@
+import { setLocale } from "@/i18n/locale";
 import type { CurrencyChange, SalesChange } from "@/lib/sales-change-queries";
 import { salesChangeCopyFor } from "@/next/insights/salesChangeCopy";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
@@ -130,6 +131,7 @@ const openPanel = async () => {
 const text = (el: HTMLElement) => el.textContent ?? "";
 
 beforeEach(() => {
+  setLocale("en");
   consoleGetSalesByStore.mockReset();
   consoleGetSalesChange.mockReset();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -235,6 +237,14 @@ describe("Insights › why did sales change", () => {
     expect(await screen.findByText(copy.shortHistory)).toBeTruthy();
     expect(screen.queryByRole("table", { name: copy.summary })).toBeNull();
     cleanup();
+    // Only the 28-day answer can suggest the shorter period.
+    consoleGetSalesChange.mockResolvedValue(
+      ok(change({ comparable: false, currencies: [], periodDays: 28 })),
+    );
+    mountInsights(RANGE, pathsFor("owner"));
+    await openPanel();
+    expect(await screen.findByText(new RegExp(copy.tryShorter))).toBeTruthy();
+    cleanup();
     consoleGetSalesChange.mockResolvedValue(ok(change({ currencies: [] })));
     mountInsights(RANGE, pathsFor("owner"));
     await openPanel();
@@ -258,6 +268,39 @@ describe("Insights › why did sales change", () => {
     await screen.findByText("req-5");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("table", { name: copy.summary })).toBeTruthy();
+  });
+
+  test("429 waits and offers a retry", async () => {
+    consoleGetSalesByStore.mockResolvedValue(on());
+    consoleGetSalesChange.mockResolvedValue({ status: 429, error: {} });
+    mountInsights(RANGE, pathsFor("owner"));
+    await openPanel();
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByRole("table", { name: copy.summary })).toBeNull();
+  });
+
+  test("two currencies are told apart and never added", async () => {
+    consoleGetSalesByStore.mockResolvedValue(on());
+    consoleGetSalesChange.mockResolvedValue(
+      ok(change({ currencies: [currency(), currency({ currencyCode: "USD" })] })),
+    );
+    mountInsights(RANGE, pathsFor("owner"));
+    await openPanel();
+    expect(await screen.findByRole("table", { name: `${copy.summary} (EGP)` })).toBeTruthy();
+    expect(screen.getByRole("table", { name: `${copy.summary} (USD)` })).toBeTruthy();
+  });
+
+  test("in Arabic, each part is worded by its sign and «now» comes first", async () => {
+    setLocale("ar");
+    const ar = salesChangeCopyFor("ar");
+    consoleGetSalesByStore.mockResolvedValue(on());
+    consoleGetSalesChange.mockResolvedValue(ok(change()));
+    mountInsights(RANGE, pathsFor("owner"));
+    fireEvent.click(await screen.findByRole("button", { name: ar.open }));
+    const fell = await screen.findByRole("table", { name: ar.productsFell });
+    expect(text(within(fell).getByRole("row", { name: /Milk/ }))).toContain("30 / 80 وحدة");
+    const panel = screen.getByRole("region", { name: new RegExp(ar.title.replace("؟", "")) });
+    expect(text(panel)).toMatch(/قلّة الإيصالات خفضت المبيعات.*صِغَر متوسط الإيصال خفضها/);
   });
 
   test("Arabic has a sentence for every slot the English one has", () => {

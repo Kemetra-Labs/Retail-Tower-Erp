@@ -24,8 +24,9 @@ export async function activeDeviceCountsByStore(
 
 /**
  * RTV-145: whether a till of the store (retired and revoked ones included) was last heard from on or
- * after the start of `from` and before the end of `to`, both dates in the store's timezone: its sales
- * of those days may still be unsent.
+ * after the start of `from` and before the start of `to`, both dates in the store's timezone: its
+ * sales since then may still be unsent. A till heard on the last day is not flagged, or every till
+ * switched off overnight would raise the warning every morning.
  */
 export async function tillSilentSince(
   client: Pick<PoolClient, "query">,
@@ -36,7 +37,7 @@ export async function tillSilentSince(
        SELECT 1 FROM devices
         WHERE tenant_id = $1::uuid AND store_id = $2::uuid
           AND last_seen_at >= ($3::date)::timestamp AT TIME ZONE $5::text
-          AND last_seen_at < ($4::date + 1)::timestamp AT TIME ZONE $5::text
+          AND last_seen_at < ($4::date)::timestamp AT TIME ZONE $5::text
      ) AS silent`,
     [input.tenantId, input.storeId, input.from, input.to, input.timezone],
   );

@@ -80,7 +80,14 @@ const PERIODS_SQL = `
   SELECT 'line', NULL, s.currency_code, 0, sum(l.line_amount)::text,
          s.business_date >= $5::date, l.tenant_product_ref::text, l.unit, max(l.line_name), sum(l.quantity)::text
     FROM s
-    JOIN sale_lines l ON l.sale_id = s.id AND l.tenant_id = $1::uuid AND l.store_id = $2::uuid
+    -- LATERAL with OFFSET 0 reads each sale's lines by sale id. A plain join let the planner read
+    -- every line the store ever sold, so the cost grew with the shop's age, not with the period.
+   CROSS JOIN LATERAL (
+     SELECT x.tenant_product_ref, x.unit, x.line_name, x.line_amount, x.quantity
+       FROM sale_lines x
+      WHERE x.sale_id = s.id AND x.tenant_id = $1::uuid AND x.store_id = $2::uuid
+     OFFSET 0
+   ) l
    WHERE NOT s.voided
    GROUP BY s.business_date >= $5::date, s.currency_code, l.tenant_product_ref, l.unit`;
 

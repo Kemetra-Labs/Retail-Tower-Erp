@@ -15,7 +15,7 @@ import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../auth";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ConsoleRateLimit } from "../console-rate-limit";
 import { TenantContextGuard, type TenantContextRequest } from "../context";
-import { isSalesChangeEnabled } from "./console-sales-change.gate";
+import { SalesChangeSwitchGuard } from "./console-sales-change.gate";
 import type { ConsoleSalesChange } from "./console-sales-change.projections";
 import { ConsoleSalesChangeQuerySchema, type ConsoleSalesChangeQuery } from "./console-sales-change.query";
 import { ConsoleSalesChangeService } from "./console-sales-change.service";
@@ -30,7 +30,7 @@ export class ConsoleSalesChangeController {
   constructor(private readonly service: ConsoleSalesChangeService) {}
 
   @Get("api/v1/sales-change")
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, SalesChangeSwitchGuard)
   @Roles("owner", "tenant_admin", "store_manager")
   @Auditable("console_sales.change_read")
   @Header("Cache-Control", "no-store")
@@ -42,7 +42,6 @@ export class ConsoleSalesChangeController {
   ): Promise<ConsoleSalesChange> {
     const ctx = request.context;
     if (!ctx || ctx.tenantId === null) throw new UnauthorizedException("Unauthorized");
-    if (!isSalesChangeEnabled()) throw new NotFoundException(NOT_FOUND);
     let body: ConsoleSalesChange;
     try {
       body = await this.service.change({
