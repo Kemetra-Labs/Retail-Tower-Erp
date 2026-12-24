@@ -2,7 +2,7 @@
  * RTV-20 B4 — cart lines under the price list (spec 043 §6.3, §7.3, §8.2).
  *
  * A line keeps the price it was added at, with what that price came from (`cart_line_pricing`, migration
- * 0082). Units join a line only while the price in effect is still that line's own price; a sale cannot
+ * 0084). Units join a line only while the price in effect is still that line's own price; a sale cannot
  * be tendered while a line's product has no price in effect any more.
  *
  * Under `legacy` nothing here changes a cart.

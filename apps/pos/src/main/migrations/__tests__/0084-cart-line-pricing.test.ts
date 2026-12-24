@@ -1,4 +1,4 @@
-/** RTV-20 B4 (`0082_cart_line_pricing`, [GATED: migration]): additive, and a record cannot contradict itself. */
+/** RTV-20 B4 (`0084_cart_line_pricing`, [GATED: migration]): additive, and a record cannot contradict itself. */
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Database as SqlJsDatabase } from 'sql.js';
@@ -10,7 +10,7 @@ import {
   initMigratedDbTemplate,
 } from '../../db/__tests__/__helpers__/migrated-db.js';
 
-const MIGRATION = '0082_cart_line_pricing';
+const MIGRATION = '0084_cart_line_pricing';
 const SQL_TEXT = readFileSync(path.join(MIGRATIONS_DIR, `${MIGRATION}.sql`), 'utf8');
 
 let db: SqlJsDatabase;
@@ -35,7 +35,7 @@ const insert = (values: (string | number | null)[]): void => {
 
 describe(MIGRATION, () => {
   it('has a number of its own', () => {
-    expect(readdirSync(MIGRATIONS_DIR).filter((f) => f.startsWith('0082_'))).toEqual([
+    expect(readdirSync(MIGRATIONS_DIR).filter((f) => f.startsWith('0084_'))).toEqual([
       `${MIGRATION}.sql`,
     ]);
   });
