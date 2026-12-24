@@ -194,14 +194,14 @@ export const raisesErpStock = (q: { readonly erpIncrease: string; readonly varia
 /**
  * A line that cannot post (the rest proceeds). Unmapped and UOM mismatch cannot
  * be acknowledged into posting; a line that would raise ERPNext's stock (the
- * variance plus the unposted hand movements, RTV-32) of an item with no stock or
+ * variance plus the unposted hand movements, RTV-32, and the switch difference, RTV-40) of an item with no stock or
  * valuation history is refused because Retail never supplies a valuation rate.
  * A count below Retail Tower's own figure is never refused for that: Retail Tower is
  * corrected, and ERPNext refuses its side of the line itself.
  */
 export function refusalFor(input: {
   readonly flags: readonly CountVarianceFlag[];
-  /** The variance plus the hand movements ERPNext has not booked: what the document changes in ERPNext. */
+  /** The variance plus what ERPNext misses (hand movements, the switch difference): what the document changes in ERPNext. */
   readonly erpIncrease: string;
   readonly varianceQuantity: string;
   readonly hasValuationHistory: boolean;

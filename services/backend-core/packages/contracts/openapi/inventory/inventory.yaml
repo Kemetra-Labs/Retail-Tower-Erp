@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.33.0-draft"
+  version: "1.34.0-draft"
   description: >
-    **1.33.0-draft (RTV-28, additive operations and behaviour change;
+    **1.34.0-draft (RTV-28, additive operations and behaviour change;
     [GATED: contract, migration]).** A write-off needs a second person unless
     the tenant's limit lets it pass. The limit starts at zero, so for a tenant
     that never chose one `createStockMovement` refuses every `outbound` and
@@ -20,6 +20,14 @@ info:
     sellable or not in the primary location. These schemas are the first of
     this contract that carry a price, because the limit is an amount: the
     current selling price of what is written off, never a cost.
+    **1.33.0-draft (RTV-40, behaviour change; [GATED: contract]).** A count also
+    settles the difference a product had since before sale effects were switched
+    on, so it is sent to ERPNext even when it agrees with Retail Tower.
+    `count_up_without_valuation_history` also covers a rise that comes from that
+    difference. A session whose cut is older than the store's Inventory Anchor
+    can no longer be submitted or approved (409 `count_session_not_in_state`):
+    cancel it and count again. The `divergence` flag is not raised for that old
+    difference alone. No schema shape or operation changes.
     **1.32.0-draft (RTV-32, behaviour change; [GATED: contract]).** A count
     repairs ERPNext when it agrees with Retail Tower but ERPNext is known to
     miss something for the product: a stock movement made by hand, which has no
@@ -623,7 +631,7 @@ paths:
         batch leaves only through the hold's status (since 1.29.0, RTV-35).
         Taking stock out needs a second person unless the tenant's write-off
         limit lets it pass: otherwise 409 `adjustment_approval_required`, and
-        the goods are sent with `createWriteOffRequest` (since 1.33.0, RTV-28).
+        the goods are sent with `createWriteOffRequest` (since 1.34.0, RTV-28).
         Held stock always needs one when a platform admin with no membership as
         owner or tenant_admin takes it out.
         A movement MAY carry `saleId` / `saleLineId` /
@@ -868,7 +876,7 @@ paths:
         person unless the tenant's write-off limit lets it pass (409
         `adjustment_approval_required`), and it is refused with 409
         `count_position_ambiguous` while some of the stock is not sellable or
-        not in the primary location (since 1.33.0, RTV-28).
+        not in the primary location (since 1.34.0, RTV-28).
       security:
         - cookieAuth: []
       parameters:
@@ -2581,7 +2589,9 @@ paths:
         before that, 409 `count_session_not_in_state` (blind capture). Filter
         `flagged=true` for lines with at least one flag. A line with no variance
         is sent to ERPNext too when ERPNext is known to miss something for the
-        product (RTV-32); such a line carries `pending` or `divergence`. Keyset pagination as
+        product (RTV-32); such a line carries `pending` or `divergence`. A line
+        whose only reason is the difference from before sale effects were switched
+        on (RTV-40) carries no flag and needs no acknowledgement. Keyset pagination as
         `listStockMovements` (RT-731), ordered by `productId`. Owner,
         tenant_admin or store_manager (a store_manager only in its store
         scope).
@@ -2699,7 +2709,8 @@ paths:
         append-only `count_correction` effects at the explicit position. A line is
         sent to ERPNext when it has a variance, or when ERPNext is known to miss
         something for the product (RTV-32: stock changed by hand, or an open
-        `quantity_divergence`); the answer settles those movements too. Owner, tenant_admin or
+        `quantity_divergence`; RTV-40: the difference from before sale effects were
+        switched on, which carries no flag); the answer settles those movements too. Owner, tenant_admin or
         store_manager (a store_manager only in its store scope). Idempotent via
         the `Idempotency-Key` header.
       security:
@@ -5877,7 +5888,8 @@ components:
           description: >
             `count_up_without_valuation_history`: the count would raise ERPNext's
             stock (counted above expected, or stock added by hand that ERPNext
-            does not have, RTV-32) for an item with no stock or valuation history; Retail never supplies a
+            does not have, RTV-32, or stock Retail Tower already had when sale
+            effects were switched on, RTV-40) for an item with no stock or valuation history; Retail never supplies a
             valuation rate. A count below expected is never refused for this: Retail
             Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of
             the product moved while it was being counted and the order is not

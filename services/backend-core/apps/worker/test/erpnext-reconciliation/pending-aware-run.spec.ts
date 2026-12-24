@@ -152,7 +152,8 @@ async function reconcile(
 
 async function activated(): Promise<Fixture> {
   const f = await seedTenant();
-  await seedEffect(f, "4", "not_posted"); // pre-activation, absorbed by the anchor (Q3)
+  // Before activation, held by the anchor (Q3). It is the 10 ERPNext reports: any other history is a switch difference (RTV-40).
+  await seedEffect(f, "10", "not_posted");
   await activate(f);
   return f;
 }
@@ -179,7 +180,8 @@ describe("RT-428 — pending-aware classes for an activated tenant", () => {
       expected_erp_book: "10.000000",
       pending_erp: "-2.0000",
       pending_retail: "0",
-      legacy_on_hand: "2.0000",
+      legacy_on_hand: "8.0000",
+      reasons: [],
       anchor_generation: 1,
     });
   });
@@ -219,7 +221,19 @@ describe("RT-428 — pending-aware classes for an activated tenant", () => {
     if (skip) return;
     const f = await activated();
     await seedEffect(f, "-2", "pending");
-    expect((await reconcile(f, { quantity: "9" })).mismatch_class).toBe("quantity_divergence");
+    const r = await reconcile(f, { quantity: "9" });
+    expect(r.mismatch_class).toBe("quantity_divergence");
+    expect(r.detail).toMatchObject({ reasons: ["erp_book_differs"] });
+  });
+
+  it("RTV-40 ERPNext as expected, but on hand already differed at the switch: quantity_divergence with its reason", async () => {
+    if (skip) return;
+    const f = await seedTenant();
+    await seedEffect(f, "4", "not_posted");
+    await activate(f);
+    const r = await reconcile(f, { quantity: "10" });
+    expect(r.mismatch_class).toBe("quantity_divergence");
+    expect(r.detail).toMatchObject({ switch_difference: "-6.000000", reasons: ["not_settled_since_switch"] });
   });
 
   it("a stock UOM that differs from the operational unit: uom_mismatch, never a divergence", async () => {

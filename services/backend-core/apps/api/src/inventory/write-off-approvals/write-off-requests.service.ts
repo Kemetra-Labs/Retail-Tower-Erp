@@ -1,5 +1,5 @@
 /**
- * Write-off requests: Jira RTV-28 (contract `inventory/inventory.yaml` 1.33.0-draft).
+ * Write-off requests: Jira RTV-28 (contract `inventory/inventory.yaml` 1.34.0-draft).
  *
  * A request holds 1 to 100 lines that leave the stock together. When the tenant's limit lets them pass it is `recorded`
  * and the movements are written at once. Otherwise it is `pending` and stock does not change until a second person

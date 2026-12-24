@@ -1,5 +1,5 @@
 /**
- * Write-off requests and the tenant's write-off limit: Jira RTV-28 (contract `inventory/inventory.yaml` 1.33.0-draft).
+ * Write-off requests and the tenant's write-off limit: Jira RTV-28 (contract `inventory/inventory.yaml` 1.34.0-draft).
  *
  *   POST /api/inventory/v1/stores/{storeId}/write-off-requests                      -> createWriteOffRequest
  *   GET  /api/inventory/v1/write-off-requests                                       -> listWriteOffRequests

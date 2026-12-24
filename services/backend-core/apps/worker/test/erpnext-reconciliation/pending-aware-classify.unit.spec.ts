@@ -5,6 +5,7 @@
  */
 import {
   classifyPendingAware,
+  reasonsOf,
   type PendingAwareLine,
 } from "../../src/erp-sync/erpnext-reconciliation/pending-aware-classify";
 
@@ -19,6 +20,7 @@ function line(overrides: Partial<PendingAwareLine> = {}): PendingAwareLine {
     hasConfirmedMap: true,
     uomMismatch: false,
     snapshotStale: false,
+    unsettledSinceSwitch: false,
     ...overrides,
   };
 }
@@ -98,5 +100,33 @@ describe("classifyPendingAware — precedence", () => {
       line({ operationalPosition: "10", pendingErp: "-2", pendingRetail: "2", expectedErpBook: "10" }),
     );
     expect(cls).toBe("expected_pending_erp");
+  });
+});
+
+describe("a switch difference no count has settled (RTV-40)", () => {
+  const judged = (overrides: Partial<PendingAwareLine>) => {
+    const l = line({ unsettledSinceSwitch: true, ...overrides });
+    const cls = classifyPendingAware(l);
+    return [cls, reasonsOf(l, cls)];
+  };
+  const OLD = "not_settled_since_switch";
+
+  it.each([
+    ["ERPNext as expected", {}, "quantity_divergence", [OLD]],
+    ["a pending sale explains ERPNext's side only", { pendingErp: "-2" }, "quantity_divergence", [OLD]],
+    ["a position below zero is the unsure figure", { operationalPosition: "-1" }, "quantity_divergence", [OLD]],
+    ["ERPNext wrong as well", { binQty: "9" }, "quantity_divergence", ["erp_book_differs", OLD]],
+    ["a stale snapshot cannot be compared", { binQty: "9", snapshotStale: true }, "erp_snapshot_stale", [OLD]],
+    ["other units cannot be compared", { binQty: "9", uomMismatch: true }, "uom_mismatch", [OLD]],
+    ["no item map", { hasConfirmedMap: false, binQty: "9" }, "unmapped_item", [OLD]],
+    ["no ERPNext entry", { binQty: undefined }, "dp2_only", [OLD]],
+  ] as const)("%s", (_name, overrides, cls, reasons) => {
+    expect(judged(overrides)).toEqual([cls, reasons]);
+  });
+
+  it("without one, only ERPNext's book is a reason", () => {
+    const wrong = line({ binQty: "9" });
+    expect(reasonsOf(wrong, classifyPendingAware(wrong))).toEqual(["erp_book_differs"]);
+    expect(reasonsOf(line(), "match")).toEqual([]);
   });
 });

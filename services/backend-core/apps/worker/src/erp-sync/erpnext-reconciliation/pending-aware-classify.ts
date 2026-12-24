@@ -38,7 +38,12 @@ export interface PendingAwareLine {
   readonly uomMismatch: boolean;
   /** The snapshot was read before an effect's erp_confirmed_at (929). */
   readonly snapshotStale: boolean;
+  /** RTV-40: on hand differs from the position since before the switch, and no count has settled it. */
+  readonly unsettledSinceSwitch: boolean;
 }
+
+/** Why a line is not in sync, in `detail.reasons`: the old difference only, a fault in ERPNext's book, or both. */
+export type PendingAwareReason = "erp_book_differs" | "not_settled_since_switch";
 
 const isZero = (value: string): boolean => canonicalDecimal(value) === "0";
 
@@ -46,9 +51,12 @@ const isZero = (value: string): boolean => canonicalDecimal(value) === "0";
  * Order: negative, unmapped, presence, UOM (never a quantity class), then the
  * expected-book compare: equal → in sync or the pending term that explains the
  * gap; unequal → stale snapshot, else unexplained divergence.
+ *
+ * RTV-40: with an unsettled switch difference one of the two quantities is known to be wrong, so the line is never in
+ * sync, whatever explains ERPNext's side, and "negative" is not judged: the position it would be judged on is the unsure one.
  */
 export function classifyPendingAware(line: PendingAwareLine): PendingAwareClass {
-  if (canonicalDecimal(line.operationalPosition).startsWith("-")) return "negative_balance_flagged";
+  if (!line.unsettledSinceSwitch && canonicalDecimal(line.operationalPosition).startsWith("-")) return "negative_balance_flagged";
   if (!line.hasConfirmedMap) return "unmapped_item";
   if (line.binQty === undefined) return "dp2_only";
   if (line.uomMismatch) return "uom_mismatch";
@@ -57,9 +65,23 @@ export function classifyPendingAware(line: PendingAwareLine): PendingAwareClass 
 
 /** The expected-book compare of a mapped line with a Bin entry in the same unit. */
 function compareExpectedBook(line: PendingAwareLine, binQty: string): PendingAwareClass {
-  if (canonicalDecimal(line.expectedErpBook) !== canonicalDecimal(binQty)) {
-    return line.snapshotStale ? "erp_snapshot_stale" : "quantity_divergence";
-  }
+  if (bookDiffers(line, binQty)) return line.snapshotStale ? "erp_snapshot_stale" : "quantity_divergence";
+  if (line.unsettledSinceSwitch) return "quantity_divergence";
   if (!isZero(line.pendingErp)) return "expected_pending_erp";
   return isZero(line.pendingRetail) ? "match" : "expected_pending_retail";
+}
+
+const bookDiffers = (line: PendingAwareLine, binQty: string): boolean =>
+  canonicalDecimal(line.expectedErpBook) !== canonicalDecimal(binQty);
+
+/**
+ * The reasons of a classified line. ERPNext's book is judged from the quantities, not from the class, so the old
+ * difference cannot hide a new fault; where the two cannot be compared, the class already says so.
+ */
+export function reasonsOf(line: PendingAwareLine, mismatchClass: PendingAwareClass): PendingAwareReason[] {
+  const comparable = line.binQty !== undefined && !["unmapped_item", "uom_mismatch", "erp_snapshot_stale"].includes(mismatchClass);
+  return [
+    ...(comparable && bookDiffers(line, line.binQty) ? (["erp_book_differs"] as const) : []),
+    ...(line.unsettledSinceSwitch ? (["not_settled_since_switch"] as const) : []),
+  ];
 }
