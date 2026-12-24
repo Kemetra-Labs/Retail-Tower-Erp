@@ -4,8 +4,8 @@
  * old; and because the marks are sealed, a restart does not help.
  *
  * A manager of this terminal asks for it. The till first asks the server again: only an answer that arrives
- * after the click, and is refused as well, is trusted instead. So a single odd answer changes nothing, and
- * an offline till is told so. The new time, the audit record and the forgotten last check are one
+ * after the click, is refused as well, and agrees with the one refused before it is trusted instead. So a
+ * single odd answer or a repeated one changes nothing, and neither does an offline till. The new time, the audit record and the forgotten last check are one
  * transaction.
  *
  * Not undone here: lines and sales priced while the time was wrong. Offers keep their own last reading in
@@ -19,7 +19,7 @@ import type { AuditEmitter } from '../audit/audit-emitter.js';
 import { machineCodeOf, type DatabaseHandle } from '../db/client.js';
 import type { OperatorSessionRecord } from '../operator/session-manager.js';
 import type { PriceChecks } from '../pricing/price-checks.js';
-import type { TrustedClock } from './trusted-clock.js';
+import { ANCHOR_MAX_RTT_MS, type ServerReading, type TrustedClock } from './trusted-clock.js';
 
 /** The old check time came from the wrong clock: once real time passes it, an old list would look fresh. */
 const FORGET_LAST_CHECK = 'UPDATE pricing_sync_state SET last_check_ms = NULL WHERE id = 1';
@@ -45,6 +45,13 @@ const refused = (reason: Reason): CatalogueRepairPriceClockResponse => ({
   kind: 'refused',
   reason,
 });
+
+/** Whether server time moved on between the two answers as the till's own clock did, give or take their trips. */
+function agree(before: ServerReading, after: ServerReading): boolean {
+  const servedMs = after.serverMs - before.serverMs;
+  const elapsedMs = after.monoAtReceiptMs - before.monoAtReceiptMs;
+  return servedMs > 0 && Math.abs(servedMs - elapsedMs) <= 2 * ANCHOR_MAX_RTT_MS;
+}
 
 interface Asker {
   readonly session: OperatorSessionRecord;
@@ -93,7 +100,7 @@ export function createClockRepair(
     if (by === null || by.session.id !== asked.session.id) return refused('not_allowed');
     const reading = deps.clock.refused();
     if (reading === null) return refused('not_needed');
-    if (reading === before) return refused('not_confirmed');
+    if (!agree(before, reading)) return refused('not_confirmed');
 
     const payload = { floor_ms: deps.clock.read().lowerMs, server_ms: reading.serverMs };
     const repaired = deps.clock.acceptRefused(reading, (save) => {

@@ -587,6 +587,25 @@ describe('a wrong server time from far ahead', () => {
     expect(till.store.marks?.lastEpisode).toBeGreaterThanOrEqual(used ?? Infinity);
   });
 
+  it('counts on from the first number when the first answer ever was the wrong one', () => {
+    const till = new Till();
+    till.clock.observe(T0 + 3 * DAY, till.mono);
+    till.pass(MINUTE).online();
+    const used = till.clock.read().untrustedEpisode ?? Infinity;
+    expect(till.clock.acceptRefused(till.online().reading, direct)).toBe(true);
+    expect(till.store.marks?.lastEpisode).toBeGreaterThanOrEqual(used);
+  });
+
+  it('keeps the refused answer over a slow one, but not over a sleep', () => {
+    const till = pushedAhead();
+    const { reading } = till.online();
+    till.online({ outMs: ANCHOR_MAX_RTT_MS + 1 });
+    expect(till.clock.refused()).toBe(reading);
+    till.sleep(MINUTE).clock.resumed();
+    expect(till.clock.refused()).toBeNull();
+    expect(till.clock.acceptRefused(reading, direct)).toBe(false);
+  });
+
   it('accepts nothing but the last refused answer', () => {
     const till = pushedAhead();
     const old = till.online().reading;

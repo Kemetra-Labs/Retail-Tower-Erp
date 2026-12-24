@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 
 import type { PreloadBridgeAPI } from '../../../shared/bridge-api';
 import { ConfirmDialog } from '../foundation/ConfirmDialog';
@@ -27,6 +27,16 @@ export function ClockRepair({ offered }: Readonly<{ offered: boolean }>): JSX.El
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const doneRef = useRef<HTMLDivElement>(null);
+
+  // The button that opened the dialog is gone, so the focus goes to what replaced it.
+  useEffect(() => {
+    if (done) doneRef.current?.focus();
+  }, [done]);
+  // Refused again later: the old success no longer holds.
+  useEffect(() => {
+    if (offered) setDone(false);
+  }, [offered]);
 
   const confirm = async (): Promise<void> => {
     setBusy(true);
@@ -40,43 +50,49 @@ export function ClockRepair({ offered }: Readonly<{ offered: boolean }>): JSX.El
     pricingRefreshAsked();
   };
 
-  if (open) {
+  if (done) {
     return (
-      <ConfirmDialog
-        label={COPY.title}
-        title={COPY.title}
-        body={COPY.body}
-        cancelLabel={COPY.cancel}
-        confirmLabel={COPY.confirm}
-        busy={busy}
-        error={error}
-        onCancel={() => {
-          setOpen(false);
-        }}
-        onConfirm={() => void confirm()}
-      />
+      <div ref={doneRef} tabIndex={-1}>
+        <Notice tone="success">{COPY.done}</Notice>
+      </div>
     );
   }
-  if (!offered) return done ? <Notice tone="success">{COPY.done}</Notice> : null;
+  if (!offered && !open) return null;
   return (
-    <Notice
-      tone="warning"
-      testId="diagnostics-clock-repair"
-      action={
-        <button
-          type="button"
-          className="v5-manager-btn v5-btn"
-          onClick={() => {
-            setError(null);
-            setDone(false);
-            setOpen(true);
+    <>
+      <Notice
+        tone="warning"
+        testId="diagnostics-clock-repair"
+        action={
+          <button
+            type="button"
+            className="v5-manager-btn v5-btn"
+            onClick={() => {
+              setError(null);
+              setOpen(true);
+            }}
+          >
+            {COPY.open}
+          </button>
+        }
+      >
+        {COPY.explain}
+      </Notice>
+      {open && (
+        <ConfirmDialog
+          label={COPY.title}
+          title={COPY.title}
+          body={COPY.body}
+          cancelLabel={COPY.cancel}
+          confirmLabel={COPY.confirm}
+          busy={busy}
+          error={error}
+          onCancel={() => {
+            setOpen(false);
           }}
-        >
-          {COPY.open}
-        </button>
-      }
-    >
-      {COPY.explain}
-    </Notice>
+          onConfirm={() => void confirm()}
+        />
+      )}
+    </>
   );
 }

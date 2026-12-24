@@ -20,7 +20,7 @@ import { createProductRepo } from '../../catalogue/product-repo.js';
 import { createCatalogueResolver } from '../../catalogue/resolve-item-ref.js';
 import type { OperatorSessionRecord } from '../../operator/session-manager.js';
 import { PriceList } from '../../pricing/price-list.js';
-import type { ClockSnapshot } from '../../trusted-clock/trusted-clock.js';
+import type { ClockSnapshot, ServerReading } from '../../trusted-clock/trusted-clock.js';
 import type { CartBridgeHandlers } from '../cart-bridge.js';
 import { CartPricing } from '../cart-pricing.js';
 import { bindCartStore } from '../cart-store.js';
@@ -39,6 +39,7 @@ const B = 'p-b';
 
 let db: SqlJsDatabase;
 let clock: ClockSnapshot;
+let refusedTime: ServerReading | null;
 let ready: boolean;
 let session: OperatorSessionRecord | null;
 let check: () => Promise<void>;
@@ -128,7 +129,7 @@ function open(): void {
   const handle = handleFor(db);
   prices = new PriceList({
     db: handle,
-    clock: { read: () => ((looks += 1), clock), refused: () => null },
+    clock: { read: () => ((looks += 1), clock), refused: () => refusedTime },
     get ready() {
       return ready;
     },
@@ -206,6 +207,7 @@ beforeAll(initCatalogueSql);
 beforeEach(async () => {
   db = freshCatalogueDb();
   clock = anchored(NOW);
+  refusedTime = null;
   ready = true;
   check = () => Promise.resolve();
   soon = vi.fn<() => void>();
@@ -500,6 +502,13 @@ describe('what the cashier is told about the list', () => {
     expect([DAY, DAY + 1].map(at)).toEqual(['ageing', 'blocked']);
     setState({ offline_mode: 'online_only' });
     expect([60_000, 60_001].map(at)).toEqual([null, 'blocked']);
+  });
+
+  it('that a manager can repair the clock, while the server time is refused and a stream runs', () => {
+    refusedTime = { serverMs: NOW, monoAtStartMs: 0, monoAtReceiptMs: 0, wallAtReceiptMs: NOW };
+    expect(prices.status(T)?.clock_repairable).toBe(true);
+    ready = false;
+    expect(prices.status(T)?.clock_repairable).toBe(false);
   });
 
   it('that price changes are paused while the time is not proven, however fresh the list', () => {

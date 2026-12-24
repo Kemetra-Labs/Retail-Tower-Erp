@@ -54,7 +54,8 @@ type ClockRepairRefusal = Extract<CatalogueRepairPriceClockResponse, { kind: 're
 export const CLOCK_REPAIR_REFUSAL_COPY: Readonly<Record<ClockRepairRefusal, string>> = {
   not_allowed: 'يحتاج هذا إلى مدير مسجَّل الدخول على هذا الجهاز.',
   not_needed: 'وقت الجهاز سليم الآن، ولا حاجة إلى إعادة الضبط.',
-  not_confirmed: 'لم يصل رد من الخادم، فلم يتغير شيء. تأكد من الاتصال بالإنترنت ثم حاول مرة أخرى.',
+  not_confirmed:
+    'لم يتأكد الوقت من الخادم، فلم يتغير شيء. تأكد من الاتصال بالإنترنت، وانتظر قليلًا ثم حاول مرة أخرى.',
   failed: 'لم تُحفَظ إعادة الضبط، ولم يتغير شيء. حاول مرة أخرى.',
 };
 

@@ -154,6 +154,7 @@ export class TrustedClock {
    */
   resumed(): void {
     this.resumedAtMonoMs = this.deps.monotonicMs();
+    this.refusedReading = null;
     if (!this.loadMarks()) return;
     this.dropAnchor(this.deps.wallMs());
     this.save();

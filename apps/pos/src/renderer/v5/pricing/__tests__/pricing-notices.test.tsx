@@ -217,8 +217,10 @@ describe('the clock repair', () => {
       <PricingPanel status={status('stale', { clock_repairable: true })} />,
     );
     await expectNoAxeViolations(container);
+    screen.getByRole('button', { name: CLOCK_REPAIR_COPY.open }).focus();
     press(CLOCK_REPAIR_COPY.open);
     press(CLOCK_REPAIR_COPY.cancel);
+    expect(screen.getByRole('button', { name: CLOCK_REPAIR_COPY.open })).toHaveFocus();
     press(CLOCK_REPAIR_COPY.open);
     expect(repairPriceClock).not.toHaveBeenCalled();
 
@@ -234,7 +236,13 @@ describe('the clock repair', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    // At once, before the status is read again, and with the focus the dialog had.
+    expect(screen.queryByTestId('diagnostics-clock-repair')).toBeNull();
+    expect(screen.getByText(CLOCK_REPAIR_COPY.done).closest('[tabindex="-1"]')).toHaveFocus();
     rerender(<PricingPanel status={status(null)} />);
     expect(screen.getByText(CLOCK_REPAIR_COPY.done)).toBeInTheDocument();
+    rerender(<PricingPanel status={status('stale', { clock_repairable: true })} />);
+    rerender(<PricingPanel status={status(null)} />);
+    expect(screen.queryByText(CLOCK_REPAIR_COPY.done)).toBeNull();
   });
 });

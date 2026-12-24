@@ -29,6 +29,7 @@ const MANAGER = {
 
 let db: SqlJsDatabase;
 let clock: TrustedClock;
+let seal: ReturnType<typeof aeadSafeStorage>;
 let session: OperatorSessionRecord | null;
 let terminalId: string | null;
 let fromList: boolean;
@@ -38,6 +39,20 @@ let emit: (event: AuditEvent) => void;
 let onCheck: () => void;
 const afresh = vi.fn();
 const logger = { info: vi.fn(), warn: vi.fn() };
+
+/** The clock as the next start of the till finds it. */
+function boot(): TrustedClock {
+  return new TrustedClock({
+    monotonicMs: () => mono,
+    wallMs: () => NOW,
+    store: createSealedClockStore({
+      db: handleFor(db),
+      safeStorage: seal,
+      now: () => new Date(NOW),
+      logger: { warn: vi.fn() },
+    }),
+  });
+}
 
 const hear = (serverMs: number): void => {
   clock.observe(serverMs, mono);
@@ -85,22 +100,20 @@ beforeEach(() => {
     audit.emit(event);
   };
   mono = 1_000;
-  clock = new TrustedClock({
-    monotonicMs: () => mono,
-    wallMs: () => NOW,
-    store: createSealedClockStore({
-      db: handleFor(db),
-      safeStorage: aeadSafeStorage(),
-      now: () => new Date(NOW),
-      logger: { warn: vi.fn() },
-    }),
-  });
+  seal = aeadSafeStorage();
+  clock = boot();
   session = MANAGER;
   terminalId = 'term';
   fromList = true;
   hear(NOW + 3 * DAY);
   hear(NOW);
+  db.run(
+    `INSERT INTO pricing_sync_state (id, tenant_id, branch_id, terminal_id, paired_at, last_check_ms)
+     VALUES (1, 't', 'b', 'term', 100, ?)`,
+    [NOW + 3 * DAY],
+  );
   onCheck = () => {
+    mono += 5;
     hear(NOW + 5);
   };
 });
@@ -110,11 +123,6 @@ afterEach(() => {
 
 describe('the clock repair', () => {
   it('takes the time the server gives now, records who asked, and forgets the last check', async () => {
-    db.run(
-      `INSERT INTO pricing_sync_state (id, tenant_id, branch_id, terminal_id, paired_at, last_check_ms)
-       VALUES (1, 't', 'b', 'term', 100, ?)`,
-      [NOW + 3 * DAY],
-    );
     expect(await repair()).toEqual({ kind: 'ok' });
     expect(clock.read()).toMatchObject({ state: 'anchored', lowerMs: NOW + 5 });
     expect(audits()).toEqual([
@@ -142,6 +150,22 @@ describe('the clock repair', () => {
 
   it.each([
     ['not_confirmed', 'the server does not answer', () => undefined],
+    [
+      'not_confirmed',
+      'the same answer comes again',
+      () => {
+        mono += 5;
+        hear(NOW);
+      },
+    ],
+    [
+      'not_confirmed',
+      'the two answers disagree',
+      () => {
+        mono += 5;
+        hear(NOW - 30 * DAY);
+      },
+    ],
     [
       'not_needed',
       'the next answer agrees with the till',
@@ -174,6 +198,9 @@ describe('the clock repair', () => {
     expect(await repair()).toEqual({ kind: 'refused', reason: 'failed' });
     expect(clock.read().lowerMs).toBe(NOW + 3 * DAY);
     expect(audits()).toEqual([]);
+    // Nor on disk, where the marks were saved before the record failed.
+    expect(boot().read().lowerMs).toBe(NOW + 3 * DAY);
+    expect(rows('SELECT last_check_ms FROM pricing_sync_state')).toEqual([[NOW + 3 * DAY]]);
     expect(afresh).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledTimes(1);
   });
