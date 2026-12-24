@@ -377,18 +377,30 @@ export interface PaymentDraft {
   note: string;
   /** invoiceId → amount typed; an empty amount leaves the invoice out. */
   allocations: Readonly<Record<string, string>>;
+  /** RTV-42 returnId → supplier credit typed; an empty amount leaves the return out. */
+  credits?: Readonly<Record<string, string>>;
 }
 
-export type PaymentField = "supplierId" | "businessDate" | "storeId" | "reference" | "allocations";
+export type PaymentField =
+  | "supplierId"
+  | "businessDate"
+  | "storeId"
+  | "reference"
+  | "allocations"
+  | "credits";
+
+const SCALE = 6;
+const totalOf = (values: readonly string[]): bigint =>
+  values.reduce((total, raw) => total + scaled(raw, SCALE), 0n);
 
 /** Exact decimal sum of `values` (fixed six fractional digits, BigInt; never a float). */
-export function sumDecimals(values: readonly string[]): string {
-  const SCALE = 6;
-  let total = 0n;
-  for (const raw of values) {
-    const [int, frac = ""] = normalizeDigits(raw).split(".");
-    total += BigInt(int || "0") * 10n ** BigInt(SCALE) + BigInt(`${frac}000000`.slice(0, SCALE));
-  }
+export const sumDecimals = (values: readonly string[]): string => decimalOf(totalOf(values));
+
+/** Whether an amount the server sent is more than zero. */
+export const isPositive = (amount: string | null | undefined): boolean =>
+  Boolean(amount) && !amount?.startsWith("-") && scaled(amount ?? "0", SCALE) > 0n;
+
+function decimalOf(total: bigint): string {
   const s = total.toString().padStart(SCALE + 1, "0");
   const int = s.slice(0, -SCALE);
   const frac = s.slice(-SCALE).replace(/0+$/, "").padEnd(2, "0");
@@ -421,19 +433,37 @@ export function expectedTotal(
   return `${s.slice(0, -2)}.${s.slice(-2)}`;
 }
 
-function checkAllocations(
-  allocations: Readonly<Record<string, string>>,
-  errors: Errors<PaymentField>,
-  allocationErrors: Record<string, FieldError>,
+/** The rows with an amount; a bad amount lands in `rowErrors`. */
+function typedAmounts(
+  amounts: Readonly<Record<string, string>>,
+  rowErrors: Record<string, FieldError>,
 ): [string, string][] {
-  const chosen = Object.entries(allocations).filter(([, amount]) => amount.trim() !== "");
-  for (const [invoiceId, amount] of chosen) {
+  const typed = Object.entries(amounts).filter(([, amount]) => amount.trim() !== "");
+  for (const [id, amount] of typed) {
     const e = checkAmount(amount, true);
-    if (e) allocationErrors[invoiceId] = e;
+    if (e) rowErrors[id] = e;
   }
+  return typed;
+}
+
+/** The invoices paid, the supplier credit used (RTV-42), and the money: the first less the second. */
+function checkPaid(
+  draft: PaymentDraft,
+  errors: Errors<PaymentField>,
+  rowErrors: Record<string, FieldError>,
+): { chosen: [string, string][]; credits: [string, string][]; amount: string } {
+  // Invoice and return ids never collide, so one map holds the errors of both kinds of row.
+  const chosen = typedAmounts(draft.allocations, rowErrors);
+  const credits = typedAmounts(draft.credits ?? {}, rowErrors);
   if (chosen.length === 0) errors.allocations = "purchasing.errors.noAllocations";
   else if (chosen.length > 50) errors.allocations = "purchasing.errors.tooMany";
-  return chosen;
+  if (credits.length > 50) errors.credits = "purchasing.errors.tooMany";
+  if (Object.keys(rowErrors).length > 0) return { chosen, credits, amount: "0.00" };
+  const money = totalOf(chosen.map(([, a]) => a)) - totalOf(credits.map(([, a]) => a));
+  if (credits.length > 0 && chosen.length > 0 && money <= 0n) {
+    errors.credits ??= "purchasing.errors.creditTooMuch";
+  }
+  return { chosen, credits, amount: decimalOf(money > 0n ? money : 0n) };
 }
 
 export function buildPayment(draft: PaymentDraft): {
@@ -450,10 +480,7 @@ export function buildPayment(draft: PaymentDraft): {
   if (date) errors.businessDate = date;
   if (draft.method === "cash" && !draft.storeId) errors.storeId = "purchasing.errors.required";
   if (draft.reference.trim().length > 140) errors.reference = "purchasing.errors.tooLong";
-  const chosen = checkAllocations(draft.allocations, errors, allocationErrors);
-  const amount = Object.keys(allocationErrors).length
-    ? "0.00"
-    : sumDecimals(chosen.map(([, a]) => a));
+  const { chosen, credits, amount } = checkPaid(draft, errors, allocationErrors);
   const ok = Object.keys(errors).length === 0 && Object.keys(allocationErrors).length === 0;
   if (!ok) return { ok, errors, allocationErrors, amount };
   return {
@@ -470,9 +497,27 @@ export function buildPayment(draft: PaymentDraft): {
       ...(optional(draft.reference) ? { reference: draft.reference.trim() } : {}),
       ...(optional(draft.note) ? { note: draft.note.trim() } : {}),
       allocations: chosen.map(([invoiceId, a]) => ({ invoiceId, amount: normalizeDigits(a) })),
+      ...(credits.length > 0
+        ? { credits: credits.map(([returnId, a]) => ({ returnId, amount: normalizeDigits(a) })) }
+        : {}),
     },
   };
 }
+
+/** Only the amounts of rows still offered: one whose row went away must not be sent unseen. */
+export const amountsOf = (
+  amounts: Readonly<Record<string, string>>,
+  offered: readonly string[],
+): Record<string, string> =>
+  Object.fromEntries(Object.entries(amounts).filter(([id]) => offered.includes(id)));
+
+/** True when the draft uses less supplier credit than there is: the person must confirm it. */
+export const leavesCredit = (
+  available: readonly { availableAmount: string }[],
+  used: Readonly<Record<string, string>>,
+): boolean =>
+  totalOf(available.map((c) => c.availableAmount)) >
+  totalOf(Object.values(used).filter((a) => !checkAmount(a, false)));
 
 // ---------------------------------------------------------------------------------------------
 // Returns to a supplier
@@ -546,6 +591,11 @@ const CODE_KEY: Record<string, MessageKey> = {
   over_allocated: "purchasing.errors.over_allocated",
   receipt_not_posted: "purchasing.errors.receipt_not_posted",
   return_exceeds_received: "purchasing.errors.return_exceeds_received",
+  balance_unavailable: "purchasing.errors.balance_unavailable",
+  invoice_updating: "purchasing.errors.invoice_updating",
+  invoice_blocked_by_return: "purchasing.errors.invoice_blocked_by_return",
+  credit_not_available: "purchasing.errors.credit_not_available",
+  posting_off: "purchasing.errors.posting_off",
 };
 
 export function classifyWrite(
@@ -555,7 +605,7 @@ export function classifyWrite(
 ): WriteOutcome {
   if (status >= 200 && status < 300) return { kind: "ok" };
   if (status === 401) return { kind: "refused", messageKey: "purchasing.errors.session" };
-  if (status === 425 || status === 429 || status >= 500) {
+  if (status === 408 || status === 425 || status === 429 || status >= 500) {
     return { kind: "retryable", messageKey: "purchasing.errors.retry", requestId };
   }
   const known = code ? CODE_KEY[code] : undefined;

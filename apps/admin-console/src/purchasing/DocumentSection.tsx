@@ -15,6 +15,7 @@ export function DocumentSection<T extends { posting: { status: PostingStatus } }
   list,
   noun,
   emptyKey,
+  notice,
   filters,
   add,
   missingStore = false,
@@ -26,6 +27,8 @@ export function DocumentSection<T extends { posting: { status: PostingStatus } }
   list: PagedList<T>;
   noun: MessageKey;
   emptyKey: MessageKey;
+  /** Copy above the toolbar, about every row. */
+  notice?: React.ReactNode;
   filters?: React.ReactNode;
   add: { label: MessageKey; onClick: () => void };
   missingStore?: boolean;
@@ -41,6 +44,7 @@ export function DocumentSection<T extends { posting: { status: PostingStatus } }
         {t(TAB_KEY[tab])}
       </h2>
       <CostNotice show={postingNotLive(list.rows)} />
+      {notice}
       <div className="purchasing__toolbar">
         {filters}
         <button type="button" className="btn-primary" disabled={missingStore} onClick={add.onClick}>

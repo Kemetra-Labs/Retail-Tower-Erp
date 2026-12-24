@@ -110,7 +110,7 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.errors.receipt_not_billable":
     "A chosen goods receipt cannot be billed: already billed, of another supplier, or not posted yet.",
   "purchasing.errors.invoice_not_payable":
-    "A chosen invoice cannot be paid yet because it is not posted.",
+    "Nothing was recorded. A chosen invoice cannot be paid now: it may not be posted yet, or nothing may be owed on it. Check the list, then confirm again.",
   "purchasing.errors.total_mismatch": "The printed total does not equal the net of the lines.",
   "purchasing.errors.vat_not_registered": "The organization is not VAT-registered.",
   "purchasing.errors.over_allocated":
@@ -243,4 +243,82 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.v.retry": "Try again",
   "purchasing.v.loading": "Loading the supplier",
   "purchasing.v.termsNone": "none",
+  "purchasing.errors.creditTooMuch":
+    "The credit used must be less than the invoice amounts, so that some money is paid. Lower the credit.",
+  "purchasing.errors.balance_unavailable":
+    "Nothing was recorded. A payment needs ERPNext's supplier balances from the last 15 minutes. What you typed is kept: wait for the new reading, then confirm again.",
+  "purchasing.errors.invoice_updating":
+    "Nothing was recorded. An invoice is still being updated in ERPNext. Wait a few minutes, then confirm again.",
+  "purchasing.errors.invoice_blocked_by_return":
+    "Nothing was recorded. A return on an invoice is not counted in ERPNext's balance yet. The other invoices can be paid now.",
+  "purchasing.errors.credit_not_available":
+    "Nothing was recorded. Some of the supplier credit is no longer there. Check the credit amounts, then confirm again.",
+  "purchasing.errors.posting_off":
+    "Nothing was recorded. This document is in ERPNext, but posting purchases to ERPNext is switched off. Ask support to switch it on first.",
+  "purchasing.reading.asOf": "Amounts owed come from ERPNext, as of {time}.",
+  "purchasing.reading.updating": "A newer reading is on its way.",
+  "purchasing.reading.notUsable": "Invoices in ERPNext cannot be paid right now",
+  "purchasing.reading.never_read": "ERPNext's supplier balances have not been read yet.",
+  "purchasing.reading.too_old": "The last reading of ERPNext's balances is over 15 minutes old.",
+  "purchasing.reading.reading_in_progress": "ERPNext's balances are being read now.",
+  "purchasing.reading.connector_offline":
+    "The link to ERPNext did not answer. If this lasts more than a few minutes, contact support.",
+  "purchasing.reading.result_too_large":
+    "ERPNext holds more open documents than one reading can carry. Contact support.",
+  "purchasing.reading.read_failed":
+    "ERPNext's balances could not be read. If this happens again, contact support.",
+  "purchasing.reading.last": "Last reading: {time}.",
+  "purchasing.reading.wait": "A new reading was requested. This page updates by itself.",
+  "purchasing.reading.ask": "Ask ERPNext again",
+  "purchasing.reading.askFailed": "A new reading could not be requested.",
+  "purchasing.balance.unknown": "Not known",
+  "purchasing.balance.available": "Can be paid now",
+  "purchasing.balance.credit": "Paid or returned beyond the invoice",
+  "purchasing.balance.paidNotInErpnext":
+    "Recorded here but not in ERPNext; the supplier may already have it",
+  "purchasing.balance.erpnext": "Supplier balance in ERPNext",
+  "purchasing.balance.other": "Of which other items in ERPNext, not from invoices here",
+  "purchasing.balance.beforeBooks": "Owed on invoices from before the books started",
+  "purchasing.balance.notCalculated": {
+    one: "1 invoice with VAT from before the books started is not counted.",
+    other: "{count} invoices with VAT from before the books started are not counted.",
+  },
+  "purchasing.hold.updating": "Being updated in ERPNext. It can be paid after the next reading.",
+  "purchasing.hold.not_read": "Waiting for the first reading from ERPNext.",
+  "purchasing.hold.refused": "ERPNext did not accept this invoice. Contact support before paying.",
+  "purchasing.hold.cancelled": "Cancelled in ERPNext.",
+  "purchasing.hold.nothing_owed": "Nothing is owed.",
+  "purchasing.hold.returns": "Waiting until ERPNext counts the returns of:",
+  "purchasing.hold.returnsRefused":
+    "ERPNext did not accept a return. Contact support about the return of:",
+  "purchasing.hold.nothingLeft":
+    "Nothing can be paid now: earlier payments cover it, or posting to ERPNext is off.",
+  "purchasing.hold.vat":
+    "Has VAT and is from before the books started, so it is not calculated here.",
+  "purchasing.hold.beforeBooks": "From before the books started, so it cannot be paid here.",
+  "purchasing.credits.title": "Supplier credit",
+  "purchasing.credits.lead": "Credit left from returns. What you use here lowers the money paid.",
+  "purchasing.credits.returnDate": "Return date",
+  "purchasing.credits.available": "Credit left",
+  "purchasing.credits.useNow": "Use now",
+  "purchasing.credits.useNowOf": "Use now from the return of {date}, {amount} left",
+  "purchasing.credits.leave": "Pay without using all of the supplier credit",
+  "purchasing.credits.mustConfirm":
+    "This supplier has unused credit. Use it, or tick the box to pay without it.",
+  "purchasing.credits.loading": "The supplier credit is still loading. Confirm again in a moment.",
+  "purchasing.credits.notRead":
+    "The supplier's balance and credit could not be read, so any unused credit is not shown.",
+  "purchasing.errors.earlierRefused":
+    "The last document you sent from this form was refused and not recorded. Check it and enter it again.",
+  "purchasing.errors.sessionUnclear":
+    "Your session ended before a clear answer came back. Sign in again, then send again with the same details; it will not be recorded twice.",
+  "purchasing.unclear.title": "This payment may already be recorded",
+  "purchasing.unclear.body":
+    "It cannot be changed until the answer is clear. Confirm it again to find out; it will not be recorded twice. Discard it only if you no longer want this payment and the payments list still does not show it after a few minutes.",
+  "purchasing.unclear.discard": "Discard it",
+  "purchasing.refusal.invoices": "Invoices: {list}",
+  "purchasing.refusal.returns": "Returns not counted yet, wait for the next reading: {list}",
+  "purchasing.refusal.returnsRefused": "Returns ERPNext did not accept, contact support: {list}",
+  "purchasing.refusal.arrived":
+    "New balances arrived from ERPNext. Check the amounts, then confirm the payment again. Nothing has been recorded yet.",
 };

@@ -9,6 +9,7 @@
  *   invoices    list, create (`receipts` or `direct` basis)
  *   payments    list, create
  *   returns     list (per store), create (per store)
+ *   balances    one supplier's, how old the ERPNext reading is, ask for a new one (RTV-42)
  *
  * Every write takes an Idempotency-Key and replays under it. Same `{ status, data?, error?,
  * retryAfter? }` shape as the rest of `src/lib` (`resultOf`).
@@ -34,6 +35,11 @@ export type CreateSupplierReturnRequest = Schemas["CreateSupplierReturnRequest"]
 export type ReturnReason = SupplierReturn["reason"];
 export type PostingStatus = Schemas["PostingState"]["status"];
 export type PaymentMethod = SupplierPayment["method"];
+export type SupplierBalance = Schemas["SupplierBalance"];
+export type BalanceReading = Schemas["BalanceReading"];
+export type InvoiceBalance = Schemas["InvoiceBalance"];
+export type ReturnReference = Schemas["ReturnReference"];
+export type PaymentRefusalDetails = Schemas["PaymentRefusalDetails"];
 
 /** One page of any purchasing list: the items and the opaque token of the next page, if any. */
 export interface PurchasingPage<T> {
@@ -43,6 +49,8 @@ export interface PurchasingPage<T> {
 
 const SUPPLIERS = "/api/v1/purchasing/suppliers" as const;
 const SUPPLIER = "/api/v1/purchasing/suppliers/{supplierId}" as const;
+const SUPPLIER_BALANCE = "/api/v1/purchasing/suppliers/{supplierId}/balance" as const;
+const BALANCE_READING = "/api/v1/purchasing/supplier-balance-reading" as const;
 const RECEIPTS = "/api/v1/purchasing/stores/{storeId}/goods-receipts" as const;
 const INVOICES = "/api/v1/purchasing/supplier-invoices" as const;
 const PAYMENTS = "/api/v1/purchasing/supplier-payments" as const;
@@ -144,5 +152,20 @@ export async function createSupplierReturn(
       params: { path: { storeId }, header: keyed(idempotencyKey) },
       body,
     }),
+  );
+}
+
+export async function getSupplierBalance(supplierId: string) {
+  return resultOf(await apiClient.GET(SUPPLIER_BALANCE, { params: { path: { supplierId } } }));
+}
+
+export async function getBalanceReading() {
+  return resultOf(await apiClient.GET(BALANCE_READING, {}));
+}
+
+/** Ask ERPNext for a new reading. Asking while one is awaited returns that one. */
+export async function requestBalanceReading(idempotencyKey: string) {
+  return resultOf(
+    await apiClient.POST(BALANCE_READING, { params: { header: keyed(idempotencyKey) } }),
   );
 }

@@ -23,7 +23,7 @@ import {
  * (UX-10.29): a posted document is quiet success, a pending one neutral, a failed or rejected one a
  * warning, and «not enabled» names the gate. Money and machine values are LTR-isolated (UX-11.12).
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type PagedList,
   type ReadError,
@@ -260,16 +260,23 @@ export function WriteDrawer({
   children: React.ReactNode;
 }>): React.JSX.Element {
   const t = useT();
+  // The submit button is at the end of a long form: bring the answer to it into view.
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (write.banner) answer.current?.scrollIntoView?.({ block: "center" });
+  }, [write.banner]);
   return (
     <Drawer title={title} scope={scope} onClose={onClose} dismissible={!write.pending}>
       {notice}
-      {write.banner ? (
-        <Banner
-          variant={write.banner.variant}
-          message={t(write.banner.messageKey)}
-          requestId={write.banner.requestId}
-        />
-      ) : null}
+      <div ref={answer}>
+        {write.banner ? (
+          <Banner
+            variant={write.banner.variant}
+            message={t(write.banner.messageKey)}
+            requestId={write.banner.requestId}
+          />
+        ) : null}
+      </div>
       <FormPanel
         variant="plain"
         onSubmit={onSubmit}
