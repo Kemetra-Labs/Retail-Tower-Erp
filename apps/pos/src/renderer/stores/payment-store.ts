@@ -81,7 +81,11 @@ export interface PaymentState {
    * the one field `reset()` keeps: main re-attaches the same cart to its cashier at
    * the next sign-in, under a new attempt, and the charge on the machine still
    * stands. Read only through the mounted envelope's cart, so no other sale or
-   * operator sees it. Renderer memory only.
+   * operator sees it.
+   *
+   * RTV-116 — when main could hold the charge (`heldByMain`) it survives a restart
+   * too, and any read of the attempt brings it back here. Renderer memory is the
+   * fallback for a charge main never got to hold.
    */
   unrecordedCardCharges: readonly UnrecordedCardCharge[];
 }
@@ -112,6 +116,11 @@ export interface UnrecordedCardCharge {
   readonly cartId: string;
   /** What the machine was told to charge; only this amount may be recorded for it. */
   readonly amountMinor: number;
+  /**
+   * RTV-116 — main holds the charge on the sale's own payment: it is recorded, set
+   * aside, or closed by a manager. Main refuses a cancel, so none is offered.
+   */
+  readonly heldByMain?: true;
 }
 
 export interface PaymentStore extends PaymentState {
@@ -151,15 +160,26 @@ export interface PaymentStore extends PaymentState {
   clearCancelRecovery(): void;
 }
 
+/** RTV-116 — the card charge main holds unrecorded on this attempt, if any. */
+function heldCardLine(
+  view: PaymentAttemptRendererView,
+): PaymentAttemptRendererView['tender_lines'][number] | undefined {
+  return view.tender_lines.find(
+    (l) => l.tender_type === 'external_card_terminal' && l.state === 'applying',
+  );
+}
+
 /**
  * Why sign-out must wait, if it must: `open` — main holds a started attempt;
+ * `uncertain` — RTV-116, that attempt holds an unrecorded card charge, which is
+ * recorded or set aside, never cancelled;
  * `held` — RT-298, the attempt is force-failed with live tender and only a
  * manager can move on (signing out would drop the attempt and its guidance).
  */
-export function signOutBlock(s: PaymentState): 'open' | 'held' | null {
+export function signOutBlock(s: PaymentState): 'open' | 'uncertain' | 'held' | null {
   const slice = s.paymentSlice;
   if (slice === null) return null;
-  if (slice.state === 'started') return 'open';
+  if (slice.state === 'started') return heldCardLine(slice) === undefined ? 'open' : 'uncertain';
   const held =
     s.cancelRecovery?.hold === 'live_tender' &&
     s.cancelRecovery.attemptId === slice.payment_attempt_id;
@@ -182,6 +202,14 @@ function withoutThisSale(s: PaymentState): UnrecordedCharges {
 
 /** RTV-84 — main's own view shows the card line, so the charge is recorded after all. */
 function chargesAfterRead(s: PaymentState, view: PaymentAttemptRendererView): UnrecordedCharges {
+  const held = heldCardLine(view);
+  if (held !== undefined && s.envelope !== null) {
+    const { cart_id: cartId } = s.envelope;
+    return [
+      ...withoutThisSale(s),
+      { cartId, amountMinor: held.amount_applied_minor, heldByMain: true },
+    ];
+  }
   const recorded = view.tender_lines.some(
     (l) => l.tender_type === 'external_card_terminal' && l.state === 'applied',
   );
@@ -191,6 +219,11 @@ function chargesAfterRead(s: PaymentState, view: PaymentAttemptRendererView): Un
 /** RTV-84 — the card charge that may stand for the mounted sale with nothing recorded here. */
 export function unrecordedCardCharge(s: PaymentState): UnrecordedCardCharge | null {
   return s.unrecordedCardCharges.find((c) => c.cartId === s.envelope?.cart_id) ?? null;
+}
+
+/** RTV-116 — main keeps that charge as a held line: a cancel is refused, a set-aside is possible. */
+export function isCardChargeHeld(charge: UnrecordedCardCharge | null): boolean {
+  return charge?.heldByMain === true;
 }
 
 const INITIAL: PaymentState = {
@@ -287,12 +320,14 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
     });
   },
   markCardChargeUnrecorded: (charge) => {
-    set((s) => ({
-      unrecordedCardCharges: [
-        ...s.unrecordedCardCharges.filter((c) => c.cartId !== charge.cartId),
-        charge,
-      ],
-    }));
+    set((s) => {
+      const { unrecordedCardCharges: charges } = s;
+      // What main already holds stays held, whatever this attempt's answer was (RTV-116).
+      if (charges.some((c) => c.cartId === charge.cartId && c.heldByMain === true)) return {};
+      return {
+        unrecordedCardCharges: [...charges.filter((c) => c.cartId !== charge.cartId), charge],
+      };
+    });
   },
   cancelKeyFor: (attemptId) => {
     const s = get();

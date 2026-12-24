@@ -53,6 +53,12 @@ export function CheckoutRoute(): JSX.Element {
     void navigate('/app/cart');
   }, [navigate]);
 
+  // RTV-116: the sale is set aside in main and waits in the parked list; the next one starts clean.
+  const handleSetAside = useCallback((): void => {
+    resetSaleStores();
+    void navigate('/app/cart');
+  }, [navigate]);
+
   const handleReturnedToSale = useCallback((): void => {
     void navigate('/app/cart');
   }, [navigate]);
@@ -83,6 +89,7 @@ export function CheckoutRoute(): JSX.Element {
       onBackToSale={backToSale}
       backToSaleEligibility={backEligibility}
       onOpenShift={handleOpenShift}
+      onSetAside={handleSetAside}
     />
   );
 }

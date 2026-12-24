@@ -277,3 +277,58 @@ describe('CheckoutRoute — New sale wiring', () => {
     },
   );
 });
+
+describe('CheckoutRoute — setting a sale aside (RTV-116)', () => {
+  it('after main set it aside, the next sale starts clean at /app/cart', async () => {
+    const user = userEvent.setup();
+    const setAside = vi.fn(() => Promise.resolve({ kind: 'ok' }));
+    const { payments } = (window as unknown as { api: { payments: Record<string, unknown> } }).api;
+    Object.assign(payments, {
+      setAside,
+      read: () =>
+        Promise.resolve({
+          kind: 'ok',
+          payment_attempt: {
+            payment_attempt_id: 'pa-1',
+            state: 'started',
+            envelope_subtotal_minor: 2500,
+            started_at: '2026-06-11T12:00:01.000Z',
+            tender_lines: [
+              {
+                tender_line_id: 'tl-card',
+                tender_type: 'external_card_terminal',
+                amount_applied_minor: 2500,
+                state: 'applying',
+                apply_order: 1,
+              },
+            ],
+          },
+        }),
+    });
+    Object.assign((window as unknown as { api: object }).api, {
+      operator: {
+        getResumeState: () =>
+          Promise.resolve({
+            cart_id: 'cart-001',
+            payment_attempt_id: 'pa-1',
+            other_held_cart_count: 0,
+          }),
+      },
+    });
+    render(
+      <MemoryRouter initialEntries={['/app/checkout']}>
+        <Routes>
+          <Route path="/app/checkout" element={<CheckoutRoute />} />
+          <Route path="/app/cart" element={<div data-testid="cart-screen">Cart</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByTestId('payment-surface-set-aside'));
+
+    expect(await screen.findByTestId('cart-screen')).toBeInTheDocument();
+    expect(setAside).toHaveBeenCalledExactlyOnceWith({ payment_attempt_id: 'pa-1' });
+    expect(usePaymentStore.getState().envelope).toBeNull();
+    expect(usePaymentStore.getState().paymentSlice).toBeNull();
+  });
+});

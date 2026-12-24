@@ -3,6 +3,7 @@ import type { TenderKind } from '../../v5/checkout/TenderPicker.js';
 import type { TenderApplyRequest, TenderBridgeAPI } from '../../../shared/bridge-api.js';
 import { BACK_REFUSED_COPY, type BackControl } from './payment-surface-logic.js';
 import type { SurfaceContext } from './payment-surface-state.js';
+import { recordStartedAttempt, resumeOpenAttempt } from './surface-resume.js';
 import { handleConfirm, readAfterStart } from './surface-settle.js';
 
 /**
@@ -86,20 +87,17 @@ async function startAttempt(ctx: SurfaceContext): Promise<string | null> {
     });
 
     if (startResponse.kind === 'refused') {
-      ctx.setBridgeRefusalCopy(START_REFUSED_COPY);
+      const found =
+        startResponse.reason === 'attempt_already_started_on_terminal' &&
+        (await resumeOpenAttempt(ctx));
+      if (!found) ctx.setBridgeRefusalCopy(START_REFUSED_COPY);
       return null;
     }
 
     // Main now holds a started attempt: record it at once, so an open
     // payment is known (and V5 sign-out blocked) even if the read below is
     // slow or fails. The read then replaces this with main's snapshot.
-    usePaymentStore.getState().applyAttemptSnapshot({
-      payment_attempt_id: startResponse.payment_attempt_id,
-      state: 'started',
-      envelope_subtotal_minor: dueMinor,
-      started_at: new Date().toISOString(),
-      tender_lines: [],
-    });
+    recordStartedAttempt(startResponse.payment_attempt_id, dueMinor);
     return startResponse.payment_attempt_id;
   } catch {
     // Bridge rejection (network / IPC layer error). Treat as a generic

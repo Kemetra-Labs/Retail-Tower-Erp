@@ -1,6 +1,10 @@
-import { unrecordedCardCharge, usePaymentStore } from '../../stores/payment-store.js';
+import {
+  isCardChargeHeld,
+  unrecordedCardCharge,
+  usePaymentStore,
+} from '../../stores/payment-store.js';
 import type { PaymentAttemptRendererView, RefusalReason } from '../../../shared/payments/types.js';
-import { confirmEndedCopy } from './payment-read-copy.js';
+import { CARD_HELD_CANCEL_REFUSED_COPY, confirmEndedCopy } from './payment-read-copy.js';
 import {
   CANCEL_FAILED_COPY,
   CANCEL_HOLD_COPY,
@@ -19,6 +23,21 @@ import type { SurfaceContext } from './payment-surface-state.js';
  */
 
 type TenderLines = PaymentAttemptRendererView['tender_lines'];
+
+/**
+ * A cancel main did not do, with the attempt still open. RTV-116: when main holds a card charge no
+ * repeat can succeed, and the card may just have been voided, so the record button is closed too.
+ */
+export function showCancelRefused(ctx: SurfaceContext): void {
+  if (!isCardChargeHeld(unrecordedCardCharge(usePaymentStore.getState()))) {
+    ctx.setBridgeRefusalCopy(CANCEL_FAILED_COPY);
+    return;
+  }
+  ctx.setAfterApply('idle');
+  ctx.setSelectedTender(null);
+  ctx.setPhase('tender_selection');
+  ctx.setBridgeRefusalCopy(CARD_HELD_CANCEL_REFUSED_COPY);
+}
 
 /**
  * RT-298 — show what the store says about this sale's cancel when another
@@ -46,7 +65,11 @@ export function followStoreOutcome(ctx: SurfaceContext, forAttemptId?: string): 
   }
   const hold = holdFor(store.cancelRecovery, ctx.envelopeHandoffId, slice.payment_attempt_id);
   const retryable = hold === 'none' && slice.state === 'started';
-  ctx.setBridgeRefusalCopy(retryable ? CANCEL_FAILED_COPY : CANCEL_HOLD_COPY[hold]);
+  if (retryable) {
+    showCancelRefused(ctx);
+    return;
+  }
+  ctx.setBridgeRefusalCopy(CANCEL_HOLD_COPY[hold]);
   if (hold === 'live_tender') {
     ctx.setSelectedTender(null);
     ctx.setPhase('tender_selection');

@@ -62,6 +62,8 @@ import {
   type SettledAuditReconciler,
 } from '../payments/settled-audit-reconciler.js';
 import { createSettlementCommitter } from '../payments/settlement-commit.js';
+import { createUncertainCardSales } from '../payments/uncertain-card-sales.js';
+import { createUncertainSaleCloser } from '../payments/uncertain-sale-closer.js';
 import {
   reverseVoucher,
   type ReverseVoucherInput,
@@ -410,6 +412,9 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
     tenderApply,
     tenderReverse,
     tenderRead,
+    getCurrentSession: paymentsSessionAdapter,
+    uncertainSales: createUncertainCardSales({ db, auditEmitter }),
+    logger: mainLogger,
   });
 
   // RT-441 (RT-116 S6, §5) — manager recovery. Its payment calls run the
@@ -439,6 +444,14 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
         }),
         cancel: createPaymentsCancelHandler({ ...scoped, paymentAttemptFsm }),
       };
+    }),
+    // RTV-116: a sale with an unrecorded card charge is closed with its approval, in one transaction.
+    closeUncertainSale: createUncertainSaleCloser({
+      attemptsRepo: paymentsAttemptsRepo,
+      linesRepo: paymentsLinesRepo,
+      tenderLineFsm,
+      paymentAttemptFsm,
+      auditEmitter: paymentAuditEmitter,
     }),
     auditEmitter,
     endRecoverySession: () => operatorSignOutHandler.signOut(),

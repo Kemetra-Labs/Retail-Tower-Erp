@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type JSX, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 import type { CartBridgeAPI } from '../../../shared/bridge-api';
 import type {
@@ -12,9 +20,10 @@ import { useScanNoticeStore } from '../../scan/scan-notice-store';
 import { formatHumanMoney } from '../../ui/format/human-format';
 import { Notice } from '../foundation/Notice';
 import { Icon } from '../../icons/Icon';
-import { callPark, type ParkUnreachable } from './park-bridge';
+import { callPark, type ParkUnreachable, type SetAsideBridge } from './park-bridge';
 import { PARK_COPY, itemsLabel, parkedTime } from './park-copy';
 import { ResumeReview } from './ResumeReview';
+import { SetAsideSales, useSetAsideSales } from './SetAsideSales';
 import { useResumeFlow } from './useResumeFlow';
 import './park.css';
 
@@ -53,6 +62,8 @@ function useRefuseScans(): void {
 interface Props {
   readonly parked: CartParkBridgeAPI | null;
   readonly cart: CartBridgeAPI | null;
+  /** RTV-116: this cashier's sales with an unrecorded card charge. */
+  readonly setAside?: SetAsideBridge | null;
   readonly onBackToSale: () => void;
   /** Main answered `resumed`: show this cart on the Sale. */
   readonly onResumed: (cartId: string) => void;
@@ -85,10 +96,13 @@ function ParkedSalesFlow(
     onResumed: props.onResumed,
     reloadList: props.reload,
   });
+  const card = useSetAsideSales(props.setAside ?? null, props.onResumed);
   if (flow.view.kind !== 'list') return <ResumeReview flow={flow} />;
   const items = itemsOf(props.list);
+  const count = items === null ? null : items.length + (card.sales?.length ?? 0);
   return (
-    <ListFrame count={items === null ? null : items.length} onBack={props.onBackToSale}>
+    <ListFrame count={count} onBack={props.onBackToSale}>
+      <SetAsideSales state={card} />
       <ParkedList
         list={props.list}
         refused={flow.listRefused}
@@ -100,7 +114,7 @@ function ParkedSalesFlow(
 }
 
 function ListFrame(
-  props: Readonly<{ count: number | null; onBack: () => void; children: JSX.Element }>,
+  props: Readonly<{ count: number | null; onBack: () => void; children: ReactNode }>,
 ): JSX.Element {
   const backRef = useRef<HTMLButtonElement>(null);
   return (

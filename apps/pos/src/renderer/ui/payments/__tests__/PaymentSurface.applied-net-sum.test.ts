@@ -79,6 +79,7 @@ function viewCtx(lines: Line[]): SurfaceContext {
     cashDraftMinor: null,
     bridgeRefusalCopy: null,
     isStarting: false,
+    unrecordedCharge: null,
   } as unknown as SurfaceContext;
 }
 

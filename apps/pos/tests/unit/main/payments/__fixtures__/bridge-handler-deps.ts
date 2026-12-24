@@ -251,6 +251,8 @@ export function makePaymentAttemptFsmDouble(): PaymentAttemptFsmDouble {
 
 export interface TenderLineFsmDouble extends TenderLineFsm {
   apply: Mock<TenderLineFsm['apply']>;
+  holdCard: Mock<TenderLineFsm['holdCard']>;
+  closeHeldCardInTransaction: Mock<TenderLineFsm['closeHeldCardInTransaction']>;
   reverse: Mock<TenderLineFsm['reverse']>;
   reverseInTransaction: Mock<TenderLineFsm['reverseInTransaction']>;
   markReversalPending: Mock<TenderLineFsm['markReversalPending']>;
@@ -261,6 +263,8 @@ export interface TenderLineFsmDouble extends TenderLineFsm {
 export function makeTenderLineFsmDouble(): TenderLineFsmDouble {
   // Mirror production behaviour — echo input ids + timestamps on ok.
   return {
+    holdCard: vi.fn(() => true),
+    closeHeldCardInTransaction: vi.fn(() => undefined),
     apply: vi.fn(
       (input): ApplyOutcome => ({
         kind: 'ok',

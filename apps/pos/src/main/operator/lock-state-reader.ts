@@ -18,7 +18,8 @@ import type { SessionManager } from './session-manager.js';
  * empty cart never hides an older open sale (Codex P1 4179918798).
  *
  * "Live tender" uses the same predicate as `bindAttemptHasLiveTender`
- * (`applying | applied | reversal_pending`, RT-116 M7).
+ * (`applying | applied | reversal_pending`, RT-116 M7). RTV-116: a set-aside sale is
+ * durably saved like a parked one, so neither reader counts it.
  */
 
 export interface LockStateReaderDeps {
@@ -65,7 +66,8 @@ export function createLockStateReader(deps: LockStateReaderDeps): () => LockStat
          SUM(CASE WHEN l.state IN ('applying', 'applied', 'reversal_pending') THEN 1 ELSE 0 END) AS live
          FROM payment_attempts a
          JOIN payment_tender_lines l ON l.payment_attempt_id = a.payment_attempt_id
-        WHERE a.terminal_id = ? AND a.state = 'started' AND a.operator_session_id = ?`,
+        WHERE a.terminal_id = ? AND a.state = 'started' AND a.set_aside_at IS NULL
+          AND a.operator_session_id = ?`,
     ) as Get<{ applied: number | null; live: number | null }>;
 
   function summarize(session_id: string): LockStateSummary | null {
@@ -134,7 +136,7 @@ export function createSafePointProbe(deps: LockStateReaderDeps): () => boolean {
     deps.db.prepare(
       `SELECT 1 AS live FROM payment_attempts a
          JOIN payment_tender_lines l ON l.payment_attempt_id = a.payment_attempt_id
-        WHERE a.operator_session_id = ? AND a.state = 'started'
+        WHERE a.operator_session_id = ? AND a.state = 'started' AND a.set_aside_at IS NULL
           AND l.state IN ('applying', 'applied', 'reversal_pending')
         LIMIT 1`,
     ) as Get<{ live: 1 }>;

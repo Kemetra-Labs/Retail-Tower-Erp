@@ -13,16 +13,14 @@
  */
 
 import { attemptActionPayload } from '../action-payload.js';
+import { auditCancelledAttempt } from './cancelled-attempt-audit.js';
 import { requireOperatorSession } from '../require-operator-session.js';
 import type { OperatorSessionForPayments } from '../require-operator-session.js';
 import type { PaymentAttemptFsm } from '../fsm/payment-attempt-fsm.js';
 import type { IdempotencyHelper } from '../idempotency.js';
 import type { PaymentAuditEmitter } from '../audit-emitter.js';
 import type { PaymentAttemptsRepository } from '../repositories/payment-attempts.repository.js';
-import type {
-  PaymentTenderLineRow,
-  PaymentTenderLinesRepository,
-} from '../repositories/payment-tender-lines.repository.js';
+import type { PaymentTenderLinesRepository } from '../repositories/payment-tender-lines.repository.js';
 import type { PaymentsCancelRequest, PaymentsCancelResponse } from '../../../shared/bridge-api.js';
 
 export interface PaymentsCancelHandlerDeps {
@@ -139,47 +137,16 @@ export function createPaymentsCancelHandler(
       return await Promise.resolve({ kind: 'refused', reason: fsmOutcome.reason });
     }
 
-    // Per-line audits in LIFO order (matches FSM sweep). The handler reads
+    // Per-line audits in LIFO order (matches FSM sweep), then the attempt's own. The handler reads
     // the lines AFTER the FSM transaction so each line's state reflects the
     // committed `reversed` transition (or `reversal_pending` for Slice-4
     // voucher paths, which Slice 3 does not exercise on cancel).
-    const linesAfter: readonly PaymentTenderLineRow[] = linesRepo.findByAttempt(
-      req.payment_attempt_id,
-    );
-    const lineById = new Map(linesAfter.map((l) => [l.tender_line_id, l]));
-    for (const tender_line_id of fsmOutcome.reversed_tender_line_ids) {
-      const line = lineById.get(tender_line_id);
-      if (line === undefined) continue; // defence — FSM returned an unknown id
-      auditEmitter.emitTenderReversed({
-        tender_line_id,
-        payment_attempt_id: req.payment_attempt_id,
-        tender_type: line.tender_type,
-        reversed_at: fsmOutcome.cancelled_at,
-        attribution_operator_id: row.acting_operator_id,
-        tenant_id: row.tenant_id,
-        branch_id: row.branch_id,
-        originating_terminal_id: row.terminal_id,
-        session_id: session.operator_session_id,
-        // FR-008 / contract §"payments.cancel" — external_card_terminal
-        // reversal cannot push the void to the terminal hardware itself,
-        // so the cashier-facing UX needs the manual-void reminder. Cash
-        // reversal carries no till-impact event in Slice 3 (AD-9 / OQ-DRW
-        // deferred).
-        manual_void_required: line.tender_type === 'external_card_terminal',
-      });
-    }
-
-    // Attempt-level audit fires last so the audit log records every line
-    // transition before the attempt terminal-state.
-    auditEmitter.emitPaymentCancelled({
-      payment_attempt_id: req.payment_attempt_id,
-      cart_id: row.envelope_cart_id,
-      handoff_action_id: row.envelope_handoff_action_id,
+    auditCancelledAttempt({
+      auditEmitter,
+      row,
+      linesAfter: linesRepo.findByAttempt(req.payment_attempt_id),
+      reversed_tender_line_ids: fsmOutcome.reversed_tender_line_ids,
       cancelled_at: fsmOutcome.cancelled_at,
-      attribution_operator_id: row.acting_operator_id,
-      tenant_id: row.tenant_id,
-      branch_id: row.branch_id,
-      originating_terminal_id: row.terminal_id,
       session_id: session.operator_session_id,
     });
 

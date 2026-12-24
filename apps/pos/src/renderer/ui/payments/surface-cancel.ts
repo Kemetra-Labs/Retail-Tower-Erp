@@ -1,6 +1,5 @@
 import { unrecordedCardCharge, usePaymentStore } from '../../stores/payment-store.js';
 import {
-  CANCEL_FAILED_COPY,
   CANCEL_NOT_OPEN_COPY,
   CANCEL_UNKNOWN_COPY,
   cancelOutcomeFromRead,
@@ -8,7 +7,12 @@ import {
   type OwnCancel,
 } from './payment-surface-logic.js';
 import type { SurfaceContext } from './payment-surface-state.js';
-import { applyCancelOutcome, followEndedAttempt, followStoreOutcome } from './surface-follow.js';
+import {
+  applyCancelOutcome,
+  followEndedAttempt,
+  followStoreOutcome,
+  showCancelRefused,
+} from './surface-follow.js';
 import { isCancelStillCurrent, readAttemptWithRetry } from './surface-reads.js';
 
 /**
@@ -74,7 +78,7 @@ async function reconcileAfterCancel(
   usePaymentStore.getState().setCancelHold('none');
   if (attempt.state === 'started') {
     usePaymentStore.getState().applyAttemptSnapshot(attempt);
-    ctx.setBridgeRefusalCopy(CANCEL_FAILED_COPY);
+    showCancelRefused(ctx);
     return;
   }
   ctx.setBridgeRefusalCopy(CANCEL_NOT_OPEN_COPY);

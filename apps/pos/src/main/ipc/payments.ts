@@ -18,6 +18,7 @@
  */
 
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
+import type { Logger } from 'pino';
 
 import {
   PAYMENTS_IPC_CHANNELS,
@@ -34,13 +35,19 @@ import type { TenderApplyHandler } from '../payments/handlers/tender-apply.js';
 import type { TenderReadHandler } from '../payments/handlers/tender-read.js';
 import type { TenderReverseHandler } from '../payments/handlers/tender-reverse.js';
 import type { VouchersValidateHandler } from '../payments/handlers/vouchers-validate.js';
+import type { OperatorSessionForPayments } from '../payments/require-operator-session.js';
+import type { UncertainCardSales } from '../payments/uncertain-card-sales.js';
 import type {
   PaymentsCancelRequest,
   PaymentsCancelResponse,
   PaymentsConfirmRequest,
   PaymentsConfirmResponse,
+  PaymentsListSetAsideResponse,
   PaymentsReadRequest,
   PaymentsReadResponse,
+  PaymentsResumeSetAsideResponse,
+  PaymentsSetAsideRequest,
+  PaymentsSetAsideResponse,
   PaymentsStartRequest,
   PaymentsStartResponse,
   PaymentsSubscribeRequest,
@@ -64,6 +71,10 @@ export interface PaymentsIpcDeps {
   tenderApply: TenderApplyHandler;
   tenderReverse: TenderReverseHandler;
   tenderRead: TenderReadHandler;
+  /** RTV-116 — set a sale with an unrecorded card charge aside, open it again, list them. */
+  uncertainSales: Pick<UncertainCardSales, 'setAside' | 'resume' | 'list'>;
+  getCurrentSession: () => OperatorSessionForPayments | null;
+  logger?: Pick<Logger, 'error'>;
   /** Wave 4 — voucher validate. Optional so Slice-3-only test boots
    *  continue to register without it. */
   vouchersValidate?: VouchersValidateHandler;
@@ -137,8 +148,10 @@ function asAttemptActionReq(
   };
 }
 
-/** Shared shape guard for the read-only attempt requests (`payments.read` / `payments.subscribe`). */
-function asAttemptIdReq(value: unknown): (PaymentsReadRequest & PaymentsSubscribeRequest) | null {
+/** Shared shape guard for the requests that carry the attempt id alone. */
+function asAttemptIdReq(
+  value: unknown,
+): (PaymentsReadRequest & PaymentsSubscribeRequest & PaymentsSetAsideRequest) | null {
   if (typeof value !== 'object' || value === null) return null;
   const v = value as Record<string, unknown>;
   if (typeof v['payment_attempt_id'] !== 'string') return null;
@@ -288,6 +301,45 @@ export function registerPaymentsHandlers(ipcMain: IpcMain, deps: PaymentsIpcDeps
       if (req === null) return refuseInvalid();
       return deps.paymentsRead(req);
     },
+  );
+
+  // RTV-116 — local and synchronous; an unexpected fault answers `internal_error`, and the
+  // transaction behind it has rolled back.
+  function settleLocal<T>(run: () => T): T | PaymentRefusal {
+    try {
+      return run();
+    } catch (err) {
+      deps.logger?.error({ err }, 'payments.uncertain_sale_failed');
+      return { kind: 'refused', reason: 'internal_error' };
+    }
+  }
+
+  ipcMain.handle(
+    PAYMENTS_IPC_CHANNELS.SET_ASIDE,
+    (_event: IpcMainInvokeEvent, request: unknown): PaymentsSetAsideResponse => {
+      const req = asAttemptIdReq(request);
+      if (req === null) return refuseInvalid();
+      return settleLocal(() =>
+        deps.uncertainSales.setAside(deps.getCurrentSession(), req.payment_attempt_id),
+      );
+    },
+  );
+
+  ipcMain.handle(
+    PAYMENTS_IPC_CHANNELS.RESUME_SET_ASIDE,
+    (_event: IpcMainInvokeEvent, request: unknown): PaymentsResumeSetAsideResponse => {
+      const req = asAttemptIdReq(request);
+      if (req === null) return refuseInvalid();
+      return settleLocal(() =>
+        deps.uncertainSales.resume(deps.getCurrentSession(), req.payment_attempt_id),
+      );
+    },
+  );
+
+  ipcMain.handle(
+    PAYMENTS_IPC_CHANNELS.LIST_SET_ASIDE,
+    (): PaymentsListSetAsideResponse =>
+      settleLocal(() => deps.uncertainSales.list(deps.getCurrentSession())),
   );
 
   ipcMain.handle(

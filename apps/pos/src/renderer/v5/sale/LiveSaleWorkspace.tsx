@@ -27,7 +27,7 @@ import { CartStatusLine } from './CartStatusLine';
 import { useLiveSaleActions } from './useLiveSaleActions';
 import { FitGuard } from '../foundation/FitGuard';
 import { ParkAction, ParkedNotice, ParkedSalesButton, useParkedCount } from '../park/ParkControls';
-import { parkBridgeOf, windowCartBridge } from '../park/park-bridge';
+import { parkBridgeOf, windowCartBridge, windowSetAsideBridge } from '../park/park-bridge';
 import { ReprintLastSlot } from './ReprintLastReceipt';
 import { useCartOffers } from './offers/offers-ui';
 import { DiscountControl } from './discount/DiscountControl';
@@ -238,7 +238,7 @@ function LiveSaleActive(
   const lane = useAddLane();
   const actions = useLiveSaleActions(cart, props.cartBridge, lane);
   const park = parkBridgeOf(props.cartBridge ?? windowCartBridge());
-  const parkedCount = useParkedCount(park);
+  const parkedCount = useParkedCount(park, windowSetAsideBridge());
   const frozen = cartState === CartState.frozen_handed_off;
   // Frozen alone is not "paid": only a settled attempt for THIS cart is —
   // known to the renderer, or reported by main when the cart was reopened.
