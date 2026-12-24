@@ -138,6 +138,22 @@ export function mayBelongToCount(movement: LateMovement, lastCountAt: Date): boo
 }
 
 /**
+ * RTV-54: for a sale the count did not judge: MAY its goods have left before the last count, so that the recorded stock
+ * takes them off twice? Asked on every read of the figure, long after the till's clock was reported, so a doubt is enough;
+ * but a sale that arrived just when its stamp, or its corrected stamp, says it was made proves that stamp right. Every
+ * sale `belongsToCount` calls late is one of these.
+ */
+export function mayHaveBeenCounted(sale: CountSaleFacts, clock: TillClock | null, lastCountAt: Date): boolean {
+  const last = lastCountAt.getTime();
+  const stamped = (sale.paidAt ?? sale.occurredAt).getTime();
+  const arrivedAt = (time: number): boolean => Math.abs(sale.receivedAt.getTime() - time) <= STAMP_AGREES_MS;
+  if (clock === null || arrivedAt(stamped)) return stamped <= last;
+  const corrected = stamped + clock.offsetMs;
+  if (reportSpeaksFor(sale, clock) || arrivedAt(corrected)) return corrected <= last;
+  return Math.min(stamped, corrected) <= last;
+}
+
+/**
  * After approval, for a movement that arrived after submit: does it belong to the counted period, so that the submitted count is wrong about
  * it? Submit was allowed only once every till had reported, after the last count, that nothing was left to send, so a
  * later sale is normally a new one. One that was still paid before the last count (a sale a till finished after a power

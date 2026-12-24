@@ -176,15 +176,17 @@ info:
     figure); `sales_not_in_stock` (the switch is on, and one is not in the
     figure: not processed yet, or in a unit or precision that cannot be
     recorded, or made before the switch was turned on); `sale_held_back` (a
-    sale refused or held by the server since the count, open or written off,
-    may include the product); `sales_waiting_on_till` (a till of the store,
+    sale refused or held by the server, open or written off, may include the
+    product; it was made after the goods were first counted, not merely
+    after the cut, or has no time); `sales_waiting_on_till` (a till of the store,
     heard from since the count, reports sales, voids or returns it has not
     settled with the server); `erp_movement_not_in_stock` (stock of the
     product moved in ERPNext since the count, in or out, and is not
     recorded here: it could not be, or ERPNext made the change before the
     store's opening stock was read); `count_unclear` (stock moved around the
     time of the count, so the figure may hold a movement twice or not at
-    all; goods received from or returned to a supplier, or moved in ERPNext,
+    all: a sale the count did not judge is placed by when it was paid and by
+    what its till last reported of its clock; goods received from or returned to a supplier, or moved in ERPNext,
     and entered after the count are such a movement when their document is
     dated on or before the store's day of the count);
     `stock_below_zero`. When the figure is not trusted, `coverState` is
@@ -202,8 +204,9 @@ info:
     on the shelf before a count and entered after it are in the figure
     twice, and the figure is still trusted. So are goods from a supplier
     whose document has a wrong date. An ERPNext movement of an
-    Item that maps to no product cannot be tied to one. A till with a wrong
-    clock can hide a sale made around the count.
+    Item that maps to no product cannot be tied to one. A till whose clock
+    was wrong and has been corrected since, or that reported no clock, can
+    hide a sale made around the count.
 
 
     **Explanation: pace and movements.** `unitsSold`, `velocityPerDay`,

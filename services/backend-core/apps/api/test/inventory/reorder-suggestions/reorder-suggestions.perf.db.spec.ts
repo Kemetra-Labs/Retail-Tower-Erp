@@ -187,6 +187,7 @@ describe("RT-1840 consoleListReorderSuggestions at scale (50,000 sales)", () => 
   }, 300_000);
 
   it("RTV-61: and when every product was counted before those sales, so each line is checked against its movement", async () => {
+    // Counted 6 days ago: every sale since is also looked at as one its till may have finished late (7 days).
     if (dockerSkipped) return;
     const admin = env!.admin;
     await admin.query(`UPDATE stock_movements SET occurred_at = now() - interval '95 days', received_at = now() - interval '95 days' WHERE reason = 'rt1840 perf'`);
@@ -194,7 +195,7 @@ describe("RT-1840 consoleListReorderSuggestions at scale (50,000 sales)", () => 
       `INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
                                  counted_at, created_at, created_by)
        SELECT gen_random_uuid(), m.tenant_id, m.store_id, m.tenant_product_ref, sum(m.quantity), sum(m.quantity), 'ea',
-              now() - interval '90 days', now() - interval '90 days', $1
+              now() - interval '6 days', now() - interval '6 days', $1
          FROM stock_movements m WHERE m.reason = 'rt1840 perf' GROUP BY m.tenant_id, m.store_id, m.tenant_product_ref`,
       [ACTOR],
     );

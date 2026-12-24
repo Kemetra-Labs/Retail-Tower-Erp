@@ -170,7 +170,7 @@ async function sessionCount(
                                  cut_snapshot, submitted_by, submitted_at, submit_snapshot, approved_by, approved_at,
                                  approval_policy, self_approved)
      VALUES ($1::uuid, $2, $3, $4, ARRAY[$5::uuid], $6, now() - $7::interval, 'w', $6, pg_current_snapshot(), $6, now() - $8::interval,
-             NULL,
+             pg_current_snapshot(),
              CASE WHEN $4 <> 'submitted' THEN $6::uuid END, CASE WHEN $4 <> 'submitted' THEN now() - $8::interval END,
              CASE WHEN $4 <> 'submitted' THEN 'strict_separation' END, CASE WHEN $4 <> 'submitted' THEN false END)`,
     [s, TENANT_A, STORE_A_X, state, p, ACTOR, o.cut ?? COUNT, o.submitted ?? "47 hours"],
@@ -228,6 +228,7 @@ interface SaleOptions {
   readonly store?: string;
   /** When it was paid, for a sale its till finished later. */
   readonly paid?: string;
+  readonly till?: string;
 }
 interface Sale {
   readonly saleId: string;
@@ -239,11 +240,11 @@ async function sale(p: string | null, quantity: string, o: SaleOptions = {}): Pr
   await sql(
     `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, received_at, business_date, source_system,
                         external_id, payload_hash, created_by, receipt_settled_at, receipt_sale_number, receipt_terminal_label,
-                        receipt_branch_name, receipt_branch_address, receipt_tax_registration_id)
+                        receipt_branch_name, receipt_branch_address, receipt_tax_registration_id, device_id)
      SELECT $1::uuid, $2::uuid, $3::uuid, 'USD', 1, now() - $4::interval, now() - $5::interval,
             COALESCE((now() AT TIME ZONE '${CAIRO}')::date - $6::int, ((now() - $4::interval) AT TIME ZONE '${CAIRO}')::date),
-            'rtv54', $1::uuid::text, 'h', $7, now() - $8::interval, $9::text, $9, $9, $9, $9`,
-    [saleId, TENANT_A, o.store ?? STORE_A_X, o.ago ?? "1 day", o.learned ?? o.ago ?? "1 day", o.day ?? null, ACTOR, o.paid ?? null, o.paid && "x"],
+            'rtv54', $1::uuid::text, 'h', $7, now() - $8::interval, $9::text, $9, $9, $9, $9, $10`,
+    [saleId, TENANT_A, o.store ?? STORE_A_X, o.ago ?? "1 day", o.learned ?? o.ago ?? "1 day", o.day ?? null, ACTOR, o.paid ?? null, o.paid && "x", o.till ?? null],
   );
   await sql(
     `INSERT INTO sale_lines (id, sale_id, tenant_id, store_id, line_name, unit_price, currency_code, quantity, line_amount, tax_amount,
@@ -764,10 +765,13 @@ describe("RTV-54 trust — sales the server or a till holds back", () => {
   it("a held sale made after the cut, before the goods were counted", async () => {
     const p = await product();
     await move(p, "10", { ago: "40 days" });
-    await sessionCount(p);
-    await heldSale({ body: body(p), occurred: "2890 minutes" });
-    await expectTrusted(p);
+    await sessionCount(p, { observed: ["2840 minutes", "2835 minutes"] });
+    // Written off so that the count could be submitted: the goods had left the shelf when it was counted.
     await heldSale({ body: body(p), occurred: "2860 minutes" });
+    const trust = (await expectTrusted(p)).trust;
+    const counted = await sql(`SELECT min(counted_at) AS first FROM count_observations WHERE tenant_product_ref = $1`, [p]);
+    expect(trust.lastCountedAt).toBe((counted.rows[0] as { first: Date }).first.toISOString());
+    await heldSale({ body: body(p), occurred: "2838 minutes" });
     await expectReason(p, "sale_held_back");
   });
 
@@ -1111,6 +1115,60 @@ describe("RTV-54 trust — movements the count could not see", () => {
     await expectReason(r, "sales_not_in_stock");
   });
 
+  describe("a till whose clock is wrong (RTV-37)", () => {
+    /** The till's clock is `ahead` of the server's (negative: behind), as it reports now or reported `reported` ago. */
+    const tillClock = async (ahead: string, reported = "0 seconds") => {
+      await tillReport({}, reported);
+      await sql(`UPDATE device_health SET source_clock_at = last_seen_at + $2::interval WHERE device_id = $1`, [TILL, ahead]);
+    };
+    /** The goods were counted 2840 minutes ago; the sale after it is unknown to the submit. */
+    const countThenSale = async (o: SaleOptions) => {
+      const p = await product();
+      await move(p, "10", { ago: "40 days" });
+      const s = await sessionCount(p);
+      const made = await sale(p, "2", { ...o, till: TILL });
+      await drain(made);
+      return { p, s, made };
+    };
+
+    it("fast: a sale paid before the count, stamped and uploaded after it", async () => {
+      const { p } = await countThenSale({ ago: "2835 minutes", learned: "2700 minutes" });
+      await expectTrusted(p); // no clock known
+      await tillClock("10 minutes", "2700 minutes");
+      await expectReason(p, "count_unclear");
+      await tillClock("10 minutes"); // the till is still fast two days later
+      await expectReason(p, "count_unclear");
+      await tillClock("0 seconds");
+      await expectTrusted(p);
+    });
+
+    it("slow: a sale made after the count and uploaded at once, stamped before it", async () => {
+      const { p } = await countThenSale({ ago: "2860 minutes", learned: "2810 minutes" });
+      await expectReason(p, "count_unclear"); // no clock known
+      await tillClock("-50 minutes", "2810 minutes");
+      await expectTrusted(p);
+      await tillClock("-50 minutes");
+      await expectTrusted(p);
+      // Uploaded hours later, nobody can tell when it was made.
+      await sql(`UPDATE sales SET received_at = now() - interval '1 day' WHERE id IN (SELECT sale_id FROM sale_lines WHERE tenant_product_ref = $1)`, [p]);
+      await expectReason(p, "count_unclear");
+    });
+
+    it("what the session found late stays unclear after the till's clock is put right", async () => {
+      const { p, s, made } = await countThenSale({ ago: "2835 minutes", learned: "2700 minutes" });
+      await tillClock("0 seconds");
+      await expectTrusted(p);
+      await sql(
+        `INSERT INTO count_late_event_findings (id, tenant_id, store_id, session_id, tenant_product_ref, assessment, quantity, event_type,
+                                                event_reference, source_system, external_id, effect_id, oversell_risk, erp_stamp, detected_in_state)
+         SELECT $1::uuid, tenant_id, store_id, $2, tenant_product_ref, 'overstated', 2, 'sale', 'r', 'pos', 'x', id, true, now(), 'confirmed'
+           FROM stock_movements WHERE event_type = 'sale' AND event_ref_id = $3`,
+        [id(), s, made.saleId],
+      );
+      await expectReason(p, "count_unclear");
+    });
+  });
+
   it("positions counted at different times: anything between the first and the last is unclear", async () => {
     const p = await product();
     await move(p, "10", { ago: "40 days" });
@@ -1270,8 +1328,9 @@ describe("RTV-54 trust — written by the real count services", () => {
     const p = await product();
     await move(p, "10", { ago: "40 days" });
     const real = StockTrustService.prototype.withTrust;
-    const spy = jest.spyOn(StockTrustService.prototype, "withTrust").mockImplementationOnce(async function (this: StockTrustService, ...args) {
-      await immediate(p, "4");
+    const spy = jest.spyOn(StockTrustService.prototype, "withTrust").mockImplementation(async function (this: StockTrustService, ...args) {
+      // The list may have more than one page; count while the product's own page is read.
+      if (JSON.stringify(args[2]).includes(p)) await immediate(p, "4");
       return await real.apply(this, args);
     });
     const during = (await listed(STORE_A_X)).find((r) => r["productId"] === p);

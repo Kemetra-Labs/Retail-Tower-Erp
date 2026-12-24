@@ -29,8 +29,9 @@
  * is settled. A late event this session compensated (RT-1424) counts as seen. Another count's correction moves no goods, so
  * it must have been seen. A goods receipt, a supplier return and an ERPNext movement carry the time they were entered; what
  * the count had not seen must also be dated after the store's day of the count, or the goods may have moved before it. A
- * till that lost power finishes a paid sale at its next start (RTV-37), so a sale nobody judged must also have been PAID
- * after the goods were counted. An immediate count has no snapshot but wrote down the stock it saw, which must be the sum of what
+ * sale nobody judged is placed by when it was PAID (a till that lost power finishes it at its next start) and by its till's
+ * clock, as RTV-37 places a late sale (`mayHaveBeenCounted`); what the session itself found late, and nobody compensated,
+ * is unclear whatever the till reports today. An immediate count has no snapshot but wrote down the stock it saw, which must be the sum of what
  * was received by then; and it compares the shelf with every status together, so stock that was not sellable makes it unclear.
  *
  * THE CALLER'S TRANSACTION MUST SEE ONE SNAPSHOT (`oneSnapshot`): the steps below, and the figure they judge, are separate
@@ -41,9 +42,11 @@
 import type { PoolClient } from 'pg';
 
 import { trackingModesOfProducts } from '../../catalog';
+import { readDeviceClocks } from '../../device-health';
 import type { InventoryCountSales } from '../count-sales.port';
 import type { InventoryOpenQuarantine } from '../count-open-quarantine.port';
 import { readBarrierInputs, reportsUnsettledEvents } from '../count-sessions/count-barrier';
+import { mayHaveBeenCounted } from '../count-sessions/count-order';
 import type { InventoryErpStockGaps } from '../inventory-erp-stock-gaps.port';
 import type { InventoryPurchaseDates } from '../inventory-purchase-dates.port';
 import type { InventorySalesHistory } from '../inventory-sales-history.port';
@@ -100,8 +103,9 @@ interface CountRow {
   readonly sales_lower_stock: boolean;
   readonly newer_refused: boolean;
   readonly newer_submitted: boolean;
-  /** These three are null when never counted. */
+  /** These four are null when never counted. */
   readonly known_at: string | null;
+  readonly first_counted_at: string | null;
   readonly counted_from: string | null;
   readonly counted_until: string | null;
   readonly session_id: string | null;
@@ -112,6 +116,8 @@ interface CountRow {
 
 interface AppliedCount {
   readonly knownAt: string;
+  /** When the goods were first counted: `countedFrom`, or later when a session counted them after its cut. */
+  readonly firstCountedAt: string;
   readonly countedFrom: string;
   readonly countedUntil: string;
   /** Null for an immediate count. */
@@ -160,6 +166,7 @@ const LAST_COUNT_SQL = `
          EXISTS (SELECT 1 FROM lines WHERE approved AND refusal_code IS NOT NULL AND cut_at > since.known_at) AS newer_refused,
          EXISTS (SELECT 1 FROM lines WHERE state = 'submitted' AND cut_at > since.known_at) AS newer_submitted,
          ${microseconds('latest.known_at')} AS known_at,
+         ${microseconds('COALESCE(latest.counted_at, seen.first_at)')} AS first_counted_at,
          ${microseconds('COALESCE(latest.counted_at, LEAST(latest.known_at, seen.first_at))')} AS counted_from,
          ${microseconds('COALESCE(latest.counted_at, seen.last_at)')} AS counted_until,
          latest.session_id::text AS session_id, latest.stock_count_id::text AS stock_count_id,
@@ -213,8 +220,8 @@ const COUNTED_PAIRS = `
 /**
  * $1 tenant, $2 `COUNTED_PAIRS`. Without a cut snapshot the received time decides what the count had seen. The count's own
  * corrections are not judged. `purchases` and `erp_rows`: the documents of the movements it had not seen and no submit
- * settled, whose dates are to be checked against `count_day`. `late_sales`: the sales neither the count nor its submit
- * knew, stamped soon enough after the count to have been paid before it.
+ * settled, whose dates are to be checked against `count_day`. `unjudged_sales`: the sales neither the count nor its submit
+ * knew, unless stamped so long after the count that they cannot have been paid before it.
  */
 const UNCLEAR_SQL = `
   WITH judged AS (
@@ -226,6 +233,8 @@ const UNCLEAR_SQL = `
                 ELSE pg_visible_in_snapshot(m.writer_xid, p."cutSnapshot"::pg_snapshot) END
              OR EXISTS (SELECT 1 FROM count_late_compensations c
                          WHERE c.tenant_id = m.tenant_id AND c.session_id = p."sessionId" AND c.late_effect_id = m.id) AS seen,
+           EXISTS (SELECT 1 FROM count_late_event_findings l
+                    WHERE l.tenant_id = m.tenant_id AND l.session_id = p."sessionId" AND l.effect_id = m.id) AS found_late,
            COALESCE(pg_visible_in_snapshot(m.writer_xid, p."submitSnapshot"::pg_snapshot), false) AS judged_at_submit
       FROM ${COUNTED_PAIRS}
       JOIN stock_movements m
@@ -236,18 +245,19 @@ const UNCLEAR_SQL = `
   placed AS (
     SELECT judged.*, happened_at <= "countedUntil" AS before_counted,
            NOT seen AND NOT (judged_at_submit AND happened_at <= "countedUntil") AS open,
-           event_type = 'sale' AND NOT seen AND NOT judged_at_submit
-             AND happened_at > "countedUntil" AND happened_at <= "countedUntil" + ${LATE_FINISH} AS late_sale
+           COALESCE(event_type = 'sale' AND event_ref_id IS NOT NULL, false) AND NOT seen AND NOT judged_at_submit
+             AND happened_at <= "countedUntil" + ${LATE_FINISH} AS unjudged_sale
       FROM judged
   )
   SELECT p.n,
-         COALESCE(bool_or(CASE WHEN f.seen THEN f.happened_at > f."countedFrom" ELSE f.open AND f.before_counted END), false)
+         COALESCE(bool_or(CASE WHEN f.seen THEN f.happened_at > f."countedFrom"
+                               ELSE f.found_late OR (f.open AND f.before_counted AND NOT f.unjudged_sale) END), false)
            AS unclear,
          COALESCE(array_agg(f.event_ref_id::text)
                     FILTER (WHERE f.open AND f.event_type IN ('purchase_receipt', 'purchase_return')), '{}') AS purchases,
          COALESCE(array_agg(f.event_ref_id::text)
                     FILTER (WHERE f.open AND f.origin = 'erp_external' AND f.event_ref_id IS NOT NULL), '{}') AS erp_rows,
-         COALESCE(array_agg(f.event_ref_id::text) FILTER (WHERE f.late_sale), '{}') AS late_sales,
+         COALESCE(array_agg(f.event_ref_id::text) FILTER (WHERE f.unjudged_sale), '{}') AS unjudged_sales,
          (p."countedUntil" AT TIME ZONE p.timezone)::date::text AS count_day
     FROM ${COUNTED_PAIRS}
     LEFT JOIN placed f ON f.n = p.n
@@ -258,7 +268,7 @@ interface UnclearRow {
   readonly unclear: boolean;
   readonly purchases: readonly string[];
   readonly erp_rows: readonly string[];
-  readonly late_sales: readonly string[];
+  readonly unjudged_sales: readonly string[];
   readonly count_day: string;
 }
 
@@ -339,20 +349,26 @@ async function withMissingMovement(client: PoolClient, sales: InventorySalesHist
   return missing;
 }
 
-/** The pairs with a sale among their `late_sales` that was paid by the time the goods were counted. */
-async function withLatePaidSale(
+/** The pairs with a sale among their `unjudged_sales` whose goods may have left before they were counted. */
+async function withSaleBeforeCount(
   client: PoolClient,
   countSales: InventoryCountSales,
   tenantId: string,
   rows: readonly UnclearRow[],
   pairs: readonly CountedPair[],
 ): Promise<Found> {
-  const facts = await countSales.saleFacts(client, tenantId, [...new Set(rows.flatMap((row) => row.late_sales))]);
-  const paidAt = new Map(facts.flatMap((f) => (f.paidAt === null ? [] : [[f.saleId, f.paidAt.getTime()] as const])));
-  const countedUntil = new Map(pairs.map((p) => [p.n, Date.parse(p.countedUntil)]));
-  const paidBefore = (row: UnclearRow, saleId: string): boolean =>
-    (paidAt.get(saleId) ?? Infinity) <= (countedUntil.get(row.n) ?? Infinity);
-  return new Set(rows.filter((row) => row.late_sales.some((saleId) => paidBefore(row, saleId))).map((row) => row.n));
+  const facts = await countSales.saleFacts(client, tenantId, [...new Set(rows.flatMap((row) => row.unjudged_sales))]);
+  const clocks = await readDeviceClocks(client, facts.flatMap((f) => f.deviceId ?? []));
+  const sales = new Map(facts.map((f) => [f.saleId, f]));
+  const countedUntil = new Map(pairs.map((p) => [p.n, new Date(p.countedUntil)]));
+  const mayBeBefore = (saleId: string, lastCountAt: Date | undefined): boolean => {
+    const sale = sales.get(saleId);
+    if (sale === undefined || lastCountAt === undefined) return true;
+    return mayHaveBeenCounted(sale, clocks.get(sale.deviceId ?? '') ?? null, lastCountAt);
+  };
+  return new Set(
+    rows.filter((row) => row.unjudged_sales.some((saleId) => mayBeBefore(saleId, countedUntil.get(row.n)))).map((row) => row.n),
+  );
 }
 
 async function withUnclearCount(client: PoolClient, ports: StockTrustPorts, tenantId: string, pairs: readonly CountedPair[]): Promise<Found> {
@@ -369,15 +385,16 @@ async function withUnclearCount(client: PoolClient, ports: StockTrustPorts, tena
     ...r.rows.filter((row) => row.unclear).map((row) => row.n),
     ...foundBy(bought, boughtEarly),
     ...foundBy(imported, importedEarly),
-    ...(await withLatePaidSale(client, ports.countSales, tenantId, r.rows, pairs)),
+    ...(await withSaleBeforeCount(client, ports.countSales, tenantId, r.rows, pairs)),
     ...immediate.filter((p) => !clear.has(p.n)).map((p) => p.n),
   ]);
 }
 
 function appliedCountOf(row: CountRow): AppliedCount | null {
-  if (row.known_at === null || row.counted_from === null || row.counted_until === null) return null;
+  if (row.known_at === null || row.first_counted_at === null || row.counted_from === null || row.counted_until === null) return null;
   return {
     knownAt: row.known_at,
+    firstCountedAt: row.first_counted_at,
     countedFrom: row.counted_from,
     countedUntil: row.counted_until,
     sessionId: row.session_id,
@@ -433,9 +450,11 @@ async function firstReasons(
   }
   const salesLowerStock = rows[0]?.sales_lower_stock === true;
   const since = (p: CountedPair) => ({ storeId: p.storeId, productId: p.productId, after: p.countedFrom });
+  // A sale refused after the cut and before the first count had left the shelf, and no submit passes while it is open.
+  const sinceCounted = (p: CountedPair) => ({ ...since(p), after: p.firstCountedAt });
   const steps: readonly (readonly [StockTrustReason, (left: readonly CountedPair[]) => Promise<Found>])[] = [
     [salesLowerStock ? 'sales_not_in_stock' : 'sales_do_not_lower_stock', (left) => withMissingMovement(client, ports.sales, tenantId, left)],
-    ['sale_held_back', async (left) => foundBy(left, await ports.quarantine.mayHoldProductSince(client, tenantId, left.map(since)))],
+    ['sale_held_back', async (left) => foundBy(left, await ports.quarantine.mayHoldProductSince(client, tenantId, left.map(sinceCounted)))],
     ['sales_waiting_on_till', (left) => withWaitingTill(client, left)],
     ['erp_movement_not_in_stock', async (left) => foundBy(left, await ports.erpGaps.hasUnrecordedRowSince(client, tenantId, left.map(since)))],
     ['count_unclear', (left) => withUnclearCount(client, ports, tenantId, left)],
@@ -472,7 +491,7 @@ export async function readStockTrust(
       state: reason === null ? 'trusted' : 'not_trusted',
       reason,
       salesLowerStock: row.sales_lower_stock,
-      lastCountedAt: row.counted_from === null ? null : new Date(row.counted_from).toISOString(),
+      lastCountedAt: row.first_counted_at === null ? null : new Date(row.first_counted_at).toISOString(),
     };
   });
 }
