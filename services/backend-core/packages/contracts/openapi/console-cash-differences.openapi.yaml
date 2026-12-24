@@ -1,0 +1,402 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Console Cash Differences Read API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-144: what the received shift closes say was short or over, per
+    store, for the Console. One read-only operation. A client presents the
+    figures as given and derives none.
+
+
+    **A difference is something to review.** It is not proof of a loss, or of
+    anyone's fault. A zero difference is not proof that nothing happened
+    either: where an approval limit is set, a refused count can be repeated,
+    and refused counts stay on the till. Short and over are summed apart and
+    are never netted.
+
+
+    **Business days.** A counted close and a not-counted force close belong to
+    the local date of their `closed_at` in the store's current IANA timezone.
+    `from` and `to` are required, inclusive, at most 92 days.
+
+
+    **Limits.** `limits` are review limits in EGP (Egypt first). They are
+    separate from the cash variance approval policy. Another currency has no
+    limit set.
+
+
+    **Completeness.** Only facts the server had received by `asOf`
+    (`completeness: received_only`). `openShifts` are still open or their
+    close has not been received: the server cannot tell which. A shift whose
+    opening was never sent is unknown to the server. `silentTills` may hold
+    unsent closes; zero does not prove every close arrived. A store has
+    nothing in it while cash-up is off on its tills, which is the default.
+
+
+    **No names, on purpose.** No user, device or shift identifier and no
+    person is named, ranked or scored.
+
+
+    **Auth and scope.** As `consoleGetSalesSummary`: the human `cookieAuth`
+    session only, roles `owner`, `tenant_admin`, `store_manager`; a refused
+    role and a `store_id` outside the caller's store scope are the same
+    non-disclosing 404. Every store of the scope that is not deleted is
+    listed, also with no close.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: console-cash-differences
+    description: Console read of cash differences per store (RTV-144).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/cash-differences:
+    get:
+      summary: Short and over per store, with what has not been counted or received.
+      operationId: consoleGetCashDifferences
+      x-audit-action: cash_differences.read
+      tags: [console-cash-differences]
+      description: >
+        One entry per store of the scope, by store name then id. Audit: one
+        `cash_differences.read` event per 200 with the scope mode, `store_id`,
+        the range and the store count; no figure.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: First business day, inclusive.
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: >
+            Last business day, inclusive; not before `from`, at most 91 days
+            after it. A wider range is a 400, never truncated.
+        - name: store_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: >
+            The one store to read. Outside the caller's scope or of another
+            tenant: the non-disclosing 404. Omitted: every store in scope.
+      responses:
+        "200":
+          description: The differences of the requested scope.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsoleCashDifferences"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only accepted credential on this
+        surface: without a valid session cookie, a machine bearer, a POS
+        `device` token or an `operatorAuthorization` envelope is rejected
+        (401). With a valid session cookie, the cookie authenticates the
+        request and any `Authorization` header is ignored (the repo-wide
+        `AuthGuard` rule). `RolesGuard` +
+        `@Roles("owner", "tenant_admin", "store_manager")` gate the route
+        (default deny → 404). 401 semantics are owned by 028 (G10).
+
+  headers:
+    CacheControlNoStore:
+      description: >
+        `no-store` on every 200: the body carries the tenant's commercial
+        figures, so no shared or browser cache keeps them.
+      schema:
+        type: string
+        const: no-store
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a missing, malformed or reversed `from` / `to`,
+        a range over 92 days, a malformed `store_id`, an unknown query key or a
+        key given more than once. Checked after the guards and before any
+        database read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, or a
+        non-cookie credential without a valid session cookie.
+        Non-disclosing. Owned by 028 (G10).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing: identical for a role outside
+        `owner` / `tenant_admin` / `store_manager` and a `store_id` outside
+        the caller's scope, of another tenant or absent.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        system_failure (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`. A 429 is not a 401: it never means the session ended.
+        The console limit is server-configured and may not be enforced, so a
+        client must handle a 429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Amount:
+      type: string
+      pattern: '^\d+\.\d{4}$'
+      description: A non-negative decimal with four decimals.
+    CurrencyDifferences:
+      type: object
+      additionalProperties: false
+      required:
+        - currencyCode
+        - shortTotal
+        - overTotal
+        - shortCloses
+        - overCloses
+        - countedCloses
+        - countedForcedCloses
+        - closesWithDifference
+        - closesAtOrOverLimit
+      description: The counted closes of one currency in the period.
+      properties:
+        currencyCode:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        shortTotal:
+          $ref: "#/components/schemas/Amount"
+        overTotal:
+          $ref: "#/components/schemas/Amount"
+        shortCloses:
+          type: integer
+          minimum: 0
+        overCloses:
+          type: integer
+          minimum: 0
+        countedCloses:
+          type: integer
+          minimum: 1
+        countedForcedCloses:
+          type: integer
+          minimum: 0
+          description: The counted closes that were forced.
+        closesWithDifference:
+          type: integer
+          minimum: 0
+        closesAtOrOverLimit:
+          type: [integer, "null"]
+          minimum: 0
+          description: >
+            Closes short or over by `limits.perShift` or more. Null for a
+            currency other than `limits.currencyCode`: no limit is set.
+    RepeatedShortage:
+      type: object
+      additionalProperties: false
+      required: [windowFrom, windowTo, shortCloses, shortTotal]
+      properties:
+        windowFrom:
+          type: string
+          format: date
+        windowTo:
+          type: string
+          format: date
+          description: The store's local date at `asOf`.
+        shortCloses:
+          type: integer
+          minimum: 1
+        shortTotal:
+          $ref: "#/components/schemas/Amount"
+    StoreCashDifferences:
+      type: object
+      additionalProperties: false
+      required:
+        - storeRef
+        - storeName
+        - currencies
+        - repeatedShortage
+        - uncountedForcedCloses
+        - openShifts
+        - silentTills
+      properties:
+        storeRef:
+          type: string
+          format: uuid
+        storeName:
+          type: string
+        currencies:
+          type: array
+          description: One per currency with a counted close in the period, by code.
+          items:
+            $ref: "#/components/schemas/CurrencyDifferences"
+        repeatedShortage:
+          oneOf:
+            - $ref: "#/components/schemas/RepeatedShortage"
+            - type: "null"
+          description: >
+            In `limits.currencyCode`: at least `minShortCloses` short closes
+            summing to `minShortTotal` or more in the last `days` local days
+            ending on the store's date at `asOf`. This window is fixed; it
+            does not follow `from` and `to`. Null otherwise.
+        uncountedForcedCloses:
+          type: integer
+          minimum: 0
+          description: Cash-up shifts a manager closed in the period without a count.
+        openShifts:
+          type: integer
+          minimum: 0
+          description: >
+            Cash-up shifts opened on or before `to` with no close: still open,
+            or the close has not been received. The server cannot tell which.
+            Such a shift can later close with a count or without one.
+        silentTills:
+          type: integer
+          minimum: 0
+          description: >
+            Tills not revoked or retired, in use in the 14 days before `to`
+            (before the store's date at `asOf` when `to` is later), and not
+            heard from since `to` ended (or for an hour, when it has not). They
+            may hold unsent closes.
+    ConsoleCashDifferences:
+      type: object
+      additionalProperties: false
+      required: [from, to, asOf, completeness, limits, stores]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        asOf:
+          type: string
+          format: date-time
+        completeness:
+          type: string
+          const: received_only
+        limits:
+          type: object
+          additionalProperties: false
+          required: [currencyCode, perShift, repeated]
+          description: >
+            Review limits, not the cash variance approval policy. Today EGP
+            50.0000 per shift, and 3 short closes of 200.0000 in 7 days. A
+            client shows the served values and never its own.
+          properties:
+            currencyCode:
+              type: string
+              pattern: "^[A-Z]{3}$"
+            perShift:
+              $ref: "#/components/schemas/Amount"
+            repeated:
+              type: object
+              additionalProperties: false
+              required: [minShortCloses, minShortTotal, days]
+              properties:
+                minShortCloses:
+                  type: integer
+                  minimum: 1
+                minShortTotal:
+                  $ref: "#/components/schemas/Amount"
+                days:
+                  type: integer
+                  minimum: 1
+        stores:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoreCashDifferences"
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Out-of-scope and cross-tenant refusals are
+        non-disclosing (§II, §XII): they never name the cause.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id; the cause is recorded server-side.
