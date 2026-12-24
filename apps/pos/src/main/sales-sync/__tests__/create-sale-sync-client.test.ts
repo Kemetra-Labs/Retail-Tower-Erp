@@ -76,7 +76,12 @@ function captureFetch(status: number | 'reject'): {
   const fetchImpl = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     captured.push({ url: stringifyInput(input), init: init ?? {} });
     if (status === 'reject') return Promise.reject(new Error('network down'));
-    return Promise.resolve(new Response(null, { status }));
+    // RTV-103: only an answer with a valid `saleRef` proves the capture.
+    const body =
+      status === 200 || status === 201
+        ? JSON.stringify({ saleRef: '0190f5a2-7b3c-7d4e-8f90-a1b2c3d4e5f6' })
+        : null;
+    return Promise.resolve(new Response(body, { status }));
   };
   return { fetchImpl, captured };
 }
@@ -261,6 +266,9 @@ describe('classifyStatus — HTTP → outcome union', () => {
     expect(classifyStatus(500)).toEqual({ kind: 'transient' });
     expect(classifyStatus(503)).toEqual({ kind: 'transient' });
   });
+  it('RTV-103: maps 408 → transient (a slow line must retry, never dead-letter the sale)', () => {
+    expect(classifyStatus(408)).toEqual({ kind: 'transient' });
+  });
   it('maps auth 401/403 → transient (NOT permanent — never lose a sale to an expired JWT)', () => {
     // The Clerk operator JWT lives ~60s; a flush attempted with a stale token
     // 401s. That is a RETRYABLE auth-refresh case, not a permanent defect — a
@@ -345,6 +353,7 @@ describe('createSaleSyncClient — outcome mapping', () => {
     [201, 'ok'],
     [409, 'divergent'],
     [500, 'transient'],
+    [408, 'transient'], // RTV-103: a request that arrived too slowly, not a refused sale
     [401, 'transient'], // expired operator JWT — retryable, not dead-lettered
     [403, 'transient'],
     [400, 'permanent'],

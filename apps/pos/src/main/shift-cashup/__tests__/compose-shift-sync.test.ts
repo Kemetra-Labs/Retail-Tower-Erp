@@ -168,7 +168,9 @@ describe('startShiftSync — scheduling, sources and RT-215', () => {
     vi.useFakeTimers({ now: Date.parse(NOW) });
     db = freshSalesSyncDb();
     repo = createShiftCashupRepo(handleFor(db));
-    fetch = vi.fn(() => Promise.resolve(new Response('{}', { status: 201 })));
+    fetch = vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify({ shiftId: OPEN.shiftId }), { status: 201 })),
+    );
     observe = vi.fn<(source: string, status: number) => void>();
     warn = vi.fn<(payload: Record<string, unknown>, message: string) => void>();
     stop = undefined;
@@ -245,7 +247,7 @@ describe('startShiftSync — scheduling, sources and RT-215', () => {
     await vi.advanceTimersByTimeAsync(SHIFT_SYNC_INTERVAL_MS);
     expect(fetch).toHaveBeenCalledTimes(1);
     const drained = stop?.();
-    answer(new Response('{}', { status: 201 }));
+    answer(new Response(JSON.stringify({ shiftId: OPEN.shiftId }), { status: 201 }));
     // The drain settles once the tick in flight has settled.
     await expect(drained).resolves.toBeUndefined();
     expect(stateOf({ db, seq: 1 })).toMatchObject({ sync_status: 'pending', attempt_count: 0 });
