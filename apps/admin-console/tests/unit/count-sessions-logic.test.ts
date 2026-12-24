@@ -466,7 +466,8 @@ describe("what approving changes in ERPNext (RTV-41)", () => {
       kind: "unchanged",
     });
     expect(erpChangeNotice(changing(null, ["open_divergence"]))).toEqual({ kind: "unknown" });
-    expect(erpChangeNotice(changing(null, ["variance"], "-3"))).toBeNull();
+    // A store with no anchor: ERPNext may move by something else than the variance, so it is said.
+    expect(erpChangeNotice(changing(null, ["variance"], "-3"))).toEqual({ kind: "unknown" });
     expect(erpChangeNotice({ ...line(P1), erpChange: undefined as never })).toBeNull();
   });
 

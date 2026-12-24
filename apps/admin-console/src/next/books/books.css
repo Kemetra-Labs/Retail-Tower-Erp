@@ -266,3 +266,17 @@
   white-space: normal;
   padding-block: var(--d-2);
 }
+/* A link inside a sentence or a cell is underlined: VNext's plain `a` takes the text's colour. */
+[data-ui="vnext"] .d-books-meaning a,
+[data-ui="vnext"] .d-books-runlink {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The arrow glyph points to the end side; "back" points to the start side. */
+[data-ui="vnext"] .d-books-backic {
+  transform: scaleX(-1);
+}
+[data-ui="vnext"][dir="rtl"] .d-books-backic,
+[dir="rtl"] [data-ui="vnext"] .d-books-backic {
+  transform: none;
+}

@@ -339,7 +339,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.erpChange.inFlight":
     "The ERPNext change on a line does not include movements still on their way to ERPNext.",
   "counts.erpChange.lines": {
-    one: "1 line changes ERPNext's stock for a reason other than the count variance.",
-    other: "{count} lines change ERPNext's stock for a reason other than the count variance.",
+    one: "1 line may change ERPNext's stock by something other than the count variance.",
+    other: "{count} lines may change ERPNext's stock by something other than the count variance.",
   },
 };

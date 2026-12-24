@@ -168,24 +168,30 @@ describe("stock reconciliation results (RTV-41)", () => {
   });
 
   test("a difference a count covers asks for the waiting document, not another count", async () => {
+    // As the worker writes it: the class stays quantity_divergence and the expected book is older
+    // than the count.
+    const covered = { reasons: ["pending_covered_by_count"], expected_erp_book: "9.000000" };
     api.listStockRunResults.mockResolvedValue(
       page([
         result({
-          mismatchClass: "expected_pending_erp",
           erpnextQuantity: "10.000000",
           differenceQuantity: "0.000000",
-          detail: { reasons: ["pending_covered_by_count"] },
+          detail: covered,
         }),
-        result({ detail: { reasons: ["pending_covered_by_count"] } }),
+        result({ detail: covered }),
       ]),
     );
-    mount(`/next/books/sync/${RUN}?class=all`);
+    mount();
     const [same, part] = await rows();
     expect(same.textContent).toContain("Both hold the same");
     expect(same.textContent).toContain("do not count again");
-    expect(part.textContent).toContain("A count explains part of this");
+    expect(part.textContent).toContain("The difference is movements still waiting");
     for (const row of [same, part]) {
-      expect(within(row).getByRole("link", { name: "Open repair" }).getAttribute("href")).toBe(
+      expect(row.textContent).toContain("Waiting after a count");
+      expect(row.textContent).not.toContain("Quantity differs");
+      expect(row.textContent).not.toContain("should have held");
+      expect(within(row).queryByText("9")).toBeNull();
+      expect(within(row).getByRole("link", { name: "Sales to repair" }).getAttribute("href")).toBe(
         "/next/books/repair",
       );
     }
@@ -195,8 +201,20 @@ describe("stock reconciliation results (RTV-41)", () => {
   test("an old difference links to the store's counts; a batch product is said to be uncountable", async () => {
     api.listStockRunResults.mockResolvedValue(
       page([
-        result({ detail: { reasons: ["not_settled_since_switch"], switch_difference: "2" } }),
-        result({ detail: { switch_difference: "2", erpnext_batch_ref: "B-7" } }),
+        result({
+          detail: {
+            reasons: ["not_settled_since_switch"],
+            switch_difference: "2",
+            expected_erp_book: "7",
+          },
+        }),
+        result({
+          detail: {
+            reasons: ["erp_book_differs"],
+            switch_difference: "2",
+            erpnext_batch_ref: "B-7",
+          },
+        }),
       ]),
     );
     mount();
@@ -204,7 +222,9 @@ describe("stock reconciliation results (RTV-41)", () => {
     expect(within(old).getByRole("link", { name: "Open counts" }).getAttribute("href")).toBe(
       `/next/stock/counts/${STORE}`,
     );
+    expect(old.textContent).not.toContain("should have held");
     expect(batch.textContent).toContain("cannot be counted yet");
+    expect(batch.textContent).not.toContain("count it to correct");
     expect(batch.textContent).toContain("B-7");
   });
 
@@ -227,7 +247,8 @@ describe("stock reconciliation results (RTV-41)", () => {
     expect(future.textContent).toContain("Other reason: a_future_reason");
     expect(unlinked.textContent).toContain("Not linked to a product");
     expect(unlinked.textContent).toContain("ITEM-9");
-    expect(within(unlinked).getAllByText("—")).toHaveLength(2);
+    // The two missing figures, and a line with no reason to give.
+    expect(within(unlinked).getAllByText("—")).toHaveLength(3);
   });
 
   test("different units show each unit and no difference", async () => {
@@ -236,7 +257,7 @@ describe("stock reconciliation results (RTV-41)", () => {
         result({
           mismatchClass: "uom_mismatch",
           differenceQuantity: null,
-          detail: { operational_unit: "kg", erpnext_stock_uom: "Nos" },
+          detail: { operational_unit: "kg", erpnext_stock_uom: "Nos", expected_erp_book: "10" },
         }),
       ]),
     );
@@ -244,10 +265,11 @@ describe("stock reconciliation results (RTV-41)", () => {
     const [row] = await rows();
     expect(row.textContent).toContain("10 kg");
     expect(row.textContent).toContain("12 Nos");
+    expect(row.textContent).not.toContain("should have held");
   });
 
   test.each([
-    ["running", "The run is still in progress."],
+    ["running", "Refresh to see the results"],
     ["failed", "The run failed, so it has no complete results."],
   ])("a %s run reads no results", async (status, text) => {
     api.getStockRun.mockResolvedValue(ok(run({ status, finishedAt: null })));

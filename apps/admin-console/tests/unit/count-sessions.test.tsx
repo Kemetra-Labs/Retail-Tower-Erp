@@ -615,8 +615,8 @@ describe("variance review and approval (RT-1425)", () => {
   });
 
   test.each([
-    ["en", "approving lowers ERPNext's stock by", "1 line changes ERPNext's stock"],
-    ["ar", "الاعتماد سيخفض رصيد ERPNext بمقدار", "سطر واحد يغيّر رصيد ERPNext"],
+    ["en", "approving lowers ERPNext's stock by", "1 line may change ERPNext's stock"],
+    ["ar", "الاعتماد سيخفض رصيد ERPNext بمقدار", "سطر واحد قد يغيّر رصيد ERPNext"],
   ] as const)(
     "a line that agrees but changes ERPNext says so, and Approve is preceded by the count: %s (RTV-41)",
     async (locale, text, summary) => {

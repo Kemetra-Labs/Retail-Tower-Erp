@@ -55,7 +55,10 @@ const text = (value: unknown): string | null =>
 export interface ResultDetail {
   /** Why the row is not in sync, as served. */
   reasons: readonly string[];
-  /** What ERPNext should hold now, for a row compared with a book that is not Retail Tower's on hand. */
+  /**
+   * What ERPNext should hold, only where the run found it holding something else. Not beside an old difference
+   * (the expected figure is then as unsure as the on hand), nor beside a count that accounts for the gap.
+   */
   expected: string | null;
   itemRef: string | null;
   batchRef: string | null;
@@ -63,6 +66,10 @@ export interface ResultDetail {
   erpUnit: string | null;
   /** The old difference of a batch or serial product, which no count can settle yet. */
   untrackedSwitchDifference: boolean;
+  /** A batch or serial line or difference, which a count cannot correct yet. */
+  uncountable: boolean;
+  /** ERPNext differs only by movements a count already took in: waiting, not a new fault. */
+  coveredByCount: boolean;
 }
 
 export function resultDetail(result: Pick<StockRunResult, "detail">): ResultDetail {
@@ -71,16 +78,20 @@ export function resultDetail(result: Pick<StockRunResult, "detail">): ResultDeta
     ? detail.reasons.filter((r): r is string => typeof r === "string")
     : [];
   const difference = text(detail.switch_difference);
+  const unsettled = reasons.includes("not_settled_since_switch");
+  const batchRef = text(detail.erpnext_batch_ref);
+  const untrackedSwitchDifference =
+    difference !== null && !isZeroQuantity(difference) && !unsettled;
   return {
     reasons,
-    expected: text(detail.expected_erp_book),
+    expected:
+      reasons.includes("erp_book_differs") && !unsettled ? text(detail.expected_erp_book) : null,
     itemRef: text(detail.erpnext_item_ref),
-    batchRef: text(detail.erpnext_batch_ref),
+    batchRef,
     unit: text(detail.operational_unit),
     erpUnit: text(detail.erpnext_stock_uom) ?? text(detail.stock_uom),
-    untrackedSwitchDifference:
-      difference !== null &&
-      !isZeroQuantity(difference) &&
-      !reasons.includes("not_settled_since_switch"),
+    untrackedSwitchDifference,
+    uncountable: untrackedSwitchDifference || batchRef !== null,
+    coveredByCount: reasons.length === 1 && reasons[0] === "pending_covered_by_count",
   };
 }

@@ -83,10 +83,9 @@ const stockResults = [
     detail: { reasons: ["not_settled_since_switch"], switch_difference: "-4.000000" },
   }),
   stockResult(3, {
-    mismatchClass: "expected_pending_erp",
     erpnextQuantity: "10.000000",
     differenceQuantity: "0.000000",
-    detail: { reasons: ["pending_covered_by_count"] },
+    detail: { reasons: ["pending_covered_by_count"], expected_erp_book: "12.000000" },
   }),
 ];
 

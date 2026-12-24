@@ -403,8 +403,9 @@ export type ErpChangeNotice =
   | { kind: "no-net-change" };
 
 /**
- * The server's `erpChange`, turned into words to show. Nothing for a line the variance already tells in full, or from an
- * API that does not send the field. The quantity is the server's: only its sign is read.
+ * The server's `erpChange`, turned into words to show. A quantity the server cannot know is always said, also when the
+ * count only differs from Retail Tower: ERPNext may then move by something else, even the other way. Nothing for a line
+ * the variance already tells in full, or from an API that does not send the field. Only the quantity's sign is read.
  */
 export function erpChangeNotice(
   line: Pick<CountVarianceLine, "erpChange" | "varianceQuantity">,
@@ -412,17 +413,16 @@ export function erpChangeNotice(
   const change = line.erpChange;
   if (!change) return null;
   const { quantity, reasons } = change;
-  const onlyVariance = reasons.every((r) => r === "variance");
-  if (quantity === null) return onlyVariance ? null : { kind: "unknown" };
+  if (quantity === null) return { kind: "unknown" };
   const agrees = isZeroQuantity(line.varianceQuantity);
   if (isZeroQuantity(quantity)) return agrees ? { kind: "no-net-change" } : { kind: "unchanged" };
   // Equal to the variance (both at the server's scale): the variance column already says it.
-  if (onlyVariance || quantity === line.varianceQuantity) return null;
+  if (reasons.every((r) => r === "variance") || quantity === line.varianceQuantity) return null;
   const down = quantity.startsWith("-");
   return { kind: down ? "down" : "up", quantity: down ? quantity.slice(1) : quantity, agrees };
 }
 
-/** The lines whose approval changes ERPNext's stock for more than the variance, or by an amount not known. */
+/** The lines whose approval changes ERPNext's stock by something other than the variance, or may do. */
 export function linesChangingErp(lines: readonly CountVarianceLine[]): number {
   return lines.filter((line) => {
     const kind = erpChangeNotice(line)?.kind;

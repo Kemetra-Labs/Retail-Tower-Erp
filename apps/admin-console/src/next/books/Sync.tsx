@@ -430,7 +430,9 @@ function Runs({
             <td>
               <span className="d-books-stack">
                 <Mismatches c={c} run={run} />
-                <Link to={`/next/books/sync/${run.runId}`}>{words.view}</Link>
+                <Link className="d-books-runlink" to={`/next/books/sync/${run.runId}`}>
+                  {words.view}
+                </Link>
               </span>
             </td>
           </tr>

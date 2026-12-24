@@ -54,8 +54,16 @@ function Qty({ value, unit }: Readonly<{ value: string | null; unit?: string | n
   );
 }
 
-/** A class as a pill; an unknown one reads as its raw value. */
-function ClassPill({ t, value }: Readonly<{ t: StockRunCopy; value: string }>) {
+/**
+ * A class as a pill; an unknown one reads as its raw value. A gap a count already accounts for is
+ * waiting, not a fault, though its class stays `quantity_divergence`.
+ */
+function ClassPill({
+  t,
+  value,
+  coveredByCount,
+}: Readonly<{ t: StockRunCopy; value: string; coveredByCount: boolean }>) {
+  if (coveredByCount) return <Pill kind="info">{t.waitingAfterCount}</Pill>;
   const known = (STOCK_RESULT_CLASSES as readonly string[]).includes(value);
   return (
     <Pill kind={resultTone(value)}>
@@ -96,15 +104,17 @@ interface MeaningProps {
 
 /** One reason in words, with where to act on it. */
 function reasonLine(code: string, p: Readonly<MeaningProps>): ReactNode {
-  const { t, row, storeId, canRepair } = p;
+  const { t, row, detail, storeId, canRepair } = p;
   if (code === "not_settled_since_switch") {
     return (
       <>
-        {t.notSettled} <Link to={`/next/stock/counts/${storeId}`}>{t.openCounts}</Link>
+        {t.notSettled} <Link to={`/next/stock/counts/${storeId}`}>{t.openCounts}</Link>.
       </>
     );
   }
-  if (code === "erp_book_differs") return t.bookDiffers;
+  if (code === "erp_book_differs") {
+    return detail.uncountable ? t.bookDiffersUncountable : t.bookDiffers;
+  }
   if (code === "pending_covered_by_count") {
     const same = row.differenceQuantity !== null && isZeroQuantity(row.differenceQuantity);
     return (
@@ -112,8 +122,8 @@ function reasonLine(code: string, p: Readonly<MeaningProps>): ReactNode {
         {same ? t.coveredSame : t.coveredPart}
         {canRepair ? (
           <>
-            {" "}
-            <Link to="/next/books/repair">{t.repair}</Link>
+            {` ${t.repairLead} `}
+            <Link to="/next/books/repair">{t.repair}</Link>.
           </>
         ) : null}
       </>
@@ -124,19 +134,21 @@ function reasonLine(code: string, p: Readonly<MeaningProps>): ReactNode {
 
 /** Why the row reads as it does: its reasons, and what ERPNext should hold when that is known. */
 function Meaning(p: Readonly<MeaningProps>) {
-  const { t, row, detail } = p;
-  const expected = row.mismatchClass === "match" ? null : detail.expected;
+  const { t, detail } = p;
+  const silent =
+    detail.reasons.length === 0 && !detail.untrackedSwitchDifference && detail.expected === null;
   return (
     <span className="d-books-stack d-books-meaning">
       {[...new Set(detail.reasons)].map((code) => (
         <span key={code}>{reasonLine(code, p)}</span>
       ))}
       {detail.untrackedSwitchDifference ? <span>{t.untracked}</span> : null}
-      {expected !== null ? (
+      {detail.expected !== null ? (
         <small className="d-muted">
-          {t.expected} <Qty value={expected} />
+          {t.expected} <Qty value={detail.expected} />
         </small>
       ) : null}
+      {silent ? <span className="d-muted">—</span> : null}
     </span>
   );
 }
@@ -155,7 +167,7 @@ function ResultRow({
         <Product t={t} row={row} detail={detail} />
       </td>
       <td>
-        <ClassPill t={t} value={row.mismatchClass} />
+        <ClassPill t={t} value={row.mismatchClass} coveredByCount={detail.coveredByCount} />
       </td>
       <td className="r">
         <Qty value={row.retailQuantity} unit={units ? detail.unit : null} />
@@ -256,6 +268,7 @@ function RunBody({ p, query }: Readonly<{ p: Props; query: ErpQuery }>) {
           {t.started} <When at={run.startedAt} none="erp.runs.status.unknown" />
         </span>
       </p>
+      {run.status === "completed" ? <p className="d-muted d-books-note">{t.asOfRun}</p> : null}
       {run.status === "completed" ? <Results p={p} query={query} run={run} /> : null}
       {run.status === "running" ? <p className="d-muted">{t.running}</p> : null}
       {run.status === "failed" ? <p className="d-muted">{t.failed}</p> : null}
@@ -276,7 +289,7 @@ export function StockRun(p: Readonly<Props>): React.JSX.Element {
         <h2 id="d-books-run-h">{t.title}</h2>
         <span className="m">
           <Link className="d-books-aside" to="/next/books/sync">
-            <Ic name="arrow" size="sm" />
+            <Ic name="arrow" size="sm" className="d-books-backic" />
             {t.back}
           </Link>
         </span>

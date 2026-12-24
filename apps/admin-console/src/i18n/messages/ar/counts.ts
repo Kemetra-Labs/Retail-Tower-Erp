@@ -354,11 +354,11 @@ export const counts = {
   "counts.erpChange.inFlight":
     "مقدار تغيّر رصيد ERPNext في السطر لا يشمل الحركات التي لم تصل إلى ERPNext بعد.",
   "counts.erpChange.lines": {
-    zero: "لا يوجد سطر يغيّر رصيد ERPNext لسبب غير فرق الجرد.",
-    one: "سطر واحد يغيّر رصيد ERPNext لسبب غير فرق الجرد.",
-    two: "سطران يغيّران رصيد ERPNext لسبب غير فرق الجرد.",
-    few: "{count} سطور تغيّر رصيد ERPNext لسبب غير فرق الجرد.",
-    many: "{count} سطرًا يغيّر رصيد ERPNext لسبب غير فرق الجرد.",
-    other: "{count} سطر يغيّر رصيد ERPNext لسبب غير فرق الجرد.",
+    zero: "لا يوجد سطر قد يغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+    one: "سطر واحد قد يغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+    two: "سطران قد يغيّران رصيد ERPNext بمقدار غير فرق الجرد.",
+    few: "{count} سطور قد تغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+    many: "{count} سطرًا قد يغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+    other: "{count} سطر قد يغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
   },
 } satisfies Messages;

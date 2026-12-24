@@ -877,13 +877,23 @@ describe("variance review, recount and approve (RT-1754)", () => {
     },
   );
 
+  test("a change ERPNext's side cannot size is said, never left to the variance (RTV-41)", async () => {
+    count.listCountVarianceLines.mockResolvedValue(
+      page([line(P1, { erpChange: { quantity: null, reasons: ["variance"] } })]),
+    );
+    mount(SESSION_PATH);
+    expect((await screen.findByTestId("count-erp-change")).textContent).toContain(
+      "How much that changes it is not known.",
+    );
+  });
+
   test("the confirmation counts the lines that change ERPNext beyond the variance (RTV-41)", async () => {
     count.listCountVarianceLines.mockResolvedValue(page([flagged(P1), handChange()]));
     mount(SESSION_PATH);
     fireEvent.click(await screen.findByLabelText("Confirm review of Olive oil"));
     fireEvent.click(approveButton());
     expect(
-      within(alertDialog()).getByText(/1 line changes ERPNext's stock for a reason other than/),
+      within(alertDialog()).getByText(/1 line may change ERPNext's stock by something other than/),
     ).toBeTruthy();
   });
 

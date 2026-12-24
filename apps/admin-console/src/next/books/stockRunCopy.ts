@@ -29,13 +29,19 @@ export interface StockRunCopy {
   failed: string;
   noProduct: string;
   batch: string;
+  asOfRun: string;
   expected: string;
+  /** The pill of a row whose only difference a count already took in. */
+  waitingAfterCount: string;
   classes: Readonly<Record<StockResultClass, string>>;
   notSettled: string;
   openCounts: string;
   bookDiffers: string;
+  /** The same, for a batch or serial line: no count can correct it yet. */
+  bookDiffersUncountable: string;
   coveredSame: string;
   coveredPart: string;
+  repairLead: string;
   repair: string;
   untracked: string;
   reasons: Readonly<Record<string, string>>;
@@ -57,15 +63,18 @@ const EN: StockRunCopy = {
   differenceHint: "Difference is ERPNext minus Retail Tower, as the run read them.",
   filter: "Result",
   allResults: "All results",
-  onlyDiffering: "Showing products whose quantity differs. Other problems are under All results.",
+  onlyDiffering:
+    "Showing results marked Quantity differs. Products waiting for a posting, and other problems, are under All results.",
   showAll: "Show all results",
   empty: "This run has no results.",
   emptyFilter: "No products with this result.",
-  running: "The run is still in progress. Results appear when it finishes.",
+  running: "The run is still in progress. Refresh to see the results when it finishes.",
   failed: "The run failed, so it has no complete results. Start a new run.",
   noProduct: "Not linked to a product",
   batch: "Batch",
-  expected: "ERPNext should hold now:",
+  asOfRun: "This is what the run found then. Later counts and postings are not in it.",
+  expected: "At the time of this run ERPNext should have held:",
+  waitingAfterCount: "Waiting after a count",
   classes: {
     match: "Match",
     quantity_divergence: "Quantity differs",
@@ -84,12 +93,15 @@ const EN: StockRunCopy = {
     "The two systems have differed since stock was switched to Retail Tower. Count this product.",
   openCounts: "Open counts",
   bookDiffers:
-    "ERPNext's stock is not what Retail Tower's records explain. Look in ERPNext for a document that changed it, then count the product to correct it.",
+    "ERPNext's stock is not what Retail Tower's records explain. Look in ERPNext for a document that changed it. Then, if the product has no batch or serial number, count it to correct the stock.",
+  bookDiffersUncountable:
+    "ERPNext's stock is not what Retail Tower's records explain. Look in ERPNext for a document that changed it.",
   coveredSame:
     "Both hold the same. A movement from before the count is still waiting for ERPNext; do not count again. Its document still needs to be processed.",
   coveredPart:
-    "A count explains part of this; the rest is other movements still waiting for ERPNext. The waiting documents still need to be processed.",
-  repair: "Open repair",
+    "The difference is movements still waiting for ERPNext. A count already took in an earlier one. The waiting documents still need to be processed.",
+  repairLead: "If it is a sale that failed, look in",
+  repair: "Sales to repair",
   untracked:
     "Differs since stock was switched to Retail Tower. A batch or serial product cannot be counted yet.",
   reasons: {
@@ -117,15 +129,18 @@ const AR: StockRunCopy = {
   differenceHint: "الفرق هو رصيد ERPNext ناقص رصيد Retail Tower كما قرأتهما المطابقة.",
   filter: "النتيجة",
   allResults: "كل النتائج",
-  onlyDiffering: "تظهر المنتجات التي تختلف كميتها. المشكلات الأخرى ضمن «كل النتائج».",
+  onlyDiffering:
+    "تظهر النتائج المصنّفة «الكمية مختلفة». المنتجات التي تنتظر الترحيل والمشكلات الأخرى ضمن «كل النتائج».",
   showAll: "عرض كل النتائج",
   empty: "لا توجد نتائج في هذه المطابقة.",
   emptyFilter: "لا توجد منتجات بهذه النتيجة.",
-  running: "المطابقة ما زالت جارية. ستظهر النتائج عند انتهائها.",
+  running: "المطابقة ما زالت جارية. حدّث الصفحة لرؤية النتائج بعد انتهائها.",
   failed: "فشلت المطابقة، لذلك لا توجد نتائج كاملة. ابدأ مطابقة جديدة.",
   noProduct: "غير مرتبط بمنتج",
   batch: "التشغيلة",
-  expected: "المفترض أن يكون رصيد ERPNext الآن:",
+  asOfRun: "هذا ما وجدته المطابقة وقتها. لا يشمل أي جرد أو ترحيل لاحق.",
+  expected: "المفترض وقت المطابقة أن يكون رصيد ERPNext:",
+  waitingAfterCount: "في الانتظار بعد الجرد",
   classes: {
     match: "متطابق",
     quantity_divergence: "الكمية مختلفة",
@@ -143,12 +158,15 @@ const AR: StockRunCopy = {
   notSettled: "الرصيدان مختلفان منذ نقل إدارة المخزون إلى Retail Tower. اجرد هذا المنتج.",
   openCounts: "افتح الجرد",
   bookDiffers:
-    "رصيد ERPNext لا تفسّره سجلات Retail Tower. ابحث في ERPNext عن المستند الذي غيّره، ثم اجرد المنتج لتصحيحه.",
+    "رصيد ERPNext لا تفسّره سجلات Retail Tower. ابحث في ERPNext عن المستند الذي غيّره، ثم اجرد المنتج لتصحيح الرصيد إذا لم تكن له تشغيلة أو رقم تسلسلي.",
+  bookDiffersUncountable:
+    "رصيد ERPNext لا تفسّره سجلات Retail Tower. ابحث في ERPNext عن المستند الذي غيّره.",
   coveredSame:
     "الرصيدان متساويان. توجد حركة من قبل الجرد لم يسجّلها ERPNext بعد؛ لا تُعد الجرد. ما زال يجب معالجة مستندها.",
   coveredPart:
-    "الجرد يفسّر جزءًا من الفرق، والباقي حركات أخرى لم يسجّلها ERPNext بعد. ما زال يجب معالجة المستندات المنتظرة.",
-  repair: "افتح الإصلاح",
+    "الفرق حركات لم يسجّلها ERPNext بعد. الجرد أخذ في حسابه حركة أقدم. ما زال يجب معالجة المستندات المنتظرة.",
+  repairLead: "إذا كانت بيعًا فشل ترحيله، فابحث عنه في",
+  repair: "إصلاح المبيعات",
   untracked:
     "الرصيدان مختلفان منذ نقل إدارة المخزون إلى Retail Tower. لا يمكن بعد جرد منتج له تشغيلة أو رقم تسلسلي.",
   reasons: {

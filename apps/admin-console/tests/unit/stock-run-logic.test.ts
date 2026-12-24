@@ -30,6 +30,8 @@ describe("stock reconciliation results (RTV-41)", () => {
       unit: null,
       erpUnit: null,
       untrackedSwitchDifference: false,
+      uncountable: false,
+      coveredByCount: false,
     });
     const read = resultDetail({
       detail: {
@@ -59,5 +61,15 @@ describe("stock reconciliation results (RTV-41)", () => {
     expect(
       untracked({ switch_difference: "3.000000", reasons: ["not_settled_since_switch"] }),
     ).toBe(false);
+  });
+
+  test("the expected figure shows only where the run found ERPNext holding something else", () => {
+    const expected = (reasons: string[]) =>
+      resultDetail({ detail: { reasons, expected_erp_book: "9" } as never }).expected;
+    expect(expected(["erp_book_differs"])).toBe("9");
+    expect(expected(["pending_covered_by_count"])).toBeNull();
+    expect(expected(["not_settled_since_switch"])).toBeNull();
+    expect(expected(["erp_book_differs", "not_settled_since_switch"])).toBeNull();
+    expect(expected([])).toBeNull();
   });
 });
