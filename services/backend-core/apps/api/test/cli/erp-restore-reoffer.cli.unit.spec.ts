@@ -51,8 +51,9 @@ describe("parseArgs", () => {
     expect(parseArgs(LIST, NOW)).toEqual({ command: "list", tenantId: TENANT, since: new Date(SINCE), erpLog: null, json: false });
     expect(parseArgs([...APPLY, "--json"], NOW)).toEqual({
       command: "apply", tenantId: TENANT, since: new Date(SINCE), erpLog: null, json: true,
-      actorUserId: ACTOR, expect: 2, reason: "RTV-128 drill",
+      actorUserId: ACTOR, expect: 2, reason: "RTV-128 drill", othersDone: false,
     });
+    expect(parseArgs([...APPLY, "--others-done"], NOW)).toMatchObject({ othersDone: true });
   });
 
   it.each([
@@ -63,6 +64,7 @@ describe("parseArgs", () => {
     ["an impossible time", ["list", "--tenant", TENANT, "--since", "2027-13-10T08:00:00Z"]],
     ["a time in the future", ["list", "--tenant", TENANT, "--since", "2027-01-11T08:00:00Z"]],
     ["apply flags on list", [...LIST, "--expect", "2"]],
+    ["--others-done on list", [...LIST, "--others-done"]],
     ["apply without --expect", APPLY.filter((a) => a !== "--expect" && a !== "2")],
     ["a non-numeric --expect", APPLY.map((a) => (a === "2" ? "two" : a))],
     ["apply without an actor", APPLY.filter((a) => a !== "--actor" && a !== ACTOR)],
@@ -119,7 +121,7 @@ describe("runRestoreReofferCli", () => {
   it("applies with the actor, the expected count and the reason", async () => {
     const t = io({ ...REPORT, outcome: "reoffered" });
     expect(await runRestoreReofferCli(APPLY, t.value)).toBe(EXIT.ok);
-    expect(t.calls).toEqual([{ since: new Date(SINCE), erpLog: null, apply: { actorUserId: ACTOR, expect: 2, reason: "RTV-128 drill" } }]);
+    expect(t.calls).toEqual([{ since: new Date(SINCE), erpLog: null, apply: { actorUserId: ACTOR, expect: 2, reason: "RTV-128 drill", othersDone: false } }]);
     expect(t.text()).toContain("offered again");
   });
 

@@ -32,6 +32,10 @@ unchanged (its default), because the API compares `Origin` against it.
 PostgreSQL is expected to be an external managed service, not a container in this
 compose stack. Redis is containerized by default.
 
+For a PostgreSQL server you run yourself, the backups, the restore and the step from
+test data to an empty shop database are in
+[Backups and restores of the shop's servers](../docs/operations/shop-backup-restore.md) (RTV-128).
+
 ## Prerequisites
 
 1. Docker + Compose v2 installed on `<app-host>`.

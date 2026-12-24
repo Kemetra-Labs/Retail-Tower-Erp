@@ -6,7 +6,7 @@
  *
  *   node dist/cli/erp-restore-reoffer.js list  --tenant <uuid> --since 2027-01-10T07:00:00+02:00 [--erp-log -] [--json]
  *   node dist/cli/erp-restore-reoffer.js apply --tenant <uuid> --since 2027-01-10T07:00:00+02:00 --actor <uuid> \
- *     --expect <count from list> --reason "<why>"
+ *     --expect <count from list> --reason "<why>" [--others-done]
  *
  * `list` changes nothing. `apply` is one transaction, audited per posting under `--actor`; it cannot check who is typing,
  * so access to it is access to the API container.

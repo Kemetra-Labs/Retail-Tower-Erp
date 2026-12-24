@@ -18,7 +18,7 @@ interface CommonArgs {
 }
 export type ParsedArgs =
   | ({ readonly command: "list" } & CommonArgs)
-  | ({ readonly command: "apply"; readonly actorUserId: string; readonly expect: number; readonly reason: string } & CommonArgs);
+  | ({ readonly command: "apply"; readonly actorUserId: string; readonly expect: number; readonly reason: string; readonly othersDone: boolean } & CommonArgs);
 
 export interface RestoreReofferIo {
   readonly out: (line: string) => void;
@@ -34,20 +34,21 @@ export interface RestoreReofferIo {
 export const USAGE =
   "usage: erp-restore-reoffer list --tenant <uuid> --since <ISO time with offset> [--erp-log <file or ->] [--json]\n" +
   "       erp-restore-reoffer apply --tenant <uuid> --since <ISO time with offset> --actor <user uuid> " +
-  '--expect <count from list> --reason "<why>" [--erp-log <file or ->] [--json]';
+  '--expect <count from list> --reason "<why>" [--others-done] [--erp-log <file or ->] [--json]';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 const LIST_FLAGS = new Set(["--tenant", "--since", "--erp-log"]);
 const APPLY_FLAGS = new Set([...LIST_FLAGS, "--actor", "--expect", "--reason"]);
-const BARE_FLAGS = new Set(["--json"]);
+const LIST_BARE = new Set(["--json"]);
+const APPLY_BARE = new Set([...LIST_BARE, "--others-done"]);
 const REASON_MAX = 200;
 const LOG_HEADER = "source_system\texternal_id\tdocument_name";
 
 export function parseArgs(argv: readonly string[], now: Date): ParsedArgs | null {
   const [command, ...rest] = argv;
   if (command !== "list" && command !== "apply") return null;
-  const flags = readFlags(rest, command === "apply" ? APPLY_FLAGS : LIST_FLAGS, BARE_FLAGS);
+  const flags = command === "apply" ? readFlags(rest, APPLY_FLAGS, APPLY_BARE) : readFlags(rest, LIST_FLAGS, LIST_BARE);
   if (flags === null) return null;
   const tenantId = flags.get("--tenant") ?? "";
   const since = flags.get("--since") ?? "";
@@ -60,7 +61,7 @@ export function parseArgs(argv: readonly string[], now: Date): ParsedArgs | null
   const expect = flags.get("--expect") ?? "";
   const reason = (flags.get("--reason") ?? "").trim();
   if (!UUID.test(actorUserId) || !/^\d{1,9}$/.test(expect) || reason === "" || reason.length > REASON_MAX) return null;
-  return { command, ...common, actorUserId: actorUserId.toLowerCase(), expect: Number(expect), reason };
+  return { command, ...common, actorUserId: actorUserId.toLowerCase(), expect: Number(expect), reason, othersDone: flags.has("--others-done") };
 }
 
 /** The runbook's export: three tab-separated columns, with or without the header line. */
@@ -94,7 +95,8 @@ function printText(out: RestoreReofferIo["out"], args: ParsedArgs, report: Reoff
   } else if (report.outcome === "refused") {
     out(
       report.reason === "other_kinds"
-        ? "Refused, nothing was changed: documents this command does not cover were also posted in this window."
+        ? "Refused, nothing was changed: documents this command does not cover were also posted in this window. " +
+            "Check each one in ERPNext, enter the missing ones by hand, then add --others-done."
         : "Refused, nothing was changed: the number of postings is not the one given with --expect. List again.",
     );
   } else {
@@ -114,7 +116,10 @@ export async function runRestoreReofferCli(argv: readonly string[], io: RestoreR
     const report = await session.run({
       since: args.since,
       erpLog,
-      apply: args.command === "apply" ? { actorUserId: args.actorUserId, expect: args.expect, reason: args.reason } : null,
+      apply:
+        args.command === "apply"
+          ? { actorUserId: args.actorUserId, expect: args.expect, reason: args.reason, othersDone: args.othersDone }
+          : null,
     });
     if (args.json) io.out(JSON.stringify({ tenantId: args.tenantId, ...report }));
     else printText(io.out, args, report);

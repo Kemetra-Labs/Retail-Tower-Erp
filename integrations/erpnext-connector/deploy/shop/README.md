@@ -10,6 +10,7 @@ RTV-128. Until now the compose file of the ERPNext server existed only on the se
 | `backup.env.example` | `/opt/rt-erp/backup.env` (0600) | the off-server store and its keys |
 | `backup.sh`, `backup_check.py` | `/opt/rt-erp/` | the hourly backup, and the age it reports to Datadog |
 | `restore.sh`, `site_report.py` | `/opt/rt-erp/` | the restore and its monthly drill |
+| `wipe.sh` | `/opt/rt-erp/` | puts the test books aside before the shop opens, once |
 | `systemd/` | `/etc/systemd/system/` | the timers |
 
 ## A server that already runs: compare first
@@ -39,7 +40,7 @@ RTV-128. Until now the compose file of the ERPNext server existed only on the se
 Docker with the compose plugin, restic 0.16 or newer and the Datadog agent must be installed. As root:
 
 1. Copy the files to the places in the table. Fill `erp.env` and set the image digest from `build-erp-image.yml`. Then `./dc config --quiet` must print nothing.
-2. `./dc up -d --wait mariadb redis-cache redis-queue`, then `./dc up -d --no-deps configurator backend`.
+2. `./dc up -d backend`. MariaDB and Redis start with it.
 3. Make the site. The commands ask for both passwords, so they stay out of the shell history:
 
    ```bash
@@ -79,3 +80,9 @@ systemctl start rt-erp-backup.service && restic snapshots
 `./restore.sh --drill` restores the newest copy beside the running server, reads it and removes it. It cannot reach Backend-Core or the internet, and starts no worker. It needs free memory for a second MariaDB (about 1 GB) and free disk for one more copy, so run it outside shop hours, once a month.
 
 `./restore.sh --live` is for a lost or damaged server. It fills new volumes, leaves the old ones alone, and prints the next steps. One of them must not be skipped: Backend-Core counts the sales made after the copy as posted, so they have to be offered to ERPNext again **before** the workers start. The [runbook](../../../../services/backend-core/docs/operations/shop-backup-restore.md) has the steps.
+
+## From test books to the shop's books
+
+Once, before the shop opens. `./wipe.sh --site <new site name>` is a dry run: it prints what is there and what is missing. With `--apply` it asks for a typed sentence, stops the server, and points `erp.env` at new, empty volumes and the new site name. The old volumes stay until someone removes them, and it prints the command that undoes it. It refuses unless `./restore.sh --drill` read back the same books in the last 24 hours. Then make the new site as above, from step 2.
+
+The order around it, for both servers, is "From the lab to the shop" in the [runbook](../../../../services/backend-core/docs/operations/shop-backup-restore.md).

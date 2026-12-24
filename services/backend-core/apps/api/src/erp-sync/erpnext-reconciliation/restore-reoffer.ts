@@ -8,7 +8,8 @@
  * per row: a surviving invoice is echoed, a missing one is made once.
  *
  * The rows keep their frozen resolution and their order. Any other posted kind in the window (a count, a transfer, a
- * purchase, an opening) refuses the run: its document is not covered by this command.
+ * purchase, an opening) refuses the run, since its document is not covered by this command, until the operator says
+ * with `--others-done` that those were checked in ERPNext by hand. They are never changed here.
  *
  * Runs on the caller's tenant-scoped client, inside its transaction.
  */
@@ -32,7 +33,7 @@ export interface ReofferInput {
   readonly since: Date;
   readonly erpLog: readonly ErpLogEntry[] | null;
   /** Null lists only. `expect` is the number of rows the operator saw listed. */
-  readonly apply: { readonly actorUserId: string; readonly expect: number; readonly reason: string } | null;
+  readonly apply: { readonly actorUserId: string; readonly expect: number; readonly reason: string; readonly othersDone: boolean } | null;
 }
 
 export interface ReofferRow {
@@ -102,7 +103,7 @@ export async function reofferAfterErpRestore(client: PoolClient, input: ReofferI
     unknownToRetailTower: input.erpLog ? await unknownEntries(client, input.tenantId, input.erpLog) : [],
   };
   if (!input.apply) return { outcome: "listed", ...report };
-  if (others.size > 0) return { outcome: "refused", reason: "other_kinds", ...report };
+  if (others.size > 0 && !input.apply.othersDone) return { outcome: "refused", reason: "other_kinds", ...report };
   if (covered.length !== input.apply.expect) return { outcome: "refused", reason: "count_changed", ...report };
   for (const row of covered) await reoffer(client, input.tenantId, input.apply, row);
   return { outcome: "reoffered", ...report };

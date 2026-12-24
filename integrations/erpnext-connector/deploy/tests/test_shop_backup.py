@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.skipif(
 
 DOCKER = """#!/usr/bin/env bash
 echo "docker $*" >> "$RT_CALLS"
+[[ "$*" != *summary* ]] || printf '%s' "$FAKE_FACTS"
 if [ "$1" = cp ]; then
   out="${!#}"
   printf '%s\\n' "${FAKE_DUMP:-row}" "${FAKE_END:--- Dump completed on 2026-12-24}" | gzip > "$out/20261224_100000-shop-database.sql.gz"
@@ -47,7 +49,7 @@ def host(tmp_path):
 	(stack / "backup.env").write_text("RESTIC_PASSWORD=x\n", encoding="utf-8")
 	(stack / "compose.yml").write_text("services: {}\n", encoding="utf-8")
 	for path, text in (
-		(stack / "dc", "#!/bin/sh\necho ${FAKE_CID-cid}\n"),
+		(stack / "dc", "#!/bin/sh\necho dc $* >> $RT_CALLS\n[ $1 != ps ] || echo ${FAKE_CID-cid}\n"),
 		(bin_dir / "docker", DOCKER),
 		(bin_dir / "restic", RESTIC),
 	):
@@ -62,9 +64,9 @@ def host(tmp_path):
 		"RT_CALLS": str(tmp_path / "calls"),
 	}
 
-	def run(script, *args, **extra):
+	def run(script, *args, typed="", **extra):
 		done = subprocess.run(
-			[BASH, str(SHOP / script), *args], env=env | extra, capture_output=True, text=True
+			[BASH, str(SHOP / script), *args], env=env | extra, input=typed, capture_output=True, text=True
 		)
 		calls = tmp_path / "calls"
 		return done, calls.read_text(encoding="utf-8") if calls.exists() else ""
@@ -162,7 +164,7 @@ def test_a_live_restore_refuses_while_the_server_runs(host):
 	done, calls = host("restore.sh", "--live")
 	assert done.returncode == 1
 	assert "stop it first" in done.stderr
-	assert calls == ""
+	assert "docker" not in calls
 
 
 def test_a_restore_stops_at_a_copy_that_does_not_match_its_checksums(host):
@@ -182,6 +184,59 @@ def test_the_drill_cannot_reach_backend_core_and_no_restore_starts_the_workers()
 	started = " ".join(re.findall(r"^c up (.*)$", text, re.M))
 	assert started
 	assert not re.search(r"scheduler|queue-short|queue-long|frontend", started)
+
+
+FACTS = "submitted_invoices=2\nnewest_invoice=2026-12-24 10:00:00\nposting_log=3\n"
+SENTENCE = f"wipe shop.example with 2 invoices on {socket.gethostname()}\n"
+
+
+def _wipe(host, *args, drill=None, typed="", age=60):
+	record = host.root / "drill"
+	if drill is not None:
+		record.write_text(f"at={int(time.time()) - age}\n{drill}scheduler=off\n", encoding="utf-8")
+	done, calls = host("wipe.sh", *args, typed=typed, FAKE_FACTS=FACTS, RT_DRILL_RECORD=str(record))
+	return done, calls, (host.root / "stack" / "erp.env").read_text(encoding="utf-8")
+
+
+def test_the_wipe_is_a_dry_run_by_default(host):
+	done, calls, env = _wipe(host, "--site", "books.example")
+	assert done.returncode == 0
+	assert "missing: a restore drill" in done.stdout
+	assert done.stdout.endswith("dry run: nothing was changed\n")
+	assert env == "RT_ERP_SITE=shop.example\n"
+	assert "dc down" not in calls
+
+
+@pytest.mark.parametrize(
+	("site", "drill", "typed", "age", "reason"),
+	[
+		("shop.example", f"site=shop.example\n{FACTS}", SENTENCE, 60, "needs another name"),
+		("books.example", None, SENTENCE, 60, "refused"),
+		("books.example", f"site=shop.example\n{FACTS}", SENTENCE, 86500, "refused"),
+		("books.example", f"site=other.example\n{FACTS}", SENTENCE, 60, "refused"),
+		("books.example", f"site=shop.example\n{FACTS.replace('=2\n', '=1\n')}", SENTENCE, 60, "refused"),
+		("books.example", f"site=shop.example\n{FACTS}", "yes\n", 60, "not the sentence"),
+	],
+)
+def test_the_wipe_refuses(host, site, drill, typed, age, reason):
+	done, calls, env = _wipe(host, "--site", site, "--apply", drill=drill, typed=typed, age=age)
+	assert done.returncode == 1
+	assert reason in done.stderr
+	assert env == "RT_ERP_SITE=shop.example\n"
+	assert "dc down" not in calls
+
+
+def test_the_wipe_keeps_the_old_volumes_and_points_at_new_ones(host):
+	drill = f"site=shop.example\n{FACTS}"
+	done, calls, env = _wipe(host, "--site", "books.example", "--apply", drill=drill, typed=SENTENCE)
+	assert done.returncode == 0, done.stderr
+	assert re.fullmatch(
+		r"RT_ERP_SITE=books\.example\nRT_ERP_DB_VOLUME=rt-erp_erp_db-(\d{14})\nRT_ERP_SITES_VOLUME=rt-erp_sites-\1\n",
+		env,
+	)
+	assert "dc down\n" in calls
+	assert not re.search(r"--volumes|down -v|volume rm", calls)
+	assert len(list((host.root / "stack").glob("erp.env.before-wipe-*"))) == 1
 
 
 def test_the_lab_restore_can_still_rewrite_this_compose_file(tmp_path):

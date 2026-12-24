@@ -104,7 +104,7 @@ async function cli(command: string, rest: string[] = [], log = ""): Promise<{ co
   });
   return { code, body: JSON.parse(lines[0]!) as Record<string, unknown> };
 }
-const apply = (count = 2) => cli("apply", ["--actor", ACTOR_A, "--expect", String(count), "--reason", "RTV-128 drill"]);
+const apply = (count = 2, ...more: string[]) => cli("apply", ["--actor", ACTOR_A, "--expect", String(count), "--reason", "RTV-128 drill", ...more]);
 const refs = (body: Record<string, unknown>): string[] => (body["rows"] as { workItemRef: string }[]).map((r) => r.workItemRef);
 
 describe("erp-restore-reoffer", () => {
@@ -203,6 +203,11 @@ describe("erp-restore-reoffer", () => {
     expect(code).toBe(EXIT.refused);
     expect(body).toMatchObject({ outcome: "refused", reason: "other_kinds", otherKinds: [{ kind: "supplier_payment", count: 1 }] });
     expect(await rows()).toEqual(before);
+
+    // Once the operator says those documents were dealt with by hand, the sales go; the payment stays as it is.
+    const accepted = await apply(2, "--others-done");
+    expect(accepted).toMatchObject({ code: EXIT.ok, body: { outcome: "reoffered", otherKinds: [{ kind: "supplier_payment", count: 1 }] } });
+    expect((await rows()).filter((r) => r.id === PAYMENT)).toEqual(before.filter((r) => r.id === PAYMENT));
   });
 
   it("a second apply finds nothing left to offer", async () => {

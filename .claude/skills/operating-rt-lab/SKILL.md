@@ -109,6 +109,18 @@ restored by hand.
 - A change to the document lands only when the owner publishes it (`system/releases/README.md` step 7).
   Until then the lab runs the old version. Check the default version before you rely on a new gate.
 
+## Backups, restores and the step from lab to shop (RTV-128)
+
+Runbook: `services/backend-core/docs/operations/shop-backup-restore.md`. Traps found while building it:
+- After an ERPNext restore, Backend-Core does not offer already posted sales again. Run `erp-restore-reoffer` **before**
+  the ERPNext workers start.
+- A restored ERPNext copy holds the real Connector credential. Never start its scheduler or workers, and keep it on an
+  `internal` Docker network, or it takes the live server's sales.
+- An empty database plus `migrate` is not a working one: the domain role's oldest table rights are in no script here.
+  `wipe.sh` saves them to a file to run after `migrate`.
+- `pg_restore --list` hides the database's own rights and settings unless `--create` is also given.
+- `wipe.sh` on either server is a dry run by default. `--apply` needs the owner's own yes, every time.
+
 ## Datadog "No Data" is not "lab down"
 
 The lab agent sends to the **EU** site (`datadoghq.eu`), and since RT-1276 so do the repo defaults

@@ -20,6 +20,7 @@ umask 077
 
 STACK="${RT_STACK_DIR:-/opt/rt-erp}"
 LOCK="${RT_DEPLOY_LOCK:-/run/rt-erp-deploy.lock}"
+RECORD="${RT_DRILL_RECORD:-/var/lib/rt-erp-last-drill}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SITES=/home/frappe/frappe-bench/sites
 die() { echo "restore: $*" >&2; exit 1; }
@@ -123,6 +124,8 @@ sys.exit(0 if urllib.request.urlopen(request, timeout=60).status == 200 else 1)'
 echo "answers=yes"
 echo "seconds=$(( $(date +%s) - STARTED ))"
 if [ "$MODE" = drill ]; then
+  # wipe.sh asks for this: what a restore really read back, and when.
+  { printf '%s\n' "at=$STARTED" "site=$SITE"; cat "$WORK/summary"; } > "$RECORD"
   echo "The drill is over; its copy is removed."
   exit 0
 fi
