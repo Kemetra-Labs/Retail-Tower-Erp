@@ -31,13 +31,14 @@
  * Explanatory only: nothing here changes an effect, an identity or ERP stock
  * (no automatic correction). Quantities stay exact strings (§III).
  */
-import { readIdentityPositions, readUntrackedTrackedEffects, type IdentityPosition } from "@data-pulse-2/db";
+import { readIdentityPositions, readUntrackedTrackedEffects, type IdentityPosition, type UnitMap } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
 import { tenantProductsRelationSql } from "../../catalog";
 import { trackingIdentitiesRelationSql } from "../../inventory";
 
 import { classifyPendingAware, type PendingAwareClass } from "./pending-aware-classify";
+import { hasUomMismatch } from "./pending-aware-run";
 
 /** The tracking-mismatch class (0103 CHECK; `reconciliation.yaml` 1.7.0-draft). */
 export const TRACKING_MISMATCH_CLASS = "tracking_mismatch";
@@ -77,6 +78,7 @@ interface EntryEvidence {
 
 interface RunEvidence {
   readonly readAt: string | null;
+  readonly unitMap: UnitMap | null;
   /** Batch-tracked products' entries, by product. */
   readonly entries: ReadonlyMap<string, EntryEvidence>;
   /** Batch name → the identity it maps to, with that identity's product. */
@@ -84,7 +86,6 @@ interface RunEvidence {
 }
 
 interface EvidenceDbRow {
-  read_at: string | null;
   product: string;
   stock_uom: string | null;
   has_evidence: boolean;
@@ -108,8 +109,7 @@ async function readRunEvidence(client: PoolClient, runId: string): Promise<RunEv
         WHERE e.value->>'tenant_product_ref' IS NOT NULL
         ORDER BY e.value->>'tenant_product_ref', e.ord
      )
-     SELECT (SELECT rep->>'readAt' FROM rep) AS read_at,
-            en.product::text AS product,
+     SELECT en.product::text AS product,
             en.entry->>'stockUom' AS stock_uom,
             COALESCE(jsonb_typeof(en.entry->'tracking') = 'object', false) AS has_evidence,
             COALESCE((en.entry->'tracking'->>'hasBatchNo')::boolean IS TRUE
@@ -130,9 +130,7 @@ async function readRunEvidence(client: PoolClient, runId: string): Promise<RunEv
   );
   const entries = new Map<string, EntryEvidence>();
   const names = new Set<string>();
-  let readAt: string | null = null;
   for (const row of r.rows) {
-    readAt = row.read_at;
     const batches = new Map<string, string>();
     for (const b of row.batches ?? []) {
       if (!batches.has(b.name)) batches.set(b.name, b.quantity);
@@ -147,13 +145,12 @@ async function readRunEvidence(client: PoolClient, runId: string): Promise<RunEv
       batchGap: row.batches_differ ? { itemQuantity: row.item_quantity, batchesTotal: row.batches_total } : null,
     });
   }
-  if (readAt === null) {
-    const ra = await client.query<{ read_at: string | null }>(
-      `SELECT summary->'bin_view_report'->>'readAt' AS read_at FROM erpnext_reconciliation_run WHERE id = $1`,
-      [runId],
-    );
-    readAt = ra.rows[0]?.read_at ?? null;
-  }
+  // Read apart from the entries: a run with no batch-tracked entry still has both.
+  const head = await client.query<{ read_at: string | null; unit_map: UnitMap | null }>(
+    `SELECT summary->'bin_view_report'->>'readAt' AS read_at, summary->'bin_view_report'->'unitMap' AS unit_map
+       FROM erpnext_reconciliation_run WHERE id = $1`,
+    [runId],
+  );
   const batchIdentity = new Map<string, { identityId: string; product: string }>();
   if (names.size > 0) {
     const m = await client.query<{ name: string; identity: string; product: string }>(
@@ -165,7 +162,12 @@ async function readRunEvidence(client: PoolClient, runId: string): Promise<RunEv
     );
     for (const row of m.rows) batchIdentity.set(row.name, { identityId: row.identity, product: row.product });
   }
-  return { readAt, entries, batchIdentity };
+  return {
+    readAt: head.rows[0]?.read_at ?? null,
+    unitMap: head.rows[0]?.unit_map ?? null,
+    entries,
+    batchIdentity,
+  };
 }
 
 function isStale(readAt: string | null, latestConfirmedAt: string | null): boolean {
@@ -181,10 +183,11 @@ function binQuantityOf(p: IdentityPosition, entry: EntryEvidence | undefined): s
 
 function identityLine(
   p: IdentityPosition,
-  entry: EntryEvidence | undefined,
-  readAt: string | null,
+  evidence: RunEvidence,
   mapped: ReadonlySet<string>,
 ): TrackingGrainLine {
+  const { readAt } = evidence;
+  const entry = evidence.entries.get(p.tenantProductRef);
   const binQty = binQuantityOf(p, entry);
   const binUom = entry?.stockUom ?? p.erpStockUom;
   const mismatchClass = classifyPendingAware({
@@ -194,7 +197,7 @@ function identityLine(
     expectedErpBook: p.expectedErpBook,
     binQty,
     hasConfirmedMap: mapped.has(p.tenantProductRef),
-    uomMismatch: p.operationalUnit !== null && binUom !== null && p.operationalUnit !== binUom,
+    uomMismatch: hasUomMismatch(p.operationalUnit, binUom, evidence.unitMap),
     snapshotStale: isStale(readAt, p.latestErpConfirmedAt),
     unsettledSinceSwitch: false, // a batch identity has its own anchor
     expectedAfterCount: null, // a Count Session cannot count a batch or serial product
@@ -295,7 +298,7 @@ export async function trackingGrainLines(
   // An identity of a product whose entry has no tracking evidence is not comparable (flagged below).
   const comparable = positions.filter((p) => evidence.entries.get(p.tenantProductRef)?.hasEvidence !== false);
   const lines: TrackingGrainLine[] = comparable.map((p) =>
-    identityLine(p, evidence.entries.get(p.tenantProductRef), evidence.readAt, input.mapped),
+    identityLine(p, evidence, input.mapped),
   );
   const compared = new Set(comparable.map((p) => p.trackingIdentityId));
   for (const entry of evidence.entries.values()) lines.push(...entryLines(entry, evidence, compared, flag));

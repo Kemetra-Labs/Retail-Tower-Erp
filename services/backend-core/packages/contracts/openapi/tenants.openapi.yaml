@@ -85,6 +85,9 @@ paths:
     patch:
       summary: Update tenant fields (name, status). Tenant-admin or platform-admin.
       operationId: updateTenant
+      description: >
+        A tenant member renames the tenant only with access to every store
+        (RTV-104); otherwise 403.
       requestBody:
         required: true
         content:
@@ -100,6 +103,7 @@ paths:
                 $ref: "#/components/schemas/Tenant"
         "403":
           description: >
+            The caller's membership does not cover every store (RTV-104). Also
             `origin_rejected` (RT-430): the request is authenticated by the
             `dp2_session` cookie and its `Origin` header is missing, or is
             neither the API's own origin nor listed in `ALLOWED_ORIGINS`.

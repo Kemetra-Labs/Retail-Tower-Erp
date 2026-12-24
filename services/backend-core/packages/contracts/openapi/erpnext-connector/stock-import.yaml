@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector ERP-Origin Stock Import API
-  version: "1.1.0-draft"
+  version: "1.2.0-draft"
   description: >
     RT-1286 (Inventory Gate 8 follow-up P2; [GATED: OpenAPI] owner go-ahead
     2026-11-11, recorded on Jira RT-1286 comment 16540 and RT-1283 comment
@@ -27,6 +27,17 @@ info:
     `entryIndex`: a tracked Stock Reconciliation writes an out row and an in
     row with one voucher row, warehouse and Batch (bench: −4 then +3), which
     shared one 1.0.1-draft key, so the second became a duplicate.
+
+    1.2.0-draft (RTV-108; coordinator approval under owner delegation,
+    2026-12-24), ADDITIVE. The report gains an optional `unitMap`: the unit
+    list the Connector posts with (Retail Tower "each" is ERPNext "Nos"), as in
+    `stock-view.yaml` 1.6.0-draft. A row whose `stockUom` the list pairs with
+    the product's stocking unit is imported, in the product's own unit; any
+    other difference stays a `uom_mismatch` finding. Sent only when the pulled
+    request says `acceptsUnitMap: true`, so either side may be deployed
+    first; after a Backend-Core rollback, a page pulled before it may be refused
+    once and is offered again. A Connector that cannot read its list must hold
+    the report rather than send it without one: a recorded finding is final.
 
     DELINKED ROWS (RTV-36; wording only, no field, type, pattern or version
     change). When ERPNext v16 cancels a voucher it clears
@@ -625,6 +636,11 @@ components:
             The most report rows (ledger rows or Batch entries) the connector may
             put in this page's report. A report with more rows → 400
             `validation_error`.
+        acceptsUnitMap:
+          type: boolean
+          description: >
+            1.2.0-draft, optional. True when this Backend-Core takes `unitMap`
+            on the report. Absent = false: the connector must not send it.
         itemCursor:
           type: string
           minLength: 1
@@ -738,6 +754,40 @@ components:
           anyOf:
             - $ref: "#/components/schemas/StockImportRefusal"
             - type: "null"
+        unitMap:
+          type: array
+          minItems: 0
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/UnitMapEntry"
+          description: >
+            1.2.0-draft, optional. The unit list the Connector posts with. A
+            `retailUnit` is listed at most once (400 `validation_error`).
+            Absent = an older Connector: units are compared by equality alone.
+
+    # -----------------------------------------------------------------------
+    # UnitMapEntry — RTV-108, one entry of the connector's unit list.
+    # -----------------------------------------------------------------------
+    UnitMapEntry:
+      type: object
+      additionalProperties: false
+      required: [retailUnit, erpnextUom]
+      description: >
+        One entry of the unit list the Connector posts with: a Retail Tower
+        unit and the ERPNext UOM it stands for. Names as the operator wrote
+        them: case-sensitive, never normalized. This is not a conversion; both
+        names mean the same quantity.
+      properties:
+        retailUnit:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The Retail Tower unit, for example "each".
+        erpnextUom:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The ERPNext UOM name, for example "Nos".
 
     StockImportRefusal:
       type: object
@@ -961,7 +1011,8 @@ components:
           maxLength: 140
           description: >
             The SLE `stock_uom` the quantity is in. Backend-Core compares it with
-            the product's stocking unit (UOM-mismatch finding); no conversion here.
+            the product's stocking unit, by equality or through the report's
+            `unitMap` (UOM-mismatch finding); no conversion here.
         erpnextItemRef:
           $ref: "#/components/schemas/ErpnextItemRef"
         erpnextBatchRef:

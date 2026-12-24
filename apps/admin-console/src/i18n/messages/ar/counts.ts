@@ -193,7 +193,7 @@ export const counts = {
   "counts.refusal.count_line_unmapped":
     "هذا المنتج غير مربوط بصنف في ERPNext، فلا يمكن ترحيله. باقي الجلسة يمضي.",
   "counts.refusal.count_line_uom_mismatch":
-    "الوحدة المعدودة تختلف عن وحدة التخزين، فلا يمكن ترحيله. باقي الجلسة يمضي.",
+    "الوحدات غير متطابقة، فلا يمكن ترحيله: إما أنه عُدّ بوحدة أخرى، أو أن وحدته في ERPNext غير مربوطة في قائمة وحدات الموصّل. باقي الجلسة يمضي.",
   "counts.refusal.count_line_movement_unclear.closed":
     "تحرّك مخزون هذا المنتج أثناء جرده، لذلك تم تخطيه. ابدأ جردًا جديدًا لهذا المنتج بعد معالجة مبيعاته المعلّقة.",
   "counts.refusal.count_line_movement_unclear":

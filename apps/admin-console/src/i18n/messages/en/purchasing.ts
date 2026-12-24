@@ -223,6 +223,73 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.v.alreadyAdded": "This product is already on the receipt. Change its line instead.",
   "purchasing.v.tooManyLines": "A receipt takes at most {max} items.",
   "purchasing.v.noLinesYet": "No items yet. Find a product below to add it.",
+  "purchasing.einvoice.title": "Fill in from the supplier's e-invoice",
+  "purchasing.einvoice.hint":
+    "Choose the invoice file (JSON) of the Egyptian Tax Authority. It fills in this receipt for you to check. The file is read in this browser and is not uploaded.",
+  "purchasing.einvoice.choose": "Choose the invoice file",
+  "purchasing.einvoice.remove": "Remove this invoice and its items",
+  "purchasing.einvoice.file": "E-invoice file",
+  "purchasing.einvoice.reading": "Reading the invoice and finding its products…",
+  "purchasing.einvoice.refused.notInvoice":
+    "This file is not an e-invoice of the Egyptian Tax Authority. Nothing was changed.",
+  "purchasing.einvoice.refused.several":
+    "This file holds more than one invoice. Choose a file with one. Nothing was changed.",
+  "purchasing.einvoice.refused.note":
+    "This file is a credit or debit note, not an invoice. Nothing was changed.",
+  "purchasing.einvoice.refused.status":
+    "The tax authority shows this invoice as cancelled, rejected or not valid. Nothing was changed.",
+  "purchasing.einvoice.refused.currency":
+    "This invoice is not in Egyptian pounds. Nothing was changed.",
+  "purchasing.einvoice.refused.tooMany":
+    "With this invoice the receipt would have more than {max} items. Nothing was changed.",
+  "purchasing.einvoice.from": "Invoice {number} from {supplier}, dated {date}.",
+  "purchasing.einvoice.filled": {
+    one: "{count} item filled in.",
+    other: "{count} items filled in.",
+  },
+  "purchasing.einvoice.countFirst":
+    "The invoice says what was billed. Count what arrived and correct the quantities before you record it.",
+  "purchasing.einvoice.supplierUnknown":
+    "Choose the supplier. Its tax number on the invoice is {taxNumber}.",
+  "purchasing.einvoice.supplierOther":
+    "The supplier you chose does not have the tax number on this invoice ({taxNumber}). Check it.",
+  "purchasing.einvoice.noteKept": "The delivery note number you typed was kept.",
+  "purchasing.einvoice.extraDiscount":
+    "The invoice has a discount on its total. It is not in the unit costs.",
+  "purchasing.einvoice.otherTax":
+    "The invoice has taxes or fees other than VAT. They are not in the unit costs.",
+  "purchasing.einvoice.itemsDiscount":
+    "Some items have a discount after tax. It is not in their unit costs.",
+  "purchasing.einvoice.says": "On the invoice: {quantity} {unit}, {cost} each before VAT.",
+  "purchasing.einvoice.saysNoCost": "On the invoice: {quantity} {unit}.",
+  "purchasing.einvoice.convert": "Enter the quantity and cost in your stocking unit.",
+  "purchasing.einvoice.openTitle": {
+    one: "{count} invoice item is not on the receipt",
+    other: "{count} invoice items are not on the receipt",
+  },
+  "purchasing.einvoice.why.notFound": "No active product has this code.",
+  "purchasing.einvoice.why.unsure": "This code does not point to one product for certain.",
+  "purchasing.einvoice.why.already":
+    "Its product is already on the receipt. Add this quantity there if it arrived.",
+  "purchasing.einvoice.why.unchecked": "This code could not be checked.",
+  "purchasing.einvoice.checkAgain": "Check the codes again",
+  "purchasing.einvoice.find": "Find the product",
+  "purchasing.einvoice.findOf": "Find the product for {item}",
+  "purchasing.einvoice.leaveOut": "Leave it out",
+  "purchasing.einvoice.leaveOutOf": "Leave out {item}",
+  "purchasing.einvoice.noName": "Item {number}",
+  "purchasing.einvoice.confirmOpen": {
+    one: "{count} item of the invoice is not on this receipt.",
+    other: "{count} items of the invoice are not on this receipt.",
+  },
+  "purchasing.einvoice.unit.EA": "piece",
+  "purchasing.einvoice.unit.CT": "carton",
+  "purchasing.einvoice.unit.BOX": "box",
+  "purchasing.einvoice.unit.CS": "case",
+  "purchasing.einvoice.unit.PK": "pack",
+  "purchasing.einvoice.unit.DZN": "dozen",
+  "purchasing.einvoice.unit.BO": "bottle",
+  "purchasing.einvoice.unit.KGM": "kilogram",
   "purchasing.confirm.receiptTitle": "Record this goods receipt?",
   "purchasing.confirm.returnTitle": "Record this return to the supplier?",
   "purchasing.confirm.store": "Store: {store}",

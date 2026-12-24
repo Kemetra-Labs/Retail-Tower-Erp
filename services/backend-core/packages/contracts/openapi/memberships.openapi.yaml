@@ -114,9 +114,12 @@ paths:
                 $ref: "#/components/schemas/Membership"
         "403":
           description: >
-            `origin_rejected` (RT-430): the request is authenticated by the
-            `dp2_session` cookie and its `Origin` header is missing, or is
-            neither the API's own origin nor listed in `ALLOWED_ORIGINS`.
+            The role hierarchy refuses the change: among others, a caller
+            limited to specific stores manages only a member whose every store
+            is one of theirs (RTV-105). Also `origin_rejected` (RT-430): the
+            request is authenticated by the `dp2_session` cookie and its
+            `Origin` header is missing, or is neither the API's own origin nor
+            listed in `ALLOWED_ORIGINS`.
         "404":
           description: Not found / no access.
         "429":
@@ -129,9 +132,12 @@ paths:
           description: Revoked.
         "403":
           description: >
-            `origin_rejected` (RT-430): the request is authenticated by the
-            `dp2_session` cookie and its `Origin` header is missing, or is
-            neither the API's own origin nor listed in `ALLOWED_ORIGINS`.
+            The role hierarchy refuses the change: among others, a caller
+            limited to specific stores manages only a member whose every store
+            is one of theirs, or their own membership (RTV-105). Also `origin_rejected` (RT-430): the
+            request is authenticated by the `dp2_session` cookie and its
+            `Origin` header is missing, or is neither the API's own origin nor
+            listed in `ALLOWED_ORIGINS`.
         "404":
           description: Not found / no access.
         "429":

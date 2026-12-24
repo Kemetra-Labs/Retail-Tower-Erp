@@ -1,3 +1,4 @@
+import { readText } from "@/lib/read-file";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 /**
@@ -12,7 +13,6 @@ import {
   classifyRead,
   classifySubmit,
   keepsKey,
-  readText,
   sha256Hex,
 } from "@/books-cutover/booksCutoverLogic";
 import {

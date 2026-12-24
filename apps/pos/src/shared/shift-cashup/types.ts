@@ -175,7 +175,13 @@ export interface ShiftStatusView {
   /** Unsettled facts and open shifts outside the current pairing. */
   stranded: { unsyncedFacts: number; openShifts: number };
   /** Drawer cash in flight; while non-zero, an open, a pay-out and the close are held. */
-  pendingDrawerActivity: { refundPayouts: number; voidPayouts: number; unfinalizedSales: number };
+  pendingDrawerActivity: {
+    refundPayouts: number;
+    voidPayouts: number;
+    unfinalizedSales: number;
+    /** RTV-100: unfinished payments that already hold cash. */
+    heldPayments: number;
+  };
   /**
    * Refusals of the open shift that answer a probe of the blind count (10941
    * item 3), for a manager to see. Kept in memory: zero again after a restart.
@@ -240,3 +246,11 @@ export interface ShiftCashupBridgeAPI {
   revokeManagerPin(req: ShiftManagerPinRevokeRequest): Promise<ShiftManagerPinRevokeResponse>;
   abandonCount(req: ShiftAbandonCountRequest): Promise<ShiftAbandonCountResponse>;
 }
+
+/** No drawer cash in flight: every count of `pendingDrawerActivity` at zero. */
+export const NO_DRAWER_ACTIVITY: ShiftStatusView['pendingDrawerActivity'] = Object.freeze({
+  refundPayouts: 0,
+  voidPayouts: 0,
+  unfinalizedSales: 0,
+  heldPayments: 0,
+});

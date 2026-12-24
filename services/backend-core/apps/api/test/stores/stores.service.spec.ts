@@ -23,6 +23,7 @@
  */
 import {
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
@@ -163,8 +164,10 @@ class FakeStoresRepository {
 }
 
 class FakeMembershipRepository {
-  membership: { membershipId: string; storeAccessKind: "all" | "specific" } | null =
-    null;
+  membership: { membershipId: string; storeAccessKind: "all" | "specific" } | null = {
+    membershipId: "0193c000-0000-7000-8000-00000000fa11",
+    storeAccessKind: "all",
+  };
   canAccess = true;
   findActiveMembershipCalls: Array<{ userId: string; tenantId: string }> = [];
   canAccessStoreCalls: Array<{
@@ -313,6 +316,23 @@ describe("StoresService.create", () => {
     await expect(
       service.create(SESSION_CTX, { code: "BR-01", name: "Dup" }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("a token of an all-store member still creates", async () => {
+    repo.createResult = store();
+    await service.create(TOKEN_CTX, { code: "BR-02", name: "X" });
+    expect(repo.createCalls).toHaveLength(1);
+  });
+
+  it.each([
+    ["a member limited to specific stores", "specific", SESSION_CTX],
+    ["a token of one", "specific", TOKEN_CTX],
+    ["a token bound to one store", "all", { ...TOKEN_CTX, storeId: STORE_ID }],
+    ["a token with no user", "all", { ...TOKEN_CTX, userId: null }],
+  ] as [string, "all" | "specific", ResolvedContext][])("403 for %s; nothing inserted", async (_who, kind, ctx) => {
+    memberships.membership = { membershipId: "m", storeAccessKind: kind };
+    await expect(service.create(ctx, { code: "BR-02", name: "X" })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(repo.createCalls).toHaveLength(0);
   });
 
   it("re-raises non-conflict errors verbatim", async () => {

@@ -247,6 +247,18 @@ export class TenantsService {
     );
   }
 
+  /** The caller's membership in `tenantId` covers every store, and a token is not bound to one; the role is `RolesGuard`'s. */
+  private async requireAllStoreAccess(
+    client: PoolClient,
+    principal: Principal,
+    userId: string | null,
+    tenantId: string,
+  ): Promise<void> {
+    const boundToken = principal.kind === "token" && principal.storeId !== null;
+    const membership = userId && !boundToken ? await this.memberships.findActiveMembership(userId, tenantId, client) : null;
+    if (membership?.storeAccessKind !== "all") throw new ForbiddenException("Insufficient role.");
+  }
+
   // ===== UPDATE =====================================================
 
   /**
@@ -291,6 +303,8 @@ export class TenantsService {
       this.pool,
       { tenantId, isPlatformAdmin: isAdmin },
       async (client) => {
+        // RTV-104: the name is the whole company's, so a member needs all-store access.
+        if (!isAdmin) await this.requireAllStoreAccess(client, principal, userId, tenantId);
         const before = await this.tenants.lockLive(client, tenantId);
         if (!before) throw notFound();
         // RTV-58: access left open by a suspension ends before the tenant is active again.

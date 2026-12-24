@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { ShellNavEntryId } from '../../../../specs/003-pos-ui-shell/contracts/shell-routes';
+import { HelpLink } from '../../help/HelpLink';
 import { useFeatureFlagsStore } from '../../stores/feature-flags-store';
 import { useOperatorSessionStore } from '../../stores/operator-session-store';
 import { Icon } from '../../icons/Icon';
@@ -77,6 +78,8 @@ export function V5Navigation(): JSX.Element {
       </ul>
 
       <StatusIndicator />
+
+      {session !== undefined && <HelpLink />}
 
       {session !== undefined && (
         <div className="v5-frame__operator" data-testid="v5-frame-operator">

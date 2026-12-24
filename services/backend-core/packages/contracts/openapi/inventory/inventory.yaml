@@ -1151,7 +1151,7 @@ paths:
       summary: Set the tenant's return landing policy.
       description: >
         RT-435 (RT-290 Q6): set where the tenant's return effects land. Owner
-        or tenant_admin. Setting the current value again is a no-op change and
+        or tenant_admin with access to every store (RTV-99); otherwise 403. Setting the current value again is a no-op change and
         answers the same body; the change is audited.
       security:
         - cookieAuth: []
@@ -1205,7 +1205,8 @@ paths:
       description: >
         RT-449 (H8): set the Safety TTL to 60–900 seconds, or null to return
         to the default of 900. It is configurable downwards only: no value
-        above the 15-minute default is accepted (400). Owner or tenant_admin.
+        above the 15-minute default is accepted (400). Owner or tenant_admin
+        with access to every store (RTV-99); otherwise 403.
         Setting the current value again writes nothing and answers the same
         body; a change is audited. A change does not step the Inventory
         Safety Revision: every feed answer carries the effective value.
@@ -3286,8 +3287,8 @@ paths:
         `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in
         transit or partially received). Setting the current value again is a 200 that writes nothing, records
         no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy
-        instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin;
-        any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+        instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin with access to every
+        store (RTV-99); anyone else is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
       security:
         - cookieAuth: []
       requestBody:
