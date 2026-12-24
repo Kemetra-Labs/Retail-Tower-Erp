@@ -7,8 +7,8 @@
  * Staff side: `users.is_platform_admin`, own grants only, platform context.
  * Shop side: a real, active `owner` membership (or `tenant_admin`, to read),
  * looked up here in the change's own transaction. A staff account is refused,
- * member or not: staff and shop logins are separate (owner decision
- * 2026-12-23). `RolesGuard` is not used, because it lets a platform admin
+ * member or not, by the flag read when the request was authenticated: staff
+ * and shop logins are separate (owner decision 2026-12-23). `RolesGuard` is not used, because it lets a platform admin
  * through. The shop side never runs with the platform setting.
  *
  * A `repair` is the owner's second yes for one group of technical repairs. It

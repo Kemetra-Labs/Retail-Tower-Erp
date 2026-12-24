@@ -1,10 +1,10 @@
--- Domain-role grants for support access (RTV-58, migration 0170).
+-- Domain-role grants for support access (RTV-58, migrations 0170 and 0171).
 -- See docs/operations/database-roles.md.
 --
 -- OWNER-GATED: running this on any lab or live database needs the owner's
 -- approval for that environment. It is NOT part of the routine deploy step 2.
 --
--- Run ONCE per approved environment, AFTER `migrate up` has applied 0170, as the
+-- Run ONCE per approved environment, AFTER `migrate up` has applied 0171, as the
 -- migration owner (or any role allowed to grant on this table). This file holds
 -- NO credential. Give psql the connection through libpq environment variables
 -- (see deploy/grants.env.example), never as a URL argument, and pass the

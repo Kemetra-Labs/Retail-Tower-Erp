@@ -39,7 +39,8 @@ info:
     **Tenant state.** A grant counts only while its tenant is active. When a
     tenant is suspended or deleted its open grants end (`tenant_suspended`).
     Closing them is best effort and never blocks the suspension; one left open
-    is ended before the tenant is active again, so it never comes back to life.
+    is ended before the tenant is active again. If the server may not write the
+    grants at that moment it logs a warning instead, and the grant stays open.
 
 
     **Kinds.** `view` and `repair` can be requested. `emergency` is a reserved
