@@ -12,17 +12,17 @@ import { useAskSubmit } from "@/components/ai-answer/useAskSubmit";
 import { useT } from "@/i18n";
 import {
   type ManagerStockAnswer,
-  type ManagerStockExplainRequest,
   type StockRefusalCode,
   consoleExplainStock,
 } from "@/lib/ai-manager-stock-queries";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { StockAnswerView } from "./StockAnswerView";
 import {
   STOCK_REFUSAL_COPY,
   type StockAskPage,
   type StockChoice,
   type StockErrors,
+  type StockOutcome,
   type StockScope,
   buildStockRequest,
   classifyStock,
@@ -57,6 +57,30 @@ const OUTCOME_COPY: OutcomeCopy = {
   generic: "aiManagerStock.error.generic",
 };
 
+/** Every state of one stock question: the answer, or why there is none. */
+export function StockOutcomeView({
+  outcome,
+  role,
+  storeNames,
+  onRetry,
+}: Readonly<{
+  outcome: StockOutcome;
+  role: string;
+  storeNames: ReadonlyMap<string, string>;
+  onRetry: () => void;
+}>): React.JSX.Element {
+  return (
+    <AskOutcomeView<ManagerStockAnswer, StockRefusalCode>
+      outcome={outcome}
+      copy={OUTCOME_COPY}
+      answer={(answer) => <StockAnswerView answer={answer} storeNames={storeNames} />}
+      refusalKey={(code) => STOCK_REFUSAL_COPY[code]}
+      unavailableView={(code) => stockUnavailableView(code, role)}
+      onRetry={onRetry}
+    />
+  );
+}
+
 export function StockAskPanel({
   page,
   scope,
@@ -72,8 +96,7 @@ export function StockAskPanel({
   const uid = useId();
   const [choice, setChoice] = useState<StockChoice | null>(null);
   const [errors, setErrors] = useState<StockErrors>({});
-  const { state, ask } = useAskSubmit(consoleExplainStock, classifyStock);
-  const last = useRef<ManagerStockExplainRequest | null>(null);
+  const { state, ask, retry } = useAskSubmit(consoleExplainStock, classifyStock);
   const stores = stockStoresOf(page, scope);
 
   const submit = (event: React.FormEvent) => {
@@ -82,8 +105,7 @@ export function StockAskPanel({
     const found = validateStockAsk(choice, stores);
     setErrors(found);
     if (Object.keys(found).length > 0 || choice === null || stores === undefined) return;
-    last.current = buildStockRequest(page, choice, stores, t.locale);
-    ask(last.current);
+    ask(buildStockRequest(page, choice, stores, t.locale));
   };
   return (
     <AskFrame
@@ -110,16 +132,7 @@ export function StockAskPanel({
       state={state}
       onSubmit={submit}
       outcome={(outcome) => (
-        <AskOutcomeView<ManagerStockAnswer, StockRefusalCode>
-          outcome={outcome}
-          copy={OUTCOME_COPY}
-          answer={(answer) => <StockAnswerView answer={answer} storeNames={storeNames} />}
-          refusalKey={(code) => STOCK_REFUSAL_COPY[code]}
-          unavailableView={(code) => stockUnavailableView(code, role)}
-          onRetry={() => {
-            if (last.current) ask(last.current);
-          }}
-        />
+        <StockOutcomeView outcome={outcome} role={role} storeNames={storeNames} onRetry={retry} />
       )}
     />
   );

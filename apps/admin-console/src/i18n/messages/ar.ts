@@ -17,6 +17,7 @@ import { auth } from "./ar/auth";
 import { booksCutover } from "./ar/booksCutover";
 import { branding } from "./ar/branding";
 import { brands } from "./ar/brands";
+import { briefing } from "./ar/briefing";
 import { cashPolicy } from "./ar/cashPolicy";
 import { cashierExceptions } from "./ar/cashierExceptions";
 import { catalog } from "./ar/catalog";
@@ -100,6 +101,7 @@ export const AR_MODULES = {
   aiManagerShift,
   aiManagerStock,
   branding,
+  briefing,
   catalog,
   catalogImport,
   metrics,
@@ -159,6 +161,7 @@ export const ar = {
   ...aiManagerShift,
   ...aiManagerStock,
   ...branding,
+  ...briefing,
   ...catalog,
   ...catalogImport,
   ...metrics,

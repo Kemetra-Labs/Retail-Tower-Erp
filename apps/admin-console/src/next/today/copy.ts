@@ -37,6 +37,8 @@ export interface TodayCopy {
   staleAsOf: (time: string) => string;
   rateLimited: string;
   caveat: string;
+  /** RTV-67: the name of the morning summary region. */
+  briefingLabel: string;
   pulseLabel: string;
   figuresLabel: string;
   salesSoFar: string;
@@ -186,6 +188,7 @@ const ar: TodayCopy = {
   staleBanner: (m) => `لا تُحدَّث هذه الصفحة تلقائيًا. آخر قراءة منذ ${arMinutes(m)}.`,
   staleAsOf: (t) => `آخر تحديث ${t}`,
   rateLimited: "عدد الطلبات كبير. حاول التحديث بعد قليل. الأرقام المعروضة من آخر قراءة.",
+  briefingLabel: "ملخص الصباح",
   caveat:
     "تشمل الأرقام ما وصل إلى النظام فقط. المبيعات التي ما زالت على أجهزة الكاشير لم تُحتسب بعد.",
   pulseLabel: "ملخص اليوم",
@@ -519,6 +522,7 @@ const en: TodayCopy = {
   staleAsOf: (t) => `Updated ${t}`,
   rateLimited:
     "Too many requests. Try refreshing in a moment. The figures shown are from the last read.",
+  briefingLabel: "Morning summary",
   caveat:
     "Figures cover receipts the server has received. Sales still queued on a till are not included.",
   pulseLabel: "Today's summary",

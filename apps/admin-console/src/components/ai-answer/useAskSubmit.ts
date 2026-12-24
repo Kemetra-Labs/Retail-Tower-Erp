@@ -17,16 +17,23 @@ type AskState<O> = { status: "idle" | "loading" } | { status: "done"; outcome: O
 export function useAskSubmit<Q, O extends { kind: string }>(
   send: (request: Q, idempotencyKey: string) => Promise<RawResult>,
   classify: (result: RawResult) => O | { kind: "error" },
-): { state: AskState<O | { kind: "error" }>; ask: (request: Q) => void } {
+): { state: AskState<O | { kind: "error" }>; ask: (request: Q) => void; retry: () => void } {
   const bound = useTenantBound();
   const failed = { kind: "error" } as const;
-  const { isPending, data, mutate } = useMutation({
+  const { isPending, data, mutate, variables } = useMutation({
     mutationFn: (request: Q) =>
       bound<O | { kind: "error" }>(
         () => send(request, newIdempotencyKey()).then(classify, () => failed),
         failed,
       ),
   });
-  if (isPending) return { state: { status: "loading" }, ask: mutate };
-  return { state: data ? { status: "done", outcome: data } : { status: "idle" }, ask: mutate };
+  const retry = () => {
+    if (variables !== undefined) mutate(variables);
+  };
+  if (isPending) return { state: { status: "loading" }, ask: mutate, retry };
+  return {
+    state: data ? { status: "done", outcome: data } : { status: "idle" },
+    ask: mutate,
+    retry,
+  };
 }

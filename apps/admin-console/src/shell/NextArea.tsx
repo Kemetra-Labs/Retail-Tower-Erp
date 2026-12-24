@@ -38,6 +38,7 @@ import { AccessLimitedBanner } from "./AccessLimitedBanner";
 import { CatalogAsk } from "./CatalogAsk";
 import { type GateReady, ProtectedGate } from "./ProtectedGate";
 import { StockAsk } from "./StockAsk";
+import { Briefing } from "./briefing/Briefing";
 import { NEXT_DENIED_STATE, nextPreviewEnabled, vnextAdmits } from "./landing";
 import { lazyPage } from "./lazyPage";
 import { navigatorNav } from "./nav-model";
@@ -146,6 +147,7 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
     shiftAsk: <ShiftAskMount />,
     catalogAsk: <CatalogAsk page={{ kind: "products" }} collapsed />,
     stockAsk: (page) => <StockAsk page={page} />,
+    briefing: <Briefing />,
     booksAsk: (filter) => <OpsAskMount page={{ kind: "sync", ...filter }} />,
     renderSurface: (surface) => (
       <SupportSessionBoundary controller={supportSession}>{surface}</SupportSessionBoundary>

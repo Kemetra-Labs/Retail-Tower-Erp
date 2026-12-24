@@ -16,6 +16,7 @@ import { auth } from "./en/auth";
 import { booksCutover } from "./en/booksCutover";
 import { branding } from "./en/branding";
 import { brands } from "./en/brands";
+import { briefing } from "./en/briefing";
 import { cashPolicy } from "./en/cashPolicy";
 import { cashierExceptions } from "./en/cashierExceptions";
 import { catalog } from "./en/catalog";
@@ -100,6 +101,7 @@ export const EN_MODULES = {
   aiManagerShift,
   aiManagerStock,
   branding,
+  briefing,
   catalog,
   catalogImport,
   metrics,
@@ -159,6 +161,7 @@ export const en: MessagesOf<typeof ar> = {
   ...aiManagerShift,
   ...aiManagerStock,
   ...branding,
+  ...briefing,
   ...catalog,
   ...catalogImport,
   ...metrics,

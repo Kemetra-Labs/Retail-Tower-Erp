@@ -94,6 +94,11 @@ export interface VNextAdapter {
    * inside a slot that hides when the mount renders nothing.
    */
   readonly stockAsk?: (page: { storeId: string | null; productId: string | null }) => ReactNode;
+  /**
+   * RTV-67: the morning summary for Today, built by composition from the five Ask panels' own
+   * questions. Shown inside a slot that hides when it renders nothing.
+   */
+  readonly briefing?: ReactNode;
   /** Wraps the routed surface (support-session expiry replaces the body). */
   readonly renderSurface: (surface: ReactNode) => ReactNode;
 }
