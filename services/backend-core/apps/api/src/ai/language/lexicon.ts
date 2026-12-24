@@ -190,7 +190,7 @@ interface WordsAndStems {
  * A compiled lexicon: whole-word phrases (space-padded) and `~` stems, both normalized; plus, since
  * RT-1847, the `@` Arabizi entries folded with the Arabizi form (`@phrase` whole words, `@~stem`).
  */
-interface Compiled extends WordsAndStems {
+export interface Compiled extends WordsAndStems {
   readonly arabizi: WordsAndStems;
 }
 

@@ -11,6 +11,7 @@
  */
 import type { MessageKey } from "@/i18n";
 import type { ReorderQuery, ReorderSuggestion } from "@/lib/reorder-suggestions-queries";
+import { isTrusted } from "@/lib/stockWhyLogic";
 
 const READ_ROLES = new Set(["owner", "tenant_admin", "store_manager"]);
 
@@ -78,14 +79,26 @@ function onHandStateOf(row: Pick<ReorderSuggestion, "sellableOnHand">): OnHandSt
   return isZeroQuantity(q) ? "zero" : "positive";
 }
 
+/** The on-hand explains an unknown cover first: no stock record, or a record below zero. */
+function unknownWord(
+  row: Pick<ReorderSuggestion, "sellableOnHand">,
+  otherwise: MessageKey,
+): MessageKey {
+  const onHand = onHandStateOf(row);
+  if (onHand === "unknown") return "reorder.cover.unknownNoRecord";
+  return onHand === "negative" ? "reorder.cover.unknownNegative" : otherwise;
+}
+
 /**
  * Why the cover is not a number of days, in words: an unknown on-hand (no stock record), a stock
- * discrepancy (the record is below zero), or no recent sales. Null for an `ok` row. An unknown
- * state the console cannot explain from the row still says Unknown, never 0.
+ * discrepancy (the record is below zero), a stock figure the server does not trust (RTV-61), or no
+ * recent sales. Null for an `ok` row. An unknown state the console cannot explain from the row
+ * still says Unknown, never 0.
  */
 export function coverWordKey(
-  row: Pick<ReorderSuggestion, "coverState" | "sellableOnHand" | "coveredDays">,
+  row: Pick<ReorderSuggestion, "coverState" | "sellableOnHand" | "coveredDays" | "trust">,
 ): MessageKey | null {
+  if (!isTrusted(row.trust)) return unknownWord(row, "stockWhy.notReliable");
   // No complete day of sales: the server's zero velocity is not a measured pace, so say so in words.
   if (row.coveredDays === 0 && row.coverState !== "unknown") return "reorder.cover.noHistory";
   switch (row.coverState) {
@@ -93,11 +106,8 @@ export function coverWordKey(
       return null;
     case "no_recent_sales":
       return "reorder.cover.noRecentSales";
-    default: {
-      const onHand = onHandStateOf(row);
-      if (onHand === "unknown") return "reorder.cover.unknownNoRecord";
-      return onHand === "negative" ? "reorder.cover.unknownNegative" : "reorder.cover.unknown";
-    }
+    default:
+      return unknownWord(row, "reorder.cover.unknown");
   }
 }
 
@@ -107,15 +117,19 @@ export type UnderstateReason = "empty-shelf" | "asked";
 /**
  * Only when the server raised `velocityMayUnderstate`: the shelf was empty (on-hand zero or
  * below) and/or customers asked for it and were turned away (`askedButUnavailable.events > 0`).
+ * A figure the server does not trust proves no empty shelf.
  * The asked count is shown beside the velocity, never added to it.
  */
 export function understateReasons(
-  row: Pick<ReorderSuggestion, "velocityMayUnderstate" | "sellableOnHand" | "askedButUnavailable">,
+  row: Pick<
+    ReorderSuggestion,
+    "velocityMayUnderstate" | "sellableOnHand" | "askedButUnavailable" | "trust"
+  >,
 ): UnderstateReason[] {
   if (!row.velocityMayUnderstate) return [];
   const out: UnderstateReason[] = [];
   const onHand = onHandStateOf(row);
-  if (onHand === "zero" || onHand === "negative") out.push("empty-shelf");
+  if (isTrusted(row.trust) && (onHand === "zero" || onHand === "negative")) out.push("empty-shelf");
   if (row.askedButUnavailable.events > 0) out.push("asked");
   return out;
 }

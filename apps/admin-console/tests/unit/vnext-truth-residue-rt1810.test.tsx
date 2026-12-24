@@ -36,6 +36,7 @@ const list = (over: Partial<LowStockList> = {}): LowStockList =>
     limit: 50,
     evaluatedCount: 5,
     belowReorderCount: 0,
+    salesLowerStock: true,
     criticalCount: 0,
     unknownOnHandCount: 0,
     negativeOnHandCount: 0,
@@ -55,6 +56,12 @@ const item = {
   reorderLevel: "10.0000",
   criticalLevel: "3.0000",
   levelRatio: "0.2000",
+  trust: {
+    state: "trusted",
+    reason: null,
+    salesLowerStock: true,
+    lastCountedAt: "2026-12-01T08:00:00Z",
+  },
   thresholdSource: "store",
   band: "critical",
 };

@@ -50,6 +50,7 @@ function isRenderableItem(item: unknown): boolean {
   if (!TEXT_FIELDS.every((k) => typeof i[k] === "string")) return false;
   if (i.band !== "critical" && i.band !== "low") return false;
   if (i.storeStatus !== "active" && i.storeStatus !== "inactive") return false;
+  if (i.trust === null || typeof i.trust !== "object") return false;
   return i.stockingUnit === null || typeof i.stockingUnit === "string";
 }
 
@@ -69,6 +70,7 @@ export function asLowStock(data: unknown): LowStockList | undefined {
   ] as const) {
     if (typeof d[k] !== "number") return undefined;
   }
+  if (typeof d.salesLowerStock !== "boolean") return undefined;
   return d as LowStockList;
 }
 

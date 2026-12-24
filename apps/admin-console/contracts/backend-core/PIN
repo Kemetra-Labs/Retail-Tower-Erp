@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: 30b6a0989761dfd4aa673b86261b6be447b872be
+commit: 8510dea2d9e9869c7d891dda4d022ad7ce901290
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-catalog-explain.openapi.yaml 6400c98cfcc93365ce2c71c968d576f686ad8963
@@ -26,7 +26,7 @@ file: console-books-cutover.openapi.yaml 4e00cdf19adfc3a4ae46058fa8303de2b7413b2
 file: console-cashier-exceptions.openapi.yaml 15e4460e4a03afe8fa97fddfd0f37f2a9d0a0610
 file: console-force-actions.openapi.yaml b56b8e836cc23b2365f6da139862edcf5626f1cf
 file: console-people.openapi.yaml e99a36ce1279a0fd0437feeca0a45c694a5a9444
-file: console-purchasing.openapi.yaml 1a68d74753ab8d6f85ac70ce129c39db55904692
+file: console-purchasing.openapi.yaml 417c4e06bb5efb904605dd63d087242c4a9d407f
 file: console-sales-by-store.openapi.yaml f49e6dfad81c252092be7c7e73790ecd63e65331
 file: console-sales-summary.openapi.yaml 97999c8a5412144dd83034865e2841843bd3fd73
 file: console-sales.openapi.yaml fd5c0a9b6b14715739f63396fd94dbe1a86b411d
@@ -34,10 +34,10 @@ file: console-system-status.openapi.yaml 15c3feeb68e94a649ea07762356d0512fee29ee
 file: console-telemetry.openapi.yaml 3c28599418ec7a749641b214886c08c2cc49a1ba
 file: context.openapi.yaml df5537f486afde62acf69ca554940d6a4d919a96
 file: devices.openapi.yaml 00e999747e20603f521537e2cc0c4a5f090038b4
-file: erpnext-connector/connector-health.yaml 90b097decc86352fe79aef991a7dda5887547d5f
-file: erpnext-reconciliation/reconciliation.yaml ad07ee0f3cb29beb8b9847b42c537ee23957b816
+file: erpnext-connector/connector-health.yaml 690f84559b1b34fef9f1845a777fd02e0be73cbb
+file: erpnext-reconciliation/reconciliation.yaml bfbe110d3e629f42b1038caf5669dd73a62bbef8
 file: erpnext-sync-ops/console-sync-ops.yaml ed429c7591b62cad81feb2a9ac4a787738abb4db
-file: inventory/inventory.yaml 620b56d0c09742e10ecc0aba22f93eb61be2437b
+file: inventory/inventory.yaml b345f5e141d074812b955dce274855c2fdaa0749
 file: inventory/low-stock.yaml ed1feeb2b4cb6f9699ae22358d7590755a4a95df
 file: inventory/redistribution-proposals.yaml 3bb64bf55fe4f768a02b77724d8e321562033ab8
 file: inventory/reorder-suggestions.yaml e10cb13d54213a3be94d372d2765f75964bdaee0

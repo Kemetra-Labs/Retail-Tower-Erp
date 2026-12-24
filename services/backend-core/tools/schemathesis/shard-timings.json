@@ -4,6 +4,7 @@
   "owner ai-manager-ops-explain.openapi.yaml": 12,
   "owner ai-manager-sales-explain.openapi.yaml": 12,
   "owner ai-manager-shift-explain.openapi.yaml": 12,
+  "owner ai-manager-stock-explain.openapi.yaml": 12,
   "owner audit.openapi.yaml": 10,
   "owner auth.openapi.yaml": 8,
   "owner cash-variance-policy.openapi.yaml": 29,

@@ -34,6 +34,12 @@ function row(over: Partial<ReorderSuggestion> = {}): ReorderSuggestion {
     coveredDays: 28,
     shortHistory: false,
     velocityPerDay: "2.0000",
+    trust: {
+      state: "trusted",
+      reason: null,
+      salesLowerStock: true,
+      lastCountedAt: "2026-12-20T08:00:00Z",
+    },
     coverState: "ok",
     daysOfCover: "5.0",
     askedButUnavailable: { events: 0, quantityRequested: 0 },
@@ -110,6 +116,18 @@ describe("reading a row", () => {
     );
   });
 
+  test("a figure the server does not trust never shows its cover (RTV-61)", () => {
+    const trust = { ...row().trust, state: "not_trusted", reason: "never_counted" } as const;
+    expect(coverWordKey(row({ trust }))).toBe("stockWhy.notReliable");
+    expect(coverWordKey(row({ trust, coveredDays: 0 }))).toBe("stockWhy.notReliable");
+    expect(coverWordKey(row({ trust, sellableOnHand: null }))).toBe(
+      "reorder.cover.unknownNoRecord",
+    );
+    expect(coverWordKey(row({ trust, sellableOnHand: "-1.0000" }))).toBe(
+      "reorder.cover.unknownNegative",
+    );
+  });
+
   test("understate reasons only when the server raised the flag", () => {
     expect(understateReasons(row({ sellableOnHand: "0.0000" }))).toEqual([]);
     expect(
@@ -132,6 +150,11 @@ describe("reading a row", () => {
         }),
       ),
     ).toEqual(["asked"]);
+    const trust = { ...row().trust, state: "not_trusted", reason: "never_counted" } as const;
+    expect(
+      understateReasons(row({ velocityMayUnderstate: true, sellableOnHand: "0.0000", trust })),
+      "an untrusted figure proves no empty shelf",
+    ).toEqual([]);
   });
 });
 
