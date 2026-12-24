@@ -10,6 +10,7 @@ import {
   listSupplierReturns,
   listSuppliers,
 } from "@/lib/purchasing-queries";
+import { useOrdersSwitch } from "@/lib/usePurchaseOrders";
 import {
   type PagedList,
   purchasingKeys,
@@ -24,6 +25,7 @@ import { usePanel } from "../panel/usePanel";
 import { Panel } from "../today/parts";
 import type { ScopeStores } from "../types";
 import { Button } from "../ui";
+import { Orders } from "./Orders";
 import {
   DocLines,
   DocTable,
@@ -59,16 +61,21 @@ import "./purchasing.css";
 
 const LIST_H = "d-purchase-list-h";
 
-function SectionNav({ section, search }: Readonly<{ section: PurchasingSection; search: string }>) {
+function SectionNav({
+  section,
+  search,
+  orders,
+}: Readonly<{ section: PurchasingSection; search: string; orders: boolean }>) {
   const t = useT();
   const label = {
+    orders: "purchaseOrders.tab",
     receipts: "purchasing.tab.receipts",
     returns: "purchasing.tab.returns",
     suppliers: "purchasing.tab.suppliers",
   } as const;
   return (
     <nav className="d-seg d-group d-purchase-nav" aria-label={t("purchasing.v.sections")}>
-      {PURCHASING_SECTIONS.map((id) => (
+      {PURCHASING_SECTIONS.filter((id) => id !== "orders" || orders).map((id) => (
         <NavLink
           key={id}
           to={{ pathname: purchasingPath(id), search }}
@@ -144,6 +151,8 @@ interface SectionProps {
   storeName: string;
   /** RT-1760: owners and tenant admins add suppliers (RT-1814: offered from an empty receipt). */
   manage: boolean;
+  /** RTV-59 the tenant keeps purchase orders. */
+  ordersOn: boolean;
 }
 
 interface Doc {
@@ -299,6 +308,43 @@ function DocSection<T>({
   );
 }
 
+/** RTV-59 the orders section, shown only while the switch reads on; otherwise it says why. */
+function OrdersSection(
+  props: Readonly<SectionProps & { orders: ReturnType<typeof useOrdersSwitch> }>,
+) {
+  const t = useT();
+  const { orders, s } = props;
+  const suppliers = useSuppliers(props.tenantId);
+  if (orders.state === "loading") return <p className="d-muted d-stock-pad">{s.loadingLabel}</p>;
+  if (orders.state === "off") {
+    return <p className="d-muted d-stock-pad">{t("purchaseOrders.off")}</p>;
+  }
+  if (orders.state === "failed") return null;
+  return (
+    <Orders
+      s={s}
+      tenantId={props.tenantId}
+      storeId={props.storeId}
+      storeName={props.storeName}
+      suppliers={suppliers.rows}
+      suppliersRead={suppliersReadOf(suppliers)}
+    />
+  );
+}
+
+/** RTV-59 the switch could not be read: say so (never as "no orders"), receipts keep working. */
+function SwitchFailed({ s, retry }: Readonly<{ s: StockCopy; retry: () => void }>) {
+  const t = useT();
+  return (
+    <div className="d-today-readerr d-stock-pad" data-testid="order-switch-error">
+      <span>{t("purchaseOrders.switchReadFailed")}</span>
+      <Button size="sm" onClick={retry}>
+        {s.retry}
+      </Button>
+    </div>
+  );
+}
+
 function Receipts({ s, tenantId, storeId, storeName, manage }: Readonly<SectionProps>) {
   const t = useT();
   const list = useReceipts(tenantId, storeId);
@@ -354,7 +400,7 @@ function Receipts({ s, tenantId, storeId, storeName, manage }: Readonly<SectionP
   );
 }
 
-function Returns({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
+function Returns({ s, tenantId, storeId, storeName, ordersOn }: Readonly<SectionProps>) {
   const t = useT();
   const list = usePagedList<SupplierReturn>(
     purchasingKeys.list(tenantId, "returns", storeId),
@@ -389,6 +435,7 @@ function Returns({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
         <ReturnSheet
           storeName={storeName}
           receipts={receipts.rows}
+          ordersOn={ordersOn}
           write={write}
           draft={create.draft}
           panel={RETURN_NEW_PANEL}
@@ -398,6 +445,24 @@ function Returns({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
       )}
     />
   );
+}
+
+/** The open store section: orders (RTV-59), returns or receipts; suppliers are tenant-wide. */
+function Body({
+  section,
+  orders,
+  ...props
+}: Readonly<
+  Omit<SectionProps, "ordersOn"> & {
+    section: PurchasingSection;
+    orders: ReturnType<typeof useOrdersSwitch>;
+  }
+>) {
+  if (section === "orders") {
+    return <OrdersSection {...props} ordersOn={orders.state === "on"} orders={orders} />;
+  }
+  const Section = section === "returns" ? Returns : Receipts;
+  return <Section {...props} ordersOn={orders.state === "on"} />;
 }
 
 export function Purchasing({
@@ -425,7 +490,7 @@ export function Purchasing({
   const search = params.get("store") ? `?store=${encodeURIComponent(storeId)}` : "";
   const ready = Boolean(session.tenantId && storeId);
   const tenantWide = section === "suppliers";
-  const Section = section === "receipts" ? Receipts : Returns;
+  const orders = useOrdersSwitch(session.tenantId);
   return (
     <>
       <div className="d-count-head">
@@ -435,12 +500,15 @@ export function Purchasing({
         ) : null}
       </div>
       {tenantWide ? null : <p className="d-muted d-count-notes">{t("purchasing.v.intro")}</p>}
-      <SectionNav section={section} search={search} />
+      <SectionNav section={section} search={search} orders={orders.state === "on"} />
+      {orders.state === "failed" ? <SwitchFailed s={s} retry={orders.retry} /> : null}
       {tenantWide && session.tenantId ? (
         <Suppliers s={s} tenantId={session.tenantId} manage={manage} />
       ) : ready && session.tenantId && !tenantWide ? (
-        <Section
+        <Body
           key={`${section}:${storeId}`}
+          section={section}
+          orders={orders}
           s={s}
           tenantId={session.tenantId}
           storeId={storeId}
