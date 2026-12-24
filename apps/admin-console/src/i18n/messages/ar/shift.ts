@@ -13,7 +13,8 @@ import type { Messages } from "../types";
 export const shift = {
   // --- List ----------------------------------------------------------------
   "shift.list.title": "إقفالات الورديات",
-  "shift.list.sub": "الورديات المقفلة التي تحتاج مراجعة في {tenant}: فرق نقدي أو نقد إلغاءات.",
+  "shift.list.sub":
+    "الورديات المقفلة التي تحتاج مراجعة في {tenant}: فرق نقدي أو نقد إلغاءات للمراجعة.",
   "shift.list.exceptionNote":
     "تُعرض هنا الإقفالات التي فيها فرق غير صفري أو نقد إلغاءات يحتاج مراجعة. الفرق = النقد المعدود − النقد المتوقع.",
   "shift.list.scopePrompt": "اختر مؤسسة لعرض إقفالات الورديات.",
@@ -48,6 +49,8 @@ export const shift = {
   "shift.band.periodTo": "حتى {date}",
   "shift.band.zone": "توقيت التواريخ",
   "shift.formula.lead": "تُعرض هنا الإقفالات التي فيها فرق غير صفري أو نقد إلغاءات يحتاج مراجعة.",
+  "shift.formula.leadMinimum":
+    "تُعرض هنا الإقفالات التي لا يقل فرقها عن الحد المختار. امسح الحد لترى نقد الإلغاءات للمراجعة.",
   "shift.formula.aria": "الفرق = النقد المعدود − النقد المتوقع",
 
   // --- Filters -------------------------------------------------------------
@@ -153,8 +156,8 @@ export const shift = {
   "shift.voidCash.finding.void_already_paid": "نقد هذا الإلغاء مسجَّل في إقفال وردية",
   "shift.voidCash.finding.other_terminal": "البيعة من جهاز كاشير آخر",
   "shift.voidCash.finding.currency_differs": "عملة البيعة مختلفة",
-  "shift.voidCash.finding.amount_differs": "المبلغ يختلف عن نقد البيعة",
-  "shift.voidCash.finding.tenders_unknown": "وصلت البيعة دون طرق الدفع، فتعذّر التحقق من المبلغ",
+  "shift.voidCash.finding.amount_differs": "المبلغ لا يطابق البيعة",
+  "shift.voidCash.finding.tenders_unknown": "وصلت البيعة دون طرق الدفع، فنقدها غير معروف",
   "shift.voidCash.finding.approver_unverified": "من وافق ليس مديرًا نشطًا في المتجر حاليًا",
   "shift.voidCash.finding.approval_reused": "استُخدمت الموافقة نفسها أكثر من مرة",
   "shift.voidCash.finding.unknown": "ملاحظة غير معروفة",

@@ -144,6 +144,17 @@ describe("filters ⇄ URL", () => {
     });
   });
 
+  test("RTV-101: the floor that old links carry is read as no minimum", () => {
+    const read = (min: string) => filtersFromSearch(new URLSearchParams({ min }));
+    // `?from=…&min=0.0001&approval=not_approved` is what the Overview and Today linked to.
+    expect(read("0.0001").minVariance).toBe("");
+    expect(buildListQuery({ filters: read("0.0001"), timeZone: "UTC" })).toEqual({
+      needs_review: true,
+      page_size: PAGE_SIZE,
+    });
+    for (const kept of ["0.0010", "1.0001", "25"]) expect(read(kept).minVariance).toBe(kept);
+  });
+
   test("round-trips, omitting blanks", () => {
     const filters = {
       storeId: "0190f000-0000-7000-8000-0000000000a1",

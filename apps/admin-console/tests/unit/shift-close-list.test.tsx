@@ -502,6 +502,13 @@ describe("ShiftCloseList (RT-18)", () => {
     ).toBeDefined();
   });
 
+  test("RTV-101: with a chosen minimum the page does not claim void cash is listed", async () => {
+    renderList("/shift-closes?min=25");
+    await tableReady();
+    expect(screen.getByText(/^Only closes with at least the chosen variance/)).toBeDefined();
+    expect(screen.queryByText(/^Only closes with a non-zero variance/)).toBeNull();
+  });
+
   test("RT-1015: direction is words and a sign beside a mark that has no length", async () => {
     consoleListShiftCloses.mockResolvedValue(
       page([

@@ -25,6 +25,12 @@ vi.mock("@/lib/rf2-queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rf2-queries")>();
   return { ...actual, readStore: (...a: unknown[]) => readStore(...a) };
 });
+/** Like the real hook: names only for the ids the screen asked about. */
+const knownNames = new Map<string, string>();
+vi.mock("@/people/usePeopleNames", () => ({
+  usePeopleNames: (ids: readonly (string | null | undefined)[]) =>
+    new Map([...knownNames].filter(([id]) => ids.includes(id))),
+}));
 const activeContext = vi.fn();
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => activeContext(),
@@ -435,6 +441,20 @@ describe("ShiftCloseDetail (RT-18)", () => {
         voidCashLines: [],
       });
       expect(section.textContent).toContain("No cash was handed back for voided sales");
+    });
+
+    test("the approver and the requester are named", async () => {
+      const APPROVER = "0190f000-0000-7000-8000-0000000000f1";
+      const REQUESTER = "0190f000-0000-7000-8000-0000000000f2";
+      knownNames.set(APPROVER, "Mona Hassan").set(REQUESTER, "Omar Adel");
+      const section = await show({
+        voidCashReported: true,
+        voidCashToCheck: true,
+        voidCashLines: [{ ...exception, approvedByUserId: APPROVER, requestedByUserId: REQUESTER }],
+      });
+      knownNames.clear();
+      expect(within(section).getByText("Mona Hassan")).toBeDefined();
+      expect(within(section).getByText("Omar Adel")).toBeDefined();
     });
 
     test("each line shows its sale, amount, reason, people and what the server found", async () => {

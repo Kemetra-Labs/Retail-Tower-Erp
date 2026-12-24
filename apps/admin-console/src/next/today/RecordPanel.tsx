@@ -116,6 +116,13 @@ function NotReliable({ row }: Readonly<{ row: Readonly<Record<string, unknown>> 
   return <span className="d-muted">{t("stockWhy.notReliable")} </span>;
 }
 
+/** RTV-101: says why a close is listed when its drawer agrees; the variance alone reads 0.00. */
+function VoidCashToCheck({ row }: Readonly<{ row: Readonly<Record<string, unknown>> }>) {
+  const t = useT();
+  if (row.voidCashToCheck !== true) return null;
+  return <span className="d-muted"> {t("shift.voidCash.toCheck")}</span>;
+}
+
 function recordLines(
   id: SourceId,
   p: Pick<PanelProps, "c" | "locale" | "found" | "openShifts" | "name" | "storeIds">,
@@ -174,9 +181,12 @@ function recordLines(
         a: name(str(r.storeId)),
         b: dateTimeLabel(str(r.closedAt), locale),
         c: (
-          <span className={`d-num ${str(r.variance).startsWith("-") ? "d-crit" : ""}`}>
-            {fmtAmount(str(r.variance), 2)} {c.currency(str(r.currencyCode))}
-          </span>
+          <>
+            <span className={`d-num ${str(r.variance).startsWith("-") ? "d-crit" : ""}`}>
+              {fmtAmount(str(r.variance), 2)} {c.currency(str(r.currencyCode))}
+            </span>
+            <VoidCashToCheck row={r} />
+          </>
         ),
       }));
     case "unknown":

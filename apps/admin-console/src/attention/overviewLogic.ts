@@ -78,7 +78,8 @@ export interface ShiftAttention {
 }
 
 /**
- * Closes that need a look (a variance, or void cash to check) with no recorded approver, closed in the last
+ * Closes with a variance and no recorded approver, or void cash to check (an approver
+ * approved the variance, not that cash; the server applies the rule), closed in the last
  * `ATTENTION_DAYS` days. The query is the destination's own `buildListQuery`
  * without its page size, so the server's default page (50) is read (§6.3).
  */

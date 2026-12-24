@@ -272,7 +272,7 @@ export function ShiftCloseList(): React.JSX.Element {
         subtitle={t.rich("shift.list.sub", { tenant: <bdi>{scope.tenantName}</bdi> })}
         facts={showFacts && facts ? { label: t("shift.band.label"), items: facts } : undefined}
       />
-      <FormulaStrip />
+      <FormulaStrip filters={filters} />
 
       <ShiftCloseFilterBar
         applied={filters}

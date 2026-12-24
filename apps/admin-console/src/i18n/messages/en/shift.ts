@@ -4,7 +4,8 @@ import type { MessagesOf } from "../types";
 export const shift: MessagesOf<typeof ar> = {
   // --- List ----------------------------------------------------------------
   "shift.list.title": "Shift closes",
-  "shift.list.sub": "Closed shifts that need a look in {tenant}: a cash variance or void cash.",
+  "shift.list.sub":
+    "Closed shifts that need a look in {tenant}: a cash variance or void cash to check.",
   "shift.list.exceptionNote":
     "Only closes with a non-zero variance or void cash to check are listed. Variance = counted cash − expected cash.",
   "shift.list.scopePrompt": "Select a tenant to view shift closes.",
@@ -40,6 +41,8 @@ export const shift: MessagesOf<typeof ar> = {
   "shift.band.periodTo": "Until {date}",
   "shift.band.zone": "Dates time zone",
   "shift.formula.lead": "Only closes with a non-zero variance or void cash to check are listed.",
+  "shift.formula.leadMinimum":
+    "Only closes with at least the chosen variance are listed. Clear the minimum to see void cash to check.",
   "shift.formula.aria": "Variance = counted cash − expected cash",
 
   // --- Filters -------------------------------------------------------------
@@ -145,9 +148,9 @@ export const shift: MessagesOf<typeof ar> = {
     "A shift close already recorded the cash of this void",
   "shift.voidCash.finding.other_terminal": "The sale is from another POS terminal",
   "shift.voidCash.finding.currency_differs": "The sale is in another currency",
-  "shift.voidCash.finding.amount_differs": "The amount differs from the cash of the sale",
+  "shift.voidCash.finding.amount_differs": "The amount does not match the sale",
   "shift.voidCash.finding.tenders_unknown":
-    "The sale arrived without its payment methods, so the amount could not be checked",
+    "The sale arrived without its payment methods, so its cash is unknown",
   "shift.voidCash.finding.approver_unverified":
     "The approver is not an active manager of the store now",
   "shift.voidCash.finding.approval_reused": "The same approval was used more than once",

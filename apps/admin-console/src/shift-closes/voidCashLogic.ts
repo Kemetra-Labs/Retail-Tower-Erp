@@ -51,21 +51,33 @@ const findingKey = keyFrom<Finding>(
   "shift.voidCash.finding.unknown",
 );
 
+type Outcome = NonNullable<ShiftVoidCashLine["outcome"]>;
+
+/** What the outcome recorded with the close adds; null when it adds nothing. */
+const OUTCOME_KEYS: Record<Outcome, MessageKey | null> = {
+  claimed: null,
+  claimed_tenders_unknown: null,
+  unresolved: "shift.voidCash.finding.unresolved",
+};
+
+function outcomeKeys(outcome: string | null): MessageKey[] {
+  if (outcome === null) return [];
+  const key = Object.hasOwn(OUTCOME_KEYS, outcome)
+    ? OUTCOME_KEYS[outcome as Outcome]
+    : "shift.voidCash.finding.unknown";
+  return key === null ? [] : [key];
+}
+
 /**
- * What a line says in the "server found" column. A payout that did not hold when
- * the close was recorded says so even if nothing is wrong with it now, and a line
- * with nothing to report is worded, so an empty cell is never read as "checked".
+ * What a line says in the "server found" column: that a payout did not hold when
+ * the close was recorded, then what is wrong with it now. A line with nothing to
+ * report is worded, so an empty cell is never read as "checked".
  */
 export function voidFindingKeys(
   line: Pick<ShiftVoidCashLine, "outcome" | "findings">,
 ): MessageKey[] {
-  const keys = line.findings.map(findingKey);
-  if (keys.length > 0) return keys;
-  return [
-    line.outcome === "unresolved"
-      ? "shift.voidCash.finding.unresolved"
-      : "shift.voidCash.finding.none",
-  ];
+  const keys = new Set([...outcomeKeys(line.outcome), ...line.findings.map(findingKey)]);
+  return keys.size > 0 ? [...keys] : ["shift.voidCash.finding.none"];
 }
 
 /** `unknown`: the till was too old to report void cash. That is never "none". */

@@ -112,7 +112,8 @@ async function findRow(label: string): Promise<HTMLElement> {
   return row(label);
 }
 
-const SHIFT = "Shift closes that need a look, with no recorded approver (last 7 days)";
+const SHIFT =
+  "Shift closes with a variance and no recorded approver, or void cash to check (last 7 days)";
 const UNKNOWN = "Unknown items pending review";
 const stockLabel = (store: string) => `Stock discrepancies · ${store}`;
 

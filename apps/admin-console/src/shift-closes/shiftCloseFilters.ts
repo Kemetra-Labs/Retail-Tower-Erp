@@ -23,6 +23,18 @@ export interface ShiftCloseFilters {
 const CLOSE_KINDS: ReadonlySet<string> = new Set(["normal", "forced"]);
 const APPROVALS: ReadonlySet<string> = new Set(["approved", "not_approved"]);
 
+/**
+ * The floor every link carried until RTV-101, meaning "any variance". Read as no
+ * minimum: a saved link would otherwise keep hiding a close whose drawer agrees
+ * only because of void cash to check.
+ */
+const RETIRED_FLOOR = /^0*\.0001$/;
+
+function minimumFrom(search: URLSearchParams): string {
+  const value = search.get("min") ?? "";
+  return RETIRED_FLOOR.test(value) ? "" : value;
+}
+
 export function filtersFromSearch(search: URLSearchParams): ShiftCloseFilters {
   const kind = search.get("kind") ?? "";
   const approval = search.get("approval") ?? "";
@@ -35,7 +47,7 @@ export function filtersFromSearch(search: URLSearchParams): ShiftCloseFilters {
     fromDate: date("from"),
     toDate: date("to"),
     closeKind: CLOSE_KINDS.has(kind) ? (kind as CloseKind) : "",
-    minVariance: search.get("min") ?? "",
+    minVariance: minimumFrom(search),
     currency: search.get("currency") ?? "",
     approval: APPROVALS.has(approval) ? (approval as ApprovalFilter) : "",
   };
