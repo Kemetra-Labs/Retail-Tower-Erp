@@ -24,9 +24,12 @@ export const CANCEL_PANEL = "count-cancel";
 export const RECOUNT_PANEL = "count-recount";
 
 /** The products chosen for a new session, in the order they were chosen. */
-export type Chosen = readonly CatalogProduct[];
+/** RTV-86: a product carried from a Reorder row has only its id and name. */
+export type ChosenProduct = Pick<CatalogProduct, "productId" | "name">;
 
-export function toggleChosen(chosen: Chosen, product: CatalogProduct): Chosen {
+export type Chosen = readonly ChosenProduct[];
+
+export function toggleChosen(chosen: Chosen, product: ChosenProduct): Chosen {
   return chosen.some((p) => p.productId === product.productId)
     ? chosen.filter((p) => p.productId !== product.productId)
     : [...chosen, product];

@@ -13,7 +13,7 @@ export const reorder: MessagesOf<typeof ar> = {
 
   "reorder.notice.title": "A proposal to review, not a purchase order",
   "reorder.notice.proposal":
-    "Every figure here is computed by the server. Nothing is ordered or reserved, and minimum order quantities, pack sizes, supplier lead times and budgets are not applied.",
+    "Every figure here is computed by the server. Nothing is ordered or reserved. A suggestion counts open purchase orders, never goes below the reorder level, and does not apply minimum order quantities, pack sizes or budgets.",
   "reorder.notice.received":
     "The figures cover only what has reached the server. An offline till may still hold sales it has not sent.",
 
@@ -58,6 +58,23 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.draft.openFor": "Draft a transfer of {product} to {store}",
   "reorder.draft.allStores":
     "To draft a transfer into this store, choose All stores (or My stores) at the top. With one store selected, a transfer can only leave that store.",
+
+  "reorder.lead.label": "Delivery takes",
+  "reorder.change.label": "Expected sales",
+  "reorder.change.same": "Same as recently",
+  "reorder.change.more": "{percent}% more",
+  "reorder.change.less": "{percent}% less",
+  "reorder.onOrder": "On order: {qty} {unit}",
+  "reorder.level": "Reorder level: {qty}",
+  "reorder.ramadan.title": "Check the quantities around Ramadan",
+  "reorder.ramadan.ahead":
+    "Ramadan falls within the days these quantities cover, and the sales period had none of it. If you expect to sell more or less, change Expected sales.",
+  "reorder.ramadan.after":
+    "The sales period includes Ramadan, and the days these quantities cover do not. If you expect to sell more or less, change Expected sales.",
+  "reorder.draft.order": "Draft an order",
+  "reorder.draft.orderFor": "Draft a purchase order of {product} for {store}",
+  "reorder.draft.count": "Count it",
+  "reorder.draft.countFor": "Open a count of {product} at {store}",
 
   "reorder.next.label": "This page creates no order. To act, open:",
   "reorder.next.purchasing": "Purchasing (goods receipts)",

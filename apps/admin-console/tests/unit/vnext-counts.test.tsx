@@ -344,6 +344,23 @@ describe("open a count session (RT-1753)", () => {
     expect(key).toMatch(/^[\x21-\x7E]{16,128}$/);
   });
 
+  test("a Reorder row's product comes already chosen (RTV-86)", async () => {
+    count.createCountSession.mockResolvedValue({ status: 201, data: session({ id: NEW_SESSION }) });
+    const router = mount(STORE_PATH);
+    await act(() =>
+      router.navigate(`${STORE_PATH}?panel=count-new`, {
+        state: { vnextPanelData: { productId: P1, name: "Olive oil" } },
+      }),
+    );
+    await screen.findByLabelText("Olive oil");
+    expect(count.createCountSession).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Open count session" }));
+    await waitFor(() => expect(count.createCountSession).toHaveBeenCalledTimes(1));
+    expect(count.createCountSession.mock.calls[0][1]).toEqual({
+      scope: { kind: "products", productIds: [P1] },
+    });
+  });
+
   test("opening with no product is refused before any request", async () => {
     mount(`${STORE_PATH}?panel=count-new`);
     await screen.findByLabelText("Olive oil");

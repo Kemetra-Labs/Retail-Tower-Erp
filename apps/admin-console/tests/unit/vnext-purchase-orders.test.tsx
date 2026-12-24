@@ -314,6 +314,31 @@ describe("the orders list", () => {
 });
 
 describe("a new order", () => {
+  const proposal = {
+    storeId: STORE_A,
+    storeName: "Cairo Festival",
+    productId: OIL,
+    productName: "Olive oil",
+    quantity: "14.0000",
+    unit: "bottle",
+  };
+
+  test.each([
+    ["its own store", STORE_A, 1],
+    ["another store", STORE_B, 0],
+  ])("a Reorder suggestion for %s (RTV-86)", async (_which, storeId, lines) => {
+    const router = mount(ORDERS);
+    await act(() =>
+      router.navigate(`${ORDERS}?panel=order-new`, {
+        state: { vnextPanelData: { ...proposal, storeId } },
+      }),
+    );
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).queryAllByDisplayValue("14")).toHaveLength(lines);
+    expect(within(sheet).queryAllByDisplayValue("bottle")).toHaveLength(lines);
+    expect(orders.createPurchaseOrder).not.toHaveBeenCalled();
+  });
+
   test("checks first, confirms, and resends an unclear one with the same key", async () => {
     orders.createPurchaseOrder.mockResolvedValueOnce({ status: 503 });
     orders.createPurchaseOrder.mockResolvedValue(ok(order(), 201));
