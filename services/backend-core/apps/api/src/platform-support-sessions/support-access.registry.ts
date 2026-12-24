@@ -62,6 +62,7 @@ const VIEW: Handlers = {
   CatalogImportController: ["errorReport", "get", "preview", "rows", "template"],
   ConnectorHealthReadController: ["detail", "list"],
   ConnectorRegistrationController: ["list"],
+  ConsoleCashDifferencesController: ["list"],
   ConsoleCashierExceptionsController: ["summary"],
   ConsoleCatalogController: ["get", "list", "listBrands", "listCategories"],
   ConsoleForceActionsController: ["getForceClosePreview", "getOpenShiftsSummary", "listOpenShifts"],

@@ -229,6 +229,24 @@ describe('SafePointInputs on the real schema', () => {
       expect(createSafePointInputs(handle(), noPrint).hasNonTerminalPayment()).toBe(false);
     });
 
+    // RTV-102: its redeem was never answered. All that is needed to ask again is on disk, and it may
+    // wait for days, so it does not hold an update back.
+    it('is clear while a pending voucher has no redemption id', () => {
+      insert('payment_attempts', {
+        payment_attempt_id: 'pa-3',
+        state: 'cancelled',
+      });
+      insert('payment_tender_lines', {
+        tender_line_id: 'tl-2',
+        payment_attempt_id: 'pa-3',
+        state: 'reversal_pending',
+        tender_type: 'internal_voucher',
+        voucher_redeem_operator_user_id: 'user-1',
+        apply_order: 1,
+      });
+      expect(createSafePointInputs(handle(), noPrint).hasNonTerminalPayment()).toBe(false);
+    });
+
     // A voucher compensation that cannot reach the authority leaves the parent attempt `failed`
     // while its tender line waits for the deferred resolver: an external request is still due.
     it.each(['applying', 'reversal_pending'])(
@@ -244,6 +262,7 @@ describe('SafePointInputs on the real schema', () => {
           payment_attempt_id: 'pa-2',
           state: lineState,
           tender_type: 'internal_voucher',
+          voucher_authority_redemption_id: 'redemption-1',
           apply_order: 1,
         });
         expect(createSafePointInputs(handle(), noPrint).hasNonTerminalPayment()).toBe(true);

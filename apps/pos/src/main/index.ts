@@ -1225,7 +1225,7 @@ singleInstanceReady
 
     // RT-1219 — `payments.*` / `tender.*` IPC, manager recovery and the deferred voucher-reversal
     // resolver, after the catalogue/branding IPC as before (see `bootstrap/payments-cart.ts`).
-    registerPayments(paymentsCartDeps, paymentsCore);
+    registerPayments({ ...paymentsCartDeps, workerRegistry }, paymentsCore);
 
     // ── Shared receipt printer + drawer ports (RT-15 S4: hoisted so the return payout reuses the
     // same instances) and the RT-886 `printer.*` IPC (RT-1219, see `bootstrap/receipt-printer.ts`).

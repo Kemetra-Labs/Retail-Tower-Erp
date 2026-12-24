@@ -16,14 +16,9 @@
  *      `voucher_authority_redemption_id` is persisted; outbox carries
  *      the matching action rows.
  *
- *   2. **Failure path** — `redeem → dependency_unavailable → failed
- *      + reversal_pending`. The voucher line is `applied`; on confirm
- *      V-A redeem returns `authority_unreachable`; attempt transitions
- *      to 'failed' (`failure_reason: 'dependency_unavailable'`); the
- *      voucher line stays applied (CR-3: single voucher, never
- *      redeemed → no V-A redemption to reverse). For the multi-voucher
- *      partial sweep case we drive `markReversalPending` directly to
- *      assert the resolver hand-off.
+ *   2. **Failed attempt with a pending voucher** — rows an older till may
+ *      hold; `payments.confirm` no longer writes them (RTV-102). The FSM
+ *      transitions are driven directly.
  *
  *   3. **Resolver hand-off** — a `reversal_pending` line, simulated
  *      network restore, resolver `runOnce()` → V-A reverse `reversed`
@@ -83,6 +78,7 @@ const MIGRATIONS = [
   '0018_audit_event_tender_reversal_pending.sql',
   '0019_extend_payment_failure_reason_enum.sql',
   '0082_payment_attempts_set_aside.sql',
+  '0083_tender_line_voucher_redeem_operator.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;
@@ -244,7 +240,6 @@ describe('T296 — voucher end-to-end integration', () => {
     lines.persistAuthorityRedemptionId({
       tender_line_id: 'tl-voucher-1',
       voucher_authority_redemption_id: 'redemption-OK',
-      last_action_id: 'confirm-pa-happy',
     });
     const confirmResult = attemptFsm.confirm({
       payment_attempt_id: 'pa-happy',
@@ -307,7 +302,6 @@ describe('T296 — voucher end-to-end integration', () => {
     lines.persistAuthorityRedemptionId({
       tender_line_id: 'tl-v-1',
       voucher_authority_redemption_id: 'redemption-1',
-      last_action_id: 'confirm-pa-fail',
     });
     const markResult = lineFsm.markReversalPending({
       tender_line_id: 'tl-v-1',
@@ -357,7 +351,6 @@ describe('T296 — voucher end-to-end integration', () => {
     lines.persistAuthorityRedemptionId({
       tender_line_id: 'tl-resolve',
       voucher_authority_redemption_id: 'redemption-resolve',
-      last_action_id: 'pre-fail-pa-resolve',
     });
     lineFsm.markReversalPending({
       tender_line_id: 'tl-resolve',
@@ -455,6 +448,9 @@ describe('T296 — voucher end-to-end integration', () => {
     // Simulated network restore — resolver picks up the line and V-A
     // reverse succeeds.
     await networkRestoreSignal.fire();
+    await vi.waitFor(() => {
+      expect(lines.findByLineId('tl-resolve')?.state).toBe('reversed');
+    });
     expect(reverseVoucher).toHaveBeenCalledTimes(2);
 
     const reversed = lines

@@ -48,8 +48,8 @@ import {
  *     no IPC channel. A renderer cannot force a payment failure.
  *   • `vouchers.validate` is Wave 4 (§A4-B authorisation 2026-05-25);
  *     `vouchers.redeem` / `vouchers.reverse` are intentionally absent
- *     — they fire ONLY from `payments.confirm` and `tender.reverse`
- *     respectively, never directly from the renderer (AD-3 / FR-017).
+ *     — main fires them for `payments.confirm` and when a voucher is given
+ *     back (RTV-102), never directly from the renderer (AD-3 / FR-017).
  *   • No PII, voucher tokens, card data, Clerk JWTs, or device tokens
  *     cross this bridge in either direction. Refusal envelopes use the
  *     generic closed RefusalReason enum.

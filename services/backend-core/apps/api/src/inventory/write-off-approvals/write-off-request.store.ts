@@ -105,6 +105,11 @@ const REQUEST_COLUMNS = `r.id::text AS id, r.kind, r.store_id::text AS "storeId"
  */
 const LINE_UNCORRECTED_SQL = `(c.refusal_code IS NOT NULL AND c.refusal_code <> 'count_up_without_valuation_history')`;
 
+/** When Count Session `s` last counted product `product`: line `c` of it, without the counts a recount threw away. */
+const lastCountedSql = (product: string): string => `(
+               SELECT max(o.counted_at) FROM count_observations o
+                WHERE o.session_id = s.id AND o.tenant_product_ref = ${product} AND o.seq > c.reset_after_seq)`;
+
 /**
  * A Count Session already saw the loss of line `l` of request `r`: it was cut or approved after the request, or the loss is
  * not later than its last count (the shelf is counted some time after the cut, RTV-37). True as well when the count found
@@ -117,9 +122,7 @@ const COUNTED_IN_SESSION_SQL = `EXISTS (
        AND s.state <> 'cancelled' AND NOT ${LINE_UNCORRECTED_SQL}
        AND ((s.cut_snapshot IS NOT NULL AND pg_visible_in_snapshot(r.writer_xid, s.cut_snapshot))
          OR s.approved_at >= r.created_at
-         OR (s.approved_at IS NOT NULL AND l.occurred_at <= (
-               SELECT max(o.counted_at) FROM count_observations o
-                WHERE o.session_id = s.id AND o.tenant_product_ref = l.tenant_product_ref AND o.seq > c.reset_after_seq))))`;
+         OR (s.approved_at IS NOT NULL AND l.occurred_at <= ${lastCountedSql('l.tenant_product_ref')})))`;
 
 /**
  * Why line `l` of request `r` is blocked, or null. "After the request" follows commits, not clocks: what the request's
@@ -320,6 +323,25 @@ export async function requestLines(client: PoolClient, requestIds: readonly stri
     [requestIds],
   );
   return r.rows;
+}
+
+/**
+ * RTV-43: whether an approved Count Session counted the product after a loss that is recorded by hand now, so the count
+ * already took it off. `occurredAt` null: now. The caller holds the stock lock, which an approval takes too.
+ */
+export async function lossAlreadyCounted(
+  client: PoolClient,
+  loss: { readonly storeId: string; readonly productId: string; readonly occurredAt: string | null },
+): Promise<boolean> {
+  const r = await client.query<{ counted: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM count_sessions s
+         JOIN count_session_lines c ON c.session_id = s.id AND c.tenant_product_ref = $2::uuid
+        WHERE s.store_id = $1 AND s.approved_at IS NOT NULL AND s.state <> 'cancelled' AND NOT ${LINE_UNCORRECTED_SQL}
+          AND COALESCE($3::timestamptz, now()) <= ${lastCountedSql('$2::uuid')}) AS counted`,
+    [loss.storeId, loss.productId, loss.occurredAt],
+  );
+  return r.rows[0]?.counted === true;
 }
 
 /** The lines of a request that is being recorded whose loss an approved Count Session already saw. */

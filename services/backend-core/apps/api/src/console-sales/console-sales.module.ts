@@ -6,7 +6,8 @@
  * (`console-sales-by-store.openapi.yaml`) for the «Sales by store» report,
  * and RT-1837: the per-cashier exception summary
  * (`console-cashier-exceptions.openapi.yaml`), and RTV-82: the unusual results
- * (`console-unusual-results.openapi.yaml`), and RTV-145: the sales change
+ * (`console-unusual-results.openapi.yaml`), and RTV-144: the cash differences per store
+ * (`console-cash-differences.openapi.yaml`), and RTV-145: the sales change
  * (`console-sales-change.openapi.yaml`). Read only.
  *
  * Imports:
@@ -22,6 +23,8 @@ import { Module } from "@nestjs/common";
 import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
 import { ContextModule } from "../context/context.module";
+import { ConsoleCashDifferencesController } from "./console-cash-differences.controller";
+import { ConsoleCashDifferencesService } from "./console-cash-differences.service";
 import { ConsoleCashierExceptionsController } from "./console-cashier-exceptions.controller";
 import { ConsoleCashierExceptionsService } from "./console-cashier-exceptions.service";
 import { ConsoleSalesChangeController } from "./console-sales-change.controller";
@@ -45,6 +48,7 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
     ConsoleSalesChangeController,
     ConsoleCashierExceptionsController,
     ConsoleUnusualResultsController,
+    ConsoleCashDifferencesController,
   ],
   providers: [
     ConsoleSalesReadService,
@@ -53,6 +57,7 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
     ConsoleSalesByStoreService,
     ConsoleSalesChangeService,
     ConsoleUnusualResultsService,
+    ConsoleCashDifferencesService,
     { provide: CONSOLE_SALES_SCAN_LIMIT, useValue: SCAN_LIMIT_DEFAULT },
   ],
   // RT-1539: Manager Sales Ask/Explain reads both aggregates in-process (through `index.ts`).

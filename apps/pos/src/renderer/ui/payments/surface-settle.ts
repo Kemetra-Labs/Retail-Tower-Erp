@@ -11,11 +11,17 @@ import {
   readAttemptOutcome,
   readAttemptWithRetry,
 } from './surface-reads.js';
+import { settleVoucherRefusalCopy } from './voucher-refusal-copy.js';
 
 /**
  * RT-1226 — the reads after a start or an apply, and the settle, moved out of
  * the PaymentSurface body unchanged. Each takes the render's context.
  */
+
+/** RTV-102 — the settle stopped at a voucher: V-A refused it, or gave no usable answer. */
+function isVoucherProblem(reason: RefusalReason | null): boolean {
+  return reason === 'dependency_unavailable' || settleVoucherRefusalCopy(reason) !== null;
+}
 
 /**
  * RT-341 — read main after a successful start. Nothing is offered until it
@@ -286,7 +292,14 @@ async function reconcileAfterConfirm(
   ctx.setReadAfter('tender');
   if (attempt.state === 'started') {
     usePaymentStore.getState().applyAttemptSnapshot(attempt);
-    ctx.setBridgeRefusalCopy(confirmRefusalCopy(reason, moneyStillDue(attempt)));
+    const stillDue = moneyStillDue(attempt);
+    ctx.setBridgeRefusalCopy(confirmRefusalCopy(reason, stillDue));
+    if (stillDue && isVoucherProblem(reason)) {
+      // RTV-102: what is recorded stays on the ledger, and the cashier takes the rest another way or
+      // cancels.
+      ctx.setSelectedTender(null);
+      ctx.setPhase('tender_selection');
+    }
     return;
   }
   followEndedWithReason(ctx, attempt, reason);

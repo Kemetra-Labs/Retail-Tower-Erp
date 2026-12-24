@@ -20,6 +20,7 @@ import { booksCutover } from "./ar/booksCutover";
 import { branding } from "./ar/branding";
 import { brands } from "./ar/brands";
 import { briefing } from "./ar/briefing";
+import { cashDifferences } from "./ar/cashDifferences";
 import { cashPolicy } from "./ar/cashPolicy";
 import { cashierExceptions } from "./ar/cashierExceptions";
 import { catalog } from "./ar/catalog";
@@ -122,6 +123,7 @@ export const AR_MODULES = {
   offers,
   settings,
   lostDemand,
+  cashDifferences,
   cashierExceptions,
   reorder,
   stockWhy,
@@ -184,6 +186,7 @@ export const ar = {
   ...offers,
   ...settings,
   ...lostDemand,
+  ...cashDifferences,
   ...cashierExceptions,
   ...reorder,
   ...stockWhy,

@@ -5,6 +5,7 @@
  *   POST /api/pos/v1/vouchers/validate → posValidateVoucher
  *   POST /api/pos/v1/vouchers/redeem   → posRedeemVoucher
  *   POST /api/pos/v1/vouchers/reverse  → posReverseVoucher
+ *   POST /api/pos/v1/vouchers/release  → posReleaseVoucher (RTV-141)
  *
  * Order on every route: the device token (generic 401), then on validate and
  * redeem the cashier claim (generic 403 `refused`; redeem first serves a stored
@@ -17,12 +18,16 @@
  * Idempotency per route:
  *   - validate: the 200 carries the single-use intent token, so its replay record
  *     lives no longer than the intent (`replayTtlSec` = the 240 s intent TTL): a
- *     replay never returns a dead token, and a later same-key retry runs again
+ *     replay never returns an expired token, and a later same-key retry runs again
  *     and gets a fresh intent. The stored 200 holds the token (an accepted
  *     exception to "hashes only", see the service header).
  *   - redeem: replay sets `idempotent_replayed: true` in the body (contract).
  *   - reverse: replay sets `already_reversed: true` (contract: true on every call
  *     after the first).
+ *   - release: replay sets `already_resolved: true`. Both 200s are final (a closed
+ *     intent and a reversed redemption stay so), so a stored answer stays true.
+ *     A run whose answer was not stored holds its key until the claim expires
+ *     (425); the contract tells the till to go on with a new key.
  * The routes carry no `@Auditable`: their change events are written in the
  * service transaction (`vouchers-pos-audit.ts`), so a replay never audits twice.
  *
@@ -49,10 +54,13 @@ import { RedeemVoucherAuthGuard, ValidateVoucherAuthGuard, type VoucherRequest }
 import { rateLimitedException, VoucherLookupRateLimited } from "./voucher-lookup-limit";
 import {
   RedeemVoucherSchema,
+  ReleaseVoucherSchema,
   ReverseVoucherSchema,
   ValidateVoucherSchema,
   type RedeemVoucherBody,
   type RedeemVoucherDto,
+  type ReleaseVoucherBody,
+  type ReleaseVoucherDto,
   type ReverseVoucherBody,
   type ReverseVoucherDto,
   type ValidateVoucherBody,
@@ -61,7 +69,7 @@ import {
 import { toHttpRefusal, VoucherRefusal, type VoucherOperation } from "./vouchers-pos.errors";
 import { VouchersPosService, type CashierCaller, type DeviceCaller } from "./vouchers-pos.service";
 
-/** The validate replay window: the intent's own lifetime, so a replayed token is never a dead one. */
+/** The validate replay window: the intent's own lifetime, so a replayed token is never an expired one. */
 const VALIDATE_REPLAY_TTL_SEC = INTENT_TTL_SECONDS;
 
 @Controller()
@@ -104,6 +112,18 @@ export class VouchersPosController {
     @Body(new ContractValidationPipe(ReverseVoucherSchema)) body: ReverseVoucherDto,
   ): Promise<ReverseVoucherBody> {
     return answer(request, "reverse", () => this.vouchers.reverse(deviceCaller(request), body));
+  }
+
+  @Post("api/pos/v1/vouchers/release")
+  @HttpCode(HttpStatus.OK)
+  @DeviceBearer()
+  @UseGuards(PosDeviceAuthGuard)
+  @Idempotent("required", { clientScope: "device", replayBodyOverrides: { already_resolved: true } })
+  async release(
+    @Req() request: VoucherRequest,
+    @Body(new ContractValidationPipe(ReleaseVoucherSchema)) body: ReleaseVoucherDto,
+  ): Promise<ReleaseVoucherBody> {
+    return answer(request, "release", () => this.vouchers.release(deviceCaller(request), body));
   }
 }
 

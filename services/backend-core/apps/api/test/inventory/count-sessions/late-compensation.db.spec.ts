@@ -23,6 +23,8 @@ import { Pool } from 'pg';
 
 import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
+import { ReconciliationRunProcessor } from '../../../../worker/src/erp-sync/erpnext-reconciliation/reconciliation-run.processor';
+import { ReportBackedBinView } from '../../../../worker/src/erp-sync/erpnext-reconciliation/report-backed-bin-view';
 import { decideTransition } from '../../../src/inventory/effect-integration/integration-state-machine';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { COMPENSATION_ROLES } from '../../../src/inventory/count-sessions/late-compensation.rules';
@@ -412,6 +414,7 @@ beforeEach(async () => {
   await admin.query(`DELETE FROM count_late_compensations`);
   await admin.query(`DELETE FROM erp_stock_import_rows`);
   await admin.query(`DELETE FROM erp_stock_import_pages`);
+  await admin.query(`DELETE FROM erpnext_reconciliation_result WHERE run_id <> $1`, [anchorSourceRun]);
   await admin.query(`DELETE FROM erpnext_reconciliation_run WHERE id <> $1`, [anchorSourceRun]);
   await admin.query(`DELETE FROM count_posting_lines`);
   await admin.query(`DELETE FROM inventory_effect_integration WHERE tenant_id = $1 AND (posting_status_id IS NOT NULL OR effect_id IN (SELECT id FROM stock_movements WHERE store_id = $2))`, [TENANT_A, STORE_A_X]);
@@ -755,14 +758,14 @@ describe('the state is terminal and reachable by nothing else (AC5)', () => {
 });
 
 describe('a till sale is never compensated (RTV-57)', () => {
-  /** The next count of the product, which ERPNext answers. */
-  async function countAgain(quantity: string): Promise<string> {
+  /** The next count of the product, which ERPNext answers. The tills report again before the submit, still `slowBy` behind. */
+  async function countAgain(quantity: string, slowBy = '0 minutes'): Promise<string> {
     const id = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'again')).id;
     await counts.takeCut(as(COUNTER), STORE_A_X, id);
     await counts.recordObservations(as(COUNTER), STORE_A_X, id, [
       { productId: PRODUCT_A_ACTIVE, locationId: primaryLocation, inventoryStatus: 'sellable', countedQuantity: quantity, stockingUnit: 'each' },
     ]);
-    await admin.query(`UPDATE device_health SET last_seen_at = now() + interval '2 minutes', source_clock_at = now() + interval '2 minutes'`);
+    await admin.query(`UPDATE device_health SET last_seen_at = now() + interval '2 minutes', source_clock_at = now() + interval '2 minutes' - $1::interval`, [slowBy]);
     await counts.submit(as(COUNTER), STORE_A_X, id);
     const line = (await counts.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]!;
     expect(line.refusal).toBeNull();
@@ -818,8 +821,11 @@ describe('a till sale is never compensated (RTV-57)', () => {
     expect(await snapshot()).toEqual(before);
   });
 
-  it('a new sale a slow till stamps before the cut: no finding; once the clock is right again it is one, and only a count settles it', async () => {
-    if (!env) return;
+  /**
+   * 7 counted and booked by ERPNext; then a till 45 minutes slow sells 2, and ERPNext books that sale before the count.
+   * Retail Tower holds 5, as the shelf does, and ERPNext 7.
+   */
+  async function withSlowTillSale(run: (s: { sessionId: string; till: string; effect: string }) => Promise<void>): Promise<void> {
     await seedHistory(PRODUCT_A_ACTIVE, '10');
     const sessionId = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'test')).id;
     await counts.takeCut(as(COUNTER), STORE_A_X, sessionId);
@@ -872,6 +878,40 @@ describe('a till sale is never compensated (RTV-57)', () => {
       expect((await counts.getSession(as(COUNTER), STORE_A_X, sessionId)).state).toBe('confirmed');
       expect(await book()).toEqual({ operational: 5, expected: 5, pendingErp: 0, pendingRetail: 0 });
 
+      await run({ sessionId, till, effect });
+    } finally {
+      await admin.query(`DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE store_id = $1)`, [STORE_A_X]);
+      await admin.query(`DELETE FROM sales WHERE device_id = $1`, [till]);
+      await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [till]);
+      await admin.query(`DELETE FROM devices WHERE id = $1`, [till]);
+    }
+  }
+
+  it('a new sale a slow till stamps before the cut: reconciliation shows ERPNext too high, and the next count corrects it', async () => {
+    if (!env) return;
+    await withSlowTillSale(async ({ sessionId }) => {
+      const at = new Date().toISOString();
+      const report = { runRef: 'r', erpnextWarehouseRef: WAREHOUSE, readAt: at, recordedAt: at, complete: true, entries: [{ erpnextItemRef: ITEM, tenant_product_ref: PRODUCT_A_ACTIVE, quantity: '7', stockUom: 'each' }] };
+      const run = await admin.query(
+        `INSERT INTO erpnext_reconciliation_run (id, tenant_id, store_id, kind, trigger, status, actor_user_id, summary)
+         VALUES (gen_random_uuid(), $1, $2, 'stock', 'on_demand', 'running', $3, $4::jsonb) RETURNING id`,
+        [TENANT_A, STORE_A_X, COUNTER, JSON.stringify({ bin_view_report: report })],
+      );
+      const app = env!.app as never;
+      await new ReconciliationRunProcessor(app, new ReportBackedBinView(app)).process({ runId: run.rows[0].id, tenantId: TENANT_A });
+      const seen = await admin.query(`SELECT mismatch_class FROM erpnext_reconciliation_result WHERE run_id = $1 AND source_ref_id = $2`, [run.rows[0].id, PRODUCT_A_ACTIVE]);
+      expect(seen.rows).toEqual([{ mismatch_class: 'quantity_divergence' }]);
+
+      // The till is still slow, so nothing is a finding. The 5 is sent all the same, because ERPNext holds 7.
+      await countAgain('5', '45 minutes');
+      expect(await findings(sessionId)).toEqual([]);
+      expect(await book()).toEqual({ operational: 5, expected: 5, pendingErp: 0, pendingRetail: 0 });
+    });
+  });
+
+  it('once the clock of that till is right again the sale reads as a late one, and only a count settles it', async () => {
+    if (!env) return;
+    await withSlowTillSale(async ({ sessionId, till, effect }) => {
       // The till's clock is set right: its latest report no longer explains the stamp, so the sale reads as a late one.
       // Everything A to I ask for is there. Giving the 2 back would make Retail Tower 7 with 5 on the shelf.
       await admin.query(`UPDATE device_health SET last_seen_at = now(), source_clock_at = now() WHERE device_id = $1`, [till]);
@@ -889,11 +929,6 @@ describe('a till sale is never compensated (RTV-57)', () => {
       const next = await countAgain('5');
       expect((await findings(sessionId)).map((f) => f.settledBySessionId)).toEqual([next]);
       expect(await book()).toEqual({ operational: 5, expected: 5, pendingErp: 0, pendingRetail: 0 });
-    } finally {
-      await admin.query(`DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE store_id = $1)`, [STORE_A_X]);
-      await admin.query(`DELETE FROM sales WHERE device_id = $1`, [till]);
-      await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [till]);
-      await admin.query(`DELETE FROM devices WHERE id = $1`, [till]);
-    }
+    });
   });
 });

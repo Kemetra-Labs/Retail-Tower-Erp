@@ -477,11 +477,54 @@ describe('what happened after the request', () => {
       expect(codeOf(res)).toEqual(superseded);
       expect(res.body.error.details).toEqual({ blocks: [{ lineNo: 1, cause: 'counted' }] });
     }
+    const beforeCount = new Date(Date.now() - 60_000).toISOString();
+    // RTV-43: the manual route too, although the limit now lets the write-off pass.
+    expect(codeOf(await t.direct(MANAGER, product, { occurredAt: beforeCount }))).toEqual(superseded);
     expect(await t.onHand(product)).toBe(100);
     expect((await created(MANAGER, [t.line(product, { occurredAt: new Date().toISOString() })])).state).toBe('recorded');
     expect(await t.onHand(product)).toBe(99);
     expect((await counts.listLateEventFindings(counter!, STORE_A_X, id, null, 10)).items).toEqual([]);
     expect((await counts.getSession(counter!, STORE_A_X, id)).state).toBe('confirmed');
+    // The manual route takes a loss from after the count, and one from before it when the count skipped the product.
+    expect((await t.direct(MANAGER, product)).status).toBe(201);
+    await t.db.query(`UPDATE count_session_lines SET refusal_code = 'count_line_movement_unclear' WHERE session_id = $1`, [id]);
+    expect((await t.direct(MANAGER, product, { occurredAt: beforeCount })).status).toBe(201);
+    expect(await t.onHand(product)).toBe(97);
+  });
+
+  it('RTV-43: a manual write-off that waits for the approval of a count sees that count', async () => {
+    const product = await t.product();
+    const session = randomUUID();
+    await t.setLimit(OWNER, { mode: 'none', reason: 'our shop' });
+    const at = new Date();
+    const tx = await t.db.connect();
+    try {
+      await tx.query('BEGIN');
+      await lockStock(tx, STORE_A_X, [product]);
+      const waiting = t.direct(MANAGER, product, { occurredAt: at.toISOString() }).then((r) => r);
+      await waitForLock(t.db, tx);
+      await tx.query(
+        `INSERT INTO count_sessions (id, tenant_id, store_id, scope_product_ids, opened_by, state, cut_at, cut_watermark, cut_taken_by, cut_snapshot,
+                                     submitted_by, submitted_at, approved_by, approved_at, approval_policy, self_approved)
+         VALUES ($1, $2, $3, ARRAY[$4::uuid], $5, 'confirmed', now(), 'w', $5, pg_current_snapshot(), $5, now(), $5, now(), 'strict_separation', false)`,
+        [session, TENANT_A, STORE_A_X, product, OWNER.userId],
+      );
+      await tx.query(`INSERT INTO count_session_lines (session_id, tenant_id, store_id, tenant_product_ref) VALUES ($1, $2, $3, $4)`, [
+        session, TENANT_A, STORE_A_X, product,
+      ]);
+      // Counted at the very moment of the loss: that is not later than the count.
+      await tx.query(
+        `INSERT INTO count_observations (id, session_id, tenant_id, store_id, tenant_product_ref, location_id, inventory_status, counted_quantity,
+                                         stocking_unit, counted_by, counted_at)
+         SELECT gen_random_uuid(), $1, $2, $3::uuid, $4, id, 'sellable', 100, 'ea', $5, $6 FROM stock_locations WHERE store_id = $3 AND kind = 'primary'`,
+        [session, TENANT_A, STORE_A_X, product, OWNER.userId, at],
+      );
+      await tx.query('COMMIT');
+      expect(codeOf(await waiting)).toEqual(superseded);
+      expect(await t.onHand(product)).toBe(100);
+    } finally {
+      tx.release(true);
+    }
   });
 
   it.each([

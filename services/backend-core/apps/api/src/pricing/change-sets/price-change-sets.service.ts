@@ -18,6 +18,8 @@
  *     follow-up 5): every non-GET route of a tenant whose price authority is not Pricing
  *     (`tenant_pricing_authority.authority <> 'pricing'`, spec 044 §6.1) is
  *     `409 pricing_authority_legacy` before it reaches this service.
+ *   - A caller limited to specific stores reaches only the sets of those stores, reads included; any
+ *     other is the 404 of an absent id, before every other refusal (`price-change-set-reach.ts`, RTV-96).
  *   - The system `legacy_import` set is never edited, cancelled or validated here
  *     (`409 change_set_invalid_state`, follow-up 3).
  *   - Audit metadata holds ids, counts, `kind` and `reason_present`, never the free-text reason,
@@ -46,7 +48,7 @@ import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
 import { insertAuditRowInTransaction } from "../../audit";
-import type { TenantContextRequest } from "../../context";
+import { MembershipRepository, type TenantContextRequest } from "../../context";
 import { PG_POOL } from "../../database";
 import { liveAndNamedStores } from "../../stores";
 import type {
@@ -67,6 +69,7 @@ import { lockPricingPublish, lockPricingValidate } from "../pricing-publish-lock
 import { isSelfApproval, missingAcknowledgements, requiredAcknowledgements, type FindingPresence } from "./price-change-set-approval";
 import { replacedStillActive, writePublication, type PublishResult } from "./price-change-set-publish";
 import { publicationStatuses } from "./price-change-set-publication-status";
+import { inReach, reachOf, requireInReach, requireItemsInReach, type ChangeSetReach } from "./price-change-set-reach";
 import { checkStaleness, loadStoredLines, type StalenessInput } from "./price-change-set-staleness";
 import {
   publishableRollbackTarget,
@@ -226,10 +229,10 @@ export class PriceChangeSetsService {
   clock: () => number = Date.now;
   private readonly logger = new Logger(PriceChangeSetsService.name);
 
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(@Inject(PG_POOL) private readonly pool: Pool, @Inject(MembershipRepository) private readonly memberships: MembershipRepository) {}
 
   // -------------------------------------------------------------------------
-  // Reads (open to every owner / tenant_admin, whatever the price authority)
+  // Reads (an owner / tenant_admin whose stores the set stays within, whatever the price authority)
   // -------------------------------------------------------------------------
 
   /** consoleListPriceChangeSets — headers, newest first by (createdAt, id), keyset paginated. */
@@ -243,9 +246,10 @@ export class PriceChangeSetsService {
           WHERE c.tenant_id = $1::uuid AND c.domain = 'pricing'
             AND ($2::text IS NULL OR c.state = $2) AND ($3::text IS NULL OR c.kind = $3)
             AND ($4::timestamptz IS NULL OR (c.created_at, c.id) < ($4::timestamptz, $5::uuid))
+            AND ${inReach("$7", "$8")}
           ORDER BY c.created_at DESC, c.id DESC
           LIMIT $6`,
-        [input.tenantId, filters.state, filters.kind, cursor?.createdKey ?? null, cursor?.id ?? null, limit + 1],
+        [input.tenantId, filters.state, filters.kind, cursor?.createdKey ?? null, cursor?.id ?? null, limit + 1, ...(await this.reach(client, input))],
       );
       const rows = r.rows.slice(0, limit);
       const last = rows[rows.length - 1];
@@ -261,7 +265,7 @@ export class PriceChangeSetsService {
 
   /** consoleGetPriceChangeSet — the header, the current items and the stored summary. */
   get(input: ChangeSetReadInput, id: string): Promise<PriceChangeSetBody> {
-    return this.inTenant(input, (client) => this.bodyOf(client, input.tenantId, id));
+    return this.inTenant(input, async (client) => this.bodyOf(client, input.tenantId, id, await this.reach(client, input)));
   }
 
   // -------------------------------------------------------------------------
@@ -304,7 +308,7 @@ export class PriceChangeSetsService {
    */
   update(input: ChangeSetWriteInput, id: string, body: UpdatePriceChangeSetBody): Promise<PriceChangeSetBody> {
     return this.inTenant(input, async (client) => {
-      const set = await this.lockSet(client, input.tenantId, id, body.expectedVersion);
+      const set = await this.lockSet(client, input, id, body.expectedVersion);
       if (!EDITABLE.includes(set.state) || set.kind === "legacy_import") {
         throw new PriceChangeSetConflictError("change_set_invalid_state");
       }
@@ -343,7 +347,7 @@ export class PriceChangeSetsService {
   /** consoleCancelPriceChangeSet — `draft` / `validated` / `pending_approval` / `approved` → `cancelled`. */
   cancel(input: ChangeSetWriteInput, id: string, body: VersionedBody): Promise<PriceChangeSetBody> {
     return this.inTenant(input, async (client) => {
-      const set = await this.lockSet(client, input.tenantId, id, body.expectedVersion);
+      const set = await this.lockSet(client, input, id, body.expectedVersion);
       // The system legacy import is never cancelled here (RT-1484 comment 17881, follow-up 3).
       if (!CANCELLABLE.includes(set.state) || set.kind === "legacy_import") {
         throw new PriceChangeSetConflictError("change_set_invalid_state");
@@ -375,7 +379,7 @@ export class PriceChangeSetsService {
    */
   validate(input: ChangeSetWriteInput, id: string, body: VersionedBody): Promise<PriceChangeSetBody> {
     return this.inTenant(input, async (client) => {
-      const locked = await this.lockSet(client, input.tenantId, id, body.expectedVersion);
+      const locked = await this.lockSet(client, input, id, body.expectedVersion);
       if (locked.state !== "draft" || locked.kind === "legacy_import") throw new PriceChangeSetConflictError("change_set_invalid_state");
       // RT-1484 PR-6: a rollback validates only while its target is still published and no later
       // revision touched what it restores; its items are regenerated from max(from, now).
@@ -448,8 +452,9 @@ export class PriceChangeSetsService {
     const cursor = query.cursor === undefined ? null : parsePreviewCursor(query.cursor);
     return this.inTenant(input, async (client) => {
       const r = await client.query<{ version: number; preview_hash: string | null }>(
-        `SELECT version, preview_hash FROM change_sets WHERE tenant_id = $1::uuid AND id = $2::uuid AND domain = 'pricing'`,
-        [input.tenantId, id],
+        `SELECT c.version, c.preview_hash FROM change_sets c
+          WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid AND c.domain = 'pricing' AND ${inReach("$3", "$4")}`,
+        [input.tenantId, id, ...(await this.reach(client, input))],
       );
       const row = r.rows[0];
       if (!row) throw new PriceChangeSetNotFoundError();
@@ -483,7 +488,7 @@ export class PriceChangeSetsService {
    */
   submit(input: ChangeSetWriteInput, id: string, body: SubmitPriceChangeSetBody): Promise<PriceChangeSetBody> {
     return this.staleAware(input, async (client) => {
-      const set = await this.lockSet(client, input.tenantId, id, body.expectedVersion);
+      const set = await this.lockSet(client, input, id, body.expectedVersion);
       if (set.state !== "validated" || set.kind === "legacy_import") throw new PriceChangeSetConflictError("change_set_invalid_state");
       const straightToApproved = set.sensitive === false;
       await this.requireApprovable(client, input.tenantId, id, set, { kind: "submit", straightToApproved }, body.acknowledgedFindings);
@@ -516,7 +521,7 @@ export class PriceChangeSetsService {
    */
   approve(input: ChangeSetWriteInput, id: string, body: ApprovePriceChangeSetBody): Promise<PriceChangeSetBody> {
     return this.staleAware(input, async (client) => {
-      const set = await this.lockSet(client, input.tenantId, id, body.expectedVersion);
+      const set = await this.lockSet(client, input, id, body.expectedVersion);
       if (set.state !== "pending_approval") throw new PriceChangeSetConflictError("change_set_invalid_state");
       if (set.previewHash !== body.previewHash) throw new PriceChangeSetConflictError("preview_changed");
       if (isSelfApproval(set, input.actorUserId)) throw new PriceChangeSetForbiddenError("self_approval_forbidden");
@@ -545,7 +550,7 @@ export class PriceChangeSetsService {
    */
   reject(input: ChangeSetWriteInput, id: string, body: RejectPriceChangeSetBody): Promise<PriceChangeSetBody> {
     return this.inTenant(input, async (client) => {
-      const set = await this.lockSet(client, input.tenantId, id, body.expectedVersion);
+      const set = await this.lockSet(client, input, id, body.expectedVersion);
       if (set.state !== "pending_approval") throw new PriceChangeSetConflictError("change_set_invalid_state");
       const version = await this.returnToDraft(client, input.tenantId, id, set);
       await client.query(
@@ -576,7 +581,7 @@ export class PriceChangeSetsService {
       // Rollback (RT-1484 PR-6) publishes through this path and must keep that order too, as must
       // any later writer that takes both (Store lifecycle writes take the publish lock first).
       await lockPricingPublish(client, input.tenantId);
-      const set = await this.lockSet(client, input.tenantId, id, body.expectedVersion);
+      const set = await this.lockSet(client, input, id, body.expectedVersion);
       if (set.state !== "approved" || set.kind === "legacy_import") {
         throw new PriceChangeSetConflictError("change_set_invalid_state");
       }
@@ -718,7 +723,7 @@ export class PriceChangeSetsService {
    * machine: validate, submit, approve by a second person (always sensitive: four eyes), publish.
    * The generation reads the published timeline under the tenant's publish lock (taken first, so a
    * concurrent publish cannot land between the blocked check and the reads); it writes no revision.
-   * Refusals, in order: 404 (absent, another tenant's), `409 rollback_blocked` (with the blocking
+   * Refusals, in order: 404 (absent, another tenant's, out of reach), `409 rollback_blocked` (with the blocking
    * revisions; a `superseded` target always is), `409 change_set_invalid_state` (the target is not
    * `published` (rolled back, a draft …), is the system legacy import, or already has a rollback
    * set that is not cancelled),
@@ -729,11 +734,7 @@ export class PriceChangeSetsService {
   rollback(input: ChangeSetWriteInput, targetId: string, body: RollbackPriceChangeSetBody): Promise<PriceChangeSetBody> {
     return this.inTenant(input, async (client) => {
       await lockPricingPublish(client, input.tenantId);
-      const exists = await client.query(`SELECT 1 FROM change_sets WHERE tenant_id = $1::uuid AND id = $2::uuid AND domain = 'pricing'`, [
-        input.tenantId,
-        targetId,
-      ]);
-      if ((exists.rowCount ?? 0) === 0) throw new PriceChangeSetNotFoundError();
+      await requireInReach(client, input.tenantId, targetId, await this.reach(client, input));
       const target = await requireRollbackable(client, input.tenantId, targetId);
       // 0121 `uq_change_sets_rolls_back`: one live rollback per target (a cancelled one frees it).
       const live = await client.query(
@@ -911,8 +912,13 @@ export class PriceChangeSetsService {
     return runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, fn);
   }
 
-  /** The set's row lock (`FOR NO KEY UPDATE`), 404 when absent, `409 version_conflict` on a stale version. */
-  private async lockSet(client: PoolClient, tenantId: string, id: string, expectedVersion: number): Promise<LockedSet> {
+  /** The sets this caller may work on (RTV-96). */
+  private reach(client: PoolClient, input: ChangeSetReadInput): Promise<ChangeSetReach> {
+    return reachOf(client, this.memberships, input);
+  }
+
+  /** The set's row lock (`FOR NO KEY UPDATE`), 404 when absent or out of reach, `409 version_conflict` on a stale version. */
+  private async lockSet(client: PoolClient, input: ChangeSetWriteInput, id: string, expectedVersion: number): Promise<LockedSet> {
     const r = await client.query<{
       kind: LockedSet["kind"];
       state: ChangeSetState;
@@ -938,10 +944,12 @@ export class PriceChangeSetsService {
          FROM change_sets
         WHERE tenant_id = $1::uuid AND id = $2::uuid AND domain = 'pricing'
         FOR NO KEY UPDATE`,
-      [tenantId, id],
+      [input.tenantId, id],
     );
     const row = r.rows[0];
     if (!row) throw new PriceChangeSetNotFoundError();
+    // Its own statement, so it sees the items of whichever writer held the lock before this one.
+    await requireInReach(client, input.tenantId, id, await this.reach(client, input));
     if (row.version !== expectedVersion) throw new PriceChangeSetConflictError("version_conflict");
     return {
       kind: row.kind,
@@ -969,6 +977,7 @@ export class PriceChangeSetsService {
     items: readonly PriceChangeItem[],
     correlationId: string,
   ): Promise<void> {
+    requireItemsInReach(items, await this.reach(client, input));
     await client.query(
       `INSERT INTO price_change_set_item_lists (tenant_id, change_set_id, change_set_version, item_count, created_by_user_id, correlation_id)
        VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -995,11 +1004,15 @@ export class PriceChangeSetsService {
     return rows.map((r) => ({ ...r, publication_status: statuses.get(r.id) ?? null }));
   }
 
-  /** The `PriceChangeSet` body: header, the current item list and the stored summary. */
-  private async bodyOf(client: PoolClient, tenantId: string, id: string): Promise<PriceChangeSetBody> {
+  /**
+   * The `PriceChangeSet` body: header, the current item list and the stored summary. A read passes
+   * its caller's `reach`; a write has already checked it.
+   */
+  private async bodyOf(client: PoolClient, tenantId: string, id: string, reach: ChangeSetReach = [null, null]): Promise<PriceChangeSetBody> {
     const r = await client.query<ChangeSetRow>(
-      `SELECT ${CHANGE_SET_COLUMNS} FROM change_sets c WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid AND c.domain = 'pricing'`,
-      [tenantId, id],
+      `SELECT ${CHANGE_SET_COLUMNS} FROM change_sets c
+        WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid AND c.domain = 'pricing' AND ${inReach("$3", "$4")}`,
+      [tenantId, id, ...reach],
     );
     const found = r.rows[0];
     if (!found) throw new PriceChangeSetNotFoundError();

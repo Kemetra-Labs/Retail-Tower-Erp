@@ -16,6 +16,7 @@ const LINE: EffectLineFacts = {
   trackingMode: "none",
   establishedUnit: null,
   trackingIdentityId: null,
+  saleWasSkipped: false,
 };
 
 const IDENTITY = "0a000000-0000-7000-8000-0000000000e1";
@@ -28,6 +29,33 @@ describe("decideEffectLine", () => {
     ["an integer text", { quantity: "3" }],
   ])("writes %s", (_label, over) => {
     expect(decideEffectLine({ ...LINE, ...over })).toEqual({ kind: "write", trackingIdentityId: null });
+  });
+
+  describe("names for one piece (RTV-107)", () => {
+    const PIECE_NAMES = ["each", "ea", "piece", "pcs", "pc", "unit", "nos", "Nos", " PCS ", "قطعة", "قطعه"];
+
+    it.each(PIECE_NAMES)("writes a till line sold in 'unit' for stock kept in '%s'", (establishedUnit) => {
+      expect(decideEffectLine({ ...LINE, unit: "unit", establishedUnit })).toEqual({ kind: "write", trackingIdentityId: null });
+    });
+
+    it.each(["kg", "box", "carton", "pack", "dozen", "units of 6", ""])("still skips a till line for stock kept in '%s'", (establishedUnit) => {
+      expect(decideEffectLine({ ...LINE, unit: "unit", establishedUnit })).toEqual({ kind: "skip", reason: "unit_mismatch" });
+    });
+
+    it("does not fold the names of any other unit", () => {
+      expect(decideEffectLine({ ...LINE, unit: "KG", establishedUnit: "kg" })).toEqual({ kind: "skip", reason: "unit_mismatch" });
+    });
+
+    it("does not give back a line its sale skipped, but does when the unit is the very same", () => {
+      expect(decideEffectLine({ ...LINE, unit: "unit", establishedUnit: "each", saleWasSkipped: true })).toEqual({
+        kind: "skip",
+        reason: "unit_mismatch",
+      });
+      expect(decideEffectLine({ ...LINE, establishedUnit: "ea", saleWasSkipped: true })).toEqual({
+        kind: "write",
+        trackingIdentityId: null,
+      });
+    });
   });
 
   describe("tracked lines (RT-451 S4)", () => {

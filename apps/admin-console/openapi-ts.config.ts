@@ -417,12 +417,6 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ConsoleSalesByStore",
     path: "services/backend-core/packages/contracts/openapi/console-sales-by-store.openapi.yaml",
   },
-  // Why a store's sales changed (RTV-145, slices 1 and 2): `consoleGetSalesChange`.
-  // Read-only consumption; no YAML authored here.
-  {
-    name: "ConsoleSalesChange",
-    path: "services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml",
-  },
   // Shift variance policy (RT-384 contract #778 / RT-387 runtime #797; RT-389):
   // the tenant default and store override reads, revision lists and publishes.
   // The POS device read in the same document is not wrapped here.
@@ -699,6 +693,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
   {
     name: "CashierExceptions",
     path: "services/backend-core/packages/contracts/openapi/console-cashier-exceptions.openapi.yaml",
+  },
+  // Cash differences (RTV-144): the one Console read `consoleGetCashDifferences`, wrapped in
+  // src/lib/cash-differences-queries.ts for the VNext Insights view. Read only; no YAML authored here.
+  {
+    name: "CashDifferences",
+    path: "services/backend-core/packages/contracts/openapi/console-cash-differences.openapi.yaml",
   },
   // Offline price settings (`pricing.offline`, RTV-20 B6; routes in src/pricing/offline-settings):
   // the tenant value and each store's override. Source added at the existing pin (no re-pin).

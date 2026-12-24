@@ -63,9 +63,8 @@
  *                       drawer cash. `force_failed` and `failed` are left out on
  *                       purpose: they are final, so they could never be cleared.
  *                       No current build force-fails an attempt that holds tender
- *                       (RT-441, RT-1232). A voucher the server refuses can leave
- *                       cash on a `failed` attempt: RTV-102 must fix that before
- *                       vouchers go on.
+ *                       (RT-441, RT-1232). Nor does a refused voucher end a
+ *                       payment (RTV-102).
  *
  * Instants are compared as instants (`julianday`), never as strings.
  */

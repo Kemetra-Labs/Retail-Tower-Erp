@@ -18,7 +18,7 @@
  *   P4@X  hand example 4: on hand −2, 5 sold → unknown, suggested null
  *   P5@X  a voided sale of 10 excluded; 14 sold → velocity 0.5; on hand 100 → cover 200.0, suggested 0
  *   P6@X  30 sold D6, 2 returned D2 → 28 → velocity 1.0; on hand 7 → cover 7.0, suggested 7
- *   P7@X  14 ea + one line of 3 box → 14 counted, 1 mismatch line; on hand 20 ea → cover 40.0, suggested 0
+ *   P7@X  10 ea + 4 of the till's `unit` (RTV-107) + one line of 3 box → 14 counted, 1 mismatch line; on hand 20 ea → cover 40.0, suggested 0
  *   P8@S_NEW short history: 10 sold D5 (and 6 at D15, before the store existed) → 10 covered days, velocity 1.0;
  *         on hand 1 → cover 1.0, suggested 13
  *   P1@Y  7 sold D1; on hand 10 − 4 dispatched = 6 → velocity 0.25, cover 24.0, suggested 0
@@ -360,8 +360,8 @@ async function seedReorder(): Promise<void> {
   await giveBack(STORE_A_X, p6Line!, "2", 2);
   await move(STORE_A_X, P6, "7");
 
-  // P7@X: a line in another unit is counted, not summed.
-  await sale(STORE_A_X, 5, [{ product: P7, quantity: "14" }, { product: P7, quantity: "3", unit: "box" }]);
+  // P7@X: a line in another unit is counted, not summed; another name for one piece is summed.
+  await sale(STORE_A_X, 5, [{ product: P7, quantity: "10" }, { product: P7, quantity: "4", unit: "unit" }, { product: P7, quantity: "3", unit: "box" }]);
   await move(STORE_A_X, P7, "20");
 
   // P8@S_NEW: 10 covered days.

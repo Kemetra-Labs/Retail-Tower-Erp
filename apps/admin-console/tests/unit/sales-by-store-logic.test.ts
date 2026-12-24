@@ -1,10 +1,10 @@
+import { latestToday } from "@/lib/shiftCloseDates";
 import {
   activePreset,
   barWidth,
   buildQuery,
   currencyOptions,
   defaultParams,
-  latestToday,
   paramsFromSearch,
   paramsToSearch,
   percentOf,

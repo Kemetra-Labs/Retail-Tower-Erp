@@ -2,6 +2,7 @@ import { type BandFacts, ListHeaderBand } from "@/components/ListHeaderBand";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { DateTime, useT } from "@/i18n";
 import type { SaleItem, SaleListQuery } from "@/lib/sale-queries";
+import { todayIn } from "@/lib/shiftCloseDates";
 import {
   type FilterErrors,
   type SaleFilters,
@@ -10,7 +11,6 @@ import {
   filtersFromSearch,
   filtersToSearch,
   isQueryReady,
-  todayIn,
   validateFilters,
 } from "@/sales-core/saleFilters";
 import { canReadSales } from "@/sales-core/saleLogic";

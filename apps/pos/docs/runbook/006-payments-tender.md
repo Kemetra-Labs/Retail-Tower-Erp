@@ -99,7 +99,7 @@ V-A may refuse for 8 distinct reasons (`voucher_not_found`, `voucher_expired`, `
 | `role_denied` | this session cannot apply a voucher: sign in as a cashier |
 | anything else (session, attempt or contract errors; a lost answer) | the generic line «تعذّر استخدام هذه القسيمة حالياً.» |
 
-A settle that V-A refuses at redeem time shows the same line for the six closed `voucher_*` reasons (and then that the payment ended), never the «try again» line. The structured reason code never reaches the DOM. The audit log still records the actual reason.
+A settle that V-A refuses at redeem time shows the same line for the six closed `voucher_*` reasons (and then that the payment stays open, with the rest due), never the «try again» line. The structured reason code never reaches the DOM. The audit log still records the actual reason.
 
 **Residual risk (accepted by the owner's decision).**
 
@@ -112,15 +112,17 @@ A settle that V-A refuses at redeem time shows the same line for the six closed 
 If V-A is unreachable (network/transport failure) during:
 
 - `vouchers.validate` (apply time) → refused as `dependency_unavailable`. Cashier retries later.
-- `vouchers.redeem` (confirm time) → attempt transitions to `failed` with `failure_reason='dependency_unavailable'`. Already-applied voucher lines go to `reversal_pending` (if a prior redeem succeeded for another line in a multi-voucher split). The deferred-reversal resolver picks up `reversal_pending` lines later (section 6).
-- `vouchers.reverse` (cancel time on a voucher line) → line transitions to `reversal_pending`. Resolver handles eventual close.
+- `vouchers.redeem` (confirm time) → refused as `dependency_unavailable`, and the attempt stays `started` with everything on it (RTV-102). The voucher may have been used, so the line stays as it is: confirming again asks again with the same key, and cancelling sends the line to `reversal_pending`. A voucher V-A refuses at confirm goes to `reversed`; the attempt stays open and the rest is paid another way.
+- `vouchers.reverse` (after a cancel or a removed line) → the line stays `reversal_pending` and the resolver asks again (section 6).
+
+The rules and the reasons are in [33-voucher-payment-safe.md](../design/vnext/33-voucher-payment-safe.md).
 
 ### Edge cases
 
 - **Voucher exceeds remaining balance.** Refused with the «amount not accepted for this voucher» line (see the table above).
 - **Already-redeemed voucher.** Refused with the «already used» line.
 - **Voucher worth more than the amount applied (RT-1331, decision 1A).** The cashier is shown the part that would be forfeited and must confirm before the line is applied; cancelling sends nothing.
-- **Cashier wants to remove a voucher line.** Tap **Reverse** on the line. Handler calls `tender.reverse` → V-A `vouchers.reverse` → if `reversed`, line → `reversed` state; if `authority_unreachable`, line → `reversal_pending` and the resolver retries on app start / network restore.
+- **Cashier wants to remove a voucher line.** Tap **Reverse** on the line. `tender.reverse` moves a voucher that may have been used to `reversal_pending` and starts the resolver, which gives it back at V-A (section 6). A voucher V-A was never asked to redeem is refused as `line_not_applied`: cancel the payment instead.
 
 ### Implementation references
 
@@ -147,13 +149,11 @@ Outbox after settlement: 4 rows (1 start + 2 apply + 1 confirm), keyed by their 
 
 ### Cancel mid-flight (LIFO reverse)
 
-If the cashier (or system) cancels an attempt with applied lines, the FSM iterates **last-applied first** (LIFO) and reverses each. Voucher lines use V-A `vouchers.reverse`; cash + card lines reverse synchronously and locally.
-
-If any voucher reverse returns `authority_unreachable`, that line moves to `reversal_pending` and the resolver completes it later. The attempt itself still transitions to `cancelled` — the application doesn't wait for V-A availability to close the cashier-facing flow.
+If the cashier (or system) cancels an attempt with applied lines, the FSM iterates **last-applied first** (LIFO) and reverses each. Cash and card lines, and a voucher V-A was never asked to redeem, reverse synchronously and locally. A voucher that may have been used moves to `reversal_pending`, and the resolver gives it back. The attempt itself still transitions to `cancelled` — the application doesn't wait for V-A availability to close the cashier-facing flow.
 
 ### Edge cases
 
-- **Mixed cash + voucher cancel.** Cash reverses synchronously; voucher reverses via V-A. If V-A unreachable, voucher line → `reversal_pending`; cash line is already `reversed`; attempt is `cancelled`.
+- **Mixed cash + voucher cancel.** Cash reverses synchronously. A voucher that may have been used → `reversal_pending` until the resolver has given it back; the attempt is `cancelled` at once.
 - **Cancel a settled attempt.** Refused as `attempt_terminal` — settled attempts are immutable. Refunds/reversals go through a different (future) flow.
 
 ### Implementation references
@@ -249,11 +249,11 @@ Nothing payment-related runs at boot.
 
 ## 6. Ops — deferred-reversal resolver
 
-The resolver retries `vouchers.reverse` for voucher lines stuck in `state='reversal_pending'`. It runs at three triggers:
+The resolver gives back the vouchers whose line is in `state='reversal_pending'`. A line with a redemption id is reversed at V-A. A line without one was asked for and never answered (RTV-102): the resolver first repeats the redeem with the same key, then reverses it if it was used, or closes the line if V-A proves it was not. An `applied` line is never touched. It runs:
 
 - **App start** (every time the Electron main process boots): one full sweep.
 - **Network-restore signal** (when 003's network monitor reports recovery): one sweep per signal.
-- **Cashier-initiated retry** (`runOnce()` is exposed for a manual-retry bridge surface — to be wired in a future slice if needed).
+- **After a cancel, a removed voucher or a refused confirm** (`kick()`), and **every five minutes** (RTV-102).
 
 ### Outcomes per line
 
@@ -267,10 +267,11 @@ The resolver retries `vouchers.reverse` for voucher lines stuck in `state='rever
 
 | Symptom | Likely cause | Action |
 |:--|:--|:--|
-| Lines stuck in `reversal_pending` for hours / days | V-A unreachable persistently | Check network. Run `resolver.runOnce()` manually (future bridge surface) or restart the app to retrigger. If V-A is permanently down, ops decides whether to mark lines `reversed` administratively or wait. |
+| Lines stuck in `reversal_pending` for hours / days | V-A unreachable persistently | Check network; the resolver asks again every five minutes and at app start. If V-A is permanently down, ops decides whether to mark lines `reversed` administratively or wait. |
 | Lines transition to `reversed` on app start | Normal recovery from prior outage | Expected behaviour. No action. |
 | WARN log `fsm_refused_transition` | Resolver raced another caller (e.g. a second resolver pass somehow fired concurrently). Idempotent — no harm done. | No action. |
-| WARN log `missing_voucher_authority_redemption_id` | Corrupted row (defence-in-depth — the FSM is supposed to populate this column when transitioning to `reversal_pending`, but if a row lacks it, the resolver skips it). | Surface to ops; investigate manually. Check the migration history for any incomplete schema state. |
+| WARN log `missing_voucher_authority_redemption_id` | A pending line with no redemption id on a terminal where vouchers are off, or one V-A was never asked for (a corrupted row). | Vouchers off: the line waits until they are on. Otherwise investigate the row. |
+| WARN log `not_redeemed` | V-A has not yet said whether the voucher was used, or (`outcome: never_used`) it was not and the line was closed. | None, unless `unknown` repeats while V-A is reachable: then check the voucher at Backend-Core. |
 | WARN log `redemption_not_found` from V-A | The V-A side has lost the redemption record. | Ops triages: either V-A data loss (escalate) or the redemption was already reversed manually (mark line `reversed`). |
 
 ### Resolver behaviour during force-fail
@@ -280,5 +281,5 @@ Force-fail does not iterate or touch tender lines. If a force-failed attempt has
 ### Implementation references
 
 - Resolver: [`src/main/payments/deferred-reversal-resolver.ts`](../../src/main/payments/deferred-reversal-resolver.ts)
-- Triggers: app start (registered in `src/main/index.ts` bootstrap), network-restore signal (subscribed via 003's signal source), manual retry (`runOnce()` exported)
-- Tests: [`tests/unit/main/payments/deferred-reversal-resolver.test.ts`](../../tests/unit/main/payments/deferred-reversal-resolver.test.ts) (unit) and the resolver hand-off scenario in [`tests/integration/payments/voucher-end-to-end.test.ts`](../../tests/integration/payments/voucher-end-to-end.test.ts)
+- Triggers: app start (registered in `src/main/index.ts` bootstrap), network-restore signal (subscribed via 003's signal source), `kick()` from the payment handlers, a five-minute timer
+- Tests: [`tests/unit/main/payments/deferred-reversal-resolver.test.ts`](../../tests/unit/main/payments/deferred-reversal-resolver.test.ts) (unit), [`tests/integration/payments/voucher-payment-safe.test.ts`](../../tests/integration/payments/voucher-payment-safe.test.ts) and the resolver hand-off scenario in [`tests/integration/payments/voucher-end-to-end.test.ts`](../../tests/integration/payments/voucher-end-to-end.test.ts)

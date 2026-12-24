@@ -8,7 +8,8 @@
  *    converts or rounds one; it selects and indexes them. The only calendar arithmetic is the
  *    31-day range check, shared with the reads (`salesSummaryRangeProblem`).
  *  - SCOPE FROM CONTROLS ONLY (M-2). The request's stores, dates and currency come from the
- *    panel's controls; the question text only selects a template and is never parsed here.
+ *    panel's controls; the question text only selects a template. A refused text that is only a day
+ *    or a store of the caller moves the controls themselves (RTV-114), and is not sent as scope.
  *
  * Untrusted text (a store name, a label, the question) is never interpreted: `plainName` only
  * strips bidirectional control characters (X-5). Nothing here logs a question or a figure.
@@ -35,6 +36,7 @@ import type {
   TableCell,
   TemplateId,
 } from "@/lib/ai-manager-sales-queries";
+import { type NamedPeriod, periodRange, storeNamed, todayOf } from "@/lib/ask-follow-up";
 import { salesSummaryRangeProblem } from "@/lib/sales-summary-queries";
 import { validateRange } from "@/sales-core/dailyLogic";
 import { DEFAULT_CURRENCY, isCurrencyCode } from "@/sales-core/storeLogic";
@@ -159,6 +161,27 @@ export function buildExplainRequest(
   return chip?.compare
     ? { ...base, templateId: choice.templateId, compare: chip.compare }
     : { ...base, templateId: choice.templateId };
+}
+
+/**
+ * RTV-114: the controls a short follow-up moves, or null when its words name no period and no store
+ * of this caller. "Today" is the latest of the asked stores' todays, as in the default range.
+ */
+export function followUpControls(
+  words: { said: string; period: NamedPeriod | undefined },
+  controls: AskControls,
+  available: readonly StoreOption[],
+  now?: Date,
+): Partial<AskControls> | null {
+  if (words.period) {
+    const picked = controls.allStores ? [] : controls.pickedStoreIds;
+    return periodRange(words.period, todayOf(available, picked, now));
+  }
+  const store = storeNamed(words.said, available);
+  if (store === undefined) return null;
+  return store === "all"
+    ? { allStores: true, pickedStoreIds: [] }
+    : { allStores: false, pickedStoreIds: [store] };
 }
 
 // --- Outcomes -----------------------------------------------------------------

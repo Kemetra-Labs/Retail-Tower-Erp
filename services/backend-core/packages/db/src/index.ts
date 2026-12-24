@@ -30,6 +30,11 @@ export {
   type UnusualFinding,
   type UnusualKind,
 } from "./helpers/unusual-sales";
+export {
+  CASH_DIFFERENCE_LIMITS,
+  readCashDifferences,
+  type StoreCashDifferences,
+} from "./helpers/cash-differences";
 export { assertPricingAuthoritySupported, BUILD_SUPPORTS_PRICING_AUTHORITY } from "./helpers/pricing-startup-guard";
 export { runWithSystemPrivilege, type SystemContext, type SystemPrivilege } from "./middleware/system-privilege";
 export { ERP_PROVISIONING_ALLOWED_TRANSITIONS, erpProvisioningTransitionAllowed } from "./helpers/erp-provisioning-transitions";
@@ -162,6 +167,7 @@ export {
   type SaleEffectEvent,
   type SkippedEffectReason,
 } from "./helpers/inventory-effects/effect-lines";
+export { isPieceUnit, isSameSaleUnit, sameSaleUnitSql } from "./helpers/inventory-effects/piece-units";
 export {
   createStockReconciliationRun,
   failStockReconciliationRun,

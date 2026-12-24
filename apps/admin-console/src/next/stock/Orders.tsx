@@ -10,10 +10,11 @@ import { usePanelDraft } from "../panel/draft";
 import { PANEL_PARAM } from "../panel/param";
 import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { fmtQty } from "../quantity";
+import { DocTable } from "../table";
 import { Panel } from "../today/parts";
 import { Button, Pill, type PillKind, Segmented } from "../ui";
 import { OrderPanels } from "./OrderPanels";
-import { DocTable, LinesToggle, ListFoot, ListState, useOpenRows } from "./PurchasingParts";
+import { LinesToggle, ListFoot, ListState, useOpenRows } from "./PurchasingParts";
 import type { SuppliersRead } from "./ReceiptSheet";
 import type { StockCopy } from "./copy";
 import {

@@ -117,6 +117,21 @@ info:
     `Origin` check. ERPNext is never written or read (461, 589).
 
 
+    **Store access (RTV-96, `[GATED: contract]`; wording only).** A role never
+    widens a membership (RT-131). A caller with access to every store works on
+    every set. A caller whose membership names specific stores works only on a
+    set whose every target is one of those stores: items scoped to `stores`
+    and Zone moves of its own stores. Any other set is the same `404`, on
+    reads and on every write, before any other refusal of the set, and the
+    list leaves it out. That covers a set with a `book` or `zone` item, a
+    `rollback` of a set it cannot reach, and a set with no items created by
+    someone else. Creating a set, or replacing its items, with a target beyond
+    the caller's stores is the same `404` and writes nothing. The approver
+    needs the same access as the author. A deleted store is no longer one of
+    the caller's stores, so a set that still names it is left to a caller with
+    access to every store.
+
+
     **1.1.0-draft (RTV-20 slice B1, `[GATED: contract]`; spec 043 §8, G4-9;
     spec 044 §14.5).** An `emergency` set can be marked `critical`: once
     published, the pricing manifest (`pricing/pos-pricing.yaml`) is `urgent`
@@ -145,6 +160,7 @@ paths:
       description: >
         Newest first by (`createdAt`, `id`), keyset paginated, optionally
         filtered by `state` and `kind`. Items are headers without `items`.
+        Only the sets the caller can reach (**Store access**).
         Roles `owner` / `tenant_admin`.
       parameters:
         - name: state
@@ -1747,8 +1763,9 @@ components:
     NotFound:
       description: >
         404 `not_found`, non-disclosing: identical for a set of another
-        tenant, an absent id and a role outside `owner` / `tenant_admin`
-        (a `store_manager` included, Q-B2).
+        tenant, an absent id, a role outside `owner` / `tenant_admin`
+        (a `store_manager` included, Q-B2), and a set or an item list beyond
+        the caller's stores (**Store access**, RTV-96).
       content:
         application/json:
           schema:

@@ -40,6 +40,9 @@ describe("refusal statuses (pos-payments/vouchers.yaml)", () => {
     ["reverse", "redemption_not_found", 404],
     ["reverse", "redemption_branch_mismatch", 400],
     ["reverse", "redemption_consumed_by_sale", 409],
+    ["release", "intent_token_not_found", 404],
+    ["release", "intent_token_payment_attempt_mismatch", 400],
+    ["release", "redemption_consumed_by_sale", 409],
   ] as const)("%s %s → %i", (operation, code, status) => {
     expect(refusalStatus(operation, code)).toBe(status);
     const http = toHttpRefusal(operation, new VoucherRefusal(code));

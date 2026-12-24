@@ -93,6 +93,8 @@ const BASELINE: readonly Baseline[] = [
   { to: "/lost-demand", roles: MANAGER_UP, sidebar: false, area: "reports" },
   // RT-1838: cashier exceptions joined after phase 1, navigator-only (it opens VNext Insights).
   { to: "/cashier-exceptions", roles: MANAGER_UP, sidebar: false, area: "reports" },
+  // RTV-144: cash differences, navigator-only (it opens VNext Insights).
+  { to: "/cash-differences", roles: MANAGER_UP, sidebar: false, area: "reports" },
   { to: "/erp-connection", roles: OWNER, sidebar: true, area: "accounting" },
   { to: "/sales-needing-repair", roles: OWNER, sidebar: true, area: "accounting" },
   { to: "/quarantined-sales", roles: OWNER, sidebar: true, area: "accounting" },

@@ -101,8 +101,8 @@ export const BACK_REASON_COPY: Readonly<Record<BackReason, string>> = {
 /**
  * A cancel proves the money went back only when every reversed line is cash and
  * nothing is still pending. Cancel reverses lines locally only: a card cannot
- * be voided on the terminal (`manual_void_required`), and a voucher's authority
- * reservation is not released (only tender.reverse calls vouchers.reverse). So
+ * be voided on the terminal (`manual_void_required`), and a voucher that may have
+ * been used is given back later, by main's resolver (RTV-102). So
  * cash is the one tender whose reversal the cancel response actually confirms.
  */
 const CANCEL_CONFIRMED_TENDERS: ReadonlySet<string> = new Set(['cash']);
