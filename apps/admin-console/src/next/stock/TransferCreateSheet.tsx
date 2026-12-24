@@ -171,7 +171,7 @@ function identityNote(list: {
 }
 
 /** A batch product's batch: the product's batches, chosen by code (classic IdentityChoice). */
-function BatchChoice({
+export function BatchChoice({
   scope,
   line,
   error,

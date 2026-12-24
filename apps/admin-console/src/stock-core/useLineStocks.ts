@@ -12,6 +12,10 @@ import { type InventoryScope, inventoryQueryKeys } from "./inventoryRead";
 export interface LineStock {
   state: "loading" | "ready" | "failed";
   onHand?: OnHand;
+  /** A read is in flight: `onHand` may be from before it. */
+  fetching: boolean;
+  /** The last read failed, even if an earlier answer is still held. */
+  failed: boolean;
   retry: () => void;
 }
 
@@ -42,7 +46,16 @@ export function useLineStocks(
         : result?.isError
           ? "failed"
           : "loading";
-      return [id, { state, onHand: result?.data, retry: () => void result?.refetch() }];
+      return [
+        id,
+        {
+          state,
+          onHand: result?.data,
+          fetching: Boolean(result?.isFetching),
+          failed: Boolean(result?.isError),
+          retry: () => void result?.refetch(),
+        },
+      ];
     }),
   );
 }

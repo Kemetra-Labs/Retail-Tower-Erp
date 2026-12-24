@@ -1,0 +1,54 @@
+/* RTV-30 Stock > Write-offs. Logical properties only, so RTL needs no second rule. */
+[data-ui="vnext"] .d-wo-counts,
+[data-ui="vnext"] .d-wo-filters,
+[data-ui="vnext"] .d-wo-actions,
+[data-ui="vnext"] .d-wo-linehead,
+[data-ui="vnext"] .d-wo-rowhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3) var(--d-5);
+  margin: 0;
+}
+[data-ui="vnext"] .d-wo-counts,
+[data-ui="vnext"] .d-wo-filters {
+  padding: var(--d-3) var(--d-5);
+}
+[data-ui="vnext"] .d-wo-linehead,
+[data-ui="vnext"] .d-wo-rowhead {
+  justify-content: space-between;
+}
+[data-ui="vnext"] .d-wo-list,
+[data-ui="vnext"] .d-wo-lines,
+[data-ui="vnext"] .d-wo-products,
+[data-ui="vnext"] .d-wo-overlaps {
+  display: grid;
+  gap: var(--d-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-wo-row,
+[data-ui="vnext"] .d-wo-line {
+  display: grid;
+  gap: var(--d-3);
+  padding: var(--d-4) var(--d-5);
+  border-block-start: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-wo-products li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-wo-body,
+[data-ui="vnext"] .d-wo-confirm {
+  display: grid;
+  gap: var(--d-4);
+}
+[data-ui="vnext"] .d-wo-body {
+  padding: var(--d-4) var(--d-5);
+}
+[data-ui="vnext"] .d-wo-flag {
+  margin: 0;
+  color: var(--d-warn);
+}

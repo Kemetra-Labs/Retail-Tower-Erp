@@ -18,7 +18,6 @@ export interface WriteOffLimitCopy extends PanelCopy {
   changedBy: string;
   nameUnknown: string;
   neverChanged: string;
-  notInConsole: string;
   ownerOnly: string;
   change: string;
   review: string;
@@ -67,7 +66,6 @@ const en: Own = {
   changedBy: "By",
   nameUnknown: "Name not available",
   neverChanged: "Not changed yet. This is the starting rule.",
-  notInConsole: "Screens to record and approve write-offs are not in this console yet.",
   ownerOnly: "Only the business owner can change this.",
   change: "Change the rule",
   review: "Review the change",
@@ -115,7 +113,6 @@ const ar: Own = {
   changedBy: "بواسطة",
   nameUnknown: "الاسم غير متاح",
   neverChanged: "لم تتغيّر بعد. هذه هي القاعدة الافتراضية.",
-  notInConsole: "شاشات تسجيل الشطب والموافقة عليه ليست في هذه اللوحة بعد.",
   ownerOnly: "مالك النشاط وحده يستطيع تغيير هذا.",
   change: "تغيير القاعدة",
   review: "مراجعة التغيير",

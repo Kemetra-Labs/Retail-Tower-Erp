@@ -120,7 +120,6 @@ export function WriteOffLimit({
         <ReadLine s={s} section={c.title} issue={issue} onRetry={() => void read.refetch()} />
       ) : null}
       {setting ? <Current c={c} setting={setting} /> : null}
-      <p className="d-muted">{c.notInConsole}</p>
       {owner ? (
         <Change c={c} tenantId={tenantId} tenantName={tenantName} setting={setting} />
       ) : (

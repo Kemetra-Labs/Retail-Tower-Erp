@@ -155,7 +155,6 @@ describe("write-off limit view", () => {
     mount();
     expect(await screen.findByText(c.every)).toBeTruthy();
     expect(screen.getByText(c.neverChanged)).toBeTruthy();
-    expect(screen.getByText(c.notInConsole)).toBeTruthy();
   });
 
   test.each([
