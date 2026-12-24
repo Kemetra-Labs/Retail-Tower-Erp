@@ -4,11 +4,18 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Stores API
-  version: "1.8.0-draft"
+  version: "1.9.0-draft"
   description: >
     Store administration within the active tenant. Active tenant must be
     set on the session/token; otherwise endpoints return 401.
 
+
+    **1.9.0-draft (RTV-73; `[GATED: contract]`).** A fifth deletion guard,
+    `store_has_open_transfer`: a shipment Transfer from or to the store is
+    not finished (draft, approved, or with goods still on the way).
+    `StoreDeletionBlocker.code` gains the value, last in the order. Clearing
+    it: receive or close what was dispatched, cancel what was not. No other
+    wire change.
 
     **1.8.0-draft (RTV-70; `[GATED: contract]`).** For 26 hours after a stock
     count of the store was cut, `updateStore` refuses a time zone change with
@@ -111,6 +118,14 @@ info:
 
       4. `store_has_open_count_session`: a Count Session of the store is open
          (open, cut taken, submitted, approved, posting or needing attention).
+
+      5. `store_has_open_transfer`: a shipment Transfer with the store as its
+         source or destination is `draft`, `approved`, `in_transit` or
+         `partially_received`. Receive or close what was dispatched, cancel
+         what was not. While the delete runs, no such Transfer can be created,
+         approved or dispatched. Approve and dispatch of a Transfer whose
+         store is already deleted answer 409 `shipment_transfer_not_in_state`
+         (`inventory/inventory.yaml`): it can only be cancelled.
 
 
     When several hold, the 409 carries the first in this order as `error.code`
@@ -502,7 +517,7 @@ paths:
         RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same
         effect as `softDeleteStore`, with the guards, the typed reason, the
         preview fingerprint, the re-authentication grant and the audit row. The
-        evaluation order, the four guards and the audit metadata are in the
+        evaluation order, the guards and the audit metadata are in the
         contract description.
 
 
@@ -636,6 +651,7 @@ components:
             - store_has_unretired_device
             - store_device_queue_unsynced
             - store_has_open_count_session
+            - store_has_open_transfer
           description: In the order the 409 reports them.
         count: { type: integer, minimum: 1 }
     StoreDeletionQueue:
@@ -845,13 +861,13 @@ components:
                 Stable machine-readable error code. This contract adds
                 `store_has_open_shift`, `store_has_unretired_device`,
                 `store_device_queue_unsynced`, `store_has_open_count_session`,
-                `preview_stale`, `reauth_required`, `store_deletion_owner_only`
-                and `force_action_rate_limited`.
+                `store_has_open_transfer`, `preview_stale`, `reauth_required`,
+                `store_deletion_owner_only` and `force_action_rate_limited`.
             message: { type: string }
             request_id: { type: string, format: uuid }
             details:
               type: object
-              description: Present on the four guard codes (`blockers`); absent otherwise.
+              description: Present on the guard codes (`blockers`); absent otherwise.
               properties:
                 blockers:
                   type: array
@@ -1062,9 +1078,9 @@ components:
         `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused
         with a different body, answered at the idempotency step, before every
         guard, so it wins on a blocked store too), then `store_has_open_shift`,
-        `store_has_unretired_device`, `store_device_queue_unsynced` and
-        `store_has_open_count_session` (each with `error.details.blockers`
-        listing every guard that holds; `softDeleteStore` answers these only),
+        `store_has_unretired_device`, `store_device_queue_unsynced`,
+        `store_has_open_count_session` and `store_has_open_transfer` (each with
+        `error.details.blockers` listing every guard that holds),
         then, on `consoleDeleteStore` only, `preview_stale` (the previewed state
         changed: read the preview again).
         Deterministic; nothing is deleted and no grant is consumed.

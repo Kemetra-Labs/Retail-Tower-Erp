@@ -9,6 +9,7 @@ import type { PoolClient } from 'pg';
 
 import { InvalidCursorError } from '../../common/cursor/opaque-cursor';
 import { MembershipRepository, callerStoreScope, findCallerRoleCode, type StoreScope, type TenantContextRequest } from '../../context';
+import { assertReferencesInTenant } from '../inventory-write.helpers';
 import { writeAudit } from '../position-events/position-event.writer';
 import { TransferRuleError, type LegalEntityOf } from './shipment-transfer.rules';
 import { loadTransferRow, transferBodyOf, type TransferBody, type TransferRow } from './shipment-transfer.store';
@@ -92,6 +93,23 @@ export function requireStoreAuthority(a: Access, storeId: string, other?: string
     throw new TransferRuleError('forbidden', 'The caller has no authority over this store of the Transfer.');
   }
   throw new NotFoundException('Not Found');
+}
+
+/**
+ * Before goods are reserved or leave (approve, dispatch): both stores are still there and stay until this commits, so a
+ * store deletion waits and then counts the Transfer (RTV-73). Receipt, close and cancel do NOT ask: they are how a
+ * Transfer of an already deleted store is finished.
+ */
+export async function lockLiveTransferStores(client: PoolClient, transfer: TransferRow): Promise<void> {
+  try {
+    await assertReferencesInTenant(client, {
+      storeIds: [transfer.source_store_id, transfer.destination_store_id],
+      keepLive: true,
+    });
+  } catch (err) {
+    if (!(err instanceof NotFoundException)) throw err;
+    throw new TransferRuleError('shipment_transfer_not_in_state', 'A store of this Transfer was deleted: it can only be cancelled.');
+  }
 }
 
 /** The audit row of one Transfer command, written in the command's own transaction. */

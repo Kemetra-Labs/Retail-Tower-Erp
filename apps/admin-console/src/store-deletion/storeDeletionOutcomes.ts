@@ -12,7 +12,7 @@
  *   409 store_has_open_shift,
  *       store_has_unretired_device,
  *       store_device_queue_unsynced,
- *       store_has_open_count_session → blocked, with the server's `details.blockers`
+ *       store_has_open_count_session, store_has_open_transfer → blocked, with the server's `details.blockers`
  *   409 other                        → rejected (nothing deleted by this request)
  *   403 reauth_required              → reauthRequired: the grant is gone (one answer for every cause)
  *   403 store_deletion_owner_only    → rejected: the owner only
@@ -64,6 +64,7 @@ const GUARD_CODES: ReadonlySet<string> = new Set([
   "store_has_unretired_device",
   "store_device_queue_unsynced",
   "store_has_open_count_session",
+  "store_has_open_transfer",
 ]);
 
 function isBlocker(b: unknown): b is BlockerEntry {
