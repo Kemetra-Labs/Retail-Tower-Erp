@@ -8,7 +8,8 @@
  * refusal, the settings lock and the audit row. Shaped like the Count Sessions switch (owner decision, RT-1517).
  *
  * Auth: the cookieAuth operator surface. `RolesGuard` admits owner and tenant_admin to both the read and the write (the
- * service checks the same roles again inside the tenant transaction); any other role is a 403. The body is a strict Zod
+ * service checks the same roles again inside the tenant transaction); any other role is a 403. The
+ * switch is tenant-wide, so the write also needs all-store access (RTV-99, `CountActivationAccessGuard`). The body is a strict Zod
  * DTO of `SetShipmentTransfersSettingCommand`: tenant and actor are never accepted from it. A PUT of the whole value is
  * naturally idempotent, so it takes no Idempotency-Key.
  */
@@ -18,6 +19,7 @@ import { z } from 'zod';
 import { DashboardAuthGuard, Roles, RolesGuard } from '../../auth';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { TenantContextGuard, type TenantContextRequest } from '../../context';
+import { CountActivationAccessGuard } from '../count-sessions/count-activation-access.guard';
 import {
   ShipmentTransferActivationService,
   type TransferActivationCaller,
@@ -54,6 +56,7 @@ export class ShipmentTransfersSettingController {
   /** Switch shipment Transfers on (readiness must hold) or off (refused while a Transfer is in flight). */
   @Put('api/inventory/v1/settings/shipment-transfers')
   @Roles('owner', 'tenant_admin', { denyAs: 403 })
+  @UseGuards(CountActivationAccessGuard)
   async setShipmentTransfersSetting(
     @Req() request: TenantContextRequest,
     @Body(new ZodValidationPipe(SetShipmentTransfersSettingSchema)) body: SetShipmentTransfersSettingDto,
