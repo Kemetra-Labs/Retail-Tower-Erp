@@ -35,13 +35,14 @@
  *      (idempotent per externalId), as the per-sale backoff already allows.
  *      Then build the payload (tenders only past the RT-79 cutoff; integer minor
  *      units), POST, and record the outcome:
- *        ok(200/201) → markSynced  (incl. idempotent replays, P5); also stores
- *          the Backend-Core `saleRef` when the answer carried one (RT-15 S1)
+ *        ok(200/201 with a valid `saleRef`, RTV-103) → markSynced  (incl.
+ *          idempotent replays, P5); also stores that `saleRef` (RT-15 S1)
  *        divergent(409) → markDeadLetter(reason `payload_divergence`) +
  *          onPayloadDivergence (RT-190): the server holds a DIFFERENT sale for
  *          this provenance. Terminal — never synced, never retried, never
  *          re-sent under a new key; an operator investigates.
- *        transient(5xx/timeout) / no_connection → recordTransient (stay pending,
+ *        transient(5xx/408/timeout, a 200/201 with no valid `saleRef`) /
+ *          no_connection → recordTransient (stay pending,
  *          attempt++, exponential backoff next_retry_at)  (P3 no silent loss)
  *        transient(425/429, RT-194) → the same, but next_retry_at is at least the
  *          server's `Retry-After` (`retryAfterMs`). There is no max-attempts cap:
