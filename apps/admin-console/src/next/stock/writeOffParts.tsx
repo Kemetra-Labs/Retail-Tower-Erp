@@ -172,6 +172,7 @@ export function AnswerLine({
     const id = answer.requestId ? ` ${answer.requestId}` : "";
     return <ErrorLine text={`${refusalText(c, answer.code)}${id}`} />;
   }
+  if (answer?.kind === "notKnown" && answer.tooOld) return <ErrorLine text={c.tooOld} />;
   return answer?.kind === "notKnown" || unknown ? <ErrorLine text={c.notKnown} /> : null;
 }
 

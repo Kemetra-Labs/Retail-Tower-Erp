@@ -355,6 +355,19 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
   );
   await page.route("**/api/v1/system-status", (r) => r.fulfill(json(systemStatus())));
   // Count sessions already on: the "counts" source (RT-1733) leaves its row out, as for a live tenant.
+  // RTV-30: no write-off waits, and none of the caller's expired.
+  await page.route("**/api/inventory/v1/write-off-requests**", (r) =>
+    r.fulfill(
+      json({
+        items: [],
+        nextCursor: null,
+        waitingCount: 0,
+        blockedCount: 0,
+        oldestWaitingAt: null,
+        ownExpiredCount: 0,
+      }),
+    ),
+  );
   await page.route("**/api/inventory/v1/settings/count-sessions", (r) =>
     r.fulfill(json({ enabled: true, changedAt: null, changedBy: null })),
   );

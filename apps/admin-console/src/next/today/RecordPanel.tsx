@@ -98,6 +98,10 @@ export function targetHref(
       return "/next/stock/low";
     case "counts":
       return "/next/stock/counts";
+    case "writeoffs":
+      return "/next/stock/writeoffs";
+    case "writeoffsExpired":
+      return "/next/stock/writeoffs?state=expired";
   }
 }
 
@@ -148,6 +152,12 @@ function recordLines(
               b: c.open(s.open),
               c: <span className="d-crit d-num">{s.stuck}</span>,
             }));
+    case "writeoffs":
+      return sample.map((r, i) => ({
+        key: str(r.id) || String(i),
+        a: name(str(r.storeId)),
+        b: dateTimeLabel(str(r.createdAt), locale),
+      }));
     case "tills":
       return sample.map((r, i) => ({
         key: str(r.deviceId) || String(i),

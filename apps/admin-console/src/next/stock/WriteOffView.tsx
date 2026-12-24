@@ -4,6 +4,7 @@ import { DateTime } from "@/i18n";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import type { WriteOffRequest } from "@/lib/write-off-queries";
 import { useStockLocations } from "@/stock-core/inventoryRead";
+import { isHiddenSection } from "@/stock-core/inventoryReadLogic";
 import { useLineStocks } from "@/stock-core/useLineStocks";
 import { useWriteOff, useWriteOffDecisions } from "@/stock-core/useWriteOffs";
 import {
@@ -216,12 +217,18 @@ function Lines({ c, request }: Readonly<{ c: WriteOffsCopy; request: WriteOffReq
     if (!found) return locations.data ? c.nameUnknown : undefined;
     return found.kind === "primary" ? c.primaryLocation : found.name;
   };
+  // A deleted store, or another one than the active store, answers "not found": nothing to retry.
+  const failure = locations.error ?? locations.inlineError;
+  const failed = failure && !isHiddenSection(failure.kind) ? failure : undefined;
   return (
-    <ul className="d-wo-lines">
-      {request.lines.map((line) => (
-        <LineFacts key={line.lineNo} c={c} line={line} location={nameOf(line.stockLocationId)} />
-      ))}
-    </ul>
+    <>
+      {failed ? <ReadFailed c={c} error={failed} retry={locations.retry} /> : null}
+      <ul className="d-wo-lines">
+        {request.lines.map((line) => (
+          <LineFacts key={line.lineNo} c={c} line={line} location={nameOf(line.stockLocationId)} />
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -391,7 +398,9 @@ export function WriteOffView({
       {c.back}
     </Link>
   );
-  if (read.error?.kind === "not-found") {
+  // A re-read the server answers with "not yours to see" takes the cached request off the screen.
+  const hidden = read.inlineError && isHiddenSection(read.inlineError.kind);
+  if (read.error?.kind === "not-found" || hidden) {
     return (
       <>
         <Unavailable title={c.notAvailableTitle} body={c.notAvailable} />
