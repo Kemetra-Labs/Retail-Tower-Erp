@@ -64,6 +64,11 @@ export function isErpState(state: string): boolean {
   return (ERP_STATES as readonly string[]).includes(state);
 }
 
+/** RTV-70: ERPNext's time zone changed after the approval, so the shop has to count again. */
+export function isRefusedForZone(session: Pick<CountSession, "postingRefusal">): boolean {
+  return session.postingRefusal?.code === "site_timezone_changed";
+}
+
 /** A session list's status filter, in the order a session moves through them. */
 export const FILTER_STATES: readonly CountSessionState[] = [
   "open",

@@ -6,8 +6,9 @@
 import { BusyButton } from "@/components/BusyButton";
 import { FilterField as Field } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { plainName } from "./answerRefs";
+import { useAskLink, useAskNow } from "./askLink";
 import { QUESTION_MAX } from "./outcome";
 
 /** Opening a citation number opens the source list and focuses that entry. */
@@ -19,6 +20,22 @@ export function useCitationFocus() {
     entries.current.get(n)?.focus();
   };
   return { detailsRef, entries, open };
+}
+
+/** A panel behind a closed line naming it, for a page led by a list; open everywhere else. */
+export function AskDisclosure({
+  collapsed,
+  titleKey,
+  children,
+}: Readonly<{ collapsed: boolean; titleKey: MessageKey; children: ReactNode }>): React.JSX.Element {
+  const t = useT();
+  if (!collapsed) return <>{children}</>;
+  return (
+    <details className="ams-disclosure">
+      <summary>{t(titleKey)}</summary>
+      {children}
+    </details>
+  );
 }
 
 interface PickStore {
@@ -59,7 +76,7 @@ export interface Chip<Id extends string> {
 }
 
 /** A pressed chip is the chosen template; pressing it again clears the choice. */
-export function TemplateChips<Id extends string>({
+function TemplateChips<Id extends string>({
   chips,
   chosen,
   onChoose,
@@ -90,12 +107,14 @@ export function TemplateChips<Id extends string>({
 }
 
 /** The polite live region (a short fact, never the figures) and the result area. */
-export function AskResult({
+function AskResult({
+  resultRef,
   busy,
   announceKey,
   loadingKey,
   children,
 }: Readonly<{
+  resultRef: React.RefObject<HTMLDivElement | null>;
   busy: boolean;
   announceKey: MessageKey | null;
   loadingKey: MessageKey;
@@ -107,7 +126,7 @@ export function AskResult({
       <output className="sr-only" aria-live="polite" aria-atomic="true">
         {announceKey ? t(announceKey) : ""}
       </output>
-      <div className="ams-result">
+      <div ref={resultRef} className="ams-result">
         {busy ? (
           <div className="list-state list-state--loading" aria-busy="true">
             <span className="spinner" aria-hidden="true" />
@@ -193,12 +212,65 @@ export interface FrameCopy {
   announceNoAnswer: MessageKey;
 }
 
+/** What the frame reads of an outcome: which question was answered, or why it was refused. */
+interface FrameOutcome<Id extends string> {
+  kind: string;
+  answer?: { templateId: Id };
+  code?: string;
+}
+
+/** RTV-78: the questions worth asking after an answer, asked at once with the same scope. */
+function NextQuestions<Id extends string>({
+  chips,
+  onAsk,
+}: Readonly<{ chips: readonly Chip<Id>[]; onAsk: (id: Id) => void }>): React.JSX.Element | null {
+  const t = useT();
+  const titleId = useId();
+  if (chips.length === 0) return null;
+  return (
+    <section className="ams-next" aria-labelledby={titleId}>
+      <h3 id={titleId} className="ams-legend">
+        {t("askAnywhere.next")}
+      </h3>
+      <div className="ams-chips">
+        {chips.map((chip) => (
+          <button
+            key={chip.id}
+            type="button"
+            className="ams-chip"
+            // Not the chip of the same words above, which only chooses the question.
+            aria-label={t("askAnywhere.nextAsk", { question: t(chip.labelKey) })}
+            onClick={() => onAsk(chip.id)}
+          >
+            {t(chip.labelKey)}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** At most this many next questions: more would be the list of suggestions again. */
+const NEXT_MAX = 3;
+
+/** The chips of the next questions this page and role offer, in the catalogue's order. */
+function nextChips<Id extends string>(
+  outcome: FrameOutcome<Id>,
+  next: Readonly<Partial<Record<Id, readonly Id[]>>>,
+  chips: readonly Chip<Id>[],
+): readonly Chip<Id>[] {
+  if (outcome.kind !== "answer" || outcome.answer === undefined) return [];
+  return (next[outcome.answer.templateId] ?? [])
+    .flatMap((id) => chips.find((chip) => chip.id === id) ?? [])
+    .slice(0, NEXT_MAX);
+}
+
 /**
  * RT-1850: the frame of a Tier-0 Ask panel (extracted from the Shift & Cash panel, RT-1849, with no
  * change to what it renders): the titled section, the form with the panel's own scope part, the
  * chips and the question box, and the live result area holding the panel's outcome.
  */
-export function AskFrame<Id extends string, O extends { kind: string }>({
+export function AskFrame<Id extends string, O extends FrameOutcome<Id>>({
   uid,
   copy,
   scope,
@@ -206,7 +278,9 @@ export function AskFrame<Id extends string, O extends { kind: string }>({
   choice,
   onChoice,
   choiceError,
+  next,
   state,
+  sentQuestion,
   onSubmit,
   outcome,
 }: Readonly<{
@@ -217,6 +291,10 @@ export function AskFrame<Id extends string, O extends { kind: string }>({
   choice: AskChoice<Id> | null;
   onChoice: (choice: AskChoice<Id> | null) => void;
   choiceError: MessageKey | undefined;
+  /** What to offer after an answer, by the question answered. Only the page's own chips are shown. */
+  next: Readonly<Partial<Record<Id, readonly Id[]>>>;
+  /** The typed question of the last request; undefined when it was a chip. */
+  sentQuestion: string | undefined;
   /** The panel's request state; `outcome` renders a finished one. */
   state: { status: "idle" | "loading" } | { status: "done"; outcome: O };
   onSubmit: (event: React.FormEvent) => void;
@@ -225,6 +303,12 @@ export function AskFrame<Id extends string, O extends { kind: string }>({
   const t = useT();
   const titleId = `${uid}-title`;
   const phase = phaseOf(state);
+  const link = useAskLink();
+  const { formRef, resultRef, askNow } = useAskNow<AskChoice<Id>>(
+    choice,
+    onChoice,
+    state.status === "done",
+  );
   const announce = {
     idle: null,
     loading: copy.loading,
@@ -241,7 +325,13 @@ export function AskFrame<Id extends string, O extends { kind: string }>({
       </header>
 
       {/* A question is never unsaved work: leaving the page asks nothing. */}
-      <form className="ams-form" onSubmit={onSubmit} noValidate data-dirty-guard="off">
+      <form
+        ref={formRef}
+        className="ams-form"
+        onSubmit={onSubmit}
+        noValidate
+        data-dirty-guard="off"
+      >
         {scope}
         <fieldset className="ams-fieldset">
           <legend className="ams-legend">{t(copy.chipsLegend)}</legend>
@@ -264,8 +354,24 @@ export function AskFrame<Id extends string, O extends { kind: string }>({
         </fieldset>
       </form>
 
-      <AskResult busy={phase === "loading"} announceKey={announce} loadingKey={copy.loading}>
-        {state.status === "done" ? outcome(state.outcome) : null}
+      <AskResult
+        resultRef={resultRef}
+        busy={phase === "loading"}
+        announceKey={announce}
+        loadingKey={copy.loading}
+      >
+        {state.status === "done" ? (
+          <>
+            {outcome(state.outcome)}
+            <NextQuestions
+              chips={nextChips(state.outcome, next, chips)}
+              onAsk={(templateId) => askNow({ kind: "template", templateId })}
+            />
+            {state.outcome.code === "unsupported_question" && sentQuestion !== undefined
+              ? link?.elsewhere(sentQuestion)
+              : null}
+          </>
+        ) : null}
       </AskResult>
     </section>
   );

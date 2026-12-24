@@ -20,6 +20,16 @@ export {
 } from "./helpers/erp-provisioning-sweep";
 export * from "./middleware/tenant-context";
 export { listAllTenantIds } from "./helpers/all-tenant-ids";
+export {
+  isTenantStore,
+  readStoreDays,
+  UNUSUAL_MIN_WEEKS,
+  UNUSUAL_WEEKS,
+  type CurrencyDay,
+  type StoreDay,
+  type UnusualFinding,
+  type UnusualKind,
+} from "./helpers/unusual-sales";
 export { assertPricingAuthoritySupported, BUILD_SUPPORTS_PRICING_AUTHORITY } from "./helpers/pricing-startup-guard";
 export { runWithSystemPrivilege, type SystemContext, type SystemPrivilege } from "./middleware/system-privilege";
 export { ERP_PROVISIONING_ALLOWED_TRANSITIONS, erpProvisioningTransitionAllowed } from "./helpers/erp-provisioning-transitions";
@@ -117,8 +127,10 @@ export {
   type PendingAwarePosition,
   type SwitchDifference,
 } from "./helpers/inventory-effects/pending-aware";
+export { hasUnsettledLateEvent, lateEventsSettledBy } from "./helpers/inventory-effects/late-events-settled";
 export { IS_SHIPMENT_LEG, notInAnchor, SINCE_ANCHOR, visibleIn } from "./helpers/inventory-effects/settled-by-count";
 export {
+  countLineRefusals,
   hasEarlierMovementOpen,
   hasHeldErpStock,
   latestAnchorActivatedAt,
@@ -126,8 +138,10 @@ export {
   doubtfulBookReadAt,
   openDivergenceReadAt,
   settledByCountSince,
+  SITE_TIMEZONE_CHANGED,
   unansweredCountWorkItems,
   wasCutBeforeAnchor,
+  wasRefusedForSiteZone,
   type UnansweredCountWorkItem,
 } from "./helpers/inventory-effects/count-evidence";
 export {

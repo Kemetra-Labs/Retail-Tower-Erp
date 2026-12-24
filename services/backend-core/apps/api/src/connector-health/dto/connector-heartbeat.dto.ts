@@ -73,4 +73,6 @@ export type HeartbeatReportDto = z.infer<typeof HeartbeatReportSchema>;
 /** The minimal heartbeat acknowledgement — server clock, no secret/identity echo. */
 export interface HeartbeatAckBody {
   acknowledgedAt: string;
+  /** RTV-119: present and true when this Connector should renew its credential now. */
+  credentialRenewalDue?: true;
 }

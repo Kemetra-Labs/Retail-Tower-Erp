@@ -52,7 +52,6 @@ export const aiManagerCatalog: MessagesOf<typeof ar> = {
   "aiManagerCatalog.unavailable.generic": "This feature isn't available right now.",
   "aiManagerCatalog.unavailable.genericOwner":
     "This feature isn't available to your organization right now.",
-  "aiManagerCatalog.table.region": "Answer table",
   "aiManagerCatalog.table.caption": "The values of the answer, each with a source",
   "aiManagerCatalog.cite.open": "Open source {n}",
   "aiManagerCatalog.figure.seeSource": "See the source",

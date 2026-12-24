@@ -17,6 +17,7 @@ import { type MessageKey, useT } from "@/i18n";
 import { useId, useState } from "react";
 import { OpsAnswerView } from "./OpsAnswerView";
 import {
+  OPS_NEXT,
   OPS_REFUSAL_COPY,
   type OpsChoice,
   type OpsErrors,
@@ -102,7 +103,7 @@ export function OpsAskPanel({
   const uid = useId();
   const [choice, setChoice] = useState<OpsChoice | null>(null);
   const [errors, setErrors] = useState<OpsErrors>({});
-  const { state, ask, retry } = useOpsAsk();
+  const { state, ask, retry, sentQuestion } = useOpsAsk();
   const busy = state.status === "loading";
   // What the answer on screen is about, for OPS-06; an OPS-06 answer keeps the intent it explained.
   const [explained, setExplained] = useState<OpsPreviousIntent | null>(null);
@@ -146,7 +147,9 @@ export function OpsAskPanel({
       choice={choice}
       onChoice={setChoice}
       choiceError={errors.choice}
+      next={OPS_NEXT}
       state={state}
+      sentQuestion={sentQuestion}
       onSubmit={submit}
       outcome={(outcome) => (
         <OpsOutcomeView outcome={outcome} pageKind={page.kind} role={role} onRetry={retry} />

@@ -51,7 +51,7 @@ export function opsAnswerBody(over: Partial<ManagerOpsAnswer> = {}): ManagerOpsA
           [
             { ref: ref("syncStatus"), value: "synced", label: "sync_status.synced" },
             { ref: ref("erpSale"), value: "unknown", label: "erp_posting.unknown" },
-            { ref: ref("erpRef"), value: "SINV-‮0042", untrusted: true },
+            { ref: ref("erpRef"), value: "SINV-\u202e0042", untrusted: true },
             { ref: ref("total"), value: "-150.2500", currency: "EGP" },
             { ref: ref("retries"), value: null },
           ],

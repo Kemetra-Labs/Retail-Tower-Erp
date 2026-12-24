@@ -49,7 +49,6 @@ export const aiManagerSales: MessagesOf<typeof ar> = {
     "Store: {scope} · Period: {period} · As of {asOf} · Received by the server only",
   "aiManagerSales.ctx.line.stores":
     "Stores: {scope} · Period: {period} · As of {asOf} · Received by the server only",
-  "aiManagerSales.table.region": "Answer table",
   "aiManagerSales.table.caption": "The figures of the answer, each with a source",
   "aiManagerSales.cite.open": "Open source {n}",
   "aiManagerSales.figure.seeSource": "See the source",

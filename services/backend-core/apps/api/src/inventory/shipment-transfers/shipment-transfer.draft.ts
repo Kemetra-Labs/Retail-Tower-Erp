@@ -78,8 +78,9 @@ export async function createDraftTransfer(
     assertDraftInputShape(input);
     await assertShipmentTransfersEnabled(client, caller.tenantId);
     const a = await readAccess(client, deps.memberships, caller);
-    // Both stores resolve inside the tenant (RLS): a store of another tenant is the non-disclosing 404.
-    await assertReferencesInTenant(client, { storeIds: [input.sourceStoreId, input.destinationStoreId] });
+    // Both stores resolve inside the tenant (RLS): a store of another tenant is the non-disclosing 404. They stay
+    // undeleted until this commits (RTV-73), so a store deletion counts the new Draft or this finds no store.
+    await assertReferencesInTenant(client, { storeIds: [input.sourceStoreId, input.destinationStoreId], keepLive: true });
     // Authority over BOTH stores (962): the source in the caller's scope, the destination within its membership.
     requireStoreAuthority(a, input.sourceStoreId);
     authorizeDestinationStoreAccess(caller.context, input.destinationStoreId);

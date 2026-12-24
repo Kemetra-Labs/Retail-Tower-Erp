@@ -1,7 +1,7 @@
 /**
  * apps/api/test/inventory/reorder-suggestions/reorder-suggestions.contract.spec.ts
  *
- * RT-1840, RTV-54 and RTV-61: `inventory/reorder-suggestions.yaml` (`[GATED]`, `1.2.0-draft`), served by the RT-1840 runtime
+ * RT-1840, RTV-54 and RTV-61: `inventory/reorder-suggestions.yaml` (`[GATED]`, `1.3.0-draft`), served by the RT-1840 runtime
  * (`reorder-suggestions.http.integration.spec.ts`) and the RTV-54 one (`reorder-explanation.http.integration.spec.ts`,
  * which also validates every explanation it gets). Structural / load-only, plus AJV fixtures and runtime agreement. No
  * app boot and no HTTP. Pins:
@@ -81,6 +81,8 @@ const ROW: ReorderRow = {
   on_hand_known: true,
   sellable: "10.0000",
   inbound: "4.0000",
+  on_order: "0.0000",
+  reorder_level: null,
   units_sold: "56.0000",
   mismatch_lines: 0,
   window_from: "2026-11-17",
@@ -117,8 +119,8 @@ describe("reorder-suggestions contract — the operations (RT-1840 and RTV-54 ru
     expect(op(path)["x-runtime-note"]).toBeUndefined();
   });
 
-  it("is 1.2.0-draft, [GATED], and states the RT-1840 posture", () => {
-    expect(doc.info?.version).toBe("1.2.0-draft");
+  it("is 1.3.0-draft, [GATED], and states the RT-1840 posture", () => {
+    expect(doc.info?.version).toBe("1.3.0-draft");
     expect(doc.info?.description).toMatch(/`\[GATED\]` contract/);
     expect(doc.info?.description).toMatch(/The runtime serves this path since RT-1840/);
   });
@@ -193,6 +195,8 @@ describe("reorder-suggestions contract — the runtime's rows validate", () => {
       nextCursor: null,
       asOf: "2026-12-15T10:00:00.000Z",
       targetCoverDays: 14,
+      leadTimeDays: 0,
+      demandChangePercent: 0,
       window: { from: "2026-11-17", to: "2026-12-14" },
       completeness: "received_only",
       gaps: ["terminals_may_hold_unsent_sales"],

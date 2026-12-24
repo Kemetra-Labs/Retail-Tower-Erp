@@ -1,4 +1,4 @@
-import { usePaymentStore } from '../../stores/payment-store.js';
+import { unrecordedCardCharge, usePaymentStore } from '../../stores/payment-store.js';
 import {
   CANCEL_FAILED_COPY,
   CANCEL_NOT_OPEN_COPY,
@@ -138,7 +138,8 @@ export async function handleCancel(ctx: SurfaceContext): Promise<void> {
 /**
  * M-P7 (RT-116 §3) — a cancel here does not void a charge on the standalone
  * terminal. When one may stand (a card line is recorded, or a card apply was
- * sent for this sale, even one whose answer was lost: the RT-256 facts), the
+ * sent for this sale, even one whose answer was lost: the RT-256 facts, and
+ * RTV-84's once the session that sent it ended), the
  * cashier confirms first, with «رجوع» focused. A retry of a cancel already
  * sent (a hold stands) replays the same key and is not asked again.
  */
@@ -152,7 +153,8 @@ export function requestCancel(ctx: SurfaceContext): void {
   const cardRecorded = (store.paymentSlice?.tender_lines ?? []).some(
     (l) => l.tender_type === 'external_card_terminal' && l.state === 'applied',
   );
-  if (ctx.cancelHold === 'none' && (cardForThisSale || cardRecorded)) {
+  const mayStand = cardForThisSale || cardRecorded || unrecordedCardCharge(store) !== null;
+  if (ctx.cancelHold === 'none' && mayStand) {
     ctx.setConfirmCardCancel(true);
     return;
   }

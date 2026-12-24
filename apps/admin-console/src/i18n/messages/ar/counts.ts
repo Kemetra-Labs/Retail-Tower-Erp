@@ -90,6 +90,9 @@ export const counts = {
   "counts.erp.confirmed": "اكتمل هذا الجرد: كل ما كان عليه ترحيله إلى ERPNext تم تأكيده.",
   "counts.erp.needs_attention":
     "الجرد المعتمد يحتاج إلى متابعة: رُفض الترحيل أو تعذّر تأكيده، أو ظهر حدث متأخر بعد الاعتماد. لا يُلغى أي مستند في ERPNext لإخفاء فرق.",
+  "counts.zoneRefused.title": "تغيّرت المنطقة الزمنية في ERPNext",
+  "counts.zoneRefused.message":
+    "لا يستطيع Retail Tower تأكيد أن هذا الجرد صحّح مخزون ERPNext، لأن المنطقة الزمنية في ERPNext تغيّرت بعد الاعتماد. إذا لم تُجرد هذه المنتجات من جديد بعد ذلك، فوحّد المنطقة الزمنية للمتجر ولـ ERPNext، ثم ابدأ جردًا جديدًا. يعرض Retail Tower متى يصبح الجرد ممكنًا.",
   "counts.selfApproved.title": "اعتماد ذاتي",
   "counts.selfApproved.message":
     "اعتُمدت هذه الجلسة ممن شارك في عدّها أو إرسالها، بموجب الاستثناء الموثّق لصاحب المؤسسة. يظهر هذا في المراجعة والتدقيق.",
@@ -256,7 +259,7 @@ export const counts = {
   "counts.cut.refusedSales.ask":
     "إذا كان الجهاز قد أتمّ المزامنة، فيجب أولًا تسجيل البيع الذي تعذّر إرساله أو إغلاقه. اطلب ذلك من المالك أو مدير المؤسسة.",
   "counts.cut.warehouse.import_not_past_cut": "لا يوجد بعد استيراد مخزون مكتمل يغطي آخر عدّ",
-  "counts.error.ownerOnly": "صاحب المؤسسة وحده يقرأ هذا الإعداد أو يغيّره.",
+  "counts.error.ownerOnly": "صاحب المؤسسة وحده يغيّر هذا الإعداد.",
 
   "counts.selfSetting.title": "الاعتماد الذاتي للمتجر الصغير",
   "counts.selfSetting.sub":

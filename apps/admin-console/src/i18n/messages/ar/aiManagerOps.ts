@@ -8,9 +8,9 @@ export const aiManagerOps = {
   "aiManagerOps.title": "اسأل عن المزامنة والترحيل",
   "aiManagerOps.sub":
     "للقراءة فقط. الإجابات من حالة المزامنة الحالية كما يقرؤها الخادم، بلا تخمين.",
-  "aiManagerOps.sync.note": "السؤال يغطي المتجر المختار في عامل التصفية أعلى الصفحة.",
+  "aiManagerOps.sync.note": "السؤال يغطي المتجر المحدد أعلى الصفحة.",
   "aiManagerOps.sync.noteAll":
-    "السؤال يغطي كل المتاجر المتاحة لك، كما في عامل التصفية أعلى الصفحة.",
+    "السؤال يغطي كل المتاجر المتاحة لك، لأنه لا يوجد متجر محدد أعلى الصفحة.",
   "aiManagerOps.sale.note": "السؤال يغطي هذه الفاتورة ومتجرها فقط.",
   "aiManagerOps.chips.legend": "أسئلة مقترحة",
   "aiManagerOps.question.label": "أو اكتب سؤالك",
@@ -32,7 +32,6 @@ export const aiManagerOps = {
   "aiManagerOps.chip.OPS06": "لماذا قد تكون الحالة غير معروفة؟",
 
   // --- Answer -------------------------------------------------------------------------
-  "aiManagerOps.table.region": "جدول الإجابة",
   "aiManagerOps.table.caption": "قيم الإجابة، ولكل قيمة مصدر",
   "aiManagerOps.cite.open": "افتح المصدر {n}",
   "aiManagerOps.figure.seeSource": "انظر المصدر",

@@ -27,6 +27,7 @@ describe("classifyDeletionOutcome", () => {
     "store_has_unretired_device",
     "store_device_queue_unsynced",
     "store_has_open_count_session",
+    "store_has_open_transfer",
   ])("409 %s is blocked, with the server's blockers {code, count}", (code) => {
     const blockers = [
       { code: "store_has_open_shift", count: 2 },

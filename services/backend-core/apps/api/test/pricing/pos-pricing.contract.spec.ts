@@ -399,8 +399,8 @@ describe("the additions to the existing contracts (RTV-20 B1)", () => {
     }
   });
 
-  it("stores 1.7.0-draft (D2): the new 409 code and an optional preview field, with the blocker enum unchanged", () => {
-    expect(infoOf("stores.openapi").version).toBe("1.7.0-draft");
+  it("stores 1.7.0-draft (D2; now 1.9.0-draft, RTV-70 and RTV-73): the new 409 code and an optional preview field, with the blocker enum unchanged", () => {
+    expect(infoOf("stores.openapi").version).toBe("1.9.0-draft");
     const conflict = operation("stores.openapi", "/api/v1/stores/{store_id}", "patch").responses?.["409"];
     expect(flat(conflict?.description)).toContain("`pricing_authority_blocks_timezone_change`");
     const preview = schema("stores.openapi", "StoreTimezoneChangePreview");

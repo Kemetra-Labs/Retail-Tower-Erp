@@ -85,11 +85,40 @@ export interface TenantContextHooks {
   oneSnapshot?: boolean;
 }
 
+const unknownCommits = new WeakSet<object>();
+
+/**
+ * RTV-76: true when `err` is the failure of a COMMIT whose answer never came, so nobody knows whether the transaction was
+ * applied: the connection broke, or the server was shutting down. False for a COMMIT the server refused (a deferred
+ * constraint, a serialization failure), because that transaction was rolled back.
+ */
+export function isCommitOutcomeUnknown(err: unknown): boolean {
+  return typeof err === "object" && err !== null && unknownCommits.has(err);
+}
+
+/** SQLSTATE classes that end the connection: connection exceptions (08) and operator intervention (57P). */
+const CONNECTION_ENDED = /^(08|57P)/;
+
+/** How `pg` refuses a query on a client whose connection has ended (`lib/client.js`). */
+const NOT_SENT = /is not queryable$/;
+
+function rememberUnknownCommit(err: unknown): void {
+  if (typeof err !== "object" || err === null) return;
+  const { severity, code, message } = err as { severity?: unknown; code?: unknown; message?: unknown };
+  // `pg` already knew that the connection was gone, so it never sent the COMMIT.
+  if (NOT_SENT.test(String(message))) return;
+  // Only an error that the server sent has a severity; every other one means that no answer arrived. A PANIC can come
+  // after the commit was written.
+  const refused = typeof severity === "string" && severity !== "PANIC" && !CONNECTION_ENDED.test(String(code));
+  if (!refused) unknownCommits.add(err);
+}
+
 /**
  * Runs `work(client)` inside a transaction with the tenant-context GUCs set.
  *
  * On success: COMMIT. On error: ROLLBACK and re-throw. Either way: release
- * the client back to the pool.
+ * the client back to the pool. When the answer to COMMIT is lost, the error
+ * that is thrown answers true to `isCommitOutcomeUnknown`.
  *
  * The caller must NOT issue `BEGIN`/`COMMIT`/`ROLLBACK` from inside `work`.
  * Use `SAVEPOINT` if nested rollback is needed.
@@ -119,7 +148,10 @@ export async function runWithTenantContext<T>(
       );
       const result = await work(client);
       hooks?.beforeCommit?.(client);
-      await client.query("COMMIT");
+      await client.query("COMMIT").catch((err: unknown) => {
+        rememberUnknownCommit(err);
+        throw err;
+      });
       return result;
     } catch (err) {
       try {

@@ -47,6 +47,7 @@ listTrackingHolds: cheapRead
 listTrackingIdentities: cheapRead
 listTrackingIdentityExpiryCorrections: cheapRead
 listTrackingResolutionQueue: expensiveRead
+listWriteOffBatches: expensiveRead
 listWriteOffRequests: expensiveRead
 placeQualityHold: write
 recordCountObservations: write

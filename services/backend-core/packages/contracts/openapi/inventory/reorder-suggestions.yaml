@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Console Reorder Suggestions Read API
-  version: "1.2.0-draft"
+  version: "1.3.0-draft"
   description: >
     Jira RT-1840 (decisions owner-delegated 2026-12-15, recorded on RT-1824
     c20477 and RT-1840 c20480; the explanation is Jira RTV-54, the list's
@@ -40,6 +40,12 @@ info:
     stock. A row whose figure is not trusted now reads `coverState`
     `unknown`, with a null `daysOfCover` and a null `suggestedQuantity`; its
     place in the order is unchanged. No migration.
+
+
+    `1.3.0-draft` (RTV-86, additive): two optional query keys on the list,
+    `lead_time_days` and `demand_change_percent`; every row carries
+    `onOrder` and `reorderLevel`, and the suggested quantity counts them.
+    No migration.
 
 
     **Window.** Per store, the 28 complete store-local calendar days ending
@@ -113,14 +119,38 @@ info:
     of cover are built on it.
 
 
-    **Suggested quantity.** `suggestedQuantity` = max(0, ceil(velocity ×
-    `targetCoverDays`) − `sellableOnHand` − `inboundInTransit`), computed
-    with exact decimals (the ceiling of the exact quotient `unitsSold ×
-    targetCoverDays / coveredDays`); null when `coverState` is `unknown`,
-    and 0 when it is `no_recent_sales`. Example: 56 units sold in 28 covered
+    **Suggested quantity.** `suggestedQuantity` = max(0, need −
+    `sellableOnHand` − `inboundInTransit` − `onOrder`), where need is the
+    larger of ceil(velocity × (`targetCoverDays` + `leadTimeDays`) ×
+    (100 + `demandChangePercent`) / 100) and `reorderLevel` (when the
+    product has one), computed with exact decimals (the ceiling of the exact
+    quotient over `unitsSold` and `coveredDays`); null when `coverState` is
+    `unknown`. When it is `no_recent_sales` the pace needs nothing, so only
+    the reorder level can ask for stock. The idea is ERPNext's reorder level
+    (daily use × lead time + safety stock): the days of cover and the
+    reorder level are the safety part. Example: 56 units sold in 28 covered
     days (velocity 2.0), 10 on hand and 4 in transit, target 14 → cover 5.0
-    days and a suggestion of 28 − 10 − 4 = 14. Minimum order quantities,
-    pack sizes, supplier lead times and budgets are not applied.
+    days and a suggestion of 28 − 10 − 4 = 14; with 3 days of lead time,
+    34 − 10 − 4 = 20. Minimum order quantities, pack sizes and budgets are
+    not applied.
+
+
+    **Lead time and demand change.** Both are the caller's assumptions for
+    this read, stored nowhere. `lead_time_days` is how long a delivery takes
+    (0 to 60, default 0). `demand_change_percent` is how much more or less
+    the caller expects to sell than in the window, for example before
+    Ramadan or a holiday (-50 to 200, default 0). The server derives neither:
+    weekday or season patterns are not applied, because nothing yet shows
+    from past sales that they order better. Both change only
+    `suggestedQuantity`: `velocityPerDay`, `daysOfCover` and the order of the
+    rows stay the recorded pace.
+
+
+    **On order and reorder level.** `onOrder` is what open and partly
+    received purchase orders of the store still expect (ordered − received)
+    in the pair's stocking unit; "0.0000" while the tenant's purchase orders
+    are switched off. `reorderLevel` is the product's low-stock level, the
+    store's own else the tenant's (`catalog/stock-levels.yaml`), or null.
 
 
     **Order and paging.** The order is that of the RECORDED figures, trusted
@@ -272,6 +302,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/StoreIdQuery"
         - $ref: "#/components/parameters/TargetCoverDays"
+        - $ref: "#/components/parameters/LeadTimeDays"
+        - $ref: "#/components/parameters/DemandChangePercent"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -411,6 +443,30 @@ components:
       description: >
         The days of cover the suggestion aims for. Outside 1..90 is 400
         `validation_error`.
+    LeadTimeDays:
+      name: lead_time_days
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 60
+        default: 0
+      description: >
+        How long a delivery takes; added to the days the suggestion covers
+        (RTV-86). Outside 0..60 is 400 `validation_error`.
+    DemandChangePercent:
+      name: demand_change_percent
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: -50
+        maximum: 200
+        default: 0
+      description: >
+        How much more or less the caller expects to sell than in the window
+        (RTV-86). Outside -50..200 is 400 `validation_error`.
     Limit:
       name: limit
       in: query
@@ -474,6 +530,8 @@ components:
         - stockingUnit
         - sellableOnHand
         - inboundInTransit
+        - onOrder
+        - reorderLevel
         - unitsSold
         - unitMismatchLines
         - window
@@ -522,6 +580,14 @@ components:
             discrepancy and makes `coverState` `unknown`.
         inboundInTransit:
           $ref: "#/components/schemas/Quantity"
+        onOrder:
+          $ref: "#/components/schemas/Quantity"
+          description: What open purchase orders of the store still expect, in the stocking unit (RTV-86).
+        reorderLevel:
+          anyOf:
+            - $ref: "#/components/schemas/Quantity"
+            - type: "null"
+          description: The product's low-stock level at the store; null when none is set (RTV-86).
         unitsSold:
           $ref: "#/components/schemas/SignedQuantity"
           description: >
@@ -580,9 +646,9 @@ components:
             - $ref: "#/components/schemas/Quantity"
             - type: "null"
           description: >
-            max(0, ceil(velocity × targetCoverDays) − sellableOnHand −
-            inboundInTransit); "0.0000" when `no_recent_sales`; null when
-            `unknown`. A proposal, never an order.
+            What would bring the stock to the need (see "Suggested quantity"):
+            "0.0000" when nothing is needed; null when `unknown`. A proposal,
+            never an order.
         trust:
           $ref: "#/components/schemas/StockTrust"
 
@@ -827,6 +893,8 @@ components:
         - nextCursor
         - asOf
         - targetCoverDays
+        - leadTimeDays
+        - demandChangePercent
         - window
         - completeness
         - gaps
@@ -855,6 +923,16 @@ components:
           minimum: 1
           maximum: 90
           description: The effective `target_cover_days` (14 when absent).
+        leadTimeDays:
+          type: integer
+          minimum: 0
+          maximum: 60
+          description: The effective `lead_time_days` (0 when absent).
+        demandChangePercent:
+          type: integer
+          minimum: -50
+          maximum: 200
+          description: The effective `demand_change_percent` (0 when absent).
         window:
           $ref: "#/components/schemas/DateWindow"
           description: >

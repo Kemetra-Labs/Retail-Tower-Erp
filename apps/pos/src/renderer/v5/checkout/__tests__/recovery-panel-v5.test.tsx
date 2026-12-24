@@ -206,6 +206,8 @@ afterEach(() => {
   cleanup();
   useOperatorSessionStore.setState({ state: { kind: 'signedOut' } });
   usePaymentStore.getState().reset();
+  // Kept by reset() on purpose (RTV-84); every test here pays the same cart.
+  usePaymentStore.setState({ unrecordedCardCharges: [] });
   useFeatureFlagsStore.getState().reset();
   vi.restoreAllMocks();
 });

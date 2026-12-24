@@ -14,6 +14,7 @@ import { assertMetricLabels, getMeter, type Attributes, type Counter } from "@da
 import type { AiGatewayMetrics } from "./ai-gateway.types";
 
 assertMetricLabels("ai_gateway_run_total", ["feature", "outcome"]);
+assertMetricLabels("ai_gateway_decline_total", ["feature", "reason"]);
 assertMetricLabels("ai_gateway_provider_call_total", ["provider", "route", "outcome"]);
 
 const meter = getMeter("api");
@@ -23,14 +24,20 @@ const _run: Counter = meter.createCounter("ai_gateway_run_total", {
     "AI gateway runs by code-owned feature id and outcome (ok or a closed fallback reason) (RT-655). No tenant, store, user or correlation label.",
 });
 
+const _decline: Counter = meter.createCounter("ai_gateway_decline_total", {
+  description:
+    "AI gateway runs a feature's own preflight refused, by feature id and its closed refusal code (RTV-85). No question, tenant, store or user label.",
+});
+
 const _providerCall: Counter = meter.createCounter("ai_gateway_provider_call_total", {
   description:
     "Provider requests actually sent, by allowlisted provider and route and by result outcome (RT-655). No model id, token count or cost label.",
 });
 
 export const aiGatewayMetrics: AiGatewayMetrics = {
-  recordRun(attrs) {
+  recordRun(attrs, declineReason) {
     _run.add(1, attrs as unknown as Attributes);
+    if (declineReason !== undefined) _decline.add(1, { feature: attrs.feature, reason: declineReason });
   },
   recordProviderCall(attrs) {
     _providerCall.add(1, attrs as unknown as Attributes);

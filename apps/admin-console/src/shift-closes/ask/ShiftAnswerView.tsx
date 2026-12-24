@@ -110,7 +110,6 @@ const LAYOUT_COPY = {
   gapsLabel: "aiManagerShift.gaps.label",
   blocks: {
     citeOpen: "aiManagerShift.cite.open",
-    tableRegion: "aiManagerShift.table.region",
     tableCaption: "aiManagerShift.table.caption",
     seeSource: "aiManagerShift.figure.seeSource",
   },

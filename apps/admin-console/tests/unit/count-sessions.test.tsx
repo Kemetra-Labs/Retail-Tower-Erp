@@ -844,6 +844,24 @@ describe("approval marker, ERP status and late events (RT-1425)", () => {
     await waitFor(() => expect(panel.textContent).toMatch(text));
   });
 
+  test("a count refused because ERPNext's time zone changed says to count again (RTV-70)", async () => {
+    const refused = { state: "needs_attention", cut: CUT, approval: approval(false) } as const;
+    count.getCountSession.mockResolvedValue(
+      ok(session({ ...refused, postingRefusal: { code: "site_timezone_changed" } })),
+    );
+    renderDetail();
+    const panel = await screen.findByTestId("count-zone-refused");
+    await waitFor(() => expect(panel.textContent).toMatch(/then start a new count/));
+    cleanup();
+    // A code this console does not know is left to the general status line.
+    count.getCountSession.mockResolvedValue(
+      ok(session({ ...refused, postingRefusal: { code: "something_new" } })),
+    );
+    renderDetail();
+    await screen.findByTestId("count-erp-status");
+    expect(screen.queryByTestId("count-zone-refused")).toBeNull();
+  });
+
   test("no ERP status line, no activation toggle and no resolve action appear before approval", async () => {
     count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
     renderDetail();

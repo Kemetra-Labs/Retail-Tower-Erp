@@ -17,10 +17,18 @@ interface AvailableStoreProduct {
   readonly storeId: string;
   readonly productId: string;
   readonly productName: string;
+  /** RTV-86: the product's low-stock level at the store (the store's own, else the tenant's); null when neither is set. */
+  readonly reorderLevel: string | null;
 }
 
 const AVAILABLE_SQL = `
-  SELECT p.store_id::text AS "storeId", p.product_id::text AS "productId", tp.name AS "productName"
+  SELECT p.store_id::text AS "storeId", p.product_id::text AS "productId", tp.name AS "productName",
+         (SELECT psl.reorder_level::text
+            FROM product_stock_levels psl
+           WHERE psl.tenant_id = $1::uuid AND psl.product_id = p.product_id AND psl.retired_at IS NULL
+             AND (psl.store_id = p.store_id OR psl.store_id IS NULL)
+           ORDER BY psl.store_id NULLS LAST
+           LIMIT 1) AS "reorderLevel"
     FROM unnest($2::uuid[], $3::uuid[]) AS p(store_id, product_id)
     JOIN tenant_products tp
       ON tp.tenant_id = $1::uuid AND tp.id = p.product_id AND tp.retired_at IS NULL AND tp.is_active

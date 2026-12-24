@@ -178,7 +178,7 @@ test("keyboard: chips by Space, Ask by Enter, focus stays, the live region annou
   await chip.focus();
   await page.keyboard.press("Space");
   await expect(chip).toHaveAttribute("aria-pressed", "true");
-  const askButton = page.getByRole("button", { name: t("aiManagerSales.ask") });
+  const askButton = page.getByRole("button", { name: t("aiManagerSales.ask"), exact: true });
   await askButton.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("table")).toBeVisible();

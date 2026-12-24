@@ -77,6 +77,8 @@ import { TrackingIdentityReadsService } from "./tracking-identity-reads.service"
 import { WriteOffApprovalsController } from "./write-off-approvals/write-off-approvals.controller";
 import { WriteOffLimitSettingService } from "./write-off-approvals/write-off-limit-setting.service";
 import { WriteOffRequestsService } from "./write-off-approvals/write-off-requests.service";
+import { WriteOffBatchesController } from "./write-off-batches/write-off-batches.controller";
+import { WriteOffBatchesService } from "./write-off-batches/write-off-batches.service";
 
 /**
  * RT-1600: the redistribution allowlists, read once from the process environment
@@ -147,6 +149,8 @@ function bindRedistributionAllowlist(): RedistributionAllowlist {
     RedistributionProposalsController,
     // RTV-28: write-off requests and the tenant's write-off limit (browser session only, RolesGuard).
     WriteOffApprovalsController,
+    // RTV-71: the batches of one store that a write-off can name (browser session only, RolesGuard).
+    WriteOffBatchesController,
   ],
   providers: [
     InventoryService,
@@ -171,6 +175,7 @@ function bindRedistributionAllowlist(): RedistributionAllowlist {
     CountSessionsSettingService,
     WriteOffRequestsService,
     WriteOffLimitSettingService,
+    WriteOffBatchesService,
     // RT-1513: the shipment Transfer service and its activation switch (the switch has no HTTP surface yet, RT-1517).
     ShipmentTransfersService,
     ShipmentTransferActivationService,

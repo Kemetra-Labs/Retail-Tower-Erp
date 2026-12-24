@@ -4,7 +4,7 @@
  * another module needs it; a port that touches the database takes the caller's `PoolClient`.
  * `tools/module-boundaries` enforces this.
  */
-export { countOpenCountSessionsOfStore, listOpenCountSessionsOfStore } from "./store-count-sessions";
+export { countBlocksZoneChangeUntil, countOpenCountSessionsOfStore, listOpenCountSessionsOfStore } from "./store-count-sessions";
 /**
  * RT-1513: the dispatch of a shipment Transfer was just confirmed by its `posted` ack. Release the receipt legs that were
  * waiting for it (each receipt's work item is created only once its dispatch is confirmed). Runs on the ack's client, in
@@ -65,7 +65,7 @@ export {
   type TenantAvailabilityLimits,
   type TenantAvailabilitySnapshot,
 } from "./availability/tenant-availability.snapshot";
-export { readOpenTransferQuantities } from "./shipment-transfers/open-transfer-quantities";
+export { countOpenTransfersOfStore, readOpenTransferQuantities } from "./shipment-transfers/open-transfer-quantities";
 export { createDraftTransfer } from "./shipment-transfers/shipment-transfer.draft";
 /**
  * RT-1597: the tenant's live stores, as an inverted port (Stores imports inventory, so inventory cannot import Stores).
@@ -101,6 +101,7 @@ export { INVENTORY_ERP_STOCK_GAPS, type InventoryErpStockGaps } from "./inventor
  * inventory). Purchasing provides `INVENTORY_PURCHASE_DATES` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from "./inventory-purchase-dates.port";
+export { INVENTORY_ON_ORDER, type InventoryOnOrder } from "./inventory-purchase-dates.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the

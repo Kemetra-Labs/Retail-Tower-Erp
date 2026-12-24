@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useCopy } from "../copy";
 import { Ic } from "../icons";
+import { Sheet } from "../panel/Sheet";
 import type { VNextAdapter } from "../types";
 import { OverlayRootProvider } from "../ui";
 import { visibleWorkspaces } from "../workspaces";
@@ -47,11 +48,13 @@ export function VNextShell({
   scopeKey,
 }: Readonly<{ adapter: VNextAdapter; scopeKey: string }>): React.JSX.Element {
   const c = useCopy();
-  const { pathname } = useLocation();
+  const { pathname, key: visit } = useLocation();
   const prefs = useShellPrefs();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  // The visit the Ask sheet was opened on: following a link in an answer leaves it behind.
+  const [askOn, setAskOn] = useState<string | null>(null);
   const [toast, setToast] = useState<{
     name: string;
     back: string | null;
@@ -169,6 +172,7 @@ export function VNextShell({
               density={prefs.density}
               onDensity={prefs.setDensity}
               onSearch={openSearch}
+              onAsk={adapter.askAnywhere ? () => setAskOn(visit) : undefined}
               onScopeChanged={onScopeChanged}
               onScopeFailed={onScopeFailed}
               accountOpen={accountOpen}
@@ -185,6 +189,16 @@ export function VNextShell({
           </div>
           <BottomBar current={current} onAccount={() => setAccountOpen(true)} />
           {searchOpen ? <CommandSearch onClose={() => setSearchOpen(false)} /> : null}
+          {adapter.askAnywhere && askOn === visit ? (
+            <Sheet
+              title={c.askQuestion}
+              closeLabel={c.close}
+              onClose={() => setAskOn(null)}
+              footer={null}
+            >
+              {adapter.askAnywhere(current)}
+            </Sheet>
+          ) : null}
           {toast?.failed ? (
             <div className="d-toast" role="alert">
               <Ic name="alert" />

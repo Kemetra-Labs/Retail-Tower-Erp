@@ -176,6 +176,7 @@ const COPY = {
   timezoneChangedConcurrently: "stores.errors.timezoneChangedConcurrently",
   storeHasOpenShift: "stores.errors.storeHasOpenShift",
   timezonePricingBlocked: "stores.errors.timezonePricingBlocked",
+  timezoneCountBlocked: "stores.errors.timezoneCountBlocked",
   generic: "errors.generic",
 } as const satisfies Record<string, MessageKey>;
 
@@ -199,6 +200,8 @@ function timezoneErrorRender(input: Rf2ErrorContext): Rf2ErrorRender | undefined
       };
     case "store_has_open_shift":
       return { kind: "banner", messageKey: COPY.storeHasOpenShift, requestId, retryable: false };
+    case "stock_count_blocks_timezone_change":
+      return { kind: "banner", messageKey: COPY.timezoneCountBlocked, requestId, retryable: false };
     case "pricing_authority_blocks_timezone_change":
       return {
         kind: "banner",

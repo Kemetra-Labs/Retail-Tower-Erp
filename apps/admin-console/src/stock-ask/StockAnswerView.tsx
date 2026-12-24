@@ -65,7 +65,6 @@ const LAYOUT_COPY = {
   gapsLabel: "aiManagerStock.gaps.label",
   blocks: {
     citeOpen: "aiManagerStock.cite.open",
-    tableRegion: "aiManagerStock.table.region",
     tableCaption: "aiManagerStock.table.caption",
     seeSource: "aiManagerStock.figure.seeSource",
   },

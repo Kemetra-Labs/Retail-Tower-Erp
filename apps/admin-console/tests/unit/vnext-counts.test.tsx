@@ -961,6 +961,20 @@ describe("variance review, recount and approve (RT-1754)", () => {
     ).toBeTruthy();
   });
 
+  test("a count refused because ERPNext's time zone changed says to count again, in both languages (RTV-70)", async () => {
+    const postingRefusal = { code: "site_timezone_changed" };
+    count.getCountSession.mockResolvedValue(
+      ok(submitted({ state: "needs_attention", postingRefusal })),
+    );
+    mount(SESSION_PATH);
+    const note = await screen.findByTestId("count-zone-refused");
+    expect(note.textContent).toMatch(/then start a new count/);
+    act(() => setLocale("ar"));
+    expect((await screen.findByTestId("count-zone-refused")).textContent).toMatch(
+      /ابدأ جردًا جديدًا/,
+    );
+  });
+
   test("approve stays disabled until every page of lines has loaded", async () => {
     let release: (v: unknown) => void = () => {};
     count.listCountVarianceLines
@@ -1019,7 +1033,7 @@ describe("variance review, recount and approve (RT-1754)", () => {
 
   test.each([
     ["count_approver_conflict", /Whoever took part in counting or submitting cannot approve/],
-    ["count_self_approval_owner_only", /Only the tenant owner/],
+    ["count_self_approval_owner_only", /Only the owner of the business can change/],
   ])("a self-approval refusal (%s) shows the classic message with its code", async (code, text) => {
     count.approveCountSession.mockResolvedValue({
       status: 403,

@@ -36,7 +36,7 @@ import { PG_POOL } from '../database';
 import { appendPurchaseMovements, linkPurchaseEffects } from '../inventory';
 import { liveStoreTimezone } from '../stores';
 import { purchasePostingSource } from './purchase-posting.bodies';
-import { CURRENCY_SCALE, COST_SCALE, QUANTITY_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
+import { CURRENCY_SCALE, COST_SCALE, POSTED_COST_SCALE, QUANTITY_SCALE, atScale, fromScaled, lineCostOf, toScaled } from './purchasing.money';
 import {
   PURCHASE_SOURCE_SYSTEM,
   goodsReceiptExternalId,
@@ -147,6 +147,13 @@ export function priceLines(lines: readonly GoodsLineInput[]): PricedLine[] {
       lineCost: lineCostOf(quantity, unitCost),
     };
   });
+}
+
+/** While purchases are sent to ERPNext, a unit cost with more decimals than the posting feed carries is refused, never rounded. */
+export function checkPostedCosts(on: boolean, lines: readonly PricedLine[]): void {
+  if (!on) return;
+  const i = lines.findIndex((l) => atScale(l.unitCost, POSTED_COST_SCALE) === null);
+  if (i >= 0) throw invalid(`lines[${i}].unitCost has more than ${POSTED_COST_SCALE} decimal places, the most the posting feed carries.`);
 }
 
 /** The sum of the priced lines' costs, as a currency-scale string. */

@@ -65,7 +65,22 @@ export const TEMPLATE_CHIPS: readonly TemplateChip[] = [
   { id: "T-12", labelKey: "aiManagerSales.chip.T12" },
 ];
 
-export const QUESTION_MAX = 500;
+/** RTV-78: what is worth asking after each answer; none needs a scope the answered question did not. */
+export const SALES_NEXT: Readonly<Partial<Record<TemplateId, readonly TemplateId[]>>> = {
+  "T-01": ["T-06", "T-02", "T-04"],
+  "T-02": ["T-08", "T-06", "T-10"],
+  "T-03": ["T-01", "T-07"],
+  "T-04": ["T-09", "T-12", "T-07"],
+  "T-05": ["T-09", "T-07"],
+  "T-06": ["T-07", "T-02"],
+  "T-07": ["T-02", "T-04"],
+  "T-08": ["T-02", "T-04"],
+  "T-09": ["T-04", "T-12"],
+  "T-10": ["T-12", "T-02"],
+  "T-12": ["T-10", "T-04"],
+};
+
+const QUESTION_MAX = 500;
 
 // --- Controls and the request --------------------------------------------------
 

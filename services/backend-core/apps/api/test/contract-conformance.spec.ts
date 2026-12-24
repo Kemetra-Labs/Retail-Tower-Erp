@@ -2268,6 +2268,7 @@ class FakeStoresService {
       openShiftCount: 1,
       blockers: [{ code: "store_has_open_shift", count: 1 }],
       pricingAuthorityBlocksChange: true,
+      stockCountBlocksChangeUntil: new Date("2026-10-13T20:00:00.000Z"),
       canApply: false,
       caveats: ["offline_shifts_not_visible", "uncaptured_sales_use_new_zone"],
     };

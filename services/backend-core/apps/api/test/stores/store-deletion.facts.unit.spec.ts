@@ -16,6 +16,7 @@ const mockListStoreOpenShifts = jest.fn();
 const mockCountStoreOpenShifts = jest.fn();
 const mockReadStoreDeviceFacts = jest.fn();
 const mockCountOpenCountSessions = jest.fn();
+const mockCountOpenTransfers = jest.fn();
 const mockListOpenCountSessions = jest.fn();
 const mockWarehouseRefs = jest.fn();
 const mockMembers = jest.fn();
@@ -29,6 +30,7 @@ jest.mock("../../src/pos-shifts", () => ({
 jest.mock("../../src/device-health", () => ({ readStoreDeviceFacts: (...a: unknown[]) => mockReadStoreDeviceFacts(...a) }));
 jest.mock("../../src/inventory", () => ({
   countOpenCountSessionsOfStore: (...a: unknown[]) => mockCountOpenCountSessions(...a),
+  countOpenTransfersOfStore: (...a: unknown[]) => mockCountOpenTransfers(...a),
   listOpenCountSessionsOfStore: (...a: unknown[]) => mockListOpenCountSessions(...a),
 }));
 jest.mock("../../src/erp-sync", () => ({ listActiveWarehouseRefsOfStore: (...a: unknown[]) => mockWarehouseRefs(...a) }));
@@ -66,6 +68,7 @@ beforeEach(() => {
   mockCountStoreOpenShifts.mockResolvedValue(0);
   mockReadStoreDeviceFacts.mockResolvedValue([]);
   mockCountOpenCountSessions.mockResolvedValue(0);
+  mockCountOpenTransfers.mockResolvedValue(0);
   mockListOpenCountSessions.mockResolvedValue([]);
   mockWarehouseRefs.mockResolvedValue([]);
   mockMembers.mockResolvedValue([]);
@@ -103,12 +106,13 @@ describe("readStoreDeletionFacts counts and lists", () => {
   it("takes the exact shift and Count Session counts from the ports and caps the lists (200, 200, 50)", async () => {
     mockCountStoreOpenShifts.mockResolvedValue(1234);
     mockCountOpenCountSessions.mockResolvedValue(4321);
+    mockCountOpenTransfers.mockResolvedValue(765);
     await readStoreDeletionFacts(fakeClient([]).client, store, TENANT);
     expect(mockReadStoreOpenShifts).toHaveBeenCalledWith(expect.anything(), { tenantId: TENANT, storeId: STORE }, { limit: 200, order: "oldest_first" });
     expect(mockListOpenCountSessions).toHaveBeenCalledWith(expect.anything(), STORE, 200);
     expect(mockWarehouseRefs).toHaveBeenCalledWith(expect.anything(), STORE, 50);
     const facts = await readStoreDeletionFacts(fakeClient([]).client, store, TENANT);
-    expect(facts.counts).toMatchObject({ openShifts: 1234, openCountSessions: 4321 });
+    expect(facts.counts).toMatchObject({ openShifts: 1234, openCountSessions: 4321, openTransfers: 765 });
   });
 });
 

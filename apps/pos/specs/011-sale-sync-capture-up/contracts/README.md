@@ -43,7 +43,8 @@ two are 011-internal seams.
   > `api-types.ts` once re-pinned (#349). Money is always integer minor units on our side; the wire
   > encoding follows the pinned contract (exact-decimal string per DP2 — converted at the boundary,
   > never a float).
-- **Responses 011 handles:** `200/201` → synced · `409` → idempotent success (synced) · `5xx` /
+- **Responses 011 handles** (as first written; RT-190 and RTV-103 changed 409, 408 and the 200/201
+  proof rule, see `create-sale-sync-client.ts`): `200/201` → synced · `409` → idempotent success (synced) · `5xx` /
   timeout → transient (retry) · `400/422` → permanent (dead-letter).
 
 ## 2. Internal seam: `SaleSyncClient` (DI)

@@ -11,6 +11,7 @@ import { aiManagerShift } from "./en/aiManagerShift";
 import { aiManagerStock } from "./en/aiManagerStock";
 import { aiPlan } from "./en/aiPlan";
 import { alerts } from "./en/alerts";
+import { askAnywhere } from "./en/askAnywhere";
 import { audit } from "./en/audit";
 import { auth } from "./en/auth";
 import { booksCutover } from "./en/booksCutover";
@@ -101,6 +102,7 @@ export const EN_MODULES = {
   aiManagerShift,
   aiManagerStock,
   branding,
+  askAnywhere,
   briefing,
   catalog,
   catalogImport,
@@ -161,6 +163,7 @@ export const en: MessagesOf<typeof ar> = {
   ...aiManagerShift,
   ...aiManagerStock,
   ...branding,
+  ...askAnywhere,
   ...briefing,
   ...catalog,
   ...catalogImport,

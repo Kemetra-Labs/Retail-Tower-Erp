@@ -277,6 +277,58 @@ describe('emission at approval (AC2, AC3)', () => {
   });
 });
 
+describe('the time zone of an approved count (RTV-70)', () => {
+  const offered = async (id: string): Promise<FeedWorkItem> => {
+    const c = await chunk(id);
+    const page = await posting.pullPostings<FeedWorkItem>({ tenantId: TENANT_A, since: null, limit: 500 });
+    return page.items.find((i) => i.workItemRef === c.id)!;
+  };
+  const refused = (id: string) => counts.getSession(as(COUNTER), STORE_A_X, id);
+  const MESSAGE = 'site_timezone_changed: the time zone of the ERPNext site changed after this count was approved.';
+
+  it('the feed sends the site zone of the approval, whatever the site reports later', async () => {
+    if (skipped()) return;
+    const id = await approvedSession();
+    await reportSiteZone(admin, TENANT_A, ACTOR_A, 'Africa/Cairo');
+    try {
+      expect(await offered(id)).toMatchObject({ siteTimezone: 'UTC' });
+    } finally {
+      await reportSiteZone(admin, TENANT_A, ACTOR_A, 'UTC');
+    }
+  });
+
+  it('a count approved before the zone was kept is sent as before, without the field', async () => {
+    if (skipped()) return;
+    const id = await approvedSession();
+    await admin.query(`UPDATE count_sessions SET approved_site_timezone = NULL WHERE id = $1`, [id]);
+    expect(await offered(id)).not.toHaveProperty('siteTimezone');
+  });
+
+  it.each([
+    ['permanently_rejected', { reason: { category: 'other', message: MESSAGE } }],
+    ['reconciliation_required', { documentRef: DOC, reason: { category: 'reconciliation_required', message: MESSAGE } }],
+  ])('a zone refusal (%s) is told on the session, and the work item is never offered again', async (outcome, body) => {
+    if (skipped()) return;
+    const id = await approvedSession();
+    expect(await refused(id)).not.toHaveProperty('postingRefusal');
+    const c = await chunk(id);
+    await ack(c.id, { outcome, ...body });
+    expect(await refused(id)).toMatchObject({ state: 'needs_attention', postingRefusal: { code: 'site_timezone_changed' } });
+    expect(await offered(id)).toBeUndefined();
+  });
+
+  it('any other refusal is not named', async () => {
+    if (skipped()) return;
+    const id = await approvedSession();
+    await ack((await chunk(id)).id, {
+      outcome: 'permanently_rejected',
+      reason: { category: 'other', message: 'the site_timezone_changed: text inside a message is not the code' },
+    });
+    expect((await refused(id)).state).toBe('needs_attention');
+    expect(await refused(id)).not.toHaveProperty('postingRefusal');
+  });
+});
+
 describe('acknowledgement changes state, never quantity (AC4)', () => {
   it('posted with every line adjusted confirms the effects with the document and confirms the session', async () => {
     if (skipped()) return;

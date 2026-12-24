@@ -62,7 +62,7 @@ interface PairRecords {
 
 /** `ReorderExplanation` on the wire. */
 export interface ReorderExplanation
-  extends Omit<ReorderSuggestion, "shortHistory" | "suggestedQuantity">, PairRecords {
+  extends Omit<ReorderSuggestion, "shortHistory" | "suggestedQuantity" | "onOrder" | "reorderLevel">, PairRecords {
   readonly asOf: string;
   readonly completeness: "received_only";
   readonly gaps: readonly ["terminals_may_hold_unsent_sales"];
@@ -213,7 +213,7 @@ export class ReorderExplanationService {
       if (judged === undefined) throw new Error("reorder-explanation: no trust for the pair");
       const records = await this.records(client, input, figures, judged.trust.salesLowerStock);
       const asOf = await client.query<{ as_of: Date }>("SELECT now() AS as_of");
-      const { shortHistory: _short, suggestedQuantity: _suggested, ...row } = toReorderSuggestion(judged.item, judged.trust);
+      const { shortHistory: _short, suggestedQuantity: _suggested, onOrder: _onOrder, reorderLevel: _level, ...row } = toReorderSuggestion(judged.item, judged.trust);
       return {
         ...row,
         ...records,

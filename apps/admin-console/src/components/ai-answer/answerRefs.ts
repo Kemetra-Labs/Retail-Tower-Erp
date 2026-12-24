@@ -14,7 +14,7 @@ export type GenericBlock<C extends Reffed> =
   | { type: "statement"; key: string; slots: Record<string, Reffed> }
   | { type: "table"; columns: string[]; rows: C[][] };
 
-const BIDI_CONTROLS = /[؜‎‏‪-‮⁦-⁩]/g;
+const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** Untrusted text shown as text: only the bidirectional control characters are removed (X-5). */
 export function plainName(value: string): string {

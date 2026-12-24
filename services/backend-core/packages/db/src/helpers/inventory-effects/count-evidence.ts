@@ -44,6 +44,42 @@ export async function unansweredCountWorkItems(
   return r.rows.map((row) => ({ intentId: row.id, sessionId: row.count_session_id }));
 }
 
+/** The code the Connector's message starts with when the site's time zone changed after a count's approval (RTV-70). */
+export const SITE_TIMEZONE_CHANGED = "site_timezone_changed";
+
+/** True when ERPNext's side refused a document of the count because the site's time zone changed after its approval. */
+export async function wasRefusedForSiteZone(client: PoolClient, sessionId: string): Promise<boolean> {
+  const r = await client.query<{ refused: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM erpnext_posting_status
+                     WHERE count_session_id = $1 AND kind = 'inventory_count' AND status = 'permanently_rejected'
+                       AND starts_with(rejection_message, $2 || ':')) AS refused`,
+    [sessionId, SITE_TIMEZONE_CHANGED],
+  );
+  return r.rows[0]?.refused === true;
+}
+
+interface CountLineRefusal {
+  readonly productId: string;
+  readonly code: string | null;
+  /** As the Connector sent it: business data, to be cleaned before it is shown, and never logged. */
+  readonly rejectionMessage: string | null;
+}
+
+/** RTV-43: the lines of a count that ERPNext refused, by themselves or with a document that was given up on whole. */
+export async function countLineRefusals(client: PoolClient, sessionId: string): Promise<CountLineRefusal[]> {
+  const r = await client.query<CountLineRefusal>(
+    `SELECT l.tenant_product_ref AS "productId",
+            CASE WHEN l.result = 'rejected' THEN l.refusal_code ELSE p.rejection_category END AS code,
+            CASE WHEN l.result = 'rejected' THEN l.refusal_message ELSE p.rejection_message END AS "rejectionMessage"
+       FROM erpnext_posting_status p
+       JOIN count_posting_lines l ON l.intent_id = p.id
+      WHERE p.count_session_id = $1 AND p.kind = 'inventory_count'
+        AND (l.result = 'rejected' OR (l.result IS NULL AND p.status = 'permanently_rejected'))`,
+    [sessionId],
+  );
+  return r.rows;
+}
+
 /** True when a count of the product that ERPNext answered at or after `since` (database text) settled it. */
 export async function settledByCountSince(client: PoolClient, storeId: string, productId: string, since: string): Promise<boolean> {
   const r = await client.query<{ settled: boolean }>(

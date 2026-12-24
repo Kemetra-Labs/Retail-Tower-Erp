@@ -79,7 +79,12 @@ function captureFetch(status: number | 'reject'): {
   const fetchImpl = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     captured.push({ url: stringifyInput(input), init: init ?? {} });
     if (status === 'reject') return Promise.reject(new Error('network down'));
-    return Promise.resolve(new Response(null, { status }));
+    // RTV-103: only an answer with a valid `saleRef` proves the capture.
+    const body =
+      status === 200 || status === 201
+        ? JSON.stringify({ saleRef: '0190f5a2-7b3c-7d4e-8f90-a1b2c3d4e5f6' })
+        : null;
+    return Promise.resolve(new Response(body, { status }));
   };
   return { fetchImpl, captured };
 }

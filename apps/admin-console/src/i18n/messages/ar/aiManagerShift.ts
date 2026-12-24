@@ -41,7 +41,6 @@ export const aiManagerShift = {
   // --- Answer -------------------------------------------------------------------------
   "aiManagerShift.ctx.asOf": "حتى {asOf}",
   "aiManagerShift.ctx.noAsOf": "لا يوجد وقت «حتى» لهذه الإجابة؛ راجع المصادر.",
-  "aiManagerShift.table.region": "جدول الإجابة",
   "aiManagerShift.table.caption": "أرقام الإجابة، ولكل رقم مصدر",
   "aiManagerShift.cite.open": "افتح المصدر {n}",
   "aiManagerShift.figure.seeSource": "راجع المصدر",
