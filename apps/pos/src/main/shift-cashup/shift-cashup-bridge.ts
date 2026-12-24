@@ -121,6 +121,7 @@ const SERVICE_REFUSALS: Readonly<Record<ShiftCashupRefusalReason, ShiftCashupRef
   variance_approval_required: 'variance_approval_required',
   clock_regressed: 'clock_regressed',
   drawer_activity_pending: 'drawer_activity_pending',
+  held_payment_cash: 'held_payment_cash',
   parked_sales_present: 'parked_sales_present',
   approver_invalid: 'approver_invalid',
   approver_locked: 'approver_locked',
@@ -322,7 +323,10 @@ export function createShiftCashupBridge(deps: ShiftCashupBridgeDeps): ShiftCashu
     open: (req) =>
       attempt('open', async () => {
         await refreshBeforeOpen();
-        const opened = service.openShift({ openingFloatMinor: req.openingFloatMinor });
+        const opened = service.openShift({
+          openingFloatMinor: req.openingFloatMinor,
+          ...(req.heldCashExcluded === undefined ? {} : { heldCashExcluded: req.heldCashExcluded }),
+        });
         return { kind: 'opened' as const, ...opened };
       }),
     payIn: (req) => move('payIn', 'pay_in', req),

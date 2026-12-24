@@ -32,6 +32,9 @@ const REFUSAL_COPY: Readonly<Record<ShiftCashupRefusal, string>> = Object.freeze
   clock_regressed: 'ساعة الجهاز أقدم من آخر عملية وردية مسجَّلة. صحّح الوقت ثم حاول.',
   drawer_activity_pending:
     'على هذا الجهاز صرف مرتجع أو بيع لم يكتمل بعد. أكمله ثم حاول مجددًا. لم يُسجَّل شيء.',
+  // RTV-100 — DRAFT pending owner approval.
+  held_payment_cash:
+    'على هذا الجهاز دفعة لم تكتمل وفيها نقد. أكملها، أو ألغِها ورُدّ النقد للعميل، ثم حاول مجددًا. لم يُسجَّل شيء.',
   // RT-440: this line names no amount; RT-445 shows the count beside it (OD-13).
   parked_sales_present:
     'توجد مبيعات معلّقة على هذا الجهاز. استأنفها أو اطلب من المدير إلغاءها ثم أغلق الوردية.',
@@ -126,6 +129,19 @@ const MOVEMENT_COPY = {
   recordedOut: 'سُجّل السحب.',
 } as const;
 
+/**
+ * RTV-100 — DRAFT pending owner approval: cash held by an unfinished payment.
+ * The open form shows the amount between the two halves of its line.
+ */
+const HELD_CASH_COPY = {
+  heldBeforeClose:
+    'في الدرج نقد من دفعة لم تكتمل. أكمل الدفعة، أو ألغِها ورُدّ النقد للعميل، قبل إغلاق الوردية.',
+  heldBeforeOpen: 'في الدرج نقد من دفعة لم تكتمل:',
+  heldOpenHint:
+    'لا تحسبه ضمن مبلغ الافتتاح. بعد فتح الوردية أكمل الدفعة، أو ألغِها ورُدّ النقد للعميل.',
+  heldExcluded: 'مبلغ الافتتاح الذي أدخلته لا يشمل هذا النقد.',
+} as const;
+
 /** The blind-count close. */
 const CLOSE_COPY = {
   closeHeading: 'إغلاق الوردية',
@@ -179,6 +195,8 @@ const STATUS_COPY = {
   // RT-1403 S2 (PROPOSED copy, pending owner review): a void payout started, not finished.
   pendingVoidPayouts: 'صرف نقد إلغاء بيع',
   pendingSales: 'مبيعات لم تكتمل',
+  // RTV-100 — DRAFT pending owner approval.
+  pendingHeldPayments: 'دفعات لم تكتمل فيها نقد',
   probeHeading: 'محاولات مرفوضة في الوردية المفتوحة (منذ آخر تشغيل)',
   probePayOut: 'سحب غير مقبول',
   probeVariance: 'إغلاق بفرق دون موافقة',
@@ -196,6 +214,7 @@ export const SHIFT_COPY = Object.freeze({
   ...OPEN_COPY,
   ...OPEN_SHIFT_COPY,
   ...MOVEMENT_COPY,
+  ...HELD_CASH_COPY,
   ...CLOSE_COPY,
   ...APPROVAL_COPY,
   ...ENROL_COPY,

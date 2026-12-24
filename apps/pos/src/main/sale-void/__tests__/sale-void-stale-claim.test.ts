@@ -28,7 +28,10 @@ import {
   createShiftCashupRepo,
   type ShiftCashupRepo,
 } from '../../shift-cashup/shift-cashup-repo.js';
-import { createShiftCashupSources } from '../../shift-cashup/shift-cashup-sources.js';
+import {
+  createShiftCashupSources,
+  type PendingDrawerActivity,
+} from '../../shift-cashup/shift-cashup-sources.js';
 import { ShiftCashupRefusedError } from '../../shift-cashup/shift-cashup-service.js';
 import {
   seedRefund,
@@ -115,7 +118,7 @@ function openRefusal(iso: string): string | null {
   }
 }
 
-function pending(): { refundPayouts: number; voidPayouts: number; unfinalizedSales: number } {
+function pending(): PendingDrawerActivity {
   return createShiftCashupSources(handleFor(db)).pendingDrawerActivity(SCOPE);
 }
 
@@ -498,7 +501,7 @@ describe('the rest of the drawer hold is unchanged', () => {
     const shift1 = await claimedInShift1();
     forceClose(shift1);
     seedRefund(db, { returnId: 'r-1', returnRef: RETURN_REF, amountMinor: 700, paidAt: null });
-    expect(pending()).toEqual({ refundPayouts: 1, voidPayouts: 0, unfinalizedSales: 0 });
+    expect(pending()).toMatchObject({ refundPayouts: 1, voidPayouts: 0, unfinalizedSales: 0 });
     expect(openRefusal(SHIFT_2_OPENED)).toBe('drawer_activity_pending');
   });
 
@@ -506,7 +509,7 @@ describe('the rest of the drawer hold is unchanged', () => {
     const shift1 = await claimedInShift1();
     forceClose(shift1);
     seedSettlement(db, { saleId: 'sale-in-flight' });
-    expect(pending()).toEqual({ refundPayouts: 0, voidPayouts: 0, unfinalizedSales: 1 });
+    expect(pending()).toMatchObject({ refundPayouts: 0, voidPayouts: 0, unfinalizedSales: 1 });
     expect(openRefusal(SHIFT_2_OPENED)).toBe('drawer_activity_pending');
   });
 });

@@ -108,6 +108,8 @@ const NO_DRAWER_ACTIVITY: PendingDrawerActivity = Object.freeze({
   refundPayouts: 0,
   voidPayouts: 0,
   unfinalizedSales: 0,
+  heldPayments: 0,
+  heldCashMinor: 0,
 });
 
 type QueueBucket = keyof ShiftQueueCounts;

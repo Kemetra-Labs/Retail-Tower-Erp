@@ -27,6 +27,7 @@ import {
 } from '../../../../src/main/operator/manager-approval-service.js';
 import type { OperatorSessionRecord } from '../../../../src/main/operator/session-manager.js';
 import { bindCartStore } from '../../../../src/main/cart/cart-store.js';
+import { createShiftCashupSources } from '../../../../src/main/shift-cashup/shift-cashup-sources.js';
 import { bindPaymentActionOutboxRepository } from '../../../../src/main/payments/repositories/payment-action-outbox.repository.js';
 import { bindPaymentAttemptsRepository } from '../../../../src/main/payments/repositories/payment-attempts.repository.js';
 import { bindPaymentTenderLinesRepository } from '../../../../src/main/payments/repositories/payment-tender-lines.repository.js';
@@ -541,6 +542,22 @@ describe('recovery.cancelAttempt', () => {
       payload: { cash_returned_confirmed: true, card_void_confirmed_on_terminal: false },
     });
     expect(endRecoverySession).toHaveBeenCalledOnce();
+  });
+});
+
+// RTV-100: the shift neither closes nor pays out while a payment holds cash, so
+// recovery must be able to release it.
+describe('recovery releases the cash that holds the shift', () => {
+  const heldCash = (): number =>
+    createShiftCashupSources(handle).pendingDrawerActivity(SCOPE).heldCashMinor;
+
+  it.each([
+    ['cancel', RETURNED, 'cancelled'],
+    ['complete', PAYING, 'completed'],
+  ] as const)('by the %s action on the stuck payment', async (action, extra, kind) => {
+    expect(heldCash()).toBe(PAID);
+    await expect(runAttempt(action, { extra })).resolves.toMatchObject({ kind });
+    expect(heldCash()).toBe(0);
   });
 });
 

@@ -87,6 +87,7 @@ function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): J
     return <StatusUnavailable outcome={outcome} reason={state.reason} onRetry={reload} />;
   }
   const open = state.status.openShift;
+  const heldCashMinor = state.status.pendingDrawerActivity.heldCashMinor;
   const notice = outcome !== null && <ShiftOutcome outcome={outcome} />;
   if (open === null) {
     // G-2 Closed: the outcome and the opening form share one narrow column,
@@ -101,6 +102,7 @@ function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): J
         )}
         <OpenShiftPanel
           bridge={bridge}
+          heldCashMinor={heldCashMinor}
           onOpened={() => {
             done({ kind: 'opened' });
           }}
@@ -111,6 +113,11 @@ function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): J
   return (
     <>
       {notice}
+      {heldCashMinor > 0 && (
+        <Notice tone="warning" testId="shift-held-cash">
+          {SHIFT_COPY.heldBeforeClose}
+        </Notice>
+      )}
       <OpenShift
         bridge={bridge}
         open={open}
@@ -208,10 +215,13 @@ function ShiftOutcome({ outcome }: Readonly<{ outcome: Outcome }>): JSX.Element 
 function OpenShiftPanel(
   props: Readonly<{
     bridge: ShiftCashupBridgeAPI;
+    /** RTV-100: cash of an unfinished payment, which the float must not include. */
+    heldCashMinor: number;
     onOpened: () => void;
   }>,
 ): JSX.Element {
   const [value, setValue] = useState('');
+  const [heldCashExcluded, setHeldCashExcluded] = useState(false);
   const [error, setError] = useState<FieldError | null>(null);
   const { busy, run } = useSingleFlight();
   const fieldRef = useRef<HTMLInputElement>(null);
@@ -221,6 +231,9 @@ function OpenShiftPanel(
     setError(next);
     fieldRef.current?.focus();
   };
+
+  // RTV-100: held cash needs the cashier's confirmation before the float is taken.
+  const unconfirmed = props.heldCashMinor > 0 && !heldCashExcluded;
 
   const submit = (): void => {
     const openingFloatMinor = parseShiftAmount(value);
@@ -236,7 +249,12 @@ function OpenShiftPanel(
     }
     setError(null);
     run(async () => {
-      const answer = await callShift(() => props.bridge.open({ openingFloatMinor }));
+      const answer = await callShift(() =>
+        props.bridge.open({
+          openingFloatMinor,
+          ...(heldCashExcluded ? { heldCashExcluded } : {}),
+        }),
+      );
       if (answer.kind === 'opened') props.onOpened();
       else if (answer.reason === 'amount_out_of_range') rejectAmount(refusalEntry(answer.reason));
       else setError(refusalEntry(answer.reason));
@@ -245,6 +263,24 @@ function OpenShiftPanel(
 
   return (
     <ShiftCard heading={SHIFT_COPY.openHeading}>
+      {props.heldCashMinor > 0 && (
+        <>
+          <Notice tone="warning" testId="shift-held-cash">
+            {SHIFT_COPY.heldBeforeOpen}{' '}
+            <ShiftMoney minor={props.heldCashMinor} currencyCode="EGP" />. {SHIFT_COPY.heldOpenHint}
+          </Notice>
+          <label className="v5-shift-confirm">
+            <input
+              type="checkbox"
+              checked={heldCashExcluded}
+              onChange={(event) => {
+                setHeldCashExcluded(event.target.checked);
+              }}
+            />
+            <span>{SHIFT_COPY.heldExcluded}</span>
+          </label>
+        </>
+      )}
       <ShiftAmountField
         label={SHIFT_COPY.floatLabel}
         value={value}
@@ -258,7 +294,7 @@ function OpenShiftPanel(
         <button
           type="button"
           className="v5-shift-btn v5-shift-btn--primary v5-btn v5-btn--primary v5-btn--commit"
-          disabled={busy}
+          disabled={busy || unconfirmed}
           onClick={submit}
         >
           {SHIFT_COPY.openCommit}
