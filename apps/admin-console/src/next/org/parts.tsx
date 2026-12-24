@@ -3,6 +3,7 @@ import type { CashVariancePolicyValue } from "@/lib/cash-variance-policy-queries
 import { useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { Field, TextInput } from "../ui";
 import { useOrgCopy } from "./copy";
 import type { SettingsCopy } from "./settingsCopy";
 
@@ -225,4 +226,42 @@ export function useLastRead<T>(value: T | undefined): T | undefined {
   const [last, setLast] = useState(value);
   if (value !== undefined && value !== last) setLast(value);
   return value ?? last;
+}
+
+/** A side-sheet form's text field: a label, a hint, its error, and a free-text or decimal input. */
+export function SheetText({
+  label,
+  hint,
+  error,
+  value,
+  disabled,
+  decimal = false,
+  onChange,
+}: Readonly<{
+  label: string;
+  hint?: string;
+  error?: string;
+  value: string;
+  disabled: boolean;
+  /** An amount: a decimal keypad, always left to right. */
+  decimal?: boolean;
+  onChange: (value: string) => void;
+}>) {
+  return (
+    <Field label={label} hint={hint} error={error}>
+      {(f) => (
+        <TextInput
+          id={f.id}
+          aria-describedby={f.describedBy}
+          invalid={f.invalid}
+          value={value}
+          disabled={disabled}
+          inputMode={decimal ? "decimal" : undefined}
+          dir={decimal ? "ltr" : "auto"}
+          autoComplete="off"
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </Field>
+  );
 }

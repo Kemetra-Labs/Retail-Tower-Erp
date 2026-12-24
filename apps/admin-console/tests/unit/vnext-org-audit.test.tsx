@@ -217,6 +217,7 @@ describe("orgLogic", () => {
     expect(orgViewsFor(new Set(["/settings", "/audit"]))).toEqual([
       "overview",
       "cash-policy",
+      "write-offs",
       "offline-prices",
       "tax",
       "features",
@@ -226,6 +227,7 @@ describe("orgLogic", () => {
     expect(orgViewsFor(new Set(["/settings"]))).toEqual([
       "overview",
       "cash-policy",
+      "write-offs",
       "offline-prices",
       "tax",
       "features",
@@ -241,12 +243,22 @@ describe("orgLogic", () => {
       const shown = visibleWorkspaces(paths).some((w) => w.id === "org");
       return shown ? orgViewsFor(paths) : null;
     };
-    const all = ["overview", "cash-policy", "offline-prices", "tax", "features", "brand", "audit"];
+    const all = [
+      "overview",
+      "cash-policy",
+      "write-offs",
+      "offline-prices",
+      "tax",
+      "features",
+      "brand",
+      "audit",
+    ];
     expect(viewsOf("owner", { storeAccess: "all" })).toEqual(all);
     expect(viewsOf("tenant_admin", { storeAccess: "all" })).toEqual(all);
     expect(viewsOf("tenant_admin", { storeAccess: "specific" })).toEqual([
       "overview",
       "cash-policy",
+      "write-offs",
       "offline-prices",
       "tax",
       "features",
@@ -288,6 +300,7 @@ describe("Organization page", () => {
       screen.getAllByRole("link", { name: /Open/ }).map((a) => a.getAttribute("href")),
     ).toEqual([
       "/next/org/cash-policy",
+      "/next/org/write-offs",
       "/next/org/offline-prices",
       "/next/org/tax",
       "/next/org/features",
@@ -302,6 +315,7 @@ describe("Organization page", () => {
     ).toEqual([
       "Overview",
       "Shift variance policy",
+      "Write-off approval",
       "Offline prices",
       "Tax",
       "Features",

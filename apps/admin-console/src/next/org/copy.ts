@@ -15,6 +15,7 @@ export interface OrgCopy {
   tOverview: string;
   tAudit: string;
   tCash: string;
+  tWriteOffs: string;
   tOffline: string;
   tTax: string;
   tFeatures: string;
@@ -35,6 +36,7 @@ export interface OrgCopy {
   open: string;
   cardAudit: string;
   cardCash: string;
+  cardWriteOffs: string;
   cardOffline: string;
   cardTax: string;
   cardFeatures: string;
@@ -94,6 +96,7 @@ const en: OrgCopy = {
   tOverview: "Overview",
   tAudit: "Audit log",
   tCash: "Shift variance policy",
+  tWriteOffs: "Write-off approval",
   tOffline: "Offline prices",
   tTax: "Tax",
   tFeatures: "Features",
@@ -114,6 +117,7 @@ const en: OrgCopy = {
   open: "Open",
   cardAudit: "Who did what, and when: sign-ins, changes and support sessions, as recorded.",
   cardCash: "How much a shift's cash may differ from the expected amount, and every change to it.",
+  cardWriteOffs: "When a stock write-off needs a second person to approve it.",
   cardOffline: "What tills do with prices they have not checked lately.",
   cardTax:
     "Whether the organization is VAT registered, and whether the accounting system applied it.",
@@ -175,6 +179,7 @@ const ar: OrgCopy = {
   tOverview: "نظرة عامة",
   tAudit: "سجل التدقيق",
   tCash: "سياسة فرق الوردية",
+  tWriteOffs: "الموافقة على الشطب",
   tOffline: "الأسعار دون اتصال",
   tTax: "الضريبة",
   tFeatures: "الميزات",
@@ -195,6 +200,7 @@ const ar: OrgCopy = {
   open: "فتح",
   cardAudit: "من فعل ماذا ومتى: تسجيلات الدخول والتغييرات وجلسات الدعم، كما سُجّلت.",
   cardCash: "كم يمكن أن يختلف نقد الوردية عن المبلغ المتوقع، وكل تغيير على ذلك.",
+  cardWriteOffs: "متى يحتاج شطب المخزون إلى موافقة شخص ثانٍ.",
   cardOffline: "ماذا تفعل نقاط البيع بأسعار لم تتحقق منها مؤخرًا.",
   cardTax: "هل المؤسسة مسجّلة في ضريبة القيمة المضافة، وهل طبّقها النظام المحاسبي.",
   cardFeatures: "البيع بالدفعات وتحويلات المخزون وجلسات الجرد: مفعّلة أم لا، وما الذي ينقصها.",
@@ -253,6 +259,7 @@ export function viewLabelsOf(c: OrgCopy): Record<OrgView, string> {
   return {
     overview: c.tOverview,
     "cash-policy": c.tCash,
+    "write-offs": c.tWriteOffs,
     "offline-prices": c.tOffline,
     tax: c.tTax,
     features: c.tFeatures,

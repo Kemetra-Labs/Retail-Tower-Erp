@@ -294,6 +294,16 @@ export const PIN_FILE_PATH = "contracts/backend-core/PIN" as const;
  *     (RTV-15; the Console does not call it).
  *   - `inventory/inventory.yaml` 1.28.0: descriptions only, for rules the server
  *     already applies (RTV-10, RTV-23, RTV-29, RTV-33).
+ *
+ * Re-pin to main for RTV-30 (2026-12-24): bumped 8510dea2 -> fbe48093 for the
+ * write-off approval routes and the shop's limit (`inventory/inventory.yaml`
+ * 1.35.0-draft, RTV-28). Two other composed sources moved with main:
+ *   - `erpnext-reconciliation/reconciliation.yaml` 1.9.0-draft (RTV-41): result
+ *     lines gain `product` and three quantities.
+ *   - `console-purchasing.openapi.yaml` (RTV-59): the purchase order operations
+ *     are served; prose and error details only.
+ * The one caller change is a test fixture: a count review line now always
+ * carries `erpChange` (RTV-41).
  */
 export const BACKEND_CORE_PIN: ContractsPin = parsePin(
   readFileSync(resolve(repoRoot, PIN_FILE_PATH), "utf8"),
