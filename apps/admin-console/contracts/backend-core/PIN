@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: e7c6819d6d802ea46b5a429581a13e839cb1777d
+commit: e0b7c62bfa0feb08b781efb42b2e3c9f31c57b23
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-catalog-explain.openapi.yaml 6400c98cfcc93365ce2c71c968d576f686ad8963
@@ -14,7 +14,7 @@ file: audit.openapi.yaml 15c45bee36a54b3cbfb302ddc23b097ae4ac66bf
 file: auth.openapi.yaml 251e47b60becf178d51e39b2350e7e6a9e1509f3
 file: cash-variance-policy.openapi.yaml 0af127c7d43cb5bc87306dae6367960a428cacfb
 file: catalog/catalog-import.yaml d4e93709b521fedc5740d8b3e1ef61f62f8b4524
-file: catalog/console-catalog.yaml 906ef012804c288a7fc19f4fb4e60a6cd127483c
+file: catalog/console-catalog.yaml 95997836e19502df38fb5246bf937771304c1b8d
 file: catalog/erpnext-item-map.yaml 52650923852b1c3b7017387b1228279b8707a670
 file: catalog/erpnext-warehouse-map.yaml 29d42207b013c20a7f1d2c51884cd4d468377e4b
 file: catalog/lost-demand.yaml 8c540022cdc2feab30dd226a3b1b77d8bea5f6bd
