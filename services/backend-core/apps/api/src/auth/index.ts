@@ -12,8 +12,8 @@ export { DashboardAuthGuard } from "./dashboard-auth.guard";
 export { Roles } from "./roles.decorator";
 export { RolesGuard } from "./roles.guard";
 export { SessionOnlyAdminGuard } from "./session-only-admin.guard";
-// RTV-58: the names support access shows to the other side.
-export { userDisplayNames } from "./user-display-names";
+// RTV-58: the names support access shows to the other side, and whether an account is still there.
+export { liveUserIds, userDisplayNames } from "./user-display-names";
 export { usersLiveAt } from "./users-live-at";
 export { PosDeviceAuthGuard } from "./pos-device-auth.guard";
 export { PosOperatorAuthGuard } from "./pos-operator-auth.guard";

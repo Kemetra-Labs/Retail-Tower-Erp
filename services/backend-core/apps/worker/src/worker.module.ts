@@ -197,6 +197,8 @@ import {
   PgSyncFailureAlertRepository,
 } from "./sync-failure-alert/sync-failure-alert.repository";
 import { SyncFailureAlertScheduler } from "./sync-failure-alert/sync-failure-alert.scheduler";
+import { SUPPORT_NOTICE_PROVIDERS } from "./platform-support-sessions/support-notice.providers";
+import { SupportNoticeWorker } from "./platform-support-sessions/support-notice.worker";
 import { SyncFailureAlertWorker } from "./sync-failure-alert/sync-failure-alert.worker";
 
 /**
@@ -921,6 +923,12 @@ export class SyncFailureAlertRoleVerifier implements OnModuleInit {
     // RT-1711: its providers live next to it (erp-provisioning/provisioning-sweep.providers.ts).
     ...PROVISIONING_SWEEP_PROVIDERS,
 
+    // ── Support access notices (RTV-58) ───────────────────────────────
+    //
+    // A repeatable job (every minute, OFF unless SUPPORT_NOTICES_ENABLED=true): emails the
+    // pending support access notices and leaves a sign of life the API reads.
+    ...SUPPORT_NOTICE_PROVIDERS,
+
     // ── Outbox drainer pipeline (T581) ────────────────────────────────
     //
     // The OUTBOX_DRAINER + OutboxDrainerRunner providers live here (not in
@@ -989,6 +997,7 @@ export class SyncFailureAlertRoleVerifier implements OnModuleInit {
     ReservationSweepProcessor,
     ProvisioningSweepWorker,
     ProvisioningSweepProcessor,
+    SupportNoticeWorker,
     OUTBOX_DRAINER,
     OutboxDrainerRunner,
     WorkerDbPoolGaugeRegistrar,

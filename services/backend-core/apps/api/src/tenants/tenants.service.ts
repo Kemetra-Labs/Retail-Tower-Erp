@@ -66,7 +66,7 @@ import {
 } from "@data-pulse-2/db";
 import type { Principal } from "../auth/auth.guard";
 import { PG_POOL } from "../database";
-import { endGrantsOfTenant, tryEndGrantsOfTenant } from "../platform-support-sessions";
+import { endGrantsOfTenant, tryEndGrantsOfTenant, tryNotifySuspension } from "../platform-support-sessions";
 import { endAdmissionsForTenant } from "../pos-cashier-admissions";
 import {
   MembershipRepository,
@@ -293,7 +293,11 @@ export class TenantsService {
         }
         const row = await this.tenants.update(client, tenantId, next);
         if (!row) throw notFound();
-        if (before.status === "active" && row.status !== "active") await this.closeSupportAccess(client, tenantId, by);
+        if (before.status === "active" && row.status !== "active") {
+          await this.closeSupportAccess(client, tenantId, by);
+          const untold = await tryNotifySuspension(client, tenantId);
+          if (untold !== null) this.logger.warn(`A tenant's suspension notice was not written (${untold}); request ${requestId ?? "unknown"}`);
+        }
         await auditTenantUpdated(client, before, row, by);
         return row;
       },

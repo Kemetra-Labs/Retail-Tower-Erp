@@ -95,6 +95,8 @@ export const WORKER_QUEUE_NAMES = [
   QUEUE_NAMES.catalogImportRetention,
   // RT-1034: sync-failure email alert sweep.
   QUEUE_NAMES.syncFailureAlertSweep,
+  // RTV-58: support access notice emails.
+  QUEUE_NAMES.supportNoticeSweep,
 ] as const satisfies readonly string[];
 export type WorkerQueueName = (typeof WORKER_QUEUE_NAMES)[number];
 
@@ -437,6 +439,16 @@ const WORKER_METRICS = [
       "intervals ago was never completed: a worker died between the claim and the send). The tenant, " +
       "store and recipient are never labels.",
   },
+  // RTV-58: emitted by SupportNoticeProcessor per notice handled.
+  {
+    name: "support_access_notice_total",
+    kind: "counter",
+    labels: ["outcome"],
+    description:
+      "Support access notice emails, by outcome: sent (the email provider accepted the message), " +
+      "failed (it refused it; the notice is tried again later) or skipped (no longer needed, or the " +
+      "recipient's account was deleted). The tenant and recipient are never labels.",
+  },
 ] as const satisfies readonly WorkerMetricDef[];
 
 export type WorkerMetricName = (typeof WORKER_METRICS)[number]["name"];
@@ -525,6 +537,7 @@ const _erpnextPostingReversalDeferredDeadLetter = instrumentOf<Counter>(
 );
 const _saleRedrive = instrumentOf<Counter>("sale_redrive_total", "counter");
 const _syncFailureAlert = instrumentOf<Counter>("sync_failure_alert_total", "counter");
+const _supportAccessNotice = instrumentOf<Counter>("support_access_notice_total", "counter");
 const _inventorySaleEffectSkipped = instrumentOf<Counter>(
   "inventory_sale_effect_skipped_total",
   "counter",
@@ -1156,4 +1169,9 @@ export type SyncFailureAlertOutcome = (typeof SYNC_FAILURE_ALERT_OUTCOMES)[numbe
  */
 export function recordSyncFailureAlert(outcome: SyncFailureAlertOutcome): void {
   _syncFailureAlert.add(1, { outcome });
+}
+
+/** Add one to support_access_notice_total{outcome} (RTV-58). A SIGNAL: it never changes the sweep. */
+export function recordSupportAccessNotice(outcome: "sent" | "failed" | "skipped"): void {
+  _supportAccessNotice.add(1, { outcome });
 }

@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import { generateRawToken, hashPassword, hashToken } from "@data-pulse-2/auth";
 import { Logger, type INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { SUPPORT_NOTICES_ALIVE_KEY } from "@data-pulse-2/shared";
 import Ajv, { type ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
 import cookieParser from "cookie-parser";
@@ -51,7 +52,10 @@ class AlwaysAllowRedis implements RedisLike {
   async pttl(): Promise<number> { return -1; }
   async decr(): Promise<number> { return 0; }
   async del(): Promise<number> { return 0; }
+  async get(key: string): Promise<string | null> { return senderAlive && key === SUPPORT_NOTICES_ALIVE_KEY ? "1" : null; }
 }
+/** Whether the worker's sign of life is there. */
+let senderAlive = true;
 
 const STAFF_URL = "/api/v1/platform/support-access";
 const SHOP_URL = "/api/v1/support-access";
@@ -88,6 +92,8 @@ const cookies = {} as Record<Person, string>;
 let validStaffGrant: ValidateFunction;
 let validShopGrant: ValidateFunction;
 let validAudit: ValidateFunction;
+let validNoticeList: ValidateFunction;
+let validNotice: ValidateFunction;
 
 const db = (): PgTestEnv => env!;
 const http = (): ReturnType<typeof request> => request(app!.getHttpServer());
@@ -155,7 +161,8 @@ const age = (id: string, hours: number): Promise<void> =>
        request_expires_at = request_expires_at - make_interval(hours => $2::int),
        decided_at = decided_at - make_interval(hours => $2::int),
        starts_at = starts_at - make_interval(hours => $2::int),
-       expires_at = expires_at - make_interval(hours => $2::int)
+       expires_at = expires_at - make_interval(hours => $2::int),
+       ended_at = ended_at - make_interval(hours => $2::int)
      WHERE id = $1`,
     [id, hours],
   );
@@ -242,6 +249,8 @@ beforeAll(async () => {
   validStaffGrant = schema("StaffSupportAccessGrant");
   validShopGrant = schema("ShopSupportAccessGrant");
   validAudit = schema("SupportAccessAuditMetadata");
+  validNoticeList = schema("SupportAccessNoticeList");
+  validNotice = schema("SupportAccessNotice");
 }, 240_000);
 
 afterAll(async () => {
@@ -251,6 +260,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   if (skipped) return;
+  senderAlive = true;
+  await pastTheGuard("DELETE FROM support_access_notices");
   await pastTheGuard("DELETE FROM support_access_grants");
   await db().admin.query(`UPDATE tenants SET status = 'active', deleted_at = NULL WHERE id = ANY($1)`, [[SHOP, OTHER_SHOP]]);
 });
@@ -416,6 +427,12 @@ describe("support access: refusals", () => {
     expect(code(await ask("staff", PAUSED).expect(409))).toBe("tenant_not_active");
     expect(code(await ask("namelessStaff").expect(409))).toBe("staff_name_required");
     expect(code(await ask("emailNameStaff").expect(409))).toBe("staff_name_required");
+    await db().admin.query("UPDATE users SET display_name = $1 WHERE id = $2", ["\u200B\u3164", PEOPLE.staff.id]);
+    try {
+      expect(code(await ask().expect(409))).toBe("staff_name_required"); // invisible characters only
+    } finally {
+      await db().admin.query("UPDATE users SET display_name = $1 WHERE id = $2", [PEOPLE.staff.name, PEOPLE.staff.id]);
+    }
   });
 
   test("one open grant per staff member and shop, also when two requests cross", async () => {
@@ -622,8 +639,8 @@ describe("support access: repairs", () => {
     }
   });
 
-  test("before migration 0171 the operations are a 503, and a suspension says what it left open", async () => {
-    await db().admin.query("ALTER TABLE support_access_grants RENAME COLUMN repair_group TO repair_group_away");
+  test("before migration 0172 the operations are a 503, and a suspension says what it left open", async () => {
+    await db().admin.query("ALTER TABLE support_access_grants RENAME COLUMN contact_attempts TO contact_attempts_away");
     const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
     try {
       expect(code(await ask().expect(503))).toBe("support_access_unavailable");
@@ -631,7 +648,7 @@ describe("support access: repairs", () => {
       expect(warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("(outdated)"))).toHaveLength(1);
     } finally {
       warn.mockRestore();
-      await db().admin.query("ALTER TABLE support_access_grants RENAME COLUMN repair_group_away TO repair_group");
+      await db().admin.query("ALTER TABLE support_access_grants RENAME COLUMN contact_attempts_away TO contact_attempts");
     }
   });
 });
@@ -789,6 +806,403 @@ describe("support access: the tenant's state", () => {
     expect(await auditOf(id)).toHaveLength(2);
     await http().delete(`/api/v1/tenants/${SHOP}`).set("Cookie", cookies.staff).set(SAME_ORIGIN).expect(204);
     expect((await auditOf(id)).at(-1)).toMatchObject({ metadata: { end_reason: "tenant_suspended" } });
+  });
+});
+
+/** The notices' switch, on for every test of the calling block. */
+function withNoticesOn(): void {
+  const saved = process.env["SUPPORT_NOTICES_ENABLED"];
+  beforeEach(() => { process.env["SUPPORT_NOTICES_ENABLED"] = "true"; });
+  afterEach(() => {
+    if (saved === undefined) delete process.env["SUPPORT_NOTICES_ENABLED"];
+    else process.env["SUPPORT_NOTICES_ENABLED"] = saved;
+  });
+}
+
+describe("support access: notices", () => {
+  withNoticesOn();
+  const notices = async (): Promise<Array<Record<string, unknown>>> =>
+    (await db().admin.query<Record<string, unknown>>(
+      `SELECT subject_type, subject_id, grant_id, recipient_user_id, recipient_kind, state, tenant_id
+         FROM support_access_notices ORDER BY recipient_user_id`,
+    )).rows;
+  const told = async (): Promise<unknown[]> => (await notices()).map((n) => [n["recipient_user_id"], n["recipient_kind"]]);
+  /** Run `work` with a change to the shop's people, then put it back. */
+  const whilePeople = async (change: string, params: unknown[], undo: string, work: () => Promise<void>): Promise<void> => {
+    await db().admin.query(change, params);
+    try { await work(); } finally { await db().admin.query(undo, params); }
+  };
+
+  test("a request is told to the shop's active owners, never to a staff account", async () => {
+    const id = await requested();
+    expect(await notices()).toEqual(
+      [PEOPLE.owner.id, PEOPLE.exStaffOwner.id].map((who) => ({
+        subject_type: "request", subject_id: id, grant_id: id, recipient_user_id: who, recipient_kind: "member",
+        state: "pending", tenant_id: SHOP,
+      })),
+    );
+  });
+
+  test("a suspension is told once to owners and tenant admins; a rename, a repeat and a reactivation are not", async () => {
+    await setStatus("suspended").expect(200);
+    const rows = await notices();
+    expect(await told()).toEqual([PEOPLE.owner, PEOPLE.tenantAdmin, PEOPLE.exStaffOwner].map((p) => [p.id, "member"]));
+    expect(new Set(rows.map((r) => r["subject_id"])).size).toBe(1);
+    expect(rows[0]).toMatchObject({ subject_type: "suspension", grant_id: null });
+    await setStatus("suspended").expect(200);
+    await setStatus("active").expect(200);
+    expect(await notices()).toHaveLength(3);
+  });
+
+  test("with nobody left to tell, the newest former owner and the managers are", async () => {
+    await whilePeople(
+      `UPDATE memberships SET revoked_at = CASE WHEN user_id = $3 THEN now() - interval '1 day' ELSE now() - interval '9 days' END
+        WHERE tenant_id = $1 AND user_id <> $2`,
+      [SHOP, PEOPLE.manager.id, PEOPLE.exStaffOwner.id],
+      `UPDATE memberships SET revoked_at = NULL WHERE tenant_id = $1 AND user_id <> $2 AND $3::uuid IS NOT NULL`,
+      async () => {
+        await requested();
+        expect(await notices()).toEqual([]); // nobody could answer it
+        await setStatus("suspended").expect(200);
+        expect(await told()).toEqual([PEOPLE.manager, PEOPLE.exStaffOwner].map((p) => [p.id, "fallback"]));
+      },
+    );
+  });
+
+  test("a deleted user is not told", async () => {
+    await whilePeople(
+      `UPDATE users SET deleted_at = now() WHERE id = $1`, [PEOPLE.exStaffOwner.id],
+      `UPDATE users SET deleted_at = NULL WHERE id = $1`,
+      async () => {
+        await requested();
+        expect(await told()).toEqual([[PEOPLE.owner.id, "member"]]);
+      },
+    );
+  });
+
+  test("nothing is written while the notices are off", async () => {
+    delete process.env["SUPPORT_NOTICES_ENABLED"];
+    await requested();
+    await setStatus("suspended").expect(200);
+    expect(await notices()).toEqual([]);
+  });
+
+  test("without the notices table, or its permission, requests and suspensions go on, and the grants still end", async () => {
+    const breaks: ReadonlyArray<[string, string]> = [
+      ["ALTER TABLE support_access_notices RENAME TO support_access_notices_away", "ALTER TABLE support_access_notices_away RENAME TO support_access_notices"],
+      [`REVOKE INSERT ON support_access_notices FROM ${APP_ROLE_NAME}`, `GRANT INSERT ON support_access_notices TO ${APP_ROLE_NAME}`],
+      ["ALTER TABLE support_access_notices ADD CONSTRAINT refuse CHECK (false) NOT VALID", "ALTER TABLE support_access_notices DROP CONSTRAINT refuse"],
+    ];
+    for (const [breakIt, mend] of breaks) {
+      await db().admin.query(breakIt);
+      try {
+        const id = await requested();
+        await setStatus("suspended").expect(200);
+        expect((await auditOf(id)).at(-1)).toMatchObject({ metadata: { end_reason: "tenant_suspended" } });
+      } finally {
+        await db().admin.query(mend);
+      }
+      expect(await notices()).toEqual([]);
+      await setStatus("active").expect(200);
+    }
+  });
+
+  test("a suspension ends an emergency entry too", async () => {
+    const id = await entered();
+    await setStatus("suspended").expect(200);
+    const last = (await auditOf(id)).at(-1)!;
+    expect(last).toMatchObject({ metadata: { kind: "emergency", end_reason: "tenant_suspended" } });
+  });
+});
+
+const attempts = (): Array<{ at: string; note: string }> =>
+  [30, 10].map((minutes) => ({ at: new Date(Date.now() - minutes * 60_000).toISOString(), note: "Called, no answer" }));
+const enter = (who: Person = "staff", tenant: string = SHOP, extra: object = {}): request.Test =>
+  post(who, `${STAFF_URL}/emergency`, { tenant_id: tenant, reason: "No till can sell", contact_attempts: attempts(), ...extra });
+async function entered(): Promise<string> {
+  return ((await enter().expect(201)).body as Grant).id;
+}
+const report = (id: string, who: Person = "staff", text = "Restarted the sync service"): request.Test =>
+  post(who, `${STAFF_URL}/${id}/report`, { report: text });
+const closeReview = (id: string, who: Person = "owner"): request.Test => post(who, `${SHOP_URL}/${id}/close-review`);
+const counts = async (): Promise<unknown> =>
+  (await db().admin.query(`SELECT (SELECT count(*)::int FROM support_access_grants) AS grants,
+     (SELECT count(*)::int FROM support_access_notices) AS notices`)).rows[0];
+
+describe("support access: emergency entry", () => {
+  withNoticesOn();
+
+  test("enter, end, report and review: bodies, notices and audit rows", async () => {
+    const started = await enter("staff", SHOP, { ticket_ref: "RTV-58" }).expect(201);
+    const grant = started.body as Grant;
+    expect(validStaffGrant(grant)).toBe(true);
+    expect(grant).toMatchObject({
+      kind: "emergency", status: "active", request_expires_at: null, ticket_ref: "RTV-58",
+      emergency: { report: null, needs_review: false, notice_overdue: false },
+    });
+    expect(Date.parse(grant.expires_at!) - Date.parse(grant.starts_at!)).toBe(3_600_000);
+    const told = await db().admin.query(
+      `SELECT recipient_user_id FROM support_access_notices WHERE grant_id = $1 AND subject_type = 'emergency' ORDER BY 1`, [grant.id]);
+    expect(told.rows.map((r: { recipient_user_id: string }) => r.recipient_user_id)).toEqual(
+      [PEOPLE.owner.id, PEOPLE.tenantAdmin.id, PEOPLE.exStaffOwner.id]);
+
+    await post("staff", `${STAFF_URL}/${grant.id}/end`).expect(200);
+    const reported = await report(grant.id).expect(200);
+    expect(validStaffGrant(reported.body)).toBe(true);
+    expect(reported.body).toMatchObject({ emergency: { report: "Restarted the sync service", needs_review: true } });
+
+    const closed = await closeReview(grant.id).expect(200);
+    expect(validShopGrant(closed.body)).toBe(true);
+    expect(closed.body).toMatchObject({
+      staff_name: "Sam Support", decided_by_name: null,
+      emergency: { needs_review: false, reviewed_by_name: "Olive Owner", till_actions: [], till_actions_truncated: false },
+    });
+
+    const rows = await auditOf(grant.id);
+    for (const row of rows) expect(validAudit(row["metadata"])).toBe(true);
+    expect(rows.map((r) => [r["action"], r["actor_user_id"], r["actor_label"]])).toEqual([
+      ["platform.support_access.emergency_started", PEOPLE.staff.id, "platform_support"],
+      ["platform.support_access.ended", PEOPLE.staff.id, "platform_support"],
+      ["platform.support_access.reported", PEOPLE.staff.id, "platform_support"],
+      ["platform.support_access.review_closed", PEOPLE.owner.id, null],
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/No till|Called|Restarted/);
+  });
+
+  test("nobody enters while the notices are not being sent, or cannot be stored", async () => {
+    senderAlive = false;
+    expect(code(await enter().expect(503))).toBe("support_notices_unavailable");
+    senderAlive = true;
+    delete process.env["SUPPORT_NOTICES_ENABLED"]; // the sender's key can outlive the switch
+    expect(code(await enter().expect(503))).toBe("support_notices_unavailable");
+    process.env["SUPPORT_NOTICES_ENABLED"] = "true";
+    await db().admin.query(`REVOKE INSERT ON support_access_notices FROM ${APP_ROLE_NAME}`);
+    try {
+      expect(code(await enter().expect(503))).toBe("support_access_unavailable");
+    } finally {
+      await db().admin.query(`GRANT INSERT ON support_access_notices TO ${APP_ROLE_NAME}`);
+    }
+    await db().admin.query("ALTER TABLE support_access_notices ADD CONSTRAINT refuse CHECK (false) NOT VALID");
+    try {
+      await enter().expect(400); // how the exception filter answers a refused CHECK
+    } finally {
+      await db().admin.query("ALTER TABLE support_access_notices DROP CONSTRAINT refuse");
+    }
+    expect(await counts()).toEqual({ grants: 0, notices: 0 });
+  });
+
+  test("refusals: not staff, no name, no tenant, a second entry, nobody to tell", async () => {
+    for (const who of ["owner", "tenantAdmin", "manager"] as const) await enter(who).expect(403);
+    await http().post(`${STAFF_URL}/emergency`).set("Authorization", `Bearer ${OWNER_TOKEN}`).set(SAME_ORIGIN).send({}).expect(401);
+    expect(code(await enter("namelessStaff").expect(409))).toBe("staff_name_required");
+    expect(code(await enter("staff", PAUSED).expect(409))).toBe("tenant_not_active");
+    await enter("staff", GONE).expect(404);
+    await enter("staff", uuid("ff")).expect(404);
+    await approved(); // a view grant does not prevent it
+    await enter().expect(201);
+    expect(code(await enter().expect(409))).toBe("support_access_already_open");
+    await enter("staff2").expect(201);
+    await db().admin.query("UPDATE memberships SET deleted_at = now() WHERE tenant_id = $1", [OTHER_SHOP]);
+    try {
+      expect(code(await enter("staff", OTHER_SHOP).expect(409))).toBe("support_nobody_to_notify");
+    } finally {
+      await db().admin.query("UPDATE memberships SET deleted_at = NULL WHERE tenant_id = $1", [OTHER_SHOP]);
+    }
+  });
+
+  test("after an owner stops an entry nobody enters for a day; staff can still ask", async () => {
+    const id = await entered();
+    await post("owner", `${SHOP_URL}/${id}/stop`).expect(200);
+    for (const who of ["staff", "staff2"] as const) expect(code(await enter(who).expect(409))).toBe("support_owner_reachable");
+    await enter("staff", OTHER_SHOP).expect(201);
+    await requested();
+    await age(id, 23);
+    expect(code(await enter().expect(409))).toBe("support_owner_reachable");
+    await age(id, 2);
+    await enter().expect(201);
+  });
+
+  test("so does an owner's review; staff ending their own entry, or an owner stopping other access, does not", async () => {
+    const own = await entered();
+    await post("staff", `${STAFF_URL}/${own}/end`).expect(200);
+    const view = await approved();
+    await post("owner", `${SHOP_URL}/${view}/stop`).expect(200);
+    const id = await entered();
+    await age(id, 2);
+    await closeReview(id).expect(200);
+    for (const who of ["staff", "staff2"] as const) expect(code(await enter(who).expect(409))).toBe("support_owner_reachable");
+  });
+
+  test("entries at the same moment: one gets in", async () => {
+    const results = await Promise.all([enter(), enter(), enter()]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+    expect(await counts()).toEqual({ grants: 1, notices: 3 });
+  });
+
+  test("the body must follow the contract", async () => {
+    const [a, b] = attempts();
+    const at = (ms: number): string => new Date(Date.now() + ms).toISOString();
+    for (const extra of [
+      { contact_attempts: [a] },
+      { contact_attempts: Array(11).fill(a) },
+      { contact_attempts: [a, { ...b, at: at(60_000) }] },
+      { contact_attempts: [a, { ...b, at: at(-8 * 24 * 3_600_000) }] },
+      { contact_attempts: [a, { ...b, at: "yesterday" }] },
+      { contact_attempts: [a, { ...b, note: "  no  " }] },
+      { contact_attempts: [a, { ...b, note: "x".repeat(201) }] },
+      { contact_attempts: [a, { ...b, phone: "0100" }] },
+      { reason: "help" },
+      { kind: "emergency" },
+    ]) await enter("staff", SHOP, extra).expect(400);
+    const id = await entered();
+    await post("staff", `${STAFF_URL}/${id}/end`).expect(200);
+    await report(id, "staff", " short ").expect(400);
+    await report(id, "staff", "x".repeat(2001)).expect(400);
+  });
+
+  test("a report: own entry, over, once", async () => {
+    const id = await entered();
+    expect(code(await report(id).expect(409))).toBe("support_access_not_reportable");
+    await report(id, "staff2").expect(404);
+    await report(id, "owner").expect(403);
+    await age(id, 2); // it expired by itself
+    await report(id).expect(200);
+    expect(code(await report(id).expect(409))).toBe("support_access_not_reportable");
+    const view = await approved();
+    await post("staff", `${STAFF_URL}/${view}/end`).expect(200);
+    expect(code(await report(view).expect(409))).toBe("support_access_not_reportable");
+  });
+
+  test("a review: an owner, over, once, also without a report; never a staff account or the person who entered", async () => {
+    const id = await entered();
+    expect(code(await closeReview(id).expect(409))).toBe("support_access_not_reviewable");
+    await post("owner", `${SHOP_URL}/${id}/stop`).expect(200);
+    await closeReview(id, "staff").expect(401); // no active shop
+    for (const who of ["staffOwner", "tenantAdmin", "manager"] as const) await closeReview(id, who).expect(403);
+    await closeReview(id, "otherOwner").expect(404);
+    // The person who entered has become an owner and is no longer staff.
+    await pastTheGuard("UPDATE support_access_grants SET staff_user_id = $2 WHERE id = $1", [id, PEOPLE.exStaffOwner.id]);
+    await closeReview(id, "exStaffOwner").expect(403);
+    await closeReview(id).expect(200);
+    expect(code(await closeReview(id).expect(409))).toBe("support_access_not_reviewable");
+    // An email address used as a name is never shown.
+    await db().admin.query("UPDATE users SET display_name = 'olive@example.com' WHERE id = $1", [PEOPLE.owner.id]);
+    try {
+      const page = (await get("owner", SHOP_URL).expect(200)).body as { items: Array<{ emergency: { reviewed_by_name: unknown } }> };
+      expect(page.items[0]!.emergency.reviewed_by_name).toBeNull();
+    } finally {
+      await db().admin.query("UPDATE users SET display_name = $2 WHERE id = $1", [PEOPLE.owner.id, PEOPLE.owner.name]);
+    }
+  });
+
+  test("the shop sees the till changes of that person during the entry only", async () => {
+    const id = await entered();
+    const till = (n: number, action: string, who: Person, minutes: number): Promise<unknown> => db().admin.query(
+      `INSERT INTO audit_events (id, tenant_id, actor_user_id, action, target_type, target_id, occurred_at, metadata)
+       SELECT gen_random_uuid(), $1, $2, $3, 'device', $4, g.starts_at + make_interval(mins => $5::int), '{}'
+         FROM support_access_grants g WHERE g.id = $6`,
+      [SHOP, PEOPLE[who].id, action, uuid(`d${n}`), minutes, id]);
+    await till(1, "pos.device.revoked", "staff", 5);
+    await till(2, "pos.device.pairing_code.cancelled", "staff", 6);
+    await till(3, "pos.device.retired", "staff", -5);
+    await till(4, "pos.device.retired", "staff", 90);
+    await till(5, "pos.device.revoked", "owner", 5);
+    await till(6, "pos.device.pairing_code.issued", "staff", 5);
+    const read = async (): Promise<{ emergency: { till_actions: unknown[]; till_actions_truncated: boolean } }> => {
+      const page = (await get("owner", SHOP_URL).expect(200)).body as { items: Array<{ emergency: { till_actions: unknown[]; till_actions_truncated: boolean } }> };
+      expect(validShopGrant(page.items[0])).toBe(true);
+      return page.items[0]!;
+    };
+    expect((await read()).emergency.till_actions).toEqual([
+      { action: "pairing_code_cancelled", at: expect.any(String), target_id: uuid("d2") },
+      { action: "till_revoked", at: expect.any(String), target_id: uuid("d1") },
+    ]);
+    for (let n = 10; n < 60; n += 1) await till(n, "pos.device.revoked", "staff", 7);
+    const full = (await read()).emergency;
+    expect([full.till_actions.length, full.till_actions_truncated]).toEqual([50, true]);
+  });
+
+  test("staff see when an email is overdue; a sent, skipped or deleted recipient's is not", async () => {
+    const id = await entered();
+    const overdue = async (): Promise<boolean> =>
+      ((await get("staff", STAFF_URL).expect(200)).body as { items: Array<{ emergency: { notice_overdue: boolean } }> }).items[0]!.emergency.notice_overdue;
+    await pastTheGuard("UPDATE support_access_notices SET created_at = created_at - interval '16 minutes' WHERE grant_id = $1", [id]);
+    expect(await overdue()).toBe(true);
+    await pastTheGuard("UPDATE support_access_notices SET state = 'skipped' WHERE grant_id = $1 AND recipient_user_id <> $2", [id, PEOPLE.exStaffOwner.id]);
+    expect(await overdue()).toBe(true);
+    await db().admin.query("UPDATE users SET deleted_at = now() WHERE id = $1", [PEOPLE.exStaffOwner.id]);
+    try {
+      expect(await overdue()).toBe(false);
+    } finally {
+      await db().admin.query("UPDATE users SET deleted_at = NULL WHERE id = $1", [PEOPLE.exStaffOwner.id]);
+    }
+    await db().admin.query("ALTER TABLE support_access_notices RENAME TO support_access_notices_away");
+    try {
+      expect(await overdue()).toBe(true); // nothing shows that they went out
+    } finally {
+      await db().admin.query("ALTER TABLE support_access_notices_away RENAME TO support_access_notices");
+    }
+  });
+
+  test("an entry covers viewing and the tills, nothing else, and only while it lasts", async () => {
+    const held = (access: "view" | "tills" | "sync" | "connection"): Promise<boolean> =>
+      withSupportSessionCtx(db().app, (client) => hasActiveGrant(client, SHOP, PEOPLE.staff.id, access));
+    const all = async (): Promise<boolean[]> => [await held("view"), await held("tills"), await held("sync"), await held("connection")];
+    const id = await entered();
+    expect(await all()).toEqual([true, true, false, false]);
+    expect(code(await askRepair("sync").expect(409))).toBe("support_view_required");
+    await age(id, 2);
+    expect(await all()).toEqual([false, false, false, false]);
+  });
+});
+
+describe("support access: a person's own notices", () => {
+  withNoticesOn();
+  interface Notice { id: string; subject: string; grant_id: string | null; seen_at: string | null }
+  const own = async (who: Person): Promise<Notice[]> => {
+    const res = await get(who, `${SHOP_URL}/notices`).expect(200);
+    expect(validNoticeList(res.body)).toBe(true);
+    return (res.body as { items: Notice[] }).items;
+  };
+  const seen = (id: string, who: Person): request.Test => post(who, `${SHOP_URL}/notices/${id}/seen`);
+
+  test("each sees their own until marked seen, once; a request has none here", async () => {
+    await requested("staff2");
+    await setStatus("suspended").expect(200);
+    await setStatus("active").expect(200);
+    const grant = await entered();
+    const mine = await own("owner");
+    expect(mine).toEqual([
+      expect.objectContaining({ subject: "suspension", grant_id: null, seen_at: null }),
+      expect.objectContaining({ subject: "emergency", grant_id: grant, seen_at: null }),
+    ]);
+    const first = await seen(mine[1]!.id, "owner").expect(200);
+    expect(validNotice(first.body)).toBe(true);
+    const again = await seen(mine[1]!.id, "owner").expect(200);
+    expect((again.body as Notice).seen_at).toBe((first.body as Notice).seen_at);
+    expect((await own("owner")).map((n) => n.subject)).toEqual(["suspension"]);
+    expect(await own("tenantAdmin")).toHaveLength(2);
+    await seen(mine[0]!.id, "tenantAdmin").expect(404);
+    await seen(mine[0]!.id, "otherOwner").expect(404);
+    const { rows } = await db().admin.query<{ id: string }>("SELECT id FROM support_access_notices WHERE subject_type = 'request' AND recipient_user_id = $1", [PEOPLE.owner.id]);
+    await seen(rows[0]!.id, "owner").expect(404);
+    for (const who of ["staffOwner", "manager"] as const) {
+      await get(who, `${SHOP_URL}/notices`).expect(403);
+      await seen(mine[0]!.id, who).expect(403);
+    }
+    await seen("nonsense", "owner").expect(400);
+  });
+
+  test("without the notices table they are a 503, and the grants still list, stop and end", async () => {
+    const id = await entered();
+    await db().admin.query("ALTER TABLE support_access_notices RENAME TO support_access_notices_away");
+    try {
+      expect(code(await get("owner", `${SHOP_URL}/notices`).expect(503))).toBe("support_access_unavailable");
+      await get("owner", SHOP_URL).expect(200);
+      await post("owner", `${SHOP_URL}/${id}/stop`).expect(200);
+    } finally {
+      await db().admin.query("ALTER TABLE support_access_notices_away RENAME TO support_access_notices");
+    }
   });
 });
 
