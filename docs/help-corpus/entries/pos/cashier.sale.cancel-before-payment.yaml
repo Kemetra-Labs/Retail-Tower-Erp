@@ -1,7 +1,7 @@
 entryId: cashier.sale.cancel-before-payment
 entryVersion: 1
 status: draft
-contentSha256: "8341a9c6e6ef27134251da2a8c00eab4bfd6e8386136cf0d75bc1c6d33bba766"
+contentSha256: "6bce9261046818975bd2216d2e3e6d4661cc769b095953db9bba52619a6fda78"
 class: critical
 surface: pos
 audience: [cashier]
@@ -29,7 +29,7 @@ locales:
     title: "إلغاء البيع قبل الدفع"
     summary: "يمكنك إلغاء السلة الحالية ما دام العميل لم يدفع شيئًا."
     steps:
-      - "إذا سلّمت السلة للدفع ولم يُسجَّل أي مبلغ، فافتح شاشة الدفع بزر «المتابعة إلى الدفع»، ثم اضغط «رجوع إلى البيع». إذا كان إدخال المبلغ مفتوحًا، فاضغط Esc أولًا."
+      - "إذا سلّمت السلة للدفع ولم يُسجَّل أي مبلغ، فافتح شاشة الدفع بزر «المتابعة إلى الدفع»، ثم اضغط «رجوع إلى البيع». إذا كان إدخال المبلغ مفتوحًا، فاضغط Esc أولًا. إذا بقي الزر غير متاح، فاترك الشاشة كما هي واطلب المدير."
       - "في شاشة البيع اضغط «إلغاء البيع»."
       - "تأكد أنها السلة الصحيحة، ثم اضغط «تأكيد الإلغاء». إذا أردت إبقاءها فاضغط «العودة»."
       - "إذا سُجّل مبلغ في شاشة الدفع، فلا يمكنك إلغاء البيع بنفسك. أكمل الدفع، أو اترك الشاشة كما هي واطلب المدير."
@@ -38,7 +38,7 @@ locales:
     title: "Cancel the sale before payment"
     summary: "You can cancel the current cart as long as the customer has paid nothing."
     steps:
-      - "If you already sent the cart to payment and no amount is recorded, open the payment screen with «المتابعة إلى الدفع» (Continue to payment), then press «رجوع إلى البيع» (Back to the sale). If an amount entry is open, press Esc first."
+      - "If you already sent the cart to payment and no amount is recorded, open the payment screen with «المتابعة إلى الدفع» (Continue to payment), then press «رجوع إلى البيع» (Back to the sale). If an amount entry is open, press Esc first. If the button is still not available, leave the screen as it is and call the manager."
       - "On the sale screen press «إلغاء البيع» (Cancel the sale)."
       - "Check that it is the right cart, then press «تأكيد الإلغاء» (Confirm cancellation). To keep it, press «العودة» (Go back)."
       - "If an amount is recorded on the payment screen, you cannot cancel the sale yourself. Complete the payment, or leave the screen as it is and call the manager."

@@ -1,7 +1,7 @@
 entryId: cashier.offline.keep-selling
 entryVersion: 1
 status: draft
-contentSha256: "d8086d6a6b60a19989ded01e22c535a05dbf78ab0c5341a21d44e7f4ee967624"
+contentSha256: "fc81738bd316b417e4a05629b6d771b31b7048a121fe7e35b0280cf95692e489"
 class: critical
 surface: pos
 audience: [cashier]
@@ -13,6 +13,7 @@ applicability:
 sourceRefs:
   - apps/pos/src/renderer/v5/frame/StatusBanners.tsx
   - apps/pos/src/renderer/terminal-status/status-copy.ts
+  - apps/pos/src/renderer/terminal-status/status-mapping.ts
   - apps/pos/src/main/operator/offline-authority.ts
   - apps/pos/src/renderer/sale/useDirectSaleAdd.ts
   - apps/pos/src/renderer/returns/returns-messages.ts
@@ -33,7 +34,7 @@ locales:
       - "لا تُعد تسجيل بيع اكتمل. سيُرسل وحده عند عودة الاتصال."
       - "أجّل المرتجعات حتى يعود الاتصال."
       - "إذا طال الانقطاع وظهرت «تعذّرت الإضافة — حاول مرة أخرى» عند بدء بيع جديد، فقد انتهت مدة البيع دون إنترنت. اطلب المدير."
-      - "بعد عودة الاتصال راقب خانة «المزامنة» حتى تختفي. عندها لا توجد عمليات منتظرة."
+      - "بعد عودة الاتصال راقب خانة «المزامنة» حتى تختفي. إذا بقيت خانة «المعلّقة»، فهناك مبيعات عليها خصم لم تُرسل بعد. لا تُعد تسجيلها."
       - "إذا ظهر أن عملية تعذّر إرسالها وطُلب منك مراجعة المدير، فأبلغه في الحال."
   en:
     title: "Sell without internet"
@@ -43,5 +44,5 @@ locales:
       - "Do not enter a completed sale again. It is sent by itself when the connection is back."
       - "Leave returns until the connection is back."
       - "If the connection has been down for long and «تعذّرت الإضافة — حاول مرة أخرى» (could not add, try again) shows when you start a new sale, the offline selling time may be over. Call the manager."
-      - "When the connection is back, watch «المزامنة» (Sync) until it disappears. Then nothing is waiting."
+      - "When the connection is back, watch «المزامنة» (Sync) until it disappears. If «المعلّقة» (Held) still shows, some discounted sales are not sent yet. Do not enter them again."
       - "If the till says an operation could not be sent and asks you to see the manager, tell the manager at once."
