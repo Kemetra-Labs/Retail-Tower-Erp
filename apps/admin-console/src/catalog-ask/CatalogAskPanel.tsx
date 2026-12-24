@@ -10,11 +10,13 @@
 import { FilterField as Field } from "@/components/FilterBar";
 import { AskFrame, type FrameCopy } from "@/components/ai-answer/AskParts";
 import { AskOutcomeView, type OutcomeCopy } from "@/components/ai-answer/OutcomeParts";
+import { useAskSubmit } from "@/components/ai-answer/useAskSubmit";
 import { useT } from "@/i18n";
-import type {
-  CatalogRefusalCode,
-  ManagerCatalogAnswer,
-  ManagerCatalogExplainRequest,
+import {
+  type CatalogRefusalCode,
+  type ManagerCatalogAnswer,
+  type ManagerCatalogExplainRequest,
+  consoleExplainCatalogQuality,
 } from "@/lib/ai-manager-catalog-queries";
 import { useId, useRef, useState } from "react";
 import { CatalogAnswerView, CatalogLinks } from "./CatalogAnswerView";
@@ -31,10 +33,10 @@ import {
   catalogChipsFor,
   catalogStoresOf,
   catalogUnavailableView,
+  classifyCatalog,
   periodApplies,
   validateCatalogAsk,
 } from "./catalogAskLogic";
-import { useCatalogAsk } from "./useCatalogAsk";
 
 export interface CatalogAskPanelProps {
   page: CatalogPage;
@@ -123,7 +125,7 @@ export function CatalogAskPanel({
   const [choice, setChoice] = useState<CatalogChoice | null>(null);
   const [period, setPeriod] = useState<Period>({ from: "", to: "" });
   const [errors, setErrors] = useState<CatalogErrors>({});
-  const { state, ask } = useCatalogAsk();
+  const { state, ask } = useAskSubmit(consoleExplainCatalogQuality, classifyCatalog);
   const last = useRef<ManagerCatalogExplainRequest | null>(null);
 
   const submit = (event: React.FormEvent) => {

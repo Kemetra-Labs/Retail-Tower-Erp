@@ -240,7 +240,8 @@ export function AskFrame<Id extends string, O extends { kind: string }>({
         <p className="content__sub">{t(copy.sub)}</p>
       </header>
 
-      <form className="ams-form" onSubmit={onSubmit} noValidate>
+      {/* A question is never unsaved work: leaving the page asks nothing. */}
+      <form className="ams-form" onSubmit={onSubmit} noValidate data-dirty-guard="off">
         {scope}
         <fieldset className="ams-fieldset">
           <legend className="ams-legend">{t(copy.chipsLegend)}</legend>

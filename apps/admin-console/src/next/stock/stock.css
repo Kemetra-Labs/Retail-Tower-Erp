@@ -285,3 +285,10 @@
   font-weight: 400;
   white-space: normal;
 }
+/* RTV-64: the Ask slot above the view takes no room when the panel renders nothing. */
+[data-ui="vnext"] .d-today-body > .d-sales-ask:empty {
+  display: none;
+}
+[data-ui="vnext"] .d-today-body > .d-sales-ask {
+  min-inline-size: 0;
+}

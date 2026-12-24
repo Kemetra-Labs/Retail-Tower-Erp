@@ -88,6 +88,12 @@ export interface VNextAdapter {
    * `src/next` never imports `@/shift-closes`. It shares the Sales Ask card.
    */
   readonly shiftAsk?: ReactNode;
+  /**
+   * RTV-64: the stock Ask panel for the Stock workspace (Low stock, Reorder and On hand), built by
+   * composition with the store and the product the page shows (null where it shows neither). Shown
+   * inside a slot that hides when the mount renders nothing.
+   */
+  readonly stockAsk?: (page: { storeId: string | null; productId: string | null }) => ReactNode;
   /** Wraps the routed surface (support-session expiry replaces the body). */
   readonly renderSurface: (surface: ReactNode) => ReactNode;
 }

@@ -1,6 +1,6 @@
-import { trimQuantity } from "@/attention/lowStockLogic";
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type Locale, useT } from "@/i18n";
+import { trimQuantity } from "@/lib/quantity";
 import type { ReorderEntry, ReorderSuggestion } from "@/lib/reorder-suggestions-queries";
 import {
   coverFromSearch,

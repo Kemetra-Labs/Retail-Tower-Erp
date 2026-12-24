@@ -9,6 +9,7 @@ import { aiManagerOps } from "./ar/aiManagerOps";
  */
 import { aiManagerSales } from "./ar/aiManagerSales";
 import { aiManagerShift } from "./ar/aiManagerShift";
+import { aiManagerStock } from "./ar/aiManagerStock";
 import { aiPlan } from "./ar/aiPlan";
 import { alerts } from "./ar/alerts";
 import { audit } from "./ar/audit";
@@ -97,6 +98,7 @@ export const AR_MODULES = {
   aiManagerCatalog,
   aiManagerOps,
   aiManagerShift,
+  aiManagerStock,
   branding,
   catalog,
   catalogImport,
@@ -155,6 +157,7 @@ export const ar = {
   ...aiManagerCatalog,
   ...aiManagerOps,
   ...aiManagerShift,
+  ...aiManagerStock,
   ...branding,
   ...catalog,
   ...catalogImport,

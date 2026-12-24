@@ -8,6 +8,7 @@ import { aiManagerCatalog } from "./en/aiManagerCatalog";
 import { aiManagerOps } from "./en/aiManagerOps";
 import { aiManagerSales } from "./en/aiManagerSales";
 import { aiManagerShift } from "./en/aiManagerShift";
+import { aiManagerStock } from "./en/aiManagerStock";
 import { aiPlan } from "./en/aiPlan";
 import { alerts } from "./en/alerts";
 import { audit } from "./en/audit";
@@ -97,6 +98,7 @@ export const EN_MODULES = {
   aiManagerCatalog,
   aiManagerOps,
   aiManagerShift,
+  aiManagerStock,
   branding,
   catalog,
   catalogImport,
@@ -155,6 +157,7 @@ export const en: MessagesOf<typeof ar> = {
   ...aiManagerCatalog,
   ...aiManagerOps,
   ...aiManagerShift,
+  ...aiManagerStock,
   ...branding,
   ...catalog,
   ...catalogImport,
