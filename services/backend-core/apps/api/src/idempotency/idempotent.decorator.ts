@@ -44,6 +44,18 @@ export interface IdempotentOptions {
    */
   claimLeaseSec?: number;
   /**
+   * RTV-76: keep the in-flight claim when the handler fails with a COMMIT whose
+   * outcome is unknown (`isCommitOutcomeUnknown`), instead of releasing it. The
+   * work may be recorded, so the same request must not run again: a retry
+   * answers 425 for as long as the claim lives, exactly as after a crash.
+   * Every other error still releases the claim.
+   *
+   * For a route that records stock or money and cannot recognise its own first
+   * run. A route that can must not set it: there a retry finds the first
+   * result. The list is pinned by `keep-claim-opt-in.guard.spec.ts`.
+   */
+  keepClaimOnUnknownCommit?: boolean;
+  /**
    * `"forbid"` — the response carries credential material and is never
    * stored or replayed (RT-82 K3). The key stays occupied, so the handler
    * never runs twice; a same-key retry answers `409 idempotency_key_conflict`.

@@ -114,7 +114,7 @@ export class WriteOffApprovalsController {
   @Post(BASE)
   @HttpCode(HttpStatus.CREATED)
   @Roles(...ROLES, { denyAs: 403 })
-  @Idempotent('required')
+  @Idempotent('required', { keepClaimOnUnknownCommit: true })
   async createWriteOffRequest(
     @Req() request: TenantContextRequest,
     @StoreId() storeId: string,

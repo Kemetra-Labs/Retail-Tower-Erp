@@ -25,7 +25,9 @@ import { Test } from "@nestjs/testing";
 import type { NextFunction, Request, Response } from "express";
 import request from "supertest";
 
+import { runWithTenantContext } from "@data-pulse-2/db/middleware/tenant-context";
 import type { IdempotencyKeyStore, Logger } from "@data-pulse-2/shared";
+import type { Pool } from "pg";
 
 import { GlobalExceptionFilter } from "../../src/common/exception.filter";
 import { Idempotent } from "../../src/idempotency/idempotent.decorator";
@@ -53,6 +55,14 @@ class LeaseController {
     return { ok: true };
   }
 
+  @Post("kept")
+  @Idempotent("required", { keepClaimOnUnknownCommit: true })
+  createKept(): { ok: true } {
+    this.calls += 1;
+    if (this.fail) throw this.fail;
+    return { ok: true };
+  }
+
   @Post("leased")
   @Idempotent("required", { claimLeaseSec: LEASE_SEC })
   createLeased(@Res({ passthrough: true }) res: Response): { ok: true } {
@@ -61,6 +71,21 @@ class LeaseController {
     res.status(HttpStatus.CREATED);
     return { ok: true };
   }
+}
+
+/** The error `runWithTenantContext` throws when the answer to COMMIT is lost. */
+async function lostCommitError(): Promise<Error> {
+  const client = {
+    query: (sql: string) => (sql === "COMMIT" ? Promise.reject(new Error("Connection terminated unexpectedly")) : Promise.resolve({ rows: [] })),
+    release: () => undefined,
+  };
+  const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
+  return runWithTenantContext(pool, { tenantId: TENANT, isPlatformAdmin: false }, () => Promise.resolve()).then(
+    () => {
+      throw new Error("the COMMIT was expected to fail");
+    },
+    (err: Error) => err,
+  );
 }
 
 describe("IdempotencyInterceptor claim lifetime (RT-1325, RT-1125 R-03)", () => {
@@ -220,5 +245,38 @@ describe("IdempotencyInterceptor claim lifetime (RT-1325, RT-1125 R-03)", () => 
       }),
       "IdempotencyInterceptor: replay-record save failed; idempotency degraded (response returned, retry may re-execute handler)",
     );
+  });
+
+  it("RTV-76: a route that keeps the claim does not release it when the COMMIT outcome is unknown, and logs until when", async () => {
+    controller.fail = await lostCommitError();
+    const res = await post("/kept");
+    await settle();
+    expect(res.status).toBe(500);
+    expect(store.releaseClaim).not.toHaveBeenCalled();
+    expect(marker.del).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        route: "POST:/kept",
+        key_fingerprint: expect.any(String),
+        claim_expires_at: claimExpiry().toISOString(),
+        err: controller.fail,
+      }),
+      expect.stringContaining("outcome of COMMIT is unknown"),
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(KEY);
+  });
+
+  it("RTV-76: that route still releases the claim after any other error", async () => {
+    controller.fail = new Error("Connection terminated unexpectedly");
+    await post("/kept");
+    await settle();
+    expect(store.releaseClaim).toHaveBeenCalledTimes(1);
+  });
+
+  it("RTV-76: a route that did not ask for it releases the claim, also when the COMMIT outcome is unknown", async () => {
+    controller.fail = await lostCommitError();
+    await post();
+    await settle();
+    expect(store.releaseClaim).toHaveBeenCalledTimes(1);
   });
 });

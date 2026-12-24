@@ -85,11 +85,47 @@ export interface TenantContextHooks {
   oneSnapshot?: boolean;
 }
 
+/** Marks an error of a COMMIT whose outcome is unknown. In the global registry, so a second copy of this module agrees. */
+const COMMIT_OUTCOME_UNKNOWN = Symbol.for("dp2.db.commitOutcomeUnknown");
+
+/**
+ * True when Postgres itself said that it rolled the transaction back: an `ERROR` with its SQLSTATE. Everything else
+ * leaves the outcome open: a lost connection or a client timeout has no severity, a session the server ended is
+ * `FATAL`, and class 08 is a connection failure reported by a proxy. When in doubt the outcome counts as unknown.
+ */
+function refusedByServer(err: unknown): boolean {
+  const { severity, code } = (err ?? {}) as { severity?: unknown; code?: unknown };
+  return severity === "ERROR" && typeof code === "string" && !code.startsWith("08");
+}
+
+async function commit(client: PoolClient): Promise<void> {
+  try {
+    await client.query("COMMIT");
+  } catch (err) {
+    if (err instanceof Error && !refusedByServer(err)) {
+      Object.defineProperty(err, COMMIT_OUTCOME_UNKNOWN, { value: true });
+    }
+    throw err;
+  }
+}
+
+/**
+ * RTV-76: true when `err`, or an error it was caused by, comes from a COMMIT that was sent but never answered, so the
+ * work may or may not be durable. Running the same work again can apply it twice.
+ */
+export function isCommitOutcomeUnknown(err: unknown): boolean {
+  for (let e = err, depth = 0; e instanceof Error && depth < 10; e = e.cause, depth += 1) {
+    if ((e as { [COMMIT_OUTCOME_UNKNOWN]?: unknown })[COMMIT_OUTCOME_UNKNOWN] === true) return true;
+  }
+  return false;
+}
+
 /**
  * Runs `work(client)` inside a transaction with the tenant-context GUCs set.
  *
  * On success: COMMIT. On error: ROLLBACK and re-throw. Either way: release
- * the client back to the pool.
+ * the client back to the pool. When COMMIT was sent but its outcome is
+ * unknown, the error satisfies `isCommitOutcomeUnknown` (RTV-76).
  *
  * The caller must NOT issue `BEGIN`/`COMMIT`/`ROLLBACK` from inside `work`.
  * Use `SAVEPOINT` if nested rollback is needed.
@@ -119,7 +155,7 @@ export async function runWithTenantContext<T>(
       );
       const result = await work(client);
       hooks?.beforeCommit?.(client);
-      await client.query("COMMIT");
+      await commit(client);
       return result;
     } catch (err) {
       try {

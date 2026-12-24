@@ -15,7 +15,8 @@
  *                                   or 409 when the route forbids replay (K3).
  *                                   Collision → 409 Conflict.
  *   7. Set in-progress marker.
- *   8. Invoke handler. On success → save to store; on any exit → clear marker.
+ *   8. Invoke handler. On success → save to store; on error → release the claim, unless the
+ *      outcome of COMMIT is unknown and the route keeps it (RTV-76); on any exit → clear marker.
  *
  * Redaction policy (strategy.md §15 / redaction-matrix):
  *   - Raw `Idempotency-Key` is NEVER logged. Only `key_fingerprint`
@@ -42,8 +43,9 @@ import {
 import { Reflector } from "@nestjs/core";
 import { createHash } from "node:crypto";
 import { EMPTY, Observable, from } from "rxjs";
-import { catchError, concatMap, finalize, switchMap } from "rxjs/operators";
+import { catchError, concatMap, finalize, map, switchMap } from "rxjs/operators";
 
+import { isCommitOutcomeUnknown } from "@data-pulse-2/db/middleware/tenant-context";
 import {
   IdempotencyKeyStore,
   type IdempotencyEntry,
@@ -457,6 +459,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
           ? options.replayTtlSec * 1000
           : 72 * 60 * 60 * 1000, // 72h default
       claimLeaseMs: options.claimLeaseSec !== undefined ? options.claimLeaseSec * 1000 : null,
+      keepClaimOnUnknownCommit: options.keepClaimOnUnknownCommit === true,
       claimRetried: false,
       hit,
       keyFingerprint: keyFingerprint(key.headerValue),
@@ -482,6 +485,8 @@ interface FreshAttempt {
   replayTtlMs: number;
   /** RT-1325: the claim lease (`claimLeaseSec`); null = the claim lives as long as the replay record. */
   claimLeaseMs: number | null;
+  /** RTV-76: a COMMIT whose outcome is unknown leaves the claim in place. */
+  keepClaimOnUnknownCommit: boolean;
   /** RT-1325: a lost claim was already retried once (bounds the app/DB clock-skew loop). */
   claimRetried: boolean;
   hit: false | "in_progress";
@@ -516,26 +521,15 @@ async function runFresh(attempt: FreshAttempt): Promise<Observable<unknown>> {
   });
   if (claimed === "conflict") return lostClaim(attempt);
   const keyFp = attempt.keyFingerprint;
-  // RT-1325: both degraded paths below leave the claim in place until it
+  // RT-1325: every degraded path below leaves the claim in place until it
   // expires (retries answer 425 until then); the log says when.
   const degraded = { route: attempt.route, key_fingerprint: keyFp, claim_expires_at: claimExpiresAt.toISOString() };
   return attempt.next.handle().pipe(
-        catchError((err: unknown) => from(attempt.store.releaseClaim({
-          tenantId: attempt.tenantId,
-          storeId: null,
-          clientId: attempt.clientId,
-          key: attempt.storeKey,
-          claimExpiresAt,
-        }).catch((releaseErr: unknown) => {
-          // RT-1325 (R-03): a failed release must not replace the handler's
-          // own error (a 4xx would become a 500), and must not be silent.
-          attempt.logger?.warn(
-            { ...degraded, err: releaseErr },
-            "IdempotencyInterceptor: claim release failed after a handler error; the claim stays until claim_expires_at",
-          );
-        }).then(() => {
-          throw err;
-        }))),
+        catchError((err: unknown) => from(settleFailedClaim(attempt, claimExpiresAt, degraded, err)).pipe(
+          map(() => {
+            throw err;
+          }),
+        )),
         concatMap(async (responseBody: unknown) => {
             // Save the successful response for future replays.
             // T539a — preserve the handler's actual status (200, 201, 202, …)
@@ -586,6 +580,36 @@ async function runFresh(attempt: FreshAttempt): Promise<Observable<unknown>> {
           attempt.marker.del(attempt.tuple).catch(() => undefined);
         }),
       );
+}
+
+/** After a handler error: drop this request's claim so a retry can run, or keep it (RTV-76). Never throws. */
+async function settleFailedClaim(
+  attempt: FreshAttempt,
+  claimExpiresAt: Date,
+  degraded: Record<string, unknown>,
+  err: unknown,
+): Promise<void> {
+  if (attempt.keepClaimOnUnknownCommit && isCommitOutcomeUnknown(err)) {
+    attempt.logger?.warn(
+      { ...degraded, err },
+      "IdempotencyInterceptor: the outcome of COMMIT is unknown; the claim stays until claim_expires_at so a retry cannot apply the request twice",
+    );
+    return;
+  }
+  await attempt.store.releaseClaim({
+    tenantId: attempt.tenantId,
+    storeId: null,
+    clientId: attempt.clientId,
+    key: attempt.storeKey,
+    claimExpiresAt,
+  }).catch((releaseErr: unknown) => {
+    // RT-1325 (R-03): a failed release must not replace the handler's
+    // own error (a 4xx would become a 500), and must not be silent.
+    attempt.logger?.warn(
+      { ...degraded, err: releaseErr },
+      "IdempotencyInterceptor: claim release failed after a handler error; the claim stays until claim_expires_at",
+    );
+  });
 }
 
 async function lostClaim(attempt: FreshAttempt): Promise<Observable<unknown>> {

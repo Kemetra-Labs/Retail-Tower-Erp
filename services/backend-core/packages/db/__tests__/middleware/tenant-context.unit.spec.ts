@@ -16,6 +16,7 @@
  */
 import type { Pool, PoolClient } from "pg";
 import {
+  isCommitOutcomeUnknown,
   readTenantContext,
   runWithTenantContext,
 } from "../../src/middleware/tenant-context";
@@ -369,5 +370,72 @@ describe("runWithTenantContext — beforeCommit hook (RT-1548 BR-7)", () => {
     const { client, query } = makeClient();
     await runWithTenantContext(makePool(client), ctx, async () => undefined);
     expect(sqls(query).slice(-1)).toEqual(["COMMIT"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// RTV-76 — a COMMIT whose outcome is unknown
+// ---------------------------------------------------------------------------
+
+describe("runWithTenantContext — a failed COMMIT (RTV-76)", () => {
+  const failing = (sql: string, error: unknown) => {
+    const { client } = makeClient({
+      queryImpl: jest.fn().mockImplementation((text: string) => (text === sql ? Promise.reject(error) : Promise.resolve({ rows: [] }))),
+    });
+    return runWithTenantContext(makePool(client), { tenantId: TENANT_A, isPlatformAdmin: false }, async () => undefined);
+  };
+  const serverError = (severity: string, code: string) => Object.assign(new Error("server error"), { severity, code });
+
+  it.each([
+    ["the connection ended before the answer", new Error("Connection terminated unexpectedly")],
+    ["the socket was reset", Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })],
+    ["the client stopped waiting", new Error("Query read timeout")],
+    // The server ends the session: the COMMIT may be durable already (a synchronous replication wait, a shutdown).
+    ["the server ended the session", serverError("FATAL", "57P01")],
+    ["a proxy reports a lost server", serverError("ERROR", "08006")],
+  ])("%s: the same error is thrown, marked as unknown", async (_name, error) => {
+    await expect(failing("COMMIT", error)).rejects.toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(true);
+  });
+
+  it.each([
+    ["a serialization failure", "40001"],
+    ["a deferred constraint", "23503"],
+    ["a cancelled statement", "57014"],
+  ])("%s was rolled back by the server: not marked", async (_name, code) => {
+    const error = serverError("ERROR", code);
+    await expect(failing("COMMIT", error)).rejects.toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("a connection lost before COMMIT was sent is not marked: nothing was committed", async () => {
+    const error = new Error("Connection terminated unexpectedly");
+    const { client } = makeClient();
+    const ctx = { tenantId: TENANT_A, isPlatformAdmin: false };
+    await expect(runWithTenantContext(makePool(client), ctx, () => Promise.reject(error))).rejects.toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("a beforeCommit refusal is not marked", async () => {
+    const error = new Error("too late");
+    const { client } = makeClient();
+    const refuse = () => {
+      throw error;
+    };
+    await expect(
+      runWithTenantContext(makePool(client), { tenantId: TENANT_A, isPlatformAdmin: false }, async () => undefined, { beforeCommit: refuse }),
+    ).rejects.toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("the mark survives a wrapper that keeps the cause, and is not shown by the error's own keys", async () => {
+    const error = new Error("Connection terminated unexpectedly");
+    await expect(failing("COMMIT", error)).rejects.toBe(error);
+    expect(isCommitOutcomeUnknown(new Error("wrapped", { cause: error }))).toBe(true);
+    expect(Object.keys(error)).toEqual([]);
+  });
+
+  it.each([[undefined], [null], ["text"], [new Error("other")]])("%p is not marked", (value) => {
+    expect(isCommitOutcomeUnknown(value)).toBe(false);
   });
 });

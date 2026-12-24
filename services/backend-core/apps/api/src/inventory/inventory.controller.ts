@@ -225,7 +225,7 @@ export class InventoryController {
   @UseGuards(RolesGuard)
   @Roles(...INVENTORY_WRITE_ROLES)
   @HttpCode(HttpStatus.CREATED)
-  @Idempotent('required')
+  @Idempotent('required', { keepClaimOnUnknownCommit: true })
   async createStockMovement(
     @Req() request: TenantContextRequest,
     @Param('storeId', new ZodValidationPipe(UuidSchema)) storeId: string,
@@ -287,7 +287,7 @@ export class InventoryController {
   @UseGuards(RolesGuard)
   @Roles(...INVENTORY_WRITE_ROLES)
   @HttpCode(HttpStatus.CREATED)
-  @Idempotent('required')
+  @Idempotent('required', { keepClaimOnUnknownCommit: true })
   async recordStockCount(
     @Req() request: TenantContextRequest,
     @Param('storeId', new ZodValidationPipe(UuidSchema)) storeId: string,

@@ -19,6 +19,7 @@ import {
   type PgTestEnv,
 } from "../_helpers/postgres-container";
 import {
+  isCommitOutcomeUnknown,
   readTenantContext,
   runWithTenantContext,
 } from "../../src/middleware/tenant-context";
@@ -281,5 +282,36 @@ describe("runWithTenantContext — RLS smoke (non-superuser app role)", () => {
     );
     // NIL UUID never matches a real tenant_id, so no rows are visible.
     expect(result.rows).toHaveLength(0);
+  });
+});
+
+describe("runWithTenantContext — a failed COMMIT on real Postgres (RTV-76)", () => {
+  const ctx = { tenantId: TENANT_A, isPlatformAdmin: false };
+
+  it("a deferred constraint refused at COMMIT is not marked as unknown", async () => {
+    await env!.admin.query(
+      `CREATE TABLE rtv76_deferred (id int, CONSTRAINT rtv76_deferred_uq UNIQUE (id) DEFERRABLE INITIALLY DEFERRED)`,
+    );
+    const error: unknown = await runWithTenantContext(env!.admin, ctx, (client) =>
+      client.query(`INSERT INTO rtv76_deferred VALUES (1), (1)`),
+    ).catch((err: unknown) => err);
+    expect(error).toMatchObject({ code: "23505", severity: "ERROR" });
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("a session ended under the COMMIT is marked as unknown", async () => {
+    const pool = new Pool({ connectionString: env!.admin.options.connectionString, max: 1 });
+    // The checked-out client also emits the loss as an event.
+    pool.on("connect", (client) => client.on("error", () => undefined));
+    try {
+      const error: unknown = await runWithTenantContext(pool, ctx, async (client) => {
+        const { rows } = await client.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
+        await env!.admin.query(`SELECT pg_terminate_backend($1, 5000)`, [rows[0]!.pid]);
+      }).catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(Error);
+      expect(isCommitOutcomeUnknown(error)).toBe(true);
+    } finally {
+      await pool.end();
+    }
   });
 });

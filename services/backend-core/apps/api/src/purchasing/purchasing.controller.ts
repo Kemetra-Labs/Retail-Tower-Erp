@@ -278,7 +278,7 @@ export class PurchasingController {
   @Header('Cache-Control', 'no-store')
   @Roles('owner', 'tenant_admin', 'store_manager')
   @ConsoleRateLimit('write')
-  @Idempotent('required')
+  @Idempotent('required', { keepClaimOnUnknownCommit: true })
   async consoleCreateGoodsReceipt(
     @Req() request: TenantContextRequest,
     @IdParam('storeId') storeId: string,
@@ -358,7 +358,7 @@ export class PurchasingController {
   @Header('Cache-Control', 'no-store')
   @Roles('owner', 'tenant_admin')
   @ConsoleRateLimit('write')
-  @Idempotent('required')
+  @Idempotent('required', { keepClaimOnUnknownCommit: true })
   async consoleCreateSupplierPayment(
     @Req() request: TenantContextRequest,
     @Body(new ZodValidationPipe(CreatePaymentSchema)) body: z.infer<typeof CreatePaymentSchema>,
@@ -412,7 +412,7 @@ export class PurchasingController {
   @Header('Cache-Control', 'no-store')
   @Roles('owner', 'tenant_admin', 'store_manager')
   @ConsoleRateLimit('write')
-  @Idempotent('required')
+  @Idempotent('required', { keepClaimOnUnknownCommit: true })
   async consoleCreateSupplierReturn(
     @Req() request: TenantContextRequest,
     @IdParam('storeId') storeId: string,

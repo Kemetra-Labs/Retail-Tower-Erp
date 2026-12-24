@@ -434,7 +434,24 @@ then are treated as fresh requests. This is consistent with
 "replay-record TTL is authoritative; in-progress marker TTL is
 transitional" (research §3).
 
-### 9.6 Cross-tenant isolation
+### 9.6 A COMMIT whose outcome is unknown  (RTV-76)
+When the connection breaks after `COMMIT` was sent and before its answer
+arrives, the handler fails although its work may be recorded. Releasing the
+Postgres claim would let the same request run again and apply twice.
+
+- `runWithTenantContext` marks such an error; `isCommitOutcomeUnknown(err)`
+  reads the mark. A `COMMIT` that Postgres refused (an `ERROR` with its
+  SQLSTATE) was rolled back and is not marked.
+- A route with `@Idempotent(..., { keepClaimOnUnknownCommit: true })` then
+  keeps its claim: a retry answers `425` until the claim expires (72h by
+  default), exactly as after a crash. The interceptor logs a warning with
+  `claim_expires_at`.
+- Only routes that record stock or money and cannot recognise their own
+  first run set it. A route that can (a natural key, a state or a version)
+  releases the claim, so that a retry finds the first result. The list is
+  pinned by `keep-claim-opt-in.guard.spec.ts`.
+
+### 9.7 Cross-tenant isolation
 The marker key includes `tenantId` (via the composed tuple). Two
 tenants sending the **same `Idempotency-Key`** to the **same route**
 NEVER share a marker. (See also §11.)
