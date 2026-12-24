@@ -63,11 +63,14 @@ function FoundBatches({
   onChoose: (identityId: string) => void;
 }>) {
   const read = useQuery({
-    queryKey: [WRITE_OFFS_KEY, "batches", scope.tenantId],
+    // The server narrows findings by the active store and role.
+    queryKey: [WRITE_OFFS_KEY, "batches", scope.tenantId, scope.activeStoreId, scope.role],
     retry: false,
     queryFn: readFindings,
   });
   const batches = batchesOf(read.data ?? [], line.productId, storeId);
+  // A copied request can name a batch that is no longer found: it must not be chosen unseen.
+  const unlisted = read.isSuccess && Boolean(line.identityId && !batches.has(line.identityId));
   return (
     <fieldset className="d-count-results" disabled={disabled}>
       <legend>{c.batch}</legend>
@@ -85,6 +88,12 @@ function FoundBatches({
           </span>
         </label>
       ))}
+      {unlisted ? (
+        <label className="d-check">
+          <input type="radio" name={`d-wo-batch-${line.id}`} checked readOnly />
+          <span>{c.batchCopied}</span>
+        </label>
+      ) : null}
       {read.isError ? (
         <>
           <ErrorLine text={c.loadFailed} />
@@ -93,7 +102,7 @@ function FoundBatches({
           </Button>
         </>
       ) : null}
-      {read.isSuccess ? (
+      {read.isSuccess && !unlisted ? (
         <p className="d-muted">{batches.size > 0 ? c.askOwnerForBatch : c.noBatchFound}</p>
       ) : null}
     </fieldset>

@@ -4,7 +4,7 @@
  * pauses, "Stop" ends after the current one, and leaving the page stops before the next call.
  */
 import type { WriteOffRequest } from "@/lib/write-off-queries";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
   type WriteOffAnswer,
@@ -17,7 +17,7 @@ import {
 
 /** Longest wait the run sits out on its own; a longer one pauses it. */
 const AUTO_WAIT_SECONDS = 60;
-/** How often one request is put off (429, 425) before it is called not known. */
+/** How often one request is put off (429, 425) before the run stops waiting for it. */
 const MAX_WAITS = 3;
 
 export type ApproveOutcome =
@@ -65,7 +65,8 @@ type Sent =
   | { pause: number }
   /** Told to stop before this one was looked at: it stays "not sent". */
   | { halted: true }
-  | { answer: Exclude<WriteOffAnswer, { kind: "wait" }> };
+  /** `wait`: the server also asked for this many seconds before anything else. */
+  | { answer: Exclude<WriteOffAnswer, { kind: "wait" }>; wait?: number };
 
 /** Sits out the server's wait, leaving early when told to stop. */
 async function sitOut(seconds: number, halted: () => boolean): Promise<void> {
@@ -78,17 +79,23 @@ async function sitOut(seconds: number, halted: () => boolean): Promise<void> {
 /** A send put off again: what is left to say about it, or null to send it once more. */
 function givenUp(seconds: number, waits: number, mayBeSaved: boolean): Sent | null {
   if (seconds <= AUTO_WAIT_SECONDS && waits <= MAX_WAITS) return null;
-  if (mayBeSaved) return { answer: { kind: "notKnown" } };
-  return { pause: seconds };
+  if (!mayBeSaved) return { pause: seconds };
+  const wait = seconds > AUTO_WAIT_SECONDS ? seconds : undefined;
+  return { answer: { kind: "notKnown" }, wait };
 }
 
 /**
  * One request to its end: a short wait is sat out, a lost answer is sent once more. Nothing is
  * sent after being told to stop; a row the server may already have is then "not known".
  */
-async function sendOne(send: () => Promise<WriteOffAnswer>, halted: () => boolean): Promise<Sent> {
+async function sendOne(
+  send: () => Promise<WriteOffAnswer>,
+  halted: () => boolean,
+  /** An earlier send of this command got no answer (here or from the request's own page). */
+  unanswered: boolean,
+): Promise<Sent> {
   let waits = 0;
-  let mayBeSaved = false;
+  let mayBeSaved = unanswered;
   let resent = false;
   for (;;) {
     const answer = await send();
@@ -107,6 +114,30 @@ async function sendOne(send: () => Promise<WriteOffAnswer>, halted: () => boolea
     }
     if (halted()) return mayBeSaved ? { answer: { kind: "notKnown" } } : { halted: true };
   }
+}
+
+/** One row's approval, with whatever an earlier try of the same command left unanswered. */
+function sendRow(
+  qc: QueryClient,
+  slot: string,
+  { request, ids }: ApproveItem,
+  halted: () => boolean,
+): Promise<Sent> {
+  const ref = { storeId: request.storeId, requestId: request.id };
+  const store = storeOf(qc);
+  return sendOne(
+    () => sendKeyed(store, slot, sendApprove(ref), () => ids),
+    halted,
+    Boolean(store.held.get(slot)?.unknown),
+  );
+}
+
+/** Where the run goes after a row. `more`: others are still to be sent. */
+function nextStep(sent: Sent, more: boolean): "next" | "stop" | number {
+  if ("pause" in sent) return sent.pause;
+  if ("halted" in sent || signedOut(sent.answer)) return "stop";
+  // With nothing left to send there is nothing to pause for.
+  return sent.wait && more ? sent.wait : "next";
 }
 
 const signedOut = (answer: WriteOffAnswer): boolean =>
@@ -161,19 +192,13 @@ export function useApproveSeveral(tenantId: string | null, userId: string) {
       paused = await inTurn(indices, halted, async (index) => {
         const row = rows[index];
         if (!row) return "stop";
-        const { request, ids } = row;
-        const ref = { storeId: request.storeId, requestId: request.id };
-        const slot = approveSlot(tenantId, userId, request.id);
-        const sent = await sendOne(
-          () => sendKeyed(storeOf(qc), slot, sendApprove(ref), () => ids),
-          halted,
-        );
-        if ("pause" in sent) return sent.pause;
-        if ("halted" in sent) return "stop";
-        const { answer } = sent;
-        const requestId = answer.kind === "refused" ? answer.requestId : undefined;
-        set(index, { outcome: outcomeOf(answer), requestId });
-        return signedOut(answer) ? "stop" : "next";
+        const sent = await sendRow(qc, approveSlot(tenantId, userId, row.request.id), row, halted);
+        if ("answer" in sent) {
+          const { answer } = sent;
+          const requestId = answer.kind === "refused" ? answer.requestId : undefined;
+          set(index, { outcome: outcomeOf(answer), requestId });
+        }
+        return nextStep(sent, indices.indexOf(index) < indices.length - 1);
       });
     } finally {
       busy.current = false;

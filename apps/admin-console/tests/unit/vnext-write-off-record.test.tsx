@@ -9,6 +9,7 @@ import {
   LOC_MAIN,
   ME,
   MILK,
+  MOVE,
   OIL,
   R1,
   R_NEW,
@@ -455,5 +456,63 @@ describe("what the form says about stock and places", () => {
     await waitFor(() => expect(api.createWriteOffRequest).toHaveBeenCalledTimes(1));
     const lines = (sent()[1] as { lines: Record<string, unknown>[] }).lines;
     expect(lines[0]).not.toHaveProperty("stockLocationId");
+  });
+});
+
+describe("what an old request leaves behind", () => {
+  test("a closed pasted copy link does not fill the next blank form", async () => {
+    api.getWriteOffRequest.mockResolvedValue(
+      ok(writeOff({ state: "rejected", createdBy: ME, lines: [requestLine()] })),
+    );
+    await mountForm(`${NEW}&copy=${CAIRO}:${R1}`);
+    await inDialog().findByText("On hand · Sellable");
+    fireEvent.click(inDialog().getByRole("button", { name: "Cancel" }));
+    const discard = screen.queryByRole("alertdialog");
+    if (discard) fireEvent.click(within(discard).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Record a write-off" }));
+    await screen.findByRole("dialog", { name: "Record a write-off" });
+    expect(inDialog().getByText("No products yet.")).toBeTruthy();
+    expect(where()).not.toContain("copy=");
+  });
+
+  test("a copied batch that is no longer found is shown as chosen, not hidden", async () => {
+    role = "store_manager";
+    api.getWriteOffRequest.mockResolvedValue(
+      ok(
+        writeOff({
+          state: "rejected",
+          createdBy: ME,
+          lines: [
+            requestLine({
+              tenantProductRef: MILK,
+              productName: "Fresh milk",
+              trackingIdentityId: MOVE,
+              trackingCode: "LOT-OLD",
+            }),
+          ],
+        }),
+      ),
+    );
+    await mountForm(`${NEW}&copy=${CAIRO}:${R1}`);
+    const kept = await inDialog().findByRole("radio", { name: /not in this list/ });
+    expect((kept as HTMLInputElement).checked).toBe(true);
+    expect((inDialog().getByRole("radio", { name: "LOT-A" }) as HTMLInputElement).checked).toBe(
+      false,
+    );
+  });
+
+  test("a lost request is not resent after the server has stopped replaying its key", async () => {
+    api.createWriteOffRequest.mockRejectedValueOnce(new Error("offline"));
+    await mountForm();
+    await fillReady();
+    record();
+    await screen.findByText(/It cannot be changed/);
+    const later = Date.now() + 71 * 3_600_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    fireEvent.click(inDialog().getByRole("button", { name: "Send again" }));
+    expect(await inDialog().findByText(/too long ago to send again/)).toBeTruthy();
+    expect(api.createWriteOffRequest).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
   });
 });

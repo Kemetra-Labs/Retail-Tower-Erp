@@ -133,6 +133,8 @@ interface Words {
   discardHeldBody: string;
   heldBanner: (store: string) => string;
   cannotCopy: string;
+  batchCopied: string;
+  tooOld: string;
   selectRow: (store: string, products: string) => string;
   notTickable: Record<"refused" | "blocked" | "deleted" | "partial", string>;
   selectAll: (n: number) => string;
@@ -352,6 +354,8 @@ const en: Words = {
     "First check Waiting for approval and Taken off without approval. If it is there, it was saved.",
   heldBanner: (store) => `A write-off for ${store} was sent and we do not know if it was saved.`,
   cannotCopy: "This request has goods with no product, which this form cannot record.",
+  batchCopied: "The batch from the earlier request, not in this list",
+  tooOld: "This was sent too long ago to send again. Check the list, then discard it.",
   selectRow: (store, products) => `Select ${store}: ${products}`,
   notTickable: {
     refused: "You cannot approve this one.",
@@ -589,6 +593,8 @@ const ar: Words = {
   discardHeldBody: "راجع أولًا «بانتظار الموافقة» و«خُصمت دون موافقة». إن وجدته هناك فقد حُفظ.",
   heldBanner: (store) => `أُرسل طلب شطب لمتجر ${store} ولا نعرف هل حُفظ.`,
   cannotCopy: "في هذا الطلب بضاعة بلا منتج، ولا يمكن تسجيلها من هذا النموذج.",
+  batchCopied: "تشغيلة الطلب السابق، وليست في هذه القائمة",
+  tooOld: "مضى وقت طويل على الإرسال فلا يمكن إعادته. راجع القائمة ثم تجاهله.",
   selectRow: (store, products) => `تحديد ${store}: ${products}`,
   notTickable: {
     refused: "لا يمكنك الموافقة على هذا الطلب.",

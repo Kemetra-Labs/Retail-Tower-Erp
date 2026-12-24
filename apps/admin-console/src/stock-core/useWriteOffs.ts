@@ -83,6 +83,13 @@ export function useWriteOff(scope: InventoryScope, ref: WriteOffRef): ReadState<
   });
 }
 
+function publish(qc: QueryClient, request: WriteOffRequest): void {
+  qc.setQueriesData(
+    { queryKey: [WRITE_OFFS_KEY, "one"], predicate: (q) => q.queryKey[4] === request.id },
+    request,
+  );
+}
+
 /** After anything changed stock or a request: what shows it is read again. */
 export function invalidateAfterWrite(qc: QueryClient): void {
   for (const key of [WRITE_OFFS_KEY, "inventory", "overview", "stock-discrepancies", REORDER_KEY]) {
@@ -95,7 +102,8 @@ export function invalidateAfterWrite(qc: QueryClient): void {
 export type WriteOffAnswer =
   | { kind: "done"; request: WriteOffRequest }
   /** Whether it was saved is not known; the key and the body are kept. */
-  | { kind: "notKnown"; signedOut?: boolean }
+  /** `tooOld`: the server no longer replays this key, so nothing was sent. */
+  | { kind: "notKnown"; signedOut?: boolean; tooOld?: boolean }
   /** Not looked at yet (425, 429): the same request can be sent again after the wait. */
   | { kind: "wait"; retryAfter?: number; busy?: boolean }
   | { kind: "refused"; status: number; code?: string; lineNo?: number; requestId?: string };
@@ -105,6 +113,8 @@ interface Held<B> {
   body: B;
   /** The server may have the request: nothing but the same body may be sent under this slot. */
   unknown: boolean;
+  /** When this key was first sent. */
+  since: number;
 }
 
 interface Store {
@@ -133,6 +143,9 @@ function hold<B>(store: Store, slot: string, held: Held<B> | null): void {
   window[open ? "addEventListener" : "removeEventListener"]("beforeunload", warnOnUnload);
   for (const listen of store.listeners) listen();
 }
+
+/** The server replays a key's answer for 72 hours; after that a resend would record it again. */
+const REPLAY_MS = 70 * 3_600_000;
 
 /** How long the button stays off after a 425: the first try is still being worked on. */
 const BUSY_MS = 2_000;
@@ -187,11 +200,17 @@ export async function sendKeyed<B>(
   freeze = false,
 ): Promise<WriteOffAnswer> {
   const before = store.held.get(slot) as Held<B> | undefined;
+  // A new request only: a decision sent twice is stopped by the request's state.
+  if (freeze && before?.unknown && Date.now() - before.since > REPLAY_MS) {
+    return { kind: "notKnown", tooOld: true };
+  }
   const body = freeze && before?.unknown ? before.body : build();
   const attempt = reuseOrNewKey(before?.attempt, JSON.stringify(body));
-  const resend = Boolean(before?.unknown) && attempt.key === before?.attempt.key;
+  const sameKey = attempt.key === before?.attempt.key;
+  const resend = Boolean(before?.unknown) && sameKey;
+  const since = before && sameKey ? before.since : Date.now();
   // Held as unknown before it leaves: closing the sheet must not lose it.
-  hold(store, slot, { attempt, body, unknown: true });
+  hold(store, slot, { attempt, body, unknown: true, since });
   let res: Raw;
   try {
     res = await withTimeout((signal) => send(body, attempt.key, signal), WRITE_TIMEOUT_MS);
@@ -199,10 +218,12 @@ export async function sendKeyed<B>(
     return { kind: "notKnown" };
   }
   const found = answerOf(res, resend);
-  if (found.kind === "done" || found.kind === "refused") hold(store, slot, null);
+  // A late answer must not touch what a newer send holds in this slot.
+  const owns = store.held.get(slot)?.attempt.key === attempt.key;
+  if (owns && (found.kind === "done" || found.kind === "refused")) hold(store, slot, null);
   // A 429 was not looked at; a 425 means this key is already being worked on.
-  if (found.kind === "wait") {
-    hold(store, slot, { attempt, body, unknown: resend || res.status === 425 });
+  if (owns && found.kind === "wait") {
+    hold(store, slot, { attempt, body, since, unknown: resend || res.status === 425 });
   }
   if (res.status === 425) await new Promise((done) => setTimeout(done, BUSY_MS));
   return found;
@@ -249,6 +270,8 @@ function useKeyedWrite<B>(slot: string, send: Send<B>, freeze = false): KeyedWri
     try {
       const found = await sendKeyed(store, slot, send, build, freeze);
       setAnswer(found);
+      // What the server said it is now stays on screen even if the re-read fails.
+      if (found.kind === "done") publish(qc, found.request);
       // Saved, refused (it often changed under the person) or not known: read it all again.
       if (found.kind !== "wait" || found.retryAfter === undefined) invalidateAfterWrite(qc);
       return found;

@@ -21,8 +21,9 @@ import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Mono } from "../panel/Mono";
 import { usePanelDraft } from "../panel/draft";
+import { PANEL_PARAM } from "../panel/param";
 import { useOpenCreated } from "../panel/useOpenCreated";
-import { type PanelFocus, usePanel } from "../panel/usePanel";
+import { type PanelFocus, pushedPanelState, usePanel } from "../panel/usePanel";
 import { fmtQty } from "../quantity";
 import { Panel } from "../today/parts";
 import { Button, ConfirmDialog } from "../ui";
@@ -336,6 +337,33 @@ function Header({
   );
 }
 
+/** Nothing loaded to show: said as empty only when the last read succeeded. */
+function EmptyList({
+  c,
+  list,
+  title,
+  onClear,
+}: Readonly<{
+  c: WriteOffsCopy;
+  list: ReturnType<typeof useWriteOffList>;
+  title: string;
+  onClear?: () => void;
+}>) {
+  if (list.inlineError) {
+    return (
+      <div className="d-stock-pad">
+        <ReadFailed c={c} error={list.inlineError} retry={list.retry} />
+      </div>
+    );
+  }
+  return (
+    <div className="d-empty">
+      <h3>{title}</h3>
+      {onClear ? <Button onClick={onClear}>{c.clear}</Button> : null}
+    </div>
+  );
+}
+
 function ListBody({
   s,
   c,
@@ -378,12 +406,8 @@ function ListBody({
       );
     }
     if (list.rows.length === 0 && !list.hasMore) {
-      return (
-        <div className="d-empty">
-          <h3>{filtered ? c.emptyFiltered : c.emptyWaiting}</h3>
-          {filtered ? <Button onClick={onClear}>{c.clear}</Button> : null}
-        </div>
-      );
+      const empty = filtered ? c.emptyFiltered : c.emptyWaiting;
+      return <EmptyList c={c} list={list} title={empty} onClear={filtered ? onClear : undefined} />;
     }
     return (
       <>
@@ -422,6 +446,22 @@ function ListBody({
   );
 }
 
+/** Opens the form blank: a closed one can leave what it copied in the address (a pasted link). */
+function useOpenBlank(open: (value: string) => boolean): () => void {
+  const [params, setParams] = useSearchParams();
+  return () => {
+    if (!params.has("copy") && !params.has("replaces")) {
+      open(NEW_PANEL);
+      return;
+    }
+    const next = new URLSearchParams(params);
+    next.delete("copy");
+    next.delete("replaces");
+    next.set(PANEL_PARAM, NEW_PANEL);
+    setParams(next, { state: pushedPanelState });
+  };
+}
+
 export function WriteOffs({ s }: Readonly<{ s: StockCopy }>): React.JSX.Element {
   const c = useWriteOffsCopy();
   const scope = useOverviewSession();
@@ -435,6 +475,7 @@ export function WriteOffs({ s }: Readonly<{ s: StockCopy }>): React.JSX.Element 
   const panel = usePanel(FOCUS, shows);
   const draft = usePanelDraft(panel, shows);
   const openCreated = useOpenCreated(NEW_PANEL);
+  const openBlank = useOpenBlank(panel.open);
   return (
     <>
       {canDecide ? null : <p className="d-muted">{c.staff}</p>}
@@ -450,7 +491,7 @@ export function WriteOffs({ s }: Readonly<{ s: StockCopy }>): React.JSX.Element 
         id={LIST_H}
         title={c.tab}
         aside={
-          <Button id={OPENER} onClick={() => panel.open(NEW_PANEL)}>
+          <Button id={OPENER} onClick={openBlank}>
             {c.record}
           </Button>
         }

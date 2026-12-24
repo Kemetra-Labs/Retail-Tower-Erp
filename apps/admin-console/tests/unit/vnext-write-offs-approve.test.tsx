@@ -331,3 +331,37 @@ describe("the one confirm and the run", () => {
     expect(inConfirm().getByText("الموافقة على طلبين؟")).toBeTruthy();
   });
 });
+
+describe("a row whose earlier send got no answer", () => {
+  const lost = () => new Error("offline");
+
+  test("Send again that must wait long stays not known, never 'not sent'", async () => {
+    rows(one);
+    api.approveWriteOffRequest
+      .mockRejectedValueOnce(lost())
+      .mockRejectedValueOnce(lost())
+      .mockResolvedValueOnce(refused(429, "rate_limited", 300));
+    mount(LIST);
+    await approveAll(1);
+    await results().findByText("Not known");
+    fireEvent.click(results().getByRole("button", { name: "Send again" }));
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(await results().findByRole("button", { name: "Send again" })).toBeTruthy();
+    expect(results().getByText("Not known")).toBeTruthy();
+    expect(results().queryByText("Not sent")).toBeNull();
+  });
+
+  test("a long wait after a lost answer pauses before the next row", async () => {
+    api.approveWriteOffRequest
+      .mockRejectedValueOnce(lost())
+      .mockResolvedValueOnce(refused(429, "rate_limited", 300));
+    mount(LIST);
+    await approveAll(2);
+    await screen.findByRole("button", { name: "Continue" });
+    expect(results().getByText("Not known")).toBeTruthy();
+    expect(sent().map(([id]) => id)).toEqual([R1, R1]);
+    await click("Continue");
+    expect(await results().findByText("1 of 2 approved.")).toBeTruthy();
+    expect(sent().map(([id]) => id)).toEqual([R1, R1, R2]);
+  });
+});

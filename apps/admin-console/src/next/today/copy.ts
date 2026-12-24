@@ -376,7 +376,7 @@ const ar: TodayCopy = {
     },
     writeoffsExpired: {
       title: "طلبات شطب لك انتهت مدتها",
-      why: "لم يُبتّ فيها ولم يتغيّر المخزون. أعد إرسال طلباتك أو أغلقها، وتظهر في القائمة طلبات غيرك أيضًا.",
+      why: "لم يُبتّ فيها ولم يتغيّر المخزون. أعد إرسال طلباتك أو أغلقها، وقد تظهر في القائمة طلبات غيرك أيضًا.",
       who: "من سجّل الطلب",
       target: "المخزون › الشطب",
       screen: "الشطب",
@@ -724,7 +724,7 @@ const en: TodayCopy = {
     },
     writeoffsExpired: {
       title: "Your write-off requests expired",
-      why: "Nobody decided them and stock did not change. The list also shows other people's.",
+      why: "Nobody decided them and stock did not change. Send yours again or close them; the list may also show other people's.",
       who: "Whoever recorded them",
       target: "Stock › Write-offs",
       screen: "Write-offs",
