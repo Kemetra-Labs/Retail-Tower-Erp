@@ -35,8 +35,14 @@
  *     else `ok` with daysOfCover = onHand / velocity.
  *   - suggestedQuantity = max(0, ceil(velocity × target) − onHand − inbound); null when `unknown`, 0 when
  *     `no_recent_sales`. askedButUnavailable is shown beside it and never added to the velocity.
+ *   - Trust (RTV-61): every listed row carries `StockTrust`; one that is not trusted is `unknown` with no days of cover and no
+ *     suggestion, exactly as its explanation says. It keeps the place its recorded figures give it, so an item that looks
+ *     short stays near the top. The page is judged after it is cut: the rule reads 100 pairs at most.
  *   - Order: `ok` by days of cover ascending (exact key), then `no_recent_sales`, then `unknown`; then store, then
  *     product. Keyset paging over that order (`reorder-suggestions.cursor.ts`).
+ *
+ * `pairFigures` (RTV-54) gives the same row for ONE pair on the caller's client, so the explanation of a product
+ * (`reorder-explanation.service.ts`) shows the list's figures by construction.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
@@ -46,10 +52,18 @@ import { availableStoreProducts, lostProductDemandInWindows } from "../../catalo
 import { MembershipRepository, callerStoreScope, inStoreScope, scopeStoreIds } from "../../context";
 import type { ResolvedContext } from "../../context";
 import { PG_POOL } from "../../database";
-import { INVENTORY_SALES_HISTORY, type InventorySalesHistory, type StoreDateWindow } from "../inventory-sales-history.port";
+import {
+  INVENTORY_SALES_HISTORY,
+  type InventorySalesHistory,
+  type StoreDateWindow,
+  type WindowUnitsSoldRow,
+} from "../inventory-sales-history.port";
 import { INVENTORY_STORE_DIRECTORY, type DirectoryStoreProfile, type InventoryStoreDirectory } from "../inventory-store-directory.port";
 import { readOpenTransferQuantities } from "../shipment-transfers/open-transfer-quantities";
+import { readSalesLowerStock, type StockTrust } from "../stock-trust/stock-trust";
+import { StockTrustService } from "../stock-trust/stock-trust.service";
 import { decodeReorderCursor, encodeReorderCursor, type ReorderCursorBinding, type ReorderKeyset } from "./reorder-suggestions.cursor";
+import { REORDER_TARGET_DEFAULT } from "./reorder-suggestions.query";
 
 /** Complete store-local days in the velocity window, ending yesterday. */
 export const REORDER_WINDOW_DAYS = 28;
@@ -77,6 +91,7 @@ export interface ReorderSuggestion {
   readonly askedButUnavailable: { readonly events: number; readonly quantityRequested: number };
   readonly velocityMayUnderstate: boolean;
   readonly suggestedQuantity: string | null;
+  readonly trust: StockTrust;
 }
 
 /** `ConsoleReorderSuggestionList`. */
@@ -88,6 +103,7 @@ export interface ConsoleReorderSuggestionList {
   readonly window: { readonly from: string; readonly to: string };
   readonly completeness: "received_only";
   readonly gaps: readonly ["terminals_may_hold_unsent_sales"];
+  readonly salesLowerStock: boolean;
 }
 
 /** A `store_id` outside the caller's scope, of another tenant or soft-deleted → 404. */
@@ -98,11 +114,15 @@ export class ReorderNotFoundError extends Error {
   }
 }
 
-export interface ReorderInput {
+/** Whose read it is, and over which stores. */
+interface ReorderScope {
   readonly tenantId: string;
   readonly context: ResolvedContext;
   /** Lower-case; null = every store of the scope. */
   readonly storeId: string | null;
+}
+
+export interface ReorderInput extends ReorderScope {
   readonly targetCoverDays: number;
   readonly limit: number;
   readonly cursor: string | null;
@@ -139,6 +159,14 @@ export interface ReorderRow {
 export interface StoreWindowSpan {
   readonly window_from: string;
   readonly window_to: string;
+}
+
+/** One store × product pair as the list computes it. */
+export interface PairFigures {
+  readonly row: ReorderRow;
+  /** The sales `row.units_sold` is made of, one entry per sold unit. */
+  readonly sold: readonly WindowUnitsSoldRow[];
+  readonly timezone: string;
 }
 
 /** One store's window as `WINDOWS_SQL` returns it. */
@@ -308,8 +336,12 @@ const REORDER_SQL = `
 
 const pairKey = (storeId: string, productId: string): string => `${storeId}|${productId}`;
 
-/** A `ReorderRow` as the contract's `ReorderSuggestion`; figures passed through as the statement rendered them. */
-export function toReorderSuggestion(row: ReorderRow): ReorderSuggestion {
+/**
+ * A `ReorderRow` as the contract's `ReorderSuggestion`; figures passed through as the statement rendered them. A figure that
+ * is not trusted has no cover and no suggestion (RTV-61).
+ */
+export function toReorderSuggestion(row: ReorderRow, trust: StockTrust): ReorderSuggestion {
+  const coverState = trust.state === "trusted" ? row.cover_state : "unknown";
   return {
     storeId: row.store_id,
     storeName: row.store_name,
@@ -325,12 +357,18 @@ export function toReorderSuggestion(row: ReorderRow): ReorderSuggestion {
     coveredDays: row.covered_days,
     shortHistory: row.covered_days < REORDER_WINDOW_DAYS,
     velocityPerDay: row.velocity,
-    coverState: row.cover_state,
-    daysOfCover: row.cover_state === "ok" ? row.days_of_cover : null,
+    coverState,
+    daysOfCover: coverState === "ok" ? row.days_of_cover : null,
     askedButUnavailable: { events: row.asked_events, quantityRequested: row.asked_quantity },
     velocityMayUnderstate: row.may_understate,
-    suggestedQuantity: row.cover_state === "unknown" ? null : row.suggested,
+    suggestedQuantity: coverState === "unknown" ? null : row.suggested,
+    trust,
   };
+}
+
+/** The covered part of each store's window; a store with no covered day has none. */
+function coveredWindows(windows: readonly StoreWindowRow[]): StoreDateWindow[] {
+  return windows.filter((w) => w.covered_days > 0).map((w) => ({ storeId: w.store_id, from: w.covered_from, to: w.window_to }));
 }
 
 /** The response's window: the span of every scoped store's window (equal to each one when they share a time zone). */
@@ -356,11 +394,12 @@ export class ConsoleReorderSuggestionsService {
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
     @Inject(INVENTORY_STORE_DIRECTORY) private readonly stores: InventoryStoreDirectory,
     @Inject(INVENTORY_SALES_HISTORY) private readonly sales: InventorySalesHistory,
+    private readonly trust: StockTrustService,
   ) {}
 
   /** consoleListReorderSuggestions — one page of the scope's reorder proposals. */
   async list(input: ReorderInput): Promise<ConsoleReorderSuggestionList> {
-    return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
+    const read = async (client: PoolClient): Promise<ConsoleReorderSuggestionList> => {
       const profiles = await this.scopedStores(client, input);
       const binding: ReorderCursorBinding = {
         tenantId: input.tenantId,
@@ -372,23 +411,50 @@ export class ConsoleReorderSuggestionsService {
       const span = spanOfWindows(windows) ?? spanOfWindows((await client.query<StoreWindowSpan>(UTC_WINDOW_SQL)).rows);
       if (span === null) throw new Error("reorder-suggestions: the window statement returned no row");
       const rows = profiles.length === 0 ? [] : await this.compute(client, input, profiles, windows, after);
-      const asOf = await client.query<{ as_of: Date }>("SELECT clock_timestamp() AS as_of");
+      const asOf = await client.query<{ as_of: Date }>("SELECT now() AS as_of");
       const page = rows.slice(0, input.limit);
       const last = page.at(-1);
+      const zones = new Map(profiles.map((p) => [p.id, p.timezone]));
+      const judged = await this.trust.withTrust(client, input.tenantId, page, (row) => ({
+        storeId: row.store_id,
+        productId: row.product_id,
+        timezone: zones.get(row.store_id) ?? "UTC",
+      }));
       return {
-        rows: page.map(toReorderSuggestion),
+        rows: judged.map(({ item, trust }) => toReorderSuggestion(item, trust)),
         nextCursor: rows.length > input.limit && last !== undefined ? encodeReorderCursor(binding, keysetOf(last)) : null,
         asOf: (asOf.rows[0]?.as_of ?? new Date()).toISOString(),
         targetCoverDays: input.targetCoverDays,
         window: span,
         completeness: "received_only",
         gaps: ["terminals_may_hold_unsent_sales"],
+        salesLowerStock: await readSalesLowerStock(client, input.tenantId),
       };
-    });
+    };
+    return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, read, { oneSnapshot: true });
+  }
+
+  /**
+   * RTV-54 — the list's row of one pair, on the caller's client and transaction. The same refusal for a store outside the
+   * scope and for a product the store does not carry; a carried product the list omits (no sale, no stock) has a row.
+   */
+  async pairFigures(
+    client: PoolClient,
+    input: { readonly tenantId: string; readonly context: ResolvedContext; readonly storeId: string; readonly productId: string },
+  ): Promise<PairFigures> {
+    const [profile] = await this.scopedStores(client, input);
+    const pairs = await availableStoreProducts(client, input.tenantId, [{ storeId: input.storeId, productId: input.productId }]);
+    if (profile === undefined || pairs.length === 0) throw new ReorderNotFoundError();
+    const windows = await this.windows(client, input.tenantId, [profile]);
+    const sold = await this.sales.unitsSoldInWindows(client, input.tenantId, coveredWindows(windows), input.productId);
+    const page = { tenantId: input.tenantId, targetCoverDays: REORDER_TARGET_DEFAULT, limit: 1 };
+    const [row] = await this.figures(client, page, [profile], windows, sold, pairs, null);
+    if (row === undefined) throw new Error("reorder-suggestions: the figures statement returned no row for a carried pair");
+    return { row, sold, timezone: profile.timezone };
   }
 
   /** The live stores of the caller's scope (or `storeId` alone), checked before any figure is read. */
-  private async scopedStores(client: PoolClient, input: ReorderInput): Promise<readonly DirectoryStoreProfile[]> {
+  private async scopedStores(client: PoolClient, input: ReorderScope): Promise<readonly DirectoryStoreProfile[]> {
     const scope = await callerStoreScope(client, this.memberships, input);
     if (input.storeId === null) return await this.stores.stockHoldingStoreProfiles(client, input.tenantId, scopeStoreIds(scope));
     if (!inStoreScope(scope, input.storeId)) throw new ReorderNotFoundError();
@@ -417,18 +483,28 @@ export class ConsoleReorderSuggestionsService {
     after: ReorderKeyset | null,
   ): Promise<ReorderRow[]> {
     const storeIds = profiles.map((p) => p.id);
-    const covered: StoreDateWindow[] = windows
-      .filter((w) => w.covered_days > 0)
-      .map((w) => ({ storeId: w.store_id, from: w.covered_from, to: w.window_to }));
-    const sold = await this.sales.unitsSoldInWindows(client, input.tenantId, covered);
+    const sold = await this.sales.unitsSoldInWindows(client, input.tenantId, coveredWindows(windows));
     const positive = await client.query<{ store_id: string; product_id: string }>(POSITIVE_ON_HAND_SQL, [input.tenantId, storeIds]);
     const candidates = new Map<string, { storeId: string; productId: string }>();
     for (const f of sold) candidates.set(pairKey(f.storeId, f.productId), { storeId: f.storeId, productId: f.productId });
     for (const p of positive.rows) candidates.set(pairKey(p.store_id, p.product_id), { storeId: p.store_id, productId: p.product_id });
     const pairs = await availableStoreProducts(client, input.tenantId, [...candidates.values()]);
     if (pairs.length === 0) return [];
-    const demand = await lostProductDemandInWindows(client, input.tenantId, covered);
-    const inbound = await readOpenTransferQuantities(client, { storeIds });
+    return await this.figures(client, input, profiles, windows, sold, pairs, after);
+  }
+
+  /** The computing statement over `pairs`, whose sales in the covered windows are `sold`. */
+  private async figures(
+    client: PoolClient,
+    input: Pick<ReorderInput, "tenantId" | "targetCoverDays" | "limit">,
+    profiles: readonly DirectoryStoreProfile[],
+    windows: readonly StoreWindowRow[],
+    sold: readonly WindowUnitsSoldRow[],
+    pairs: Awaited<ReturnType<typeof availableStoreProducts>>,
+    after: ReorderKeyset | null,
+  ): Promise<ReorderRow[]> {
+    const demand = await lostProductDemandInWindows(client, input.tenantId, coveredWindows(windows));
+    const inbound = await readOpenTransferQuantities(client, { storeIds: profiles.map((p) => p.id) });
     const byId = new Map(profiles.map((p) => [p.id, p]));
     const storeFacts = windows.map((w) => ({
       store_id: w.store_id,

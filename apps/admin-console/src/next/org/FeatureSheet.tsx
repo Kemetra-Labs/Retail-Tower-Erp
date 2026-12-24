@@ -21,7 +21,12 @@ import { useOrgWriteCopy } from "./writeCopy";
  * After any answer but saved, the setting is read again; without an answer, the sheet waits for that
  * read before it offers the switch again. While the read has failed, nothing is sent.
  */
-export type FeatureId = "tracked-selling" | "transfers" | "counts" | "self-approval";
+export type FeatureId =
+  | "tracked-selling"
+  | "transfers"
+  | "counts"
+  | "self-approval"
+  | "purchase-orders";
 
 export function featurePanel(id: FeatureId): string {
   return `feature:${id}`;

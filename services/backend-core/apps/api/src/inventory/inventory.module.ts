@@ -74,6 +74,9 @@ import { TrackingIdentitiesController } from "./tracking-identities.controller";
 import { TrackingResolutionController } from "./tracking-resolution/tracking-resolution.controller";
 import { TrackingResolutionService } from "./tracking-resolution/tracking-resolution.service";
 import { TrackingIdentityReadsService } from "./tracking-identity-reads.service";
+import { WriteOffApprovalsController } from "./write-off-approvals/write-off-approvals.controller";
+import { WriteOffLimitSettingService } from "./write-off-approvals/write-off-limit-setting.service";
+import { WriteOffRequestsService } from "./write-off-approvals/write-off-requests.service";
 
 /**
  * RT-1600: the redistribution allowlists, read once from the process environment
@@ -142,6 +145,8 @@ function bindRedistributionAllowlist(): RedistributionAllowlist {
     ShipmentTransfersSettingController,
     // RT-1600: the W9 redistribution proposals (cookieAuth, RolesGuard; dark behind the shadow / live allowlists).
     RedistributionProposalsController,
+    // RTV-28: write-off requests and the tenant's write-off limit (browser session only, RolesGuard).
+    WriteOffApprovalsController,
   ],
   providers: [
     InventoryService,
@@ -164,6 +169,8 @@ function bindRedistributionAllowlist(): RedistributionAllowlist {
     CountSessionsService,
     CountLateCompensationService,
     CountSessionsSettingService,
+    WriteOffRequestsService,
+    WriteOffLimitSettingService,
     // RT-1513: the shipment Transfer service and its activation switch (the switch has no HTTP surface yet, RT-1517).
     ShipmentTransfersService,
     ShipmentTransferActivationService,

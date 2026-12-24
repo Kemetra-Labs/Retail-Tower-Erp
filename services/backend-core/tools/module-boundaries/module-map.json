@@ -399,7 +399,11 @@
         "tracking_resolution_lines",
         "tracking_resolutions",
         "transfer_posting_lines",
-        "transfer_postings"
+        "transfer_postings",
+        "write_off_records",
+        "write_off_request_lines",
+        "write_off_request_overlaps",
+        "write_off_requests"
       ]
     },
     "memberships": {

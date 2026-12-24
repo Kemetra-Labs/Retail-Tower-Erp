@@ -37,6 +37,7 @@ import {
 } from '../../catalog/__support__/isolation-harness';
 import { MOVE_A_X, seedInventoryFixture } from '../__support__/seed-inventory';
 import { InventoryService } from '../../../src/inventory/inventory.service';
+import { switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 let env: PgTestEnv | null = null;
 let dockerSkipped = false;
@@ -47,6 +48,7 @@ beforeAll(async () => {
     env = await startPgEnv();
     await applyAllUpAndCreateAppRole(env);
     await seedCatalogIsolationFixture(env);
+    await switchWriteOffCheckOff(env.admin, TENANT_A);
     await seedInventoryFixture(env);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

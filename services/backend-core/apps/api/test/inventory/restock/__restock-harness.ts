@@ -58,6 +58,7 @@ import {
 import { MembershipRepository } from '../../../src/context/membership.repository';
 import { InventoryController } from '../../../src/inventory/inventory.controller';
 import { InventoryService } from '../../../src/inventory/inventory.service';
+import { NO_PRICING } from '../__support__/write-off-limit';
 
 export {
   ACTOR_A,
@@ -202,6 +203,7 @@ export async function startRestockHarness(): Promise<HarnessHandle> {
         } as unknown as MembershipRepository,
       },
       InventoryService,
+      NO_PRICING,
       { provide: IDEMPOTENCY_KEY_STORE, useValue: idempStore },
       { provide: INFLIGHT_REDIS, useValue: fakeRedis },
       { provide: InProgressMarker, useValue: fakeMarker },

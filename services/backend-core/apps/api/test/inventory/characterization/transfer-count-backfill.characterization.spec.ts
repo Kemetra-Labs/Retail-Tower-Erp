@@ -46,6 +46,7 @@ import {
 import { VOID_A_X, seedSalesFixture } from '../../catalog/sales/__support__/seed-sales';
 import { INVENTORY_FIXTURE_IDS, seedInventoryFixture } from '../__support__/seed-inventory';
 import { InventoryService } from '../../../src/inventory/inventory.service';
+import { switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const TS_RE = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}(:?\d{2})?)?/g;
@@ -233,6 +234,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedCatalogIsolationFixture(env);
+  await switchWriteOffCheckOff(env.admin, TENANT_A);
   await seedSalesFixture(env);
   await seedInventoryFixture(env);
   const locs = await env.admin.query<{ id: string; store_id: string; kind: string }>(

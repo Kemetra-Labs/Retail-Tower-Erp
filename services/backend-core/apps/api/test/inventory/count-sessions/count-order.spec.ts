@@ -1,6 +1,6 @@
 /** Jira RTV-37 — the pure rules that order sales and counts (`count-order.ts`), at their exact limits. */
 import type { CountSaleFacts } from '../../../src/inventory/count-sales.port';
-import { belongsToCount, judgeCount, mayBelongToCount, type CountMovement, type TillClock } from '../../../src/inventory/count-sessions/count-order';
+import { belongsToCount, judgeCount, mayBelongToCount, mayHaveBeenCounted, type CountMovement, type TillClock } from '../../../src/inventory/count-sessions/count-order';
 
 const at = (seconds: number): Date => new Date(Date.UTC(2026, 11, 23, 10, 0, 0) + seconds * 1000);
 const CUT = at(0);
@@ -107,5 +107,39 @@ describe('belongsToCount', () => {
     expect([0.002, 300].map(late)).toEqual([false, false]);
     // After approval it is no finding: the count is right here, and only ERPNext is wrong.
     expect(belongsToCount({ stamp: at(-600), sale: sale(800, -600), clock: clock(1_400_000) }, last)).toBe(false);
+  });
+});
+
+describe('mayHaveBeenCounted (RTV-54)', () => {
+  const last = at(660);
+
+  it('a doubt about the clock is enough, today and on a later read', () => {
+    // Paid at 600 s by a till 300 s fast (stamped 900 s), uploaded at 1,400 s.
+    for (const reported of [1400, 90_000]) expect(mayHaveBeenCounted(sale(1400, 900), clock(-300_000, reported), last)).toBe(true);
+    // No clock: the till is taken at its word.
+    expect(mayHaveBeenCounted(sale(1400, 900), null, last)).toBe(false);
+    expect(mayHaveBeenCounted(sale(1400, 900, 660), null, last)).toBe(true);
+    // Hours offline, stamped before the count, and the clock slow today: nobody can tell.
+    expect(mayHaveBeenCounted(sale(9000, 632), clock(100_000, 90_000), last)).toBe(true);
+  });
+
+  it('a sale that arrived when its stamp or its corrected stamp says so is placed by it', () => {
+    // A till 100 s slow sells just after the submit: stamped before the count, corrected to its arrival.
+    for (const reported of [732, 90_000]) expect(mayHaveBeenCounted(sale(732, 632), clock(100_000, reported), last)).toBe(false);
+    // The till's clock went an hour fast later; when this sale arrived its stamp was right.
+    expect(mayHaveBeenCounted(sale(705, 700), clock(-3_600_000, 90_000), last)).toBe(false);
+  });
+
+  it('is never false for a sale that belongsToCount calls late', () => {
+    const times = [0, 300, 600, 640, 660, 661, 700, 900, 1400];
+    let late = 0;
+    for (const received of times) for (const paid of times) for (const offset of [-900, -100, -30, 0, 30, 100, 900]) for (const reported of [600, 1400, 90_000]) {
+      const facts = sale(received, 1400, paid);
+      const till = clock(offset * 1000, reported);
+      if (!belongsToCount({ stamp: facts.occurredAt, sale: facts, clock: till }, last)) continue;
+      late += 1;
+      expect(mayHaveBeenCounted(facts, till, last)).toBe(true);
+    }
+    expect(late).toBeGreaterThan(100);
   });
 });

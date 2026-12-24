@@ -3,3 +3,5 @@
 
 # RT-1840: sales, returns, lost demand and on-hand aggregated over every evaluated (store, product) pair of the scope, then a sort.
 consoleListReorderSuggestions: expensiveRead
+# RTV-54: one pair, but the store's window sales and every sale line of the product since its last count are read.
+consoleGetReorderExplanation: expensiveRead

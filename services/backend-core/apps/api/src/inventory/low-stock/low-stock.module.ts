@@ -8,17 +8,19 @@
  *                       session-only `SessionOnlyAdminGuard` uses.
  *   - `ContextModule` — `TenantContextGuard` (publishes `request.context`) and
  *                       `MembershipRepository` (the caller's role → store scope).
+ * The trust rule needs the four global inverted ports of `StockTrustService`, provided by the composition root.
  */
 import { Module } from "@nestjs/common";
 
 import { AuthModule } from "../../auth/auth.module";
 import { ContextModule } from "../../context/context.module";
+import { StockTrustService } from "../stock-trust/stock-trust.service";
 import { ConsoleLowStockController } from "./low-stock.controller";
 import { ConsoleLowStockService } from "./low-stock.service";
 
 @Module({
   imports: [AuthModule, ContextModule],
   controllers: [ConsoleLowStockController],
-  providers: [ConsoleLowStockService],
+  providers: [ConsoleLowStockService, StockTrustService],
 })
 export class ConsoleLowStockModule {}
