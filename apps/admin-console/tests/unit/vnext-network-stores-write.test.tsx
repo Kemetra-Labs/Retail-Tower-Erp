@@ -698,6 +698,9 @@ describe("time zone", () => {
     pick("Asia/Riyadh");
     const why = await within(dialog()).findByText(/was counted recently/);
     expect(why.textContent).toMatch(/10:30/); // Cairo, UTC+2
+    act(() => setLocale("ar"));
+    expect((await within(dialog()).findByText(/تم جرد مخزون هذا المتجر/)).textContent).toMatch(/بعد .+/);
+    act(() => setLocale("en"));
     expect(within(dialog()).queryByRole("checkbox")).toBeNull();
     preview.mockResolvedValue(ok(zonePreview({ stock_count_blocks_change_until: null })));
     pick("Africa/Cairo");

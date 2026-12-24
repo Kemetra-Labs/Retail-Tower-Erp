@@ -1,8 +1,8 @@
-/** 0170_count_approved_zone (RTV-70): [the zone an approval was checked against, its CHECK]. */
+/** 0173_count_approved_zone (RTV-70): [the zone an approval was checked against, its CHECK]. */
 import { countColumns, type MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {
-  id: "0170_count_approved_zone",
+  id: "0173_count_approved_zone",
   probe: {
     measure: async (db) => [
       await countColumns(db, "count_sessions", ["approved_site_timezone"]),

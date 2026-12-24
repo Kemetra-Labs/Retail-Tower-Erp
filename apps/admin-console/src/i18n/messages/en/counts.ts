@@ -83,7 +83,7 @@ export const counts: MessagesOf<typeof ar> = {
     "The approved count needs attention: the posting was rejected or could not be confirmed, or a late event appeared after approval. No ERPNext document is cancelled to hide a mismatch.",
   "counts.zoneRefused.title": "Count again",
   "counts.zoneRefused.message":
-    "ERPNext's stock was not corrected by all of this count, because ERPNext's time zone changed after the approval. Make the time zones of the store and ERPNext the same, then start a new count. Retail Tower shows when counting is possible.",
+    "Retail Tower can't confirm that this count corrected ERPNext's stock, because ERPNext's time zone changed after the approval. Unless these products were counted again since, make the time zones of the store and ERPNext the same, then start a new count. Retail Tower shows when counting is possible.",
   "counts.selfApproved.title": "Self-approved",
   "counts.selfApproved.message":
     "This session was approved by someone who took part in counting or submitting it, under the tenant owner's documented exception. It is marked in review and audit.",

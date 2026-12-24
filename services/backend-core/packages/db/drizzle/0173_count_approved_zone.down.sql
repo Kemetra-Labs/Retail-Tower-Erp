@@ -1,6 +1,6 @@
--- 0170_count_approved_zone.down.sql
+-- 0173_count_approved_zone.down.sql
 --
--- RTV-70 -- rollback for 0170. A count approved but not yet posted loses its zone and is sent as before it.
+-- RTV-70 -- rollback for 0173. A count approved but not yet posted loses its zone and is sent as before it.
 
 BEGIN;
 

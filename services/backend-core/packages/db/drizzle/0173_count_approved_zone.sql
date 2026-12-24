@@ -1,4 +1,4 @@
--- 0170_count_approved_zone -- Jira RTV-70 [GATED: migration].
+-- 0173_count_approved_zone -- Jira RTV-70 [GATED: migration].
 --
 -- The ERPNext site's time zone that a count's approval was checked against. The Connector stamps the count's document in
 -- this zone and posts nothing once the site uses another one: its day and hour would move against the sales around it.

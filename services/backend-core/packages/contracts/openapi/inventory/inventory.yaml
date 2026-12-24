@@ -5824,7 +5824,8 @@ components:
             reason the shop can put right. It is never sent again.
             `site_timezone_changed`: the ERPNext site's time zone changed after
             the approval. Make the time zones of the store and the site the
-            same, then start a new count. More codes may be added.
+            same, then start a new count. It stays on this session after such a
+            count. More codes may be added.
           properties:
             code:
               type: string
