@@ -121,9 +121,9 @@ const operations = (): OperationObject[] =>
 // 1. Document and transport
 // ===========================================================================
 describe("erpnext-connector/stock-import.yaml — document (RT-1286)", () => {
-  it("is OpenAPI 3.1 at 1.1.0-draft and cites the gate, the planning record and the consumers", () => {
+  it("is OpenAPI 3.1 at 1.2.0-draft and cites the gate, the planning record and the consumers", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.1.0-draft");
+    expect(doc.info?.version).toBe("1.2.0-draft");
     expect(info()).toContain("RT-1286 (Inventory Gate 8 follow-up P2; [GATED: OpenAPI] owner go-ahead 2026-11-11");
     expect(info()).toContain("Confluence page 70680596, §3 row (b)");
     expect(info()).toContain("the Connector reader is RT-1287 and the Backend-Core ingestion is RT-1288");
@@ -394,6 +394,13 @@ describe("stock-import.yaml — instances", () => {
     const { settleSeconds: _settle, ...noSettle } = request();
     expectInvalid(validateRequest, noSettle);
     expectInvalid(validateRequest, request({ settleSeconds: 3601 }));
+  });
+
+  it("RTV-108: acceptsUnitMap and unitMap are optional, and the list's entries are strict", () => {
+    const pair = { retailUnit: "each", erpnextUom: "Nos" };
+    expectValid(validateRequest, request({ acceptsUnitMap: true }));
+    expectValid(validateReport, report([row()], { unitMap: [pair] }));
+    expectInvalid(validateReport, report([row()], { unitMap: [{ ...pair, factor: 1 }] }));
   });
 
   it("a request with maxRows above 100, an unknown key or no warehouse is invalid", () => {

@@ -356,10 +356,19 @@ const REFUSAL_MESSAGES: Readonly<Record<CountRefusalCode, string>> = {
     "The count would raise ERPNext's stock of an item with no stock or valuation history; it cannot post.",
   count_line_unmapped: 'The product is not mapped to an ERP item; it cannot post.',
   count_line_uom_mismatch:
-    'The counted unit differs from the product stocking unit; it cannot post.',
+    "ERPNext keeps the product in a unit that does not match its stocking unit; it cannot post. Match the two in the connector's unit list, then compare stock with ERPNext again.",
   count_line_movement_unclear:
     'Stock of the product moved while it was being counted and the order is not certain; count it again. If it is skipped again, check the clocks of the tills, and start a new count for this product once its waiting sales are processed.',
 };
+
+/** The other cause of `count_line_uom_mismatch`: the counters used different units (RTV-108). */
+const COUNTED_IN_ANOTHER_UNIT = 'The product was counted in a unit that differs from its stocking unit; it cannot post.';
+
+function refusalBody(code: CountRefusalCode | null, countedInAnotherUnit: boolean): { code: CountRefusalCode; message: string } | null {
+  if (code === null) return null;
+  const ownUnits = code === 'count_line_uom_mismatch' && countedInAnotherUnit;
+  return { code, message: ownUnits ? COUNTED_IN_ANOTHER_UNIT : REFUSAL_MESSAGES[code] };
+}
 
 /** Flags the existing reconciliation and integration data already know for a product of the store. */
 async function externalFlags(
@@ -511,7 +520,8 @@ export async function buildLine(
   );
   const flags = await externalFlags(client, session.store_id, productId);
   const unit = row.stocking_unit ?? observed[0]?.stockingUnit ?? '';
-  if (observed.some((o) => o.stockingUnit !== unit)) flags.add('uom_mismatch');
+  const countedInAnotherUnit = observed.some((o) => o.stockingUnit !== unit);
+  if (countedInAnotherUnit) flags.add('uom_mismatch');
   const ordered = COUNT_VARIANCE_FLAGS.filter((f) => flags.has(f));
   // Once approved, the stored verdict stands: a till's clock report changes, the approved line does not.
   const movementUnclear = row.refusal_code === SKIPPED_REFUSAL || (session.approved_at === null && judged.unclear);
@@ -549,7 +559,7 @@ export async function buildLine(
             note: row.acknowledgement_note,
           }
         : null,
-      refusal: refusalCode ? { code: refusalCode, message: REFUSAL_MESSAGES[refusalCode] } : null,
+      refusal: refusalBody(refusalCode, countedInAnotherUnit),
       erpRefusal: null,
       erpChange,
       observations: observed.map((o) => ({

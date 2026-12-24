@@ -467,6 +467,21 @@ describe('the worked example: Retail 5, ERP 7 resolves to 7 / 7 (AC4)', () => {
     expect(audit).toMatchObject({ findingId: s.findingId, lateEffectId: s.lateId, reason: expect.stringContaining('Verified'), erpDocumentCreated: false });
   });
 
+  it("RTV-108: a Bin in ERPNext's own unit is evidence only when the connector listed the pair", async () => {
+    if (skipped()) return;
+    const s = await scenario();
+    const snapshotOf = (path: string, value: unknown) =>
+      admin.query(`UPDATE erpnext_reconciliation_run SET summary = jsonb_set(summary, $2::text[], $3::jsonb) WHERE id <> $1`, [
+        anchorSourceRun,
+        path,
+        JSON.stringify(value),
+      ]);
+    await snapshotOf('{bin_view_report,entries,0,stockUom}', 'Nos');
+    await expect(resolve(s)).rejects.toThrow();
+    await snapshotOf('{bin_view_report,unitMap}', { each: 'Nos' });
+    expect(Number((await resolve(s)).quantity)).toBe(2);
+  });
+
   it('a late ERP-origin receipt (external) absorbed by the count: -2, the ledger row linked by effect id', async () => {
     if (skipped()) return;
     const s = await scenario({ counted: '12', lateQty: '2', lateKind: 'erp_receipt', lateLedger: { qty: '2', time: '09:59:00' } });

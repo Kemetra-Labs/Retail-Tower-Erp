@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Stock-View (Bin) Read API
-  version: "1.5.0-draft"
+  version: "1.6.0-draft"
   description: >
     Spec 019 ERPNext live stock-view (Bin) read contract — the DP2 ↔ connector
     boundary by which DP2 obtains the connector's point-in-time ERPNext-Bin
@@ -176,6 +176,24 @@ info:
     above 32 MiB is refused with 413 `payload_too_large`, also before
     validation and with nothing recorded. No schema, operation or security
     change.
+
+    VERSION 1.6 (RTV-108; coordinator approval under owner delegation,
+    2026-12-24), ADDITIVE: THE CONNECTOR'S UNIT LIST. Retail Tower and ERPNext
+    name units independently ("each" and "Nos"), and the Connector posts with
+    an operator-kept list of pairs. Backend-Core did not have that list and
+    compared the names as text, so every product with a listed pair was a unit
+    mismatch and could not be counted. The report gains an optional `unitMap`,
+    that same list. Backend-Core treats a pair as one unit when the names are
+    equal or the list pairs them; any other pair stays a unit mismatch. Nothing
+    is converted, normalized or guessed.
+
+    COMPATIBILITY: a report body is strict, so the Connector sends `unitMap`
+    ONLY when the pulled request says `acceptsUnitMap: true`. A Backend-Core
+    before 1.6 never says so, and a Connector before 1.6 ignores the field and
+    sends no list, which Backend-Core reads as equality alone. Either side may
+    therefore be deployed first. After a Backend-Core rollback, a request pulled
+    before it may still be answered with the list and refused; the next run is
+    clean.
 
 servers:
   - url: https://api.example.com
@@ -514,6 +532,11 @@ components:
             `maxItems` (≤500) items; when `maxWindows > 1` (v1.2) the connector
             may report up to `maxWindows` windows of at most `maxItems` entries
             each for this one request.
+        acceptsUnitMap:
+          type: boolean
+          description: >
+            v1.6, optional. True when this Backend-Core takes `unitMap` on the
+            report. Absent = false: the connector must not send it.
         itemCursor:
           type: string
           minLength: 1
@@ -696,6 +719,45 @@ components:
             received; NEVER a security clock (§X / FR-016). Distinct from DP2's
             server-clock `recordedAt`. Every window of one attempt carries the
             same `readAt` (a different one → 409 `window_sequence_conflict`).
+        unitMap:
+          type: array
+          minItems: 0
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/UnitMapEntry"
+          description: >
+            v1.6, optional. The unit list the Connector posts with, read for
+            this attempt. A `retailUnit` is listed at most once (400
+            `validation_error`); several may name one `erpnextUom`. In a
+            multi-window report it is sent on window 0 only and holds for the
+            whole attempt; on a later window → 400 `validation_error`. Part of
+            the idempotent replay identity, whatever its order. Absent = an
+            older Connector, or one whose list could not be read: units are
+            compared by equality alone.
+
+    # -----------------------------------------------------------------------
+    # UnitMapEntry — RTV-108, one entry of the connector's unit list.
+    # -----------------------------------------------------------------------
+    UnitMapEntry:
+      type: object
+      additionalProperties: false
+      required: [retailUnit, erpnextUom]
+      description: >
+        One entry of the unit list the Connector posts with: a Retail Tower
+        unit and the ERPNext UOM it stands for. Names as the operator wrote
+        them: case-sensitive, never normalized. This is not a conversion; both
+        names mean the same quantity.
+      properties:
+        retailUnit:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The Retail Tower unit, for example "each".
+        erpnextUom:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The ERPNext UOM name, for example "Nos".
 
     # -----------------------------------------------------------------------
     # BinViewReportWindow — v1.2 connector-paged report window. Strict.
@@ -768,8 +830,9 @@ components:
             (e.g. "Nos", "kg", "gram"). REQUIRED so the 017 reconciliation can
             detect a unit-of-measure mismatch (DP2 records movements in its own
             `stocking_unit`) as a DISTINCT classification rather than conflating an
-            incompatible denominator into a false `quantity_divergence`. Opaque to
-            DP2 beyond equality comparison; no UOM conversion is performed on this
+            incompatible denominator into a false `quantity_divergence`. DP2
+            compares it by equality or through the report's `unitMap` (v1.6);
+            no UOM conversion is performed on this
             surface (a UOM-conversion layer, if needed, is a named follow-up).
         tracking:
           $ref: "#/components/schemas/BinEntryTracking"

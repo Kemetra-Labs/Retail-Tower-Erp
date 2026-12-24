@@ -54,6 +54,8 @@ interface StoreOpts {
   readonly snapshotWarehouse?: string;
   readonly readAt?: string;
   readonly entries?: ReadonlyArray<{ item: string; quantity: string }>;
+  /** The unit list the Connector sent with the snapshot (RTV-108). */
+  readonly unitMap?: Record<string, string> | undefined;
 }
 
 interface Fixture {
@@ -135,6 +137,7 @@ async function seedRun({ tenantId, storeId, warehouse }: RunTarget, s: StoreOpts
     windows: [],
     entries,
     supersededAttemptRefs: [],
+    ...(s.unitMap === undefined ? {} : { unitMap: s.unitMap }),
   };
   await pg().admin.query(
     `INSERT INTO erpnext_reconciliation_run (id, tenant_id, store_id, kind, trigger, status, finished_at, summary)
@@ -365,6 +368,25 @@ describe("activation", () => {
     });
     const p2 = rows.find((r) => r.tenantProductRef === f.products["P2"]);
     expect(p2).toMatchObject({ anchorQuantity: "-1.000000", latestBinQuantity: null, difference: null });
+  });
+
+  it.each([
+    ["listed by the Connector", { each: "Nos" }, false],
+    ["listed as another UOM", { each: "Box" }, true],
+    ["not reported (an older Connector)", undefined, true],
+  ])("RTV-108: effects in 'each' against a Bin in 'Nos', the pair %s", async (_name, unitMap, mismatch) => {
+    if (skip()) return;
+    const f = await seedTenant([{ unitMap }]);
+    await asTenant(f, (c) => activateSaleEffects(c, { tenantId: f.tenantId, actorId: ACTOR }));
+    await pg().admin.query(
+      `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref,
+                                    occurred_at, created_by, stock_location_id, inventory_status)
+       SELECT gen_random_uuid(), $1, store_id, 'outbound', -2, 'each', $3, now(), $4, id, 'sellable'
+         FROM stock_locations WHERE store_id = $2 AND kind = 'primary'`,
+      [f.tenantId, f.storeIds[0], f.products["P1"], ACTOR],
+    );
+    const p1 = (await asTenant(f, (c) => compareAnchorsToBin(c))).find((r) => r.tenantProductRef === f.products["P1"]);
+    expect(p1).toMatchObject({ latestBinQuantity: "10.500000", uomMismatch: mismatch });
   });
 
   it("leaves a Bin entry it cannot anchor exactly (over 6 decimals, or no UOM) out of the anchor", async () => {

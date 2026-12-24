@@ -181,7 +181,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.refusal.count_line_unmapped":
     "This product is not mapped to an ERPNext item, so it cannot be posted. The rest of the session proceeds.",
   "counts.refusal.count_line_uom_mismatch":
-    "The counted unit differs from the stocking unit, so it cannot be posted. The rest of the session proceeds.",
+    "The units do not match, so it cannot be posted: either it was counted in another unit, or ERPNext's unit for it is not matched in the connector's unit list. The rest of the session proceeds.",
   "counts.refusal.count_line_movement_unclear.closed":
     "Stock of this product moved while it was being counted, so it was skipped. Check the clocks of the tills, then start a new count for this product once its waiting sales are processed.",
   "counts.refusal.count_line_movement_unclear":

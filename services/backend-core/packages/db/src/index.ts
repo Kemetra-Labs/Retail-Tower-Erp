@@ -91,6 +91,13 @@ export {
   type StoreAnchorRefusalCode,
 } from "./helpers/inventory-effects/activation";
 export {
+  listMapsUnit,
+  unitMapOf,
+  unitsMatch,
+  unitsMatchSql,
+  type UnitMap,
+} from "./helpers/inventory-effects/unit-map";
+export {
   applyTrackingMasterEvidence,
   birthBatchIdentity,
   correctExpiryFromErpEvidence,
