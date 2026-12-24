@@ -32,6 +32,7 @@ const ROW: CatalogueSyncStateRow = {
   source_snapshot_id: 'snap-1',
   last_attempt_at: null,
   last_outcome: 'succeeded',
+  pricing_authority: null,
 };
 
 /** A fake counts source: tenant-scoped product + barcode counts. */

@@ -135,6 +135,7 @@ describe('T040 — catalogue:freshness bridge contract (§A4 Addition 2)', () =>
       source_snapshot_id: 'snap-1',
       last_attempt_at: '2026-06-07T10:00:00.000Z',
       last_outcome: 'succeeded',
+      pricing_authority: null,
     };
     const bridge = createCatalogueBridge({
       getCurrentSession: () => SESSION,
@@ -155,6 +156,7 @@ describe('T040 — catalogue:freshness bridge contract (§A4 Addition 2)', () =>
       source_snapshot_id: 'snap-empty',
       last_attempt_at: '2026-06-07T10:00:00.000Z',
       last_outcome: 'succeeded',
+      pricing_authority: null,
     };
     const bridge = createCatalogueBridge({
       getCurrentSession: () => SESSION,
@@ -175,6 +177,7 @@ describe('T040 — catalogue:freshness bridge contract (§A4 Addition 2)', () =>
       source_snapshot_id: 'snap-x',
       last_attempt_at: '2026-06-07T10:00:00.000Z',
       last_outcome: 'succeeded',
+      pricing_authority: null,
     };
     const bridge = createCatalogueBridge({
       getCurrentSession: () => SESSION, // tenant-A
