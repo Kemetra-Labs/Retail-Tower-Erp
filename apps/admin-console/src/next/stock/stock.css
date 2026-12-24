@@ -251,6 +251,10 @@
   display: block;
   font-size: var(--d-t-sm);
 }
+[data-ui="vnext"] .d-reorder-draft {
+  display: block;
+  margin-block: var(--d-1) var(--d-2);
+}
 /* A word in place of a figure may take two lines, so the last column stays in view. */
 [data-ui="vnext"] .d-reorder-word {
   display: inline-block;

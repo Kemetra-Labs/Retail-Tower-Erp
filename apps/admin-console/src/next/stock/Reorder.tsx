@@ -14,16 +14,24 @@ import { rowReasonKey } from "@/lib/stockWhyLogic";
 import type { PagedState } from "@/stock-core/inventoryRead";
 import { useReorderSuggestions } from "@/stock-core/useReorderSuggestions";
 import { useId, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { useShell } from "../frame/context";
 import { ScrollRegion } from "../table";
 import { dateTimeYearLabel, fmtInt, shortDate } from "../today/format";
 import { Panel } from "../today/parts";
-import { EmptyState, Note, Pill } from "../ui";
+import { Button, EmptyState, Note, Pill } from "../ui";
 import { SalesOffNote, StockWhyPanel, WhyButton, type WhyTarget } from "./StockWhyPanel";
 import type { StockCopy } from "./copy";
 import { CountReadError } from "./countParts";
 import { LoadMore, Loading } from "./parts";
 import { Qty } from "./quantity";
+import {
+  PROPOSAL_HREF,
+  type TransferProposal,
+  canSendInto,
+  proposalOf,
+  proposalState,
+} from "./transferProposal";
 
 /**
  * RT-1841 Stock › Reorder (RT-1824 slice 2): the server's reorder proposals
@@ -33,6 +41,9 @@ import { Qty } from "./quantity";
  * 14 stays out of it). Every figure is the server's, in the server's order: a null is the word
  * Unknown, never 0, and nothing is computed here (UX-13.5). The figures are what the tills have
  * sent (`received_only`), so the notice saying so is always shown.
+ *
+ * RTV-65: a row whose figure is trusted and that suggests a quantity links to "New transfer" with
+ * that store, product and quantity filled in. The link records nothing.
  */
 const LIST_H = "d-stock-reorder-h";
 const PURCHASING_PATH = "/next/stock/purchasing/receipts";
@@ -196,10 +207,54 @@ function Notes({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element
   return lines.length > 0 ? <ul className="d-reorder-notes">{lines}</ul> : null;
 }
 
+/**
+ * Opens "New transfer" filled in from this row; the person reviews and saves it there. A button, not a
+ * link: what it carries is not in the address, so a new tab would open an empty form.
+ */
+function DraftButton({ proposal }: Readonly<{ proposal: TransferProposal }>): React.JSX.Element {
+  const t = useT();
+  const navigate = useNavigate();
+  const { productName: product, storeName: store } = proposal;
+  return (
+    <span className="d-reorder-draft">
+      <Button
+        size="sm"
+        aria-label={t("reorder.draft.openFor", { product, store })}
+        onClick={() => void navigate(PROPOSAL_HREF, { state: proposalState(proposal) })}
+      >
+        {t("reorder.draft.open")}
+      </Button>
+    </span>
+  );
+}
+
+/** Which rows may open a draft: none without the Transfers tab. */
+type DraftOf = (row: ReorderSuggestion) => TransferProposal | null;
+
+/** `scopedAway`: a selected store can only send from itself, so its shortage is drafted unscoped. */
+function useDrafts(
+  transfers: boolean,
+  entries: readonly ReorderEntry[],
+): { draftOf: DraftOf; scopedAway: boolean } {
+  const { activeStoreId } = useOverviewSession();
+  const mine = useShell().adapter.useStores().rows;
+  const from = (row: ReorderSuggestion, active: string | null) =>
+    transfers && canSendInto(row.storeId, active, mine) ? proposalOf(row) : null;
+  return {
+    draftOf: (row) => from(row, activeStoreId),
+    scopedAway: activeStoreId !== null && entries.some(({ row }) => from(row, null) !== null),
+  };
+}
+
 function Row({
   row,
+  draft,
   onWhy,
-}: Readonly<{ row: ReorderSuggestion; onWhy: (target: WhyTarget) => void }>): React.JSX.Element {
+}: Readonly<{
+  row: ReorderSuggestion;
+  draft: TransferProposal | null;
+  onWhy: (target: WhyTarget) => void;
+}>): React.JSX.Element {
   const t = useT();
   return (
     <tr data-cover={row.coverState}>
@@ -231,6 +286,7 @@ function Row({
       </td>
       <td className="r em">
         <Qty value={row.coveredDays === 0 ? null : row.suggestedQuantity} unit={row.stockingUnit} />
+        {draft ? <DraftButton proposal={draft} /> : null}
       </td>
     </tr>
   );
@@ -238,9 +294,11 @@ function Row({
 
 function Table({
   entries,
+  draftOf,
   onWhy,
 }: Readonly<{
   entries: readonly ReorderEntry[];
+  draftOf: DraftOf;
   onWhy: (target: WhyTarget) => void;
 }>): React.JSX.Element {
   const t = useT();
@@ -272,7 +330,12 @@ function Table({
         </thead>
         <tbody>
           {entries.map(({ row }) => (
-            <Row key={`${row.storeId}/${row.productId}`} row={row} onWhy={onWhy} />
+            <Row
+              key={`${row.storeId}/${row.productId}`}
+              row={row}
+              draft={draftOf(row)}
+              onWhy={onWhy}
+            />
           ))}
         </tbody>
       </table>
@@ -283,11 +346,13 @@ function Table({
 function Body({
   c,
   list,
+  draftOf,
   cover,
   locale,
 }: Readonly<{
   c: StockCopy;
   list: PagedState<ReorderEntry>;
+  draftOf: DraftOf;
   cover: number;
   locale: Locale;
 }>): React.JSX.Element {
@@ -318,7 +383,7 @@ function Body({
     <>
       <Context entry={list.rows[0]} cover={cover} locale={locale} />
       <SalesOffNote salesLowerStock={list.rows[0].page.salesLowerStock} />
-      <Table entries={list.rows} onWhy={setWhy} />
+      <Table entries={list.rows} draftOf={draftOf} onWhy={setWhy} />
       {why ? <StockWhyPanel target={why} onClose={() => setWhy(null)} /> : null}
       {list.inlineError ? (
         <div className="d-stock-pad">
@@ -377,6 +442,7 @@ export function Reorder({
   const [search, setSearch] = useSearchParams();
   const cover = coverFromSearch(search);
   const list = useReorderSuggestions(session, cover);
+  const { draftOf, scopedAway } = useDrafts(transfers, list.rows);
   return (
     <>
       <CoverOptions cover={cover} onChange={(d) => setSearch(coverToSearch(search, d))} />
@@ -387,7 +453,8 @@ export function Reorder({
         aside={list.rows.length > 0 ? t("reorder.shown", { count: list.rows.length }) : undefined}
       >
         <p className="d-stock-pad">{t("reorder.lead")}</p>
-        <Body c={c} list={list} cover={cover} locale={locale} />
+        <Body c={c} list={list} draftOf={draftOf} cover={cover} locale={locale} />
+        {scopedAway ? <p className="d-stock-foot d-muted">{t("reorder.draft.allStores")}</p> : null}
         <NextSteps purchasing={purchasing} transfers={transfers} />
       </Panel>
     </>
