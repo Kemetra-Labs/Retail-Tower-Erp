@@ -50,7 +50,6 @@ export const aiManagerCatalog = {
   "aiManagerCatalog.unavailable.quotaOwner": "انتهى حد الأسئلة لهذه الفترة.",
   "aiManagerCatalog.unavailable.generic": "هذه الميزة غير متاحة الآن.",
   "aiManagerCatalog.unavailable.genericOwner": "هذه الميزة غير متاحة لمؤسستك الآن.",
-  "aiManagerCatalog.table.region": "جدول الإجابة",
   "aiManagerCatalog.table.caption": "قيم الإجابة، ولكل قيمة مصدر",
   "aiManagerCatalog.cite.open": "افتح المصدر {n}",
   "aiManagerCatalog.figure.seeSource": "انظر المصدر",

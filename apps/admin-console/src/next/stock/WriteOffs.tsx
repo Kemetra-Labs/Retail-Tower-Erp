@@ -1,6 +1,7 @@
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { DateTime, useT } from "@/i18n";
+import { compareCodeUnits } from "@/lib/compare";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import type { WriteOffRequest, WriteOffRequestState } from "@/lib/write-off-queries";
 import { inventoryStatusKey } from "@/stock-core/inventoryReadLogic";
@@ -61,7 +62,7 @@ interface RowProps {
 function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<RowProps>) {
   const lines = all ? row.lines : row.lines.slice(0, SHOWN_LINES);
   const reasons = [...new Set(row.lines.map((l) => l.reason))];
-  const lost = row.lines.map((l) => l.occurredAt).sort()[0];
+  const lost = row.lines.map((l) => l.occurredAt).sort(compareCodeUnits)[0];
   const unknown = [...new Set(row.lines.flatMap((l) => l.unknownValueCause ?? []))];
   return (
     <li className="d-wo-row">

@@ -1,13 +1,14 @@
 // RT-1118: writes index.md (route → ticket → files) for the capture artifact and
 // checks every screen has its full set: per locale, each variant at 1280 and 390,
 // forced colours at 1280 and the axe JSON. Exits 1 when a file is missing.
-// Usage: node tests/captures/build-index.mjs <capture dir>
+// Usage: node tests/captures/build-index.mjs playwright-report/captures
+// (the only directory it reads: the path is fixed, the argument must name it)
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
-const dir = process.argv[2];
-if (!dir) {
-  console.error("usage: build-index.mjs <capture dir>");
+const dir = resolve(import.meta.dirname, "..", "..", "playwright-report", "captures");
+if (!process.argv[2] || resolve(process.argv[2]) !== dir) {
+  console.error(`usage: build-index.mjs <capture dir>, which must be ${dir}`);
   process.exit(2);
 }
 
@@ -72,7 +73,9 @@ const lines = [
   "| --- | --- | --- | --- | --- | --- |",
 ];
 const counts = [];
-for (const [ticket, screens] of [...byTicket].sort()) {
+// Code-unit order; a Map holds each ticket once.
+const tickets = [...byTicket].sort(([a], [b]) => (a < b ? -1 : 1));
+for (const [ticket, screens] of tickets) {
   let n = 0;
   for (const [slug, e] of screens) {
     const count = e.locales.reduce((a, l) => a + l.files.length, 0);
@@ -92,7 +95,7 @@ for (const [ticket, screens] of [...byTicket].sort()) {
   counts.push(`- ${ticket}: ${n} files`);
 }
 lines.push("", "## Files per ticket", "", ...counts, "");
-for (const [ticket, screens] of [...byTicket].sort()) {
+for (const [ticket, screens] of tickets) {
   lines.push(`## ${ticket}`, "");
   for (const [slug, e] of screens) {
     lines.push(`### ${slug} — \`${e.route}\``, "");

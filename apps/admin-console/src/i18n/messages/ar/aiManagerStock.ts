@@ -41,7 +41,6 @@ export const aiManagerStock = {
   "aiManagerStock.unavailable.quotaOwner": "انتهى حد الأسئلة لهذه الفترة.",
   "aiManagerStock.unavailable.generic": "هذه الميزة غير متاحة الآن.",
   "aiManagerStock.unavailable.genericOwner": "هذه الميزة غير متاحة لمؤسستك الآن.",
-  "aiManagerStock.table.region": "جدول الإجابة",
   "aiManagerStock.table.caption": "قيم الإجابة، ولكل قيمة مصدر",
   "aiManagerStock.cite.open": "افتح المصدر {n}",
   "aiManagerStock.figure.seeSource": "انظر المصدر",

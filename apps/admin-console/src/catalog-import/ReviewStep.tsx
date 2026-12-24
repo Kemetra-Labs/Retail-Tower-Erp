@@ -461,9 +461,7 @@ function DecisionOptions({
             checked={choice === "create"}
             onChange={() => setChoice("create")}
           />
-          <span>
-            <b>{t("catalogImport.review.createNew")}</b>
-          </span>
+          <b>{t("catalogImport.review.createNew")}</b>
         </label>
       ) : null}
       {offered.includes("update_product")
@@ -491,7 +489,7 @@ function DecisionOptions({
             onChange={() => setChoice("exclude")}
           />
           <span>
-            <b>{t("catalogImport.review.exclude")}</b>
+            <b>{t("catalogImport.review.exclude")}</b>{" "}
             <small>{t("catalogImport.review.excludeHint")}</small>
           </span>
         </label>
