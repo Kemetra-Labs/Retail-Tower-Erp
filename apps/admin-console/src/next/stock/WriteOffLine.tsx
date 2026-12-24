@@ -1,113 +1,27 @@
 import { useT } from "@/i18n";
 import type { InventoryStatus } from "@/lib/inventory-queries";
 import { normalizeDigits } from "@/lib/purchasingLogic";
-import { listSafetyFindings } from "@/lib/tracking-queries";
 import { type InventoryScope, useStockLocations } from "@/stock-core/inventoryRead";
 import { inventoryStatusKey } from "@/stock-core/inventoryReadLogic";
 import type { LineStock } from "@/stock-core/useLineStocks";
-import { WRITE_OFFS_KEY } from "@/stock-core/useWriteOffs";
 import {
   type LineErrors,
   type LineKind,
   STATUSES,
   type WriteOffLineDraft,
+  scaled,
 } from "@/stock-core/writeOffLogic";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Mono } from "../panel/Mono";
 import { RefSelect } from "../panel/formParts";
 import { fmtQty } from "../quantity";
 import { Button, Field, TextInput } from "../ui";
 import { BatchChoice } from "./TransferCreateSheet";
+import { WriteOffBatches } from "./WriteOffBatches";
 import { ErrorLine, QuantityInput } from "./transferParts";
 import type { WriteOffsCopy } from "./writeOffsCopy";
 
 /** RTV-30 one product of a new write-off: how much, from which stock, and what happened. */
-
-/** Batch id to code, for this product at this store, from the safety findings. */
-function batchesOf(
-  findings: Awaited<ReturnType<typeof readFindings>>,
-  productId: string,
-  storeId: string,
-): ReadonlyMap<string, string> {
-  const batches = new Map<string, string>();
-  for (const f of findings) {
-    if (!("identityKind" in f) || f.identityKind !== "batch") continue;
-    if (f.tenantProductRef !== productId) continue;
-    const here = "storeId" in f ? f.storeId === storeId : f.storeIds.includes(storeId);
-    if (here) batches.set(f.trackingIdentityId, f.identityCode);
-  }
-  return batches;
-}
-
-async function readFindings() {
-  const res = await listSafetyFindings();
-  if (res.status >= 400 || !res.data) throw new Error("findings");
-  return res.data.findings;
-}
-
-/** The batch list a store manager may read: expired, near-expiry and held batches of this store. */
-function FoundBatches({
-  c,
-  scope,
-  storeId,
-  line,
-  disabled,
-  onChoose,
-}: Readonly<{
-  c: WriteOffsCopy;
-  scope: InventoryScope;
-  storeId: string;
-  line: WriteOffLineDraft;
-  disabled: boolean;
-  onChoose: (identityId: string) => void;
-}>) {
-  const read = useQuery({
-    // The server narrows findings by the active store and role.
-    queryKey: [WRITE_OFFS_KEY, "batches", scope.tenantId, scope.activeStoreId, scope.role],
-    retry: false,
-    queryFn: readFindings,
-  });
-  const batches = batchesOf(read.data ?? [], line.productId, storeId);
-  // A copied request can name a batch that is no longer found: it must not be chosen unseen.
-  const unlisted = !read.isLoading && Boolean(line.identityId && !batches.has(line.identityId));
-  return (
-    <fieldset className="d-count-results" disabled={disabled}>
-      <legend>{c.batch}</legend>
-      {read.isLoading ? <p className="d-muted">{c.stockLoading}</p> : null}
-      {[...batches].map(([id, code]) => (
-        <label key={id} className="d-check">
-          <input
-            type="radio"
-            name={`d-wo-batch-${line.id}`}
-            checked={line.identityId === id}
-            onChange={() => onChoose(id)}
-          />
-          <span>
-            <Mono value={code} />
-          </span>
-        </label>
-      ))}
-      {unlisted ? (
-        <label className="d-check">
-          <input type="radio" name={`d-wo-batch-${line.id}`} checked readOnly />
-          <span>{c.batchCopied}</span>
-        </label>
-      ) : null}
-      {read.isError ? (
-        <>
-          <ErrorLine text={c.loadFailed} />
-          <Button size="sm" onClick={() => void read.refetch()}>
-            {c.retry}
-          </Button>
-        </>
-      ) : null}
-      {read.isSuccess && !unlisted ? (
-        <p className="d-muted">{batches.size > 0 ? c.askOwnerForBatch : c.noBatchFound}</p>
-      ) : null}
-    </fieldset>
-  );
-}
 
 /** Shown only when the store has more than its primary location. */
 function LocationChoice({
@@ -151,14 +65,6 @@ function LocationChoice({
       onChange={onChange}
     />
   );
-}
-
-/** Exact comparison of two quantity texts (up to 4 decimals), without `Number()`. */
-function scaled(value: string): bigint | null {
-  const found = /^(-?)(\d+)(?:\.(\d{1,4})\d*)?$/.exec(value);
-  if (!found) return null;
-  const n = BigInt(`${found[2]}${(found[3] ?? "").padEnd(4, "0")}`);
-  return found[1] ? -n : n;
 }
 
 function Figures({
@@ -346,13 +252,13 @@ export function WriteOffLine({
               onChoose={(identityId) => onChange({ identityId })}
             />
           ) : (
-            <FoundBatches
+            <WriteOffBatches
               c={c}
               scope={scope}
               storeId={storeId}
               line={line}
               disabled={disabled}
-              onChoose={(identityId) => onChange({ identityId })}
+              onChange={onChange}
             />
           )}
           <ErrorLine text={errors?.identity ? c.errors.batch : undefined} />

@@ -632,6 +632,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     path: "services/backend-core/packages/contracts/openapi/ai-manager-stock-explain.openapi.yaml",
     composeComponents: false,
   },
+  // The rating of an Ask answer (RTV-85): the one operation `consoleRateAiAnswer`
+  // (POST /api/v1/ai/answer-feedback), wrapped in src/lib/ai-answer-feedback-queries.ts.
+  {
+    name: "AiAnswerFeedback",
+    path: "services/backend-core/packages/contracts/openapi/ai-answer-feedback.openapi.yaml",
+  },
   // Redistribution proposals (RT-1599 contract, RT-1600 runtime #901; RT-1601): the six Console
   // operations compute, list, get, review, accept and reject, wrapped in
   // src/lib/redistribution-queries.ts for the proposals review screen in src/redistribution/.

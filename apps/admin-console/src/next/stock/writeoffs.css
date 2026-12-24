@@ -53,6 +53,15 @@
   color: var(--d-warn);
 }
 
+/* RTV-71 the button that names a place and a batch code is longer than a phone is wide. */
+[data-ui="vnext"] .d-wo-use {
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+  padding-block: var(--d-2);
+}
+
 /* RTV-30 approve several: the tick column, the bar (kept in reach on a phone) and the results. */
 [data-ui="vnext"] .d-wo-pick {
   min-block-size: var(--d-size-touch);

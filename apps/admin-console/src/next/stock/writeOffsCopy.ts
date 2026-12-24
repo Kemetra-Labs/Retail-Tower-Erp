@@ -134,8 +134,15 @@ interface Words {
   moreThanOnHand: string;
   serialRefused: string;
   trackingUnknown: string;
-  askOwnerForBatch: string;
+  batchNote: string;
   noBatchFound: string;
+  batchExpires: string;
+  batchNoneHere: string;
+  batchMoreThanHere: string;
+  batchUse: (status: string) => string;
+  batchKept: string;
+  batchesFailed: string;
+  otherLocation: string;
   submit: string;
   frozen: string;
   checkList: string;
@@ -373,9 +380,16 @@ const en: Words = {
   moreThanOnHand: "This is more than what is on hand.",
   serialRefused: "Products tracked by serial number cannot be written off here.",
   trackingUnknown: "This product's tracking is not known, so it cannot be written off here.",
-  askOwnerForBatch:
-    "Only expired, near-expiry and held batches are listed. An owner or admin can record any other batch.",
-  noBatchFound: "No batch is listed. Ask an owner or admin to record this batch.",
+  batchNote:
+    "Batch figures show what was recorded and can be incomplete. If your batch is not listed, ask an owner or admin.",
+  noBatchFound: "No batch of this product has a record at this store.",
+  batchExpires: "Expires",
+  batchNoneHere: "None recorded in this status and location",
+  batchMoreThanHere: "This is more than this batch has in this status and location.",
+  batchUse: (status) => `Use ${status}`,
+  batchKept: "The batch chosen before",
+  batchesFailed: "The batches could not be read.",
+  otherLocation: "another location",
   submit: "Record",
   frozen: "This request was sent and we do not know if it was saved. It cannot be changed.",
   checkList: "Check the list",
@@ -384,7 +398,7 @@ const en: Words = {
     "First check Waiting for approval and Recorded without approval. If it is there, it was saved.",
   heldBanner: (store) => `A write-off for ${store} was sent and we do not know if it was saved.`,
   cannotCopy: "This request has goods with no product, which this form cannot record.",
-  batchCopied: "The batch from the earlier request, not in this list",
+  batchCopied: "The batch chosen before, not in this list",
   tooOld: "This was sent too long ago to send again. Check the list, then discard it.",
   selectRow: (store, products) => `Select ${store}: ${products}`,
   notTickable: {
@@ -633,9 +647,16 @@ const ar: Words = {
   moreThanOnHand: "هذه الكمية أكبر من الرصيد.",
   serialRefused: "لا يمكن هنا شطب المنتجات المتتبعة برقم مسلسل.",
   trackingUnknown: "طريقة تتبع هذا المنتج غير معروفة، لذلك لا يمكن شطبه هنا.",
-  askOwnerForBatch:
-    "تظهر هنا فقط التشغيلات المنتهية أو القريبة من الانتهاء أو المحجوزة. يستطيع المالك أو مدير المؤسسة تسجيل أي تشغيلة أخرى.",
-  noBatchFound: "لا توجد تشغيلة معروضة. اطلب من المالك أو مدير المؤسسة تسجيل هذه التشغيلة.",
+  batchNote:
+    "أرقام التشغيلات هي المسجَّلة فقط وقد تكون ناقصة. إن لم تجد تشغيلتك فاطلب من المالك أو مدير المؤسسة.",
+  noBatchFound: "لا توجد تشغيلة لهذا المنتج مسجَّلة في هذا المتجر.",
+  batchExpires: "تنتهي في",
+  batchNoneHere: "لا رصيد مسجَّل منها في هذه الحالة وهذا الموقع",
+  batchMoreThanHere: "هذه الكمية أكبر من رصيد التشغيلة في هذه الحالة وهذا الموقع.",
+  batchUse: (status) => `اختيار ${status}`,
+  batchKept: "التشغيلة المختارة من قبل",
+  batchesFailed: "تعذّرت قراءة التشغيلات.",
+  otherLocation: "موقع آخر",
   submit: "تسجيل",
   frozen: "أُرسل هذا الطلب ولا نعرف إن كان قد حُفظ. لا يمكن تعديله.",
   checkList: "مراجعة القائمة",
@@ -643,7 +664,7 @@ const ar: Words = {
   discardHeldBody: "راجع أولًا «بانتظار الموافقة» و«سُجّل دون موافقة». إن وجدته هناك فقد حُفظ.",
   heldBanner: (store) => `أُرسل طلب شطب لمتجر ${store} ولا نعرف هل حُفظ.`,
   cannotCopy: "في هذا الطلب بضاعة بلا منتج، ولا يمكن تسجيلها من هذا النموذج.",
-  batchCopied: "تشغيلة الطلب السابق، وليست في هذه القائمة",
+  batchCopied: "التشغيلة المختارة من قبل، وليست في هذه القائمة",
   tooOld: "مضى وقت طويل على الإرسال فلا يمكن إعادته. راجع القائمة ثم تجاهله.",
   selectRow: (store, products) => `تحديد ${store}: ${products}`,
   notTickable: {

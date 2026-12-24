@@ -4,6 +4,7 @@
 repo: Kemetra-Labs/Retail-Tower-Erp
 commit: 670605c467f38d9dc875831b18aafefef5bbff22
 source: services/backend-core/packages/contracts/openapi
+file: ai-answer-feedback.openapi.yaml 90708bf19612f0401f80fbc26bb7e153d14f2422
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-catalog-explain.openapi.yaml 6400c98cfcc93365ce2c71c968d576f686ad8963
 file: ai-manager-ops-explain.openapi.yaml 5a6f308b05a88e1ce661295fcc7c61380b15f999

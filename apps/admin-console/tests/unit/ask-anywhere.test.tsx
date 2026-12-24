@@ -3,6 +3,7 @@ import { translate } from "@/i18n/translate";
 import { createQueryClient } from "@/lib/query";
 import { AskAnywhere } from "@/shell/AskAnywhere";
 import { useAskAreas } from "@/shell/askAreas";
+import type { LineId } from "@/shell/briefing/briefingLines";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
@@ -25,9 +26,13 @@ vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({ context: ctx, confirmTenant: async () => true }),
 }));
 let storeRows: Array<{ id: string; name: string; timezone: string }>;
+let storesLoading = false;
 vi.mock("@/stores/useStoreQueries", async (orig) => ({
   ...(await orig<typeof import("@/stores/useStoreQueries")>()),
-  useStoreList: () => ({ result: { kind: "rows", rows: storeRows }, isLoading: false }),
+  useStoreList: () =>
+    storesLoading
+      ? { result: undefined, isLoading: true }
+      : { result: { kind: "rows", rows: storeRows }, isLoading: false },
 }));
 const api = vi.hoisted(() => ({
   sales: vi.fn(),
@@ -98,6 +103,7 @@ const settle = () => act(async () => void (await new Promise((r) => setTimeout(r
 
 beforeEach(() => {
   client = createQueryClient();
+  storesLoading = false;
   ctx = member("owner");
   storeRows = [
     { id: STORE_A, name: "Maadi", timezone: "Africa/Cairo" },
@@ -220,6 +226,28 @@ describe("the same words in another area", () => {
     await screen.findByText(t("aiManagerShift.error.noStore"));
     expect(questionBox().value).toBe("forced closes");
     expect(api.shifts).not.toHaveBeenCalled();
+  });
+
+  test("the pressed area goes away before it opens: the words are asked nowhere", async () => {
+    api.catalog.mockResolvedValue(unread);
+    const sheet = (areas: readonly LineId[]) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AskAnywhere areas={areas} workspace="products" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(sheet(["sales", "catalog"]));
+    type("forced closes");
+    fireEvent.click(button(t("aiManagerCatalog.ask")));
+    const elsewhere = await screen.findByRole("button", { name: askIn("briefing.line.sales") });
+    storesLoading = true;
+    fireEvent.click(elsewhere);
+    rerender(sheet(["catalog"]));
+    await settle();
+    expect(questionBox().value).toBe("");
+    expect(api.catalog).toHaveBeenCalledTimes(1);
+    expect(api.sales).not.toHaveBeenCalled();
   });
 
   test("picking an area by hand carries nothing; a chip's refusal offers nothing", async () => {
