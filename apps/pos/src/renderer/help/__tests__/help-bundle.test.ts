@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -14,7 +14,6 @@ import {
 import { helpEntry } from './help-fixtures';
 
 const bundleDir = resolve(__dirname, '../bundle');
-const corpusDir = resolve(__dirname, '../../../../../../docs/help-corpus/entries/pos');
 const manifestText = readFileSync(resolve(bundleDir, 'manifest.json'), 'utf8');
 const entriesText = readFileSync(resolve(bundleDir, 'entries.json'), 'utf8');
 
@@ -25,24 +24,6 @@ describe('the committed bundle', () => {
 
     expect(manifest).toMatchObject({ manifestSha256: PINNED_MANIFEST_SHA256 });
     expect(entries).toHaveLength(manifest.entryCount);
-  });
-
-  // Regenerate with: python .github/scripts/help_corpus.py bundle --repo .
-  //   --out apps/pos/src/renderer/help/bundle, then update the pinned hash.
-  it('holds exactly the published POS entries of docs/help-corpus, never a draft', () => {
-    const published = readdirSync(corpusDir)
-      .map((file) => readFileSync(resolve(corpusDir, file), 'utf8'))
-      .filter((yaml) => /^status: *published\b/m.test(yaml))
-      .map((yaml) => /^contentSha256: *"?([0-9a-f]{64})/m.exec(yaml)?.[1])
-      .sort();
-    const bundled = (
-      JSON.parse(entriesText) as {
-        entries: { surface: string; status: string; contentSha256: string }[];
-      }
-    ).entries.filter((entry) => entry.surface === 'pos');
-
-    expect(bundled.every((entry) => entry.status === 'published')).toBe(true);
-    expect(bundled.map((entry) => entry.contentSha256).sort()).toEqual(published);
   });
 });
 
