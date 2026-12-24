@@ -1,0 +1,606 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 Inventory — Console Not-Selling Stock Read API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-143 (slice 1). One read-only operation for the Admin-Console:
+
+      `consoleListNotSellingStock` — the (store, product) pairs of the
+      caller's scope that held sellable stock when the window started, still
+      hold it, and had no net sale in the last 60 complete store-local days or
+      today, the longest waiting first, so that a person can go and look.
+
+    **What the list does NOT say.** It covers only the sales the server has
+    RECEIVED: a sale still queued on a till is not in it, so a product named
+    here may have been sold. It is not proof that the goods are on the shelf:
+    the stock figure is the recorded one, and `trust` says whether it can be
+    relied on. It is not a price, discount, transfer or purchase suggestion.
+    Nothing is written, reserved, moved or sent to ERPNext, and no model (ML
+    or AI) takes part.
+
+
+    **Posture.** `1.0.0-draft`. `[GATED]` contract of Jira RTV-143. The
+    runtime serves this path since RTV-143. No migration: it reads the stock
+    ledger, sales, returns, voids, lost-demand records, Tenant Catalog and
+    the facts of the trust rule that already exist.
+
+
+    **Window.** Per store, the 60 complete store-local calendar days ending
+    yesterday, and today so far (`stores.timezone`, the same calendar as a
+    sale's `business_date`, at the server's read time). The number is fixed.
+    Today is read so that a sale received today takes the product off the
+    list at once. Unlike the window of `inventory/reorder-suggestions.yaml`
+    it is NOT cut at the day sales began to lower stock (RT-427): every
+    received sale of those days is read. A sale or return whose
+    `business_date` is the day after today (a till whose clock is ahead)
+    counts too; the reported window still ends today.
+
+
+    **A pair is listed when all of these hold.**
+    (1) Its sellable on-hand, the `sellable` share of its recorded movements
+    over every location (low-stock LS-3), is above zero, and it was above
+    zero when the window started: the sum of the pair's sellable movements
+    dated (`occurred_at`, store-local day) before the window's first day. Stock
+    that ran out before the window and came back in it (a customer return, a
+    manual adjustment, a move back to sellable) could not have sold for the
+    window.
+    (2) Its net sales in the window (sold minus returned, voided sales
+    excluded), in its stocking unit (the unit of its movements), are zero or
+    below.
+    (3) Its first stock record at the store was made before the window (the
+    time the record was made, not a date written on it), and no arrival is
+    dated in the window or later. An ARRIVAL is goods received from a
+    supplier (here or in ERPNext), goods received in a shipment Transfer,
+    goods made or repacked in ERPNext, or a manual inbound entry, into
+    sellable stock. An entry that ERPNext
+    cancelled later, and the cancelling entry, are not arrivals; customer
+    returns, voids, count corrections, status changes, manual adjustments and
+    ERPNext opening and correction entries are not either. A
+    pair with no arrival on record is listed, with a null `lastArrival`.
+    (4) The store was created before the window.
+    (5) The store sold at least one line of ANOTHER product in the window:
+    otherwise it was closed, or its tills were silent. A sale line without a
+    product does not count. One silent till among several still passes.
+
+
+    **Withdrawn products.** A product that is retired, inactive in the Tenant
+    Catalog, or switched off at the store, and still holds stock, IS listed
+    and labelled by `catalogStatus`.
+
+
+    **Units.** A line counts when it is in the stocking unit. Two names for
+    one piece are one unit, as for the sale's stock effect (RTV-107): `each`,
+    `ea`, `piece`, `pcs`, `pc`, `unit`, `nos`, `قطعة` and `قطعه`, whatever
+    their case or outer spaces. Any other difference (a carton, a kilogram,
+    also `KG` against `kg`) is another unit. Sale and return lines of the pair
+    in another unit are never summed; they are counted in `unitMismatchLines`,
+    and the row then reads `salesState` `cannot_tell`: it may have been
+    selling.
+
+
+    **Stores not evaluated.** A store of the scope that rule 4 or rule 5
+    rules out has no row, and is named in `storesNotEvaluated` with the
+    reason. An empty list therefore never by itself means that everything
+    sells.
+
+
+    **Order and paging.** First the rows that read `no_sale`, then those that
+    read `cannot_tell`; within each, the longest waiting first: by the last
+    arrival, or by when the first stock record was made if no arrival is on
+    record; then `storeId`, then `productId`, ascending. Keyset paging:
+    `limit` rows per page (1 to 100, default 50) and an opaque `nextCursor`,
+    bound to the tenant and `store_id`; it is null on the last page. Each
+    page is computed afresh, so the walk neither repeats nor skips a row
+    while the figures do not change; a row whose figures change between two
+    pages moves to its new place.
+
+
+    **Asked but unavailable.** `askedButUnavailable` = the product's
+    lost-demand records at the store (`catalog/lost-demand.yaml`, `itemKind:
+    product` only) with a business day in the window, and the sum of their
+    requested quantities. A request for a product the records say is in stock
+    is a reason to count it first.
+
+
+    **Trust.** `trust` is exactly the `StockTrust` of
+    `inventory/reorder-suggestions.yaml`, decided by the same rule; see that
+    contract for the reasons. It never removes a row and never changes the
+    order.
+
+
+    **Scope.** Auth is the `cookieAuth` session only,
+    `SessionOnlyAdminGuard` → `TenantContextGuard` → `RolesGuard`, roles
+    `owner`, `tenant_admin`, `store_manager`, with the operator-surface store
+    scope of `console-catalog.yaml` (`operator-store-scope.ts`; owner and
+    tenant_admin: their membership's store authority; store_manager: the
+    resolved store scope with active-store narrowing). Without `store_id`
+    the read covers every store of that scope, a suspended (inactive) one
+    included and a soft-deleted one never; with `store_id`, that one store. A
+    role outside the list, and a `store_id` outside the scope, soft-deleted
+    or of another tenant, are the same non-disclosing 404; there is no 403.
+
+
+    **Completeness.** Every figure covers what the server had received by
+    `asOf`, so `completeness` is always `received_only` and `gaps` lists
+    `terminals_may_hold_unsent_sales`. Every figure of a response is read
+    from one snapshot of the database, taken at `asOf`.
+
+
+    **Audit.** Not audited: an inventory read without a money figure, as
+    `consoleListLowStock` and `getOnHand`.
+
+
+    **Error envelope.** The canonical `{ error: { code, message, request_id
+    } }`. 400 `validation_error` (a malformed, repeated or unknown query key,
+    a `store_id` that is not a UUID, a `limit` outside 1..100, a `cursor`
+    this query did not issue); 401 unauthenticated; 404 non-disclosing
+    not-found; 429 `rate_limited`; 500 internal. `Cache-Control: no-store` on
+    every 200.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: console-inventory
+    description: >
+      Console-facing inventory reads (RT-1055, RT-1840, RTV-143).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/inventory/not-selling:
+    get:
+      summary: Stock with no net sale in the last 60 days, per (store, product), the longest waiting first.
+      operationId: consoleListNotSellingStock
+      tags: [console-inventory]
+      description: >
+        One page of the pairs of the caller's scope (or of `store_id`) that
+        held sellable stock when the window started, still hold it and did not
+        sell in it. Read only;
+        computed by the server over what it had received by `asOf` (see the
+        API description for every rule). Not proof that the goods are on the
+        shelf, and not a price, transfer or purchase suggestion.
+      parameters:
+        - $ref: "#/components/parameters/StoreIdQuery"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of stock that is not selling.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsoleNotSellingList"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only accepted credential on this
+        surface: without a valid session cookie, a machine bearer, a POS
+        `device` token or an `operatorAuthorization` envelope is rejected
+        (401). With a valid session cookie, the cookie authenticates the
+        request and any `Authorization` header is ignored (the repo-wide
+        `AuthGuard` rule). `RolesGuard` +
+        `@Roles("owner", "tenant_admin", "store_manager")` gate the route
+        (default deny → 404). 401 semantics are owned by 028 (G10).
+
+  headers:
+    CacheControlNoStore:
+      description: >
+        `no-store` on every 200: the body carries the tenant's stock and
+        sales figures, so no shared or browser cache keeps them.
+      required: true
+      schema:
+        type: string
+        const: no-store
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    StoreIdQuery:
+      name: store_id
+      in: query
+      required: false
+      schema:
+        type: string
+        format: uuid
+      description: >
+        Limits the read to this store. Validated against the caller's store
+        scope: a store outside it, soft-deleted, or of another tenant, is the
+        non-disclosing 404. Absent: every store of the scope.
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      description: The most rows per page. Outside 1..100 is 400 `validation_error`.
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 1024
+        pattern: '^[A-Za-z0-9_-]+$'
+      description: >
+        The `nextCursor` of the previous page, opaque. Valid only with the
+        same `store_id`; any other token is 400 `validation_error`.
+
+  schemas:
+    Quantity:
+      type: string
+      pattern: '^[0-9]{1,15}\.[0-9]{4}$'
+      description: >
+        A non-negative exact-decimal quantity as a STRING with four
+        fractional digits, in the pair's stocking unit.
+    IsoDate:
+      type: string
+      format: date
+      description: A store-local calendar day (`YYYY-MM-DD`).
+    DateWindow:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          $ref: "#/components/schemas/IsoDate"
+        to:
+          $ref: "#/components/schemas/IsoDate"
+
+    NotSellingRow:
+      type: object
+      additionalProperties: false
+      required:
+        - storeId
+        - storeName
+        - storeStatus
+        - productId
+        - productName
+        - catalogStatus
+        - trackingMode
+        - stockingUnit
+        - sellableOnHand
+        - salesState
+        - unitsSold
+        - soldLines
+        - unitMismatchLines
+        - window
+        - lastArrival
+        - askedButUnavailable
+        - trust
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        storeName:
+          type: string
+          minLength: 1
+          description: The store's current name.
+        storeStatus:
+          type: string
+          enum: [active, inactive]
+          description: A soft-deleted store is never evaluated.
+        productId:
+          type: string
+          format: uuid
+        productName:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The Tenant Catalog product name (`tenant_products.name`).
+        catalogStatus:
+          type: string
+          enum: [active, not_at_store, inactive, retired]
+          description: >
+            The first that applies: `retired` in the Tenant Catalog;
+            `inactive` there; `not_at_store`, switched off by the store's
+            override; otherwise `active`.
+        trackingMode:
+          type: string
+          enum: [none, batch, serial]
+        stockingUnit:
+          type: string
+          description: The unit of the pair's stock movements, the unit of every quantity in this row.
+        sellableOnHand:
+          $ref: "#/components/schemas/Quantity"
+          description: The recorded `sellable` on-hand, above zero. Trusted or not; see `trust`.
+        salesState:
+          type: string
+          enum: [no_sale, cannot_tell]
+          description: >
+            `no_sale`: no net sale of the pair in the window. `cannot_tell`:
+            none in the stocking unit, but there are lines in another unit.
+        unitsSold:
+          type: string
+          pattern: '^(0\.0000|-[0-9]{1,15}\.[0-9]{4})$'
+          description: >
+            Sold minus returned in the window, in the stocking unit only; zero,
+            or negative when more came back than was sold.
+        soldLines:
+          type: integer
+          minimum: 0
+          description: >
+            Sale lines of the window in the stocking unit, voided sales
+            excluded. Above zero: the product was sold, and `unitsSold` is zero
+            or below because it came back.
+        unitMismatchLines:
+          type: integer
+          minimum: 0
+          description: Sale and return lines of the window in another unit; counted, never summed.
+        window:
+          $ref: "#/components/schemas/DateWindow"
+          description: The window of the pair's store, from its first day to today, both included.
+        lastArrival:
+          anyOf:
+            - type: object
+              additionalProperties: false
+              required: [at, source]
+              properties:
+                at:
+                  type: string
+                  format: date-time
+                  description: When the goods arrived, as the movement records it.
+                source:
+                  type: string
+                  enum: [supplier, transfer, manufactured, manual_entry]
+            - type: "null"
+          description: >
+            The pair's latest arrival into sellable stock, always before the
+            window; null when none is on record (unknown, not "never").
+        askedButUnavailable:
+          type: object
+          additionalProperties: false
+          required: [events, quantityRequested]
+          description: Product lost-demand records of the window at the store.
+          properties:
+            events:
+              type: integer
+              minimum: 0
+            quantityRequested:
+              type: integer
+              minimum: 0
+        trust:
+          $ref: "#/components/schemas/StockTrust"
+
+    StockTrust:
+      type: object
+      additionalProperties: false
+      required: [state, reason, salesLowerStock, lastCountedAt]
+      description: Whether the recorded stock of the pair can be trusted, and why not.
+      properties:
+        state:
+          type: string
+          enum: [trusted, not_trusted]
+        reason:
+          type: [string, "null"]
+          enum:
+            - tracked_product
+            - last_count_not_applied
+            - count_waiting_for_approval
+            - never_counted
+            - sales_do_not_lower_stock
+            - sales_not_in_stock
+            - sale_held_back
+            - sales_waiting_on_till
+            - erp_movement_not_in_stock
+            - count_unclear
+            - stock_below_zero
+            - null
+          description: The first reason that applies; null exactly when `state` is `trusted`.
+        salesLowerStock:
+          type: boolean
+          description: >
+            True when the tenant has activated sale inventory effects. False:
+            the shop's sales do not lower its recorded stock.
+        lastCountedAt:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            When the goods were first counted in the last count that was
+            applied to the figure; null when never counted.
+
+    StoreNotEvaluated:
+      type: object
+      additionalProperties: false
+      required: [storeId, storeName, reason]
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        storeName:
+          type: string
+          minLength: 1
+        reason:
+          type: string
+          enum: [opened_recently, no_sales_in_window]
+          description: >
+            `opened_recently`: created in the window or later.
+            `no_sales_in_window`: no sale line of a product received for the
+            window, so it was closed or its tills were silent.
+
+    ConsoleNotSellingList:
+      type: object
+      additionalProperties: false
+      required:
+        - rows
+        - nextCursor
+        - asOf
+        - windowDays
+        - window
+        - completeness
+        - gaps
+        - salesLowerStock
+        - storesNotEvaluated
+      properties:
+        rows:
+          type: array
+          maxItems: 100
+          description: One page in contract order (see "Order and paging").
+          items:
+            $ref: "#/components/schemas/NotSellingRow"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` of the next page; null on the last page.
+        asOf:
+          type: string
+          format: date-time
+          description: >
+            Server time of the read's snapshot: every figure covers what had
+            been received by then, and no sale still queued on a terminal.
+        windowDays:
+          type: integer
+          const: 60
+          description: The complete days of the window; today so far comes on top.
+        window:
+          $ref: "#/components/schemas/DateWindow"
+          description: >
+            The window, from its first day to today. When the
+            scoped stores are in different time zones, the span of their
+            windows (earliest first day to latest last day); each row carries
+            its store's own. With no store in scope, the UTC calendar.
+        completeness:
+          type: string
+          const: received_only
+          description: >
+            Always `received_only`: every figure excludes what is still queued
+            on a terminal, so it is never presented as complete.
+        gaps:
+          type: array
+          description: The known gaps of every figure.
+          items:
+            type: string
+            enum: [terminals_may_hold_unsent_sales]
+        salesLowerStock:
+          type: boolean
+          description: >
+            `StockTrust.salesLowerStock` of the tenant, for a list without a
+            row too.
+        storesNotEvaluated:
+          type: array
+          description: >
+            The stores of the scope that have no row because they cannot be
+            judged, by `storeId`; on every page.
+          items:
+            $ref: "#/components/schemas/StoreNotEvaluated"
+
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Out-of-scope and cross-tenant refusals are
+        non-disclosing (§II, §XII): they never name the cause.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id; the cause is recorded server-side.
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a malformed query value, an unknown query
+        key, a query key given more than once, a `store_id` that is not a
+        UUID, a `limit` outside 1..100, or a `cursor` this query did not
+        issue. Checked after the guards and before any figure is read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, or a
+        non-cookie credential without a valid session cookie.
+        Non-disclosing. Owned by 028 (G10).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing: a role outside `owner` /
+        `tenant_admin` / `store_manager`, or a `store_id` outside the
+        caller's store scope, soft-deleted or of another tenant.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        system_failure (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`. A 429 is not a 401: it never means the session ended.
+        The console limit is server-configured and may not be enforced, so a
+        client must handle a 429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

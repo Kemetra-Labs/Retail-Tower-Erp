@@ -67,6 +67,7 @@ const VIEW: Handlers = {
   ConsoleCatalogController: ["get", "list", "listBrands", "listCategories"],
   ConsoleForceActionsController: ["getForceClosePreview", "getOpenShiftsSummary", "listOpenShifts"],
   ConsoleLowStockController: ["list"],
+  ConsoleNotSellingController: ["list"],
   ConsolePeopleController: ["listPeopleNames"],
   ConsoleReorderSuggestionsController: ["explain", "list"],
   ConsoleSalesByStoreController: ["byStore"],
