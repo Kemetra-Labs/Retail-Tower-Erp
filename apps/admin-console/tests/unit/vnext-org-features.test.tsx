@@ -352,7 +352,7 @@ describe("Organization feature switches (O5)", () => {
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     send(dialog, "Stop allowing self-approval");
     expect(
-      await within(dialog).findByText(/Only the tenant owner can read or change/),
+      await within(dialog).findByText(/Only the owner of the business can change this setting/),
     ).toBeTruthy();
     expect(within(dialog).getByText("(count_self_approval_owner_only)")).toBeTruthy();
     expect(api.setCountSelfApprovalSetting).toHaveBeenCalledWith({ enabled: false });

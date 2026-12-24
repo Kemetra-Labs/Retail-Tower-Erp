@@ -238,7 +238,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.cut.refusedSales.ask":
     "If the device has synced, a sale it could not send must be recorded or closed first. Ask an owner or a tenant admin to do it.",
   "counts.cut.warehouse.import_not_past_cut": "No completed stock import covers the last count yet",
-  "counts.error.ownerOnly": "Only the tenant owner can read or change this setting.",
+  "counts.error.ownerOnly": "Only the owner of the business can change this setting.",
 
   "counts.selfSetting.title": "Small-shop self-approval",
   "counts.selfSetting.sub":

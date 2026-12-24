@@ -86,7 +86,7 @@ const AUDIT_TARGET = 'count_session';
 export interface CountCaller {
   readonly tenantId: string;
   readonly userId: string;
-  /** RT-1470: a session platform admin decides as an owner (`isSessionPlatformAdminContext`). */
+  /** A session platform admin (`isSessionPlatformAdminContext`) reads the approval exception; changing it takes ownership (RTV-47). */
   readonly isPlatformAdmin?: boolean;
 }
 
@@ -798,7 +798,7 @@ export class CountSessionsService {
   /**
    * Enable or disable the exception. Only by the caller's OWN active `owner`
    * membership (a tenant_admin and Retail Tower staff cannot: RTV-47, owner
-   * decision 2026-12-23), with a recorded reason when enabling; audited. Repeating the current value writes nothing.
+   * decision 2026-12-23), with a recorded reason when enabling; audited.
    */
   setSelfApprovalException(
     caller: CountCaller,

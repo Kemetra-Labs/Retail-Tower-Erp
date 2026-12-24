@@ -301,7 +301,7 @@ async function assertOnePosition(client: PoolClient, input: RecordStockCountInpu
   throw new ConflictException({
     code: 'count_position_ambiguous',
     message:
-      'Some of this product is in another location or status, so this count cannot say which stock was counted. Record a shortage as a write-off request that names the stock, or count the product in a Count Session.',
+      'Some of this product is in another location or status, so this count cannot say which stock was counted. Record a shortage as a write-off request, or stock that was found as an adjustment, naming its location and status.',
     details: { positions: positions.rows },
   });
 }

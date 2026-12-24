@@ -282,6 +282,12 @@ describe('the immediate count', () => {
       expect(written.rows).toEqual([{ counts: 0, movements: 2, audits }]);
     });
 
+    it('refuses it too when the other position is negative', async () => {
+      const product = await split('status');
+      await t.stock(product, '-15', { status: 'damaged' });
+      expect((await t.count(OWNER, product, '50')).body.error?.code).toBe('count_position_ambiguous');
+    });
+
     it('counts it once the other stock is gone', async () => {
       const product = await split('status');
       await t.stock(product, '-10', { status: 'damaged' });

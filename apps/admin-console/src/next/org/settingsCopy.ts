@@ -84,7 +84,7 @@ const ar: SettingsCopy = {
   unknownCode: "شرط غير معروف",
   storeScoped: (store) => `المتجر: ${store}`,
   countsLimited: "تشغيل جلسات الجرد وإيقافها لمن يصل إلى كل المتاجر.",
-  ownerOnlyNote: "مالك النشاط وحده يمكنه تغيير هذا الإعداد.",
+  ownerOnlyNote: "صاحب المؤسسة وحده يغيّر هذا الإعداد.",
   logoRevision: "المراجعة",
   onReceipt: "على الإيصال",
   receiptSize: (mm) => `يُطبع بعرض ${mm} مم`,
