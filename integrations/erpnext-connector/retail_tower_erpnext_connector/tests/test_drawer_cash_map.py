@@ -112,8 +112,8 @@ def test_the_cash_account_cannot_take_its_own_other_side():
 	assert m.account_problem(row, SHEET, replace(COMPANY, cash_account=None)) is None
 
 
-def test_a_profit_and_loss_account_needs_a_cost_centre_from_the_row_or_the_company():
+def test_every_account_needs_a_cost_centre_from_the_row_or_the_company():
 	bare = replace(COMPANY, default_cost_center=None)
 	assert "cost centre" in (m.account_problem(_row("other"), COST, bare) or "")
 	assert m.account_problem(_row("other", "Row - RT"), COST, bare) is None
-	assert m.account_problem(_row("other"), SHEET, bare) is None
+	assert "cost centre" in (m.account_problem(_row("other"), SHEET, bare) or "")

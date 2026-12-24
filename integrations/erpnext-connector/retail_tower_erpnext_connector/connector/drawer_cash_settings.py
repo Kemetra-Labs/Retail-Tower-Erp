@@ -44,7 +44,16 @@ def read_company(cash_mode: str | None) -> DrawerCompany | None:
 	cash = cash_mode and frappe.db.get_value(
 		"Mode of Payment Account", {"parent": cash_mode, "company": name}, "default_account"
 	)
-	return DrawerCompany(name, facts["default_currency"], cash or None, facts["cost_center"] or None)
+	default = facts["cost_center"]
+	return DrawerCompany(
+		name, facts["default_currency"], cash or None, default if _takes_entries(default, name) else None
+	)
+
+
+def _takes_entries(cost_center: str | None, company: str) -> bool:
+	"""An enabled cost centre of the Company that is not a group."""
+	filters = {"name": cost_center, "company": company, "is_group": 0, "disabled": 0}
+	return bool(cost_center and frappe.db.exists("Cost Center", filters))
 
 
 def account_facts(row: DrawerAccount, company: str) -> DrawerAccountFacts | None:
@@ -63,13 +72,7 @@ def account_facts(row: DrawerAccount, company: str) -> DrawerAccountFacts | None
 		currency=found["account_currency"] or "",
 		is_group=bool(int(found["is_group"] or 0)),
 		disabled=bool(int(found["disabled"] or 0)),
-		cost_center_ok=not row.cost_center
-		or bool(
-			frappe.db.exists(
-				"Cost Center",
-				{"name": row.cost_center, "company": company, "is_group": 0, "disabled": 0},
-			)
-		),
+		cost_center_ok=not row.cost_center or _takes_entries(row.cost_center, company),
 	)
 
 

@@ -180,6 +180,31 @@ class TestPosting:
 		assert outcome == "reconciliation_required"
 		assert client.last["documentRef"]["name"] == _JE
 
+	def test_a_posting_log_that_fails_is_offered_again_never_reconciled(self):
+		store = _Store()
+		store.record_posted = lambda key, ref: (_ for _ in ()).throw(RuntimeError("lock wait"))
+		port = _Port()
+		assert _run(port, store=store)[0] == "failed_transient"
+		assert port.commits == 0
+
+	@pytest.mark.parametrize(
+		"error", [TimeoutError("read timed out"), RuntimeError("unexpected ack status 502")]
+	)
+	def test_an_answer_that_does_not_arrive_is_never_a_reconciliation(self, error):
+		class _Down(_Client):
+			def ack_outcome(self, ref, ack, **kwargs):
+				sent.append(ack.to_wire()["outcome"])
+				raise error
+
+		sent, port, store = [], _Port(), _Store()
+		item = c.PostingWorkItem.from_wire(movement_wire())
+		with pytest.raises(type(error)):
+			f.post_drawer_cash_work_item(item, client=_Down(), store=store, port=port)
+		assert sent == ["posted"] and port.commits == 1
+		port.entries = [_entry()]
+		assert _run(port, store=store)[0] == "posted"
+		assert len(port.submitted) == 1
+
 	def test_a_failure_after_the_submit_is_reconciled(self):
 		port = _Port()
 		port.effect_error = RuntimeError("boom")

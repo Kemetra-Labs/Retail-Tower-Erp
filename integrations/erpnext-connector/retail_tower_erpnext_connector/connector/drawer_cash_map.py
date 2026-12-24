@@ -48,6 +48,8 @@ _FORBIDDEN_TYPES = {
 	"Stock Delivered But Not Billed": "a stock account",
 	"Asset Received But Not Billed": "an account of goods not billed yet",
 	"Service Received But Not Billed": "an account of services not billed yet",
+	"Depreciation": "a depreciation account, which takes no cash entry in ERPNext",
+	"Capital Work in Progress": "an account of assets under construction",
 	"Temporary": "the Temporary Opening account, which must stay at zero",
 }
 
@@ -80,7 +82,8 @@ class DrawerAccountFacts:
 
 @dataclass(frozen=True)
 class DrawerCompany:
-	"""What the check needs to know about the Company. ``cash_account`` is None while no cash mode is mapped."""
+	"""What the check needs to know about the Company. ``cash_account`` is None while no cash mode is mapped, and
+	``default_cost_center`` when there is none that can take an entry."""
 
 	name: str
 	currency: str
@@ -135,6 +138,7 @@ def account_problem(
 	wanted = _REPORT_OF_KEY.get(row.key, facts.report_type)
 	if facts.report_type != wanted:
 		return f"{where} must be a {wanted} account"
-	if facts.report_type == _PROFIT_AND_LOSS and not (row.cost_center or company.default_cost_center):
+	# On any account: ERPNext fills an empty cost centre with the Company's default, also one that takes no entry.
+	if not (row.cost_center or company.default_cost_center):
 		return f"{where} needs a cost centre, on the row or as the Company's default"
 	return None

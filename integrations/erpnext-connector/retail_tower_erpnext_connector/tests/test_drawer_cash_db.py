@@ -412,21 +412,47 @@ class TestDrawerCashOnBench(unittest.TestCase):
 	def test_a_failure_that_decides_nothing_about_the_fact_is_offered_again(self):
 		"""A lost connection, or a right the site lost, must never refuse a fact for good."""
 		from erpnext.accounts.doctype.journal_entry.journal_entry import JournalEntry
+		from pymysql.err import DataError
 
-		for error, outcome in (
-			(frappe.db.OperationalError(2013, "Lost connection to server during query"), "failed_transient"),
-			(frappe.db.OperationalError(2006, "Server has gone away"), "failed_transient"),
-			(frappe.db.InterfaceError(0, ""), "failed_transient"),
-			(frappe.PermissionError("no"), "failed_transient"),
-			(frappe.db.OperationalError(1292, "Incorrect date value"), "permanently_rejected"),
-		):
+		lost = [frappe.db.OperationalError(code, "x") for code in (1053, 1290, 1317, 1927, 1969, 2006, 2013)]
+		errors = [
+			*lost,
+			frappe.db.InterfaceError(0, ""),
+			DataError(1406, "x"),
+			frappe.PermissionError("x"),
+			frappe.DocumentLockedError("x"),
+			frappe.InReadOnlyMode("x"),
+			ConnectionError("x"),
+		]
+		for error in errors:
 			with self.subTest(error=repr(error)):
 				wire = self._wire(reason="other")
 				with mock.patch.object(JournalEntry, "on_submit", side_effect=error):
-					self.assertEqual(self._post(wire)[0], outcome)
+					self.assertEqual(self._post(wire)[0], "failed_transient")
 				self.assertEqual(self._entries(wire), [])
-				if outcome == "failed_transient":
-					self.assertEqual(self._post(wire)[0], "posted")
+				self.assertEqual(self._post(wire)[0], "posted")
+		with mock.patch.object(JournalEntry, "on_submit", side_effect=frappe.ValidationError("no")):
+			self._refused(self._wire(reason="other"), "validation", "erpnext_refused")
+
+	def test_a_company_whose_default_cost_centre_is_a_group(self):
+		group = frappe.db.get_value("Cost Center", {"company": self.company, "is_group": 1})
+		leaf = frappe.db.get_value("Company", self.company, "cost_center")
+		frappe.db.set_value("Company", self.company, "cost_center", group)
+		frappe.clear_document_cache("Company", self.company)
+		with self.assertRaises(frappe.ValidationError):
+			self._map(petty_expense=self.petty)
+		doc = self._settings({"petty_expense": self.petty})
+		doc.drawer_cash_accounts[0].cost_center = leaf
+		doc.save(ignore_permissions=True)
+		outcome, ack = self._post(self._wire(reason="petty_expense"))
+		self.assertEqual(outcome, "posted", ack)
+
+	def test_a_writer_without_its_right_posts_nothing(self):
+		frappe.db.delete("Custom DocPerm", {"parent": "Journal Entry", "role": "RT Drawer Cash Writer"})
+		frappe.clear_cache()
+		wire = self._wire(reason="other")
+		self.assertEqual(self._post(wire)[0], "failed_transient")
+		self.assertEqual(self._entries(wire), [])
 
 	def test_an_amount_with_more_decimals_than_erpnext_keeps_is_refused(self):
 		self._refused(self._wire(reason="other", amount="0.3355"), "validation", "invalid_amount")

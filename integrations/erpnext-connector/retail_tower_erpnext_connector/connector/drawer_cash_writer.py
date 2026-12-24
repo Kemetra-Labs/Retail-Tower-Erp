@@ -20,8 +20,12 @@ SERVICE_USER = "rt-drawer-cash-writer@retail-tower.invalid"
 
 
 def writer_ready() -> bool:
-	"""Until the site holds the identity, the leg posts nothing: the work item stays ``failed_transient``."""
-	return identity_ready(SERVICE_USER, ROLE)
+	"""Until the site holds the identity and its rights, the leg posts nothing: the item stays ``failed_transient``."""
+	import frappe
+
+	return identity_ready(SERVICE_USER, ROLE) and all(
+		frappe.has_permission("Journal Entry", right, user=SERVICE_USER) for right in ("create", "submit")
+	)
 
 
 def as_drawer_cash_writer() -> AbstractContextManager[None]:

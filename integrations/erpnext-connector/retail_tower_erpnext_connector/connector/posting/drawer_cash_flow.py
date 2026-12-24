@@ -36,7 +36,7 @@ from ..drawer_cash_map import (
 	map_key,
 	parse_drawer_cash_map,
 )
-from .contracts import DrawerCashPosting, ErpnextDocumentRef, PostingWorkItem
+from .contracts import DrawerCashPosting, ErpnextDocumentRef, OutcomeAckRequest, PostingWorkItem
 from .idempotency import IdempotencyStore
 from .transfer_flow import _Acker, _record
 from .transport import PostingFeedClient
@@ -168,9 +168,8 @@ def build_entry(
 		"rt_source_system": work_item.source_system,
 		"rt_external_id": work_item.external_id,
 		"accounts": [
-			_row(
-				cash_account, change, company.default_cost_center
-			),  # Cash first: entry_mismatch relies on it
+			# Cash first: entry_mismatch relies on it.
+			_row(cash_account, change, company.default_cost_center or counter.cost_center),
 			_row(counter.account, -change, counter.cost_center or company.default_cost_center),
 		],
 	}
@@ -190,6 +189,19 @@ def _row(account: str, net: Decimal, cost_center: str | None) -> dict:
 # ---------------------------------------------------------------------------------------------
 
 
+class _DrawerAcker(_Acker):
+	"""An answer that Backend-Core may not have received is not a failure of the entry. It leaves the leg, as in the
+	sale legs: the item stays pending, and the next offer finds the entry and answers ``posted``."""
+
+	answering = False
+
+	def _send(self, ack: OutcomeAckRequest, outcome: str, *, commit: bool = False) -> str:
+		if commit:
+			self._port.commit()
+		self.answering = True
+		return super()._send(ack, outcome)
+
+
 def post_drawer_cash_work_item(
 	work_item: PostingWorkItem,
 	*,
@@ -200,7 +212,7 @@ def post_drawer_cash_work_item(
 	"""Post one ``drawer_cash`` work item and ack the outcome. Returns the outcome."""
 	if work_item.kind != "drawer_cash":
 		raise ValueError(f"post_drawer_cash_work_item does not post {work_item.kind!r}")
-	acker = _Acker(client, work_item, port)  # type: ignore[arg-type]
+	acker = _DrawerAcker(client, work_item, port)  # type: ignore[arg-type]
 	try:
 		return _post(work_item, acker, store, port)
 	except DrawerCashTransient:
@@ -208,6 +220,8 @@ def post_drawer_cash_work_item(
 	except DrawerCashRefused as exc:
 		return acker.rejected(_ACK_CATEGORY.get(exc.code, "validation"), f"{exc.code}: {exc.message}")
 	except Exception as exc:
+		if acker.answering:
+			raise
 		# Terminal-outcome invariant (as the other legs): an unclassified failure never escapes to abort the page.
 		message = f"{type(exc).__name__}: {exc}"
 		if acker.created is not None:
@@ -341,5 +355,9 @@ def _confirm(
 		return acker.reconcile(
 			ref, f"verification failed: the ledger shows {shown}; Cash must change by {change}"
 		)
-	_record(store, work_item, ref)
+	try:
+		_record(store, work_item, ref)
+	except Exception as exc:
+		# The entry may be gone with its transaction. The next offer finds it, or posts it.
+		raise DrawerCashTransient(f"the posting log failed: {type(exc).__name__}: {exc}") from exc
 	return acker.posted(ref)
