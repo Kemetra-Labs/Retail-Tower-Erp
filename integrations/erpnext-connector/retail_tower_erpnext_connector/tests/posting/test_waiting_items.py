@@ -265,6 +265,21 @@ class TestASlowItem:
 		assert s.run(2 * _HOUR) == ["w1", "cut off"]
 		assert s.run() == ["w3"]
 
+	def test_several_slow_items_due_at_once_do_not_hold_up_the_new_items(self, shop):
+		"""As after a night without the server."""
+		s = shop(*(_item(n) for n in range(1, 8)))
+		entry = {
+			"kind": "",
+			"document": "",
+			"reason": "slow",
+			"tries": 3,
+			"next_try": "1970-01-02T00:00:00+00:00",
+		}
+		s.frappe.singles["posting_waiting_items"] = json.dumps({f"w{n}": entry for n in range(1, 7)})
+		s.erp.update({f"w{n}": JobTimeLimit() for n in range(1, 7)})
+		assert s.run() == ["w1", "cut off"]
+		assert s.run()[0] == "w7"
+
 	def test_a_long_backlog_does_not_keep_it_out(self, shop):
 		s = shop(*(_item(n) for n in range(1, 2000)))
 		s.page_size, s.seconds = 10, 3

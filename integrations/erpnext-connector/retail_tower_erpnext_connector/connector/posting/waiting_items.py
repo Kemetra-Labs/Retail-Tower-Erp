@@ -95,6 +95,7 @@ class WaitingItems:
 		self._save, self._now, self._time_limited = save, now, time_limited
 		self._components = components
 		self._goods_of: dict[str, frozenset[str]] = {}
+		self._after_a_cut = False
 		self._offered: set[str] = set()
 		self._ahead: list[PostingWorkItem] = []
 		if all(e["reason"] == BEHIND for e in self._entries.values()):
@@ -114,6 +115,7 @@ class WaitingItems:
 
 	def cut_off(self, mark: dict) -> dict | None:
 		"""The last run ended in the middle of the item of ``mark``. Its entry when it waits from now on."""
+		self._after_a_cut = True
 		tries = self._tries(mark["ref"], SLOW) + 1
 		waits = tries >= _CUTS_BEFORE_WAITING
 		return self._put(mark, SLOW, tries, self._next_try(SLOW, tries - 1) if waits else None)
@@ -184,8 +186,8 @@ class WaitingItems:
 			return True
 		if entry is None or not entry["next_try"]:
 			return False
-		if entry["reason"] == SLOW and entry["tries"] % 2 and self._is_due(entry):
-			return False  # this time it gets the whole limit
+		if entry["reason"] == SLOW and entry["tries"] % 2 and self._is_due(entry) and not self._after_a_cut:
+			return False  # this time it gets the whole limit; never two runs in a row, or the others get none
 		self.wait(item)
 		return True
 
