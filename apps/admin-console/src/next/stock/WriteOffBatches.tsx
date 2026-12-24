@@ -152,6 +152,7 @@ function UsePlace({
   return (
     <Button
       size="sm"
+      className="d-wo-use"
       onClick={() =>
         onChange({
           status: offer.inventoryStatus,
@@ -159,15 +160,18 @@ function UsePlace({
         })
       }
     >
-      {c.batchUse(t(inventoryStatusKey(offer.inventoryStatus)))}
-      {name ? (
-        <>
-          {" · "}
-          <bdi dir="auto">{name}</bdi>
-        </>
-      ) : null}
-      {" · "}
-      <Mono value={code} />
+      {/* One run of text: it wraps on a phone. */}
+      <span>
+        {c.batchUse(t(inventoryStatusKey(offer.inventoryStatus)))}
+        {name ? (
+          <>
+            {" · "}
+            <bdi dir="auto">{name}</bdi>
+          </>
+        ) : null}
+        {" · "}
+        <Mono value={code} />
+      </span>
     </Button>
   );
 }
