@@ -21,6 +21,8 @@ export interface SurfaceView {
   readonly showSettle: boolean;
   readonly awaitingTender: boolean;
   readonly entryOpen: boolean;
+  /** RTV-84 — M-P32 is due here: the open card entry carries its own line (M-P31). */
+  readonly cardUnrecordedNotice: boolean;
   readonly ledgerDraft: ReturnType<typeof cashDraft> | null;
 }
 
@@ -83,7 +85,7 @@ function primarySlotRules(
   const entryOwnsPrimary = phase === 'entry' && remainingBalanceMinor > 0 && afterApply === 'idle';
   const showSettle = hasAppliedLine && !entryOwnsPrimary && afterApply === 'idle' && !cancelOpen;
   // RT-1025: no method chosen and nothing recorded yet; at 0 due «إتمام البيع» owns the slot.
-  // Never beside a refusal line or M-P13, which must not suggest completing the payment,
+  // Never beside a refusal line, M-P13 or M-P32, which must not suggest completing the payment,
   // and not while the chosen tender is starting (a method is already chosen).
   const awaitingTender =
     phase === 'tender_selection' &&
@@ -93,6 +95,7 @@ function primarySlotRules(
     afterApply === 'idle' &&
     !cancelOpen &&
     ctx.bridgeRefusalCopy === null &&
+    !ctx.cardUnrecorded &&
     !cardVoidRequired;
   return { fullyTendered, entryOwnsPrimary, showSettle, awaitingTender };
 }
@@ -119,6 +122,21 @@ function entryRules(
   return { entryOpen, ledgerDraft };
 }
 
+/**
+ * RTV-84 — whether the surface shows the unrecorded-charge warning. Not while the
+ * card entry shows it beside its button, not while main is being read (the read's
+ * own line speaks), and not under a cancel hold, which allows no recording.
+ */
+function cardUnrecordedNotice(
+  ctx: SurfaceContext,
+  entryOwnsPrimary: boolean,
+  cancelOpen: boolean,
+): boolean {
+  if (!ctx.cardUnrecorded || cancelOpen) return false;
+  if (ctx.afterApply === 'reading' || ctx.afterApply === 'failed') return false;
+  return !(entryOwnsPrimary && ctx.selectedTender === 'external_card_terminal');
+}
+
 export function deriveSurfaceView(
   ctx: SurfaceContext,
   cancelOpen: boolean,
@@ -130,12 +148,14 @@ export function deriveSurfaceView(
     hasAppliedLine: appliedLines.length > 0,
     remainingBalanceMinor: remainingBalance(ctx.dueMinor, appliedLines),
   };
+  const slot = primarySlotRules(ctx, applied, cancelOpen, cardVoidRequired);
   return {
     ...applied,
     appliedLines,
     hasAppliedCash: appliedLines.some((l) => l.tender_type === 'cash'),
     appliedChangeDueMinor: appliedChangeDue(appliedLines),
-    ...primarySlotRules(ctx, applied, cancelOpen, cardVoidRequired),
+    ...slot,
+    cardUnrecordedNotice: cardUnrecordedNotice(ctx, slot.entryOwnsPrimary, cancelOpen),
     ...entryRules(ctx, applied.remainingBalanceMinor, cancelOpen),
   };
 }

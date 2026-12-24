@@ -199,7 +199,9 @@ export function usePaymentSurface(props: PaymentSurfaceProps): PaymentSurfaceCon
     onOpenCheckout: isOpenCheckout(ctx.sessionState.kind, ctx.envelope !== null, phase),
     eligibility: props.backToSaleEligibility ?? 'unknown',
     projectedTenderLines: ctx.paymentSlice?.tender_lines.length,
-    tenderTouched: ctx.tenderTouched,
+    // RTV-84: a card may be charged with no line in main, so main alone would allow
+    // Back, and the next Checkout would know nothing of the charge.
+    tenderTouched: ctx.tenderTouched || ctx.cardUnrecorded,
     cardVoidRequired,
     tenderReversed: ctx.tenderReversed,
     busy: [

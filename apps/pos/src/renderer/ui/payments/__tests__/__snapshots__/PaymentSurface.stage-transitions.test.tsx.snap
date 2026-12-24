@@ -99,6 +99,7 @@ exports[`RT-1226 AC2 — PaymentSurface stage transitions (characterization) > c
     "tl-2",
   ],
   "cardApplyAttempted": true,
+  "chargeUnrecorded": false,
   "handoffId": "hid-001",
   "voidRequired": false,
 }
@@ -110,6 +111,7 @@ exports[`RT-1226 AC2 — PaymentSurface stage transitions (characterization) > c
     "tl-2",
   ],
   "cardApplyAttempted": true,
+  "chargeUnrecorded": false,
   "handoffId": "hid-001",
   "voidRequired": true,
 }

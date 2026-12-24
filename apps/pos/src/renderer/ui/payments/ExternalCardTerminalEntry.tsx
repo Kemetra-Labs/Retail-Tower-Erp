@@ -4,6 +4,7 @@ import { validateExternalReference } from '../../../shared/payments/external-ref
 import type { TenderApplyRequest, TenderApplyResponse } from '../../../shared/bridge-api.js';
 import { touchTarget } from '../tokens/touch.js';
 import { PinnedPrimary } from './CheckoutActionBar.js';
+import { CARD_UNRECORDED_COPY } from './payment-read-copy.js';
 import { mapDigits } from '../forms/normalize-digits.js';
 import { formatHumanMoney } from '../format/human-format.js';
 import { Notice } from '../../v5/foundation/Notice.js';
@@ -29,8 +30,14 @@ import { Notice } from '../../v5/foundation/Notice.js';
  *   • S3d (bridged): caller additionally passes `paymentAttemptId`,
  *     `tenderApply`, `onApplied`. Confirm builds a `TenderApplyRequest`
  *     with a fresh UUID v4 idempotency_key, calls the bridge, and either
- *     fires `onApplied(response)` on success or renders generic refusal
- *     copy on `{ kind: 'refused' }`.
+ *     fires `onApplied(response)` on success or, when main refuses or its
+ *     answer is lost, says that nothing is recorded here and not to charge
+ *     again (M-P31), and fires `onNotConfirmed` so the caller reads main.
+ *
+ * RTV-84: by the time the cashier confirms here the machine has charged the
+ * card, so a failure must never read as "charge again". While a charge may
+ * stand unrecorded the M-P6 instruction («أكمل العملية على جهاز البطاقات…»)
+ * is not shown either.
  *
  * SECURITY (FR-007 / FR-008 / Constitution §P6 / §P7):
  *   - No PAN / CVV / track / cardholder / expiry / auth-payload fields.
@@ -54,6 +61,20 @@ export interface ExternalCardTerminalEntryProps {
   tenderApply?: (req: TenderApplyRequest) => Promise<TenderApplyResponse>;
   /** Fires with the `{ kind: 'ok', ... }` response on successful apply. */
   onApplied?: (response: Extract<TenderApplyResponse, { kind: 'ok' }>) => void;
+  /** RTV-84 — main refused the apply or its answer was lost; the caller reads main. */
+  onNotConfirmed?: () => void;
+  /** RTV-84 — an earlier apply for this sale may have left a charge unrecorded. */
+  chargeUnrecorded?: boolean;
+}
+
+/** M-P6, unless a charge may already stand: it would send the cashier back to the machine. */
+function CardInstruction({ hidden }: Readonly<{ hidden: boolean }>): JSX.Element | null {
+  if (hidden) return null;
+  return (
+    <Notice tone="info" announce={false} testId="external-card-instruction">
+      أكمل العملية على جهاز البطاقات، ثم سجّل النتيجة.
+    </Notice>
+  );
 }
 
 export function ExternalCardTerminalEntry({
@@ -63,6 +84,8 @@ export function ExternalCardTerminalEntry({
   paymentAttemptId,
   tenderApply,
   onApplied,
+  onNotConfirmed,
+  chargeUnrecorded = false,
 }: Readonly<ExternalCardTerminalEntryProps>): JSX.Element {
   const [referenceInput, setReferenceInput] = useState<string>('');
   const [bridgeRefusal, setBridgeRefusal] = useState<boolean>(false);
@@ -72,6 +95,9 @@ export function ExternalCardTerminalEntry({
   const isAmountValid = Number.isSafeInteger(remainingBalanceMinor) && remainingBalanceMinor > 0;
   const isReferenceValid = validateExternalReference(referenceInput);
   const isReferenceProvided = referenceInput !== '';
+
+  // Kept until a new apply answers; typing a reference must not take it away.
+  const warnUnrecorded = bridgeRefusal || chargeUnrecorded;
 
   const canConfirm = isAmountValid && isReferenceValid && !isApplying;
 
@@ -96,12 +122,14 @@ export function ExternalCardTerminalEntry({
           onApplied?.(response);
         } else {
           setBridgeRefusal(true);
+          onNotConfirmed?.();
         }
       } catch {
-        // CR-7: bridge rejection (network / IPC layer error). Surface generic
-        // copy; never let the promise reject up as an unhandled rejection
-        // through `void handleConfirm()`.
+        // CR-7: bridge rejection (network / IPC layer error). Never let the
+        // promise reject up as an unhandled rejection through
+        // `void handleConfirm()`. Main may have recorded it (RTV-84).
         setBridgeRefusal(true);
+        onNotConfirmed?.();
       } finally {
         setIsApplying(false);
       }
@@ -121,9 +149,7 @@ export function ExternalCardTerminalEntry({
       aria-label="إدخال مرجع جهاز الشبكة"
     >
       {/* M-P6: the instruction. The terminal does the charge; POS records it. */}
-      <Notice tone="info" announce={false} testId="external-card-instruction">
-        أكمل العملية على جهاز البطاقات، ثم سجّل النتيجة.
-      </Notice>
+      <CardInstruction hidden={warnUnrecorded} />
 
       {/* The amount to key into the terminal: what is still owed, as a fact. */}
       <p className="v5-card__amount" data-testid="external-card-amount">
@@ -158,7 +184,6 @@ export function ExternalCardTerminalEntry({
           value={referenceInput}
           onChange={(e) => {
             setReferenceInput(mapDigits(e.target.value));
-            setBridgeRefusal(false);
           }}
         />
         {isReferenceProvided && !isReferenceValid && (
@@ -177,15 +202,10 @@ export function ExternalCardTerminalEntry({
       <div className="external-card-terminal-entry__actions">
         {/* RT-238: the primary action lives in the pinned slot; PaymentSurface decides who owns it. */}
         <PinnedPrimary>
-          {bridgeRefusal && (
-            <div
-              className="external-card-terminal-entry__bridge-refusal"
-              data-testid="external-card-bridge-refusal"
-              role="status"
-              aria-live="polite"
-            >
-              تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.
-            </div>
+          {warnUnrecorded && (
+            <Notice tone="danger" testId="external-card-bridge-refusal">
+              {CARD_UNRECORDED_COPY}
+            </Notice>
           )}
           <button
             type="button"

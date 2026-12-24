@@ -26,6 +26,23 @@ export const CONFIRM_NO_SESSION_COPY = 'انتهت الجلسة. سجّل الد
 export const TENDER_READ_FAILED_COPY =
   'تم تسجيل المبلغ، لكن تعذّر تحديث حالة الدفع. لا تكرر الدفع.';
 
+/**
+ * RTV-84 — the card machine is standalone: it may have charged the customer while
+ * nothing is recorded here. No line about it may read as "charge again".
+ *
+ * M-P31: on the card entry, beside the button that records it.
+ */
+export const CARD_UNRECORDED_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. إذا وافق جهاز البطاقات فلا تكرر الخصم. اضغط الزر مرة أخرى لتسجيله، أو اطلب المدير.';
+
+/** M-P32 — the same, away from the card entry (method list, another method). */
+export const CARD_UNRECORDED_ELSEWHERE_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. إذا وافق جهاز البطاقات فلا تكرر الخصم ولا تأخذ المبلغ بطريقة أخرى. اختر «بطاقة» لتسجيله، أو اطلب المدير.';
+
+/** M-P33 — a card apply had no clear answer and main could not be read: say so, never «تم تسجيل». */
+export const CARD_READ_FAILED_COPY =
+  'تعذّر التأكد من تسجيل مبلغ البطاقة. لا تكرر الخصم على الجهاز. اضغط «إعادة المحاولة» للتحقق.';
+
 /** RT-341 — main started the attempt but it could not be read; nothing is recorded on it yet. */
 export const START_READ_FAILED_COPY =
   'بدأت عملية الدفع، لكن تعذّر تحديث حالتها. اضغط «إعادة المحاولة».';

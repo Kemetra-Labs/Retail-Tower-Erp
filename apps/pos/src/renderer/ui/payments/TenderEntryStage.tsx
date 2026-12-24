@@ -32,6 +32,10 @@ export interface TenderEntryStageProps {
   readonly onDraftChange: (draftMinor: number | null) => void;
   /** An apply succeeded in main (or main holds tender this screen has not seen): read it. */
   readonly onLineApplied: () => void;
+  /** RTV-84 — a card may be charged with nothing recorded for this sale. */
+  readonly cardUnrecorded: boolean;
+  /** RTV-84 — main refused a card apply, or its answer was lost: read main. */
+  readonly onCardNotConfirmed: () => void;
   readonly onOpenShift: (() => void) | undefined;
 }
 
@@ -63,6 +67,8 @@ function TenderEntry(
         <ExternalCardTerminalEntry
           remainingBalanceMinor={remainingBalanceMinor}
           paymentAttemptId={paymentAttemptId}
+          chargeUnrecorded={props.cardUnrecorded}
+          onNotConfirmed={props.onCardNotConfirmed}
           tenderApply={(req) => {
             // Recorded before the call: if main commits but the
             // response is lost, a later cancel still warns (RT-256).

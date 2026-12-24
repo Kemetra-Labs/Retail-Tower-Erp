@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { usePaymentStore } from '../../../../src/renderer/stores/payment-store.js';
+import {
+  isCardChargeUnrecorded,
+  usePaymentStore,
+} from '../../../../src/renderer/stores/payment-store.js';
+import type { PaymentAttemptRendererView } from '../../../../src/shared/payments/types.js';
 import type { PaymentIntentEnvelope } from '../../../../src/shared/cart/handoff-envelope.js';
 
 /**
@@ -52,6 +56,7 @@ describe('payment store — RT-256 card safety', () => {
       appliedCardLineIds: ['tl-1', 'tl-2'],
       cardApplyAttempted: false,
       voidRequired: true,
+      chargeUnrecorded: false,
     });
   });
 
@@ -64,6 +69,7 @@ describe('payment store — RT-256 card safety', () => {
       appliedCardLineIds: [],
       cardApplyAttempted: true,
       voidRequired: false,
+      chargeUnrecorded: false,
     });
   });
 
@@ -97,6 +103,7 @@ describe('payment store — RT-256 card safety', () => {
         appliedCardLineIds: ['tl-old'],
         cardApplyAttempted: true,
         voidRequired: true,
+        chargeUnrecorded: false,
       },
     });
     usePaymentStore.getState().recordCardApplied('tl-new');
@@ -105,6 +112,58 @@ describe('payment store — RT-256 card safety', () => {
       appliedCardLineIds: ['tl-new'],
       cardApplyAttempted: false,
       voidRequired: false,
+      chargeUnrecorded: false,
+    });
+  });
+
+  describe('RTV-84 — a charge the till has not recorded', () => {
+    const view = (tender_lines: PaymentAttemptRendererView['tender_lines']) => ({
+      payment_attempt_id: 'pa-1',
+      state: 'started' as const,
+      envelope_subtotal_minor: 1500,
+      started_at: '2026-12-24T12:00:00.000Z',
+      tender_lines,
+    });
+    const line = (tender_type: 'cash' | 'external_card_terminal') => ({
+      tender_line_id: `tl-${tender_type}`,
+      tender_type,
+      state: 'applied' as const,
+      amount_applied_minor: 1500,
+      apply_order: 1,
+    });
+    const unrecorded = (): boolean => isCardChargeUnrecorded(usePaymentStore.getState());
+
+    beforeEach(() => {
+      const store = usePaymentStore.getState();
+      store.mount(envelope('h-1'));
+      store.applyAttemptSnapshot(view([]));
+      store.markCardChargeUnrecorded('pa-1');
+    });
+
+    it('stands until main shows the card line; a cash line does not end it', () => {
+      expect(unrecorded()).toBe(true);
+      usePaymentStore.getState().applyAttemptSnapshot(view([line('cash')]));
+      expect(unrecorded()).toBe(true);
+      usePaymentStore.getState().applyAttemptSnapshot(view([line('external_card_terminal')]));
+      expect(unrecorded()).toBe(false);
+    });
+
+    it('ends when main confirms an apply, or when a cancel needs the terminal void', () => {
+      usePaymentStore.getState().recordCardApplied('tl-1');
+      expect(unrecorded()).toBe(false);
+      usePaymentStore.getState().markCardChargeUnrecorded('pa-1');
+      usePaymentStore.getState().markCardVoidRequired();
+      expect(unrecorded()).toBe(false);
+    });
+
+    it('survives a re-mount of the same sale and never reaches another one', () => {
+      usePaymentStore.getState().mount(envelope('h-1'));
+      expect(unrecorded()).toBe(true);
+      usePaymentStore.getState().mount(envelope('h-2'));
+      expect(unrecorded()).toBe(false);
+      // A late answer of the earlier sale's apply.
+      usePaymentStore.getState().markCardChargeUnrecorded('pa-1');
+      expect(unrecorded()).toBe(false);
     });
   });
 });

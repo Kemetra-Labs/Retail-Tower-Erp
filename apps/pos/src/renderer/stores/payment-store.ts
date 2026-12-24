@@ -45,6 +45,10 @@ export interface PaymentState {
    *     its outcome (a lost response may still mean main committed it);
    *   - `voidRequired`: a cancel reversed one of them locally, so the charge may
    *     still stand on the terminal (M-P13).
+   *   - `chargeUnrecorded` (RTV-84): a card apply was refused or lost its answer
+   *     and main has not shown its line, so the customer may be charged with
+   *     nothing recorded here. Ends when main shows a card line, or with
+   *     `voidRequired`, whose line takes over.
    * Renderer memory only: lost on restart, like the Undo token (RT-245).
    * Cleared when a different handoff is mounted, or on reset.
    */
@@ -97,6 +101,7 @@ export interface CardSafety {
   readonly appliedCardLineIds: readonly string[];
   readonly cardApplyAttempted: boolean;
   readonly voidRequired: boolean;
+  readonly chargeUnrecorded: boolean;
 }
 
 export interface PaymentStore extends PaymentState {
@@ -119,6 +124,11 @@ export interface PaymentStore extends PaymentState {
   recordCardApplied(tenderLineId: string): void;
   /** RT-256 — a cancel reversed a card line of the mounted handoff (M-P13). */
   markCardVoidRequired(): void;
+  /**
+   * RTV-84 — a card apply on `attemptId` was refused or its answer was lost.
+   * Ignored once another attempt or sale is mounted.
+   */
+  markCardChargeUnrecorded(attemptId: string): void;
   /** RT-298 — the cancel key for `attemptId`: minted once, then reused by every retry. */
   cancelKeyFor(attemptId: string): string;
   /** RT-340 — record or clear the pending confirm read-back. */
@@ -150,7 +160,31 @@ export function signOutBlock(s: PaymentState): 'open' | 'held' | null {
 function cardSafetyFor(current: CardSafety | null, handoffId: string): CardSafety {
   return current?.handoffId === handoffId
     ? current
-    : { handoffId, appliedCardLineIds: [], cardApplyAttempted: false, voidRequired: false };
+    : {
+        handoffId,
+        appliedCardLineIds: [],
+        cardApplyAttempted: false,
+        voidRequired: false,
+        chargeUnrecorded: false,
+      };
+}
+
+/** RTV-84 — main's own view shows the card line, so the charge is recorded after all. */
+function cardSafetyAfterRead(
+  current: CardSafety | null,
+  view: PaymentAttemptRendererView,
+): CardSafety | null {
+  if (current?.chargeUnrecorded !== true) return current;
+  const recorded = view.tender_lines.some(
+    (l) => l.tender_type === 'external_card_terminal' && l.state === 'applied',
+  );
+  return recorded ? { ...current, chargeUnrecorded: false } : current;
+}
+
+/** RTV-84 — a card may have been charged for the mounted sale with nothing recorded here. */
+export function isCardChargeUnrecorded(s: PaymentState): boolean {
+  if (s.cardSafety === null || s.envelope === null) return false;
+  return s.cardSafety.handoffId === s.envelope.handoff_action_id && s.cardSafety.chargeUnrecorded;
 }
 
 const INITIAL: PaymentState = {
@@ -186,7 +220,11 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
     });
   },
   applyAttemptSnapshot: (view) => {
-    set((s) => ({ paymentSlice: view, attemptHandoffId: s.envelope?.handoff_action_id ?? null }));
+    set((s) => ({
+      paymentSlice: view,
+      attemptHandoffId: s.envelope?.handoff_action_id ?? null,
+      cardSafety: cardSafetyAfterRead(s.cardSafety, view),
+    }));
   },
   clearAttempt: () => {
     set({
@@ -218,7 +256,8 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
     set((s) => {
       const handoffId = s.envelope?.handoff_action_id;
       if (handoffId === undefined) return {};
-      const record = cardSafetyFor(s.cardSafety, handoffId);
+      // Main confirmed this apply, so no charge is left unrecorded (RTV-84).
+      const record = { ...cardSafetyFor(s.cardSafety, handoffId), chargeUnrecorded: false };
       if (record.appliedCardLineIds.includes(tenderLineId)) return { cardSafety: record };
       return {
         cardSafety: { ...record, appliedCardLineIds: [...record.appliedCardLineIds, tenderLineId] },
@@ -229,7 +268,20 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
     set((s) => {
       const handoffId = s.envelope?.handoff_action_id;
       if (handoffId === undefined) return {};
-      return { cardSafety: { ...cardSafetyFor(s.cardSafety, handoffId), voidRequired: true } };
+      return {
+        cardSafety: {
+          ...cardSafetyFor(s.cardSafety, handoffId),
+          voidRequired: true,
+          chargeUnrecorded: false,
+        },
+      };
+    });
+  },
+  markCardChargeUnrecorded: (attemptId) => {
+    set((s) => {
+      const handoffId = s.envelope?.handoff_action_id;
+      if (handoffId === undefined || s.paymentSlice?.payment_attempt_id !== attemptId) return {};
+      return { cardSafety: { ...cardSafetyFor(s.cardSafety, handoffId), chargeUnrecorded: true } };
     });
   },
   cancelKeyFor: (attemptId) => {
