@@ -12,7 +12,7 @@
 import { readPendingAwarePositions, type PendingAwarePosition } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
-import { classifyPendingAware, type PendingAwareClass } from "./pending-aware-classify";
+import { classifyPendingAware, reasonsOf, type PendingAwareClass, type PendingAwareLine } from "./pending-aware-classify";
 
 /** One classified line, ready for `erpnext_reconciliation_result`. */
 export interface PendingAwareResultLine {
@@ -68,7 +68,7 @@ function toLine(
   ctx: { report: RecordedReport; mapped: ReadonlySet<string> },
 ): PendingAwareResultLine {
   const binUom = ctx.report.uomByProduct.get(p.tenantProductRef) ?? p.erpStockUom;
-  const mismatchClass = classifyPendingAware({
+  const line: PendingAwareLine = {
     operationalPosition: p.operationalPosition,
     pendingErp: p.pendingErp,
     pendingRetail: p.pendingRetail,
@@ -77,7 +77,10 @@ function toLine(
     hasConfirmedMap: ctx.mapped.has(p.tenantProductRef),
     uomMismatch: hasUomMismatch(p.operationalUnit, binUom),
     snapshotStale: isStale(ctx.report.readAt, p.latestErpConfirmedAt),
-  });
+    // No count can settle a batch or serial product, so it is not marked; `switch_difference` still shows the amount.
+    unsettledSinceSwitch: p.hasSwitchDifference && !p.tracked,
+  };
+  const mismatchClass = classifyPendingAware(line);
   return {
     mismatchClass,
     sourceRefId: p.tenantProductRef,
@@ -89,6 +92,8 @@ function toLine(
       pending_erp: p.pendingErp,
       pending_retail: p.pendingRetail,
       legacy_on_hand: p.legacyOnHand,
+      switch_difference: p.switchDifference,
+      reasons: reasonsOf(line, mismatchClass),
       anchor_generation: p.anchorGeneration,
       snapshot_read_at: ctx.report.readAt,
       latest_erp_confirmed_at: p.latestErpConfirmedAt,

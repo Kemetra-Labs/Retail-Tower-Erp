@@ -6,7 +6,7 @@
  * `CountLateEventFinding`, `CountObservation`).
  */
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { hasHeldErpStock } from '@data-pulse-2/db';
+import { hasHeldErpStock, ONLY_SWITCH_DIFFERENCE, type SwitchDifference } from '@data-pulse-2/db';
 import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
@@ -14,7 +14,7 @@ import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-qua
 import type { InventoryCountSales } from '../count-sales.port';
 import { judgeProduct, lastCounts, lateForApproved, productsWithLateUnrecordedSales } from './count-judgement';
 import type { CountJudgement, CountWindow } from './count-order';
-import { NOTHING_OWED, readOwedToErp, type OwedToErp } from './count-repair';
+import { NOTHING_OWED, readOwedToErp, type OwedToErp, type SwitchDifferences } from './count-repair';
 import {
   COUNT_VARIANCE_FLAGS,
   SKIPPED_REFUSAL,
@@ -359,8 +359,8 @@ async function externalFlags(
   productId: string,
 ): Promise<Set<CountVarianceFlag>> {
   const flags = new Set<CountVarianceFlag>();
-  const recon = await client.query<{ mismatch_class: string }>(
-    `SELECT res.mismatch_class
+  const recon = await client.query<{ mismatch_class: string; only_switch: boolean }>(
+    `SELECT res.mismatch_class, ${ONLY_SWITCH_DIFFERENCE} AS only_switch
        FROM erpnext_reconciliation_result res
       WHERE res.source_ref_id = $2 AND res.result_state = 'open'
         AND res.run_id = (SELECT r.id FROM erpnext_reconciliation_run r
@@ -368,8 +368,9 @@ async function externalFlags(
                            ORDER BY r.finished_at DESC NULLS LAST, r.id DESC LIMIT 1)`,
     [storeId, productId],
   );
-  for (const { mismatch_class: c } of recon.rows) {
-    if (c === 'quantity_divergence') flags.add('divergence');
+  for (const { mismatch_class: c, only_switch: onlySwitch } of recon.rows) {
+    // The old difference from the switch is on most lines of a first count; as a flag it would hide a real fault (RTV-40).
+    if (c === 'quantity_divergence' && !onlySwitch) flags.add('divergence');
     if (c === 'erp_snapshot_stale') flags.add('stale_snapshot');
     if (c === 'expected_pending_erp' || c === 'expected_pending_retail') flags.add('pending');
     if (c === 'unmapped_item') flags.add('unmapped');
@@ -447,16 +448,26 @@ async function judgeRefusal(
   client: PoolClient,
   session: SessionRow,
   row: LineRow,
-  line: { flags: readonly CountVarianceFlag[]; varianceQuantity: string; movementUnclear: boolean },
+  line: {
+    flags: readonly CountVarianceFlag[];
+    varianceQuantity: string;
+    movementUnclear: boolean;
+    switchDifference: SwitchDifference | null;
+  },
 ): Promise<{ owed: OwedToErp; refusalCode: CountRefusalCode | null }> {
   const { approved_at: approvedAt, cut_at: cutAt, store_id: storeId } = session;
   const productId = row.tenant_product_ref;
   // Once approved, the stored verdict stands: the hand movements it was judged with are linked to the work item by then.
   if (approvedAt !== null) return { owed: NOTHING_OWED, refusalCode: row.refusal_code };
-  const owed = cutAt ? await readOwedToErp(client, { ...session, cut_at: cutAt }, productId) : NOTHING_OWED;
+  const owed = cutAt
+    ? await readOwedToErp(client, { ...session, cut_at: cutAt }, productId, line.switchDifference)
+    : NOTHING_OWED;
   const change = {
     varianceQuantity: line.varianceQuantity,
-    erpIncrease: sumQuantities([line.varianceQuantity, owed.handQuantity], 'erpIncrease'),
+    erpIncrease: sumQuantities(
+      [line.varianceQuantity, owed.handQuantity, owed.switchDifference?.quantity ?? '0'],
+      'erpIncrease',
+    ),
   };
   const refusalCode = refusalFor({
     flags: line.flags,
@@ -472,6 +483,8 @@ export async function buildLine(
   sales: InventoryCountSales,
   session: SessionRow,
   row: LineRow,
+  /** `switchDifferencesOf` (RTV-40). The submit, which stores no verdict that depends on them, leaves them out. */
+  switchDifferences: SwitchDifferences = new Map(),
 ): Promise<BuiltLine> {
   const productId = row.tenant_product_ref;
   const observed = await effectiveObservations(client, session, productId, row.reset_after_seq);
@@ -497,6 +510,7 @@ export async function buildLine(
     flags: ordered,
     varianceQuantity: q.varianceQuantity,
     movementUnclear,
+    switchDifference: switchDifferences.get(productId) ?? null,
   });
   const acknowledgementRequired = ordered.some(
     (f) => f === 'divergence' || f === 'stale_snapshot' || f === 'pending',

@@ -26,6 +26,7 @@ import {
   buildCutoverEquivalenceReport,
   isStorePendingAware,
   readPendingAwarePositions,
+  readSwitchDifferences,
 } from "../../src/helpers/inventory-effects/pending-aware";
 import { runWithTenantContext } from "../../src/middleware/tenant-context";
 import {
@@ -163,6 +164,10 @@ describe("readPendingAwarePositions — DC-7 terms", () => {
     const f = await activated();
     await seedEffect(f, { quantity: "-2", state: "pending" });
     expect(await positionOf(f)).toMatchObject({
+      // On hand was 4 and ERPNext held 10 at the switch, and no count has settled that (RTV-40).
+      switchDifference: "-6.000000",
+      hasSwitchDifference: true,
+      tracked: false,
       anchorQuantity: "10.000000",
       operationalPosition: "8.000000",
       pendingErp: "-2.0000",
@@ -254,6 +259,16 @@ describe("readPendingAwarePositions — DC-7 terms", () => {
     const other = await seedTenant();
     expect(await asTenant(other, (c) => readPendingAwarePositions(c, f.storeId))).toEqual([]);
     expect(await asTenant(other, (c) => isStorePendingAware(c, f.storeId))).toBe(false);
+    expect((await asTenant(other, (c) => readSwitchDifferences(c, f.storeId, [f.productId]))).size).toBe(0);
+  });
+
+  it("reads the switch differences of the listed products only, as a stock quantity (RTV-40)", async () => {
+    if (skip()) return;
+    const f = await activated();
+    expect([...(await asTenant(f, (c) => readSwitchDifferences(c, f.storeId, [f.productId])))]).toEqual([[f.productId, { quantity: "-6.0000" }]]);
+    expect((await asTenant(f, (c) => readSwitchDifferences(c, f.storeId, [uuid()]))).size).toBe(0);
+    await seedEffect(f, { quantity: "-2", state: "confirmed" });
+    expect((await asTenant(f, (c) => readSwitchDifferences(c, f.storeId, [f.productId]))).get(f.productId)).toEqual({ quantity: "-6.0000" });
   });
 });
 

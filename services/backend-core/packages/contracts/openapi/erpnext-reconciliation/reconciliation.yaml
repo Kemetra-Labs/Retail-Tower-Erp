@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Reconciliation & Repair API
-  version: "1.7.0-draft"
+  version: "1.8.0-draft"
   description: >
+    **1.8.0-draft (RTV-40, behaviour change; [GATED: contract]).** A product whose
+    on hand already differed from ERPNext when sale effects were switched on is
+    reported as `quantity_divergence`, not `match`, until a stock count has
+    settled it. `detail.reasons` tells that old difference from a fault in
+    ERPNext's book. No schema shape, class or operation changes.
+
     Spec 017 (erpnext-reconciliation-and-repair) — the ERPNext arc's OPERATIONAL
     reconciliation surface (011→017): run → report → repair. The human
     Tenant-Admin surface the 015 `015-DLQ-DRAIN` traceability stub and the 014 §8
@@ -1109,6 +1115,19 @@ components:
             grain; `detail.reasons` names why (`tracking_evidence_missing`,
             `erp_flags_disagree`, `batch_without_identity`,
             `batches_differ_from_item`, `untracked_effects`).
+            RTV-40 (1.8.0-draft): stock moved in Retail Tower before the switch,
+            or opening stock only ERPNext knew, leaves on hand different from the
+            Inventory Anchor plus the effects since it.
+            `detail.switch_difference` is that amount (on hand minus the
+            position). Until a stock count that ERPNext answered after the switch
+            settles it, the product is `quantity_divergence` even when ERPNext's
+            book is as expected, and it is never `match`, `expected_pending_erp`,
+            `expected_pending_retail` or `negative_balance_flagged`. After it,
+            the position is on hand. `detail.reasons` of a product-grain result
+            lists what is wrong: `erp_book_differs` (ERPNext differs from the
+            expected ERP book), `not_settled_since_switch` (the old difference;
+            count the product), or both. A batch or serial product cannot be
+            counted yet, so only `detail.switch_difference` shows it.
         sourceRef:
           type: [string, "null"]
           format: uuid

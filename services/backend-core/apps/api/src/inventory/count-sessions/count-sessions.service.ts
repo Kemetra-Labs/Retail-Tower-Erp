@@ -40,7 +40,8 @@ import { writeAudit } from '../position-events/position-event.writer';
 import { INVENTORY_COUNT_SALES, type InventoryCountSales } from '../count-sales.port';
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from '../inventory-store-directory.port';
 import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from '../count-open-quarantine.port';
-import { assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
+import { switchDifferencesOf } from './count-repair';
+import { assertCutAfterAnchor, assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
 import { assertSameLocalTime } from './count-timezone';
 import { compensationBody } from './late-compensation.service';
 import { listCompensations } from './late-compensation.store';
@@ -348,10 +349,11 @@ export class CountSessionsService {
       const all = (await loadReviewLines(client, this.sales, session)).filter(
         (l) => !after || l.tenant_product_ref > after.a,
       );
+      const differences = await switchDifferencesOf(client, session, all.map((l) => l.tenant_product_ref));
       const items: VarianceLineBody[] = [];
       let nextCursor: string | null = null;
       for (const row of all) {
-        const built = await buildLine(client, this.sales, session, row);
+        const built = await buildLine(client, this.sales, session, row, differences);
         if (built.movementUnclear) await keepSkips(client, session, [row.tenant_product_ref]);
         if (flagged !== null && built.body.flags.length > 0 !== flagged) continue;
         if (items.length === limit) {
@@ -521,6 +523,7 @@ export class CountSessionsService {
   submit(caller: CountCaller, storeId: string, sessionId: string): Promise<CountSessionBody> {
     return this.command(caller, storeId, sessionId, async (client, session) => {
       nextState(session.state, 'submit');
+      await assertCutAfterAnchor(client, session);
       const lines = await loadLines(client, sessionId);
       const built: BuiltLine[] = [];
       for (const l of lines) built.push(await buildLine(client, this.sales, session, l)); // refuses an out-of-range total (400)
@@ -593,13 +596,15 @@ export class CountSessionsService {
       nextState(session.state, 'approve');
       assertSubmittedUnderPresentRules(session);
       await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, session.cut_at);
+      await assertCutAfterAnchor(client, session);
       const inScope = new Set(session.scope_product_ids);
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {
         throw new BadRequestException('An acknowledged product is outside the session scope.');
       }
       const lines = await loadReviewLines(client, this.sales, session);
+      const differences = await switchDifferencesOf(client, session, lines.map((l) => l.tenant_product_ref));
       const built: BuiltLine[] = [];
-      for (const l of lines) built.push(await buildLine(client, this.sales, session, l));
+      for (const l of lines) built.push(await buildLine(client, this.sales, session, l, differences));
       checkAcknowledgements(
         built.map((b) => ({
           productId: b.body.productId,

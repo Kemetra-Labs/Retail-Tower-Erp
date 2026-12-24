@@ -6,20 +6,24 @@
  *   2. what an answer settles: the hand movements move with the line, and only when ERPNext really holds the count;
  *   3. a refused or failed answer keeps them owed, and the next count takes them over;
  *   4. an answered session holds neither its products, nor the off switch, nor the store; and it can no longer be
- *      compensated once a later count covers the product.
+ *      compensated once a later count covers the product;
+ *   5. (RTV-40) stock that already differed when sale effects were switched on: shown as different by the real stock
+ *      reconciliation, and settled by one count that ERPNext answered, without losing or doubling a sale.
  *
  * Docker policy: hard failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
 import 'reflect-metadata';
 
 import {
-  anyWorkItemOfStore,
+  compareAnchorsToBin,
   hasHeldErpStock,
   latestAnchorActivatedAt,
   openDivergenceReadAt,
   readPendingAwarePositions,
+  readSwitchDifferences,
   runWithTenantContext,
   unansweredCountWorkItems,
+  wasCutBeforeAnchor,
 } from '@data-pulse-2/db';
 import { Pool, type PoolClient } from 'pg';
 
@@ -44,6 +48,8 @@ import {
   TENANT_B,
   seedCatalogIsolationFixture,
 } from '../../catalog/__support__/isolation-harness';
+import { ReconciliationRunProcessor } from '../../../../worker/src/erp-sync/erpnext-reconciliation/reconciliation-run.processor';
+import { ReportBackedBinView } from '../../../../worker/src/erp-sync/erpnext-reconciliation/report-backed-bin-view';
 import { inventoryStoreDirectory, reportSiteZone } from './__support__/seed-site-zone';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
@@ -211,14 +217,15 @@ const deadLetter = (sessionId: string, extra: Record<string, unknown> = {}) =>
   ack(sessionId, { outcome: 'permanently_rejected', reason: { category: 'closed_period', message: 'Stock frozen' }, ...extra });
 
 /** Sale effects on, and an Inventory Anchor that copied ERPNext's `quantity` at `at`. */
-async function anchor(quantity: number, at: Date | string = '2025-01-01T00:00:00Z'): Promise<void> {
+async function anchor(quantity: number, at: Date | string = '2025-01-01T00:00:00Z', store = STORE_A_X): Promise<void> {
   const run = await reconciled({ readAt: new Date('2025-01-01T00:00:00Z') });
   const a = await admin.query(
     `INSERT INTO inventory_anchors
        (id, tenant_id, store_id, stock_location_id, inventory_status, generation, source_run_id, snapshot_read_at, snapshot_recorded_at,
         erpnext_warehouse_ref, activated_at, coverage, created_by)
-     VALUES (gen_random_uuid(), $1, $2, $3, 'sellable', 1, $4, '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z', 'Stores - CR', $6, '{}'::jsonb, $5) RETURNING id`,
-    [TENANT_A, STORE_A_X, primary, run, COUNTER, at],
+     VALUES (gen_random_uuid(), $1, $2, (SELECT id FROM stock_locations WHERE store_id = $2 AND kind = 'primary'), 'sellable', 1, $3,
+             '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z', 'Stores - CR', $5, '{}'::jsonb, $4) RETURNING id`,
+    [TENANT_A, store, run, COUNTER, at],
   );
   await admin.query(
     `INSERT INTO inventory_anchor_lines (id, anchor_id, tenant_id, tenant_product_ref, quantity, erp_stock_uom, erpnext_item_ref)
@@ -457,6 +464,15 @@ describe('an open divergence', () => {
     await reconciled({ readAt: new Date(), mismatch: 'quantity_divergence' });
     await answer(await counted('10'), 'rejected');
     expect(await sent(await counted('10'))).toEqual([10]);
+  });
+
+  it('a "no change" answer while an earlier sale is on its way settled nothing, so the finding still counts', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await movement({ quantity: '-1', eventType: 'sale', state: 'not_posted' });
+    await reconciled({ readAt: new Date(), mismatch: 'quantity_divergence' });
+    await answer(await counted('9'), 'verified_noop');
+    expect(await sent(await counted('9'))).toEqual([9]);
   });
 
   it.each(['expected_pending_erp', 'erp_snapshot_stale'])('%s does not send', async (mismatch) => {
@@ -802,6 +818,318 @@ describe('a late sale, and a later count of the product', () => {
   });
 });
 
+const BEFORE_SWITCH = new Date('2024-06-01T00:00:00Z');
+/** Moved by hand before the switch: the anchor copied ERPNext's figure, which never learned of it. */
+const beforeSwitch = (quantity: string) => movement({ quantity, eventType: 'adjustment', state: 'not_posted', at: BEFORE_SWITCH });
+/** A sale that waits for ERPNext. */
+const sale = async (at = HOUR_AGO(), quantity = '-1') =>
+  movement({ quantity, eventType: 'sale', state: 'pending', intent: await workItem('pending'), at, receivedAt: new Date() });
+const booked = (effectId: string) =>
+  admin.query(`UPDATE inventory_effect_integration SET state = 'confirmed', erp_document_ref = '{"name":"SINV"}', erp_confirmed_at = clock_timestamp() WHERE effect_id = $1`, [effectId]);
+
+/** What the real stock reconciliation says of the product when ERPNext holds `bin` (null: no entry). */
+async function reconcile(bin: string | null, o: { readAt?: Date; uom?: string } = {}): Promise<{ cls: string; reasons: string[]; difference: number } | undefined> {
+  const at = (o.readAt ?? new Date()).toISOString();
+  const entries = bin === null ? [] : [{ erpnextItemRef: `ITEM-${P}`, tenant_product_ref: P, quantity: bin, stockUom: o.uom ?? 'each' }];
+  const run = await admin.query(
+    `INSERT INTO erpnext_reconciliation_run (id, tenant_id, store_id, kind, trigger, status, actor_user_id, summary)
+     VALUES (gen_random_uuid(), $1, $2, 'stock', 'on_demand', 'running', $3, $4::jsonb) RETURNING id`,
+    [TENANT_A, STORE_A_X, COUNTER, JSON.stringify({ bin_view_report: { runRef: 'r', erpnextWarehouseRef: 'Stores - CR', readAt: at, recordedAt: at, complete: true, entries } })],
+  );
+  const app = env!.app as never;
+  const res = await new ReconciliationRunProcessor(app, new ReportBackedBinView(app)).process({ runId: run.rows[0].id, tenantId: TENANT_A });
+  expect(res.status).toBe('completed');
+  const r = await admin.query(`SELECT mismatch_class, detail FROM erpnext_reconciliation_result WHERE run_id = $1 AND source_ref_id = $2`, [run.rows[0].id, P]);
+  const row = r.rows[0];
+  return row && { cls: row.mismatch_class, reasons: row.detail.reasons, difference: Number(row.detail.switch_difference) };
+}
+const MATCH = { cls: 'match', reasons: [], difference: 0 };
+const unsettled = (difference: number, ...more: string[]) => ({ cls: 'quantity_divergence', reasons: [...more, 'not_settled_since_switch'], difference });
+
+describe('stock that already differed when sale effects were switched on (RTV-40)', () => {
+  it('written off before the switch: shown, and a count that ERPNext answered with a document settles it', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    expect(await reconcile('10')).toEqual(unsettled(-2));
+    const id = await counted('7');
+    expect(await sent(id)).toEqual([7]);
+    expect(await reconcile('10')).toEqual(unsettled(-2)); // not answered yet
+    await answer(id, 'adjusted');
+    expect(await book()).toEqual({ retail: 7, erpExpected: 7, pendingErp: 0, pendingRetail: 0 });
+    expect(await reconcile('7')).toEqual(MATCH);
+  });
+
+  it('sold before the switch, when a sale wrote no movement: a "no change" answer settles it', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(7);
+    expect(await reconcile('7')).toEqual(unsettled(3));
+    const id = await counted('7');
+    await answer(id, 'verified_noop');
+    expect(await reconcile('7')).toEqual(MATCH);
+  });
+
+  it('a count that agrees with Retail Tower is sent for the switch difference, once', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    const id = await counted('8');
+    expect(await sent(id)).toEqual([8]);
+    expect(await correctionsOf(id)).toEqual([]);
+    await answer(id, 'adjusted');
+    expect(await reconcile('8')).toEqual(MATCH);
+    expect(await sent(await counted('8'))).toEqual([]);
+  });
+
+  it.each([['0', 'adjusted'], ['8', 'adjusted'], ['10', 'verified_noop'], ['12', 'adjusted']] as const)(
+    'opening stock of 10 that only ERPNext knew, counted as %s: accepted and settled',
+    async (quantity, result) => {
+      if (skipped()) return;
+      await anchor(10);
+      expect(await reconcile('10')).toEqual(unsettled(-10));
+      const id = await submitted({ [P]: quantity });
+      expect((await linesOf(id))[0]!.refusal).toBeNull();
+      await approve(id);
+      expect(await sent(id)).toEqual([Number(quantity)]);
+      await answer(id, result);
+      expect(await reconcile(quantity)).toEqual(MATCH);
+    },
+  );
+
+  it('an anchor finer than a stock quantity: the count still goes through and settles it', async () => {
+    if (skipped()) return;
+    await bothHold('10.3333');
+    await anchor(10.333333);
+    expect((await reconcile('10.333333'))!.reasons).toEqual(['not_settled_since_switch']);
+    const id = await counted('10.3333');
+    expect(await sent(id)).toEqual([10.3333]);
+    await answer(id, 'adjusted');
+    expect(await reconcile('10.3333')).toEqual(MATCH);
+  });
+
+  it('stock that only Retail Tower has, of an item ERPNext never stocked, is refused like any rise', async () => {
+    if (skipped()) return;
+    await beforeSwitch('10');
+    await anchor(0);
+    expect(await reconcile('0')).toEqual(unsettled(10));
+    const id = await submitted({ [P]: '10' });
+    expect((await linesOf(id))[0]).toMatchObject({ varianceQuantity: '0.0000', refusal: { code: 'count_up_without_valuation_history' } });
+  });
+
+  it('a new fault is told apart, before the count and after it, and only a fault reaches the approver as a flag', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    const flagged = async () => {
+      const id = await submitted({ [P]: '7' });
+      const flags = (await linesOf(id))[0]!.flags;
+      await counts.cancel(as(COUNTER), STORE_A_X, id, 'look only');
+      return flags.includes('divergence');
+    };
+    expect(await reconcile('10')).toEqual(unsettled(-2));
+    expect(await flagged()).toBe(false);
+    expect(await reconcile('9')).toEqual(unsettled(-2, 'erp_book_differs'));
+    expect(await flagged()).toBe(true);
+    await answer(await counted('7'), 'adjusted');
+    expect(await reconcile('6')).toEqual({ cls: 'quantity_divergence', reasons: ['erp_book_differs'], difference: 0 });
+  });
+
+  it('opening stock sold below zero on hand: ERPNext wrong still reaches the approver, ERPNext right is no negative alarm', async () => {
+    if (skipped()) return;
+    await anchor(10);
+    await booked(await sale(undefined, '-3'));
+    expect(await reconcile('7')).toEqual(unsettled(-10));
+    expect(await reconcile('5')).toEqual(unsettled(-10, 'erp_book_differs'));
+    expect((await linesOf(await submitted({ [P]: '7' })))[0]!.flags).toContain('divergence');
+  });
+
+  it('9 sold before the switch, 1 counted, no answer yet: no false negative alarm', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(1);
+    await counted('1');
+    expect(await reconcile('1')).toEqual(unsettled(9));
+  });
+
+  it('a late answer and a sale after the count: never doubled, never lost', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    const id = await counted('7');
+    const later = await sale(new Date());
+    expect(await reconcile('10')).toEqual(unsettled(-2));
+    await answer(id, 'adjusted');
+    expect(await reconcile('7')).toEqual({ ...MATCH, cls: 'expected_pending_erp' });
+    await booked(later);
+    expect(await book()).toEqual({ retail: 6, erpExpected: 6, pendingErp: 0, pendingRetail: 0 });
+    expect(await reconcile('6')).toEqual(MATCH);
+  });
+
+  it('an earlier sale that the count document absorbs: wrong only until ERPNext books the sale', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(7);
+    const earlier = await sale();
+    await answer(await counted('6'), 'adjusted');
+    expect((await reconcile('6'))!.reasons).toEqual(['erp_book_differs']);
+    await booked(earlier);
+    expect(await reconcile('6')).toEqual(MATCH);
+  });
+
+  it('"no change" while an earlier sale was open settles nothing, also after the sale is booked; the next count does', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(7);
+    const earlier = await sale();
+    await answer(await counted('7'), 'verified_noop'); // the shelf holds 7; ERPNext will go to 6
+    expect((await reconcile('7'))!.reasons).toContain('not_settled_since_switch');
+    await booked(earlier);
+    expect((await reconcile('6'))!.reasons).toContain('not_settled_since_switch');
+    const next = await counted('7');
+    expect(await sent(next)).toEqual([7]);
+    await answer(next, 'adjusted');
+    expect(await reconcile('7')).toEqual(MATCH);
+  });
+
+  it('an older sale that arrives after the answer does not unsettle the product', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(7);
+    await answer(await counted('7'), 'verified_noop');
+    const late = await sale();
+    expect(await reconcile('7')).toEqual({ ...MATCH, cls: 'expected_pending_erp' });
+    await booked(late);
+    expect(await reconcile('6')).toEqual(MATCH);
+  });
+
+  it('a refused line and a failed document settle nothing; the next count settles', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    await answer(await counted('8'), 'rejected');
+    expect(await reconcile('10')).toEqual(unsettled(-2));
+    await deadLetter(await counted('8'));
+    expect(await reconcile('10')).toEqual(unsettled(-2));
+    await answer(await counted('8'), 'adjusted');
+    expect(await reconcile('8')).toEqual(MATCH);
+  });
+
+  it('ERPNext read before the settling answer is a stale snapshot, not a difference; the latest count decides', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    await answer(await counted('8'), 'adjusted');
+    const between = new Date();
+    await byHand('-1');
+    await answer(await counted('7'), 'adjusted');
+    expect(await reconcile('8', { readAt: between })).toEqual({ cls: 'erp_snapshot_stale', reasons: [], difference: 0 });
+  });
+
+  it('the settling answer alone makes an older ERPNext reading stale, also when it settled no movement', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    const before = new Date();
+    await answer(await counted('8'), 'adjusted');
+    expect(await reconcile('10', { readAt: before })).toEqual({ cls: 'erp_snapshot_stale', reasons: [], difference: 0 });
+  });
+
+  it('a count settles its own store only', async () => {
+    if (skipped()) return;
+    for (const store of [STORE_A_X, STORE_A_Y]) {
+      await movement({ quantity: '8', eventType: 'adjustment', state: 'not_posted', at: BEFORE_SWITCH, store });
+      await anchor(10, undefined, store);
+    }
+    await answer(await counted('8'), 'adjusted');
+    const all = await inTenant((c) => readPendingAwarePositions(c, null));
+    const difference = (store: string) => all.filter((p) => p.storeId === store && p.tenantProductRef === P).map((p) => Number(p.switchDifference));
+    expect([difference(STORE_A_X), difference(STORE_A_Y)]).toEqual([[0], [-2]]);
+  });
+
+  it('a count answered before the switch settles nothing', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    await answer(await counted('8'), 'adjusted');
+    await admin.query(`UPDATE inventory_anchors SET activated_at = now() WHERE tenant_id = $1`, [TENANT_A]);
+    expect(await reconcile('10')).toEqual(unsettled(-2));
+  });
+
+  it('moved only before the switch, with nothing in ERPNext: a row when stock is left, none when it cancels out', async () => {
+    if (skipped()) return;
+    await anchor(0);
+    await admin.query(`DELETE FROM inventory_anchor_lines WHERE tenant_id = $1`, [TENANT_A]);
+    await beforeSwitch('5');
+    expect(await reconcile(null)).toEqual({ cls: 'dp2_only', reasons: ['not_settled_since_switch'], difference: 5 });
+    await beforeSwitch('-5');
+    expect(await reconcile(null)).toBeUndefined();
+  });
+
+  it('counted in another unit before the switch: a unit mismatch, not a difference to count', async () => {
+    if (skipped()) return;
+    await beforeSwitch('2');
+    await anchor(20);
+    expect((await reconcile('20', { uom: 'box' }))!.cls).toBe('uom_mismatch');
+    expect((await linesOf(await submitted({ [P]: '2' })))[0]!.refusal).toMatchObject({ code: 'count_line_uom_mismatch' });
+  });
+
+  it('a batch product cannot be counted, so it is not marked; the amount is still shown', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(7);
+    // The profile is locked once a product has history; a test may set what a real product had from the start.
+    const profile = (mode: string) =>
+      admin.query(`BEGIN; SET LOCAL session_replication_role = replica; UPDATE tenant_products SET tracking_mode = '${mode}' WHERE id = '${P}'; COMMIT`);
+    await profile('batch');
+    try {
+      expect(await reconcile('7')).toEqual({ cls: 'match', reasons: [], difference: 3 });
+      expect((await inTenant((c) => readSwitchDifferences(c, STORE_A_X, [P]))).size).toBe(0);
+      // Without an ERPNext side there is nothing to compare, and no count could clear the line.
+      await admin.query(`DELETE FROM inventory_anchor_lines WHERE tenant_id = $1`, [TENANT_A]);
+      await admin.query(`UPDATE stock_movements SET received_at = '2024-06-01' WHERE tenant_id = $1`, [TENANT_A]);
+      expect(await reconcile(null)).toBeUndefined();
+    } finally {
+      await profile('none');
+    }
+  });
+
+  it('a count cut before the switch can be neither submitted nor approved', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const cut = (await counts.createSession(as(COUNTER), STORE_A_X, [P], null)).id;
+    await counts.takeCut(as(COUNTER), STORE_A_X, cut);
+    await counts.recordObservations(as(COUNTER), STORE_A_X, cut, [{ productId: P, locationId: primary, inventoryStatus: 'sellable', countedQuantity: '7', stockingUnit: 'each' }]);
+    await anchor(7, new Date());
+    expect(await code(counts.submit(as(COUNTER), STORE_A_X, cut))).toBe('count_session_not_in_state');
+    await counts.cancel(as(COUNTER), STORE_A_X, cut, 'start again');
+    const id = await submitted({ [P]: '7' });
+    await admin.query(`UPDATE inventory_anchors SET activated_at = now() WHERE tenant_id = $1`, [TENANT_A]);
+    expect(await code(approve(id))).toBe('count_session_not_in_state');
+    await counts.cancel(as(COUNTER), STORE_A_X, id, 'start again');
+    expect(await sent(await counted('7'))).toEqual([7]);
+  });
+
+  it('the operator comparison expects on hand once a count settled the product', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    await answer(await counted('7'), 'adjusted');
+    await reconcile('7');
+    const row = (await inTenant((c) => compareAnchorsToBin(c))).find((x) => x.tenantProductRef === P)!;
+    expect([Number(row.expectedQuantity), Number(row.difference)]).toEqual([7, 0]);
+  });
+});
+
 describe('the reads of the ERPNext side', () => {
   it('show another tenant nothing', async () => {
     if (skipped()) return;
@@ -810,16 +1138,18 @@ describe('the reads of the ERPNext side', () => {
     await bothHold('10');
     await byHand('-2');
     const id = await counted('8');
+    await admin.query(`UPDATE count_sessions SET cut_at = '2024-12-31T00:00:00Z' WHERE id = $1`, [id]);
     const read = (tenantId: string) =>
       runWithTenantContext(env!.app as unknown as Pool, { tenantId, isPlatformAdmin: false }, async (c) => [
         (await unansweredCountWorkItems(c, { storeId: STORE_A_X })).length,
         (await unansweredCountWorkItems(c, { tenantId: TENANT_A })).length,
-        await anyWorkItemOfStore(c, [await chunkOf(id)], STORE_A_X),
+        (await readSwitchDifferences(c, STORE_A_X, [P])).size > 0,
+        await wasCutBeforeAnchor(c, id),
         (await latestAnchorActivatedAt(c, STORE_A_X)) !== null,
         (await openDivergenceReadAt(c, STORE_A_X, P)) !== null,
         await hasHeldErpStock(c, STORE_A_X, P),
       ]);
-    expect(await read(TENANT_A)).toEqual([1, 1, true, true, true, true]);
-    expect(await read(TENANT_B)).toEqual([0, 0, false, false, false, false]);
+    expect(await read(TENANT_A)).toEqual([1, 1, true, true, true, true, true]);
+    expect(await read(TENANT_B)).toEqual([0, 0, false, false, false, false, false]);
   });
 });
