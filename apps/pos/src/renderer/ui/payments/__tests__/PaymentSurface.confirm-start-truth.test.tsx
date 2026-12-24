@@ -229,10 +229,8 @@ describe('RT-340 — a refused or lost confirm follows main', () => {
     expect(refusalText()).not.toContain('voucher_expired');
   });
 
-  // Defensive path: main fails the attempt on a V-A redeem refusal, so a voucher reason with
-  // the attempt still open is not expected in production. If it ever happens (a failed
-  // compensation, a newer main), the cashier must still get the voucher fact, never a retry
-  // that cannot succeed.
+  // RTV-102: a voucher never ends the payment, so this is the normal answer. The cashier gets the
+  // voucher fact, never a retry that cannot succeed.
   it('a voucher refusal on an attempt main still holds open names the voucher, not «try again»', async () => {
     const h = makeHarness();
     await pickCash(h);
@@ -243,6 +241,46 @@ describe('RT-340 — a refused or lost confirm follows main', () => {
 
     expect(refusalText()).toContain('ملغاة');
     expect(refusalText()).not.toContain(TRY_AGAIN);
+  });
+
+  // RTV-102: 5.00 cash + 8.00 voucher, and the voucher is refused. The cash is still held: it stays
+  // in sight with what is left to pay, and the cashier picks another way to pay it.
+  it('a voucher refused beside cash keeps the cash in sight and offers the other ways to pay', async () => {
+    const h = makeHarness();
+    const voucher: TenderLineRendererView = {
+      ...cash(800),
+      tender_line_id: 'tl-2',
+      tender_type: 'internal_voucher',
+      apply_order: 2,
+    };
+    h.read.mockResolvedValue(ok(attempt('started', [cash(500), voucher])));
+    await pickCash(h);
+    h.confirm.mockResolvedValueOnce({ kind: 'refused', reason: 'voucher_expired' });
+    h.read.mockResolvedValue(
+      ok(attempt('started', [cash(500), { ...voucher, state: 'reversed' }])),
+    );
+
+    await pressConfirm();
+
+    expect(refusalText()).toContain('منتهية الصلاحية');
+    expect(refusalText()).not.toContain('انتهت عملية الدفع هذه دون أن تكتمل');
+    expect(screen.getByTestId('payment-surface-amount-due')).toHaveTextContent('8.00');
+    expect(document.body.textContent).toContain('5.00');
+    expect(screen.getByTestId('tender-cash')).toBeInTheDocument();
+    expect(screen.queryByTestId('payment-surface-entry')).not.toBeInTheDocument();
+    expect(usePaymentStore.getState().paymentSlice?.state).toBe('started');
+  });
+
+  // RTV-102: no answer to the redeem. Nothing is lost, and confirming again asks the same again.
+  it('an unanswered voucher keeps the payment whole and Confirm in reach', async () => {
+    const h = makeHarness();
+    await pickCash(h);
+    h.confirm.mockResolvedValueOnce({ kind: 'refused', reason: 'dependency_unavailable' });
+
+    await pressConfirm();
+
+    expect(refusalText()).toContain('لم يصل رد خدمة القسائم');
+    expect(screen.getByTestId('payment-surface-confirm')).toBeInTheDocument();
   });
 
   // Codex P2 on #626: main refuses Back for a cart with any tender history, so

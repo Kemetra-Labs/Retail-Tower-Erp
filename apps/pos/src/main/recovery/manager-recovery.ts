@@ -72,6 +72,7 @@ import type {
 import type { OperatorSessionRecord } from '../operator/session-manager.js';
 import type { OperatorSessionForPayments } from '../payments/require-operator-session.js';
 import { heldCardLine } from '../payments/held-card-line.js';
+import { vouchersBlockSettle } from '../payments/voucher-lines.js';
 import type { UncertainSaleCloser } from '../payments/uncertain-sale-closer.js';
 import {
   createRecoveryReads,
@@ -135,6 +136,8 @@ export interface ManagerRecoveryDeps {
   payments: RecoveryPaymentPort;
   /** RTV-116: the payment side of closing a sale with an unrecorded card charge. */
   closeUncertainSale: UncertainSaleCloser;
+  /** RTV-102: starts the voucher resolver, once a close that may leave a voucher to give back committed. */
+  releaseVouchers?: () => void;
   auditEmitter: { emit(event: AuditEvent): void };
   /** End the recovery session (a sign-out, with its backend tail). */
   endRecoverySession: () => Promise<unknown>;
@@ -561,8 +564,11 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
     session: OperatorSessionRecord,
     req: RecoveryCompleteAttemptRequest,
   ): Promise<RecoveryCompleteAttemptResponse> {
+    const live = liveLines(row);
     // RTV-116: only its operator records an uncertain charge; nothing else completes the sale.
-    if (heldCardLine(liveLines(row)) !== undefined) return refused('payment_refused');
+    if (heldCardLine(live) !== undefined) return refused('payment_refused');
+    // RTV-102: the settle would refuse, so the approval is not spent and no cash is taken.
+    if (vouchersBlockSettle(live)) return refused('payment_refused');
     const { remaining_minor } = stuckView(row);
     const cash = req.cash_received_minor ?? 0;
     if (remaining_minor > 0 && cash < remaining_minor) return refused('cash_insufficient');
@@ -604,6 +610,7 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
       db.transaction(() => {
         closeUncertainInTransaction(row, session, req);
       })();
+      deps.releaseVouchers?.();
       await finishRecovery(session, row);
       return { kind: 'cancelled' };
     }

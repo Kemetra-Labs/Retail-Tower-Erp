@@ -15,7 +15,9 @@ import type { SafePointInputs } from './update-types.js';
  *                with at least one active line (same predicate as the lock screen)
  *   payment      any `payment_attempts` row still `started`, or a tender line whose external
  *                request is still due (`applying`, `reversal_pending`) even after its attempt
- *                failed: the deferred reversal resolver is then mid-call
+ *                failed: the deferred reversal resolver is then mid-call. RTV-102: not a pending
+ *                voucher whose redeem was never answered; it is asked again with the same key after
+ *                a restart, and it may wait for days
  *   return       a `return_journal` row that is unfinished (`pending`, `unknown`,
  *                or `confirmed` and awaiting its cash payout)
  *   print        the in-memory dispatch counter
@@ -46,7 +48,9 @@ const OPEN_CART = `
 const PAYMENT_IN_FLIGHT = `
   SELECT 1 FROM payment_attempts WHERE state = 'started'
   UNION ALL
-  SELECT 1 FROM payment_tender_lines WHERE state IN ('applying', 'reversal_pending')
+  SELECT 1 FROM payment_tender_lines
+   WHERE state = 'applying'
+      OR (state = 'reversal_pending' AND voucher_authority_redemption_id IS NOT NULL)
   LIMIT 1`;
 
 // RT-1498 close slice (review LOW-2): a return closed as "not recorded" (migration 0070,

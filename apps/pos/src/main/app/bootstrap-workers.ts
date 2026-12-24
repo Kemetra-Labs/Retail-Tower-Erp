@@ -93,6 +93,9 @@ const STOP_ORDER = [
   // under the requester's envelope). Stopped after the returns resolver, before
   // the DB handle closes.
   'sale-void interval',
+  // RTV-102 — the voucher reversal resolver (start, on demand, 5 min). It writes the payment lines, so it
+  // stops before the DB handle closes.
+  'voucher reversal resolver',
   // RT-113 P2 — the cashier admission heartbeat. Its stop is the shutdown latch:
   // no heartbeat, `end` or session change runs afterwards. It writes nothing
   // to the DB today; stopped last, still before the DB handle closes.

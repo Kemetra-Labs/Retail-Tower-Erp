@@ -37,6 +37,7 @@ import {
   startActionPayload,
 } from '../action-payload.js';
 import { heldCardLine } from '../held-card-line.js';
+import { vouchersBlockSettle } from '../voucher-lines.js';
 import type { RefusalReason } from '../../../shared/payments/types.js';
 import { isLegalPaymentAttemptTransition } from '../../../shared/payments/fsm-types.js';
 import { createTenderLineFsm } from './tender-line-fsm.js';
@@ -211,6 +212,10 @@ export function createPaymentAttemptFsm(deps: PaymentAttemptFsmDependencies): Pa
       if (holdsCardCharge(input.payment_attempt_id)) {
         return { kind: 'refused', reason: 'card_charge_unresolved' };
       }
+      // RTV-102: never settle on a voucher that is not redeemed, or beside one on its way back.
+      if (vouchersBlockSettle(lines.findByAttempt(input.payment_attempt_id))) {
+        return { kind: 'refused', reason: 'dependency_unavailable' };
+      }
       const sum = lines.settlementSumMinor(input.payment_attempt_id);
       if (sum < row.envelope_subtotal_minor) {
         return { kind: 'refused', reason: 'tender_underpaid' };
@@ -269,9 +274,8 @@ export function createPaymentAttemptFsm(deps: PaymentAttemptFsmDependencies): Pa
             if (r.state === 'reversed') reversed.push(tender_line_id);
             else pending.push(tender_line_id);
           }
-          // Cash / external_card_terminal cannot refuse reverse on the LIFO
-          // sweep (they were `applied` by definition). Voucher reverse is a
-          // Slice-4 path and won't appear in Slice-3 cancel scope.
+          // No line can refuse on the LIFO sweep: each was `applied` by definition. A voucher that
+          // may have been used answers `reversal_pending` (RTV-102).
         }
         attempts.updateState({
           payment_attempt_id: input.payment_attempt_id,

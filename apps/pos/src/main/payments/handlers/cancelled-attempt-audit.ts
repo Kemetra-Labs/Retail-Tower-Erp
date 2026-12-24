@@ -4,15 +4,20 @@ import type { PaymentTenderLineRow } from '../repositories/payment-tender-lines.
 
 /**
  * The audit rows of a cancelled attempt: one `tender.reversed` per line the cancel reversed, in
- * the FSM's LIFO order, then the attempt-level `payment.cancelled`. Shared by `payments.cancel`
+ * the FSM's LIFO order, one `tender.reversal_pending` per voucher on its way back (RTV-102), then
+ * the attempt-level `payment.cancelled`. Shared by `payments.cancel`
  * and a manager's close of an uncertain card sale (RTV-116).
  */
 export function auditCancelledAttempt(input: {
-  auditEmitter: Pick<PaymentAuditEmitter, 'emitTenderReversed' | 'emitPaymentCancelled'>;
+  auditEmitter: Pick<
+    PaymentAuditEmitter,
+    'emitTenderReversed' | 'emitTenderReversalPending' | 'emitPaymentCancelled'
+  >;
   row: PaymentAttemptRow;
   /** The attempt's lines, read AFTER the cancel, so each reflects its reversal. */
   linesAfter: readonly PaymentTenderLineRow[];
   reversed_tender_line_ids: readonly string[];
+  reversal_pending_tender_line_ids: readonly string[];
   cancelled_at: string;
   session_id: string;
 }): void {
@@ -40,6 +45,15 @@ export function auditCancelledAttempt(input: {
       // reversal carries no till-impact event in Slice 3 (AD-9 / OQ-DRW
       // deferred).
       manual_void_required: line.tender_type === 'external_card_terminal',
+    });
+  }
+  for (const tender_line_id of input.reversal_pending_tender_line_ids) {
+    auditEmitter.emitTenderReversalPending({
+      ...context,
+      tender_line_id,
+      payment_attempt_id: row.payment_attempt_id,
+      tender_type: 'internal_voucher',
+      reversal_pending_since: cancelled_at,
     });
   }
   // Attempt-level audit fires last so the audit log records every line

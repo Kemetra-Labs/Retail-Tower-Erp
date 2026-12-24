@@ -161,8 +161,17 @@ describe('redeemVoucher — malformed responses', () => {
     expect(result).toEqual({ kind: 'authority_unreachable' });
   });
 
-  it('400 with non-parsable body → validation_failure refusal', async () => {
-    const { fetchImpl } = captureFetch(new Response('garbage', { status: 400 }));
+  // RTV-102: a refusal says the voucher was not used. One without V-A's code may come from something
+  // on the way, after V-A used the voucher, so it is no answer.
+  it.each([
+    ['400 with non-parsable body', new Response('garbage', { status: 400 })],
+    ['400 without a code', new Response('{}', { status: 400 })],
+    [
+      '408, whatever it says',
+      new Response(JSON.stringify({ error: { code: 'voucher_expired' } }), { status: 408 }),
+    ],
+  ])('%s → authority_unreachable', async (_name, response) => {
+    const { fetchImpl } = captureFetch(response);
     const result = await redeemVoucher(REDEEM_INPUT, {
       baseUrl: BASE_URL,
       fetch: fetchImpl,
@@ -170,7 +179,7 @@ describe('redeemVoucher — malformed responses', () => {
       idempotencyKey: FAKE_IDEMPOTENCY_KEY,
       getDeviceToken: fakeDeviceToken,
     });
-    expect(result).toEqual({ kind: 'refused', reason: 'validation_failure' });
+    expect(result).toEqual({ kind: 'authority_unreachable' });
   });
 });
 

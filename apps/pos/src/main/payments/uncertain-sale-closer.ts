@@ -18,7 +18,10 @@ export interface UncertainSaleCloserDeps {
   linesRepo: Pick<PaymentTenderLinesRepository, 'findByAttempt'>;
   tenderLineFsm: Pick<TenderLineFsm, 'closeHeldCardInTransaction'>;
   paymentAttemptFsm: Pick<PaymentAttemptFsm, 'cancel'>;
-  auditEmitter: Pick<PaymentAuditEmitter, 'emitTenderReversed' | 'emitPaymentCancelled'>;
+  auditEmitter: Pick<
+    PaymentAuditEmitter,
+    'emitTenderReversed' | 'emitTenderReversalPending' | 'emitPaymentCancelled'
+  >;
 }
 
 interface CloseUncertainSaleInput {
@@ -56,6 +59,7 @@ export function createUncertainSaleCloser(deps: UncertainSaleCloserDeps): Uncert
       row,
       linesAfter: deps.linesRepo.findByAttempt(payment_attempt_id),
       reversed_tender_line_ids: cancelled.reversed_tender_line_ids,
+      reversal_pending_tender_line_ids: cancelled.reversal_pending_tender_line_ids,
       cancelled_at: cancelled.cancelled_at,
       session_id,
     });

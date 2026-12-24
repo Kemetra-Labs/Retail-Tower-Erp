@@ -234,7 +234,6 @@ function boot(opts: BootOptions = {}) {
     confirm: createPaymentsConfirmHandler({
       ...shared,
       linesRepo: lines,
-      paymentAttemptFsm,
       settlement,
       settledAuditReconciler: reconciler,
     }),

@@ -38,6 +38,7 @@ import {
   tenderReverseActionPayload,
 } from '../action-payload.js';
 import { heldCardLine } from '../held-card-line.js';
+import { mayBeRedeemed } from '../voucher-lines.js';
 import type { RefusalReason, TenderType } from '../../../shared/payments/types.js';
 import { isLegalTenderLineTransition } from '../../../shared/payments/fsm-types.js';
 import { isCashAmountWithinBound } from '../../../shared/payments/cash-bound.js';
@@ -238,30 +239,37 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
 
   function preflightReverse(
     input: ReverseTenderLineInput,
-  ): { kind: 'ok'; tender_type: TenderType } | { kind: 'refused'; reason: RefusalReason } {
+  ): { kind: 'ok'; row: PaymentTenderLineRow } | { kind: 'refused'; reason: RefusalReason } {
+    // RTV-102: the lines of a settled sale stay `applied`; its money and its voucher are final here.
+    // A cancel reverses its lines while the attempt is still `started`.
+    if (attempts.findById(input.payment_attempt_id)?.state !== 'started') {
+      return { kind: 'refused', reason: 'attempt_terminal' };
+    }
     const rows = lines.findByAttempt(input.payment_attempt_id);
     const row = rows.find((l) => l.tender_line_id === input.tender_line_id);
     if (row === undefined) {
       return { kind: 'refused', reason: 'line_not_applied' };
     }
-    if (!isLegalTenderLineTransition(row.state, 'reversed')) {
+    // A line on its way back is the resolver's: a second reverse would restart its pending time.
+    if (row.state === 'reversal_pending' || !isLegalTenderLineTransition(row.state, 'reversed')) {
       return { kind: 'refused', reason: 'line_not_applied' };
     }
     if (heldCardLine(rows) !== undefined) {
       return { kind: 'refused', reason: 'card_charge_unresolved' };
     }
-    // Wave 4 — voucher reverse is allowed. The handler (tender-reverse.ts
-    // T262) is responsible for calling V-A `vouchers.reverse` BEFORE this
-    // FSM call when the line is a voucher; on `authority_unreachable` it
-    // takes the `markReversalPending` branch instead of the synchronous
-    // reverse.
-    return { kind: 'ok', tender_type: row.tender_type };
+    return { kind: 'ok', row };
   }
 
-  function commitReverse(input: ReverseTenderLineInput, tender_type: TenderType): ReverseOutcome {
+  /**
+   * RTV-102 (design 33, rule B): a voucher that may have been used goes to `reversal_pending`, never
+   * straight to `reversed`; the deferred resolver gives it back at the authority.
+   */
+  function commitReverse(input: ReverseTenderLineInput, row: PaymentTenderLineRow): ReverseOutcome {
+    const { tender_type } = row;
+    const state = mayBeRedeemed(row) ? 'reversal_pending' : 'reversed';
     lines.updateState({
       tender_line_id: input.tender_line_id,
-      state: 'reversed',
+      state,
       timestamp: input.reversed_at,
       last_action_id: input.action_id,
     });
@@ -278,7 +286,7 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
     return {
       kind: 'ok',
       reversed_at: input.reversed_at,
-      state: 'reversed',
+      state,
       tender_type,
       manual_void_required: tender_type === 'external_card_terminal',
     };
@@ -609,14 +617,14 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
     reverse(input: ReverseTenderLineInput): ReverseOutcome {
       const preflight = preflightReverse(input);
       if (preflight.kind === 'refused') return preflight;
-      const txn = db.transaction((): ReverseOutcome => commitReverse(input, preflight.tender_type));
+      const txn = db.transaction((): ReverseOutcome => commitReverse(input, preflight.row));
       return txn();
     },
 
     reverseInTransaction(input: ReverseTenderLineInput): ReverseOutcome {
       const preflight = preflightReverse(input);
       if (preflight.kind === 'refused') return preflight;
-      return commitReverse(input, preflight.tender_type);
+      return commitReverse(input, preflight.row);
     },
 
     markReversalPending(input: MarkReversalPendingInput): MarkReversalPendingOutcome {

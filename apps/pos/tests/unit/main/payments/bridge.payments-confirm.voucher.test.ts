@@ -1,39 +1,20 @@
-/* eslint-disable @typescript-eslint/unbound-method --
- * See bridge.tender-apply.test.ts for rationale.
- */
 /**
- * 006 T221 — `payments.confirm` voucher path test (RED).
+ * 006 T221 — `payments.confirm` with voucher lines, against a double of the redeemer.
  *
- * Wave 4 extension to T101's coverage. Asserts (per
- * `contracts/bridge-api.md` §"payments.confirm" voucher branch +
- * §A4-B brief §3.6 / §3.8):
- *
- *   1. For each `internal_voucher` `applied` line on the attempt, the
- *      handler calls the injected `redeemVoucher` V-A client BEFORE
- *      driving the PaymentAttempt FSM. HTTP cannot live inside a SQLite
- *      transaction, so the redeem sweep is pre-FSM and the
- *      `fsm.confirm` call follows only if every redeem returned
- *      `redeemed`.
- *   2. On success: each voucher line is stamped with the V-A
- *      `redemption_id` via `linesRepo.persistAuthorityRedemptionId`;
- *      the attempt transitions to `settled` and `payment.settled` is
- *      emitted with the voucher line in the breakdown.
- *   3. On any redeem `authority_unreachable`: the attempt transitions
- *      to `failed` with `failure_reason: 'dependency_unavailable'`;
- *      each affected voucher line transitions to `reversal_pending`
- *      via `fsm.markReversalPending`; a `tender.reversal_pending`
- *      audit event is emitted per voucher line. `payment.settled` is
- *      NOT emitted; `payment.failed` IS.
- *   4. **FR-017 guard:** `voucher_authority_redemption_id` MAY appear
- *      in the projection / audit payload; `voucher_redemption_intent_token`
- *      MUST NOT appear anywhere in the bridge response or audit
- *      breakdown.
+ * RTV-102 (docs/design/vnext/33-voucher-payment-safe.md): a voucher never ends the payment. The
+ * handler redeems each applied voucher that is not redeemed yet, in order, and settles only when all
+ * are; whatever goes wrong, the attempt stays open. The whole path over a real database is in
+ * `tests/integration/payments/voucher-payment-safe.test.ts`.
  */
-
 import { describe, expect, it, vi } from 'vitest';
 
 import { createPaymentsConfirmHandler } from '../../../../src/main/payments/handlers/payments-confirm.js';
-
+import type { OperatorSessionForPayments } from '../../../../src/main/payments/require-operator-session.js';
+import type { PaymentTenderLineRow } from '../../../../src/main/payments/repositories/payment-tender-lines.repository.js';
+import type {
+  VoucherRedeemAnswer,
+  VoucherRedeemer,
+} from '../../../../src/main/payments/voucher-redeemer.js';
 import {
   makeAttemptRow,
   makeAttemptsRepoDouble,
@@ -43,861 +24,121 @@ import {
   makeLinesRepoDouble,
   makePaymentAttemptFsmDouble,
   makeSession,
-  makeSessionSource,
   makeSettlementDeps,
-  makeTenderLineFsmDouble,
 } from './__fixtures__/bridge-handler-deps.js';
-import type { PaymentsConfirmRequest } from '../../../../src/shared/bridge-api.js';
-import type {
-  RedeemVoucherInput,
-  RedeemVoucherOutcome,
-} from '../../../../src/main/payments/voucher-authority-client/redeem.js';
-import type {
-  ReverseVoucherInput,
-  ReverseVoucherOutcome,
-} from '../../../../src/main/payments/voucher-authority-client/reverse.js';
 
-/** RT-1110: the admitted cashier's `users.id`, sent to V-A as `operatorUserId`. */
+const AT = '2026-05-25T10:00:05.000Z';
+/** RT-1110: the admitted cashier's `users.id`. */
 const OPERATOR_USER_ID = '44444444-4444-4444-8444-444444444444';
+const REQ = { payment_attempt_id: 'pa-1', idempotency_key: 'idem-confirm-voucher-1' };
+const OK = { kind: 'ok', settled_at: AT };
+const REDEEMED = { kind: 'redeemed', redemption_id: 'redemption-ABC' } as const;
 
-/** The session getter of an admitted cashier whose `users.id` is `OPERATOR_USER_ID`. */
-const cashierSession = (): ReturnType<typeof makeSessionSource>['getCurrentSession'] =>
-  makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID })).getCurrentSession;
-
-function validRequest(overrides: Partial<PaymentsConfirmRequest> = {}): PaymentsConfirmRequest {
-  return {
-    payment_attempt_id: 'pa-1',
-    idempotency_key: 'idem-confirm-voucher-1',
-    ...overrides,
-  };
-}
-
-function makeRedeemVoucherDouble(...outcomes: ReadonlyArray<RedeemVoucherOutcome>) {
-  let i = 0;
-  return vi.fn<(input: RedeemVoucherInput) => Promise<RedeemVoucherOutcome>>(() => {
-    const slot = outcomes[Math.min(i, outcomes.length - 1)] ?? {
-      kind: 'redeemed',
-      idempotent_replayed: false,
-      redeemed_at: '2026-05-25T10:00:05.000Z',
-      redemption_id: 'redemption-default',
-    };
-    i += 1;
-    return Promise.resolve(slot);
+function voucher(id: string, over: Partial<PaymentTenderLineRow> = {}): PaymentTenderLineRow {
+  return makeLineRow({
+    tender_line_id: id,
+    tender_type: 'internal_voucher',
+    voucher_redemption_intent_token: 'TOKEN-SECRET',
+    ...over,
   });
 }
 
-function makeReverseVoucherDouble(...outcomes: ReadonlyArray<ReverseVoucherOutcome>) {
-  let i = 0;
-  return vi.fn<(input: ReverseVoucherInput) => Promise<ReverseVoucherOutcome>>(() => {
-    const slot = outcomes[Math.min(i, outcomes.length - 1)] ?? {
-      kind: 'reversed' as const,
-      already_reversed: false,
-      redemption_id: 'redemption-default',
-      reversed_at: '2026-05-25T10:00:06.000Z',
-    };
-    i += 1;
-    return Promise.resolve(slot);
+function setup(
+  lines: PaymentTenderLineRow[],
+  answers: VoucherRedeemAnswer[] = [],
+  over: { session?: OperatorSessionForPayments; redeemer?: false } = {},
+) {
+  const fsm = makePaymentAttemptFsmDouble();
+  const auditEmitter = makeAuditEmitterDouble();
+  const redeem = vi.fn<VoucherRedeemer['redeem']>(() =>
+    Promise.resolve(answers.shift() ?? REDEEMED),
+  );
+  const releaseVouchers = vi.fn();
+  const handler = createPaymentsConfirmHandler({
+    ...makeSettlementDeps(fsm, auditEmitter),
+    getCurrentSession: () => over.session ?? makeSession({ user_id: OPERATOR_USER_ID }),
+    attemptsRepo: makeAttemptsRepoDouble([makeAttemptRow()]),
+    linesRepo: makeLinesRepoDouble(lines),
+    idempotency: makeIdempotencyHelperDouble(),
+    clock: () => new Date(AT),
+    voucherRedeemer: over.redeemer === false ? undefined : { redeem },
+    releaseVouchers,
   });
+  return { handler, fsm, auditEmitter, redeem, releaseVouchers };
 }
 
 describe('T221 — payments.confirm voucher path', () => {
-  // ── 1. Successful voucher redeem → settle ─────────────────────────────────
-
-  it('calls vouchers.redeem for each internal_voucher applied line before confirming the attempt', async () => {
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const row = makeAttemptRow({ envelope_subtotal_minor: 1500 });
-    const voucherLine = makeLineRow({
-      tender_line_id: 'tl-voucher-1',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1500,
-      voucher_redemption_intent_token: 'TOKEN-SECRET',
-      applied_at: '2026-05-25T10:00:01.000Z',
-    });
-    const linesRepo = makeLinesRepoDouble([voucherLine]);
-    const fsm = makePaymentAttemptFsmDouble();
-    const tenderFsm = makeTenderLineFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const redeemVoucher = makeRedeemVoucherDouble({
-      kind: 'redeemed',
-      idempotent_replayed: false,
-      redeemed_at: '2026-05-25T10:00:05.000Z',
-      redemption_id: 'redemption-ABC',
-    });
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo,
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: tenderFsm,
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher,
-      reverseVoucher: makeReverseVoucherDouble(),
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    const result = await handler(validRequest());
-    expect(result).toEqual({ kind: 'ok', settled_at: '2026-05-25T10:00:05.000Z' });
-    expect(redeemVoucher).toHaveBeenCalledTimes(1);
-    expect(redeemVoucher.mock.calls[0]?.[0]).toEqual({
-      payment_attempt_id: 'pa-1',
-      redemption_intent_token: 'TOKEN-SECRET',
-      operatorUserId: OPERATOR_USER_ID,
-    });
-    expect(fsm.confirm).toHaveBeenCalledTimes(1);
-    // The redemption_id is stamped on the line via the new repo setter.
-    expect(linesRepo.persistAuthorityRedemptionId).toHaveBeenCalledWith({
-      tender_line_id: 'tl-voucher-1',
-      voucher_authority_redemption_id: 'redemption-ABC',
-      last_action_id: 'idem-confirm-voucher-1',
-    });
-  });
-
-  it('RT-1110: a session with no cashier admission (no user_id) is refused role_denied before any redeem: the attempt stays retryable', async () => {
-    // Device-only credential: `operatorUserId` is the admitted cashier's `users.id`. A
-    // manager / admin session (or a session that is not the attempt's operator) has none,
-    // so nothing is sent to V-A (it would be refused 403). The confirm is refused before any
-    // side effect: nothing is redeemed or reversed, and the attempt is not failed, so a
-    // correctly admitted cashier can still confirm it.
-    const sessionSource = makeSessionSource(makeSession({ role: 'manager' }));
-    const row = makeAttemptRow({ envelope_subtotal_minor: 1500 });
-    const voucherLine = makeLineRow({
-      tender_line_id: 'tl-voucher-1',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1500,
-      voucher_redemption_intent_token: 'TOKEN-SECRET',
-      applied_at: '2026-05-25T10:00:01.000Z',
-    });
-    const fsm = makePaymentAttemptFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const redeemVoucher = makeRedeemVoucherDouble();
-    const reverseVoucher = makeReverseVoucherDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo: makeLinesRepoDouble([voucherLine]),
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: makeTenderLineFsmDouble(),
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher,
-      reverseVoucher,
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    expect(await handler(validRequest())).toEqual({
-      kind: 'refused',
-      reason: 'role_denied',
-    });
-    expect(redeemVoucher).not.toHaveBeenCalled();
-    expect(reverseVoucher).not.toHaveBeenCalled();
-    expect(fsm.fail).not.toHaveBeenCalled();
-    expect(fsm.confirm).not.toHaveBeenCalled();
-  });
-
-  it('does NOT call redeemVoucher when the attempt has no internal_voucher applied lines', async () => {
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const row = makeAttemptRow();
-    const linesRepo = makeLinesRepoDouble([
-      makeLineRow({ tender_line_id: 'tl-cash', tender_type: 'cash', amount_applied_minor: 1500 }),
+  it('redeems every voucher as the admitted cashier, then settles', async () => {
+    const h = setup([voucher('v1'), voucher('v2')]);
+    expect(await h.handler(REQ)).toEqual(OK);
+    expect(h.redeem.mock.calls).toEqual([
+      ['v1', OPERATOR_USER_ID],
+      ['v2', OPERATOR_USER_ID],
     ]);
-    const fsm = makePaymentAttemptFsmDouble();
-    const redeemVoucher = makeRedeemVoucherDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, makeAuditEmitterDouble()),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo,
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: makeTenderLineFsmDouble(),
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter: makeAuditEmitterDouble(),
-      redeemVoucher,
-      reverseVoucher: makeReverseVoucherDouble(),
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    await handler(validRequest());
-    expect(redeemVoucher).not.toHaveBeenCalled();
-    expect(fsm.confirm).toHaveBeenCalledTimes(1);
+    expect(h.fsm.confirm).toHaveBeenCalledTimes(1);
   });
 
-  // ── 2. authority_unreachable → fail + reversal_pending ────────────────────
-
-  it('CR-3 — single voucher line + V-A authority_unreachable: line stays applied (nothing was redeemed)', async () => {
-    // CR-3 — with only ONE voucher line that fails on the very first
-    // redeem attempt, `persistedRedemptions` is empty. The line was
-    // never redeemed at V-A, so there is no V-A redemption to reverse
-    // and the line MUST NOT be marked `reversal_pending`. The attempt
-    // itself still transitions to `failed` (dependency_unavailable).
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const row = makeAttemptRow({ envelope_subtotal_minor: 1500 });
-    const voucherLine = makeLineRow({
-      tender_line_id: 'tl-voucher-1',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1500,
-      voucher_redemption_intent_token: 'TOKEN-SECRET',
-      applied_at: '2026-05-25T10:00:01.000Z',
-    });
-    const linesRepo = makeLinesRepoDouble([voucherLine]);
-    const fsm = makePaymentAttemptFsmDouble();
-    const tenderFsm = makeTenderLineFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const redeemVoucher = makeRedeemVoucherDouble({ kind: 'authority_unreachable' });
-    const reverseVoucher = makeReverseVoucherDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo,
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: tenderFsm,
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher,
-      reverseVoucher,
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    const result = await handler(validRequest());
-    expect(result).toEqual({ kind: 'refused', reason: 'dependency_unavailable' });
-    expect(fsm.fail).toHaveBeenCalledTimes(1);
-    expect(fsm.fail.mock.calls[0]?.[0]).toMatchObject({
-      payment_attempt_id: 'pa-1',
-      failure_reason: 'dependency_unavailable',
-    });
-    expect(fsm.confirm).not.toHaveBeenCalled();
-    // Never-redeemed line — no compensating-reverse, no markReversalPending.
-    expect(reverseVoucher).not.toHaveBeenCalled();
-    expect(tenderFsm.markReversalPending).not.toHaveBeenCalled();
-    expect(tenderFsm.reverse).not.toHaveBeenCalled();
-    const categories = auditEmitter.captured.map((e) => e.action_category);
-    expect(categories).toContain('payment.failed');
-    expect(categories).not.toContain('tender.reversal_pending');
-    expect(categories).not.toContain('tender.reversed');
+  it('asks nothing for cash, for a redeemed voucher or for one no longer applied', async () => {
+    const lines = [
+      makeLineRow({ tender_line_id: 'cash' }),
+      voucher('v1', { voucher_authority_redemption_id: 'redemption-1' }),
+      voucher('v2', { state: 'reversed' }),
+    ];
+    // RTV-102: so a manager may complete a fully redeemed payment even with no redeemer wired.
+    const h = setup(lines, [], { redeemer: false });
+    expect(await h.handler(REQ)).toEqual(OK);
+    expect(h.redeem).not.toHaveBeenCalled();
   });
 
-  it('does NOT emit payment.settled when redeem fails', async () => {
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const row = makeAttemptRow({ envelope_subtotal_minor: 1500 });
-    const voucherLine = makeLineRow({
-      tender_line_id: 'tl-voucher-1',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1500,
-      voucher_redemption_intent_token: 'TOKEN',
-      applied_at: '2026-05-25T10:00:01.000Z',
-    });
-    const auditEmitter = makeAuditEmitterDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(makePaymentAttemptFsmDouble(), auditEmitter),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo: makeLinesRepoDouble([voucherLine]),
-      paymentAttemptFsm: makePaymentAttemptFsmDouble(),
-      tenderLineFsm: makeTenderLineFsmDouble(),
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher: makeRedeemVoucherDouble({ kind: 'authority_unreachable' }),
-      reverseVoucher: makeReverseVoucherDouble(),
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    await handler(validRequest());
-    expect(
-      auditEmitter.captured.find((e) => e.action_category === 'payment.settled'),
-    ).toBeUndefined();
+  it('refuses dependency_unavailable while vouchers are off (no redeemer)', async () => {
+    const h = setup([voucher('v1')], [], { redeemer: false });
+    expect(await h.handler(REQ)).toEqual({ kind: 'refused', reason: 'dependency_unavailable' });
+    expect(h.fsm.confirm).not.toHaveBeenCalled();
   });
 
-  it('fails the attempt when V-A redeem refuses (e.g., intent_token_expired)', async () => {
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const row = makeAttemptRow({ envelope_subtotal_minor: 1500 });
-    const voucherLine = makeLineRow({
-      tender_line_id: 'tl-voucher-1',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1500,
-      voucher_redemption_intent_token: 'TOKEN-SECRET',
-      applied_at: '2026-05-25T10:00:01.000Z',
+  it('RT-1110: a session with no cashier admission is refused role_denied', async () => {
+    const h = setup([voucher('v1')], [{ kind: 'no_cashier' }], {
+      session: makeSession({ role: 'manager' }),
     });
-    const fsm = makePaymentAttemptFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo: makeLinesRepoDouble([voucherLine]),
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: makeTenderLineFsmDouble(),
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher: makeRedeemVoucherDouble({
-        kind: 'refused',
-        reason: 'intent_token_expired',
-      }),
-      reverseVoucher: makeReverseVoucherDouble(),
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    const result = await handler(validRequest());
-    expect(result).toEqual({ kind: 'refused', reason: 'dependency_unavailable' });
-    expect(fsm.fail).toHaveBeenCalledTimes(1);
-    expect(fsm.confirm).not.toHaveBeenCalled();
+    expect(await h.handler(REQ)).toEqual({ kind: 'refused', reason: 'role_denied' });
+    expect(h.redeem).toHaveBeenCalledWith('v1', null);
   });
 
-  // ── RT-1331 — the redeem-time refusal reason reaches the attempt result ────
-  // The WHOLE attempt fails (same as any mid-sweep failure; already-redeemed lines are
-  // compensated); only the failure reason changes. The renderer still shows one generic
-  // refusal (F-A4B-003): the reason is for the audit trail and the attempt row.
-
-  const PASS_THROUGH = [
+  it.each([
     'voucher_not_found',
     'voucher_expired',
     'voucher_cancelled',
     'voucher_already_redeemed',
     'voucher_tenant_mismatch',
     'voucher_branch_mismatch',
-  ] as const;
-
-  async function confirmWithRedeemOutcome(outcome: RedeemVoucherOutcome) {
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const fsm = makePaymentAttemptFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([makeAttemptRow({ envelope_subtotal_minor: 1500 })]),
-      linesRepo: makeLinesRepoDouble([
-        makeLineRow({
-          tender_line_id: 'tl-voucher-1',
-          tender_type: 'internal_voucher',
-          amount_applied_minor: 1500,
-          voucher_redemption_intent_token: 'TOKEN-SECRET',
-          applied_at: '2026-05-25T10:00:01.000Z',
-        }),
-      ]),
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: makeTenderLineFsmDouble(),
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher: makeRedeemVoucherDouble(outcome),
-      reverseVoucher: makeReverseVoucherDouble(),
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    return { result: await handler(validRequest()), fsm, auditEmitter };
-  }
-
-  it.each(PASS_THROUGH)(
-    'RT-1331: a redeem refused with %s fails the attempt WITH that reason (fail + audit + response)',
-    async (reason) => {
-      const { result, fsm, auditEmitter } = await confirmWithRedeemOutcome({
-        kind: 'refused',
-        reason,
-      });
-      expect(result).toEqual({ kind: 'refused', reason });
-      expect(fsm.fail).toHaveBeenCalledTimes(1);
-      expect(fsm.fail).toHaveBeenCalledWith(expect.objectContaining({ failure_reason: reason }));
-      expect(auditEmitter.emitPaymentFailed).toHaveBeenCalledWith(
-        expect.objectContaining({ failure_reason: reason }),
-      );
-      expect(fsm.confirm).not.toHaveBeenCalled();
-    },
-  );
-
-  it('RT-1331: a redeem refusal outside the closed attempt reasons stays dependency_unavailable', async () => {
-    for (const reason of ['validation_failure', 'intent_token_not_found'] as const) {
-      const { result } = await confirmWithRedeemOutcome({ kind: 'refused', reason });
-      expect(result).toEqual({ kind: 'refused', reason: 'dependency_unavailable' });
-    }
+  ] as const)('RT-1331: a voucher refused with %s is named to the cashier', async (reason) => {
+    const h = setup([voucher('v1')], [{ kind: 'never_used', reason }]);
+    expect(await h.handler(REQ)).toEqual({ kind: 'refused', reason });
   });
 
-  it('RT-1331: authority_unreachable (incl. a 429) stays dependency_unavailable', async () => {
-    const { result } = await confirmWithRedeemOutcome({ kind: 'authority_unreachable' });
-    expect(result).toEqual({ kind: 'refused', reason: 'dependency_unavailable' });
+  it.each<VoucherRedeemAnswer>([
+    { kind: 'never_used', reason: 'intent_token_expired' },
+    { kind: 'never_used', reason: 'validation_failure' },
+    { kind: 'unknown' },
+  ])('RT-1331: %o is dependency_unavailable', async (answer) => {
+    const h = setup([voucher('v1')], [answer]);
+    expect(await h.handler(REQ)).toEqual({ kind: 'refused', reason: 'dependency_unavailable' });
   });
 
-  it('refuses dependency_unavailable when voucher lines exist but redeemVoucher dep is missing (pre-Wave-4)', async () => {
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const row = makeAttemptRow({ envelope_subtotal_minor: 1500 });
-    const voucherLine = makeLineRow({
-      tender_line_id: 'tl-voucher-1',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1500,
-      voucher_redemption_intent_token: 'TOKEN-SECRET',
-      applied_at: '2026-05-25T10:00:01.000Z',
-    });
-    const fsm = makePaymentAttemptFsmDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, makeAuditEmitterDouble()),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo: makeLinesRepoDouble([voucherLine]),
-      paymentAttemptFsm: fsm,
-      // tenderLineFsm + redeemVoucher + uuid omitted (pre-Wave-4).
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter: makeAuditEmitterDouble(),
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    expect(await handler(validRequest())).toEqual({
-      kind: 'refused',
-      reason: 'dependency_unavailable',
-    });
-    expect(fsm.confirm).not.toHaveBeenCalled();
+  it('RTV-102: stops at the first voucher not redeemed, and the attempt stays open', async () => {
+    const h = setup([voucher('v1'), voucher('v2'), voucher('v3')], [REDEEMED, { kind: 'unknown' }]);
+    await h.handler(REQ);
+    expect(h.redeem).toHaveBeenCalledTimes(2);
+    expect(h.fsm.confirm).not.toHaveBeenCalled();
+    expect(h.fsm.fail).not.toHaveBeenCalled();
+    expect(h.auditEmitter.captured).toEqual([]);
+    expect(h.releaseVouchers).toHaveBeenCalledTimes(1);
   });
 
-  // ── CR-3 — compensating-reverse for partial-redemption rollback ──────────
-
-  it('CR-3 — multi-voucher partial sweep: redeemed line is compensating-reversed; unredeemed line stays applied', async () => {
-    // Two voucher lines. Line 1 redeems ok → V-A stamps redemption-1.
-    // Line 2 fails authority_unreachable. CR-3 requires:
-    //   • V-A reverseVoucher called for line 1 (because we already redeemed it).
-    //   • fsm.reverse driven for line 1 → tender.reversed audit emitted.
-    //   • Line 2 stays applied — no compensating-reverse, no markReversalPending.
-    //   • Attempt → failed (dependency_unavailable); payment.failed emitted.
-    const row = makeAttemptRow({ envelope_subtotal_minor: 2000 });
-    const voucherLine1 = makeLineRow({
-      tender_line_id: 'tl-v-1',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1000,
-      voucher_redemption_intent_token: 'TOKEN-1',
-      applied_at: '2026-05-25T10:00:01.000Z',
-      apply_order: 1,
-    });
-    const voucherLine2 = makeLineRow({
-      tender_line_id: 'tl-v-2',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1000,
-      voucher_redemption_intent_token: 'TOKEN-2',
-      applied_at: '2026-05-25T10:00:02.000Z',
-      apply_order: 2,
-    });
-    const linesRepo = makeLinesRepoDouble([voucherLine1, voucherLine2]);
-    const fsm = makePaymentAttemptFsmDouble();
-    const tenderFsm = makeTenderLineFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const redeemVoucher = makeRedeemVoucherDouble(
-      {
-        kind: 'redeemed',
-        idempotent_replayed: false,
-        redeemed_at: '2026-05-25T10:00:05.000Z',
-        redemption_id: 'redemption-1',
-      },
-      { kind: 'authority_unreachable' },
-    );
-    const reverseVoucher = makeReverseVoucherDouble({
-      kind: 'reversed',
-      already_reversed: false,
-      redemption_id: 'redemption-1',
-      reversed_at: '2026-05-25T10:00:06.000Z',
-    });
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: cashierSession(),
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo,
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: tenderFsm,
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher,
-      reverseVoucher,
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    const result = await handler(validRequest());
-    expect(result).toEqual({ kind: 'refused', reason: 'dependency_unavailable' });
-    // Attempt failed.
-    expect(fsm.fail).toHaveBeenCalledTimes(1);
-    expect(fsm.confirm).not.toHaveBeenCalled();
-    // Line 1 was redeemed at V-A (persistAuthorityRedemptionId called).
-    expect(linesRepo.persistAuthorityRedemptionId).toHaveBeenCalledTimes(1);
-    expect(linesRepo.persistAuthorityRedemptionId).toHaveBeenCalledWith({
-      tender_line_id: 'tl-v-1',
-      voucher_authority_redemption_id: 'redemption-1',
-      last_action_id: 'idem-confirm-voucher-1',
-    });
-    // Compensating-reverse called for line 1 only (line 2 was never redeemed).
-    expect(reverseVoucher).toHaveBeenCalledTimes(1);
-    expect(reverseVoucher).toHaveBeenCalledWith({ redemption_id: 'redemption-1' });
-    // V-A returned `reversed` → fsm.reverse drove the line to reversed
-    // (NOT markReversalPending).
-    expect(tenderFsm.reverse).toHaveBeenCalledTimes(1);
-    expect(tenderFsm.reverse.mock.calls[0]?.[0]).toMatchObject({
-      tender_line_id: 'tl-v-1',
-      payment_attempt_id: 'pa-1',
-    });
-    expect(tenderFsm.markReversalPending).not.toHaveBeenCalled();
-    // Audit: payment.failed + tender.reversed for line 1; nothing for line 2.
-    const categories = auditEmitter.captured.map((e) => e.action_category);
-    expect(categories).toContain('payment.failed');
-    expect(categories).toContain('tender.reversed');
-    expect(categories).not.toContain('tender.reversal_pending');
-    const reversedEvents = auditEmitter.captured.filter(
-      (e) => e.action_category === 'tender.reversed',
-    );
-    expect(reversedEvents).toHaveLength(1);
-    expect(reversedEvents[0]?.payload).toMatchObject({
-      tender_line_id: 'tl-v-1',
-      tender_type: 'internal_voucher',
-    });
-  });
-
-  it('RT-1331: line 2 refused voucher_expired → whole attempt fails with that reason; line 1 is still compensating-reversed', async () => {
-    const lines = [1, 2].map((n) =>
-      makeLineRow({
-        tender_line_id: `tl-v-${String(n)}`,
-        tender_type: 'internal_voucher',
-        amount_applied_minor: 1000,
-        voucher_redemption_intent_token: `TOKEN-${String(n)}`,
-        applied_at: `2026-05-25T10:00:0${String(n)}.000Z`,
-        apply_order: n,
-      }),
-    );
-    const fsm = makePaymentAttemptFsmDouble();
-    const tenderFsm = makeTenderLineFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const reverseVoucher = makeReverseVoucherDouble({
-      kind: 'reversed',
-      already_reversed: false,
-      redemption_id: 'redemption-1',
-      reversed_at: '2026-05-25T10:00:06.000Z',
-    });
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: cashierSession(),
-      attemptsRepo: makeAttemptsRepoDouble([makeAttemptRow({ envelope_subtotal_minor: 2000 })]),
-      linesRepo: makeLinesRepoDouble(lines),
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: tenderFsm,
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher: makeRedeemVoucherDouble(
-        {
-          kind: 'redeemed',
-          idempotent_replayed: false,
-          redeemed_at: '2026-05-25T10:00:05.000Z',
-          redemption_id: 'redemption-1',
-        },
-        { kind: 'refused', reason: 'voucher_expired' },
-      ),
-      reverseVoucher,
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    const result = await handler(validRequest());
-    expect(result).toEqual({ kind: 'refused', reason: 'voucher_expired' });
-    expect(fsm.fail).toHaveBeenCalledWith(
-      expect.objectContaining({ failure_reason: 'voucher_expired' }),
-    );
-    expect(fsm.confirm).not.toHaveBeenCalled();
-    expect(reverseVoucher).toHaveBeenCalledTimes(1);
-    expect(reverseVoucher).toHaveBeenCalledWith({ redemption_id: 'redemption-1' });
-    expect(tenderFsm.reverse).toHaveBeenCalledTimes(1);
-  });
-
-  it('CR-3 — multi-voucher partial sweep + compensating-reverse also unreachable → line 1 → reversal_pending', async () => {
-    // Line 1 redeems ok → redemption-1. Line 2 → authority_unreachable.
-    // Compensating-reverse on line 1 ALSO returns authority_unreachable.
-    // CR-3 then falls back to markReversalPending for line 1; the
-    // Wave-5 deferred resolver picks it up later. Line 2 still stays
-    // applied — never redeemed → no V-A redemption to reverse.
-    const row = makeAttemptRow({ envelope_subtotal_minor: 2000 });
-    const linesRepo = makeLinesRepoDouble([
-      makeLineRow({
-        tender_line_id: 'tl-v-1',
-        tender_type: 'internal_voucher',
-        amount_applied_minor: 1000,
-        voucher_redemption_intent_token: 'TOKEN-1',
-        applied_at: '2026-05-25T10:00:01.000Z',
-        apply_order: 1,
-      }),
-      makeLineRow({
-        tender_line_id: 'tl-v-2',
-        tender_type: 'internal_voucher',
-        amount_applied_minor: 1000,
-        voucher_redemption_intent_token: 'TOKEN-2',
-        applied_at: '2026-05-25T10:00:02.000Z',
-        apply_order: 2,
-      }),
-    ]);
-    const fsm = makePaymentAttemptFsmDouble();
-    const tenderFsm = makeTenderLineFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const redeemVoucher = makeRedeemVoucherDouble(
-      {
-        kind: 'redeemed',
-        idempotent_replayed: false,
-        redeemed_at: '2026-05-25T10:00:05.000Z',
-        redemption_id: 'redemption-1',
-      },
-      { kind: 'authority_unreachable' },
-    );
-    const reverseVoucher = makeReverseVoucherDouble({ kind: 'authority_unreachable' });
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: cashierSession(),
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo,
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: tenderFsm,
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher,
-      reverseVoucher,
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    const result = await handler(validRequest());
-    expect(result).toEqual({ kind: 'refused', reason: 'dependency_unavailable' });
-    // Compensating-reverse attempted on line 1.
-    expect(reverseVoucher).toHaveBeenCalledTimes(1);
-    expect(reverseVoucher).toHaveBeenCalledWith({ redemption_id: 'redemption-1' });
-    // V-A unreachable on reverse → markReversalPending on line 1.
-    expect(tenderFsm.reverse).not.toHaveBeenCalled();
-    expect(tenderFsm.markReversalPending).toHaveBeenCalledTimes(1);
-    expect(tenderFsm.markReversalPending.mock.calls[0]?.[0]).toMatchObject({
-      tender_line_id: 'tl-v-1',
-      payment_attempt_id: 'pa-1',
-    });
-    // Audit: payment.failed + tender.reversal_pending for line 1 only.
-    const categories = auditEmitter.captured.map((e) => e.action_category);
-    expect(categories).toContain('payment.failed');
-    expect(categories).toContain('tender.reversal_pending');
-    expect(categories).not.toContain('tender.reversed');
-    const pendingEvents = auditEmitter.captured.filter(
-      (e) => e.action_category === 'tender.reversal_pending',
-    );
-    expect(pendingEvents).toHaveLength(1);
-    expect(pendingEvents[0]?.payload).toMatchObject({
-      tender_line_id: 'tl-v-1',
-      tender_type: 'internal_voucher',
-    });
-  });
-
-  it('CR-3 — two voucher lines, both redeem ok → both settle, no compensation', async () => {
-    // Happy path — both vouchers redeem; attempt settles cleanly; no
-    // compensating-reverse invoked.
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const row = makeAttemptRow({ envelope_subtotal_minor: 2000 });
-    const linesRepo = makeLinesRepoDouble([
-      makeLineRow({
-        tender_line_id: 'tl-v-1',
-        tender_type: 'internal_voucher',
-        amount_applied_minor: 1000,
-        voucher_redemption_intent_token: 'TOKEN-1',
-        applied_at: '2026-05-25T10:00:01.000Z',
-        apply_order: 1,
-      }),
-      makeLineRow({
-        tender_line_id: 'tl-v-2',
-        tender_type: 'internal_voucher',
-        amount_applied_minor: 1000,
-        voucher_redemption_intent_token: 'TOKEN-2',
-        applied_at: '2026-05-25T10:00:02.000Z',
-        apply_order: 2,
-      }),
-    ]);
-    const fsm = makePaymentAttemptFsmDouble();
-    const tenderFsm = makeTenderLineFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const redeemVoucher = makeRedeemVoucherDouble(
-      {
-        kind: 'redeemed',
-        idempotent_replayed: false,
-        redeemed_at: '2026-05-25T10:00:05.000Z',
-        redemption_id: 'redemption-1',
-      },
-      {
-        kind: 'redeemed',
-        idempotent_replayed: false,
-        redeemed_at: '2026-05-25T10:00:05.500Z',
-        redemption_id: 'redemption-2',
-      },
-    );
-    const reverseVoucher = makeReverseVoucherDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo,
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: tenderFsm,
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher,
-      reverseVoucher,
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    const result = await handler(validRequest());
-    expect(result).toEqual({ kind: 'ok', settled_at: '2026-05-25T10:00:05.000Z' });
-    expect(redeemVoucher).toHaveBeenCalledTimes(2);
-    expect(reverseVoucher).not.toHaveBeenCalled();
-    expect(fsm.confirm).toHaveBeenCalledTimes(1);
-    expect(fsm.fail).not.toHaveBeenCalled();
-    expect(tenderFsm.reverse).not.toHaveBeenCalled();
-    expect(tenderFsm.markReversalPending).not.toHaveBeenCalled();
-  });
-
-  // ── 3. FR-017 guard ───────────────────────────────────────────────────────
-
-  it('redemption_intent_token NEVER appears in the bridge response or audit payload', async () => {
-    const sessionSource = makeSessionSource(makeSession({ user_id: OPERATOR_USER_ID }));
-    const row = makeAttemptRow({ envelope_subtotal_minor: 1500 });
-    const voucherLine = makeLineRow({
-      tender_line_id: 'tl-voucher-1',
-      tender_type: 'internal_voucher',
-      amount_applied_minor: 1500,
-      voucher_redemption_intent_token: 'TOKEN-SECRET-LEAK-TEST',
-      applied_at: '2026-05-25T10:00:01.000Z',
-    });
-    const auditEmitter = makeAuditEmitterDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(makePaymentAttemptFsmDouble(), auditEmitter),
-      getCurrentSession: sessionSource.getCurrentSession,
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo: makeLinesRepoDouble([voucherLine]),
-      paymentAttemptFsm: makePaymentAttemptFsmDouble(),
-      tenderLineFsm: makeTenderLineFsmDouble(),
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher: makeRedeemVoucherDouble({
-        kind: 'redeemed',
-        idempotent_replayed: false,
-        redeemed_at: '2026-05-25T10:00:05.000Z',
-        redemption_id: 'redemption-ABC',
-      }),
-      reverseVoucher: makeReverseVoucherDouble(),
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    const result = await handler(validRequest());
-    expect(JSON.stringify(result)).not.toContain('TOKEN-SECRET-LEAK-TEST');
-    for (const evt of auditEmitter.captured) {
-      expect(JSON.stringify(evt)).not.toContain('TOKEN-SECRET-LEAK-TEST');
-      expect(JSON.stringify(evt)).not.toContain('voucher_redemption_intent_token');
-    }
-  });
-});
-
-// ── RT-496 — the settle transaction fails after a successful V-A redeem ─────
-
-describe('RT-496 — voucher compensation when the settle transaction fails', () => {
-  function voucherSetup(opts: { reverse?: ReverseVoucherOutcome; failThrows?: boolean } = {}) {
-    const row = makeAttemptRow({ envelope_subtotal_minor: 1500 });
-    const linesRepo = makeLinesRepoDouble([
-      makeLineRow({
-        tender_line_id: 'tl-voucher-1',
-        tender_type: 'internal_voucher',
-        amount_applied_minor: 1500,
-        voucher_redemption_intent_token: 'TOKEN-SECRET',
-      }),
-    ]);
-    const fsm = makePaymentAttemptFsmDouble();
-    if (opts.failThrows === true) {
-      fsm.fail.mockImplementation(() => {
-        throw new Error('INJECTED: database unavailable');
-      });
-    }
-    const tenderFsm = makeTenderLineFsmDouble();
-    const auditEmitter = makeAuditEmitterDouble();
-    const reverseVoucher = makeReverseVoucherDouble(
-      opts.reverse ?? {
-        kind: 'reversed',
-        already_reversed: false,
-        redemption_id: 'redemption-ABC',
-        reversed_at: '2026-05-25T10:00:06.000Z',
-      },
-    );
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, auditEmitter),
-      settlement: {
-        commit: () => {
-          throw new Error('INJECTED: audit insert failed at the settle boundary');
-        },
-      },
-      getCurrentSession: cashierSession(),
-      attemptsRepo: makeAttemptsRepoDouble([row]),
-      linesRepo,
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: tenderFsm,
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
-      redeemVoucher: makeRedeemVoucherDouble({
-        kind: 'redeemed',
-        idempotent_replayed: false,
-        redeemed_at: '2026-05-25T10:00:05.000Z',
-        redemption_id: 'redemption-ABC',
-      }),
-      reverseVoucher,
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    return { handler, fsm, tenderFsm, auditEmitter, reverseVoucher };
-  }
-
-  it('fails the attempt with internal_error and reverses the redeemed voucher, then rethrows', async () => {
-    const { handler, fsm, tenderFsm, auditEmitter, reverseVoucher } = voucherSetup();
-    await expect(handler(validRequest())).rejects.toThrow(/INJECTED: audit insert/);
-
-    expect(fsm.fail).toHaveBeenCalledWith(
-      expect.objectContaining({ payment_attempt_id: 'pa-1', failure_reason: 'internal_error' }),
-    );
-    expect(reverseVoucher).toHaveBeenCalledWith({ redemption_id: 'redemption-ABC' });
-    expect(tenderFsm.reverse).toHaveBeenCalledWith(
-      expect.objectContaining({ tender_line_id: 'tl-voucher-1', payment_attempt_id: 'pa-1' }),
-    );
-    const categories = auditEmitter.captured.map((e) => e.action_category);
-    expect(categories).toEqual(['payment.failed', 'tender.reversed']);
-    expect(auditEmitter.captured[0]?.payload).toMatchObject({ failure_reason: 'internal_error' });
-  });
-
-  it('marks the voucher reversal_pending when V-A cannot be reached for the reverse', async () => {
-    const { handler, tenderFsm, auditEmitter } = voucherSetup({
-      reverse: { kind: 'authority_unreachable' },
-    });
-    await expect(handler(validRequest())).rejects.toThrow(/INJECTED/);
-    expect(tenderFsm.markReversalPending).toHaveBeenCalledWith(
-      expect.objectContaining({ tender_line_id: 'tl-voucher-1' }),
-    );
-    expect(tenderFsm.reverse).not.toHaveBeenCalled();
-    expect(auditEmitter.captured.map((e) => e.action_category)).toEqual([
-      'payment.failed',
-      'tender.reversal_pending',
-    ]);
-  });
-
-  it('still reverses the voucher at V-A when the local fail itself throws', async () => {
-    const { handler, reverseVoucher } = voucherSetup({ failThrows: true });
-    await expect(handler(validRequest())).rejects.toThrow(/INJECTED: database unavailable/);
-    expect(reverseVoucher).toHaveBeenCalledWith({ redemption_id: 'redemption-ABC' });
-  });
-
-  it('a cash-only attempt rethrows with nothing compensated (it stays started)', async () => {
-    const fsm = makePaymentAttemptFsmDouble();
-    const reverseVoucher = makeReverseVoucherDouble();
-    const handler = createPaymentsConfirmHandler({
-      ...makeSettlementDeps(fsm, makeAuditEmitterDouble()),
-      settlement: {
-        commit: () => {
-          throw new Error('INJECTED');
-        },
-      },
-      getCurrentSession: cashierSession(),
-      attemptsRepo: makeAttemptsRepoDouble([makeAttemptRow()]),
-      linesRepo: makeLinesRepoDouble([makeLineRow({ tender_type: 'cash' })]),
-      paymentAttemptFsm: fsm,
-      tenderLineFsm: makeTenderLineFsmDouble(),
-      idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter: makeAuditEmitterDouble(),
-      redeemVoucher: makeRedeemVoucherDouble(),
-      reverseVoucher,
-      uuid: () => 'uuid-confirm-v',
-      clock: () => new Date('2026-05-25T10:00:05.000Z'),
-    });
-    await expect(handler(validRequest())).rejects.toThrow(/INJECTED/);
-    expect(fsm.fail).not.toHaveBeenCalled();
-    expect(reverseVoucher).not.toHaveBeenCalled();
+  it('the redemption intent token never appears in the answer or the audit', async () => {
+    const h = setup([voucher('v1')]);
+    const answer = await h.handler(REQ);
+    expect(h.auditEmitter.captured).toHaveLength(1);
+    expect(JSON.stringify([answer, h.auditEmitter.captured])).not.toContain('TOKEN-SECRET');
   });
 });

@@ -9,11 +9,12 @@ import { describe, expect, it } from 'vitest';
 import {
   CONFIRM_ENDED_COPY,
   CONFIRM_RETRY_COPY,
+  VOUCHER_UNANSWERED_COPY,
   confirmEndedCopy,
   confirmNeedsReadBack,
   confirmRefusalCopy,
 } from '../payment-read-copy.js';
-import { settleVoucherRefusalCopy } from '../voucher-refusal-copy.js';
+import { settleVoucherRefusalCopy, VOUCHER_REFUSAL_GENERIC_COPY } from '../voucher-refusal-copy.js';
 import type { RefusalReason } from '../../../../shared/payments/types.js';
 
 const REDEEM_REASONS: readonly RefusalReason[] = [
@@ -39,8 +40,12 @@ describe('RT-1331 — a settle refused with a voucher reason names the voucher p
     },
   );
 
-  it('dependency_unavailable keeps the retry line: a retry can help there', () => {
-    expect(confirmRefusalCopy('dependency_unavailable', false)).toBe(CONFIRM_RETRY_COPY);
+  it('dependency_unavailable with the sale covered: ask again, or cancel (RTV-102)', () => {
+    expect(confirmRefusalCopy('dependency_unavailable', false)).toBe(VOUCHER_UNANSWERED_COPY);
+  });
+
+  it('dependency_unavailable with money due: the voucher could not be used (RTV-102)', () => {
+    expect(confirmRefusalCopy('dependency_unavailable', true)).toBe(VOUCHER_REFUSAL_GENERIC_COPY);
   });
 });
 

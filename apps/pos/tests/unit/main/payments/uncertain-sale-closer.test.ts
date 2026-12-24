@@ -49,7 +49,11 @@ function closer(over: {
     linesRepo: { findByAttempt: () => [] },
     tenderLineFsm: { closeHeldCardInTransaction: () => over.held },
     paymentAttemptFsm: { cancel },
-    auditEmitter: { emitTenderReversed: vi.fn(), emitPaymentCancelled },
+    auditEmitter: {
+      emitTenderReversed: vi.fn(),
+      emitTenderReversalPending: vi.fn(),
+      emitPaymentCancelled,
+    },
   });
   return { close, cancel, emitPaymentCancelled };
 }
