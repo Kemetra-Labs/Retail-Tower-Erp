@@ -858,6 +858,70 @@ describe('a late sale, and what puts it right (RTV-43)', () => {
     expect(await scan()).toBe(0);
   });
 
+  it('a late sale fully returned before the count, finer than a stock quantity, leaves nothing (RTV-43)', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    const saleId = await sale({ ...LATE, recorded: false, lineQuantity: 0.000001 });
+    await takeBack(saleId, 'return', 15, 0.000001);
+    expect(await findings(id)).toEqual([]);
+  });
+
+  it('a count without any snapshot knows a movement it had received by its cut (RTV-43)', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await sale(LATE);
+    expect(await settledBy(id)).toEqual([null]);
+    const next = await countAgain('8', 'adjusted');
+    await admin.query(`UPDATE count_sessions SET cut_snapshot = NULL, submit_snapshot = NULL WHERE id = $1`, [next]);
+    expect(await settledBy(id)).toEqual([next]);
+  });
+
+  it('"no change" is not held open by a waiting return of another product of the same sale (RTV-43)', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    const saleId = await sale({ ...LATE, recorded: false });
+    await salePosting(saleId, 'posted', ago(5));
+    const line = nextId();
+    await admin.query(
+      `INSERT INTO sale_lines (id, tenant_id, store_id, sale_id, tenant_product_ref, line_name, quantity, unit, unit_price, line_amount, currency_code)
+       VALUES ($1, $2, $3, $4, $5, 'y', 1, 'each', 0, 0, 'EGP')`,
+      [line, TENANT_A, STORE_A_X, saleId, OTHER],
+    );
+    const returnId = nextId();
+    await admin.query(
+      `INSERT INTO sale_returns (id, sale_id, tenant_id, store_id, return_seq, returned_at, business_date, currency_code, return_total,
+                                 source_system, external_id, payload_hash, created_by)
+       VALUES ($1, $2, $3, $4, 1, $5, current_date, 'EGP', 0, 'pos', $6, repeat('0', 64), $7)`,
+      [returnId, saleId, TENANT_A, STORE_A_X, ago(3), returnId, COUNTER],
+    );
+    await admin.query(
+      `INSERT INTO sale_return_lines (id, return_id, sale_line_id, tenant_id, store_id, quantity, line_amount, returned_quantity_after)
+       VALUES ($1, $2, $3, $4, $5, 1, 0, 1)`,
+      [nextId(), returnId, line, TENANT_A, STORE_A_X],
+    );
+    await admin.query(
+      `INSERT INTO erpnext_posting_status (tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash, status)
+       VALUES ($1, $2, $3, 'reversal', $4::uuid, 'pos', $4::uuid::text, repeat('0', 64), 'pending')`,
+      [TENANT_A, STORE_A_X, saleId, returnId],
+    );
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([next]);
+  });
+
+  it.each(['void', 'return'] as const)('"no change" settles nothing while a %s made after the approved count has no work item yet (RTV-43)', async (kind) => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    const saleId = await sale({ ...LATE, recorded: false });
+    await salePosting(saleId, 'posted', ago(5));
+    expect(await findings(id)).toHaveLength(1);
+    await takeBack(saleId, kind, 3, 2);
+    await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([null]);
+  });
+
   it('a late sale dated after the cut: a later count puts both systems right', async () => {
     if (skipped()) return;
     const id = await approvedCount();

@@ -79,8 +79,13 @@ export const inventoryCountSales: InventoryCountSales = {
               (SELECT COALESCE(jsonb_agg(jsonb_build_object('at', b.at, 'quantity', trunc(b.quantity, 4)::text)), '[]'::jsonb)
                  FROM (SELECT v.voided_at AS at, sign(l.quantity) * ceil(abs(l.quantity) * 10000) / 10000 AS quantity FROM sale_voids v WHERE v.sale_id = s.id
                        UNION ALL
-                       SELECT r.returned_at, rl.quantity FROM sale_returns r JOIN sale_return_lines rl ON rl.return_id = r.id
-                        WHERE r.sale_id = s.id AND rl.sale_line_id = l.id) b) AS taken_back,
+                       -- RTV-43: rounded on the running total, as the sold quantity is, so a full return leaves nothing.
+                       SELECT t.at, sign(t.total) * ceil(abs(t.total) * 10000) / 10000
+                                    - sign(t.total - t.one) * ceil(abs(t.total - t.one) * 10000) / 10000
+                         FROM (SELECT r.returned_at AS at, rl.quantity AS one,
+                                      sum(rl.quantity) OVER (ORDER BY r.returned_at, rl.id) AS total
+                                 FROM sale_returns r JOIN sale_return_lines rl ON rl.return_id = r.id
+                                WHERE r.sale_id = s.id AND rl.sale_line_id = l.id) t) b) AS taken_back,
               (sign(l.quantity) * ceil(abs(l.quantity) * 10000) / 10000)::numeric(19,4)::text AS quantity
          FROM sales s
          JOIN sale_lines l ON l.sale_id = s.id
