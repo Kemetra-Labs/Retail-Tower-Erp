@@ -124,7 +124,7 @@ describe('the cut', () => {
     expect(await stateOf(id)).toBe('cut_taken');
   });
 
-  it('refuses a store left on UTC while ERPNext is on Cairo time, names both zones and the fix, and writes nothing', async () => {
+  it('refuses a store left on UTC while ERPNext is on another zone, names both zones and the fix, and writes nothing', async () => {
     if (skipped()) return;
     await storeZone('UTC');
     const id = await open();
@@ -292,7 +292,7 @@ describe('the approval', () => {
 
   it('compares the zones around the cut, not around the approval', async () => {
     if (skipped()) return;
-    // Cairo and Athens keep the same time in January 2026 and differ from 29 March to 23 April 2026.
+    // Athens and the site (UTC+2 all year) keep the same time in January 2026 and differ from 29 March 2026.
     const id = await submitted();
     await storeZone('Europe/Athens');
     await siteZone(ZONE, { sinceAgo: '20 years' });
