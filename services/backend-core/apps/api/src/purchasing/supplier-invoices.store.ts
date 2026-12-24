@@ -171,6 +171,16 @@ export async function freezeInvoiceWarehouse(client: Q, invoiceId: string, wareh
   await client.query(`UPDATE supplier_invoices SET erpnext_warehouse_ref = $2 WHERE id = $1`, [invoiceId, warehouseRef]);
 }
 
+/** RTV-79: freeze the ERPNext Items of a refused `direct` invoice again, from the current mapping. */
+export async function refreezeInvoiceItems(client: Q, invoiceId: string, itemRefs: ReadonlyMap<string, string>): Promise<void> {
+  await client.query(
+    `UPDATE supplier_invoice_lines AS l SET erpnext_item_ref = m.item_ref
+       FROM unnest($2::uuid[], $3::text[]) AS m(product_id, item_ref)
+      WHERE l.invoice_id = $1 AND l.tenant_product_ref = m.product_id`,
+    [invoiceId, [...itemRefs.keys()], [...itemRefs.values()]],
+  );
+}
+
 export async function loadInvoice(client: Q, id: string): Promise<InvoiceRow | null> {
   const r = await client.query<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM supplier_invoices WHERE id = $1`, [id]);
   return r.rows[0] ?? null;

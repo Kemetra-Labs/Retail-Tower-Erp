@@ -135,7 +135,28 @@ export interface PurchasePostingSource {
 export interface PurchaseFeedPort {
   /** The document's frozen body and business date, or null when it is not visible or not frozen. */
   postingSource(client: Queryable, kind: PurchasePostingKind, sourceRefId: string): Promise<PurchasePostingSource | null>;
+  /**
+   * RTV-79: whether purchase posting is on, held so until the caller's transaction ends. Its lock comes before the
+   * tenant's feed sequence lock, as when a document is recorded.
+   */
+  postingOn(client: Queryable, tenantId: string): Promise<boolean>;
+  /** RTV-79: prepare a refused document to be offered again, or say why it may not be. A refusal writes nothing. */
+  resend(client: Queryable, refused: RefusedPurchasePosting): Promise<PurchaseResend>;
 }
+
+/** RTV-79: a purchase posting row that ERPNext, or the retry budget, refused. */
+export interface RefusedPurchasePosting {
+  readonly kind: PurchasePostingKind;
+  readonly sourceRefId: string;
+  readonly payloadHash: string;
+  readonly rejectionCategory: string | null;
+}
+
+/** Why a refused purchase document is not sent again (audit metadata, never shown as is). */
+export type PurchaseResendRefusal = "posting_off" | "reconciliation_required" | "payment_not_resent" | "payload_drift" | "mapping_missing";
+
+/** The hash of the body to offer, or the reason it is not offered. */
+export type PurchaseResend = { readonly payloadHash: string } | { readonly refusal: PurchaseResendRefusal };
 
 export const PURCHASE_FEED_PORT = Symbol("PURCHASE_FEED_PORT");
 
