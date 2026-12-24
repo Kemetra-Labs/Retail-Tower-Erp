@@ -66,19 +66,24 @@ export function UserMenu({
     const closeOutside = (e: PointerEvent): void => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
+    // On the block itself, so Escape closes the panel only while focus is inside it.
+    const closeOnEscape = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
+    const root = rootRef.current;
     document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
+    root?.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      root?.removeEventListener("keydown", closeOnEscape);
+    };
   }, [open]);
 
-  const closeOnEscape = (e: React.KeyboardEvent<HTMLElement>): void => {
-    if (e.key !== "Escape" || !open) return;
-    e.stopPropagation();
-    setOpen(false);
-    buttonRef.current?.focus();
-  };
-
   return (
-    <div ref={rootRef} className="user-menu" onKeyDown={closeOnEscape}>
+    <div ref={rootRef} className="user-menu">
       <button
         ref={buttonRef}
         type="button"

@@ -9,6 +9,7 @@
  *  - Evidence timestamps (Audit): exact UTC, locale-independent.
  *  - Durations: whole phrases with plural categories from the catalog.
  */
+import { trimTrailingZeros } from "@/lib/quantity";
 import { type Locale, getLocale, intlTag } from "./locale";
 import { translate } from "./translate";
 
@@ -25,16 +26,7 @@ export const CURRENCY = "EGP";
 
 const MONEY = /^([+-])?(\d+)(?:\.(\d+))?$/;
 
-// Plain scans rather than regexes: `/0+$/` and lookahead grouping backtrack
-// quadratically on long digit runs (RT-510).
-
-function trimTrailingZeros(digits: string): string {
-  let end = digits.length;
-  while (end > 0 && digits[end - 1] === "0") end--;
-  return digits.slice(0, end);
-}
-
-/** `1234567` → `1,234,567`. */
+/** `1234567` → `1,234,567`. A plain scan: a lookahead regex backtracks quadratically (RT-510). */
 function groupThousands(digits: string): string {
   const head = digits.length % 3 || 3;
   const groups = [digits.slice(0, head)];

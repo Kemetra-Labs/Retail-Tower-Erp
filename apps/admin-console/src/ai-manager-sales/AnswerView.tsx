@@ -66,7 +66,6 @@ function Figure({ cell }: Readonly<{ cell: TableCell }>): React.JSX.Element {
 
 const BLOCKS_COPY: AnswerBlocksCopy = {
   citeOpen: "aiManagerSales.cite.open",
-  tableRegion: "aiManagerSales.table.region",
   tableCaption: "aiManagerSales.table.caption",
   seeSource: "aiManagerSales.figure.seeSource",
 };

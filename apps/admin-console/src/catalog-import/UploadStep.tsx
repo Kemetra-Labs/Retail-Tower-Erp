@@ -154,7 +154,7 @@ function ModeFieldset({
         <label key={m} className="import-mode">
           <input type="radio" name={name} checked={mode === m} onChange={() => setMode(m)} />
           <span>
-            <b>{t(`catalogImport.upload.mode.${m}`)}</b>
+            <b>{t(`catalogImport.upload.mode.${m}`)}</b>{" "}
             <small>{t(`catalogImport.upload.mode.${m}Hint`)}</small>
           </span>
         </label>

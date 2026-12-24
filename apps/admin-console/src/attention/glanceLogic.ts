@@ -181,5 +181,5 @@ export function postingSplit(kpis: SalesKpis): PostingSplit {
 /** The latest store "today": the trend ends there. */
 export function endDateOf(summary: SalesSummary): string {
   const days = summary.stores.map((s) => s.currentBusinessDate);
-  return days.length > 0 ? days.reduce((a, b) => (b > a ? b : a)) : summary.to;
+  return days.length > 0 ? days.reduce((a, b) => (b > a ? b : a), days[0]) : summary.to;
 }

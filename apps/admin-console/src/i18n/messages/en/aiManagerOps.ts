@@ -31,7 +31,6 @@ export const aiManagerOps: MessagesOf<typeof ar> = {
   "aiManagerOps.chip.OPS06": "Why might a state be unknown?",
 
   // --- Answer -------------------------------------------------------------------------
-  "aiManagerOps.table.region": "Answer table",
   "aiManagerOps.table.caption": "The values of the answer, each with a source",
   "aiManagerOps.cite.open": "Open source {n}",
   "aiManagerOps.figure.seeSource": "See the source",

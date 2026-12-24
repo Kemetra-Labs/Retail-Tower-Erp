@@ -16,6 +16,7 @@
  * that holds a day still running says so in words.
  */
 import type { MessageKey } from "@/i18n";
+import { compareCodeUnits } from "@/lib/compare";
 import type {
   MoneyFacts,
   SalesByStore,
@@ -219,7 +220,7 @@ function currenciesOf(report: SalesByStore): string[] {
   for (const s of report.stores) {
     for (const c of s.facts.receivedSales.byCurrency) codes.add(c.currencyCode);
   }
-  return [...codes].sort();
+  return [...codes].sort(compareCodeUnits);
 }
 
 export function reportModel(report: SalesByStore): ReportModel {
@@ -241,7 +242,7 @@ export function reportModel(report: SalesByStore): ReportModel {
 
 /** The ranking currencies the picker offers: the default, the one applied, and every one served. */
 export function currencyOptions(applied: string, served: readonly string[]): string[] {
-  return [...new Set([DEFAULT_CURRENCY, applied, ...served])].sort();
+  return [...new Set([DEFAULT_CURRENCY, applied, ...served])].sort(compareCodeUnits);
 }
 
 /** The store the panel shows: the one picked if it is still in the read, else the first listed. */

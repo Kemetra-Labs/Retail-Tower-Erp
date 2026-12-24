@@ -32,7 +32,6 @@ export const aiManagerOps = {
   "aiManagerOps.chip.OPS06": "لماذا قد تكون الحالة غير معروفة؟",
 
   // --- Answer -------------------------------------------------------------------------
-  "aiManagerOps.table.region": "جدول الإجابة",
   "aiManagerOps.table.caption": "قيم الإجابة، ولكل قيمة مصدر",
   "aiManagerOps.cite.open": "افتح المصدر {n}",
   "aiManagerOps.figure.seeSource": "انظر المصدر",

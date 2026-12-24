@@ -36,6 +36,7 @@ import { consoleExplainOps } from "@/lib/ai-manager-ops-queries";
 import { consoleExplainSales } from "@/lib/ai-manager-sales-queries";
 import { consoleExplainShift } from "@/lib/ai-manager-shift-queries";
 import { consoleExplainStock } from "@/lib/ai-manager-stock-queries";
+import { compareCodeUnits } from "@/lib/compare";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
 import { OpsOutcomeView } from "@/sale-sync/ask/OpsAskPanel";
@@ -184,7 +185,9 @@ export function lastFullDay(
   stores: readonly BriefingStore[],
   now: Date = new Date(),
 ): string | null {
-  const todays = stores.flatMap((s) => (s.timezone ? todayIn(s.timezone, now) : [])).sort();
+  const todays = stores
+    .flatMap((s) => (s.timezone ? todayIn(s.timezone, now) : []))
+    .sort(compareCodeUnits);
   const earliest = todays[0];
   return earliest === undefined || todays.length < stores.length ? null : addDays(earliest, -1);
 }
