@@ -1,0 +1,206 @@
+import type { WriteOffRequest } from "@/lib/write-off-queries";
+import {
+  EMPTY_DRAFT,
+  type WriteOffDraft,
+  type WriteOffLineDraft,
+  actionsOf,
+  buildCreate,
+  daysBetween,
+  draftFrom,
+  listStateOf,
+  localInput,
+  onePersonWay,
+  validateDraft,
+} from "@/stock-core/writeOffLogic";
+import { describe, expect, test } from "vitest";
+import { CAIRO, ME, OIL, SAMI, requestLine, writeOff } from "./write-off-fixtures";
+
+/** RTV-30 the pure rules of the write-off screens. */
+const NOW = new Date("2026-12-24T12:00:00").getTime();
+const UNITS = new Map([[OIL, "kg"]]);
+const request = (over: Record<string, unknown> = {}) => writeOff(over) as WriteOffRequest;
+
+function line(over: Partial<WriteOffLineDraft> = {}): WriteOffLineDraft {
+  return {
+    id: 1,
+    productId: OIL,
+    name: "Olive oil",
+    trackingMode: "none",
+    identityId: null,
+    quantity: "2",
+    status: "sellable",
+    locationId: "",
+    kind: "event",
+    reason: null,
+    at: null,
+    ...over,
+  };
+}
+const draft = (over: Partial<WriteOffDraft> = {}): WriteOffDraft => ({
+  ...EMPTY_DRAFT,
+  storeId: CAIRO,
+  reason: "Broken",
+  at: "2026-12-24T09:30",
+  lines: [line()],
+  nextId: 2,
+  ...over,
+});
+const check = (d: WriteOffDraft, units = UNITS) => validateDraft(d, d.storeId, units, NOW);
+
+describe("the record form's checks", () => {
+  test("a complete draft has none", () => {
+    expect(check(draft())).toEqual({ perLine: {} });
+  });
+
+  test("store, products and note", () => {
+    expect(check(draft({ storeId: "", lines: [], note: "x".repeat(501) }))).toEqual({
+      store: true,
+      lines: "none",
+      note: "tooLong",
+      perLine: {},
+    });
+  });
+
+  test("a line with nothing to send", () => {
+    const found = check(
+      draft({ reason: " ", at: "", lines: [line({ quantity: "", trackingMode: "batch" })] }),
+      new Map(),
+    );
+    expect(found.perLine[1]).toEqual({
+      quantity: "required",
+      unit: true,
+      identity: true,
+      reason: "required",
+      at: "required",
+    });
+  });
+
+  test("zero, the future and more than 365 days ago are refused", () => {
+    expect(check(draft({ lines: [line({ quantity: "0" })] })).perLine[1]?.quantity).toBe("invalid");
+    expect(check(draft({ at: "2026-12-24T12:01" })).perLine[1]?.at).toBe("future");
+    expect(check(draft({ at: "2025-12-01T12:00" })).perLine[1]?.at).toBe("tooOld");
+  });
+
+  test("the same stock twice is a duplicate; another status is not", () => {
+    const twice = check(draft({ lines: [line(), line({ id: 2 })] }));
+    expect(twice.perLine[1]?.duplicate).toBe(true);
+    expect(twice.perLine[2]?.duplicate).toBe(true);
+    expect(check(draft({ lines: [line(), line({ id: 2, status: "damaged" })] }))).toEqual({
+      perLine: {},
+    });
+  });
+});
+
+describe("the command", () => {
+  test("the common reason and time apply, optional fields are left out", () => {
+    expect(buildCreate(draft({ lines: [line({ quantity: "٢" })] }), UNITS)).toEqual({
+      lines: [
+        {
+          kind: "event",
+          tenantProductRef: OIL,
+          quantity: "2",
+          stockingUnit: "kg",
+          reason: "Broken",
+          occurredAt: new Date("2026-12-24T09:30").toISOString(),
+          inventoryStatus: "sellable",
+        },
+      ],
+    });
+  });
+
+  test("a line's own reason, time, place and batch, with the note", () => {
+    const command = buildCreate(
+      draft({
+        note: " shelf 3 ",
+        lines: [
+          line({ reason: "Expired", at: "2026-12-01T08:00", locationId: "L", identityId: "B" }),
+        ],
+      }),
+      UNITS,
+    );
+    expect(command.note).toBe("shelf 3");
+    expect(command.lines[0]).toMatchObject({
+      reason: "Expired",
+      occurredAt: new Date("2026-12-01T08:00").toISOString(),
+      stockLocationId: "L",
+      trackingIdentityId: "B",
+    });
+  });
+
+  test("a copy keeps each line's exact time and reason; only an expired one is replaced", () => {
+    const old = request({
+      note: "shelf",
+      lines: [requestLine({ occurredAt: "2026-12-20T09:00:41.123Z" })],
+    });
+    const copy = draftFrom(old, null);
+    expect(copy.lines[0]).toMatchObject({ quantity: "2.5", reason: "Broken bottles" });
+    const command = buildCreate(copy, UNITS);
+    expect(command.lines[0]?.occurredAt).toBe("2026-12-20T09:00:41.123Z");
+    expect(command).not.toHaveProperty("replacesRequestId");
+    expect(buildCreate(draftFrom(old, old.id), UNITS).replacesRequestId).toBe(old.id);
+    const typed = { ...copy, lines: [{ ...copy.lines[0], at: "2026-12-21T10:00" }] };
+    expect(buildCreate(typed as WriteOffDraft, UNITS).lines[0]?.occurredAt).toBe(
+      new Date("2026-12-21T10:00").toISOString(),
+    );
+  });
+});
+
+describe("what a request lets this person do", () => {
+  const caller = { userId: ME, role: "owner" };
+  const can = (over: Record<string, unknown>, deleted = false, who = caller) =>
+    actionsOf(request(over), who, deleted);
+
+  test("a waiting request: the server's answer decides approve and reject", () => {
+    expect(can({})).toMatchObject({ approve: true, reject: true, cancel: null });
+    expect(can({ callerMayApprove: false, createdBy: ME })).toMatchObject({
+      approve: false,
+      reject: false,
+      cancel: "cancel",
+    });
+    expect(can({ blocks: [{ lineNo: 1, cause: "moved" }] })).toMatchObject({
+      approve: false,
+      reject: true,
+    });
+    expect(can({}, true)).toMatchObject({ approve: false, reject: true });
+  });
+
+  test("an expired request: the recorder sends it again, the recorder or an owner closes it", () => {
+    expect(can({ state: "expired", createdBy: ME })).toMatchObject({
+      cancel: "close",
+      sendAgain: true,
+    });
+    expect(can({ state: "expired" })).toMatchObject({ cancel: "close", sendAgain: false });
+    expect(
+      can({ state: "expired" }, false, { userId: ME, role: "store_manager" }).cancel,
+    ).toBeNull();
+  });
+
+  test("only the recorder records a refused or cancelled one again", () => {
+    expect(can({ state: "rejected", createdBy: ME }).recordAgain).toBe(true);
+    expect(can({ state: "cancelled", createdBy: SAMI }).recordAgain).toBe(false);
+    expect(can({ state: "approved", createdBy: ME })).toEqual({
+      approve: false,
+      reject: false,
+      cancel: null,
+      sendAgain: false,
+      recordAgain: false,
+    });
+  });
+
+  test("the way out of a one-person shop", () => {
+    const way = (over: Record<string, unknown>) => onePersonWay(request(over));
+    const priced = requestLine({ unknownValueCause: null });
+    expect(way({ approvalCause: "over_limit", lines: [priced] })).toBe("limit");
+    expect(way({})).toBe("noLimit");
+    expect(way({ approvalCause: "held_stock" })).toBe("person");
+    expect(way({ lines: [requestLine({ inventoryStatus: "recall_hold" })] })).toBe("person");
+  });
+});
+
+test("small readers", () => {
+  expect(listStateOf("approved")).toBe("approved");
+  expect(listStateOf("nonsense")).toBe("pending");
+  expect(daysBetween(0, 2.9 * 86_400_000)).toBe(2);
+  expect(daysBetween(5, 0)).toBe(0);
+  expect(localInput(new Date("2026-01-02T03:04:59"))).toBe("2026-01-02T03:04");
+});

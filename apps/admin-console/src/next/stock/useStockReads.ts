@@ -59,6 +59,8 @@ export const isFetchingStock = (key: readonly unknown[]): boolean =>
   key[0] === "stock-discrepancies" ||
   key[0] === "counts" ||
   key[0] === "transfers" ||
+  // RTV-30 write-off requests.
+  key[0] === "write-offs" ||
   // RT-1841 Reorder.
   key[0] === REORDER_KEY ||
   // RT-1806 the On hand view (S-B1 ledger and locations, S-B2 on-hand and tracking).
