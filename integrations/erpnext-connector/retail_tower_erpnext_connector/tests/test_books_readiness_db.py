@@ -181,12 +181,24 @@ class TestBooksReadinessOnBench(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			source.books()
 
+	def test_a_default_company_that_no_longer_exists_is_an_error(self):
+		from retail_tower_erpnext_connector.connector.supplier_balance.frappe_glue import FrappeBalanceSource
+
+		self._default_company("RTV88 Gone")
+		source = FrappeBalanceSource()
+		with self.assertRaises(ValueError):
+			source.currency()
+		with self.assertRaises(ValueError):
+			source.books()
+
 	def test_a_query_over_the_limit_is_an_error_and_the_next_one_works(self):
 		from retail_tower_erpnext_connector.connector.supplier_balance import frappe_glue
 
 		source = frappe_glue.FrappeBalanceSource()
 		source.currency()
-		with mock.patch.object(frappe_glue, "_BOOKS_QUERY_LIMIT_S", 0.2):
-			with self.assertRaises(frappe.db.OperationalError):
-				source._limited("select sleep(3)")
+		slow = mock.patch.object(frappe_glue, "_LIVE_ENTRIES", ("select sleep(3)",))
+		with slow, mock.patch.object(frappe_glue, "_BOOKS_LIMIT_S", 0.2):
+			with self.assertRaises(frappe.db.OperationalError) as caught:
+				source.books()
+		self.assertEqual(caught.exception.args[0], 1969)
 		self.assertFalse(source.books().has_history)

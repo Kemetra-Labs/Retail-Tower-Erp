@@ -16,7 +16,7 @@ What is read, for the site's default Company:
 * ``Payment Ledger Entry``: ``sum(amount)`` for each Supplier mirrored from Retail Tower, payable accounts,
   not delinked. ``amount`` is in the company currency.
 
-Asked for the books too (RTV-88), it also reads, after the balances and each query under a time limit:
+Asked for the books too (RTV-88), it also reads, after the balances and under one time limit:
 
 * whether the Company has a live ``GL Entry``, a live ``Stock Ledger Entry`` (goods at zero cost move stock without
   a ledger entry), or a submitted ``POS Invoice`` that is not consolidated (it writes its entries later);
@@ -26,6 +26,7 @@ Asked for the books too (RTV-88), it also reads, after the balances and each que
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -37,9 +38,9 @@ from .reader import RawDocument
 _UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _KEY = f"^(supplier_invoice|supplier_return):{_UUID}$"
 _REF = f"^{_UUID}$"
-# MariaDB ends a slower query with an error. `Stock Ledger Entry` has no index on the company, so a large ledger with
-# no live row of this Company would be read whole.
-_BOOKS_QUERY_LIMIT_S = 5
+# For all the books queries together, because a person may be waiting: MariaDB ends a slower query with an error.
+# `Stock Ledger Entry` has no index on the company, so a large ledger with no live row of this Company is read whole.
+_BOOKS_LIMIT_S = 5
 _LIVE_ENTRIES = (
 	"select 1 from `tabGL Entry` where company = %(company)s and is_cancelled = 0 limit 1",
 	"select 1 from `tabStock Ledger Entry` where company = %(company)s and is_cancelled = 0 limit 1",
@@ -69,8 +70,11 @@ class FrappeBalanceSource:
 		company = frappe.db.get_single_value("Global Defaults", "default_company", cache=False)
 		if not company:
 			raise ValueError("the site has no default Company")
+		currency = frappe.db.get_value("Company", company, "default_currency")
+		if not currency:
+			raise ValueError("the default Company does not exist or has no currency")
 		self._company = company
-		return frappe.db.get_value("Company", company, "default_currency")
+		return currency
 
 	def open_documents(self, limit: int) -> list[RawDocument]:
 		rows = frappe.db.sql(
@@ -117,7 +121,8 @@ class FrappeBalanceSource:
 	def books(self) -> Books:
 		if self._company is None:
 			raise ValueError("the site has no default Company")
-		has_history = any(self._limited(query) for query in _LIVE_ENTRIES)
+		deadline = time.monotonic() + _BOOKS_LIMIT_S
+		has_history = any(self._limited(query, deadline) for query in _LIVE_ENTRIES)
 		years = self._limited(
 			"""
 			select y.year_start_date, y.year_end_date
@@ -129,12 +134,14 @@ class FrappeBalanceSource:
 				)
 			)
 			order by y.year_start_date desc
-			"""
+			""",
+			deadline,
 		)
 		return Books(has_history, tuple((start, end) for start, end in years))
 
-	def _limited(self, query: str) -> list:
+	def _limited(self, query: str, deadline: float) -> list:
+		seconds = max(deadline - time.monotonic(), 0.05)  # 0 would mean no limit
 		return frappe.db.sql(
-			f"set statement max_statement_time = {_BOOKS_QUERY_LIMIT_S} for {query}",
+			f"set statement max_statement_time = {seconds:.3f} for {query}",
 			{"company": self._company},
 		)

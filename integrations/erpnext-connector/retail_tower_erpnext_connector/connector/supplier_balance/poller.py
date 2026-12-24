@@ -14,7 +14,7 @@ on: a reading with no documents is valid.
 
 When Backend-Core asks for the books too (RTV-88), they are read after the balances and ride on the same report,
 failed ones included. They never cost a reading: what cannot be read is left out, and a report that Backend-Core
-refuses with them (it was rolled back after it asked) is sent once more without them.
+refuses with them (rolled back after it asked, or just over the size limit) is sent once more without them.
 """
 
 from __future__ import annotations
@@ -37,10 +37,12 @@ _JOB = "supplier_balance_poll"
 _SETTLED_KEY = "rt_supplier_balance_settled"
 _SETTLED_TTL_S = 24 * 3600
 # 425/503: the same body again after `Retry-After`, a few times. No repeat starts past the budget, so the job, with
-# one last 35 s call for a typed failure, stays under the 300 s of Frappe's default queue.
+# up to three last 35 s calls (this body, the one without the books, a typed failure), stays under the 300 s of
+# Frappe's default queue.
 _MAX_SENDS = 4
 _MAX_PAUSE_S = 30
-_TICK_BUDGET_S = 200
+_TICK_BUDGET_S = 160
+_STATEMENT_TIMEOUT = 1969  # MariaDB ER_STATEMENT_TIMEOUT
 _sleep = time.sleep
 _clock = time.monotonic
 
@@ -68,8 +70,14 @@ def _run_tick(request_id: str) -> None:
 		return
 	report = _read(request, request_id)
 	result = _send(client, request, report.to_wire(), deadline)
-	if result.outcome == INVALID and report.books is not None:
-		log.error({"event": "supplier_balance.books.refused", "request_ref": request.request_ref})
+	if result.outcome in (INVALID, TOO_LARGE) and report.books is not None:
+		log.error(
+			{
+				"event": "supplier_balance.books.refused",
+				"request_ref": request.request_ref,
+				"code": scrub(result.code),
+			}
+		)
 		result = _send(client, request, replace(report, books=None).to_wire(), deadline)
 	if result.outcome in (INVALID, TOO_LARGE):
 		# Nothing was recorded. Say so in the contract's words, so the person is not told "offline".
@@ -107,7 +115,15 @@ def _books(source: FrappeBalanceSource, request, request_id: str):
 	try:
 		return source.books()
 	except Exception as exc:
-		_read_error("supplier_balance.books.left_out", exc, request, request_id)
+		event = "supplier_balance.books.left_out"
+		if exc.args[:1] == (
+			_STATEMENT_TIMEOUT,
+		):  # a very large ledger: expected, and every reading would alert
+			frappe.logger(_LOGGER).warning(
+				{"event": event, "request_ref": request.request_ref, "detail": "time limit"}
+			)
+		else:
+			_read_error(event, exc, request, request_id)
 		return None
 
 

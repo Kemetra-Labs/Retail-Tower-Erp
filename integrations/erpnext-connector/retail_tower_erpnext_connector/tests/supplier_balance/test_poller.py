@@ -175,22 +175,35 @@ WITH_BOOKS = {"includeBooks": True}
 
 def test_the_books_are_read_in_the_same_snapshot_and_only_when_asked(bench):
 	bench.source.books = lambda: bench.order.append("books") or _Source().books()
+	totals = bench.source.supplier_totals
+	bench.source.supplier_totals = lambda limit: bench.order.append("balances") or totals(limit)
 	(plain,) = bench.tick(("recorded",))
-	assert "books" not in plain and bench.order == ["open", "close"]
+	assert "books" not in plain and bench.order == ["open", "balances", "close"]
 	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS))
 	assert (body["outcome"], body["books"]) == ("completed", BOOKS_WIRE)
-	assert bench.order[2:] == ["open", "books", "close"]
+	assert bench.order[3:] == ["open", "balances", "books", "close"]
 
 
 def test_books_that_cannot_be_read_never_cost_the_reading(bench):
-	def slow():
-		raise RuntimeError("max_statement_time exceeded")
+	def broken():
+		raise RuntimeError("no such table")
 
-	bench.source.books = slow
+	bench.source.books = broken
 	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS))
 	assert body["outcome"] == "completed" and "books" not in body
 	assert len(bench.captured) == 1 and bench.order == ["open", "close"]
 	assert bench.log.events[0] == ("error", "supplier_balance.books.left_out")
+
+
+def test_a_ledger_too_large_for_the_time_limit_leaves_the_books_out_without_an_alert(bench):
+	def slow():
+		raise RuntimeError(1969, "Query execution was interrupted (max_statement_time exceeded)")
+
+	bench.source.books = slow
+	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS))
+	assert body["outcome"] == "completed" and "books" not in body
+	assert bench.captured == []
+	assert bench.log.events[0] == ("warning", "supplier_balance.books.left_out")
 
 
 @pytest.mark.parametrize(
@@ -201,8 +214,9 @@ def test_a_failed_reading_still_carries_the_books(bench, wanted, code):
 	assert (body["outcome"], body["failureCode"], body["books"]) == ("failed", code, BOOKS_WIRE)
 
 
-def test_a_backend_core_that_refuses_the_books_gets_the_same_reading_without_them(bench):
-	first, second = bench.tick(("invalid", "validation_error"), ("recorded",), wanted=request(**WITH_BOOKS))
+@pytest.mark.parametrize("answer", ["invalid", "too_large"])
+def test_a_backend_core_that_refuses_the_books_gets_the_same_reading_without_them(bench, answer):
+	first, second = bench.tick((answer, "refused"), ("recorded",), wanted=request(**WITH_BOOKS))
 	assert first.pop("books") == BOOKS_WIRE
 	assert second == first
 	first, second, third = bench.tick(("invalid",), ("invalid",), ("recorded",), wanted=request(**WITH_BOOKS))
