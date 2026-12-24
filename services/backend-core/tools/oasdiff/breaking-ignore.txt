@@ -6,9 +6,6 @@
 # under review. Once that PR merges, its lines are stale: tools/oasdiff/check.sh
 # fails any later change that still carries one, so delete them in the next PR
 # (RT-1458). This file holds no entries on `main` between breaking changes.
-#
-# Example:
-#   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
 RTV-46 (approval rules, RT-1470) consumer:admin intentional; no request of the new kinds exists until its new routes are used; the Console words them in the same PR and ships together with this: in API POST /api/inventory/v1/stores/{storeId}/counts added the new `needs_owner_or_admin` enum value to the `error/details/anyOf[#/components/schemas/WriteOffApprovalDetails]/cause` response property for the response status `409` [response-property-enum-value-added].
 RTV-46 (approval rules, RT-1470) consumer:admin intentional; no request of the new kinds exists until its new routes are used; the Console words them in the same PR and ships together with this: in API POST /api/inventory/v1/stores/{storeId}/movements added the new `needs_owner_or_admin` enum value to the `error/details/cause` response property for the response status `409` [response-property-enum-value-added].
 RTV-46 (approval rules, RT-1470) consumer:admin intentional; no request of the new kinds exists until its new routes are used; the Console words them in the same PR and ships together with this: in API POST /api/inventory/v1/stores/{storeId}/write-off-requests the response property `blocks/items/lineNo` became nullable for the status `201` [response-property-became-nullable].
@@ -99,3 +96,6 @@ RTV-46 (approval rules, RT-1470) consumer:admin intentional; no request of the n
 RTV-46 (approval rules, RT-1470) consumer:admin intentional; no request of the new kinds exists until its new routes are used; the Console words them in the same PR and ships together with this: in API GET /api/inventory/v1/write-off-requests the `items/items/lines/items/lineNo` response property's max was increased from `100.00` to `200.00` for the response status `200` [response-property-max-increased].
 RTV-46 (approval rules, RT-1470) consumer:admin intentional; no request of the new kinds exists until its new routes are used; the Console words them in the same PR and ships together with this: in API GET /api/inventory/v1/write-off-requests the `items/items/overlaps/items/lineNo` response property's max was increased from `100.00` to `200.00` for the response status `200` [response-property-max-increased].
 RTV-46 (approval rules, RT-1470) consumer:admin intentional; no request of the new kinds exists until its new routes are used; the Console words them in the same PR and ships together with this: in API GET /api/inventory/v1/write-off-requests the `items/items/lines` response property's maxItems was increased from `100` to `200` for the response status `200` [response-property-max-items-increased].
+#
+# Example:
+#   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
