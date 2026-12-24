@@ -16,6 +16,7 @@
  */
 import type { Pool, PoolClient } from "pg";
 import {
+  isCommitOutcomeUnknown,
   readTenantContext,
   runWithTenantContext,
 } from "../../src/middleware/tenant-context";
@@ -369,5 +370,50 @@ describe("runWithTenantContext — beforeCommit hook (RT-1548 BR-7)", () => {
     const { client, query } = makeClient();
     await runWithTenantContext(makePool(client), ctx, async () => undefined);
     expect(sqls(query).slice(-1)).toEqual(["COMMIT"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// RTV-76 — whether a failed COMMIT may have been applied
+// ---------------------------------------------------------------------------
+
+describe("isCommitOutcomeUnknown", () => {
+  const sent = (severity: string, code: string) => Object.assign(new Error("from the server"), { severity, code });
+
+  async function failureOf(statement: string, error: unknown): Promise<unknown> {
+    const query = jest.fn((text: string) => (text === statement ? Promise.reject(error) : Promise.resolve({ rows: [] })));
+    const { client } = makeClient({ queryImpl: query as unknown as jest.Mock });
+    return runWithTenantContext(makePool(client), { tenantId: TENANT_A, isPlatformAdmin: false }, (c) => c.query("SELECT 1")).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+  }
+
+  it.each([
+    ["the connection ended", new Error("Connection terminated unexpectedly")],
+    ["the socket broke", Object.assign(new Error("write EPIPE"), { code: "EPIPE" })],
+    ["the server was shut down", sent("FATAL", "57P01")],
+    ["the server reports a broken connection", sent("FATAL", "08006")],
+  ])("is true when %s during COMMIT, and the same error is thrown", async (_name, error) => {
+    expect(await failureOf("COMMIT", error)).toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(true);
+  });
+
+  it.each([
+    ["a serialization failure", sent("ERROR", "40001")],
+    ["a deferred constraint", sent("ERROR", "23503")],
+  ])("is false when the server refused the COMMIT: %s", async (_name, error) => {
+    expect(await failureOf("COMMIT", error)).toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("is false when the connection ended before COMMIT", async () => {
+    const error = new Error("Connection terminated unexpectedly");
+    expect(await failureOf("SELECT 1", error)).toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
+  it.each([[null], [undefined], ["text"]])("is false for %p", (value) => {
+    expect(isCommitOutcomeUnknown(value)).toBe(false);
   });
 });
