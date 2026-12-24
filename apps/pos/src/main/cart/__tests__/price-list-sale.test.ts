@@ -577,7 +577,7 @@ describe('a price that is withdrawn while the sale is open', () => {
 
 describe('raising a quantity while it waits for a check', () => {
   let line: string;
-  let release: () => void;
+  let release: () => void = () => undefined;
 
   beforeEach(async () => {
     line = (await added()).line_id;
@@ -619,6 +619,42 @@ describe('raising a quantity while it waits for a check', () => {
     expect(await raised).toMatchObject({ kind: 'ok' });
     expect(await handoff()).toMatchObject({ kind: 'ok' });
     expect(await lines()).toEqual([[2, 2000]]);
+  });
+
+  it('holds the resume of another sale, which would close the cart a scan is waiting to fill', async () => {
+    release();
+    park.park({ cart_id: cartId, idempotency_key: key() });
+    const parked = cartId;
+    const created = await cart.create({ idempotency_key: key() });
+    if (created.kind !== 'ok') throw new Error(created.reason);
+    cartId = created.cart_id;
+    setState({ last_check_ms: NOW });
+    const waiting = add();
+    const preview = park.previewResume({ cart_id: parked });
+    if (preview.kind !== 'preview') throw new Error(preview.kind);
+    expect(
+      park.resume({
+        cart_id: parked,
+        accept_changes: true,
+        diff_token: preview.diff_token,
+        current_cart: 'keep',
+        idempotency_key: key(),
+      }),
+    ).toEqual(refused('not_parkable'));
+    release();
+    expect(await waiting).toMatchObject({ kind: 'ok' });
+  });
+
+  it('holds the payment of a sale with a line the cashier has not seen', async () => {
+    price({ id: B });
+    const seen = (await snapshot()).lines.map((l) => ({ line_id: l.line_id, version: l.version }));
+    const waiting = add(B);
+    release();
+    await waiting;
+    expect(
+      await cart.handoff({ cart_id: cartId, per_line_versions: seen, idempotency_key: key() }),
+    ).toEqual(refused('stale_version'));
+    expect(await handoff()).toMatchObject({ kind: 'ok' });
   });
 
   it('does not hold the payment after a check that failed', async () => {

@@ -13,7 +13,7 @@ import { useCartStore } from '../stores/cart-store';
 import { useDiscountDetailsStore, type DiscountDetail } from '../stores/discount-details-store';
 import { useCatalogueSearchStore } from '../stores/catalogueSearchStore';
 import { usePaymentStore } from '../stores/payment-store';
-import { priceRefusalMessage } from '../scan/scan-messages';
+import { CART_CHANGED_MESSAGE, priceRefusalMessage } from '../scan/scan-messages';
 import { resetSaleStores } from './reset-sale-stores';
 
 export interface CartLineItem {
@@ -506,7 +506,11 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
       useCartStore.setState({
         activeCart: { cart_id: cartId, state: CartState.editing, lastLineId },
       });
-      setHandoffError(priceRefusalMessage(res.reason) ?? 'Could not hand off. Please try again.');
+      setHandoffError(
+        res.reason === 'stale_version'
+          ? CART_CHANGED_MESSAGE
+          : (priceRefusalMessage(res.reason) ?? 'Could not hand off. Please try again.'),
+      );
       // Main knows which lines changed or lost their price; the cart on screen may not yet.
       if (res.reason === 'line_unsellable' || res.reason === 'stale_version') await resync();
     }

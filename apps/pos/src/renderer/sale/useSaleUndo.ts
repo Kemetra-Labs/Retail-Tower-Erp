@@ -106,6 +106,9 @@ function useUndoOfferState() {
     setOffer(null);
     return epochRef.current;
   }, []);
+  const hide = useCallback((): void => {
+    setOffer(null);
+  }, []);
   const announceOutcome = useCallback(
     (ok: boolean): void => {
       setAnnouncement({ kind: ok ? 'undone' : 'unavailable', seq: nextSeq() });
@@ -117,7 +120,7 @@ function useUndoOfferState() {
     withdraw();
     setAnnouncement(null);
   }, [withdraw]);
-  return { offer, announcement, offerUndo, withdraw, announceOutcome, clear };
+  return { offer, announcement, offerUndo, withdraw, hide, announceOutcome, clear };
 }
 
 /**
@@ -151,6 +154,8 @@ export function useSaleUndo(options: SaleUndoOptions): {
    */
   withdraw: () => number;
   dismiss: () => void;
+  /** Drop the offer only: for a change that a later action, already queued, comes after. */
+  hide: () => void;
   /** Drop the offer and the last announcement (a new sale). */
   clear: () => void;
   undo: () => Promise<void>;
@@ -188,6 +193,7 @@ export function useSaleUndo(options: SaleUndoOptions): {
     offerUndo: state.offerUndo,
     withdraw,
     dismiss,
+    hide: state.hide,
     clear: state.clear,
     undo,
   };

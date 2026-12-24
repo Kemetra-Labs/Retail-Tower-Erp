@@ -1616,7 +1616,8 @@ export class CartBridgeHandlers {
     // Step 5b — RTV-20 (spec 043 §8.2): under the price list, an item with no
     // price in effect any more cannot be tendered; its line must be removed.
     const lines = store.getActiveLines(req.cart_id);
-    const unpriced = this.deps.pricing?.tenderRefusal(cart.tenant_id, lines) ?? null;
+    const seen = new Set(req.per_line_versions.map((l) => l.line_id));
+    const unpriced = this.deps.pricing?.tenderRefusal(cart.tenant_id, lines, seen) ?? null;
     if (unpriced !== null) return refuse(unpriced);
 
     const now = this.clock().toISOString();

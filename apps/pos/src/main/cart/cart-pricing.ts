@@ -127,10 +127,17 @@ export class CartPricing {
     return withoutPrice(this.prices.reading(tenantId), lines) ?? [];
   }
 
-  /** Why this cart cannot be tendered. An old list does not count: its lines were priced already. */
-  tenderRefusal(tenantId: string, lines: readonly Line[]): CartRefusalReason | null {
+  /**
+   * Why this cart cannot be tendered. An old list does not count: its lines were priced already. `seen` are
+   * the lines on the cashier's screen: a unit that waited may have landed after they were read.
+   */
+  tenderRefusal(
+    tenantId: string,
+    lines: readonly Line[],
+    seen: ReadonlySet<string>,
+  ): CartRefusalReason | null {
     if (this.prices.authority(tenantId) === 'legacy') return null;
-    if (this.awaitsUnits()) return 'stale_version';
+    if (this.awaitsUnits() || lines.some((l) => !seen.has(l.line_id))) return 'stale_version';
     const unpriced = withoutPrice(this.prices.reading(tenantId), lines);
     if (unpriced === null) return 'pricing_out_of_date';
     return unpriced.length > 0 ? 'line_unsellable' : null;

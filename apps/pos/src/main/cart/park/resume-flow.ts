@@ -67,6 +67,8 @@ function conflictRefusal(
   current: CurrentSale,
   req: CartResumeRequest,
 ): CartResumeResponse | null {
+  // RTV-20: an empty cart may be the one a scan is still waiting to fill.
+  if (deps.linePricing?.awaitsUnits() === true) return refused('not_parkable');
   if (deps.store.sessionInCheckout(at.session.id)) return refused('checkout_in_progress');
   return current.open.length === 0 ? null : openSaleRefusal(deps, at, current.open, req);
 }

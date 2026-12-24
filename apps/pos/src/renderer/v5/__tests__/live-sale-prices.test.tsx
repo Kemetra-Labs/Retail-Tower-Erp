@@ -193,6 +193,8 @@ describe('prices from the price list on the Sale', () => {
     answer(refused('price_changed'));
     await row('2');
     expect(screen.getByText(/امسح الصنف مرة أخرى لإضافة كمية أخرى/)).toBeInTheDocument();
+    // The scan came after the unit, so it can still be undone.
+    expect(await screen.findByRole('button', { name: /تراجع/ })).toBeInTheDocument();
   });
 
   it.each([

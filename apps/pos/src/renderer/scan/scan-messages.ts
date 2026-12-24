@@ -88,6 +88,9 @@ const PRICE_REFUSAL_MESSAGE: Partial<Record<CartRefusalReason, string>> = {
   line_unsellable: 'في السلة صنف «بدون سعر». احذفه لإكمال الدفع.',
 };
 
+/** At payment: main holds a cart that changed meanwhile. Proposed copy, pending owner approval. */
+export const CART_CHANGED_MESSAGE = 'تغيّرت السلة. راجعها ثم حاول مرة أخرى.';
+
 /** The notice for a refusal about prices; null for any other refusal. */
 export function priceRefusalMessage(reason: CartRefusalReason): string | null {
   return PRICE_REFUSAL_MESSAGE[reason] ?? null;

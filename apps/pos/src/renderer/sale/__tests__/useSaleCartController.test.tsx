@@ -4,6 +4,7 @@ import type { CartBridgeAPI } from '../../../shared/bridge-api';
 import { CartState } from '../../../shared/cart/cart-state';
 import { useCartStore } from '../../stores/cart-store';
 import { usePaymentStore } from '../../stores/payment-store';
+import { CART_CHANGED_MESSAGE } from '../../scan/scan-messages';
 import { useSaleCartController } from '../useSaleCartController';
 
 const initialLine = {
@@ -276,7 +277,7 @@ describe('useSaleCartController', () => {
     await act(async () => result.current.handoff());
     expect(useCartStore.getState().activeCart?.state).toBe(CartState.editing);
     expect(result.current.envelope).toBeNull();
-    expect(result.current.handoffError).toBe('Could not hand off. Please try again.');
+    expect(result.current.handoffError).toBe(CART_CHANGED_MESSAGE);
   });
 
   it('applies void and discount removal only after bridge confirmation', async () => {

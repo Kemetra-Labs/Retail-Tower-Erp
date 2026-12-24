@@ -121,7 +121,7 @@ export function useLiveSaleActions(
       onceAtATime(incrementsRef.current, line.lineId, () =>
         lane.enqueue(async (isCurrent) => {
           if (!isCurrent()) return;
-          undo.dismiss();
+          undo.hide();
           const refused = await cart.incrementLine(line.lineId).catch(() => 'failed' as const);
           if (refused !== null && isCurrent()) setDiscountNotice(incrementRefusedMessage(refused));
         }),
