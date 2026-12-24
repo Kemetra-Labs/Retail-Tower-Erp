@@ -69,6 +69,7 @@ const LEG_KEYS: Record<ShipmentLegIntegrationState, MessageKey> = {
   confirmed: "transfers.leg.confirmed",
   rejected: "transfers.leg.rejected",
   reconciliation_required: "transfers.leg.reconciliation_required",
+  erp_neutral: "transfers.leg.erp_neutral",
 };
 
 /** A leg's ERP posting state; the dispatch leg is null until the goods leave. */
@@ -86,9 +87,10 @@ const LEG_TONES: Record<string, string> = {
   reconciliation_required: "badge--warning",
 };
 
-/** The colour that reinforces a leg state's text; not posted or not dispatched stays neutral. */
+/** The colour that reinforces a leg state's text; not posted, never posted or not dispatched stays neutral. */
 export function legStateTone(state: string | null | undefined): string {
-  if (state === null || state === undefined || state === "not_posted") return "";
+  if (state === null || state === undefined) return "";
+  if (state === "not_posted" || state === "erp_neutral") return "";
   return LEG_TONES[state] ?? "badge--danger";
 }
 

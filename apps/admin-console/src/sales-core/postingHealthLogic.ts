@@ -1,3 +1,4 @@
+import { beforeStartCount } from "@/lib/metricRegistry";
 import type { DayRow, ReportModel } from "@/sales-core/dailyLogic";
 
 /**
@@ -5,7 +6,8 @@ import type { DayRow, ReportModel } from "@/sales-core/dailyLogic";
  * `erpPosting` counts (`console-sales-summary`, RT-751). The contract's own
  * rules, never redefined here:
  *
- * - `posted + pending + failed + unknown` is the day's received sales;
+ * - `posted + pending + failed + unknown + beforeBooksStart` is the day's received sales;
+ * - `beforeBooksStart` was closed as history (RTV-92): never posted, and nothing to do;
  * - `unknown` counts received sales with no ERP posting row and NEVER means
  *   "not posted", so it is shown as its own count and never folded into
  *   another verdict;
@@ -18,6 +20,8 @@ export type PostingVerdict =
   | "needsAttention"
   /** Complete day with no stuck or failed posting, but sales with no posting row. */
   | "unknownRows"
+  /** Complete day with sales from before the books start: never posted, nothing to do. */
+  | "beforeBooksStart"
   /** Complete day with no received sales at all. */
   | "noSales"
   /** The day is missing from the read: unknown, never 0. */
@@ -35,6 +39,7 @@ interface PostingDayRow {
   pending: number | null;
   failed: number | null;
   unknown: number | null;
+  beforeBooksStart: number | null;
   verdict: PostingVerdict;
 }
 
@@ -47,7 +52,7 @@ export interface PostingHealthModel {
   /** Completed days with at least one failed posting. */
   daysWithFailures: number;
   /** The server's `rangeTotals` erpPosting; null when the read carries none. */
-  totals: { posted: number; pending: number; failed: number; unknown: number } | null;
+  totals: Record<"posted" | "pending" | "failed" | "unknown" | "beforeBooksStart", number> | null;
   /** Some row is not complete, so the totals include a day still running. */
   partial: boolean;
   /** False when more stores exist than the read returned: some zones may be missing. */
@@ -67,6 +72,7 @@ export function verdictOf(row: DayRow): PostingVerdict {
   if (e.pending > 0 || e.failed > 0) return "needsAttention";
   if (e.unknown > 0) return "unknownRows";
   if (kpis.receivedSales.count === 0) return "noSales";
+  if (beforeStartCount(kpis) > 0) return "beforeBooksStart";
   return "fullyPosted";
 }
 
@@ -81,6 +87,7 @@ export function postingHealthModel(model: ReportModel): PostingHealthModel {
       pending: e?.pending ?? null,
       failed: e?.failed ?? null,
       unknown: e?.unknown ?? null,
+      beforeBooksStart: row.kpis ? beforeStartCount(row.kpis) : null,
       verdict: verdictOf(row),
     };
   });
@@ -90,7 +97,9 @@ export function postingHealthModel(model: ReportModel): PostingHealthModel {
     completedDays: completed.length,
     fullyPostedDays: completed.filter((r) => r.verdict === "fullyPosted").length,
     daysWithFailures: completed.filter((r) => (r.failed ?? 0) > 0).length,
-    totals: model.totals ? { ...model.totals.erpPosting } : null,
+    totals: model.totals
+      ? { ...model.totals.erpPosting, beforeBooksStart: beforeStartCount(model.totals) }
+      : null,
     partial: model.partial,
     zonesComplete: model.zonesComplete,
     readStores: model.stores.length,

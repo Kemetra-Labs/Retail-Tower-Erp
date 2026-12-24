@@ -70,6 +70,7 @@ const ERP_KEYS: Record<string, MessageKey> = {
   pending: "sales.erp.pending",
   failed: "sales.erp.failed",
   unknown: "sales.erp.unknown",
+  before_books_start: "sales.erp.beforeBooksStart",
 };
 
 /** An unrecognised code is shown as unknown: never as "not posted" (spec 012 §8). */
@@ -94,6 +95,7 @@ export function syncChipClass({ syncStatus }: { syncStatus: string }): string {
 const ERP_CHIPS: Record<string, string> = {
   posted: "badge",
   pending: "badge badge--pending",
+  before_books_start: "badge",
 };
 
 export function erpChipClass({ erpPostingState }: { erpPostingState: string }): string {

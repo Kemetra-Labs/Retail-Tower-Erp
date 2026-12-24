@@ -66,7 +66,7 @@ const TODAY_KPIS = {
     count: 338,
     byCurrency: [{ currencyCode: "EGP", count: 338, total: "52318.5000" }],
   },
-  erpPosting: { posted: 329, pending: 4, failed: 3, unknown: 2 },
+  erpPosting: { posted: 329, pending: 4, failed: 3, unknown: 2, beforeBooksStart: 0 },
   syncStatus: { captured: 0, synced: 336, failedRetryable: 0, failedNeedsRepair: 2 },
 };
 const YESTERDAY_KPIS = {

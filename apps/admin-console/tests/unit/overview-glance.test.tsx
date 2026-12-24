@@ -72,7 +72,7 @@ function day(count: number, egp: string, over: Partial<typeof ZERO_KPIS> = {}) {
 const TODAY_KPIS = day(338, "52318.5000", {
   returns: { count: 4, byCurrency: [{ currencyCode: "EGP", count: 4, total: "486.0000" }] },
   voids: { count: 2, byCurrency: [{ currencyCode: "EGP", count: 2, total: "57.2500" }] },
-  erpPosting: { posted: 329, pending: 4, failed: 3, unknown: 2 },
+  erpPosting: { posted: 329, pending: 4, failed: 3, unknown: 2, beforeBooksStart: 0 },
   syncStatus: { captured: 0, synced: 336, failedRetryable: 0, failedNeedsRepair: 2 },
 });
 const YESTERDAY_KPIS = day(310, "45000.0000", {

@@ -52,6 +52,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.form.cutoverDate": "Cutover date",
   "booksCutover.form.cutoverDateHint":
     "The first day of the books in the accounting system; today or earlier.",
+  "booksCutover.form.startDateHint":
+    "The books start date recorded for this tenant. It cannot be changed here.",
   "booksCutover.form.currency": "Company currency",
   "booksCutover.form.submit": "Send the opening balances",
 
@@ -59,6 +61,82 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.form.replaceBody":
     "The corrected opening replaces the refused one. Send every file again, signed again by the accountant, not only the part that was refused. Stock already posted is not posted twice.",
   "booksCutover.form.submitCorrected": "Send the corrected opening",
+
+  "booksCutover.wait.title": "Nothing goes to ERPNext until the opening is in",
+  "booksCutover.wait.titleOver": "The opening is in",
+  "booksCutover.wait.body":
+    "Sales and other work go on as usual. Their documents wait here and are sent by themselves once the whole opening has posted. This wait is intended; it is not a broken connection.",
+  "booksCutover.wait.bodyOver": "Documents go to ERPNext as usual since the whole opening posted.",
+  "booksCutover.wait.startDate": "Books start date:",
+  "booksCutover.wait.days": {
+    one: "{count} day ago",
+    other: "{count} days ago",
+  },
+  "booksCutover.wait.since": "Waiting since {at}",
+  "booksCutover.wait.waiting": {
+    one: "{count} document is waiting.",
+    other: "{count} documents are waiting.",
+  },
+  "booksCutover.wait.closed": {
+    one: "{count} document from before the start is never sent: the opening balances include it.",
+    other:
+      "{count} documents from before the start are never sent: the opening balances include them.",
+  },
+  "booksCutover.wait.returns": {
+    one: "{count} of them is a return or void made after the start, of an older sale. The accountant records its money in ERPNext by hand.",
+    other:
+      "{count} of them are returns or voids made after the start, of older sales. The accountant records their money in ERPNext by hand.",
+  },
+  "booksCutover.wait.block":
+    "Sending is off until the conditions above are met. This page updates by itself, and your files stay here.",
+
+  "booksCutover.unmet.title": "What is needed before sending",
+  "booksCutover.unmet.startDayNotBegun":
+    "The books start day has not begun in every store yet. Wait until it has.",
+  "booksCutover.unmet.storeUnmapped":
+    "A store has no warehouse in ERPNext. Link it on the links page.",
+  "booksCutover.unmet.storeTimeZoneDiffers":
+    "A store's time zone differs from the ERPNext site's, or the site's was not reported lately. Make them the same.",
+  "booksCutover.unmet.connectorNotSingle":
+    "There is not exactly one active connection to the accounting system. Keep only one, then wait 15 minutes.",
+  "booksCutover.unmet.openingKindsNotAccepted":
+    "The accounting system connector does not accept opening balances. Update it.",
+  "booksCutover.unmet.connectorUpdateNeeded":
+    "The accounting system connector cannot check that ERPNext's books are empty. Update it, then check ERPNext.",
+  "booksCutover.unmet.erpHistoryUnknown":
+    "Whether ERPNext's books are empty is not known. Check ERPNext; a check counts for 15 minutes.",
+  "booksCutover.unmet.erpHistoryExists":
+    "ERPNext's books are not empty. Cancel the documents in them there, then check again.",
+  "booksCutover.unmet.fiscalYearUnknown":
+    "Whether ERPNext's fiscal years cover every date is not known. Check ERPNext.",
+  "booksCutover.unmet.fiscalYearMissing":
+    "ERPNext has no fiscal year for the start date or for the date of an old invoice. Create it there, then check again.",
+  "booksCutover.unmet.saleEffectsOn":
+    "Sales already change stock, and that must stay off until the opening is in. Contact support.",
+  "booksCutover.unmet.trackedSellingOn":
+    "Selling tracked items is on, and it must stay off until the opening is in. Contact support.",
+  "booksCutover.unmet.purchasesBeforeStart":
+    "A purchase from before the start is meant for ERPNext. Contact support.",
+  "booksCutover.unmet.transfersOnTheWay":
+    "Goods that were on the way between two stores when the books started are not all confirmed, or the receiving store's opening stock holds less than was on the way to it.",
+  "booksCutover.unmet.other": "A condition this version does not know. Reload the page.",
+  "booksCutover.unmet.days": "Dates without a fiscal year:",
+
+  "booksCutover.goods.title": "Goods on the way when the books started",
+  "booksCutover.goods.body":
+    "These goods were on neither store's shelf at the count. The receiving store's opening stock must include them, even if they arrived later.",
+  "booksCutover.goods.route": "From {from} to {to}, dispatched {at}",
+  "booksCutover.goods.confirm":
+    "I confirm these quantities are counted in the receiving store's opening stock.",
+
+  "booksCutover.short.caption": "Opening stock is less than what was on the way",
+  "booksCutover.short.product": "Product",
+  "booksCutover.short.onTheWay": "Was on the way",
+  "booksCutover.short.opening": "In the sent file",
+
+  "booksCutover.old.caption": "Documents in ERPNext from before the start",
+  "booksCutover.old.advice":
+    "The opening balances include these documents, so leaving them counts them twice. Cancel them in ERPNext if that is not done yet. They stay listed here after they are cancelled.",
 
   "booksCutover.recovery.title": "Recover the refused opening",
   "booksCutover.recovery.nextLabel": "Next step:",
@@ -133,10 +211,26 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.part.unknown":
     "No clear answer arrived, so whether the part was sent again is unknown. Sending it again is safe.",
 
+  "booksCutover.parts.send": "Send every refused part again",
+  "booksCutover.parts.queued":
+    "The refused parts were sent again and are waiting for the accounting system.",
+  "booksCutover.parts.unchanged": "No part can be sent again. Nothing changed.",
+  "booksCutover.parts.stillFailing":
+    "The parts were not sent: this opening was replaced. The current status is loaded.",
+  "booksCutover.parts.unavailable":
+    "Sending the parts again is not available. The current status is loaded.",
+  "booksCutover.parts.rateLimited":
+    "Too many requests in a short time. The parts were not sent. Try again shortly.",
+  "booksCutover.parts.rejected": "The server refused to send the parts again. Nothing changed.",
+  "booksCutover.parts.unknown":
+    "No clear answer arrived, so whether the parts were sent again is unknown. Sending them again is safe.",
+
   "booksCutover.reason.accountNotAllowed":
     "An account in the Trial Balance cannot hold an opening balance, or it is frozen.",
   "booksCutover.reason.billNumberRepeated":
     "A supplier invoice number appears twice, and the accounting system does not allow that.",
+  "booksCutover.reason.booksNotEmpty":
+    "ERPNext holds an entry or document that is not part of this opening. Find it in the General Ledger and Stock Ledger there and cancel it, then send the refused parts again.",
   "booksCutover.reason.closedPeriod":
     "The date is in a closed period or outside every fiscal year.",
   "booksCutover.reason.controlAccount":
@@ -227,6 +321,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.csv.badText": "A value is required (up to 140 characters).",
   "booksCutover.csv.badDate": "The date must be written YYYY-MM-DD.",
   "booksCutover.csv.afterCutover": "The invoice is dated after the cutover date.",
+  "booksCutover.csv.fromStart":
+    "The invoice is dated on or after the books start date. Only older invoices belong here.",
   "booksCutover.csv.dueBeforePosting": "The due date is before the invoice date.",
   "booksCutover.csv.duplicateProduct": "The product appears twice for the same store.",
   "booksCutover.csv.oneSide": "Exactly one side (debit or credit) must be above zero.",
@@ -261,6 +357,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.block.rows": "Fix the rows named in the files.",
   "booksCutover.block.empty": "Add at least one file with rows.",
   "booksCutover.block.zeroCost": "Confirm the zero-cost lines.",
+  "booksCutover.block.transfers":
+    "Confirm all the goods that were on the way when the books started.",
   "booksCutover.block.unbalanced":
     "The batch does not balance. Review the files with the accountant.",
   "booksCutover.block.accountantName": "Enter the accountant's name.",
@@ -291,6 +389,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
     "The accounting system still holds documents that must be dealt with first. Nothing was recorded.",
   "booksCutover.submit.startMismatch":
     "The cutover date is not the books start date recorded for this tenant. Use the recorded date. Nothing was recorded.",
+  "booksCutover.submit.preconditionsUnmet":
+    "The opening balances were not accepted because conditions are not met. What is needed is listed below. Nothing was recorded.",
   "booksCutover.submit.postedPartChanged":
     "The sent file does not match stock that is already posted. Either a line changed, or a product or store was linked to something else since. Put the line or the link back. If the posted stock is wrong, cancel its document in ERPNext and check again, but only if nothing has been sold, received or moved in that store there since; otherwise the accountant corrects it. Nothing was recorded.",
   "booksCutover.submit.ownerRequired":

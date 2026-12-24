@@ -255,7 +255,13 @@ export const INVOICE_COLUMNS = [
   "outstanding_amount",
 ] as const;
 
-function invoiceRow(line: number, r: Row, cutoverDate: string, errors: RowError[]) {
+/** `beforeIt`: the tenant has a books start date, so an invoice of the cutover day itself is refused too. */
+export interface LastInvoiceDay {
+  cutoverDate: string;
+  beforeIt: boolean;
+}
+
+function invoiceRow(line: number, r: Row, last: LastInvoiceDay, errors: RowError[]) {
   const before = errors.length;
   const number = r.invoice_number ?? "";
   const posting = r.posting_date ?? "";
@@ -268,12 +274,14 @@ function invoiceRow(line: number, r: Row, cutoverDate: string, errors: RowError[
     "booksCutover.csv.badText",
   );
   if (check(errors, line, "posting_date", isIsoDate(posting), "booksCutover.csv.badDate")) {
+    const { cutoverDate, beforeIt } = last;
+    const early = beforeIt ? posting < cutoverDate : posting <= cutoverDate;
     check(
       errors,
       line,
       "posting_date",
-      !isIsoDate(cutoverDate) || posting <= cutoverDate,
-      "booksCutover.csv.afterCutover",
+      !isIsoDate(cutoverDate) || early,
+      beforeIt ? "booksCutover.csv.fromStart" : "booksCutover.csv.afterCutover",
     );
   }
   const due = r.due_date ?? "";
@@ -301,14 +309,15 @@ function invoiceRow(line: number, r: Row, cutoverDate: string, errors: RowError[
 /**
  * Open customer (receivables) or supplier (payables) invoices at the cutover
  * (`party_id,invoice_number,posting_date,due_date,outstanding_amount`). An
- * invoice dated after the cutover date is an error, as the server says.
+ * invoice dated after the cutover date is an error, as the server says; with a
+ * books start date one dated on it is an error too.
  */
-export function parseInvoices(text: string, cutoverDate: string): Parsed<OpeningInvoice> {
+export function parseInvoices(text: string, last: LastInvoiceDay): Parsed<OpeningInvoice> {
   const base = records(text, INVOICE_COLUMNS);
   const errors = [...base.errors];
   const rows: OpeningInvoice[] = [];
   for (const { line, r } of base.rows) {
-    const parsed = invoiceRow(line, r, cutoverDate, errors);
+    const parsed = invoiceRow(line, r, last, errors);
     if (parsed) rows.push(parsed);
   }
   if (rows.length > LIMITS.invoices) errors.push({ line: 1, key: "booksCutover.csv.tooManyRows" });

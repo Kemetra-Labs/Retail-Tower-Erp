@@ -36,9 +36,35 @@ describe("one verdict per day, from the served counts", () => {
           days: zeroDays("2026-10-16", "2026-10-23", {
             // received 5, posted 2, pending 1, unknown 2.
             "2026-10-16": EGP_USD_DAY,
-            "2026-10-17": postedDay(3, { posted: 3, pending: 0, failed: 0, unknown: 0 }),
-            "2026-10-18": postedDay(2, { posted: 1, pending: 0, failed: 1, unknown: 0 }),
-            "2026-10-19": postedDay(2, { posted: 1, pending: 0, failed: 0, unknown: 1 }),
+            "2026-10-17": postedDay(3, {
+              posted: 3,
+              pending: 0,
+              failed: 0,
+              unknown: 0,
+              beforeBooksStart: 0,
+            }),
+            "2026-10-18": postedDay(2, {
+              posted: 1,
+              pending: 0,
+              failed: 1,
+              unknown: 0,
+              beforeBooksStart: 0,
+            }),
+            "2026-10-19": postedDay(2, {
+              posted: 1,
+              pending: 0,
+              failed: 0,
+              unknown: 1,
+              beforeBooksStart: 0,
+            }),
+            // RTV-92: closed as history, which is neither posted nor a problem.
+            "2026-10-20": postedDay(3, {
+              posted: 0,
+              pending: 0,
+              failed: 0,
+              unknown: 0,
+              beforeBooksStart: 3,
+            }),
           }),
         }),
       ),
@@ -48,7 +74,7 @@ describe("one verdict per day, from the served counts", () => {
       ["2026-10-17", "fullyPosted"],
       ["2026-10-18", "needsAttention"],
       ["2026-10-19", "unknownRows"],
-      ["2026-10-20", "noSales"],
+      ["2026-10-20", "beforeBooksStart"],
       ["2026-10-21", "noSales"],
       ["2026-10-22", "noSales"],
       ["2026-10-23", "running"],

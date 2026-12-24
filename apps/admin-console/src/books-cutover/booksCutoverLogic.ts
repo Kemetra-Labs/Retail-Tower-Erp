@@ -12,10 +12,12 @@ import type {
   BooksCutover,
   BooksCutoverStatus,
   OpeningPostedPartDetails,
+  OpeningPreconditionDetails,
 } from "@/lib/books-cutover-queries";
 import { readBytes } from "@/lib/read-file";
 import { type CommonWriteAnswer, commonWriteAnswer, keepsWriteKey } from "@/lib/write-answer";
 import { postedPartDetailsOf } from "./openingRecovery";
+import { preconditionDetailsOf } from "./openingWait";
 
 // --- Roles ----------------------------------------------------------------------
 
@@ -110,7 +112,7 @@ const UNPROCESSABLE_KEYS: Record<string, MessageKey> = {
 
 /**
  * What a submit came back as. `changed`, `alreadyPosted`, `notYet` and
- * `postedPartChanged` (409) and `unprocessable` (422) wrote nothing; the read is fetched again.
+ * `postedPartChanged` and `preconditionsUnmet` (409) and `unprocessable` (422) wrote nothing; the read is fetched again.
  * `inProgress` (425), `rateLimited` (429) and `failed` (no answer, a 5xx) may
  * be retried with the same key, so the server replays instead of writing twice.
  */
@@ -120,6 +122,7 @@ export type SubmitOutcome =
   | { kind: "alreadyPosted"; requestId?: string }
   | { kind: "notYet"; key: MessageKey; requestId?: string }
   | { kind: "postedPartChanged"; details?: OpeningPostedPartDetails; requestId?: string }
+  | { kind: "preconditionsUnmet"; details?: OpeningPreconditionDetails; requestId?: string }
   | { kind: "unprocessable"; key: MessageKey; requestId?: string }
   | { kind: "ownerRequired"; requestId?: string }
   | { kind: "forbidden"; requestId?: string }
@@ -148,6 +151,13 @@ function classifyRefusal(
   }
   if (status === 409 && code === "opening_posted_part_changed") {
     return { kind: "postedPartChanged", details: postedPartDetailsOf(error), requestId } as const;
+  }
+  if (status === 409 && code === "opening_preconditions_unmet") {
+    return {
+      kind: "preconditionsUnmet",
+      details: preconditionDetailsOf(error),
+      requestId,
+    } as const;
   }
   if (status === 409 && code !== undefined && Object.hasOwn(NOT_YET_KEYS, code)) {
     return { kind: "notYet", key: NOT_YET_KEYS[code] as MessageKey, requestId } as const;

@@ -1,6 +1,6 @@
 /**
  * RT-1704 data layer: typed wrappers over the generated `apiClient` for the
- * tenant's books cutover (`console-books-cutover.openapi.yaml` 1.4.0-draft):
+ * tenant's books cutover (`console-books-cutover.openapi.yaml` 1.5.0-draft):
  *
  *   - `consoleGetBooksCutover`: the cutover status, the latest batch (its
  *     concurrency token), each store's opening stock status and the number of
@@ -9,6 +9,8 @@
  *     gets the non-disclosing 404.
  *   - `consoleSubmitBooksCutoverBatch`: owner only (a tenant_admin gets
  *     403 `owner_required`). `x-idempotency: required`, so it takes the key.
+ *   - `consoleOfferOpeningPartsAgain` (RTV-92): owner only, every refused part
+ *     of the latest batch at once. `x-idempotency: required`.
  *
  * Every rule (the balance, the mappings, the Connector's readiness, the
  * posting order) stays in Backend-Core. Same `{ status, data?, error?,
@@ -25,6 +27,10 @@ export type BooksCutoverStatus = Schemas["BooksCutoverStatus"];
 export type BooksCutoverRecovery = Schemas["BooksCutoverRecovery"];
 export type UnsettledOpeningDocument = Schemas["UnsettledOpeningDocument"];
 export type OpeningPostedPartDetails = Schemas["OpeningPostedPartDetails"];
+export type BooksOpeningWait = Schemas["BooksOpeningWait"];
+export type TransferOnTheWay = Schemas["TransferOnTheWay"];
+export type OpeningUnmetCode = Schemas["OpeningUnmetCode"];
+export type OpeningPreconditionDetails = Schemas["OpeningPreconditionDetails"];
 export type SubmitBooksCutoverBody = Schemas["SubmitBooksCutoverBatchRequest"];
 
 /** GET /api/v1/tenants/{tenant_id}/books-cutover (owner / tenant_admin). */
@@ -46,6 +52,20 @@ export async function consoleSubmitBooksCutoverBatch(
     apiClient.POST("/api/v1/tenants/{tenant_id}/books-cutover/batches", {
       params: { path: { tenant_id: tenantId }, header: { "Idempotency-Key": idempotencyKey } },
       body,
+    }),
+  );
+}
+
+/** POST /api/v1/tenants/{tenant_id}/books-cutover/parts/offer-again (owner only). `x-idempotency: required`. */
+export async function consoleOfferOpeningPartsAgain(
+  tenantId: string,
+  expectedBatchId: string,
+  idempotencyKey: string,
+) {
+  return settled(
+    apiClient.POST("/api/v1/tenants/{tenant_id}/books-cutover/parts/offer-again", {
+      params: { path: { tenant_id: tenantId }, header: { "Idempotency-Key": idempotencyKey } },
+      body: { expectedBatchId },
     }),
   );
 }

@@ -1,3 +1,4 @@
+import { consoleOfferOpeningPartsAgain } from "@/lib/books-cutover-queries";
 import { repairPosting } from "@/lib/erp-posting-repair-queries";
 /**
  * RTV-91 hooks: the two things an owner can ask for on a failed opening batch.
@@ -6,8 +7,9 @@ import { repairPosting } from "@/lib/erp-posting-repair-queries";
  *   opening documents ERPNext holds, waits for it (every 5 seconds while one is
  *   open, one opened earlier included) and then reads the cutover again. The
  *   answer itself is only ever read from the cutover's `recovery`.
- * - `useOpeningPartRepair`: offers one failed part again (`repairPosting`).
- *   Single-flight; the key is kept only to retry the same part, unchanged since,
+ * - `useOpeningPartRepair`: offers one failed part again (`repairPosting`), or
+ *   every failed part at once (`consoleOfferOpeningPartsAgain`).
+ *   Single-flight; the key is kept only to retry the same wish, unchanged since,
  *   after an unknown outcome, which a later refusal does not hide.
  */
 import type { KeyedAttempt } from "@/lib/idempotency-key";
@@ -26,9 +28,9 @@ import {
   type PartAnswer,
   type PartSent,
   classifyLookRequest,
+  classifyOfferAll,
   classifyPartAnswer,
-  lookMissed,
-  recoveryOf,
+  lookUnanswered,
 } from "./openingRecovery";
 import { cutoverKey } from "./useBooksCutover";
 
@@ -83,8 +85,8 @@ export function useOpeningLook(tenantId: string): OpeningLook {
       if (presses.current !== pressed) return;
       // Judged once, here: a check that counted does not become a missed one when it expires.
       const read = queryClient.getQueryData<BooksCutoverRead>(cutoverKey(tenantId));
-      const recovery = read?.kind === "ok" ? recoveryOf(read.cutover) : null;
-      setEnded({ requestedAt: was, missed: recovery !== null && lookMissed(was, recovery) });
+      const missed = read?.kind === "ok" && lookUnanswered(was, read.cutover);
+      setEnded({ requestedAt: was, missed });
     });
   }, [open, queryClient, tenantId]);
 
@@ -127,8 +129,8 @@ const RECORDED_KINDS: ReadonlySet<string> = new Set(["queued", "unchanged", "sti
 
 export interface OpeningPartRepair {
   send: (press: PartPress) => void;
-  /** The part being sent. */
-  pending: string | undefined;
+  /** What is being sent: a part, or `null` for every refused part. */
+  pending: string | null | undefined;
   sent: PartSent | undefined;
 }
 
@@ -142,14 +144,19 @@ export function useOpeningPartRepair(tenantId: string, onAnswered: () => void): 
   const busy = useRef(false);
   const mutation = useMutation({
     mutationFn: async (press: PartPress): Promise<PartSent> => {
-      const { workItemRef, lastChangedAt } = press;
+      const { workItemRef, batchId, lastChangedAt } = press;
       // A part refused once more is a new wish: the old key would only replay the old answer.
-      const fingerprint = `${workItemRef}|${lastChangedAt}`;
+      const fingerprint = `${workItemRef ?? `all ${batchId}`}|${lastChangedAt}`;
       const current = reuseOrNewKey(attempt.current, fingerprint);
       attempt.current = current;
       let answer: PartAnswer;
       try {
-        answer = classifyPartAnswer(await repairPosting(workItemRef, current.key));
+        answer =
+          workItemRef === null
+            ? classifyOfferAll(
+                await consoleOfferOpeningPartsAgain(tenantId, batchId ?? "", current.key),
+              )
+            : classifyPartAnswer(await repairPosting(workItemRef, current.key));
       } catch {
         answer = { kind: "failed" };
       }
