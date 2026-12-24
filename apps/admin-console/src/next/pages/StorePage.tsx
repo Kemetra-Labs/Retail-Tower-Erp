@@ -16,6 +16,8 @@ import {
   ZoneLabel,
 } from "../network/parts";
 import { OPENERS, STORE_EDIT, STORE_ZONE, isStorePanel } from "../network/storeWriteLogic";
+import { StoreOfflinePrices } from "../offline-prices/OfflinePrices";
+import { canSetStoreOverride, isOfflineStorePanel } from "../offline-prices/logic";
 import { usePanelDraft } from "../panel/draft";
 import { usePanel } from "../panel/usePanel";
 import { BackLink, Mono } from "../sales/writeParts";
@@ -30,7 +32,8 @@ import "../sales/writes.css";
  * server narrows `specific` access and answers the uniform 404). Sections in the classic board's
  * order: 01 store details, 02 timing, 03 this store's devices, 04 status, 05 what stays in the
  * current console (D3 deletion, D4 open shifts, D5 variance policy: the classic store page shows
- * each only to the roles that may use it). RT-1796 (N3): owner and organization admin rename the
+ * each only to the roles that may use it). RTV-20 B6: 06 is this store's offline price settings
+ * (owner sets or clears; organization admin and store manager read). RT-1796 (N3): owner and organization admin rename the
  * store (`?panel=store-edit`), change its time zone behind the impact review (`?panel=store-timezone`)
  * and suspend or activate it here; delete, policy and open shifts stay in the current console.
  */
@@ -59,12 +62,14 @@ function Sections({
   writes,
   classic,
   devices,
+  offline,
 }: Readonly<{
   c: NetworkCopy;
   store: Store;
   writes: Writes | null;
   classic: boolean;
   devices: string | null;
+  offline: React.ReactNode;
 }>) {
   const suspended = store.is_active === false;
   return (
@@ -123,6 +128,7 @@ function Sections({
           </ActionLink>
         </Panel>
       ) : null}
+      {offline}
     </div>
   );
 }
@@ -162,6 +168,7 @@ function PageBody({
   writes,
   classic,
   devices,
+  offline,
   retry,
 }: Readonly<{
   c: NetworkCopy;
@@ -170,6 +177,7 @@ function PageBody({
   writes: Writes | null;
   classic: boolean;
   devices: string | null;
+  offline: (store: Store) => React.ReactNode;
   retry: () => void;
 }>) {
   if (read.isLoading) return <Loading label={c.loadingStore} height={360} />;
@@ -184,7 +192,16 @@ function PageBody({
     );
   }
   if (!store) return null;
-  return <Sections c={c} store={store} writes={writes} classic={classic} devices={devices} />;
+  return (
+    <Sections
+      c={c}
+      store={store}
+      writes={writes}
+      classic={classic}
+      devices={devices}
+      offline={offline(store)}
+    />
+  );
 }
 
 export function StorePage({
@@ -206,7 +223,8 @@ export function StorePage({
   const classic = adapter.allowedPaths.has("/stores");
   const writer = canWriteStores(scope.role);
   // A linked sheet shows only for the roles that may write (RT-1744: decided before the read).
-  const shows = (v: string) => writer && isStorePanel(v);
+  const shows = (v: string) =>
+    (writer && isStorePanel(v)) || (canSetStoreOverride(scope.role) && isOfflineStorePanel(v));
   const panel = usePanel(OPENERS, shows);
   const draft = usePanelDraft(panel, shows);
   useWorkspaceTitle(c.title, store?.name ?? c.tStores, true);
@@ -234,6 +252,18 @@ export function StorePage({
         writes={writes}
         classic={classic}
         devices={store && adapter.allowedPaths.has("/devices") ? devicesOf(store.id) : null}
+        offline={(shown) =>
+          scope.tenantId ? (
+            <StoreOfflinePrices
+              tenantId={scope.tenantId}
+              store={shown}
+              role={scope.role}
+              panel={panel}
+              draft={draft}
+              note={note}
+            />
+          ) : null
+        }
         retry={() => void qc.invalidateQueries({ queryKey: rf2QueryKeys.store(storeId) })}
       />
       {store && scope.tenantId && panel.panel && shows(panel.panel) ? (

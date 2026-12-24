@@ -15,6 +15,7 @@ export interface OrgCopy {
   tOverview: string;
   tAudit: string;
   tCash: string;
+  tOffline: string;
   tTax: string;
   tFeatures: string;
   tBrand: string;
@@ -34,6 +35,7 @@ export interface OrgCopy {
   open: string;
   cardAudit: string;
   cardCash: string;
+  cardOffline: string;
   cardTax: string;
   cardFeatures: string;
   cardBrand: string;
@@ -92,6 +94,7 @@ const en: OrgCopy = {
   tOverview: "Overview",
   tAudit: "Audit log",
   tCash: "Shift variance policy",
+  tOffline: "Offline prices",
   tTax: "Tax",
   tFeatures: "Features",
   tBrand: "Brand",
@@ -111,6 +114,7 @@ const en: OrgCopy = {
   open: "Open",
   cardAudit: "Who did what, and when: sign-ins, changes and support sessions, as recorded.",
   cardCash: "How much a shift's cash may differ from the expected amount, and every change to it.",
+  cardOffline: "What tills do with prices they have not checked lately.",
   cardTax:
     "Whether the organization is VAT registered, and whether the accounting system applied it.",
   cardFeatures:
@@ -171,6 +175,7 @@ const ar: OrgCopy = {
   tOverview: "نظرة عامة",
   tAudit: "سجل التدقيق",
   tCash: "سياسة فرق الوردية",
+  tOffline: "الأسعار دون اتصال",
   tTax: "الضريبة",
   tFeatures: "الميزات",
   tBrand: "هوية المؤسسة",
@@ -190,6 +195,7 @@ const ar: OrgCopy = {
   open: "فتح",
   cardAudit: "من فعل ماذا ومتى: تسجيلات الدخول والتغييرات وجلسات الدعم، كما سُجّلت.",
   cardCash: "كم يمكن أن يختلف نقد الوردية عن المبلغ المتوقع، وكل تغيير على ذلك.",
+  cardOffline: "ماذا تفعل نقاط البيع بأسعار لم تتحقق منها مؤخرًا.",
   cardTax: "هل المؤسسة مسجّلة في ضريبة القيمة المضافة، وهل طبّقها النظام المحاسبي.",
   cardFeatures: "البيع بالدفعات وتحويلات المخزون وجلسات الجرد: مفعّلة أم لا، وما الذي ينقصها.",
   cardBrand: "الشعار على شاشات نقطة البيع وعلى الإيصال المطبوع.",
@@ -247,6 +253,7 @@ export function viewLabelsOf(c: OrgCopy): Record<OrgView, string> {
   return {
     overview: c.tOverview,
     "cash-policy": c.tCash,
+    "offline-prices": c.tOffline,
     tax: c.tTax,
     features: c.tFeatures,
     brand: c.tBrand,
