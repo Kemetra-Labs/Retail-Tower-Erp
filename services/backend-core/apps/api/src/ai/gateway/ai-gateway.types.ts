@@ -280,7 +280,8 @@ export interface AiGatewayRuntime {
 
 /** Bounded-label metric sink (see `ai-gateway.metrics.ts`). No tenant/store/user. */
 export interface AiGatewayMetrics {
-  recordRun(attrs: { feature: string; outcome: string }): void;
+  /** `declineReason` (RTV-85): the closed refusal code of a run the feature's own preflight refused. */
+  recordRun(attrs: { feature: string; outcome: string }, declineReason?: string): void;
   recordProviderCall(attrs: { provider: string; route: string; outcome: string }): void;
 }
 

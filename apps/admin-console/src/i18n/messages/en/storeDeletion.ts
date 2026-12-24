@@ -95,8 +95,14 @@ export const storeDeletion: MessagesOf<typeof ar> = {
     one: "The store has {count} open count session. Finish it first.",
     other: "The store has {count} open count sessions. Finish them first.",
   },
+  "storeDeletion.blocker.store_has_open_transfer": {
+    one: "The store has {count} stock transfer that is not finished. Receive or close it, or cancel it if it was not dispatched.",
+    other:
+      "The store has {count} stock transfers that are not finished. Receive or close them, or cancel those not dispatched.",
+  },
   "storeDeletion.blocker.unknown": "This store cannot be deleted now.",
   "storeDeletion.link.device": "Open the terminal {label}",
+  "storeDeletion.link.transfers": "Open the store's stock transfers",
   "storeDeletion.link.countSession": "Open count session {index}",
 
   // --- The confirm step ------------------------------------------------------

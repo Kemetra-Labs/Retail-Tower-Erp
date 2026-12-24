@@ -210,6 +210,12 @@ describe("blockerRows: each blocker is linked to its fix", () => {
     ]);
   });
 
+  it("an unfinished transfer links to the store's stock transfers", () => {
+    const [row] = blockerRows([{ code: "store_has_open_transfer", count: 2 }], full, STORE);
+    expect(row.messageKey).toBe("storeDeletion.blocker.store_has_open_transfer");
+    expect(row.links).toEqual([{ kind: "transfers", to: `/inventory/transfers?store=${STORE}` }]);
+  });
+
   it("keeps the server's order and reads each distinct code once", () => {
     const rows = blockerRows(
       [

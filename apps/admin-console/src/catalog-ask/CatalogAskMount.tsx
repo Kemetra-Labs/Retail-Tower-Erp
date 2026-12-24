@@ -12,10 +12,10 @@
  */
 import "@/components/ai-answer/ai-answer.css";
 import { AskBoundary } from "@/components/ai-answer/AnswerLists";
+import { AskDisclosure } from "@/components/ai-answer/AskParts";
 import { askAccessOf } from "@/components/ai-answer/askAccess";
 import { useAiFeatureAvailable } from "@/components/ai-answer/useAiFeatureAvailable";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
-import { useT } from "@/i18n";
 import { CatalogAskPanel } from "./CatalogAskPanel";
 import {
   type CatalogAskRole,
@@ -35,7 +35,7 @@ export interface CatalogAskMountProps {
   useStoreNames?: () => ReadonlyMap<string, string>;
   /** Show the panel behind a closed "Ask about the catalog" line, for a page led by a long list. */
   collapsed?: boolean;
-  /** Overrides the server's availability answer (tests only); when given, nothing is read. */
+  /** The server's availability answer, from a caller that has read it; when given, nothing is read. */
   enabled?: boolean;
 }
 
@@ -74,7 +74,6 @@ export function CatalogAskMount({
   collapsed = false,
   enabled,
 }: Readonly<CatalogAskMountProps>): React.JSX.Element | null {
-  const t = useT();
   const { context } = useActiveContextValue();
   const role = catalogAskRoleOf(context);
   const tenantId = context?.active_tenant?.id ?? null;
@@ -86,16 +85,11 @@ export function CatalogAskMount({
     "manager-catalog-availability",
   );
   if (!(enabled ?? available) || !offered || role === null || tenantId === null) return null;
-  const body = (
-    <AskBoundary crashedKey="aiManagerCatalog.crashed">
-      <Body tenantId={tenantId} role={role} page={page} useStoreNames={useStoreNames} />
-    </AskBoundary>
-  );
-  if (!collapsed) return body;
   return (
-    <details className="ams-disclosure">
-      <summary>{t("aiManagerCatalog.title")}</summary>
-      {body}
-    </details>
+    <AskDisclosure collapsed={collapsed} titleKey="aiManagerCatalog.title">
+      <AskBoundary crashedKey="aiManagerCatalog.crashed">
+        <Body tenantId={tenantId} role={role} page={page} useStoreNames={useStoreNames} />
+      </AskBoundary>
+    </AskDisclosure>
   );
 }

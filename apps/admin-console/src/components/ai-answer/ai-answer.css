@@ -249,6 +249,32 @@
   margin-block-start: var(--space-3);
 }
 
+/* RTV-78: the areas of the Ask sheet, and what to ask after an answer. */
+.ams-areas,
+.ams-next {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.ams-areas > .ams-legend,
+.ams-next > .ams-legend {
+  margin: 0;
+}
+.ams-next {
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+/* Room for the sheet's own header when an answer is brought into view. */
+.ams-result {
+  scroll-margin-block-start: 80px;
+}
+/* The same reset left a chosen chip dark on its dark fill (see the Ask button below). */
+.ams-chips > .ams-chip--on {
+  color: var(--color-on-action-fill);
+}
+
 /* RTV-67: the new Console resets the text of every button (`[data-ui="vnext"] :where(button)`), which
    left the Ask button's label dark on its dark fill. Inside a panel the button's own role wins. */
 .ams :is(.btn-primary, .btn-secondary) {

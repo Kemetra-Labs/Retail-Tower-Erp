@@ -1,0 +1,5 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/ai-answer-feedback.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RTV-85: one membership read and one audit event.
+consoleRateAiAnswer: write

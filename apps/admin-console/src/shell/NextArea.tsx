@@ -35,9 +35,11 @@ import { useTrackingSummary } from "@/tracking/useTracking";
 import { useMemo } from "react";
 import { Navigate } from "react-router";
 import { AccessLimitedBanner } from "./AccessLimitedBanner";
+import { AskAnywhere } from "./AskAnywhere";
 import { CatalogAsk } from "./CatalogAsk";
 import { type GateReady, ProtectedGate } from "./ProtectedGate";
 import { StockAsk } from "./StockAsk";
+import { useAskAreas } from "./askAreas";
 import { Briefing } from "./briefing/Briefing";
 import { NEXT_DENIED_STATE, nextPreviewEnabled, vnextAdmits } from "./landing";
 import { lazyPage } from "./lazyPage";
@@ -123,6 +125,7 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
   const allowedPaths = useMemo(() => new Set(destinations.map((d) => d.to)), [destinations]);
   const name = user?.display_name ?? user?.email ?? "";
 
+  const askAreas = useAskAreas();
   const adapter: VNextAdapter = {
     userId: user?.id,
     userName: name,
@@ -148,6 +151,10 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
     catalogAsk: <CatalogAsk page={{ kind: "products" }} collapsed />,
     stockAsk: (page) => <StockAsk page={page} />,
     briefing: <Briefing />,
+    askAnywhere:
+      askAreas.length > 0
+        ? (workspace) => <AskAnywhere areas={askAreas} workspace={workspace} />
+        : undefined,
     booksAsk: (filter) => <OpsAskMount page={{ kind: "sync", ...filter }} />,
     renderSurface: (surface) => (
       <SupportSessionBoundary controller={supportSession}>{surface}</SupportSessionBoundary>

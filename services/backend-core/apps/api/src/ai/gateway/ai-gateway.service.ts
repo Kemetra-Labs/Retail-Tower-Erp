@@ -760,7 +760,8 @@ export class AiGateway {
   /** One metric and one log line per run; business-class fields only (E-5). */
   private report(trace: RunTrace, scope: AiRunScope, result: AiGatewayResult): void {
     const outcome = result.kind === "ok" ? "ok" : result.kind === "declined" ? "declined" : result.reason;
-    this.contain(() => this.deps.metrics.recordRun({ feature: trace.feature, outcome }));
+    const declineReason = result.kind === "declined" ? result.decline.code : undefined;
+    this.contain(() => this.deps.metrics.recordRun({ feature: trace.feature, outcome }, declineReason));
     this.contain(() => this.log(trace, scope, result, outcome));
   }
 

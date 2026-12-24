@@ -119,6 +119,7 @@ const BLOCKER_KEYS: Readonly<Record<string, MessageKey>> = {
   store_has_unretired_device: "storeDeletion.blocker.store_has_unretired_device",
   store_device_queue_unsynced: "storeDeletion.blocker.store_device_queue_unsynced",
   store_has_open_count_session: "storeDeletion.blocker.store_has_open_count_session",
+  store_has_open_transfer: "storeDeletion.blocker.store_has_open_transfer",
 };
 
 /**
@@ -134,7 +135,8 @@ export type BlockerLink =
   | { kind: "shifts"; to: string }
   /** `label` is null for a till with no name: the dialog says so. */
   | { kind: "device"; to: string; label: string | null }
-  | { kind: "count"; to: string; index: number };
+  | { kind: "count"; to: string; index: number }
+  | { kind: "transfers"; to: string };
 
 export interface BlockerRow {
   /** The code the row reads (the unknown ones share `unknown`). */
@@ -182,6 +184,8 @@ function linksFor(
         to: `/inventory/stores/${storeId}/counts/${s.sessionId}`,
         index: i + 1,
       }));
+    case "store_has_open_transfer":
+      return [{ kind: "transfers", to: `/inventory/transfers?store=${storeId}` }];
     default:
       return [];
   }

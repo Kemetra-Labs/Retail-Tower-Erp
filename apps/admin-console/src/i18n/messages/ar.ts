@@ -12,6 +12,7 @@ import { aiManagerShift } from "./ar/aiManagerShift";
 import { aiManagerStock } from "./ar/aiManagerStock";
 import { aiPlan } from "./ar/aiPlan";
 import { alerts } from "./ar/alerts";
+import { askAnywhere } from "./ar/askAnywhere";
 import { audit } from "./ar/audit";
 import { auth } from "./ar/auth";
 import { booksCutover } from "./ar/booksCutover";
@@ -101,6 +102,7 @@ export const AR_MODULES = {
   aiManagerShift,
   aiManagerStock,
   branding,
+  askAnywhere,
   briefing,
   catalog,
   catalogImport,
@@ -161,6 +163,7 @@ export const ar = {
   ...aiManagerShift,
   ...aiManagerStock,
   ...branding,
+  ...askAnywhere,
   ...briefing,
   ...catalog,
   ...catalogImport,
