@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 6f7d3267edf01b5ef16c6457d8d835bf9e5c5d44
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 8947a5c81786782b59246e3ea45e5a0e4455451e
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -1612,17 +1612,22 @@ export namespace StoresSchema {
                     code: "store_has_open_shift";
                     count: number;
                 }[];
-                /** @description `no_op` is false, `blockers` is empty and `pricing_authority_blocks_change` is not true. */
+                /** @description `no_op` is false, `blockers` is empty, `pricing_authority_blocks_change` is not true and `stock_count_blocks_change_until` is not set. */
                 can_apply: boolean;
                 /** @description RTV-20. True when `no_op` is false and the tenant's pricing authority is not `legacy`: `updateStore` would answer 409 `pricing_authority_blocks_timezone_change`. False otherwise. A client shows it like a blocker. Sent from the RTV-20 B6 runtime; absent means false. */
                 pricing_authority_blocks_change?: boolean;
+                /**
+                 * Format: date-time
+                 * @description RTV-70. Set when `no_op` is false and a stock count of the store was cut less than 26 hours ago: `updateStore` would answer 409 `stock_count_blocks_timezone_change` until this time. Null otherwise; absent means null. A client shows it like a blocker.
+                 */
+                stock_count_blocks_change_until?: string | null;
                 /** @description Limits of what the server can see; always returned. `offline_shifts_not_visible`: a shift opened on a POS that has not synced is not counted. `uncaptured_sales_use_new_zone`: a sale that happened before the change but reaches the server after it gets its business date under the new zone. */
                 caveats: ("offline_shifts_not_visible" | "uncaptured_sales_use_new_zone")[];
             };
             /** @description Canonical error envelope. */
             Error: {
                 error: {
-                    /** @description Stable machine-readable code. This contract adds `invalid_timezone`, `timezone_changed_concurrently`, `store_has_open_shift` and `pricing_authority_blocks_timezone_change`. */
+                    /** @description Stable machine-readable code. This contract adds `invalid_timezone`, `timezone_changed_concurrently`, `store_has_open_shift`, `stock_count_blocks_timezone_change` and `pricing_authority_blocks_timezone_change`. */
                     code: string;
                     message: string;
                     /** Format: uuid */
@@ -1881,7 +1886,7 @@ export namespace StoresSchema {
                     };
                     content?: never;
                 };
-                /** @description `timezone_changed_concurrently` (`expected_current_timezone` is stale), `store_has_open_shift` (a shift at this store is open) or, from the RTV-20 B6 runtime, `pricing_authority_blocks_timezone_change` (the tenant's pricing authority is not `legacy`; retrying does not help). Checked in that order. Nothing is written. */
+                /** @description `timezone_changed_concurrently` (`expected_current_timezone` is stale), `store_has_open_shift` (a shift at this store is open), `stock_count_blocks_timezone_change` (RTV-70: a stock count of this store was cut less than 26 hours ago; the message says when a change is possible) or, from the RTV-20 B6 runtime, `pricing_authority_blocks_timezone_change` (the tenant's pricing authority is not `legacy`; retrying does not help). Checked in that order. Nothing is written. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -14857,6 +14862,11 @@ export namespace InventorySchema {
                 cancellation: components["schemas"]["CountCancellation"] | null;
                 /** @description Late pre-cut event findings recorded for the session (G6-4). */
                 lateEventFindingCount: number;
+                /** @description RTV-70. Present only while the session is `needs_attention` because ERPNext's side refused a document of this approved count for a reason the shop can put right. It is never sent again. `site_timezone_changed`: the ERPNext site's time zone changed after the approval. Make the time zones of the store and the site the same, then start a new count. More codes may be added. */
+                postingRefusal?: {
+                    /** @description Today `site_timezone_changed` only. */
+                    code: string;
+                };
                 /** Format: date-time */
                 updatedAt: string;
             };

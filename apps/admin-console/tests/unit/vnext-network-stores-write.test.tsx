@@ -686,6 +686,25 @@ describe("time zone", () => {
     expect(within(dialog()).queryByText(/contact Retail Tower support/)).toBeNull();
   });
 
+  test("a recent stock count blocks the change and says until when, in the store's time (RTV-70)", async () => {
+    preview.mockResolvedValue(
+      ok(
+        zonePreview({ stock_count_blocks_change_until: "2026-12-12T08:30:00Z", can_apply: false }),
+      ),
+    );
+    await linkedSheet(`/next/network/stores/${S1}?panel=store-timezone`);
+    const pick = (z: string) =>
+      fireEvent.change(within(dialog()).getByRole("combobox"), { target: { value: z } });
+    pick("Asia/Riyadh");
+    const why = await within(dialog()).findByText(/was counted recently/);
+    expect(why.textContent).toMatch(/10:30/); // Cairo, UTC+2
+    expect(within(dialog()).queryByRole("checkbox")).toBeNull();
+    preview.mockResolvedValue(ok(zonePreview({ stock_count_blocks_change_until: null })));
+    pick("Africa/Cairo");
+    pick("Asia/Riyadh");
+    expect(await within(dialog()).findByRole("checkbox")).toBeTruthy();
+  });
+
   test("a switch after the preview: the refusal is explained and the review withdrawn", async () => {
     updateStore.mockResolvedValue(fail(409, "pricing_authority_blocks_timezone_change"));
     await linkedSheet(`/next/network/stores/${S1}?panel=store-timezone`);

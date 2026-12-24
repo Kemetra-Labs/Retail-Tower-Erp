@@ -116,6 +116,8 @@ export const tenants: MessagesOf<typeof ar> = {
   },
   "stores.timezone.impact.pricingBlocked":
     "This store's time zone can't be changed now, because the organization uses the new pricing or is being moved to it. Tills may hold prices with fixed start times. If the zone is wrong, contact Retail Tower support.",
+  "stores.timezone.impact.countBlocked":
+    "The stock of this store was counted recently, and ERPNext needs the same time zone to put the sales around the count in order. You can change it after {time}.",
   "stores.timezone.impact.history":
     "Sales, returns and shifts already recorded keep their business date.",
   "stores.timezone.impact.noChange": "This is already this store's time zone. Nothing to change.",
@@ -142,6 +144,8 @@ export const tenants: MessagesOf<typeof ar> = {
     "This store has an open shift, so its time zone can't be changed now. Close the open shift and try again. Nothing was changed.",
   "stores.errors.timezonePricingBlocked":
     "The time zone wasn't changed, because the organization uses the new pricing or is being moved to it. If the zone is wrong, contact Retail Tower support.",
+  "stores.errors.timezoneCountBlocked":
+    "The time zone wasn't changed, because the stock of this store was counted less than 26 hours ago.",
   "stores.errors.editDeniedTitle": "You don't have permission to edit this store.",
   "stores.errors.editDeniedBody":
     "Nothing changed. The tenant owner or an admin can make this change.",
