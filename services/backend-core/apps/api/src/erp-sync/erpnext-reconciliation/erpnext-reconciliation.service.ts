@@ -47,6 +47,7 @@ import {
   type PostingDeadletterRow,
 } from "./reconciliation-report.projection";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../../context/operator-store-scope";
+import { tenantProductsRelationSql } from "../../catalog";
 import { binViewReportDefaults } from "../erpnext-bin-view/erpnext-bin-view.service";
 import {
   isOpeningPostingKind,
@@ -146,6 +147,12 @@ export interface ReconciliationResultBody {
   readonly sourceRef: string | null;
   readonly resultState: "open" | "repaired" | "accepted";
   readonly detail: Record<string, unknown> | null;
+  /** RTV-41: the tenant product of the line; null for a line that is no product of the catalogue. */
+  readonly product: { readonly id: string; readonly name: string } | null;
+  /** RTV-41: Retail Tower's on hand, ERPNext's quantity and ERPNext minus Retail Tower, as the run read them. */
+  readonly retailQuantity: string | null;
+  readonly erpnextQuantity: string | null;
+  readonly differenceQuantity: string | null;
 }
 
 export interface TriggerRunInput extends ScopedInput {
@@ -581,12 +588,20 @@ export class ErpnextReconciliationService {
         await this.readableRun(client, input);
 
         const rows = await client.query<ResultDbRow>(
-          `SELECT id, run_id, mismatch_class, source_ref_id, result_state, detail
-             FROM erpnext_reconciliation_result
-            WHERE run_id = $1
-              AND ($2::uuid IS NULL OR id > $2::uuid)
-              AND ($3::text IS NULL OR mismatch_class = $3::text)
-            ORDER BY id
+          // RTV-41: a pending-aware line stores the position in `dp2_on_hand`, so on hand is `legacy_on_hand` there.
+          // Quantities in different units are not subtracted. A retired product keeps its name.
+          `SELECT r.id, r.run_id, r.mismatch_class, r.source_ref_id, r.result_state, r.detail,
+                  tp.id AS product_id, tp.name AS product_name,
+                  q.retail::text AS retail_quantity, q.erp::text AS erpnext_quantity,
+                  CASE WHEN r.mismatch_class <> 'uom_mismatch' THEN (q.erp - q.retail)::text END AS difference_quantity
+             FROM erpnext_reconciliation_result r
+            CROSS JOIN LATERAL (SELECT COALESCE(r.detail->>'legacy_on_hand', r.detail->>'dp2_on_hand')::numeric AS retail,
+                                       (r.detail->>'erpnext_bin')::numeric AS erp) q
+             LEFT JOIN ${tenantProductsRelationSql("tp")} ON tp.id = r.source_ref_id AND tp.tenant_id = r.tenant_id
+            WHERE r.run_id = $1
+              AND ($2::uuid IS NULL OR r.id > $2::uuid)
+              AND ($3::text IS NULL OR r.mismatch_class = $3::text)
+            ORDER BY r.id
             LIMIT $4`,
           [input.runId, input.cursor ?? null, input.mismatchClass ?? null, limit],
         );
@@ -757,6 +772,11 @@ interface ResultDbRow {
   source_ref_id: string | null;
   result_state: "open" | "repaired" | "accepted";
   detail: Record<string, unknown> | null;
+  product_id: string | null;
+  product_name: string | null;
+  retail_quantity: string | null;
+  erpnext_quantity: string | null;
+  difference_quantity: string | null;
 }
 
 function toRunBody(r: RunDbRow): ReconciliationRunBody {
@@ -826,5 +846,9 @@ function toResultBody(r: ResultDbRow): ReconciliationResultBody {
     sourceRef: r.source_ref_id,
     resultState: r.result_state,
     detail: r.detail,
+    product: r.product_id === null ? null : { id: r.product_id, name: r.product_name! },
+    retailQuantity: r.retail_quantity,
+    erpnextQuantity: r.erpnext_quantity,
+    differenceQuantity: r.difference_quantity,
   };
 }

@@ -122,7 +122,7 @@ export {
   hasEarlierMovementOpen,
   hasHeldErpStock,
   latestAnchorActivatedAt,
-  ONLY_SWITCH_DIFFERENCE,
+  NO_BOOK_FAULT,
   openDivergenceReadAt,
   settledByCountSince,
   unansweredCountWorkItems,

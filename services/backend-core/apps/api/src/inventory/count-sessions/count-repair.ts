@@ -18,6 +18,7 @@ import {
 } from '@data-pulse-2/db';
 import type { PoolClient } from 'pg';
 
+import { parseQuantity } from '../../common/quantity/decimal-quantity';
 import type { SessionRow } from './count-session.store';
 
 export interface OwedToErp {
@@ -29,12 +30,42 @@ export interface OwedToErp {
   readonly openDivergence: boolean;
   /** RTV-40: the product already differed when sale effects were switched on, and no count has settled that; null otherwise. */
   readonly switchDifference: SwitchDifference | null;
+  /** The store has an Inventory Anchor, so what ERPNext holds of the hand movements is known (RTV-41). */
+  readonly anchored: boolean;
 }
 
-export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null };
+export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null, anchored: false };
 
 /** True when ERPNext is known to miss something, so the line is sent even if it agrees with Retail Tower (G6-2). */
 export const isOwed = (o: OwedToErp): boolean => o.handEffectIds.length > 0 || o.openDivergence || o.switchDifference !== null;
+
+/** Why approving a line changes, or may change, ERPNext's stock. */
+type CountErpChangeReason = 'variance' | 'hand_movements' | 'switch_difference' | 'open_divergence';
+
+/** RTV-41: what approving a line is expected to change in ERPNext; `quantity` is null when it cannot be known. */
+export interface CountErpChange {
+  readonly quantity: string | null;
+  readonly reasons: readonly CountErpChangeReason[];
+}
+
+/**
+ * RTV-41: null when the line sends nothing (the same two conditions the emission skips on). `erpIncrease` is the figure the
+ * refusal is judged with. It is unknown after an open divergence, and for hand movements of a store without an anchor, whose
+ * movements may already be inside ERPNext's opening stock.
+ */
+export function erpChangeOf(change: { varianceQuantity: string; erpIncrease: string }, owed: OwedToErp): CountErpChange | null {
+  const varies = parseQuantity(change.varianceQuantity, 'varianceQuantity') !== 0n;
+  if (!varies && !isOwed(owed)) return null;
+  const hand = owed.handEffectIds.length > 0;
+  const reasons: CountErpChangeReason[] = [
+    ...(varies ? (['variance'] as const) : []),
+    ...(hand ? (['hand_movements'] as const) : []),
+    ...(owed.switchDifference !== null ? (['switch_difference'] as const) : []),
+    ...(owed.openDivergence ? (['open_divergence'] as const) : []),
+  ];
+  const unknown = owed.openDivergence || (hand && !owed.anchored);
+  return { quantity: unknown ? null : change.erpIncrease, reasons };
+}
 
 export type SwitchDifferences = ReadonlyMap<string, SwitchDifference>;
 
@@ -53,6 +84,7 @@ export async function readOwedToErp(
   productId: string,
   switchDifference: SwitchDifference | null,
 ): Promise<OwedToErp> {
+  const anchorActivatedAt = await latestAnchorActivatedAt(client, session.store_id);
   const hand = await client.query<{ ids: string[] | null; quantity: string }>(
     `SELECT array_agg(mv.id ORDER BY mv.id) AS ids, COALESCE(sum(mv.quantity), 0)::text AS quantity
        FROM stock_movements mv
@@ -63,7 +95,7 @@ export async function readOwedToErp(
              AND EXISTS (SELECT 1 FROM count_posting_lines l WHERE l.intent_id = ei.posting_status_id)))
         AND ${visibleIn('$3::pg_snapshot', '$4::timestamptz')}
         AND ${notInAnchor('$5::timestamptz')}`,
-    [session.store_id, productId, session.cut_snapshot, session.cut_at, await latestAnchorActivatedAt(client, session.store_id)],
+    [session.store_id, productId, session.cut_snapshot, session.cut_at, anchorActivatedAt],
   );
   const row = hand.rows[0];
   return {
@@ -71,6 +103,7 @@ export async function readOwedToErp(
     handQuantity: row?.quantity ?? '0',
     openDivergence: await hasOpenDivergence(client, session.store_id, productId),
     switchDifference,
+    anchored: anchorActivatedAt !== null,
   };
 }
 

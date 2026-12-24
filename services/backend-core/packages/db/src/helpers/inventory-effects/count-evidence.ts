@@ -11,8 +11,13 @@ import type { PoolClient } from "pg";
 
 import { countSettled, earlierMovementOpen } from "./settled-by-count";
 
-/** A reconciliation result `res` that shows only the old difference from the switch (RTV-40), not a fault in ERPNext's book. */
-export const ONLY_SWITCH_DIFFERENCE = `COALESCE(res.detail->'reasons' = '["not_settled_since_switch"]'::jsonb, false)`;
+/**
+ * A reconciliation result `res` that shows no fault in ERPNext's book for a count to put right: only the old difference from
+ * the switch (RTV-40), or movements a count already took in while both sides hold the same quantity (RTV-41).
+ */
+export const NO_BOOK_FAULT = `COALESCE(res.detail->'reasons' = '["not_settled_since_switch"]'::jsonb
+  OR (res.detail->'reasons' = '["pending_covered_by_count"]'::jsonb
+      AND (res.detail->>'erpnext_bin')::numeric = (res.detail->>'legacy_on_hand')::numeric), false)`;
 
 export interface UnansweredCountWorkItem {
   readonly intentId: string;
@@ -91,7 +96,7 @@ const LATEST_STOCK_RUN = `(SELECT id FROM erpnext_reconciliation_run
 
 /**
  * When ERPNext's stock was read for the store's latest completed stock run, if that run has an open `quantity_divergence`
- * for the product that is a fault in ERPNext's book (not only the old difference from the switch, RTV-40); null otherwise.
+ * for the product that is a fault in ERPNext's book (`NO_BOOK_FAULT`); null otherwise.
  */
 export async function openDivergenceReadAt(client: PoolClient, storeId: string, productId: string): Promise<string | null> {
   const r = await client.query<{ at: string }>(
@@ -100,7 +105,7 @@ export async function openDivergenceReadAt(client: PoolClient, storeId: string, 
        JOIN erpnext_reconciliation_run run ON run.id = res.run_id
       WHERE res.run_id = ${LATEST_STOCK_RUN}
         AND res.source_ref_id = $2 AND res.result_state = 'open' AND res.mismatch_class = 'quantity_divergence'
-        AND NOT ${ONLY_SWITCH_DIFFERENCE}
+        AND NOT ${NO_BOOK_FAULT}
       LIMIT 1`,
     [storeId, productId],
   );

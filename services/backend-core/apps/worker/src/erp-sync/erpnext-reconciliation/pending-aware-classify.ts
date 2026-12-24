@@ -40,10 +40,15 @@ export interface PendingAwareLine {
   readonly snapshotStale: boolean;
   /** RTV-40: on hand differs from the position since before the switch, and no count has settled it. */
   readonly unsettledSinceSwitch: boolean;
+  /** RTV-41: the book ERPNext holds if a count document took in the movements it has yet to book; null when none did. */
+  readonly expectedAfterCount: string | null;
 }
 
-/** Why a line is not in sync, in `detail.reasons`: the old difference only, a fault in ERPNext's book, or both. */
-export type PendingAwareReason = "erp_book_differs" | "not_settled_since_switch";
+/**
+ * Why a line is not in sync, in `detail.reasons`: the old difference only, a fault in ERPNext's book, or both; or, instead
+ * of that fault, movements a count already took in (RTV-41).
+ */
+export type PendingAwareReason = "erp_book_differs" | "not_settled_since_switch" | "pending_covered_by_count";
 
 const isZero = (value: string): boolean => canonicalDecimal(value) === "0";
 
@@ -75,13 +80,22 @@ const bookDiffers = (line: PendingAwareLine, binQty: string): boolean =>
   canonicalDecimal(line.expectedErpBook) !== canonicalDecimal(binQty);
 
 /**
+ * A book that differs from the expected one by exactly what a count already took in is not a new fault. Any other amount,
+ * however close, is.
+ */
+const bookReason = (line: PendingAwareLine, binQty: string): PendingAwareReason =>
+  line.expectedAfterCount !== null && canonicalDecimal(line.expectedAfterCount) === canonicalDecimal(binQty)
+    ? "pending_covered_by_count"
+    : "erp_book_differs";
+
+/**
  * The reasons of a classified line. ERPNext's book is judged from the quantities, not from the class, so the old
  * difference cannot hide a new fault; where the two cannot be compared, the class already says so.
  */
 export function reasonsOf(line: PendingAwareLine, mismatchClass: PendingAwareClass): PendingAwareReason[] {
   const comparable = line.binQty !== undefined && !["unmapped_item", "uom_mismatch", "erp_snapshot_stale"].includes(mismatchClass);
   return [
-    ...(comparable && bookDiffers(line, line.binQty) ? (["erp_book_differs"] as const) : []),
+    ...(comparable && bookDiffers(line, line.binQty) ? [bookReason(line, line.binQty)] : []),
     ...(line.unsettledSinceSwitch ? (["not_settled_since_switch"] as const) : []),
   ];
 }

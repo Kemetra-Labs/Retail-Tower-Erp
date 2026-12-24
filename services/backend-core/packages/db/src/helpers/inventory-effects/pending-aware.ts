@@ -32,7 +32,7 @@
 import type { PoolClient } from "pg";
 
 import { LATEST_BIN_CTES } from "./activation";
-import { SINCE_ANCHOR, switchDifferenceCtes } from "./settled-by-count";
+import { POSTS_ITSELF, SINCE_ANCHOR, switchDifferenceCtes, visibleIn } from "./settled-by-count";
 
 export interface PendingAwarePosition {
   readonly storeId: string;
@@ -53,6 +53,12 @@ export interface PendingAwarePosition {
   readonly erpStockUom: string | null;
   /** The legacy 017 operational side: the raw SUM of every movement of the store. */
   readonly legacyOnHand: string;
+  /**
+   * RTV-41: the book ERPNext would hold if a count document already took in the movements it has yet to book; null when no
+   * count covers any. A count sends an absolute quantity at its cut, so booking such a movement later does not move
+   * ERPNext's stock again.
+   */
+  readonly expectedAfterCount: string | null;
   /** RTV-40: on hand minus the position, a difference from before the switch that no count has settled. Exact text. */
   readonly switchDifference: string;
   readonly hasSwitchDifference: boolean;
@@ -91,6 +97,22 @@ moves AS (
    GROUP BY anchor.store_id, mv.tenant_product_ref
 ),
 ${switchDifferenceCtes("$2::uuid[]")},
+-- RTV-41: still open, posted by a document of its own, and inside a count that ERPNext took ('adjusted'; a "no change"
+-- answer wrote no document). Each movement once, however many counts hold it.
+covered AS (
+  SELECT anchor.store_id, mv.tenant_product_ref AS product, sum(mv.quantity) AS total
+    FROM anchor
+    JOIN stock_movements mv ON mv.store_id = anchor.store_id AND ${SINCE_ANCHOR}
+    LEFT JOIN inventory_effect_integration ei ON ei.effect_id = mv.id
+   WHERE mv.tenant_product_ref IS NOT NULL AND ($2::uuid[] IS NULL OR mv.tenant_product_ref = ANY($2::uuid[]))
+     AND COALESCE(ei.state, 'not_posted') NOT IN ('confirmed', 'external', 'erp_neutral', 'erp_absorbed')
+     AND ${POSTS_ITSELF}
+     AND EXISTS (SELECT 1 FROM answers a JOIN count_sessions s ON s.id = a.session_id
+                  WHERE a.result = 'adjusted' AND a.tenant_product_ref = mv.tenant_product_ref
+                    AND s.store_id = mv.store_id AND mv.occurred_at <= s.cut_at
+                    AND ${visibleIn("COALESCE(s.submit_snapshot, s.cut_snapshot)", "s.cut_at")})
+   GROUP BY anchor.store_id, mv.tenant_product_ref
+),
 keys AS (
   SELECT anchor.store_id, l.tenant_product_ref AS product FROM anchor
     JOIN inventory_anchor_lines l ON l.anchor_id = anchor.id
@@ -112,6 +134,7 @@ positions AS (
          COALESCE(m.unit, lg.unit) AS unit, l.erp_stock_uom,
          COALESCE(lg.on_hand, 0) AS legacy_on_hand,
          CASE WHEN by_count.product IS NULL THEN COALESCE(d.difference, 0) ELSE 0 END AS switch_difference,
+         NULLIF(c.total, 0) AS covered,
          tp.tracking_mode <> 'none' AS tracked,
          l.id IS NOT NULL OR m.product IS NOT NULL AS since_anchor
     FROM keys k
@@ -119,6 +142,7 @@ positions AS (
     JOIN tenant_products tp ON tp.id = k.product
     LEFT JOIN inventory_anchor_lines l ON l.anchor_id = anchor.id AND l.tenant_product_ref = k.product
     LEFT JOIN moves m ON m.store_id = k.store_id AND m.product = k.product
+    LEFT JOIN covered c ON c.store_id = k.store_id AND c.product = k.product
     LEFT JOIN legacy lg ON lg.store_id = k.store_id AND lg.product = k.product
     LEFT JOIN differs d ON d.store_id = k.store_id AND d.product = k.product
     LEFT JOIN (SELECT x.store_id, x.product, x.difference, settled.settled_at
@@ -131,7 +155,8 @@ const POSITION_COLUMNS = `
   p.anchor_quantity::text, p.position::text AS operational_position,
   p.pending_erp::text, p.pending_retail::text, p.expected::text AS expected_erp_book,
   p.latest_confirmed_at, p.unit, p.erp_stock_uom, p.legacy_on_hand::text,
-  p.switch_difference::text, p.switch_difference <> 0 AS has_switch_difference, p.tracked`;
+  p.switch_difference::text, p.switch_difference <> 0 AS has_switch_difference, p.tracked,
+  (p.expected + p.covered)::text AS expected_after_count`;
 
 interface PositionDbRow {
   store_id: string;
@@ -149,6 +174,7 @@ interface PositionDbRow {
   switch_difference: string;
   has_switch_difference: boolean;
   tracked: boolean;
+  expected_after_count: string | null;
 }
 
 /** The position terms a product-grain and an identity-grain (RT-453) position share. */
@@ -198,6 +224,7 @@ function toPosition(row: PositionDbRow): PendingAwarePosition {
     ...positionTerms(row),
     legacyOnHand: row.legacy_on_hand,
     switchDifference: row.switch_difference,
+    expectedAfterCount: row.expected_after_count,
     hasSwitchDifference: row.has_switch_difference,
     tracked: row.tracked,
   };

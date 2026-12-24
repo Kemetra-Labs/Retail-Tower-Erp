@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Reconciliation & Repair API
-  version: "1.8.0-draft"
+  version: "1.9.0-draft"
   description: >
+    **1.9.0-draft (RTV-41; [GATED: contract]).** A result also carries its
+    product and the two quantities with their difference (`product`,
+    `retailQuantity`, `erpnextQuantity`, `differenceQuantity`: new, required,
+    nullable), and `detail.reasons` gains `pending_covered_by_count`.
+
     **1.8.0-draft (RTV-40, behaviour change; [GATED: contract]).** A product whose
     on hand already differed from ERPNext when sale effects were switched on is
     reported as `quantity_divergence`, not `match`, until a stock count has
@@ -1057,7 +1062,7 @@ components:
     ReconciliationResult:
       type: object
       additionalProperties: false
-      required: [id, runId, mismatchClass, resultState]
+      required: [id, runId, mismatchClass, resultState, product, retailQuantity, erpnextQuantity, differenceQuantity]
       description: >
         One classified mismatch result projection (§IV), in 014's vocabulary.
         `detail` carries operator-facing qty values (NEVER PII/money).
@@ -1128,6 +1133,13 @@ components:
             expected ERP book), `not_settled_since_switch` (the old difference;
             count the product), or both. A batch or serial product cannot be
             counted yet, so only `detail.switch_difference` shows it.
+            RTV-41 (1.9.0-draft): `pending_covered_by_count` replaces
+            `erp_book_differs` when ERPNext differs from the expected ERP book by
+            exactly the movements it has yet to book that a stock count already
+            took in (a count document sends an absolute quantity, so booking them
+            later does not move the stock again). The waiting documents still
+            need to be processed. A client shows a reason it does not know as it
+            is.
         sourceRef:
           type: [string, "null"]
           format: uuid
@@ -1139,6 +1151,35 @@ components:
         detail:
           type: [object, "null"]
           description: Operator-facing values (DP2 vs ERPNext qty etc.). No PII/money.
+        product:
+          oneOf:
+            - $ref: "#/components/schemas/ReconciliationResultProduct"
+            - type: "null"
+          description: The tenant product of the line; null for a line that is no product of the catalogue.
+        retailQuantity:
+          type: [string, "null"]
+          description: >
+            Retail Tower's on hand as the run read it (for a tracking identity,
+            that identity's position). Exact decimal text.
+        erpnextQuantity:
+          type: [string, "null"]
+          description: ERPNext's quantity as the run read it. Exact decimal text, up to ERPNext's precision.
+        differenceQuantity:
+          type: [string, "null"]
+          description: >
+            `erpnextQuantity` minus `retailQuantity`; null when either is unknown
+            or the units differ (`uom_mismatch`). A difference is not by itself a
+            fault: read it with `mismatchClass`.
+    ReconciliationResultProduct:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
     ReconciliationResultPage:
       type: object
       additionalProperties: false
