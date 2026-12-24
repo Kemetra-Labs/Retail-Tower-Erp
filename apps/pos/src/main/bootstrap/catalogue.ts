@@ -161,7 +161,9 @@ export async function registerCatalogue(
     getReadDownDriver: () => readDownDriver,
     onBarcodeNotFound,
     pricingStatus: (tenantId) => prices.status(tenantId),
-    onRefresh: () => void priceChecks.now(),
+    onRefresh: () => {
+      priceChecks.afresh();
+    },
   });
   registerCatalogueHandlers(guardedIpcMain, { bridge: catalogueBridge });
 

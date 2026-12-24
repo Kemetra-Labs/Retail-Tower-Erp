@@ -51,7 +51,7 @@ describe('RT-601 composeTerminalStatus', () => {
   });
 
   it('an observed Backend-Core answer moves it online and logs {from, to} only', async () => {
-    const check = vi.spyOn(priceChecks, 'now');
+    const check = vi.spyOn(priceChecks, 'afresh');
     const { status, lines } = harness();
     const fetch = status.observeFetch(() => Promise.resolve(new Response(null, { status: 200 })));
     await fetch('https://backend.example/api/pos/v1/cashier-admissions/roster');

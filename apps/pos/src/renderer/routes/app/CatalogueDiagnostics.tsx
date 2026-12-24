@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 
 import { ScreenSection } from '../../v5/foundation/ScreenSection';
-import { loadPricingStatus, usePricingStatusStore } from '../../v5/pricing/pricing-status-store';
+import { pricingRefreshAsked, usePricingStatusStore } from '../../v5/pricing/pricing-status-store';
 import { DIAGNOSTICS_COPY } from '../../v5/manager/diagnostics/diagnostics-copy';
 import { searchMessage, searchRows } from '../../v5/manager/diagnostics/diagnostics-model';
 import {
@@ -151,7 +151,7 @@ export function CatalogueDiagnostics(props: Readonly<CatalogueDiagnosticsProps>)
     setRefreshKind(res.kind);
     void loadFreshness();
     void loadCounts();
-    void loadPricingStatus();
+    pricingRefreshAsked();
   }, [calls, loadCounts, loadFreshness]);
 
   const onSearch = useCallback(

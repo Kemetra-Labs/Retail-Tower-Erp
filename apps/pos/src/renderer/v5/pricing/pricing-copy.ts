@@ -1,7 +1,7 @@
 import type { PricingNotice, PricingStatus } from '../../../shared/catalogue/pricing-status';
 
 /** RTV-20 (spec 043 §4.2, §7.3) — proposed copy, pending owner approval. */
-export const PRICING_NOTICE_COPY: Readonly<Record<PricingNotice, string>> = {
+const PRICING_NOTICE_COPY: Readonly<Record<PricingNotice, string>> = {
   blocked:
     'لا يمكن إضافة أصناف: الأسعار على هذا الجهاز تحتاج إلى تحديث. تأكد من الاتصال بالإنترنت.',
   stale: 'الأسعار على هذا الجهاز قديمة. البيع مستمر بآخر أسعار وصلت.',
@@ -9,10 +9,22 @@ export const PRICING_NOTICE_COPY: Readonly<Record<PricingNotice, string>> = {
   ageing: 'لم تُراجَع الأسعار منذ فترة. تأكد من الاتصال بالإنترنت.',
 };
 
+/** What the general sentence would get wrong: the cause is the clock, or the Store checks before each sale. */
+const CLOCK_CHANGED =
+  'تغيّرت ساعة الجهاز، فلا يمكن معرفة عمر الأسعار. البيع مستمر بآخر أسعار وصلت حتى يعود الاتصال.';
+const CHECK_FIRST = 'يجب مراجعة الأسعار قبل إضافة أي صنف. تأكد من الاتصال بالإنترنت.';
+
+export function pricingNoticeText(status: PricingStatus, notice: PricingNotice): string {
+  if (notice === 'stale' && status.clock_state === 'suspect') return CLOCK_CHANGED;
+  if (notice === 'blocked' && status.offline_mode === 'online_only') return CHECK_FIRST;
+  return PRICING_NOTICE_COPY[notice];
+}
+
 export const PRICING_COPY = {
   heading: 'قائمة الأسعار',
   lastCheck: 'آخر مراجعة للأسعار',
   never: 'لم تُراجَع بعد',
+  unknown: 'الوقت غير معروف',
   state: 'الحالة',
   current: 'الأسعار محدَّثة',
   applied: 'رقم القائمة',

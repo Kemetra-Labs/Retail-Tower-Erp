@@ -469,6 +469,7 @@ describe('what the cashier is told about the list', () => {
     expect(prices.status(T)).toEqual({
       notice: null,
       last_check_at: at(NOW),
+      checked: true,
       offline_mode: 'allow_cached',
       clock_state: 'anchored',
       applied: { revision: 3, epoch: 0 },
@@ -511,7 +512,7 @@ describe('what the cashier is told about the list', () => {
 
   it('that nothing can be sold without a list, a time, or a build that has a stream', () => {
     setState({ last_check_ms: NOW + 1 });
-    expect(prices.status(T)).toMatchObject({ notice: 'stale', last_check_at: null });
+    expect(prices.status(T)).toMatchObject({ notice: 'stale', last_check_at: null, checked: true });
     ready = false;
     expect(prices.status(T)).toMatchObject({ notice: 'blocked', applied: { revision: 3 } });
     ready = true;
@@ -521,6 +522,7 @@ describe('what the cashier is told about the list', () => {
     expect(prices.status(T)).toEqual({
       notice: 'blocked',
       last_check_at: null,
+      checked: false,
       offline_mode: 'allow_cached',
       clock_state: 'anchored',
       applied: null,

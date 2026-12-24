@@ -12,8 +12,8 @@ import { formatHumanDateTime } from '../../../ui/format/human-format';
 import { PricingPanel } from '../../manager/diagnostics/DiagnosticsPanels';
 import { ReceiptPreview } from '../../manager/sales/ReceiptPreview';
 import { PricingBanner } from '../PricingNotices';
-import { PRICING_COPY, PRICING_NOTICE_COPY } from '../pricing-copy';
-import { usePricingStatusStore } from '../pricing-status-store';
+import { PRICING_COPY, pricingNoticeText } from '../pricing-copy';
+import { pricingRefreshAsked, usePricingStatusStore } from '../pricing-status-store';
 
 const AT = '2026-12-24T10:00:00.000Z';
 const status = (
@@ -22,6 +22,7 @@ const status = (
 ): PricingStatus => ({
   notice,
   last_check_at: AT,
+  checked: true,
   offline_mode: 'allow_cached',
   clock_state: 'anchored',
   applied: { revision: 3, epoch: 1 },
@@ -53,7 +54,7 @@ describe('the banner', () => {
     async (notice) => {
       answer(status(notice));
       const { container } = render(<PricingBanner />);
-      await screen.findByText(new RegExp(PRICING_NOTICE_COPY[notice]));
+      await screen.findByText(new RegExp(pricingNoticeText(status(notice), notice)));
       expect(banner()).toHaveTextContent(formatHumanDateTime(AT) ?? AT);
       expect(screen.queryByRole('button')).toBeNull();
       await expectNoAxeViolations(container);
@@ -97,6 +98,31 @@ describe('the banner', () => {
     expect(banner()).toBeNull();
     cleanup();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('names the clock, or the check before each sale, when that is the reason', () => {
+    const general = pricingNoticeText(status('stale'), 'stale');
+    expect(pricingNoticeText(status('stale', { clock_state: 'suspect' }), 'stale')).not.toBe(
+      general,
+    );
+    const blocked = pricingNoticeText(status('blocked'), 'blocked');
+    const online = status('blocked', { offline_mode: 'online_only' });
+    expect(pricingNoticeText(online, 'blocked')).not.toBe(blocked);
+  });
+
+  it('is read again after a refresh, at once and when its check has had time to end', async () => {
+    vi.useFakeTimers();
+    answer(status('stale'));
+    render(<PricingBanner />);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    pricingStatus.mockClear();
+    act(() => {
+      pricingRefreshAsked();
+    });
+    expect(pricingStatus).toHaveBeenCalledTimes(1);
+    answer(status(null));
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    expect(banner()).toBeNull();
   });
 
   it('is read again when the connection changes', async () => {
@@ -143,17 +169,21 @@ describe('the diagnostics', () => {
     const panel = screen.getByTestId('diagnostics-pricing');
     expect(panel).toHaveTextContent('3 / 1');
     expect(panel).toHaveTextContent('4 · hash_mismatch');
-    expect(panel).toHaveTextContent(PRICING_NOTICE_COPY.paused);
+    expect(panel).toHaveTextContent(pricingNoticeText(status('paused'), 'paused'));
   });
 
   it('say so when there is no list, and show no panel for catalogue prices', () => {
     const { rerender } = render(
-      <PricingPanel status={status(null, { applied: null, last_check_at: null })} />,
+      <PricingPanel
+        status={status(null, { applied: null, last_check_at: null, checked: false })}
+      />,
     );
     const panel = screen.getByTestId('diagnostics-pricing');
     expect(panel).toHaveTextContent(PRICING_COPY.none);
     expect(panel).toHaveTextContent(PRICING_COPY.never);
     expect(panel).toHaveTextContent(PRICING_COPY.current);
+    rerender(<PricingPanel status={status('stale', { last_check_at: null })} />);
+    expect(panel).toHaveTextContent(PRICING_COPY.unknown);
     rerender(<PricingPanel status={null} />);
     expect(screen.queryByTestId('diagnostics-pricing')).toBeNull();
   });

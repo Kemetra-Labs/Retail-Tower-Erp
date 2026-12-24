@@ -66,7 +66,7 @@ interface StateRow {
 }
 
 /** What the till holds, usable or not. The epoch comes with the revision, the code with the failure. */
-type HeldRow = Pick<StateRow, 'offline_mode' | 'applied_epoch'> & {
+type HeldRow = Pick<StateRow, 'offline_mode' | 'applied_epoch' | 'last_check_ms'> & {
   readonly applied_revision: number | null;
   readonly failed_revision: number | null;
   readonly failure_code: string;
@@ -100,7 +100,7 @@ const SELECT_STATE = `SELECT s.active_generation, s.applied_epoch, s.offline_mod
     s.max_staleness_seconds, s.warn_after_seconds, s.online_window_seconds, s.last_check_ms
   FROM ${OF_THIS_PAIRING}
   WHERE s.id = 1 AND s.tenant_id = ? AND s.applied_revision IS NOT NULL`;
-const SELECT_HELD = `SELECT s.offline_mode, s.applied_revision, s.applied_epoch, s.failed_revision, s.failure_code
+const SELECT_HELD = `SELECT s.offline_mode, s.last_check_ms, s.applied_revision, s.applied_epoch, s.failed_revision, s.failure_code
   FROM ${OF_THIS_PAIRING}
   WHERE s.id = 1 AND s.tenant_id = ?`;
 /** Instants have one fixed-width form, so text order is time order. Segments never overlap. */
@@ -219,6 +219,7 @@ export class PriceList {
         look === null || look.ageMs === Infinity
           ? null
           : new Date(look.upperMs - look.ageMs).toISOString(),
+      checked: held !== undefined && held.last_check_ms !== null,
       offline_mode: held?.offline_mode ?? DEFAULT_FRESHNESS.offlineMode,
       clock_state: look?.clock.state ?? this.deps.clock.read().state,
       applied:

@@ -79,7 +79,7 @@ export function registerPricingStream(
       },
       logger: deps.mainLogger,
     });
-    priceChecks.bind(() => driver.checkNow());
+    priceChecks.bind(driver);
     deps.workerRegistry.register('pricing stream', () => {
       priceChecks.bind(null);
       driver.stop();

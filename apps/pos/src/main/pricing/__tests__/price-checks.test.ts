@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PriceChecks } from '../price-checks.js';
 
+const stream = (checkNow: () => Promise<void>, requestTick = checkNow) => ({
+  checkNow,
+  requestTick,
+});
+
 describe('PriceChecks', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -13,6 +18,7 @@ describe('PriceChecks', () => {
   it('does nothing while no stream runs', async () => {
     const checks = new PriceChecks(() => 0);
     checks.soon();
+    checks.afresh();
     await checks.now();
   });
 
@@ -20,10 +26,12 @@ describe('PriceChecks', () => {
     const checks = new PriceChecks(() => 0);
     let finish = (): void => undefined;
     checks.bind(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
+      stream(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      ),
     );
     const ended = vi.fn();
     const first = checks.now().then(ended);
@@ -41,16 +49,17 @@ describe('PriceChecks', () => {
 
   it('answers a failed check like an ended one', async () => {
     const checks = new PriceChecks(() => 0);
-    checks.bind(() => Promise.reject(new Error('offline')));
+    checks.bind(stream(() => Promise.reject(new Error('offline'))));
     await checks.now();
     checks.soon();
+    checks.afresh();
   });
 
   it('asks in the background once in 30 seconds, until the stream stops', () => {
     let nowMs = 0;
     const check = vi.fn(() => Promise.resolve());
     const checks = new PriceChecks(() => nowMs);
-    checks.bind(check);
+    checks.bind(stream(check));
     checks.soon();
     nowMs = 29_999;
     checks.soon();

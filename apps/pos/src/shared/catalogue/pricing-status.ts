@@ -15,6 +15,8 @@ export interface PricingStatus {
   readonly notice: PricingNotice | null;
   /** The last good check of the list the till holds; null when there is none, or when it is not credible. */
   readonly last_check_at: string | null;
+  /** Whether there was one, also when its time is not credible. */
+  readonly checked: boolean;
   readonly offline_mode: 'allow_cached' | 'deny_if_stale' | 'online_only';
   readonly clock_state: 'anchored' | 'unverified' | 'suspect';
   /** The list the till holds. */

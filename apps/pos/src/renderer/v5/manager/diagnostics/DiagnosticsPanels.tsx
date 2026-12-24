@@ -21,7 +21,7 @@ import {
   CLOCK_STATE_COPY,
   OFFLINE_MODE_COPY,
   PRICING_COPY,
-  PRICING_NOTICE_COPY,
+  pricingNoticeText,
 } from '../../pricing/pricing-copy';
 import '../manager.css';
 
@@ -146,11 +146,15 @@ export function PricingPanel({
       <dl className="v5-manager-facts">
         <dt>{PRICING_COPY.state}</dt>
         <dd>
-          {status.notice === null ? PRICING_COPY.current : PRICING_NOTICE_COPY[status.notice]}
+          {status.notice === null ? PRICING_COPY.current : pricingNoticeText(status, status.notice)}
         </dd>
         <dt>{PRICING_COPY.lastCheck}</dt>
         <dd>
-          {at === null ? PRICING_COPY.never : <time dateTime={at}>{formatSyncTime(at)}</time>}
+          {at === null ? (
+            PRICING_COPY[status.checked ? 'unknown' : 'never']
+          ) : (
+            <time dateTime={at}>{formatSyncTime(at)}</time>
+          )}
         </dd>
         <dt>{PRICING_COPY.applied}</dt>
         <dd>

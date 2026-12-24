@@ -15,6 +15,7 @@ const SESSION: OperatorSessionForCatalogue = {
 const STATUS: PricingStatus = {
   notice: 'ageing',
   last_check_at: '2026-12-24T10:00:00.000Z',
+  checked: true,
   offline_mode: 'allow_cached',
   clock_state: 'anchored',
   applied: { revision: 3, epoch: 0 },

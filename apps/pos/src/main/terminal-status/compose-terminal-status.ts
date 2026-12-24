@@ -77,7 +77,7 @@ export function composeTerminalStatus(deps: ComposeTerminalStatusDeps): Terminal
     onTransition: (transition) => {
       logTerminalStatusTransition(deps.logger, transition);
       // RTV-20 (spec 043 §7.3): back online, the price list is checked at once, not at its next turn.
-      if (transition.to === 'online') void priceChecks.now();
+      if (transition.to === 'online') priceChecks.afresh();
     },
   });
   const active =

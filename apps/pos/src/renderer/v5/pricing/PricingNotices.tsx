@@ -5,7 +5,7 @@ import { formatHumanDateTime } from '../../ui/format/human-format';
 import { Banner } from '../foundation/Banner';
 import { Notice } from '../foundation/Notice';
 import type { Tone } from '../foundation/ToneIcon';
-import { PRICING_COPY, PRICING_NOTICE_COPY } from './pricing-copy';
+import { PRICING_COPY, pricingNoticeText } from './pricing-copy';
 import { usePricingStatusFeed, usePricingStatusStore } from './pricing-status-store';
 
 const NOTICE_TONE: Readonly<Record<PricingNotice, Exclude<Tone, 'success'>>> = {
@@ -27,7 +27,7 @@ function LastCheck({ at }: Readonly<{ at: string }>): JSX.Element {
 function sentence(status: PricingStatus, notice: PricingNotice): JSX.Element {
   return (
     <p>
-      {PRICING_NOTICE_COPY[notice]}
+      {pricingNoticeText(status, notice)}
       {status.last_check_at !== null && <LastCheck at={status.last_check_at} />}
     </p>
   );
