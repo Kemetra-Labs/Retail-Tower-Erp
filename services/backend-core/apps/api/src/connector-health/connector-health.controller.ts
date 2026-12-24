@@ -38,6 +38,7 @@ import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { SessionOnlyAdminGuard } from "../auth/session-only-admin.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { connectorRenewalDue } from "../connector";
 import { TenantContextGuard } from "../context/tenant-context.guard";
 import type { TenantContextRequest } from "../context/types";
 import { ConnectorHealthService } from "./connector-health.service";
@@ -68,10 +69,14 @@ export class ConnectorHealthHeartbeatController {
     const connector = request.connector;
     if (!connector) throw new UnauthorizedException("Unauthorized");
     // Identity STRICTLY from the 018 guard-attached context — never the body.
-    return await this.service.recordHeartbeat(
+    const ack = await this.service.recordHeartbeat(
       { registrationId: connector.registrationId, tenantId: connector.tenantId },
       body,
     );
+    // RTV-119: present only when true, so the answer is unchanged while the switch is off. The tenant is read only then:
+    // the renew route refuses one that is not active.
+    if (!connectorRenewalDue(connector) || !(await this.service.tenantIsActive(connector.tenantId))) return ack;
+    return { ...ack, credentialRenewalDue: true };
   }
 }
 

@@ -5,7 +5,8 @@
  * the opening balance contracts:
  *
  *   * `packages/contracts/openapi/console-books-cutover.openapi.yaml`
- *     (1.0.0-draft contract only; 1.1.0-draft served by RT-1702 behind the lab tenant allowlist)
+ *     (1.0.0-draft contract only; 1.1.0-draft served by RT-1702 behind the lab tenant allowlist; 1.2.0-draft adds the
+ *     books start date, RTV-81)
  *   * the `opening_stock` / `opening_ledger` kinds of
  *     `packages/contracts/openapi/erpnext-connector/posting-feed.yaml`,
  *     reserved in 1.20.0-draft and adopted on `PostingWorkItem` in
@@ -22,6 +23,7 @@ import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 import { load as parseYaml } from "js-yaml";
 
+import { BOOKS_START_UNMET_CODES } from "../../src/books-cutover/books-start.conditions";
 import { loadOpenApiContracts } from "../../src/openapi/loader";
 import { CONTRACTS_DIR, yamlFiles } from "../_helpers/openapi-routes";
 
@@ -29,7 +31,12 @@ type Node = Record<string, unknown>;
 
 const CONSOLE_ID = "console-books-cutover.openapi";
 const FEED_ID = "posting-feed";
-const CONSOLE_OPS = ["consoleGetBooksCutover", "consoleSubmitBooksCutoverBatch"] as const;
+const CONSOLE_OPS = [
+  "consoleGetBooksCutover",
+  "consoleSubmitBooksCutoverBatch",
+  "consoleGetBooksStart",
+  "consoleSetBooksStart",
+] as const;
 const RESERVED = [
   "OpeningStockWorkItem",
   "OpeningStockPosting",
@@ -76,7 +83,7 @@ describe("RT-1701 books cutover console contract — structure", () => {
   it("is an OpenAPI 3.1 draft citing the lab-only owner decision", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
     const info = asNode(consoleDoc.info);
-    expect(info.version).toBe("1.1.0-draft");
+    expect(info.version).toBe("1.2.0-draft");
     expect(String(info.description)).toContain("RT_BOOKS_CUTOVER_TENANT_ALLOWLIST");
     expect(String(info.description)).toContain("comment 19798");
     expect(String(info.description)).toContain("LAB AND SYNTHETIC TENANTS ONLY");
@@ -124,6 +131,22 @@ describe("RT-1701 books cutover console contract — structure", () => {
     expect(String(asNode(responses.Unprocessable).description)).toContain("opening_batch_unbalanced");
     expect(String(asNode(responses.Unprocessable).description)).toContain("opening_connector_not_ready");
     expect(String(asNode(responses.WriteForbidden).description)).toContain("owner_required");
+    expect(String(asNode(responses.Conflict).description)).toContain("books_start_mismatch");
+  });
+
+  it("RTV-81: setting the start date is idempotent, audited and answers 403, 409, 422 and 425", () => {
+    const set = ops(consoleDoc).find((o) => o.op.operationId === "consoleSetBooksStart")!;
+    expect(set.method).toBe("put");
+    expect(set.op["x-idempotency"]).toBe("required");
+    expect(set.op["x-audit-action"]).toBe("books_start.recorded");
+    expect(Object.keys(asNode(set.op.responses))).toEqual(
+      expect.arrayContaining(["200", "400", "401", "403", "404", "409", "422", "425", "429", "500"]),
+    );
+  });
+
+  it("RTV-81: names exactly the condition codes the runtime reports", () => {
+    const code = asNode(asNode(asNode(consoleDoc.components).schemas).BooksStartUnmetCode);
+    expect(code.enum).toEqual(BOOKS_START_UNMET_CODES);
   });
 });
 

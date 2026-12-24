@@ -1,6 +1,10 @@
 import { cashDraft } from '../../v5/checkout/cash-draft.js';
 import type { PaymentAttemptRendererView } from '../../../shared/payments/types.js';
 import { appliedNetMinor } from './applied-sum.js';
+import {
+  CARD_UNRECORDED_BLOCKED_COPY,
+  CARD_UNRECORDED_ELSEWHERE_COPY,
+} from './payment-read-copy.js';
 import type { SurfaceContext } from './payment-surface-state.js';
 
 /**
@@ -21,6 +25,8 @@ export interface SurfaceView {
   readonly showSettle: boolean;
   readonly awaitingTender: boolean;
   readonly entryOpen: boolean;
+  /** RTV-84 — M-P32 or M-P35, when due here: the open card entry carries its own line. */
+  readonly cardUnrecordedNotice: string | null;
   readonly ledgerDraft: ReturnType<typeof cashDraft> | null;
 }
 
@@ -83,7 +89,7 @@ function primarySlotRules(
   const entryOwnsPrimary = phase === 'entry' && remainingBalanceMinor > 0 && afterApply === 'idle';
   const showSettle = hasAppliedLine && !entryOwnsPrimary && afterApply === 'idle' && !cancelOpen;
   // RT-1025: no method chosen and nothing recorded yet; at 0 due «إتمام البيع» owns the slot.
-  // Never beside a refusal line or M-P13, which must not suggest completing the payment,
+  // Never beside a refusal line, M-P13 or M-P32, which must not suggest completing the payment,
   // and not while the chosen tender is starting (a method is already chosen).
   const awaitingTender =
     phase === 'tender_selection' &&
@@ -93,6 +99,7 @@ function primarySlotRules(
     afterApply === 'idle' &&
     !cancelOpen &&
     ctx.bridgeRefusalCopy === null &&
+    ctx.unrecordedCharge === null &&
     !cardVoidRequired;
   return { fullyTendered, entryOwnsPrimary, showSettle, awaitingTender };
 }
@@ -119,6 +126,24 @@ function entryRules(
   return { entryOpen, ledgerDraft };
 }
 
+/**
+ * RTV-84 — the unrecorded-charge warning the surface shows, if any. None while the
+ * card entry shows it beside its button, while main is being read (nothing is offered
+ * then, and the answer may end it), after a failed read (M-P33 says so), or under a
+ * cancel hold, which allows no recording.
+ */
+function cardUnrecordedNotice(
+  ctx: SurfaceContext,
+  entryOwnsPrimary: boolean,
+  cancelOpen: boolean,
+): string | null {
+  if (ctx.unrecordedCharge === null || cancelOpen) return null;
+  if (ctx.afterApply === 'reading' || ctx.afterApply === 'failed') return null;
+  if (ctx.afterApply === 'blocked') return CARD_UNRECORDED_BLOCKED_COPY;
+  const onCardEntry = entryOwnsPrimary && ctx.selectedTender === 'external_card_terminal';
+  return onCardEntry ? null : CARD_UNRECORDED_ELSEWHERE_COPY;
+}
+
 export function deriveSurfaceView(
   ctx: SurfaceContext,
   cancelOpen: boolean,
@@ -130,12 +155,14 @@ export function deriveSurfaceView(
     hasAppliedLine: appliedLines.length > 0,
     remainingBalanceMinor: remainingBalance(ctx.dueMinor, appliedLines),
   };
+  const slot = primarySlotRules(ctx, applied, cancelOpen, cardVoidRequired);
   return {
     ...applied,
     appliedLines,
     hasAppliedCash: appliedLines.some((l) => l.tender_type === 'cash'),
     appliedChangeDueMinor: appliedChangeDue(appliedLines),
-    ...primarySlotRules(ctx, applied, cancelOpen, cardVoidRequired),
+    ...slot,
+    cardUnrecordedNotice: cardUnrecordedNotice(ctx, slot.entryOwnsPrimary, cancelOpen),
     ...entryRules(ctx, applied.remainingBalanceMinor, cancelOpen),
   };
 }

@@ -22,6 +22,7 @@ import type { Pool } from "pg";
 
 import { PG_POOL } from "../database";
 import { recordConnectorHeartbeat } from "../observability/metrics/api.metrics";
+import { tenantNameAndStatus } from "../tenants";
 import {
   type ConnectorHealthJoinRow,
   type ConnectorHealthViewBody,
@@ -126,6 +127,14 @@ function hasReportedFields(fields: HeartbeatFields): boolean {
 @Injectable()
 export class ConnectorHealthService {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+
+  /** RTV-119: a suspended or deleted tenant's Connector is not asked to renew its credential. */
+  async tenantIsActive(tenantId: string): Promise<boolean> {
+    const tenant = await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, (client) =>
+      tenantNameAndStatus(client, tenantId),
+    );
+    return tenant?.status === "active";
+  }
 
   /** US1: list the tenant's connector instances with read-derived verdicts. */
   listHealth(input: { tenantId: string }): Promise<ConnectorHealthViewBody[]> {

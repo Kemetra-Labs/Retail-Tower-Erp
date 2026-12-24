@@ -97,6 +97,8 @@ function row(over: Partial<ReorderSuggestion> = {}): ReorderSuggestion {
     productName: "Olive oil 1L",
     stockingUnit: "bottle",
     sellableOnHand: "10.0000",
+    onOrder: "0.0000",
+    reorderLevel: null,
     inboundInTransit: "4.0000",
     unitsSold: "56.0000",
     unitMismatchLines: 0,

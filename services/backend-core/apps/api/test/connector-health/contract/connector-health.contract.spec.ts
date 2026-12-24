@@ -301,11 +301,11 @@ describe("connector-health.yaml — heartbeat body is strict + identity-free (§
     expect(field.maximum).toBe(2147483647);
   });
 
-  it("HeartbeatAck is minimal — server-clock acknowledgedAt only, no secret/identity echo", () => {
+  it("HeartbeatAck is minimal — server-clock acknowledgedAt and the RTV-119 renewal hint, no secret/identity echo", () => {
     const ack = doc.components?.schemas?.["HeartbeatAck"];
     expect(ack?.additionalProperties).toBe(false);
-    expect(ack?.required).toContain("acknowledgedAt");
-    expect(Object.keys(ack?.properties ?? {})).toEqual(["acknowledgedAt"]);
+    expect(ack?.required).toEqual(["acknowledgedAt"]);
+    expect(Object.keys(ack?.properties ?? {})).toEqual(["acknowledgedAt", "credentialRenewalDue"]);
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * BooksCutoverController — RT-1702: `console-books-cutover.openapi.yaml` 1.1.0-draft on the HUMAN `cookieAuth` session
+ * BooksCutoverController — RT-1702: `console-books-cutover.openapi.yaml` 1.2.0-draft on the HUMAN `cookieAuth` session
  * (`SessionOnlyAdminGuard`). The deployment gate (`BooksCutoverGateGuard`, lab and synthetic tenants only) runs before
  * the role, so a tenant it does not admit gets the non-disclosing 404 whatever its role. `{tenant_id}` must be the
  * session's own tenant (any other is the 404). The owner and the tenant admin read; only the owner (or a session
@@ -13,7 +13,6 @@ import {
   Get,
   HttpCode,
   HttpException,
-  NotFoundException,
   Param,
   Post,
   Req,
@@ -22,9 +21,10 @@ import {
 } from "@nestjs/common";
 
 import { BooksCutoverOwnerGuard } from "./books-cutover-owner.guard";
-import { BOOKS_CUTOVER_NOT_FOUND, BooksCutoverGateGuard } from "./books-cutover.gate";
-import { PathIdSchema, SubmitBooksCutoverSchema, type SubmitBooksCutoverBody } from "./books-cutover.query";
+import { BooksCutoverGateGuard } from "./books-cutover.gate";
+import { SubmitBooksCutoverSchema, type SubmitBooksCutoverBody } from "./books-cutover.query";
 import { OpeningBatchInvalidError } from "./books-cutover.rules";
+import { sessionTenant } from "./session-tenant";
 import { BooksCutoverRefusedError, BooksCutoverService, type BooksCutoverBody } from "./books-cutover.service";
 import { annotateAudit, Auditable } from "../audit";
 import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../auth";
@@ -41,6 +41,7 @@ const REFUSAL_MESSAGES: Readonly<Record<BooksCutoverRefusedError["code"], string
   opening_batch_unbalanced: "The opening balances do not balance.",
   opening_product_unmapped: "A product has no ERPNext Item yet.",
   opening_store_unmapped: "A store has no ERPNext warehouse yet.",
+  books_start_mismatch: "The opening balances must use the books start date recorded for this tenant.",
   opening_connector_not_ready: "The ERPNext connector does not accept opening balances yet.",
 };
 
@@ -74,16 +75,6 @@ export class BooksCutoverController {
     if (actorUserId === null) throw new UnauthorizedException("Unauthorized");
     return mapErrors(() => this.service.submit({ tenantId: id, actorUserId, requestId: request.requestId ?? null, body }));
   }
-}
-
-/** The session tenant, when `{tenant_id}` names it; any other tenant is the 404 (a malformed id is a 400). */
-function sessionTenant(request: TenantContextRequest, tenantId: string): string {
-  const sessionTenantId = request.context?.tenantId ?? null;
-  if (sessionTenantId === null) throw new UnauthorizedException("Unauthorized");
-  const named = PathIdSchema.safeParse(tenantId);
-  if (!named.success) throw new BadRequestException({ code: "validation_error", message: "tenant_id must be a valid UUID." });
-  if (named.data !== sessionTenantId.toLowerCase()) throw new NotFoundException(BOOKS_CUTOVER_NOT_FOUND);
-  return sessionTenantId;
 }
 
 /** Maps the service's refusals to the contract's 4xx; anything else propagates (500). */
