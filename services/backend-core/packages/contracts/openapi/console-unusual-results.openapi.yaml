@@ -1,0 +1,324 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Console Unusual Results Read API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-82 (AI-native path, step 11): the stores whose last full business
+    day is out of pattern against the same weekday, for the Console's Today.
+    One read-only operation. No model and no forecast: a fixed rule over
+    recorded facts, computed by Backend-Core. A client presents the figures as
+    given and derives none.
+
+
+    **The day judged.** Each store's local date before `asOf` (its last full
+    day), in the store's current IANA timezone. It is compared with the same
+    weekday in the previous 8 weeks, counting only weeks since the store's
+    first received sale; a week in that span with no sale counts as zero.
+    With fewer than 4 such weeks the store is not judged and is counted in
+    `storesNotJudged`, never read as "nothing unusual".
+
+
+    **The rule.** Per currency, over received sales that were not voided:
+    `sales_below` when under every compared week and at most 70% of their
+    median; `sales_above` when over every compared week and at least 150% of
+    it. Voids and returns together (`reversals_above`, by their own business
+    date): at least 3, over every compared week and at least twice the
+    median. A median of zero raises no sales finding.
+
+
+    **Completeness.** Only facts the server had received by `asOf`
+    (`completeness: received_only`). `mayBeIncomplete` is true when a till of
+    the store that was in use in the 14 days before the judged day has not
+    been heard from since that day ended: unsent sales can make the day look
+    low. A false value does not prove every sale arrived.
+
+
+    **Auth and scope.** As `consoleGetSalesSummary`: the human `cookieAuth`
+    session only, roles `owner`, `tenant_admin`, `store_manager`; a refused
+    role and a `store_id` outside the caller's store scope are the same
+    non-disclosing 404. Only active, not deleted stores are judged. Nothing
+    names, ranks or scores a cashier.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: console-unusual-results
+    description: Console read of unusual daily results (RTV-82).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/unusual-results:
+    get:
+      summary: Stores whose last full day is out of pattern, with the compared figures.
+      operationId: consoleListUnusualResults
+      x-audit-action: unusual_results.read
+      tags: [console-unusual-results]
+      description: >
+        Every store with at least one finding, by store name, at most 100
+        (`truncated` says when there are more). Audit: one
+        `unusual_results.read` event per 200 with the scope mode, `store_id`
+        and store counts; no figure.
+      parameters:
+        - name: store_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: >
+            The one store to judge. Outside the caller's scope or of another
+            tenant: the non-disclosing 404. Omitted: every store in scope.
+      responses:
+        "200":
+          description: The findings of the requested scope.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsoleUnusualResults"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only accepted credential on this
+        surface: without a valid session cookie, a machine bearer, a POS
+        `device` token or an `operatorAuthorization` envelope is rejected
+        (401). With a valid session cookie, the cookie authenticates the
+        request and any `Authorization` header is ignored (the repo-wide
+        `AuthGuard` rule). `RolesGuard` +
+        `@Roles("owner", "tenant_admin", "store_manager")` gate the route
+        (default deny → 404). 401 semantics are owned by 028 (G10).
+
+  headers:
+    CacheControlNoStore:
+      description: >
+        `no-store` on every 200: the body carries the tenant's commercial
+        figures, so no shared or browser cache keeps them.
+      schema:
+        type: string
+        const: no-store
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a malformed `store_id`, an unknown query key
+        or a key given more than once. Checked after the guards and before any
+        database read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, or a
+        non-cookie credential without a valid session cookie.
+        Non-disclosing. Owned by 028 (G10).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing: identical for a role outside
+        `owner` / `tenant_admin` / `store_manager` and a `store_id` outside
+        the caller's scope, of another tenant or absent.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        system_failure (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`. A 429 is not a 401: it never means the session ended.
+        The console limit is server-configured and may not be enforced, so a
+        client must handle a 429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Figure:
+      type: string
+      description: >
+        A sales figure is a decimal with four places in the finding's currency;
+        a voids-and-returns figure is a count (its median may end in .5).
+      pattern: "^-?[0-9]+(\\.[0-9]{1,4})?$"
+    UnusualFinding:
+      type: object
+      additionalProperties: false
+      required: [kind, currencyCode, value, usual, low, high, weeks]
+      properties:
+        kind:
+          type: string
+          enum: [sales_below, sales_above, reversals_above]
+        currencyCode:
+          type: [string, "null"]
+          pattern: "^[A-Z]{3}$"
+          description: Null for voids and returns.
+        value:
+          $ref: "#/components/schemas/Figure"
+        usual:
+          $ref: "#/components/schemas/Figure"
+          description: The median of the compared weeks.
+        low:
+          $ref: "#/components/schemas/Figure"
+        high:
+          $ref: "#/components/schemas/Figure"
+        weeks:
+          type: array
+          description: The compared weeks, newest first.
+          minItems: 4
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [businessDate, value]
+            properties:
+              businessDate:
+                type: string
+                format: date
+              value:
+                $ref: "#/components/schemas/Figure"
+    UnusualStore:
+      type: object
+      additionalProperties: false
+      required: [storeRef, storeName, storeTimezone, businessDate, weeksCompared, mayBeIncomplete, findings]
+      properties:
+        storeRef:
+          type: string
+          format: uuid
+        storeName:
+          type: string
+        storeTimezone:
+          type: string
+        businessDate:
+          type: string
+          format: date
+        weeksCompared:
+          type: integer
+          minimum: 4
+          maximum: 8
+        mayBeIncomplete:
+          type: boolean
+        findings:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/UnusualFinding"
+    ConsoleUnusualResults:
+      type: object
+      additionalProperties: false
+      required:
+        [scope, storeRef, asOf, completeness, weeks, minWeeks, storesInScope, storesNotJudged, stores, truncated]
+      properties:
+        scope:
+          type: string
+          enum: [store, all_in_scope]
+        storeRef:
+          type: [string, "null"]
+          format: uuid
+        asOf:
+          type: string
+          format: date-time
+        completeness:
+          type: string
+          const: received_only
+        weeks:
+          type: integer
+          const: 8
+        minWeeks:
+          type: integer
+          const: 4
+        storesInScope:
+          type: integer
+          minimum: 0
+        storesNotJudged:
+          type: integer
+          minimum: 0
+        stores:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/UnusualStore"
+        truncated:
+          type: boolean
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Out-of-scope and cross-tenant refusals are
+        non-disclosing (§II, §XII): they never name the cause.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id; the cause is recorded server-side.

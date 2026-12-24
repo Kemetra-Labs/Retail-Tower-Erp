@@ -68,6 +68,7 @@ const VIEW: Handlers = {
   ConsoleSalesController: ["get", "list"],
   ConsoleSalesSummaryController: ["summary"],
   ConsoleSystemStatusController: ["systemStatus"],
+  ConsoleUnusualResultsController: ["list"],
   CountSessionsController: [
     "getCountSelfApprovalSetting",
     "getCountSession",
