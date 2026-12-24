@@ -11,7 +11,11 @@
  * written exactly writes no effect and is reported as SKIPPED, with a bounded
  * reason, so the gap is observable (signal + structured log) and reconcilable:
  *   - unit_mismatch: the line's unit is not the product's established stocking
- *     unit at the store (the 0016 one-unit-per-product guard would refuse it);
+ *     unit at the store (the 0016 one-unit-per-product guard would refuse it).
+ *     Two names for one piece are one unit (RTV-107, `piece-units.ts`); the
+ *     effect is written in the established name. A void or return of a line
+ *     that was skipped before that rule is skipped too: the goods never left
+ *     the stock figure, so nothing may be added back;
  *   - quantity_precision: the quantity needs more than the 4 decimals of
  *     `stock_movements.quantity` (sale lines keep 6), so it cannot be stored
  *     without rounding (756);
@@ -27,6 +31,8 @@
  * (serial selling stays gated, RT-50 Q11; RT-451 comment 16275 (a)). An
  * untracked product's line never carries an identity.
  */
+
+import { isSameSaleUnit } from "./piece-units";
 
 export const SKIPPED_EFFECT_REASONS = ["unit_mismatch", "quantity_precision", "tracked_product"] as const;
 export type SkippedEffectReason = (typeof SKIPPED_EFFECT_REASONS)[number];
@@ -49,6 +55,11 @@ export interface EffectLineFacts {
    * identity (sale), or the original effect's (void, return).
    */
   readonly trackingIdentityId: string | null;
+  /**
+   * For a void or return: its sale was processed while sale effects were on
+   * and wrote no effect for the line. Always false for a sale.
+   */
+  readonly saleWasSkipped: boolean;
 }
 
 export type EffectLineDecision =
@@ -68,6 +79,12 @@ const ZERO_QUANTITY = /^-?0+(\.0+)?$/;
 /** At most 4 significant decimals (trailing zeros beyond them are fine). */
 const FITS_FOUR_DECIMALS = /^-?\d+(\.\d{0,4}0*)?$/;
 
+/** Whether the line's unit may move the established stock (see `unit_mismatch` above). */
+function unitFits({ unit, establishedUnit, saleWasSkipped }: EffectLineFacts): boolean {
+  if (establishedUnit === null || establishedUnit === unit) return true;
+  return !saleWasSkipped && isSameSaleUnit(unit, establishedUnit);
+}
+
 /** Whether, and why not, one line gets an Inventory Effect. */
 export function decideEffectLine(facts: EffectLineFacts): EffectLineDecision {
   if (facts.tenantProductRef === null || ZERO_QUANTITY.test(facts.quantity)) {
@@ -80,7 +97,7 @@ export function decideEffectLine(facts: EffectLineFacts): EffectLineDecision {
   if (!FITS_FOUR_DECIMALS.test(facts.quantity)) {
     return { kind: "skip", reason: "quantity_precision" };
   }
-  if (facts.establishedUnit !== null && facts.establishedUnit !== facts.unit) {
+  if (!unitFits(facts)) {
     return { kind: "skip", reason: "unit_mismatch" };
   }
   return { kind: "write", trackingIdentityId: tracked.identity };

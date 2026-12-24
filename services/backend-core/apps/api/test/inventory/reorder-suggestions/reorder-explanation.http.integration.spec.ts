@@ -1370,6 +1370,16 @@ describe("RTV-54 figures", () => {
     expect(await expectTrusted(p)).toEqual(expect.objectContaining({ unitMismatchLines: 1, unitsSold: "1.0000" }));
   });
 
+  it("counts a line sold under another name for one piece like the list, and trusts the figure it lowered (RTV-107)", async () => {
+    const p = await counted();
+    const s = await sale(p, "2", { ago: "1 hour", unit: "unit" });
+    expect((await drain(s)).skipped).toEqual([]);
+    await sale(p, "3", { ago: "5 days", unit: "unit" });
+    const body = await expectTrusted(p);
+    expect(body).toEqual(expect.objectContaining({ unitMismatchLines: 0, unitsSold: "3.0000" }));
+    expect(body.paceChange?.last7Days.unitsSold).toBe("3.0000");
+  });
+
   it("splits the pace into 7 and 21 days, and not without 28 covered days", async () => {
     const p = await counted();
     await sale(p, "7", { day: 7 });
