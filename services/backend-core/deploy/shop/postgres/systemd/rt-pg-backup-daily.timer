@@ -1,0 +1,11 @@
+# RTV-128. After the automatic update window of this server (01:00 UTC).
+[Unit]
+Description=Daily PostgreSQL backup of the shop
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+Persistent=true
+Unit=rt-pg-backup@1.service
+
+[Install]
+WantedBy=timers.target

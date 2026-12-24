@@ -20,6 +20,9 @@
  *   reconciliation_required   rejected                   reconciliation_required
  *     (RT-332: a dead-lettered intent upgraded once an ERP document is known)
  *   repair_re_post            rejected                   pending
+ *   erp_restored              confirmed                  pending
+ *     (RTV-128: ERPNext went back to a backup, so the confirming document may be gone; the operator
+ *     command `erp-restore-reoffer` offers the intent again and the next ack confirms it)
  *
  * Three moves are made outside this table, by an approved count (RTV-32, `count-emission.store.ts`,
  * `count-posting-ack.ts`): not_posted, or rejected / reconciliation_required under an older count,
@@ -28,20 +31,21 @@
  *
  * A signal that finds the effect already in the state it would move to is a
  * no-op (the O-3 duplicate-ack echo; a concurrent repair). Every other pairing
- * is illegal and refused: confirmed is final under a different outcome (the
- * stored document wins, O-3), reconciliation_required is never re-offered
+ * is illegal and refused: confirmed is final under a different outcome of the
+ * Connector (the stored document wins, O-3), reconciliation_required is never re-offered
  * (RT-332), and not_posted / external / erp_neutral carry no ERP intent, so no
  * posting signal can reach them.
  */
 import type { InventoryIntegrationState } from "@data-pulse-2/db";
 
-/** An ERP posting outcome, or the operator repair, as seen by the effects it represents. */
+/** An ERP posting outcome, or an operator's re-offer, as seen by the effects it represents. */
 export type PostingSignal =
   | "posted"
   | "failed_transient"
   | "permanently_rejected"
   | "reconciliation_required"
-  | "repair_re_post";
+  | "repair_re_post"
+  | "erp_restored";
 
 export type TransitionDecision =
   | { readonly kind: "move"; readonly to: InventoryIntegrationState }
@@ -61,6 +65,7 @@ const RULES: Readonly<Record<PostingSignal, SignalRule>> = {
   permanently_rejected: { to: "rejected", from: ["pending"] },
   reconciliation_required: { to: "reconciliation_required", from: ["pending", "rejected"] },
   repair_re_post: { to: "pending", from: ["rejected"] },
+  erp_restored: { to: "pending", from: ["confirmed"] },
 };
 
 /** How an effect in `current` answers `signal`. */

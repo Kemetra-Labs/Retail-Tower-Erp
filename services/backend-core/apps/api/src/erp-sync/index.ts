@@ -48,3 +48,10 @@ export {
   supplierBalanceTotalsRelationSql,
   type SupplierBalanceReadingState,
 } from "./erpnext-supplier-balance/supplier-balance.port";
+/** RTV-128: offer sales and returns to the Connector again after ERPNext was restored from a backup (operator command). */
+export {
+  reofferAfterErpRestore,
+  type ErpLogEntry,
+  type ReofferInput,
+  type ReofferReport,
+} from "./erpnext-reconciliation/restore-reoffer";
