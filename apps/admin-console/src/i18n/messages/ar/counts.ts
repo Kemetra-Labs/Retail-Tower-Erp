@@ -90,7 +90,7 @@ export const counts = {
   "counts.erp.confirmed": "اكتمل هذا الجرد: كل ما كان عليه ترحيله إلى ERPNext تم تأكيده.",
   "counts.erp.needs_attention":
     "الجرد المعتمد يحتاج إلى متابعة: رُفض الترحيل أو تعذّر تأكيده، أو ظهر حدث متأخر بعد الاعتماد. لا يُلغى أي مستند في ERPNext لإخفاء فرق.",
-  "counts.zoneRefused.title": "أعد الجرد",
+  "counts.zoneRefused.title": "تغيّرت المنطقة الزمنية في ERPNext",
   "counts.zoneRefused.message":
     "لا يستطيع Retail Tower تأكيد أن هذا الجرد صحّح مخزون ERPNext، لأن المنطقة الزمنية في ERPNext تغيّرت بعد الاعتماد. إذا لم تُجرد هذه المنتجات من جديد بعد ذلك، فوحّد المنطقة الزمنية للمتجر ولـ ERPNext، ثم ابدأ جردًا جديدًا. يعرض Retail Tower متى يصبح الجرد ممكنًا.",
   "counts.selfApproved.title": "اعتماد ذاتي",
