@@ -159,6 +159,8 @@ export interface PaymentsCore {
   settledAuditReconciler: SettledAuditReconciler;
   /** Forwards a payment or sale audit event into the 004 `audit_events` table. */
   forwardAuditEvent: (evt: PaymentAuditEvent | SaleAuditEvent) => void;
+  /** RTV-20: whether a unit added to a cart still waits for a price check. */
+  unitsWaiting: () => boolean;
 }
 
 /**
@@ -313,6 +315,7 @@ export function registerCart(deps: CartDeps): PaymentsCore {
     paymentAuditEmitter,
     settledAuditReconciler,
     forwardAuditEvent,
+    unitsWaiting: () => prices.checking(),
   };
 }
 
@@ -438,7 +441,11 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
     tenderReverse,
     tenderRead,
     getCurrentSession: paymentsSessionAdapter,
-    uncertainSales: createUncertainCardSales({ db, auditEmitter }),
+    uncertainSales: createUncertainCardSales({
+      db,
+      auditEmitter,
+      unitsWaiting: core.unitsWaiting,
+    }),
     logger: mainLogger,
   });
 
