@@ -22,7 +22,7 @@ consoleCreateSupplierPayment: write
 consoleCreateSupplierReturn: write
 # RTV-42: at most one open request per tenant.
 consoleRequestSupplierBalanceReading: write
-# RTV-59: purchase orders (contract-only until served); paged like the other lists, and each write records one order or its end.
+# RTV-59: purchase orders; paged like the other lists, and each write records one order or its end.
 consoleListPurchaseOrders: cheapRead
 consoleGetPurchaseOrder: cheapRead
 consoleGetPurchaseOrdersSetting: cheapRead

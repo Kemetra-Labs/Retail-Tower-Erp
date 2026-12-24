@@ -67,16 +67,6 @@ const WRITES = [
 const NOT_AUDITED: ReadonlySet<string> = new Set(["consoleRequestSupplierBalanceReading"]);
 /** RTV-59: a whole-value PUT, naturally idempotent, so it carries no key (as the count sessions switch). */
 const NO_KEY: ReadonlySet<string> = new Set(["consoleSetPurchaseOrdersSetting"]);
-/** RTV-59 part 1 is the contract; the Backend-Core part serves these and empties this set. */
-const CONTRACT_ONLY: ReadonlySet<string> = new Set([
-  "consoleListPurchaseOrders",
-  "consoleGetPurchaseOrder",
-  "consoleGetPurchaseOrdersSetting",
-  "consoleCreatePurchaseOrder",
-  "consoleCancelPurchaseOrder",
-  "consoleClosePurchaseOrder",
-  "consoleSetPurchaseOrdersSetting",
-]);
 const RESERVED = {
   purchase_receipt: "PurchaseReceiptWorkItem",
   purchase_invoice: "PurchaseInvoiceWorkItem",
@@ -133,20 +123,14 @@ beforeAll(() => {
 // 1. Console contract: loadability, operations, security
 // ===========================================================================
 describe("RT-1690 console purchasing contract — operations and security", () => {
-  it("is an OpenAPI 3.1 draft with exactly the planned operations, all served but the RTV-59 ones", () => {
+  it("is an OpenAPI 3.1 draft with exactly the planned operations, all served", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
     expect(asNode(consoleDoc.info).version).toBe("1.2.0-draft");
     const all = ops(consoleDoc);
     expect(all.map((o) => o.op.operationId).sort()).toEqual([...READS, ...WRITES].sort());
     for (const { op } of all) {
-      const id = op.operationId as string;
-      if (CONTRACT_ONLY.has(id)) {
-        expect([id, op["x-runtime-status"]]).toEqual([id, "contract-only"]);
-        expect(String(op["x-runtime-note"])).toMatch(/^RTV-59: /);
-      } else {
-        expect(op["x-runtime-status"]).toBeUndefined();
-        expect(op["x-runtime-note"]).toBeUndefined();
-      }
+      expect(op["x-runtime-status"]).toBeUndefined();
+      expect(op["x-runtime-note"]).toBeUndefined();
     }
   });
 
@@ -388,7 +372,7 @@ describe("RT-1690 console purchasing contract — instances", () => {
 
   it("RTV-59: a receipt may name an order and its lines; a direct invoice line may not", () => {
     const ordered = { ...line, orderLineRef: WORK, acceptedExtraQuantity: "2" };
-    expect(createReceipt({ ...receiptBody, purchaseOrderId: INVOICE, lines: [ordered, line] })).toBe(true);
+    expect(createReceipt({ ...receiptBody, purchaseOrderId: INVOICE, lines: [ordered, { ...line, tenantProductRef: WORK }] })).toBe(true);
     expect(createReceipt({ ...receiptBody, lines: [{ ...ordered, acceptedExtraQuantity: "0" }] })).toBe(false);
     const schemas = asNode(asNode(consoleDoc.components).schemas);
     const direct = asNode(asNode(schemas.CreateGoodsReceiptLine).properties);
@@ -399,6 +383,11 @@ describe("RT-1690 console purchasing contract — instances", () => {
     const over = { orderLineRef: WORK, leftQuantity: "0", extraQuantity: "3" };
     expect(overOrder(over)).toBe(true);
     expect(overOrder({ ...over, extraQuantity: "0" })).toBe(false);
+    const answer = (code: string, details?: unknown) => error({ error: { code, message: "m", details } });
+    expect(answer("receipt_exceeds_order", [over])).toBe(true);
+    expect(answer("receipt_exceeds_order", [{}])).toBe(false);
+    expect(error({ error: { code: "receipt_exceeds_order", message: "m" } })).toBe(false);
+    expect(answer("validation_error", [{ path: ["lines"] }])).toBe(true);
     const refusal = { code: "receipt_exceeds_order", message: "More than was ordered.", request_id: WORK, details: [over] };
     expect(error({ error: refusal })).toBe(true);
   });

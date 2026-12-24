@@ -6,7 +6,8 @@
  *   - Goods receipts: list a store's receipts, read one, record one. Recording is ONE transaction: the receipt and its
  *     lines, one `inbound` stock movement per line (`event_type = purchase_receipt`) with its integration record, the
  *     audit row and, when purchase posting is on for the tenant, the `purchase_receipt` posting intent with the ERP
- *     item and warehouse references frozen and the effects linked to it. A 4xx writes nothing.
+ *     item and warehouse references frozen and the effects linked to it. A 4xx writes nothing. A receipt may name the
+ *     purchase order it arrived on (RTV-59, `purchase-orders.receiving.ts`).
  *
  * Access (decided before any read of a purchasing record): the controller's `RolesGuard` admits the operation's roles
  * (a session platform admin decides as owner, RT-1470); a store-bound operation then needs the store in the caller's
@@ -40,6 +41,8 @@ import {
   type GoodsLineInput,
   type PurchasingCaller,
 } from './purchasing.base';
+import { countAgainstOrder, orderClaimOf, type OrderedLineInput } from './purchase-orders.receiving';
+import { countReceived } from './purchase-orders.store';
 import { receiptBody, supplierBody } from './purchasing.projection';
 import {
   activeNameTaken,
@@ -81,7 +84,8 @@ export interface CreateReceiptInput {
   readonly businessDate: string;
   readonly supplierDeliveryNote?: string | undefined;
   readonly note?: string | undefined;
-  readonly lines: readonly GoodsLineInput[];
+  readonly purchaseOrderId?: string | undefined;
+  readonly lines: readonly (GoodsLineInput & OrderedLineInput)[];
 }
 
 const SUPPLIER_NAME_INDEX = 'UQ_idx_suppliers_active_name';
@@ -275,6 +279,7 @@ export class PurchasingService extends PurchasingBase {
   async createReceipt(caller: PurchasingCaller, storeId: string, input: CreateReceiptInput): Promise<Body> {
     const store = storeId.toLowerCase();
     const priced = priceLines(input.lines);
+    const claim = orderClaimOf(input.purchaseOrderId, input.lines);
 
     return this.recordDocument(caller, async (client, on) => {
       const timezone = await this.liveStore(client, caller, store);
@@ -288,6 +293,17 @@ export class PurchasingService extends PurchasingBase {
       const products = await this.receivableProducts(client, caller.tenantId, productIds);
       const currency = await tenantCurrencyCode(client, caller.tenantId);
       if (currency === null) throw notFound();
+      const counted =
+        claim === null
+          ? null
+          : await countAgainstOrder(client, {
+              tenantId: caller.tenantId,
+              storeId: store,
+              supplierId: supplier.id,
+              businessDate: input.businessDate,
+              claim,
+              lines: priced,
+            });
 
       // Posting on: every ERP reference must resolve before anything is written (422 item_not_mapped otherwise).
       const refs = on ? await this.goodsErpRefs(client, store, productIds) : null;
@@ -304,14 +320,16 @@ export class PurchasingService extends PurchasingBase {
         currencyCode: currency,
         totalCost: totalOf(priced),
         createdBy: caller.userId,
+        purchaseOrderId: claim?.orderId ?? null,
       });
       const movementIds = await this.moveGoods(client, caller, store, 'purchase_receipt', receiptId, priced);
       await insertReceiptLines(
         client,
         caller.tenantId,
         receiptId,
-        priced.map((l, i) => ({ ...goodsLineFields(l, products), id: newId(), lineSeq: i + 1, movementId: movementIds[i]! })),
+        priced.map((l, i) => ({ ...goodsLineFields(l, products), id: newId(), lineSeq: i + 1, movementId: movementIds[i]!, counted: counted?.[i] ?? null })),
       );
+      if (claim !== null && counted !== null) await countReceived(client, claim.orderId, counted.filter((c) => c !== null));
 
       if (refs !== null) {
         await freezeReceiptRefs(client, receiptId, refs.warehouse, refs.items);
@@ -327,6 +345,7 @@ export class PurchasingService extends PurchasingBase {
           receipt_id: receiptId,
           supplier_id: supplier.id,
           line_count: priced.length,
+          ...(claim === null ? {} : { order_id: claim.orderId }),
           posting: on ? 'pending' : 'not_enabled',
         },
       });

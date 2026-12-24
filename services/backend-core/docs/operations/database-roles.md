@@ -718,6 +718,19 @@ A script without the marker, such as the owner-gated
   maintenance window. Its down migration refuses while a payment used supplier
   credit or a posting still waits for another one.
 
+- **Migration `0168_purchase_orders` (RTV-59).** Run
+  [`sql/purchase-orders-domain-grants.sql`](sql/purchase-orders-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT`, `INSERT` and
+  `UPDATE` on `purchase_orders` and `purchase_order_lines`. Never grant `DELETE`
+  or `TRUNCATE`. Without the grants the API refuses to boot
+  (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no privilege on
+  these tables (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0168 creates two empty tables
+  and adds columns to `tenant_purchasing_settings`, `goods_receipts` and
+  `goods_receipt_lines` under `lock_timeout` 5s; it needs no maintenance window.
+  Its down migration refuses while a purchase order exists.
+
 - **Migrations `0158_books_cutover` and `0159_opening_posting_unique_idx` (RT-1702).** Run
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

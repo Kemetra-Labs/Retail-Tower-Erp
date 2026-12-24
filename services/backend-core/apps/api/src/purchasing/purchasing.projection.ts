@@ -3,6 +3,7 @@
  * the module's rows. Pure.
  */
 import type { PurchasePostingRow } from '../erp-sync';
+import type { OrderWithLines } from './purchase-orders.store';
 import type { ReceiptLineRow, ReceiptRow, SupplierRow } from './purchasing.store';
 import type { InvoiceBalanceRow } from './supplier-balance.store';
 import type { AllocationRow, CreditRow, InvoiceLineRow, InvoiceRow, PaymentRow } from './supplier-invoices.store';
@@ -82,6 +83,19 @@ export function postingStateBody(row: PurchasePostingRow | undefined, doctype: s
   }
 }
 
+/** What a receipt line and an order line both show. */
+function goodsLineBody(l: Pick<ReceiptLineRow, 'id' | 'tenant_product_ref' | 'product_name' | 'quantity' | 'stocking_unit' | 'unit_cost' | 'line_cost'>): Body {
+  return {
+    lineRef: l.id,
+    tenantProductRef: l.tenant_product_ref,
+    productName: l.product_name,
+    quantity: l.quantity,
+    stockingUnit: l.stocking_unit,
+    unitCost: l.unit_cost,
+    lineCost: l.line_cost,
+  };
+}
+
 /** Contract `GoodsReceipt`. */
 export function receiptBody(row: ReceiptRow, lines: readonly ReceiptLineRow[], posting: PurchasePostingRow | undefined): Body {
   return {
@@ -95,19 +109,39 @@ export function receiptBody(row: ReceiptRow, lines: readonly ReceiptLineRow[], p
     note: row.note,
     currencyCode: row.currency_code,
     lines: lines.map((l) => ({
-      lineRef: l.id,
-      tenantProductRef: l.tenant_product_ref,
-      productName: l.product_name,
-      quantity: l.quantity,
-      stockingUnit: l.stocking_unit,
-      unitCost: l.unit_cost,
-      lineCost: l.line_cost,
+      ...goodsLineBody(l),
       returnedQuantity: l.returned_quantity,
+      ...(l.purchase_order_line_id === null ? {} : { orderLineRef: l.purchase_order_line_id, orderCountedQuantity: l.order_counted_quantity }),
     })),
     totalCost: row.total_cost,
     billing: row.invoice_id === null ? 'unbilled' : 'billed',
     invoiceId: row.invoice_id,
+    ...(row.purchase_order_id === null ? {} : { purchaseOrderId: row.purchase_order_id }),
     posting: postingStateBody(posting, 'Purchase Receipt'),
+  };
+}
+
+/** Contract `PurchaseOrder`. Nothing is on the way once the order is received, closed or cancelled. */
+export function orderBody(row: OrderWithLines): Body {
+  const expecting = row.status === 'open' || row.status === 'partly_received';
+  return {
+    orderId: row.id,
+    storeId: row.store_id,
+    supplierId: row.supplier_id,
+    supplierName: row.supplier_name,
+    orderDate: row.order_date,
+    expectedDate: row.expected_date,
+    recordedAt: row.recorded_at,
+    currencyCode: row.currency_code,
+    status: row.status,
+    lines: row.lines.map((l) => ({
+      ...goodsLineBody(l),
+      receivedQuantity: l.received_quantity,
+      onTheWayQuantity: expecting ? l.left_quantity : '0.0000',
+    })),
+    totalCost: row.total_cost,
+    endedAt: row.ended_at,
+    erpPosting: 'not_sent',
   };
 }
 
