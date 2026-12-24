@@ -43,14 +43,15 @@
  * round 2): the next open is at least 1 ms after the close.
  *
  * Review P2-2 — drawer activity in flight: while the terminal has a refund
- * payout started but not completed, or a settled payment the finalize
- * listener has not turned into a sale yet, the drawer holds (or lacks) cash
+ * payout started but not completed, a settled payment the finalize
+ * listener has not turned into a sale yet, or an unfinished payment that
+ * already took cash (RTV-100), the drawer holds (or lacks) cash
  * the cash-up cannot read. The close is refused (`drawer_activity_pending`),
  * and so is every pay-out: its guard compares against that same under-read
  * expected cash. So is an open (Codex round 2): activity started before the
  * open and completed after it would land in the new shift's window although
  * the opening float already reflects it. A pay-in only adds cash and is not
- * held. The status shows both counts (`pendingDrawerActivity`).
+ * held. The status shows the counts (`pendingDrawerActivity`).
  *
  *   openShift           the float, in the terminal's capture currency.
  *   recordCashMovement  a pay-in or pay-out on the open shift. Carried item
@@ -636,7 +637,8 @@ function requireDrawerSettled(input: {
   now: string;
 }): void {
   const pending = input.sources.pendingDrawerActivity(input.scope, input.now);
-  if (pending.refundPayouts + pending.voidPayouts + pending.unfinalizedSales > 0) {
+  const { refundPayouts, voidPayouts, unfinalizedSales, heldPayments } = pending;
+  if (refundPayouts + voidPayouts + unfinalizedSales + heldPayments > 0) {
     refuse('drawer_activity_pending');
   }
 }

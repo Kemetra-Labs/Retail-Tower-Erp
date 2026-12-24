@@ -25,9 +25,11 @@ import {
   WriteBanner,
   useCreateForm,
 } from "./PurchasingForm";
+import { InvoiceSays, ReceiptInvoicePart, useInvoiceFill } from "./ReceiptInvoicePart";
 import { useCountsCopy } from "./countsCopy";
 import { ExtraDialog, OrderedNote, orderedLine, useOrderReceipt } from "./orderReceipt";
 import { fromReceiptState } from "./purchasingPaths";
+import type { ReceiptInvoice } from "./receiptInvoiceLogic";
 import { ErrorLine, QuantityInput } from "./transferParts";
 
 /**
@@ -46,6 +48,8 @@ export interface ReceiptSheetDraft {
   note: string;
   lines: GoodsLineDraft[];
   nextId: number;
+  /** RTV-115 the e-invoice this draft was filled in from, when there was one. */
+  invoice?: ReceiptInvoice;
 }
 
 const blank = (): ReceiptSheetDraft => ({
@@ -58,7 +62,9 @@ const blank = (): ReceiptSheetDraft => ({
 });
 
 function isDirty(v: ReceiptSheetDraft): boolean {
-  return Boolean(v.supplierId || v.deliveryNote.trim() || v.note.trim() || v.lines.length > 0);
+  return Boolean(
+    v.supplierId || v.deliveryNote.trim() || v.note.trim() || v.lines.length > 0 || v.invoice,
+  );
 }
 
 /** Leaving for add-supplier loses the sheet, so a changed date counts too. */
@@ -75,6 +81,7 @@ export function AddProduct({
   disabled,
   onAdd,
   refuse,
+  label,
   alreadyKey = "purchasing.v.alreadyAdded",
   tooManyKey = "purchasing.v.tooManyLines",
 }: Readonly<{
@@ -84,6 +91,8 @@ export function AddProduct({
   onAdd: (p: CatalogProduct) => void;
   /** RTV-59 why this product cannot go on this document, if it cannot. */
   refuse?: (p: CatalogProduct) => MessageKey | undefined;
+  /** The search field's name, when the sheet shows more than one. */
+  label?: string;
   alreadyKey?: MessageKey;
   tooManyKey?: MessageKey;
 }>) {
@@ -109,13 +118,17 @@ export function AddProduct({
   };
   return (
     <div className="d-count-search">
-      <SearchRow label={t("purchasing.v.addProduct")} disabled={disabled} onSearch={setQ} />
+      <SearchRow
+        label={label ?? t("purchasing.v.addProduct")}
+        disabled={disabled}
+        onSearch={setQ}
+      />
       {q ? (
         <AddResults
           q={q}
           tenantId={tenantId}
           disabled={disabled}
-          listLabel={t("purchasing.v.addProduct")}
+          listLabel={label ?? t("purchasing.v.addProduct")}
           addLabel={(name) => t("purchasing.v.addLine", { name })}
           onAdd={choose}
         />
@@ -338,13 +351,15 @@ export function ReceiptSheet(
   const { values, edit, errors } = f;
   const busy = write.pending;
   const active = suppliers.filter((s) => s.active);
+  const fill = useInvoiceFill(values, edit, active);
+  const notPlaced = values.invoice?.open.length ?? 0;
   const hint = supplierHint(props.suppliersRead, active.length);
   const supplierName =
     order?.supplierName ?? active.find((s) => s.supplierId === values.supplierId)?.name ?? "";
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>): void {
     e.preventDefault();
-    if (busy) return;
+    if (busy || fill.reading) return;
     const built = buildReceipt({
       supplierId: values.supplierId,
       businessDate: values.businessDate,
@@ -373,12 +388,33 @@ export function ReceiptSheet(
           supplier: supplierName,
           count: body.lines.length,
           total: expectedTotal(values.lines),
-          effect: against.effect(body),
+          effect: [
+            against.effect(body),
+            ...(notPlaced ? [t("purchasing.einvoice.confirmOpen", { count: notPlaced })] : []),
+          ].join(" "),
           confirmLabel: t("purchasing.confirm.recordReceipt"),
         })}
       >
         {against.notes(values)}
         <p className="d-muted">{t("purchasing.lines.hint")}</p>
+        {order ? null : (
+          <ReceiptInvoicePart
+            fill={fill}
+            values={values}
+            edit={edit}
+            suppliers={active}
+            disabled={busy}
+            search={(label, onAdd) => (
+              <AddProduct
+                tenantId={tenantId}
+                lines={values.lines}
+                disabled={busy}
+                label={label}
+                onAdd={onAdd}
+              />
+            )}
+          />
+        )}
         <div className="d-prod-editfields">
           {order ? (
             <TextField
@@ -406,7 +442,10 @@ export function ReceiptSheet(
             note={
               order
                 ? (line) => <OrderedNote order={order} line={line} over={against.overOf(line)} />
-                : undefined
+                : (line) => {
+                    const billed = values.invoice?.from[line.key];
+                    return billed ? <InvoiceSays line={billed} onReceipt /> : null;
+                  }
             }
           />
           <ErrorLine text={errors.lines} />

@@ -24,7 +24,7 @@ function actor(roleCode: string | null, isPlatformAdmin = false): MembershipActo
 }
 
 function target(roleCode: string, userId = OTHER_ID) {
-  return { userId, roleCode };
+  return { userId, roleCode, storeAccessKind: "all" };
 }
 
 describe("MEMBERSHIP_ROLE_RANK (D1)", () => {
@@ -176,6 +176,11 @@ describe("store scope (owner decision 2026-12-09): a store-scoped actor never gr
     ...actor(roleCode, isPlatformAdmin),
     storeAccess: { kind: "specific", storeIds: [STORE_A] },
   });
+  const member = (roleCode: string, storeIds: readonly string[]) => ({
+    ...target(roleCode),
+    storeAccessKind: "specific",
+    storeIds,
+  });
 
   it("invite: a store-scoped tenant_admin may not grant all-store access", () => {
     expect(invitationRefusal(scoped("tenant_admin"), { roleCode: "tenant_admin", storeAccessKind: "all" })).toBe(
@@ -213,7 +218,7 @@ describe("store scope (owner decision 2026-12-09): a store-scoped actor never gr
     expect(
       membershipUpdateRefusal(
         scoped("tenant_admin"),
-        target("store_manager"),
+        member("store_manager", [STORE_A]),
         { roleCode: "tenant_admin", storeAccessKind: "all" },
         2,
       ),
@@ -223,10 +228,10 @@ describe("store scope (owner decision 2026-12-09): a store-scoped actor never gr
   it("update: widening a peer to a store the actor does not hold is refused; within its set is allowed", () => {
     const widen = { roleCode: "store_manager", storeAccessKind: "specific", storeIds: [STORE_B] };
     const within = { roleCode: "store_manager", storeAccessKind: "specific", storeIds: [STORE_A] };
-    expect(membershipUpdateRefusal(scoped("tenant_admin"), target("store_staff"), widen, 2)).toBe(
+    expect(membershipUpdateRefusal(scoped("tenant_admin"), member("store_staff", [STORE_A]), widen, 2)).toBe(
       "store_access_beyond_actor",
     );
-    expect(membershipUpdateRefusal(scoped("tenant_admin"), target("store_staff"), within, 2)).toBeNull();
+    expect(membershipUpdateRefusal(scoped("tenant_admin"), member("store_staff", [STORE_A]), within, 2)).toBeNull();
   });
 
   it("an all-store tenant_admin and a platform admin are not limited", () => {
@@ -235,7 +240,30 @@ describe("store scope (owner decision 2026-12-09): a store-scoped actor never gr
     expect(invitationRefusal(scoped("tenant_admin", true), { roleCode: "tenant_admin", storeAccessKind: "all" })).toBeNull();
   });
 
-  it("revoke is not a grant: a store-scoped tenant_admin may still revoke a non-owner", () => {
-    expect(membershipRevokeRefusal(scoped("tenant_admin"), target("store_manager"), 2)).toBeNull();
+  describe("the member being managed (RTV-105)", () => {
+    const within = { roleCode: "store_staff", storeAccessKind: "specific", storeIds: [STORE_A] };
+
+    it.each([
+      ["every store", target("tenant_admin")],
+      ["another store", member("store_manager", [STORE_B])],
+      ["another store beside a shared one", member("store_manager", [STORE_A, STORE_B])],
+      ["no live store", member("store_staff", [])],
+      ["unknown stores", { ...target("store_staff"), storeAccessKind: "specific" }],
+    ])("a member of %s is not a store-scoped tenant_admin's to change or revoke", (_label, other) => {
+      expect(membershipUpdateRefusal(scoped("tenant_admin"), other, within, 2)).toBe("member_beyond_actor");
+      expect(membershipRevokeRefusal(scoped("tenant_admin"), other, 2)).toBe("member_beyond_actor");
+    });
+
+    it("a member of the actor's own stores only is", () => {
+      expect(membershipUpdateRefusal(scoped("tenant_admin"), member("store_manager", [STORE_A]), within, 2)).toBeNull();
+      expect(membershipRevokeRefusal(scoped("tenant_admin"), member("store_manager", [STORE_A]), 2)).toBeNull();
+    });
+
+    it("leaving is still allowed, and an all-store tenant_admin or a platform admin is not limited", () => {
+      const allStores: MembershipActor = { ...actor("tenant_admin"), storeAccess: { kind: "all" } };
+      expect(membershipRevokeRefusal(scoped("tenant_admin"), target("tenant_admin", ACTOR_ID), 2)).toBeNull();
+      expect(membershipRevokeRefusal(allStores, member("store_manager", [STORE_B]), 2)).toBeNull();
+      expect(membershipRevokeRefusal(scoped("tenant_admin", true), target("tenant_admin"), 2)).toBeNull();
+    });
   });
 });

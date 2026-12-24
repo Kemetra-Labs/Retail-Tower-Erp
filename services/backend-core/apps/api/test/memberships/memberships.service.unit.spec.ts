@@ -695,7 +695,7 @@ describe("MembershipsService — role hierarchy (RT-1028)", () => {
       });
 
     it("S1: a store-scoped tenant_admin widening a member to all stores → 403, no update", async () => {
-      const { service, repo } = buildService({ hierarchy: scopedAdmin() });
+      const { service, repo } = buildService({ hierarchy: scopedAdmin([HELD]) });
       repo.findActive.mockResolvedValue(
         makeExistingMembership({ roleCode: "store_manager", storeAccessKind: "specific" }),
       );
@@ -718,14 +718,14 @@ describe("MembershipsService — role hierarchy (RT-1028)", () => {
       const err = await refusal(
         service.update(makeCtx(), MEMBERSHIP_ID, { role_code: "store_manager" } as MembershipUpdateDto),
       );
-      expect(err.audit.reason).toBe("store_access_beyond_actor");
+      expect(err.audit.reason).toBe("member_beyond_actor");
       expect(hierarchy.grantedStoreIds).toHaveBeenCalledTimes(1);
       expect(hierarchy.grantedStoreIds.mock.calls[0]!.slice(1)).toEqual([MEMBERSHIP_ID, TENANT_ID]);
       expect(repo.update).not.toHaveBeenCalled();
     });
 
     it("S3: granting a store outside the actor's own set → 403", async () => {
-      const { service, repo } = buildService({ hierarchy: scopedAdmin() });
+      const { service, repo } = buildService({ hierarchy: scopedAdmin([HELD]) });
       repo.findActive.mockResolvedValue(
         makeExistingMembership({ roleCode: "store_staff", storeAccessKind: "specific" }),
       );
@@ -738,6 +738,17 @@ describe("MembershipsService — role hierarchy (RT-1028)", () => {
         } as MembershipUpdateDto),
       );
       expect(err.audit.reason).toBe("store_access_beyond_actor");
+    });
+
+    it("S4: revoking a member of a store outside the actor's own set → 403, no write", async () => {
+      const { service, repo } = buildService({ hierarchy: scopedAdmin([HELD, OTHER]) });
+      repo.findActive.mockResolvedValue(
+        makeExistingMembership({ roleCode: "store_staff", storeAccessKind: "specific" }),
+      );
+
+      const err = await refusal(service.revoke(makeCtx(), MEMBERSHIP_ID));
+      expect(err.audit).toMatchObject({ operation: "membership.revoke", reason: "member_beyond_actor" });
+      expect(repo.revoke).not.toHaveBeenCalled();
     });
   });
 

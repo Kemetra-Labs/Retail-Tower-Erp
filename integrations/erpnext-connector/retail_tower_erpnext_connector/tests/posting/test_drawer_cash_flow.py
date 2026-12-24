@@ -18,6 +18,7 @@ from retail_tower_erpnext_connector.connector.drawer_cash_map import DrawerAccou
 from retail_tower_erpnext_connector.connector.posting import contracts as c
 from retail_tower_erpnext_connector.connector.posting import drawer_cash_flow as f
 from retail_tower_erpnext_connector.connector.posting.idempotency import key_for
+from retail_tower_erpnext_connector.connector.posting.transport import AckConflict
 
 from .test_drawer_cash_contracts import MOVEMENT, SHIFT, movement_wire, variance_wire
 from .test_purchase_flow import _Client, _Store
@@ -28,6 +29,20 @@ _CASH, _SAFE, _PETTY, _OTHER, _OVER = "Cash - RT", "Safe - RT", "Petty - RT", "O
 
 class _TimeLimit(Exception):
 	"""Stands for RQ's, which is a plain Exception too."""
+
+
+class _Answers(_Client):
+	"""Fails with each error in turn, then takes the answer."""
+
+	def __init__(self, errors) -> None:
+		super().__init__()
+		self.errors, self.sent = list(errors), []
+
+	def ack_outcome(self, ref, ack, *, idempotency_key=None):
+		self.sent.append(ack.to_wire()["outcome"])
+		if self.errors:
+			raise self.errors.pop(0)
+		super().ack_outcome(ref, ack, idempotency_key=idempotency_key)
 
 
 class _Port:
@@ -246,22 +261,34 @@ class TestPosting:
 			f.post_drawer_cash_work_item(item, client=client, store=store, port=port)
 
 	@pytest.mark.parametrize(
-		"error", [TimeoutError("read timed out"), RuntimeError("unexpected ack status 502")]
+		"lost, sent", [(1, ["posted"] * 2), (2, ["posted", "posted", "failed_transient"])]
 	)
-	def test_an_answer_that_does_not_arrive_is_never_a_reconciliation(self, error):
-		class _Down(_Client):
-			def ack_outcome(self, ref, ack, **kwargs):
-				sent.append(ack.to_wire()["outcome"])
-				raise error
-
-		sent, port, store = [], _Port(), _Store()
-		item = c.PostingWorkItem.from_wire(movement_wire())
-		with pytest.raises(type(error)):
-			f.post_drawer_cash_work_item(item, client=_Down(), store=store, port=port)
-		assert sent == ["posted"] and port.commits == 1
+	def test_an_answer_that_does_not_arrive_is_repeated_and_never_a_reconciliation(self, lost, sent):
+		port, store = _Port(), _Store()
+		client = _Answers([TimeoutError("read timed out")] * lost)
+		outcome = self._ack_with(client, port, store)
+		assert (outcome, client.sent, port.commits) == (sent[-1], sent, 1)
 		port.entries = [_entry()]
 		assert _run(port, store=store)[0] == "posted"
 		assert len(port.submitted) == 1
+
+	@pytest.mark.parametrize(
+		"errors, sent",
+		[
+			([_TimeLimit()], ["posted"]),
+			([AckConflict("409")], ["posted"]),
+			([TimeoutError("x")] * 3, ["posted", "posted", "failed_transient"]),
+		],
+	)
+	def test_the_time_limit_a_refused_answer_and_no_answer_at_all_leave_the_leg(self, errors, sent):
+		client = _Answers(errors)
+		with pytest.raises(type(errors[0])):
+			self._ack_with(client, _Port(), _Store())
+		assert client.sent == sent
+
+	def _ack_with(self, client, port, store):
+		item = c.PostingWorkItem.from_wire(movement_wire())
+		return f.post_drawer_cash_work_item(item, client=client, store=store, port=port)
 
 	@pytest.mark.parametrize("error", [RuntimeError("boom"), f.DrawerCashTransient("lost connection")])
 	def test_an_entry_whose_ledger_cannot_be_read_is_taken_back_before_try_later(self, error):
@@ -367,6 +394,29 @@ class TestRefusals:
 
 
 class TestTransient:
+	@pytest.mark.parametrize(
+		"error, outcome", [(RuntimeError("x"), "failed_transient"), (_TimeLimit(), None)]
+	)
+	def test_a_refusal_looks_again_first(self, error, outcome):
+		"""A second look that fails is never a refusal, and the time limit is never swallowed."""
+		port, client = _Port(), _Client()
+		port.rows, looks = [], iter([[], error])
+
+		def look(*_key):
+			found = next(looks)
+			if isinstance(found, Exception):
+				raise found
+			return found
+
+		port.existing_entries = look
+		item = c.PostingWorkItem.from_wire(movement_wire())
+		if outcome is None:
+			with pytest.raises(_TimeLimit):
+				f.post_drawer_cash_work_item(item, client=client, store=_Store(), port=port)
+			assert client.acks == []
+		else:
+			assert f.post_drawer_cash_work_item(item, client=client, store=_Store(), port=port) == outcome
+
 	@pytest.mark.parametrize("flag", ["ready", "writer"])
 	def test_a_site_without_the_index_or_the_write_identity_posts_nothing(self, flag):
 		port = _Port()

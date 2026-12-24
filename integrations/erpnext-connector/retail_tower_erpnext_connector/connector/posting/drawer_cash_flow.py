@@ -17,8 +17,9 @@ guarantees (design version 3, 2026-12-24):
     so a later change of the settings never disturbs it. Cash is always the entry's FIRST row;
   - after the write the ledger must show exactly the two rows of the entry. A mismatch on a persisted entry is
     ``reconciliation_required``, never a false ``posted``;
-  - whatever goes wrong between the write and its commit, the entry is taken back first. "Try later" therefore always
-    means that this run left nothing behind;
+  - whatever goes wrong between the write and its commit, the entry is taken back first. "Try later" therefore means
+    that this run left nothing behind, or that Backend-Core did not confirm the answer about a committed entry
+    (``ack_sender``): the next offer finds it and answers again;
   - when the Posting Log, the commit or the taking back fails, when the connection to the database is lost, and at the
     job's own time limit, the leg says nothing and the error ends the run (as in the sale legs): the item stays pending,
     and the next offer finds the entry or posts it.
@@ -212,10 +213,12 @@ def _row(account: str, net: Decimal, cost_center: str | None) -> dict:
 
 
 class _DrawerAcker(_Acker):
-	"""An answer that Backend-Core may not have received is not a failure of the entry. It leaves the leg, as in the
-	sale legs: the item stays pending, and the next offer finds the entry and answers ``posted``."""
+	"""An answer that Backend-Core refused is not a failure of the entry. It leaves the leg, as in the sale legs."""
 
 	answering = False
+
+	def _ends_the_run(self, exc: Exception) -> bool:
+		return isinstance(exc, DrawerCashUnanswered) or self._port.ends_the_run(exc)  # type: ignore[attr-defined]
 
 	def _send(self, ack: OutcomeAckRequest, outcome: str, *, commit: bool = False) -> str:
 		if commit:
@@ -237,7 +240,13 @@ def post_drawer_cash_work_item(
 	"""Post one ``drawer_cash`` work item and ack the outcome. Returns the outcome."""
 	if work_item.kind != "drawer_cash":
 		raise ValueError(f"post_drawer_cash_work_item does not post {work_item.kind!r}")
-	acker = _DrawerAcker(client, work_item, port)  # type: ignore[arg-type]
+	key = (work_item.source_system, work_item.external_id)
+	acker = _DrawerAcker(
+		client,
+		work_item,
+		port,  # type: ignore[arg-type]
+		lambda: [(JOURNAL_ENTRY, d.name, d.docstatus) for d in port.existing_entries(*key)],
+	)
 	try:
 		return _post(work_item, acker, store, port)
 	except DrawerCashUnanswered:
