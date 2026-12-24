@@ -1,7 +1,7 @@
 /**
  * RT-1111 (0092): the voucher redemption runtime (R-3) writes one intent per
  * validate (INSERT), reads it at redeem and consumes it by a conditional UPDATE
- * of `consumed_at` only; it inserts one redemption per redeem and reverses it
+ * of `consumed_at` only (a release closes it the same way, RTV-141); it inserts one redemption per redeem and reverses it
  * by a conditional UPDATE of `reversed_at` and `reversed_by_device_id` only
  * (column-level UPDATE, the RT-1249 mechanism, so the domain role can never
  * rewrite an amount, token hash or voucher id). No DELETE policy on either
