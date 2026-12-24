@@ -321,6 +321,36 @@ describe("stock reconciliation results (RTV-41)", () => {
     expect(api.listStockRunResults).not.toHaveBeenCalled();
   });
 
+  // RTV-41 acceptance criterion 1: both RTV-40 reasons and an unknown one, in both languages.
+  test.each([
+    {
+      locale: "en" as const,
+      old: "have differed since stock was switched to Retail Tower. Count this product.",
+      book: "ERPNext's stock is not what Retail Tower's records explain.",
+      unknown: "Other reason: a_future_reason",
+    },
+    {
+      locale: "ar" as const,
+      old: "الرصيدان مختلفان منذ نقل إدارة المخزون إلى Retail Tower. اجرد هذا المنتج.",
+      book: "رصيد ERPNext لا تفسّره سجلات Retail Tower.",
+      unknown: "سبب آخر: a_future_reason",
+    },
+  ])("words each reason in $locale", async ({ locale, old, book, unknown }) => {
+    setLocale(locale);
+    api.listStockRunResults.mockResolvedValue(
+      page([
+        result({ detail: { reasons: ["not_settled_since_switch"] } }),
+        result({ detail: { reasons: ["erp_book_differs"] } }),
+        result({ detail: { reasons: ["a_future_reason"] } }),
+      ]),
+    );
+    mount();
+    const [switched, differs, future] = await rows();
+    expect(switched.textContent).toContain(old);
+    expect(differs.textContent).toContain(book);
+    expect(future.textContent).toContain(unknown);
+  });
+
   test("reads in Arabic, with the figures kept left to right", async () => {
     setLocale("ar");
     api.listStockRunResults.mockResolvedValue(
