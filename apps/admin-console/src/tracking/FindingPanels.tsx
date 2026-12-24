@@ -344,6 +344,21 @@ export function ExpiringPanel({
 
 // --- Tracking consistency (critical) ---------------------------------------------------
 
+/** RTV-121 a batch's expiry here (what tills sell by) and in ERPNext. */
+function ExpiryPair({
+  here,
+  erpnext,
+}: Readonly<{ here?: string | null; erpnext?: string | null }>): React.JSX.Element {
+  const t = useT();
+  const date = (value: string | null | undefined) =>
+    value ? <Machine value={value} /> : t("tracking.expiryDiffers.none");
+  return (
+    <span data-testid="tracking-expiry-pair">
+      {t.rich("tracking.expiryDiffers.dates", { here: date(here), erpnext: date(erpnext) })}
+    </span>
+  );
+}
+
 /**
  * OD-8: a critical band above the tabs, only while the server reports a finding.
  * No emitter of this kind is on `main` yet (RT-451 and RT-453 own them), so an
@@ -394,6 +409,14 @@ export function ConsistencyBand({
               <>
                 {" · "}
                 <Machine value={f.stockingUnit} />
+              </>
+            ) : null}
+            {f.trackingIdentityId && f.identityCode ? (
+              <>
+                {" · "}
+                <IdentityCode id={f.trackingIdentityId} code={f.identityCode} linked />
+                {" · "}
+                <ExpiryPair here={f.expiryDate} erpnext={f.erpnextExpiryDate} />
               </>
             ) : null}
           </li>

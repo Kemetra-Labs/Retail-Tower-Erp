@@ -77,6 +77,9 @@ export const tracking: MessagesOf<typeof ar> = {
     "Movement without an identity on a tracked product",
   "tracking.check.serial_position_out_of_range": "Serial quantity out of range",
   "tracking.check.profile_erp_flag_mismatch": "Tracking profile does not match ERPNext",
+  "tracking.check.expiry_differs_from_erp": "Expiry date differs from ERPNext",
+  "tracking.expiryDiffers.dates": "Expiry here: {here} · in ERPNext: {erpnext}",
+  "tracking.expiryDiffers.none": "no date",
 
   "tracking.active.caption": "Active holds on batches and serials",
   "tracking.active.empty": "No active holds.",
@@ -298,6 +301,8 @@ export const tracking: MessagesOf<typeof ar> = {
     "This batch already has an active hold of this kind, so nothing was recorded. Open the existing hold from the active holds list.",
   "tracking.write.hint.expiryUnchanged":
     "That is the current expiry date, so no correction was recorded.",
+  "tracking.write.hint.expiryLaterThanErp":
+    "Nothing was recorded: ERPNext has an earlier expiry date for this batch. Correct the date in ERPNext first, then start a stock reconciliation run or wait for the next one. If the date here has not changed after that, correct it here.",
   "tracking.write.cancel": "Cancel",
   "tracking.write.close": "Close",
   "tracking.placeHold.open": "Place quality hold",
