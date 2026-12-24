@@ -9,17 +9,18 @@ posted. Such an item now waits:
 
 - **slow** — the run ended in the middle of it, two runs in a row. The run leaves a mark before each item and takes it
   away after it, so the next run finds the mark however the run ended: at the time limit, or killed. The first cut
-  can be bad luck (it was the last of a long page); the second time it was the first item and had the whole limit.
+  can be bad luck: it was the last of a long page. The next run offers it first, with the whole limit.
 - **refused** — Backend-Core refused the answer (409, 404). If it offers the item again all the same, it has no
   outcome for it, so the item is tried again later. Before, the cursor moved past it and it was never offered again.
 - **behind** — it belongs to a waiting item and could not be posted without it: a return whose sale waits, a sale of
   goods whose receipt waits. ERPNext's "no" is not told to Backend-Core (:class:`AnswerWithheld`), because it would be
   final, or would use up a retry. A stock count waits without being tried when an earlier movement of one of its Items
-  waits.
+  waits. A Product Bundle counts as the Items inside it.
 
 Nothing is refused because it waits. The cursor stays before the first waiting item, so Backend-Core offers it again on
 every run; what was answered is not offered again. A waiting item is tried again at growing intervals, after the rest
-of the run (and an item behind it as soon as nothing before it waits), and a document that exists already is found by its key as always: nothing is posted twice.
+of the run (and an item behind it as soon as nothing before it waits). Every second try of a slow item is made in its
+order instead, before the others: it may need nearly the whole limit, which the end of a busy run never has. A document that exists already is found by its key as always: nothing is posted twice.
 
 Frappe-free. The list is kept by the caller (Connector Settings, ``posting_waiting_items``), where a person can read it.
 """
@@ -37,10 +38,9 @@ _HOUR = 3600.0
 _FIRST_WAIT = {SLOW: _HOUR, REFUSED: 300.0, BEHIND: 300.0}
 _LONGEST_WAIT = 8 * _HOUR
 _NOT_POSTED = frozenset({"permanently_rejected", "failed_transient"})
-# The kinds that never bring stock in. Behind any other waiting kind, a "no" can be a mere lack of its stock.
-_BRINGS_NO_STOCK = frozenset(
-	{"sale_post", "transfer_dispatch", "purchase_return", "supplier_payment", "opening_ledger"}
-)
+# The kinds that never bring stock in. Behind any other waiting kind, a "no" can be a mere lack of its stock. A transfer
+# dispatch is not one of them: Backend-Core offers the receipt at the other store only after the dispatch is posted.
+_BRINGS_NO_STOCK = frozenset({"sale_post", "purchase_return", "supplier_payment", "opening_ledger"})
 
 
 class AnswerWithheld(BaseException):
@@ -75,27 +75,11 @@ def documents(item: PostingWorkItem) -> frozenset[str]:
 	return frozenset(name for name in named if name)
 
 
-def needs(item: PostingWorkItem, waiting: PostingWorkItem) -> bool:
-	"""Whether a "no" to ``item`` may only mean that ``waiting`` is not posted yet."""
-	if documents(item) & documents(waiting):
-		return True
-	return waiting.kind not in _BRINGS_NO_STOCK and bool(item_codes(item) & item_codes(waiting))
-
-
-def counts_after(item: PostingWorkItem, waiting: PostingWorkItem) -> bool:
-	"""Whether ``item`` counts goods that the earlier movement ``waiting`` still has to move."""
-	return (
-		item.kind == "inventory_count"
-		and waiting.kind != "inventory_count"
-		and bool(item_codes(item) & item_codes(waiting))
-	)
-
-
 class WaitingItems:
 	"""The waiting items of one site, and what one run learns about them.
 
 	``entries`` maps a work item's reference to ``{kind, document, reason, tries, next_try}``. An entry without
-	``next_try`` was cut off once and is still tried in its order. ``save`` is called with the entries at every change.
+	``next_try`` is tried in its order: it was cut off once, or it is a count that waits for an earlier movement. ``save`` is called with the entries at every change.
 	"""
 
 	def __init__(
@@ -105,9 +89,12 @@ class WaitingItems:
 		save: Callable[[dict], None],
 		now: Callable[[], float],
 		time_limited: bool,
+		components: Callable[[frozenset[str]], frozenset[str]] = lambda codes: frozenset(),
 	) -> None:
 		self._entries: dict[str, dict] = dict(entries or {})
 		self._save, self._now, self._time_limited = save, now, time_limited
+		self._components = components
+		self._goods_of: dict[str, frozenset[str]] = {}
 		self._offered: set[str] = set()
 		self._ahead: list[PostingWorkItem] = []
 		if all(e["reason"] == BEHIND for e in self._entries.values()):
@@ -143,6 +130,12 @@ class WaitingItems:
 		self.wait(item)
 		self._put(mark_of(item), BEHIND, tries, self._next_try(BEHIND, tries))
 
+	def postpone(self, item: PostingWorkItem) -> None:
+		"""The run failed at a waiting item. Tried again at once, it could end every run before the others get theirs."""
+		entry = self._entries.get(item.work_item_ref)
+		if entry is not None and entry["next_try"]:
+			self._put(mark_of(item), entry["reason"], entry["tries"], self._next_try(BEHIND, 1))
+
 	def finished(self, item: PostingWorkItem) -> None:
 		self._ahead = [w for w in self._ahead if w.work_item_ref != item.work_item_ref]
 		if item.work_item_ref in self._entries:
@@ -151,6 +144,7 @@ class WaitingItems:
 	def wait(self, item: PostingWorkItem) -> None:
 		"""``item`` is not posted in this run: what comes after it is compared with it."""
 		if all(w.work_item_ref != item.work_item_ref for w in self._ahead):
+			self._goods(item)
 			self._ahead.append(item)
 
 	def _tries(self, ref: str, reason: str) -> int:
@@ -179,16 +173,48 @@ class WaitingItems:
 		"""Whether the item is left for later when its turn in the feed comes."""
 		self._offered.add(item.work_item_ref)
 		entry = self._entries.get(item.work_item_ref)
-		if (entry and entry["next_try"]) or any(counts_after(item, waiting) for waiting in self._ahead):
+		if self._ahead:
+			self._goods(
+				item
+			)  # read now: not in the middle of its posting, where a failed read could look like a "no"
+		if self._counts_after(item):
+			if entry is None:
+				self._put(mark_of(item), BEHIND, 0, None)
 			self.wait(item)
 			return True
-		return False
+		if entry is None or not entry["next_try"]:
+			return False
+		if entry["reason"] == SLOW and entry["tries"] % 2 and self._is_due(entry):
+			return False  # this time it gets the whole limit
+		self.wait(item)
+		return True
+
+	def _goods(self, item: PostingWorkItem) -> frozenset[str]:
+		"""The Items whose stock ``item`` moves, those inside a Product Bundle included."""
+		ref = item.work_item_ref
+		if ref not in self._goods_of:
+			codes = item_codes(item)
+			self._goods_of[ref] = codes | self._components(codes) if codes else codes
+		return self._goods_of[ref]
+
+	def _needs(self, item: PostingWorkItem, waiting: PostingWorkItem) -> bool:
+		"""Whether a "no" to ``item`` may only mean that ``waiting`` is not posted yet."""
+		if documents(item) & documents(waiting):
+			return True
+		return waiting.kind not in _BRINGS_NO_STOCK and bool(self._goods(item) & self._goods(waiting))
+
+	def _counts_after(self, item: PostingWorkItem) -> bool:
+		"""Whether ``item`` counts goods that an earlier movement still has to move."""
+		return item.kind == "inventory_count" and any(
+			waiting.kind != "inventory_count" and self._goods(item) & self._goods(waiting)
+			for waiting in self._before(item)
+		)
 
 	def withholds(self, item: PostingWorkItem, ack: OutcomeAckRequest) -> bool:
 		"""Whether this "no" stays unsaid because an item before it waits."""
 		if ack.outcome not in _NOT_POSTED:
 			return False
-		return any(needs(item, waiting) for waiting in self._before(item))
+		return any(self._needs(item, waiting) for waiting in self._before(item))
 
 	def _before(self, item: PostingWorkItem) -> Iterable[PostingWorkItem]:
 		for waiting in self._ahead:
@@ -201,16 +227,21 @@ class WaitingItems:
 		"""Whether an item of this run is still without an answer: the cursor must stay before it."""
 		return bool(self._ahead)
 
-	def due(self) -> list[PostingWorkItem]:
+	def _is_due(self, entry: dict, overdue: float = 0.0) -> bool:
+		if not self._time_limited:
+			return True
+		return datetime.fromisoformat(entry["next_try"]).timestamp() + overdue <= self._now()
+
+	def due(self, overdue: float = 0.0) -> list[PostingWorkItem]:
 		"""The waiting items of this run whose time has come: the slow ones last, because one that is cut off again
-		ends the run; else the fewest tries first. Without a time limit (a bench console) every one is due."""
-		now = datetime.fromtimestamp(self._now(), UTC)
+		ends the run; else the fewest tries first. Without a time limit (a bench console) every one is due.
+		``overdue``: only those whose time came that many seconds ago."""
 		due = []
 		for item in self._ahead:
 			entry = self._entries.get(item.work_item_ref)
-			if entry is None or not entry["next_try"]:
+			if entry is None or not entry["next_try"] or self._counts_after(item):
 				continue
-			if not self._time_limited or datetime.fromisoformat(entry["next_try"]) <= now:
+			if self._is_due(entry, overdue):
 				due.append(((entry["reason"] == SLOW, entry["tries"]), item))
 		return [item for _, item in sorted(due, key=lambda pair: pair[0])]
 

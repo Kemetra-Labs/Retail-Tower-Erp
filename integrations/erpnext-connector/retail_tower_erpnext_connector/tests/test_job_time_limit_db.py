@@ -238,6 +238,7 @@ class TestJobTimeLimitOnBench(unittest.TestCase):
 			mock.patch.object(auth_circuit_store, "guarded_transport", lambda *_a, **_k: feed),
 			mock.patch.object(poller, "_load_cursor", lambda: None),
 			mock.patch.object(poller, "_save_cursor", lambda _cursor: None),
+			mock.patch.object(poller, "_in_background_job", lambda: True),
 			mock.patch.object(poller, "_job_enqueued_at", lambda: at or time.time()),
 			mock.patch.object(poller, "_now", lambda: at or time.time()),
 			mock.patch.object(type(job), "log_status", lambda _self, status: statuses.append(status)),
@@ -458,3 +459,19 @@ class TestJobTimeLimitOnBench(unittest.TestCase):
 			1,
 		)
 		self.assertEqual(frappe.db.get_single_value("Connector Settings", "posting_waiting_items"), "{}")
+
+	def test_the_items_inside_a_product_bundle_are_found(self):
+		"""RTV-140: behind a waiting item a bundle is compared by what is inside it."""
+		from retail_tower_erpnext_connector.connector.posting.poller import _bundle_components
+
+		inside = sorted(line["erpnextItemRef"]["name"] for line in self._wire("sale", 1)["sale"]["lines"])
+		box = frappe.copy_doc(frappe.get_doc("Item", inside[0]))
+		box.update({"item_code": "RTV140-BOX", "item_name": "RTV140-BOX", "is_stock_item": 0, "barcodes": []})
+		box.insert(ignore_permissions=True)
+		self.assertEqual(_bundle_components(frozenset({"RTV140-BOX", *inside})), frozenset())
+		items = [{"item_code": code, "qty": 1} for code in inside]
+		frappe.get_doc({"doctype": "Product Bundle", "new_item_code": "RTV140-BOX", "items": items}).insert(
+			ignore_permissions=True
+		)
+		self.assertEqual(_bundle_components(frozenset({"RTV140-BOX"})), frozenset(inside))
+		self.assertEqual(_bundle_components(frozenset(inside)), frozenset())

@@ -49,8 +49,8 @@ class PageResult:
 
 	``degraded`` is True when the page carried ≥1 contract-violating item (acked
 	`permanently_rejected`) OR ≥1 item whose ack DP2 rejected (409/404 — `ack_failed_refs`). The
-	cursor always advances on a degraded page — every item reached a terminal disposition, so
-	re-pulling would be a forbidden retry (re-P2b). ``degraded_message`` is the operational-alert
+	caller advances the cursor on a degraded page too, unless an item of it waits (RTV-140): re-pulling
+	what has its outcome would be a forbidden retry (re-P2b). ``degraded_message`` is the operational-alert
 	text the caller logs (None when not degraded). ``ack_failed_refs`` are items whose answer DP2
 	refused: its reconciliation (017) owns them, unless it still offers them (RTV-140, ``waiting_items``).
 	"""

@@ -23,12 +23,17 @@ import time
 
 import frappe
 
-from ..job_time_limit import end_job_at_time_limit, silent_after_time_limit
+from ..job_time_limit import (
+	end_job_at_time_limit,
+	silent_after_time_limit,
+	stop_if_reached,
+	time_limit_reached,
+)
 from ..observability.sentry_client import report_unhandled
 from ..request_id import new_request_id
 from ..scheduling import ensure_posting_poll_logged
 from ..text import scrub
-from ..tick_summary import TickSummary, queue_wait_seconds, rq_enqueued_at
+from ..tick_summary import TickSummary, in_rq_job, queue_wait_seconds, rq_enqueued_at
 from . import worker
 from .frappe_store import FrappePostingLogStore
 from .tick_budget import TickBudget
@@ -45,6 +50,7 @@ _CURSOR_FIELD = "posting_feed_cursor"
 _WAITING_KEY = "rt_posting_waiting_items"
 _WAITING_FIELD = "posting_waiting_items"
 _MARK_KEY = "rt_posting_item_in_work"
+_LONG_OVERDUE = 3600.0
 
 
 def run_posting_poll() -> None:
@@ -113,7 +119,8 @@ def _posting_tick(request_id: str, summary: TickSummary) -> None:
 		return
 	client, post_valid = path
 
-	waiting = _load_waiting(time_limited=enqueued_at is not None)
+	time_limited = _in_background_job()
+	waiting = _load_waiting(time_limited=time_limited)
 	turns = _Turns(waiting, post_valid, summary)
 	client.before_ack = turns.before_ack
 
@@ -148,8 +155,6 @@ def _posting_tick(request_id: str, summary: TickSummary) -> None:
 		since = result.cursor
 		if result.next_page_token is None:
 			summary.stop("caught_up")
-			waiting.forget_unoffered()
-			turns.retry_due(lambda: budget.allows_another_page(now=_now(), last_page_seconds=0.0))
 			break  # caught up — no more pending pages
 		# More is pending. Start another page only if one as long as the last would end before the next
 		# tick; otherwise stop here. The cursor is already saved, so the next tick resumes after this
@@ -165,6 +170,9 @@ def _posting_tick(request_id: str, summary: TickSummary) -> None:
 				}
 			)
 			break
+	turns.after_the_feed(
+		caught_up=summary.stopped_by == "caught_up", budget=budget, time_limited=time_limited
+	)
 
 
 class _Turns:
@@ -181,11 +189,17 @@ class _Turns:
 		else:
 			self._post(work_item)
 
-	def retry_due(self, time_left) -> None:
-		"""After everything else: the waiting items whose time has come. The first always runs; one that is cut off
-		again ends the run, and only then."""
-		for number, work_item in enumerate(self._waiting.due()):
-			if number and not time_left():
+	def after_the_feed(self, *, caught_up: bool, budget: TickBudget, time_limited: bool) -> None:
+		"""The waiting items whose time has come, after everything else. The first one always runs. In a background
+		job the others run only while the next run is not due yet."""
+		if caught_up:
+			self._waiting.forget_unoffered()
+		if caught_up or not time_limited:
+			due = self._waiting.due()
+		else:  # a long backlog must not keep a waiting item out for good
+			due = self._waiting.due(overdue=_LONG_OVERDUE)[:1]
+		for number, work_item in enumerate(due):
+			if number and time_limited and not budget.allows_another_page(now=_now(), last_page_seconds=0.0):
 				return
 			try:
 				self._post(work_item)
@@ -193,6 +207,7 @@ class _Turns:
 				self._summary.count("ack_rejected")
 
 	def before_ack(self, ack) -> None:
+		stop_if_reached()  # RTV-138: after the limit nothing is said, and nothing is put aside either
 		if self._current is not None and self._waiting.withholds(self._current, ack):
 			raise AnswerWithheld(self._current.work_item_ref)
 
@@ -208,10 +223,14 @@ class _Turns:
 			outcome = "withheld"
 		except AckConflict, AckNotFound:
 			_set_mark(None)
+			frappe.db.rollback()  # the list is saved with a commit: nothing half done may go with it
 			_report_waiting(work_item.work_item_ref, self._waiting.answer_refused(work_item))
 			raise
 		except Exception:
-			_set_mark(None)
+			if not time_limit_reached():  # an ordinary error can replace the limit: it is still a cut
+				_set_mark(None)
+				frappe.db.rollback()
+				self._waiting.postpone(work_item)
 			raise
 		else:
 			self._waiting.finished(work_item)
@@ -230,12 +249,22 @@ def _load_waiting(*, time_limited: bool) -> WaitingItems:
 		save=lambda entries: save_json(_WAITING_KEY, _WAITING_FIELD, entries),
 		now=_now,
 		time_limited=time_limited,
+		components=_bundle_components,
 	)
 	mark = frappe.cache().get_value(_MARK_KEY)
 	if mark:
 		_report_waiting(mark["ref"], waiting.cut_off(mark))
 		_set_mark(None)
 	return waiting
+
+
+def _bundle_components(codes: frozenset[str]) -> frozenset[str]:
+	"""The Items inside the Product Bundles among ``codes``: a bundle's stock moves on them (RT-1632)."""
+	bundles = frappe.get_all("Product Bundle", filters={"new_item_code": ["in", sorted(codes)]}, pluck="name")
+	if not bundles:
+		return frozenset()
+	inside = {"parent": ["in", bundles], "parenttype": "Product Bundle"}
+	return frozenset(frappe.get_all("Product Bundle Item", filters=inside, pluck="item_code"))
 
 
 def _set_mark(mark: dict | None) -> None:
@@ -284,6 +313,10 @@ def _job_enqueued_at() -> float | None:
 	pushed a run past the next tick (RT-1383). Best effort — the budget then falls back to the start time.
 	"""
 	return rq_enqueued_at()
+
+
+def _in_background_job() -> bool:
+	return in_rq_job()
 
 
 def _ready_posting_path(correlation_id: str, summary: TickSummary):

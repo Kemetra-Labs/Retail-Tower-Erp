@@ -10,6 +10,7 @@ says for each document what ERPNext does with it.
 
 import json
 import types
+from datetime import datetime
 
 import pytest
 
@@ -63,7 +64,11 @@ class _Shop:
 		self.feed = {int(i.work_item_ref[1:]): i for i in items}
 		self.answers, self.tried, self.erp, self.refuse_answer = [], [], {}, {}
 		self.in_background = True
-		self.frappe.db.rollback = lambda: None
+		self.rollbacks = []
+		self.frappe.db.rollback = lambda: self.rollbacks.append(self.tried[-1])
+		self.bundles = {}  # Product Bundle -> the Items inside it
+		self.frappe.get_all = self._get_all
+		self.seconds = 0  # what one posting takes
 		self.errors = []
 		self.frappe.log_error = lambda title, message: self.errors.append((title, message))
 		info = types.SimpleNamespace(**{n: self.frappe.records.append for n in ("info", "warning", "error")})
@@ -74,7 +79,15 @@ class _Shop:
 			poller, "_ready_posting_path", lambda _rid, _summary: (self.client, self._post_valid)
 		)
 		monkeypatch.setattr(poller, "_now", lambda: self.now)
-		monkeypatch.setattr(poller, "_job_enqueued_at", lambda: self.now if self.in_background else None)
+		monkeypatch.setattr(poller, "_monotonic", lambda: self.now)
+		monkeypatch.setattr(poller, "_job_enqueued_at", lambda: self.started if self.in_background else None)
+		monkeypatch.setattr(poller, "_in_background_job", lambda: self.in_background)
+
+	def _get_all(self, doctype, *, filters, pluck):
+		if doctype == "Product Bundle":
+			return [code for code in filters["new_item_code"][1] if code in self.bundles]
+		assert doctype == "Product Bundle Item"
+		return [code for bundle in filters["parent"][1] for code in self.bundles[bundle]]
 
 	def _pull(self, since):
 		left = [n for n in sorted(self.feed) if n > int(since or 0)]
@@ -98,6 +111,7 @@ class _Shop:
 
 	def _post_valid(self, item):
 		self.tried.append(item.work_item_ref)
+		self.now += self.seconds
 		does = self.erp.get(item.work_item_ref, "posted")
 		if callable(does):
 			does = does()
@@ -118,6 +132,7 @@ class _Shop:
 	def run(self, after=_MINUTE):
 		"""One run of the job. Returns what it tried, in order."""
 		self.now += after
+		self.started = self.now
 		self.tried = []
 		try:
 			self.poller._posting_tick("r", TickSummary("posting", request_id="r"))
@@ -172,7 +187,7 @@ class TestASlowItem:
 		s.run(), s.run(), s.run()
 		s.feed[3] = _item(3)
 		s.erp.clear()
-		assert s.run(_HOUR) == ["w3", "w1"]
+		assert s.run(_HOUR) == ["w3", "w1"]  # after 2 tries; the next one would be before w3
 		assert s.answers == [("w2", "posted"), ("w3", "posted"), ("w1", "posted")]
 		assert s.waiting == {}
 		s.feed[4] = _item(4)
@@ -227,6 +242,55 @@ class TestASlowItem:
 		s.erp.clear()
 		s.in_background = False  # a bench console
 		assert s.run() == ["w1"]
+
+	def test_a_person_can_post_every_waiting_item_in_one_go(self, shop):
+		"""The 55 seconds a scheduled run may take do not count there, not even with many new documents."""
+		s = shop(*(_item(n) for n in range(1, 60)))
+		s.erp.update(w1=JobTimeLimit(), w2=JobTimeLimit())
+		for _ in range(4):
+			s.run()
+		s.erp.clear()
+		for n in range(60, 200):
+			s.feed[n] = _item(n)
+		s.seconds, s.in_background = 100, False
+		assert {"w1", "w2"} <= set(s.run())
+
+	def test_every_second_try_comes_before_the_new_items(self, shop):
+		"""It may need nearly the whole limit: at the end of a busy run it would never have it."""
+		s = shop(_item(1), _item(2))
+		s.erp["w1"] = JobTimeLimit()
+		s.run(), s.run(), s.run()
+		s.run(_HOUR), s.run()
+		s.feed[3] = _item(3)
+		assert s.run(2 * _HOUR) == ["w1", "cut off"]
+		assert s.run() == ["w3"]
+
+	def test_a_long_backlog_does_not_keep_it_out(self, shop):
+		s = shop(*(_item(n) for n in range(1, 2000)))
+		s.page_size, s.seconds = 10, 3
+		s.erp["w1"] = JobTimeLimit()
+		s.run(), s.run(), s.run()
+		s.erp.clear()
+		assert "w1" not in s.run(_HOUR)
+		assert s.run(_HOUR)[-1] == "w1"
+
+	def test_no_further_try_starts_when_the_next_run_is_due(self, shop):
+		s = shop(_item(1), _item(2), _item(3))
+		s.erp.update(w1=JobTimeLimit(), w2=JobTimeLimit())
+		for _ in range(5):
+			s.run()
+		s.erp.clear()
+		s.seconds = 60
+		assert s.run(_HOUR) == ["w1"]
+
+	def test_an_ordinary_error_that_took_the_place_of_the_limit_is_still_a_cut(self, shop, monkeypatch):
+		s = shop(_item(1), _item(2))
+		s.erp["w1"] = RuntimeError("Packet sequence number wrong")
+		monkeypatch.setattr(s.poller, "time_limit_reached", lambda: s.erp.get("w1") is not None)
+		for _ in range(2):
+			with pytest.raises(RuntimeError):
+				s.run()
+		assert s.run() == ["w2"]
 
 	def test_an_item_backend_core_no_longer_offers_leaves_the_list(self, shop):
 		s = shop(_item(1), _item(2))
@@ -302,6 +366,48 @@ class TestWhatBelongsToAWaitingItem:
 		s.run()
 		assert s.answers == [("w2", "permanently_rejected")]
 
+	def test_the_undo_of_what_was_not_told(self, slow_first):
+		s = slow_first(_item(1, "purchase_receipt"), _item(2), _item(3))
+		s.erp["w2"] = "later"
+		s.run()
+		assert s.rollbacks == ["w2"]
+
+	def test_a_sale_at_the_other_store_of_a_transfer_that_waits_is_not_refused(self, slow_first):
+		"""Backend-Core offers the receipt of the goods there only after the dispatch is posted."""
+		s = slow_first(_item(1, "transfer_dispatch"), _item(2))
+		s.erp["w2"] = "no"
+		s.run()
+		assert s.answers == [] and s.waiting["w2"]["reason"] == "behind"
+
+	def test_a_product_bundle_counts_as_the_items_inside_it(self, shop):
+		s = shop(
+			_item(1, "purchase_receipt"),
+			_item(2, codes=("GIFT-BOX",)),
+			_item(3, codes=("OTHER-BOX",)),
+		)
+		s.bundles = {"GIFT-BOX": ["TEA", "CUP"], "OTHER-BOX": ["CUP"]}
+		s.erp.update(w1=JobTimeLimit(), w2="no", w3="no")
+		s.run(), s.run(), s.run()
+		assert s.answers == [("w3", "permanently_rejected")]
+
+	def test_a_count_waits_for_an_earlier_sale_of_a_bundle_with_its_goods(self, shop):
+		s = shop(_item(1, codes=("GIFT-BOX",)), _item(2, "inventory_count"))
+		s.bundles = {"GIFT-BOX": ["TEA"]}
+		s.erp["w1"] = JobTimeLimit()
+		s.run(), s.run()
+		assert s.run() == []
+
+	def test_after_the_time_limit_nothing_is_put_aside(self, slow_first, monkeypatch):
+		s = slow_first(_item(1, "purchase_receipt"), _item(2), _item(3))
+		s.erp["w2"] = "later"
+
+		def stop():
+			raise JobTimeLimit()
+
+		monkeypatch.setattr(s.poller, "stop_if_reached", stop)
+		assert s.run() == ["w2", "cut off"]
+		assert "w2" not in s.waiting
+
 	def test_a_document_that_needs_a_person_is_told(self, slow_first):
 		s = slow_first(_item(1, "purchase_receipt"), _item(2))
 		s.erp["w2"] = "check"
@@ -318,14 +424,60 @@ class TestWhatBelongsToAWaitingItem:
 		s.run()
 		assert s.answers == [("w1", "permanently_rejected")]
 
+	def test_a_waiting_item_is_not_compared_with_what_comes_after_it(self, shop):
+		s = shop(_item(1, "purchase_receipt"), _item(2, "purchase_receipt"))
+		s.refuse_answer["w1"] = 409
+		s.erp["w2"] = JobTimeLimit()
+		s.run(), s.run(), s.run()
+		s.refuse_answer.clear()
+		s.erp["w1"] = "no"
+		s.run(10 * _MINUTE)
+		assert ("w1", "permanently_rejected") in s.answers
+
 	def test_a_count_waits_untried_for_an_earlier_movement_of_its_goods(self, slow_first):
 		s = slow_first(
 			_item(1), _item(2, "inventory_count"), _item(3, "inventory_count", codes=("MILK",)), _item(4)
 		)
 		assert s.run() == ["w3", "w4"]
+		assert (
+			s.waiting["w2"].items() >= {"reason": "behind", "next_try": None}.items()
+		)  # a person can see it
 		s.erp.clear()
 		assert s.run(_HOUR) == ["w1"]
 		assert s.run() == ["w2"]
+
+	def test_what_was_behind_an_item_gets_its_turn_right_after_it(self, slow_first):
+		s = slow_first(_item(1, "purchase_receipt"), _item(2), _item(3, codes=("MILK",)))
+		s.erp.update(w2="no", w3=JobTimeLimit())  # w3 has nothing to do with them, and goes on waiting
+		for minutes in (1, 1, 5, 10, 20):  # tried in vain; the last time long before its next try
+			s.run(minutes * _MINUTE)
+		assert s.waiting["w2"]["tries"] > 2 and "w3" in s.waiting
+		s.erp["w1"] = "posted"
+		s.erp["w2"] = lambda: "no" if 1 in s.feed else "posted"
+		while "w1" not in s.run():
+			before = s.waiting["w2"]
+		while s.run() == []:
+			pass
+		assert s.tried[0] == "w2" and datetime.fromisoformat(before["next_try"]).timestamp() > s.now
+		assert s.answers == [("w1", "posted"), ("w2", "posted")]
+
+	def test_a_slow_item_is_tried_after_the_other_waiting_ones(self, slow_first):
+		s = slow_first(_item(1), _item(2))
+		s.refuse_answer["w2"] = 409
+		s.run()
+		assert s.run(2 * _HOUR) == ["w2", "w1", "cut off"]
+
+	def test_a_waiting_count_whose_time_has_come_still_waits_for_an_earlier_movement(self, shop):
+		s = shop(_item(4), _item(5, "inventory_count"))
+		entry = {"kind": "", "document": "", "tries": 2, "next_try": "1970-01-02T00:00:00+00:00"}
+		s.frappe.singles["posting_waiting_items"] = json.dumps(
+			{"w4": {**entry, "reason": "refused"}, "w5": {**entry, "reason": "slow"}}
+		)
+		s.refuse_answer["w4"] = 409
+		assert s.run() == ["w4"]
+		s.refuse_answer.clear()
+		s.run(_HOUR)
+		assert s.answers[0] == ("w4", "posted")
 
 	def test_a_chain_waits_and_is_posted_in_order(self, slow_first):
 		"""Receipt, its invoice, the payment of that invoice: the last two are told nothing while the first waits."""
@@ -367,6 +519,17 @@ class TestAnAnswerBackendCoreRefuses:
 		del s.feed[1]
 		assert s.run() == []
 		assert s.waiting == {} and s.errors == []
+
+	def test_a_waiting_item_that_fails_the_run_does_not_fail_the_next_ones(self, shop):
+		s = shop(_item(1), _item(2))
+		s.refuse_answer["w1"] = 409
+		s.run()
+		s.refuse_answer["w1"] = 400
+		with pytest.raises(t.UnexpectedAckStatus):
+			s.run(6 * _MINUTE)
+		assert s.rollbacks == ["w1", "w1"]  # nothing half done is saved with the list
+		s.feed[3] = _item(3)
+		assert s.run() == ["w3"]
 
 	def test_one_refused_again_and_again_is_named(self, shop):
 		s = shop(_item(1), _item(2))
