@@ -341,4 +341,24 @@ export const counts = {
   "counts.activation.loadingNoun": "إعداد التفعيل",
   "counts.activation.loadFailed": "تعذّر تحميل إعداد التفعيل.",
   "counts.activation.notAvailable": "هذا الإعداد غير متاح.",
+  "counts.erpChange.agreesUp":
+    "الجرد مطابق لرصيد Retail Tower، لكن الاعتماد سيزيد رصيد ERPNext بمقدار {n}.",
+  "counts.erpChange.agreesDown":
+    "الجرد مطابق لرصيد Retail Tower، لكن الاعتماد سيخفض رصيد ERPNext بمقدار {n}.",
+  "counts.erpChange.up": "الاعتماد سيزيد رصيد ERPNext بمقدار {n}، وهو غير فرق الجرد.",
+  "counts.erpChange.down": "الاعتماد سيخفض رصيد ERPNext بمقدار {n}، وهو غير فرق الجرد.",
+  "counts.erpChange.unchanged": "الاعتماد لن يغيّر رصيد ERPNext.",
+  "counts.erpChange.unknown":
+    "الاعتماد سيضبط رصيد ERPNext على كمية الجرد، ومقدار التغيير غير معروف.",
+  "counts.erpChange.noNetChange": "الاعتماد سيرسل هذا الجرد إلى ERPNext. لا يُتوقع تغيير في الرصيد.",
+  "counts.erpChange.inFlight":
+    "مقدار تغيّر رصيد ERPNext في السطر لا يشمل الحركات التي لم تصل إلى ERPNext بعد.",
+  "counts.erpChange.lines": {
+    zero: "لا يوجد سطر قد يغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+    one: "سطر واحد قد يغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+    two: "سطران قد يغيّران رصيد ERPNext بمقدار غير فرق الجرد.",
+    few: "{count} سطور قد تغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+    many: "{count} سطرًا قد يغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+    other: "{count} سطر قد يغيّر رصيد ERPNext بمقدار غير فرق الجرد.",
+  },
 } satisfies Messages;

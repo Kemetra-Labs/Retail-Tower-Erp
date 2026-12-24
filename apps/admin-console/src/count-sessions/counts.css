@@ -105,6 +105,12 @@
   font-size: var(--text-meta);
 }
 
+.counts__erp {
+  margin: var(--space-1) 0 0;
+  max-inline-size: 44ch;
+  font-size: var(--text-meta);
+}
+
 .counts__ok {
   color: var(--color-success);
   font-weight: var(--weight-medium);

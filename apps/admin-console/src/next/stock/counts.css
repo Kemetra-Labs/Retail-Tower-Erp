@@ -193,7 +193,11 @@
   margin: var(--d-1) 0 0;
   color: var(--d-crit);
 }
+[data-ui="vnext"] .d-count-erp {
+  margin: var(--d-1) 0 0;
+}
 /* Table cells do not wrap; a reason must be readable without scrolling sideways. */
+[data-ui="vnext"] td .d-count-erp,
 [data-ui="vnext"] td .d-count-refusal {
   min-inline-size: 28ch;
   max-inline-size: 44ch;

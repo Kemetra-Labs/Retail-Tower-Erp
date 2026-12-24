@@ -12,11 +12,14 @@ import {
   classifyCountResult,
   countStateKey,
   deviceReasonKey,
+  erpChangeKey,
+  erpChangeNotice,
   flagKey,
   hasReview,
   isErpState,
   isSelfApproved,
   isStaleLine,
+  linesChangingErp,
   mergeObservations,
   needsAcknowledgement,
   pendingAcknowledgements,
@@ -425,3 +428,71 @@ test.each(["owner", "tenant_admin", "store_manager", "cashier", null])(
     expect(canOpenRefusedSales(role)).toBe(canUseSaleSyncOps(role));
   },
 );
+
+describe("what approving changes in ERPNext (RTV-41)", () => {
+  type Change = NonNullable<CountVarianceLine["erpChange"]>;
+  const changing = (quantity: string | null, reasons: Change["reasons"], variance = "0.000000") =>
+    line(P1, { varianceQuantity: variance, erpChange: { quantity, reasons } });
+
+  test("a count that agrees can still raise or lower ERPNext's stock", () => {
+    expect(erpChangeNotice(changing("2.000000", ["hand_movements"]))).toEqual({
+      kind: "up",
+      quantity: "2.000000",
+      agrees: true,
+    });
+    expect(erpChangeNotice(changing("-2.000000", ["switch_difference"]))).toEqual({
+      kind: "down",
+      quantity: "2.000000",
+      agrees: true,
+    });
+  });
+
+  test("a change that is not the variance is said, one that is the variance is not", () => {
+    expect(erpChangeNotice(changing("-5", ["variance", "hand_movements"], "-3"))).toEqual({
+      kind: "down",
+      quantity: "5",
+      agrees: false,
+    });
+    expect(erpChangeNotice(changing("-3", ["variance"], "-3"))).toBeNull();
+    expect(erpChangeNotice(changing("-3", ["variance", "hand_movements"], "-3"))).toBeNull();
+    expect(erpChangeNotice(line(P1))).toBeNull();
+  });
+
+  test("zero, not known, and an API that sends no field", () => {
+    expect(erpChangeNotice(changing("0.000000", ["hand_movements"]))).toEqual({
+      kind: "no-net-change",
+    });
+    expect(erpChangeNotice(changing("0.000000", ["variance"], "-3"))).toEqual({
+      kind: "unchanged",
+    });
+    expect(erpChangeNotice(changing(null, ["open_divergence"]))).toEqual({ kind: "unknown" });
+    // A store with no anchor: ERPNext may move by something else than the variance, so it is said.
+    expect(erpChangeNotice(changing(null, ["variance"], "-3"))).toEqual({ kind: "unknown" });
+    expect(erpChangeNotice({ ...line(P1), erpChange: undefined as never })).toBeNull();
+  });
+
+  test("each notice has its words, and only real or unknown changes are counted", () => {
+    expect(erpChangeKey({ kind: "up", quantity: "1", agrees: true })).toBe(
+      "counts.erpChange.agreesUp",
+    );
+    expect(erpChangeKey({ kind: "up", quantity: "1", agrees: false })).toBe("counts.erpChange.up");
+    expect(erpChangeKey({ kind: "down", quantity: "1", agrees: true })).toBe(
+      "counts.erpChange.agreesDown",
+    );
+    expect(erpChangeKey({ kind: "down", quantity: "1", agrees: false })).toBe(
+      "counts.erpChange.down",
+    );
+    expect(erpChangeKey({ kind: "unchanged" })).toBe("counts.erpChange.unchanged");
+    expect(erpChangeKey({ kind: "unknown" })).toBe("counts.erpChange.unknown");
+    expect(erpChangeKey({ kind: "no-net-change" })).toBe("counts.erpChange.noNetChange");
+    expect(
+      linesChangingErp([
+        changing("2", ["hand_movements"]),
+        changing(null, ["open_divergence"]),
+        changing("0", ["hand_movements"]),
+        changing("-3", ["variance"], "-3"),
+        line(P1),
+      ]),
+    ).toBe(2);
+  });
+});
