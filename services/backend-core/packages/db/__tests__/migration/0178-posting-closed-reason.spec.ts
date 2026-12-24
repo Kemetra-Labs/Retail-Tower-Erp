@@ -1,7 +1,7 @@
 /**
  * RTV-92: `0178_posting_closed_reason` on a real PostgreSQL, on top of every earlier migration with posting rows already
  * present (the UPGRADE path):
- *   - the rows that were there are unchanged and carry no reason;
+ *   - the rows that were there carry no reason, except the parts of an opening that was already replaced;
  *   - a reason is accepted only on a refused row, and only the one that fits its kind; never on a purchase;
  *   - the down is refused while a row is closed as history, also as a NOSUPERUSER owner under FORCE row-level security,
  *     and leaves the table as it was; otherwise it drops the column and nothing else, re-runs, and the up re-applies.
@@ -23,7 +23,11 @@ const TENANT = "01780000-0000-7000-8000-00000000a001";
 const STORE = "01780000-0000-7000-8000-00000000a002";
 const ACTOR = "01780000-0000-7000-8000-00000000a003";
 const SALE = "01780000-0000-7000-8000-00000000a004";
+const REPLACED = "01780000-0000-7000-8000-00000000a005";
+const BATCH_1 = "01780000-0000-7000-8000-00000000a006";
+const BATCH_2 = "01780000-0000-7000-8000-00000000a007";
 const TABLE = "erpnext_posting_status";
+const TABLES = [TABLE, "books_cutover_batches", "books_cutover_parts"];
 const CHECK = { code: "23514", constraint: `${TABLE}_closed_reason` };
 
 let env: PgTestEnv | null = null;
@@ -51,8 +55,27 @@ beforeAll(async () => {
             (gen_random_uuid(), $1, $2, NULL, 'purchase_receipt', gen_random_uuid(), 'pos-0178', 'receipt', repeat('a', 64),
              'permanently_rejected', 'validation'),
             (gen_random_uuid(), $1, $2, NULL, 'transfer_dispatch', gen_random_uuid(), 'pos-0178', 'waiting', repeat('a', 64),
-             'pending', NULL)`,
-    [TENANT, STORE, SALE],
+             'pending', NULL),
+            ($4, $1, $2, NULL, 'opening_stock', gen_random_uuid(), 'pos-0178', 'replaced', repeat('a', 64),
+             'permanently_rejected', 'validation')`,
+    [TENANT, STORE, SALE, REPLACED],
+  );
+  for (const [id, replaces] of [[BATCH_1, null], [BATCH_2, BATCH_1]]) {
+    await env.admin.query(
+      `INSERT INTO books_cutover_batches (id, tenant_id, cutover_date, currency_code, replaces_batch_id, stock_part_count,
+         receivable_count, payable_count, journal_line_count, accountant_name, accountant_signed_on, accountant_file_sha256,
+         submitted_by_user_id)
+       VALUES ($1, $2, '2026-05-01', 'EGP', $3, 1, 0, 0, 0, 'Accountant', '2026-04-30', repeat('b', 64), $4)`,
+      [id, TENANT, replaces, ACTOR],
+    );
+  }
+  // The replaced batch held the row "replaced", the batch in force holds the refused row "opening".
+  await env.admin.query(
+    `INSERT INTO books_cutover_parts (id, tenant_id, batch_id, kind, store_id, part_index, body, payload_hash, posting_status_id)
+     SELECT gen_random_uuid(), $1, CASE external_id WHEN 'replaced' THEN $3::uuid ELSE $4::uuid END, 'opening_stock', $2, 1,
+            '{}'::jsonb, repeat('a', 64), id
+       FROM erpnext_posting_status WHERE external_id IN ('replaced', 'opening')`,
+    [TENANT, STORE, BATCH_1, BATCH_2],
   );
   expect(await runSqlFile(env, UP)).toBeNull();
 }, 240_000);
@@ -68,19 +91,19 @@ const columns = async (): Promise<number> =>
   (await env!.admin.query(`SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = 'closed_reason'`, [TABLE]))
     .rowCount ?? 0;
 
-const forced = async (): Promise<boolean> =>
-  (await env!.admin.query<{ f: boolean }>(`SELECT relforcerowsecurity AS f FROM pg_class WHERE relname = $1`, [TABLE])).rows[0]!.f;
+const forced = async (): Promise<number> =>
+  (await env!.admin.query(`SELECT 1 FROM pg_class WHERE relname = ANY($1) AND relforcerowsecurity`, [TABLES])).rowCount ?? 0;
+
+const reasons = async (): Promise<Record<string, string | null>> => {
+  const r = await env!.admin.query<{ external_id: string; closed_reason: string | null }>(`SELECT external_id, closed_reason FROM ${TABLE}`);
+  return Object.fromEntries(r.rows.map((row) => [row.external_id, row.closed_reason]));
+};
 
 describe("0178_posting_closed_reason", () => {
-  it("leaves the existing rows as they were, without a reason, and validates the CHECK", async () => {
+  it("closes only the part of the replaced opening, leaves the other rows as they were, and validates the CHECK", async () => {
     if (env === null) return;
-    const rows = await env.admin.query(`SELECT status, closed_reason FROM ${TABLE} ORDER BY external_id`);
-    expect(rows.rows).toEqual([
-      { status: "permanently_rejected", closed_reason: null },
-      { status: "permanently_rejected", closed_reason: null },
-      { status: "permanently_rejected", closed_reason: null },
-      { status: "pending", closed_reason: null },
-    ]);
+    expect(await reasons()).toEqual({ opening: null, receipt: null, replaced: "superseded", sale: null, waiting: null });
+    expect(await forced()).toBe(3);
     const check = await env.admin.query(`SELECT convalidated FROM pg_constraint WHERE conname = $1`, [CHECK.constraint]);
     expect(check.rows).toEqual([{ convalidated: true }]);
   });
@@ -107,21 +130,23 @@ describe("0178_posting_closed_reason", () => {
   it("rolls back unless a row is closed as history, as a NOSUPERUSER owner, and re-applies", async () => {
     if (env === null) return;
     const role = "rtv92_migration_owner";
-    await asMigrationOwner(env, { role, tables: [TABLE], functions: [] }, async () => {
+    await asMigrationOwner(env, { role, tables: TABLES, functions: [] }, async () => {
       await close("sale", "before_books_start");
       expect(await runSqlFile(env!, DOWN, role)).toBe("P0001");
-      expect([await columns(), await forced()]).toEqual([1, true]);
+      expect([await columns(), await forced()]).toEqual([1, 3]);
 
       await close("sale", null);
       await close("opening", "superseded");
       expect(await runSqlFile(env!, DOWN, role)).toBeNull();
       expect(await runSqlFile(env!, DOWN, role)).toBeNull();
-      expect([await columns(), await forced()]).toEqual([0, true]);
-      expect((await env!.admin.query(`SELECT 1 FROM ${TABLE}`)).rowCount).toBe(4);
+      expect([await columns(), await forced()]).toEqual([0, 3]);
+      expect((await env!.admin.query(`SELECT 1 FROM ${TABLE}`)).rowCount).toBe(5);
 
       expect(await runSqlFile(env!, UP, role)).toBeNull();
       expect(await runSqlFile(env!, UP, role)).toBeNull();
-      expect(await columns()).toBe(1);
+      expect([await columns(), await forced()]).toEqual([1, 3]);
+      // The up closes the replaced part again, also for an owner that row-level security would otherwise stop.
+      expect(await reasons()).toEqual({ opening: null, receipt: null, replaced: "superseded", sale: null, waiting: null });
     });
   });
 });

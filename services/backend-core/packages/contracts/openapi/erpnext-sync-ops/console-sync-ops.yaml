@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Sync-Ops Read-Model API
-  version: "1.3.0-draft"
+  version: "1.4.0-draft"
   description: >
     Spec 025 — a READ-ONLY consolidation surface for the Retail Tower Console (a
     sibling SPA repo). It aggregates the ERPNext sync-ops state a human operator
@@ -85,6 +85,12 @@ info:
     tenant RLS, the store filter, the operator store scope and the out-of-scope
     404 are unchanged; no request parameter changes.
 
+    **1.4.0-draft (RTV-92, behaviour change; `[GATED]` contract).** A posting row
+    can be closed without having failed: a part of an opening balance batch that
+    was replaced, or a document from before the day the books start. The posting
+    count of the summary and the posting backlog leave such a row out. No schema
+    shape changes.
+
 servers:
   - url: https://api.example.com
 
@@ -140,7 +146,8 @@ paths:
       operationId: consoleListPostingBacklog
       tags: [erpnext-sync-ops]
       description: >
-        The tenant's `permanently_rejected` 015 posting rows ONLY — projected with
+        The tenant's `permanently_rejected` 015 posting rows ONLY, without the rows
+        that are closed without having failed (1.4.0-draft) — projected with
         class, origin ref, provenance, structured rejection reason, and dead-letter
         time. Cursor-paginated, bounded page, deterministic order. READ-ONLY — no
         repair affordance (repair is a 017 operation).

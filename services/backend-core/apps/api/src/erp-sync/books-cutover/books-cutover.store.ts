@@ -233,7 +233,7 @@ export async function insertOpeningPart(client: Queryable, p: OpeningPartInsert)
 }
 
 /** The rejection category of an opening part whose batch was replaced: closed, never re-offered. */
-export const OPENING_SUPERSEDED_CATEGORY = "superseded";
+const OPENING_SUPERSEDED_CATEGORY = "superseded";
 
 /**
  * After a replacement batch is written (the caller holds the tenant's feed sequence lock):

@@ -852,6 +852,21 @@ describe("RT-539 — the recorded detail of one sale", () => {
     expect(res.body.erpPosting).toMatchObject({ sale: "failed", saleDocumentRef: null });
   });
 
+  it("RTV-92: a sale and a void closed as history read unknown on a till, whose contract has no other word", async () => {
+    if (skip()) return;
+    const sale = await seedCompleteSale();
+    await seedPosting(sale.id, "sale_post", sale.id, "permanently_rejected", null);
+    await seedApprovedVoid(sale.id, { status: "permanently_rejected", documentRef: null });
+    await E().admin.query(`UPDATE erpnext_posting_status SET closed_reason = 'before_books_start' WHERE sale_id = $1`, [sale.id]);
+    const envelope = await signInManager();
+    const opened = await detail({ bearer: envelope }, sale.id);
+    expect(opened.status).toBe(200);
+    expect(opened.body.erpPosting).toEqual({ sale: "unknown", saleDocumentRef: null, reversal: "unknown", reversalDocumentRef: null });
+    expect(opened.body.summary.erpPostingState).toBe("unknown");
+    const page = await list({ bearer: envelope }, RANGE);
+    expect(page.body.items.map((i: { erpPostingState: string }) => i.erpPostingState)).toEqual(["unknown"]);
+  });
+
   it("audits each authorized open (sale_history.detail_read) with the saleRef; a 404 is not audited", async () => {
     if (skip()) return;
     const sale = await seedCompleteSale();

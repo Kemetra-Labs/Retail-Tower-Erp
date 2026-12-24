@@ -220,9 +220,10 @@ info:
 
     **1.6.0-draft (RTV-92, additive to a response enum and to a query enum,
     `[GATED: contract]`).** `ErpPostingState` gains `before_books_start`: the
-    sale, or its void, is from before the day the tenant's books start, so its
-    opening balances already contain it and it is never posted. It is not a
-    failure: `erpPostingFailure` has no entry for it. No tenant has such a sale
+    sale is from before the day the tenant's books start, so its opening
+    balances already contain it and it is never posted. A void of such a sale
+    has the same state, also when the void itself is later: ERPNext holds no
+    sale to reverse. It is not a failure: `erpPostingFailure` has no entry for it. No tenant has such a sale
     until recording a start date is switched on.
 
 servers:
@@ -565,8 +566,8 @@ components:
         `permanently_rejected` -> failed; no posting row (including a tenant
         without ERP, or a sale stranded before its posting intent) -> unknown.
         `unknown` never means "not posted". 1.6.0-draft: a posting row closed
-        as history from before the books started -> before_books_start; nothing
-        failed and nothing will be posted.
+        because the sale is from before the books started, or reverses such a
+        sale -> before_books_start; nothing failed and nothing will be posted.
     NameSource:
       type: string
       enum: [snapshot, current, unavailable]

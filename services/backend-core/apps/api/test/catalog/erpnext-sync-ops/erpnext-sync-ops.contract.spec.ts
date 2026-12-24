@@ -410,8 +410,8 @@ describe("console-sync-ops.yaml — structured tile fields (1.3.0-draft, RT-1404
   });
   const counts = { total: 2, stale: 1, neverSeen: 0 };
 
-  it("bumps the contract to 1.3.0-draft (additive minor)", () => {
-    expect(doc.info?.version).toBe("1.3.0-draft");
+  it("bumps the contract to 1.4.0-draft (RTV-92: closed rows left out)", () => {
+    expect(doc.info?.version).toBe("1.4.0-draft");
   });
   it("latestRun and instances are optional (not in DomainSummary.required)", () => {
     expect(schema("DomainSummary")?.required).not.toContain("latestRun");

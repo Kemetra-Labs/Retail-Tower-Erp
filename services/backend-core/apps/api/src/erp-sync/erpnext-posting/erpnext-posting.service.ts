@@ -416,7 +416,7 @@ export class ErpnextPostingService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     // RT-1325: this file reads the rejection message, so it writes to no log
-    // itself (RT-410 G4); the feed's unbuildable-row signals go through here.
+    // itself (RT-410 G4); the feed's unbuildable-row signals and a closed row's late document go through here.
     @Optional() private readonly feedReport?: PostingFeedReporter,
     // RT-1691: the purchasing side's inverted port; absent in a test module without purchasing, where a purchase row
     // is re-offered and dead-lettered (never offered, never silently passed).
@@ -818,7 +818,7 @@ export class ErpnextPostingService {
    * gets the recorded refusal. An answer naming another document than the kept one is a contradiction (O-3), as for a
    * `reconciliation_required` row.
    */
-  private async closedAck(client: PoolClient, input: AckOutcomeInput, row: TerminalRow): Promise<AckOutcomeResult> {
+  private async closedAck(client: PoolClient, input: AckOutcomeInput, row: TerminalRow & { kind: string }): Promise<AckOutcomeResult> {
     const outcome = this.project(input.workItemRef, row);
     const named = input.outcome === "posted" || input.outcome === "reconciliation_required" ? input.documentRef : undefined;
     if (!named) return { replayed: true, outcome };
@@ -830,6 +830,9 @@ export class ErpnextPostingService {
       input.workItemRef,
       serializeDocRef(named),
     ]);
+    // The row is in no failure list, so say it here: somebody has to cancel that document in ERPNext.
+    recordErpnextPostingReconciliation();
+    this.feedReport?.documentOfClosedRow(input.workItemRef, row.kind);
     return { replayed: false, outcome };
   }
 

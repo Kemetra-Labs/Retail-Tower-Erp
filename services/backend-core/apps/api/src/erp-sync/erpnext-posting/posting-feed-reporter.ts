@@ -3,7 +3,8 @@
  *
  * The posting feed's warn-log for rows it cannot offer: a row omitted because
  * its work item did not resolve (`null` build), and a row re-offered or
- * dead-lettered because its projection failed. Kept out of
+ * dead-lettered because its projection failed. Also a late document of a
+ * closed row (RTV-92). Kept out of
  * `erpnext-posting.service.ts`, which reads the Connector's rejection
  * message and therefore writes to no log (RT-410 G4,
  * `rejection-message-handling.guard.spec.ts`). Only the work-item ref, its
@@ -43,6 +44,14 @@ export class PostingFeedReporter {
     this.log?.warn(
       { work_item_ref: workItemRef, error, retry_count: retryCount },
       "posting feed: posting row could not be built and its retry budget is spent; dead-lettered as retry_budget_exhausted",
+    );
+  }
+
+  /** RTV-92: a late answer named a document for a row that is closed, so it is in no failure list. */
+  documentOfClosedRow(workItemRef: string, kind: string): void {
+    this.log?.warn(
+      { work_item_ref: workItemRef, kind },
+      "posting ack: ERPNext holds a document of a closed posting row; it is kept on the row and has to be cancelled in ERPNext",
     );
   }
 }

@@ -16,6 +16,7 @@ import {
   ErpnextPostingService,
   type AckOutcomeInput,
 } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
+import { PostingFeedReporter } from "../../../../src/erp-sync/erpnext-posting/posting-feed-reporter";
 import { saleErpAdapter } from "../../../../src/erp-sync/erpnext-posting/sale-erp.adapter";
 import { ErpnextReconciliationService } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
 import { ErpnextSyncOpsReadModelService } from "../../../../src/erp-sync/erpnext-sync-ops/erpnext-sync-ops.read-model.service";
@@ -52,6 +53,7 @@ beforeAll(async () => {
 /** The sale's row closed as history, the reversal's row a real failure. */
 beforeEach(async () => {
   if (pg.skipped()) return;
+  warned.length = 0;
   await pg.env().admin.query(
     `UPDATE erpnext_posting_status
         SET status = 'permanently_rejected', document_ref = NULL, posted_at = NULL, rejection_category = 'validation',
@@ -68,8 +70,11 @@ const maybe = (name: string, fn: () => Promise<void>): void => {
   });
 };
 
+const warned: unknown[] = [];
+const reporter = new PostingFeedReporter({ warn: (fields: unknown) => void warned.push(fields) } as never);
+
 const ack = (extra: Partial<AckOutcomeInput> & Pick<AckOutcomeInput, "outcome">) =>
-  new ErpnextPostingService(pg.env().app).ackOutcome({ tenantId: TENANT, workItemRef: POST_A_PENDING, ...extra });
+  new ErpnextPostingService(pg.env().app, reporter).ackOutcome({ tenantId: TENANT, workItemRef: POST_A_PENDING, ...extra });
 
 describe("failure lists", () => {
   maybe("the summary and both backlogs hold the real failure only", async () => {
@@ -113,12 +118,13 @@ describe("a late answer about a closed row", () => {
     const r = await ack(late);
     expect(r).toMatchObject({ replayed: true, outcome: { outcome: "permanently_rejected", documentRef: null, dlqueued: true } });
     expect(await stored()).toEqual(before);
+    expect(warned).toEqual([]);
   });
 
   it.each([
     ["posted", { outcome: "posted" as const, documentRef: DOC }],
     ["reconciliation required", { outcome: "reconciliation_required" as const, documentRef: DOC, reason: { category: "other" as const, message: "late" } }],
-  ])("%s with a document: only the document is kept", async (_name, late) => {
+  ])("%s with a document: only the document is kept, and it is reported", async (_name, late) => {
     if (pg.skipped()) return;
     const before = await stored();
     expect(await ack(late)).toMatchObject({ replayed: false, outcome: { outcome: "permanently_rejected", documentRef: null } });
@@ -128,5 +134,7 @@ describe("a late answer about a closed row", () => {
     expect((await ack(late)).replayed).toBe(true);
     await expect(ack({ ...late, documentRef: { ...DOC, name: "ACC-SINV-0093" } })).rejects.toBeInstanceOf(AckConflictError);
     expect(await stored()).toEqual(kept);
+    // Nobody sees the row in a failure list, so the document is reported once, by reference only.
+    expect(warned).toEqual([{ work_item_ref: POST_A_PENDING, kind: "sale_post" }]);
   });
 });
