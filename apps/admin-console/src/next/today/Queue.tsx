@@ -121,6 +121,7 @@ function Row({
         <div className="w">
           {copy.why}
           {row.signal ? <span className="wp">{c.wholeBusiness}</span> : null}
+          {row.waiting ? <span className="wp">{c.waitingNote(row.waiting)}</span> : null}
           {def.period === "now" ? null : <span className="wp">{c.period[def.period]}</span>}
         </div>
         {kind === "dim" ? (

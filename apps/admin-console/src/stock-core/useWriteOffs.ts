@@ -84,7 +84,7 @@ export function useWriteOff(scope: InventoryScope, ref: WriteOffRef): ReadState<
 }
 
 /** After anything changed stock or a request: what shows it is read again. */
-function invalidateAfterWrite(qc: QueryClient): void {
+export function invalidateAfterWrite(qc: QueryClient): void {
   for (const key of [WRITE_OFFS_KEY, "inventory", "overview", "stock-discrepancies", REORDER_KEY]) {
     void qc.invalidateQueries({ queryKey: [key] });
   }
@@ -114,7 +114,7 @@ interface Store {
 
 const stores = new WeakMap<QueryClient, Store>();
 
-function storeOf(qc: QueryClient): Store {
+export function storeOf(qc: QueryClient): Store {
   let store = stores.get(qc);
   if (!store) {
     store = { held: new Map(), listeners: new Set() };
@@ -175,6 +175,36 @@ function answerOf(res: Raw, resend: boolean): WriteOffAnswer {
   };
 }
 
+/** One send of the command held under `slot`: the same body takes the same key. */
+export async function sendKeyed<B>(
+  store: Store,
+  slot: string,
+  send: Send<B>,
+  build: () => B,
+  freeze = false,
+): Promise<WriteOffAnswer> {
+  const before = store.held.get(slot) as Held<B> | undefined;
+  const body = freeze && before?.unknown ? before.body : build();
+  const attempt = reuseOrNewKey(before?.attempt, JSON.stringify(body));
+  const resend = Boolean(before?.unknown) && attempt.key === before?.attempt.key;
+  // Held as unknown before it leaves: closing the sheet must not lose it.
+  hold(store, slot, { attempt, body, unknown: true });
+  let res: Raw;
+  try {
+    res = await withTimeout((signal) => send(body, attempt.key, signal), WRITE_TIMEOUT_MS);
+  } catch {
+    return { kind: "notKnown" };
+  }
+  const found = answerOf(res, resend);
+  if (found.kind === "done" || found.kind === "refused") hold(store, slot, null);
+  // A 429 was not looked at; a 425 means this key is already being worked on.
+  if (found.kind === "wait") {
+    hold(store, slot, { attempt, body, unknown: resend || res.status === 425 });
+  }
+  if (res.status === 425) await new Promise((done) => setTimeout(done, BUSY_MS));
+  return found;
+}
+
 export interface KeyedWrite<B> {
   pending: boolean;
   answer: WriteOffAnswer | null;
@@ -208,36 +238,13 @@ function useKeyedWrite<B>(slot: string, send: Send<B>, freeze = false): KeyedWri
   // A second click lands before `pending` re-renders: only one request leaves.
   const sending = useRef(false);
 
-  async function once(build: () => B): Promise<WriteOffAnswer> {
-    const before = store.held.get(slot) as Held<B> | undefined;
-    const body = freeze && before?.unknown ? before.body : build();
-    const attempt = reuseOrNewKey(before?.attempt, JSON.stringify(body));
-    const resend = Boolean(before?.unknown) && attempt.key === before?.attempt.key;
-    // Held as unknown before it leaves: closing the sheet must not lose it.
-    hold(store, slot, { attempt, body, unknown: true });
-    let res: Raw;
-    try {
-      res = await withTimeout((signal) => send(body, attempt.key, signal), WRITE_TIMEOUT_MS);
-    } catch {
-      return { kind: "notKnown" };
-    }
-    const found = answerOf(res, resend);
-    if (found.kind === "done" || found.kind === "refused") hold(store, slot, null);
-    // A 429 was not looked at; a 425 means this key is already being worked on.
-    if (found.kind === "wait") {
-      hold(store, slot, { attempt, body, unknown: resend || res.status === 425 });
-    }
-    if (res.status === 425) await new Promise((done) => setTimeout(done, BUSY_MS));
-    return found;
-  }
-
   async function submit(build: () => B): Promise<WriteOffAnswer | undefined> {
     if (sending.current) return undefined;
     sending.current = true;
     setPending(true);
     setAnswer(null);
     try {
-      const found = await once(build);
+      const found = await sendKeyed(store, slot, send, build, freeze);
       setAnswer(found);
       // Saved, refused (it often changed under the person) or not known: read it all again.
       if (found.kind !== "wait" || found.retryAfter === undefined) invalidateAfterWrite(qc);
@@ -280,11 +287,21 @@ export function useCreateWriteOff<D>(
   );
 }
 
+/** One person's approval of one request, the same slot from its page and from the list. */
+export const approveSlot = (tenantId: string | null, userId: string, requestId: string): string =>
+  `${tenantId}:${userId}:${requestId}:approve`;
+
+export const sendApprove =
+  (ref: WriteOffRef): Send<string[]> =>
+  (ids, key, signal) =>
+    approveWriteOffRequest(ref, ids, key, signal);
+
 export function useWriteOffDecisions(tenantId: string | null, userId: string, ref: WriteOffRef) {
   const slot = `${tenantId}:${userId}:${ref.requestId}`;
   return {
-    approve: useKeyedWrite<string[]>(`${slot}:approve`, (ids, key, signal) =>
-      approveWriteOffRequest(ref, ids, key, signal),
+    approve: useKeyedWrite<string[]>(
+      approveSlot(tenantId, userId, ref.requestId),
+      sendApprove(ref),
     ),
     reject: useKeyedWrite<string>(`${slot}:reject`, (reason, key, signal) =>
       rejectWriteOffRequest(ref, reason, key, signal),

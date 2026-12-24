@@ -52,3 +52,54 @@
   margin: 0;
   color: var(--d-warn);
 }
+
+/* RTV-30 approve several: the tick column, the bar (kept in reach on a phone) and the results. */
+[data-ui="vnext"] .d-wo-pick {
+  min-block-size: var(--d-size-touch);
+  min-inline-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-wo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+  padding: var(--d-3) var(--d-5);
+}
+[data-ui="vnext"] .d-wo-bulk {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--d-3) var(--d-5);
+  position: sticky;
+  inset-block-end: 0;
+  background: var(--d-surface);
+  border-block-start: 1px solid var(--d-line);
+  z-index: 1;
+}
+/* A panel that hides its overflow would hold the bar; clipping does not. */
+[data-ui="vnext"] .d-panel:has(.d-wo-bulk) {
+  overflow: clip;
+}
+/* On a phone the bar sits above the fixed bottom navigation. */
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-wo-bulk {
+    inset-block-end: calc(70px + env(safe-area-inset-bottom));
+  }
+}
+[data-ui="vnext"] .d-wo-results {
+  padding: var(--d-4) var(--d-5);
+  border-block-end: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-wo-summary {
+  display: block;
+  margin-block: var(--d-3);
+}
+[data-ui="vnext"] .d-wo-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2) var(--d-4);
+  align-items: center;
+}
+[data-ui="vnext"] .d-wo-check {
+  border: 1px solid var(--d-line);
+  padding: var(--d-3);
+  margin-block: var(--d-3);
+}
