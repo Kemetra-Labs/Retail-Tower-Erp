@@ -276,7 +276,7 @@ export class PurchasingService extends PurchasingBase {
     const store = storeId.toLowerCase();
     const priced = priceLines(input.lines);
 
-    return this.run(caller, async (client) => {
+    return this.recordDocument(caller, async (client, on) => {
       const timezone = await this.liveStore(client, caller, store);
       const supplier = await loadSupplier(client, input.supplierId);
       if (supplier === null) throw notFound();
@@ -290,7 +290,6 @@ export class PurchasingService extends PurchasingBase {
       if (currency === null) throw notFound();
 
       // Posting on: every ERP reference must resolve before anything is written (422 item_not_mapped otherwise).
-      const on = await postingEnabled(client, caller.tenantId);
       const refs = on ? await this.goodsErpRefs(client, store, productIds) : null;
 
       const receiptId = newId();

@@ -105,6 +105,8 @@ const VIEW: Handlers = {
   PurchasingController: [
     "consoleGetGoodsReceipt",
     "consoleGetSupplier",
+    "consoleGetSupplierBalance",
+    "consoleGetSupplierBalanceReading",
     "consoleGetSupplierInvoice",
     "consoleListGoodsReceipts",
     "consoleListSupplierInvoices",
@@ -252,6 +254,7 @@ const NEVER: Handlers = {
     "consoleCreateSupplierInvoice",
     "consoleCreateSupplierPayment",
     "consoleCreateSupplierReturn",
+    "consoleRequestSupplierBalanceReading",
     "consoleUpdateSupplier",
   ],
   ReconciliationController: [
