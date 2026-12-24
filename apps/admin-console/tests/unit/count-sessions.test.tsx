@@ -766,7 +766,7 @@ describe("variance review and approval (RT-1425)", () => {
 
   test.each([
     ["submitted", /Count it again; if it is skipped again/],
-    ["approved", /Start a new count for this product once its waiting sales are processed/],
+    ["approved", /start a new count for this product once its waiting sales are processed/],
   ])(
     "a skipped product is counted at the top and says why and what to do (%s)",
     async (state, next) => {
@@ -912,6 +912,101 @@ describe("approval marker, ERP status and late events (RT-1425)", () => {
     expect(table.textContent).toContain("SALE-77");
     expect(table.textContent).toContain("2.0000");
     expect(screen.queryByRole("button", { name: /resolve/i })).toBeNull();
+  });
+
+  function lateFinding(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "0190f000-0000-7000-8000-0000000006f1",
+      sessionId: SESSION,
+      productId: P1,
+      assessment: "overstated",
+      quantity: "2.0000",
+      linkedEvent: {
+        eventType: "sale",
+        reference: "SALE-77",
+        sourceSystem: "pos",
+        externalId: "ext-1",
+        effectId: "0190f000-0000-7000-8000-0000000007f1",
+      },
+      oversellRisk: true,
+      erpStamp: "2026-11-16T08:10:00Z",
+      detectedAt: "2026-11-16T09:40:00Z",
+      detectedInState: "approved",
+      compensation: null,
+      settledBySessionId: null,
+      ...overrides,
+    };
+  }
+
+  async function renderFindings(finding: Record<string, unknown>) {
+    count.getCountSession.mockResolvedValue(
+      ok(
+        session({
+          state: "needs_attention",
+          cut: CUT,
+          approval: approval(false),
+          lateEventFindingCount: 1,
+        }),
+      ),
+    );
+    count.listCountLateEventFindings.mockResolvedValue(page([finding]));
+    renderDetail();
+    return await screen.findByRole("table", { name: /Late event findings/ });
+  }
+
+  test("an unsettled late finding says to count the product again (RTV-43)", async () => {
+    const table = await renderFindings(lateFinding());
+    expect(table.textContent).toContain("Count this product again");
+  });
+
+  test("a finding settled by a later count links to that count (RTV-43)", async () => {
+    const later = "0190f000-0000-7000-8000-0000000000e9";
+    const table = await renderFindings(lateFinding({ settledBySessionId: later }));
+    const link = within(table).getByRole("link", { name: "Put right by a later count" });
+    expect(link.getAttribute("href")).toBe(`/inventory/stores/${STORE}/counts/${later}`);
+    expect(table.textContent).not.toContain("Count this product again");
+  });
+
+  test("a compensated finding does not ask for another count (RTV-43)", async () => {
+    const table = await renderFindings(
+      lateFinding({
+        compensation: {
+          movementId: "0190f000-0000-7000-8000-0000000008f1",
+          resolvedAt: "2026-11-16T10:00:00Z",
+          resolvedBy: ME,
+        },
+      }),
+    );
+    expect(table.textContent).toContain("Corrected by a stock movement");
+    expect(table.textContent).not.toContain("Count this product again");
+  });
+
+  test("a sale without a stock movement says its quantity is as sold (RTV-43)", async () => {
+    const base = lateFinding();
+    const table = await renderFindings({
+      ...base,
+      linkedEvent: { ...base.linkedEvent, effectId: null },
+    });
+    expect(table.textContent).toContain("No stock movement: quantity as sold");
+  });
+
+  test.each([
+    ["uom_mismatch", "ERPNext did not take this line."],
+    ["reconciliation_required", "It is not certain that ERPNext took this line."],
+    ["retry_budget_exhausted", "It is not certain that ERPNext took this line."],
+  ])("a line shows why ERPNext refused it (%s, RTV-43)", async (code, lead) => {
+    count.getCountSession.mockResolvedValue(
+      ok(session({ state: "needs_attention", cut: CUT, approval: approval(false) })),
+    );
+    count.listCountVarianceLines.mockResolvedValue(
+      page([line(P1, { erpRefusal: { code, message: "No valuation rate for OIL-1" } })]),
+    );
+    renderDetail();
+    const note = await screen.findByTestId("count-erp-refusal");
+    expect(note.textContent).toContain(lead);
+    expect(note.textContent).toContain("No valuation rate for OIL-1");
+    expect(note.textContent).toContain(code);
+    expect(note.textContent).toContain("count the product again");
   });
 
   test("a session that is not found reads as not available (non-disclosing)", async () => {
