@@ -82,13 +82,15 @@ class DrawerAccountFacts:
 
 @dataclass(frozen=True)
 class DrawerCompany:
-	"""What the check needs to know about the Company. ``cash_account`` is None while no cash mode is mapped, and
-	``default_cost_center`` when there is none that can take an entry."""
+	"""What the check needs to know about the Company. ``cash_account`` is None while no cash mode is mapped.
+	``default_cost_center`` is None when there is none, and also when it can't take an entry
+	(``default_cost_center_ok`` is False then)."""
 
 	name: str
 	currency: str
 	cash_account: str | None
 	default_cost_center: str | None
+	default_cost_center_ok: bool = True
 
 
 def map_key(fact: str, reason_code: str | None) -> str:
@@ -133,12 +135,21 @@ def account_problem(
 		return f"{where} is {_FORBIDDEN_TYPES[facts.account_type]}"
 	if facts.currency != company.currency:
 		return f"{where} is in {facts.currency}, the Company posts in {company.currency}"
-	if not facts.cost_center_ok:
-		return f"the cost centre {row.cost_center!r} for {row.key!r} is a group, disabled, or not in Company {company.name!r}"
 	wanted = _REPORT_OF_KEY.get(row.key, facts.report_type)
 	if facts.report_type != wanted:
 		return f"{where} must be a {wanted} account"
-	# On any account: ERPNext fills an empty cost centre with the Company's default, also one that takes no entry.
-	if not (row.cost_center or company.default_cost_center):
+	return _cost_center_problem(row, facts, company, where)
+
+
+def _cost_center_problem(
+	row: DrawerAccount, facts: DrawerAccountFacts, company: DrawerCompany, where: str
+) -> str | None:
+	if not facts.cost_center_ok:
+		return f"the cost centre {row.cost_center!r} for {row.key!r} is a group, split by a Cost Center Allocation, or not in Company {company.name!r}"
+	if row.cost_center or company.default_cost_center:
+		return None
+	if not company.default_cost_center_ok:  # on any account: ERPNext fills an empty cost centre with it
+		return f"{where} needs a cost centre on its row: the Company's default is a group or split by an allocation"
+	if facts.report_type == _PROFIT_AND_LOSS:
 		return f"{where} needs a cost centre, on the row or as the Company's default"
 	return None

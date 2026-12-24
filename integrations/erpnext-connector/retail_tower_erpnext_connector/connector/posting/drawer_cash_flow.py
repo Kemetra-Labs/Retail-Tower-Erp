@@ -101,6 +101,8 @@ class DrawerCashPort(Protocol):
 
 	def submit(self, payload: dict) -> str: ...
 
+	def undo(self) -> None: ...
+
 	def ledger_effect(self, name: str) -> dict[str, Decimal]: ...
 
 	def commit(self) -> None: ...
@@ -249,7 +251,12 @@ def _post(work_item: PostingWorkItem, acker: _Acker, store: IdempotencyStore, po
 		return _settle(work_item, acker, store, port, existing)
 	ref = ErpnextDocumentRef(doctype=JOURNAL_ENTRY, name=name)
 	acker.created = ref
-	return _confirm(work_item, acker, store, port, ref, [row["account"] for row in payload["accounts"]])
+	problem = _ledger_problem(body, port, name, [row["account"] for row in payload["accounts"]])
+	if problem:
+		port.undo()  # not committed yet: a wrong entry never stays in the books
+		acker.created = None
+		raise DrawerCashRefused("ledger_mismatch", problem)
+	return _posted(work_item, acker, store, ref)
 
 
 def _lookup(work_item: PostingWorkItem, port: DrawerCashPort) -> list[ExistingEntry]:
@@ -323,7 +330,10 @@ def _settle(
 	problem = problem or shape_problem(work_item, body) or entry_mismatch(doc, work_item.business_date, body)
 	if problem:
 		return acker.reconcile(ref, problem)
-	return _confirm(work_item, acker, store, port, ref, [row.account for row in doc.rows])
+	problem = _ledger_problem(body, port, doc.name, [row.account for row in doc.rows])
+	if problem:
+		return acker.reconcile(ref, f"verification failed: {problem}")
+	return _posted(work_item, acker, store, ref)
 
 
 def _state_problem(doc: ExistingEntry, found: int, submitted: int) -> str | None:
@@ -337,24 +347,21 @@ def _state_problem(doc: ExistingEntry, found: int, submitted: int) -> str | None
 	return None
 
 
-def _confirm(
-	work_item: PostingWorkItem,
-	acker: _Acker,
-	store: IdempotencyStore,
-	port: DrawerCashPort,
-	ref: ErpnextDocumentRef,
-	accounts: list[str],
-) -> str:
-	"""``posted`` only when the ledger shows exactly this entry's two rows."""
-	body = work_item.drawer_cash
-	assert body is not None
+def _ledger_problem(
+	body: DrawerCashPosting, port: DrawerCashPort, name: str, accounts: list[str]
+) -> str | None:
+	"""None only when the ledger shows exactly this entry's two rows."""
 	change = cash_change(body)
-	effect = port.ledger_effect(ref.name)
-	if effect != dict(zip(accounts, (change, -change), strict=True)):
-		shown = ", ".join(f"{account} {net}" for account, net in sorted(effect.items())) or "nothing"
-		return acker.reconcile(
-			ref, f"verification failed: the ledger shows {shown}; Cash must change by {change}"
-		)
+	effect = port.ledger_effect(name)
+	if effect == dict(zip(accounts, (change, -change), strict=True)):
+		return None
+	shown = ", ".join(f"{account} {net}" for account, net in sorted(effect.items())) or "nothing"
+	return f"the ledger shows {shown}; Cash must change by {change}"
+
+
+def _posted(
+	work_item: PostingWorkItem, acker: _Acker, store: IdempotencyStore, ref: ErpnextDocumentRef
+) -> str:
 	try:
 		_record(store, work_item, ref)
 	except Exception as exc:

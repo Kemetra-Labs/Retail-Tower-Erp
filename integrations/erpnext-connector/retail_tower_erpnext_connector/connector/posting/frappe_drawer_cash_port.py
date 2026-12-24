@@ -65,7 +65,8 @@ def _transient(exc: BaseException) -> DrawerCashTransient:
 
 
 def _undecided_as_transient(method):
-	"""A call that fails without ERPNext refusing the document raises ``DrawerCashTransient``."""
+	"""Only ``submit`` gives ERPNext a document to refuse, and it types that itself. Any other failure, also one of
+	Frappe's validation errors from a read, is the site's and raises ``DrawerCashTransient``."""
 
 	@functools.wraps(method)
 	def wrapper(self, *args, **kwargs):
@@ -74,8 +75,6 @@ def _undecided_as_transient(method):
 		except DrawerCashTransient, DrawerCashRefused, DrawerCashDuplicateProvenance:
 			raise
 		except Exception as exc:
-			if _refuses_the_fact(exc):
-				raise
 			raise _transient(exc) from exc
 
 	return wrapper
@@ -104,7 +103,7 @@ class FrappeDrawerCashPort:
 	def company(self) -> DrawerCompany:
 		company = drawer_cash_settings.read_company(self._cash_mode)
 		if company is None:
-			raise DrawerCashRefused("invalid_shape", "the site has no default Company")
+			raise frappe.DoesNotExistError("the site has no default Company")
 		return company
 
 	@_undecided_as_transient
@@ -200,6 +199,10 @@ class FrappeDrawerCashPort:
 		except BaseException as exc:
 			self._rollback()
 			raise self._typed(exc) from exc
+
+	def undo(self) -> None:
+		"""Take back the entry that ``submit`` just made."""
+		self._rollback()
 
 	def _rollback(self) -> None:
 		try:

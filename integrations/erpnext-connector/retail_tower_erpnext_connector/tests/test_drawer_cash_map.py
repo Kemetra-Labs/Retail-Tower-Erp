@@ -112,8 +112,11 @@ def test_the_cash_account_cannot_take_its_own_other_side():
 	assert m.account_problem(row, SHEET, replace(COMPANY, cash_account=None)) is None
 
 
-def test_every_account_needs_a_cost_centre_from_the_row_or_the_company():
+def test_where_a_cost_centre_is_needed():
 	bare = replace(COMPANY, default_cost_center=None)
 	assert "cost centre" in (m.account_problem(_row("other"), COST, bare) or "")
 	assert m.account_problem(_row("other", "Row - RT"), COST, bare) is None
-	assert "cost centre" in (m.account_problem(_row("other"), SHEET, bare) or "")
+	assert m.account_problem(_row("other"), SHEET, bare) is None  # ERPNext wants none there
+	bad = replace(bare, default_cost_center_ok=False)
+	assert "on its row" in (m.account_problem(_row("other"), SHEET, bad) or "")
+	assert m.account_problem(_row("other", "Row - RT"), SHEET, bad) is None

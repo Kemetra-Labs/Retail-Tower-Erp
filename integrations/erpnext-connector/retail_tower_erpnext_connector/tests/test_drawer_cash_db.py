@@ -30,6 +30,7 @@ except ImportError:  # the frappe-free unit-test environment
 SOURCE = "retail-tower"
 MODE = "RTV111 Cash"
 YEAR = 2026
+PORT = "retail_tower_erpnext_connector.connector.posting.frappe_drawer_cash_port.FrappeDrawerCashPort"
 DAY = f"{YEAR}-06-15"
 
 
@@ -451,8 +452,62 @@ class TestDrawerCashOnBench(unittest.TestCase):
 		frappe.db.delete("Custom DocPerm", {"parent": "Journal Entry", "role": "RT Drawer Cash Writer"})
 		frappe.clear_cache()
 		wire = self._wire(reason="other")
-		self.assertEqual(self._post(wire)[0], "failed_transient")
-		self.assertEqual(self._entries(wire), [])
+		with mock.patch(f"{PORT}.submit") as submit:
+			self.assertEqual(self._post(wire)[0], "failed_transient")
+		submit.assert_not_called()
+
+	def test_a_site_that_is_not_ready_never_refuses_a_fact(self):
+		settings = "retail_tower_erpnext_connector.connector.drawer_cash_settings"
+		for name, failure in (
+			("map_rows", {"side_effect": frappe.DoesNotExistError("DocType")}),
+			("read_company", {"return_value": None}),
+		):
+			with self.subTest(name), mock.patch(f"{settings}.{name}", **failure):
+				self.assertEqual(self._post(self._wire(reason="other"))[0], "failed_transient")
+
+	def test_a_split_cost_centre_never_moves_cash_by_another_amount(self):
+		default = frappe.db.get_value("Company", self.company, "cost_center")
+		parent = frappe.db.get_value("Cost Center", default, "parent_cost_center")
+		parts = [
+			frappe.get_doc(
+				{
+					"doctype": "Cost Center",
+					"cost_center_name": f"RT Part {i}",
+					"company": self.company,
+					"parent_cost_center": parent,
+				}
+			).insert(ignore_permissions=True)
+			for i in range(3)
+		]
+		shares = zip(parts, (33.33, 33.33, 33.34), strict=True)
+		frappe.get_doc(
+			{
+				"doctype": "Cost Center Allocation",
+				"main_cost_center": default,
+				"company": self.company,
+				"valid_from": "2026-01-01",
+				"allocation_percentages": [{"cost_center": p.name, "percentage": s} for p, s in shares],
+			}
+		).submit()
+		self._refused(self._wire(reason="other"), "unmapped_account", "allocation")
+		# Past that check too, the ledger decides: the entry is taken back.
+		with mock.patch(
+			"retail_tower_erpnext_connector.connector.drawer_cash_settings._takes_entries", return_value=True
+		):
+			self._refused(self._wire(reason="other"), "validation", "ledger_mismatch")
+
+	def test_a_disabled_cost_centre_is_refused_by_the_form_but_a_saved_row_still_posts(self):
+		leaf = frappe.db.get_value("Company", self.company, "cost_center")
+		doc = self._settings({"petty_expense": self.petty})
+		doc.drawer_cash_accounts[0].cost_center = leaf
+		doc.save(ignore_permissions=True)
+		frappe.db.set_value("Cost Center", leaf, "disabled", 1)
+		self.assertEqual(self._post(self._wire(reason="petty_expense"))[0], "posted")
+		doc = self._settings({"petty_expense": self.petty, "other": self.other})
+		doc.drawer_cash_accounts[0].cost_center = leaf
+		with self.assertRaises(frappe.ValidationError) as caught:
+			doc.save(ignore_permissions=True)
+		self.assertIn("disabled", str(caught.exception))
 
 	def test_an_amount_with_more_decimals_than_erpnext_keeps_is_refused(self):
 		self._refused(self._wire(reason="other", amount="0.3355"), "validation", "invalid_amount")

@@ -45,15 +45,18 @@ def read_company(cash_mode: str | None) -> DrawerCompany | None:
 		"Mode of Payment Account", {"parent": cash_mode, "company": name}, "default_account"
 	)
 	default = facts["cost_center"]
+	usable = not default or _takes_entries(default, name)
 	return DrawerCompany(
-		name, facts["default_currency"], cash or None, default if _takes_entries(default, name) else None
+		name, facts["default_currency"], cash or None, (default or None) if usable else None, usable
 	)
 
 
-def _takes_entries(cost_center: str | None, company: str) -> bool:
-	"""An enabled cost centre of the Company that is not a group."""
-	filters = {"name": cost_center, "company": company, "is_group": 0, "disabled": 0}
-	return bool(cost_center and frappe.db.exists("Cost Center", filters))
+def _takes_entries(cost_center: str, company: str) -> bool:
+	"""A cost centre of the Company that is not a group, and that no Cost Center Allocation splits: ERPNext rounds each
+	part of a split row, so Cash could change by a cent more or less than the fact."""
+	if not frappe.db.exists("Cost Center", {"name": cost_center, "company": company, "is_group": 0}):
+		return False
+	return not frappe.db.exists("Cost Center Allocation", {"main_cost_center": cost_center, "docstatus": 1})
 
 
 def account_facts(row: DrawerAccount, company: str) -> DrawerAccountFacts | None:
@@ -85,5 +88,15 @@ def map_problem(rows: Iterable, cash_mode: str | None) -> str | None:
 	company = read_company(cash_mode)
 	if company is None:
 		return "set the site's default Company before the drawer cash accounts"
-	problems = (account_problem(a, account_facts(a, company.name), company) for a in accounts.values())
+	problems = (
+		account_problem(a, account_facts(a, company.name), company) or _disabled_cost_center(a)
+		for a in accounts.values()
+	)
 	return next((p for p in problems if p), None)
+
+
+def _disabled_cost_center(row: DrawerAccount) -> str | None:
+	"""Checked by the form only: ERPNext itself still posts to a disabled cost centre, so a saved row keeps posting."""
+	if row.cost_center and frappe.db.get_value("Cost Center", row.cost_center, "disabled"):
+		return f"the cost centre {row.cost_center!r} for {row.key!r} is disabled"
+	return None

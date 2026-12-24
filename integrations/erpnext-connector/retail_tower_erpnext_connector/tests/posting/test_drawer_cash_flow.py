@@ -49,7 +49,7 @@ class _Port:
 		self.submit_error: Exception | None = None
 		self.effect: dict[str, Decimal] | None = None
 		self.effect_error: Exception | None = None
-		self.commits = 0
+		self.commits = self.undone = 0
 
 	def indexes_ready(self):
 		return self.ready
@@ -80,6 +80,9 @@ class _Port:
 			raise self.submit_error
 		self.submitted.append(payload)
 		return _JE
+
+	def undo(self):
+		self.undone += 1
 
 	def ledger_effect(self, name):
 		if self.effect_error is not None:
@@ -173,12 +176,13 @@ class TestPosting:
 			{_CASH: Decimal("-50"), _PETTY: Decimal("50"), "Round Off - RT": Decimal(0)},
 		],
 	)
-	def test_a_ledger_that_differs_is_reconciled_never_posted(self, effect):
+	def test_a_new_entry_whose_ledger_differs_is_taken_back_and_refused(self, effect):
 		port = _Port()
 		port.effect = effect
 		outcome, client = _run(port)
-		assert outcome == "reconciliation_required"
-		assert client.last["documentRef"]["name"] == _JE
+		assert outcome == "permanently_rejected"
+		assert "ledger_mismatch" in client.last["reason"]["message"]
+		assert (port.undone, port.commits) == (1, 0)
 
 	def test_a_posting_log_that_fails_is_offered_again_never_reconciled(self):
 		store = _Store()
