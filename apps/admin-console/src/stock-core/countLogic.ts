@@ -23,6 +23,7 @@ import type {
   CountVarianceLine,
   InventoryStatus,
 } from "@/lib/count-session-queries";
+import { isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
 import { errorCodeOf, errorRequestIdOf } from "@/lib/write-outcome";
 import { unmetOf } from "./activationDetails";
 
@@ -411,4 +412,55 @@ export function settlesAttempt(outcome: CountOutcome): boolean {
   if (outcome.kind === "failed") return false;
   const { status } = outcome;
   return status >= 400 && status < 500 && status !== 425 && status !== 429;
+}
+
+/** RTV-41: what a review line says about ERPNext beside its variance; null when there is nothing to add. */
+export type ErpChangeNotice =
+  | { kind: "up" | "down"; quantity: string; agrees: boolean }
+  | { kind: "unchanged" }
+  | { kind: "unknown" }
+  | { kind: "no-net-change" };
+
+/**
+ * The server's `erpChange`, turned into words to show. A quantity the server cannot know is always said, also when the
+ * count only differs from Retail Tower: ERPNext may then move by something else, even the other way. Nothing for a line
+ * the variance already tells in full, or from an API that does not send the field. Only the quantity's sign is read.
+ */
+export function erpChangeNotice(
+  line: Pick<CountVarianceLine, "erpChange" | "varianceQuantity">,
+): ErpChangeNotice | null {
+  const change = line.erpChange;
+  if (!change) return null;
+  const { quantity, reasons } = change;
+  if (quantity === null) return { kind: "unknown" };
+  const agrees = isZeroQuantity(line.varianceQuantity);
+  if (isZeroQuantity(quantity)) return agrees ? { kind: "no-net-change" } : { kind: "unchanged" };
+  // Equal to the variance (both at the server's scale): the variance column already says it.
+  if (reasons.every((r) => r === "variance") || quantity === line.varianceQuantity) return null;
+  const down = quantity.startsWith("-");
+  return { kind: down ? "down" : "up", quantity: down ? quantity.slice(1) : quantity, agrees };
+}
+
+/** The lines whose approval changes ERPNext's stock by something other than the variance, or may do. */
+export function linesChangingErp(lines: readonly CountVarianceLine[]): number {
+  return lines.filter((line) => {
+    const kind = erpChangeNotice(line)?.kind;
+    return kind === "up" || kind === "down" || kind === "unknown";
+  }).length;
+}
+
+/** The catalog key of a notice. The `up` and `down` texts take the quantity as `{n}`. */
+export function erpChangeKey(notice: ErpChangeNotice): MessageKey {
+  switch (notice.kind) {
+    case "up":
+      return notice.agrees ? "counts.erpChange.agreesUp" : "counts.erpChange.up";
+    case "down":
+      return notice.agrees ? "counts.erpChange.agreesDown" : "counts.erpChange.down";
+    case "unchanged":
+      return "counts.erpChange.unchanged";
+    case "unknown":
+      return "counts.erpChange.unknown";
+    case "no-net-change":
+      return "counts.erpChange.noNetChange";
+  }
 }

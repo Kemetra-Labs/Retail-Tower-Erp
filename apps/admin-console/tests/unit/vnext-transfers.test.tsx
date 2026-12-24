@@ -3,6 +3,7 @@ import { createQueryClient } from "@/lib/query";
 import { resetRateLimit } from "@/lib/rate-limit";
 import { ShellProvider } from "@/next/frame/context";
 import StockPage from "@/next/pages/StockPage";
+import { type TransferProposal, proposalFrom, proposalState } from "@/next/stock/transferProposal";
 import type { VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
 import { navigatorNav } from "@/shell/nav-model";
@@ -168,9 +169,14 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
+function splitPath(path: string): { pathname: string; search: string } {
+  const [pathname = "", search = ""] = path.split("?");
+  return { pathname, search: search ? `?${search}` : "" };
+}
+
 let lastClient: ReturnType<typeof createQueryClient> | null = null;
 
-function mount(path: string) {
+function mount(path: string, state?: unknown) {
   const client = createQueryClient();
   lastClient = client;
   const router = createMemoryRouter(
@@ -188,7 +194,7 @@ function mount(path: string) {
         ],
       },
     ],
-    { initialEntries: [path] },
+    { initialEntries: [state === undefined ? path : { ...splitPath(path), state }] },
   );
   render(
     <QueryClientProvider client={client}>
@@ -404,6 +410,170 @@ describe("roles, as the shell grants them (RT-1755, RT-1745 AC a)", () => {
     expect(await screen.findByText("Not part of your access")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Transfers" })).toBeNull();
     expect(api.listShipmentTransfers).not.toHaveBeenCalled();
+  });
+});
+
+describe("New transfer from a Reorder suggestion (RTV-65)", () => {
+  const PROPOSAL: TransferProposal = {
+    storeId: ALEX,
+    storeName: "Alexandria",
+    productId: OIL,
+    productName: "Olive oil",
+    quantity: "14.0000",
+    unit: "kg",
+  };
+
+  async function mountProposal(over: Partial<TransferProposal> = {}) {
+    const router = mount(NEW, proposalState({ ...PROPOSAL, ...over }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await screen.findByRole("dialog", { name: "New transfer" });
+    return router;
+  }
+  const quantity = () => within(dialog()).getByLabelText(/^Quantity/) as HTMLInputElement;
+  const OTHER_UNIT = /^This quantity was entered in another unit/;
+
+  test("opens filled in; the person chooses the source, and only their submit sends a draft", async () => {
+    await mountProposal();
+    const destination = storeField("Destination store") as HTMLSelectElement;
+    await waitFor(() => expect(destination.value).toBe(ALEX));
+    expect((storeField("Source store") as HTMLSelectElement).value).toBe("");
+    expect(quantity().value).toBe("14");
+    expect(within(dialog()).getByText("Filled in from a reorder suggestion")).toBeTruthy();
+    fireEvent.click(sendButton());
+    expect(await within(dialog()).findByText("Choose the source store.")).toBeTruthy();
+    expect(api.createShipmentTransfer).not.toHaveBeenCalled();
+
+    await chooseStore("Source store", CAIRO, "Cairo Festival");
+    await within(dialog()).findByLabelText(/^Quantity \(kg\)/);
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(where()).toBe(`${LIST}/${T_NEW}`));
+    expect(api.createShipmentTransfer).toHaveBeenCalledTimes(1);
+    expect(api.createShipmentTransfer.mock.calls[0][0]).toEqual({
+      sourceStoreId: CAIRO,
+      destinationStoreId: ALEX,
+      lines: [
+        { tenantProductRef: OIL, quantity: "14", stockingUnit: "kg", trackingIdentityId: null },
+      ],
+      reason: null,
+    });
+    expect(api.approveShipmentTransfer).not.toHaveBeenCalled();
+    expect(api.dispatchShipmentTransfer).not.toHaveBeenCalled();
+  });
+
+  test("a source that counts in another unit needs a quantity typed in its own unit", async () => {
+    await mountProposal({ unit: "bottle" });
+    await chooseStore("Source store", CAIRO, "Cairo Festival");
+    await within(dialog()).findByLabelText(/^Quantity \(kg\)/);
+    fireEvent.click(sendButton());
+    expect(await within(dialog()).findByText(OTHER_UNIT)).toBeTruthy();
+    expect(api.createShipmentTransfer).not.toHaveBeenCalled();
+    fireEvent.change(quantity(), { target: { value: "3" } });
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(api.createShipmentTransfer).toHaveBeenCalledTimes(1));
+    expect(api.createShipmentTransfer.mock.calls[0][0].lines[0]).toMatchObject({
+      quantity: "3",
+      stockingUnit: "kg",
+    });
+  });
+
+  test("a quantity typed before the source is known keeps the suggestion's unit", async () => {
+    await mountProposal({ unit: "bottle" });
+    fireEvent.change(quantity(), { target: { value: "30" } });
+    await chooseStore("Source store", CAIRO, "Cairo Festival");
+    await within(dialog()).findByLabelText(/^Quantity \(kg\)/);
+    fireEvent.click(sendButton());
+    expect(await within(dialog()).findByText(OTHER_UNIT)).toBeTruthy();
+    expect(api.createShipmentTransfer).not.toHaveBeenCalled();
+  });
+
+  test("a quantity typed in one source's unit is not sent in another source's", async () => {
+    mine = [...mine, { id: GIZA, name: "Giza" }];
+    const kg = api.getOnHand.getMockImplementation();
+    api.getOnHand.mockImplementation(async (storeId: string, ...rest: unknown[]) => {
+      const found = await kg?.(storeId, ...rest);
+      return storeId === GIZA ? { ...found, data: { ...found.data, stockingUnit: "box" } } : found;
+    });
+    await mountProposal();
+    await chooseStore("Source store", CAIRO, "Cairo Festival");
+    await within(dialog()).findByLabelText(/^Quantity \(kg\)/);
+    fireEvent.change(quantity(), { target: { value: "13" } });
+    await chooseStore("Source store", GIZA, "Giza");
+    await within(dialog()).findByLabelText(/^Quantity \(box\)/);
+    fireEvent.click(sendButton());
+    expect(await within(dialog()).findByText(OTHER_UNIT)).toBeTruthy();
+    expect(api.createShipmentTransfer).not.toHaveBeenCalled();
+    fireEvent.change(quantity(), { target: { value: "2" } });
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(api.createShipmentTransfer).toHaveBeenCalledTimes(1));
+    expect(api.createShipmentTransfer.mock.calls[0][0].lines[0]).toMatchObject({
+      quantity: "2",
+      stockingUnit: "box",
+    });
+  });
+
+  test("the suggestion stays on its own panel: the page under it does not carry it", async () => {
+    const router = await mountProposal();
+    expect(proposalFrom(router.state.location.state)).toEqual(PROPOSAL);
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(proposalFrom(router.state.location.state)).toBeNull();
+  });
+
+  test("a lost answer, then Back: the same key and body, so no second draft", async () => {
+    // One own store: the source is chosen for the person, so nothing on the sheet was changed.
+    mine = [{ id: CAIRO, name: "Cairo Festival" }];
+    api.createShipmentTransfer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const router = await mountProposal();
+    await within(dialog()).findByLabelText(/^Quantity \(kg\)/);
+    fireEvent.click(sendButton());
+    await within(dialog()).findByRole("button", { name: "Send the same request again" });
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    const ask = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    fireEvent.click(
+      await within(dialog()).findByRole("button", { name: "Send the same request again" }),
+    );
+    await waitFor(() => expect(api.createShipmentTransfer).toHaveBeenCalledTimes(2));
+    expect(api.createShipmentTransfer.mock.calls[1]).toEqual(
+      api.createShipmentTransfer.mock.calls[0].map((x: unknown) =>
+        x instanceof AbortSignal ? expect.anything() : x,
+      ),
+    );
+  });
+
+  test("untouched, it closes without a question; the page's own button then starts empty", async () => {
+    const router = await mountProposal();
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(where()).toBe(LIST);
+    fireEvent.click(screen.getByRole("button", { name: "New transfer" }));
+    await screen.findByRole("dialog", { name: "New transfer" });
+    expect(within(dialog()).getByText("No products added yet.")).toBeTruthy();
+    expect(within(dialog()).queryByText("Filled in from a reorder suggestion")).toBeNull();
+  });
+
+  test("a history state that is not a whole proposal is ignored", () => {
+    expect(proposalFrom(proposalState(PROPOSAL))).toEqual(PROPOSAL);
+    for (const state of [
+      null,
+      "x",
+      {},
+      { vnextPanelData: null },
+      proposalState({ ...PROPOSAL, quantity: "-4" }),
+      proposalState({ ...PROPOSAL, quantity: "0.0000" }),
+      proposalState({ ...PROPOSAL, storeId: "" }),
+    ]) {
+      expect(proposalFrom(state)).toBeNull();
+    }
   });
 });
 

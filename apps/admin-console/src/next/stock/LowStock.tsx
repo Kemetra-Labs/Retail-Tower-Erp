@@ -1,13 +1,8 @@
-import {
-  fillPercent,
-  toneOf,
-  trimQuantity,
-  uncheckedCount,
-  viewOf,
-} from "@/attention/lowStockLogic";
+import { fillPercent, toneOf, uncheckedCount, viewOf } from "@/attention/lowStockLogic";
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { useT } from "@/i18n";
 import type { LowStockList } from "@/lib/low-stock-queries";
+import { trimQuantity } from "@/lib/quantity";
 import { isTrusted, rowReasonKey } from "@/lib/stockWhyLogic";
 import { useState } from "react";
 import { Link } from "react-router";

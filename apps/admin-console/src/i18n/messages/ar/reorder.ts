@@ -66,6 +66,11 @@ export const reorder = {
   "reorder.error.failed": "تعذّر تحميل اقتراحات إعادة الطلب.",
   "reorder.error.notFound": "اقتراحات إعادة الطلب غير متاحة لهذا النطاق.",
 
+  "reorder.draft.open": "مسودة تحويل",
+  "reorder.draft.openFor": "مسودة تحويل {product} إلى {store}",
+  "reorder.draft.allStores":
+    "لإعداد مسودة تحويل إلى هذا المتجر، اختر «كل المتاجر» (أو «متاجري») من الأعلى. عند اختيار متجر واحد لا يخرج التحويل إلا منه.",
+
   "reorder.next.label": "لا تُنشئ هذه الصفحة أي طلب. للتنفيذ افتح:",
   "reorder.next.purchasing": "المشتريات (استلام بضاعة)",
   "reorder.next.transfers": "التحويلات بين المتاجر",

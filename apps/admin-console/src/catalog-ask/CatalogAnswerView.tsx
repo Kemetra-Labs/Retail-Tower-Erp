@@ -8,8 +8,8 @@
 import type { FigureProps } from "@/components/ai-answer/AnswerBlocks";
 import { AnswerLayout, type LayoutCopy } from "@/components/ai-answer/AnswerLayout";
 import { CopyOrMachine } from "@/components/ai-answer/AnswerLists";
-import { plainName } from "@/components/ai-answer/answerRefs";
-import { DateTime, formatNumber, useT } from "@/i18n";
+import { PlainFigure, type StoreAnswerProps, StoreNames } from "@/components/ai-answer/PlainFigure";
+import { useT } from "@/i18n";
 import type {
   CatalogAnswerDecline,
   CatalogAnswerNotice,
@@ -17,7 +17,6 @@ import type {
   CatalogTableCell,
   ManagerCatalogAnswer,
 } from "@/lib/ai-manager-catalog-queries";
-import { createContext, useContext } from "react";
 import { Link } from "react-router";
 import {
   CATALOG_COLUMN_COPY,
@@ -33,9 +32,6 @@ import {
   keyedColumnOf,
   safeLinks,
 } from "./catalogAskLogic";
-
-/** Store names by id, for `store` cells; an unknown id stays as the server sent it. */
-const StoreNames = createContext<ReadonlyMap<string, string>>(new Map());
 
 export function CatalogLinks({
   links,
@@ -70,26 +66,11 @@ function CatalogHeading({ statementKey }: Readonly<{ statementKey: string }>): R
 
 function CatalogFigure({ cell, name }: Readonly<FigureProps<CatalogTableCell>>): React.JSX.Element {
   const t = useT();
-  const storeNames = useContext(StoreNames);
-  const text = String(cell.value);
-  switch (catalogCellKind(cell, name)) {
-    case "state":
-      return <CopyOrMachine name={cell.label ?? ""} copy={CATALOG_STATE_COPY} />;
-    case "unknown":
-      return <>{t("aiManagerCatalog.figure.unknown")}</>;
-    case "issue":
-      return <CopyOrMachine name={text} copy={ISSUE_COPY} />;
-    case "store":
-      return <bdi>{plainName(storeNames.get(text) ?? text)}</bdi>;
-    case "count":
-      return <span className="ams-num">{formatNumber(cell.value as number, t.locale)}</span>;
-    case "instant":
-      return <DateTime value={text} />;
-    case "untrusted":
-      return <bdi className="ams-untrusted">{plainName(text)}</bdi>;
-    default:
-      return <bdi>{plainName(text)}</bdi>;
-  }
+  const kind = catalogCellKind(cell, name);
+  if (kind === "state") return <CopyOrMachine name={cell.label ?? ""} copy={CATALOG_STATE_COPY} />;
+  if (kind === "unknown") return <>{t("aiManagerCatalog.figure.unknown")}</>;
+  if (kind === "issue") return <CopyOrMachine name={String(cell.value)} copy={ISSUE_COPY} />;
+  return <PlainFigure kind={kind} value={cell.value} />;
 }
 
 const LAYOUT_COPY = {
@@ -116,10 +97,7 @@ const LAYOUT_COPY = {
 export function CatalogAnswerView({
   answer,
   storeNames,
-}: Readonly<{
-  answer: ManagerCatalogAnswer;
-  storeNames: ReadonlyMap<string, string>;
-}>): React.JSX.Element {
+}: StoreAnswerProps<ManagerCatalogAnswer>): React.JSX.Element {
   const t = useT();
   return (
     <StoreNames.Provider value={storeNames}>

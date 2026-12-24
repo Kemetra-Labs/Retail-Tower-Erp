@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 055e1371d13fdba1398ed3e3c067c73ced738d91
+// Source: Kemetra-Labs/Retail-Tower-Erp @ db697a4dabda71abdecb23d51251b0018351c81a
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -49,6 +49,7 @@
 // - services/backend-core/packages/contracts/openapi/ai-manager-shift-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/ai-manager-ops-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/ai-manager-catalog-explain.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/ai-manager-stock-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/inventory/redistribution-proposals.yaml
 // - services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml
@@ -6031,8 +6032,6 @@ export namespace ConnectorHealthSchema {
                 /** @description RT-1427. The posting work-item kinds the deployed Connector accepts (its own `WORK_ITEM_KINDS`). Self-report; stored verbatim. */
                 acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[];
                 backDatedRole?: components["schemas"]["HeartbeatBackDatedRole"];
-                /** @description RTV-44. The time zone of the ERPNext site (`System Settings`), for example `Africa/Cairo`. Self-report; stored as sent. A name that is not known is accepted here and keeps stock counts off. */
-                siteTimezone?: string;
             };
             /** @description RT-1427. Whether the Connector's ERP user may create and edit back-dated stock documents (read-only permission check; the Connector never changes ERP data to find out). `unknown` when the check itself could not run; a failed check is never reported as `verified`. */
             HeartbeatBackDatedRole: {
@@ -6055,15 +6054,6 @@ export namespace ConnectorHealthSchema {
                 /**
                  * Format: date-time
                  * @description DP2 server clock when the status last arrived. Freshness is judged by this alone (§X).
-                 */
-                reportedAt: string;
-            };
-            ConnectorHealthSiteTimezone: {
-                /** @description The time zone as the Connector reported it. */
-                name: string;
-                /**
-                 * Format: date-time
-                 * @description DP2 server clock when it last arrived. Freshness is judged by this alone (§X).
                  */
                 reportedAt: string;
             };
@@ -6118,8 +6108,6 @@ export namespace ConnectorHealthSchema {
                 acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[] | null;
                 /** @description RT-1427. The last reported back-dated stock role readiness; null until reported (no evidence). */
                 backDatedRole?: components["schemas"]["ConnectorHealthBackDatedRole"] | null;
-                /** @description RTV-44. The last reported time zone of the ERPNext site; null until reported. */
-                siteTimezone?: components["schemas"]["ConnectorHealthSiteTimezone"] | null;
             };
             /** @description The tenant's connector connection-status list. `items` is possibly empty (no registrations). Only the caller's tenant's instances appear (RLS). */
             ConnectorHealthList: {
@@ -13086,7 +13074,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Take the Count Cut of a session.
-             * @description RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session from `open` to `cut_taken`: records the Count Cut, a frozen watermark (not a timestamp), and freezes the expected quantity per product at the cut from the effects recorded before it. The cut is taken at once: the tills and the ERP import are proven at `submitCountSession` (RTV-37), so selling goes on. Count only after the cut. A session not `open` is 409 `count_session_not_in_state`. The cut is refused with 409 `count_timezone_not_ready` unless the store and the ERPNext site keep the same local time and have for 26 hours (RTV-44); `error.details` (`CountTimezoneDetails`) says why, and nothing is written. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session from `open` to `cut_taken`: records the Count Cut, a frozen watermark (not a timestamp), and freezes the expected quantity per product at the cut from the effects recorded before it. The cut is taken at once: the tills and the ERP import are proven at `submitCountSession` (RTV-37), so selling goes on. Count only after the cut. A session not `open` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["takeCountCut"];
             delete?: never;
@@ -13166,7 +13154,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Approve a submitted Count Session under the approval policy.
-             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`; RTV-40: the difference from before sale effects were switched on, which carries no flag); the answer settles those movements too. The approval is refused with 409 `count_timezone_not_ready` when the store and the ERPNext site did not keep the same local time around the cut, or either zone changed since 26 hours before it (RTV-44): nothing is written, the session stays `submitted`, and a new count is needed. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`; RTV-40: the difference from before sale effects were switched on, which carries no flag); the answer settles those movements too. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["approveCountSession"];
             delete?: never;
@@ -15069,7 +15057,7 @@ export namespace InventorySchema {
             /** @description RT-1423 — one readiness boundary that does not hold. */
             CountSessionsReadinessBoundary: {
                 /** @enum {string} */
-                code: "no_live_store" | "store_warehouse_unmapped" | "store_barrier_unprovable" | "connector_not_seen" | "connector_version_unlisted" | "erp_back_dated_role_unverified" | "erp_timezone_unreported" | "erp_timezone_unrecognised" | "store_timezone_mismatch";
+                code: "no_live_store" | "store_warehouse_unmapped" | "store_barrier_unprovable" | "connector_not_seen" | "connector_version_unlisted" | "erp_back_dated_role_unverified";
                 /**
                  * Format: uuid
                  * @description The store the boundary is about; null for a tenant-wide boundary.
@@ -15078,15 +15066,6 @@ export namespace InventorySchema {
                 message: string;
                 /** @description RT-1444 (RT-1437 A3). The one device or ERP warehouse the boundary is about, as a structured id so a client can link to the screen that clears it instead of parsing `message`. Optional: absent for a boundary that is not about one device or warehouse (`no_live_store`, `store_warehouse_unmapped` (the store has none), `connector_not_seen`, `connector_version_unlisted`, `erp_back_dated_role_unverified`). Present on `store_barrier_unprovable`. `message` is unchanged. */
                 subject?: components["schemas"]["CountSessionsReadinessSubject"];
-                /** @description RTV-44. The time zones as they are set. Present on `store_timezone_mismatch` and `erp_timezone_unrecognised`, absent otherwise. */
-                timezones?: components["schemas"]["CountSessionsReadinessTimezones"];
-            };
-            /** @description RTV-44. The zones a time zone boundary is about. */
-            CountSessionsReadinessTimezones: {
-                /** @description The store's zone; null for a tenant-wide boundary. */
-                store: string | null;
-                /** @description The zone of the ERPNext site as the Connector reported it, which may be a name that is not recognised. */
-                erpnextSite: string;
             };
             /** @description RT-1444. Exactly one of `deviceId` and `warehouseRef`. `deviceId` is the device whose heartbeat or sale, void or return queue (RT-1635), or event sequence (RT-1636), cannot be trusted. `warehouseRef` is the ERP warehouse of the store stock mapping that has no completed ERP stock import. */
             CountSessionsReadinessSubject: {
@@ -15155,39 +15134,7 @@ export namespace InventorySchema {
                 devices: components["schemas"]["CountCutBarrierDevice"][];
                 warehouses: components["schemas"]["CountCutBarrierWarehouse"][];
             };
-            /** @description RTV-44 — `error.details` of the 409 `count_timezone_not_ready`. */
-            CountTimezoneDetails: {
-                /**
-                 * @description `site_zone_unreported`: the Connector has not reported the site's zone in the last 15 minutes. `site_zone_unrecognised`: it reported a name that is not known. `zones_differ`: the store and the site do not keep the same local time around the cut. `zone_changed`: either zone changed or was first reported less than 26 hours before the cut, or after it. `clock_change_hour`: the hour now occurs twice because the clock is set back (cut only).
-                 * @enum {string}
-                 */
-                reason: "site_zone_unreported" | "site_zone_unrecognised" | "zones_differ" | "zone_changed" | "clock_change_hour";
-                /** @description The store's zone. */
-                storeTimezone: string;
-                /** @description The ERPNext site's zone; null for `site_zone_unreported`. */
-                siteTimezone: string | null;
-                /**
-                 * Format: date-time
-                 * @description From when a cut is possible again, if nothing else changes. Set for `zone_changed`, null otherwise.
-                 */
-                retryAt: string | null;
-            };
-            /** @description The canonical error envelope (`Error`) of the cut and approval 409, with the optional `details`. `details` is present for `count_timezone_not_ready` and absent for the other 409 codes. */
-            CountTimezoneConflictError: {
-                error: {
-                    /** @description Stable machine-readable error code. */
-                    code: string;
-                    /** @description Human-readable summary. No sensitive data. */
-                    message: string;
-                    /**
-                     * Format: uuid
-                     * @description Server-side correlation id.
-                     */
-                    request_id?: string;
-                    details?: components["schemas"]["CountTimezoneDetails"];
-                };
-            };
-            /** @description The canonical error envelope (`Error`) of the submit 409, with the envelope optional `details` carrying the blockers. `details` is present for `count_cut_barrier_not_met` and absent for the other 409 codes. */
+            /** @description The canonical error envelope (`Error`) of the Count Cut and submit 409, with the envelope optional `details` carrying the blockers. `details` is present for `count_cut_barrier_not_met` and absent for the other 409 codes. */
             CountCutConflictError: {
                 error: {
                     /** @description Stable machine-readable error code. */
@@ -15461,29 +15408,6 @@ export namespace InventorySchema {
                      *     }
                      */
                     "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description 409 — RTV-44. `count_timezone_not_ready` carries `error.details` (`CountTimezoneDetails`). The other codes are those of `CountSessionConflict` in the plain envelope. Nothing is written. */
-            CountTimezoneConflict: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "error": {
-                     *         "code": "count_timezone_not_ready",
-                     *         "message": "Store Maadi is set to UTC and the ERPNext site to Africa/Cairo, so ERPNext would order sales and the count wrongly. Set the store's time zone in the Admin Console store settings. Counting is possible 26 hours after the change. Cancel this count and start a new one then.",
-                     *         "details": {
-                     *           "reason": "zones_differ",
-                     *           "storeTimezone": "UTC",
-                     *           "siteTimezone": "Africa/Cairo",
-                     *           "retryAt": null
-                     *         }
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["CountTimezoneConflictError"];
                 };
             };
             /** @description 409 — RT-1420. `count_cut_barrier_not_met` carries the blockers in `error.details` (`CountCutBarrierDetails`). The other codes are those of `CountSessionConflict` (`count_session_not_in_state`, `idempotency_key_conflict`) in the plain envelope. Nothing is written. */
@@ -17020,7 +16944,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["CountTimezoneConflict"];
+                409: components["responses"]["CountCutConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -17251,7 +17175,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["CountTimezoneConflict"];
+                409: components["responses"]["CountSessionConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -28598,6 +28522,355 @@ export namespace AiManagerCatalogExplainSchema {
     }
 }
 
+export namespace AiManagerStockExplainSchema {
+    export interface paths {
+        "/api/v1/ai/manager-stock/explain": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Explain the caller's stock and shortages with a deterministic, cited, tier-0 answer.
+             * @description Answers one stock question over the caller's authorized stores, without any model. Read only: it writes only the Gateway usage reservation and the audit event. See the API description for the denial ordering, the reads, the trust rule and the 404.
+             */
+            post: operations["consoleExplainStock"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /**
+             * @description The closed catalogue `mst-templates/1`: `ST-01` product_explain (one product at one store: can its figure be trusted, how many days are left, what the records show about why it is running out), `ST-02` to_reorder, `ST-03` below_level, `ST-04` not_trusted (the figures that cannot be trusted), `ST-05` freshness. With one product at one store in the request, a stock question is `ST-01` unless it asks how fresh the figures are; otherwise a question that matches several is resolved one product > trust > freshness > below the level > reorder.
+             * @enum {string}
+             */
+            TemplateId: "ST-01" | "ST-02" | "ST-03" | "ST-04" | "ST-05";
+            /** Format: uuid */
+            Uuid: string;
+            /** @description Strict request. At least one of `templateId` and `question`. There is no tenant field: `tenant_id` or any other unknown key is 400 `validation_error`. Every parameter comes from the panel's controls and the page route, never from the question text (a period word adds the notice `parameters_from_controls_only`). */
+            ManagerStockExplainRequest: {
+                templateId?: components["schemas"]["TemplateId"];
+                /** @description Untrusted text. It selects a template only, through the closed `mst-match/1` lexicon (en, ar-EG, ar-Gulf, Egyptian Arabizi); it is never executed or echoed. */
+                question?: string;
+                /** @description The selected store (needed for `ST-01`), or empty for every store of the caller's scope (needs tenant-wide access). An entry outside the scope or unknown in the tenant: the non-disclosing 404. */
+                storeIds: components["schemas"]["Uuid"][];
+                /** @description The chosen product (`ST-01`). One that is absent, foreign or not carried by the store: the 404. */
+                productId?: components["schemas"]["Uuid"];
+                /** @enum {string} */
+                locale: "ar" | "en";
+            } | unknown | unknown;
+            /** @description Exactly one of `answer`, `refusal` and `unavailable`, selected by `kind`. */
+            ManagerStockExplainResponse: components["schemas"]["ManagerStockAnswer"] | components["schemas"]["ManagerStockRefusal"] | components["schemas"]["ManagerStockUnavailable"];
+            /** @description A deterministic tier-0 answer. Every value in `blocks` is a field a read returned and carries its citation `ref`. Nothing is computed. Charged: one request-quota unit, zero provider cost. */
+            ManagerStockAnswer: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "answer";
+                templateId: components["schemas"]["TemplateId"];
+                /** @constant */
+                templateVersion: "mst-templates/1";
+                /** @constant */
+                outputSchemaId: "manager_stock.answer/1";
+                /**
+                 * Format: date-time
+                 * @description The earliest `asOf` of the sources (null when none has one).
+                 */
+                asOf: string | null;
+                /** @description The reads behind the answer, in read order, each with its OWN `asOf`. Empty for `ST-05`. */
+                sources: components["schemas"]["AnswerSource"][];
+                blocks: components["schemas"]["AnswerBlock"][];
+                citations: components["schemas"]["Citation"][];
+                notices: components["schemas"]["AnswerNotice"][];
+                /** @description Declines inside a successful answer; the facts are still shown. */
+                declined: components["schemas"]["AnswerDecline"][];
+                gaps: components["schemas"]["SourceGap"][];
+                ledger: components["schemas"]["AnswerLedger"];
+            };
+            /** @description A product refusal (a successful outcome, not a gateway fallback). Never charged. */
+            ManagerStockRefusal: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "refusal";
+                /** @constant */
+                family: "answer";
+                code: components["schemas"]["AnswerRefusalCode"];
+            };
+            /** @description A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged. */
+            ManagerStockUnavailable: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "unavailable";
+                /** @constant */
+                family: "gateway";
+                code: components["schemas"]["GatewayUnavailableCode"];
+            };
+            /**
+             * @description The `mst-answer-codes/1` that refuse. `misconduct_attribution_not_supported`: theft or blame ("who took the stock?"); the assistant never says who is responsible for a missing quantity. `write_action_not_supported`: an order, a transfer, a count, a stock correction or a level change ("what should I order?" is a question, "order it" is not). `medication_equivalence_refused`: a substitute for a medicine. `stock_value_not_supported`: the price, cost, value or margin of stock. `forecast_not_supported`: future sales or needs. A future period beside a stock question ("what will run out next week?") is not one: the answer is the days of cover as they are, with the notice `parameters_from_controls_only`. `product_and_store_required`: `ST-01` without one product at one store. `unsupported_question`: no template match.
+             * @enum {string}
+             */
+            AnswerRefusalCode: "misconduct_attribution_not_supported" | "write_action_not_supported" | "medication_equivalence_refused" | "stock_value_not_supported" | "forecast_not_supported" | "product_and_store_required" | "unsupported_question";
+            /**
+             * @description The subset of RT-641 `AI_FALLBACK_REASONS` a tier-0 request can reach as a 200 (the Manager Sales set). `store_out_of_scope` and `not_authorized` are the 404, never a body.
+             * @enum {string}
+             */
+            GatewayUnavailableCode: "feature_disabled_system" | "tenant_inactive" | "not_entitled" | "trial_expired" | "grace_read_only" | "feature_disabled_tenant" | "entitlement_unavailable" | "quota_exhausted" | "spend_cap_reached" | "free_credit_exhausted" | "evidence_unavailable";
+            /** @enum {string} */
+            OperationId: "consoleGetReorderExplanation" | "consoleListReorderSuggestions" | "consoleListLowStock";
+            AnswerSource: {
+                operationId: components["schemas"]["OperationId"];
+                contractVersion: string;
+                /**
+                 * Format: date-time
+                 * @description The read's own `asOf`, the start of its one-snapshot transaction.
+                 */
+                asOf: string | null;
+                /** Format: date-time */
+                readAt: string;
+                /** @description Every row of the read was seen (no further page, nothing truncated). */
+                complete: boolean;
+                pagesRead: number;
+                /** @description The rows the read returned (null for `ST-01`); never a total. */
+                rowsReturned: number | null;
+            };
+            AnswerBlock: components["schemas"]["StatementBlock"] | components["schemas"]["TableBlock"];
+            StatementBlock: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                type: "statement";
+                /** @description A message key: `mst.st01.<not_trusted|days_left|no_recent_sales|stock_unknown|no_cause_recorded>`, `mst.st02.<to_reorder|none|none_in_rows_read|cannot_say|pace_unknown>`, `mst.st03.<below_level|none_recorded_below|some_not_listed|no_levels_set>`, `mst.st04.<cannot_trust|none|none_in_rows_read>`, `mst.st05.freshness`. `none` is said only when every row was read, every figure in it can be trusted and the pace of each is known. `pace_unknown`: products with no recorded stock, no covered day, or sales only the pace does not see; no suggestion there is not "enough". `some_not_listed`: products recorded below zero or never recorded, which are in the counts and not in the rows. */
+                key: string;
+                slots: {
+                    [key: string]: components["schemas"]["FigureRef"];
+                };
+            };
+            /** @description A table of cited cells, one row per product, cause or kind of movement. Never a total row. */
+            TableBlock: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                type: "table";
+                columns: string[];
+                rows: components["schemas"]["TableCell"][][];
+            };
+            FigureRef: {
+                ref: components["schemas"]["EvidenceRef"];
+            };
+            TableCell: {
+                ref: components["schemas"]["EvidenceRef"];
+                /** @description The pack fact (null when the read returned null). */
+                value: string | number | null;
+                /** @description For a state value, `<enum>.<value>`, or `unknown_state` for a value the enum does not hold. */
+                label?: string;
+                /**
+                 * @description Present on tenant text (a product name, a stocking unit). The client fences and isolates it.
+                 * @constant
+                 */
+                untrusted?: true;
+            };
+            /** @description A `mst-pack/1` ref, grammar `<ns>:<scopeRef>:<fieldPath>`, `ns` one of `rex` (one product's explanation), `rsl` (reorder suggestions), `lsl` (low stock); `scopeRef` is a store id or `tenant`. */
+            EvidenceRef: string;
+            Citation: {
+                ref: components["schemas"]["EvidenceRef"];
+                operationId: components["schemas"]["OperationId"];
+                fieldPath: string;
+            };
+            /**
+             * @description `received_only`: only what the server received by `asOf`. `figure_not_trusted`: at least one listed figure cannot be trusted. `sales_do_not_lower_stock`: the tenant has not switched on sale inventory effects. `store_local_days`: the pace is over complete days in the store's own time zone. `short_history`: fewer than 28 covered days. `other_units_not_counted`: sales in another unit are not in the pace. `pace_may_understate`: nothing was on the shelf, or shoppers asked in vain. `truncated_list`: more rows exist than were read or listed.
+             * @enum {string}
+             */
+            AnswerNotice: "received_only" | "figure_not_trusted" | "sales_do_not_lower_stock" | "store_local_days" | "short_history" | "other_units_not_counted" | "pace_may_understate" | "truncated_list" | "parameters_from_controls_only";
+            /**
+             * @description `causal_not_supported`: "why" over a list; the records' reasons exist for one product only (`ST-01`). `partial_data_not_conclusive`: "is that all?", or a truncated list.
+             * @enum {string}
+             */
+            AnswerDecline: "causal_not_supported" | "partial_data_not_conclusive";
+            /**
+             * @description What the reads cannot say. `terminals_may_hold_unsent_sales`: an offline till's sales are not in any figure. `supplier_orders_and_lead_times_not_counted`: a suggestion counts Transfers on the way, not orders placed with a supplier. `only_products_sold_or_in_stock` and `only_products_with_a_reorder_level`: the products each list evaluates. `trust_only_for_listed`: the trust of products `ST-03` does not list is not stated.
+             * @enum {string}
+             */
+            SourceGap: "terminals_may_hold_unsent_sales" | "supplier_orders_and_lead_times_not_counted" | "only_products_sold_or_in_stock" | "only_products_with_a_reorder_level" | "trust_only_for_listed";
+            AnswerLedger: {
+                /** @constant */
+                routeKey: "deterministic_no_model";
+                /** @constant */
+                routing_tier: 0;
+                /** @constant */
+                task_class: "manager_stock_deterministic_answer";
+                /** @constant */
+                classifier_version: "mst-match/1";
+                /** @constant */
+                catalogue_version: "mst-templates/1";
+                latency_ms: number;
+            };
+            Error: {
+                error: {
+                    code: string;
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                };
+            };
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+            };
+        };
+        responses: {
+            /** @description validation_error (400): a malformed, unknown (including `tenant_id`) or missing request key, more than one entry in `storeIds`, a `templateId` outside the catalogue, neither `templateId` nor `question`; also `idempotency_key_required` / `idempotency_key_malformed`. Nothing is read, reserved or charged. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated (401), including any token principal. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403 `origin_rejected` (RT-430), the only 403. Nothing is read, reserved or charged. */
+            OriginRejected: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found (404), non-disclosing and identical for: a role outside `owner` / `tenant_admin` / `store_manager`; a session platform admin; any `storeIds` entry outside the caller's scope or unknown in the tenant, or an empty `storeIds` without tenant-wide access (decided before any read and any reservation); a `productId` absent, foreign or not carried by the selected store (decided by the read; the reservation is released). */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 `idempotency_key_conflict`: the same key with a different body. */
+            IdempotencyConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description system_failure (500). A reservation taken for the call is released. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574). Honour `Retry-After`. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It is also the Gateway quota reservation key. After a 5xx the client MUST mint a new key. */
+            IdempotencyKey: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200. */
+            CacheControlNoStore: "no-store";
+            /** @description Present and `true` on a same-`Idempotency-Key` replay. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+            /** @description Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleExplainStock: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It is also the Gateway quota reservation key. After a 5xx the client MUST mint a new key. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ManagerStockExplainRequest"];
+                };
+            };
+            responses: {
+                /** @description An answer, a refusal or a gateway-unavailable outcome. A same-`Idempotency-Key` retry replays this 200 with `Idempotent-Replayed: true`. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManagerStockExplainResponse"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["IdempotencyConflict"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
 export namespace RedistributionProposalsSchema {
     export interface paths {
         "/api/inventory/v1/redistribution-proposals": {
@@ -33672,6 +33945,6 @@ export namespace PricingOfflineSettingsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths & PricingOfflineSettingsSchema.paths;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths & PricingOfflineSettingsSchema.paths;
 export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components & PricingOfflineSettingsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations & PricingOfflineSettingsSchema.operations;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations & PricingOfflineSettingsSchema.operations;

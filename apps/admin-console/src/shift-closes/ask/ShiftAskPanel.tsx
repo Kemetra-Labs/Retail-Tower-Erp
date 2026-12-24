@@ -14,8 +14,7 @@ import { FilterField as Field } from "@/components/FilterBar";
 import { AskFrame, type FrameCopy, StoreChecklist } from "@/components/ai-answer/AskParts";
 import { AskOutcomeView, type OutcomeCopy } from "@/components/ai-answer/OutcomeParts";
 import { type MessageKey, useT } from "@/i18n";
-import type { ManagerShiftExplainRequest } from "@/lib/ai-manager-shift-queries";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { ShiftAnswerView } from "./ShiftAnswerView";
 import {
   type DayChoice,
@@ -45,7 +44,8 @@ export interface ShiftAskPanelProps {
   shift: ShiftOnPage | null;
 }
 
-function Outcome({
+/** Every state of one shift question: the answer, or why there is none. */
+export function ShiftOutcomeView({
   outcome,
   role,
   stores,
@@ -193,8 +193,7 @@ export function ShiftAskPanel({
   });
   const [choice, setChoice] = useState<ShiftChoice | null>(null);
   const [errors, setErrors] = useState<ShiftErrors>({});
-  const { state, ask } = useShiftAsk();
-  const last = useRef<ManagerShiftExplainRequest | null>(null);
+  const { state, ask, retry } = useShiftAsk();
   const busy = state.status === "loading";
   const openAllowed = openShiftsAllowed(role, tenantWide);
   const chips = chipsFor(shift, openAllowed);
@@ -207,11 +206,7 @@ export function ShiftAskPanel({
     const found = validateShiftAsk(current, choice, shift, tenantWide);
     setErrors(found);
     if (Object.keys(found).length > 0 || choice === null) return;
-    last.current = buildShiftRequest(current, choice, shift);
-    ask(last.current);
-  };
-  const retry = () => {
-    if (last.current) ask(last.current);
+    ask(buildShiftRequest(current, choice, shift));
   };
   return (
     <AskFrame
@@ -238,7 +233,13 @@ export function ShiftAskPanel({
       state={state}
       onSubmit={submit}
       outcome={(outcome) => (
-        <Outcome outcome={outcome} role={role} stores={stores} shift={shift} onRetry={retry} />
+        <ShiftOutcomeView
+          outcome={outcome}
+          role={role}
+          stores={stores}
+          shift={shift}
+          onRetry={retry}
+        />
       )}
     />
   );

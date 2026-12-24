@@ -119,6 +119,10 @@ export const transfers = {
   "transfers.create.scope": "مسودة تحويل بين متجرين",
   "transfers.create.intro":
     "اختر المتجر المصدر والمتجر الوجهة ثم أضف المنتجات وكمياتها. يُحفظ التحويل مسودة: لا تتحرك بضاعة ولا يُحجز مخزون قبل الاعتماد.",
+  "transfers.create.proposal.title": "مملوءة من اقتراح إعادة طلب",
+  "transfers.create.proposal.body": "المقترح: {qty} من {product} إلى {store}.",
+  "transfers.create.proposal.check":
+    "اختر المتجر المصدر وراجع رصيده. يمكنك تغيير كل شيء قبل الحفظ.",
   "transfers.create.chooseStore": "اختر المتجر",
   "transfers.create.source": "المتجر المصدر",
   "transfers.create.destination": "المتجر الوجهة",
@@ -160,6 +164,8 @@ export const transfers = {
   "transfers.create.error.reason": "سبب التحويل أطول من 500 حرف.",
   "transfers.create.error.identity": "اختر دفعة لهذا المنتج.",
   "transfers.create.error.quantity": "أدخل كمية أكبر من صفر، حتى 4 منازل عشرية.",
+  "transfers.create.error.otherUnit":
+    "هذه الكمية بوحدة غير الوحدة التي يحسب بها المتجر المصدر. اكتبها من جديد بوحدة المتجر المصدر.",
   "transfers.create.error.unit": "وحدة المخزون غير معروفة لهذا المنتج في المتجر المصدر.",
   "transfers.create.error.duplicate": "هذا المنتج (وهذه الدفعة) مكرر في سطر آخر. أبقِ سطرًا واحدًا.",
 

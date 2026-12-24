@@ -872,6 +872,7 @@ describe("variance review, recount and approve (RT-1754)", () => {
     acknowledgementRequired: false,
     acknowledgement: null,
     refusal: null,
+    erpChange: null,
     observations: [
       { locationId: LOC, inventoryStatus: "sellable", countedQuantity: "7", stockingUnit: "kg" },
     ],
@@ -915,6 +916,49 @@ describe("variance review, recount and approve (RT-1754)", () => {
     expect(approveButton()).toHaveProperty("disabled", false);
     expect(screen.queryByRole("button", { name: "Record count" })).toBeNull();
     expect(screen.getByRole("button", { name: "Cancel this count session" })).toBeTruthy();
+  });
+
+  const handChange = () =>
+    line(P2, {
+      varianceQuantity: "0",
+      erpChange: { quantity: "2", reasons: ["hand_movements"] },
+    });
+
+  test.each([
+    ["en", "approving raises ERPNext's stock by", "do not include|does not include"],
+    ["ar", "الاعتماد سيزيد رصيد ERPNext بمقدار", "لا يشمل"],
+  ] as const)(
+    "a line that agrees but changes ERPNext says so: %s (RTV-41)",
+    async (l, text, note) => {
+      setLocale(l);
+      count.listCountVarianceLines.mockResolvedValue(page([line(P1), handChange()]));
+      mount(SESSION_PATH);
+      const notice = await screen.findByTestId("count-erp-change");
+      expect(notice.textContent).toContain(text);
+      expect(notice.textContent).toContain("2 kg");
+      expect(screen.getAllByTestId("count-erp-change")).toHaveLength(1);
+      expect(screen.getByText(new RegExp(note))).toBeTruthy();
+    },
+  );
+
+  test("a change ERPNext's side cannot size is said, never left to the variance (RTV-41)", async () => {
+    count.listCountVarianceLines.mockResolvedValue(
+      page([line(P1, { erpChange: { quantity: null, reasons: ["variance"] } })]),
+    );
+    mount(SESSION_PATH);
+    expect((await screen.findByTestId("count-erp-change")).textContent).toContain(
+      "How much that changes it is not known.",
+    );
+  });
+
+  test("the confirmation counts the lines that change ERPNext beyond the variance (RTV-41)", async () => {
+    count.listCountVarianceLines.mockResolvedValue(page([flagged(P1), handChange()]));
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Confirm review of Olive oil"));
+    fireEvent.click(approveButton());
+    expect(
+      within(alertDialog()).getByText(/1 line may change ERPNext's stock by something other than/),
+    ).toBeTruthy();
   });
 
   test("approve stays disabled until every page of lines has loaded", async () => {

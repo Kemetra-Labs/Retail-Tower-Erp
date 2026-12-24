@@ -15,8 +15,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
  * 0), the flags in words, paging, the error states, the links out and the Arabic copy.
  */
 const STORE = "11111111-1111-4111-8111-111111111111";
+const OTHER_STORE = "11111111-1111-4111-8111-1111111111ff";
 let role = "owner";
 let activeStore: { id: string; name: string } | null = null;
+let mine: { id: string; name: string }[] = [];
 
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
@@ -54,7 +56,7 @@ function adapter(allowed: readonly string[]): VNextAdapter {
     scope: tenant,
     allowedPaths: new Set(allowed),
     destinations: [],
-    useStores: () => ({ rows: [], state: "ready", retry: () => {} }),
+    useStores: () => ({ rows: mine, state: "ready", retry: () => {} }),
     changeScope: async () => true,
     signOut: async () => {},
     supportBar: null,
@@ -165,6 +167,10 @@ const rowOf = (name: string) => screen.getByText(name).closest("tr") as HTMLElem
 beforeEach(() => {
   role = "owner";
   activeStore = null;
+  mine = [
+    { id: STORE, name: "Nasr City" },
+    { id: OTHER_STORE, name: "Maadi" },
+  ];
   reorderRead.mockReset();
 });
 afterEach(() => {
@@ -401,6 +407,71 @@ describe("links out", () => {
     mount("/next/stock/reorder", []);
     await screen.findByText("Olive oil 1L");
     expect(screen.queryByText("This page creates no order. To act, open:")).toBeNull();
+  });
+});
+
+describe("a suggestion to a draft transfer (RTV-65)", () => {
+  const DRAFT = "Draft a transfer of Olive oil 1L to Nasr City";
+  const draftButtons = () => screen.queryAllByRole("button", { name: /^Draft a transfer/ });
+
+  test("a trusted suggestion opens New transfer; the page itself sends nothing", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    mount();
+    const button = await screen.findByRole("button", { name: DRAFT });
+    expect(draftButtons()).toHaveLength(1);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toMatch(/^\/next\/stock\/transfers/),
+    );
+  });
+
+  test.each<[string, Partial<ReorderSuggestion>]>([
+    [
+      "the figure is not trusted",
+      {
+        trust: {
+          state: "not_trusted",
+          reason: "count_unclear",
+          salesLowerStock: true,
+          lastCountedAt: null,
+        },
+      },
+    ],
+    ["nothing is suggested", { suggestedQuantity: "0.0000" }],
+    ["the suggestion is unknown", { suggestedQuantity: null }],
+    ["no complete day of sales is counted", { coveredDays: 0 }],
+    ["the unit is unknown", { stockingUnit: null }],
+    ["the store is not active", { storeStatus: "inactive" }],
+  ])("no button when %s", async (_why, over) => {
+    reorderRead.mockResolvedValue(page([row(over)]));
+    mount();
+    await screen.findByText("Olive oil 1L");
+    expect(draftButtons()).toHaveLength(0);
+  });
+
+  test("no button for a member without Transfers, or without another store to send from", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    mount("/next/stock/reorder", []);
+    await screen.findByText("Olive oil 1L");
+    expect(draftButtons()).toHaveLength(0);
+    cleanup();
+    mine = [{ id: STORE, name: "Nasr City" }];
+    mount();
+    await screen.findByText("Olive oil 1L");
+    expect(draftButtons()).toHaveLength(0);
+  });
+
+  test("with a store selected the page says how, only when a row suggests something", async () => {
+    activeStore = { id: STORE, name: "Nasr City" };
+    reorderRead.mockResolvedValueOnce(page([row()]));
+    mount();
+    expect(await screen.findByText(/^To draft a transfer into this store/)).toBeTruthy();
+    expect(draftButtons()).toHaveLength(0);
+    cleanup();
+    reorderRead.mockResolvedValueOnce(page([UNKNOWN_ROW]));
+    mount();
+    await screen.findByText("Rice 5kg");
+    expect(screen.queryByText(/^To draft a transfer into this store/)).toBeNull();
   });
 });
 
