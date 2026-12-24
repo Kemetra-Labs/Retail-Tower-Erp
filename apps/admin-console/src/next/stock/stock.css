@@ -251,6 +251,10 @@
   display: block;
   font-size: var(--d-t-sm);
 }
+[data-ui="vnext"] .d-reorder-draft {
+  display: block;
+  margin-block: var(--d-1) var(--d-2);
+}
 /* A word in place of a figure may take two lines, so the last column stays in view. */
 [data-ui="vnext"] .d-reorder-word {
   display: inline-block;
@@ -284,4 +288,11 @@
   font-size: var(--d-t-sm);
   font-weight: 400;
   white-space: normal;
+}
+/* RTV-64: the Ask slot above the view takes no room when the panel renders nothing. */
+[data-ui="vnext"] .d-today-body > .d-sales-ask:empty {
+  display: none;
+}
+[data-ui="vnext"] .d-today-body > .d-sales-ask {
+  min-inline-size: 0;
 }

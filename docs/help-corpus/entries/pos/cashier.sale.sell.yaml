@@ -1,0 +1,43 @@
+entryId: cashier.sale.sell
+entryVersion: 1
+status: draft
+contentSha256: "239e1b787f65ca37e4369dbfea8193e6abb2670c57a3d153df59b39ce21bd3ba"
+class: ordinary
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [cart_on, product_search_on, payments_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/sale/LiveProductRail.tsx
+  - apps/pos/src/renderer/v5/sale/LiveCartParts.tsx
+  - apps/pos/src/renderer/v5/sale/LiveSaleCart.tsx
+  - apps/pos/src/renderer/scan/scan-messages.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "إضافة الأصناف والانتقال إلى الدفع"
+    summary: "امسح الأصناف أو ابحث عنها، راجع السلة، ثم سلّمها للدفع."
+    steps:
+      - "امسح باركود الصنف. ويمكنك كتابة اسمه في خانة «البحث بالاسم أو الباركود» ثم الضغط على «اختيار» بجانب الصنف."
+      - "انتظر حتى يظهر الصنف في «سلة المشتريات» قبل أن تمسح التالي."
+      - "غيّر الكمية بزرّي الزيادة والإنقاص، أو اضغط «حذف» لإزالة الصنف."
+      - "راجع الأصناف و«الإجمالي الحالي» مع العميل."
+      - "اضغط «تسليم السلة للدفع»، ثم «المتابعة إلى الدفع». لا تتغير السلة بعد تسليمها."
+  en:
+    title: "Add items and go to payment"
+    summary: "Scan or search for the items, check the cart, then send it to payment."
+    steps:
+      - "Scan the item's barcode. You can also type its name in «البحث بالاسم أو الباركود» (search by name or barcode) and press «اختيار» (Choose) next to the item."
+      - "Wait until the item shows in «سلة المشتريات» (the cart) before you scan the next one."
+      - "Change the quantity with the plus and minus buttons, or press «حذف» (Remove) to take the item out."
+      - "Check the items and «الإجمالي الحالي» (the current total) with the customer."
+      - "Press «تسليم السلة للدفع» (Send the cart to payment), then «المتابعة إلى الدفع» (Continue to payment). The cart is locked once you send it."

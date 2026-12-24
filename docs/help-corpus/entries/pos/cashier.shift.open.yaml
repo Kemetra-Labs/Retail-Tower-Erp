@@ -1,0 +1,42 @@
+entryId: cashier.shift.open
+entryVersion: 1
+status: draft
+contentSha256: "4dc867bf432e072525100474b7041747beaab85a4f442985176c154018b9e862"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [shift_cashup_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/shift/ShiftNotice.tsx
+  - apps/pos/src/renderer/v5/shift/V5ShiftRoute.tsx
+  - apps/pos/src/renderer/v5/shift/shift-copy.ts
+  - apps/pos/src/main/payments/cash-shift-gate.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "فتح الوردية"
+    summary: "افتح الوردية قبل أول دفع نقدي. لا يقبل الجهاز النقد دون وردية مفتوحة."
+    steps:
+      - "إذا ظهرت رسالة «لا توجد وردية مفتوحة على هذا الجهاز» أعلى الشاشة، فاضغط «فتح الوردية»."
+      - "عُدّ النقد الموجود في الدرج، ثم اكتبه في خانة «مبلغ الافتتاح في الدرج»."
+      - "اضغط «فتح الوردية»، وانتظر رسالة «فُتحت الوردية.»."
+      - "اضغط «الذهاب إلى البيع» وابدأ البيع."
+  en:
+    title: "Open the shift"
+    summary: "Open the shift before the first cash payment. The till takes no cash without an open shift."
+    steps:
+      - "If the top of the screen says «لا توجد وردية مفتوحة على هذا الجهاز» (no open shift on this till), press «فتح الوردية» (Open shift)."
+      - "Count the cash in the drawer and type it in «مبلغ الافتتاح في الدرج» (opening amount in the drawer)."
+      - "Press «فتح الوردية» and wait for the message «فُتحت الوردية.» (the shift is open)."
+      - "Press «الذهاب إلى البيع» (Go to the sale) and start selling."

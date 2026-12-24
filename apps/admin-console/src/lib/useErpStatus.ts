@@ -30,6 +30,13 @@ import {
   listConnectorHealth,
   tenantAdminListConnectorInstances,
 } from "@/lib/erp-status-queries";
+import {
+  type StockResultClass,
+  type StockRun,
+  type StockRunResult,
+  getStockRun,
+  listStockRunResults,
+} from "@/lib/stock-run-queries";
 import { type UseQueryResult, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   type ConnectionRow,
@@ -80,6 +87,9 @@ export const erpQueryKeys = {
   summary: (q: ErpQuery) => ["erp-status", q.tenantId, "summary", q.storeId] as const,
   backlog: (q: ErpQuery) => ["erp-status", q.tenantId, "backlog", q.storeId] as const,
   runs: (q: ErpQuery) => ["erp-status", q.tenantId, "runs", q.storeId] as const,
+  run: (q: ErpQuery, runId: string) => ["erp-status", q.tenantId, "run", runId] as const,
+  runResults: (q: ErpQuery, runId: string, cls: string) =>
+    ["erp-status", q.tenantId, "run-results", runId, cls] as const,
 };
 
 class ErpFetchError extends Error {
@@ -260,5 +270,36 @@ export function usePostingBacklog(query: ErpQuery): ListState<PostingBacklogItem
 export function useReconciliationRuns(query: ErpQuery): ListState<ReconciliationRunView> {
   return useCursorList(erpQueryKeys.runs(query), query, (cursor) =>
     consoleListReconciliationRuns(pageQuery(query, cursor)).then(dataOrThrow),
+  );
+}
+
+// --- One run and its results (RTV-41) ----------------------------------------------
+
+export interface StockRunState extends PanelState {
+  run?: StockRun;
+}
+
+export function useStockRun(query: ErpQuery, runId: string): StockRunState {
+  const active = isActive(query);
+  const result = useQuery({
+    queryKey: erpQueryKeys.run(query, runId),
+    enabled: active,
+    queryFn: () => getStockRun(runId).then(dataOrThrow),
+    retry: false,
+  });
+  return { ...panelOf(result, active), run: result.data };
+}
+
+export function useStockRunResults(
+  query: ErpQuery,
+  runId: string,
+  cls: StockResultClass | "",
+): ListState<StockRunResult> {
+  return useCursorList(erpQueryKeys.runResults(query, runId, cls), query, (cursor) =>
+    listStockRunResults(runId, {
+      limit: 100,
+      ...(cls ? { class: cls } : {}),
+      ...(cursor ? { cursor } : {}),
+    }).then(dataOrThrow),
   );
 }

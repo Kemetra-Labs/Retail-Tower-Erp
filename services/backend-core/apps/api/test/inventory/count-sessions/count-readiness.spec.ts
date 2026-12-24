@@ -24,6 +24,8 @@ const goodStore = (over: Partial<StoreEvidence> = {}): StoreEvidence => ({
   hasStockWarehouse: true,
   devices: [{ deviceId: 'd1', hasHealthRow: true, lastSeenAt: NOW, clockReported: true, pending: 0, deadLetter: 0, held: 0, ...VR0 }],
   warehouses: [{ warehouseMapId: 'w1', erpnextWarehouseRef: 'Stores - RT', importedUntil: NOW }],
+  timezone: 'Africa/Cairo',
+  sameTimeAsSite: true,
   ...over,
 });
 
@@ -40,6 +42,7 @@ const ready = (over: Partial<ReadinessEvidence> = {}): ReadinessEvidence => ({
   now: NOW,
   stores: [goodStore()],
   connector: goodConnector(),
+  site: { status: 'known', name: 'Africa/Cairo', since: NOW },
   ...over,
 });
 
@@ -144,6 +147,37 @@ describe('evaluateReadiness', () => {
       devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, clockReported: true, pending: 7, deadLetter: 0, held: 0, ...VR0 }],
     });
     expect(evaluateReadiness(ready({ stores: [busy] }))).toEqual([]);
+  });
+});
+
+describe('the time zones (RTV-44)', () => {
+  it('names a store that does not keep the site time, with both zones; UTC points to the store settings', () => {
+    const store = goodStore({ timezone: 'UTC', sameTimeAsSite: false });
+    const [u, ...rest] = evaluateReadiness(ready({ stores: [store] }));
+    expect(rest).toEqual([]);
+    expect(u).toMatchObject({
+      code: 'store_timezone_mismatch',
+      storeId: STORE,
+      timezones: { store: 'UTC', erpnextSite: 'Africa/Cairo' },
+    });
+    expect(u?.message).toContain("Set the store's time zone");
+    const other = evaluateReadiness(ready({ stores: [goodStore({ timezone: 'Asia/Dubai', sameTimeAsSite: false })] }))[0];
+    expect(other?.message).toContain('System Settings');
+  });
+
+  it('an unknown site zone is one tenant-wide boundary, not one per store', () => {
+    const stores = [goodStore({ sameTimeAsSite: null }), goodStore({ sameTimeAsSite: null })];
+    expect(evaluateReadiness(ready({ stores, site: { status: 'unreported' } }))).toEqual([
+      { code: 'erp_timezone_unreported', storeId: null, message: expect.stringContaining('Connector') },
+    ]);
+    expect(evaluateReadiness(ready({ stores, site: { status: 'unrecognised', name: 'Cairo Time' } }))).toEqual([
+      {
+        code: 'erp_timezone_unrecognised',
+        storeId: null,
+        message: expect.stringContaining('Cairo Time'),
+        timezones: { store: null, erpnextSite: 'Cairo Time' },
+      },
+    ]);
   });
 });
 

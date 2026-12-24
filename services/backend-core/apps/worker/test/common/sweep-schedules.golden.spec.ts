@@ -16,6 +16,7 @@ import { Queue } from "bullmq";
 import { DEFAULT_JOB_OPTIONS } from "@data-pulse-2/shared/queues/queue-config";
 
 import { ReservationSweepScheduler } from "../../src/ai-usage/reservation-sweep.scheduler";
+import { SupportNoticeScheduler } from "../../src/platform-support-sessions/support-notice.scheduler";
 import { ProvisioningSweepScheduler } from "../../src/erp-provisioning/provisioning-sweep.scheduler";
 import { AuditRetentionScheduler } from "../../src/audit/audit-retention.scheduler";
 import { ReplayPurgeScheduler } from "../../src/pos-cashier-admissions/replay-purge.scheduler";
@@ -53,6 +54,12 @@ afterEach(() => {
 
 const RETRY_QUEUE_OPTS = { connection: { url: URL }, defaultJobOptions: DEFAULT_JOB_OPTIONS };
 const PLAIN_QUEUE_OPTS = { connection: { url: URL } };
+// No retry, but finished jobs are still dropped: this one runs every minute.
+const ONE_ATTEMPT = {
+  attempts: 1,
+  removeOnComplete: DEFAULT_JOB_OPTIONS.removeOnComplete,
+  removeOnFail: DEFAULT_JOB_OPTIONS.removeOnFail,
+};
 
 const CASES: Array<{
   name: string;
@@ -152,6 +159,18 @@ const CASES: Array<{
     queueOpts: RETRY_QUEUE_OPTS,
     repeat: { every: 60 * 1000 },
     template: { name: "erp-provisioning-sweep", data: {}, opts: DEFAULT_JOB_OPTIONS },
+  },
+  {
+    name: "support notices",
+    errorMessage:
+      "SupportNoticeScheduler: REDIS_URL is required in production " +
+        "(cannot schedule the support notice sweep without Redis).",
+    make: () => new SupportNoticeScheduler(),
+    queue: "support-notice-sweep",
+    job: "support-notice-sweep",
+    queueOpts: { ...PLAIN_QUEUE_OPTS, defaultJobOptions: ONE_ATTEMPT },
+    repeat: { every: 60 * 1000 },
+    template: { name: "support-notice-sweep", data: {}, opts: ONE_ATTEMPT },
   },
 ];
 

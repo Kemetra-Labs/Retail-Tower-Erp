@@ -5,14 +5,17 @@ import {
   type CountVarianceLine,
   approveCountSession,
 } from "@/lib/count-session-queries";
+import { ErpChangeText } from "@/stock-core/ErpChangeText";
 import {
   type Acknowledged,
   buildApproveCommand,
   canApprove,
+  erpChangeNotice,
   flagKey,
   isAcknowledged,
   isRefusedLine,
   isStaleLine,
+  linesChangingErp,
   needsAcknowledgement,
   pendingAcknowledgements,
   refusalKey,
@@ -127,7 +130,7 @@ function LineRow({ line, ctx }: Readonly<{ line: CountVarianceLine; ctx: LineCtx
       </td>
       <td>
         <div className="d-count-flags">
-          {line.flags.length === 0 ? (
+          {line.flags.length === 0 && !erpChangeNotice(line) ? (
             <span className="d-muted">{t("counts.value.none")}</span>
           ) : null}
           {line.flags.map((f) => (
@@ -136,6 +139,11 @@ function LineRow({ line, ctx }: Readonly<{ line: CountVarianceLine; ctx: LineCtx
             </Pill>
           ))}
         </div>
+        <ErpChangeText
+          line={line}
+          className="d-count-erp"
+          quantity={(value, unit) => <Mono value={`${fmtQty(value)} ${unit}`} />}
+        />
         {line.refusal ? (
           <p className="d-count-refusal">
             {t(refusalKey(line.refusal.code, ctx.controls !== null))}
@@ -202,6 +210,12 @@ function ReviewActions({
   const pending = pendingAcknowledgements(lines.rows, acked).length;
   const ready = canApprove(lines.rows, lines.complete, acked);
   const body = buildApproveCommand(lines.rows, acked);
+  const changing = linesChangingErp(lines.rows);
+  const confirmBody = c.approveConfirmBody(
+    storeName,
+    lines.rows.length,
+    body.acknowledgements.length,
+  );
   const pendingNote = (complete: boolean, n: number): string => {
     // A failed read shows its own error and Retry above; never claim it is still loading.
     if (lines.error || lines.inlineError) return "";
@@ -231,7 +245,10 @@ function ReviewActions({
           action: t("counts.approve.action"),
           failed: t("counts.approve.failed"),
           title: c.approveConfirmTitle,
-          body: c.approveConfirmBody(storeName, lines.rows.length, body.acknowledgements.length),
+          body:
+            changing > 0
+              ? `${confirmBody} ${t("counts.erpChange.lines", { count: changing })}`
+              : confirmBody,
           saved: c.approved,
           send: (key) => approveCountSession(session.storeId, session.id, body, key),
         }}
@@ -333,6 +350,9 @@ export function CountReview({
     <Panel id="d-count-variance-h" title={t("counts.review.title")}>
       <div className="d-count-body">
         <p className="d-muted">{t("counts.review.sub")}</p>
+        {lines.rows.some((l) => erpChangeNotice(l)) ? (
+          <p className="d-muted">{t("counts.erpChange.inFlight")}</p>
+        ) : null}
         {lines.complete && skipped > 0 ? (
           <p className="d-count-refusal" data-testid="count-skipped">
             {t("counts.review.skipped", { count: skipped })}

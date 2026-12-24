@@ -12,11 +12,14 @@ import {
   classifyCountResult,
   countStateKey,
   deviceReasonKey,
+  erpChangeKey,
+  erpChangeNotice,
   flagKey,
   hasReview,
   isErpState,
   isSelfApproved,
   isStaleLine,
+  linesChangingErp,
   mergeObservations,
   needsAcknowledgement,
   pendingAcknowledgements,
@@ -44,6 +47,7 @@ function line(productId: string, overrides: Partial<CountVarianceLine> = {}): Co
     acknowledgementRequired: false,
     acknowledgement: null,
     refusal: null,
+    erpChange: null,
     observations: [],
     ...overrides,
   };
@@ -394,6 +398,30 @@ describe("activation refusals (RT-1423)", () => {
     }
   });
 
+  test("a time zone refusal carries its details only when they are well formed (RTV-44)", () => {
+    const refusal = (details: unknown) =>
+      classifyCountResult({
+        status: 409,
+        error: { error: { code: "count_timezone_not_ready", message: "x", details } },
+      });
+    const details = {
+      reason: "zones_differ",
+      storeTimezone: "UTC",
+      siteTimezone: "Africa/Cairo",
+      retryAt: null,
+    };
+    expect(refusal(details)).toMatchObject({
+      messageKey: "counts.error.timezoneNotReady",
+      zones: details,
+    });
+    for (const bad of [undefined, null, {}, { reason: 3, storeTimezone: "UTC" }]) {
+      expect(refusal(bad)).toMatchObject({
+        messageKey: "counts.error.timezoneNotReady",
+        zones: undefined,
+      });
+    }
+  });
+
   test("the open refusal and the legacy-writer refusal have their own messages", () => {
     expect(classifyCountResult({ status: 409, error: body("count_sessions_open") })).toMatchObject({
       messageKey: "counts.error.sessionsOpen",
@@ -412,6 +440,9 @@ describe("activation refusals (RT-1423)", () => {
     ["connector_not_seen", "counts.boundary.connector_not_seen"],
     ["connector_version_unlisted", "counts.boundary.connector_version_unlisted"],
     ["erp_back_dated_role_unverified", "counts.boundary.erp_back_dated_role_unverified"],
+    ["erp_timezone_unreported", "counts.boundary.erp_timezone_unreported"],
+    ["erp_timezone_unrecognised", "counts.boundary.erp_timezone_unrecognised"],
+    ["store_timezone_mismatch", "counts.boundary.store_timezone_mismatch"],
     ["a_future_boundary", "counts.value.unknown"],
   ])("boundary %s reads as %s", (code, key) => {
     expect(boundaryKey(code)).toBe(key);
@@ -424,3 +455,71 @@ test.each(["owner", "tenant_admin", "store_manager", "cashier", null])(
     expect(canOpenRefusedSales(role)).toBe(canUseSaleSyncOps(role));
   },
 );
+
+describe("what approving changes in ERPNext (RTV-41)", () => {
+  type Change = NonNullable<CountVarianceLine["erpChange"]>;
+  const changing = (quantity: string | null, reasons: Change["reasons"], variance = "0.000000") =>
+    line(P1, { varianceQuantity: variance, erpChange: { quantity, reasons } });
+
+  test("a count that agrees can still raise or lower ERPNext's stock", () => {
+    expect(erpChangeNotice(changing("2.000000", ["hand_movements"]))).toEqual({
+      kind: "up",
+      quantity: "2.000000",
+      agrees: true,
+    });
+    expect(erpChangeNotice(changing("-2.000000", ["switch_difference"]))).toEqual({
+      kind: "down",
+      quantity: "2.000000",
+      agrees: true,
+    });
+  });
+
+  test("a change that is not the variance is said, one that is the variance is not", () => {
+    expect(erpChangeNotice(changing("-5", ["variance", "hand_movements"], "-3"))).toEqual({
+      kind: "down",
+      quantity: "5",
+      agrees: false,
+    });
+    expect(erpChangeNotice(changing("-3", ["variance"], "-3"))).toBeNull();
+    expect(erpChangeNotice(changing("-3", ["variance", "hand_movements"], "-3"))).toBeNull();
+    expect(erpChangeNotice(line(P1))).toBeNull();
+  });
+
+  test("zero, not known, and an API that sends no field", () => {
+    expect(erpChangeNotice(changing("0.000000", ["hand_movements"]))).toEqual({
+      kind: "no-net-change",
+    });
+    expect(erpChangeNotice(changing("0.000000", ["variance"], "-3"))).toEqual({
+      kind: "unchanged",
+    });
+    expect(erpChangeNotice(changing(null, ["open_divergence"]))).toEqual({ kind: "unknown" });
+    // A store with no anchor: ERPNext may move by something else than the variance, so it is said.
+    expect(erpChangeNotice(changing(null, ["variance"], "-3"))).toEqual({ kind: "unknown" });
+    expect(erpChangeNotice({ ...line(P1), erpChange: undefined as never })).toBeNull();
+  });
+
+  test("each notice has its words, and only real or unknown changes are counted", () => {
+    expect(erpChangeKey({ kind: "up", quantity: "1", agrees: true })).toBe(
+      "counts.erpChange.agreesUp",
+    );
+    expect(erpChangeKey({ kind: "up", quantity: "1", agrees: false })).toBe("counts.erpChange.up");
+    expect(erpChangeKey({ kind: "down", quantity: "1", agrees: true })).toBe(
+      "counts.erpChange.agreesDown",
+    );
+    expect(erpChangeKey({ kind: "down", quantity: "1", agrees: false })).toBe(
+      "counts.erpChange.down",
+    );
+    expect(erpChangeKey({ kind: "unchanged" })).toBe("counts.erpChange.unchanged");
+    expect(erpChangeKey({ kind: "unknown" })).toBe("counts.erpChange.unknown");
+    expect(erpChangeKey({ kind: "no-net-change" })).toBe("counts.erpChange.noNetChange");
+    expect(
+      linesChangingErp([
+        changing("2", ["hand_movements"]),
+        changing(null, ["open_divergence"]),
+        changing("0", ["hand_movements"]),
+        changing("-3", ["variance"], "-3"),
+        line(P1),
+      ]),
+    ).toBe(2);
+  });
+});

@@ -233,6 +233,9 @@ poller was refused each minute until the owner re-issued it.
   marks recovery. A changed token (or credential id) is a new circuit key, so pasting the re-issued token
   takes effect on the next tick; `bench execute ...auth_circuit_store.reset_auth_circuit` forces a probe.
   Set `dp2_credential_expires_at` so the expiry warning fires first.
+- Since RTV-44 the Connector's heartbeat carries `siteTimezone`, and the body is strict: deploy Backend-Core
+  before that Connector, and do not roll Backend-Core back past RTV-44 while it runs. The older Backend-Core
+  answers every beat with 400 and the Connector turns `stale`. Roll the Connector back first.
 - A silent Connector is still found by Backend-Core's stale rule (5 min without a heartbeat), not by the
   Connector's own log.
 - **Fixing it (RT-1434):** follow "Post-cutover: operating the credential" in

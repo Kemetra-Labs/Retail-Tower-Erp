@@ -23,6 +23,8 @@ export const stores = pgTable("stores", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  // When `timezone` last changed (0169, RTV-44); NULL = never since. A stock count waits 26 hours after a change.
+  timezoneChangedAt: timestamp("timezone_changed_at", { withTimezone: true }),
 });
 
 export type StoreRow = typeof stores.$inferSelect;

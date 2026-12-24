@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.36.0-draft"
+  version: "1.37.0-draft"
   description: >
-    **1.36.0-draft (RTV-43, additive; [GATED: contract, migration]).** A stock
+    **1.37.0-draft (RTV-43, additive; [GATED: contract, migration]).** A stock
     count that needs attention shows its way out. `CountVarianceLine` gains the
     optional `erpRefusal`: why ERPNext refused the line, or the whole document
     that carried it. `CountLateEventFinding` gains the optional
@@ -14,6 +14,16 @@ info:
     `compensation_link_invalid`. While a finding is not settled, the next count
     of the product is sent to ERPNext even when it agrees with Retail Tower, and
     `CountVarianceLine.erpChange.reasons` gains `late_event`.
+    **1.36.0-draft (RTV-44, behaviour change; [GATED: contract]).** A count is
+    possible only while the store and the ERPNext site keep the same local time;
+    otherwise ERPNext orders sales around midnight and the count wrongly.
+    `takeCountCut` and `approveCountSession` are refused with 409
+    `count_timezone_not_ready` and `error.details` (`CountTimezoneDetails`),
+    also for 26 hours after either zone changed. `CountSessionsReadinessBoundary`
+    gains the codes `erp_timezone_unreported`, `erp_timezone_unrecognised` and
+    `store_timezone_mismatch` and the optional `timezones`. The site's zone comes
+    from the Connector heartbeat (`connector-health.yaml` 1.6.0-draft), so a
+    Connector that does not report it keeps counts off. No operation is added.
     **1.35.0-draft (RTV-41; [GATED: contract]).** A review line says what
     approving it is expected to change in ERPNext: `CountVarianceLine.erpChange`
     (new, required, nullable). The `divergence` flag is no longer raised for
@@ -2514,7 +2524,10 @@ paths:
         cut from the effects recorded before it. The cut is taken at once: the
         tills and the ERP import are proven at `submitCountSession` (RTV-37),
         so selling goes on. Count only after the cut. A session not `open` is 409
-        `count_session_not_in_state`. Owner, tenant_admin or store_manager (a
+        `count_session_not_in_state`. The cut is refused with 409
+        `count_timezone_not_ready` unless the store and the ERPNext site keep the
+        same local time and have for 26 hours (RTV-44); `error.details`
+        (`CountTimezoneDetails`) says why, and nothing is written. Owner, tenant_admin or store_manager (a
         store_manager only in its store scope). Idempotent via the
         `Idempotency-Key` header.
       security:
@@ -2533,7 +2546,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
         "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
-        "409": { $ref: "#/components/responses/CountCutConflict" }
+        "409": { $ref: "#/components/responses/CountTimezoneConflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
 
@@ -2727,7 +2740,12 @@ paths:
         sent to ERPNext when it has a variance, or when ERPNext is known to miss
         something for the product (RTV-32: stock changed by hand, or an open
         `quantity_divergence`; RTV-40: the difference from before sale effects were
-        switched on, which carries no flag; RTV-43: a late event of an earlier count that nothing has settled); the answer settles those movements too. Owner, tenant_admin or
+        switched on, which carries no flag; RTV-43: a late event of an earlier count that nothing
+        has settled); the answer settles those movements too. The
+        approval is refused with 409 `count_timezone_not_ready` when the store and
+        the ERPNext site did not keep the same local time around the cut, or either
+        zone changed since 26 hours before it (RTV-44): nothing is written, the
+        session stays `submitted`, and a new count is needed. Owner, tenant_admin or
         store_manager (a store_manager only in its store scope). Idempotent via
         the `Idempotency-Key` header.
       security:
@@ -2781,7 +2799,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
         "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
-        "409": { $ref: "#/components/responses/CountSessionConflict" }
+        "409": { $ref: "#/components/responses/CountTimezoneConflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
 
@@ -5981,7 +5999,7 @@ components:
             - type: "null"
         erpRefusal:
           description: >
-            RTV-43 (since 1.36.0): why ERPNext did not take the line, or why it is not certain that it
+            RTV-43 (since 1.37.0): why ERPNext did not take the line, or why it is not certain that it
             did (code `reconciliation_required` or `retry_budget_exhausted`); null when it did,
             when it has not answered yet, and when the line was not sent. The count stands in Retail
             Tower. Correct the cause in ERPNext, then count the product again.
@@ -6045,7 +6063,7 @@ components:
             `variance`: the count differs from Retail Tower. `hand_movements`:
             stock moved by hand that ERPNext never learned (RTV-32).
             `switch_difference`: a difference from before sale effects were
-            switched on (RTV-40). `late_event` (since 1.36.0): a late event of an
+            switched on (RTV-40). `late_event` (since 1.37.0): a late event of an
             earlier count is not settled yet (RTV-43). `open_divergence`: the latest reconciliation
             found ERPNext's stock different from what Retail Tower expects, or no
             ERPNext stock entry for the product.
@@ -6166,7 +6184,7 @@ components:
           type: [string, "null"]
           format: uuid
           description: >
-            RTV-43 (since 1.36.0): the first later count that knew the event and that
+            RTV-43 (since 1.37.0): the first later count that knew the event and that
             ERPNext took, so both systems are right again. Null until then, unless
             `compensation` is set: count the product again.
     ResolveCountLateEventCommand:
@@ -6261,6 +6279,9 @@ components:
             - connector_not_seen
             - connector_version_unlisted
             - erp_back_dated_role_unverified
+            - erp_timezone_unreported
+            - erp_timezone_unrecognised
+            - store_timezone_mismatch
         storeId:
           type: [string, "null"]
           format: uuid
@@ -6277,6 +6298,26 @@ components:
             `connector_not_seen`, `connector_version_unlisted`,
             `erp_back_dated_role_unverified`). Present on
             `store_barrier_unprovable`. `message` is unchanged.
+        timezones:
+          $ref: "#/components/schemas/CountSessionsReadinessTimezones"
+          description: >
+            RTV-44. The time zones as they are set. Present on
+            `store_timezone_mismatch` and `erp_timezone_unrecognised`, absent
+            otherwise.
+    CountSessionsReadinessTimezones:
+      type: object
+      additionalProperties: false
+      required: [store, erpnextSite]
+      description: RTV-44. The zones a time zone boundary is about.
+      properties:
+        store:
+          type: [string, "null"]
+          description: The store's zone; null for a tenant-wide boundary.
+        erpnextSite:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The zone of the ERPNext site as the Connector reported it, which may be a name that is not recognised.
     CountSessionsReadinessSubject:
       type: object
       additionalProperties: false
@@ -6419,11 +6460,68 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CountCutBarrierWarehouse"
+    CountTimezoneDetails:
+      type: object
+      additionalProperties: false
+      required: [reason, storeTimezone, siteTimezone, retryAt]
+      description: RTV-44 — `error.details` of the 409 `count_timezone_not_ready`.
+      properties:
+        reason:
+          type: string
+          enum:
+            - site_zone_unreported
+            - site_zone_unrecognised
+            - zones_differ
+            - zone_changed
+            - clock_change_hour
+          description: >
+            `site_zone_unreported`: the Connector has not reported the site's zone
+            in the last 15 minutes. `site_zone_unrecognised`: it reported a name
+            that is not known. `zones_differ`: the store and the site do not keep
+            the same local time around the cut. `zone_changed`: either zone changed
+            or was first reported less than 26 hours before the cut, or after it.
+            `clock_change_hour`: the hour now occurs twice because the clock is
+            set back (cut only).
+        storeTimezone:
+          type: string
+          description: The store's zone.
+        siteTimezone:
+          type: [string, "null"]
+          description: The ERPNext site's zone; null for `site_zone_unreported`.
+        retryAt:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            From when a cut is possible again, if nothing else changes. Set for
+            `zone_changed`, null otherwise.
+    CountTimezoneConflictError:
+      type: object
+      required: [error]
+      description: >
+        The canonical error envelope (`Error`) of the cut and approval 409, with the optional `details`. `details` is
+        present for `count_timezone_not_ready` and absent for the other 409 codes.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id.
+            details:
+              $ref: "#/components/schemas/CountTimezoneDetails"
     CountCutConflictError:
       type: object
       required: [error]
       description: >
-        The canonical error envelope (`Error`) of the Count Cut and submit 409, with the
+        The canonical error envelope (`Error`) of the submit 409, with the
         envelope optional `details` carrying the blockers. `details` is present
         for `count_cut_barrier_not_met` and absent for the other 409 codes.
       properties:
@@ -6775,6 +6873,24 @@ components:
             error:
               code: count_self_approval_owner_only
               message: Only the tenant owner can read or change the approval exception.
+    CountTimezoneConflict:
+      description: >
+        409 — RTV-44. `count_timezone_not_ready` carries `error.details`
+        (`CountTimezoneDetails`). The other codes are those of
+        `CountSessionConflict` in the plain envelope. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/CountTimezoneConflictError"
+          example:
+            error:
+              code: count_timezone_not_ready
+              message: "Store Maadi is set to UTC and the ERPNext site to Africa/Cairo, so ERPNext would order sales and the count wrongly. Set the store's time zone in the Admin Console store settings. Counting is possible 26 hours after the change. Cancel this count and start a new one then."
+              details:
+                reason: zones_differ
+                storeTimezone: UTC
+                siteTimezone: Africa/Cairo
+                retryAt: null
     CountCutConflict:
       description: >
         409 — RT-1420. `count_cut_barrier_not_met` carries the blockers in

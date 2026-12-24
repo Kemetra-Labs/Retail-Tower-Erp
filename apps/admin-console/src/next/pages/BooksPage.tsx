@@ -7,6 +7,7 @@ import { Links } from "../books/Links";
 import { Reconcile, RunResults } from "../books/Reconcile";
 import { Refused, RefusedBody, STATE_OPTIONS } from "../books/Refused";
 import { Repair } from "../books/Repair";
+import { StockRun } from "../books/StockRun";
 import { Sync } from "../books/Sync";
 import { type BooksCopy, useBooksCopy } from "../books/copy";
 import {
@@ -181,7 +182,7 @@ const reconOf = (scope: BodyProps["scope"]) => ({
   role: scope.role,
 });
 
-/** A deeper path: a refused sale's own page, or a reconciliation run's results; else "not available". */
+/** A deeper path: a refused sale's own page or a reconciliation run's results (product, or stock: RTV-41). */
 function RecordPage(p: Readonly<BodyProps & { item: string }>): React.JSX.Element {
   if (p.view === "refused") {
     return (
@@ -198,6 +199,21 @@ function RecordPage(p: Readonly<BodyProps & { item: string }>): React.JSX.Elemen
   if (p.view === "reconcile") {
     return (
       <RunResults c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} runId={p.item} />
+    );
+  }
+  if (p.view === "sync") {
+    return (
+      <StockRun
+        c={p.c}
+        tenantId={p.scope.tenantId}
+        runId={p.item}
+        storeId={p.store.storeId}
+        valid={p.store.valid}
+        stores={p.stores}
+        params={p.params}
+        set={p.set}
+        canRepair={booksAccess(p.scope.role).repair}
+      />
     );
   }
   return (

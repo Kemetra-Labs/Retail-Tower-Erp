@@ -109,6 +109,8 @@ describe("T465 — signal presence: every worker metric is in ALLOWED_METRIC_LAB
       "inventory_sale_effect_skipped_total",
       // RT-1034: sync-failure email alert decisions.
       "sync_failure_alert_total",
+      // RTV-58: support access notice emails.
+      "support_access_notice_total",
     ];
     expect([...WORKER_METRIC_NAMES].sort()).toEqual([...expected].sort());
   });
@@ -214,6 +216,7 @@ describe("T465 — bounded enums: queue, job_name, and error_class are documente
       "erp-provisioning-sweep",
       "catalog-import-retention",
       "sync-failure-alert-sweep",
+      "support-notice-sweep",
     ];
     expect([...WORKER_QUEUE_NAMES].sort()).toEqual([...expected].sort());
   });

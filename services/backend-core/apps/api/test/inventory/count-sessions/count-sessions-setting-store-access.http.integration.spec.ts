@@ -59,7 +59,7 @@ import { PlatformSupportSessionsModule } from "../../../src/platform-support-ses
 import { PricingSellPathModule } from "../../../src/pricing/pricing-sell-path.module";
 import { REDIS_CLIENT } from "../../../src/redis";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
-import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from "../../../src/stores/store-lookups";
+import { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from "../../../src/stores/store-lookups";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,
@@ -79,11 +79,12 @@ class AlwaysAllowRedis implements RedisLike {
 const readinessLookups = { count: 0 };
 const countingDirectory: InventoryStoreDirectory = {
   liveAndNamedStores,
-  stockHoldingStoreIds: (client, tenantId) => {
+  lockStoreZone,
+  stockHoldingStoreIds,
+  stockHoldingStoreProfiles: (client, tenantId, storeIds) => {
     readinessLookups.count += 1;
-    return stockHoldingStoreIds(client, tenantId);
+    return stockHoldingStoreProfiles(client, tenantId, storeIds);
   },
-  stockHoldingStoreProfiles,
 };
 
 @Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule, PricingSellPathModule] })

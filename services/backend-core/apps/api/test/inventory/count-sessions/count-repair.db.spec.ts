@@ -37,7 +37,7 @@ import { CountLateCompensationService } from '../../../src/inventory/count-sessi
 import { InventoryService } from '../../../src/inventory/inventory.service';
 import { inventoryCountSales } from '../../../src/sales/count-sales';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
-import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
+import { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
 import {
   ACTOR_A,
   PRODUCT_A_ACTIVE,
@@ -50,6 +50,7 @@ import {
 } from '../../catalog/__support__/isolation-harness';
 import { ReconciliationRunProcessor } from '../../../../worker/src/erp-sync/erpnext-reconciliation/reconciliation-run.processor';
 import { ReportBackedBinView } from '../../../../worker/src/erp-sync/erpnext-reconciliation/report-backed-bin-view';
+import { inventoryStoreDirectory, reportSiteZone } from './__support__/seed-site-zone';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import { deleteWriteOffEvidence, switchWriteOffCheckOff } from '../__support__/write-off-limit';
@@ -268,6 +269,7 @@ beforeAll(async () => {
   if (env === null) return;
   admin = new Pool({ connectionString: env.adminUri });
   await seedCatalogIsolationFixture(env);
+  await reportSiteZone(env.admin, TENANT_A, ACTOR_A, 'UTC');
   await admin.query(
     `INSERT INTO users (id, email, password_hash) VALUES ($1, 'cr-counter@fixture.invalid', NULL), ($2, 'cr-approver@fixture.invalid', NULL) ON CONFLICT DO NOTHING`,
     [COUNTER, APPROVER],
@@ -292,8 +294,8 @@ beforeAll(async () => {
   );
   memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unknown as MembershipRepository;
   const app = env.app as unknown as Pool;
-  counts = new CountSessionsService(app, memberships, inventoryOpenQuarantine, inventoryCountSales);
-  setting = new CountSessionsSettingService(app, memberships, { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles });
+  counts = new CountSessionsService(app, memberships, inventoryOpenQuarantine, inventoryCountSales, inventoryStoreDirectory);
+  setting = new CountSessionsSettingService(app, memberships, { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles });
   compensation = new CountLateCompensationService(app, memberships);
   posting = new ErpnextPostingService(app);
   inventory = new InventoryService(app);

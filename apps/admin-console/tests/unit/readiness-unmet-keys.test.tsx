@@ -19,6 +19,31 @@ const STORE = "0190f000-0000-7000-8000-0000000000a1";
 const D1 = "0198a0c4-0000-7000-8000-000000000d01";
 const D2 = "0198a0c4-0000-7000-8000-000000000d02";
 
+describe("UnmetList time zones (RTV-44)", () => {
+  test("a store on another zone shows both zones and links to its time zone panel", () => {
+    render(
+      <MemoryRouter>
+        <UnmetList
+          unmet={[
+            {
+              code: "store_timezone_mismatch",
+              storeId: STORE,
+              message: "x",
+              timezones: { store: "UTC", erpnextSite: "Africa/Cairo" },
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("count-zones").textContent).toBe(
+      "Store: UTC. ERPNext: Africa/Cairo.",
+    );
+    expect(screen.getByRole("link").getAttribute("href")).toBe(
+      `/next/network/stores/${STORE}?panel=store-timezone`,
+    );
+  });
+});
+
 describe("UnmetList keys", () => {
   afterEach(() => vi.restoreAllMocks());
 

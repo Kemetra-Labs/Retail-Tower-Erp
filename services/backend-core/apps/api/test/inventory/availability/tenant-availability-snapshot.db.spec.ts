@@ -28,7 +28,7 @@ import {
 import { readAvailability } from '../../../src/inventory/availability/availability.query';
 import { PosAvailabilityService } from '../../../src/inventory/availability/pos-availability.service';
 import { PricingSellPathAdapter } from '../../../src/pricing/pricing-sell-path.adapter';
-import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
+import { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {
@@ -64,7 +64,7 @@ let seq = 0;
 
 const skipped = (): boolean => env === null;
 const nextId = (): string => `0a000000-0000-7000-8000-${(0x159800000000 + ++seq).toString(16).padStart(12, '0')}`;
-const stores = { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles };
+const stores = { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles };
 const pricing = new PricingSellPathAdapter();
 
 async function asTenant<T>(tenantId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {

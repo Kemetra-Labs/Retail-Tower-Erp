@@ -1,0 +1,43 @@
+entryId: cashier.receipt.print-failed
+entryVersion: 1
+status: draft
+contentSha256: "6b74ebf953de1c7c286c9afa79d5ca5c8dd3f553ae52867d0e191e22b785544d"
+class: ordinary
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [sale_finalization_on]
+sourceRefs:
+  - apps/pos/src/renderer/ui/receipts/PrinterFailureBanner.tsx
+  - apps/pos/src/renderer/v5/printer/PrinterPanel.tsx
+  - apps/pos/src/renderer/v5/printer/printer-copy.ts
+  - apps/pos/src/main/receipts/receipts-bridge.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "لم يُطبع الإيصال"
+    summary: "فشل الطباعة لا يلغي البيع. لا تكرر البيع من أجل الإيصال."
+    steps:
+      - "تأكد أن الطابعة تعمل وموصولة وفيها ورق."
+      - "في رسالة «فشل طباعة الإيصال» اضغط «إعادة المحاولة»."
+      - "إذا كانت الطابعة المختارة غير صحيحة، فاضغط «تغيير الطابعة»، واختر الطابعة الصحيحة، ثم اضغط «حفظ»."
+      - "إذا لم تعمل الطابعة، فاكتب للعميل إيصالًا يدويًا حسب نظام المتجر، ثم اضغط «إيصال يدوي». لا تضغطه إلا إذا تعذّرت الطباعة، لأن الرسالة تختفي بعده."
+      - "أبلغ المدير إذا تكرر الفشل."
+  en:
+    title: "The receipt did not print"
+    summary: "A failed print does not cancel the sale. Do not repeat the sale to get a receipt."
+    steps:
+      - "Check that the printer is on, connected and has paper."
+      - "In the message «فشل طباعة الإيصال» (the receipt failed to print), press «إعادة المحاولة» (Try again)."
+      - "If the wrong printer is chosen, press «تغيير الطابعة» (Change printer), choose the right one, then press «حفظ» (Save)."
+      - "If the printer does not work, write the customer a receipt by hand in the way your store does it, then press «إيصال يدوي» (Handwritten receipt). Press it only when printing is not possible, because the message then disappears."
+      - "Tell the manager if it keeps failing."

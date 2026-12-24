@@ -8,9 +8,14 @@
 import { Global, Module } from "@nestjs/common";
 
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "../inventory";
-import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from "./store-lookups";
+import { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from "./store-lookups";
 
-const directory: InventoryStoreDirectory = { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles };
+const directory: InventoryStoreDirectory = {
+  liveAndNamedStores,
+  lockStoreZone,
+  stockHoldingStoreIds,
+  stockHoldingStoreProfiles,
+};
 
 @Global()
 @Module({

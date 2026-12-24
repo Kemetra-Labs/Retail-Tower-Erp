@@ -21,7 +21,17 @@
  *                                       `verified` and fresh by the server clock (`back_dated_role_reported_at`,
  *                                       the same window as the heartbeat). `missing`, `unknown`, no report and
  *                                       a stale report are all unmet. Never assumed.
+ *   - `erp_timezone_unreported`         (RTV-44) the Connector has not freshly reported the ERPNext site's time zone;
+ *   - `erp_timezone_unrecognised`       (RTV-44) it reported a name PostgreSQL does not know;
+ *   - `store_timezone_mismatch`         (RTV-44) a store and the site do not keep the same local time, so ERPNext would
+ *                                       order its sales and a count wrongly. The rules are in `count-timezone.ts`.
  */
+import {
+  SITE_ZONE_UNREPORTED_MESSAGE,
+  siteZoneUnrecognisedMessage,
+  zonesDifferMessage,
+  type SiteZone,
+} from './count-timezone.messages';
 import { seqUnknown, type BarrierDevice, type BarrierWarehouse } from './count-barrier';
 
 type ReadinessCode =
@@ -30,7 +40,10 @@ type ReadinessCode =
   | 'store_barrier_unprovable'
   | 'connector_not_seen'
   | 'connector_version_unlisted'
-  | 'erp_back_dated_role_unverified';
+  | 'erp_back_dated_role_unverified'
+  | 'erp_timezone_unreported'
+  | 'erp_timezone_unrecognised'
+  | 'store_timezone_mismatch';
 
 /**
  * RT-1439 (RT-1437 A3; `inventory.yaml` 1.19.0-draft): the ONE device or ERP warehouse a boundary
@@ -48,6 +61,13 @@ export interface UnmetReadiness {
   readonly message: string;
   /** Present only on `store_barrier_unprovable`: the device or warehouse that cannot be proven. */
   readonly subject?: ReadinessSubject;
+  /** RTV-44: the zones as set, on `store_timezone_mismatch` (both) and `erp_timezone_unrecognised` (`store` null). */
+  readonly timezones?: ReadinessTimezones;
+}
+
+export interface ReadinessTimezones {
+  readonly store: string | null;
+  readonly erpnextSite: string;
 }
 
 export interface StoreEvidence {
@@ -55,6 +75,9 @@ export interface StoreEvidence {
   readonly hasStockWarehouse: boolean;
   readonly devices: readonly BarrierDevice[];
   readonly warehouses: readonly BarrierWarehouse[];
+  readonly timezone: string;
+  /** RTV-44: the store keeps the ERPNext site's local time; null = the site's zone cannot be relied on. */
+  readonly sameTimeAsSite: boolean | null;
 }
 
 interface ConnectorEvidence {
@@ -72,6 +95,7 @@ export interface ReadinessEvidence {
   readonly now: Date;
   readonly stores: readonly StoreEvidence[];
   readonly connector: ConnectorEvidence;
+  readonly site: SiteZone;
 }
 
 /** A heartbeat older than this is not proof the Connector is running. */
@@ -177,13 +201,41 @@ function connectorBoundaries(e: ReadinessEvidence): UnmetReadiness[] {
   return out;
 }
 
+/** RTV-44: the site's zone, tenant-wide. */
+function siteZoneBoundaries(site: SiteZone): UnmetReadiness[] {
+  if (site.status === 'known') return [];
+  if (site.status === 'unreported') {
+    return [{ code: 'erp_timezone_unreported', storeId: null, message: SITE_ZONE_UNREPORTED_MESSAGE }];
+  }
+  return [
+    {
+      code: 'erp_timezone_unrecognised',
+      storeId: null,
+      message: siteZoneUnrecognisedMessage(site.name),
+      timezones: { store: null, erpnextSite: site.name },
+    },
+  ];
+}
+
+function storeZoneBoundaries(s: StoreEvidence, site: SiteZone): UnmetReadiness[] {
+  if (site.status !== 'known' || s.sameTimeAsSite === true) return [];
+  return [
+    {
+      code: 'store_timezone_mismatch',
+      storeId: s.storeId,
+      message: zonesDifferMessage('The store', s.timezone, site.name),
+      timezones: { store: s.timezone, erpnextSite: site.name },
+    },
+  ];
+}
+
 /** Every unmet boundary, tenant-wide first, then per store in the order given. Empty means ready. */
 export function evaluateReadiness(e: ReadinessEvidence): UnmetReadiness[] {
   const out: UnmetReadiness[] = [];
   if (e.stores.length === 0) {
     out.push({ code: 'no_live_store', storeId: null, message: 'The tenant has no live store.' });
   }
-  out.push(...connectorBoundaries(e));
-  for (const s of e.stores) out.push(...storeBoundaries(s));
+  out.push(...connectorBoundaries(e), ...siteZoneBoundaries(e.site));
+  for (const s of e.stores) out.push(...storeBoundaries(s), ...storeZoneBoundaries(s, e.site));
   return out;
 }

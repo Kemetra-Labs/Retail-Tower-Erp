@@ -80,6 +80,7 @@ const LINES = [
     acknowledgementRequired: true,
     acknowledgement: null,
     refusal: null,
+    erpChange: { quantity: "-5", reasons: ["variance", "hand_movements"] },
     observations: [
       { locationId: LOC, inventoryStatus: "sellable", countedQuantity: "7", stockingUnit: "kg" },
     ],
@@ -95,6 +96,7 @@ const LINES = [
     acknowledgementRequired: false,
     acknowledgement: null,
     refusal: { code: "count_line_movement_unclear", message: "server words" },
+    erpChange: null,
     observations: [
       { locationId: LOC, inventoryStatus: "sellable", countedQuantity: "5", stockingUnit: "kg" },
     ],

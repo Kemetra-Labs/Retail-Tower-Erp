@@ -24,6 +24,7 @@ import {
 } from "@/attention/gates";
 import type { PageCount } from "@/attention/overviewLogic";
 import { canReadReorderSuggestions } from "@/lib/reorderSuggestionsLogic";
+import { canReadInventory } from "@/stock-core/inventoryReadLogic";
 
 /**
  * RT-1720 gate. `GET /api/v1/audit/events` is role-only: the service never narrows by the member's
@@ -51,7 +52,9 @@ export type SourceId =
   | "forced"
   | "runout"
   | "low"
-  | "counts";
+  | "counts"
+  | "writeoffs"
+  | "writeoffsExpired";
 export type Unit =
   | "sales"
   | "shifts"
@@ -62,7 +65,8 @@ export type Unit =
   | "transfers"
   | "records"
   | "tills"
-  | "checks";
+  | "checks"
+  | "requests";
 /** The system-status reasons that need a person (RTV-27). */
 export type SignalReason =
   | "queue_stalled"
@@ -85,6 +89,8 @@ export interface Ctx {
   /** `roleCodeOf(context)`: a platform admin inside a tenant reads as owner. */
   role: string | null;
   access: StoreAccess;
+  /** RTV-30: the caller's own role may approve. Platform staff read as owner but cannot. */
+  canDecide?: boolean;
 }
 
 export interface SourceDef {
@@ -143,6 +149,23 @@ export const SOURCES: readonly SourceDef[] = [
     period: "now",
     canRead: (c) => canReadStockDiscrepancies(c.role),
     canFix: system,
+  },
+  // RTV-30: a waiting request holds stock that is gone but still counted.
+  {
+    id: "writeoffs",
+    tier: "warn",
+    unit: "requests",
+    period: "now",
+    canRead: (c) => canReadInventory(c.role),
+    canFix: (c) => c.canDecide ?? anyRole(c),
+  },
+  {
+    id: "writeoffsExpired",
+    tier: "warn",
+    unit: "requests",
+    period: "now",
+    canRead: (c) => canReadInventory(c.role),
+    canFix: anyRole,
   },
   {
     id: "transfers",
@@ -211,6 +234,12 @@ export interface Signal {
   limitDays?: number;
 }
 
+/** RTV-30: how long the oldest request has waited, and how many cannot be approved. */
+export interface Waiting {
+  days?: number;
+  blocked: number;
+}
+
 /** What one source's read is, as the page sees it. */
 export type Reading =
   | { status: "loading" }
@@ -222,6 +251,7 @@ export type Reading =
       storeIds: readonly string[];
       partial?: boolean;
       signal?: Signal;
+      waiting?: Waiting;
     };
 
 export type Readings = Readonly<Record<SourceId, Reading>>;
@@ -232,6 +262,7 @@ export interface QueueRow {
   unit: Unit;
   /** Present for a system failure, which covers the whole business. */
   signal?: Signal;
+  waiting?: Waiting;
   state: "row" | "error" | "loading";
   /** The shown number; undefined for an error, or an empty page that still has a cursor. */
   n?: number;
@@ -283,7 +314,7 @@ function rowOf(def: SourceDef, r: Reading): QueueRow | null {
       return { ...base, state: "error", requestId: r.requestId, retry: r.retry };
     case "ready": {
       if (r.count.kind === "none") return null;
-      const row = { ...base, ...pickSignal(r.signal), state: "row" as const };
+      const row = { ...base, ...pickSignal(r.signal), waiting: r.waiting, state: "row" as const };
       if (r.count.kind === "unproven") return row;
       return { ...row, n: r.count.count, plus: r.count.kind === "atLeast" };
     }

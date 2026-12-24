@@ -623,6 +623,15 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     path: "services/backend-core/packages/contracts/openapi/ai-manager-catalog-explain.openapi.yaml",
     composeComponents: false,
   },
+  // Manager Stock Ask/Explain (RTV-64 runtime): the one operation `consoleExplainStock`
+  // (POST /api/v1/ai/manager-stock/explain), wrapped in src/lib/ai-manager-stock-queries.ts for the
+  // entitlement-gated panel in src/stock-ask/. Consume-only; no YAML authored here. Its enum names
+  // clash with the other Ask specs, so its components stay out of the composed type.
+  {
+    name: "AiManagerStockExplain",
+    path: "services/backend-core/packages/contracts/openapi/ai-manager-stock-explain.openapi.yaml",
+    composeComponents: false,
+  },
   // Redistribution proposals (RT-1599 contract, RT-1600 runtime #901; RT-1601): the six Console
   // operations compute, list, get, review, accept and reject, wrapped in
   // src/lib/redistribution-queries.ts for the proposals review screen in src/redistribution/.

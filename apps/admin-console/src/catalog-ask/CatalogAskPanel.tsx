@@ -10,13 +10,14 @@
 import { FilterField as Field } from "@/components/FilterBar";
 import { AskFrame, type FrameCopy } from "@/components/ai-answer/AskParts";
 import { AskOutcomeView, type OutcomeCopy } from "@/components/ai-answer/OutcomeParts";
+import { useAskSubmit } from "@/components/ai-answer/useAskSubmit";
 import { useT } from "@/i18n";
-import type {
-  CatalogRefusalCode,
-  ManagerCatalogAnswer,
-  ManagerCatalogExplainRequest,
+import {
+  type CatalogRefusalCode,
+  type ManagerCatalogAnswer,
+  consoleExplainCatalogQuality,
 } from "@/lib/ai-manager-catalog-queries";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { CatalogAnswerView, CatalogLinks } from "./CatalogAnswerView";
 import {
   CATALOG_REFUSAL_COPY,
@@ -31,10 +32,10 @@ import {
   catalogChipsFor,
   catalogStoresOf,
   catalogUnavailableView,
+  classifyCatalog,
   periodApplies,
   validateCatalogAsk,
 } from "./catalogAskLogic";
-import { useCatalogAsk } from "./useCatalogAsk";
 
 export interface CatalogAskPanelProps {
   page: CatalogPage;
@@ -112,6 +113,33 @@ function PeriodFields({
   );
 }
 
+/** Every state of one catalog question: the answer, or why there is none, and where to act. */
+export function CatalogOutcomeView({
+  outcome,
+  role,
+  storeNames,
+  onRetry,
+}: Readonly<{
+  outcome: CatalogOutcome;
+  role: string;
+  storeNames: ReadonlyMap<string, string>;
+  onRetry: () => void;
+}>): React.JSX.Element {
+  return (
+    <>
+      <AskOutcomeView<ManagerCatalogAnswer, CatalogRefusalCode>
+        outcome={outcome}
+        copy={OUTCOME_COPY}
+        answer={(answer) => <CatalogAnswerView answer={answer} storeNames={storeNames} />}
+        refusalKey={(code) => CATALOG_REFUSAL_COPY[code]}
+        unavailableView={(code) => catalogUnavailableView(code, role)}
+        onRetry={onRetry}
+      />
+      {outcome.links ? <CatalogLinks links={outcome.links} /> : null}
+    </>
+  );
+}
+
 export function CatalogAskPanel({
   page,
   scope,
@@ -123,8 +151,7 @@ export function CatalogAskPanel({
   const [choice, setChoice] = useState<CatalogChoice | null>(null);
   const [period, setPeriod] = useState<Period>({ from: "", to: "" });
   const [errors, setErrors] = useState<CatalogErrors>({});
-  const { state, ask } = useCatalogAsk();
-  const last = useRef<ManagerCatalogExplainRequest | null>(null);
+  const { state, ask, retry } = useAskSubmit(consoleExplainCatalogQuality, classifyCatalog);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -133,24 +160,10 @@ export function CatalogAskPanel({
     setErrors(found);
     const stores = catalogStoresOf(scope);
     if (Object.keys(found).length > 0 || choice === null || stores === undefined) return;
-    last.current = buildCatalogRequest(page, choice, stores, t.locale, period);
-    ask(last.current);
-  };
-  const retry = () => {
-    if (last.current) ask(last.current);
+    ask(buildCatalogRequest(page, choice, stores, t.locale, period));
   };
   const render = (outcome: CatalogOutcome) => (
-    <>
-      <AskOutcomeView<ManagerCatalogAnswer, CatalogRefusalCode>
-        outcome={outcome}
-        copy={OUTCOME_COPY}
-        answer={(answer) => <CatalogAnswerView answer={answer} storeNames={storeNames} />}
-        refusalKey={(code) => CATALOG_REFUSAL_COPY[code]}
-        unavailableView={(code) => catalogUnavailableView(code, role)}
-        onRetry={retry}
-      />
-      {outcome.links ? <CatalogLinks links={outcome.links} /> : null}
-    </>
+    <CatalogOutcomeView outcome={outcome} role={role} storeNames={storeNames} onRetry={retry} />
   );
   return (
     <AskFrame

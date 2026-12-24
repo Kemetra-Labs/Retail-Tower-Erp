@@ -194,7 +194,7 @@ direct queue job elsewhere; `OUTBOX_AUDIT_ENABLED` overrides that default. The q
 | Audit | `audit`, `audit-retention` |
 | Sales | `sale-processing`, `sale-redrive` |
 | ERP integration | `erpnext-stock-reconciliation-sweep`, `erp-provisioning-sweep` |
-| Alerts | `sync-failure-alert-sweep` |
+| Alerts and notices | `sync-failure-alert-sweep`, `support-notice-sweep` |
 | Housekeeping | `outbox-retention`, `cashier-admission-replay-purge`, `ai-usage-reservation-sweep`, `catalog-import-retention` |
 
 The worker prepares ERP postings; it never calls ERPNext. The Connector reads them from the API and
