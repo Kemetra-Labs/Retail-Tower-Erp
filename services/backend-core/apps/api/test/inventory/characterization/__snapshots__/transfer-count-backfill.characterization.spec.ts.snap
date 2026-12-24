@@ -159,6 +159,14 @@ exports[`RT-1221 characterization — count a count below on-hand appends a nega
     },
     {
       "params": [
+        "TENANT_A",
+        "STORE_A_X",
+        "ACTOR_A",
+      ],
+      "text": "SELECT pg_advisory_xact_lock(hashtextextended('write_off_recorder:' || $1::uuid || ':' || $2::uuid || ':' || $3::uuid, 0))",
+    },
+    {
+      "params": [
         "tracking_profile",
         "TENANT_A",
         [
@@ -185,9 +193,47 @@ exports[`RT-1221 characterization — count a count below on-hand appends a nega
     {
       "params": [
         "STORE_A_X",
+        [
+          "PRODUCT_A_ACTIVE",
+        ],
+      ],
+      "text": "SELECT pg_advisory_xact_lock(hashtextextended('stock_position:' || $1::uuid || ':' || p, 0)) FROM unnest($2::uuid[]) WITH ORDINALITY AS u(p, n) ORDER BY n",
+    },
+    {
+      "params": [
+        "STORE_A_X",
         "PRODUCT_A_ACTIVE",
       ],
       "text": "SELECT COALESCE(SUM(quantity), 0)::numeric(19,4)::text AS quantity FROM stock_movements WHERE store_id = $1 AND tenant_product_ref = $2",
+    },
+    {
+      "params": [
+        "STORE_A_X",
+      ],
+      "text": "SELECT id, is_active FROM stock_locations WHERE store_id = $1 AND kind = 'primary'",
+    },
+    {
+      "params": [
+        "STORE_A_X",
+        "PRODUCT_A_ACTIVE",
+        "LOC(STORE_A_X:primary)",
+        "sellable",
+      ],
+      "text": "SELECT COALESCE(stock_location_id, $3)::text AS "stockLocationId", COALESCE(inventory_status, $4) AS "inventoryStatus", SUM(quantity)::numeric(19,4)::text AS quantity FROM stock_movements WHERE store_id = $1 AND tenant_product_ref = $2 GROUP BY 1, 2 HAVING SUM(quantity) <> 0 ORDER BY 1, 2",
+    },
+    {
+      "params": [
+        "TENANT_A",
+      ],
+      "text": "SELECT write_off_limit_mode AS mode, write_off_limit_amount::text AS amount FROM tenant_inventory_settings WHERE tenant_id = $1",
+    },
+    {
+      "params": [
+        "TENANT_A",
+        "STORE_A_X",
+        "ACTOR_A",
+      ],
+      "text": "SELECT COALESCE(SUM(line_value), 0)::text AS total FROM write_off_records WHERE tenant_id = $1 AND store_id = $2 AND recorded_by = $3 AND approved_by IS NULL AND created_at > now() - interval '24 hours'",
     },
     {
       "params": [
@@ -202,12 +248,6 @@ exports[`RT-1221 characterization — count a count below on-hand appends a nega
         "ACTOR_A",
       ],
       "text": "INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit, counted_at, created_by) VALUES ($1, $2, $3, $4, $5::numeric(19,4), $6::numeric(19,4), $7, COALESCE($8::timestamptz, now()), $9)",
-    },
-    {
-      "params": [
-        "STORE_A_X",
-      ],
-      "text": "SELECT id, is_active FROM stock_locations WHERE store_id = $1 AND kind = 'primary'",
     },
     {
       "params": [
@@ -233,6 +273,27 @@ exports[`RT-1221 characterization — count a count below on-hand appends a nega
         "not_posted",
       ],
       "text": "INSERT INTO inventory_effect_integration (effect_id, tenant_id, state) SELECT effect_id, $1, $3 FROM unnest($2::uuid[]) AS effect_id",
+    },
+    {
+      "params": [
+        "<id2>",
+        "TENANT_A",
+        "STORE_A_X",
+        "count",
+        null,
+        null,
+        "<id1>",
+        null,
+        "ACTOR_A",
+        null,
+        "none",
+        null,
+        null,
+        null,
+        null,
+        "no_price",
+      ],
+      "text": "INSERT INTO write_off_records (movement_id, tenant_id, store_id, source, request_id, request_line_no, stock_count_id, reason, recorded_by, approved_by, limit_mode, limit_amount, unit_price, currency_code, line_value, unknown_value_cause) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::numeric, $13::numeric, $14, $15::numeric, $16)",
     },
     {
       "params": [
@@ -427,6 +488,14 @@ exports[`RT-1221 characterization — count a count with variance records the co
     },
     {
       "params": [
+        "TENANT_A",
+        "STORE_A_X",
+        "ACTOR_A",
+      ],
+      "text": "SELECT pg_advisory_xact_lock(hashtextextended('write_off_recorder:' || $1::uuid || ':' || $2::uuid || ':' || $3::uuid, 0))",
+    },
+    {
+      "params": [
         "tracking_profile",
         "TENANT_A",
         [
@@ -453,9 +522,24 @@ exports[`RT-1221 characterization — count a count with variance records the co
     {
       "params": [
         "STORE_A_X",
+        [
+          "PRODUCT_A_ACTIVE",
+        ],
+      ],
+      "text": "SELECT pg_advisory_xact_lock(hashtextextended('stock_position:' || $1::uuid || ':' || p, 0)) FROM unnest($2::uuid[]) WITH ORDINALITY AS u(p, n) ORDER BY n",
+    },
+    {
+      "params": [
+        "STORE_A_X",
         "PRODUCT_A_ACTIVE",
       ],
       "text": "SELECT COALESCE(SUM(quantity), 0)::numeric(19,4)::text AS quantity FROM stock_movements WHERE store_id = $1 AND tenant_product_ref = $2",
+    },
+    {
+      "params": [
+        "STORE_A_X",
+      ],
+      "text": "SELECT id, is_active FROM stock_locations WHERE store_id = $1 AND kind = 'primary'",
     },
     {
       "params": [
@@ -470,12 +554,6 @@ exports[`RT-1221 characterization — count a count with variance records the co
         "ACTOR_A",
       ],
       "text": "INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit, counted_at, created_by) VALUES ($1, $2, $3, $4, $5::numeric(19,4), $6::numeric(19,4), $7, COALESCE($8::timestamptz, now()), $9)",
-    },
-    {
-      "params": [
-        "STORE_A_X",
-      ],
-      "text": "SELECT id, is_active FROM stock_locations WHERE store_id = $1 AND kind = 'primary'",
     },
     {
       "params": [
@@ -621,6 +699,14 @@ exports[`RT-1221 characterization — count a zero-variance count records the co
     },
     {
       "params": [
+        "TENANT_A",
+        "STORE_A_X",
+        "ACTOR_A",
+      ],
+      "text": "SELECT pg_advisory_xact_lock(hashtextextended('write_off_recorder:' || $1::uuid || ':' || $2::uuid || ':' || $3::uuid, 0))",
+    },
+    {
+      "params": [
         "tracking_profile",
         "TENANT_A",
         [
@@ -643,6 +729,15 @@ exports[`RT-1221 characterization — count a zero-variance count records the co
         "PRODUCT_A_ACTIVE",
       ],
       "text": "SELECT stocking_unit FROM stock_movements WHERE store_id = $1 AND tenant_product_ref = $2 ORDER BY received_at ASC, id ASC LIMIT 1",
+    },
+    {
+      "params": [
+        "STORE_A_X",
+        [
+          "PRODUCT_A_ACTIVE",
+        ],
+      ],
+      "text": "SELECT pg_advisory_xact_lock(hashtextextended('stock_position:' || $1::uuid || ':' || p, 0)) FROM unnest($2::uuid[]) WITH ORDINALITY AS u(p, n) ORDER BY n",
     },
     {
       "params": [
@@ -818,6 +913,14 @@ exports[`RT-1221 characterization — count rejects: cross-unit 1`] = `
         "PRODUCT_A_ACTIVE",
       ],
       "text": "SELECT id FROM tenant_products WHERE id = $1",
+    },
+    {
+      "params": [
+        "TENANT_A",
+        "STORE_A_X",
+        "ACTOR_A",
+      ],
+      "text": "SELECT pg_advisory_xact_lock(hashtextextended('write_off_recorder:' || $1::uuid || ':' || $2::uuid || ':' || $3::uuid, 0))",
     },
     {
       "params": [

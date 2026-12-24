@@ -121,6 +121,8 @@ describe("support access registry (RTV-58)", () => {
     ["never", "MembershipsController.update"],
     ["never", "PriceChangeSetsController.publish"],
     ["never", "InventoryController.createStockMovement"],
+    ["never", "WriteOffApprovalsController.approveWriteOffRequest"],
+    ["never", "WriteOffApprovalsController.setWriteOffLimit"],
     ["never", "PurchasingController.consoleCreateSupplierPayment"],
     ["never", "ConsoleForceActionsController.forceCloseShift"],
     ["never", "PairingCodesController.issue"],

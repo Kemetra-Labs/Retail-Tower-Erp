@@ -78,14 +78,15 @@ export function isUnitExclusionViolation(err: unknown): boolean {
  * non-disclosing 404 (FR-051). Without it a write reached the
  * `stock_movements` foreign keys — which do not apply RLS — and either
  * failed as a 500 or accepted another tenant's store / product id.
+ * `keepLive` also keeps the stores from being deleted until the end of the transaction (RTV-28).
  */
 export async function assertReferencesInTenant(
   client: PoolClient,
-  refs: { readonly storeIds: readonly string[]; readonly tenantProductRef?: string | null },
+  refs: { readonly storeIds: readonly string[]; readonly tenantProductRef?: string | null; readonly keepLive?: boolean },
 ): Promise<void> {
   const storeIds = [...new Set(refs.storeIds)];
   const found = await client.query<{ id: string }>(
-    `SELECT id FROM stores WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`,
+    `SELECT id FROM stores WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL${refs.keepLive === true ? ' FOR SHARE' : ''}`,
     [storeIds],
   );
   if (found.rows.length !== storeIds.length) throw new NotFoundException('Not Found');
