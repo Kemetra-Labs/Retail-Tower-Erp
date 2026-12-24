@@ -291,9 +291,11 @@ info:
     price gets its first one at setup, not here.
 
     During and after the tenant's move to the Pricing module the database
-    refuses a legacy price change, and this write answers 409
-    `pricing_authority_not_legacy`; prices are then set through Pricing. The
-    operation is removed with the legacy price columns.
+    refuses a legacy price change, and a change this write would otherwise
+    make answers 409 `pricing_authority_not_legacy`; prices are then set
+    through Pricing. The 422 checks come first, and the price a product
+    already has changes nothing, so it is still a 200. The operation is
+    removed with the legacy price columns.
 
     Audited as `catalog.product.price.set` with the old and new price. No
     `price_history` row is written: the later Pricing import (spec 044 §4.5)
@@ -739,8 +741,9 @@ paths:
         no other step. Roles `owner` / `tenant_admin` with access to every
         store; a caller limited to some stores is the 404. A retired product
         is 409 `product_retired`; an `expectedUpdatedAt` that is not the
-        product's current `updatedAt` is 409 `stale_write`; a tenant not on
-        `legacy` pricing is 409 `pricing_authority_not_legacy`. A zero amount,
+        product's current `updatedAt` is 409 `stale_write`; a change that
+        would otherwise be made, in a tenant not on `legacy` pricing, is 409
+        `pricing_authority_not_legacy`. A zero amount,
         or one the currency's minor unit or the POS cannot hold exactly, is
         422 `price_not_allowed`; a currency that is not the product's own, or
         for a first price not the one currency of the tenant's live prices,

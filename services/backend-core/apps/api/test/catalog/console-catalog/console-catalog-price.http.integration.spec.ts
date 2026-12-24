@@ -4,7 +4,7 @@
  * session).
  *
  * What this proves:
- *   - owner / tenant_admin with access to every store only; a wrong role, a caller limited to some stores and another
+ *   - an owner, a tenant_admin with access to every store and a platform admin only; a wrong role, a caller limited to some stores and another
  *     tenant's product are the identical 404;
  *   - a first and a changed price reach the POS snapshot and delta, and a store with its own price keeps it;
  *   - the price is exact and above zero, and never brings in a second currency;
@@ -24,12 +24,14 @@ import { isSellablePrice, setDefaultPriceIn } from "../../../src/catalog/console
 import { ConsoleCatalogModule } from "../../../src/catalog/console-catalog/console-catalog.module";
 import { ReadDownService } from "../../../src/catalog/read-down/read-down.service";
 import { PricingSellPathAdapter } from "../../../src/pricing/pricing-sell-path.adapter";
+import { seedPlatformAdminSession } from "../../_helpers/platform-admin-session";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../_helpers/postgres-container";
 import { SES_MANAGER, SES_STAFF } from "../../console-sales/__support__/console-sales-fixture";
 import { STORE_A_X, STORE_A_Y, TENANT_A, TENANT_B } from "../__support__/isolation-harness";
 import {
   bootScopedApp,
   NON_EXISTENT,
+  registerTestSession,
   SES_ADMIN_SPEC,
   SES_OWNER_ALL,
   SES_OWNER_SPEC,
@@ -37,6 +39,10 @@ import {
 import { P_B, seedConsoleCatalogFixture } from "./__support__/console-catalog-fixture";
 
 const ACTOR = "0a000000-0000-7000-8000-000000124e01";
+const USER_ADMIN_ALL = "0a000000-0000-7000-8000-000000124e02";
+const SES_ADMIN_ALL = "0a000000-0000-7000-8000-000000124e03";
+const USER_PLATFORM = "0a000000-0000-7000-8000-000000124e04";
+const SES_PLATFORM = "0a000000-0000-7000-8000-000000124e05";
 const NOT_FOUND = { code: "not_found", message: "Not Found" };
 const pricePath = (productId: string): string => `/api/v1/catalog/products/${productId}/default-price`;
 const egp = (amount: string) => ({ amount, currencyCode: "EGP" });
@@ -57,6 +63,24 @@ beforeAll(async () => {
   await applyAllUpAndCreateAppRole(env);
   await seedConsoleCatalogFixture(env);
   await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rtv124-actor@example.test')`, [ACTOR]);
+  await seedPlatformAdminSession(env.admin, {
+    userId: USER_PLATFORM,
+    sessionId: SES_PLATFORM,
+    email: "rtv124-platform@example.test",
+    tenantId: TENANT_A,
+  });
+  await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rtv124-admin-all@example.test')`, [USER_ADMIN_ALL]);
+  await env.admin.query(
+    `INSERT INTO memberships (id, tenant_id, user_id, role_id, store_access_kind)
+     SELECT gen_random_uuid(), tenant_id, $1, id, 'all' FROM roles WHERE tenant_id = $2 AND code = 'tenant_admin'`,
+    [USER_ADMIN_ALL, TENANT_A],
+  );
+  await env.admin.query(
+    `INSERT INTO sessions (id, user_id, active_tenant_id, absolute_expires_at, credential_hash)
+     VALUES ($1, $2, $3, now() + interval '1 hour', decode(md5(random()::text), 'hex'))`,
+    [SES_ADMIN_ALL, USER_ADMIN_ALL, TENANT_A],
+  );
+  registerTestSession(SES_ADMIN_ALL, USER_ADMIN_ALL);
   app = await bootScopedApp(env, ConsoleCatalogModule, undefined, { authLookupPool: env.admin });
 }, 240_000);
 
@@ -171,6 +195,20 @@ describe("console default price — who may set it (RTV-124)", () => {
     expect(await audits(P_B)).toEqual([]);
   });
 
+  for (const [who, session, actor] of [
+    ["a tenant_admin with access to every store", SES_ADMIN_ALL, USER_ADMIN_ALL],
+    ["a platform admin with no membership", SES_PLATFORM, USER_PLATFORM],
+  ] as const) {
+    maybe(`lets ${who} set it, audited as them; another tenant's product stays the 404`, async () => {
+      const id = await seedProduct({ price: "5.0000" });
+      const res = await setPrice(id, egp("6.00"), session);
+      expect(res.status).toBe(200);
+      expect(res.body.summary.defaultPrice).toEqual(egp("6.00"));
+      expect(await audits(id)).toEqual([expect.objectContaining({ actor, action: "catalog.product.price.set" })]);
+      expect((await setPrice(P_B, egp("6.00"), session)).status).toBe(404);
+    });
+  }
+
   maybe("refuses a cookie write without a trusted Origin", async () => {
     const res = await request(app!.getHttpServer())
       .put(pricePath(P_B))
@@ -281,6 +319,17 @@ describe("console default price — conflicts (RTV-124)", () => {
       await withAuthority(authority, () => refusesUntouched(id, () => setPrice(id, egp("6.00")), 409, "pricing_authority_not_legacy"));
     });
   }
+
+  maybe("outside legacy pricing a bad amount is still 422, and the price it already has is still a 200 that writes nothing", async () => {
+    const id = await seedProduct({ price: "5.0000" });
+    await withAuthority("pricing", async () => {
+      await refusesUntouched(id, () => setPrice(id, egp("0")), 422, "price_not_allowed");
+      const before = await row(id);
+      expect((await setPrice(id, egp("5.00"))).status).toBe(200);
+      expect(await row(id)).toEqual(before);
+    });
+    expect(await audits(id)).toEqual([]);
+  });
 
   maybe("a change that waits for a cutover to commit is refused", async () => {
     const id = await seedProduct({ price: "5.0000" });
