@@ -1,8 +1,17 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.40.0-draft"
+  version: "1.41.0-draft"
   description: >
+    **1.41.0-draft (RTV-47, RTV-60, behaviour change; [GATED: contract]).** Two
+    stock count rules get stricter; no schema shape or operation changes. (1)
+    `setCountSelfApprovalSetting` needs the caller's own active `owner`
+    membership in the tenant: Retail Tower staff can still read the setting but
+    get 403 `count_self_approval_owner_only` when they change it. A tenant that
+    has it switched on keeps it. (2) `recordStockCount` refuses every count of a
+    product with stock in another location or status with 409
+    `count_position_ambiguous`. Before, only a count that lowers stock was
+    refused, and one that matched or raised it left the sellable figure wrong.
     **1.40.0-draft (RTV-43, additive; [GATED: contract, migration]).** A stock
     count that needs attention shows its way out. `CountVarianceLine` gains the
     optional `erpRefusal`: why ERPNext refused the line, or the whole document
@@ -962,9 +971,11 @@ paths:
         `count_tracked_product_refused` and nothing is recorded (since 1.29.0,
         RTV-35). A count that lowers stock is a write-off: it needs a second
         person unless the tenant's write-off limit lets it pass (409
-        `adjustment_approval_required`), and it is refused with 409
-        `count_position_ambiguous` while some of the stock is not sellable or
-        not in the primary location (since 1.34.0, RTV-28).
+        `adjustment_approval_required`; since 1.34.0, RTV-28). Any count,
+        whether it lowers, matches or raises stock, is refused with 409
+        `count_position_ambiguous` while some of the product's stock is not
+        sellable or not in the primary location, because it cannot say which
+        stock was counted (since 1.41.0, RTV-60).
       security:
         - cookieAuth: []
       parameters:
@@ -3031,10 +3042,11 @@ paths:
         Session (`approveCountSession` then answers `approval.policy`
         `small_merchant_exception` and `selfApproved: true`). Off for every
         tenant until the owner turns it on; `reason`, `changedAt` and
-        `changedBy` are null while it was never enabled. Owner only: any other
-        role, tenant_admin and store_manager included, is the typed 403
-        `count_self_approval_owner_only`. There is no Retail Tower or
-        platform-admin override in V1.
+        `changedBy` are null while it was never enabled. The owner reads it, and
+        so does a platform admin, so that support can see how the shop is set
+        up; any other role, tenant_admin and store_manager included, is the
+        typed 403 `count_self_approval_owner_only`. Only the owner changes it
+        (`setCountSelfApprovalSetting`).
       security:
         - cookieAuth: []
       responses:
@@ -3054,8 +3066,10 @@ paths:
       tags: [inventory]
       summary: Enable or disable the small-merchant Count Session approval exception.
       description: >
-        RT-1420 (RT-292 G6-10). Owner only (typed 403
-        `count_self_approval_owner_only` for any other role). Enabling needs a
+        RT-1420 (RT-292 G6-10). Only by the caller's own active `owner`
+        membership in the tenant. Any other role, and a platform admin who is
+        not an owner of the tenant, gets the typed 403
+        `count_self_approval_owner_only` (since 1.41.0, RTV-47). Enabling needs a
         `reason` of 1 to 500 characters (400 otherwise); disabling clears it.
         Every change is audited with the actor, the time, the value and the
         reason. It is a whole-value PUT, naturally idempotent, so it carries no
@@ -6815,8 +6829,9 @@ components:
         409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030);
         `count_sessions_active`, the tenant counts through Count Sessions; or
         `count_tracked_product_refused`, the product is tracked by batch or
-        serial number (RTV-35); `count_position_ambiguous`, the count lowers
-        stock and some of it is not sellable or not in the primary location; or
+        serial number (RTV-35); `count_position_ambiguous`, some of the
+        product's stock is not sellable or not in the primary location (RTV-28,
+        for every count since RTV-60); or
         `adjustment_approval_required`, the count lowers stock and needs a
         second person, with `details` (RTV-28). Nothing is written.
       content:
@@ -6981,8 +6996,9 @@ components:
               request_id: 0198b000-0002-7000-8000-000000000002
     CountSelfApprovalOwnerOnly:
       description: >
-        403 `count_self_approval_owner_only` — RT-1420. Only the tenant owner
-        reads or changes the Count Session approval exception.
+        403 `count_self_approval_owner_only` — RT-1420. Only the tenant's owner
+        changes the Count Session approval exception; the owner and a platform
+        admin read it (RTV-47).
       content:
         application/json:
           schema:
@@ -6990,7 +7006,7 @@ components:
           example:
             error:
               code: count_self_approval_owner_only
-              message: Only the tenant owner can read or change the approval exception.
+              message: Only the owner of the business can change the approval exception.
     CountTimezoneConflict:
       description: >
         409 — RTV-44. `count_timezone_not_ready` carries `error.details`
