@@ -19,7 +19,8 @@ import {
   createSaleVoidPayoutRepository,
   type SaleVoidPayoutRepository,
 } from '../sale-void-payout-repository.js';
-import { APPROVAL_B } from './__helpers__/sale-void-fixture.js';
+import { createSaleVoidRepository } from '../sale-void-repository.js';
+import { APPROVAL_B, newVoidEntry } from './__helpers__/sale-void-fixture.js';
 import { createHarness, type PayoutHarness } from './__helpers__/sale-void-payout-harness.js';
 import {
   SHIFT_A,
@@ -117,6 +118,32 @@ describe('the shift limit of void cash', () => {
     expect(await h.service.recordCashException({ ...exception, void_id: 'v2' })).toEqual(LIMIT);
     expect(await h.service.payOut(manual)).toEqual({ kind: 'refused', reason: 'payout_wrong_day' });
     expect(await h.service.recordCashException(exception)).toMatchObject({
+      kind: 'exception_recorded',
+    });
+    expect(h.payouts.countOpenClaims(newClaim().scope)).toBe(0);
+  });
+
+  it('records the exception on the started payout, not on an older refused void of the same sale', async () => {
+    journalVoid(db, 'refused');
+    openShift(db);
+    createSaleVoidRepository(handleFor(db)).insert(
+      newVoidEntry(2, { saleId: 'sale-1', approvalId: '0190f5a2-7b3c-7d4e-8f90-0000000000a2' }),
+    );
+    createSaleVoidRepository(handleFor(db)).markConfirmed({
+      voidId: 'v2',
+      now: '2026-06-07T10:07:00.000Z',
+      voidRef: '0190f5a2-7b3c-7d4e-8f90-0000000000d1',
+    });
+    const h = withCounts({});
+    h.state.kick = () => Promise.resolve('failed');
+    await h.service.payOut({ ...start, void_id: 'v2' });
+    h.state.now = '2026-06-08T13:01:00.000Z';
+    expect(await h.service.recordCashException(exception)).toEqual({
+      kind: 'refused',
+      reason: 'payout_started',
+    });
+    expect(h.consumed).toEqual([]);
+    expect(await h.service.recordCashException({ ...exception, void_id: 'v2' })).toMatchObject({
       kind: 'exception_recorded',
     });
     expect(h.payouts.countOpenClaims(newClaim().scope)).toBe(0);

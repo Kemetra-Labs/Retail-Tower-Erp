@@ -66,7 +66,7 @@ export interface DeviceHeartbeatDeps extends Pick<
  * 61 s (see `device-health/heartbeat-scheduler.ts`). It sends nothing without a
  * sendable device token (unpaired or revoked), stops with the other workers on
  * quit, and never touches a sale, the sync, a shift or a sign-in (the shift sync
- * reads its last revision, RTV-101). The D-6
+ * reads its last revision and asks for a beat while there is none, RTV-101). The D-6
  * below-minimum banner and shift block are out of scope (RT-328).
  */
 export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {

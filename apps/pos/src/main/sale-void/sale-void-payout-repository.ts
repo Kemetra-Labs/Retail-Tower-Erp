@@ -114,6 +114,8 @@ export interface SaleVoidPayoutRepository {
   countShiftClaims(shiftId: string): number;
   /** RTV-101: cash exceptions recorded in the shift. */
   countShiftExceptions(shiftId: string): number;
+  /** RTV-101: another void of this sale has a started payout with no record yet. */
+  hasOtherOpenClaim(input: { readonly saleId: string; readonly voidId: string }): boolean;
   /** True once a `payout_not_made` mismatch audit exists for the void (the flag is audit-only). */
   hasUnpaidFlag(voidId: string): boolean;
   /**
@@ -356,8 +358,15 @@ class SqlSaleVoidPayoutRepository implements SaleVoidPayoutRepository {
     );
   }
 
-  private count(sql: string, id: string): number {
-    return ((this.db.prepare(sql) as Stmt).get(id) as { n: number }).n;
+  hasOtherOpenClaim({ saleId, voidId }: { saleId: string; voidId: string }): boolean {
+    const sql = `SELECT COUNT(*) AS n FROM sale_void_payout_claims c
+      WHERE c.sale_id = ? AND c.void_id <> ?
+        AND NOT EXISTS (SELECT 1 FROM sale_void_payouts p WHERE p.void_id = c.void_id)`;
+    return this.count(sql, saleId, voidId) > 0;
+  }
+
+  private count(sql: string, ...ids: string[]): number {
+    return ((this.db.prepare(sql) as Stmt).get(...ids) as { n: number }).n;
   }
 
   hasUnpaidFlag(voidId: string): boolean {

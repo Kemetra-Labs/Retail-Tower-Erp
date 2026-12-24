@@ -56,6 +56,9 @@ export function createCashException(deps: SaleVoidPayoutDeps, ctx: PayoutContext
       const held = claimActionRefusal({ claim, action: 'manual', now });
       if (held !== null) return new GateRefused(held);
     }
+    // A sale's cash is recorded once. Recorded on another of its voids, a started payout could never
+    // be settled, and the shift could never close: the exception belongs on the started one.
+    if (deps.payouts.hasOtherOpenClaim(entry)) return new GateRefused('payout_started');
     if (entry.cashMinor === 0) return new GateRefused('payout_no_cash');
     const shift = ctx.shiftNow(entry.scope);
     if (shift === null) return new GateRefused('payout_no_open_shift');
