@@ -36,7 +36,7 @@ import { z } from 'zod';
 import { Roles, RolesGuard, SessionOnlyAdminGuard } from '../../auth';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { ConsoleRateLimit } from '../../console-rate-limit';
-import { Idempotent } from '../../idempotency';
+import { Idempotent, NO_SECOND_RUN } from '../../idempotency';
 import { TenantContextGuard, type TenantContextRequest } from '../../context';
 import { WriteOffLimitSettingService, type WriteOffLimitSettingBody } from './write-off-limit-setting.service';
 import type { WriteOffRequestBody } from './write-off-request.projection';
@@ -114,7 +114,7 @@ export class WriteOffApprovalsController {
   @Post(BASE)
   @HttpCode(HttpStatus.CREATED)
   @Roles(...ROLES, { denyAs: 403 })
-  @Idempotent('required')
+  @Idempotent('required', NO_SECOND_RUN)
   async createWriteOffRequest(
     @Req() request: TenantContextRequest,
     @StoreId() storeId: string,

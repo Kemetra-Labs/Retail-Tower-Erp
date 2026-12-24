@@ -28,7 +28,7 @@ import { z } from 'zod';
 import { DashboardAuthGuard, Roles, RolesGuard } from '../../auth';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { TenantContextGuard, type TenantContextRequest } from '../../context';
-import { Idempotent } from '../../idempotency';
+import { Idempotent, NO_SECOND_RUN } from '../../idempotency';
 import { TRANSFER_STATES } from './shipment-transfer.rules';
 import type { ReceiptBody, TransferBody } from './shipment-transfer.store';
 import { ShipmentTransfersService, type Page, type TransferCaller } from './shipment-transfers.service';
@@ -185,7 +185,7 @@ export class ShipmentTransfersController {
   @Post(`${BASE}/:transferId/receipts`)
   @HttpCode(HttpStatus.CREATED)
   @Roles(...ROLES, { denyAs: 403 })
-  @Idempotent('required')
+  @Idempotent('required', NO_SECOND_RUN)
   async recordShipmentTransferReceipt(
     @Req() request: TenantContextRequest,
     @TransferId() transferId: string,
