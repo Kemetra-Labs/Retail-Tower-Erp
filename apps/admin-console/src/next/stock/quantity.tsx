@@ -1,5 +1,5 @@
-import { trimQuantity } from "@/attention/lowStockLogic";
 import { useT } from "@/i18n";
+import { trimQuantity } from "@/lib/quantity";
 
 function Unknown(): React.JSX.Element {
   const t = useT();

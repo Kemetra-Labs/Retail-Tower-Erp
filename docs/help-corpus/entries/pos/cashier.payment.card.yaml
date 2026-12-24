@@ -1,0 +1,48 @@
+entryId: cashier.payment.card
+entryVersion: 1
+status: draft
+contentSha256: "feefa7aa262191ee13501aead0db3ee3a072e2c8786125ed94312eaf08a379fb"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [payments_on, card_tender_on]
+sourceRefs:
+  - apps/pos/src/renderer/ui/payments/ExternalCardTerminalEntry.tsx
+  - apps/pos/src/renderer/ui/payments/payment-surface-logic.ts
+  - apps/pos/src/renderer/ui/payments/checkout-parts.tsx
+  - apps/pos/src/renderer/v5/checkout/TenderPicker.tsx
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "الدفع بالبطاقة"
+    summary: "جهاز البطاقات هو الذي يخصم المبلغ. شاشة البيع تسجّل النتيجة فقط."
+    steps:
+      - "في شاشة الدفع اختر «بطاقة»."
+      - "اكتب على جهاز البطاقات المبلغ الظاهر أمام «المبلغ المُقتطع»، وأكمل العملية عليه."
+      - "إذا رفض جهاز البطاقات العملية، فلا تؤكدها هنا. اختر طريقة أخرى من «طريقة الدفع»."
+      - "إذا نجحت العملية، فاكتب مرجعها إن أردت (حتى 6 أحرف إنجليزية كبيرة أو أرقام). لا تكتب رقم البطاقة أبدًا."
+      - "اضغط «تأكيد معالجة جهاز البطاقات»، ثم «تأكيد الدفع»."
+      - "إذا ظهرت «تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.» بعد نجاح العملية على جهاز البطاقات، فلا تمرّر البطاقة مرة ثانية. اضغط «تأكيد معالجة جهاز البطاقات» مرة أخرى فقط. إذا بقيت الرسالة، فاطلب المدير."
+      - "إذا أردت الإلغاء بعد نجاح العملية وقبل «تأكيد الدفع»، فألغِها على جهاز البطاقات أولًا. إلغاء الدفع هنا لا يعيد المبلغ إلى البطاقة."
+  en:
+    title: "Card payment"
+    summary: "The card machine takes the money. The till only records the result."
+    steps:
+      - "On the payment screen choose «بطاقة» (Card)."
+      - "On the card machine, enter the amount shown next to «المبلغ المُقتطع» (amount to charge) and complete the payment there."
+      - "If the card machine declines, do not confirm it here. Choose another method under «طريقة الدفع» (Payment method)."
+      - "If it goes through, type its reference if you want (up to 6 capital English letters or digits). Never type the card number."
+      - "Press «تأكيد معالجة جهاز البطاقات» (Confirm the card machine processed it), then «تأكيد الدفع» (Confirm payment)."
+      - "If «تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.» (the payment could not be recorded) shows after the card machine accepted the payment, do not run the card again. Only press «تأكيد معالجة جهاز البطاقات» again. If the message stays, call the manager."
+      - "If you need to cancel after it went through and before «تأكيد الدفع», cancel it on the card machine first. Cancelling here does not return money to the card."

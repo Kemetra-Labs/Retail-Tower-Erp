@@ -54,6 +54,11 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.error.failed": "Could not load the reorder suggestions.",
   "reorder.error.notFound": "Reorder suggestions are not available for this scope.",
 
+  "reorder.draft.open": "Draft a transfer",
+  "reorder.draft.openFor": "Draft a transfer of {product} to {store}",
+  "reorder.draft.allStores":
+    "To draft a transfer into this store, choose All stores (or My stores) at the top. With one store selected, a transfer can only leave that store.",
+
   "reorder.next.label": "This page creates no order. To act, open:",
   "reorder.next.purchasing": "Purchasing (goods receipts)",
   "reorder.next.transfers": "Transfers between stores",

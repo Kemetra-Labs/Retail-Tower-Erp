@@ -1,0 +1,50 @@
+/* RTV-67 the morning summary on Today. Tokens and logical properties only, as the Ask panels. */
+.brf-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.brf-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+.brf-line__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.brf-line__head > .ams-legend {
+  margin: 0;
+}
+.brf-status {
+  color: var(--color-text-muted);
+  font-size: var(--text-control);
+}
+.brf-line__head > .brf-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--target-touch);
+  margin-inline-start: auto;
+  text-decoration: underline;
+}
+.brf-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+.brf-ask > .ams-note {
+  margin: 0;
+}
+/* Stays in the page while empty, so a screen reader hears its first text. */
+.brf-announce {
+  flex-basis: 100%;
+}

@@ -54,6 +54,11 @@ export interface LineDraft {
   /** Exactly as typed; trimmed on send, never parsed as a number. */
   quantity: string;
   unit: string | null | undefined;
+  /**
+   * RTV-65: the unit the quantity is in: the suggestion's, or the one shown when the person typed it.
+   * Absent when no unit was known yet, so there is nothing to compare.
+   */
+  quantityUnit?: string;
 }
 
 export interface CreateDraft {
@@ -130,6 +135,10 @@ function lineErrorsOf(line: LineDraft, firstOf: ReadonlyMap<string, number>): Li
   }
   const unit = unitError(line.unit);
   if (unit) errors.unit = unit;
+  // 40 pieces must not leave a store that counts in boxes as 40 boxes.
+  else if (line.quantityUnit && line.quantityUnit !== line.unit?.trim()) {
+    errors.quantity = "transfers.create.error.otherUnit";
+  }
   if (firstOf.get(lineIdentity(line)) !== line.id) {
     errors.duplicate = "transfers.create.error.duplicate";
   }

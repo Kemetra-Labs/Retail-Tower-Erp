@@ -29,8 +29,16 @@ export interface RepeatableSchedulerConfig {
   readonly resolveEveryMs: () => number;
   /** True: the shared DEFAULT_JOB_OPTIONS (retries) go on the queue and the job template. */
   readonly retries: boolean;
+  /** With `retries: false`: drop finished jobs as DEFAULT_JOB_OPTIONS does. For a schedule that runs often. */
+  readonly dropFinished?: boolean;
   /** Optional `startDate` for a NEW schedule, from the clock and the interval. */
   readonly firstTickAt?: (now: Date, every: number) => Date;
+}
+
+function jobOptionsOf(c: RepeatableSchedulerConfig): JobsOptions | undefined {
+  const { removeOnComplete, removeOnFail } = DEFAULT_JOB_OPTIONS as JobsOptions;
+  if (c.retries) return DEFAULT_JOB_OPTIONS as JobsOptions;
+  return c.dropFinished === true ? { attempts: 1, removeOnComplete, removeOnFail } as JobsOptions : undefined;
 }
 
 @Injectable()
@@ -49,7 +57,7 @@ export abstract class RepeatableScheduler implements OnModuleInit, OnModuleDestr
     if (url === null) {
       return;
     }
-    const jobOptions = c.retries ? (DEFAULT_JOB_OPTIONS as JobsOptions) : undefined;
+    const jobOptions = jobOptionsOf(c);
     this.queue = new Queue(
       c.queueName,
       jobOptions

@@ -3,10 +3,10 @@ import {
   canReadLowStock,
   fillPercent,
   toneOf,
-  trimQuantity,
   uncheckedCount,
   viewOf,
 } from "@/attention/lowStockLogic";
+import { trimQuantity } from "@/lib/quantity";
 import { describe, expect, test } from "vitest";
 
 const base = {

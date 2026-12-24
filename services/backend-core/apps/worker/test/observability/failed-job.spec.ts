@@ -118,6 +118,7 @@ describe("failedJobTags", () => {
       "outbox-retention-sweep",
       "sale-processing",
       "sale-redrive",
+      "support-notice-sweep",
       "sync-failure-alert-sweep",
     ]);
   });

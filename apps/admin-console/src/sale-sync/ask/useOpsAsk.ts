@@ -28,9 +28,10 @@ const explain = (
 export function useOpsAsk(): {
   state: OpsAskState;
   ask: (request: ManagerOpsExplainRequest) => void;
+  retry: () => void;
 } {
   const bound = useTenantBound();
-  const { isPending, data, mutate } = useMutation({
+  const { isPending, data, mutate, variables } = useMutation({
     mutationFn: (sent: ManagerOpsExplainRequest) =>
       bound(() => explain(sent), { outcome: { kind: "error" } as const, sent }),
   });
@@ -39,5 +40,5 @@ export function useOpsAsk(): {
     : data
       ? { status: "done", ...data }
       : { status: "idle" };
-  return { state, ask: mutate };
+  return { state, ask: mutate, retry: () => variables !== undefined && mutate(variables) };
 }

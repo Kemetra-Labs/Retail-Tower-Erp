@@ -1,5 +1,9 @@
 import { tFor } from "../../src/i18n/react";
 import { todayCopyFor as todayCopy } from "../../src/next/today/copy";
+import { catalogAnswerBody } from "../unit/ai-manager-catalog-fixtures";
+import { answerBody } from "../unit/ai-manager-sales-fixtures";
+import { shiftAnswerBody } from "../unit/ai-manager-shift-fixtures";
+import { stockAnswerBody } from "../unit/ai-manager-stock-fixtures";
 import { expectNoAxeViolations } from "./axe";
 import { STORE, mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
@@ -351,6 +355,19 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
   );
   await page.route("**/api/v1/system-status", (r) => r.fulfill(json(systemStatus())));
   // Count sessions already on: the "counts" source (RT-1733) leaves its row out, as for a live tenant.
+  // RTV-30: no write-off waits, and none of the caller's expired.
+  await page.route("**/api/inventory/v1/write-off-requests**", (r) =>
+    r.fulfill(
+      json({
+        items: [],
+        nextCursor: null,
+        waitingCount: 0,
+        blockedCount: 0,
+        oldestWaitingAt: null,
+        ownExpiredCount: 0,
+      }),
+    ),
+  );
   await page.route("**/api/inventory/v1/settings/count-sessions", (r) =>
     r.fulfill(json({ enabled: true, changedAt: null, changedBy: null })),
   );
@@ -1278,5 +1295,98 @@ test.describe("VNext Today: running out soon (RTV-39)", () => {
     await page.getByRole("button", { name: c.refresh }).first().click();
     await expect(row(page, c.source.stockdiff.title)).toContainText(c.noFigure);
     await expect(page.getByText(c.allClear)).toHaveCount(0);
+  });
+});
+
+/**
+ * RTV-67 the morning summary: closed on Today, asked by a press only, one part failing beside four
+ * answers, at desktop and phone width, by keyboard, axe in light and dark. `RTV67_SHOTS_DIR` writes
+ * 2x screenshots.
+ */
+test.describe("VNext Today: the morning summary (RTV-67)", () => {
+  const SHOTS = process.env.RTV67_SHOTS_DIR;
+  test.use({ deviceScaleFactor: SHOTS ? 2 : 1 });
+  const ASKS = {
+    sales: answerBody(),
+    shift: shiftAnswerBody(),
+    ops: null,
+    stock: stockAnswerBody(),
+    catalog: catalogAnswerBody(),
+  } as const;
+
+  async function mockAsks(page: Page, available: boolean) {
+    const features = Object.keys(ASKS).map((name) => ({
+      featureId: `ai.manager_${name}.ask_explain`,
+      availability: available ? "available" : "unavailable",
+    }));
+    await page.route("**/api/v1/tenants/*/ai/entitlements", (r) => r.fulfill(json({ features })));
+    for (const [name, body] of Object.entries(ASKS)) {
+      await page.route(`**/api/v1/ai/manager-${name}/explain`, (r) =>
+        r.fulfill(body === null ? { status: 503, body: "" } : json(body)),
+      );
+    }
+  }
+
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`by keyboard: asked on a press, ${w}px`, async ({ page, appLocale }) => {
+      const t = tFor(appLocale);
+      const calls = await mockToday(page, ctx("owner"));
+      await mockAsks(page, true);
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto("/next");
+      const line = page.locator("summary", { hasText: t("briefing.title") });
+      await expect(line).toBeVisible();
+      await line.focus();
+      await page.keyboard.press("Enter");
+      const button = page.getByRole("button", { name: t("briefing.check") });
+      await expect(button).toBeVisible();
+      const asked = () => calls.filter((c) => c.url.includes("/explain")).length;
+      expect(asked()).toBe(0);
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByText(t("briefing.announce.partial"))).toBeVisible();
+      expect(asked()).toBe(5);
+      await expect(page.getByText(t("briefing.status.answered"), { exact: true })).toHaveCount(4);
+      await expect(page.getByText(t("briefing.status.couldNotCheck"), { exact: true })).toHaveCount(
+        1,
+      );
+      await expect(page.getByRole("button", { name: t("aiManagerOps.retry") })).toBeVisible();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+      if (SHOTS) {
+        await page
+          .locator(".ams-disclosure")
+          .screenshot({ path: `${SHOTS}/briefing-${w}-${appLocale}.png` });
+      }
+      await expectNoAxeViolations(page, `summary ${w} light`);
+      // Both themes from the page's own setting: a flag flipped on the element alone leaves the new
+      // Console's own tokens light.
+      await page.addInitScript(() => {
+        window.localStorage.setItem("rt.theme.v1:last", "dark");
+        window.localStorage.setItem("rt.theme.v1:user:u1", "dark");
+      });
+      await page.reload();
+      await line.click();
+      await button.click();
+      await expect(page.getByText(t("briefing.announce.partial"))).toBeVisible();
+      await expectNoAxeViolations(page, `summary ${w} dark`);
+    });
+  }
+
+  test("nothing on Today while no Ask is switched on", async ({ page, appLocale }) => {
+    const t = tFor(appLocale);
+    await mockToday(page, ctx("owner"));
+    await mockAsks(page, false);
+    const read = page.waitForResponse("**/ai/entitlements");
+    await page.goto("/next");
+    await read;
+    await expect(page.locator("#d-today-trend")).toBeVisible();
+    await expect(page.locator("summary", { hasText: t("briefing.title") })).toHaveCount(0);
+    await expect(page.locator(".d-today-body > .d-sales-ask")).toBeHidden();
   });
 });

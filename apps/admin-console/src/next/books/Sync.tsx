@@ -34,6 +34,7 @@ import { Pill, type PillKind } from "../ui";
 import { QueueBody } from "./Queue";
 import type { BooksCopy } from "./copy";
 import { BooksPanel, FailureBlock, Loading, Mono, StatusPill, StoreName } from "./parts";
+import { useStockRunCopy } from "./stockRunCopy";
 
 /**
  * RT-1785 (Books B1) the Sync view (RT-1746 plan 2.1, 3.1): the sale pipeline, the connector
@@ -393,6 +394,7 @@ function Runs({
 }>) {
   const t = useT();
   const locale = useLocale();
+  const words = useStockRunCopy();
   return (
     <BooksPanel id="d-books-runs-h" title={c.runsTitle} note={c.runsNote}>
       <QueueBody
@@ -426,7 +428,12 @@ function Runs({
               <span className="d-tnum">{dateTimeLabel(run.startedAt, locale)}</span>
             </td>
             <td>
-              <Mismatches c={c} run={run} />
+              <span className="d-books-stack">
+                <Mismatches c={c} run={run} />
+                <Link className="d-books-runlink" to={`/next/books/sync/${run.runId}`}>
+                  {words.view}
+                </Link>
+              </span>
             </td>
           </tr>
         )}

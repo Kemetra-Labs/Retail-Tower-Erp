@@ -2,6 +2,7 @@ import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import type { CreateShipmentTransferCommand, TrackingIdentity } from "@/lib/inventory-queries";
+import { trimQuantity } from "@/lib/quantity";
 import { useRateLimit } from "@/lib/useRateLimit";
 import type { InventoryScope } from "@/stock-core/inventoryRead";
 import {
@@ -24,12 +25,14 @@ import { Ic } from "../icons";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect } from "../panel/formParts";
 import { fmtQty } from "../quantity";
-import { Button, Field } from "../ui";
+import { Button, Field, Note } from "../ui";
 import { AddResults, SearchRow } from "./ProductFind";
 import type { StockCopy } from "./copy";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
+import { Qty } from "./quantity";
 import { ErrorLine, QuantityInput, TransferOutcome } from "./transferParts";
+import type { TransferProposal } from "./transferProposal";
 
 /**
  * RT-1755 (W3a) "New transfer" (`?panel=transfer-new` on Stock > Transfers), as the classic drawer
@@ -40,6 +43,11 @@ import { ErrorLine, QuantityInput, TransferOutcome } from "./transferParts";
  * optional reason. It records a Draft: nothing moves until it is approved. The Idempotency-Key
  * follows what the operator chose (never the live stocking-unit read), and the page holds it, so a
  * retry after no answer, also after Back, replays the same request. A refusal reads by its code.
+ *
+ * RTV-65: opened from a Reorder suggestion, it starts with that store as the destination and one
+ * line with the served quantity. The person chooses the source store and may change everything; a
+ * source store that counts the product in another unit needs a quantity typed in its own unit, and so
+ * does any quantity typed for one store and then sent from another that counts differently.
  */
 
 interface Draft {
@@ -48,9 +56,11 @@ interface Draft {
   reason: string;
   lines: LineDraft[];
   nextId: number;
+  /** RTV-65: the Reorder suggestion this form was opened from; kept with the form, also after Back. */
+  from: TransferProposal | null;
 }
 
-const EMPTY: Draft = { source: "", destination: "", reason: "", lines: [], nextId: 1 };
+const EMPTY: Draft = { source: "", destination: "", reason: "", lines: [], nextId: 1, from: null };
 const NO_ERRORS: CreateErrors = { perLine: {} };
 
 function AddProduct({
@@ -161,7 +171,7 @@ function identityNote(list: {
 }
 
 /** A batch product's batch: the product's batches, chosen by code (classic IdentityChoice). */
-function BatchChoice({
+export function BatchChoice({
   scope,
   line,
   error,
@@ -269,7 +279,8 @@ function LineCard({
             ids={ids}
             value={line.quantity}
             disabled={disabled}
-            onChange={(quantity) => onChange({ quantity })}
+            // The unit on screen as it is typed; none yet (no source store) keeps the suggestion's.
+            onChange={(quantity) => onChange({ quantity, quantityUnit: unit || line.quantityUnit })}
           />
         )}
       </Field>
@@ -346,12 +357,57 @@ function newLine(id: number, p: CatalogProduct): LineDraft {
   };
 }
 
-function isDirty(v: Draft): boolean {
-  return Boolean(v.source || v.destination || v.reason.trim() || v.lines.length > 0);
+/** What the sheet starts from: nothing, or a Reorder suggestion's store, product and quantity. */
+function startOf(proposal: TransferProposal | null): Draft {
+  if (!proposal) return EMPTY;
+  const { storeId, productId, productName, quantity, unit } = proposal;
+  const line: LineDraft = {
+    id: 1,
+    productId,
+    name: productName,
+    // Only an untracked product's figure is trusted, so only those are proposed (`proposalOf`).
+    trackingMode: "none",
+    identityId: null,
+    quantity: trimQuantity(quantity),
+    unit: undefined,
+    quantityUnit: unit,
+  };
+  return { ...EMPTY, destination: storeId, lines: [line], nextId: 2, from: proposal };
 }
 
-function useCreateForm(write: TransferWrite<CreateShipmentTransferCommand>, restored?: Draft) {
-  const [values, setValues] = useState<Draft>(() => restored ?? EMPTY);
+/**
+ * Changed since it opened: an untouched suggestion closes without a question. A request with no
+ * answer always asks: its held key is what stops a second draft.
+ */
+function isDirty(v: Draft, start: Draft, retry: boolean): boolean {
+  return retry || JSON.stringify(operatorInput(v)) !== JSON.stringify(operatorInput(start));
+}
+
+function ProposalNote({
+  proposal,
+}: Readonly<{ proposal: TransferProposal | null }>): React.JSX.Element | null {
+  const t = useT();
+  if (!proposal) return null;
+  return (
+    <Note kind="info" title={t("transfers.create.proposal.title")}>
+      <p>
+        {t.rich("transfers.create.proposal.body", {
+          product: <bdi>{proposal.productName}</bdi>,
+          qty: <Qty value={proposal.quantity} unit={proposal.unit} />,
+          store: <bdi>{proposal.storeName}</bdi>,
+        })}
+      </p>
+      <p>{t("transfers.create.proposal.check")}</p>
+    </Note>
+  );
+}
+
+function useCreateForm(
+  write: TransferWrite<CreateShipmentTransferCommand>,
+  start: Draft,
+  restored?: Draft,
+) {
+  const [values, setValues] = useState<Draft>(() => restored ?? start);
   const [errors, setErrors] = useState<CreateErrors>(NO_ERRORS);
   // An edit makes a refusal stale; "no answer" stays (the request may still have been recorded).
   const edit = (patch: (v: Draft) => Draft) => {
@@ -366,6 +422,7 @@ export function TransferCreateSheet({
   write,
   draft,
   panel,
+  proposal,
   onClose,
   onCreated,
 }: Readonly<{
@@ -374,6 +431,8 @@ export function TransferCreateSheet({
   write: TransferWrite<CreateShipmentTransferCommand>;
   draft: DraftRef;
   panel: string;
+  /** RTV-65: the Reorder suggestion this sheet was opened from. */
+  proposal: TransferProposal | null;
   onClose: () => void;
   onCreated: (transferId: string) => void;
 }>): React.JSX.Element {
@@ -383,7 +442,8 @@ export function TransferCreateSheet({
   const scope = useOverviewSession();
   const mine = useSourceStores(scope.activeStoreId);
   const form = useDraftForm<Draft>(draft, panel);
-  const { values, errors, setErrors, edit } = useCreateForm(write, form.restored);
+  const [start] = useState(() => startOf(form.restored ? form.restored.from : proposal));
+  const { values, errors, setErrors, edit } = useCreateForm(write, start, form.restored);
   const [openedWith] = useState(write.outcome);
   const source = values.source || (mine.rows.length === 1 ? (mine.rows[0]?.id ?? "") : "");
   const destinations = useTransferDestinations(scope.tenantId, source);
@@ -392,9 +452,10 @@ export function TransferCreateSheet({
     source,
     values.lines.map((l) => l.productId),
   );
-  form.sync(values, isDirty(values));
   const input = operatorInput({ ...values, source });
   const retry = write.outcome?.kind === "failed" && write.holds(input);
+  const dirty = isDirty(values, start, retry);
+  form.sync(values, dirty);
   const waiting = useRateLimit().active;
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
@@ -443,7 +504,7 @@ export function TransferCreateSheet({
     <FormSheet
       c={c}
       form={form}
-      dirty={isDirty(values)}
+      dirty={dirty}
       busy={busy}
       onClose={onClose}
       title={t("transfers.create.title")}
@@ -453,6 +514,7 @@ export function TransferCreateSheet({
       submitDisabled={waiting}
     >
       <p className="d-muted">{t("transfers.create.intro")}</p>
+      <ProposalNote proposal={values.from} />
       {mine.state === "error" || destinations.failed ? (
         <div className="d-today-readerr" role="alert">
           <Ic name="alert" size="sm" />

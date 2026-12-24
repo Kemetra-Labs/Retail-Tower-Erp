@@ -268,6 +268,25 @@ export const counts: MessagesOf<typeof ar> = {
     "At least one product is already in another live count session of the store. The session was not opened.",
   "counts.error.cutBlocked":
     "The count cannot be submitted yet: a POS device of the store still has to report or send its sales, a sale a till could not send is still open, or the ERPNext import has not caught up. Your counts are kept. Try again in a few minutes; if it is still blocked, resolve what is listed.",
+  "counts.error.timezoneNotReady":
+    "Nothing changed. A count needs the store and ERPNext on the same time zone; otherwise ERPNext orders sales around midnight wrongly and its stock ends wrong.",
+  "counts.zone.pair": "Store: {store}. ERPNext: {site}.",
+  "counts.zone.site": "ERPNext: {site}.",
+  "counts.zone.unreported":
+    "ERPNext's time zone is not known: the Connector has not reported it in the last 15 minutes. Check that the Connector runs and is up to date, then try again.",
+  "counts.zone.unrecognised":
+    "ERPNext's time zone is not recognised. Choose an Area/City name, such as Africa/Cairo, in ERPNext's System Settings.",
+  "counts.zone.fixStore":
+    "Set the store's time zone in the store's settings. Counting is possible 26 hours after the change.",
+  "counts.zone.fixEither":
+    "Correct the one that is wrong: the store's in the store's settings, or ERPNext's in its System Settings. Counting is possible 26 hours after the change.",
+  "counts.zone.changed":
+    "One of the two time zones changed, or was reported for the first time, less than 26 hours before the count, or after it.",
+  "counts.zone.retryAt": "Counting is possible again after {time}.",
+  "counts.zone.clock":
+    "The clock is set back now, so this hour occurs twice and ERPNext cannot order the count. Try again when the repeated hour is over.",
+  "counts.zone.recount":
+    "If this count is already waiting for approval, cancel it and start a new one.",
   "counts.error.approverConflict":
     "Whoever took part in counting or submitting cannot approve, unless the tenant owner enabled the small-shop exception. The count was not approved. Ask another person to approve it.",
   "counts.error.notAcknowledged":
@@ -304,6 +323,13 @@ export const counts: MessagesOf<typeof ar> = {
     "The Connector has not reported that it accepts count postings.",
   "counts.boundary.erp_back_dated_role_unverified":
     "The Connector has not freshly verified the ERP back-dated stock role.",
+  "counts.boundary.erp_timezone_unreported":
+    "The Connector has not reported ERPNext's time zone in the last 15 minutes. Check that it runs and is up to date.",
+  "counts.boundary.erp_timezone_unrecognised":
+    "ERPNext's time zone is not recognised. Choose an Area/City name, such as Africa/Cairo, in ERPNext's System Settings.",
+  "counts.boundary.store_timezone_mismatch":
+    "The store and ERPNext are on different time zones, so a count would leave ERPNext with wrong stock. Counting is possible 26 hours after this is corrected.",
+  "counts.activation.link.timezone": "Open the store's time zone",
   "counts.activation.title": "Count Sessions activation",
   "counts.activation.sub":
     "Switch the physical count journey on for this organization. While it is on, the immediate stock count is refused, so there is only one way to count. It is off until an owner or administrator turns it on.",
@@ -323,4 +349,23 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.activation.loadingNoun": "the activation setting",
   "counts.activation.loadFailed": "The activation setting could not be loaded.",
   "counts.activation.notAvailable": "This setting is not available.",
+  "counts.erpChange.agreesUp":
+    "The count agrees with Retail Tower, but approving raises ERPNext's stock by {n}.",
+  "counts.erpChange.agreesDown":
+    "The count agrees with Retail Tower, but approving lowers ERPNext's stock by {n}.",
+  "counts.erpChange.up":
+    "Approving raises ERPNext's stock by {n}, which is not the same as the variance.",
+  "counts.erpChange.down":
+    "Approving lowers ERPNext's stock by {n}, which is not the same as the variance.",
+  "counts.erpChange.unchanged": "Approving leaves ERPNext's stock as it is.",
+  "counts.erpChange.unknown":
+    "Approving sets ERPNext's stock to the count. How much that changes it is not known.",
+  "counts.erpChange.noNetChange":
+    "Approving sends this count to ERPNext. No net change is expected.",
+  "counts.erpChange.inFlight":
+    "The ERPNext change on a line does not include movements still on their way to ERPNext.",
+  "counts.erpChange.lines": {
+    one: "1 line may change ERPNext's stock by something other than the count variance.",
+    other: "{count} lines may change ERPNext's stock by something other than the count variance.",
+  },
 };

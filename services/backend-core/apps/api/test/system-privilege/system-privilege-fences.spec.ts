@@ -94,6 +94,7 @@ const PLATFORM_ADMIN_ALLOWLIST = [
 const TENANT_LISTING_FILES = [
   "apps/worker/src/ai-usage/reservation-sweep.repository.ts",
   "apps/worker/src/catalog/catalog-import/import-retention.repository.ts",
+  "apps/worker/src/platform-support-sessions/support-notice.repository.ts",
   "apps/worker/src/pos-cashier-admissions/replay-purge.repository.ts",
   "apps/worker/src/sync-failure-alert/sync-failure-alert.repository.ts",
   "apps/worker/src/tenants/index.ts",

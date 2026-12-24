@@ -34,7 +34,7 @@ import {
 } from '../../../src/inventory/redistribution-proposals/redistribution-proposals.service';
 import { PricingSellPathAdapter } from '../../../src/pricing/pricing-sell-path.adapter';
 import { ShipmentTransfersService } from '../../../src/inventory/shipment-transfers/shipment-transfers.service';
-import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
+import { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {
@@ -202,7 +202,7 @@ beforeAll(async () => {
   }
   memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unknown as MembershipRepository;
   const allowlist = resolveRedistributionAllowlist({ REDISTRIBUTION_LIVE_TENANT_ALLOWLIST: `${TENANT_A},${TENANT_B}` });
-  svc = new RedistributionProposalsService(env.app as unknown as Pool, memberships, { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles }, allowlist, new PricingSellPathAdapter());
+  svc = new RedistributionProposalsService(env.app as unknown as Pool, memberships, { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles }, allowlist, new PricingSellPathAdapter());
   transfers = new ShipmentTransfersService(env.app as unknown as Pool, memberships, transferErpAdapter);
 }, 240_000);
 

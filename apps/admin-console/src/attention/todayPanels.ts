@@ -30,6 +30,8 @@ import { consoleListQuarantinedSales } from "@/lib/sale-quarantine-queries";
 import { consoleListShiftCloses } from "@/lib/shift-close-queries";
 import { type ConsoleSystemStatus, consoleGetSystemStatus } from "@/lib/system-status-queries";
 import { listUnknownItems } from "@/lib/unknown-items-queries";
+import { listWriteOffRequests } from "@/lib/write-off-queries";
+import { canReadInventory } from "@/stock-core/inventoryReadLogic";
 import { FORCE_CLOSED_ACTION, forceClosedRows, windowStart } from "./forceClosedLogic";
 import {
   type StoreAccess,
@@ -406,5 +408,51 @@ export function useSystemStatus(session: OverviewSession): PanelState<ConsoleSys
     key: systemStatusKey(session),
     gate,
     read: async () => readResult(await consoleGetSystemStatus(), systemStatusOf),
+  });
+}
+
+// --- RTV-30: write-off requests ------------------------------------------------------------
+
+export interface WriteOffsFound extends Found {
+  blocked: number;
+  oldestAt: string | null;
+  /** The caller's own requests that expired without a decision. */
+  ownExpired: number;
+  /** The one store the read was made for, when a store is chosen. */
+  readStoreId?: string;
+}
+
+/** A body without the four counts is the server's failure, never "nothing waiting". */
+function writeOffsOf(data: unknown): WriteOffsFound | undefined {
+  const items = itemsOf(data);
+  const body = data as Record<string, unknown> | undefined;
+  const { waitingCount, blockedCount, ownExpiredCount, oldestWaitingAt } = body ?? {};
+  if (!items || typeof waitingCount !== "number") return undefined;
+  if (typeof blockedCount !== "number" || typeof ownExpiredCount !== "number") return undefined;
+  if (oldestWaitingAt !== null && typeof oldestWaitingAt !== "string") return undefined;
+  const ids = items.map((i) => (i as { storeId?: unknown } | null)?.storeId);
+  return {
+    count: pageCount(waitingCount, null),
+    storeIds: [...new Set(ids.filter((v): v is string => typeof v === "string"))],
+    sample: sampleOf(items),
+    partial: waitingCount > items.length,
+    blocked: blockedCount,
+    oldestAt: oldestWaitingAt,
+    ownExpired: ownExpiredCount,
+  };
+}
+
+export function useWriteOffsFound(session: OverviewSession): PanelState<WriteOffsFound> {
+  return usePanelQuery({
+    key: overviewKey("today-writeoffs", session),
+    gate: roleGate(canReadInventory(session.role)),
+    read: async () => {
+      const store = session.activeStoreId ? { storeId: session.activeStoreId } : {};
+      const res = await listWriteOffRequests({ state: "pending", ...store });
+      return readResult(res, (data) => {
+        const found = writeOffsOf(data);
+        return found && { ...found, readStoreId: session.activeStoreId ?? undefined };
+      });
+    },
   });
 }

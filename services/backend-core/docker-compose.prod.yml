@@ -172,6 +172,7 @@ services:
       CONSOLE_RATE_LIMIT_MODE: ${CONSOLE_RATE_LIMIT_MODE:-}
       CONSOLE_RATE_LIMIT_TIMEOUT_MS: ${CONSOLE_RATE_LIMIT_TIMEOUT_MS:-}
       SUPPORT_ACCESS_MODE: ${SUPPORT_ACCESS_MODE:-}
+      SUPPORT_NOTICES_ENABLED: ${SUPPORT_NOTICES_ENABLED:-}
       PREAUTH_RATE_LIMIT_MODE: ${PREAUTH_RATE_LIMIT_MODE:-}
       PREAUTH_RATE_LIMIT_LIMIT: ${PREAUTH_RATE_LIMIT_LIMIT:-}
       PREAUTH_RATE_LIMIT_WINDOW_MS: ${PREAUTH_RATE_LIMIT_WINDOW_MS:-}
@@ -271,6 +272,8 @@ services:
       # Compose does not forward SYNC_FAILURE_ALERT_ENABLED yet: the enable switch is a
       # separate owner step, after the role exists.
       SYNC_FAILURE_ALERT_DATABASE_URL: ${SYNC_FAILURE_ALERT_DATABASE_URL:-}
+      # RTV-58: "true" emails the support access notices. Off by default.
+      SUPPORT_NOTICES_ENABLED: ${SUPPORT_NOTICES_ENABLED:-}
       REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       NODE_ENV: production

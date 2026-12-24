@@ -1,0 +1,46 @@
+entryId: cashier.sale.park-resume
+entryVersion: 1
+status: draft
+contentSha256: "dff47cd89138d2ed211a2bc35314d801d69c734e4f6918f03195d2f97a68eca5"
+class: ordinary
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [cart_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/park/ParkControls.tsx
+  - apps/pos/src/renderer/v5/park/ParkDialog.tsx
+  - apps/pos/src/renderer/v5/park/ParkedSalesScreen.tsx
+  - apps/pos/src/renderer/v5/park/ResumeReview.tsx
+  - apps/pos/src/renderer/v5/park/park-copy.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "تعليق البيع واستئنافه"
+    summary: "علّق سلة عميل ينتظر، واخدم التالي، ثم عد إليها."
+    steps:
+      - "اضغط «تعليق البيع» قبل تسليم السلة للدفع."
+      - "اكتب اسمًا قصيرًا للبيع إن أردت، مثل «السلة الزرقاء». لا تكتب اسم العميل أو رقم هاتفه."
+      - "اضغط «تعليق البيع» في النافذة. تبقى السلة محفوظة على هذا الجهاز."
+      - "للعودة إليها اضغط «المبيعات المعلّقة»، ثم «استئناف البيع» بجانب البيع. تعرض القائمة مبيعاتك أنت فقط."
+      - "إذا تغيّرت الأسعار أو حُذف صنف، فراجع التغييرات مع العميل قبل أن تقبلها."
+      - "استأنف المبيعات المعلّقة قبل نهاية الوردية، فلا تُغلق الوردية وعلى الجهاز بيع معلّق."
+  en:
+    title: "Park a sale and resume it"
+    summary: "Park the cart of a customer who is waiting, serve the next one, then come back to it."
+    steps:
+      - "Press «تعليق البيع» (Park the sale) before you send the cart to payment."
+      - "Type a short name for the sale if you want, such as \"blue basket\". Do not write the customer's name or phone number."
+      - "Press «تعليق البيع» in the window. The cart stays saved on this till."
+      - "To come back to it, press «المبيعات المعلّقة» (Parked sales), then «استئناف البيع» (Resume the sale) next to the sale. The list shows only your own sales."
+      - "If prices changed or an item is gone, go through the changes with the customer before you accept them."
+      - "Resume parked sales before the shift ends, because a shift does not close while the till holds a parked sale."

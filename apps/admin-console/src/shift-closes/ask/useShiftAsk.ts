@@ -26,9 +26,10 @@ const explain = (request: ManagerShiftExplainRequest): Promise<ShiftOutcome> =>
 export function useShiftAsk(): {
   state: ShiftAskState;
   ask: (request: ManagerShiftExplainRequest) => void;
+  retry: () => void;
 } {
   const bound = useTenantBound();
-  const { isPending, data, mutate } = useMutation({
+  const { isPending, data, mutate, variables } = useMutation({
     mutationFn: (request: ManagerShiftExplainRequest) =>
       bound(() => explain(request), { kind: "error" } as const),
   });
@@ -37,5 +38,5 @@ export function useShiftAsk(): {
     : data
       ? { status: "done", outcome: data }
       : { status: "idle" };
-  return { state, ask: mutate };
+  return { state, ask: mutate, retry: () => variables !== undefined && mutate(variables) };
 }

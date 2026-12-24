@@ -31,16 +31,19 @@ import {
   requestCountRecount,
 } from "@/lib/count-session-queries";
 import { KeyedAttempt } from "@/lib/write-outcome";
+import { ErpChangeText } from "@/stock-core/ErpChangeText";
 import {
   type Acknowledged,
   type CountOutcome,
   REASON_MAX,
   buildApproveCommand,
   canApprove,
+  erpChangeNotice,
   flagKey,
   isAcknowledged,
   isRefusedLine,
   isStaleLine,
+  linesChangingErp,
   needsAcknowledgement,
   pendingAcknowledgements,
   refusalKey,
@@ -95,12 +98,23 @@ function LineRow({
         <Quantity value={line.varianceQuantity} />
       </td>
       <td>
-        {line.flags.length === 0 ? <span className="muted">{t("counts.value.none")}</span> : null}
+        {line.flags.length === 0 && !erpChangeNotice(line) ? (
+          <span className="muted">{t("counts.value.none")}</span>
+        ) : null}
         {line.flags.map((f) => (
           <span key={f} className="badge badge--warning">
             {t(flagKey(f))}
           </span>
         ))}
+        <ErpChangeText
+          line={line}
+          className="counts__erp"
+          quantity={(value, unit) => (
+            <>
+              <Quantity value={value} /> <Machine value={unit} />
+            </>
+          )}
+        />
         {line.refusal ? (
           <p className="counts__refusal" role="note">
             {t(refusalKey(line.refusal.code, controls !== null))}
@@ -263,6 +277,7 @@ function ReviewActions({
   const { controls, command } = actions;
   const pending = pendingAcknowledgements(lines.rows, controls.acked).length;
   const ready = canApprove(lines.rows, lines.complete, controls.acked);
+  const changing = linesChangingErp(lines.rows);
   return (
     <div className="counts__review-actions">
       {tookPart(session, context?.user?.id) ? (
@@ -276,6 +291,11 @@ function ReviewActions({
           : t("counts.approve.loadingLines")}
       </p>
       <OutcomeBanner outcome={actions.outcome} title={t("counts.approve.failed")} />
+      {lines.complete && changing > 0 ? (
+        <p className="counts__note" data-testid="count-erp-lines">
+          {t("counts.erpChange.lines", { count: changing })}
+        </p>
+      ) : null}
       <div className="counts__buttons">
         <GatedButton
           type="button"
@@ -367,6 +387,9 @@ export function ReviewSection({
     <DetailPanel id="count-review" index={index} title={t("counts.review.title")}>
       <div className="counts__body">
         <p className="counts__note">{t("counts.review.sub")}</p>
+        {lines.rows.some((l) => erpChangeNotice(l)) ? (
+          <p className="counts__note">{t("counts.erpChange.inFlight")}</p>
+        ) : null}
         {lines.complete && skipped > 0 ? (
           <p className="counts__refusal" data-testid="count-skipped">
             {t("counts.review.skipped", { count: skipped })}

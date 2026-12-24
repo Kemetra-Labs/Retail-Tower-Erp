@@ -1,7 +1,8 @@
 import { RUNOUT_DAYS } from "@/attention/todayPanels";
 import { type Locale, useLocale } from "@/i18n";
 import { arForm, arMinutes } from "../arabicCount";
-import type { QueueRow, Signal, SignalReason, SourceId, Tier, Unit } from "./queue";
+import { fmtInt } from "./format";
+import type { QueueRow, Signal, SignalReason, SourceId, Tier, Unit, Waiting } from "./queue";
 
 /**
  * RT-1721 the Today workspace's own copy (RT-1719 sections 6, 13.4 and 14.4: the Arabic glossary).
@@ -37,6 +38,8 @@ export interface TodayCopy {
   staleAsOf: (time: string) => string;
   rateLimited: string;
   caveat: string;
+  /** RTV-67: the name of the morning summary region. */
+  briefingLabel: string;
   pulseLabel: string;
   figuresLabel: string;
   salesSoFar: string;
@@ -81,6 +84,8 @@ export interface TodayCopy {
   signal: Record<SignalReason, SignalCopy>;
   /** RTV-27: the server counts a system failure for the whole business and names no store. */
   wholeBusiness: string;
+  /** RTV-30: the oldest waiting write-off and the blocked ones, beside that row's words. */
+  waitingNote: (w: Waiting) => string[];
   noScreen: string;
   tillNoName: string;
   lastSignal: (seconds: number) => string;
@@ -186,6 +191,7 @@ const ar: TodayCopy = {
   staleBanner: (m) => `لا تُحدَّث هذه الصفحة تلقائيًا. آخر قراءة منذ ${arMinutes(m)}.`,
   staleAsOf: (t) => `آخر تحديث ${t}`,
   rateLimited: "عدد الطلبات كبير. حاول التحديث بعد قليل. الأرقام المعروضة من آخر قراءة.",
+  briefingLabel: "ملخص الصباح",
   caveat:
     "تشمل الأرقام ما وصل إلى النظام فقط. المبيعات التي ما زالت على أجهزة الكاشير لم تُحتسب بعد.",
   pulseLabel: "ملخص اليوم",
@@ -221,6 +227,11 @@ const ar: TodayCopy = {
   whoLabel: "الجهة المسؤولة",
   periodLabel: "الفترة",
   period: { "7d": "آخر 7 أيام", "30d": "آخر 30 يومًا" },
+  waitingNote: ({ days, blocked }) => {
+    const old = days === undefined || days === 0 ? "" : `أقدمها منذ ${arDays(days)}.`;
+    const stuck = blocked > 0 ? `لا يمكن الموافقة على ${fmtInt(blocked)} منها.` : "";
+    return [old, stuck].filter(Boolean);
+  },
   unit: (u, n) => {
     // one, two, few (3-10), many (11-99), other (100, 101, 102...)
     const words: Record<Unit, [string, string, string, string, string]> = {
@@ -234,6 +245,7 @@ const ar: TodayCopy = {
       records: ["سجل", "سجلان", "سجلات", "سجلًا", "سجل"],
       tills: ["جهاز", "جهازان", "أجهزة", "جهازًا", "جهاز"],
       checks: ["فحص", "فحصان", "فحوص", "فحصًا", "فحص"],
+      requests: ["طلب", "طلبان", "طلبات", "طلبًا", "طلب"],
     };
     return words[u][arForm(n ?? 0)];
   },
@@ -354,6 +366,20 @@ const ar: TodayCopy = {
       who: "المالك أو مدير المؤسسة",
       target: "الحسابات › الاتصال بـ ERPNext",
       screen: "الاتصال بـ ERPNext",
+    },
+    writeoffs: {
+      title: "عمليات شطب تنتظر الموافقة",
+      why: "لن يتغيّر المخزون إلا بعد الموافقة.",
+      who: "المالك أو مدير المؤسسة أو مدير المتجر",
+      target: "المخزون › الشطب",
+      screen: "الشطب",
+    },
+    writeoffsExpired: {
+      title: "طلبات شطب لك انتهت مدتها",
+      why: "لم يُبتّ فيها ولم يتغيّر المخزون. أعد إرسال طلباتك أو أغلقها، وقد تظهر في القائمة طلبات غيرك أيضًا.",
+      who: "من سجّل الطلب",
+      target: "المخزون › الشطب",
+      screen: "الشطب",
     },
     transfers: {
       title: "تحويلات المخزون",
@@ -519,6 +545,7 @@ const en: TodayCopy = {
   staleAsOf: (t) => `Updated ${t}`,
   rateLimited:
     "Too many requests. Try refreshing in a moment. The figures shown are from the last read.",
+  briefingLabel: "Morning summary",
   caveat:
     "Figures cover receipts the server has received. Sales still queued on a till are not included.",
   pulseLabel: "Today's summary",
@@ -548,6 +575,14 @@ const en: TodayCopy = {
   whoLabel: "Who can fix",
   periodLabel: "Period",
   period: { "7d": "Last 7 days", "30d": "Last 30 days" },
+  waitingNote: ({ days, blocked }) => {
+    const old =
+      days === undefined || days === 0
+        ? ""
+        : `Oldest waiting ${days} ${days === 1 ? "day" : "days"}.`;
+    const stuck = blocked > 0 ? `${blocked} cannot be approved.` : "";
+    return [old, stuck].filter(Boolean);
+  },
   unit: (u, n) => {
     const words: Record<Unit, [string, string]> = {
       sales: ["sale", "sales"],
@@ -560,6 +595,7 @@ const en: TodayCopy = {
       records: ["record", "records"],
       tills: ["till", "tills"],
       checks: ["check", "checks"],
+      requests: ["request", "requests"],
     };
     return words[u][n === 1 ? 0 : 1];
   },
@@ -678,6 +714,20 @@ const en: TodayCopy = {
       who: "Owner or tenant admin",
       target: "Books › Connection to ERPNext",
       screen: "Connection to ERPNext",
+    },
+    writeoffs: {
+      title: "Write-offs waiting for approval",
+      why: "Stock does not change until they are approved.",
+      who: "The owner, a tenant admin or a store manager",
+      target: "Stock › Write-offs",
+      screen: "Write-offs",
+    },
+    writeoffsExpired: {
+      title: "Your write-off requests expired",
+      why: "Nobody decided them and stock did not change. Send yours again or close them; the list may also show other people's.",
+      who: "Whoever recorded them",
+      target: "Stock › Write-offs",
+      screen: "Write-offs",
     },
     transfers: {
       title: "Stock transfers",

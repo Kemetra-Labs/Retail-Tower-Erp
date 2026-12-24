@@ -14,7 +14,8 @@ import { usePeopleNames } from "@/lib/usePeopleNames";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
 import { useSignOut } from "@/shell/useSignOut";
 import { RefusedSalesHint } from "@/stock-core/RefusedSalesHint";
-import { subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
+import { TimezoneHint, ZonePair } from "@/stock-core/TimezoneHint";
+import { boundaryLinkOf, subjectKey } from "@/stock-core/activationDetails";
 import {
   type CountOutcome,
   boundaryKey,
@@ -53,6 +54,7 @@ export function OutcomeBanner({
         </p>
       ) : null}
       {outcome.blockers ? <Blockers details={outcome.blockers} /> : null}
+      {outcome.zones ? <TimezoneHint zones={outcome.zones} /> : null}
       {outcome.unmet && outcome.unmet.length > 0 ? <UnmetList unmet={outcome.unmet} /> : null}
     </div>
   );
@@ -101,7 +103,7 @@ function UnmetItem({
   const t = useT();
   const scope = useInventoryScope();
   const store = useStoreName(scope.tenantId, boundary.storeId ?? "");
-  const link = subjectLinkOf(boundary.subject);
+  const link = boundaryLinkOf(boundary);
   return (
     <li>
       {t(boundaryKey(boundary.code))}
@@ -111,6 +113,12 @@ function UnmetItem({
           {t.rich("counts.activation.storeScoped", {
             store: store ? <bdi dir="auto">{store}</bdi> : <Machine value={boundary.storeId} />,
           })}
+        </>
+      ) : null}
+      {boundary.timezones ? (
+        <>
+          {" · "}
+          <ZonePair store={boundary.timezones.store} site={boundary.timezones.erpnextSite} />
         </>
       ) : null}
       {link ? (

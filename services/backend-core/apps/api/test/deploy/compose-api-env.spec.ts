@@ -18,6 +18,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { load } from "js-yaml";
 
+import { supportNoticesEnabled } from "@data-pulse-2/shared";
+
 import { resolveAiReservationTtlSeconds } from "../../src/ai-entitlements/ai-entitlements.tokens";
 import { readAiGatewayRuntime } from "../../src/ai/gateway/ai-gateway.runtime";
 import { admittedTenants } from "../../src/books-cutover/books-cutover.gate";
@@ -251,6 +253,7 @@ describe("RT-984 production compose passes every API env setting", () => {
       ["CONSOLE_RATE_LIMIT_MODE", () => readConsoleRateLimitConfig()],
       ["CONSOLE_RATE_LIMIT_TIMEOUT_MS", () => readConsoleRateLimitConfig()],
       ["SUPPORT_ACCESS_MODE", () => readSupportAccessMode()],
+      ["SUPPORT_NOTICES_ENABLED", () => supportNoticesEnabled()],
       ["PREAUTH_RATE_LIMIT_MODE", () => readPreAuthRateLimitConfig()],
       ["PREAUTH_RATE_LIMIT_LIMIT", () => readPreAuthRateLimitConfig()],
       ["PREAUTH_RATE_LIMIT_WINDOW_MS", () => readPreAuthRateLimitConfig()],

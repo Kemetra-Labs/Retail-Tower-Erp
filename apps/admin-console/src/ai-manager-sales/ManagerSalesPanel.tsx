@@ -261,7 +261,7 @@ export function ManagerSalesPanel({
         <p className="content__sub">{t("aiManagerSales.sub")}</p>
       </header>
 
-      <form className="ams-form" onSubmit={submit} noValidate>
+      <form className="ams-form" onSubmit={submit} noValidate data-dirty-guard="off">
         <ScopeFields controls={controls} set={set} stores={stores} uid={uid} errors={errors} />
         <QuestionFields
           choice={choice}

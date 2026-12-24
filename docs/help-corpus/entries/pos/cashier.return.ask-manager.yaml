@@ -1,0 +1,63 @@
+entryId: cashier.return.ask-manager
+entryVersion: 1
+status: draft
+contentSha256: "758616333d675f1a4138c4281651cc85807392a947b1d05e5722182c99668ad7"
+class: critical
+surface: pos
+audience: [cashier, store_manager, tenant_admin]
+approval:
+  required: true
+  approverRoles: [store_manager, tenant_admin]
+  when: every_return
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [returns_on]
+sourceRefs:
+  - apps/pos/src/renderer/returns/ReturnsRoute.tsx
+  - apps/pos/src/renderer/returns/SaleLookup.tsx
+  - apps/pos/src/renderer/returns/LinePicker.tsx
+  - apps/pos/src/renderer/returns/RefundSummary.tsx
+  - apps/pos/src/renderer/returns/PayoutPanel.tsx
+  - apps/pos/src/renderer/returns/returns-messages.ts
+  - apps/pos/src/main/returns/returns-service.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "عميل يريد إرجاع صنف"
+    summary: "المرتجعات للمدير فقط. تحتاج اتصالًا بالإنترنت، والاسترداد نقدًا فقط."
+    permissionNote: "يجري المرتجع مدير أو مسؤول نظام سجّل دخوله على الجهاز. لا يستطيع الكاشير فتح «المرتجعات»."
+    steps:
+      - "اطلب من العميل الإيصال، ولا تَعِده بمبلغ ولا تُسلّمه نقدًا."
+      - text: "اطلب المدير، ثم سجّل خروجك. يسجّل المدير دخوله ويفتح «المرتجعات»."
+        gate: approval
+      - text: "يكتب المدير «رقم البيع» ويضغط «بحث»، ويختار الأصناف والكميات، ثم يضغط «احسب مبلغ الاسترداد»."
+        gate: approval
+      - text: "يراجع المدير «إجمالي الاسترداد» مع العميل، ثم يضغط «تأكيد الإرجاع»."
+        gate: approval
+      - "لا يُصرف أي نقد قبل ظهور «تم تسجيل المرتجع على الخادم.». إذا ظهر أن النتيجة غير مؤكدة، فلا تصرفوا شيئًا وراجعوا سجل المرتجعات."
+      - text: "يضغط المدير «افتح الدرج واصرف النقد»، ثم يُسلّم العميل المبلغ. لا يُسلّم النقد قبل ظهور «سُجّل صرف المبلغ نقدًا.»."
+        gate: approval
+      - "البيع المدفوع ببطاقة، كليًا أو جزئيًا، لا يُسترد من هذه الشاشة."
+  en:
+    title: "A customer wants to return an item"
+    summary: "Only a manager handles returns. They need an internet connection, and the refund is in cash only."
+    permissionNote: "A manager or administrator signed in on the till does the return. A cashier cannot open «المرتجعات» (Returns)."
+    steps:
+      - "Ask the customer for the receipt. Promise no amount and hand over no cash."
+      - text: "Call the manager, then sign out. The manager signs in and opens «المرتجعات» (Returns)."
+        gate: approval
+      - text: "The manager types «رقم البيع» (the sale number), presses «بحث» (Search), chooses the items and quantities, then presses «احسب مبلغ الاسترداد» (Work out the refund)."
+        gate: approval
+      - text: "The manager checks «إجمالي الاسترداد» (the total refund) with the customer, then presses «تأكيد الإرجاع» (Confirm the return)."
+        gate: approval
+      - "Pay no cash before «تم تسجيل المرتجع على الخادم.» (the return is recorded on the server) shows. If the result is not confirmed, pay nothing and check the returns list."
+      - text: "The manager presses «افتح الدرج واصرف النقد» (Open the drawer and pay the cash), and gives the customer the amount only after «سُجّل صرف المبلغ نقدًا.» (the cash payout is recorded) shows."
+        gate: approval
+      - "A sale paid by card, in full or in part, is not refunded from this screen."

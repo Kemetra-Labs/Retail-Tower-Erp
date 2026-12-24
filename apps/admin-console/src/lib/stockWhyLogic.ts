@@ -51,8 +51,10 @@ const lookup = (map: Readonly<Record<string, MessageKey>>, code: string): Messag
 export const isTrusted = (trust: Trust): boolean =>
   trust.state === "trusted" && trust.reason === null;
 
-export const reasonKey = (trust: Trust): MessageKey =>
-  lookup(REASONS, trust.reason ?? "") ?? "stockWhy.reason.other";
+export const untrustedReasonKey = (code: string): MessageKey =>
+  lookup(REASONS, code) ?? "stockWhy.reason.other";
+
+export const reasonKey = (trust: Trust): MessageKey => untrustedReasonKey(trust.reason ?? "");
 
 /**
  * The reason a list row says beside its figure. Null for a trusted row, and for the two reasons

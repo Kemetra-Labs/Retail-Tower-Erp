@@ -243,3 +243,40 @@
 [data-ui="vnext"] .d-books-err {
   color: var(--d-crit);
 }
+/* RTV-41: one stock reconciliation run's results. */
+[data-ui="vnext"] .d-books-runfacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3);
+  margin: 0;
+}
+/* A result row opens nothing. Its two worded columns wrap, within a readable width. */
+[data-ui="vnext"] .d-table tbody tr.d-books-resrow {
+  cursor: auto;
+}
+[data-ui="vnext"] .d-books-resname {
+  min-inline-size: 18ch;
+  max-inline-size: 32ch;
+  white-space: normal;
+}
+[data-ui="vnext"] .d-books-meaning {
+  min-inline-size: 26ch;
+  max-inline-size: 48ch;
+  white-space: normal;
+  padding-block: var(--d-2);
+}
+/* A link inside a sentence or a cell is underlined: VNext's plain `a` takes the text's colour. */
+[data-ui="vnext"] .d-books-meaning a,
+[data-ui="vnext"] .d-books-runlink {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The arrow glyph points to the end side; "back" points to the start side. */
+[data-ui="vnext"] .d-books-backic {
+  transform: scaleX(-1);
+}
+[data-ui="vnext"][dir="rtl"] .d-books-backic,
+[dir="rtl"] [data-ui="vnext"] .d-books-backic {
+  transform: none;
+}

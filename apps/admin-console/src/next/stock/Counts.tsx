@@ -1,6 +1,7 @@
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import type { Locale } from "@/i18n";
 import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries";
+import { ZonePair } from "@/stock-core/TimezoneHint";
 import { Link } from "react-router";
 import { Ic } from "../icons";
 import { allowedLink } from "../links";
@@ -39,12 +40,13 @@ function Blocker({
   const subject = subjectOf(b);
   const resolve = resolveOf(b);
   const to = allowedLink(resolve.to, allowed);
-  const linkText =
-    resolve.kind === "device"
-      ? c.resolveDevice
-      : resolve.kind === "mappings"
-        ? c.resolveMappings
-        : c.resolveConnector;
+  const linkText = {
+    device: c.resolveDevice,
+    mappings: c.resolveMappings,
+    connector: c.resolveConnector,
+    timezone: c.resolveTimezone,
+    none: undefined,
+  }[resolve.kind];
   return (
     <li className="d-stock-blocker">
       <div>
@@ -55,6 +57,11 @@ function Blocker({
             <bdi dir="ltr" className="d-mono">
               {subject.kind === "device" ? shortRef(subject.ref) : subject.ref}
             </bdi>
+          </div>
+        ) : null}
+        {b.timezones ? (
+          <div className="d-muted">
+            <ZonePair store={b.timezones.store} site={b.timezones.erpnextSite} />
           </div>
         ) : null}
         {resolve.kind === "connector" ? <div className="d-muted">{c.connectorLine}</div> : null}

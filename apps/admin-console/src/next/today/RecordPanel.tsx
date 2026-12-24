@@ -1,5 +1,4 @@
 import { glanceWindow } from "@/attention/glanceLogic";
-import { trimQuantity } from "@/attention/lowStockLogic";
 import { type Found, type OpenShiftsToday, RUNOUT_DAYS } from "@/attention/todayPanels";
 import type { OverviewSession } from "@/attention/useOverviewPanels";
 import {
@@ -12,6 +11,7 @@ import {
 } from "@/attention/usePanelQuery";
 import { type Locale, useT } from "@/i18n";
 import type { LowStockItem } from "@/lib/low-stock-queries";
+import { trimQuantity } from "@/lib/quantity";
 import { coverToSearch, isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
 import { isTrusted } from "@/lib/stockWhyLogic";
@@ -98,6 +98,10 @@ export function targetHref(
       return "/next/stock/low";
     case "counts":
       return "/next/stock/counts";
+    case "writeoffs":
+      return "/next/stock/writeoffs";
+    case "writeoffsExpired":
+      return "/next/stock/writeoffs?state=expired";
   }
 }
 
@@ -148,6 +152,12 @@ function recordLines(
               b: c.open(s.open),
               c: <span className="d-crit d-num">{s.stuck}</span>,
             }));
+    case "writeoffs":
+      return sample.map((r, i) => ({
+        key: str(r.id) || String(i),
+        a: name(str(r.storeId)),
+        b: dateTimeLabel(str(r.createdAt), locale),
+      }));
     case "tills":
       return sample.map((r, i) => ({
         key: str(r.deviceId) || String(i),

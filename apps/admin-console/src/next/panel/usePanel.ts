@@ -12,6 +12,12 @@ export type PanelWrite = "busy" | "saved" | "failed";
 const PANEL_MARK = "vnextPanel";
 
 /**
+ * RTV-65: the history-state key for what a link hands to the panel it opens. It stays on the panel's
+ * own entry: the page under it, and a panel opened from there, never see it.
+ */
+export const PANEL_DATA = "vnextPanelData";
+
+/**
  * RT-1814: the history state of a link that opens another page's panel as if pushed by it, so the
  * panel's close (Cancel, Escape, Back) goes back to the page the link was on.
  */
@@ -103,9 +109,10 @@ function useDeepLinkEntry(
       if (!now.alive || now.url !== url || isMarked(now.state)) return;
       setHeld(url);
       const base = stateObject(now.state);
+      const { [PANEL_DATA]: _handed, ...below } = base;
       await navigate(
         { search: searchWith(now.params, null), hash: now.hash },
-        { replace: true, state: base },
+        { replace: true, state: below },
       );
       // The page re-renders later than the router commits, so `latest` may not show the replace
       // yet: only an unmount or a close asked in between stops the push.

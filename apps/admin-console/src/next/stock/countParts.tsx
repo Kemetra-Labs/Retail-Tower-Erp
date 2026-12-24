@@ -2,6 +2,7 @@ import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type MessageKey, useT } from "@/i18n";
 import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries";
 import { RefusedSalesHint } from "@/stock-core/RefusedSalesHint";
+import { TimezoneHint, ZonePair } from "@/stock-core/TimezoneHint";
 import {
   type CountOutcome,
   boundaryKey,
@@ -158,7 +159,15 @@ function Unmet({
   return (
     <ul className="d-count-blockers" data-testid="count-unmet">
       {unmet.map((u, i) => (
-        <li key={`${u.code}|${u.storeId ?? ""}|${i}`}>{t(boundaryKey(u.code))}</li>
+        <li key={`${u.code}|${u.storeId ?? ""}|${i}`}>
+          {t(boundaryKey(u.code))}
+          {u.timezones ? (
+            <>
+              {" "}
+              <ZonePair store={u.timezones.store} site={u.timezones.erpnextSite} />
+            </>
+          ) : null}
+        </li>
       ))}
     </ul>
   );
@@ -209,6 +218,7 @@ export function CountOutcomeLine(
           </p>
         ) : null}
         {outcome.blockers ? <Blockers details={outcome.blockers} /> : null}
+        {outcome.zones ? <TimezoneHint zones={outcome.zones} /> : null}
         {outcome.unmet && outcome.unmet.length > 0 ? <Unmet unmet={outcome.unmet} /> : null}
       </div>
     </div>

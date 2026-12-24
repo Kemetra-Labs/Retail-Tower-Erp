@@ -1,0 +1,43 @@
+entryId: cashier.receipt.reprint
+entryVersion: 1
+status: draft
+contentSha256: "710b12094372c264547fb993656f2c3cecb7d2ccef09110ee723189d17fbb2e1"
+class: ordinary
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [sale_finalization_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/sale/ReprintLastReceipt.tsx
+  - apps/pos/src/renderer/v5/manager/sales/SalesLookup.tsx
+  - apps/pos/src/renderer/v5/manager/sales/ReprintAffordance.tsx
+  - apps/pos/src/renderer/v5/manager/sales/sales-copy.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "إعادة طباعة إيصال"
+    summary: "يمكنك إعادة طباعة إيصالات مبيعاتك أنت."
+    steps:
+      - "لآخر بيع لك: اترك السلة فارغة، ثم اضغط «إعادة طباعة آخر إيصال» في شاشة البيع."
+      - "لبيع سابق: افتح «المبيعات»، واكتب «رقم البيع» كاملًا كما في الإيصال، ثم اضغط «بحث». يعمل البحث لمبيعات هذا الجهاز فقط."
+      - "تأكد من رقم البيع، ثم اضغط «إعادة طباعة الإيصال»."
+      - "رسالة «أُرسل الإيصال للطابعة.» لا تعني أنه طُبع. تأكد أن الورقة خرجت من الطابعة."
+      - "إذا كان البيع لكاشير آخر، فاطلب المدير."
+  en:
+    title: "Reprint a receipt"
+    summary: "You can reprint the receipts of your own sales."
+    steps:
+      - "For your last sale: with an empty cart, press «إعادة طباعة آخر إيصال» (Reprint the last receipt) on the sale screen."
+      - "For an earlier sale: open «المبيعات» (Sales), type the full «رقم البيع» (sale number) as it is on the receipt, then press «بحث» (Search). This search finds only sales made on this till."
+      - "Check the sale number, then press «إعادة طباعة الإيصال» (Reprint the receipt)."
+      - "The message «أُرسل الإيصال للطابعة.» (sent to the printer) does not mean it printed. Check that the paper came out."
+      - "If another cashier made the sale, call the manager."

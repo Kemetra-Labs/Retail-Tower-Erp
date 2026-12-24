@@ -14,6 +14,7 @@ import { CashPolicy } from "../org/CashPolicy";
 import { Features } from "../org/Features";
 import { Overview } from "../org/Overview";
 import { Tax } from "../org/Tax";
+import { WriteOffLimit } from "../org/WriteOffLimit";
 import { type OrgCopy, useOrgCopy, viewLabelsOf } from "../org/copy";
 import { type OrgView, orgViewAllowed, orgViewOf, orgViewsFor } from "../org/orgLogic";
 import { useSettingsCopy } from "../org/settingsCopy";
@@ -127,6 +128,16 @@ function ViewBody({
           tenantName={tenantName}
           canSeeStores={adapter.allowedPaths.has("/stores")}
           canPublish={canConfigurePolicy(role)}
+        />
+      );
+    case "write-offs":
+      // The raw role: `roleCodeOf` reads platform staff as owner, and only the merchant's own
+      // owner changes this limit.
+      return (
+        <WriteOffLimit
+          tenantId={tenantId}
+          tenantName={tenantName}
+          owner={context?.active_role_code === "owner"}
         />
       );
     case "offline-prices":

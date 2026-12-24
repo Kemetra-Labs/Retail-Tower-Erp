@@ -72,6 +72,8 @@ export * from "./pos-version-policy";
 export * from "./pos-pilot-releases";
 export * from "./ai-entitlements";
 export * from "./platform-support-sessions";
+export * from "./support-access-grants";
+export * from "./support-access-notices";
 export * from "./tenant-branding";
 export * from "./tenant-vat-setting";
 export * from "./vouchers/vouchers";

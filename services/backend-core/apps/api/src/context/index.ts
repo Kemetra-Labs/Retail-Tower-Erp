@@ -15,5 +15,7 @@ export { MembershipRepository } from "./membership.repository";
 export { callerStoreScope, inStoreScope, scopeStoreIds } from "./operator-store-scope";
 export { resolveStoreScope } from "./store-scope";
 export type { StoreScope } from "./store-scope";
+// RTV-58: who is told about support access to a shop.
+export { supportAlertRecipients, supportRequestRecipients, type SupportNoticeRecipient } from "./support-notice-recipients";
 export { TenantContextGuard } from "./tenant-context.guard";
 export type { ResolvedContext, TenantContextRequest } from "./types";

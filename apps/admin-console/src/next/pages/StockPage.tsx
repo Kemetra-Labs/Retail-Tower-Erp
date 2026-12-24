@@ -12,6 +12,7 @@ import { NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
+import { AskSlot } from "../sales/AskSlot";
 import { CountRoutes } from "../stock/CountRoutes";
 import { Counts } from "../stock/Counts";
 import { DifferenceStore } from "../stock/DifferenceStore";
@@ -24,11 +25,14 @@ import { RedistributionView } from "../stock/RedistributionView";
 import { Reorder } from "../stock/Reorder";
 import { TransferView } from "../stock/TransferView";
 import { Transfers } from "../stock/Transfers";
+import { WriteOffView } from "../stock/WriteOffView";
+import { WriteOffs } from "../stock/WriteOffs";
 import { type StockCopy, useStockCopy } from "../stock/copy";
 import { type CountsAudience, countsAudience } from "../stock/logic";
 import { sectionOf } from "../stock/purchasingPaths";
 import { canSeeTransfers } from "../stock/transfersLogic";
 import { isFetchingStock, useStockFreshness } from "../stock/useStockReads";
+import { useWriteOffsCopy } from "../stock/writeOffsCopy";
 import { timeLabel } from "../today/format";
 import type { ScopeStores } from "../types";
 import { useStoreAccess } from "../useStoreAccess";
@@ -60,6 +64,7 @@ const VIEWS = [
   "transfers",
   "redistribution",
   "purchasing",
+  "writeoffs",
 ] as const;
 type View = (typeof VIEWS)[number];
 
@@ -76,6 +81,7 @@ interface Access {
   transfers: boolean;
   redistribution: boolean;
   purchasing: boolean;
+  writeoffs: boolean;
 }
 
 function Tabs({
@@ -84,6 +90,7 @@ function Tabs({
   access,
   links,
 }: Readonly<{ c: StockCopy; view: View; access: Access; links: string[][] }>) {
+  const writeOffsTab = useWriteOffsCopy().tab;
   const tabs: ReadonlyArray<readonly [View, string, boolean]> = [
     ["low", c.tLow, access.low],
     ["reorder", c.tReorder, access.reorder],
@@ -93,6 +100,7 @@ function Tabs({
     ["transfers", c.tTransfers, access.transfers],
     ["redistribution", c.tRedistribution, access.redistribution],
     ["purchasing", c.tPurchasing, access.purchasing],
+    ["writeoffs", writeOffsTab, access.writeoffs],
   ];
   return (
     <nav className="d-tabs d-stock-tabs" aria-label={c.views}>
@@ -254,6 +262,16 @@ function CountsView(p: Readonly<BodyProps>): React.JSX.Element {
   );
 }
 
+/** RTV-30: the list, or one request by its store and id. */
+function WriteOffsView({ c, item, sub }: Readonly<BodyProps>): React.JSX.Element {
+  if (!item) return <WriteOffs s={c} />;
+  return sub && isStoreId(item) && isStoreId(sub) ? (
+    <WriteOffView s={c} storeId={item} requestId={sub} />
+  ) : (
+    <NotFound c={c} />
+  );
+}
+
 function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   const { c, view, item, locale } = p;
   if (p.denied) {
@@ -267,7 +285,10 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
     );
   }
   // Only counts (a session) and on hand (a product) have a page under a store.
-  if (p.sub !== undefined && view !== "counts" && view !== "onhand") return <NotFound c={c} />;
+  if (p.sub !== undefined && !["counts", "onhand", "writeoffs"].includes(view)) {
+    return <NotFound c={c} />;
+  }
+  if (view === "writeoffs") return <WriteOffsView {...p} />;
   if (view === "redistribution" || view === "transfers") {
     return <RecordView c={c} view={view} item={item} locale={locale} />;
   }
@@ -289,6 +310,26 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   return view === "diff" ? <DiffView {...p} /> : <CountsView {...p} />;
 }
 
+/**
+ * RTV-64: what the stock Ask panel is asked about, or null where it is not shown. A store page names
+ * its store and a product page its product; a page that is not one of the caller's stores has no panel.
+ */
+function askPageOf(
+  view: View,
+  item: string | undefined,
+  sub: string | undefined,
+  stores: ScopeStores,
+): { storeId: string | null; productId: string | null } | null {
+  if (item === undefined) {
+    return view === "low" || view === "reorder" || view === "onhand"
+      ? { storeId: null, productId: null }
+      : null;
+  }
+  if (view !== "onhand" || !stores.rows.some((row) => row.id === item)) return null;
+  if (sub === undefined) return { storeId: item, productId: null };
+  return isStoreId(sub) ? { storeId: item, productId: sub } : null;
+}
+
 function useAccess(allowed: ReadonlySet<string>) {
   const role = useOverviewSession().role;
   const storeAccess = useStoreAccess();
@@ -308,6 +349,8 @@ function useAccess(allowed: ReadonlySet<string>) {
       canUseRedistribution(role, storeAccess) && allowed.has("/inventory/redistribution"),
     // RT-1759: receipts and returns for the store roles, where the shell offers classic Purchasing.
     purchasing: canUseStorePurchasing(role) && allowed.has("/purchasing"),
+    // RTV-30: the roles that read stock record and follow write-offs.
+    writeoffs: canReadInventory(role) && allowed.has("/inventory"),
   };
   // Supplier invoices and payments stay classic (D1): only the roles that record them get the link.
   return { audience, access, bills: canManagePurchasing(role) };
@@ -325,6 +368,7 @@ function classicLinks(c: StockCopy, allowed: ReadonlySet<string>, bills: boolean
 export default function StockPage(): React.JSX.Element {
   const shell = useCopy();
   const c = useStockCopy();
+  const writeOffsTab = useWriteOffsCopy().tab;
   const locale = useLocale();
   const { adapter } = useShell();
   const qc = useQueryClient();
@@ -345,6 +389,7 @@ export default function StockPage(): React.JSX.Element {
     transfers: c.tTransfers,
     redistribution: c.tRedistribution,
     purchasing: c.tPurchasing,
+    writeoffs: writeOffsTab,
   }[view];
   const readable = Object.values(access).some(Boolean);
 
@@ -354,6 +399,7 @@ export default function StockPage(): React.JSX.Element {
 
   const refresh = () =>
     void qc.invalidateQueries({ predicate: (q) => isFetchingStock(q.queryKey) });
+  const askPage = access[view] ? askPageOf(view, item, sub, stores) : null;
   const links = classicLinks(c, allowed, bills);
 
   return (
@@ -379,6 +425,7 @@ export default function StockPage(): React.JSX.Element {
       <Tabs c={c} view={view} access={access} links={links} />
       <div className="d-today-body">
         <StaleBanners c={c} state={rs} refresh={refresh} />
+        <AskSlot slot={askPage && adapter.stockAsk?.(askPage)} label={c.askSlotLabel} />
         <div className="d-stack">
           <ViewBody
             c={c}
