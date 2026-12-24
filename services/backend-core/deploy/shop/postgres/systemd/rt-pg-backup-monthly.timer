@@ -1,0 +1,11 @@
+# RTV-128. An hour after the daily one: pgBackRest runs one backup at a time.
+[Unit]
+Description=Monthly PostgreSQL backup of the shop
+
+[Timer]
+OnCalendar=*-*-01 03:30:00 UTC
+Persistent=true
+Unit=rt-pg-backup@2.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,13 @@
+# RTV-128: one full backup into repository %i (1 = daily, 2 = monthly).
+[Unit]
+Description=PostgreSQL backup of the shop into repository %i
+After=network-online.target postgresql@16-main.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/bin/pgbackrest --stanza=shop --repo=%i --type=full backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=3h
