@@ -182,7 +182,7 @@ class FrappeOpeningPort:
 		rows = frappe.get_all(
 			"Account",
 			filters={"name": ["in", accounts], "company": company},
-			fields=["name", "is_group", "account_type", "disabled"],
+			fields=["name", "is_group", "account_type", "disabled", "report_type", "freeze_account"],
 		)
 		return {
 			r["name"]: AccountFacts(
@@ -190,6 +190,8 @@ class FrappeOpeningPort:
 				is_group=bool(int(r["is_group"] or 0)),
 				account_type=r["account_type"] or "",
 				disabled=bool(int(r["disabled"] or 0)),
+				profit_and_loss=r["report_type"] == "Profit and Loss",
+				frozen=r["freeze_account"] == "Yes",
 			)
 			for r in rows
 		}
@@ -210,32 +212,36 @@ class FrappeOpeningPort:
 			except frappe.ValidationError as exc:
 				raise OpeningRefused("closed_period", f"{doctype} of {posting_date}: {exc}") from exc
 
+	@_reads
+	def check_bill_numbers(self, company: str, bills: list[tuple[str, str, str]]) -> None:
+		"""ERPNext's own optional check: one bill number per Supplier and fiscal year. Compared within the batch
+		only. ERPNext's database also ignores accents, so such a pair is still refused later, by ERPNext."""
+		if not frappe.db.get_single_value("Accounts Settings", "check_supplier_invoice_uniqueness"):
+			return
+		from erpnext.accounts.utils import get_fiscal_years
+
+		seen: set[tuple[str, str, str]] = set()
+		for supplier_ref, number, posting_date in bills:
+			((year, *_),) = get_fiscal_years(posting_date, company=company, verbose=0)
+			key = (supplier_ref, number.strip().casefold(), year)
+			if key in seen:
+				raise OpeningRefused(
+					"bill_number_repeated",
+					f"bill {number!r} appears twice for one Supplier in {year}, which this site does not allow",
+				)
+			seen.add(key)
+
 	# -- Party mirrors -----------------------------------------------------------------------------
 
-	@_reads
-	def find_party(self, doctype: str, party_ref: str, name: str) -> str | None:
-		found = frappe.db.get_value(doctype, {_REF_FIELD[doctype]: party_ref}, "name")
-		if found:
-			return found
-		if frappe.db.exists(doctype, name) or frappe.db.exists(doctype, {f"{doctype.lower()}_name": name}):
-			raise OpeningRefused(
-				"party_conflict",
-				f"a {doctype} named {name!r} exists and is not linked to this Retail Tower party; "
-				"an operator links or renames it",
-			)
-		return None
-
-	def ensure_customer(self, party_ref: str, name: str) -> str:
-		return self._guarded(lambda: self._ensure("Customer", party_ref, name, self._customer_doc))
-
-	def ensure_supplier(self, party_ref: str, name: str) -> str:
-		return self._guarded(lambda: self._ensure("Supplier", party_ref, name, self._supplier_doc))
-
-	def _guarded(self, call) -> str:
-		"""As a unit, like ``submit``: a half-written party must not be saved with the documents before it."""
+	def ensure_parties(self, company: str, parties: list[tuple[str, str, str]]) -> list[str]:
+		"""As a unit: a party left behind by a refused batch could take the name that the corrected file needs."""
+		mirrors: dict[tuple[str, str], str] = {}
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
-			return call()
+			for doctype, party_ref, name in parties:
+				if (doctype, party_ref) not in mirrors:
+					mirrors[doctype, party_ref] = self._ensure(company, doctype, party_ref, name)
+			return [mirrors[doctype, party_ref] for doctype, party_ref, _ in parties]
 		except _transient_exceptions() as exc:
 			self._rollback()
 			raise OpeningTransient(f"{type(exc).__name__}: {exc}") from exc
@@ -243,15 +249,38 @@ class FrappeOpeningPort:
 			# Two workers created the mirror at once (unique party ref): the next tick finds it.
 			self._rollback()
 			raise OpeningTransient(f"party mirror race: {exc}") from exc
+		except BaseException:
+			self._rollback()
+			raise
 
-	def _ensure(self, doctype: str, party_ref: str, name: str, build) -> str:
-		found = self.find_party(doctype, party_ref, name)
+	def _ensure(self, company: str, doctype: str, party_ref: str, name: str) -> str:
+		found = frappe.db.get_value(doctype, {_REF_FIELD[doctype]: party_ref}, "name")
 		if found:
+			self._check_party(company, doctype, found)
 			return found
+		if frappe.db.exists(doctype, name) or frappe.db.exists(doctype, {f"{doctype.lower()}_name": name}):
+			raise OpeningRefused(
+				"party_conflict",
+				f"the name {name!r} belongs to another {doctype}, in ERPNext or in this batch; "
+				"an operator links or renames one of them",
+			)
+		build = self._customer_doc if doctype == "Customer" else self._supplier_doc
 		with as_opening_writer():
 			doc = frappe.get_doc(build(party_ref, name))
 			doc.insert()
 		return doc.name
+
+	def _check_party(self, company: str, doctype: str, party: str) -> None:
+		"""ERPNext's own checks of a party it already has: disabled, frozen, or a Supplier on hold for invoices."""
+		from erpnext.accounts.party import validate_party_frozen_disabled
+
+		with as_opening_writer():
+			try:
+				validate_party_frozen_disabled(company, doctype, party)
+			except frappe.ValidationError as exc:
+				raise OpeningRefused("party_not_allowed", str(exc)) from exc
+		if doctype == "Supplier" and frappe.get_doc(doctype, party).is_blocked_for("Invoices"):
+			raise OpeningRefused("party_not_allowed", f"Supplier {party} is on hold for invoices")
 
 	def _customer_doc(self, party_ref: str, name: str) -> dict:
 		return {

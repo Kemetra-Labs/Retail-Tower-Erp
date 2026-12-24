@@ -34,7 +34,8 @@ ERPNext's documents do (plan Confluence page 105742337).
   - ZERO CHECK, before anything new is submitted: the live Temporary Opening balance plus the effect of every
     document still to post must be zero, else ``temporary_opening_not_zero`` and nothing is submitted;
   - also before the first document (RTV-90): every posting date is open (``closed_period``) and every Customer and
-    Supplier is found or created, so a name conflict (``party_conflict``) does not stop the batch in the middle;
+    Supplier is found or created, all or none, so a name conflict (``party_conflict``) or a blocked party
+    (``party_not_allowed``) does not stop the batch in the middle;
   - every document carries its own provenance key, ``opening_ledger:<batchRef>#receivable:<rowRef>``,
     ``#payable:<rowRef>`` or ``#journal``: a re-run finds what exists and creates only what is missing;
   - after the writes Temporary Opening must read back zero, else ``reconciliation_required``.
@@ -96,6 +97,8 @@ class AccountFacts:
 	is_group: bool = False
 	account_type: str = ""
 	disabled: bool = False
+	profit_and_loss: bool = False
+	frozen: bool = False
 
 
 @dataclass(frozen=True)
@@ -162,13 +165,14 @@ class OpeningErpPort(Protocol):
 		"""Raises the refusal ERPNext would give for a document of that day."""
 		...
 
-	def find_party(self, doctype: str, party_ref: str, name: str) -> str | None:
-		"""The mirror of the party, or ``None``. ``party_conflict`` when only the name is taken."""
+	def check_bill_numbers(self, company: str, bills: list[tuple[str, str, str]]) -> None:
+		"""Refuses two ``(supplier, bill number, date)`` that ERPNext would take for the same bill, when it checks."""
 		...
 
-	def ensure_customer(self, party_ref: str, name: str) -> str: ...
-
-	def ensure_supplier(self, party_ref: str, name: str) -> str: ...
+	def ensure_parties(self, company: str, parties: list[tuple[str, str, str]]) -> list[str]:
+		"""The mirror of each ``(Customer or Supplier, party ref, name)``, found or created. All or none is created.
+		A name that is taken and a party ERPNext would not post to are refused."""
+		...
 
 	def existing_documents(
 		self, doctype: str, source_system: str, external_id: str
@@ -444,6 +448,12 @@ def journal_account_problem(
 				"control_account_in_journal",
 				f"account {line.account!r} ({f.account_type or 'Temporary Opening'}) is posted only by the opening "
 				"invoices and the Stock Reconciliations",
+			)
+		if f.profit_and_loss or f.frozen:
+			why = "an income or expense account" if f.profit_and_loss else "frozen"
+			return _refuse(
+				"account_not_allowed",
+				f"account {line.account!r} is {why}; ERPNext refuses it in an Opening Entry",
 			)
 	return None
 
@@ -780,30 +790,30 @@ def post_opening_ledger(
 def _check_before_the_first_document(
 	port: OpeningErpPort, site: _LedgerSite, to_create: list[PlannedDocument]
 ) -> None:
-	"""Everything that can be refused is refused here, because a batch that stops halfway needs work by hand."""
+	"""A batch that stops halfway needs work by hand, so what ERPNext is known to refuse is refused here: too many
+	journal rows, a total that is not zero, a closed day, a repeated bill number, a party it would not post to. The
+	journal's accounts were checked before. A site's own rules and custom fields can still stop a later document."""
 	for doc in to_create:
 		if doc.doctype == JOURNAL_ENTRY and len(doc.signature) > MAX_ROWS:
 			raise _too_many_rows("the opening journal", len(doc.signature))
 	_zero_check(port, site, to_create)
 	for doctype, posting_date in sorted({(d.doctype, d.stamp[0]) for d in to_create}):
 		port.check_posting_date(doctype, site.company, posting_date)
-	_ensure_parties(port, to_create)
+	bills = [d.row for d in to_create if d.doctype == PURCHASE_INVOICE and d.row is not None]
+	port.check_bill_numbers(
+		site.company, [(r.party_ref, r.legacy_invoice_number, r.posting_date) for r in bills]
+	)
+	_ensure_parties(port, site, to_create)
 
 
-def _ensure_parties(port: OpeningErpPort, to_create: list[PlannedDocument]) -> None:
-	"""Give every invoice its party. All names are checked before the first party is created: two parties of one name
-	would otherwise leave the wrong one in ERPNext, and a corrected file would conflict with it."""
-	refs_by_name: dict[tuple[str, str], str] = {}
-	rows = [(doc, _PARTY_DOCTYPE[doc.doctype], doc.row) for doc in to_create if doc.row is not None]
-	for _, party_doctype, row in rows:
-		if port.find_party(party_doctype, row.party_ref, row.party_name) is not None:
-			continue
-		key = (party_doctype, row.party_name.strip().casefold())
-		if refs_by_name.setdefault(key, row.party_ref) != row.party_ref:
-			raise _refuse("party_conflict", f"two {party_doctype}s of the batch are named {row.party_name!r}")
-	for doc, party_doctype, row in rows:
-		ensure = port.ensure_customer if party_doctype == "Customer" else port.ensure_supplier
-		doc.party = ensure(row.party_ref, row.party_name)
+def _ensure_parties(port: OpeningErpPort, site: _LedgerSite, to_create: list[PlannedDocument]) -> None:
+	invoices = [(doc, doc.row) for doc in to_create if doc.row is not None]
+	names = port.ensure_parties(
+		site.company,
+		[(_PARTY_DOCTYPE[doc.doctype], row.party_ref, row.party_name) for doc, row in invoices],
+	)
+	for (doc, _), name in zip(invoices, names, strict=True):
+		doc.party = name
 
 
 def _documents_of_earlier_runs(

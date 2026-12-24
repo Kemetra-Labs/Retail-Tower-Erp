@@ -32,6 +32,8 @@ _ACCOUNTS = {
 	"Capital Stock - RT": of.AccountFacts(True, account_type="Equity"),
 	"Debtors - RT": of.AccountFacts(True, account_type="Receivable"),
 	_TO: of.AccountFacts(True, account_type="Temporary"),
+	"Rent - RT": of.AccountFacts(True, profit_and_loss=True),
+	"Frozen - RT": of.AccountFacts(True, frozen=True),
 	"Group - RT": of.AccountFacts(True, is_group=True),
 }
 
@@ -105,20 +107,17 @@ class _Port:
 		if (doctype, posting_date) in self.closed:
 			raise of.OpeningRefused("closed_period", f"{posting_date} is closed")
 
-	def find_party(self, doctype, ref, name):
-		if name == self.conflict_party:
-			raise of.OpeningRefused("party_conflict", f"{name} exists unlinked")
-		return name if self.parties.get(name) == ref else None
+	def check_bill_numbers(self, company, bills):
+		self.bills = bills
 
-	def _party(self, ref, name):
-		self.parties[name] = ref
-		return name
-
-	def ensure_customer(self, ref, name):
-		return self._party(ref, name)
-
-	def ensure_supplier(self, ref, name):
-		return self._party(ref, name)
+	def ensure_parties(self, company, parties):
+		before = dict(self.parties)
+		for _doctype, ref, name in parties:
+			if name == self.conflict_party or self.parties.get(name, ref) != ref:
+				self.parties = before
+				raise of.OpeningRefused("party_conflict", f"{name} belongs to another")
+			self.parties[name] = ref
+		return [name for _, _, name in parties]
 
 	def existing_documents(self, doctype, source_system, external_id):
 		return list(self.docs.get((doctype, external_id), []))
@@ -431,14 +430,13 @@ class TestOpeningLedger:
 		assert _rejected_code(client) == "party_conflict"
 		assert len(port.submitted) == 1 and not port.parties
 
-	@pytest.mark.parametrize("second_name", ["Party R1", " party r1"])
-	def test_two_new_customers_of_one_name_are_refused_before_any_party(self, second_name) -> None:
+	def test_two_new_customers_of_one_name_are_refused_before_any_document(self) -> None:
 		def add(wire):
 			ledger = wire["openingLedger"]
 			(row,) = ledger["receivables"]
 			half = {**row, "outstandingAmount": str(Decimal(row["outstandingAmount"]) / 2)}
 			other = {**half, "rowRef": f"{row['rowRef'][:-1]}f", "partyRef": f"{row['partyRef'][:-1]}f"}
-			ledger["receivables"] = [half, {**other, "partyName": second_name}]
+			ledger["receivables"] = [half, other]
 
 		port = _posted_stock()
 		_, client, _ = _run(port, _item(ledger_wire(), add))
@@ -534,6 +532,8 @@ class TestOpeningLedger:
 			(_TO, "control_account_in_journal"),
 			("Group - RT", "unmapped_account"),
 			("Nowhere - RT", "unmapped_account"),
+			("Rent - RT", "account_not_allowed"),
+			("Frozen - RT", "account_not_allowed"),
 		],
 	)
 	def test_journal_accounts_are_checked(self, account, code) -> None:

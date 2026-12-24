@@ -8,7 +8,7 @@
   immutable ledger;
 * goods sold by weight, whose exact and rounded values differ, end at zero; a site with another rounding method or
   fewer decimals refuses the part before anything posts;
-* a taken or repeated party name, a day without a fiscal year and a closed period stop the ledger before its first
+* an income, expense or frozen account, a blocked party, a repeated bill number, a taken or repeated name, a day without a fiscal year and a closed period stop the ledger before its first
   document and its first party;
 * a ledger that stopped halfway finishes when it is offered again.
 
@@ -24,6 +24,7 @@ from retail_tower_erpnext_connector.tests.test_opening_db import (
 	ITEM,
 	PART,
 	SOURCE,
+	SUPPLIER_REF,
 	OpeningBenchCase,
 	frappe,
 )
@@ -156,6 +157,14 @@ class TestOpeningRecoveryOnBench(OpeningBenchCase):
 		self._refused(self._ledger(two_of_one_name), "party_conflict")
 		self._nothing_of_the_ledger(parties)
 
+		def equal_for_the_database(payload):
+			two_of_one_name(payload)
+			payload["receivables"][0]["partyName"] = "Jose Perez RTV90"
+			payload["receivables"][1]["partyName"] = "José Pérez RTV90"
+
+		self._refused(self._ledger(equal_for_the_database), "party_conflict")
+		self._nothing_of_the_ledger(parties)
+
 		group = frappe.db.get_value("Supplier Group", {"is_group": 0}, "name")
 		frappe.get_doc(
 			{"doctype": "Supplier", "supplier_name": "RT1703 Bench Supplier", "supplier_group": group}
@@ -191,6 +200,60 @@ class TestOpeningRecoveryOnBench(OpeningBenchCase):
 		self._refused(self._ledger(), "closed_period")
 		self._nothing_of_the_ledger(parties)
 		frappe.db.set_value("Company", self.company, "accounts_frozen_till_date", None)
+		self.assertEqual(self._post(self._ledger())[0], "posted")
+
+	def test_an_account_erpnext_never_takes_stops_the_ledger_before_its_first_document(self):
+		self.assertEqual(self._post(self._stock_item())[0], "posted")
+		parties = self._parties()
+		expense = frappe.db.get_value(
+			"Account",
+			{
+				"company": self.company,
+				"root_type": "Expense",
+				"is_group": 0,
+				"account_type": ["not in", ["Stock Adjustment", "Stock", "Temporary"]],
+			},
+		)
+
+		def rent(payload):
+			payload["journalLines"][0]["accountRef"] = expense
+
+		self._refused(self._ledger(rent), "account_not_allowed")
+		self._nothing_of_the_ledger(parties)
+		frappe.db.set_value("Account", self.cash, "freeze_account", "Yes")
+		self._refused(self._ledger(), "account_not_allowed")
+		self._nothing_of_the_ledger(parties)
+
+	def test_a_party_or_bill_erpnext_would_refuse_stops_the_ledger_before_its_first_document(self):
+		self.assertEqual(self._post(self._stock_item())[0], "posted")
+		frappe.db.set_single_value("Accounts Settings", "check_supplier_invoice_uniqueness", 1)
+		parties = self._parties()
+
+		def one_bill_twice(payload):
+			(row,) = payload["payables"]
+			half = {**row, "outstandingAmount": "100"}
+			payload["payables"] = [half, {**half, "rowRef": OTHER_ROW}]
+
+		self._refused(self._ledger(one_bill_twice), "bill_number_repeated")
+		self._nothing_of_the_ledger(parties)
+
+		group = frappe.db.get_value("Supplier Group", {"is_group": 0}, "name")
+		supplier = frappe.get_doc(
+			{
+				"doctype": "Supplier",
+				"supplier_name": "RT1703 Bench Supplier",
+				"supplier_group": group,
+				"rt_supplier_ref": SUPPLIER_REF,
+			}
+		).insert(ignore_permissions=True)
+		for blocked in ({"disabled": 1}, {"is_frozen": 1}, {"on_hold": 1, "hold_type": "Invoices"}):
+			with self.subTest(blocked):
+				supplier.db_set(blocked)
+				self._refused(self._ledger(), "party_not_allowed")
+				self._nothing_of_the_ledger(parties + 1)
+				supplier.db_set(
+					dict.fromkeys(blocked, 0) | ({"hold_type": ""} if "on_hold" in blocked else {})
+				)
 		self.assertEqual(self._post(self._ledger())[0], "posted")
 
 	# ------------------------------------------------------------------ the look
