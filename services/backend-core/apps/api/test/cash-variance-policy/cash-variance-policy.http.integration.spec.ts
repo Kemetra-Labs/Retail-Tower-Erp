@@ -154,6 +154,15 @@ describe("tenant default", () => {
     expect((await h.get(tenantPath(TENANT_A), null)).status).toBe(401);
   });
 
+  it("is the same 404 for a store-limited owner or tenant_admin publishing the company default (RTV-113)", async () => {
+    if (skip()) return;
+    const before = await countRevisions(h.env().admin);
+    for (const session of [SES_OWNER_SPEC, SES_ADMIN_SPEC]) {
+      expectNotFound(await publish(tenantRevisions(TENANT_A), session, { expectedRevisionId: null, policyValue: { mode: "none" }, reason: "x" }));
+    }
+    expect(await countRevisions(h.env().admin)).toBe(before);
+  });
+
   it("refuses a malformed tenant id with 400", async () => {
     if (skip()) return;
     expectError(await h.get(tenantPath("not-a-uuid"), SES_OWNER_ALL), 400, "validation_error");
