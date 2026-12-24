@@ -14,11 +14,12 @@
 import { createHash } from 'node:crypto';
 
 import type { ResumePriceChange, ResumeUnavailableLine } from '../../../shared/cart/park-types.js';
+import type { LinePricing, Prices } from '../../pricing/price-list.js';
 import { computeLineSubtotal, LineSubtotalError } from '../line-subtotal.js';
 
 /** The current local price of an item, as the catalogue read model answers it. */
 export type PriceAnswer =
-  | { kind: 'price'; unit_price_minor: number }
+  | { kind: 'price'; unit_price_minor: number; pricing?: LinePricing }
   | { kind: 'gone' }
   | { kind: 'unavailable' };
 
@@ -35,6 +36,8 @@ export interface ParkedLine {
 /** A change with the new line subtotal main will write. */
 export interface PlannedReprice extends ResumePriceChange {
   new_subtotal_minor: number;
+  /** RTV-20 — what the new price came from; null for a catalogue price. */
+  pricing: LinePricing | null;
 }
 
 export interface ResumeDiff {
@@ -103,6 +106,7 @@ export function computeResumeDiff(
       old_unit_minor: line.unit_price_minor,
       new_unit_minor: answer.unit_price_minor,
       new_subtotal_minor: subtotal,
+      pricing: answer.pricing ?? null,
     });
   }
   return {
@@ -122,22 +126,33 @@ export function isAcceptedDiff(
 }
 
 /** The catalogue read model as a `PriceLookup` (`ProductRepo.resolveForSeam`). */
-export function createCataloguePriceLookup(repo: {
-  resolveForSeam(
-    tenantId: string,
-    productId: string,
-  ):
-    | { kind: 'found'; product: { price_minor: number; active: boolean } }
-    | { kind: 'not_found' }
-    | { kind: 'unavailable' };
-}): PriceLookup {
+export function createCataloguePriceLookup(
+  repo: {
+    resolveForSeam(
+      tenantId: string,
+      productId: string,
+    ):
+      | {
+          kind: 'found';
+          product: { price_minor: number | null; pricing?: LinePricing; active: boolean };
+        }
+      | { kind: 'not_found' }
+      | { kind: 'unavailable' };
+  },
+  prices: Prices,
+): PriceLookup {
   return (tenantId, itemRef) => {
+    // RTV-20: with no usable price list no item has a price, which says nothing about the items.
+    if (prices.authority(tenantId) === 'pricing' && !prices.reading(tenantId).usable) {
+      return { kind: 'unavailable' };
+    }
     const result = repo.resolveForSeam(tenantId, itemRef);
     if (result.kind === 'unavailable') return { kind: 'unavailable' };
     if (result.kind === 'not_found' || !result.product.active) return { kind: 'gone' };
-    const price = result.product.price_minor;
+    const { price_minor: price, pricing } = result.product;
+    if (price === null) return { kind: 'gone' };
     return Number.isSafeInteger(price) && price >= 0
-      ? { kind: 'price', unit_price_minor: price }
+      ? { kind: 'price', unit_price_minor: price, ...(pricing === undefined ? {} : { pricing }) }
       : { kind: 'unavailable' };
   };
 }

@@ -10,6 +10,7 @@ import type {
 } from '../../sale/useSaleCartController';
 import { useSaleUndo } from '../../sale/useSaleUndo';
 import type { AddLane } from '../../sale/useAddLane';
+import { priceRefusalMessage } from '../../scan/scan-messages';
 import { focusScanOwner } from '../../scan/scan-anchor';
 import { useCartStore } from '../../stores/cart-store';
 import { useLineFlagsStore } from '../../stores/line-flags-store';
@@ -52,7 +53,7 @@ export function useLiveSaleActions(
   // RT-445: the sale just parked (its label, if any); acknowledged until the next line lands.
   const [parked, setParked] = useState<{ label: string | null } | null>(null);
   const [lastAdd, setLastAdd] = useState<LastAdd | null>(null);
-  // RT-855: a discount refusal shown beside the total until the next cart action.
+  // RT-855, RTV-20: a discount or price refusal shown beside the total until the next cart action.
   const [discountNotice, setDiscountNotice] = useState<string | null>(null);
   const removalsRef = useRef(new Set<string>());
   const undo = useSaleUndo({
@@ -106,6 +107,7 @@ export function useLiveSaleActions(
       void cart.incrementLine(line.lineId, line.version).then((refused) => {
         // OD-28-7 fallback (D1 QtyRefused): the stepper is disabled on a discounted line.
         if (refused === 'line_discounted') setDiscountNotice(DISCOUNT_COPY.qtyRefused);
+        else if (refused !== null) setDiscountNotice(priceRefusalMessage(refused));
       });
     },
     // Only a noted one-unit line reaches here at quantity 1: main records that

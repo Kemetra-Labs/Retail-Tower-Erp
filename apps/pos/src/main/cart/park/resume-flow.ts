@@ -122,6 +122,7 @@ function applyResume(
       unit_price_minor: change.new_unit_minor,
       subtotal_minor: change.new_subtotal_minor,
     });
+    deps.linePricing?.record(change.line_id, change.pricing);
   }
   for (const { line_id } of diff.unavailable) {
     deps.store.softRemove({ ...base, line_id, action_id: randomUUID() });

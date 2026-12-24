@@ -13,6 +13,7 @@ import { useCartStore } from '../stores/cart-store';
 import { useDiscountDetailsStore, type DiscountDetail } from '../stores/discount-details-store';
 import { useCatalogueSearchStore } from '../stores/catalogueSearchStore';
 import { usePaymentStore } from '../stores/payment-store';
+import { priceRefusalMessage } from '../scan/scan-messages';
 import { resetSaleStores } from './reset-sale-stores';
 
 export interface CartLineItem {
@@ -23,6 +24,8 @@ export interface CartLineItem {
   lineSubtotalMinor: number;
   note: string | null;
   version: number;
+  /** RTV-20 — the item has no price in effect any more: the sale cannot be paid with this line. */
+  unsellable?: true | undefined;
 }
 
 /** The display snapshot returned only after a successful cart.lines.add call. */
@@ -34,6 +37,8 @@ export interface AddedLineResult {
   quantity: number;
   version: number;
   merged: boolean;
+  /** RTV-20 — every line of the sale whose item has no price in effect at this moment. */
+  unsellable_line_ids?: readonly string[];
 }
 
 export interface DiscountPlaceholderSeed {
@@ -99,6 +104,15 @@ function linesFromSnapshot(snapshot: CartSnapshot): CartLineItem[] {
     lineSubtotalMinor: line.line_subtotal_minor,
     note: line.note,
     version: line.version,
+    unsellable: line.unsellable,
+  }));
+}
+
+/** The lines as main marked them after the last add. */
+function markUnsellable(lines: CartLineItem[], unsellable: readonly string[]): CartLineItem[] {
+  return lines.map((line) => ({
+    ...line,
+    unsellable: unsellable.includes(line.lineId) ? true : undefined,
   }));
 }
 
@@ -298,7 +312,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
 
   const acceptAddedLine = useCallback((res: AddedLineResult): void => {
     useCartStore.getState().applyLineAdded(res.line_id);
-    setLines((prev) => {
+    const withAdded = (prev: CartLineItem[]): CartLineItem[] => {
       if (res.merged) {
         return prev.map((line) =>
           line.lineId === res.line_id
@@ -323,7 +337,8 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
           version: res.version,
         },
       ];
-    });
+    };
+    setLines((prev) => markUnsellable(withAdded(prev), res.unsellable_line_ids ?? []));
   }, []);
 
   const incrementLine = useCallback(
@@ -457,9 +472,11 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
       useCartStore.setState({
         activeCart: { cart_id: cartId, state: CartState.editing, lastLineId },
       });
-      setHandoffError('Could not hand off. Please try again.');
+      setHandoffError(priceRefusalMessage(res.reason) ?? 'Could not hand off. Please try again.');
+      // Main knows which lines lost their price; the cart on screen may not yet.
+      if (res.reason === 'line_unsellable') await resync();
     }
-  }, [getBridge, lines]);
+  }, [getBridge, lines, resync]);
 
   /**
    * One "void" affordance, two main operations. A pre-handoff cart uses

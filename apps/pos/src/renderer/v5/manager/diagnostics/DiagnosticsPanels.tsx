@@ -1,6 +1,7 @@
 import { useId, type JSX, type ReactNode } from 'react';
 
 import { formatHumanCount, formatHumanMoney } from '../../../ui/format/human-format';
+import { NO_PRICE_LABEL } from '../../../scan/scan-messages';
 import { DIAGNOSTICS_COPY } from './diagnostics-copy';
 import {
   formatSyncTime,
@@ -184,8 +185,11 @@ function MatchRow({ product }: Readonly<{ product: ProductSnapshotDisplay }>): J
           </span>
         )}
       </div>
-      <span className="v5-diagnostics-hit__price" dir="ltr">
-        {formatHumanMoney(product.price_minor)}
+      <span
+        className="v5-diagnostics-hit__price"
+        dir={product.price_minor === null ? undefined : 'ltr'}
+      >
+        {product.price_minor === null ? NO_PRICE_LABEL : formatHumanMoney(product.price_minor)}
       </span>
     </li>
   );

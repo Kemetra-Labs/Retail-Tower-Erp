@@ -1,3 +1,4 @@
+import { LEGACY_PRICES } from '../../pricing/__tests__/legacy-prices.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Database as SqlJsDatabase } from 'sql.js';
 import type { Logger } from 'pino';
@@ -69,6 +70,7 @@ function handlersOn(seeded: SqlJsDatabase) {
       getTenantId: () => session.tenant_id,
     }),
     cartPaymentStatus: () => 'none',
+    prices: LEGACY_PRICES,
     releaseCheckoutPayment: () => ({ kind: 'blocked' }),
     checkoutReturnAllowed: () => false,
     approvals: { consume: () => ({ kind: 'refused', reason: 'approval_invalid' }) },

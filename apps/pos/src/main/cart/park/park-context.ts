@@ -13,6 +13,7 @@ import type { AuditEmitter } from '../../audit/audit-emitter.js';
 import type { DatabaseHandle } from '../../db/client.js';
 import type { OperatorSessionRecord } from '../../operator/session-manager.js';
 import type { CartStore } from '../cart-store.js';
+import type { CartPricing } from '../cart-pricing.js';
 import type { ParkCartRow, ParkStore } from './park-store.js';
 import type { PriceLookup } from './resume-diff.js';
 
@@ -26,6 +27,8 @@ export interface ParkResumeDeps {
   getTerminalId: () => string | null;
   auditEmitter: Pick<AuditEmitter, 'emit'>;
   prices: PriceLookup;
+  /** RTV-20 — records what a repriced line is priced from now. Absent: always the catalogue. */
+  linePricing?: Pick<CartPricing, 'record'>;
   /**
    * RT-1561 (RT-838 S1) — the parked-sales limit per terminal, or null for no
    * limit. Absent means null: there is no default limit. Read on every park.

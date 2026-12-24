@@ -61,7 +61,11 @@ vi.mock('../offers.js', () => ({
 }));
 // RTV-20 B4: the price list download has its own test (`pricing-stream.test.ts`).
 const registerPricingStream = vi.hoisted(() => vi.fn());
-vi.mock('../pricing-stream.js', () => ({ registerPricingStream, PRICING_STREAM_READY: false }));
+vi.mock('../pricing-stream.js', () => ({
+  registerPricingStream,
+  createPriceList: vi.fn(() => 'price-list'),
+  PRICING_STREAM_READY: false,
+}));
 // RTV-20 B4: the trusted clock wiring has its own test (`trusted-clock.test.ts`).
 const registerTrustedClock = vi.hoisted(() => vi.fn());
 vi.mock('../trusted-clock.js', () => ({ registerTrustedClock }));
@@ -314,7 +318,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
     expect(m.registerCatalogueHandlers).toHaveBeenCalledWith(h.deps.guardedIpcMain, {
       bridge: m.bridge,
     });
-    expect(m.createProductRepo).toHaveBeenCalledWith(h.db);
+    expect(m.createProductRepo).toHaveBeenCalledWith(h.db, 'price-list');
     expect(m.createCatalogueSyncStateRepo).toHaveBeenCalledWith(h.db);
   });
 

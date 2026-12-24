@@ -28,7 +28,9 @@
 
 import type { DatabaseHandle } from '../db/client.js';
 import type { ProductSnapshotDisplay } from '../../shared/catalogue/product-snapshot.js';
+import type { LinePricing, Prices } from '../pricing/price-list.js';
 import { normalize } from './normalize.js';
+import { productSource, type ProductSource } from './product-source.js';
 import { isTrackingMode, type TrackingMode } from './read-down/map-sellable-row.js';
 import { buildSearchParams, buildSearchSql, SEARCH_CAP } from './search.js';
 
@@ -78,7 +80,10 @@ export type ProductSearchResult =
  */
 export interface SeamProductRow {
   readonly name_ar: string;
-  readonly price_minor: number;
+  /** Null: the price list has no price in effect for it. */
+  readonly price_minor: number | null;
+  /** What a price from the price list came from; absent for a catalogue price. */
+  readonly pricing?: LinePricing;
   readonly active: boolean;
 }
 
@@ -158,35 +163,47 @@ const PRODUCT_COLUMNS = `
   p.product_id, p.sku, p.name_ar, p.name_en, p.price_minor, p.unit_pack_label,
   p.tax_category, p.active, p.controlled_substance, p.prescription_required`;
 
-export function createProductRepo(db: DatabaseHandle): ProductRepo {
+/**
+ * `prices` decides, per tenant, between the catalogue price and the price list. Leave it out only where no
+ * price is read or shown: without it every price is the catalogue's.
+ */
+export function createProductRepo(db: DatabaseHandle, prices?: Prices): ProductRepo {
+  const sourceOf = (tenantId: string): ProductSource => productSource(tenantId, prices);
+
   /**
    * Is the read model present and non-empty? This is the discriminator between
    * `unavailable` (empty/missing) and `not_found` (populated, no match). Any
    * throw (missing table / unreadable handle) is itself an unavailable signal,
    * surfaced by the caller's try/catch.
    */
-  function catalogueHasRows(): boolean {
-    const stmt = db.prepare('SELECT 1 FROM products LIMIT 1') as PrepareGet<{ 1: number }>;
+  function catalogueHasRows(products: string): boolean {
+    const stmt = db.prepare(`SELECT 1 FROM ${products} LIMIT 1`) as PrepareGet<{ 1: number }>;
     return stmt.get() !== undefined;
   }
 
   function lookupByBarcode(tenantId: string, rawBarcode: string): ProductLookupResult {
     const barcodeNorm = normalize(rawBarcode);
     try {
-      if (!catalogueHasRows()) return { kind: 'unavailable' };
+      const source = sourceOf(tenantId);
+      if (!catalogueHasRows(source.products)) return { kind: 'unavailable' };
 
       // Join active products to the barcode mapping within tenant. Multiple rows
       // for ONE product (pack + unit) collapse via DISTINCT product_id; ≥ 2
       // distinct active products is the ambiguity block (FR-7).
-      const stmt = db.prepare(`
+      const perTable = source.tables.map(
+        (table) => `
         SELECT DISTINCT ${PRODUCT_COLUMNS}, pb.barcode AS selling_barcode
         FROM product_barcodes pb
-        JOIN products p ON p.product_id = pb.product_id AND p.tenant_id = pb.tenant_id
+        JOIN ${table} p ON p.product_id = pb.product_id AND p.tenant_id = pb.tenant_id
         WHERE pb.tenant_id = ? AND pb.barcode_norm = ? AND p.active = 1
-      `) as PrepareAll<ProductRow & { selling_barcode: string }>;
-      const rows = stmt.all(tenantId, barcodeNorm);
+      `,
+      );
+      const stmt = db.prepare(perTable.join(' UNION ALL ')) as PrepareAll<
+        ProductRow & { selling_barcode: string }
+      >;
+      const rows = stmt.all(...source.tables.flatMap(() => [tenantId, barcodeNorm]));
 
-      return discriminate(rows, (r) => toSnapshot(r, r.selling_barcode));
+      return discriminate(rows, (r) => toSnapshot(r, priceIn(source, r), r.selling_barcode));
     } catch {
       // Missing table / unreadable handle → the catalogue is unavailable, not
       // an error echoed across the bridge (FR-24; never throws across IPC).
@@ -197,16 +214,17 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
   function lookupBySku(tenantId: string, rawSku: string): ProductLookupResult {
     const skuNorm = normalize(rawSku);
     try {
-      if (!catalogueHasRows()) return { kind: 'unavailable' };
+      const source = sourceOf(tenantId);
+      if (!catalogueHasRows(source.products)) return { kind: 'unavailable' };
 
       const stmt = db.prepare(`
         SELECT ${PRODUCT_COLUMNS}
-        FROM products p
+        FROM ${source.products} p
         WHERE p.tenant_id = ? AND p.sku_norm = ? AND p.active = 1
       `) as PrepareAll<ProductRow>;
       const rows = stmt.all(tenantId, skuNorm);
 
-      return discriminate(rows, (r) => toSnapshot(r));
+      return discriminate(rows, (r) => toSnapshot(r, priceIn(source, r)));
     } catch {
       return { kind: 'unavailable' };
     }
@@ -215,15 +233,18 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
   function search(tenantId: string, rawQuery: string): ProductSearchResult {
     const folded = normalize(rawQuery);
     try {
-      if (!catalogueHasRows()) return { kind: 'unavailable' };
+      const source = sourceOf(tenantId);
+      if (!catalogueHasRows(source.products)) return { kind: 'unavailable' };
 
-      const stmt = db.prepare(buildSearchSql(PRODUCT_COLUMNS)) as PrepareAll<ProductRow>;
+      const stmt = db.prepare(
+        buildSearchSql(PRODUCT_COLUMNS, source.products),
+      ) as PrepareAll<ProductRow>;
       const rows = stmt.all(...buildSearchParams(tenantId, folded));
 
       if (rows.length === 0) return { kind: 'not_found' };
       // We fetched CAP + 1: more than CAP rows means matches were truncated.
       const truncated = rows.length > SEARCH_CAP;
-      const items = rows.slice(0, SEARCH_CAP).map((r) => toSnapshot(r));
+      const items = rows.slice(0, SEARCH_CAP).map((r) => toSnapshot(r, priceIn(source, r)));
       return { kind: 'results', items, truncated };
     } catch {
       return { kind: 'unavailable' };
@@ -232,13 +253,14 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
 
   function resolveForSeam(tenantId: string, productId: string): ProductResolveResult {
     try {
-      if (!catalogueHasRows()) return { kind: 'unavailable' };
+      const { products, priceOf } = sourceOf(tenantId);
+      if (!catalogueHasRows(products)) return { kind: 'unavailable' };
 
       // NOT active-filtered — the resolver needs the raw `active` flag to tell
       // `disabled` (exists, inactive) from `unknown_item` (no such product).
       const stmt = db.prepare(`
         SELECT p.name_ar, p.price_minor, p.active
-        FROM products p
+        FROM ${products} p
         WHERE p.tenant_id = ? AND p.product_id = ?
       `) as PrepareGet<{ name_ar: string; price_minor: number; active: number }>;
       const row = stmt.get(tenantId, productId);
@@ -246,7 +268,11 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
 
       return {
         kind: 'found',
-        product: { name_ar: row.name_ar, price_minor: row.price_minor, active: row.active === 1 },
+        product: {
+          name_ar: row.name_ar,
+          active: row.active === 1,
+          ...priceOf(productId, row.price_minor),
+        },
       };
     } catch {
       return { kind: 'unavailable' };
@@ -257,7 +283,7 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
     try {
       const stmt = db.prepare(`
         SELECT p.controlled_substance, p.prescription_required
-        FROM products p
+        FROM ${sourceOf(tenantId).products} p
         WHERE p.tenant_id = ? AND p.product_id = ?
       `) as PrepareGet<{ controlled_substance: number; prescription_required: number }>;
       const row = stmt.get(tenantId, productId);
@@ -276,7 +302,7 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
     try {
       const stmt = db.prepare(`
         SELECT p.tracking_mode, p.expiry_required
-        FROM products p
+        FROM ${sourceOf(tenantId).products} p
         WHERE p.tenant_id = ? AND p.product_id = ?
       `) as PrepareGet<{ tracking_mode: string; expiry_required: number }>;
       const row = stmt.get(tenantId, productId);
@@ -293,7 +319,7 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
   function countByTenant(tenantId: string): number {
     try {
       const stmt = db.prepare(
-        'SELECT COUNT(*) AS n FROM products WHERE tenant_id = ?',
+        `SELECT COUNT(*) AS n FROM ${sourceOf(tenantId).products} WHERE tenant_id = ?`,
       ) as PrepareGet<{ n: number }>;
       return stmt.get(tenantId)?.n ?? 0;
     } catch {
@@ -342,7 +368,15 @@ function discriminate<R extends { product_id: string }>(
   return { kind: 'one', product: toProduct(first) };
 }
 
-function toSnapshot(row: ProductRow, sellingBarcode?: string): ProductSnapshotDisplay {
+function priceIn(source: ProductSource, row: ProductRow): number | null {
+  return source.priceOf(row.product_id, row.price_minor).price_minor;
+}
+
+function toSnapshot(
+  row: ProductRow,
+  priceMinor: number | null,
+  sellingBarcode?: string,
+): ProductSnapshotDisplay {
   return {
     product_id: row.product_id,
     display_name_ar: row.name_ar,
@@ -351,7 +385,7 @@ function toSnapshot(row: ProductRow, sellingBarcode?: string): ProductSnapshotDi
     // CHECK(>= 0) guarantees a non-negative integer; the `Number.isSafeInteger`
     // refusal for a corrupt row lives on the resolve path (S4 / FR-19), not on
     // the read — surfacing a display snapshot does not commit money.
-    price_minor: row.price_minor,
+    price_minor: priceMinor,
     ...(row.unit_pack_label !== null ? { unit_pack_label: row.unit_pack_label } : {}),
     // `tax_category` is NOT NULL in the schema (D3), so it is always present.
     tax_category: row.tax_category,
