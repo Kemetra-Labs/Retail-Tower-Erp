@@ -19,13 +19,14 @@
  *
  * Out of scope (documented reasons)
  * ----------------------------------
- *   PATCH /api/v1/stores/:S2, DELETE /api/v1/stores/:S2
- *     — decorated @Roles("owner","tenant_admin"). A store_staff caller with
- *       kind='specific' is rejected by RolesGuard BEFORE any store-access check.
- *       Cross-store is degenerate for these endpoints when the caller is
- *       store_staff; for owner/tenant_admin the access kind is implicitly 'all',
- *       so cross-store is also not a meaningful scenario. Not a gap; the role gate
- *       is the correct first defense.
+ *   PATCH /api/v1/stores/:S2 and the time zone preview
+ *     — decorated @Roles("owner","tenant_admin"), so a store_staff caller is
+ *       rejected by RolesGuard first. A tenant_admin may be limited to specific
+ *       stores too, and the service applies the same store-access check as D-3:
+ *       `test/authz/store-access.http.integration.spec.ts` (RTV-98).
+ *
+ *   DELETE /api/v1/stores/:S2
+ *     — retired: it refuses every caller it admits (RTV-15).
  *
  *   GET /api/v1/stores (list)
  *     — returns all stores in the active tenant; no per-store canAccessStore

@@ -195,7 +195,7 @@ export async function listCountLateEventFindings(
 
 const SELF_APPROVAL = "/api/inventory/v1/settings/count-self-approval" as const;
 
-/** GET .../settings/count-self-approval: the owner's small-shop exception (owner only). */
+/** GET .../settings/count-self-approval: the owner's small-shop exception (the owner and a platform admin). */
 export async function getCountSelfApprovalSetting() {
   return resultOf(await apiClient.GET(SELF_APPROVAL));
 }

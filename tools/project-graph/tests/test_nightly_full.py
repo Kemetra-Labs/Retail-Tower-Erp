@@ -134,6 +134,8 @@ class ScheduleConfigTests(unittest.TestCase):
                 minute = _minute_of_day(entry["cron"])
                 if minute is not None:
                     others.append((rel, entry["cron"], minute))
+                else:  # hourly: it cannot keep an hour away, so each one is named here (RTV-16)
+                    self.assertEqual(rel, ".github/workflows/sonar.yml", entry["cron"])
         self.assertTrue(others, "the other nightlies are still found")
         for rel, cron, minute in others:
             for mine in ours:

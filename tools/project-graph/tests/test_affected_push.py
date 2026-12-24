@@ -8,14 +8,17 @@ The nightly `schedule` and an owner-pinned `workflow_dispatch` stay FULL.
 Offline only: the evaluator in memory, the CLI and the plan action's commit-resolution step in throwaway
 git repositories. Nothing is dispatched."""
 
-import datetime
+import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 import yaml
 
@@ -232,182 +235,281 @@ class CliFirstParentTests(unittest.TestCase):
 
 
 SONAR = REPO_ROOT / ".github/workflows/sonar.yml"
-FIND_STEP = "Find each product's newest nightly run"
-SWITCH_STEP = "Switch to the commit the nightly run tested"
-SONAR_PRODUCTS = ["pos", "admin-console", "backend-core", "erpnext-connector"]
+SONAR_SCRIPTS = REPO_ROOT / ".github/scripts"
+SELECTED_STEP = "Is there new coverage for ${{ matrix.product }}?"
+SWITCH_STEP = "Switch the source to the measured commit"
+COVERAGE_JOBS = {"pos": "pos/test", "admin-console": "admin/build-test",
+                 "backend-core": "bc/db-integration", "erpnext-connector": "connector/unit-tests-and-lint"}
+
+
+def _load_finder():
+    spec = importlib.util.spec_from_file_location("sonar_find_runs", SONAR_SCRIPTS / "sonar_find_runs.py")
+    module = importlib.util.module_from_spec(spec)
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ under .github/scripts
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
+    return module
+
+
+FINDER = _load_finder()
 
 
 class SonarConfigTests(unittest.TestCase):
-    """RTV-16 (RT-1471 D7): Sonar scans each product's nightly full run, not each push to main. A nightly
-    selects every job, so no product is skipped: a missing run or artifact fails that product's scan."""
+    """RTV-16: Sonar runs hourly, looks once and never holds a runner while other workflows finish. No PR
+    can reach it, and it still skips a product whose coverage job the plan did not select (RT-1471)."""
 
     def setUp(self):
         self.wf = yaml.safe_load(SONAR.read_text(encoding="utf-8"))
         self.scan = self.wf["jobs"]["scan"]
 
-    def test_it_runs_once_a_night_after_the_product_nightlies(self):
+    def test_triggers_and_jobs(self):
         on = self.wf.get("on", self.wf.get(True))
         self.assertEqual(sorted(on), ["schedule", "workflow_dispatch"])
-        self.assertEqual([e["cron"] for e in on["schedule"]], ["43 6 * * *"])
         self.assertEqual(sorted(self.wf["jobs"]), ["find", "scan"])
+
+    def test_nothing_waits_and_an_empty_result_starts_no_scan(self):
+        self.assertNotIn("sleep", SONAR.read_text(encoding="utf-8"))
+        self.assertNotIn("sleep", (SONAR_SCRIPTS / "sonar_find_runs.py").read_text(encoding="utf-8"))
         self.assertEqual(self.scan["needs"], "find")
+        self.assertEqual(self.scan["if"], "needs.find.outputs.runs != '{}'")
 
-    def test_every_product_is_found_and_scanned(self):
-        products = [e["product"] for e in self.scan["strategy"]["matrix"]["include"]]
-        self.assertEqual(products, SONAR_PRODUCTS)
-        want = sorted(k for p in SONAR_PRODUCTS for k in (p, f"{p}-sha"))
-        self.assertEqual(sorted(self.wf["jobs"]["find"]["outputs"]), want)
-
-    def test_each_artifact_is_the_one_its_workflow_uploads(self):
-        for entry in self.scan["strategy"]["matrix"]["include"]:
-            with self.subTest(entry["product"]):
-                self.assertEqual(entry["workflow"], f"{entry['product']}.yml")
-                jobs = yaml.safe_load((SONAR.parent / entry["workflow"]).read_text(encoding="utf-8"))["jobs"]
-                uploads = [s["with"]["name"] for j in jobs.values() for s in j.get("steps", [])
-                           if s.get("uses", "").startswith("actions/upload-artifact@")]
-                self.assertEqual(uploads.count(entry["artifact"]), 1)
-
-    def test_no_scan_step_can_be_skipped(self):
-        for step in self.scan["steps"]:
-            with self.subTest(step=step.get("name")):
-                self.assertNotIn("if", step)
-                self.assertNotIn("continue-on-error", step)
-
-    def test_the_scan_reads_the_commit_and_run_that_find_chose(self):
-        steps = {s["name"]: s for s in self.scan["steps"]}
-        self.assertEqual(steps[SWITCH_STEP]["env"], {"HEAD_SHA": "${{ steps.run.outputs.sha }}"})
-        self.assertEqual(steps["Download the coverage artifact"]["with"]["run-id"],
-                         "${{ steps.run.outputs.run_id }}")
-        self.assertIn("-Dsonar.scm.revision=${{ steps.run.outputs.sha }}",
-                      steps["SonarQube Cloud scan"]["with"]["args"])
-
-    def test_the_job_runs_no_script_from_the_commit_it_scans(self):
-        steps = self.scan["steps"]
-        self.assertNotIn("ref", [s for s in steps if s["name"] == "Checkout"][0]["with"])
-        names = [s["name"] for s in steps]
-        for step in steps[names.index(SWITCH_STEP) + 1:]:
-            with self.subTest(step["name"]):
-                self.assertNotIn(".github/scripts", step.get("run", ""))
-                self.assertFalse(step.get("uses", "").startswith(("./", "$/")))
-
-    @unittest.skipUnless(BASH and shutil.which("git"), "bash and git are required")
-    def test_the_switch_takes_a_main_commit_and_refuses_any_other(self):
-        script = [s for s in self.scan["steps"] if s["name"] == SWITCH_STEP][0]["run"]
-        with tempfile.TemporaryDirectory() as d:
-            repo, temp = pathlib.Path(d, "repo"), pathlib.Path(d, "temp")
-            (repo / ".github/scripts").mkdir(parents=True)
-            temp.mkdir()
-            tool = repo / ".github/scripts/tool.py"
-
-            def git(*args):
-                ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
-                return subprocess.run(["git", *ident, *args], cwd=repo, check=True, capture_output=True,
-                                      text=True).stdout.strip()
-
-            def commit(text):
-                tool.write_text(text, encoding="utf-8")
-                git("add", ".github/scripts/tool.py")
-                git("commit", "-q", "-m", text)
-                return git("rev-parse", "HEAD")
-
-            git("init", "-q", "-b", "main")
-            nightly = commit("nightly")
-            git("checkout", "-q", "-b", "other")
-            foreign = commit("foreign")
-            git("checkout", "-q", "main")
-            tip = commit("tip")
-            for sha, code, at in ((foreign, 1, tip), (nightly, 0, nightly)):
-                shutil.rmtree(temp / "sonar-scripts", ignore_errors=True)
-                env = {**os.environ, "HEAD_SHA": sha, "RUNNER_TEMP": str(temp)}
-                proc = subprocess.run([BASH, "-c", script], cwd=repo, env=env, capture_output=True, text=True)
-                self.assertEqual((proc.returncode, git("rev-parse", "HEAD")), (code, at), proc.stderr)
-            self.assertEqual((temp / "sonar-scripts/tool.py").read_text(encoding="utf-8"), "tip")
-
-    def test_only_the_presence_check_and_the_scanner_read_the_token(self):
+    def test_only_main_is_scanned_and_find_reads_no_secret(self):
+        self.assertEqual(self.wf["jobs"]["find"]["if"], "github.ref == 'refs/heads/main'")
         self.assertNotIn("secrets", json.dumps(self.wf["jobs"]["find"]))
-        readers = [s["name"] for s in self.scan["steps"] if "secrets" in json.dumps(s)]
-        self.assertEqual(readers, ["Check the project token secret exists", "SonarQube Cloud scan"])
+
+    def test_the_finder_and_the_matrix_agree_on_products_and_job_names(self):
+        self.assertEqual({p: job for p, (_, job) in FINDER.PRODUCTS.items()}, COVERAGE_JOBS)
+        self.assertEqual({e["product"] for e in self.scan["strategy"]["matrix"]["include"]}, set(COVERAGE_JOBS))
+        self.assertEqual(self.wf["jobs"]["find"]["name"], FINDER.FIND_JOB)
+        for product, (workflow, job) in FINDER.PRODUCTS.items():
+            with self.subTest(product):
+                jobs = yaml.safe_load((REPO_ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
+                owner = [j for j in jobs.values() if j.get("name") == job]
+                self.assertEqual(len(owner), 1)
+                self.assertIn(f"sonar-coverage-{product}", json.dumps(owner[0]))
+
+    def test_every_step_after_the_decision_runs_only_when_it_says_scan(self):
+        self.assertEqual(self.scan["steps"][0]["name"], SELECTED_STEP)
+        self.assertGreater(len(self.scan["steps"]), 1)
+        for step in self.scan["steps"][1:]:
+            with self.subTest(step=step.get("name")):
+                self.assertEqual(step.get("if"), "steps.selected.outputs.scan == 'true'")
+
+    def test_the_scan_uses_the_commit_the_coverage_was_measured_on(self):
+        checkout = [s for s in self.scan["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+        self.assertEqual([s["with"]["ref"] for s in checkout], ["refs/heads/main"])
+        self.assertIn("-Dsonar.scm.revision=${{ steps.selected.outputs.sha }}", self.scan["steps"][-1]["with"]["args"])
+
+    def test_nothing_from_the_measured_commit_is_executed(self):
+        names = [s.get("name") for s in self.scan["steps"]]
+        after = self.scan["steps"][names.index(SWITCH_STEP) + 1:]
+        self.assertEqual([s["uses"].split("@")[0] for s in after if "uses" in s],
+                         ["actions/download-artifact", "SonarSource/sonarqube-scan-action"])
+        # Every shell command after the switch must be one of these; the only script is the tip's copy.
+        allowed = re.compile("|".join((
+            r'set -euo pipefail',
+            r'mkdir -p "\$BASE_DIR/\.sonar-coverage"',
+            r'args=\(\)',
+            r'\[ -n "\$[A-Z_]+" \] && args\+=\(--[a-z-]+ "\$[A-Z_]+"\)',
+            r'python3 "\$SONAR_TOOLS/sonar_coverage_prep\.py" [^;&|`(]* \| tee "\$RUNNER_TEMP/prep\.txt"',
+            r'\{ echo "### \$PRODUCT coverage import"; echo; echo "\\`\$\(cat "\$RUNNER_TEMP/prep\.txt"\)\\`"; \} '
+            r'>> "\$GITHUB_STEP_SUMMARY"',
+            r'cp "\$SONAR_TOOLS/\$PRODUCT\.properties" "\$BASE_DIR/sonar-project\.properties"')))
+        for step in after:
+            for command in step.get("run", "").replace("\\\n", " ").splitlines():
+                with self.subTest(step=step.get("name"), command=command):
+                    self.assertIsNotNone(allowed.fullmatch(command.strip()))
+        for command in ("python3 tools/build.py", "npm ci", "./x.sh && set -euo pipefail", 'mkdir -p "x"; ./x.sh'):
+            self.assertIsNone(allowed.fullmatch(command))
 
 
-@unittest.skipUnless(BASH and shutil.which("jq"), "bash and jq are required")
-class SonarFindStepTests(unittest.TestCase):
-    """The `find` step, run for real with a fake `gh` that applies the step's own --jq to canned runs."""
+@unittest.skipUnless(BASH and GIT, "bash and git are required")
+class SonarSwitchStepTests(unittest.TestCase):
+    """The switch to the measured commit, run for real in a throwaway repository."""
 
-    @classmethod
-    def setUpClass(cls):
-        find = yaml.safe_load(SONAR.read_text(encoding="utf-8"))["jobs"]["find"]
-        cls.script = [s for s in find["steps"] if s.get("name") == FIND_STEP][0]["run"]
-        cls.tmp = tempfile.mkdtemp()
-        fake = pathlib.Path(cls.tmp, "gh")
-        fake.write_text("""#!/bin/bash
-[[ " $* " == *" --event schedule "* && " $* " == *" --branch main "* ]] || exit 9
-while [ $# -gt 0 ]; do
-  case "$1" in --workflow) wf="$2" ;; --jq) filter="$2" ;; esac
-  shift
-done
-# `<workflow>.fail` holds how many calls fail before one succeeds.
-left="$(cat "$FAKE_DIR/$wf.fail" 2>/dev/null || echo 0)"
-if [ "$left" -gt 0 ]; then echo $((left - 1)) > "$FAKE_DIR/$wf.fail"; exit 1; fi
-[ -f "$FAKE_DIR/$wf.json" ] || exit 1
-jq -r "$filter" "$FAKE_DIR/$wf.json"
-""", encoding="utf-8")
-        fake.chmod(0o755)
-        sleep = pathlib.Path(cls.tmp, "sleep")  # the retry pause
-        sleep.write_text("#!/bin/bash\n", encoding="utf-8")
-        sleep.chmod(0o755)
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = pathlib.Path(tmp.name, "repo")
+        self.tools = pathlib.Path(tmp.name, "tools")
+        for path in (".github/scripts/sonar_coverage_prep.py", ".github/sonar/pos.properties"):
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        self._git("init", "-q", "-b", "main")
+        self.old = self._commit("old")
+        self._git("checkout", "-q", "-b", "other")
+        self.stray = self._commit("stray")
+        self._git("checkout", "-q", "main")
+        self.tip = self._commit("tip")
 
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
+    def _git(self, *args):
+        return subprocess.run([GIT, "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=self.repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
 
-    def _run(self, failures=0, **changed):
-        """All four products have a good run 1 hour old, except those in `changed` (None = API error). The
-        first `failures` calls for each product fail."""
-        with tempfile.TemporaryDirectory() as d:
-            for n, product in enumerate(SONAR_PRODUCTS):
-                runs = changed.get(product.replace("-", "_"), [{}])
-                if runs is None:
-                    continue
-                rows = [{"databaseId": 100 + n, "headSha": str(n) * 40, "status": "completed",
-                         "createdAt": _hours_ago(1), **r} for r in runs]
-                pathlib.Path(d, f"{product}.yml.json").write_text(json.dumps(rows), encoding="utf-8")
-                pathlib.Path(d, f"{product}.yml.fail").write_text(str(failures), encoding="utf-8")
-            out = pathlib.Path(d, "out.txt")
+    def _commit(self, text):
+        for path in (".github/scripts/sonar_coverage_prep.py", ".github/sonar/pos.properties"):
+            (self.repo / path).write_text(text, encoding="utf-8")
+        self._git("add", ".github")
+        self._git("commit", "-q", "-m", text)
+        return self._git("rev-parse", "HEAD")
+
+    def _run(self, sha):
+        steps = yaml.safe_load(SONAR.read_text(encoding="utf-8"))["jobs"]["scan"]["steps"]
+        script = [s for s in steps if s.get("name") == SWITCH_STEP][0]["run"]
+        env = {**os.environ, "SHA": sha, "PRODUCT": "pos", "SONAR_TOOLS": str(self.tools)}
+        return subprocess.run([BASH, "-c", script], cwd=self.repo, env=env, capture_output=True, text=True).returncode
+
+    def test_an_older_commit_of_main_is_checked_out_and_the_tools_stay_those_of_the_tip(self):
+        self.assertEqual(self._run(self.old), 0)
+        self.assertEqual(self._git("rev-parse", "HEAD"), self.old)
+        for name in ("sonar_coverage_prep.py", "pos.properties"):
+            self.assertEqual((self.tools / name).read_text(encoding="utf-8"), "tip")
+
+    def test_a_commit_that_is_not_part_of_main_is_refused(self):
+        for sha in (self.stray, "a" * 40):
+            with self.subTest(sha):
+                self.assertNotEqual(self._run(sha), 0)
+                self.assertEqual(self._git("rev-parse", "HEAD"), self.tip)
+
+
+@unittest.skipUnless(BASH, "bash is required")
+class SonarSelectedStepTests(unittest.TestCase):
+    """The scan job's first step, run for real."""
+
+    def _run(self, run_id, sha):
+        scan = yaml.safe_load(SONAR.read_text(encoding="utf-8"))["jobs"]["scan"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp, "out.txt")
             out.write_text("", encoding="utf-8")
-            env = {"PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_OUTPUT": str(out),
-                   "GH_TOKEN": "x", "REPO": "o/r", "FAKE_DIR": d}
-            proc = subprocess.run([BASH, "-c", self.script], env=env, capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            return dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines()), proc.stdout
+            env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), "RUN_ID": run_id, "SHA": sha}
+            proc = subprocess.run([BASH, "-c", scan["steps"][0]["run"]], env=env, capture_output=True, text=True)
+            return proc.returncode, out.read_text(encoding="utf-8").split()
 
-    def test_each_product_gets_its_own_run_and_commit(self):
-        got, log = self._run()
-        want = {}
-        for n, product in enumerate(SONAR_PRODUCTS):
-            want[product], want[f"{product}-sha"] = str(100 + n), str(n) * 40
-        self.assertEqual(got, want)
-        self.assertNotIn("::error::", log)
+    def test_new_coverage_is_scanned(self):
+        self.assertEqual(self._run("12", "a" * 40), (0, ["scan=true", "run_id=12", "sha=" + "a" * 40]))
 
-    def test_a_passing_api_error_is_retried(self):
-        got, log = self._run(failures=2)
-        self.assertEqual(len(got), 2 * len(SONAR_PRODUCTS))
-        self.assertNotIn("::error::", log)
-        self.assertEqual(self._run(failures=3)[0], {})
+    def test_no_new_coverage_is_a_green_skip(self):
+        self.assertEqual(self._run("", ""), (0, ["scan=false"]))
 
-    def test_a_product_without_a_usable_nightly_gets_no_output_and_the_others_still_do(self):
-        for label, runs in (("no run at all", []), ("still running", [{"status": "in_progress"}]),
-                            ("too old", [{"createdAt": _hours_ago(25)}]), ("API error", None)):
+    def test_a_malformed_value_fails(self):
+        for run_id, sha in (("12", ""), ("", "a" * 40), ("12", "main"), ("x", "a" * 40)):
+            with self.subTest(run_id=run_id, sha=sha):
+                code, out = self._run(run_id, sha)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(out, [])
+
+
+class SonarFinderTests(unittest.TestCase):
+    """The finder against a fake API. Hours are on one day; NOW is 12:00."""
+
+    NOW = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+    GREEN = [("plan", "success"), ("pos/test", "success")]
+    UNSELECTED = [("plan", "success"), ("pos/static", "skipped"), ("pos/test", "skipped")]
+    LOOKED = [("sonar/find", "success"), ("sonar/pos", "success")]
+
+    @staticmethod
+    def _at(hour, day=24):
+        return f"2026-12-{day}T{hour:02d}:00:00Z"
+
+    def _run(self, rid, created, updated, event="push", day=24):
+        return {"id": rid, "head_sha": f"{rid:040x}", "event": event,
+                "created_at": self._at(created, day), "updated_at": self._at(updated, day)}
+
+    def _find(self, pos, sonar=(), everything=False, artifacts=(), now=NOW):
+        """pos and sonar: lists of (run, jobs), newest first. artifacts: run id -> expired."""
+        jobs = {run["id"]: rows for run, rows in [*pos, *sonar]}
+
+        def api(path):
+            page = int(path.rsplit("page=", 1)[1])
+            if "/jobs?" in path:
+                rows = [{"name": n, "conclusion": c} for n, c in jobs[int(path.split("/runs/")[1].split("/")[0])]]
+                key = "jobs"
+            elif "/artifacts?" in path:
+                self.assertIn("name=sonar-coverage-pos&", path)
+                run_id = int(path.split("/runs/")[1].split("/")[0])
+                rows, key = [{"expired": x} for r, x in dict(artifacts).items() if r == run_id], "artifacts"
+            else:
+                rows = [r for r, _ in (pos if "/pos.yml/" in path else sonar if "/sonar.yml/" in path else [])]
+                key = "workflow_runs"
+            return {key: rows[(page - 1) * 100:page * 100]}
+
+        got = FINDER.find(api, "o/r", now, everything)
+        self.assertLessEqual(set(got), {"pos"})
+        return int(got["pos"]["run_id"]) if got else None
+
+    def test_the_newest_run_with_coverage_wins(self):
+        pos = [(self._run(3, 9, 10), self.UNSELECTED), (self._run(2, 8, 9), self.GREEN), (self._run(1, 7, 8), self.GREEN)]
+        self.assertEqual(self._find(pos), 2)
+
+    def test_coverage_that_an_earlier_look_saw_is_not_scanned_again(self):
+        pos = [(self._run(2, 8, 9), self.GREEN)]
+        sonar = [(self._run(50, 10, 11, "schedule"), self.LOOKED)]
+        self.assertIsNone(self._find(pos, sonar))
+        self.assertEqual(self._find(pos, sonar, everything=True), 2)
+
+    def test_coverage_that_finished_after_the_last_look_is_scanned(self):
+        sonar = [(self._run(50, 10, 11, "schedule"), self.LOOKED)]
+        self.assertEqual(self._find([(self._run(2, 8, 11), self.GREEN)], sonar), 2)
+        self.assertEqual(self._find([(self._run(2, 8, 10), self.GREEN)], sonar), 2)
+
+    def test_coverage_that_completes_while_a_look_is_under_way_is_handed_over_once_by_the_next_look(self):
+        # NOW (12:00) is when this sonar run was created; run 3 completed after that.
+        late = (self._run(3, 9, 13), self.GREEN)
+        self.assertIsNone(self._find([late]))
+        self.assertIsNone(self._find([late], everything=True))
+        self.assertIsNone(self._find([(self._run(3, 9, 12), self.GREEN)]))
+        self.assertEqual(self._find([late, (self._run(2, 8, 9), self.GREEN)]), 2)
+        this_look = (self._run(50, 12, 14, "schedule"), self.LOOKED)
+        self.assertEqual(self._find([late], [this_look], now=self.NOW.replace(hour=14)), 3)
+        next_look = (self._run(51, 14, 15, "schedule"), self.LOOKED)
+        self.assertIsNone(self._find([late], [next_look, this_look], now=self.NOW.replace(hour=16)))
+
+    def test_an_older_run_that_finishes_late_does_not_replace_a_newer_analysis(self):
+        pos = [(self._run(3, 8, 9), self.GREEN), (self._run(2, 7, 11), self.GREEN)]
+        self.assertIsNone(self._find(pos, [(self._run(50, 10, 11, "schedule"), self.LOOKED)]))
+
+    def test_only_a_sonar_run_that_got_through_find_counts_as_a_look(self):
+        pos = [(self._run(2, 7, 9), self.GREEN)]
+        failed = (self._run(51, 10, 10, "schedule"), [("sonar/find", "failure"), ("sonar/pos", "skipped")])
+        no_jobs = (self._run(52, 11, 11, "schedule"), [])
+        old_push = (self._run(53, 11, 11, "push"), [("sonar/find", "success")])
+        looked = (self._run(50, 8, 8, "schedule"), self.LOOKED)
+        self.assertEqual(self._find(pos, [old_push, no_jobs, failed, looked]), 2)
+        scan_failed = (self._run(54, 10, 10, "schedule"), [("sonar/find", "success"), ("sonar/pos", "failure")])
+        self.assertIsNone(self._find(pos, [scan_failed, looked]))
+
+    def test_a_run_older_than_its_artifact_is_ignored(self):
+        self.assertIsNone(self._find([(self._run(2, 8, 9, day=20), self.GREEN)]))
+
+    def test_a_run_past_the_first_page_is_found(self):
+        pos = [(self._run(1000 - i, 9, 10), self.UNSELECTED) for i in range(100)] + [(self._run(2, 8, 9), self.GREEN)]
+        self.assertEqual(self._find(pos), 2)
+
+    def test_a_green_coverage_job_is_returned_without_an_artifact_so_its_scan_fails(self):
+        pos = [(self._run(3, 9, 10), self.GREEN), (self._run(2, 8, 9), self.GREEN)]
+        self.assertEqual(self._find(pos, artifacts={2: False}), 3)
+
+    def test_a_newer_run_without_coverage_does_not_hide_older_coverage(self):
+        for label, jobs in (("other job red", [("plan", "success"), ("pos/docs", "failure"), ("pos/test", "skipped")]),
+                            ("shard red", [("plan", "success"), ("pos/test-shard-2", "failure"), ("pos/test", "skipped")]),
+                            ("coverage job red", [("plan", "success"), ("pos/test", "failure")]),
+                            ("coverage job cancelled", [("plan", "success"), ("pos/test", "cancelled")]),
+                            ("plan red", [("plan", "failure"), ("pos/test", "skipped")]),
+                            ("no coverage job", [("plan", "cancelled")])):
             with self.subTest(label):
-                got, log = self._run(admin_console=runs)
-                self.assertEqual(sorted(got), sorted(k for p in SONAR_PRODUCTS if p != "admin-console"
-                                                     for k in (p, f"{p}-sha")))
-                self.assertEqual(log.count("::error::"), 1)
-                self.assertIn("admin-console.yml", log)
+                self.assertEqual(self._find([(self._run(3, 9, 10), jobs), (self._run(2, 8, 9), self.GREEN)]), 2)
 
+    def test_a_red_coverage_job_that_uploaded_its_artifact_is_scanned(self):
+        pos = [(self._run(3, 9, 10), [("plan", "success"), ("pos/test", "failure")]), (self._run(2, 8, 9), self.GREEN)]
+        self.assertEqual(self._find(pos, artifacts={3: False}), 3)
+        self.assertEqual(self._find(pos, artifacts={3: True}), 2)
 
-def _hours_ago(hours):
-    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)
-    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    def test_an_api_error_is_not_swallowed(self):
+        def api(_path):
+            raise subprocess.CalledProcessError(1, "gh")
+        with self.assertRaises(subprocess.CalledProcessError):
+            FINDER.find(api, "o/r", self.NOW)
 
 
 if __name__ == "__main__":

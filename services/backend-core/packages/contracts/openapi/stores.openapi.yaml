@@ -244,7 +244,8 @@ paths:
           description: No active tenant.
         "403":
           description: >
-            Insufficient role. Also `origin_rejected` (RT-430): the request is
+            Insufficient role, or the caller's membership does not cover every
+            store, or the token is bound to one store (RTV-104). Also `origin_rejected` (RT-430): the request is
             authenticated by the `dp2_session` cookie and its `Origin` header is
             missing, or is neither the API's own origin nor listed in
             `ALLOWED_ORIGINS`.
@@ -272,7 +273,8 @@ paths:
     patch:
       summary: Update store fields. Tenant-admin or owner only.
       description: >
-        A time zone change (decision 214, RT-401 option A) is applied only
+        The caller must have access to the store, as for `readStore` (RTV-98);
+        otherwise 404. A time zone change (decision 214, RT-401 option A) is applied only
         when `expected_current_timezone` still matches, the caller asserts
         `timezone_impact_reviewed`, and no server-known shift at the store
         is open. All checks and the write run in one transaction with the
@@ -374,7 +376,8 @@ paths:
       summary: Preview the impact of changing the store's time zone. Read-only.
       description: >
         Impact review for decision 214. Writes nothing. Tenant-admin or owner
-        only; a wrong role, another tenant's store, or an unknown store is a
+        only; a wrong role, another tenant's store, a store outside the
+        caller's store access (RTV-98), or an unknown store is a
         non-disclosing 404. The blockers reported here are re-checked when
         the change is applied, so a preview is advisory, not a reservation.
       operationId: previewStoreTimezoneChange

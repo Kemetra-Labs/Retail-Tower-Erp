@@ -28,7 +28,7 @@ import type { MembershipRepository, ResolvedContext } from '../../src/context';
 import { ErpnextPostingService, POSTING_RETRY_BUDGET, type AckOutcomeInput } from '../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { FeedWorkItem } from '../../src/erp-sync/erpnext-posting/posting-work-item.projection';
 import { ErpnextSupplierBalanceService } from '../../src/erp-sync/erpnext-supplier-balance/erpnext-supplier-balance.service';
-import { purchaseFeedAdapter } from '../../src/purchasing/purchase-posting.bodies';
+import { purchaseFeedAdapter } from '../../src/purchasing/purchase-posting.resend';
 import {
   goodsReceiptExternalId,
   purchasePayloadHash,

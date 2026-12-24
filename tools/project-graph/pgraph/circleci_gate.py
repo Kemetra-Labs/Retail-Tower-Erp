@@ -21,7 +21,7 @@ head SHA. Every doubt is a failure or a wait, never a pass:
 CUTOVER_ENABLED is read from the TRUSTED base commit (the workflow extracts tools/project-graph
 with `git archive` of the PR base). A base without this module, or with the flag False, makes the
 GitHub job run the full API Jest itself (bootstrap and rollback). Push to main always runs the
-GitHub full suite, and so does the nightly (coverage for Sonar); CircleCI runs no gate job on either.
+GitHub full suite (coverage for Sonar; CircleCI runs no gate job on push).
 
 RT-1265 adds a second target with the same rules: `admin` (Admin Console Vitest, status context
 ADMIN_CONTEXT, scope ADMIN_OUT_OF_SCOPE_RE, switch ADMIN_CUTOVER_ENABLED), judged by
@@ -52,7 +52,7 @@ OUT_OF_SCOPE_RE = re.compile(
 # `admin-vitest-gate` status instead of running Vitest (the full suite with --coverage, as
 # `pnpm test`). Its own rollback switch, read from the trusted base like CUTOVER_ENABLED: False
 # puts Vitest back on GitHub without touching the API gate. Push to main always runs Vitest on
-# GitHub, and so does the nightly (its lcov feeds Sonar). Admin has no coverage floor (vitest.config.ts), so none is added.
+# GitHub (its lcov feeds Sonar). Admin has no coverage floor (vitest.config.ts), so none is added.
 ADMIN_CUTOVER_ENABLED = True
 ADMIN_CONTEXT = "ci/circleci: admin-vitest-gate"
 

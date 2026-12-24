@@ -5,7 +5,7 @@
 import 'reflect-metadata';
 
 import {
-  ADMIN, MANAGER, MANAGER_2, OWNER, OWNER_2, PLATFORM, STAFF, TENANT_A, startHarness, stopHarness, tools, waitForLock,
+  ADMIN, MANAGER, MANAGER_2, OWNER, OWNER_2, PLATFORM, STAFF, STORE_A_X, TENANT_A, startHarness, stopHarness, tools, waitForLock,
   type Harness, type Person, type Tools,
 } from './__http-harness';
 
@@ -245,11 +245,54 @@ describe('the immediate count', () => {
     expect((await t.direct(MANAGER, product)).body).toMatchObject(refused('over_limit'));
   });
 
-  it('is refused when some of the stock is not sellable, because it cannot say which is missing', async () => {
-    await t.setLimit(OWNER, NONE);
-    const product = await t.product();
-    const res = await t.count(OWNER, product, '250');
-    expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe('count_position_ambiguous');
+  // RTV-60: the count is written to the primary location as sellable, whatever it was meant to cover.
+  describe('a product with stock in another position', () => {
+    /** 50 sellable in the primary location and 10 somewhere else. */
+    const split = async (elsewhere: 'status' | 'location') => {
+      await t.setLimit(OWNER, NONE);
+      const product = await t.product({ stock: '50' });
+      await t.db.query(`DELETE FROM stock_movements WHERE tenant_product_ref = $1 AND inventory_status <> 'sellable'`, [product]);
+      await t.stock(product, '10', { status: elsewhere === 'status' ? 'damaged' : 'sellable' });
+      if (elsewhere === 'location') {
+        const shelf = await t.db.query<{ id: string }>(
+          `INSERT INTO stock_locations (id, tenant_id, store_id, kind, code, name)
+           VALUES (gen_random_uuid(), $1, $2, 'storage', left(gen_random_uuid()::text, 8), 'Back room') RETURNING id`,
+          [TENANT_A, STORE_A_X],
+        );
+        await t.db.query(`UPDATE stock_movements SET stock_location_id = $2 WHERE tenant_product_ref = $1 AND quantity = 10`, [product, shelf.rows[0]!.id]);
+      }
+      return product;
+    };
+
+    it.each([
+      ['lowers', 'status', '50'], ['matches', 'status', '60'], ['raises', 'status', '65'],
+      ['lowers', 'location', '50'], ['matches', 'location', '60'], ['raises', 'location', '65'],
+    ] as const)('refuses a count that %s stock (other %s), and writes nothing', async (_does, elsewhere, counted) => {
+      const product = await split(elsewhere);
+      const audits = (await t.db.query(`SELECT count(*)::int AS n FROM audit_events WHERE action = 'inventory.count.record'`)).rows[0].n;
+      const res = await t.count(OWNER, product, counted);
+      expect([res.status, res.body.error?.code]).toEqual([409, 'count_position_ambiguous']);
+      expect(res.body.error.details.positions).toHaveLength(2);
+      const written = await t.db.query(
+        `SELECT (SELECT count(*)::int FROM stock_counts WHERE tenant_product_ref = $1) AS counts,
+                (SELECT count(*)::int FROM stock_movements WHERE tenant_product_ref = $1) AS movements,
+                (SELECT count(*)::int FROM audit_events WHERE action = 'inventory.count.record') AS audits`,
+        [product],
+      );
+      expect(written.rows).toEqual([{ counts: 0, movements: 2, audits }]);
+    });
+
+    it('refuses it too when the other position is negative', async () => {
+      const product = await split('status');
+      await t.stock(product, '-15', { status: 'damaged' });
+      expect((await t.count(OWNER, product, '50')).body.error?.code).toBe('count_position_ambiguous');
+    });
+
+    it('counts it once the other stock is gone', async () => {
+      const product = await split('status');
+      await t.stock(product, '-10', { status: 'damaged' });
+      expect((await t.count(OWNER, product, '55')).body).toMatchObject({ variance: '5.0000' });
+      expect(await t.onHand(product)).toBe(55);
+    });
   });
 });

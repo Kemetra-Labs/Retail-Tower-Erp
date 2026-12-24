@@ -31,6 +31,7 @@ const REFUSED: TenderApplyResponse = { kind: 'refused', reason: 'shift_not_open'
 function renderBridged(
   tenderApply: (req: TenderApplyRequest) => Promise<TenderApplyResponse>,
   onOpenShift?: () => void,
+  cashHeld = false,
 ) {
   const onApplied = vi.fn();
   render(
@@ -40,6 +41,7 @@ function renderBridged(
       tenderApply={tenderApply}
       onApplied={onApplied}
       onOpenShift={onOpenShift}
+      cashHeld={cashHeld}
     />,
   );
   fireEvent.change(screen.getByTestId('cash-entry-amount-input'), { target: { value: '20.00' } });
@@ -107,12 +109,22 @@ describe('CashEntry — main refused the cash: no open shift (RT-998)', () => {
     expect(await screen.findByTestId('cash-entry-needs-shift')).toBeInTheDocument();
     expect(screen.queryByTestId('cash-entry-open-shift')).not.toBeInTheDocument();
   });
+
+  it('RTV-100: a payment that already holds cash is told to cancel, not to open the shift', async () => {
+    signIn('cashier');
+    renderBridged(() => Promise.resolve(REFUSED), vi.fn(), true);
+    fireEvent.click(screen.getByTestId('cash-entry-confirm'));
+    const notice = await screen.findByTestId('cash-entry-needs-shift');
+    expect(notice).toHaveTextContent('ألغِ الدفع');
+    expect(screen.queryByTestId('cash-entry-open-shift')).not.toBeInTheDocument();
+  });
 });
 
 describe('confirmRefusalCopy — the settle refused for no open shift (RT-998)', () => {
   it('has its own line, which is neither the retry line nor an English token', () => {
     const copy = confirmRefusalCopy('shift_not_open', false);
     expect(copy).toBe(SHIFT_COPY.settleNeedsShift);
+    expect(copy).toContain('ألغِ الدفع');
     expect(copy).not.toContain('shift_not_open');
   });
 });
