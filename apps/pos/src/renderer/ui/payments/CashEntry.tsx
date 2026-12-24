@@ -76,6 +76,11 @@ export interface CashEntryProps {
    * is Router-agnostic); without it the message shows with no way on.
    */
   onOpenShift?: (() => void) | undefined;
+  /**
+   * RTV-100 — the payment already holds cash. Main opens no shift over it, so
+   * after `shift_not_open` the way on is to cancel, not to open the shift.
+   */
+  cashHeld?: boolean;
 }
 
 /**
@@ -97,6 +102,7 @@ export function CashEntry({
   onDraftChange,
   onNothingOwed,
   onOpenShift,
+  cashHeld = false,
 }: Readonly<CashEntryProps>): JSX.Element {
   const [rawInput, setRawInput] = useState<string>('');
   const [bridgeRefusal, setBridgeRefusal] = useState<boolean>(false);
@@ -329,9 +335,9 @@ export function CashEntry({
           {needsShift && (
             <div role="status" aria-live="polite">
               <Notice tone="warning" testId="cash-entry-needs-shift">
-                {cashNeedsShiftMessage(role)}
+                {cashHeld ? SHIFT_COPY.settleNeedsShift : cashNeedsShiftMessage(role)}
               </Notice>
-              {onOpenShift !== undefined && (
+              {onOpenShift !== undefined && !cashHeld && (
                 <button
                   type="button"
                   className="cash-entry__open-shift v5-btn v5-btn--quiet"
