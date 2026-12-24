@@ -2,7 +2,7 @@ import { useRateLimit } from "@/lib/useRateLimit";
 import type { WriteOffRequest } from "@/lib/write-off-queries";
 import type { KeyedWrite, WriteOffAnswer, useWriteOffDecisions } from "@/stock-core/useWriteOffs";
 import { REASON_MAX, committedOverlaps } from "@/stock-core/writeOffLogic";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Mono } from "../panel/Mono";
 import { SavedToast, useToast } from "../panel/Toast";
 import { useDraftForm } from "../panel/draft";
@@ -203,8 +203,16 @@ export function WriteOffDecide({
   onClose: () => void;
 }>): React.JSX.Element {
   const toast = useToast();
-  const last = [writes.approve, writes.reject, writes.cancel].find((w) => w.answer || w.unknown);
+  const all = [writes.approve, writes.reject, writes.cancel];
+  const last = all.find((w) => w.answer) ?? all.find((w) => w.unknown);
   const waitingOn = request.state === "pending" || request.state === "expired";
+  // Once the request is seen to be decided, a missing answer no longer matters.
+  useEffect(() => {
+    if (waitingOn) return;
+    for (const w of [writes.approve, writes.reject, writes.cancel]) {
+      if (w.unknown && !w.pending) w.discard();
+    }
+  }, [waitingOn, writes]);
   return (
     <>
       {/* A refusal stays; a lost answer stays until the request is seen to be decided. */}

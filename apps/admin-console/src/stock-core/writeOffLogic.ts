@@ -279,11 +279,20 @@ const NONE: Actions = {
   recordAgain: false,
 };
 
+/** Goods with no product cannot be recorded from this form, so copying would drop them. */
+export const hasUncopiable = (request: WriteOffRequest): boolean =>
+  request.lines.some((l) => !l.tenantProductRef);
+
 export function actionsOf(
   request: WriteOffRequest,
   caller: Caller,
   storeDeleted: boolean,
+  activeStoreId: string | null = null,
 ): Actions {
+  const canCopy =
+    !storeDeleted &&
+    !hasUncopiable(request) &&
+    (!activeStoreId || activeStoreId === request.storeId);
   const own = request.createdBy === caller.userId;
   if (request.state === "pending") {
     return {
@@ -297,11 +306,11 @@ export function actionsOf(
     return {
       ...NONE,
       cancel: own || isOwnerOrAdmin(caller.role) ? "close" : null,
-      sendAgain: own && !storeDeleted,
+      sendAgain: own && canCopy,
     };
   }
   const redo = request.state === "rejected" || request.state === "cancelled";
-  return { ...NONE, recordAgain: redo && own && !storeDeleted };
+  return { ...NONE, recordAgain: redo && own && canCopy };
 }
 
 /** The overlaps that already happened: each needs the approver's own tick. */
@@ -314,10 +323,15 @@ export const committedOverlaps = (request: WriteOffRequest) =>
  * text only, decided from the lines as the server's limit rules read them. A new limit never
  * releases this request.
  */
-export function onePersonWay(request: WriteOffRequest): "person" | "noLimit" | "limit" {
-  const held = request.lines.some(
-    (l) => l.inventoryStatus === "quality_hold" || l.inventoryStatus === "recall_hold",
-  );
+export function onePersonWay(
+  request: WriteOffRequest,
+  recorderRole: string | null,
+): "person" | "noLimit" | "limit" {
+  const held =
+    !isOwnerOrAdmin(recorderRole) &&
+    request.lines.some(
+      (l) => l.inventoryStatus === "quality_hold" || l.inventoryStatus === "recall_hold",
+    );
   if (request.approvalCause === "held_stock" || held) return "person";
   return request.lines.some((l) => l.unknownValueCause) ? "noLimit" : "limit";
 }

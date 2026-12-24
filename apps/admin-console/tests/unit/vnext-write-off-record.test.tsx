@@ -313,3 +313,147 @@ describe("the record form", () => {
     expect(sent()[1]).toMatchObject({ replacesRequestId: R1 });
   });
 });
+
+describe("an answer that is missing or comes late", () => {
+  const frozen = () => screen.findByText(/It cannot be changed/);
+  const resend = () => fireEvent.click(inDialog().getByRole("button", { name: "Send again" }));
+  const leaving = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  async function lose(then?: unknown) {
+    api.createWriteOffRequest.mockRejectedValueOnce(new Error("offline"));
+    if (then) api.createWriteOffRequest.mockResolvedValueOnce(then);
+    await mountForm();
+    await fillReady();
+    record();
+    await frozen();
+  }
+
+  test("leaving the page asks first while the frozen form is open, until it is answered", async () => {
+    await lose();
+    expect(leaving()).toBe(true);
+    resend();
+    await waitFor(() => expect(where()).toBe(`${LIST}/${CAIRO}/${R_NEW}`));
+    expect(leaving()).toBe(false);
+  });
+
+  test("a refused resend opens the form as it was sent and says why", async () => {
+    await lose(refused(409, "tracking_identity_held", { lineNo: 1 }));
+    resend();
+    expect(await screen.findByText(/This batch is on hold/)).toBeTruthy();
+    expect((field("Quantity") as HTMLInputElement).value).toBe("2");
+    expect((field("Reason") as HTMLInputElement).value).toBe("Broken bottles");
+    expect(leaving()).toBe(false);
+  });
+
+  test("a 404 on a resend says nothing about the first try: still frozen", async () => {
+    await lose(refused(404, "not_found"));
+    resend();
+    await waitFor(() => expect(api.createWriteOffRequest).toHaveBeenCalledTimes(2));
+    expect(await frozen()).toBeTruthy();
+    expect(leaving()).toBe(true);
+    fireEvent.click(inDialog().getByRole("button", { name: "Check the list" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard it" }));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard it" }),
+    );
+    await waitFor(() => expect(leaving()).toBe(false));
+  });
+
+  test("closed and opened again, it is still the same request", async () => {
+    await lose();
+    fireEvent.click(inDialog().getByRole("button", { name: "Check the list" }));
+    expect(await screen.findByText(/A write-off for Cairo Festival was sent/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await frozen();
+    resend();
+    await waitFor(() => expect(api.createWriteOffRequest).toHaveBeenCalledTimes(2));
+    expect(sent(1)[2]).toBe(sent(0)[2]);
+  });
+
+  test("a 425 is held off and keeps the request", async () => {
+    api.createWriteOffRequest.mockResolvedValueOnce(refused(425, "idempotency_in_flight"));
+    await mountForm();
+    await fillReady();
+    record();
+    expect(await screen.findByText(/It cannot be changed/, {}, { timeout: 5000 })).toBeTruthy();
+  });
+
+  test("a double click records once", async () => {
+    await mountForm();
+    await fillReady();
+    record();
+    record();
+    await waitFor(() => expect(where()).toBe(`${LIST}/${CAIRO}/${R_NEW}`));
+    expect(api.createWriteOffRequest).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("what the form says about stock and places", () => {
+  test("a failed on-hand read is said as such, not as a product without a unit", async () => {
+    stock.getOnHand.mockResolvedValue(refused(503, "unavailable"));
+    await mountForm();
+    type("Store", CAIRO);
+    type("Reason", "Broken");
+    fireEvent.click(inDialog().getByRole("button", { name: "Now" }));
+    await addProduct("Olive oil");
+    await inDialog().findByText("On hand could not be read.");
+    type("Quantity", "1");
+    record();
+    expect(inDialog().queryByText(/never had stock at this store/)).toBeNull();
+    expect(api.createWriteOffRequest).not.toHaveBeenCalled();
+  });
+
+  test("a copied location that is no longer used is shown, to be changed", async () => {
+    const gone = "0190f000-0000-7000-8000-0000000007d9";
+    api.getWriteOffRequest.mockResolvedValue(
+      ok(
+        writeOff({
+          state: "rejected",
+          createdBy: ME,
+          lines: [requestLine({ stockLocationId: gone })],
+        }),
+      ),
+    );
+    await mountForm(`${NEW}&copy=${CAIRO}:${R1}`);
+    expect(await inDialog().findByRole("option", { name: /no longer used/ })).toBeTruthy();
+  });
+
+  test("a copied primary location is sent as none chosen", async () => {
+    api.getWriteOffRequest.mockResolvedValue(
+      ok(writeOff({ state: "rejected", createdBy: ME, lines: [requestLine()] })),
+    );
+    stock.listStockLocations.mockResolvedValue(
+      ok({
+        items: [
+          {
+            id: LOC_MAIN,
+            storeId: CAIRO,
+            code: "MAIN",
+            name: "Main",
+            kind: "primary",
+            isActive: true,
+          },
+          {
+            id: MILK,
+            storeId: CAIRO,
+            code: "BACK",
+            name: "Back room",
+            kind: "secondary",
+            isActive: true,
+          },
+        ],
+      }),
+    );
+    await mountForm(`${NEW}&copy=${CAIRO}:${R1}`);
+    await inDialog().findByLabelText(/^Location/);
+    await inDialog().findByText("On hand · Sellable");
+    record();
+    await waitFor(() => expect(api.createWriteOffRequest).toHaveBeenCalledTimes(1));
+    const lines = (sent()[1] as { lines: Record<string, unknown>[] }).lines;
+    expect(lines[0]).not.toHaveProperty("stockLocationId");
+  });
+});

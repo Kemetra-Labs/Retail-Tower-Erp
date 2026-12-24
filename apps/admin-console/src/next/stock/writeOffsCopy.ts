@@ -131,7 +131,10 @@ interface Words {
   checkList: string;
   discardHeld: string;
   discardHeldBody: string;
-  heldBanner: string;
+  heldBanner: (store: string) => string;
+  cannotCopy: string;
+  otherStore: (store: string) => string;
+  locationGone: string;
   countLink: string;
   errors: {
     store: string;
@@ -274,10 +277,12 @@ const en: Words = {
   notKnown: "We do not know if this was saved. Sending again is safe.",
   wait: (s) => (s ? `Too many requests. Try again in ${s} seconds.` : "Try again in a moment."),
   codes: {
-    write_off_request_not_pending: "Someone already decided this request.",
+    write_off_request_not_pending: "This request is no longer waiting.",
+    time_in_future:
+      "That time is in the future. If this device's clock is ahead, enter an earlier time.",
     write_off_request_not_expired: "That request has not expired. Open it to see its state.",
     adjustment_superseded:
-      "A finished count already includes this loss. Send it only if the loss happened after the count.",
+      "These goods were counted or moved, or are being counted, so the loss could be taken off twice. Record it only if the loss happened afterwards.",
     adjustment_overlap_unconfirmed: "There is something new to check before approving.",
     counted_shortage_needs_count_session: "Record this shortage with a stock count instead.",
     tracking_identity_held: "This batch is on hold. Choose its hold status.",
@@ -316,7 +321,10 @@ const en: Words = {
   discardHeld: "Discard it",
   discardHeldBody:
     "First check Waiting for approval and Taken off without approval. If it is there, it was saved.",
-  heldBanner: "A write-off was sent and we do not know if it was saved.",
+  heldBanner: (store) => `A write-off for ${store} was sent and we do not know if it was saved.`,
+  cannotCopy: "This request has goods with no product, which this form cannot record.",
+  otherStore: (store) => `Switch to ${store} to record this again.`,
+  locationGone: "This location is no longer used. Choose another.",
   countLink: "Open counts",
   errors: {
     store: "Choose a store.",
@@ -341,9 +349,14 @@ function arDays(n: number): string {
   return ["يوم", "يومين", `${n} أيام`, `${n} يومًا`, `${n} يوم`][arForm(n)] as string;
 }
 
-/** طلب، طلبان، طلبات، طلبًا، طلب. */
-function arRequests(n: number): string {
-  return ["طلب واحد", "طلبان", `${n} طلبات`, `${n} طلبًا`, `${n} طلب`][arForm(n)] as string;
+/** طلب، طلبان (طلبين after a preposition or in a construct), طلبات، طلبًا، طلب. */
+function arRequests(n: number, dual = "طلبان"): string {
+  return ["طلب واحد", dual, `${n} طلبات`, `${n} طلبًا`, `${n} طلب`][arForm(n)] as string;
+}
+
+/** بعد ثانية، ثانيتين، ثوانٍ، ثانيةً، ثانية. */
+function arSeconds(n: number): string {
+  return ["ثانية واحدة", "ثانيتين", `${n} ثوانٍ`, `${n} ثانية`, `${n} ثانية`][arForm(n)] as string;
 }
 
 function arProducts(n: number): string {
@@ -369,8 +382,8 @@ const ar: Words = {
   clear: "مسح الفلاتر",
   waiting: (n) => `بانتظار الموافقة: ${arRequests(n)}`,
   oldest: (days) => (days === 0 ? "أقدمها اليوم" : `أقدمها منذ ${arDays(days)}`),
-  blockedCount: (n) => `لا يمكن الموافقة على ${arRequests(n)}`,
-  ownExpired: (n) => `انتهت مدة ${arRequests(n)} من طلباتك`,
+  blockedCount: (n) => `لا يمكن الموافقة على ${arRequests(n, "طلبين")}`,
+  ownExpired: (n) => `انتهت مدة ${arRequests(n, "طلبين")} من طلباتك`,
   emptyWaiting: "لا شيء بانتظار الموافقة.",
   emptyFiltered: "لا يوجد طلب مطابق.",
   loadFailed: "تعذّرت قراءة طلبات الشطب.",
@@ -468,11 +481,13 @@ const ar: Words = {
   doneRejected: "تم الرفض.",
   doneCancelled: "تم الإلغاء.",
   notKnown: "لا نعرف إن كان الطلب قد حُفظ. إعادة الإرسال آمنة.",
-  wait: (s) => (s ? `طلبات كثيرة. حاول بعد ${s} ثانية.` : "حاول بعد قليل."),
+  wait: (s) => (s ? `طلبات كثيرة. أعد المحاولة بعد ${arSeconds(s)}.` : "أعد المحاولة بعد قليل."),
   codes: {
-    write_off_request_not_pending: "قرّر شخص آخر في هذا الطلب بالفعل.",
+    write_off_request_not_pending: "هذا الطلب لم يعد بانتظار الموافقة.",
+    time_in_future: "هذا الوقت في المستقبل. إن كانت ساعة الجهاز متقدمة، فأدخل وقتًا أسبق.",
     write_off_request_not_expired: "لم تنتهِ مدة ذلك الطلب. افتحه لمعرفة حالته.",
-    adjustment_superseded: "جرد منتهٍ يشمل هذا الفقد بالفعل. أرسله فقط إن حدث الفقد بعد الجرد.",
+    adjustment_superseded:
+      "جُردت هذه البضاعة أو نُقلت، أو تُجرد الآن، فقد يُخصم الفقد مرتين. سجّله فقط إن حدث الفقد بعد ذلك.",
     adjustment_overlap_unconfirmed: "هناك ما يجب مراجعته قبل الموافقة.",
     counted_shortage_needs_count_session: "سجّل هذا النقص بجرد للمخزون.",
     tracking_identity_held: "هذه التشغيلة محجوزة. اختر حالة الحجز المناسبة.",
@@ -510,7 +525,10 @@ const ar: Words = {
   checkList: "مراجعة القائمة",
   discardHeld: "تجاهله",
   discardHeldBody: "راجع أولًا «بانتظار الموافقة» و«خُصمت دون موافقة». إن وجدته هناك فقد حُفظ.",
-  heldBanner: "أُرسل طلب شطب ولا نعرف إن كان قد حُفظ.",
+  heldBanner: (store) => `أُرسل طلب شطب لمتجر ${store} ولا نعرف هل حُفظ.`,
+  cannotCopy: "في هذا الطلب بضاعة بلا منتج، ولا يمكن تسجيلها من هذا النموذج.",
+  otherStore: (store) => `انتقل إلى متجر ${store} لتسجيله من جديد.`,
+  locationGone: "لم يعد هذا الموقع مستخدمًا. اختر موقعًا آخر.",
   countLink: "فتح الجرد",
   errors: {
     store: "اختر متجرًا.",

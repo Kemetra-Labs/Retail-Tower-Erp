@@ -180,6 +180,17 @@ describe("the waiting list", () => {
     );
   });
 
+  test("the counts are still there after opening a request and coming back", async () => {
+    mount(LIST);
+    const list = await screen.findByRole("list", { name: "Write-offs" });
+    expect(screen.getByText("1 request waiting")).toBeTruthy();
+    fireEvent.click(within(list).getAllByRole("link")[0] as HTMLElement);
+    await screen.findByRole("link", { name: "Back to write-offs" });
+    fireEvent.click(screen.getByRole("link", { name: "Back to write-offs" }));
+    await screen.findByRole("list", { name: "Write-offs" });
+    expect(screen.getByText("1 request waiting")).toBeTruthy();
+  });
+
   test("platform staff get no approve filter and are told who approves", async () => {
     role = null;
     mount(LIST);
@@ -353,8 +364,60 @@ describe("deciding", () => {
     mount(DETAIL);
     await click("Approve");
     fireEvent.click(inConfirm().getByRole("button", { name: "Approve" }));
-    expect(await screen.findByText("Someone already decided this request. req-1")).toBeTruthy();
+    expect(await screen.findByText("This request is no longer waiting. req-1")).toBeTruthy();
     await waitFor(() => expect(heading().textContent).toBe("Rejected. Stock has not changed."));
+  });
+
+  test("a lost answer re-reads the request, so a saved approval is shown", async () => {
+    api.approveWriteOffRequest.mockImplementation(async () => {
+      api.getWriteOffRequest.mockResolvedValue(ok(approved()));
+      return refused(503, "unavailable");
+    });
+    mount(DETAIL);
+    await click("Approve");
+    fireEvent.click(inConfirm().getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(heading().textContent).toBe("Approved and taken off stock."));
+    expect(screen.queryByText(/We do not know/)).toBeNull();
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  test("an earlier refusal does not stay under a later decision", async () => {
+    api.approveWriteOffRequest.mockResolvedValue(refused(409, "adjustment_superseded"));
+    api.rejectWriteOffRequest.mockImplementation(async () => {
+      const done = writeOff({ state: "rejected", decidedBy: ME, callerMayApprove: false });
+      api.getWriteOffRequest.mockResolvedValue(ok(done));
+      return ok(done);
+    });
+    mount(DETAIL);
+    await click("Approve");
+    fireEvent.click(inConfirm().getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText(/could be taken off twice/)).toBeTruthy();
+    await click("Reject");
+    fireEvent.change(inDialog().getByLabelText(/^Why you reject it/), {
+      target: { value: "Found it" },
+    });
+    fireEvent.click(inDialog().getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(heading().textContent).toBe("Rejected. Stock has not changed."));
+    expect(screen.queryByText(/could be taken off twice/)).toBeNull();
+  });
+
+  test("goods with no product are not offered to be recorded again", async () => {
+    api.getWriteOffRequest.mockResolvedValue(
+      ok(
+        writeOff({
+          state: "expired",
+          createdBy: ME,
+          callerMayApprove: false,
+          lines: [requestLine({ tenantProductRef: null, productName: null })],
+        }),
+      ),
+    );
+    mount(DETAIL);
+    expect(await screen.findByText(/goods with no product, which this form/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Send again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
   });
 
   test("reject needs a reason", async () => {

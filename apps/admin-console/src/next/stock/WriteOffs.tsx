@@ -16,7 +16,7 @@ import {
   listStateOf,
   requestPath,
 } from "@/stock-core/writeOffLogic";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Mono } from "../panel/Mono";
@@ -27,7 +27,7 @@ import { fmtQty } from "../quantity";
 import { Panel } from "../today/parts";
 import { Button, ConfirmDialog } from "../ui";
 import { useStoreNames } from "./Transfers";
-import { WriteOffCreateSheet } from "./WriteOffCreateSheet";
+import { WriteOffCreateSheet, WriteOffFrozenSheet } from "./WriteOffCreateSheet";
 import type { StockCopy } from "./copy";
 import { LoadMore, Loading } from "./parts";
 import { ProductName, ReadFailed, RequestPill, ValueText, Who } from "./writeOffParts";
@@ -57,6 +57,7 @@ function Row({ c, row, storeName, me, names }: Readonly<RowProps>) {
   const lines = all ? row.lines : row.lines.slice(0, SHOWN_LINES);
   const reasons = [...new Set(row.lines.map((l) => l.reason))];
   const lost = row.lines.map((l) => l.occurredAt).sort()[0];
+  const unknown = [...new Set(row.lines.flatMap((l) => l.unknownValueCause ?? []))];
   return (
     <li className="d-wo-row">
       <p className="d-wo-rowhead">
@@ -90,6 +91,9 @@ function Row({ c, row, storeName, me, names }: Readonly<RowProps>) {
           <dt>{c.value}</dt>
           <dd>
             <ValueText c={c} value={row.totalValue} />
+            {row.totalValue === null && unknown.length > 0
+              ? ` (${unknown.map((u) => c.unknownValue[u]).join(", ")})`
+              : null}
           </dd>
         </div>
         <div>
@@ -195,6 +199,14 @@ function sourceOf(params: URLSearchParams) {
   return storeId && requestId ? { storeId, requestId, replaces: replaces !== null } : null;
 }
 
+/** The held request to show as sent: not while a first send is on its way, and still on a resend. */
+function useFrozen(write: React.ComponentProps<typeof WriteOffCreateSheet>["write"]) {
+  const [frozen, setFrozen] = useState(() => Boolean(write.unknown));
+  const now = write.pending ? frozen : Boolean(write.unknown);
+  if (now !== frozen) setFrozen(now);
+  return now ? write.unknown : undefined;
+}
+
 function CreatePanel({
   s,
   c,
@@ -224,8 +236,21 @@ function CreatePanel({
       onCreated={onCreated}
     />
   );
+  const frozen = useFrozen(write);
   // A request with no answer is shown as it was sent, whatever the URL asks to copy.
-  if (!source || write.unknown) return sheet(EMPTY_DRAFT);
+  if (frozen) {
+    return (
+      <WriteOffFrozenSheet
+        c={c}
+        write={write}
+        draft={draft}
+        held={frozen}
+        onClose={onClose}
+        onCreated={onCreated}
+      />
+    );
+  }
+  if (!source) return sheet(EMPTY_DRAFT);
   return <CopiedSheet c={c} s={s} scope={scope} source={source} render={sheet} />;
 }
 
@@ -253,18 +278,15 @@ function CopiedSheet({
 /** A sent request with no answer: said on the list, with the way back to it and the way to drop it. */
 function HeldBanner({
   c,
+  storeId,
   onOpen,
   onDiscard,
-}: Readonly<{ c: WriteOffsCopy; onOpen: () => void; onDiscard: () => void }>) {
+}: Readonly<{ c: WriteOffsCopy; storeId: string; onOpen: () => void; onDiscard: () => void }>) {
   const [asking, setAsking] = useState(false);
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
+  const stores = useStoreNames(useOverviewSession().tenantId);
   return (
     <div className="d-linebanner d-linebanner--warn" role="alert">
-      <span>{c.heldBanner}</span>
+      <span>{c.heldBanner(stores.get(storeId) ?? c.nameUnknown)}</span>
       <Button size="sm" onClick={onOpen}>
         {c.open}
       </Button>
@@ -384,7 +406,12 @@ export function WriteOffs({ s }: Readonly<{ s: StockCopy }>): React.JSX.Element 
     <>
       {canDecide ? null : <p className="d-muted">{c.staff}</p>}
       {write.unknown && !write.pending && panel.panel !== NEW_PANEL ? (
-        <HeldBanner c={c} onOpen={() => panel.open(NEW_PANEL)} onDiscard={write.discard} />
+        <HeldBanner
+          c={c}
+          storeId={write.unknown.storeId}
+          onOpen={() => panel.open(NEW_PANEL)}
+          onDiscard={write.discard}
+        />
       ) : null}
       <Panel
         id={LIST_H}

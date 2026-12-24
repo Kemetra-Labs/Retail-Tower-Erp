@@ -51,20 +51,22 @@ interface SheetProps {
 }
 
 /** The held request, as it was sent: send it again, or go and look at the list. */
-function FrozenSheet({
+export function WriteOffFrozenSheet({
   c,
   write,
   draft,
   onClose,
   onCreated,
   held,
-}: Readonly<SheetProps & { held: CreateBody<WriteOffDraft> }>) {
+}: Readonly<Omit<SheetProps, "s" | "start"> & { held: CreateBody<WriteOffDraft> }>) {
   const formId = useId();
   const qc = useQueryClient();
   const form = useDraftForm<WriteOffDraft>(draft, NEW_PANEL);
   const waiting = useRateLimit().active;
   const { adapter } = useShell();
   const store = adapter.useStores().rows.find((r) => r.id === held.storeId);
+  // A refusal of the resend drops the held body: the form opens again with what was sent.
+  form.sync(held.draft, false);
   async function again(): Promise<void> {
     await form.track(
       async () => {
@@ -340,7 +342,14 @@ function CommonFields({
   );
 }
 
-function FormBody({ c, write, draft, start, onClose, onCreated }: Readonly<SheetProps>) {
+export function WriteOffCreateSheet({
+  c,
+  write,
+  draft,
+  start,
+  onClose,
+  onCreated,
+}: Readonly<SheetProps>) {
   const formId = useId();
   const scope = useOverviewSession();
   const role = useActiveContextValue().context?.active_role_code ?? null;
@@ -390,7 +399,9 @@ function FormBody({ c, write, draft, start, onClose, onCreated }: Readonly<Sheet
     );
   }
 
-  const anyLine = write.answer?.kind === "refused" && write.answer.lineNo !== undefined;
+  // A refusal naming a line that is on screen is said there; any other is said below.
+  const refusedLine = write.answer?.kind === "refused" ? write.answer.lineNo : undefined;
+  const onLine = refusedLine !== undefined && refusedLine <= values.lines.length;
   return (
     <FormSheet
       c={c}
@@ -464,15 +475,7 @@ function FormBody({ c, write, draft, start, onClose, onCreated }: Readonly<Sheet
           }
         />
       ) : null}
-      {anyLine ? null : <AnswerLine c={c} answer={write.answer} />}
+      {onLine ? null : <AnswerLine c={c} answer={write.answer} />}
     </FormSheet>
-  );
-}
-
-export function WriteOffCreateSheet(p: Readonly<SheetProps>): React.JSX.Element {
-  return p.write.unknown && !p.write.pending ? (
-    <FrozenSheet {...p} held={p.write.unknown} />
-  ) : (
-    <FormBody {...p} />
   );
 }

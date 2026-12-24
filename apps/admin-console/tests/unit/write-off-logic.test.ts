@@ -188,12 +188,16 @@ describe("what a request lets this person do", () => {
   });
 
   test("the way out of a one-person shop", () => {
-    const way = (over: Record<string, unknown>) => onePersonWay(request(over));
+    const way = (over: Record<string, unknown>, role = "store_manager") =>
+      onePersonWay(request(over), role);
     const priced = requestLine({ unknownValueCause: null });
     expect(way({ approvalCause: "over_limit", lines: [priced] })).toBe("limit");
     expect(way({})).toBe("noLimit");
     expect(way({ approvalCause: "held_stock" })).toBe("person");
     expect(way({ lines: [requestLine({ inventoryStatus: "recall_hold" })] })).toBe("person");
+    // An owner's own held goods follow the shop's limit like any other.
+    const heldLine = requestLine({ inventoryStatus: "quality_hold" });
+    expect(way({ lines: [heldLine] }, "owner")).toBe("noLimit");
   });
 });
 

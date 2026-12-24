@@ -11,6 +11,7 @@ import {
   WRITE_OFF_PATH,
   actionsOf,
   daysBetween,
+  hasUncopiable,
   isApproverRole,
   onePersonWay,
 } from "@/stock-core/writeOffLogic";
@@ -103,10 +104,11 @@ function OnHandNow({
 function OnePersonShop({
   c,
   request,
-  owner,
-}: Readonly<{ c: WriteOffsCopy; request: WriteOffRequest; owner: boolean }>) {
+  role,
+}: Readonly<{ c: WriteOffsCopy; request: WriteOffRequest; role: string | null }>) {
+  const owner = role === "owner";
   const { adapter } = useShell();
-  const way = onePersonWay(request);
+  const way = onePersonWay(request, role);
   const team = allowedLink("/next/network/team", adapter.allowedPaths);
   return (
     <div className="d-wo-flag">
@@ -139,7 +141,7 @@ function WaitingWhy({
   return (
     <>
       {request.callerRefusal ? <p>{c.refusal[request.callerRefusal]}</p> : null}
-      {alone ? <OnePersonShop c={c} request={request} owner={role === "owner"} /> : null}
+      {alone ? <OnePersonShop c={c} request={request} role={role} /> : null}
       {causes.length > 0 ? (
         <div className="d-wo-flag">
           <p>{c.blocked}</p>
@@ -265,6 +267,37 @@ function Buttons({
   );
 }
 
+/** Only the tenant's whole store list, read by someone who sees every store, says one is gone. */
+const isStoreGone = (
+  access: ReturnType<typeof useStoreAccess>,
+  names: ReadonlyMap<string, string>,
+  storeId: string,
+): boolean => access === "all" && names.size > 0 && !names.has(storeId);
+
+/** A decision moves focus to what it did. */
+function useFocusOnStateChange(state: WriteOffRequest["state"]) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const seen = useRef(state);
+  useEffect(() => {
+    if (seen.current === state) return;
+    seen.current = state;
+    heading.current?.focus();
+  }, [state]);
+  return heading;
+}
+
+/** Why the recorder is not offered to record an old request again, when that is the reason. */
+function whyNoCopy(
+  c: WriteOffsCopy,
+  request: WriteOffRequest,
+  activeStoreId: string | null,
+  storeName: string,
+): string | null {
+  if (!["expired", "rejected", "cancelled"].includes(request.state)) return null;
+  if (hasUncopiable(request)) return c.cannotCopy;
+  return activeStoreId && activeStoreId !== request.storeId ? c.otherStore(storeName) : null;
+}
+
 function Request({
   c,
   request,
@@ -273,33 +306,21 @@ function Request({
   const { adapter } = useShell();
   const role = useActiveContextValue().context?.active_role_code ?? null;
   const access = useStoreAccess();
-  const stores = adapter.useStores();
   const storeNames = useStoreNames(scope.tenantId);
-  const writes = useWriteOffDecisions(scope.tenantId, {
+  const writes = useWriteOffDecisions(scope.tenantId, adapter.userId ?? "", {
     storeId: request.storeId,
     requestId: request.id,
   });
   const [asked, setAsked] = useState<DecisionKind | null>(null);
-  // Only a complete list of every store can say a store is gone.
-  const deleted =
-    access === "all" &&
-    !adapter.scope.storeId &&
-    stores.state === "ready" &&
-    !stores.rows.some((s) => s.id === request.storeId);
+  const deleted = isStoreGone(access, storeNames, request.storeId);
   const me = adapter.userId ?? "";
   const caller = { userId: me, role };
-  const actions = actionsOf(request, caller, deleted);
+  const actions = actionsOf(request, caller, deleted, adapter.scope.storeId);
   const storeName = storeNames.get(request.storeId) ?? c.nameUnknown;
   const own = request.createdBy === me;
+  const noCopy = own && !deleted ? whyNoCopy(c, request, adapter.scope.storeId, storeName) : null;
 
-  // A decision moves focus to what it did.
-  const heading = useRef<HTMLHeadingElement>(null);
-  const seen = useRef(request.state);
-  useEffect(() => {
-    if (seen.current === request.state) return;
-    seen.current = request.state;
-    heading.current?.focus();
-  }, [request.state]);
+  const heading = useFocusOnStateChange(request.state);
 
   return (
     <section className="d-panel d-wo-view" aria-labelledby={HEADING}>
@@ -342,7 +363,16 @@ function Request({
           asked={asked}
           onClose={() => setAsked(null)}
         />
-        <Buttons c={c} actions={actions} request={request} onDecide={setAsked} />
+        {noCopy ? <p className="d-muted">{noCopy}</p> : null}
+        <Buttons
+          c={c}
+          actions={actions}
+          request={request}
+          onDecide={(kind) => {
+            for (const w of [writes.approve, writes.reject, writes.cancel]) w.clear();
+            setAsked(kind);
+          }}
+        />
       </div>
     </section>
   );

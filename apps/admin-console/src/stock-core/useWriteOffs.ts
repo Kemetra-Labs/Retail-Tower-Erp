@@ -23,7 +23,7 @@ import {
 } from "@/lib/write-off-queries";
 import { errorCodeOf } from "@/lib/write-outcome";
 import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
   type InventoryScope,
@@ -44,9 +44,10 @@ export function useWriteOffList(
   query: Pick<WriteOffListQuery, "state" | "canApprove">,
 ): PagedState<WriteOffRequest> & { counts?: WriteOffCounts } {
   const storeId = scope.activeStoreId ?? undefined;
-  // The counts of the newest first page; a filter change keeps none from before.
-  const [counts, setCounts] = useState<{ of: string; value: WriteOffCounts }>();
-  const of = JSON.stringify([scope.tenantId, storeId, scope.role, query]);
+  // The counts of the newest first page, cached like the pages so coming back still shows them.
+  const qc = useQueryClient();
+  const countsKey = [WRITE_OFFS_KEY, "counts", scope.tenantId, storeId, scope.role, query];
+  const counts = useQuery<WriteOffCounts>({ queryKey: countsKey, queryFn: skipToken });
   const list = useInventoryPages<WriteOffRequest, WriteOffRequestList>({
     queryKey: [
       WRITE_OFFS_KEY,
@@ -66,12 +67,12 @@ export function useWriteOffList(
       });
       if (res.status < 400 && res.data && !page.cursor) {
         const { items: _, nextCursor: __, ...value } = res.data;
-        setCounts({ of, value });
+        qc.setQueryData(countsKey, value);
       }
       return res;
     },
   });
-  return { ...list, counts: counts?.of === of ? counts.value : undefined };
+  return { ...list, counts: counts.data };
 }
 
 export function useWriteOff(scope: InventoryScope, ref: WriteOffRef): ReadState<WriteOffRequest> {
@@ -122,14 +123,29 @@ function storeOf(qc: QueryClient): Store {
   return store;
 }
 
+const warnOnUnload = (e: BeforeUnloadEvent): void => e.preventDefault();
+
 function hold<B>(store: Store, slot: string, held: Held<B> | null): void {
   if (held) store.held.set(slot, held);
   else store.held.delete(slot);
+  // The held key and body live only in this tab: leaving while an answer is missing asks first.
+  const open = [...store.held.values()].some((h) => h.unknown);
+  window[open ? "addEventListener" : "removeEventListener"]("beforeunload", warnOnUnload);
   for (const listen of store.listeners) listen();
 }
 
+/** How long the button stays off after a 425: the first try is still being worked on. */
+const BUSY_MS = 2_000;
+
 type Raw = Awaited<ReturnType<typeof getWriteOffRequest>>;
 type Send<B> = (body: B, key: string, signal: AbortSignal) => Promise<Raw>;
+
+/** The server's clock is behind this device's: the one 400 worth its own words. */
+function codeOf(error: unknown): string | undefined {
+  const message = (error as { error?: { message?: unknown } } | undefined)?.error?.message;
+  if (typeof message === "string" && message.includes("in the future")) return "time_in_future";
+  return errorCodeOf(error);
+}
 
 function lineNoOf(error: unknown): number | undefined {
   const details = (error as { error?: { details?: { lineNo?: unknown } } } | undefined)?.error
@@ -147,7 +163,7 @@ function answerOf(res: Raw, resend: boolean): WriteOffAnswer {
     return { kind: "wait", retryAfter: res.retryAfter };
   }
   if (res.status < 400 || res.status >= 500) return { kind: "notKnown" };
-  const code = errorCodeOf(res.error);
+  const code = codeOf(res.error);
   const silent = [401, 403, 404].includes(res.status) || code === "idempotency_key_conflict";
   if (code === "idempotency_key_conflict" || (resend && silent)) return { kind: "notKnown" };
   return {
@@ -197,7 +213,7 @@ function useKeyedWrite<B>(slot: string, send: Send<B>, freeze = false): KeyedWri
     const body = freeze && before?.unknown ? before.body : build();
     const attempt = reuseOrNewKey(before?.attempt, JSON.stringify(body));
     const resend = Boolean(before?.unknown) && attempt.key === before?.attempt.key;
-    // Held as unknown before it leaves: closing or reloading the sheet must not lose it.
+    // Held as unknown before it leaves: closing the sheet must not lose it.
     hold(store, slot, { attempt, body, unknown: true });
     let res: Raw;
     try {
@@ -211,6 +227,7 @@ function useKeyedWrite<B>(slot: string, send: Send<B>, freeze = false): KeyedWri
     if (found.kind === "wait") {
       hold(store, slot, { attempt, body, unknown: resend || res.status === 425 });
     }
+    if (res.status === 425) await new Promise((done) => setTimeout(done, BUSY_MS));
     return found;
   }
 
@@ -222,11 +239,8 @@ function useKeyedWrite<B>(slot: string, send: Send<B>, freeze = false): KeyedWri
     try {
       const found = await once(build);
       setAnswer(found);
-      if (found.kind === "done") invalidateAfterWrite(qc);
-      // A refusal often means the request changed under the person: read it again.
-      if (found.kind === "refused") {
-        void qc.invalidateQueries({ queryKey: [WRITE_OFFS_KEY] });
-      }
+      // Saved, refused (it often changed under the person) or not known: read it all again.
+      if (found.kind !== "wait" || found.retryAfter === undefined) invalidateAfterWrite(qc);
       return found;
     } finally {
       sending.current = false;
@@ -266,8 +280,8 @@ export function useCreateWriteOff<D>(
   );
 }
 
-export function useWriteOffDecisions(tenantId: string | null, ref: WriteOffRef) {
-  const slot = `${tenantId}:${ref.requestId}`;
+export function useWriteOffDecisions(tenantId: string | null, userId: string, ref: WriteOffRef) {
+  const slot = `${tenantId}:${userId}:${ref.requestId}`;
   return {
     approve: useKeyedWrite<string[]>(`${slot}:approve`, (ids, key, signal) =>
       approveWriteOffRequest(ref, ids, key, signal),

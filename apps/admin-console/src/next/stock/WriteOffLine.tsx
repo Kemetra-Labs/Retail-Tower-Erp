@@ -13,6 +13,7 @@ import {
   type WriteOffLineDraft,
 } from "@/stock-core/writeOffLogic";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { Mono } from "../panel/Mono";
 import { RefSelect } from "../panel/formParts";
 import { fmtQty } from "../quantity";
@@ -118,13 +119,25 @@ function LocationChoice({
   const read = useStockLocations({ scope, storeId });
   const active = (read.data?.items ?? []).filter((l) => l.isActive);
   const others = active.filter((l) => l.kind !== "primary");
+  const chosen = active.find((l) => l.id === value);
+  const gone = value !== "" && read.data !== undefined && !chosen;
+  // A copy names the primary location by id; the form's own word for it is "none chosen".
+  const isPrimary = chosen?.kind === "primary";
+  useEffect(() => {
+    if (isPrimary) onChange("");
+  }, [isPrimary, onChange]);
   if (read.error) return <ErrorLine text={c.loadFailed} />;
-  if (others.length === 0) return null;
+  if (others.length === 0 && !gone) return null;
   return (
     <RefSelect
       label={c.location}
-      value={others.some((l) => l.id === value) ? value : ""}
-      options={[["", c.primaryLocation], ...others.map((l) => [l.id, l.name] as const)]}
+      value={isPrimary ? "" : value}
+      options={[
+        ["", c.primaryLocation],
+        ...others.map((l) => [l.id, l.name] as const),
+        ...(gone ? [[value, c.locationGone] as const] : []),
+      ]}
+      error={gone ? c.locationGone : undefined}
       disabled={disabled}
       onChange={onChange}
     />
@@ -154,8 +167,10 @@ function Figures({
 }>) {
   const t = useT();
   if (!storeId) return <p className="d-muted">{c.chooseStoreFirst}</p>;
-  if (!stock || stock.state === "loading") return <p className="d-muted">{c.stockLoading}</p>;
-  if (stock.state === "failed" || !stock.onHand) {
+  if (!stock || stock.fetching || stock.state === "loading") {
+    return <p className="d-muted">{c.stockLoading}</p>;
+  }
+  if (stock.failed || !stock.onHand) {
     return (
       <>
         <ErrorLine text={c.onHandFailed} />
@@ -274,7 +289,7 @@ export function WriteOffLine({
         status={line.status}
         quantity={line.quantity}
       />
-      <ErrorLine text={errors?.unit ? c.errors.unit : undefined} />
+      <ErrorLine text={errors?.unit && stock?.onHand ? c.errors.unit : undefined} />
       <div className="d-prod-editfields">
         <RefSelect
           label={c.status}
