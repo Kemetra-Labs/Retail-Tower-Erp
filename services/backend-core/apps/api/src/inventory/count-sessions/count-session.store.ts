@@ -6,7 +6,7 @@
  * `CountLateEventFinding`, `CountObservation`).
  */
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { hasHeldErpStock, NO_BOOK_FAULT, type SwitchDifference } from '@data-pulse-2/db';
+import { hasHeldErpStock, NO_BOOK_FAULT, SITE_TIMEZONE_CHANGED, wasRefusedForSiteZone, type SwitchDifference } from '@data-pulse-2/db';
 import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
@@ -101,6 +101,8 @@ export interface CountSessionBody {
     readonly reason: string;
   } | null;
   readonly lateEventFindingCount: number;
+  /** RTV-70: why ERPNext's side refused the count, when the person must do something first; absent otherwise. */
+  readonly postingRefusal?: { readonly code: typeof SITE_TIMEZONE_CHANGED };
   readonly updatedAt: string;
 }
 
@@ -231,6 +233,7 @@ export async function sessionBody(client: PoolClient, row: SessionRow): Promise<
     `SELECT count(*)::text AS n FROM count_late_event_findings WHERE session_id = $1`,
     [row.id],
   );
+  const zoneRefused = row.state === 'needs_attention' && (await wasRefusedForSiteZone(client, row.id));
   return {
     id: row.id,
     storeId: row.store_id,
@@ -268,6 +271,7 @@ export async function sessionBody(client: PoolClient, row: SessionRow): Promise<
           }
         : null,
     lateEventFindingCount: Number(findings.rows[0]?.n ?? '0'),
+    ...(zoneRefused ? { postingRefusal: { code: SITE_TIMEZONE_CHANGED } } : {}),
     updatedAt: row.updated_at.toISOString(),
   };
 }

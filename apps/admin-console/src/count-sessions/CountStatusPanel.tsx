@@ -9,7 +9,7 @@ import { DetailPanel } from "@/components/DetailPanel";
 import { DateTime, useT } from "@/i18n";
 import { Machine } from "@/inventory/parts";
 import type { CountSession } from "@/lib/count-session-queries";
-import { isErpState, isSelfApproved } from "@/stock-core/countLogic";
+import { isErpState, isRefusedForZone, isSelfApproved } from "@/stock-core/countLogic";
 import { StateBadge, usePersonLabel } from "./CountParts";
 
 const ERP_KEYS = {
@@ -67,6 +67,15 @@ export function CountStatusPanel({
           <StateBadge state={session.state} />
         </p>
         {showSystem ? <ErpStatus state={session.state} /> : null}
+        {isRefusedForZone(session) ? (
+          <div data-testid="count-zone-refused">
+            <Banner
+              variant="danger"
+              title={t("counts.zoneRefused.title")}
+              message={t("counts.zoneRefused.message")}
+            />
+          </div>
+        ) : null}
         {isSelfApproved(session) ? (
           <div data-testid="count-self-approved">
             <Banner

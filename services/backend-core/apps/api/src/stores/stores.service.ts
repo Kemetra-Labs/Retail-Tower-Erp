@@ -50,7 +50,8 @@
  *   - create accepts an optional zone; omitted means `UTC` (213).
  *   - a change runs in one transaction with the store row locked:
  *     no-op → stale `expected_current_timezone` (409) → unknown zone
- *     (400) → open shift (409) → price authority not `legacy` (409, RTV-20 B6)
+ *     (400) → open shift (409) → recent stock count (409, RTV-70) → price
+ *     authority not `legacy` (409, RTV-20 B6)
  *     → write + `store.timezone.changed` audit.
  *   - `previewTimezoneChange` is the read-only impact review (214).
  *   - persisted business dates are never rewritten (215).
@@ -79,6 +80,7 @@ import {
   type StoreRecord,
   type ZoneFacts,
 } from "./stores.repository";
+import { countBlocksZoneChangeUntil } from "../inventory";
 import {
   STORE_PRICING_LIFECYCLE,
   type StorePricingLifecycle,
@@ -86,6 +88,7 @@ import {
 import {
   INVALID_TIMEZONE,
   PRICING_AUTHORITY_BLOCKS_TIMEZONE_CHANGE,
+  STOCK_COUNT_BLOCKS_TIMEZONE_CHANGE,
   STORE_HAS_OPEN_SHIFT,
   STORE_TIMEZONE_CHANGED_ACTION,
   TIMEZONE_CHANGED_CONCURRENTLY,
@@ -108,6 +111,8 @@ export interface TimezoneChangePreview {
   readonly blockers: ReadonlyArray<{ code: typeof STORE_HAS_OPEN_SHIFT; count: number }>;
   /** RTV-20 B6: a real change, and the tenant's price authority is not `legacy`. */
   readonly pricingAuthorityBlocksChange: boolean;
+  /** RTV-70: a real change, and a stock count keeps the zone as it is until then; null otherwise. */
+  readonly stockCountBlocksChangeUntil: Date | null;
   readonly canApply: boolean;
   readonly caveats: readonly string[];
 }
@@ -396,6 +401,13 @@ export class StoresService {
           message: "The time zone cannot change while a shift is open at this store.",
         });
       }
+      const countUntil = await countBlocksZoneChangeUntil(client, storeId);
+      if (countUntil !== null) {
+        throw new ConflictException({
+          code: STOCK_COUNT_BLOCKS_TIMEZONE_CHANGE,
+          message: `The time zone cannot change so soon after a stock count of this store. It can change after ${countUntil.toISOString()}.`,
+        });
+      }
       // `update` holds the pricing publish lock, which a cutover takes too: this stays true until commit.
       if (await this.pricingLifecycle.blocksZoneChange(client, current.tenantId)) {
         throw new ConflictException({
@@ -463,6 +475,7 @@ export class StoresService {
           : [];
       const pricingAuthorityBlocksChange =
         !noOp && (await this.pricingLifecycle.blocksZoneChange(client, store.tenantId));
+      const stockCountBlocksChangeUntil = noOp ? null : await countBlocksZoneChangeUntil(client, storeId);
       return {
         storeId,
         currentTimezone: store.timezone,
@@ -477,7 +490,8 @@ export class StoresService {
         openShiftCount,
         blockers,
         pricingAuthorityBlocksChange,
-        canApply: !noOp && blockers.length === 0 && !pricingAuthorityBlocksChange,
+        stockCountBlocksChangeUntil,
+        canApply: !noOp && blockers.length === 0 && !pricingAuthorityBlocksChange && stockCountBlocksChangeUntil === null,
         caveats: [...TIMEZONE_PREVIEW_CAVEATS],
       };
     });
