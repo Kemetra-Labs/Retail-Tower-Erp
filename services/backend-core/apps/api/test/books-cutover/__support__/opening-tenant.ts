@@ -61,7 +61,7 @@ async function recordStart(admin: Pool, t: ReadyTenant, startDate: string): Prom
 export type Seeded = "pending" | "failed_transient" | "unmapped_item" | "reconciliation_required" | "posted";
 
 export interface RowSpec {
-  readonly kind: "sale" | "return" | "void" | "refund" | "count" | "purchase_receipt" | "supplier_payment";
+  readonly kind: "sale" | "return" | "void" | "refund" | "count" | "purchase_receipt" | "purchase_invoice" | "purchase_return" | "supplier_payment";
   readonly day: string;
   /** For a return, void or refund: the day of its sale. */
   readonly saleDay?: string;

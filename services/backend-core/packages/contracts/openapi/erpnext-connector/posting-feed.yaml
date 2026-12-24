@@ -804,9 +804,14 @@ info:
     `OpeningLedgerPosting` gain `requireEmptyBooks`, only ever `true`, for a
     tenant with a books start date. WHAT THE CONNECTOR DOES: just before it
     writes the part it checks that the Company has no live stock or ledger
-    entry except those of this opening; otherwise `permanently_rejected` /
-    `validation` with `books_not_empty: <text>` in `reason.message`, and
-    nothing is written. ROLLOUT ORDER (Connector first): Backend-Core emits
+    entry of a document that carries no opening reference of Retail Tower.
+    Documents of a replaced batch and cancelled ones carry one, so they do
+    not count. A POS Invoice that is not consolidated yet does count. If
+    there is one: `permanently_rejected` / `validation` with
+    `books_not_empty: <text>` in `reason.message`, and nothing is written.
+    The check runs only when the part would create a document, so an answer
+    that was lost never blocks an opening that is in. A check that fails or
+    takes over 10 seconds is `failed_transient`, never a pass. ROLLOUT ORDER (Connector first): Backend-Core emits
     the field only for a Connector that reports `emptyBooksCheck` in
     `supplier-balance-feed.yaml` 1.3.0-draft. An older one refuses the field
     it does not know, so nothing is posted unchecked.
@@ -3426,8 +3431,10 @@ components:
           const: true
           description: >
             RTV-92. The Connector must check, in the same step in which it
-            writes, that the Company has no live entries except this opening;
-            else `books_not_empty`. LEFT OUT for a tenant without a books
+            writes, that the Company has no live entries but those of Retail
+            Tower's own opening documents, replaced and cancelled ones
+            included; else `books_not_empty` (rules: `info.description`,
+            RTV-92). LEFT OUT for a tenant without a books
             start date, never `false`.
         lines:
           type: array
@@ -3511,8 +3518,10 @@ components:
           const: true
           description: >
             RTV-92. The Connector must check, in the same step in which it
-            writes, that the Company has no live entries except this opening;
-            else `books_not_empty`. LEFT OUT for a tenant without a books
+            writes, that the Company has no live entries but those of Retail
+            Tower's own opening documents, replaced and cancelled ones
+            included; else `books_not_empty` (rules: `info.description`,
+            RTV-92). LEFT OUT for a tenant without a books
             start date, never `false`.
         stockParts:
           type: array
@@ -3521,8 +3530,8 @@ components:
           description: >
             The `externalId` of every `opening_stock` part of this batch. Any
             part not posted yet makes this item `failed_transient`. RT-1703:
-            2000, the most parts a Console batch can produce (200 stores of
-            up to 5000 lines, 500 lines per part).
+            2000, the most parts of one batch; stock that needs more (at 100
+            lines per part, RTV-89) is refused at the submit.
           items:
             type: string
             pattern: "^opening_stock:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"

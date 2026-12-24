@@ -37,6 +37,7 @@ export {
 } from "./helpers/cash-differences";
 export { postingFailedSql, type PostingClosedReason } from "./helpers/posting-failure";
 export {
+  booksOpenedAtSql,
   booksWaitSql,
   closeBooksHistory,
   readBooksWait,

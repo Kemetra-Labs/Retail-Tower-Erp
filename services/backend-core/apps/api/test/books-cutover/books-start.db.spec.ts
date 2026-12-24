@@ -211,6 +211,7 @@ describe("the conditions", () => {
     ["erp_history_unknown", false, async () => void (erp.facts = { ...READY_FACTS, history: "unknown" })],
     ["erp_immutable_ledger_on", false, async () => void (erp.facts = { ...READY_FACTS, immutableLedger: true })],
     ["connector_update_needed", false, async () => void (erp.facts = { ...READY_FACTS, emptyBooksCheck: false })],
+    ["connector_update_needed", false, async () => void (erp.facts = { ...READY_FACTS, immutableLedger: null })],
     ["fiscal_year_missing", true, async () => void (erp.facts = { ...READY_FACTS, fiscalYear: "missing" })],
     ["fiscal_year_unknown", false, async () => void (erp.facts = { ...READY_FACTS, fiscalYear: "unknown" })],
     ["erp_document_exists", true, () => posting("permanently_rejected", "reconciliation_required")],

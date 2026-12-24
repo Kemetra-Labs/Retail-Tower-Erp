@@ -20,7 +20,7 @@
  *
  * Ages are `now()` on the database clock, never the API clock.
  */
-import { booksWaitSql } from '@data-pulse-2/db';
+import { booksOpenedAtSql, booksWaitSql } from '@data-pulse-2/db';
 import type { QueryResult, QueryResultRow } from 'pg';
 
 /** The caller's query function (a status check passes its deadline-guarded one). */
@@ -48,14 +48,14 @@ const OPEN_TRANSFERS_SQL = `
 
 const WORK_ITEMS_SQL = `
   SELECT iei.state AS state,
-         GREATEST(0, floor(extract(epoch FROM (now() - min(iei.updated_at)))))::bigint AS age_seconds
+         GREATEST(0, floor(extract(epoch FROM (now() - GREATEST(min(iei.updated_at), ${booksOpenedAtSql("iei.tenant_id")})))))::bigint AS age_seconds
     FROM inventory_effect_integration iei
     JOIN stock_movements sm ON sm.id = iei.effect_id AND sm.tenant_id = iei.tenant_id
    WHERE iei.state IN ('pending', 'rejected', 'reconciliation_required')
      AND sm.movement_type IN ('transfer_out', 'transfer_in')
      AND NOT (iei.state = 'pending' AND ${booksWaitSql('iei.tenant_id')})
      AND EXISTS (SELECT 1 FROM shipment_transfers st WHERE st.tenant_id = sm.tenant_id AND st.id = sm.transfer_group_id)
-   GROUP BY iei.posting_status_id, iei.state
+   GROUP BY iei.tenant_id, iei.posting_status_id, iei.state
 `;
 
 const UNRELEASED_RECEIPTS_SQL = `

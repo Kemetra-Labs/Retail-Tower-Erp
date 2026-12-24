@@ -72,7 +72,7 @@ function erpUnmet(erp: BooksStartErpFacts, dated: boolean): BooksStartUnmetCode[
   if (erp.history === "present") out.push("erp_history_exists");
   if (erp.history === "unknown") out.push("erp_history_unknown");
   if (erp.immutableLedger === true) out.push("erp_immutable_ledger_on");
-  if (erp.emptyBooksCheck === false) out.push("connector_update_needed");
+  if (erp.emptyBooksCheck === false || (erp.emptyBooksCheck === true && erp.immutableLedger === null)) out.push("connector_update_needed");
   if (dated && erp.fiscalYear === "missing") out.push("fiscal_year_missing");
   if (dated && erp.fiscalYear === "unknown") out.push("fiscal_year_unknown");
   return out;

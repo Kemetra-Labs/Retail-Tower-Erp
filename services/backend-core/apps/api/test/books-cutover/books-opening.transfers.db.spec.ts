@@ -262,7 +262,17 @@ it("the delayed-transfer health leaves out a leg that waits for the opening, and
   expect(await items()).toEqual([]);
   await submit(openingBatch(t));
   expect(await items()).toEqual([]);
+  await admin.query(
+    `UPDATE inventory_effect_integration i SET updated_at = now() - interval '3 days'
+       FROM stock_movements m WHERE m.id = i.effect_id AND m.transfer_group_id = $1`,
+    [fresh.id],
+  );
   await connector(env!, t.tenantId).postOpening();
-  expect(await items()).toMatchObject([{ state: "pending" }]);
+  // It could not post before, so its age counts from the end of the wait.
+  const [item, ...others] = await items();
+  expect([item!.state, others]).toEqual(["pending", []]);
+  expect(item!.ageSeconds).toBeLessThan(600);
+  // Offered with the rest, now that the opening is in.
+  expect(await connector(env!, t.tenantId).page()).toEqual([await dispatchRow(fresh.id)]);
   expect(await legs(fresh.id)).toMatchObject([{ status: "pending" }]);
 });

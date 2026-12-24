@@ -68,6 +68,13 @@ const submit = (body: SubmitBooksCutoverBody = openingBatch(t), reader?: BooksSt
 const read = (): Promise<BooksCutoverBody> => service().read(t.tenantId);
 const erpnext = (tenant = t) => connector(env!, tenant.tenantId);
 const row = (spec: RowSpec, tenant = t): Promise<string> => seedRow(admin, tenant, spec);
+const repair = (workItemRef: string) =>
+  new ErpnextReconciliationService(env!.app, new MembershipRepository(env!.app)).repairPosting({
+    tenantId: t.tenantId,
+    context: { userId: t.actorId, tenantId: t.tenantId, storeId: null, isPlatformAdmin: false, source: "session", storeAccess: { kind: "all" } },
+    actorUserId: t.actorId,
+    workItemRef,
+  });
 const inTenant = <T>(work: (c: PoolClient) => Promise<T>): Promise<T> =>
   runWithTenantContext(env!.app, { tenantId: t.tenantId, isPlatformAdmin: false }, work);
 
@@ -89,10 +96,10 @@ const stateOf = async (id: string) =>
     )
   ).rows[0]!;
 
-/** One waiting row of every kind that needs no transfer, in this order, some without a store. */
+/** One waiting row of every kind that is not a transfer leg, in this order, some without a store. */
 async function oneOfEach(day: string, tenant = t): Promise<string[]> {
   const ids: string[] = [];
-  for (const kind of ["supplier_payment", "sale", "return", "void", "refund", "count", "purchase_receipt"] as const) {
+  for (const kind of ["supplier_payment", "sale", "return", "void", "refund", "count", "purchase_receipt", "purchase_invoice", "purchase_return"] as const) {
     ids.push(await row({ kind, day, storeId: kind === "sale" ? tenant.storeB : tenant.storeId }, tenant));
   }
   return ids;
@@ -163,12 +170,18 @@ describe("the wait", () => {
 
   it("a repair during the wait keeps waiting", async () => {
     if (skipped()) return;
-    const id = await row({ kind: "purchase_receipt", day: AFTER, state: "unmapped_item" });
-    await admin.query(`UPDATE erpnext_posting_status SET status = 'pending', rejection_category = NULL, rejection_message = NULL, sequence = DEFAULT WHERE id = $1`, [id]);
+    const id = await row({ kind: "sale", day: AFTER, state: "unmapped_item" });
+    await admin.query(
+      `INSERT INTO sale_lines (id, sale_id, tenant_id, store_id, line_name, unit_price, currency_code, quantity, line_amount, tax_amount, unit, tenant_product_ref)
+       SELECT gen_random_uuid(), sale_id, tenant_id, store_id, 'P', 5, 'EGP', 1, 5, 0, 'kg', $2 FROM erpnext_posting_status WHERE id = $1`,
+      [id, t.products[0]],
+    );
+    await repair(id);
+    expect(await stateOf(id)).toMatchObject({ status: "pending" });
     expect(await erpnext().page()).toEqual([]);
   });
 
-  it("releases 50,000 rows in the order they had, in well under a minute", async () => {
+  it("releases 50,000 rows in the order they had, within 5 seconds", async () => {
     if (skipped()) return;
     await admin.query(
       `INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id, payload_hash, status, retry_count)
@@ -191,7 +204,7 @@ describe("the wait", () => {
     );
     expect(r.rows[0]).toMatchObject({ out_of_order: 0, n: 50_000 });
     expect(BigInt(r.rows[0]!.lowest)).toBeGreaterThan(BigInt(r.rows[0]!.opening));
-    expect(seconds).toBeLessThan(45);
+    expect(seconds).toBeLessThan(5);
   }, 120_000);
 });
 
@@ -386,13 +399,7 @@ describe("closing what is from before the start", () => {
     if (skipped()) return;
     const [repaired, posted] = [await row({ kind: "sale", day: BEFORE }), await row({ kind: "sale", day: BEFORE })];
     await submit();
-    const repair = new ErpnextReconciliationService(env!.app, new MembershipRepository(env!.app)).repairPosting({
-      tenantId: t.tenantId,
-      context: { userId: t.actorId, tenantId: t.tenantId, storeId: null, isPlatformAdmin: false, source: "session", storeAccess: { kind: "all" } },
-      actorUserId: t.actorId,
-      workItemRef: repaired,
-    });
-    await repair.catch(() => undefined);
+    expect(await repair(repaired)).toMatchObject({ repair: { outcome: "still_failing" } });
     await erpnext().post(posted, "SINV-LATE");
     for (const id of [repaired, posted]) expect(await stateOf(id)).toMatchObject({ status: "permanently_rejected", closed: "before_books_start" });
     expect((await read()).wait!.documentsBeforeStart).toMatchObject([{ name: "SINV-LATE" }]);
