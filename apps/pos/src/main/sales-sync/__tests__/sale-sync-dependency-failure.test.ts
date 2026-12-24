@@ -84,7 +84,11 @@ function recordingClientDeps(posted: string[]): CreateSaleSyncClientDeps {
     fetch: (_input, init) => {
       const raw = typeof init?.body === 'string' ? init.body : '{}';
       posted.push((JSON.parse(raw) as { externalId: string }).externalId);
-      return Promise.resolve(new Response('{}', { status: 201 }));
+      return Promise.resolve(
+        new Response(JSON.stringify({ saleRef: '0190f5a2-7b3c-7d4e-8f90-a1b2c3d4e5f6' }), {
+          status: 201,
+        }),
+      );
     },
     getOperatorToken: () => 'envelope',
     getDeviceToken: () => Promise.resolve('device-token'),

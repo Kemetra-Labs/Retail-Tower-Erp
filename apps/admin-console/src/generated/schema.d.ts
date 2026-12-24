@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 8566fb8b053bb1ef9916fdea8cdf40f9a49e030c
+// Source: Kemetra-Labs/Retail-Tower-Erp @ ed37484d4f94a56a8102dc87c47adca54251e547
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -13039,26 +13039,6 @@ export namespace InventorySchema {
             patch?: never;
             trace?: never;
         };
-        "/api/inventory/v1/shipment-transfers/{transferId}/short-close-requests": {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            get?: never;
-            put?: never;
-            /**
-             * Close a Transfer short, or send that for approval.
-             * @description RTV-46. What is still in transit is a loss, valued at the selling price of the destination store and measured against the tenant's write-off limit. When the limit lets it pass and the caller is an owner or tenant_admin of the tenant, the Transfer is closed at once, as `closeShipmentTransfer` does, and the request is `recorded`. Otherwise it is `pending`, it belongs to the destination store, and the Transfer does not change until a second person approves it with `approveWriteOffRequest`. Goods can still be received meanwhile; the request can then no longer be approved. An owner or tenant_admin who reaches either store may ask, and a store_manager of the destination; one who does not reach the destination gets a 403 `short_close_needs_destination` when it has to wait. Retail Tower staff may ask, never approve or close alone.
-             */
-            post: operations["requestTransferShortClose"];
-            delete?: never;
-            options?: never;
-            head?: never;
-            patch?: never;
-            trace?: never;
-        };
         "/api/inventory/v1/stores/{storeId}/count-sessions": {
             parameters: {
                 query?: never;
@@ -13214,7 +13194,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Approve a submitted Count Session under the approval policy.
-             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`; RTV-40: the difference from before sale effects were switched on, which carries no flag); the answer settles those movements too. The approval is refused with 409 `count_timezone_not_ready` when the store and the ERPNext site did not keep the same local time around the cut, or either zone changed since 26 hours before it (RTV-44): nothing is written, the session stays `submitted`, and a new count is needed. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`; RTV-40: the difference from before sale effects were switched on, which carries no flag; RTV-43: a late event of an earlier count that nothing has settled); the answer settles those movements too. The approval is refused with 409 `count_timezone_not_ready` when the store and the ERPNext site did not keep the same local time around the cut, or either zone changed since 26 hours before it (RTV-44): nothing is written, the session stays `submitted`, and a new count is needed. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["approveCountSession"];
             delete?: never;
@@ -13384,7 +13364,7 @@ export namespace InventorySchema {
             };
             /**
              * List write-off requests of the stores the caller reaches.
-             * @description RTV-28. Every `kind` of request (RTV-46). One state at a time (`pending` by default), in keyset pages. Waiting and expired requests come oldest first, decided ones newest first. Each item carries everything needed to decide. The numbers beside the items count every waiting request of the caller's stores, also a blocked one, whatever the `state`, `canApprove` or page; `storeId` narrows them. An owner or tenant_admin sees every store of their membership, also the ones that are not the active store. An expired request is shown to the person who recorded it and to owners and tenant admins.
+             * @description RTV-28. One state at a time (`pending` by default), in keyset pages. Waiting and expired requests come oldest first, decided ones newest first. Each item carries everything needed to decide. The numbers beside the items count every waiting request of the caller's stores, also a blocked one, whatever the `state`, `canApprove` or page; `storeId` narrows them. An owner or tenant_admin sees every store of their membership, also the ones that are not the active store. An expired request is shown to the person who recorded it and to owners and tenant admins.
              */
             get: operations["listWriteOffRequests"];
             put?: never;
@@ -13427,7 +13407,6 @@ export namespace InventorySchema {
             /**
              * Approve a waiting request and take the goods out of stock.
              * @description RTV-28. Writes a movement for every line, or none. The approver has their own active membership as owner, tenant_admin or store_manager with access to the store, and is not the person who recorded it (403 `write_off_approval_forbidden`, `details.cause`). For damaged, expired or held goods one of the two must be an owner or tenant_admin, by their role now. Refused with 409 `adjustment_superseded` when stock of a line was counted, is being counted or was moved after the request: the goods must be recorded again. Refused with 409 `adjustment_overlap_unconfirmed` when another write-off, move or count of the same goods may already include the loss and its id is not in `confirmedOverlapIds`. Ids that are no overlap are ignored. The movements carry the recorder as `createdBy`.
-             *     RTV-46. A `supplier_return` is recorded as a supplier return with the id of the request. A count in progress still blocks it, but a finished count or a move is only an overlap to confirm. When it is no longer possible: 409 `return_no_longer_possible`. A `transfer_short_close` closes the Transfer. One of the two is an owner or tenant_admin, and whoever dispatched the Transfer never approves it. When goods arrived meanwhile, or the Transfer was closed: 409 `transfer_changed`.
              */
             post: operations["approveWriteOffRequest"];
             delete?: never;
@@ -13447,7 +13426,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Reject a waiting request; stock does not change.
-             * @description RTV-28. The same people who could approve it, with a reason, and whoever dispatched the Transfer of a short close (`callerMayReject`).
+             * @description RTV-28. The same people who could approve it, with a reason.
              */
             post: operations["rejectWriteOffRequest"];
             delete?: never;
@@ -14614,66 +14593,6 @@ export namespace InventorySchema {
              * @enum {string}
              */
             WriteOffLineKind: "event" | "counted_shortage";
-            /**
-             * @description RTV-46. What approving it does: take goods out of stock, return them to their supplier, or close a Transfer short.
-             * @enum {string}
-             */
-            WriteOffRequestKind: "write_off" | "supplier_return" | "transfer_short_close";
-            /**
-             * @description The kinds of `WriteOffLineKind` for a write-off. The lines of a `supplier_return` hold one product each. Those of a `short_close` have the numbers of the Transfer's lines, and name the primary location of the destination store, where the goods were due.
-             * @enum {string}
-             */
-            WriteOffRequestLineKind: "event" | "counted_shortage" | "supplier_return" | "short_close";
-            RequestTransferShortCloseCommand: {
-                reason: string;
-            };
-            WriteOffRequestSupplierReturn: {
-                /** Format: uuid */
-                receiptId: string;
-                /** Format: uuid */
-                supplierId: string;
-                supplierName: string;
-                /**
-                 * Format: uuid
-                 * @description The supplier invoice that bills the receipt, if there is one.
-                 */
-                invoiceId: string | null;
-                /**
-                 * Format: date
-                 * @description The date that was asked for. A return approved before the goods left is dated on the day of the approval.
-                 */
-                businessDate: string;
-                /** @enum {string} */
-                reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
-                /** @description The supplier already had the goods when the return was asked for. */
-                goodsLeft: boolean;
-                currencyCode: string;
-                /** @description What the goods cost, excluding VAT; the supplier owes this for them. */
-                totalCost: string;
-                /**
-                 * Format: uuid
-                 * @description The supplier return, once it is recorded.
-                 */
-                returnId: string | null;
-            };
-            WriteOffRequestShortClose: {
-                /** Format: uuid */
-                transferId: string;
-                /** Format: uuid */
-                sourceStoreId: string;
-                /** Format: uuid */
-                destinationStoreId: string;
-                reason: string;
-                /**
-                 * Format: uuid
-                 * @description This person never approves the request.
-                 */
-                dispatchedBy: string;
-                /** Format: date-time */
-                dispatchedAt: string;
-                /** @description Everybody who received a part of the Transfer. */
-                receivedBy: string[];
-            };
             ApproveWriteOffRequestCommand: {
                 /**
                  * @description The `overlaps[].id` that the approver was shown and accepts.
@@ -14693,10 +14612,10 @@ export namespace InventorySchema {
              */
             WriteOffRequestState: "pending" | "expired" | "recorded" | "approved" | "rejected" | "cancelled";
             /**
-             * @description `always`: the limit is zero. `unknown_value`: the value of a line is not known. `over_limit`: this and the last 24 hours are above the limit. `held_stock`: goods on hold recorded by somebody who is not an owner or tenant_admin. `needs_owner_or_admin`: a Transfer closed short by somebody who is not.
+             * @description `always`: the limit is zero. `unknown_value`: the value of a line is not known. `over_limit`: this and the last 24 hours are above the limit. `held_stock`: goods on hold recorded by somebody who is not an owner or tenant_admin.
              * @enum {string}
              */
-            WriteOffApprovalCause: "always" | "unknown_value" | "over_limit" | "held_stock" | "needs_owner_or_admin";
+            WriteOffApprovalCause: "always" | "unknown_value" | "over_limit" | "held_stock";
             /**
              * @description Why a line has no value. `unit`: the stocking unit does not mean one piece, so the price cannot be applied. `currency`: the price is not in EGP.
              * @enum {string}
@@ -14710,7 +14629,7 @@ export namespace InventorySchema {
             };
             WriteOffRequestLine: {
                 lineNo: number;
-                kind: components["schemas"]["WriteOffRequestLineKind"];
+                kind: components["schemas"]["WriteOffLineKind"];
                 /** Format: uuid */
                 tenantProductRef: string | null;
                 productName: string | null;
@@ -14732,23 +14651,22 @@ export namespace InventorySchema {
                 lineValue: string | null;
                 unknownValueCause: components["schemas"]["WriteOffUnknownValueCause"] | null;
             };
-            /** @description Why a waiting request cannot be approved, or not yet. */
+            /** @description Why a waiting request cannot be approved any more. */
             WriteOffBlock: {
-                /** @description Null when the whole request is blocked. */
-                lineNo: number | null;
+                lineNo: number;
                 /** @enum {string} */
-                cause: "counted" | "count_in_progress" | "moved" | "transfer_changed" | "return_no_longer_possible";
+                cause: "counted" | "count_in_progress" | "moved";
             };
-            /** @description Another write-off, supplier return, move or count of the same goods that may already include this loss, since the earlier of the line's `occurredAt` and 24 hours before the request. For a supplier return, a move or a count since its goods left, or since the request when they had not. */
+            /** @description Another write-off, move or count of the same goods that may already include this loss, since the earlier of the line's `occurredAt` and 24 hours before the request. */
             WriteOffOverlap: {
                 lineNo: number;
                 /**
                  * Format: uuid
-                 * @description Stays the same when a waiting request is approved.
+                 * @description Stays the same when a waiting write-off is approved.
                  */
                 id: string;
                 /** @enum {string} */
-                kind: "write_off" | "move" | "count" | "supplier_return";
+                kind: "write_off" | "move" | "count";
                 /** @description False while the other request still waits; it then needs no confirmation. */
                 committed: boolean;
                 /** @description How much it took away; null for a count. */
@@ -14759,11 +14677,7 @@ export namespace InventorySchema {
             WriteOffRequest: {
                 /** Format: uuid */
                 id: string;
-                kind: components["schemas"]["WriteOffRequestKind"];
-                /**
-                 * Format: uuid
-                 * @description The store that decides; for a short close the destination.
-                 */
+                /** Format: uuid */
                 storeId: string;
                 state: components["schemas"]["WriteOffRequestState"];
                 note: string | null;
@@ -14796,20 +14710,11 @@ export namespace InventorySchema {
                 /** @description By role and store. A blocked request still says true. */
                 callerMayApprove: boolean;
                 callerRefusal: components["schemas"]["WriteOffApproverRefusal"] | null;
-                /** @description Whoever may approve it, and whoever dispatched the Transfer. */
-                callerMayReject: boolean;
                 /** @description Whether anybody but the recorder could approve it now. */
                 someoneElseCanApprove: boolean;
-                /** @description Set exactly for the kind `supplier_return`. */
-                supplierReturn: components["schemas"]["WriteOffRequestSupplierReturn"] | null;
-                /** @description Set exactly for the kind `transfer_short_close`. */
-                shortClose: components["schemas"]["WriteOffRequestShortClose"] | null;
             };
-            /**
-             * @description `dispatched_transfer`: the caller dispatched the Transfer, and nothing else is in the way; they may still reject the request.
-             * @enum {string}
-             */
-            WriteOffApproverRefusal: "own_request" | "not_an_approver" | "needs_owner_or_admin" | "dispatched_transfer";
+            /** @enum {string} */
+            WriteOffApproverRefusal: "own_request" | "not_an_approver" | "needs_owner_or_admin";
             WriteOffRequestList: {
                 items: components["schemas"]["WriteOffRequest"][];
                 nextCursor: string | null;
@@ -14911,10 +14816,6 @@ export namespace InventorySchema {
                     details?: {
                         state?: components["schemas"]["WriteOffRequestState"];
                         lineNo?: number;
-                        /** Format: uuid */
-                        requestId?: string;
-                        /** @enum {string} */
-                        cause?: "supplier_inactive" | "posting_off" | "receipt_not_posted" | "return_exceeds_received";
                         blocks?: components["schemas"]["WriteOffBlock"][];
                         overlapIds?: string[];
                     };
@@ -15063,7 +14964,7 @@ export namespace InventorySchema {
             /** @description A line that cannot post; the rest of the session proceeds (G6-2). The refusal is visible as a Health finding. */
             CountLineRefusal: {
                 /**
-                 * @description `count_up_without_valuation_history`: the count would raise ERPNext's stock (counted above expected, or stock added by hand that ERPNext does not have, RTV-32, or stock Retail Tower already had when sale effects were switched on, RTV-40) for an item with no stock or valuation history; Retail never supplies a valuation rate. A count below expected is never refused for this: Retail Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. If it is skipped again (a receipt, transfer, void or return stays after the cut for the whole session), start a new session for it, after any sale of it that waits to be processed or resolved. The line does not hold the session.
+                 * @description `count_up_without_valuation_history`: the count would raise ERPNext's stock (counted above expected, or stock added by hand that ERPNext does not have, RTV-32, or stock Retail Tower already had when sale effects were switched on, RTV-40) for an item with no stock or valuation history; Retail never supplies a valuation rate. A count below expected is never refused for this: Retail Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. If it is skipped again (a receipt, transfer, void or return stays after the cut for the whole session, or the clock of a till is wrong), check the clocks of the tills and start a new session for it, after any sale of it that waits to be processed or resolved. The line does not hold the session.
                  * @enum {string}
                  */
                 code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch" | "count_line_movement_unclear";
@@ -15098,15 +14999,24 @@ export namespace InventorySchema {
                 /** @description Null until the approval acknowledges the line. */
                 acknowledgement: components["schemas"]["CountLineAcknowledgement"] | null;
                 refusal: components["schemas"]["CountLineRefusal"] | null;
+                /** @description RTV-43 (since 1.40.0): why ERPNext did not take the line, or why it is not certain that it did (code `reconciliation_required` or `retry_budget_exhausted`); null when it did, when it has not answered yet, and when the line was not sent. The count stands in Retail Tower. Correct the cause in ERPNext, then count the product again. */
+                erpRefusal?: components["schemas"]["CountLineErpRefusal"] | null;
                 /** @description RTV-41 — what approving this line is expected to change in ERPNext's stock, from what Retail Tower knows. Sales, returns, purchases and transfers that ERPNext has not booked yet are not counted in it, and ERPNext can still refuse the line. Null when nothing is sent, and after approval. */
                 erpChange: components["schemas"]["CountLineErpChange"] | null;
                 observations: components["schemas"]["CountLineObservation"][];
             };
+            /** @description RTV-43 - the refusal of the line by the Connector, or of the whole document when it was given up on before its lines had a result. */
+            CountLineErpRefusal: {
+                /** @description The Connector's reason, for example `uom_mismatch`, or the rejection category of the document, for example `closed_period`. Show an unknown value as it is. */
+                code: string;
+                /** @description The Connector's message, with credentials removed. */
+                message: string;
+            };
             CountLineErpChange: {
-                /** @description Signed change of ERPNext's stock; may be zero. Null when it cannot be known: with `open_divergence`, and in every case for a store without an Inventory Anchor. */
+                /** @description Signed change of ERPNext's stock; may be zero. Null when it cannot be known: with `late_event` or `open_divergence`, and in every case for a store without an Inventory Anchor. */
                 quantity: components["schemas"]["DecimalQuantity"] | null;
-                /** @description `variance`: the count differs from Retail Tower. `hand_movements`: stock moved by hand that ERPNext never learned (RTV-32). `switch_difference`: a difference from before sale effects were switched on (RTV-40). `open_divergence`: the latest reconciliation found ERPNext's stock different from what Retail Tower expects, or no ERPNext stock entry for the product. */
-                reasons: ("variance" | "hand_movements" | "switch_difference" | "open_divergence")[];
+                /** @description `variance`: the count differs from Retail Tower. `hand_movements`: stock moved by hand that ERPNext never learned (RTV-32). `switch_difference`: a difference from before sale effects were switched on (RTV-40). `late_event` (since 1.40.0): a late event of an earlier count is not settled yet (RTV-43). `open_divergence`: the latest reconciliation found ERPNext's stock different from what Retail Tower expects, or no ERPNext stock entry for the product. */
+                reasons: ("variance" | "hand_movements" | "switch_difference" | "late_event" | "open_divergence")[];
             };
             CountVarianceLineList: {
                 items: components["schemas"]["CountVarianceLine"][];
@@ -15139,7 +15049,7 @@ export namespace InventorySchema {
                 externalId: string;
                 /**
                  * Format: uuid
-                 * @description The Retail effect of the event; null for an ERP-origin event.
+                 * @description The stock movement of the event; null for a late sale that was processed without one (RTV-43), which cannot be compensated. The finding's `quantity` is then the quantity sold, in the unit of the sale.
                  */
                 effectId: string | null;
             };
@@ -15170,6 +15080,11 @@ export namespace InventorySchema {
                 detectedInState: components["schemas"]["CountSessionState"];
                 /** @description RT-1424 - the compensation that resolved the finding; null until it is resolved. */
                 compensation?: components["schemas"]["CountLateEventCompensation"] | null;
+                /**
+                 * Format: uuid
+                 * @description RTV-43 (since 1.40.0): the first later count that knew the event and that ERPNext took, so both systems are right again. Null until then, unless `compensation` is set: count the product again.
+                 */
+                settledBySessionId?: string | null;
             };
             ResolveCountLateEventCommand: {
                 reason: string;
@@ -15486,7 +15401,7 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["StockCountConflictError"];
                 };
             };
-            /** @description 409. RTV-28. `write_off_request_not_pending`: it was already decided or has expired (`details.state`). `write_off_request_not_expired`: only an expired request can be sent again. `adjustment_superseded`: stock of a line was counted or moved after the request, or a Count Session counted it after the loss (`details.blocks`). `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed. `counted_shortage_needs_count_session`: a Count Session can correct this shortage (`details.lineNo`). The batch refusals of `createStockMovement`, and an `Idempotency-Key` used for another body. Nothing is written. RTV-46. `transfer_changed`: goods arrived after the request, or the Transfer was closed. `return_no_longer_possible` (`details.cause`). `short_close_already_requested`: another request for the Transfer waits (`details.requestId`). `shipment_transfer_not_in_state`: nothing is on its way. */
+            /** @description 409. RTV-28. `write_off_request_not_pending`: it was already decided or has expired (`details.state`). `write_off_request_not_expired`: only an expired request can be sent again. `adjustment_superseded`: stock of a line was counted or moved after the request, or a Count Session counted it after the loss (`details.blocks`). `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed. `counted_shortage_needs_count_session`: a Count Session can correct this shortage (`details.lineNo`). The batch refusals of `createStockMovement`, and an `Idempotency-Key` used for another body. Nothing is written. */
             WriteOffRequestConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -16988,43 +16903,6 @@ export namespace InventorySchema {
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
                 409: components["responses"]["ShipmentTransferConflict"];
-                429: components["responses"]["TooManyRequests"];
-                "5XX": components["responses"]["SystemFailure"];
-            };
-        };
-        requestTransferShortClose: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description Replay-safety key for write operations (FR-030). A replay with the same key + same body returns the prior result with no second movement; a replay with the same key + different body is a 409 conflict. Resolved by the reused 001/005 idempotency interceptor (the manual-movement dedup contract). */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    /** @description A shipment Transfer; resolved inside the caller's tenant and store scope only. */
-                    transferId: components["parameters"]["TransferIdPath"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["RequestTransferShortCloseCommand"];
-                };
-            };
-            responses: {
-                /** @description The request, `recorded` or `pending`. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["WriteOffRequest"];
-                    };
-                };
-                400: components["responses"]["ValidationFailure"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["ForbiddenOrOriginRejected"];
-                404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["WriteOffRequestConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -30239,26 +30117,6 @@ export namespace PurchasingSchema {
             patch?: never;
             trace?: never;
         };
-        "/api/v1/purchasing/stores/{storeId}/supplier-return-requests": {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            get?: never;
-            put?: never;
-            /**
-             * Return received goods to their supplier, or send that for approval.
-             * @description RTV-46. Owner, `tenant_admin`, or a `store_manager` in its store scope. The goods are valued at the store's selling price against the tenant's write-off limit. When the limit lets it pass the return is recorded at once, exactly as `consoleCreateSupplierReturn` does. Otherwise nothing changes until a second person approves the request, in the list of write-off requests (`inventory.yaml` `listWriteOffRequests`, `approveWriteOffRequest`). Then everything is checked again, and the return is recorded with the id of the request, by the person who asked. It is dated on the day of the approval, or on `businessDate` when `goodsLeft` is true. What other waiting requests want to return of the same receipt line counts as returned (422 `return_exceeds_received`). Nothing is written for a 4xx.
-             */
-            post: operations["consoleRequestSupplierReturn"];
-            delete?: never;
-            options?: never;
-            head?: never;
-            patch?: never;
-            trace?: never;
-        };
     }
     export type webhooks = Record<string, never>;
     export interface components {
@@ -30859,34 +30717,6 @@ export namespace PurchasingSchema {
                 reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
                 note?: components["schemas"]["Note"];
                 lines: components["schemas"]["CreateSupplierReturnLine"][];
-            };
-            RequestSupplierReturnRequest: {
-                /**
-                 * Format: uuid
-                 * @description The posted goods receipt of this store the goods came in on.
-                 */
-                receiptId: string;
-                businessDate: components["schemas"]["BusinessDate"];
-                /** @enum {string} */
-                reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
-                /** @description True when the supplier already has the goods. Otherwise keep them aside until the return is approved. */
-                goodsLeft: boolean;
-                note?: components["schemas"]["Note"];
-                lines: components["schemas"]["CreateSupplierReturnLine"][];
-            };
-            SupplierReturnRequestResult: {
-                /**
-                 * Format: uuid
-                 * @description The request in the list of write-off requests.
-                 */
-                requestId: string;
-                /** @enum {string} */
-                state: "recorded" | "pending";
-                /**
-                 * Format: uuid
-                 * @description Null while it waits for a second person.
-                 */
-                returnId: string | null;
             };
             SupplierReturnLine: {
                 /** Format: uuid */
@@ -31967,57 +31797,6 @@ export namespace PurchasingSchema {
                     };
                     content: {
                         "application/json": components["schemas"]["SupplierReturn"];
-                    };
-                };
-                400: components["responses"]["ValidationFailure"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["OriginRejected"];
-                404: components["responses"]["NotFound"];
-                409: components["responses"]["Conflict"];
-                422: components["responses"]["Unprocessable"];
-                425: components["responses"]["IdempotencyInProgress"];
-                429: components["responses"]["TooManyRequests"];
-                500: components["responses"]["SystemFailure"];
-            };
-        };
-        consoleRequestSupplierReturn: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    /** @description The store, authorized server-side against the caller's store scope. */
-                    storeId: components["parameters"]["StoreId"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["RequestSupplierReturnRequest"];
-                };
-            };
-            responses: {
-                /** @description Idempotent replay of an accepted request (`Idempotent-Replayed: true`). */
-                200: {
-                    headers: {
-                        "Cache-Control": components["headers"]["CacheControlNoStore"];
-                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SupplierReturnRequestResult"];
-                    };
-                };
-                /** @description Recorded, or waiting for a second person. */
-                201: {
-                    headers: {
-                        "Cache-Control": components["headers"]["CacheControlNoStore"];
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SupplierReturnRequestResult"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];

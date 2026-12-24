@@ -23,10 +23,13 @@
  *     right before the request, as the sale client does (Codex P2 on #547). A
  *     re-pair during the reads → `not_sent` `terminal_changed`.
  *
- * Outcome mapping (from the status; the body is read only to label a refusal):
- *   200 / 201 → `ok`, a first record or a replay (`Idempotent-Replayed`);
+ * Outcome mapping (from the status; the body is read to label a refusal and to confirm a success):
+ *   200 / 201 whose body names the fact's own `shiftId` (required in the contract's `Shift` and
+ *     `CashMovement`) → `ok`, a first record or a replay (`Idempotent-Replayed`);
+ *   200 / 201 with any other or an unreadable body → `transient` (RTV-103): it does not prove the
+ *     fact was recorded, and the retry with the same key is a replay when it was;
  *   425 / 429 → `transient` with the parsed `Retry-After` (RT-194);
- *   5xx, an unexpected 2xx / 3xx → `transient`;
+ *   408, 5xx, an unexpected 2xx / 3xx → `transient`;
  *   transport fault or timeout → `no_connection`;
  *   401 → `device_unauthorized` (the device credential; the fact stays queued);
  *   403 → `rejected` `cashier_claim_refused` (the generic `refused`; never a
@@ -50,8 +53,8 @@
  * RT-1209: the HTTP exchange (bearer, timeout, bounded body, transport faults) runs on the shared
  * Backend-Core transport (`../http/transport.ts`); the outcome mapping above is unchanged. The
  * transport reads every answer body and reports a body that cannot be read as `null`, the same as
- * no answer at all. This client reads the body only to label a refusal, so it keeps the response
- * the fetch resolved with and maps a body-read failure from that status (a refusal: `rejected`).
+ * no answer at all. This client keeps the response the fetch resolved with and maps a body-read
+ * failure from that status (a refusal: `rejected`; a 200 / 201: `transient`, RTV-103).
  * Two deliberate differences: a refusal body over 2 MB (declared or streamed) is not read, so it is
  * the generic `rejected`; and every answer body is now read before mapping, so a slow body delays
  * the result (still bounded by the request timeout, so the drain bound holds), never changes it.
@@ -185,7 +188,8 @@ function classifyStatus(status: number): StatusClass {
   if (RETRY_AFTER_STATUSES.has(status)) return 'retry_after';
   if (status === 401) return 'unauthorized';
   if (status === 403) return 'refused';
-  if (status >= 500) return 'transient';
+  // RTV-103: 408 is a request that took too long to arrive, not a refusal of the fact.
+  if (status >= 500 || status === 408) return 'transient';
   return status >= 400 ? 'rejected' : 'transient';
 }
 
@@ -229,6 +233,12 @@ function answerOf(sent: BackendAnswer | null, arrived: Response | undefined): Sh
     json: undefined,
     retryAfter: arrived.headers.get('Retry-After'),
   };
+}
+
+/** RTV-103: a success answer proves the record only when it names the fact's own shift. */
+function confirmsFact(answer: ShiftAnswer, fact: Pick<QueuedShiftFact, 'shiftId'>): boolean {
+  const named = isRecord(answer.json) ? answer.json['shiftId'] : undefined;
+  return typeof named === 'string' && named.toLowerCase() === fact.shiftId.toLowerCase();
 }
 
 /** The credential an answer is mapped for: its 401 and 403 mean different things. */
@@ -338,7 +348,9 @@ export function createShiftSyncClient(deps: CreateShiftSyncClientDeps): ShiftSyn
     });
     const answer = answerOf(sent, probe.arrived);
     if (answer === null) return { kind: 'no_connection' };
-    return outcomes[input.path][classifyStatus(answer.status)](answer);
+    const statusClass = classifyStatus(answer.status);
+    if (statusClass === 'ok' && !confirmsFact(answer, fact)) return { kind: 'transient' };
+    return outcomes[input.path][statusClass](answer);
   }
 
   /** Why `fact` cannot go out through the method of `kind` on the device path, or null. */

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Purchasing API
-  version: "1.3.0-draft"
+  version: "1.4.0-draft"
   description: >
     Jira RT-1690 (W10 I-10a, Epic RT-1653, `[GATED: OpenAPI]`), contract-first.
     The cost side of the tenant books, as decided by the owner on RT-1686
@@ -118,7 +118,7 @@ info:
     corrected by a return to the supplier or (later) a cancellation event.
 
 
-    **Posture.** `1.3.0-draft`. The runtime is W10 I-10b (RT-1691), served
+    **Posture.** `1.4.0-draft`. The runtime is W10 I-10b (RT-1691), served
     in slices; every operation is served. The Console
     pages are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c
     (RT-1692). No generated client or consumer PIN changes. Landed cost
@@ -309,6 +309,12 @@ info:
       * **Afterwards.** A return to the supplier does not reopen the order. A
         `direct` supplier invoice cannot name an order in this version.
 
+
+
+    **Version 1.4 (RTV-46, `[GATED: OpenAPI]`): a return can wait for a second
+    person.** Additive. `consoleRequestSupplierReturn` records a return under
+    the tenant's write-off limit, or lets it wait for approval in the list of
+    write-off requests (`inventory/inventory.yaml`).
 servers:
   - url: https://api.example.com
 

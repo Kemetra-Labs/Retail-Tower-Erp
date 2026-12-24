@@ -1,4 +1,4 @@
--- 0174_approval_request_kinds.sql
+-- 0175_approval_request_kinds.sql
 --
 -- Jira RTV-46. [GATED: migration]. Applying it to a lab or live database is a separate decision.
 --
@@ -26,7 +26,7 @@
 -- EXCLUSIVE. The foreign keys take SHARE ROW EXCLUSIVE on goods_receipts, goods_receipt_lines and shipment_transfers.
 -- lock_timeout 2s bounds each wait for a lock; on a timeout nothing changed, run it again.
 --
--- Reversal: 0174_approval_request_kinds.down.sql REFUSES while a request of a new kind, or an overlap with one, exists.
+-- Reversal: 0175_approval_request_kinds.down.sql REFUSES while a request of a new kind, or an overlap with one, exists.
 
 BEGIN;
 

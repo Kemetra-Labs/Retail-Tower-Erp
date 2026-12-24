@@ -8,9 +8,10 @@
  * it a terminal divergence (see create-sale-sync-client.divergence.test.ts).
  *
  * Locks down (RT-15 D-g, lenient): only `saleRef` is read; unknown keys are
- * allowed; a missing / unparseable body or a non-UUID `saleRef` is still `ok`
- * (the sale is captured) with `saleRef: null`, and the warning hook gets a
- * closed-set reason plus the opaque externalId — never the body or the value.
+ * allowed. RTV-103: a missing / unparseable body or a non-UUID `saleRef` is no
+ * proof that the sale was captured, so it is `transient` (sent again with the
+ * same key), and the warning hook gets a closed-set reason plus the opaque
+ * externalId — never the body or the value.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -162,32 +163,32 @@ describe('createSaleSyncClient.postSale — carries saleRef on ok (RT-15 S1)', (
     expect(result).toEqual({ kind: 'ok', saleRef: SALE_REF });
   });
 
-  it('missing body: still ok (captured) with saleRef null + unparseable_body warning', async () => {
+  it('RTV-103 missing body: transient + unparseable_body warning', async () => {
     const warnings: SaleRefUnavailableInfo[] = [];
     const result = await client(() => new Response(null, { status: 201 }), warnings).postSale(
       PAYLOAD,
     );
-    expect(result).toEqual({ kind: 'ok', saleRef: null });
+    expect(result).toEqual({ kind: 'transient' });
     expect(warnings).toEqual([{ externalId: 'pos-pulse:handoff-1', reason: 'unparseable_body' }]);
   });
 
-  it('body without saleRef: ok with null + missing_sale_ref warning', async () => {
+  it('RTV-103 body without saleRef: transient + missing_sale_ref warning', async () => {
     const warnings: SaleRefUnavailableInfo[] = [];
     const result = await client(
       () => json(201, saleBody({ saleRef: undefined })),
       warnings,
     ).postSale(PAYLOAD);
-    expect(result).toEqual({ kind: 'ok', saleRef: null });
+    expect(result).toEqual({ kind: 'transient' });
     expect(warnings).toEqual([{ externalId: 'pos-pulse:handoff-1', reason: 'missing_sale_ref' }]);
   });
 
-  it('invalid UUID: ok with null + invalid_sale_ref; the warning never carries the value', async () => {
+  it('RTV-103 invalid UUID: transient + invalid_sale_ref; the warning never carries the value', async () => {
     const warnings: SaleRefUnavailableInfo[] = [];
     const result = await client(
       () => json(200, saleBody({ saleRef: 'not-a-uuid-PII-ish' })),
       warnings,
     ).postSale(PAYLOAD);
-    expect(result).toEqual({ kind: 'ok', saleRef: null });
+    expect(result).toEqual({ kind: 'transient' });
     expect(warnings).toEqual([{ externalId: 'pos-pulse:handoff-1', reason: 'invalid_sale_ref' }]);
     expect(JSON.stringify(warnings)).not.toContain('not-a-uuid-PII-ish');
   });
@@ -232,16 +233,16 @@ describe('createSaleSyncClient.postSale — carries saleRef on ok (RT-15 S1)', (
     expect(await c.postSale(PAYLOAD)).toEqual({ kind: 'transient' });
   });
 
-  it('no warning hook configured: a null saleRef is still a quiet ok', async () => {
+  it('RTV-103 a gateway page answering 201, no warning hook: transient', async () => {
     const c = createSaleSyncClient({
       baseUrl: BASE,
-      fetch: () => Promise.resolve(new Response('oops', { status: 201 })),
+      fetch: () => Promise.resolve(new Response('<html>please sign in</html>', { status: 201 })),
       getOperatorToken: () => 'opaque-envelope',
     });
-    expect(await c.postSale(PAYLOAD)).toEqual({ kind: 'ok', saleRef: null });
+    expect(await c.postSale(PAYLOAD)).toEqual({ kind: 'transient' });
   });
 
-  it('a throwing warning hook never turns the captured sale into a rejection', async () => {
+  it('a throwing warning hook never makes postSale reject', async () => {
     const c = createSaleSyncClient({
       baseUrl: BASE,
       fetch: () => Promise.resolve(new Response(null, { status: 201 })),
@@ -250,7 +251,7 @@ describe('createSaleSyncClient.postSale — carries saleRef on ok (RT-15 S1)', (
         throw new Error('logger down');
       },
     });
-    expect(await c.postSale(PAYLOAD)).toEqual({ kind: 'ok', saleRef: null });
+    expect(await c.postSale(PAYLOAD)).toEqual({ kind: 'transient' });
   });
 
   it('RT-190: 409 is divergent, never ok, and never raises a saleRef warning', async () => {

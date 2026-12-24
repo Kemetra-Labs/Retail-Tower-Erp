@@ -9,7 +9,8 @@
  *   • engine: `ok` persists the saleRef with the synced transition; a 409
  *     (`divergent`, RT-190) dead-letters and stores none; a retry that ends in a replayed 200 stores it; a mismatch
  *     keeps the stored value and fires `onSaleRefMismatch` with the externalId.
- *   • live client: a 201 whose body read fails is retried with the same
+ *   • live client: a 201 whose body read fails, a 200/201 with no valid saleRef
+ *     (RTV-103) and a 408 are retried with the same
  *     Idempotency-Key and the 200 replay's saleRef is stored.
  *   • a pre-S1 row (written without the column) reads NULL.
  *   • end-to-end through the live client: a 201 `Sale` body lands in the row.
@@ -78,7 +79,7 @@ describe('sale-sync-state-repo — server_sale_ref (RT-15 S1)', () => {
   it.each<{ label: string; write: { serverSaleRef?: string | null }; expectedRef: string | null }>([
     { label: 'stores the serverSaleRef', write: { serverSaleRef: REF_A }, expectedRef: REF_A },
     {
-      label: 'without a saleRef (e.g. a malformed 200/201 body) stores NULL',
+      label: 'without a saleRef (as builds before RTV-103 could write) stores NULL',
       write: {},
       expectedRef: null,
     },
@@ -348,10 +349,11 @@ describe('sale-sync-engine — persists saleRef (RT-15 S1)', () => {
     },
   );
 
-  it('live client: a 201 whose body read fails is retried with the same key and the 200 replay saleRef is stored', async () => {
-    const keys: (string | null)[] = [];
-    const answers = [
-      () =>
+  // RTV-103: none of these proves that Backend-Core captured the sale.
+  it.each<{ label: string; first: () => Response }>([
+    {
+      label: 'a 201 whose body read fails',
+      first: () =>
         new Response(
           new ReadableStream({
             start(controller) {
@@ -360,6 +362,17 @@ describe('sale-sync-engine — persists saleRef (RT-15 S1)', () => {
           }),
           { status: 201 },
         ),
+    },
+    {
+      label: 'a gateway page answered with 200',
+      first: () => new Response('<html>please sign in</html>', { status: 200 }),
+    },
+    { label: 'a 200 that is not a Sale', first: () => new Response('{"ok":true}') },
+    { label: 'a 408', first: () => new Response(null, { status: 408 }) },
+  ])('live client: $label is retried with the same key, then synced', async ({ first }) => {
+    const keys: (string | null)[] = [];
+    const answers = [
+      first,
       () =>
         new Response(JSON.stringify({ saleRef: REF_A, voided: false, lines: [] }), {
           status: 200,

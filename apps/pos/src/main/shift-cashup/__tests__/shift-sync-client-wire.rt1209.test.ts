@@ -5,8 +5,9 @@
  * before and after the client moved onto the shared Backend-Core transport (`../../http/transport.ts`).
  *
  * The client reads the answer body only to label a 4xx refusal, so a body that cannot be read (a
- * reset stream, a timeout while reading) never changes the result of a 2xx, 401, 403, 425 / 429 or
- * 5xx, and makes a refusal the generic `rejected`: the answer arrived, so it is never `no_connection`.
+ * reset stream, a timeout while reading) never changes the result of a 401, 403, 425 / 429 or 5xx,
+ * and makes a refusal the generic `rejected`: the answer arrived, so it is never `no_connection`.
+ * RTV-103 changed the 2xx rows: a 200 / 201 is `ok` only when its body names the fact's own shift.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -149,8 +150,8 @@ describe('RT-1209 shift sync wire: faults before an answer', () => {
 
 describe('RT-1209 shift sync wire: an answer whose body cannot be read', () => {
   it.each([
-    ['201', () => brokenBody(201), { kind: 'ok' }],
-    ['200 replay', () => brokenBody(200, { 'Idempotent-Replayed': 'true' }), { kind: 'ok' }],
+    ['201', () => brokenBody(201), { kind: 'transient' }],
+    ['200 replay', () => brokenBody(200, { 'Idempotent-Replayed': 'true' }), { kind: 'transient' }],
     ['500', () => brokenBody(500), { kind: 'transient' }],
     [
       '429 + Retry-After',
@@ -168,7 +169,7 @@ describe('RT-1209 shift sync wire: an answer whose body cannot be read', () => {
   });
 
   it.each([
-    ['201', () => brokenBody(201), { kind: 'ok' }],
+    ['201', () => brokenBody(201), { kind: 'transient' }],
     ['401', () => brokenBody(401), { kind: 'envelope_unauthorized' }],
     ['403', () => brokenBody(403), { kind: 'rejected', reason: 'rejected' }],
     ['404', () => brokenBody(404), { kind: 'rejected', reason: 'rejected' }],
@@ -181,8 +182,12 @@ describe('RT-1209 shift sync wire: an answer whose body cannot be read', () => {
 
 describe('RT-1209 shift sync wire: response classes', () => {
   it.each([
-    [201, null, {}, { kind: 'ok' }],
-    [200, '{"shiftId":"x"}', {}, { kind: 'ok' }],
+    [201, JSON.stringify({ shiftId: SHIFT }), {}, { kind: 'ok' }],
+    [200, JSON.stringify({ shiftId: SHIFT.toUpperCase() }), {}, { kind: 'ok' }],
+    [201, null, {}, { kind: 'transient' }],
+    [200, '<html>please sign in</html>', {}, { kind: 'transient' }],
+    [200, '{"shiftId":"x"}', {}, { kind: 'transient' }],
+    [408, null, {}, { kind: 'transient' }],
     [204, null, {}, { kind: 'transient' }],
     [302, null, {}, { kind: 'transient' }],
     [425, null, { 'Retry-After': '2' }, { kind: 'transient', retryAfterMs: 2_000 }],

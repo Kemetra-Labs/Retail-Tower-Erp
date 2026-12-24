@@ -15,8 +15,10 @@ import { Pool } from 'pg';
 
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
+import { CountLateCompensationService } from '../../../src/inventory/count-sessions/late-compensation.service';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
-import type { VarianceLineBody } from '../../../src/inventory/count-sessions/count-session.store';
+import { scanLateEvents } from '../../../src/inventory/count-sessions/count-late-findings';
+import { loadSession, type VarianceLineBody } from '../../../src/inventory/count-sessions/count-session.store';
 import { inventoryCountSales } from '../../../src/sales/count-sales';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
 import {
@@ -126,7 +128,10 @@ async function sale(s: Sale): Promise<string> {
 
 /** Yesterday's sale (its line wrote no movement either), voided or returned between the cut and the count. */
 async function reversal(kind: 'void' | 'return', minutesAgo = 20): Promise<void> {
-  const saleId = await sale({ occurred: 24 * 60, recorded: false });
+  await takeBack(await sale({ occurred: 24 * 60, recorded: false }), kind, minutesAgo, 2);
+}
+
+async function takeBack(saleId: string, kind: 'void' | 'return', minutesAgo: number, returned: number): Promise<void> {
   const id = nextId();
   if (kind === 'void') {
     await admin.query(
@@ -144,8 +149,8 @@ async function reversal(kind: 'void' | 'return', minutesAgo = 20): Promise<void>
   );
   await admin.query(
     `INSERT INTO sale_return_lines (id, return_id, sale_line_id, tenant_id, store_id, quantity, line_amount, returned_quantity_after)
-     SELECT $1, $2, id, $3, $4, 2, 0, 2 FROM sale_lines WHERE sale_id = $5`,
-    [nextId(), id, TENANT_A, STORE_A_X, saleId],
+     SELECT $1, $2, id, $3, $4, $6, 0, $6 FROM sale_lines WHERE sale_id = $5`,
+    [nextId(), id, TENANT_A, STORE_A_X, saleId, returned],
   );
 }
 
@@ -649,5 +654,218 @@ describe('what arrives after submit', () => {
     await admin.query(`UPDATE count_sessions SET submit_snapshot = NULL WHERE id = $1`, [id]);
     expect(await code(service.approve(as(APPROVER), STORE_A_X, id, []))).toBe('count_session_not_in_state');
     expect((await service.requestRecount(as(APPROVER), STORE_A_X, id, [P], 'again')).state).toBe('cut_taken');
+  });
+});
+
+describe('a late sale, and what puts it right (RTV-43)', () => {
+  const LATE = { occurred: 20, received: 1 } as const;
+  const DOC = { doctype: 'Stock Reconciliation', name: 'MAT-RECO-2026-00043' };
+
+  async function approvedCount(quantity = '8'): Promise<string> {
+    const id = await openAndCut();
+    await count(id, quantity);
+    await submit(id);
+    await approve(id);
+    return id;
+  }
+
+  /** ERPNext answers the count's only line. */
+  async function answer(sessionId: string, result: 'adjusted' | 'verified_noop' | 'rejected'): Promise<void> {
+    const chunk = (await admin.query(`SELECT id FROM erpnext_posting_status WHERE count_session_id = $1`, [sessionId])).rows[0].id;
+    const refusal = result === 'rejected' ? { code: 'uom_mismatch', message: 'unit' } : null;
+    await posting.ackOutcome({
+      tenantId: TENANT_A, workItemRef: chunk, outcome: result === 'verified_noop' ? result : 'posted',
+      ...(result === 'verified_noop' ? {} : { documentRef: DOC }),
+      lines: [{ lineSeq: 1, result, verifiedQtyAfter: refusal ? null : '8.0000', refusal }],
+    } as never);
+  }
+
+  /** A whole new count, now, that ERPNext answers. */
+  async function countAgain(quantity: string, result: 'adjusted' | 'verified_noop' | 'rejected'): Promise<string> {
+    const id = (await service.createSession(as(COUNTER), STORE_A_X, [P], null)).id;
+    await service.takeCut(as(COUNTER), STORE_A_X, id);
+    await count(id, quantity, P, 0);
+    await tillReports(-2); // the report must come a minute after the count
+    await importRun(0);
+    await submit(id);
+    await approve(id);
+    if ((await erpQuantities(id)).length > 0) await answer(id, result);
+    return id;
+  }
+
+  /** The sale's own ERPNext work item. */
+  async function salePosting(saleId: string, status: 'pending' | 'posted' | 'permanently_rejected', postedAt: Date | null = null): Promise<void> {
+    await admin.query(
+      `INSERT INTO erpnext_posting_status (tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash, status, document_ref, posted_at, rejection_category)
+       VALUES ($1, $2, $3::uuid, 'sale_post', $3::uuid, 'pos', $3::uuid::text, repeat('0', 64), $4, $5, $6, $7)`,
+      [TENANT_A, STORE_A_X, saleId, status, status === 'posted' ? '{"doctype":"Sales Invoice","name":"SINV-1"}' : null, postedAt, status === 'permanently_rejected' ? 'other' : null],
+    );
+  }
+
+  const settledBy = async (id: string) => (await findings(id)).map((f) => f.settledBySessionId);
+
+  it('a processed late sale with no stock movement is recorded once, by its sale line', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    const saleId = await sale({ ...LATE, recorded: false });
+    const found = await findings(id);
+    expect(found).toMatchObject([
+      { productId: P, assessment: 'understated', quantity: '2.0000', oversellRisk: false, settledBySessionId: null, compensation: null,
+        linkedEvent: { eventType: 'sale', reference: saleId, sourceSystem: 'pos', externalId: saleId, effectId: null } },
+    ]);
+    expect(await findings(id)).toEqual(found);
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('needs_attention');
+  });
+
+  it('nothing is recorded while the sale can still write a movement, nor for a sale made after the count', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    const waiting = await sale({ ...LATE, processed: false });
+    await sale({ ...LATE, unresolved: true });
+    await sale({ occurred: 1, recorded: false });
+    expect(await findings(id)).toEqual([]);
+    await admin.query(`UPDATE sales SET processed_at = now() WHERE id = $1`, [waiting]);
+    const line = (await admin.query(`SELECT id FROM sale_lines WHERE sale_id = $1`, [waiting])).rows[0].id as string;
+    const effectId = await movement({ quantity: '-2', at: ago(20), receivedAt: ago(1), saleId: waiting, saleLineId: line });
+    expect((await findings(id)).map((f) => f.linkedEvent.effectId)).toEqual([effectId]);
+  });
+
+  it('a void after the count is not a late sale', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await reversal('void', 1);
+    expect(await findings(id)).toEqual([]);
+  });
+
+  it('a quantity finer than a stock quantity is rounded up, never to zero', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await sale({ ...LATE, recorded: false, lineQuantity: 0.000001 });
+    expect(await findings(id)).toMatchObject([{ quantity: '0.0001' }]);
+  });
+
+  it('cannot be compensated: there is no stock movement to give back', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await sale({ ...LATE, recorded: false });
+    const memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unknown as MembershipRepository;
+    const compensation = new CountLateCompensationService(env!.app as unknown as Pool, memberships);
+    const finding = (await findings(id))[0]!;
+    expect(await code(compensation.resolve(as(APPROVER), STORE_A_X, id, finding.id, 'reason'))).toBe('compensation_link_invalid');
+  });
+
+  it('the next count sends the product even when it agrees with Retail Tower, and settles the finding', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await sale({ ...LATE, recorded: false });
+    expect(await settledBy(id)).toEqual([null]);
+    const next = await countAgain('8', 'adjusted');
+    expect(await erpQuantities(next)).toEqual([8]);
+    expect(await settledBy(id)).toEqual([next]);
+    expect(await erpQuantities(await countAgain('8', 'adjusted'))).toEqual([]);
+  });
+
+  it.each([
+    ['is not known yet', null, null, false],
+    ['waits', 'pending', null, false],
+    ['was booked before the answer', 'posted', 5, true],
+    ['was booked after the answer', 'posted', -5, false],
+    ['was refused for good', 'permanently_rejected', null, true],
+  ] as const)('"no change" while the sale\'s own document %s', async (_name, status, postedAgo, settled) => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    const saleId = await sale({ ...LATE, recorded: false });
+    if (status !== null) await salePosting(saleId, status, postedAgo === null ? null : ago(postedAgo));
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([settled ? next : null]);
+    expect(await erpQuantities(await countAgain('8', 'adjusted'))).toEqual(settled ? [] : [8]);
+  });
+
+  it('"no change" while another sale without a movement waits for ERPNext settles nothing', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await salePosting(await sale({ ...LATE, recorded: false }), 'posted', ago(1));
+    const other = await sale({ occurred: 2, recorded: false });
+    await salePosting(other, 'pending');
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([null]);
+    await admin.query(`UPDATE erpnext_posting_status SET status = 'permanently_rejected', rejection_category = 'other' WHERE sale_id = $1`, [other]);
+    expect(await settledBy(id)).toEqual([next]);
+  });
+
+  it('counts made before the sale arrived settle nothing', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await countAgain('7', 'adjusted');
+    await sale({ ...LATE, received: 0, recorded: false });
+    expect(await settledBy(id)).toEqual([null]);
+  });
+
+  it('a movement that arrived between the next cut and its submit is known to that count', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    const next = (await service.createSession(as(COUNTER), STORE_A_X, [P], null)).id;
+    await service.takeCut(as(COUNTER), STORE_A_X, next);
+    await admin.query(`UPDATE count_sessions SET cut_at = $2 WHERE id = $1`, [next, ago(8)]);
+    await sale({ occurred: 20, received: 6 });
+    await count(next, '6', P, 3);
+    await tillReports(0);
+    await importRun(0);
+    await submit(next);
+    expect((await lineOf(next)).refusal).toBeNull();
+    await approve(next);
+    await answer(next, 'adjusted');
+    expect(await settledBy(id)).toEqual([next]);
+  });
+
+  it('a sale received before the cut and processed after the approval is recorded', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    const late = await sale({ occurred: CUT + 5, received: 0, processed: false });
+    await admin.query(`UPDATE sales SET received_at = $2, processed_at = now() WHERE id = $1`, [late, ago(CUT + 4)]);
+    expect((await findings(id)).map((f) => f.linkedEvent.reference)).toEqual([late]);
+  });
+
+  it.each([
+    ['voided before the count', 'void', 15, []],
+    ['voided after the count', 'void', 1, ['2.0000']],
+    ['one of two returned before the count', 'return', 15, ['1.0000']],
+  ] as const)('a late sale %s', async (_name, kind, minutesAgo, expected) => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await takeBack(await sale({ ...LATE, recorded: false }), kind, minutesAgo, 1);
+    expect((await findings(id)).map((f) => f.quantity)).toEqual(expected);
+  });
+
+  it('reads write a recorded finding once', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await sale({ ...LATE, recorded: false });
+    await findings(id);
+    const scan = async () => {
+      const c = await admin.connect();
+      try {
+        return (await scanLateEvents(c, inventoryCountSales, (await loadSession(c, STORE_A_X, id, false))!)).inserted;
+      } finally {
+        c.release();
+      }
+    };
+    expect(await scan()).toBe(0);
+  });
+
+  it('a late sale dated after the cut: a later count puts both systems right', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await sale(LATE);
+    expect(await settledBy(id)).toEqual([null]);
+    expect(await onHand()).toBe(6);
+    const next = await countAgain('8', 'adjusted');
+    expect([await onHand(), await erpQuantities(next), await settledBy(id)]).toEqual([8, [8], [next]]);
   });
 });
