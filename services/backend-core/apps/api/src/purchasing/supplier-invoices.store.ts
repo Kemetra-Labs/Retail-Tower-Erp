@@ -166,7 +166,7 @@ export async function markReceiptsBilled(client: Q, invoiceId: string, receiptId
   await client.query(`UPDATE goods_receipts SET invoice_id = $1 WHERE id = ANY($2::uuid[]) AND invoice_id IS NULL`, [invoiceId, receiptIds]);
 }
 
-/** Freeze the warehouse of a `direct` invoice (written once, just before its posting intent). */
+/** Freeze the warehouse of a `direct` invoice (just before its posting intent, and when it is sent again, RTV-79). */
 export async function freezeInvoiceWarehouse(client: Q, invoiceId: string, warehouseRef: string): Promise<void> {
   await client.query(`UPDATE supplier_invoices SET erpnext_warehouse_ref = $2 WHERE id = $1`, [invoiceId, warehouseRef]);
 }

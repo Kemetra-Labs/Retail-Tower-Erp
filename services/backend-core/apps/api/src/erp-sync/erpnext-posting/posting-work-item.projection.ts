@@ -669,8 +669,8 @@ export type PurchaseWorkItem = {
   readonly payloadHash: string;
   /** The document's business date (an invoice's invoice date). */
   readonly businessDate: string;
-  /** RTV-79: only on a document that was sent again, so its new outcome is not taken for a replay of the first one. */
-  readonly resolutionVersion?: number;
+  /** RTV-79: 1, and one more each time the document is sent again: a late outcome of an earlier offer is told apart. */
+  readonly resolutionVersion: number;
   readonly itemCursor: string;
 } & { readonly [body in (typeof PURCHASE_BODY_KEY)[PurchasePostingKind]]?: object };
 
@@ -720,7 +720,7 @@ export async function buildPurchaseWorkItem(
     payloadHash: row.payloadHash,
     businessDate: source.businessDate,
     itemCursor: row.sequence,
-    ...frozenVersionField(row.currentResolutionVersion),
+    resolutionVersion: row.currentResolutionVersion ?? 1,
     [PURCHASE_BODY_KEY[row.kind]]: source.body,
   };
 }

@@ -14,7 +14,7 @@ type Queryable = Pick<PoolClient, "query">;
 export type PurchasePostingKind = "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return";
 
 const PURCHASE_KINDS_SQL = "('purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return')";
-/** The final outcomes: the row never changes to another one (a dead-letter may only become `reconciliation_required`). */
+/** The final outcomes: the row never changes to another one (a dead-letter may only become `reconciliation_required`, or pending when a person sends it again, RTV-79). */
 const TERMINAL_SQL = "('posted', 'verified_noop', 'permanently_rejected')";
 
 /** productId -> the confirmed, active ERPNext Item reference. A product with none is absent. */
@@ -153,7 +153,7 @@ export interface RefusedPurchasePosting {
 }
 
 /** Why a refused purchase document is not sent again (audit metadata, never shown as is). */
-export type PurchaseResendRefusal = "posting_off" | "reconciliation_required" | "payment_not_resent" | "payload_drift" | "mapping_missing";
+type PurchaseResendRefusal = "posting_off" | "reconciliation_required" | "payment_not_resent" | "payload_drift" | "mapping_missing";
 
 /** The hash of the body to offer, or the reason it is not offered. */
 export type PurchaseResend = { readonly payloadHash: string } | { readonly refusal: PurchaseResendRefusal };

@@ -68,7 +68,8 @@ async function resend(client: Q, refused: RefusedPurchasePosting): Promise<Purch
   if (warehouse === null || goods.productIds.some((p) => !items.has(p))) return { refusal: 'mapping_missing' };
   await goods.freeze(warehouse, items);
   const after = await purchasePostingSource(client, refused.kind, refused.sourceRefId);
-  return after === null ? { refusal: 'mapping_missing' } : { payloadHash: after.payloadHash };
+  if (after === null) throw new Error('A refused purchase document lost its body when its ERPNext names were frozen again.');
+  return { payloadHash: after.payloadHash };
 }
 
 /** The purchasing side's implementation of the catalog's inverted port. */

@@ -184,12 +184,17 @@ function expectContract(...items: FeedWorkItem[]): void {
   }
 }
 
+/** The Connector echoes the version of the offer it answers. */
+const versionOf = (item: FeedWorkItem): { resolutionVersion?: number } =>
+  'resolutionVersion' in item && item.resolutionVersion !== undefined ? { resolutionVersion: item.resolutionVersion } : {};
+
 async function ackPosted(item: FeedWorkItem, doctype: string): Promise<void> {
   await feed().ackOutcome({
     tenantId: TENANT_A,
     workItemRef: item.workItemRef,
     outcome: 'posted',
     documentRef: { doctype, name: `${doctype}-1` },
+    ...versionOf(item),
   });
 }
 
@@ -480,7 +485,7 @@ describe('RTV-79: a refused purchase document is sent again', () => {
       workItemRef: item.workItemRef,
       outcome: 'permanently_rejected',
       reason: { category: 'validation', message: 'refused' },
-      ...('resolutionVersion' in item && item.resolutionVersion !== undefined ? { resolutionVersion: item.resolutionVersion } : {}),
+      ...versionOf(item),
     });
   const next = async (): Promise<FeedWorkItem> => {
     const items = await pullPurchases();
@@ -516,7 +521,7 @@ describe('RTV-79: a refused purchase document is sent again', () => {
     await start();
     await postedReceipt();
     const first = await next();
-    expect(first).not.toHaveProperty('resolutionVersion');
+    expect(first).toMatchObject({ resolutionVersion: 1 });
     await refuse(first);
     expect(await effectsOf(first.workItemRef)).toEqual(['rejected']);
     expect(await pullPurchases()).toHaveLength(0);
@@ -532,6 +537,8 @@ describe('RTV-79: a refused purchase document is sent again', () => {
     expect(second.payloadHash).toBe(purchasePayloadHash(now));
     expect(await repair(first.workItemRef)).toBe('no_op_echo');
 
+    await refuse(first); // a late outcome of the first offer changes nothing
+    expect(await rowOf(first.workItemRef)).toMatchObject({ status: 'pending' });
     await refuse(second);
     expect(await rowOf(first.workItemRef)).toMatchObject({ status: 'permanently_rejected' });
     expect(await repair(first.workItemRef)).toBe('eligible_again');
@@ -540,6 +547,18 @@ describe('RTV-79: a refused purchase document is sent again', () => {
     await ackPosted(third, 'Purchase Receipt');
     expect(await effectsOf(first.workItemRef)).toEqual(['confirmed']);
     expect(await repair(first.workItemRef)).toBe('no_op_echo');
+  });
+
+  it('sends a late posting of an earlier offer to reconciliation, never recording it as posted', async () => {
+    if (skipped()) return;
+    await start();
+    await postedReceipt();
+    const first = await next();
+    await refuse(first);
+    await repair(first.workItemRef);
+    await ackPosted(first, 'Purchase Receipt');
+    expect(await rowOf(first.workItemRef)).toMatchObject({ status: 'permanently_rejected', rejection_category: 'reconciliation_required' });
+    expect(await repair(first.workItemRef)).toBe('still_failing');
   });
 
   it('offers a direct invoice again with the current item and warehouse', async () => {
