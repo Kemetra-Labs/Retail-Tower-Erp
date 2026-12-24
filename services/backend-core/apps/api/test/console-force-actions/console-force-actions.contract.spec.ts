@@ -74,7 +74,7 @@ const RUNTIME_OPS: Array<[Node, string, string, string]> = [
 const NEW_OPS: Array<[Node, string, string, string]> = RUNTIME_OPS;
 
 describe("console force actions contract (RT-1444)", () => {
-  it("is 1.3.0-draft (RT-1450, the additive tenant-wide open-shifts summary); stores moved to 1.6.0-draft (RTV-15), 1.7.0-draft (RTV-20) and 1.9.0-draft (RTV-73)", () => {
+  it("is 1.3.0-draft (RT-1450, the additive tenant-wide open-shifts summary); stores moved to 1.6.0-draft (RTV-15), 1.7.0-draft (RTV-20), 1.8.0-draft (RTV-70) and 1.9.0-draft (RTV-73)", () => {
     expect(force["info"].version).toBe("1.3.0-draft");
     expect(stores["info"].version).toBe("1.9.0-draft");
   });

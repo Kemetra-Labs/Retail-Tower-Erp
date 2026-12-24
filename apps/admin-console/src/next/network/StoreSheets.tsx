@@ -1,4 +1,4 @@
-import { useLocale, useT } from "@/i18n";
+import { formatDateTime, useLocale, useT } from "@/i18n";
 import {
   type Rf2ErrorRender,
   type StoreTimezoneChangePreview,
@@ -174,6 +174,17 @@ function ImpactBlock({
   );
 }
 
+/** RTV-70: a recent stock count holds the zone. The time is in the store's own zone, as it is now. */
+function CountBlock({ preview }: Readonly<{ preview: StoreTimezoneChangePreview }>) {
+  const t = useT();
+  const until = preview.stock_count_blocks_change_until;
+  if (!until) return null;
+  const time = formatDateTime(until, { timeZone: preview.current_timezone });
+  return (
+    <li className="d-net-impact-block">{t("stores.timezone.impact.countBlocked", { time })}</li>
+  );
+}
+
 /**
  * The impact facts (classic `TimezoneImpact`). The business dates are plain `YYYY-MM-DD` strings,
  * shown as they are: parsing them as instants would move them a day in some zones.
@@ -202,6 +213,7 @@ function ImpactFacts({
             })}
       </li>
       <ImpactBlock open={preview.open_shift_count} pricingBlocked={pricingBlocked} />
+      {pricingBlocked ? null : <CountBlock preview={preview} />}
       <li className="d-muted">{t("stores.timezone.impact.history")}</li>
     </ul>
   );

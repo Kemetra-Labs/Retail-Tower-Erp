@@ -8,6 +8,7 @@ import {
   canCapture,
   hasReview,
   isErpState,
+  isRefusedForZone,
   isSelfApproved,
 } from "@/stock-core/countLogic";
 import { useStockLocations } from "@/stock-core/inventoryRead";
@@ -97,6 +98,13 @@ function Facts({
       title={t("counts.status.title")}
       aside={<StatePill state={session.state} />}
     >
+      {isRefusedForZone(session) ? (
+        <div className="d-count-body" data-testid="count-zone-refused">
+          <Note kind="warn" title={t("counts.zoneRefused.title")}>
+            {t("counts.zoneRefused.message")}
+          </Note>
+        </div>
+      ) : null}
       {isSelfApproved(session) ? (
         <div className="d-count-body" data-testid="count-self-approved">
           <Note kind="warn" title={t("counts.selfApproved.title")}>

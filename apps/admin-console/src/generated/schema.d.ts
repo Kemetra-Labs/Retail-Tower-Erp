@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 200989f9f96a9cc1e5c4fd0a02c6d7f94aa2f31f
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 2388f0d5579d20cda4a503defdc33f37ab631a5f
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -1407,7 +1407,7 @@ export namespace StoresSchema {
             put?: never;
             /**
              * Delete the store, after the impact preview and a re-authentication. Owner, or a platform admin.
-             * @description RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same effect as `softDeleteStore`, with the guards, the typed reason, the preview fingerprint, the re-authentication grant and the audit row. The evaluation order, the guards and the audit metadata are in the contract description.
+             * @description RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same effect as `softDeleteStore`, with the guards, the typed reason, the preview fingerprint, the re-authentication grant and the audit row. The evaluation order, the four guards and the audit metadata are in the contract description.
              *
              *     **Owner, or a platform admin (RT-1462).** The request needs a `reauthToken` from `consoleReauthenticate` (purpose `store_deletion`, this store, 5 minutes, single use, bound to this session). `reason` is required, 1 to 200 characters, no PII; it is recorded in the `store.deleted` audit event and never logged. The 409 `error.details.blockers` lists every guard that holds. Irreversible (D7a): nothing restores the store.
              *     **Idempotency.** `Idempotency-Key` is REQUIRED. A same-key retry replays the stored 200 with `Idempotent-Replayed: true`, before the grant, the fingerprint and the cap are looked at. A new key after a successful delete is 404.
@@ -1430,7 +1430,7 @@ export namespace StoresSchema {
                  * @description In the order the 409 reports them.
                  * @enum {string}
                  */
-                code: "store_has_open_shift" | "store_has_unretired_device" | "store_device_queue_unsynced" | "store_has_open_count_session" | "store_has_open_transfer";
+                code: "store_has_open_shift" | "store_has_unretired_device" | "store_device_queue_unsynced" | "store_has_open_count_session";
                 count: number;
             };
             /** @description The till's unsent sales as of its last stored heartbeat (RT-1312), in the `pos-device-health` counters: `pending`, `dead_letter` and `held_previous_pairing`. */
@@ -1526,12 +1526,12 @@ export namespace StoresSchema {
             /** @description Canonical error envelope, with the optional `details`. */
             StoreDeletionError: {
                 error: {
-                    /** @description Stable machine-readable error code. This contract adds `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, `store_has_open_transfer`, `preview_stale`, `reauth_required`, `store_deletion_owner_only` and `force_action_rate_limited`. */
+                    /** @description Stable machine-readable error code. This contract adds `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, `preview_stale`, `reauth_required`, `store_deletion_owner_only` and `force_action_rate_limited`. */
                     code: string;
                     message: string;
                     /** Format: uuid */
                     request_id?: string;
-                    /** @description Present on the guard codes (`blockers`); absent otherwise. */
+                    /** @description Present on the four guard codes (`blockers`); absent otherwise. */
                     details?: {
                         blockers?: components["schemas"]["StoreDeletionBlocker"][];
                     };
@@ -1612,17 +1612,22 @@ export namespace StoresSchema {
                     code: "store_has_open_shift";
                     count: number;
                 }[];
-                /** @description `no_op` is false, `blockers` is empty and `pricing_authority_blocks_change` is not true. */
+                /** @description `no_op` is false, `blockers` is empty, `pricing_authority_blocks_change` is not true and `stock_count_blocks_change_until` is not set. */
                 can_apply: boolean;
                 /** @description RTV-20. True when `no_op` is false and the tenant's pricing authority is not `legacy`: `updateStore` would answer 409 `pricing_authority_blocks_timezone_change`. False otherwise. A client shows it like a blocker. Sent from the RTV-20 B6 runtime; absent means false. */
                 pricing_authority_blocks_change?: boolean;
+                /**
+                 * Format: date-time
+                 * @description RTV-70. Set when `no_op` is false and a stock count of the store was cut less than 26 hours ago: `updateStore` would answer 409 `stock_count_blocks_timezone_change` until this time. Null otherwise; absent means null. A client shows it like a blocker.
+                 */
+                stock_count_blocks_change_until?: string | null;
                 /** @description Limits of what the server can see; always returned. `offline_shifts_not_visible`: a shift opened on a POS that has not synced is not counted. `uncaptured_sales_use_new_zone`: a sale that happened before the change but reaches the server after it gets its business date under the new zone. */
                 caveats: ("offline_shifts_not_visible" | "uncaptured_sales_use_new_zone")[];
             };
             /** @description Canonical error envelope. */
             Error: {
                 error: {
-                    /** @description Stable machine-readable code. This contract adds `invalid_timezone`, `timezone_changed_concurrently`, `store_has_open_shift` and `pricing_authority_blocks_timezone_change`. */
+                    /** @description Stable machine-readable code. This contract adds `invalid_timezone`, `timezone_changed_concurrently`, `store_has_open_shift`, `stock_count_blocks_timezone_change` and `pricing_authority_blocks_timezone_change`. */
                     code: string;
                     message: string;
                     /** Format: uuid */
@@ -1631,7 +1636,7 @@ export namespace StoresSchema {
             };
         };
         responses: {
-            /** @description 409 on `softDeleteStore` (from the RT-1439 runtime) and `consoleDeleteStore`. `error.code` is one of, in evaluation order: `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused with a different body, answered at the idempotency step, before every guard, so it wins on a blocked store too), then `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session` and `store_has_open_transfer` (each with `error.details.blockers` listing every guard that holds), then, on `consoleDeleteStore` only, `preview_stale` (the previewed state changed: read the preview again). Deterministic; nothing is deleted and no grant is consumed. */
+            /** @description 409 on `softDeleteStore` (from the RT-1439 runtime) and `consoleDeleteStore`. `error.code` is one of, in evaluation order: `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused with a different body, answered at the idempotency step, before every guard, so it wins on a blocked store too), then `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced` and `store_has_open_count_session` (each with `error.details.blockers` listing every guard that holds; `softDeleteStore` answers these only), then, on `consoleDeleteStore` only, `preview_stale` (the previewed state changed: read the preview again). Deterministic; nothing is deleted and no grant is consumed. */
             StoreDeletionConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -1881,7 +1886,7 @@ export namespace StoresSchema {
                     };
                     content?: never;
                 };
-                /** @description `timezone_changed_concurrently` (`expected_current_timezone` is stale), `store_has_open_shift` (a shift at this store is open) or, from the RTV-20 B6 runtime, `pricing_authority_blocks_timezone_change` (the tenant's pricing authority is not `legacy`; retrying does not help). Checked in that order. Nothing is written. */
+                /** @description `timezone_changed_concurrently` (`expected_current_timezone` is stale), `store_has_open_shift` (a shift at this store is open), `stock_count_blocks_timezone_change` (RTV-70: a stock count of this store was cut less than 26 hours ago; the message says when a change is possible) or, from the RTV-20 B6 runtime, `pricing_authority_blocks_timezone_change` (the tenant's pricing authority is not `legacy`; retrying does not help). Checked in that order. Nothing is written. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -14857,6 +14862,11 @@ export namespace InventorySchema {
                 cancellation: components["schemas"]["CountCancellation"] | null;
                 /** @description Late pre-cut event findings recorded for the session (G6-4). */
                 lateEventFindingCount: number;
+                /** @description RTV-70. Present only while the session is `needs_attention` because ERPNext's side refused a document of this approved count for a reason the shop can put right. It is never sent again. `site_timezone_changed`: the ERPNext site's time zone changed after the approval. Make the time zones of the store and the site the same, then start a new count. It stays on this session after such a count. More codes may be added. */
+                postingRefusal?: {
+                    /** @description Today `site_timezone_changed` only. */
+                    code: string;
+                };
                 /** Format: date-time */
                 updatedAt: string;
             };
