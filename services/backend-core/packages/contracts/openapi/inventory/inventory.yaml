@@ -1,8 +1,19 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.31.0-draft"
+  version: "1.32.0-draft"
   description: >
+    **1.32.0-draft (RTV-32, behaviour change; [GATED: contract]).** A count
+    repairs ERPNext when it agrees with Retail Tower but ERPNext is known to
+    miss something for the product: a stock movement made by hand, which has no
+    ERPNext posting of its own, or an open `quantity_divergence`. The answer
+    settles those movements together with the line. After approval a product is
+    held (`count_scope_in_use`) only until ERPNext has answered the count that
+    carries it, or its retries ran out, so a session in `needs_attention` no longer blocks a new count,
+    and `count_sessions_open` follows the same rule. `resolveCountLateEvent`
+    is refused with `compensation_link_invalid` once a later count covers the
+    product. `count_up_without_valuation_history` also covers a rise that comes
+    from the movements made by hand. No schema shape or operation changes.
     **1.31.0-draft (RTV-37, behaviour change; [GATED: contract]).** A shop keeps
     selling while it counts. `takeCountCut` no longer waits for the tills and
     the ERP import: `submitCountSession` does, up to the LAST COUNT, with the
@@ -2261,9 +2272,11 @@ paths:
         observations are stored per position (G6-1). A tracked product (batch
         or serial) is refused with 409 `count_tracked_product_refused` and
         nothing is written (G6-3, V1). A product already in the scope of
-        another live session of the store (`open`, `cut_taken`, `submitted`,
-        `approved`, `posting`, `needs_attention`) is refused with 409
-        `count_scope_in_use`. Capture is blind by default: no read of an
+        another session of the store that is `open`, `cut_taken` or `submitted`,
+        or whose count of that product ERPNext has not answered yet, is refused
+        with 409 `count_scope_in_use`. An answered product is free also while
+        its session is in `needs_attention` (RTV-32): a new count is how what is
+        still wrong gets repaired. Capture is blind by default: no read of an
         `open` or `cut_taken` session projects the expected quantity before the
         count is submitted. Owner, tenant_admin or store_manager (a
         store_manager only in its store scope); tenant, store and actor are
@@ -2539,7 +2552,9 @@ paths:
         acknowledgement or block posting, and the line's per-position
         observations. Available once the session is `submitted` or later;
         before that, 409 `count_session_not_in_state` (blind capture). Filter
-        `flagged=true` for lines with at least one flag. Keyset pagination as
+        `flagged=true` for lines with at least one flag. A line with no variance
+        is sent to ERPNext too when ERPNext is known to miss something for the
+        product (RTV-32); such a line carries `pending` or `divergence`. Keyset pagination as
         `listStockMovements` (RT-731), ordered by `productId`. Owner,
         tenant_admin or store_manager (a store_manager only in its store
         scope).
@@ -2654,8 +2669,10 @@ paths:
         (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`,
         with a visible Health finding) while the rest proceeds; Retail never
         supplies a valuation rate. Approval writes the Retail corrections as
-        append-only `count_correction` effects at the explicit position and
-        creates no ERP intent in this contract. Owner, tenant_admin or
+        append-only `count_correction` effects at the explicit position. A line is
+        sent to ERPNext when it has a variance, or when ERPNext is known to miss
+        something for the product (RTV-32: stock changed by hand, or an open
+        `quantity_divergence`); the answer settles those movements too. Owner, tenant_admin or
         store_manager (a store_manager only in its store scope). Idempotent via
         the `Idempotency-Key` header.
       security:
@@ -2808,7 +2825,10 @@ paths:
         and no original effect is updated. Conditions: A immutable causal link
         (finding, late event, count correction; same tenant, store, product and
         position; learned after the cut and stamped at or before it: a
-        finding stamped between the cut and the last count, RTV-37, is refused); B the
+        finding stamped between the cut and the last count, RTV-37, is refused, and so
+        is any finding once a later session that is not cancelled covers the product,
+        RTV-32: that count settles the difference; a session approved with the
+        product refused does not count); B the
         Connector read the count's and the late event's ledger rows back
         (Backend-Core state is never evidence); C the late event is ERP book
         (`confirmed` or `external`) and its ledger posting is earlier than the
@@ -2971,8 +2991,8 @@ paths:
         RT-1423 (RT-292 G6-7). `{"enabled": true}` evaluates the readiness in the same transaction as the
         write: while any boundary is unmet it is refused with 409 `count_sessions_readiness_unmet`, which names
         the first boundary, and nothing is written. There is no override. `{"enabled": false}` is refused with
-        409 `count_sessions_open` while any session of the tenant is open (open, cut taken, submitted,
-        approved, posting or needing attention). Setting the current value again writes nothing and records no
+        409 `count_sessions_open` while any session of the tenant is open, cut taken or submitted, or waits for
+        ERPNext to answer one of its counts (RTV-32: needing attention alone does not block it). Setting the current value again writes nothing and records no
         audit event. Every change is audited. While ON, the legacy `recordStockCount` is refused with 409
         `count_sessions_active`. Owner or tenant_admin; any other role is a 403. A whole-value PUT, naturally
         idempotent, so it carries no `Idempotency-Key`.
@@ -5104,9 +5124,11 @@ components:
           type: string
           enum: [count_up_without_valuation_history, count_line_unmapped, count_line_uom_mismatch, count_line_movement_unclear]
           description: >
-            `count_up_without_valuation_history`: counted above expected for an
-            item with no stock or valuation history; Retail never supplies a
-            valuation rate. `count_line_movement_unclear` (RTV-37): stock of
+            `count_up_without_valuation_history`: the count would raise ERPNext's
+            stock (counted above expected, or stock added by hand that ERPNext
+            does not have, RTV-32) for an item with no stock or valuation history; Retail never supplies a
+            valuation rate. A count below expected is never refused for this: Retail
+            Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of
             the product moved while it was being counted and the order is not
             certain, so nothing is written for it; count it again. If it is
             skipped again (a receipt, transfer, void or return stays after the
@@ -5775,8 +5797,8 @@ components:
       description: >
         409 — RT-1423. `count_sessions_readiness_unmet`: switching Count Sessions on was refused because a
         readiness boundary does not hold; `error.details` names the first (`boundary`, `storeId`) and lists
-        all (`unmet`). `count_sessions_open`: switching off was refused because a session is open. Nothing is
-        written.
+        all (`unmet`). `count_sessions_open`: switching off was refused because a session is not finished or
+        waits for ERPNext. Nothing is written.
       content:
         application/json:
           schema:
@@ -5805,7 +5827,8 @@ components:
         command is not allowed in the session's state. `count_tracked_product_refused`:
         a product is tracked (batch or serial); tracked counting is not
         available in V1 (G6-3). `count_scope_in_use`: a product is already in
-        the scope of another live session of the store. `count_cut_barrier_not_met`:
+        the scope of another session of the store that is not submitted and
+        approved yet, or ERPNext has not answered that session's count of it. `count_cut_barrier_not_met`:
         at submit, the barrier does not hold yet (devices not drained, a refused
         or held sale still `open` in the sale quarantine, or the ERP import has
         not read past the last count). `count_approver_conflict`: the

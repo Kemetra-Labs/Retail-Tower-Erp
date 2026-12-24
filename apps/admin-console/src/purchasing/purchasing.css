@@ -23,6 +23,7 @@
 }
 
 .purchasing__choice {
+  clear: both; /* a section's legend floats */
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -31,4 +32,37 @@
 .purchasing__total {
   font-variant-numeric: tabular-nums;
   margin-block: var(--space-3);
+}
+
+.purchasing__refusal {
+  margin-block: 0 var(--space-4);
+  padding-inline-start: var(--space-5);
+}
+
+/* A drawer is too narrow for a table with a field in it: one block per invoice or return. */
+.purchasing__rows {
+  clear: both; /* a section's legend floats */
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.purchasing__row {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.purchasing__pay {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* Locks the whole form while a payment's answer is awaited or unclear; it draws nothing itself. */
+.purchasing__lock {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
 }

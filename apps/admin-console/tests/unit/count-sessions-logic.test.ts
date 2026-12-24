@@ -52,8 +52,8 @@ const flagged = (id: string, version = "1") =>
   line(id, { lineVersion: version, flags: ["divergence"], acknowledgementRequired: true });
 
 describe("states", () => {
-  test("only open and cut_taken capture; submitted onward review; ERP states are server-set", () => {
-    expect(canCapture("open")).toBe(true);
+  test("counting starts after the cut (RTV-37); submitted onward review; ERP states are server-set", () => {
+    expect(canCapture("open")).toBe(false);
     expect(canCapture("cut_taken")).toBe(true);
     expect(canCapture("submitted")).toBe(false);
     expect(hasReview("open")).toBe(false);
@@ -68,10 +68,14 @@ describe("states", () => {
   test("an unknown code reads as Unknown, never as a raw code", () => {
     expect(countStateKey("brand_new")).toBe("counts.value.unknown");
     expect(flagKey("brand_new")).toBe("counts.value.unknown");
-    expect(refusalKey("brand_new")).toBe("counts.value.unknown");
+    expect(refusalKey("brand_new", true)).toBe("counts.value.unknown");
     // RTV-37: a product skipped because its stock moved during the count says so.
-    expect(refusalKey("count_line_movement_unclear")).toBe(
+    expect(refusalKey("count_line_movement_unclear", true)).toBe(
       "counts.refusal.count_line_movement_unclear",
+    );
+    // After review a recount is no longer possible, so the text only offers a new count.
+    expect(refusalKey("count_line_movement_unclear", false)).toBe(
+      "counts.refusal.count_line_movement_unclear.closed",
     );
     expect(countStateKey("needs_attention")).toBe("counts.state.needs_attention");
   });

@@ -10,6 +10,8 @@ import { type Page, expect, test } from "./fixtures";
  *    billed when the invoice names it, and moves the invoice's outstanding amount when it is paid.
  *    The Console computes none of that; every amount on screen is one the mock returned. Each write
  *    carries its own Idempotency-Key. Posting is `not_enabled`, so the cost notice shows.
+ * J3 (RTV-42): a payment refused because ERPNext's balance is old says why, waits for the new reading
+ * and is confirmed again by hand, using the supplier's credit.
  * J2: a store_manager (suppliers, receipts and returns only) is sent to VNext purchasing.
  */
 const STORE = "0190f5a2-3b4c-7d8e-9f01-0000000000b1";
@@ -221,6 +223,25 @@ async function mockBackend(page: Page, role = "owner"): Promise<Backend> {
   return b;
 }
 
+/** An invoice already in ERPNext, as the RTV-42 server sends it; each row adds its `balance`. */
+const invoiceBase = {
+  basis: "direct",
+  supplierId: SUPPLIER,
+  supplierName: supplier.name,
+  invoiceDate: "2026-12-04",
+  dueDate: "2027-01-03",
+  recordedAt: "2026-12-04T09:00:00.000Z",
+  currencyCode: "EGP",
+  vatApplies: false,
+  netAmount: "546.00",
+  supplierTotal: "546.00",
+  lines: [],
+  paidAmount: "0.00",
+  outstandingAmount: "546.00",
+  payment: "unpaid",
+  posting: { status: "posted" },
+};
+
 test("J1: a received receipt → enter the invoice → pay it", async ({ page, t, appLocale }) => {
   const b = await mockBackend(page);
 
@@ -295,4 +316,92 @@ test("J2: a store_manager has no classic purchasing tab and lands on VNext purch
   await mockBackend(page, "store_manager");
   await page.goto("/purchasing");
   await expect(page).toHaveURL(/\/next\/stock\/purchasing$/);
+});
+
+test("J3: an old balance refuses the payment, then the new reading lets it through", async ({
+  page,
+  t,
+}) => {
+  const b = await mockBackend(page);
+  const RETURN = "0190f5a2-3b4c-7d8e-9f01-0000000000a4";
+  const old = "2026-12-04T09:00:00.000Z";
+  const fresh = "2026-12-04T09:31:00.000Z";
+  // The page opens on a usable reading; the server refuses the first payment and asks for another.
+  let reading: Record<string, unknown> = {
+    usable: true,
+    readingAt: old,
+    problem: null,
+    requestedAt: null,
+  };
+  const credits = [{ returnId: RETURN, businessDate: "2026-12-02", availableAmount: "46.00" }];
+  const row = (id: string, number: string, balance: Record<string, unknown>) => ({
+    ...invoiceBase,
+    invoiceId: id,
+    supplierInvoiceNumber: number,
+    balance: {
+      creditAmount: "0.00",
+      paidNotInErpnextAmount: "0.00",
+      blockingReturns: [],
+      ...balance,
+    },
+  });
+  b.invoices.push(
+    row(INVOICE, "INV-9", { state: "owed", owedAmount: "546.00", availableAmount: "546.00" }),
+    row(RECEIPT, "INV-10", { state: "updating", owedAmount: null, availableAmount: null }),
+  );
+  await page.route("**/purchasing/supplier-balance-reading", (r) => r.fulfill(json(reading)));
+  await page.route("**/purchasing/suppliers/*/balance", (r) =>
+    r.fulfill(
+      json({
+        supplierId: SUPPLIER,
+        currencyCode: "EGP",
+        reading,
+        erpnext: { balance: "700.00", otherItemsAmount: "154.00" },
+        credits,
+        beforeBooksStart: { owedAmount: "0.00", creditAmount: "0.00", notCalculatedCount: 0 },
+      }),
+    ),
+  );
+  const sent: { body: Record<string, unknown>; key?: string }[] = [];
+  await page.route("**/purchasing/supplier-payments", (r) => {
+    if (r.request().method() === "GET") return r.fulfill(json({ items: [] }));
+    sent.push({ body: r.request().postDataJSON(), key: r.request().headers()["idempotency-key"] });
+    if (sent.length > 1) return r.fulfill(json({}, 201));
+    reading = { usable: false, readingAt: old, problem: "reading_in_progress", requestedAt: fresh };
+    const details = { reason: "too_old", lastReadingAt: old, readingRequested: true };
+    return r.fulfill(
+      json({ error: { code: "balance_unavailable", message: "Refused", details } }, 422),
+    );
+  });
+
+  await page.goto("/purchasing/payments");
+  await page.getByRole("button", { name: t("purchasing.payments.add") }).click();
+  const pay = page.getByRole("dialog", { name: t("purchasing.payments.addTitle") });
+  await pay
+    .getByRole("combobox", { name: t("purchasing.field.supplier"), exact: true })
+    .selectOption(SUPPLIER);
+  await pay.getByLabel(t("purchasing.payments.payNowOf", { number: "INV-9" })).fill("546.00");
+  await expect(pay.getByText(t("purchasing.hold.updating"))).toBeVisible();
+  const useCredit = t("purchasing.credits.useNowOf", { date: "2026-12-02", amount: "46.00 EGP" });
+  await pay.getByLabel(useCredit).fill("46.00");
+  await expectNoAxeViolations(page, "supplier payment with credit");
+
+  const submit = pay.getByRole("button", { name: t("purchasing.payments.submit") });
+  await submit.click();
+  await expect(pay.getByText(t("purchasing.errors.balance_unavailable"))).toBeVisible();
+  await expect(pay.getByText(t("purchasing.reading.notUsable"))).toBeVisible();
+  await expectNoAxeViolations(page, "supplier payment refused for an old balance");
+
+  reading = { usable: true, readingAt: fresh, problem: null, requestedAt: null };
+  await expect(pay.getByText(t("purchasing.refusal.arrived"))).toBeVisible({ timeout: 10_000 });
+  expect(sent).toHaveLength(1);
+  await submit.click();
+  await expect(pay).toHaveCount(0);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.body).toMatchObject({
+    amount: "500.00",
+    allocations: [{ invoiceId: INVOICE, amount: "546.00" }],
+    credits: [{ returnId: RETURN, amount: "46.00" }],
+  });
+  expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });

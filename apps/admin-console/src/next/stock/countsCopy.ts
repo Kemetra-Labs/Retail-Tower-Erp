@@ -110,7 +110,7 @@ const en: CountsCopy = {
   products: (n) => enProducts(n),
   cutConfirmTitle: "Take the Count Cut?",
   cutConfirmBody: (store, n) =>
-    `${store}, ${enProducts(n)}: the expected quantities are frozen at this moment. This cannot be undone. Until approval the session can still be cancelled.`,
+    `${store}, ${enProducts(n)}: the expected quantities are frozen at this moment, and counting starts after it. The store can keep selling. This cannot be undone. Until approval the session can still be cancelled.`,
   submitConfirmTitle: "Submit this count for review?",
   submitConfirmBody: (store, n) =>
     `${store}, ${enProducts(n)}: counting stops and the variances appear for review. This cannot be undone. A reviewer can still send chosen products back for a recount.`,
@@ -159,7 +159,7 @@ const ar: CountsCopy = {
   products: (n) => arProducts(n),
   cutConfirmTitle: "قطع الجرد الآن؟",
   cutConfirmBody: (store, n) =>
-    `${store}، ${arProducts(n)}: تُثبَّت الكميات المتوقعة في هذه اللحظة. لا يمكن التراجع عن ذلك. يمكن إلغاء الجلسة حتى الاعتماد.`,
+    `${store}، ${arProducts(n)}: تُثبَّت الكميات المتوقعة في هذه اللحظة، ويبدأ العدّ بعدها. يمكن للمتجر الاستمرار في البيع. لا يمكن التراجع عن ذلك. يمكن إلغاء الجلسة حتى الاعتماد.`,
   submitConfirmTitle: "إرسال هذا الجرد للمراجعة؟",
   submitConfirmBody: (store, n) =>
     `${store}، ${arProducts(n)}: يتوقف العدّ وتظهر الفروقات للمراجعة. لا يمكن التراجع عن ذلك. يستطيع المراجع إعادة منتجات مختارة لإعادة العدّ.`,

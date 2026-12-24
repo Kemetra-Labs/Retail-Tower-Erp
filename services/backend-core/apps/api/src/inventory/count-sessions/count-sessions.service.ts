@@ -44,6 +44,7 @@ import { compensationBody } from './late-compensation.service';
 import { listCompensations } from './late-compensation.store';
 import { sessionOutcome } from './count-emission';
 import { emitCountChunks } from './count-emission.store';
+import { isAnyProductHeld } from './count-session-unfinished';
 import {
   decodeCountCursor,
   encodeCountCursor,
@@ -59,7 +60,6 @@ import {
   type CountSessionState,
 } from './count-session.rules';
 import {
-  LIVE_STATES,
   assertCountSessionsEnabled,
   buildLine,
   counterIds,
@@ -253,17 +253,7 @@ export class CountSessionsService {
         `SELECT pg_advisory_xact_lock(hashtextextended('count_sessions:' || $1::text, 0))`,
         [storeId],
       );
-      const clash = await client.query(
-        // RTV-37: an approved session wrote nothing for a refused line, so that product is free to be counted again.
-        `SELECT 1
-           FROM count_sessions s
-           JOIN count_session_lines l ON l.session_id = s.id
-          WHERE s.store_id = $1 AND s.state = ANY($2::text[]) AND l.tenant_product_ref = ANY($3::uuid[])
-            AND (s.approved_at IS NULL OR l.refusal_code IS NULL)
-          LIMIT 1`,
-        [storeId, LIVE_STATES, ids],
-      );
-      if (clash.rows.length > 0) throw scopeConflict();
+      if (await isAnyProductHeld(client, storeId, ids)) throw scopeConflict();
       const sessionId = newId();
       await client.query(
         `INSERT INTO count_sessions (id, tenant_id, store_id, state, scope_product_ids, note, opened_by)

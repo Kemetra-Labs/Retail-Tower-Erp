@@ -115,8 +115,8 @@ describe("RT-1456 A-09 caller payloads: the persisted bytes", () => {
       chunkTotal: 1,
       postingDatetime: "2026-11-18T10:00:00.000001Z",
       lines: [
-        { productId: "p1", erpnextItemRef: "ITEM-0001", warehouseRef: "Stores - RT", countedQuantity: "12.500000", unit: "Nos", correctionEffectIds: [] },
-        { productId: "p2", erpnextItemRef: "ITEM-0002", warehouseRef: "Stores - RT", countedQuantity: "0", unit: "Kg", correctionEffectIds: ["e1"] },
+        { productId: "p1", erpnextItemRef: "ITEM-0001", warehouseRef: "Stores - RT", countedQuantity: "12.500000", unit: "Nos", effectIds: [] },
+        { productId: "p2", erpnextItemRef: "ITEM-0002", warehouseRef: "Stores - RT", countedQuantity: "0", unit: "Kg", effectIds: ["e1"] },
       ],
     });
 

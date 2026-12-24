@@ -1,9 +1,9 @@
 import { TableScrollRegion } from "@/components/DataTableScroll";
 /**
- * RT-1425 — late pre-cut event findings (G6-4, decision 835): a POS sale or an
- * ERP-origin voucher stamped at or before the Count Cut that Backend-Core learned
- * after it. Before approval the server invalidates the affected lines and the
- * session returns to review; after approval this is a finding with its
+ * RT-1425 — late event findings (G6-4, decision 835; RTV-37): a POS sale or an
+ * ERP-origin voucher from before the product's last count that Backend-Core learned
+ * after the submit. Before approval the server skips the affected line and records
+ * no finding; after approval this is a finding with its
  * availability and overselling-risk assessment and no automatic stock movement.
  * Nothing here resolves a finding: the contract has no resolution operation, so
  * no action is offered.

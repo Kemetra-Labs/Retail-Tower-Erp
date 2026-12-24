@@ -337,6 +337,140 @@ test.describe("VNext Stock: purchasing (owner)", () => {
   }
 });
 
+const ORDERS = "/next/stock/purchasing/orders";
+const ORDER = "0190f000-0000-7000-8000-00000000a001";
+
+/** RTV-59: purchase orders switched on, over the purchasing mock. */
+async function mockOrders(page: Page): Promise<Call[]> {
+  const calls = await mockPurchasing(page);
+  const orders: Record<string, unknown>[] = [];
+  const order = (status: string, received: string, left: string) => ({
+    orderId: ORDER,
+    storeId: STORE,
+    supplierId: SUPPLIER,
+    supplierName: "Nile Foods",
+    orderDate: "2026-12-09",
+    expectedDate: null,
+    recordedAt: "2026-12-09T10:00:00Z",
+    currencyCode: "EGP",
+    status,
+    lines: [
+      {
+        lineRef: `${ORDER}-l1`,
+        tenantProductRef: PRODUCT,
+        productName: "Olive oil 1L",
+        quantity: "10",
+        stockingUnit: "bottle",
+        unitCost: "55.5",
+        lineCost: "555.000000",
+        receivedQuantity: received,
+        onTheWayQuantity: left,
+      },
+    ],
+    totalCost: "555.000000",
+    endedAt: null,
+    erpPosting: "not_sent",
+  });
+  const onTheWay = () => orders.filter((o) => ["open", "partly_received"].includes(`${o.status}`));
+  await page.route("**/api/v1/purchasing/settings/purchase-orders", (r) =>
+    r.fulfill(json({ enabled: true, changedAt: null, changedBy: null })),
+  );
+  await page.route(new RegExp(`${BASE}/purchase-orders(\\?.*)?$`), (r) => {
+    if (r.request().method() === "POST") {
+      orders.unshift(order("open", "0", "10"));
+      return r.fulfill(json(orders[0], 201));
+    }
+    return r.fulfill(json({ items: onTheWay() }));
+  });
+  await page.route(`**/api/v1/purchasing/purchase-orders/${ORDER}`, (r) =>
+    r.fulfill(json(orders[0])),
+  );
+  await page.route(`**/api/v1/purchasing/purchase-orders/${ORDER}/close`, (r) => {
+    orders[0] = { ...order("closed", "4", "0"), endedAt: "2026-12-10T10:00:00Z" };
+    return r.fulfill(json(orders[0]));
+  });
+  // A receipt that names the order moves it on; the purchasing mock still answers the request.
+  await page.route(new RegExp(`${BASE}/goods-receipts(\\?.*)?$`), (r) => {
+    if (r.request().method() === "POST") orders[0] = order("partly_received", "4", "6");
+    return r.fallback();
+  });
+  return calls;
+}
+
+test.describe("VNext Stock: purchase orders (owner)", () => {
+  test("create, see it on the way, receive part of it, close the rest", async ({
+    page,
+    appLocale,
+  }) => {
+    const calls = await mockOrders(page);
+    await page.goto(ORDERS);
+    await expect(page.getByTestId("orders-plain")).toContainText("ERPNext");
+    await expect(page.getByTestId("order-row")).toHaveCount(0);
+
+    await page.locator("#d-order-new").click();
+    const sheet = page.getByRole("dialog");
+    await sheet.locator("select").first().selectOption(SUPPLIER);
+    await sheet.locator("input[type=search]").fill("oil");
+    await sheet.locator("input[type=search]").press("Enter");
+    await sheet.locator(".d-transfer-results button").click();
+    const fields = sheet.getByTestId("order-line").locator("input");
+    await fields.nth(0).fill("10");
+    await fields.nth(1).fill("bottle");
+    await fields.nth(2).fill("55.5");
+    await sheet.locator("button[type=submit]").click();
+    await page.getByRole("alertdialog").locator(".d-btn--primary").click();
+    await expect(page).toHaveURL(new RegExp(`${ORDERS}$`));
+    const row = page.getByTestId("order-row");
+    await expect(row).toHaveCount(1);
+    await row.locator("button[aria-expanded]").click();
+    await expect(page.getByTestId("order-quantities")).toContainText("10 bottle");
+
+    await page.locator(`#d-order-open-${ORDER}`).click();
+    await page.locator("#d-order-receive").click();
+    const receive = page.getByRole("dialog");
+    const receiptFields = receive.getByTestId("receipt-line").locator("input");
+    await expect(receiptFields.nth(0)).toHaveValue("10");
+    await receiptFields.nth(0).fill("4");
+    await receive.locator("button[type=submit]").click();
+    await page.getByRole("alertdialog").locator(".d-btn--primary").click();
+    await expect.poll(() => calls.length).toBe(2);
+    expect(JSON.parse(calls[1].body ?? "{}")).toMatchObject({
+      purchaseOrderId: ORDER,
+      lines: [{ orderLineRef: `${ORDER}-l1`, quantity: "4", unitCost: "55.5" }],
+    });
+
+    // The receipt sheet goes back to the order first; navigating meanwhile aborts the load.
+    await expect(page).toHaveURL(new RegExp(`panel=order(:|%3A)${ORDER}`));
+    await page.goto(`${ORDERS}?panel=order:${ORDER}`);
+    const close = appLocale === "ar" ? "لا ننتظر المزيد" : "Nothing more expected";
+    await page.getByRole("button", { name: close }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: close }).click();
+    await expect(page).toHaveURL(new RegExp(`${ORDERS}$`));
+    await expect(page.getByTestId("order-row")).toHaveCount(0);
+    expect(calls.map((c) => c.path)).toEqual([
+      `${BASE}/purchase-orders`,
+      `${BASE}/goods-receipts`,
+      `/api/v1/purchasing/purchase-orders/${ORDER}/close`,
+    ]);
+    for (const call of calls) expect(call.key).toMatch(/^[\x21-\x7E]{16,128}$/);
+  });
+
+  test("orders: no sideways scroll at 390, and axe finds nothing", async ({ page, appLocale }) => {
+    await mockOrders(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of [ORDERS, `${ORDERS}?panel=order-new`]) {
+      await page.goto(path);
+      await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(over, path).toBeLessThanOrEqual(0);
+      await expectNoAxeViolations(page, `purchase orders ${path} ${appLocale}`);
+    }
+  });
+});
+
 test("review screenshots: purchasing at 1440, 1024 and 390", async ({ page, appLocale }) => {
   test.skip(!SHOTS, "PURCHASING_SHOTS_DIR not set");
   test.setTimeout(300_000);

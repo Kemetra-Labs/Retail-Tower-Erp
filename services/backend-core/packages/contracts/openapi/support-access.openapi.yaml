@@ -1,0 +1,827 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Support Access API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-58 (design RTV-50, owner decisions 2026-12-23). Support staff ask a
+    shop's owner for access to that shop; the owner approves it for a limited
+    time, declines it, or stops it. Eight operations:
+
+      - staff (`/platform/support-access`): request, list their own, withdraw,
+        end;
+      - shop (`/support-access`, the session's active tenant): list, approve,
+        decline, stop.
+
+
+    **Posture.** `[GATED]` contract, contract-only: no operation is served yet.
+    This file defines the permission record. It does not change which requests
+    any other contract admits; that is a separate, later contract change.
+
+
+    **Who.** Staff means a user whose `users.is_platform_admin` is true. A grant
+    belongs to ONE staff member and ONE tenant. Approve, decline and stop need
+    an active `owner` membership of the tenant; platform authority never stands in
+    for it. A staff account is refused on every shop operation, also when it holds
+    such a membership: staff and shop logins are separate (owner decision
+    2026-12-23). Nobody approves or declines their own request. Bearer tokens are
+    rejected on this surface (401).
+
+
+    **States.** `requested` → `active` (approved) or `ended` (declined or
+    withdrawn); `active` → `ended` (stopped by the owner or ended by staff).
+    `lapsed` (nobody answered in time) and `expired` (the
+    approved time is over) are computed from the clock: no row or audit event
+    is written for them. Every transition is atomic with its audit row, and of
+    two crossing transitions one gets the 409.
+
+
+    **Tenant state.** A grant counts only while its tenant is active. When a
+    tenant is suspended or deleted its open grants end (`tenant_suspended`).
+    Closing them is best effort and never blocks the suspension; one left open
+    is ended before the tenant is active again, so it never comes back to life.
+
+
+    **Kinds.** Only `view` can be requested. `repair` and `emergency` are
+    reserved values that later versions add operations for. A client shows a
+    kind it does not support without its details, but always offers `stop` on
+    an active grant.
+
+
+    **Audit.** Rows carry `tenant_id` = the shop, `actor_user_id` = the person
+    who acted, `actor_label` = `platform_support` for staff and null for an
+    owner (never an email), and `SupportAccessAuditMetadata`. The free-text reason is never
+    copied into audit metadata.
+
+
+    **Cross-site requests.** Every POST needs a trusted `Origin` (RT-430);
+    otherwise 403 `origin_rejected`.
+servers:
+  - url: https://api.example.com
+tags:
+  - name: platform-support-access
+    description: Support staff asking for access to a shop (RTV-58).
+  - name: shop-support-access
+    description: A shop's owner deciding on support access (RTV-58).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/platform/support-access:
+    get:
+      summary: List the caller's own access requests and grants.
+      operationId: listOwnSupportAccess
+      tags: [platform-support-access]
+      x-runtime-status: contract-only
+      x-runtime-note: Served by a later RTV-58 change, after the grants migration.
+      description: >
+        The caller's own grants in every tenant, newest `requested_at` first, then
+        `id` descending. Another staff member's grants are never returned.
+      parameters:
+        - $ref: "#/components/parameters/TenantIdFilter"
+        - $ref: "#/components/parameters/StatusFilter"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of the caller's grants.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSupportAccessPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+    post:
+      summary: Ask a shop owner for access.
+      operationId: requestSupportAccess
+      tags: [platform-support-access]
+      x-runtime-status: contract-only
+      x-runtime-note: Served by a later RTV-58 change, after the grants migration.
+      description: >
+        Creates a grant in `requested` for the caller and `tenant_id`. It
+        lapses after 24 hours if no owner answers. The owner must be able to see
+        who is asking, so a caller without a display name is refused. A caller
+        has at most one open (`requested` or `active`) `view` grant per tenant;
+        the check and the insert are atomic. After a lost response, read
+        `listOwnSupportAccess` before asking again.
+        Writes `platform.support_access.requested`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestSupportAccessRequest"
+      responses:
+        "201":
+          description: Requested.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/TenantNotFound"
+        "409":
+          $ref: "#/components/responses/AlreadyOpen"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/platform/support-access/{grant_id}/withdraw:
+    post:
+      summary: Withdraw an unanswered request.
+      operationId: withdrawSupportAccess
+      tags: [platform-support-access]
+      x-runtime-status: contract-only
+      x-runtime-note: Served by a later RTV-58 change, after the grants migration.
+      description: >
+        The caller's own grant, only while `requested`: it becomes `ended` with
+        `end_reason: withdrawn`. Writes `platform.support_access.ended`.
+      parameters:
+        - $ref: "#/components/parameters/GrantId"
+      responses:
+        "200":
+          description: Withdrawn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/GrantNotFound"
+        "409":
+          $ref: "#/components/responses/NotPending"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/platform/support-access/{grant_id}/end:
+    post:
+      summary: End granted access early.
+      operationId: endSupportAccess
+      tags: [platform-support-access]
+      x-runtime-status: contract-only
+      x-runtime-note: Served by a later RTV-58 change, after the grants migration.
+      description: >
+        The caller's own grant, only while `active`: it becomes `ended` with
+        `end_reason: ended_by_staff`. Writes `platform.support_access.ended`.
+      parameters:
+        - $ref: "#/components/parameters/GrantId"
+      responses:
+        "200":
+          description: Ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/GrantNotFound"
+        "409":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/support-access:
+    get:
+      summary: List support access to this shop.
+      operationId: listShopSupportAccess
+      tags: [shop-support-access]
+      x-runtime-status: contract-only
+      x-runtime-note: Served by a later RTV-58 change, after the grants migration.
+      description: >
+        Every request and grant for the active tenant, newest `requested_at` first,
+        then `id` descending. Readable by an active `owner` or `tenant_admin`.
+      parameters:
+        - $ref: "#/components/parameters/StatusFilter"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of this shop's grants.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopSupportAccessPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopReaderRequired"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/support-access/{grant_id}/approve:
+    post:
+      summary: Approve a request for a chosen time.
+      operationId: approveSupportAccess
+      tags: [shop-support-access]
+      x-runtime-status: contract-only
+      x-runtime-note: Served by a later RTV-58 change, after the grants migration.
+      description: >
+        Only while `requested`. The grant becomes `active` for `duration_hours`
+        from now. It cannot be extended; a longer visit needs a new request.
+        Writes `platform.support_access.approved`.
+      parameters:
+        - $ref: "#/components/parameters/GrantId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveSupportAccessRequest"
+      responses:
+        "200":
+          description: Approved; the grant is active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopOwnerRequired"
+        "404":
+          $ref: "#/components/responses/GrantNotFound"
+        "409":
+          $ref: "#/components/responses/NotPending"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/support-access/{grant_id}/decline:
+    post:
+      summary: Decline a request.
+      operationId: declineSupportAccess
+      tags: [shop-support-access]
+      x-runtime-status: contract-only
+      x-runtime-note: Served by a later RTV-58 change, after the grants migration.
+      description: >
+        Only while `requested`: it becomes `ended` with `end_reason: declined`.
+        Writes `platform.support_access.ended`.
+      parameters:
+        - $ref: "#/components/parameters/GrantId"
+      responses:
+        "200":
+          description: Declined.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopOwnerRequired"
+        "404":
+          $ref: "#/components/responses/GrantNotFound"
+        "409":
+          $ref: "#/components/responses/NotPending"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/support-access/{grant_id}/stop:
+    post:
+      summary: Stop an active grant.
+      operationId: stopSupportAccess
+      tags: [shop-support-access]
+      x-runtime-status: contract-only
+      x-runtime-note: Served by a later RTV-58 change, after the grants migration.
+      description: >
+        Only while `active`: it becomes `ended` with
+        `end_reason: stopped_by_owner`. It covers no request after that; one
+        already running finishes.
+        Writes `platform.support_access.ended`.
+      parameters:
+        - $ref: "#/components/parameters/GrantId"
+      responses:
+        "200":
+          description: Stopped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopOwnerRequired"
+        "404":
+          $ref: "#/components/responses/GrantNotFound"
+        "409":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie. The only accepted credential: a
+        bearer token, POS device token or operator envelope is rejected (401).
+
+  parameters:
+    GrantId:
+      in: path
+      name: grant_id
+      required: true
+      schema: { type: string, format: uuid }
+    TenantIdFilter:
+      in: query
+      name: tenant_id
+      schema: { type: string, format: uuid }
+    StatusFilter:
+      in: query
+      name: status
+      schema:
+        $ref: "#/components/schemas/SupportAccessStatus"
+    Cursor:
+      in: query
+      name: cursor
+      schema: { type: string, minLength: 1 }
+      description: >
+        Opaque `next_cursor` of a prior page, valid only with the same filters.
+        A malformed value is a 400 `validation_error`.
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+
+  schemas:
+    SupportAccessKind:
+      type: string
+      enum: [view, repair, emergency]
+      description: Only `view` is issued by this version (see **Kinds**).
+
+    SupportAccessStatus:
+      type: string
+      enum: [requested, lapsed, active, expired, ended]
+
+    SupportAccessEndReason:
+      type: string
+      enum: [declined, withdrawn, stopped_by_owner, ended_by_staff, tenant_suspended]
+
+    SupportAccessReason:
+      type: string
+      minLength: 10
+      maxLength: 500
+      description: >
+        Why staff need access, in plain words. Trimmed before the length check.
+        The shop's owner and tenant admins read it; do not put customer data
+        in it.
+
+    TicketRef:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._:#/-]{0,63}$"
+      description: Optional ticket reference, same rule as a support session's.
+
+    RequestSupportAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, kind, reason]
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [view]
+        reason:
+          $ref: "#/components/schemas/SupportAccessReason"
+        ticket_ref:
+          $ref: "#/components/schemas/TicketRef"
+
+    ApproveSupportAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [duration_hours]
+      properties:
+        duration_hours:
+          type: integer
+          enum: [1, 4, 24]
+
+    SupportAccessStateRules:
+      description: >
+        Which times go with which status. An `ended` grant has `starts_at` only
+        when its access had started. A waiting grant that depends on another one
+        ends with it and takes its `end_reason`.
+      type: object
+      required: [status]
+      oneOf:
+        - properties:
+            status: { enum: [requested, lapsed] }
+            starts_at: { type: "null" }
+            expires_at: { type: "null" }
+            ended_at: { type: "null" }
+            end_reason: { type: "null" }
+        - properties:
+            status: { enum: [active, expired] }
+            starts_at: { type: string }
+            expires_at: { type: string }
+            ended_at: { type: "null" }
+            end_reason: { type: "null" }
+        - properties:
+            status: { const: ended }
+            starts_at: { type: "null" }
+            expires_at: { type: "null" }
+            ended_at: { type: string }
+            end_reason: { enum: [declined, withdrawn, stopped_by_owner, ended_by_staff, tenant_suspended] }
+        - properties:
+            status: { const: ended }
+            starts_at: { type: string }
+            expires_at: { type: string }
+            ended_at: { type: string }
+            end_reason: { enum: [stopped_by_owner, ended_by_staff, tenant_suspended] }
+
+    StaffSupportAccessGrant:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, id, kind, status, reason, ticket_ref, requested_at, request_expires_at, starts_at, expires_at, ended_at, end_reason]
+      description: A grant as its own staff member sees it. It never names a shop user.
+      allOf:
+        - $ref: "#/components/schemas/SupportAccessStateRules"
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/SupportAccessKind"
+        status:
+          $ref: "#/components/schemas/SupportAccessStatus"
+        reason:
+          $ref: "#/components/schemas/SupportAccessReason"
+        ticket_ref:
+          oneOf:
+            - $ref: "#/components/schemas/TicketRef"
+            - type: "null"
+        requested_at:
+          type: string
+          format: date-time
+        request_expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            When an unanswered request lapses: 24 hours after a `view` request.
+            Null for a grant that needed no request.
+        starts_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the access started; null when it never did.
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the access ends by itself; null when it never started.
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+        end_reason:
+          oneOf:
+            - $ref: "#/components/schemas/SupportAccessEndReason"
+            - type: "null"
+
+    ShopSupportAccessGrant:
+      type: object
+      additionalProperties: false
+      required: [staff_name, decided_by_name, id, kind, status, reason, ticket_ref, requested_at, request_expires_at, starts_at, expires_at, ended_at, end_reason]
+      description: A grant as the shop sees it. People are shown by name, never by email.
+      allOf:
+        - $ref: "#/components/schemas/SupportAccessStateRules"
+      properties:
+        staff_name:
+          type: [string, "null"]
+          description: >
+            Display name of the staff member. Null only when it was removed after the
+            request, or now contains `@`; the client then says "Support staff".
+        decided_by_name:
+          type: [string, "null"]
+          description: >
+            Display name of the owner who approved or declined, under the same
+            rule; null when nobody has decided.
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/SupportAccessKind"
+        status:
+          $ref: "#/components/schemas/SupportAccessStatus"
+        reason:
+          $ref: "#/components/schemas/SupportAccessReason"
+        ticket_ref:
+          oneOf:
+            - $ref: "#/components/schemas/TicketRef"
+            - type: "null"
+        requested_at:
+          type: string
+          format: date-time
+        request_expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            When an unanswered request lapses: 24 hours after a `view` request.
+            Null for a grant that needed no request.
+        starts_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the access started; null when it never did.
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the access ends by itself; null when it never started.
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+        end_reason:
+          oneOf:
+            - $ref: "#/components/schemas/SupportAccessEndReason"
+            - type: "null"
+
+    StaffSupportAccessPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffSupportAccessGrant"
+        next_cursor:
+          type: [string, "null"]
+
+    ShopSupportAccessPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShopSupportAccessGrant"
+        next_cursor:
+          type: [string, "null"]
+
+    SupportAccessAuditMetadata:
+      type: object
+      additionalProperties: false
+      required: [actor_kind, outcome, grant_id, kind]
+      description: >
+        Allowlisted `metadata` of `platform.support_access.requested`,
+        `platform.support_access.approved` and `platform.support_access.ended`.
+        `duration_hours` is on `approved` rows only and `end_reason` on `ended`
+        rows only. A `tenant_suspended` end names the staff member who
+        suspended the tenant.
+      properties:
+        actor_kind:
+          type: string
+          enum: [platform_admin, shop_owner]
+        outcome:
+          const: succeeded
+        grant_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/SupportAccessKind"
+        duration_hours:
+          type: integer
+          enum: [1, 4, 24]
+        end_reason:
+          $ref: "#/components/schemas/SupportAccessEndReason"
+      not:
+        required: [duration_hours, end_reason]
+
+    Error:
+      type: object
+      required: [error]
+      description: Canonical error envelope.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data.
+            request_id:
+              type: string
+              format: uuid
+
+  responses:
+    ValidationFailure:
+      description: >
+        `validation_error` (400): a missing or unknown key, or a value outside its rule.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, a non-cookie
+        credential, or, on a shop operation, no active tenant.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PlatformAdminRequired:
+      description: >
+        `forbidden` (403): the session user is not a platform admin. Also
+        `origin_rejected` on a POST without a trusted `Origin`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ShopOwnerRequired:
+      description: >
+        `forbidden` (403): the caller is a staff account, has no active `owner`
+        membership of this shop, or is approving or declining their own request.
+        `support_session_required` (403): a staff account whose active tenant is gone.
+        An invalid request can get its 400 first. Also `origin_rejected` on a POST without a trusted `Origin`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ShopReaderRequired:
+      description: >
+        `forbidden` (403): the caller is a staff account, or has no active `owner` or
+        `tenant_admin` membership of this shop. `support_session_required` (403): a
+        staff account whose active tenant is gone.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TenantNotFound:
+      description: >
+        `not_found` (404), non-disclosing: the tenant does not exist or is deleted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ShopNotFound:
+      description: >
+        `not_found` (404), non-disclosing: the caller has no active membership
+        of an active tenant.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    GrantNotFound:
+      description: >
+        `not_found` (404), non-disclosing: no such grant, another staff member's
+        grant, or a grant of another shop. On a shop operation also: the caller has
+        no active membership of an active tenant.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AlreadyOpen:
+      description: >
+        `support_access_already_open` (409): the caller already has an open `view`
+        grant for this tenant. `tenant_not_active` (409): the tenant is not active,
+        so no owner can answer. `staff_name_required` (409): the caller's account
+        has no display name, or one containing `@`; set it first.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotPending:
+      description: >
+        `support_access_not_pending` (409): the request was already answered,
+        withdrawn or lapsed. Re-read the list; do not retry.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotActive:
+      description: >
+        `support_access_not_active` (409): the grant is not active (not approved,
+        expired or already ended). Re-read the list; do not retry.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        `system_failure` (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unavailable:
+      description: >
+        `support_access_unavailable` (503): this feature is not available on the
+        server. Nothing was changed, and nothing else is affected.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`; never auto-retry a mutation. A 429 is not a 401: it
+        never means the session ended. The console limit is
+        server-configured and may not be enforced, so a client must handle a
+        429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  headers:
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600; it is not the POS
+        `RetryAfter` header.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600

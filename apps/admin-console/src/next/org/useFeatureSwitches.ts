@@ -1,6 +1,8 @@
 import { type MessageKey, useT } from "@/i18n";
+import { errorCodeOf, requestIdOf } from "@/lib/backend-envelope";
 import { setCountSelfApprovalSetting, setCountSessionsSetting } from "@/lib/count-session-queries";
 import { setShipmentTransfersSetting } from "@/lib/inventory-queries";
+import { setPurchaseOrdersSetting } from "@/lib/purchase-order-queries";
 import {
   PRECONDITIONS_UNMET,
   type SwitchOutcome as TrackedOutcome,
@@ -9,6 +11,7 @@ import {
   type SwitchOutcome as TransfersOutcome,
   classifySwitch,
 } from "@/lib/transfersActivationLogic";
+import { purchasingKeys } from "@/lib/usePurchasing";
 import { useTrackedSellingSwitch } from "@/lib/useTrackedSelling";
 import { useVatSettingPublish } from "@/lib/useVatSetting";
 import type { PublishOutcome as VatOutcome, VatSettingRead } from "@/lib/vatSettingLogic";
@@ -136,6 +139,43 @@ export function useTransfersSwitch(tenantId: string): FeatureSwitch {
         void qc.invalidateQueries({ queryKey });
       }
       return transfersAnswer(outcome, t, c.switchNoAnswer);
+    },
+  };
+}
+
+function ordersRefusal(status: number, code: string | undefined): MessageKey {
+  if (code === "purchase_orders_open") return "purchaseOrders.errors.openOrders";
+  if (status === 401) return "purchasing.errors.session";
+  if (status === 404) return "purchaseOrders.switch.notAllowed";
+  return "purchaseOrders.switch.refused";
+}
+
+/** RTV-59 purchase orders on or off, a whole-value PUT without a key. */
+export function useOrdersSettingSwitch(tenantId: string): FeatureSwitch {
+  const t = useT();
+  const c = useOrgWriteCopy();
+  const qc = useQueryClient();
+  const queryKey = purchasingKeys.list(tenantId, "order-switch-settings");
+  return {
+    queryKey,
+    send: async (enabled) => {
+      const res = await setPurchaseOrdersSetting(enabled).catch(() => undefined);
+      // The setting row and Stock > Purchasing read it again, whatever the answer.
+      void qc.invalidateQueries({ queryKey: purchasingKeys.all(tenantId) });
+      if (!res || res.status >= 500) return { kind: "unknown", text: c.switchNoAnswer };
+      if (res.status < 300) {
+        return {
+          kind: "saved",
+          note: t(enabled ? "purchaseOrders.switch.savedOn" : "purchaseOrders.switch.savedOff"),
+        };
+      }
+      const code = errorCodeOf(res.error);
+      return {
+        kind: "refused",
+        text: t(ordersRefusal(res.status, code)),
+        code,
+        requestId: requestIdOf(res.error),
+      };
     },
   };
 }

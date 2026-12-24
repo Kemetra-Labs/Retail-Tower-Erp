@@ -116,19 +116,21 @@ describe('flags and refusals (G6-2)', () => {
     expect(needsAcknowledgement([])).toBe(false);
   });
   it('refuses unmapped and UOM-mismatch lines, which cannot be acknowledged into posting', () => {
-    expect(refusalFor({ flags: ['unmapped'], varianceQuantity: '-1.0000', hasValuationHistory: true, movementUnclear: false })).toBe('count_line_unmapped');
-    expect(refusalFor({ flags: ['uom_mismatch'], varianceQuantity: '0.0000', hasValuationHistory: true, movementUnclear: false })).toBe('count_line_uom_mismatch');
+    expect(refusalFor({ flags: ['unmapped'], erpIncrease: '-1.0000', varianceQuantity: '-1.0000', hasValuationHistory: true, movementUnclear: false })).toBe('count_line_unmapped');
+    expect(refusalFor({ flags: ['uom_mismatch'], erpIncrease: '0.0000', varianceQuantity: '0.0000', hasValuationHistory: true, movementUnclear: false })).toBe('count_line_uom_mismatch');
   });
   it('refuses a count-up with no valuation history, but not a count-down or a count-up with history', () => {
-    expect(refusalFor({ flags: [], varianceQuantity: '2.0000', hasValuationHistory: false, movementUnclear: false })).toBe('count_up_without_valuation_history');
-    expect(refusalFor({ flags: [], varianceQuantity: '-2.0000', hasValuationHistory: false, movementUnclear: false })).toBeNull();
-    expect(refusalFor({ flags: [], varianceQuantity: '2.0000', hasValuationHistory: true, movementUnclear: false })).toBeNull();
+    expect(refusalFor({ flags: [], erpIncrease: '2.0000', varianceQuantity: '0.0000', hasValuationHistory: false, movementUnclear: false })).toBe('count_up_without_valuation_history');
+    expect(refusalFor({ flags: [], erpIncrease: '-2.0000', varianceQuantity: '1.0000', hasValuationHistory: false, movementUnclear: false })).toBeNull();
+    // Stock added by hand and counted lower: Retail Tower is corrected, ERPNext refuses its side itself.
+    expect(refusalFor({ flags: [], erpIncrease: '4.0000', varianceQuantity: '-1.0000', hasValuationHistory: false, movementUnclear: false })).toBeNull();
+    expect(refusalFor({ flags: [], erpIncrease: '2.0000', varianceQuantity: '2.0000', hasValuationHistory: true, movementUnclear: false })).toBeNull();
   });
 });
 
 describe('RTV-37: a line whose stock moved during the count', () => {
   it('is refused, but a line that cannot post at all keeps its own reason', () => {
-    const base = { varianceQuantity: '2.0000', hasValuationHistory: false, movementUnclear: true };
+    const base = { erpIncrease: '2.0000', varianceQuantity: '2.0000', hasValuationHistory: false, movementUnclear: true };
     expect(refusalFor({ ...base, flags: [] })).toBe('count_line_movement_unclear');
     expect(refusalFor({ ...base, flags: ['unmapped'] })).toBe('count_line_unmapped');
   });

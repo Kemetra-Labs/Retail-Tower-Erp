@@ -14,6 +14,7 @@ const SHOTS = process.env.COUNTS_SHOTS_DIR;
 const INV = "/api/inventory/v1";
 const SESSION = "0190f000-0000-7000-8000-0000000008b1";
 const NEW_SESSION = "0190f000-0000-7000-8000-0000000008b2";
+const COUNTING = "0190f000-0000-7000-8000-0000000007c1";
 const SUBMITTED = "0190f000-0000-7000-8000-0000000008b3";
 const P1 = "0190f000-0000-7000-8000-0000000009b1";
 const P2 = "0190f000-0000-7000-8000-0000000009b2";
@@ -93,7 +94,7 @@ const LINES = [
     flags: [],
     acknowledgementRequired: false,
     acknowledgement: null,
-    refusal: null,
+    refusal: { code: "count_line_movement_unclear", message: "server words" },
     observations: [
       { locationId: LOC, inventoryStatus: "sellable", countedQuantity: "5", stockingUnit: "kg" },
     ],
@@ -105,6 +106,13 @@ async function mockCounts(page: Page): Promise<Call[]> {
   const calls: Call[] = [];
   const rows = new Map<string, Session>([
     [SESSION, session(SESSION)],
+    [
+      COUNTING,
+      session(COUNTING, {
+        state: "cut_taken",
+        cut: { watermark: "wm-0", cutAt: "2026-12-09T08:30:00Z", takenBy: ME },
+      }),
+    ],
     [
       SUBMITTED,
       session(SUBMITTED, {
@@ -216,6 +224,7 @@ async function mockCounts(page: Page): Promise<Call[]> {
 
 const STORE_PATH = `/next/stock/counts/${STORE}`;
 const SESSION_PATH = `${STORE_PATH}/${SESSION}`;
+const COUNTING_PATH = `${STORE_PATH}/${COUNTING}`;
 const REVIEW_PATH = `${STORE_PATH}/${SUBMITTED}`;
 
 test.describe("VNext Stock: count capture (owner)", () => {
@@ -239,10 +248,16 @@ test.describe("VNext Stock: count capture (owner)", () => {
     await expect(page).toHaveURL(new RegExp(`${STORE_PATH}$`));
   });
 
-  test("capture, then the cut and the submit, each confirmed and keyed", async ({ page }) => {
+  test("the cut, then capture and the submit, each confirmed and keyed", async ({ page }) => {
     const calls = await mockCounts(page);
     await page.goto(SESSION_PATH);
+    // Counting starts after the cut (RTV-37).
     const capture = page.locator("form.d-count-form");
+    await expect(page.locator(".d-count-step .d-btn--primary")).toBeVisible();
+    await expect(capture).toHaveCount(0);
+    await page.locator(".d-count-step .d-btn--primary").click();
+    await page.getByRole("alertdialog").locator(".d-btn--primary").click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(
       capture.locator("select").nth(1).locator("option", { hasText: "Main shelf" }),
     ).toBeAttached();
@@ -252,16 +267,12 @@ test.describe("VNext Stock: count capture (owner)", () => {
     await capture.locator("input").nth(1).fill("kg");
     await capture.locator("button[type=submit]").click();
     await expect(page.getByTestId("count-recorded").getByRole("listitem")).toHaveCount(1);
-    const step = page.locator(".d-count-step .d-btn--primary");
-    await step.click();
-    await page.getByRole("alertdialog").locator(".d-btn--primary").click();
-    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(page.locator(".d-count-step .d-btn--primary")).toBeVisible();
     await page.locator(".d-count-step .d-btn--primary").click();
     await page.getByRole("alertdialog").locator(".d-btn--primary").click();
     // Submitted: the variance review takes over on this page (RT-1754).
     await expect(page.locator("#d-count-variance-h")).toBeVisible();
-    expect(calls.map((c) => c.url.split("/").pop())).toEqual(["observations", "cut", "submit"]);
+    expect(calls.map((c) => c.url.split("/").pop())).toEqual(["cut", "observations", "submit"]);
     expect(new Set(calls.map((c) => c.key)).size).toBe(3);
   });
 
@@ -333,6 +344,7 @@ test.describe("VNext Stock: count capture (owner)", () => {
         STORE_PATH,
         `${STORE_PATH}?panel=count-new`,
         SESSION_PATH,
+        COUNTING_PATH,
         `${SESSION_PATH}?panel=count-cancel`,
         REVIEW_PATH,
       ]) {
@@ -372,6 +384,7 @@ test.describe("VNext Stock: count capture (owner)", () => {
         STORE_PATH,
         `${STORE_PATH}?panel=count-new`,
         SESSION_PATH,
+        COUNTING_PATH,
         `${SESSION_PATH}?panel=count-cancel`,
         REVIEW_PATH,
       ]) {
@@ -401,6 +414,7 @@ test("review screenshots: counts at 1440, 1024 and 390", async ({ page, appLocal
         ["store", STORE_PATH],
         ["open", `${STORE_PATH}?panel=count-new`],
         ["session", SESSION_PATH],
+        ["counting", COUNTING_PATH],
         ["cancel", `${SESSION_PATH}?panel=count-cancel`],
         ["review", REVIEW_PATH],
       ] as const) {

@@ -1,13 +1,12 @@
 /**
- * The open Count Sessions of a store, as a public port of `inventory` (RT-1453). Store deletion (its
- * preview and its write: one evaluator) used to name `count_sessions` and import the open-state list
- * from `count-sessions-setting.service`. It asks this port instead, on the caller's client.
+ * The open Count Sessions of a store, as a public port of `inventory` (RT-1453). Store deletion (its preview and its
+ * write: one evaluator) asks this port, on the caller's client, instead of naming `count_sessions`.
  *
- * Open = not finished: `OPEN_COUNT_SESSION_STATES`, the one list the Count Sessions switch-off guard uses.
+ * Open = not finished: `unfinishedCountSessionIds`, the one rule the Count Sessions switch-off guard uses too.
  */
 import type { PoolClient } from "pg";
 
-import { OPEN_COUNT_SESSION_STATES } from "./count-sessions/count-sessions-setting.service";
+import { unfinishedCountSessionIds } from "./count-sessions/count-session-unfinished";
 
 interface OpenCountSessionRecord {
   readonly sessionId: string;
@@ -16,11 +15,7 @@ interface OpenCountSessionRecord {
 
 /** Every open Count Session of the store, with no row cap: the exact count a deletion guard decides on. */
 export async function countOpenCountSessionsOfStore(client: PoolClient, storeId: string): Promise<number> {
-  const r = await client.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM count_sessions WHERE store_id = $1 AND state = ANY($2::text[])`,
-    [storeId, OPEN_COUNT_SESSION_STATES],
-  );
-  return r.rows[0]?.n ?? 0;
+  return (await unfinishedCountSessionIds(client, { storeId })).length;
 }
 
 /** The open Count Sessions of the store by id, capped at `limit` (a preview list, never the guard). */
@@ -29,10 +24,10 @@ export async function listOpenCountSessionsOfStore(
   storeId: string,
   limit: number,
 ): Promise<OpenCountSessionRecord[]> {
+  const ids = await unfinishedCountSessionIds(client, { storeId });
   const r = await client.query<{ id: string; state: string }>(
-    `SELECT id, state FROM count_sessions
-      WHERE store_id = $1 AND state = ANY($2::text[]) ORDER BY id LIMIT $3`,
-    [storeId, OPEN_COUNT_SESSION_STATES, limit],
+    `SELECT id, state FROM count_sessions WHERE id = ANY($1::uuid[]) ORDER BY id LIMIT $2`,
+    [ids, limit],
   );
   return r.rows.map((row) => ({ sessionId: row.id, status: row.state }));
 }

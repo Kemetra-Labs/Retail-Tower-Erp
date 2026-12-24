@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 63dd9ca684f8be07dd79420d234ffbba922e935a
+// Source: Kemetra-Labs/Retail-Tower-Erp @ adef9199af3555c177b5c0fe032e937da2847a90
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -13000,7 +13000,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Open a Count Session for a store and scope.
-             * @description RT-1419 (RT-292 Gate 6; Confluence "Inventory Gate 6", G6-1, G6-3, G6-8). Opens a Count Session in state `open` for the path store. The scope is the set of whole products to count: a product is counted across every position (location and status) of the store, and observations are stored per position (G6-1). A tracked product (batch or serial) is refused with 409 `count_tracked_product_refused` and nothing is written (G6-3, V1). A product already in the scope of another live session of the store (`open`, `cut_taken`, `submitted`, `approved`, `posting`, `needs_attention`) is refused with 409 `count_scope_in_use`. Capture is blind by default: no read of an `open` or `cut_taken` session projects the expected quantity before the count is submitted. Owner, tenant_admin or store_manager (a store_manager only in its store scope); tenant, store and actor are resolved server-side and are never taken from the body. Idempotent via the `Idempotency-Key` header. This contract has no ERP field and does not activate Count Sessions: the legacy `recordStockCount` route is unchanged until the activation slice.
+             * @description RT-1419 (RT-292 Gate 6; Confluence "Inventory Gate 6", G6-1, G6-3, G6-8). Opens a Count Session in state `open` for the path store. The scope is the set of whole products to count: a product is counted across every position (location and status) of the store, and observations are stored per position (G6-1). A tracked product (batch or serial) is refused with 409 `count_tracked_product_refused` and nothing is written (G6-3, V1). A product already in the scope of another session of the store that is `open`, `cut_taken` or `submitted`, or whose count of that product ERPNext has not answered yet, is refused with 409 `count_scope_in_use`. An answered product is free also while its session is in `needs_attention` (RTV-32): a new count is how what is still wrong gets repaired. Capture is blind by default: no read of an `open` or `cut_taken` session projects the expected quantity before the count is submitted. Owner, tenant_admin or store_manager (a store_manager only in its store scope); tenant, store and actor are resolved server-side and are never taken from the body. Idempotent via the `Idempotency-Key` header. This contract has no ERP field and does not activate Count Sessions: the legacy `recordStockCount` route is unchanged until the activation slice.
              */
             post: operations["createCountSession"];
             delete?: never;
@@ -13040,7 +13040,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Record counted quantities at position grain.
-             * @description RT-1419 (G6-1, decision 830). Records the counted quantity of products in the session's scope, one observation per position (stock location and inventory status) of the store. A later observation of the same `(productId, locationId, inventoryStatus)` replaces the earlier one; every observation keeps its counter and time. The session must be `open` or `cut_taken`, else 409 `count_session_not_in_state`. A product outside the session's scope or a location that is not an active location of the path store is 400; a tracked product is 409 `count_tracked_product_refused`. V1 counts a whole product, so a position that has no observation is read as 0 at `submitCountSession`, which refuses a product with no observation at all. Quantities are non-negative exact-decimal strings; a unit that differs from the product's stocking unit is recorded and shown on the line as the `uom_mismatch` flag at review, and the line cannot post. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header; a replay returns the recorded result and writes nothing.
+             * @description RT-1419 (G6-1, decision 830). Records the counted quantity of products in the session's scope, one observation per position (stock location and inventory status) of the store. A later observation of the same `(productId, locationId, inventoryStatus)` replaces the earlier one; every observation keeps its counter and time. The session must be `cut_taken` (RTV-37: count only after the cut), else 409 `count_session_not_in_state`. A product outside the session's scope or a location that is not an active location of the path store is 400; a tracked product is 409 `count_tracked_product_refused`. V1 counts a whole product, so a position that has no observation is read as 0 at `submitCountSession`, which refuses a product with no observation at all. Quantities are non-negative exact-decimal strings; a unit that differs from the product's stocking unit is recorded and shown on the line as the `uom_mismatch` flag at review, and the line cannot post. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header; a replay returns the recorded result and writes nothing.
              */
             post: operations["recordCountObservations"];
             delete?: never;
@@ -13060,7 +13060,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Take the Count Cut of a session.
-             * @description RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session from `open` to `cut_taken`: records the Count Cut, a frozen watermark (not a timestamp), and freezes the expected quantity per product at the cut. Expected counts only effects recorded before the cut. The cut is refused with 409 `count_cut_barrier_not_met` until the barrier holds: the store's POS devices are drained, no refused or held sale of the store is `open` in the sale quarantine (RTV-33), and the bucket's ERP import has read past the cut; nothing is written. The refusal lists what blocks in `error.details` (`CountCutBarrierDetails`: each device with a reason, each warehouse with a reason). A session not `open` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session from `open` to `cut_taken`: records the Count Cut, a frozen watermark (not a timestamp), and freezes the expected quantity per product at the cut from the effects recorded before it. The cut is taken at once: the tills and the ERP import are proven at `submitCountSession` (RTV-37), so selling goes on. Count only after the cut. A session not `open` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["takeCountCut"];
             delete?: never;
@@ -13080,7 +13080,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Submit the captured counts for review.
-             * @description RT-1419 (decisions 830, 831). Moves the session from `cut_taken` to `submitted`. Variance is counted minus expected at the cut, per product, computed from the observations (the sum of the product's positions). Every product in the scope must have at least one observation, else 400. A product whose counted total (the sum of its positions) or whose variance cannot be represented as a `NonNegativeDecimalQuantity` or `DecimalQuantity` (15 integer digits) is refused with 400 `validation_error` and nothing is written; no line is ever returned out of range. The submitter is recorded (`submittedBy`) and is barred from approving unless the tenant's audited small-merchant exception applies (G6-10). The review lines are read with `listCountVarianceLines`. A session not `cut_taken` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decisions 830, 831). Moves the session from `cut_taken` to `submitted`. Variance is counted minus expected, per product, computed from the observations (the sum of the product's positions); expected is the quantity frozen at the cut plus the sales made before the count. Every product in the scope must have at least one observation saved after the cut, else 400. The submit is refused with 409 `count_cut_barrier_not_met` until everything up to the last count is known (RTV-37): every live POS device reported at least a minute after it with nothing left to send, no refused or held sale of the store is `open` in the sale quarantine (RTV-33), and the bucket's ERP import has read past it. Nothing is written and the counts are kept; the refusal lists what blocks in `error.details` (`CountCutBarrierDetails`: each device with a reason, each warehouse with a reason). A line whose order with a movement is not certain, or whose product is on a sale with no stock movement (not processed yet, a batch not resolved, or a unit that cannot be written) or was voided or returned after the cut, is refused with `count_line_movement_unclear`; that reason stays until a recount of the product is requested. A product whose counted total (the sum of its positions) or whose variance cannot be represented as a `NonNegativeDecimalQuantity` or `DecimalQuantity` (15 integer digits) is refused with 400 `validation_error` and nothing is written; no line is ever returned out of range. The submitter is recorded (`submittedBy`) and is barred from approving unless the tenant's audited small-merchant exception applies (G6-10). The review lines are read with `listCountVarianceLines`. A session not `cut_taken` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["submitCountSession"];
             delete?: never;
@@ -13098,7 +13098,7 @@ export namespace InventorySchema {
             };
             /**
              * List the review lines of a submitted Count Session.
-             * @description RT-1419 (decisions 831, 832; G6-2). One line per product of the scope: expected at the cut, counted, variance, the flags that need an acknowledgement or block posting, and the line's per-position observations. Available once the session is `submitted` or later; before that, 409 `count_session_not_in_state` (blind capture). Filter `flagged=true` for lines with at least one flag. Keyset pagination as `listStockMovements` (RT-731), ordered by `productId`. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
+             * @description RT-1419 (decisions 831, 832; G6-2). One line per product of the scope: expected at the cut, counted, variance, the flags that need an acknowledgement or block posting, and the line's per-position observations. Available once the session is `submitted` or later; before that, 409 `count_session_not_in_state` (blind capture). Filter `flagged=true` for lines with at least one flag. A line with no variance is sent to ERPNext too when ERPNext is known to miss something for the product (RTV-32); such a line carries `pending` or `divergence`. Keyset pagination as `listStockMovements` (RT-731), ordered by `productId`. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
              */
             get: operations["listCountVarianceLines"];
             put?: never;
@@ -13120,7 +13120,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Send listed products back for a recount.
-             * @description RT-1419 (decision 832). Moves a `submitted` session back to `cut_taken` and clears the observations of the listed products, which must be in the scope. The Count Cut, and the expected quantity frozen at it, are unchanged; the reviewer's `reason` is recorded and audited. Observations of the other products are kept. A session not `submitted` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decision 832). Moves a `submitted` session back to `cut_taken` and clears the observations of the listed products, which must be in the scope, and any `count_line_movement_unclear` they carry. The Count Cut, and the expected quantity frozen at it, are unchanged; the reviewer's `reason` is recorded and audited. Observations of the other products are kept. A session not `submitted` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["requestCountRecount"];
             delete?: never;
@@ -13140,7 +13140,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Approve a submitted Count Session under the approval policy.
-             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount, or a late pre-cut event that invalidated it, G6-4) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position and creates no ERP intent in this contract. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`); the answer settles those movements too. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["approveCountSession"];
             delete?: never;
@@ -13177,8 +13177,8 @@ export namespace InventorySchema {
                 cookie?: never;
             };
             /**
-             * List the late pre-cut event findings of a Count Session.
-             * @description RT-1419 (decision 835; G6-4). A late pre-cut event is a POS sale or an ERP-origin voucher whose ERP stamp is at or before the Count Cut and which Backend-Core learned after the cut. Before approval it invalidates the affected lines and returns them to review; after approval it is recorded as a finding with an availability and selling-risk assessment and no automatic stock movement, and the session moves to `needs_attention`. This lists those findings, oldest first, in keyset pages ordered by `detectedAt, id`. Resolving a finding is not part of this contract. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
+             * List the late event findings of a Count Session.
+             * @description RT-1419 (decision 835; G6-4). A late event is one Backend-Core learned after the submit and which belongs to the counted period: a POS sale paid at or before the product's last count, or any other event whose stamp is at or before it (RTV-37; before it, the Count Cut). Before approval nothing is recorded: the affected line is refused with `count_line_movement_unclear`. After approval it is recorded as a finding with an availability and selling-risk assessment and no automatic stock movement, and the session moves to `needs_attention`. This lists those findings, oldest first, in keyset pages ordered by `detectedAt, id`. Resolving a finding is not part of this contract. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
              */
             get: operations["listCountLateEventFindings"];
             put?: never;
@@ -13199,8 +13199,8 @@ export namespace InventorySchema {
             get?: never;
             put?: never;
             /**
-             * Compensate a late pre-cut event that an ERP count already absorbed (explicit, authorized).
-             * @description RT-1424 (RT-292 G6-5; Confluence "Inventory Gate 6", conditions A to I). The only way a compensating effect without an ERP intent is made. Never automatic: not a worker, an import, a posting outcome or a schedule. When every condition holds it appends ONE `count_correction` effect at the late event's position whose quantity is the late event's signed quantity negated, compensating the count's correction at that position, with integration state `erp_absorbed` naming the absorbing ERP document. No ERP intent, work item or document is created or changed, and no original effect is updated. Conditions: A immutable causal link (finding, late event, count correction; same tenant, store, product and position; learned after the cut and stamped at or before it); B the Connector read the count's and the late event's ledger rows back (Backend-Core state is never evidence); C the late event is ERP book (`confirmed` or `external`) and its ledger posting is earlier than the count's; D the projected expected ERP book equals the Bin read after both were confirmed (any other divergence refuses, deliberately: a second uncompensated late event or a pending effect on the same product also refuses, and the resolution is an authorized recount or the governed ERP break-glass path); E owner or tenant_admin, a mandatory `reason`, one audit event in the same transaction; F the absorbing document is named and shown with the finding; G one compensation per late event (a replay or a concurrent retry returns the existing record and writes nothing; a database UNIQUE key backs it); H the quantity is exact against the ledger quantity read; I the post-write invariants hold or everything rolls back. A refusal is a typed 409 (`compensation_link_invalid`, `compensation_erp_evidence_missing`, `compensation_erp_order_unproven`, `compensation_not_explainable`, `compensation_quantity_mismatch`, `compensation_book_inconsistent`, `compensation_already_exists`, `compensation_invariant_failed`) with the failed condition letter; nothing is written and the Health finding stays. A store_manager is refused (403). Idempotent via the `Idempotency-Key` header.
+             * Compensate a late event that an ERP count already absorbed (explicit, authorized).
+             * @description RT-1424 (RT-292 G6-5; Confluence "Inventory Gate 6", conditions A to I). The only way a compensating effect without an ERP intent is made. Never automatic: not a worker, an import, a posting outcome or a schedule. When every condition holds it appends ONE `count_correction` effect at the late event's position whose quantity is the late event's signed quantity negated, compensating the count's correction at that position, with integration state `erp_absorbed` naming the absorbing ERP document. No ERP intent, work item or document is created or changed, and no original effect is updated. Conditions: A immutable causal link (finding, late event, count correction; same tenant, store, product and position; learned after the cut and stamped at or before it: a finding stamped between the cut and the last count, RTV-37, is refused, and so is any finding once a later session that is not cancelled covers the product, RTV-32: that count settles the difference; a session approved with the product refused does not count); B the Connector read the count's and the late event's ledger rows back (Backend-Core state is never evidence); C the late event is ERP book (`confirmed` or `external`) and its ledger posting is earlier than the count's; D the projected expected ERP book equals the Bin read after both were confirmed (any other divergence refuses, deliberately: a second uncompensated late event or a pending effect on the same product also refuses, and the resolution is an authorized recount or the governed ERP break-glass path); E owner or tenant_admin, a mandatory `reason`, one audit event in the same transaction; F the absorbing document is named and shown with the finding; G one compensation per late event (a replay or a concurrent retry returns the existing record and writes nothing; a database UNIQUE key backs it); H the quantity is exact against the ledger quantity read; I the post-write invariants hold or everything rolls back. A refusal is a typed 409 (`compensation_link_invalid`, `compensation_erp_evidence_missing`, `compensation_erp_order_unproven`, `compensation_not_explainable`, `compensation_quantity_mismatch`, `compensation_book_inconsistent`, `compensation_already_exists`, `compensation_invariant_failed`) with the failed condition letter; nothing is written and the Health finding stays. A store_manager is refused (403). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["resolveCountLateEvent"];
             delete?: never;
@@ -13247,7 +13247,7 @@ export namespace InventorySchema {
             get: operations["getCountSessionsSetting"];
             /**
              * Switch Count Sessions on or off for the tenant.
-             * @description RT-1423 (RT-292 G6-7). `{"enabled": true}` evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `count_sessions_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. `{"enabled": false}` is refused with 409 `count_sessions_open` while any session of the tenant is open (open, cut taken, submitted, approved, posting or needing attention). Setting the current value again writes nothing and records no audit event. Every change is audited. While ON, the legacy `recordStockCount` is refused with 409 `count_sessions_active`. Owner or tenant_admin; any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+             * @description RT-1423 (RT-292 G6-7). `{"enabled": true}` evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `count_sessions_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. `{"enabled": false}` is refused with 409 `count_sessions_open` while any session of the tenant is open, cut taken or submitted, or waits for ERPNext to answer one of its counts (RTV-32: needing attention alone does not block it). Setting the current value again writes nothing and records no audit event. Every change is audited. While ON, the legacy `recordStockCount` is refused with 409 `count_sessions_active`. Owner or tenant_admin; any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
              */
             put: operations["setCountSessionsSetting"];
             post?: never;
@@ -14358,7 +14358,7 @@ export namespace InventorySchema {
                 scope: components["schemas"]["CountScope"];
                 note?: string | null;
             };
-            /** @description The Count Cut (decision 824): a frozen watermark over the recorded effects, not a timestamp. Expected quantity counts only effects recorded before it. */
+            /** @description The Count Cut (decision 824): a frozen watermark over the recorded effects, not a timestamp. The frozen expected quantity counts only effects recorded before it. */
             CountCut: {
                 /** @description Opaque frozen watermark; compare for equality only. */
                 watermark: string;
@@ -14465,7 +14465,7 @@ export namespace InventorySchema {
             /** @description A line that cannot post; the rest of the session proceeds (G6-2). The refusal is visible as a Health finding. */
             CountLineRefusal: {
                 /**
-                 * @description `count_up_without_valuation_history`: counted above expected for an item with no stock or valuation history; Retail never supplies a valuation rate. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. No response carries this value yet.
+                 * @description `count_up_without_valuation_history`: the count would raise ERPNext's stock (counted above expected, or stock added by hand that ERPNext does not have, RTV-32) for an item with no stock or valuation history; Retail never supplies a valuation rate. A count below expected is never refused for this: Retail Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. If it is skipped again (a receipt, transfer, void or return stays after the cut for the whole session), start a new session for it, after any sale of it that waits to be processed or resolved. The line does not hold the session.
                  * @enum {string}
                  */
                 code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch" | "count_line_movement_unclear";
@@ -14537,7 +14537,7 @@ export namespace InventorySchema {
                  */
                 effectId: string | null;
             };
-            /** @description RT-1419 (G6-4, decision 835) — a late pre-cut event found for a session. Never silently ignored; no automatic stock movement. */
+            /** @description RT-1419 (G6-4, decision 835) — a late event found for a session (RTV-37: up to the product's last count). Never silently ignored; no automatic stock movement. */
             CountLateEventFinding: {
                 /** Format: uuid */
                 id: string;
@@ -14556,7 +14556,7 @@ export namespace InventorySchema {
                 oversellRisk: boolean;
                 /**
                  * Format: date-time
-                 * @description The ERP stamp the Connector produced for the event; at or before the cut.
+                 * @description The stamp ERP orders the event by. It can be after the cut (RTV-37).
                  */
                 erpStamp: string;
                 /** Format: date-time */
@@ -14676,7 +14676,7 @@ export namespace InventorySchema {
                 /** Format: uuid */
                 deviceId: string;
                 /**
-                 * @description `no_heartbeat`: no health report from the till. `stale_heartbeat`: its last report is before the cut request. `queue_unknown`: it did not report its sale queue, or (RT-1635) its void or return queue, or (RT-1636) its event sequence window. `queue_pending`: its sale queue holds a pending, dead-letter or held sale, or (RT-1635) its void or return queue holds an unsettled void or return, or (RT-1636) a sequence number it issued in its reported window has not been settled by Backend-Core (a gap), or (RTV-33) Backend-Core holds an `open` quarantined sale of the store that this device uploaded. That last case is not cleared by the till: an owner or tenant_admin repairs the sale or writes it off. The device may be revoked, retired or expired by then.
+                 * @description `no_heartbeat`: no health report from the till. `stale_heartbeat`: its last report is not at least a minute after the last count (RTV-37). `queue_unknown`: it did not report its clock (RTV-37) or its sale queue, or (RT-1635) its void or return queue, or (RT-1636) its event sequence window. `queue_pending`: its sale queue holds a pending, dead-letter or held sale, or (RT-1635) its void or return queue holds an unsettled void or return, or (RT-1636) a sequence number it issued in its reported window has not been settled by Backend-Core (a gap), or (RTV-33) Backend-Core holds an `open` quarantined sale of the store that this device uploaded. That last case is not cleared by the till: an owner or tenant_admin repairs the sale or writes it off. The device may be revoked, retired or expired by then.
                  * @enum {string}
                  */
                 reason: "no_heartbeat" | "stale_heartbeat" | "queue_unknown" | "queue_pending";
@@ -14685,17 +14685,17 @@ export namespace InventorySchema {
                 /** @description The ERP warehouse of the store stock mapping. */
                 warehouseRef: string;
                 /**
-                 * @description No completed ERP stock import ended after the cut request.
+                 * @description No completed ERP stock import has read every row created up to the last count (RTV-37).
                  * @enum {string}
                  */
                 reason: "import_not_past_cut";
             };
-            /** @description RT-1420 — what blocks the Count Cut: the live devices that are not ready, the devices (live or not) that uploaded a sale still `open` in the sale quarantine (RTV-33), and the mapped warehouses that are not ready. Each device is listed once. At least one list is non-empty on a refusal. */
+            /** @description RT-1420 — what blocks the submit (RTV-37; before it, the Count Cut): the live devices that are not ready, the devices (live or not) that uploaded a sale still `open` in the sale quarantine (RTV-33), and the mapped warehouses that are not ready. Each device is listed once. At least one list is non-empty on a refusal. */
             CountCutBarrierDetails: {
                 devices: components["schemas"]["CountCutBarrierDevice"][];
                 warehouses: components["schemas"]["CountCutBarrierWarehouse"][];
             };
-            /** @description The canonical error envelope (`Error`) of the Count Cut 409, with the envelope optional `details` carrying the blockers. `details` is present for `count_cut_barrier_not_met` and absent for the other 409 codes. */
+            /** @description The canonical error envelope (`Error`) of the Count Cut and submit 409, with the envelope optional `details` carrying the blockers. `details` is present for `count_cut_barrier_not_met` and absent for the other 409 codes. */
             CountCutConflictError: {
                 error: {
                     /** @description Stable machine-readable error code. */
@@ -14875,7 +14875,7 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409 — RT-1423. `count_sessions_readiness_unmet`: switching Count Sessions on was refused because a readiness boundary does not hold; `error.details` names the first (`boundary`, `storeId`) and lists all (`unmet`). `count_sessions_open`: switching off was refused because a session is open. Nothing is written. */
+            /** @description 409 — RT-1423. `count_sessions_readiness_unmet`: switching Count Sessions on was refused because a readiness boundary does not hold; `error.details` names the first (`boundary`, `storeId`) and lists all (`unmet`). `count_sessions_open`: switching off was refused because a session is not finished or waits for ERPNext. Nothing is written. */
             CountSessionsSettingConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -14909,7 +14909,7 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["ShipmentTransfersSettingConflictError"];
                 };
             };
-            /** @description 409 — RT-1419 (RT-292 Gate 6). `count_session_not_in_state`: the command is not allowed in the session's state. `count_tracked_product_refused`: a product is tracked (batch or serial); tracked counting is not available in V1 (G6-3). `count_scope_in_use`: a product is already in the scope of another live session of the store. `count_cut_barrier_not_met`: the Count Cut barrier does not hold yet (devices not drained, a refused or held sale still `open` in the sale quarantine, or the ERP import has not read past the cut). `count_approver_conflict`: the approver is a counter or the submitter and the tenant's audited small-merchant exception does not apply (G6-10). `count_flagged_line_not_acknowledged`: a flagged line needs an acknowledgement (G6-2). `count_line_version_stale`: an acknowledgement's `lineVersion` no longer matches the line, which changed after review (a recount or a late pre-cut event). `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. `compensation_link_invalid`, `compensation_erp_evidence_missing`, `compensation_erp_order_unproven`, `compensation_not_explainable`, `compensation_quantity_mismatch`, `compensation_book_inconsistent`, `compensation_already_exists` and `compensation_invariant_failed` (RT-1424, `resolveCountLateEvent`, conditions A to I) leave no compensation. A count-up line without valuation history is not an error of the request: it is refused on its line (`CountVarianceLine.refusal`). */
+            /** @description 409 — RT-1419 (RT-292 Gate 6). `count_session_not_in_state`: the command is not allowed in the session's state. `count_tracked_product_refused`: a product is tracked (batch or serial); tracked counting is not available in V1 (G6-3). `count_scope_in_use`: a product is already in the scope of another session of the store that is not submitted and approved yet, or ERPNext has not answered that session's count of it. `count_cut_barrier_not_met`: at submit, the barrier does not hold yet (devices not drained, a refused or held sale still `open` in the sale quarantine, or the ERP import has not read past the last count). `count_approver_conflict`: the approver is a counter or the submitter and the tenant's audited small-merchant exception does not apply (G6-10). `count_flagged_line_not_acknowledged`: a flagged line needs an acknowledgement (G6-2). `count_line_version_stale`: an acknowledgement's `lineVersion` no longer matches the line, which changed after review (a recount). `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. `compensation_link_invalid`, `compensation_erp_evidence_missing`, `compensation_erp_order_unproven`, `compensation_not_explainable`, `compensation_quantity_mismatch`, `compensation_book_inconsistent`, `compensation_already_exists` and `compensation_invariant_failed` (RT-1424, `resolveCountLateEvent`, conditions A to I) leave no compensation. A count-up line without valuation history is not an error of the request: it is refused on its line (`CountVarianceLine.refusal`). */
             CountSessionConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -14972,7 +14972,7 @@ export namespace InventorySchema {
                      * @example {
                      *       "error": {
                      *         "code": "count_cut_barrier_not_met",
-                     *         "message": "The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused or held sale is still open in the sale quarantine.",
+                     *         "message": "The count cannot be submitted yet: a device or an ERP stock import has not reported since the last count, or a refused or held sale is still open in the sale quarantine. The counts are kept.",
                      *         "details": {
                      *           "devices": [
                      *             {
@@ -16529,7 +16529,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["CountSessionConflict"];
+                409: components["responses"]["CountCutConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -28545,7 +28545,7 @@ export namespace PurchasingSchema {
             head?: never;
             /**
              * Edit a supplier's details or mark it inactive.
-             * @description Owner or `tenant_admin`. Optimistic concurrency: `version` must equal the supplier's current version, else 409 `version_conflict`. Writes a Supplier mirror intent. An inactive supplier cannot be chosen on a new receipt, invoice, payment or return (422 `supplier_inactive`); its history stays.
+             * @description Owner or `tenant_admin`. Optimistic concurrency: `version` must equal the supplier's current version, else 409 `version_conflict`. Writes a Supplier mirror intent. An inactive supplier cannot be chosen on a new order (RTV-59), receipt, invoice, payment or return (422 `supplier_inactive`); its history stays.
              */
             patch: operations["consoleUpdateSupplier"];
             trace?: never;
@@ -28568,6 +28568,114 @@ export namespace PurchasingSchema {
              * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. In one transaction: writes the receipt, appends one `inbound` stock movement per line at the store (the operational stock, which stays the operational authority), and writes the `purchase_receipt` posting intent. Nothing is written for a 4xx.
              */
             post: operations["consoleCreateGoodsReceipt"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/stores/{storeId}/purchase-orders": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List a store's purchase orders, last recorded first.
+             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. Ordered by `recordedAt`, then `orderId`, both descending. With `view=on_the_way`, only orders that still expect goods.
+             */
+            get: operations["consoleListPurchaseOrders"];
+            put?: never;
+            /**
+             * Record an order placed with a supplier for a store.
+             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. Records the order only: no stock movement, no debt and nothing sent to ERPNext or to the supplier. 404 for an unknown supplier or product; 422 `supplier_inactive` for an inactive supplier; 400 for a product named twice, a unit other than the product's stocking unit, or a batch- or serial-tracked product. `item_not_mapped` is never returned: a product without an ERPNext Item can be ordered.
+             */
+            post: operations["consoleCreatePurchaseOrder"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/purchase-orders/{orderId}": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read one purchase order with what was received and what is on the way.
+             * @description Owner, `tenant_admin`, or a `store_manager` in the order's store scope.
+             */
+            get: operations["consoleGetPurchaseOrder"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/purchase-orders/{orderId}/cancel": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Cancel an order nothing was received on.
+             * @description Owner, `tenant_admin`, or a `store_manager` in the order's store scope. 422 `order_not_open` when it is received, closed or already cancelled; 422 `order_has_receipts` when it is partly received (close it instead). No body.
+             */
+            post: operations["consoleCancelPurchaseOrder"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/purchase-orders/{orderId}/close": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Say that nothing more is expected on an order.
+             * @description Owner, `tenant_admin`, or a `store_manager` in the order's store scope. For an open or partly received order; what was received stays as it is. 422 `order_not_open` when it is received, cancelled or already closed. No body.
+             */
+            post: operations["consoleClosePurchaseOrder"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/settings/purchase-orders": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read the tenant's purchase orders switch.
+             * @description Owner, `tenant_admin` or `store_manager`; for a `store_manager`, `changedAt` and `changedBy` are null. Served whether the switch is on or off.
+             */
+            get: operations["consoleGetPurchaseOrdersSetting"];
+            /**
+             * Switch purchase orders on or off for the tenant.
+             * @description Owner or `tenant_admin`. Switching off is 409 `purchase_orders_open` while an order of a store that is not deleted is open or partly received. Setting the current value again writes nothing and is not audited. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+             */
+            put: operations["consoleSetPurchaseOrdersSetting"];
+            post?: never;
             delete?: never;
             options?: never;
             head?: never;
@@ -28653,9 +28761,53 @@ export namespace PurchasingSchema {
             put?: never;
             /**
              * Record a payment to a supplier against its invoices.
-             * @description Owner or `tenant_admin`. Validates the allocations (same supplier, posted invoices, no over-allocation, sum equal to `amount`) and the method, then writes the payment and its `supplier_payment` posting intent in one transaction. Nothing is written for a 4xx.
+             * @description Owner or `tenant_admin`. Validates the allocations (same supplier, posted invoices, no over-allocation, allocations less credits equal to `amount`) and the method, then writes the payment and its `supplier_payment` posting intent in one transaction. Nothing is written for a 4xx.
              */
             post: operations["consoleCreateSupplierPayment"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/suppliers/{supplierId}/balance": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read what is owed to one supplier, and its unused credit.
+             * @description Owner or `tenant_admin`. The supplier's figures from the latest reading, whatever its age (`reading` says how old it is), and separately what was recorded before the books started.
+             */
+            get: operations["consoleGetSupplierBalance"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/supplier-balance-reading": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read how old the latest supplier balance reading is.
+             * @description Owner or `tenant_admin`. Poll it while a new reading is awaited.
+             */
+            get: operations["consoleGetSupplierBalanceReading"];
+            put?: never;
+            /**
+             * Ask ERPNext for a new supplier balance reading.
+             * @description Owner or `tenant_admin`. No body. Opens a request unless one is already open, in which case that one is returned: asking twice asks ERPNext once. Not audited: it changes no business record and the screens send it on opening. The answer comes from the Connector, normally within a minute or two; read it with `consoleGetSupplierBalanceReading`. An idempotent replay returns the first answer, so use a new key for each new wish.
+             */
+            post: operations["consoleRequestSupplierBalanceReading"];
             delete?: never;
             options?: never;
             head?: never;
@@ -28796,14 +28948,38 @@ export namespace PurchasingSchema {
                 /** @description Cost per stocking unit excluding VAT. Zero only for free goods. */
                 unitCost: components["schemas"]["NonNegativeAmount"];
             };
+            /** @description A `CreateGoodsReceiptLine` that may also name a purchase order line (RTV-59). A `direct` supplier invoice line cannot. */
+            ReceiveGoodsLine: {
+                /**
+                 * Format: uuid
+                 * @description The Tenant Catalog product received.
+                 */
+                tenantProductRef: string;
+                quantity: components["schemas"]["PositiveQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                /** @description Cost per stocking unit excluding VAT. Zero only for free goods. */
+                unitCost: components["schemas"]["NonNegativeAmount"];
+                /**
+                 * Format: uuid
+                 * @description RTV-59. The line of `purchaseOrderId` these goods were ordered on. Required for a product that is on the order.
+                 */
+                orderLineRef?: string;
+                /** @description RTV-59. How much more than what is left on the order line the person confirmed. Only with `orderLineRef` (400). Omit when nothing extra was confirmed. */
+                acceptedExtraQuantity?: components["schemas"]["PositiveQuantity"];
+            };
             CreateGoodsReceiptRequest: {
                 /** Format: uuid */
                 supplierId: string;
                 businessDate: components["schemas"]["BusinessDate"];
+                /**
+                 * Format: uuid
+                 * @description RTV-59. The purchase order these goods arrived on, when there is one.
+                 */
+                purchaseOrderId?: string;
                 /** @description The supplier's delivery note number, when there is one. */
                 supplierDeliveryNote?: string;
                 note?: components["schemas"]["Note"];
-                lines: components["schemas"]["CreateGoodsReceiptLine"][];
+                lines: components["schemas"]["ReceiveGoodsLine"][];
             };
             GoodsReceiptLine: {
                 /**
@@ -28822,6 +28998,13 @@ export namespace PurchasingSchema {
                 lineCost: components["schemas"]["NonNegativeAmount"];
                 /** @description What returns to the supplier have taken back from this line so far. */
                 returnedQuantity: string;
+                /**
+                 * Format: uuid
+                 * @description RTV-59. The purchase order line; absent without one.
+                 */
+                orderLineRef?: string;
+                /** @description RTV-59. How much of `quantity` counted towards the order line; present with `orderLineRef`. */
+                orderCountedQuantity?: string;
             };
             GoodsReceipt: {
                 /** Format: uuid */
@@ -28838,6 +29021,11 @@ export namespace PurchasingSchema {
                  */
                 recordedAt: string;
                 supplierDeliveryNote?: string | null;
+                /**
+                 * Format: uuid
+                 * @description RTV-59. The purchase order the goods arrived on; absent without one.
+                 */
+                purchaseOrderId?: string;
                 note?: string | null;
                 currencyCode: components["schemas"]["CurrencyCode"];
                 lines: components["schemas"]["GoodsReceiptLine"][];
@@ -28855,7 +29043,125 @@ export namespace PurchasingSchema {
                 nextPageToken?: string;
             };
             /**
-             * @description From the recorded supplier payments allocated to the invoice.
+             * @description Worked out by the server. ERPNext equivalent: `open` is a submitted order with 0% received, `partly_received` between 0% and 100%, `received` 100% received, `closed` status Closed, `cancelled` a cancelled document.
+             * @enum {string}
+             */
+            PurchaseOrderStatus: "open" | "partly_received" | "received" | "closed" | "cancelled";
+            CreatePurchaseOrderLine: {
+                /**
+                 * Format: uuid
+                 * @description The Tenant Catalog product ordered. Each product at most once per order.
+                 */
+                tenantProductRef: string;
+                quantity: components["schemas"]["PositiveQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                /** @description The agreed cost per stocking unit excluding VAT. The stock cost is the receipt's, not this one. */
+                unitCost: components["schemas"]["NonNegativeAmount"];
+            };
+            CreatePurchaseOrderRequest: {
+                /** Format: uuid */
+                supplierId: string;
+                /**
+                 * Format: date
+                 * @description When the order was placed, in the store's time zone. Not in the future (400).
+                 */
+                orderDate: string;
+                /**
+                 * Format: date
+                 * @description When the goods should arrive, when known. Not before `orderDate` (400).
+                 */
+                expectedDate?: string;
+                lines: components["schemas"]["CreatePurchaseOrderLine"][];
+            };
+            PurchaseOrderLine: {
+                /**
+                 * Format: uuid
+                 * @description Stable line id; a goods receipt line names it as `orderLineRef`.
+                 */
+                lineRef: string;
+                /** Format: uuid */
+                tenantProductRef: string;
+                /** @description The product name frozen at the order. */
+                productName: string;
+                quantity: components["schemas"]["PositiveQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                unitCost: components["schemas"]["NonNegativeAmount"];
+                /** @description `quantity` × `unitCost`, rounded to the currency's precision. */
+                lineCost: components["schemas"]["NonNegativeAmount"];
+                /** @description What receipts have counted towards this line, never above `quantity`. */
+                receivedQuantity: string;
+                /** @description `quantity` less `receivedQuantity` while the order is `open` or `partly_received`; otherwise zero. */
+                onTheWayQuantity: string;
+            };
+            PurchaseOrder: {
+                /** Format: uuid */
+                orderId: string;
+                /**
+                 * Format: uuid
+                 * @description The store the goods come to.
+                 */
+                storeId: string;
+                /** Format: uuid */
+                supplierId: string;
+                /** @description The supplier's name frozen at the order. */
+                supplierName: string;
+                /** Format: date */
+                orderDate: string;
+                /** Format: date */
+                expectedDate: string | null;
+                /**
+                 * Format: date-time
+                 * @description Server clock of the record.
+                 */
+                recordedAt: string;
+                currencyCode: components["schemas"]["CurrencyCode"];
+                status: components["schemas"]["PurchaseOrderStatus"];
+                lines: components["schemas"]["PurchaseOrderLine"][];
+                /** @description The sum of the line costs, excluding VAT, as agreed. Not a debt. */
+                totalCost: components["schemas"]["NonNegativeAmount"];
+                /**
+                 * Format: date-time
+                 * @description When it was closed or cancelled; null otherwise.
+                 */
+                endedAt: string | null;
+                /**
+                 * @description Whether the order is in ERPNext. Always `not_sent` in this version. A client treats a value it does not know as "sent, state unknown"; later versions add values.
+                 * @enum {string}
+                 */
+                erpPosting: "not_sent";
+            };
+            PurchaseOrderPage: {
+                items: components["schemas"]["PurchaseOrder"][];
+                nextPageToken?: string;
+            };
+            PurchaseOrdersSetting: {
+                /** @description False for every tenant until switched on. */
+                enabled: boolean;
+                /**
+                 * Format: date-time
+                 * @description Null while never changed, and for a `store_manager`.
+                 */
+                changedAt: string | null;
+                /**
+                 * Format: uuid
+                 * @description Null while never changed, and for a `store_manager`.
+                 */
+                changedBy: string | null;
+            };
+            SetPurchaseOrdersSettingRequest: {
+                enabled: boolean;
+            };
+            /** @description RTV-59. One item of the `error.details` list of a `receipt_exceeds_order` refusal: a receipt line that brings more than is left on its order line and whose extra is not covered, as read under the order's lock. The list holds every such line. */
+            ReceiptOverOrderLine: {
+                /** Format: uuid */
+                orderLineRef: string;
+                /** @description What is still left on the order line. */
+                leftQuantity: string;
+                /** @description How much more the receipt line brings; the `acceptedExtraQuantity` that would cover it. */
+                extraQuantity: components["schemas"]["PositiveQuantity"];
+            };
+            /**
+             * @description By `balance` since RTV-42, and the list filter uses the same rule: `paid` when nothing is owed on an invoice that is not cancelled, `partly_paid` when something is owed and a recorded payment or a return counts against it, otherwise `unpaid`.
              * @enum {string}
              */
             InvoicePaymentState: "unpaid" | "partly_paid" | "paid";
@@ -28960,6 +29266,8 @@ export namespace PurchasingSchema {
                 paidAmount: components["schemas"]["NonNegativeAmount"];
                 outstandingAmount: components["schemas"]["NonNegativeAmount"];
                 payment: components["schemas"]["InvoicePaymentState"];
+                /** @description RTV-42. What is owed, and from where. */
+                balance?: components["schemas"]["InvoiceBalance"];
                 note?: string | null;
                 posting: components["schemas"]["PostingState"];
             };
@@ -28967,9 +29275,99 @@ export namespace PurchasingSchema {
                 items: components["schemas"]["SupplierInvoice"][];
                 nextPageToken?: string;
             };
+            /**
+             * @description Why there is no reading to pay against. The first that fits: `connector_offline` (the last finished request got no answer), `result_too_large` (ERPNext holds more open documents than one reading may carry; support has to act) and `read_failed` (ERPNext could not be read), each until a reading succeeds, also while a newer request is open, so a lasting failure is never shown as progress; `reading_in_progress` (a request is open and nothing has failed since the last reading); `never_read` (ERPNext was never asked); `too_old` (the last reading is over 15 minutes old).
+             * @enum {string}
+             */
+            BalanceUnavailableReason: "never_read" | "too_old" | "reading_in_progress" | "connector_offline" | "result_too_large" | "read_failed";
+            BalanceReading: {
+                /** @description Whether the latest reading is recent enough to pay against. */
+                usable: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the latest reading was requested; the figures are at least as recent as this. Null when there has never been one.
+                 */
+                readingAt: string | null;
+                /** @description Null when `usable`. A failed newer request does not make a usable reading unusable. `requestedAt` says whether another try is under way. */
+                problem: components["schemas"]["BalanceUnavailableReason"] | null;
+                /**
+                 * Format: date-time
+                 * @description When the reading now awaited was requested; null when none is.
+                 */
+                requestedAt: string | null;
+            };
+            /**
+             * @description The first that fits. `before_books_start`: recorded while purchase posting was off, so never sent to ERPNext. `cancelled`: cancelled in ERPNext. `owed`: listed in the latest reading; ERPNext's figure. `refused`: ERPNext refused the invoice, or it needs reconciliation. `updating`: waiting to be posted, or posted after the latest reading was requested. `not_read`: posted, but there has never been a reading. `nothing_owed`: posted before the latest reading was requested and not listed in it.
+             * @enum {string}
+             */
+            InvoiceBalanceState: "before_books_start" | "owed" | "nothing_owed" | "updating" | "not_read" | "refused" | "cancelled";
+            InvoiceBalance: {
+                state: components["schemas"]["InvoiceBalanceState"];
+                /** @description What is owed. Null when it is not known (`updating`, `not_read`, `refused`, `cancelled`, or a `before_books_start` invoice with VAT, which Backend-Core does not calculate). */
+                owedAmount: components["schemas"]["NonNegativeAmount"] | null;
+                /** @description The most a payment may allocate: `owedAmount` less every payment that had no final outcome when the reading was requested, also one posted since, but not one ERPNext has refused outright (one that needs reconciliation, or whose attempts ran out, is not refused outright); never below zero. `0` while a return blocks the invoice, while posting is switched off for an invoice that is in ERPNext, and once posting is on for one recorded before the books started. For a `before_books_start` invoice while posting is off it equals `owedAmount`, which already counts every payment. It does not look at the age of the reading (`BalanceReading.usable` does). Null when `owedAmount` is. */
+                availableAmount: components["schemas"]["NonNegativeAmount"] | null;
+                /** @description What was paid or returned beyond the invoice; separate because `owedAmount` is never negative. */
+                creditAmount: components["schemas"]["NonNegativeAmount"];
+                /** @description Payments recorded here that ERPNext refused: the supplier may have this money although ERPNext still shows it as owed. A payment that needs reconciliation, or whose attempts ran out without a final answer, lowers `availableAmount` until a reading requested after its outcome; from that reading on it is counted here, because ERPNext's figure may or may not include it. */
+                paidNotInErpnextAmount: components["schemas"]["NonNegativeAmount"];
+                /** @description Returns against this invoice that the reading does not count for certain: waiting to be posted, refused, or posted after the reading was requested (`posted`; the next reading clears it). While there is one the invoice cannot be paid. Always empty for a `before_books_start` invoice, whose returns never go to ERPNext. */
+                blockingReturns: components["schemas"]["ReturnReference"][];
+            };
+            /** @description Enough to find a return and to say what to do: wait while it is `pending` or `failed` (retried), wait for a new reading when it is `posted`, get help when it is `rejected`. */
+            ReturnReference: {
+                /** Format: uuid */
+                returnId: string;
+                /** Format: uuid */
+                storeId: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /**
+                 * @description As `PostingState.status`.
+                 * @enum {string}
+                 */
+                postingStatus: "not_enabled" | "pending" | "posted" | "failed" | "rejected";
+            };
+            /** @description A return with credit left in ERPNext. */
+            SupplierCredit: {
+                /** Format: uuid */
+                returnId: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /** @description ERPNext's unused credit less what is used by every payment that had no final outcome when the reading was requested, also one posted since, but not one ERPNext has refused outright. A payment that needs reconciliation, or whose attempts ran out, still uses the credit until a reading requested after its outcome. */
+                availableAmount: components["schemas"]["PositiveAmount"];
+            };
+            SupplierBalance: {
+                /** Format: uuid */
+                supplierId: string;
+                currencyCode: components["schemas"]["CurrencyCode"];
+                reading: components["schemas"]["BalanceReading"];
+                /** @description ERPNext's figures at `reading.readingAt`; null when there has never been a reading. */
+                erpnext: {
+                    /** @description The supplier's whole balance; negative means the supplier owes the tenant. */
+                    balance: components["schemas"]["Amount"];
+                    /** @description The part that comes from no invoice or return recorded in Retail Tower purchasing: opening payables, and documents entered by hand in ERPNext. */
+                    otherItemsAmount: components["schemas"]["Amount"];
+                } | null;
+                /** @description The returns whose credit a payment may use, oldest first. */
+                credits: components["schemas"]["SupplierCredit"][];
+                /** @description The invoices recorded while purchase posting was off. */
+                beforeBooksStart: {
+                    owedAmount: components["schemas"]["NonNegativeAmount"];
+                    creditAmount: components["schemas"]["NonNegativeAmount"];
+                    /** @description Invoices with VAT, which are left out of both amounts. */
+                    notCalculatedCount: number;
+                };
+            };
             PaymentAllocation: {
                 /** Format: uuid */
                 invoiceId: string;
+                amount: components["schemas"]["PositiveAmount"];
+            };
+            PaymentCredit: {
+                /**
+                 * Format: uuid
+                 * @description A `SupplierCredit.returnId` of the same supplier.
+                 */
+                returnId: string;
                 amount: components["schemas"]["PositiveAmount"];
             };
             CreateSupplierPaymentRequest: {
@@ -28989,8 +29387,10 @@ export namespace PurchasingSchema {
                 amount: components["schemas"]["PositiveAmount"];
                 /** @description A bank transfer or receipt reference. */
                 reference?: string;
-                /** @description The invoices paid, unique; the amounts sum exactly to `amount`. */
+                /** @description The invoices paid, unique; the amounts, less the `credits` amounts, sum exactly to `amount`. */
                 allocations: components["schemas"]["PaymentAllocation"][];
+                /** @description RTV-42. The supplier credit used, each return at most once. Leave it out when none is used. */
+                credits?: components["schemas"]["PaymentCredit"][];
                 note?: components["schemas"]["Note"];
             };
             SupplierPayment: {
@@ -29010,6 +29410,8 @@ export namespace PurchasingSchema {
                 amount: components["schemas"]["PositiveAmount"];
                 reference?: string | null;
                 allocations: components["schemas"]["PaymentAllocation"][];
+                /** @description RTV-42. The supplier credit used; absent when none was. */
+                credits?: components["schemas"]["PaymentCredit"][];
                 note?: string | null;
                 posting: components["schemas"]["PostingState"];
             };
@@ -29084,7 +29486,7 @@ export namespace PurchasingSchema {
             /** @description Canonical error envelope. Refusals for another tenant, another store scope, an unknown ref or a missing role are non-disclosing (§II, §XII) and never name the cause. */
             Error: {
                 error: {
-                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). */
+                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. */
                     code: string;
                     /** @description Human-readable summary. No sensitive data, no cause enumeration. */
                     message: string;
@@ -29093,7 +29495,22 @@ export namespace PurchasingSchema {
                      * @description Server-side correlation id; the cause is recorded server-side.
                      */
                     request_id?: string;
+                    /** @description For a refused supplier payment, `PaymentRefusalDetails`. For `receipt_exceeds_order`, a list of `ReceiptOverOrderLine`. For a `validation_error`, the list of validation issues, for developers. */
+                    details?: components["schemas"]["PaymentRefusalDetails"] | Record<string, never>[];
                 };
+            };
+            /** @description RTV-42. What the person needs to know when a supplier payment is refused, all about the caller's own tenant. `reason`, `lastReadingAt` and `readingRequested` come with `balance_unavailable`; `invoiceIds` with `invoice_updating`, `invoice_blocked_by_return`, `invoice_not_payable`, `over_allocated` and `posting_off`; `returns` with `invoice_blocked_by_return` and `credit_not_available`. An invoice or a return refused with `posting_off` carries no details. */
+            PaymentRefusalDetails: {
+                reason?: components["schemas"]["BalanceUnavailableReason"];
+                /**
+                 * Format: date-time
+                 * @description When the last completed reading was requested; null when there is none.
+                 */
+                lastReadingAt?: string | null;
+                /** @description Whether a new reading is now awaited. */
+                readingRequested?: boolean;
+                invoiceIds?: string[];
+                returns?: components["schemas"]["ReturnReference"][];
             };
             /** @description The shared `IdempotencyInterceptor`'s 425 body. */
             IdempotencyInProgressBody: {
@@ -29102,7 +29519,7 @@ export namespace PurchasingSchema {
             };
         };
         responses: {
-            /** @description validation_error (400): an unknown key (including `tenant_id`), a missing required field, a malformed ref, a quantity or amount that is not an exact decimal, a unit other than the product's stocking unit, `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer` payment or none on a `cash` one, allocations that repeat an invoice or do not sum to `amount`, a return that names a receipt line twice, a `pageSize` outside its bounds or a foreign `pageToken`. Also the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            /** @description validation_error (400): an unknown key (including `tenant_id`), a missing required field, a malformed ref, a quantity or amount that is not an exact decimal, a unit other than the product's stocking unit, `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer` payment or none on a `cash` one, allocations that repeat an invoice, credits that repeat a return, amounts that do not add up to `amount`, a return that names a receipt line twice, a `pageSize` outside its bounds or a foreign `pageToken`. RTV-59: an order date in the future, an expected date before it, a product twice on an order, and the order rules of a receipt. Also the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
             ValidationFailure: {
                 headers: {
                     [name: string]: unknown;
@@ -29129,7 +29546,7 @@ export namespace PurchasingSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_found (404), non-disclosing and identical for: a caller without the operation's role; a `store_manager` outside its store scope; a session platform admin; an unknown supplier, store, receipt, invoice or product ref, or one of another tenant. Decided before any read or write. */
+            /** @description not_found (404), non-disclosing and identical for: a caller without the operation's role; a `store_manager` outside its store scope; a session platform admin; an unknown supplier, store, order, order line, receipt, invoice or product ref, or one of another tenant. Decided before any read or write. */
             NotFound: {
                 headers: {
                     [name: string]: unknown;
@@ -29138,7 +29555,7 @@ export namespace PurchasingSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409: `idempotency_key_conflict` (the same `Idempotency-Key` with a different body), `supplier_name_taken`, `version_conflict` or `duplicate_supplier_invoice`. Nothing is written. */
+            /** @description 409: `idempotency_key_conflict` (the same `Idempotency-Key` with a different body), `supplier_name_taken`, `version_conflict`, `duplicate_supplier_invoice` or `purchase_orders_open` (RTV-59). Nothing is written. */
             Conflict: {
                 headers: {
                     [name: string]: unknown;
@@ -29147,7 +29564,7 @@ export namespace PurchasingSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). */
+            /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). RTV-42 adds: `balance_unavailable` (no ERPNext reading of the last 15 minutes; only the request for a new one is kept), `invoice_updating`, `invoice_blocked_by_return`, `credit_not_available` and `posting_off`, with `error.details` where it helps the person; an invoice still on its way to ERPNext is then `invoice_updating`, no longer `invoice_not_payable`. RTV-59 adds: `purchase_orders_off`, `order_not_open`, `order_has_receipts`, `order_mismatch` and `receipt_exceeds_order` (with `error.details`). */
             Unprocessable: {
                 headers: {
                     [name: string]: unknown;
@@ -29201,6 +29618,8 @@ export namespace PurchasingSchema {
             ReceiptId: string;
             /** @description The server-issued `SupplierInvoice.invoiceId`. */
             InvoiceId: string;
+            /** @description The server-issued `PurchaseOrder.orderId`. */
+            OrderId: string;
             /** @description The opaque `nextPageToken` of the previous page. Omit for the first page. A token from another list or other filters is 400. */
             PageToken: string;
             /** @description Items per page. */
@@ -29459,6 +29878,255 @@ export namespace PurchasingSchema {
                 500: components["responses"]["SystemFailure"];
             };
         };
+        consoleListPurchaseOrders: {
+            parameters: {
+                query?: {
+                    /** @description Only this supplier's orders. */
+                    supplierId?: string;
+                    /** @description `on_the_way`: `open` and `partly_received`. `finished`: `received`, `closed` and `cancelled`. Omit for all. */
+                    view?: "on_the_way" | "finished";
+                    /** @description The opaque `nextPageToken` of the previous page. Omit for the first page. A token from another list or other filters is 400. */
+                    pageToken?: components["parameters"]["PageToken"];
+                    /** @description Items per page. */
+                    pageSize?: components["parameters"]["PageSize"];
+                };
+                header?: never;
+                path: {
+                    /** @description The store, authorized server-side against the caller's store scope. */
+                    storeId: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of purchase orders. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrderPage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleCreatePurchaseOrder: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description The store, authorized server-side against the caller's store scope. */
+                    storeId: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreatePurchaseOrderRequest"];
+                };
+            };
+            responses: {
+                /** @description Idempotent replay of a recorded order (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
+                };
+                /** @description Recorded. */
+                201: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetPurchaseOrder: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The server-issued `PurchaseOrder.orderId`. */
+                    orderId: components["parameters"]["OrderId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The purchase order. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleCancelPurchaseOrder: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description The server-issued `PurchaseOrder.orderId`. */
+                    orderId: components["parameters"]["OrderId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The order after the change, or an idempotent replay of it (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleClosePurchaseOrder: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description The server-issued `PurchaseOrder.orderId`. */
+                    orderId: components["parameters"]["OrderId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The order after the change, or an idempotent replay of it (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrder"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetPurchaseOrdersSetting: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The switch. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrdersSetting"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleSetPurchaseOrdersSetting: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetPurchaseOrdersSettingRequest"];
+                };
+            };
+            responses: {
+                /** @description The switch after the command. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseOrdersSetting"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
         consoleGetGoodsReceipt: {
             parameters: {
                 query?: never;
@@ -29676,6 +30344,103 @@ export namespace PurchasingSchema {
                 404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
                 422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetSupplierBalance: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The server-issued `Supplier.supplierId`. */
+                    supplierId: components["parameters"]["SupplierId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The supplier's balance. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierBalance"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetSupplierBalanceReading: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state of the reading. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BalanceReading"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleRequestSupplierBalanceReading: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Idempotent replay (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BalanceReading"];
+                    };
+                };
+                /** @description A request is open. */
+                202: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BalanceReading"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
                 425: components["responses"]["IdempotencyInProgress"];
                 429: components["responses"]["TooManyRequests"];
                 500: components["responses"]["SystemFailure"];

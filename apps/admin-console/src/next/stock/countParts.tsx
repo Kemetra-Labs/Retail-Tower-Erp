@@ -106,7 +106,7 @@ export function CountReadError({
   );
 }
 
-/** What blocks the Count Cut, as the server named it: one line per device or mapped warehouse. */
+/** What blocks the submit (RTV-37), as the server named it: one line per device or mapped warehouse. */
 function Blockers({
   details,
 }: Readonly<{

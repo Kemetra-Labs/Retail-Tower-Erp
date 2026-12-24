@@ -8,7 +8,8 @@
  * updated or deleted (771, DC-3, DC-6). It is never reached from a worker, an import, a posting outcome or a schedule.
  *
  * Order inside the transaction: lock the late event (one compensation per event, whichever session found it); a
- * replay returns the existing record and writes nothing (G); evaluate A to H from the evidence the Connector read
+ * replay returns the existing record and writes nothing (G); refuse when a later count covers the product (RTV-32);
+ * evaluate A to H from the evidence the Connector read
  * back (`late-compensation.rules.ts`); write; re-read the books and verify the invariants of condition I. ANY failure
  * throws, so the transaction rolls back whole: no compensation, the Health finding stays.
  */
@@ -36,6 +37,7 @@ import {
 } from './late-compensation.rules';
 import {
   findCompensation,
+  hasLaterCountOf,
   loadEvidence,
   loadFinding,
   lockLateEvent,
@@ -146,6 +148,10 @@ export class CountLateCompensationService {
     if (existing) {
       if (existing.session_id === sessionId) return compensationBody(existing, finding.id);
       throw refusal('compensation_already_exists', 'This late event was already compensated by another session.', 'G');
+    }
+
+    if (await hasLaterCountOf(client, session, finding.tenant_product_ref)) {
+      throw refusal('compensation_link_invalid', 'A later count covers this product, so it settles the difference instead.', 'A');
     }
 
     const evidence = await loadEvidence(client, session, finding);

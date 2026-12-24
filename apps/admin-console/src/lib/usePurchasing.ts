@@ -11,8 +11,8 @@
  */
 import { type MessageKey, useT } from "@/i18n";
 import { type QueryClient, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import { errorCodeOf, requestIdOf } from "./backend-envelope";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { errorBodyOf, errorCodeOf, requestIdOf } from "./backend-envelope";
 import type { PurchasingPage } from "./purchasing-queries";
 import { type WriteOutcome, classifyWrite } from "./purchasingLogic";
 import { KeyedAttempt } from "./write-outcome";
@@ -40,6 +40,18 @@ interface ListResult<T> {
   error?: unknown;
 }
 
+export function readFailureOf(res: { status: number; error?: unknown }): ReadFailure {
+  const requestId = requestIdOf(res.error);
+  if (res.status === 401) return new ReadFailure({ kind: "session", requestId });
+  if (res.status === 404) return new ReadFailure({ kind: "notAvailable", requestId });
+  return new ReadFailure({ kind: "generic", requestId });
+}
+
+export const readErrorOf = (error: unknown): ReadError | undefined => {
+  if (!error) return undefined;
+  return error instanceof ReadFailure ? error.detail : { kind: "generic" };
+};
+
 export interface PagedList<T> {
   rows: T[];
   hasMore: boolean;
@@ -62,22 +74,13 @@ export function usePagedList<T>(
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
       const res = await fetchPage(pageParam);
-      if (res.status >= 400 || !res.data) {
-        const requestId = requestIdOf(res.error);
-        if (res.status === 401) throw new ReadFailure({ kind: "session", requestId });
-        if (res.status === 404) throw new ReadFailure({ kind: "notAvailable", requestId });
-        throw new ReadFailure({ kind: "generic", requestId });
-      }
+      if (res.status >= 400 || !res.data) throw readFailureOf(res);
       return res.data;
     },
     getNextPageParam: (last: PurchasingPage<T>) => last.nextPageToken || undefined,
   });
   const rows = (query.data?.pages ?? []).flatMap((p) => p.items);
-  const error = query.error
-    ? query.error instanceof ReadFailure
-      ? query.error.detail
-      : { kind: "generic" as const }
-    : undefined;
+  const error = readErrorOf(query.error);
   return {
     rows,
     hasMore: Boolean(query.hasNextPage),
@@ -98,8 +101,16 @@ interface WriteResult<D> {
 export interface WriteState<D> {
   pending: boolean;
   banner?: { variant: "danger" | "warning"; messageKey: MessageKey; requestId?: string };
+  /** `error.details` of the last refusal, when the server sent any. */
+  refusalDetails?: unknown;
   /** Sends `body` under this action's key; resolves to the stored document on success. */
   submit: (body: object) => Promise<D | undefined>;
+  /** The body sent without a conclusive answer yet, also by an earlier mount: it may be recorded. */
+  unclear?: object;
+  /** How many writes of this action were recorded, whichever mount sent them. */
+  recorded: number;
+  /** The person saw that it was not recorded: the next write is a new one. Not while one is running. */
+  forget: () => void;
 }
 
 /**
@@ -108,9 +119,104 @@ export interface WriteState<D> {
  * still resend its own key, never a new one. The server scopes keys by user and tenant, so a key
  * left after sign-out is never replayed for someone else.
  */
-const attemptsByClient = new WeakMap<QueryClient, Map<string, KeyedAttempt>>();
+const attemptsByClient = new WeakMap<QueryClient, Map<string, Attempt>>();
 
-function heldAttempt(qc: QueryClient, slot: string): KeyedAttempt {
+const EARLIER_REFUSED: MessageKey = "purchasing.errors.earlierRefused";
+
+type Answered = Pick<WriteState<unknown>, "banner" | "refusalDetails">;
+interface Progress extends Answered {
+  pending: boolean;
+  unclear?: object;
+  recorded: number;
+}
+
+/**
+ * One action's key and progress. Every mount of its form reads the same progress, so a form that was
+ * remounted during a send can neither send again beside it nor miss how it ended.
+ */
+class Attempt extends KeyedAttempt {
+  progress: Progress = { pending: false, recorded: 0 };
+  private listeners = new Set<() => void>();
+  private settledBody?: object;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  readonly read = (): Progress => this.progress;
+
+  /** Whether `body` may go out now; one already settled is a click on a form about to change. */
+  accepts(body: object): boolean {
+    return !this.progress.pending && body !== this.settledBody;
+  }
+
+  start(body: object): void {
+    this.show({ pending: true, unclear: body, recorded: this.progress.recorded });
+  }
+
+  /** The answer was unclear: the key and the body stay. */
+  hold(answered: Answered): void {
+    this.show({ ...this.progress, pending: false, ...answered });
+  }
+
+  /** The answer was conclusive, or the person gave the write up: the next one gets a new key. */
+  conclude(recorded: boolean, answered: Answered = {}): void {
+    this.settle();
+    this.settledBody = this.progress.unclear;
+    // Its own words mean nothing on the next, empty form: say only that it was refused.
+    const unread = Boolean(answered.banner) && this.listeners.size === 0;
+    this.show({
+      ...(unread ? { banner: { variant: "danger", messageKey: EARLIER_REFUSED } } : answered),
+      pending: false,
+      recorded: this.progress.recorded + (recorded ? 1 : 0),
+    });
+  }
+
+  /** The form closed: its message goes, what may be recorded stays. */
+  clearMessage(): void {
+    const { pending, unclear, recorded, banner } = this.progress;
+    if (!pending && banner) this.show({ pending, unclear, recorded });
+  }
+
+  private show(progress: Progress): void {
+    this.progress = progress;
+    for (const listener of this.listeners) listener();
+  }
+}
+
+/**
+ * Whether an answer settles a write whose earlier answer was unclear. The server checks the session,
+ * the role and the store before the key, so a 401, 403 or 404 says nothing about the earlier try.
+ */
+const isConclusive = (status: number): boolean =>
+  (status >= 200 && status < 300) || status === 400 || status === 409 || status === 422;
+
+/** A resend's answer that settles nothing keeps the write unclear, whatever it says itself. */
+function answerOf(status: number, error: unknown, wasUnclear: boolean): WriteOutcome {
+  const requestId = requestIdOf(error);
+  const outcome = classifyWrite(status, errorCodeOf(error), requestId);
+  if (outcome.kind !== "refused" || !wasUnclear || isConclusive(status)) return outcome;
+  const messageKey =
+    status === 401 ? "purchasing.errors.sessionUnclear" : "purchasing.errors.retry";
+  return { kind: "retryable", messageKey, requestId };
+}
+
+/** The answer, or a rejection after `ms`: then the write is unclear, not failed, and may go through. */
+async function withinLimit<T>(answer: Promise<T>, ms: number | undefined): Promise<T> {
+  if (ms === undefined) return answer;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("purchasing-write-no-answer")), ms);
+  });
+  try {
+    return await Promise.race([answer, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function heldAttempt(qc: QueryClient, slot: string): Attempt {
   let held = attemptsByClient.get(qc);
   if (!held) {
     held = new Map();
@@ -118,7 +224,7 @@ function heldAttempt(qc: QueryClient, slot: string): KeyedAttempt {
   }
   let attempt = held.get(slot);
   if (!attempt) {
-    attempt = new KeyedAttempt();
+    attempt = new Attempt();
     held.set(slot, attempt);
   }
   return attempt;
@@ -128,43 +234,79 @@ export function usePurchasingWrite<D>(
   tenantId: string | null,
   send: (body: never, idempotencyKey: string) => Promise<WriteResult<D>>,
   slot?: string,
+  /** Only for a form that stays locked while its write is unclear. */
+  answerLimitMs?: number,
 ): WriteState<D> {
   const queryClient = useQueryClient();
-  const own = useRef(new KeyedAttempt());
-  const attempt = { current: slot ? heldAttempt(queryClient, `${tenantId}:${slot}`) : own.current };
-  const [pending, setPending] = useState(false);
-  const [banner, setBanner] = useState<WriteState<D>["banner"]>();
+  const [own] = useState(() => new Attempt());
+  const attempt = slot ? heldAttempt(queryClient, `${tenantId}:${slot}`) : own;
+  const progress = useSyncExternalStore(attempt.subscribe, attempt.read);
+  useEffect(() => () => attempt.clearMessage(), [attempt]);
+
+  const refresh = () =>
+    void queryClient.invalidateQueries({ queryKey: purchasingKeys.all(tenantId) });
+
+  /** The answer came after the limit: a recorded write is recorded, unless a resend is asking. */
+  function late(body: object, status: number): void {
+    if (status < 200 || status >= 300) return;
+    const { pending, unclear } = attempt.progress;
+    if (!pending && unclear === body) attempt.conclude(true);
+    refresh();
+  }
 
   async function submit(body: object): Promise<D | undefined> {
-    if (pending) return undefined;
-    setPending(true);
-    setBanner(undefined);
-    const key = attempt.current.keyFor(JSON.stringify(body));
+    if (!attempt.accepts(body)) return undefined;
+    const fingerprint = JSON.stringify(body);
+    const { unclear } = attempt.progress;
+    const wasUnclear = unclear !== undefined && JSON.stringify(unclear) === fingerprint;
+    const key = attempt.keyFor(fingerprint);
+    attempt.start(body);
     let outcome: WriteOutcome;
     let data: D | undefined;
+    let refusalDetails: unknown;
     try {
-      const res = await send(body as never, key);
+      const answer = send(body as never, key);
+      let waiting = true;
+      answer.then(
+        (res) => waiting || late(body, res.status),
+        () => undefined,
+      );
+      const res = await withinLimit(answer, answerLimitMs).finally(() => {
+        waiting = false;
+      });
       data = res.data;
-      outcome = classifyWrite(res.status, errorCodeOf(res.error), requestIdOf(res.error));
+      outcome = answerOf(res.status, res.error, wasUnclear);
+      refusalDetails = (errorBodyOf(res.error) as { details?: unknown } | undefined)?.details;
     } catch {
       outcome = { kind: "retryable", messageKey: "purchasing.errors.retry" };
     }
-    setPending(false);
     if (outcome.kind === "ok") {
-      attempt.current.settle();
-      void queryClient.invalidateQueries({ queryKey: purchasingKeys.all(tenantId) });
+      attempt.conclude(true);
+      refresh();
       return data;
     }
-    if (outcome.kind === "refused") attempt.current.settle();
-    setBanner({
-      variant: outcome.kind === "retryable" ? "warning" : "danger",
-      messageKey: outcome.messageKey,
-      requestId: outcome.requestId,
-    });
+    const { messageKey, requestId } = outcome;
+    if (outcome.kind === "retryable") {
+      attempt.hold({ banner: { variant: "warning", messageKey, requestId } });
+    } else {
+      attempt.conclude(false, {
+        banner: { variant: "danger", messageKey, requestId },
+        refusalDetails,
+      });
+    }
     return undefined;
   }
 
-  return { pending, banner, submit };
+  function forget(): void {
+    if (!attempt.progress.pending) attempt.conclude(false);
+  }
+
+  return { ...progress, submit, forget };
+}
+
+/** What `slot` sent without a conclusive answer, to open its form on it. */
+export function useUnclearWrite<B>(tenantId: string | null, slot: string): B | undefined {
+  return heldAttempt(useQueryClient(), `${tenantId}:${slot}`).progress.unclear as B | undefined;
 }
 
 /**
