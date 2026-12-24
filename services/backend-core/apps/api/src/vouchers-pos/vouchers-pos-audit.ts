@@ -9,9 +9,12 @@
  *   - `voucher.redeemed`  — the voucher was consumed;
  *   - `voucher.reversed`  — a redemption was undone. The actor is the cashier
  *     recorded at redeem time (the reverse carries no claim, RT-1110), and the
- *     metadata names the reversing device.
+ *     metadata names the reversing device;
+ *   - `voucher.intent_released` — a till closed an intent that was never
+ *     redeemed (RTV-141). The actor is the cashier who validated (a release
+ *     carries no claim either); the metadata names the releasing device.
  *
- * All three are store-level events. Metadata is ids and the applied amount only:
+ * All four are store-level events. Metadata is ids and the applied amount only:
  * never the code, a code hash, the intent token or its hash, and never
  * `forfeited_amount_minor` (contract V-A, the one FR-017 exception is not
  * audited; RT-810 section 6, Constitution XIV).
@@ -23,8 +26,13 @@ import { newId } from "@data-pulse-2/shared";
 export const VOUCHER_VALIDATED_ACTION = "voucher.validated";
 export const VOUCHER_REDEEMED_ACTION = "voucher.redeemed";
 export const VOUCHER_REVERSED_ACTION = "voucher.reversed";
+export const VOUCHER_INTENT_RELEASED_ACTION = "voucher.intent_released";
 
-type VoucherPosAction = typeof VOUCHER_VALIDATED_ACTION | typeof VOUCHER_REDEEMED_ACTION | typeof VOUCHER_REVERSED_ACTION;
+type VoucherPosAction =
+  | typeof VOUCHER_VALIDATED_ACTION
+  | typeof VOUCHER_REDEEMED_ACTION
+  | typeof VOUCHER_REVERSED_ACTION
+  | typeof VOUCHER_INTENT_RELEASED_ACTION;
 
 /** The only metadata keys a V-A audit row may carry. */
 type VoucherPosAuditField =
@@ -35,6 +43,7 @@ type VoucherPosAuditField =
   | "applied_amount_minor"
   | "device_id"
   | "reversed_by_device_id"
+  | "released_by_device_id"
   /** RT-1343: the voided sale that reversed the redemption (a void restores the voucher). */
   | "sale_id";
 

@@ -7,7 +7,8 @@
  * (tenant, store, voucher, `payment_attempt_id`, applied and forfeited
  * amounts) and to the cashier and terminal that validated. `expires_at` is at
  * most 5 minutes after `created_at` (CHECK in 0092). Redeem sets `consumed_at`
- * once. Composite FKs (see `redemption-columns.ts` and 0092's SQL) pin the
+ * once; so does a release of a token that was never redeemed (RTV-141), so a
+ * consumed intent with no redemption means "released". Composite FKs (see `redemption-columns.ts` and 0092's SQL) pin the
  * voucher, the store and the device (id, tenant, store) to the row's tenant.
  *
  * RLS: ENABLE + FORCE; SELECT + INSERT + UPDATE tenant policies, no DELETE.

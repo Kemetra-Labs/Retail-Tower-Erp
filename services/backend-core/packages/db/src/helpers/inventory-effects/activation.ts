@@ -36,6 +36,7 @@ import type { PoolClient } from "pg";
 
 import { INVENTORY_SETTINGS_LOCK_NAMESPACE } from "./sale-effects";
 import { SINCE_ANCHOR, switchDifferenceCtes } from "./settled-by-count";
+import { unitsMatchSql } from "./unit-map";
 
 export type ActivationRefusalCode =
   | "already_active"
@@ -414,7 +415,7 @@ export interface AnchorComparisonRow {
   readonly latestSnapshotRecordedAt: string | null;
   /** latestBin − expected; null without a Bin entry. */
   readonly difference: string | null;
-  /** The effects' unit differs from the ERP stock UOM (M-6: a finding, not a divergence). */
+  /** The effects' unit does not match the ERP stock UOM (`unitsMatch`; M-6: a finding, not a divergence). */
   readonly uomMismatch: boolean;
 }
 
@@ -428,7 +429,8 @@ export const LATEST_BIN_CTES = `
 snap AS (
   SELECT DISTINCT ON (r.store_id) r.store_id, r.id,
          (r.summary->'bin_view_report'->>'recordedAt')::timestamptz AS recorded_at,
-         (r.summary->'bin_view_report'->>'readAt')::timestamptz AS read_at
+         (r.summary->'bin_view_report'->>'readAt')::timestamptz AS read_at,
+         r.summary->'bin_view_report'->'unitMap' AS unit_map
     FROM erpnext_reconciliation_run r
    WHERE r.kind = 'stock' AND ${USABLE_REPORT}
    ORDER BY r.store_id, (r.summary->'bin_view_report'->>'recordedAt')::timestamptz DESC, r.id DESC
@@ -441,7 +443,7 @@ unique_map AS (
   HAVING count(*) = 1
 ),
 bin AS (
-  SELECT DISTINCT ON (snap.store_id, um.item) snap.store_id, snap.recorded_at, snap.read_at, um.product,
+  SELECT DISTINCT ON (snap.store_id, um.item) snap.store_id, snap.recorded_at, snap.read_at, snap.unit_map, um.product,
          (e.value->>'quantity')::numeric AS quantity, e.value->>'stockUom' AS uom
     FROM snap
     JOIN erpnext_reconciliation_run r ON r.id = snap.id
@@ -489,12 +491,13 @@ SELECT k.store_id, k.product AS tenant_product_ref, anchor.generation,
        bin.recorded_at AS latest_snapshot_recorded_at,
        (bin.quantity - COALESCE(l.quantity, 0) - COALESCE(moves.total, 0) - COALESCE(by_count.difference, 0))::text AS difference,
        COALESCE(moves.unit IS NOT NULL AND COALESCE(bin.uom, l.erp_stock_uom) IS NOT NULL
-                AND moves.unit <> COALESCE(bin.uom, l.erp_stock_uom), false) AS uom_mismatch
+                AND NOT ${unitsMatchSql("moves.unit", "COALESCE(bin.uom, l.erp_stock_uom)", "snap.unit_map")}, false) AS uom_mismatch
   FROM keys k
   JOIN anchor ON anchor.store_id = k.store_id
   LEFT JOIN inventory_anchor_lines l ON l.anchor_id = anchor.id AND l.tenant_product_ref = k.product
   LEFT JOIN moves ON moves.store_id = k.store_id AND moves.product = k.product
   LEFT JOIN bin ON bin.store_id = k.store_id AND bin.product = k.product
+  LEFT JOIN snap ON snap.store_id = k.store_id
   -- RTV-40: once a count settled the product, on hand is what ERPNext is expected to hold.
   LEFT JOIN (SELECT d.* FROM differs d JOIN settled USING (store_id, product)) by_count
          ON by_count.store_id = k.store_id AND by_count.product = k.product

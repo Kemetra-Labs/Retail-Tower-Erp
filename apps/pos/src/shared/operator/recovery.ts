@@ -31,10 +31,12 @@ export interface RecoveryStuckAttemptView {
   owning_operator_id: string;
   line_count: number;
   total_minor: number;
-  /** Live tender by type (applying / applied / reversal_pending), in minor units. */
+  /** Recorded live tender by type, in minor units. */
   cash_minor: number;
   card_minor: number;
   voucher_minor: number;
+  /** RTV-116: a card charge the till could not record. Never paid money; only a cancel is left. */
+  uncertain_card_minor: number;
   remaining_minor: number;
   started_at: string;
 }
@@ -53,12 +55,36 @@ export interface RecoveryHeldCartView {
   updated_at: string;
 }
 
+/**
+ * RTV-116 — a sale whose card charge the till could not record, set aside so the till could go on.
+ * Only its operator records the charge; a manager can close the sale once the charge was voided on
+ * the machine, or never happened.
+ */
+export interface RecoverySetAsideView {
+  payment_attempt_id: string;
+  cart_id: string;
+  owning_operator_id: string;
+  /** The signed-in manager's own sale: another manager closes it, or they record the charge. */
+  own: boolean;
+  line_count: number;
+  total_minor: number;
+  /** What the machine was told to charge. NOT recorded: never shown as money paid. */
+  uncertain_card_minor: number;
+  /** Tender recorded before the uncertain charge, by type, in minor units. */
+  cash_minor: number;
+  card_minor: number;
+  voucher_minor: number;
+  set_aside_at: string;
+}
+
 export interface RecoveryHeldView {
   kind: 'held';
   /** The session was admitted to clear a stuck payment (RT-116 §5.1). */
   recovery_mode: boolean;
   stuck: RecoveryStuckAttemptView | null;
   held: RecoveryHeldCartView[];
+  /** RTV-116: every uncertain card sale on this terminal, newest first. */
+  set_aside: RecoverySetAsideView[];
 }
 
 export interface RecoveryCompleteAttemptRequest {

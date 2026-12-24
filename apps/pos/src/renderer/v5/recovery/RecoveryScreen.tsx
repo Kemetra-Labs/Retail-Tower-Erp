@@ -7,6 +7,7 @@ import {
   type RecoveryBridgeAPI,
   type RecoveryHeldCartView,
   type RecoveryListHeldResponse,
+  type RecoverySetAsideView,
   type RecoveryStuckAttemptView,
 } from '../../../shared/operator/recovery';
 import { formatHumanDateTime } from '../../ui/format/human-format';
@@ -327,6 +328,9 @@ function HeldBody(
           </Notice>
         </div>
       )}
+      {held.set_aside.length > 0 && (
+        <SetAsidePanel sales={held.set_aside} nameOf={props.nameOf} onAction={props.onAction} />
+      )}
       <div className="v5-recovery-grid">
         <StuckPanel stuck={held.stuck} nameOf={props.nameOf} onAction={props.onAction} />
         <HeldPanel
@@ -400,7 +404,7 @@ function Panel(
   props: Readonly<{
     id: string;
     title: string;
-    icon: 'cash' | 'held';
+    icon: 'cash' | 'card' | 'held';
     className?: string;
     children: ReactNode;
   }>,
@@ -459,15 +463,18 @@ function StuckPanel(
         <div className="v5-recovery-panel-body">
           <StuckFacts stuck={stuck} owner={props.nameOf(stuck.owning_operator_id)} />
           <div className="v5-recovery-actions">
-            <button
-              type="button"
-              className="v5-recovery-btn v5-recovery-btn--primary v5-btn v5-btn--primary"
-              onClick={() => {
-                props.onAction({ kind: 'complete', stuck });
-              }}
-            >
-              {RECOVERY_COPY.complete}
-            </button>
+            {/* RTV-116: main never completes a sale over a charge nobody recorded. */}
+            {stuck.uncertain_card_minor === 0 && (
+              <button
+                type="button"
+                className="v5-recovery-btn v5-recovery-btn--primary v5-btn v5-btn--primary"
+                onClick={() => {
+                  props.onAction({ kind: 'complete', stuck });
+                }}
+              >
+                {RECOVERY_COPY.complete}
+              </button>
+            )}
             <button
               type="button"
               className="v5-recovery-btn v5-btn"
@@ -501,6 +508,12 @@ function StuckFacts(
       {stuck.card_minor > 0 && (
         <Fact label={RECOVERY_COPY.card} value={formatCheckoutMoney(stuck.card_minor)} />
       )}
+      {stuck.uncertain_card_minor > 0 && (
+        <Fact
+          label={RECOVERY_COPY.uncertainCard}
+          value={formatCheckoutMoney(stuck.uncertain_card_minor)}
+        />
+      )}
       {stuck.voucher_minor > 0 && (
         <Fact label={RECOVERY_COPY.voucher} value={formatCheckoutMoney(stuck.voucher_minor)} />
       )}
@@ -523,6 +536,99 @@ function StartedFact({ iso }: Readonly<{ iso: string }>): JSX.Element | null {
         <Stamp iso={iso} />
       </dd>
     </div>
+  );
+}
+
+/**
+ * RTV-116 — sales with a card charge the till could not record. The amount is «غير مسجّلة», never
+ * paid money. Another operator's sale can be closed; the manager's own is explained, with no button.
+ */
+function SetAsidePanel(
+  props: Readonly<{
+    sales: RecoverySetAsideView[];
+    nameOf: (id: string) => string;
+    onAction: (action: RecoveryAction) => void;
+  }>,
+): JSX.Element {
+  return (
+    <Panel
+      id="recovery-set-aside"
+      title={RECOVERY_COPY.setAsideTitle}
+      icon="card"
+      className="v5-recovery-panel--card"
+    >
+      <Notice tone="warning" announce={false}>
+        {RECOVERY_COPY.setAsideLead}
+      </Notice>
+      <ul className="v5-recovery-rows">
+        {props.sales.map((sale) => (
+          <SetAsideRow
+            key={sale.payment_attempt_id}
+            sale={sale}
+            owner={sale.own ? RECOVERY_COPY.you : props.nameOf(sale.owning_operator_id)}
+            onAction={props.onAction}
+          />
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function SetAsideRow(
+  props: Readonly<{
+    sale: RecoverySetAsideView;
+    owner: string;
+    onAction: (action: RecoveryAction) => void;
+  }>,
+): JSX.Element {
+  const { sale } = props;
+  const amounts: readonly (readonly [string, number])[] = [
+    [RECOVERY_COPY.uncertainCard, sale.uncertain_card_minor],
+    [RECOVERY_COPY.cash, sale.cash_minor],
+    [RECOVERY_COPY.card, sale.card_minor],
+    [RECOVERY_COPY.voucher, sale.voucher_minor],
+  ];
+  return (
+    <li className="v5-recovery-row">
+      <Initial name={props.owner} />
+      <div className="v5-recovery-row__who">
+        <span className="v5-recovery-name">
+          <bdi>{props.owner}</bdi>
+        </span>
+        <span className="v5-recovery-tags">
+          {amounts
+            .filter(([, minor]) => minor > 0)
+            .map(([label, minor]) => (
+              <span key={label} className="v5-recovery-tag">
+                {label} <Num>{formatCheckoutMoney(minor)}</Num>
+              </span>
+            ))}
+        </span>
+        <span className="v5-recovery-meta">
+          <span>
+            {RECOVERY_COPY.setAsideAt} <Stamp iso={sale.set_aside_at} />
+          </span>
+          {sale.own && <span>{RECOVERY_COPY.ownSetAside}</span>}
+        </span>
+      </div>
+      <div className="v5-recovery-row__sum">
+        <Num>{formatCheckoutMoney(sale.total_minor)}</Num>
+        <span>
+          {RECOVERY_COPY.lines} <Num>{sale.line_count}</Num>
+        </span>
+      </div>
+      {!sale.own && (
+        <button
+          type="button"
+          className="v5-recovery-btn v5-btn"
+          onClick={() => {
+            props.onAction({ kind: 'close_set_aside', sale });
+          }}
+        >
+          {RECOVERY_COPY.closeSale}
+        </button>
+      )}
+    </li>
   );
 }
 

@@ -84,6 +84,13 @@ export async function readAccess(client: PoolClient, memberships: MembershipRepo
   return { role, scope };
 }
 
+/** The Transfer when the caller reaches either of its stores; otherwise the non-disclosing 404. */
+export function visibleOr404(row: TransferRow | null, a: Access): TransferRow {
+  if (!row) throw new NotFoundException('Not Found');
+  if (!inScope(a.scope, row.source_store_id) && !inScope(a.scope, row.destination_store_id)) throw new NotFoundException('Not Found');
+  return row;
+}
+
 /** The authority to act on one store: owner / tenant_admin everywhere, a store_manager inside its scope. */
 export function requireStoreAuthority(a: Access, storeId: string, other?: string): void {
   if (TENANT_WIDE_ROLES.has(a.role) && a.scope.kind === 'tenant') return;
@@ -115,7 +122,7 @@ export async function lockLiveTransferStores(client: PoolClient, transfer: Trans
 /** The audit row of one Transfer command, written in the command's own transaction. */
 export async function auditTransfer(
   client: PoolClient,
-  caller: TransferCaller,
+  caller: Pick<TransferCaller, 'tenantId' | 'userId'>,
   action: string,
   transfer: TransferRow,
   metadata: Record<string, unknown>,

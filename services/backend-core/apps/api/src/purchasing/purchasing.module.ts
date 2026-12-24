@@ -20,12 +20,13 @@ import { PurchasingService } from "./purchasing.service";
 import { SupplierBalanceService } from "./supplier-balance.service";
 import { SupplierInvoiceService } from "./supplier-invoices.service";
 import { SupplierPaymentService } from "./supplier-payments.service";
+import { SupplierReturnRequestsService } from "./supplier-return-requests.service";
 import { SupplierReturnService } from "./supplier-returns.service";
 
 @Module({
   imports: [AuthModule, ContextModule],
   controllers: [PurchasingController, PurchaseOrderController],
-  providers: [PurchasingService, SupplierInvoiceService, SupplierPaymentService, SupplierReturnService, SupplierBalanceService, PurchaseOrderService, PurchasePostingActivationService],
-  exports: [PurchasePostingActivationService],
+  providers: [PurchasingService, SupplierInvoiceService, SupplierPaymentService, SupplierReturnService, SupplierReturnRequestsService, SupplierBalanceService, PurchaseOrderService, PurchasePostingActivationService],
+  exports: [PurchasePostingActivationService, SupplierReturnRequestsService],
 })
 export class PurchasingModule {}

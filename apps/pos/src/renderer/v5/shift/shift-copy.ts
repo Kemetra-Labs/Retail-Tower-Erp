@@ -31,7 +31,8 @@ const REFUSAL_COPY: Readonly<Record<ShiftCashupRefusal, string>> = Object.freeze
   shift_not_open: 'لا توجد وردية مفتوحة على هذا الجهاز.',
   clock_regressed: 'ساعة الجهاز أقدم من آخر عملية وردية مسجَّلة. صحّح الوقت ثم حاول.',
   drawer_activity_pending:
-    'على هذا الجهاز صرف مرتجع أو بيع لم يكتمل بعد. أكمله ثم حاول مجددًا. لم يُسجَّل شيء.',
+    // RTV-100 (PROPOSED copy, pending owner review): an unfinished payment holding cash, too.
+    'على هذا الجهاز صرف مرتجع أو بيع أو دفع لم يكتمل بعد. أكمله، أو ألغِ الدفع ورُدّ النقد للعميل، ثم حاول مجددًا. لم يُسجَّل شيء.',
   // RT-440: this line names no amount; RT-445 shows the count beside it (OD-13).
   parked_sales_present:
     'توجد مبيعات معلّقة على هذا الجهاز. استأنفها أو اطلب من المدير إلغاءها ثم أغلق الوردية.',
@@ -92,9 +93,10 @@ const GATE_COPY = {
   cashNeedsShiftOther:
     'لا توجد وردية مفتوحة على هذا الجهاز، ولا يُقبل الدفع النقدي قبل فتحها. افتح الوردية (بعد تسجيل دخولك عبر الإنترنت) ثم أكمل الدفع. لم يُسجَّل شيء.',
   // Main refused the settle (`shift_not_open`): the cash line is recorded, the sale is not.
-  // RT-1004 — DRAFT pending owner approval (no longer «اطلب من الكاشير»).
+  // RTV-100 (PROPOSED copy, pending owner review): the shift opens once the float leaves that
+  // cash out (the opening form says so); cancelling the payment is the other way.
   settleNeedsShift:
-    'لا توجد وردية مفتوحة على هذا الجهاز، فلم تكتمل الدفعة. افتح الوردية ثم اضغط «تأكيد الدفع».',
+    'لا توجد وردية مفتوحة على هذا الجهاز، فلم تكتمل الدفعة. افتح الوردية ثم أكمل الدفع، أو ألغِ الدفع ورُدّ النقد للعميل.',
 } as const;
 
 /** Opening a shift. */
@@ -124,6 +126,19 @@ const MOVEMENT_COPY = {
   record: 'تسجيل',
   recordedIn: 'سُجّل الإيداع.',
   recordedOut: 'سُجّل السحب.',
+} as const;
+
+/**
+ * RTV-100 (PROPOSED copy, pending owner review): cash held by an unfinished payment.
+ * The opening form shows the amount between the two halves of its line.
+ */
+const HELD_CASH_COPY = {
+  heldBeforeClose:
+    'في الدرج نقد من دفعة لم تكتمل. أكمل الدفعة، أو ألغِها ورُدّ النقد للعميل، قبل إغلاق الوردية.',
+  heldBeforeOpen: 'في الدرج نقد من دفعة لم تكتمل:',
+  heldOpenHint:
+    'لا تحسبه ضمن مبلغ الافتتاح. بعد فتح الوردية أكمل الدفعة، أو ألغِها ورُدّ النقد للعميل.',
+  heldExcluded: 'مبلغ الافتتاح الذي أدخلته لا يشمل هذا النقد.',
 } as const;
 
 /** The blind-count close. */
@@ -179,6 +194,8 @@ const STATUS_COPY = {
   // RT-1403 S2 (PROPOSED copy, pending owner review): a void payout started, not finished.
   pendingVoidPayouts: 'صرف نقد إلغاء بيع',
   pendingSales: 'مبيعات لم تكتمل',
+  // RTV-100 (PROPOSED copy, pending owner review): a payment not finished that already took cash.
+  pendingHeldPayments: 'دفع لم يكتمل وفيه نقد',
   probeHeading: 'محاولات مرفوضة في الوردية المفتوحة (منذ آخر تشغيل)',
   probePayOut: 'سحب غير مقبول',
   probeVariance: 'إغلاق بفرق دون موافقة',
@@ -196,6 +213,7 @@ export const SHIFT_COPY = Object.freeze({
   ...OPEN_COPY,
   ...OPEN_SHIFT_COPY,
   ...MOVEMENT_COPY,
+  ...HELD_CASH_COPY,
   ...CLOSE_COPY,
   ...APPROVAL_COPY,
   ...ENROL_COPY,

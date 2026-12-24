@@ -60,6 +60,7 @@ jest.mock("@data-pulse-2/shared", () => ({
 }));
 
 import { InvitationsService } from "../../src/memberships/invitations.service";
+import type { FirstOwnerAcceptGate } from "../../src/memberships/first-owner.accept-gate";
 import type { InvitationsRepository } from "../../src/memberships/invitations.repository";
 import type { EmailJobEnqueuer } from "../../src/email/email-job.enqueuer";
 import type { ExternalCredentialPort } from "../../src/auth/external-credential.port";
@@ -151,6 +152,7 @@ function build(opts: {
   port?: ReturnType<typeof fakePort>;
   verifiedSub?: string | Error;
   hierarchy?: FakeMembershipHierarchy;
+  firstOwnerRefuses?: jest.Mock;
 }) {
   const repo = opts.repo ?? fakeRepo({ user: null });
   const hierarchy = opts.hierarchy ?? makeFakeHierarchy();
@@ -182,6 +184,7 @@ function build(opts: {
     verifier,
     sessions,
     asHierarchy(hierarchy),
+    opts.firstOwnerRefuses && ({ refuses: opts.firstOwnerRefuses, refused: jest.fn() } as unknown as FirstOwnerAcceptGate),
   );
   return { service, repo, port, verifier, sessions, tx, hierarchy };
 }
@@ -495,6 +498,22 @@ describe("acceptInvitation — RT-1028 accept-time hierarchy check", () => {
     await expect(service.acceptInvitation(accept)).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(port.createUser).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
+  });
+
+  it("RTV-58: a first-owner invitation that may no longer be used → opaque 400 before any provider call or write", async () => {
+    const { service, port } = build({ firstOwnerRefuses: jest.fn().mockResolvedValue(true) });
+    await expect(service.acceptInvitation(accept)).rejects.toBeInstanceOf(BadRequestException);
+    expect(port.createUser).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  it("RTV-58: the first-owner check runs again, first, in the transaction that writes", async () => {
+    const refuses = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const { service, sessions } = build({ firstOwnerRefuses: refuses });
+    await expect(service.acceptInvitation(accept)).rejects.toBeInstanceOf(BadRequestException);
+    expect(refuses).toHaveBeenCalledTimes(2);
+    expect(writes).toEqual([]);
+    expect(sessions.startSession).not.toHaveBeenCalled();
   });
 
   it("A5: a valid invitation still passes both checks (store_manager by an active tenant_admin)", async () => {

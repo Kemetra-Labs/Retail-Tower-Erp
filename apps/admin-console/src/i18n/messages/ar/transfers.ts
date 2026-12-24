@@ -111,6 +111,8 @@ export const transfers = {
   "transfers.receipts.empty": "لم يُسجَّل أي استلام لهذا التحويل بعد.",
   "transfers.receipts.loadMore": "تحميل استلامات أحدث",
 
+  "transfers.note.writesAll":
+    "هنا يمكن إنشاء التحويلات واعتمادها وإلغاؤها وشحنها واستلامها وإغلاقها. يستطيع المالك ومدير المؤسسة ومدير المتجر الوجهة إغلاق الكمية الناقصة.",
   "transfers.note.writes":
     "هنا يمكن إنشاء التحويلات واعتمادها وإلغاؤها وشحنها واستلامها وإغلاقها. إغلاق الكمية الناقصة للمالك ومدير المؤسسة فقط.",
 
@@ -204,6 +206,10 @@ export const transfers = {
   "transfers.write.error.overReceipt":
     "لا يمكن استلام أكثر من الكمية «قيد النقل» في السطر، ولم يُسجَّل شيء على التحويل. لا تُسجَّل الزيادة هنا: تُعالَج خارج التحويل بتسوية مخزون معتمدة.",
   "transfers.write.error.shortCloseReason": "إغلاق الكمية الناقصة يحتاج إلى سبب.",
+  "transfers.write.error.shortCloseStore":
+    "يحتاج إغلاق هذه الكمية الناقصة إلى موافقة شخص ثانٍ، ولا يطلبها إلا من يصل إلى المتجر الوجهة.",
+  "transfers.write.error.shortCloseWaiting":
+    "يوجد طلب منتظر لإغلاق هذا التحويل مع الكمية الناقصة. تجده في المخزون، الشطب.",
   "transfers.write.error.generic": "تعذّر على الخادم إكمال الطلب. أعد المحاولة بعد قليل.",
   "transfers.write.error.code": "رمز الخطأ: {code}",
 
@@ -211,7 +217,8 @@ export const transfers = {
   "transfers.confirm.approve": "ستُحجز هذه الكميات في المتجر المصدر:",
   "transfers.confirm.dispatch": "تخرج هذه الكميات من المتجر المصدر الآن:",
   "transfers.confirm.receive": "تُضاف هذه الكميات إلى المتجر الوجهة:",
-  "transfers.confirm.shortClose": "تُشطب هذه الكميات كخسارة وتخرج من المتجرين:",
+  "transfers.confirm.shortClose":
+    "إذا سمحت قاعدة الشطب في المتجر، تُشطب هذه الكميات كخسارة فورًا. وإلا فلا يتغيّر شيء حتى يوافق شخص ثانٍ:",
   "transfers.confirm.line": "{product}: {quantity} {unit}",
   "transfers.confirm.receiveLine": "{product}: {quantity} {unit}، {status}",
   "transfers.confirm.keep": "رجوع",
@@ -274,6 +281,8 @@ export const transfers = {
   "transfers.shortClose.open": "إغلاق مع الكمية الناقصة",
   "transfers.shortClose.intro":
     "الكمية التي ما زالت «قيد النقل» في كل سطر أدناه تُشطب كخسارة معتمدة وتبقى خارج المتجرين. لا تُستلم في المتجر الوجهة. السبب مطلوب.",
+  "transfers.shortClose.mayWait":
+    "قد تطلب قاعدة الشطب في المتجر موافقة شخص ثانٍ. عندها لا يتغيّر شيء حتى يوافق أحدهم.",
   "transfers.shortClose.listLabel": "الكمية التي ستُشطب، حسب السطر",
   "transfers.shortClose.line": "السطر {seq}: {product}، {quantity} {unit} ما زالت «قيد النقل»",
   "transfers.shortClose.reason": "سبب إغلاق الكمية الناقصة",
@@ -282,6 +291,8 @@ export const transfers = {
   "transfers.recorded.receive": "سُجّل استلام التحويل.",
   "transfers.recorded.close": "سُجّل إغلاق التحويل.",
   "transfers.recorded.shortClose": "سُجّل إغلاق الكمية الناقصة.",
+  "transfers.recorded.shortCloseWaiting":
+    "أُرسل الطلب للموافقة. لا يتغيّر التحويل حتى يوافق عليه شخص ثانٍ في المخزون، الشطب.",
 
   // RT-1550 follow-up: the shipment-Transfer switch (owner and tenant_admin).
   "transfers.activation.title": "تشغيل تحويلات المخزون",

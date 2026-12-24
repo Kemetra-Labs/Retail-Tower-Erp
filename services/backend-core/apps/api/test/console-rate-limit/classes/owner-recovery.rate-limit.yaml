@@ -1,0 +1,9 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/owner-recovery.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+cancelOwnerRecovery: incidentControl
+cancelShopOwnerRecovery: incidentControl
+completeOwnerRecovery: onboarding
+listOwnerRecoveries: cheapRead
+listShopOwnerRecoveries: cheapRead
+startOwnerRecovery: onboarding

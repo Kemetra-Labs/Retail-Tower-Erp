@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 
 import type { Role } from '../../../../shared/operator/role';
+import { NO_DRAWER_ACTIVITY } from '../../../../shared/shift-cashup/types';
 import type {
   ShiftCashupBridgeAPI,
   ShiftCloseResponse,
@@ -89,7 +90,7 @@ function counts(state: ShiftProofState): Omit<ShiftStatusView, 'openShift'> {
     managerClosed: false,
     queue: { pending: 0, waiting: 0, blocked: 0, envelopePending: 0 },
     stranded: { unsyncedFacts: 0, openShifts: 0 },
-    pendingDrawerActivity: { refundPayouts: 0, voidPayouts: 0, unfinalizedSales: 0 },
+    pendingDrawerActivity: NO_DRAWER_ACTIVITY,
     probeRefusals: { payOut: 0, varianceClose: 0, approverFailure: 0 },
   };
   if (state === 'MgrNoShift') return quiet;

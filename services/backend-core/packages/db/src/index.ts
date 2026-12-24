@@ -30,6 +30,11 @@ export {
   type UnusualFinding,
   type UnusualKind,
 } from "./helpers/unusual-sales";
+export {
+  CASH_DIFFERENCE_LIMITS,
+  readCashDifferences,
+  type StoreCashDifferences,
+} from "./helpers/cash-differences";
 export { assertPricingAuthoritySupported, BUILD_SUPPORTS_PRICING_AUTHORITY } from "./helpers/pricing-startup-guard";
 export { runWithSystemPrivilege, type SystemContext, type SystemPrivilege } from "./middleware/system-privilege";
 export { ERP_PROVISIONING_ALLOWED_TRANSITIONS, erpProvisioningTransitionAllowed } from "./helpers/erp-provisioning-transitions";
@@ -91,6 +96,13 @@ export {
   type StoreAnchorRefusalCode,
 } from "./helpers/inventory-effects/activation";
 export {
+  listMapsUnit,
+  unitMapOf,
+  unitsMatch,
+  unitsMatchSql,
+  type UnitMap,
+} from "./helpers/inventory-effects/unit-map";
+export {
   applyTrackingMasterEvidence,
   birthBatchIdentity,
   correctExpiryFromErpEvidence,
@@ -127,8 +139,10 @@ export {
   type PendingAwarePosition,
   type SwitchDifference,
 } from "./helpers/inventory-effects/pending-aware";
+export { hasUnsettledLateEvent, lateEventsSettledBy } from "./helpers/inventory-effects/late-events-settled";
 export { IS_SHIPMENT_LEG, notInAnchor, SINCE_ANCHOR, visibleIn } from "./helpers/inventory-effects/settled-by-count";
 export {
+  countLineRefusals,
   hasEarlierMovementOpen,
   hasHeldErpStock,
   latestAnchorActivatedAt,
@@ -153,6 +167,7 @@ export {
   type SaleEffectEvent,
   type SkippedEffectReason,
 } from "./helpers/inventory-effects/effect-lines";
+export { isPieceUnit, isSameSaleUnit, sameSaleUnitSql } from "./helpers/inventory-effects/piece-units";
 export {
   createStockReconciliationRun,
   failStockReconciliationRun,

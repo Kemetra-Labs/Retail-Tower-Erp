@@ -18,6 +18,7 @@ import {
 import { useId, useState } from "react";
 import { StockAnswerView } from "./StockAnswerView";
 import {
+  MANAGER_STOCK_FEATURE_ID,
   STOCK_NEXT,
   STOCK_REFUSAL_COPY,
   type StockAskPage,
@@ -111,6 +112,7 @@ export function StockAskPanel({
   return (
     <AskFrame
       uid={uid}
+      featureId={MANAGER_STOCK_FEATURE_ID}
       copy={FRAME_COPY}
       scope={
         <>

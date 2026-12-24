@@ -4,7 +4,12 @@ import { validateExternalReference } from '../../../shared/payments/external-ref
 import type { TenderApplyRequest, TenderApplyResponse } from '../../../shared/bridge-api.js';
 import { touchTarget } from '../tokens/touch.js';
 import { PinnedPrimary } from './CheckoutActionBar.js';
-import { CARD_UNRECORDED_AMOUNT_CHANGED_COPY, CARD_UNRECORDED_COPY } from './payment-read-copy.js';
+import {
+  CARD_HELD_AMOUNT_CHANGED_COPY,
+  CARD_HELD_COPY,
+  CARD_UNRECORDED_AMOUNT_CHANGED_COPY,
+  CARD_UNRECORDED_COPY,
+} from './payment-read-copy.js';
 import { mapDigits } from '../forms/normalize-digits.js';
 import { formatHumanMoney } from '../format/human-format.js';
 import { Notice } from '../../v5/foundation/Notice.js';
@@ -65,6 +70,8 @@ export interface ExternalCardTerminalEntryProps {
   onNotConfirmed?: (amountMinor: number) => void;
   /** RTV-84 — what an earlier apply for this sale may have left charged and unrecorded. */
   unrecordedMinor?: number | null;
+  /** RTV-116 — main holds that charge, so it is recorded or set aside, never cancelled. */
+  unrecordedHeld?: boolean;
 }
 
 /** M-P6, unless a charge may already stand: it would send the cashier back to the machine. */
@@ -84,12 +91,15 @@ function isAnotherAmount(unrecordedMinor: number | null, owedMinor: number): boo
 
 /** M-P31, or M-P34 when the button beside it is closed because the amount owed changed. */
 function UnrecordedWarning(
-  props: Readonly<{ shown: boolean; amountChanged: boolean }>,
+  props: Readonly<{ shown: boolean; amountChanged: boolean; held: boolean }>,
 ): JSX.Element | null {
   if (!props.shown) return null;
+  const [sameAmount, amountChanged] = props.held
+    ? [CARD_HELD_COPY, CARD_HELD_AMOUNT_CHANGED_COPY]
+    : [CARD_UNRECORDED_COPY, CARD_UNRECORDED_AMOUNT_CHANGED_COPY];
   return (
     <Notice tone="danger" testId="external-card-bridge-refusal">
-      {props.amountChanged ? CARD_UNRECORDED_AMOUNT_CHANGED_COPY : CARD_UNRECORDED_COPY}
+      {props.amountChanged ? amountChanged : sameAmount}
     </Notice>
   );
 }
@@ -103,6 +113,7 @@ export function ExternalCardTerminalEntry({
   onApplied,
   onNotConfirmed,
   unrecordedMinor = null,
+  unrecordedHeld = false,
 }: Readonly<ExternalCardTerminalEntryProps>): JSX.Element {
   const [referenceInput, setReferenceInput] = useState<string>('');
   const [bridgeRefusal, setBridgeRefusal] = useState<boolean>(false);
@@ -220,7 +231,11 @@ export function ExternalCardTerminalEntry({
       <div className="external-card-terminal-entry__actions">
         {/* RT-238: the primary action lives in the pinned slot; PaymentSurface decides who owns it. */}
         <PinnedPrimary>
-          <UnrecordedWarning shown={warnUnrecorded} amountChanged={amountChanged} />
+          <UnrecordedWarning
+            shown={warnUnrecorded}
+            amountChanged={amountChanged}
+            held={unrecordedHeld}
+          />
           <button
             type="button"
             className="external-card-terminal-entry__confirm v5-btn v5-btn--primary v5-btn--commit"

@@ -1,5 +1,6 @@
 /**
- * When a manual write-off needs a second person: Jira RTV-28 (pure, no I/O).
+ * When a manual write-off, a return to a supplier or a transfer closed short needs a second person: Jira RTV-28, RTV-46
+ * (pure, no I/O).
  *
  *   - The tenant's setting is a `limit` of 0 or more, or `none`. No row, an empty mode and a value this code cannot read
  *     are all `limit 0`: every write-off needs approval. Only an explicit `none` turns the check off.
@@ -8,8 +9,10 @@
  *     approval in the same store in the last 24 hours counts too.
  *   - Under `none` a store manager's write-off from a hold status still waits, because RTV-29 leaves held stock to an
  *     owner or tenant admin.
+ *   - A transfer is closed short with an owner or tenant admin of the tenant as the one who asks or the one who approves,
+ *     and whoever dispatched the goods never approves it.
  */
-import type { InventoryStatus } from '@data-pulse-2/db';
+import { isPieceUnit, type InventoryStatus } from '@data-pulse-2/db';
 
 import { isSensitiveMove } from '../position-events/position-event.rules';
 
@@ -57,10 +60,10 @@ export type WriteOffValue =
   | { readonly known: true; readonly value: bigint }
   | { readonly known: false; readonly cause: UnknownValueCause };
 
-/** Prices are per piece and the stocking unit is free text, so only a unit that means one piece can be valued. */
-const PIECE_UNITS: ReadonlySet<string> = new Set(['each', 'ea', 'piece', 'pcs', 'pc', 'unit', 'nos']);
-
-/** The selling value of a write-off of `quantity` (either sign, as a decimal with up to 4 decimals). */
+/**
+ * The selling value of a write-off of `quantity` (either sign, as a decimal with up to 4 decimals). Prices are per piece
+ * and the stocking unit is free text, so only a unit that means one piece can be valued.
+ */
 export function writeOffValue(input: {
   readonly tenantProductRef: string | null;
   readonly quantity: string;
@@ -68,7 +71,7 @@ export function writeOffValue(input: {
   readonly price: { readonly amount: string; readonly currencyCode: string } | null;
 }): WriteOffValue {
   if (input.tenantProductRef === null) return { known: false, cause: 'no_product' };
-  if (!PIECE_UNITS.has(input.stockingUnit.trim().toLowerCase())) return { known: false, cause: 'unit' };
+  if (!isPieceUnit(input.stockingUnit)) return { known: false, cause: 'unit' };
   if (input.price === null) return { known: false, cause: 'no_price' };
   if (input.price.currencyCode !== 'EGP') return { known: false, cause: 'currency' };
   const price = scaled(input.price.amount, 4);
@@ -78,12 +81,16 @@ export function writeOffValue(input: {
   return { known: true, value: price * quantity };
 }
 
+/** What a request does when it takes effect. All kinds share the limit, the waiting list and the decisions. */
+export type RequestKind = 'write_off' | 'supplier_return' | 'transfer_short_close';
+
 const HOLD_STATUSES: ReadonlySet<InventoryStatus> = new Set(['quality_hold', 'recall_hold']);
 
-export type ApprovalCause = 'always' | 'unknown_value' | 'over_limit' | 'held_stock';
+export type ApprovalCause = 'always' | 'unknown_value' | 'over_limit' | 'held_stock' | 'needs_owner_or_admin';
 
 /** Why these lines need a second person, or null when they may be recorded at once. */
 export function approvalNeeded(input: {
+  readonly kind: RequestKind;
   readonly limit: WriteOffLimit;
   readonly lines: ReadonlyArray<{ readonly value: WriteOffValue; readonly status: InventoryStatus }>;
   /** What the same person wrote off without approval in this store in the last 24 hours. */
@@ -91,6 +98,11 @@ export function approvalNeeded(input: {
   /** The recorder is an owner or tenant admin of this tenant, by membership. */
   readonly recorderIsSenior: boolean;
 }): ApprovalCause | null {
+  const cause = limitCause(input);
+  return cause === null && input.kind === 'transfer_short_close' && !input.recorderIsSenior ? 'needs_owner_or_admin' : cause;
+}
+
+function limitCause(input: Parameters<typeof approvalNeeded>[0]): ApprovalCause | null {
   const { limit } = input;
   if (limit.mode === 'limit' && limit.amount === 0n) return 'always';
   if (!input.recorderIsSenior && input.lines.some((l) => HOLD_STATUSES.has(l.status))) return 'held_stock';
@@ -111,21 +123,40 @@ export function isSenior(role: string | null): boolean {
   return role !== null && SENIOR_ROLES.has(role);
 }
 
-export type ApproverRefusal = 'own_request' | 'not_an_approver' | 'needs_owner_or_admin';
+/** True for the roles that may record and decide on a request. */
+export function mayRecord(role: string | null): boolean {
+  return role !== null && APPROVER_ROLES.has(role);
+}
+
+export type ApproverRefusal = 'own_request' | 'not_an_approver' | 'needs_owner_or_admin' | 'dispatched_transfer';
+
+/** What decides who may approve a request, besides the people themselves. */
+export interface ApprovalSubject {
+  readonly kind: RequestKind;
+  readonly recorderId: string;
+  /** The one other person who never approves it: whoever dispatched the transfer. */
+  readonly barredApproverId: string | null;
+  readonly statuses: readonly InventoryStatus[];
+}
 
 /**
  * Why this person may not approve the request, or null. Roles are the active membership roles at this moment, with
  * access to the request's store; null when there is none (a platform admin who is not a member has none).
+ * `dispatched_transfer` is named only when nothing else is in the way, because such a person may still reject.
  */
-export function approverRefusal(input: {
-  readonly recorderId: string;
-  readonly recorderRole: string | null;
-  readonly approverId: string;
-  readonly approverRole: string | null;
-  readonly statuses: readonly InventoryStatus[];
-}): ApproverRefusal | null {
-  if (input.approverId.toLowerCase() === input.recorderId.toLowerCase()) return 'own_request';
-  if (input.approverRole === null || !APPROVER_ROLES.has(input.approverRole)) return 'not_an_approver';
-  const oneIsSenior = isSenior(input.recorderRole) || isSenior(input.approverRole);
-  return input.statuses.some(isSensitiveMove) && !oneIsSenior ? 'needs_owner_or_admin' : null;
+export function approverRefusal(
+  subject: ApprovalSubject,
+  people: { readonly recorderRole: string | null; readonly approverId: string; readonly approverRole: string | null },
+): ApproverRefusal | null {
+  const approverId = people.approverId.toLowerCase();
+  if (approverId === subject.recorderId.toLowerCase()) return 'own_request';
+  if (!mayRecord(people.approverRole)) return 'not_an_approver';
+  const needsSenior = subject.kind === 'transfer_short_close' || subject.statuses.some(isSensitiveMove);
+  if (needsSenior && !isSenior(people.recorderRole) && !isSenior(people.approverRole)) return 'needs_owner_or_admin';
+  return approverId === subject.barredApproverId?.toLowerCase() ? 'dispatched_transfer' : null;
+}
+
+/** Whoever may approve a request may reject it, and so may the person who dispatched its transfer: nothing changes. */
+export function mayReject(refusal: ApproverRefusal | null): boolean {
+  return refusal === null || refusal === 'dispatched_transfer';
 }

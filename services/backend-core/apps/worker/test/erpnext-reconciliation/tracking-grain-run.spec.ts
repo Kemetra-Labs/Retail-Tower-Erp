@@ -68,7 +68,7 @@ const tracking = (batches: readonly BatchEvidence[]) => ({
 /** A stock run carrying a recorded Bin report of P (ITEM-1). `tracking: null` = an older Connector. */
 async function seedRun(
   f: PendingAwareTenant,
-  opts: { status: "running" | "completed"; quantity: string; readAt: string; batches: readonly BatchEvidence[] | null },
+  opts: { status: "running" | "completed"; quantity: string; readAt: string; batches: readonly BatchEvidence[] | null; unitMap?: Record<string, string> },
 ): Promise<string> {
   const runId = uuid();
   const report = {
@@ -77,6 +77,7 @@ async function seedRun(
     readAt: opts.readAt,
     recordedAt: opts.readAt,
     complete: true,
+    ...(opts.unitMap === undefined ? {} : { unitMap: opts.unitMap }),
     entries: [
       {
         erpnextItemRef: "ITEM-1",
@@ -106,7 +107,7 @@ interface ResultRow {
 
 async function reconcile(
   f: PendingAwareTenant,
-  bin: { quantity: string; batches: readonly BatchEvidence[] | null; readAt?: string },
+  bin: { quantity: string; batches: readonly BatchEvidence[] | null; readAt?: string; unitMap?: Record<string, string> },
 ): Promise<{ rows: ResultRow[]; identities: unknown }> {
   const e = guard();
   const runId = await seedRun(f, { status: "running", readAt: bin.readAt ?? new Date().toISOString(), ...bin });
@@ -180,7 +181,7 @@ async function seedEffect(
   f: PendingAwareTenant,
   identityId: string | null,
   quantity: string,
-  opts: { readonly state: "confirmed" | "not_posted"; readonly confirmedAt?: Date },
+  opts: { readonly state: "confirmed" | "not_posted"; readonly confirmedAt?: Date; readonly unit?: string },
 ): Promise<void> {
   const a = guard().admin;
   const effectId = uuid();
@@ -189,9 +190,9 @@ async function seedEffect(
     `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref,
                                   occurred_at, created_by, origin, event_type, event_ref_id, stock_location_id,
                                   inventory_status, tracking_identity_id)
-     VALUES ($1, $2, $3, $4, $5::numeric, 'Nos', $6, now(), $7, 'retail', $8, $9, $10, 'sellable', $11)`,
+     VALUES ($1, $2, $3, $4, $5::numeric, $12, $6, now(), $7, 'retail', $8, $9, $10, 'sellable', $11)`,
     [effectId, f.tenantId, f.storeId, Number(quantity) < 0 ? "outbound" : "adjustment", quantity, f.productId, ACTOR,
-      sale ? "sale" : "adjustment", uuid(), f.locationId, identityId],
+      sale ? "sale" : "adjustment", uuid(), f.locationId, identityId, opts.unit ?? "Nos"],
   );
   const postingId = sale ? await seedSalePosting(a, f, { saleId: uuid(), actorId: ACTOR, status: "posted" }) : null;
   await a.query(
@@ -248,6 +249,19 @@ describe("tracking-grain reconciliation (G7-12)", () => {
     ]);
     expect(rows.every((r) => r.source_ref_id === f.productId)).toBe(true);
     expect(rows[0]!.detail?.["tracking_identity_id"]).toBe(await identityOf(f, "B-1"));
+  });
+
+  it("RTV-108: a batch counted in a unit the Connector's list pairs is compared; unlisted it is uom_mismatch", async () => {
+    if (skip) return;
+    const f = await anchored();
+    await seedEffect(f, await identityOf(f, "B-1"), "-1", { state: "not_posted", unit: "each" });
+    const batches = [{ name: "B-1", quantity: "6" }, { name: "B-2", quantity: "4" }];
+    const b1 = async (unitMap?: Record<string, string>) =>
+      (await reconcile(f, { quantity: "10", batches, ...(unitMap === undefined ? {} : { unitMap }) })).rows.find(
+        (r) => r.detail?.["erpnext_batch_ref"] === "B-1",
+      )!.mismatch_class;
+    expect(await b1()).toBe("uom_mismatch");
+    expect(await b1({ each: "Nos" })).toBe("expected_pending_retail");
   });
 
   it("classes a stale snapshot, a divergence, and an omitted Batch as zero", async () => {

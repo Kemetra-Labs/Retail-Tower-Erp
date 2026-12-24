@@ -1,7 +1,8 @@
--- Domain-role grants for the books cutover (RT-1702, W10 RT-1684 slice II, migration 0158).
+-- Domain-role grants for the books cutover (RT-1702, W10 RT-1684 slice II, migration 0158;
+-- books_start_dates: RTV-81, migration 0179).
 -- See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0158 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0158 and 0179 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on this table). This file holds NO credential. Give psql
 -- the connection through libpq environment variables
@@ -19,12 +20,12 @@
 --
 -- Without these grants the API refuses to boot in production
 -- (DOMAIN_REQUIRED_GRANTS in apps/api/src/auth/database-pools.ts, RT-212).
--- Both tables are FORCE ROW LEVEL SECURITY by tenant, so the grants give access
+-- The tables are FORCE ROW LEVEL SECURITY by tenant, so the grants give access
 -- only inside runWithTenantContext, and only to the caller's own tenant's rows.
 --
 -- books_cutover_batches, books_cutover_parts: SELECT, INSERT. A batch and its
 -- frozen parts are never edited or deleted (a failed batch is replaced by a new
--- one). Never UPDATE, DELETE or TRUNCATE (TRUNCATE is not subject to row
+-- one). books_start_dates: SELECT, INSERT (a moved date is a new row). Never UPDATE, DELETE or TRUNCATE (TRUNCATE is not subject to row
 -- security).
 --
 -- The auth lookup role must hold NO privilege on these tables
@@ -43,18 +44,23 @@
 
 GRANT SELECT, INSERT ON books_cutover_batches TO :"domain_role";
 GRANT SELECT, INSERT ON books_cutover_parts TO :"domain_role";
+GRANT SELECT, INSERT ON books_start_dates TO :"domain_role";
 
 SELECT t.tbl, t.priv, has_table_privilege(:'domain_role', t.tbl, t.priv) AS granted
   FROM (VALUES ('books_cutover_batches', 'SELECT'),
                ('books_cutover_batches', 'INSERT'),
                ('books_cutover_parts', 'SELECT'),
-               ('books_cutover_parts', 'INSERT')) AS t(tbl, priv);
+               ('books_cutover_parts', 'INSERT'),
+               ('books_start_dates', 'SELECT'),
+               ('books_start_dates', 'INSERT')) AS t(tbl, priv);
 
 SELECT bool_and(has_table_privilege(:'domain_role', t.tbl, t.priv)) AS domain_ok
   FROM (VALUES ('books_cutover_batches', 'SELECT'),
                ('books_cutover_batches', 'INSERT'),
                ('books_cutover_parts', 'SELECT'),
-               ('books_cutover_parts', 'INSERT')) AS t(tbl, priv) \gset
+               ('books_cutover_parts', 'INSERT'),
+               ('books_start_dates', 'SELECT'),
+               ('books_start_dates', 'INSERT')) AS t(tbl, priv) \gset
 
 \if :domain_ok
   \echo 'OK: domain role holds every required books cutover grant.'

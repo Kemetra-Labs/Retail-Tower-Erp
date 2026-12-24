@@ -55,6 +55,7 @@ import {
   bootScopedApp,
   S_DELETED,
   SES_ADMIN_SPEC,
+  SES_OWNER_SPEC,
   SES_OWNER_ALL,
 } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import {
@@ -63,6 +64,7 @@ import {
   SES_STAFF,
   seedConsoleSalesFixture,
 } from "../console-sales/__support__/console-sales-fixture";
+import { seedAllStorePeople, SES_ADMIN_ALL } from "./__support__/all-store-people";
 
 type Path = string;
 type Session = string;
@@ -170,6 +172,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedConsoleSalesFixture(env);
+  await seedAllStorePeople(env.admin);
   await restrictToPricingGrants(env.admin);
   await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rt1484-actor@example.test')`, [ACTOR]);
   await seedConsoleMember(env.admin, {
@@ -398,7 +401,7 @@ describe("RT-1484 price structure over HTTP", () => {
 
   it("refuses a second retail Book (price_book_exists) for owner and tenant_admin, writing nothing", async () => {
     if (skip()) return;
-    for (const s of [SES_OWNER_ALL, SES_ADMIN_SPEC]) {
+    for (const s of [SES_OWNER_ALL, SES_ADMIN_ALL]) {
       const res = await post(BOOKS, s, { code: "SECOND", name: "Second", currencyCode: "EGP", taxPriceBasis: "exclusive" });
       refused(res, 409, "price_book_exists");
     }
@@ -430,7 +433,7 @@ describe("RT-1484 price structure over HTTP", () => {
 
   it("creates Zones (tenant_admin), refuses a taken code and a store_manager, and audits each create", async () => {
     if (skip()) return;
-    const res = await post(zonesPath(book.id), SES_ADMIN_SPEC, { code: "NORTH", name: "North" });
+    const res = await post(zonesPath(book.id), SES_ADMIN_ALL, { code: "NORTH", name: "North" });
     expectStatus(res, 201);
     expectValid("PriceZone", res.body);
     north = res.body as Zone;
@@ -453,6 +456,20 @@ describe("RT-1484 price structure over HTTP", () => {
     expect((res.body as { zones: Zone[] }).zones.map((z) => z.code)).toEqual(["DEFAULT", "EAST", "NORTH"]);
     expect((await get(bookPath(book.id), SES_STAFF)).status).toBe(404);
     expect((await get(bookPath(ABSENT), SES_OWNER_ALL)).status).toBe(404);
+  });
+
+  it("a caller limited to specific stores writes no Book or Zone: the 404 of a wrong role (RTV-96)", async () => {
+    if (skip()) return;
+    const before = [await countAll("price_books", TENANT_A), await countAll("price_zones", TENANT_A)];
+    for (const s of [SES_OWNER_SPEC, SES_ADMIN_SPEC]) {
+      refused(await post(BOOKS, s, { code: "SECOND", name: "Second", currencyCode: "EGP", taxPriceBasis: "exclusive" }), 404, "not_found");
+      refused(await post(zonesPath(book.id), s, { code: "WEST", name: "West" }), 404, "not_found");
+      refused(await post(retirePath(book.id, east.id), s, { reason: "x" }), 404, "not_found");
+      expectStatus(await get(bookPath(book.id), s), 200);
+    }
+    expect([await countAll("price_books", TENANT_A), await countAll("price_zones", TENANT_A)]).toEqual(before);
+    const zone = await env!.admin.query(`SELECT retired_at FROM price_zones WHERE id = $1`, [east.id]);
+    expect(zone.rows).toEqual([{ retired_at: null }]);
   });
 
   it("retires an unused Zone once (replayable), never the default Zone", async () => {

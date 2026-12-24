@@ -8,6 +8,11 @@ import { MembershipsController } from "./memberships.controller";
 import { MembershipsRepository } from "./memberships.repository";
 import { MembershipsService } from "./memberships.service";
 import { MembershipHierarchy } from "./membership-hierarchy";
+import { FirstOwnerAcceptGate } from "./first-owner.accept-gate";
+import { FirstOwnerInvitationController } from "./first-owner-invitation.controller";
+import { FirstOwnerInvitationService } from "./first-owner-invitation.service";
+import { OwnerRecoveryController } from "./owner-recovery.controller";
+import { OwnerRecoveryService } from "./owner-recovery.service";
 import { InvitationAcceptController } from "./invitation-accept.controller";
 import { InvitationsController } from "./invitations.controller";
 import { InvitationsRepository } from "./invitations.repository";
@@ -18,7 +23,7 @@ import { OPERATOR_TOKEN_VERIFIER } from "../auth/operator-token-verifier";
 
 @Module({
   imports: [AuthModule, ContextModule, EmailModule, IdempotencyModule],
-  controllers: [MembershipsController, InvitationsController, InvitationAcceptController],
+  controllers: [MembershipsController, InvitationsController, InvitationAcceptController, FirstOwnerInvitationController, OwnerRecoveryController],
   providers: [
     // RT-937: verifies the identity provider's session token during a NEW invitee's
     // provisioning (the configured provider's verifier; EXTERNAL_CREDENTIAL_PORT and
@@ -30,6 +35,11 @@ import { OPERATOR_TOKEN_VERIFIER } from "../auth/operator-token-verifier";
     MembershipHierarchy,
     InvitationsRepository,
     InvitationsService,
+    // RTV-58: staff invite a shop's first owner.
+    FirstOwnerAcceptGate,
+    FirstOwnerInvitationService,
+    // RTV-58: staff restore a lost owner.
+    OwnerRecoveryService,
     RolesGuard,
   ],
 })

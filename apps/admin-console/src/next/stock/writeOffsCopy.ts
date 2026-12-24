@@ -1,18 +1,26 @@
 import { type Locale, useLocale } from "@/i18n";
-import type { WriteOffRequestState } from "@/lib/write-off-queries";
+import type { WriteOffRequest, WriteOffRequestState } from "@/lib/write-off-queries";
 import { arForm } from "../arabicCount";
 import { type PanelCopy, panelCopyFor } from "../panel/copy";
 
 /** RTV-30 the words of Stock > Write-offs. Native Arabic review by a person is RT-1727. */
 type Unknown = "no_product" | "no_price" | "zero_price" | "currency" | "unit";
-type Cause = "always" | "unknown_value" | "over_limit" | "held_stock";
-type Block = "counted" | "count_in_progress" | "moved";
-type Refusal = "own_request" | "not_an_approver" | "needs_owner_or_admin";
+type Cause = "always" | "unknown_value" | "over_limit" | "held_stock" | "needs_owner_or_admin";
+type Block =
+  | "counted"
+  | "count_in_progress"
+  | "moved"
+  | "transfer_changed"
+  | "return_no_longer_possible";
+type Refusal = "own_request" | "not_an_approver" | "needs_owner_or_admin" | "dispatched_transfer";
 
 interface Words {
   tab: string;
   record: string;
   caption: string;
+  /** RTV-46 what a request is: the list also holds returns and transfers closed short. */
+  requestKind: Record<WriteOffRequest["kind"], string>;
+  request: string;
   state: string;
   states: Record<WriteOffRequestState, string>;
   mine: string;
@@ -71,9 +79,11 @@ interface Words {
   notReleased: string;
   storeDeleted: string;
   overlaps: string;
-  overlapKind: Record<"write_off" | "move" | "count", string>;
+  overlapKind: Record<"write_off" | "move" | "count" | "supplier_return", string>;
   overlapWaiting: string;
   tick: string;
+  /** What approving over an overlap does to stock, when it has to be said (RTV-46). */
+  overlapNote?: string;
   onHand: string;
   onHandAtStore: string;
   onHandFailed: string;
@@ -124,8 +134,15 @@ interface Words {
   moreThanOnHand: string;
   serialRefused: string;
   trackingUnknown: string;
-  askOwnerForBatch: string;
+  batchNote: string;
   noBatchFound: string;
+  batchExpires: string;
+  batchNoneHere: string;
+  batchMoreThanHere: string;
+  batchUse: (status: string) => string;
+  batchKept: string;
+  batchesFailed: string;
+  otherLocation: string;
   submit: string;
   frozen: string;
   checkList: string;
@@ -191,11 +208,17 @@ const en: Words = {
   tab: "Write-offs",
   record: "Record a write-off",
   caption: "Write-offs",
+  requestKind: {
+    write_off: "Write-off",
+    supplier_return: "Return to a supplier",
+    transfer_short_close: "Transfer closed short",
+  },
+  request: "Request",
   state: "Show",
   states: {
     pending: "Waiting for approval",
     expired: "Expired",
-    recorded: "Taken off without approval",
+    recorded: "Recorded without approval",
     approved: "Approved",
     rejected: "Rejected",
     cancelled: "Cancelled",
@@ -247,9 +270,10 @@ const en: Words = {
     unknown_value: "The value is not known.",
     over_limit: "It is above the shop's limit.",
     held_stock: "The goods are on hold.",
+    needs_owner_or_admin: "An owner or admin must approve it.",
   },
   overLimitHint:
-    "The limit also counts what the same person wrote off without approval in this store in the last 24 hours.",
+    "The limit also counts what the same person wrote off, returned to a supplier or closed short without approval in this store in the last 24 hours.",
   expiresIn: (days) =>
     days === 0 ? "Expires today" : `Expires in ${days} ${days === 1 ? "day" : "days"}`,
   notChanged: "Waiting for approval. Stock has not changed yet.",
@@ -264,11 +288,17 @@ const en: Words = {
       "These goods were counted after the request. Record it again only if the count did not include the loss.",
     count_in_progress: "These goods are being counted. Wait for the count to finish.",
     moved: "These goods were moved. Record it again, naming where they are now.",
+    transfer_changed:
+      "Goods arrived after the request, or the transfer was closed. Cancel or reject this request, then close the transfer short again if something is still missing.",
+    return_no_longer_possible:
+      "This return is not possible now: the supplier is inactive, the goods receipt is not in ERPNext yet, sending purchases to ERPNext was switched off, or not enough of the goods received is left to return.",
   },
   refusal: {
     own_request: "You recorded this, so someone else must approve it.",
     not_an_approver: "Your role can record but not approve.",
     needs_owner_or_admin: "For damaged, expired or held goods, an owner or admin must take part.",
+    dispatched_transfer:
+      "You dispatched this transfer, so someone else must approve it. You can still reject it.",
   },
   nobodyElse: "No one else in this store can approve it.",
   addPerson: "Add a person who can approve.",
@@ -279,7 +309,12 @@ const en: Words = {
   notReleased: "A new rule does not release this request: cancel it and record it again.",
   storeDeleted: "This store was deleted.",
   overlaps: "This may already be counted",
-  overlapKind: { write_off: "Another write-off", move: "A stock move", count: "A count" },
+  overlapKind: {
+    write_off: "Another write-off",
+    move: "A stock move",
+    count: "A count",
+    supplier_return: "A return to a supplier",
+  },
   overlapWaiting: "still waiting",
   tick: "I checked these. This is a separate loss.",
   onHand: "On hand",
@@ -318,6 +353,8 @@ const en: Words = {
     counted_shortage_needs_count_session: "Record this shortage with a stock count instead.",
     tracking_identity_held: "This batch is on hold. Choose its hold status.",
     write_off_approval_forbidden: "You cannot approve this request.",
+    transfer_changed: "Goods arrived after the request, or the transfer was closed.",
+    return_no_longer_possible: "This return is not possible any more.",
     write_off_cancel_forbidden: "You cannot cancel this request.",
   },
   refused: "The request was not accepted.",
@@ -343,18 +380,25 @@ const en: Words = {
   moreThanOnHand: "This is more than what is on hand.",
   serialRefused: "Products tracked by serial number cannot be written off here.",
   trackingUnknown: "This product's tracking is not known, so it cannot be written off here.",
-  askOwnerForBatch:
-    "Only expired, near-expiry and held batches are listed. An owner or admin can record any other batch.",
-  noBatchFound: "No batch is listed. Ask an owner or admin to record this batch.",
+  batchNote:
+    "Batch figures show what was recorded and can be incomplete. If your batch is not listed, ask an owner or admin.",
+  noBatchFound: "No batch of this product has a record at this store.",
+  batchExpires: "Expires",
+  batchNoneHere: "None recorded in this status and location",
+  batchMoreThanHere: "This is more than this batch has in this status and location.",
+  batchUse: (status) => `Use ${status}`,
+  batchKept: "The batch chosen before",
+  batchesFailed: "The batches could not be read.",
+  otherLocation: "another location",
   submit: "Record",
   frozen: "This request was sent and we do not know if it was saved. It cannot be changed.",
   checkList: "Check the list",
   discardHeld: "Discard it",
   discardHeldBody:
-    "First check Waiting for approval and Taken off without approval. If it is there, it was saved.",
+    "First check Waiting for approval and Recorded without approval. If it is there, it was saved.",
   heldBanner: (store) => `A write-off for ${store} was sent and we do not know if it was saved.`,
   cannotCopy: "This request has goods with no product, which this form cannot record.",
-  batchCopied: "The batch from the earlier request, not in this list",
+  batchCopied: "The batch chosen before, not in this list",
   tooOld: "This was sent too long ago to send again. Check the list, then discard it.",
   selectRow: (store, products) => `Select ${store}: ${products}`,
   notTickable: {
@@ -367,7 +411,7 @@ const en: Words = {
   clearSelection: "Clear selection",
   approveSelected: (n) => `Approve selected (${n})`,
   severalTitle: (n) => (n === 1 ? "Approve 1 request?" : `Approve ${n} requests?`),
-  severalBody: "Each takes its stock off as soon as it is approved.",
+  severalBody: "Each takes effect as soon as it is approved.",
   total: "Total value at selling price",
   unknownCount: (n) => `${n} with unknown value`,
   mayRepeat: "May be the same loss as another selected request",
@@ -435,11 +479,17 @@ const ar: Words = {
   tab: "الشطب",
   record: "تسجيل شطب",
   caption: "طلبات الشطب",
+  requestKind: {
+    write_off: "شطب",
+    supplier_return: "إرجاع إلى مورّد",
+    transfer_short_close: "إغلاق تحويل مع كمية ناقصة",
+  },
+  request: "الطلب",
   state: "عرض",
   states: {
     pending: "بانتظار الموافقة",
     expired: "منتهية المدة",
-    recorded: "خُصمت دون موافقة",
+    recorded: "سُجّل دون موافقة",
     approved: "تمت الموافقة",
     rejected: "مرفوضة",
     cancelled: "ملغاة",
@@ -490,8 +540,10 @@ const ar: Words = {
     unknown_value: "القيمة غير معروفة.",
     over_limit: "القيمة فوق الحد المحدد للمتجر.",
     held_stock: "البضاعة محجوزة.",
+    needs_owner_or_admin: "يجب أن يوافق عليه المالك أو مدير المؤسسة.",
   },
-  overLimitHint: "يُحتسب في الحد أيضًا ما شطبه الشخص نفسه دون موافقة في هذا المتجر خلال آخر 24 ساعة.",
+  overLimitHint:
+    "يُحتسب في الحد أيضًا ما شطبه الشخص نفسه أو أرجعه إلى مورّد أو أغلقه كنقص في تحويل دون موافقة في هذا المتجر خلال آخر 24 ساعة.",
   expiresIn: (days) => (days === 0 ? "تنتهي مدته اليوم" : `تنتهي مدته بعد ${arDays(days)}`),
   notChanged: "بانتظار الموافقة. لم يتغيّر المخزون بعد.",
   takenOff: "خُصمت الكمية من المخزون. لم تكن هناك حاجة إلى موافقة.",
@@ -504,12 +556,17 @@ const ar: Words = {
     counted: "جُردت هذه البضاعة بعد الطلب. سجّله من جديد فقط إن لم يشمل الجرد هذا الفقد.",
     count_in_progress: "تُجرد هذه البضاعة الآن. انتظر انتهاء الجرد.",
     moved: "نُقلت هذه البضاعة. سجّل الطلب من جديد مع تحديد مكانها الحالي.",
+    transfer_changed:
+      "وصلت بضاعة بعد الطلب أو أُغلق التحويل. ألغِ الطلب أو ارفضه، ثم أغلق التحويل مع الكمية الناقصة من جديد إن بقي نقص.",
+    return_no_longer_possible:
+      "هذا الإرجاع غير ممكن الآن: المورّد غير نشط، أو إيصال الاستلام لم يصل إلى ERPNext بعد، أو أُوقف إرسال المشتريات إلى ERPNext، أو لم يبقَ من الكمية المستلمة ما يكفي لهذا الإرجاع.",
   },
   refusal: {
     own_request: "أنت من سجّل هذا الطلب، لذلك يجب أن يوافق عليه شخص آخر.",
     not_an_approver: "دورك يسمح بالتسجيل لا بالموافقة.",
     needs_owner_or_admin:
       "البضاعة التالفة أو المنتهية أو المحجوزة تحتاج مشاركة المالك أو مدير المؤسسة.",
+    dispatched_transfer: "أنت من شحن هذا التحويل، لذلك يجب أن يوافق عليه شخص آخر. يمكنك رفضه.",
   },
   nobodyElse: "لا يوجد شخص آخر يمكنه الموافقة في هذا المتجر.",
   addPerson: "أضف شخصًا يستطيع الموافقة.",
@@ -520,7 +577,12 @@ const ar: Words = {
   notReleased: "تغيير القاعدة لا يمرّر هذا الطلب: ألغِه وسجّله من جديد.",
   storeDeleted: "حُذف هذا المتجر.",
   overlaps: "قد يكون هذا الفقد محسوبًا من قبل",
-  overlapKind: { write_off: "طلب شطب آخر", move: "حركة مخزون", count: "جرد" },
+  overlapKind: {
+    write_off: "طلب شطب آخر",
+    move: "حركة مخزون",
+    count: "جرد",
+    supplier_return: "إرجاع إلى مورّد",
+  },
   overlapWaiting: "ما زال منتظرًا",
   tick: "راجعتُ هذه الحركات، وهذا فقد منفصل.",
   onHand: "الرصيد",
@@ -558,6 +620,8 @@ const ar: Words = {
     counted_shortage_needs_count_session: "سجّل هذا النقص بجرد للمخزون.",
     tracking_identity_held: "هذه التشغيلة محجوزة. اختر حالة الحجز المناسبة.",
     write_off_approval_forbidden: "لا يمكنك الموافقة على هذا الطلب.",
+    transfer_changed: "وصلت بضاعة بعد الطلب أو أُغلق التحويل.",
+    return_no_longer_possible: "لم يعد هذا الإرجاع ممكنًا.",
     write_off_cancel_forbidden: "لا يمكنك إلغاء هذا الطلب.",
   },
   refused: "لم يُقبل الطلب.",
@@ -583,17 +647,24 @@ const ar: Words = {
   moreThanOnHand: "هذه الكمية أكبر من الرصيد.",
   serialRefused: "لا يمكن هنا شطب المنتجات المتتبعة برقم مسلسل.",
   trackingUnknown: "طريقة تتبع هذا المنتج غير معروفة، لذلك لا يمكن شطبه هنا.",
-  askOwnerForBatch:
-    "تظهر هنا فقط التشغيلات المنتهية أو القريبة من الانتهاء أو المحجوزة. يستطيع المالك أو مدير المؤسسة تسجيل أي تشغيلة أخرى.",
-  noBatchFound: "لا توجد تشغيلة معروضة. اطلب من المالك أو مدير المؤسسة تسجيل هذه التشغيلة.",
+  batchNote:
+    "أرقام التشغيلات هي المسجَّلة فقط وقد تكون ناقصة. إن لم تجد تشغيلتك فاطلب من المالك أو مدير المؤسسة.",
+  noBatchFound: "لا توجد تشغيلة لهذا المنتج مسجَّلة في هذا المتجر.",
+  batchExpires: "تنتهي في",
+  batchNoneHere: "لا رصيد مسجَّل منها في هذه الحالة وهذا الموقع",
+  batchMoreThanHere: "هذه الكمية أكبر من رصيد التشغيلة في هذه الحالة وهذا الموقع.",
+  batchUse: (status) => `اختيار ${status}`,
+  batchKept: "التشغيلة المختارة من قبل",
+  batchesFailed: "تعذّرت قراءة التشغيلات.",
+  otherLocation: "موقع آخر",
   submit: "تسجيل",
   frozen: "أُرسل هذا الطلب ولا نعرف إن كان قد حُفظ. لا يمكن تعديله.",
   checkList: "مراجعة القائمة",
   discardHeld: "تجاهله",
-  discardHeldBody: "راجع أولًا «بانتظار الموافقة» و«خُصمت دون موافقة». إن وجدته هناك فقد حُفظ.",
+  discardHeldBody: "راجع أولًا «بانتظار الموافقة» و«سُجّل دون موافقة». إن وجدته هناك فقد حُفظ.",
   heldBanner: (store) => `أُرسل طلب شطب لمتجر ${store} ولا نعرف هل حُفظ.`,
   cannotCopy: "في هذا الطلب بضاعة بلا منتج، ولا يمكن تسجيلها من هذا النموذج.",
-  batchCopied: "تشغيلة الطلب السابق، وليست في هذه القائمة",
+  batchCopied: "التشغيلة المختارة من قبل، وليست في هذه القائمة",
   tooOld: "مضى وقت طويل على الإرسال فلا يمكن إعادته. راجع القائمة ثم تجاهله.",
   selectRow: (store, products) => `تحديد ${store}: ${products}`,
   notTickable: {
@@ -606,7 +677,7 @@ const ar: Words = {
   clearSelection: "إلغاء التحديد",
   approveSelected: (n) => `الموافقة على المحدد (${n})`,
   severalTitle: (n) => `الموافقة على ${arRequests(n, "طلبين")}؟`,
-  severalBody: "يُخصم مخزون كل طلب فور الموافقة عليه.",
+  severalBody: "يُنفَّذ كل طلب فور الموافقة عليه.",
   total: "إجمالي القيمة بسعر البيع",
   unknownCount: (n) => `طلبات قيمتها غير معروفة: ${n}`,
   mayRepeat: "قد يكون الفقد نفسه في طلب محدد آخر",

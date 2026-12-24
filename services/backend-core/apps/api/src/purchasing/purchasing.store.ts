@@ -25,6 +25,11 @@ export async function lockPurchasingSettings(client: Q, tenantId: string, mode: 
 /** Whether purchase posting is on for the tenant (dark by default: no row is off), read under the shared settings lock. */
 export async function postingEnabled(client: Q, tenantId: string): Promise<boolean> {
   await lockPurchasingSettings(client, tenantId, 'shared');
+  return await isPostingOn(client, tenantId);
+}
+
+/** The same without the lock, for a read that records nothing. */
+export async function isPostingOn(client: Q, tenantId: string): Promise<boolean> {
   const r = await client.query<{ on: boolean }>(
     `SELECT posting_enabled AS on FROM tenant_purchasing_settings WHERE tenant_id = $1`,
     [tenantId],
@@ -257,7 +262,7 @@ export async function insertReceiptLines(
   }
 }
 
-/** Freeze a receipt's ERP references (written once, just before its posting intent is written over them). */
+/** Freeze a receipt's ERP references: just before its posting intent is written, and when it is sent again (RTV-79). */
 export async function freezeReceiptRefs(
   client: Q,
   receiptId: string,

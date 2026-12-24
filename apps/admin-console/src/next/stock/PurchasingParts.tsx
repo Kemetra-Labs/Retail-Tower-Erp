@@ -4,7 +4,6 @@ import { POSTING_KEY } from "@/lib/purchasingLogic";
 import type { PagedList } from "@/lib/usePurchasing";
 import { useState } from "react";
 import { fmtQty } from "../quantity";
-import { ScrollRegion } from "../table";
 import { Button, Pill } from "../ui";
 import type { StockCopy } from "./copy";
 import { LoadMore, Loading } from "./parts";
@@ -161,23 +160,5 @@ export function ListFoot({ s, list }: Readonly<{ s: StockCopy; list: PagedList<u
       ) : null}
       <LoadMore c={s} list={list} label={t("purchasing.list.more")} />
     </>
-  );
-}
-
-export function DocTable({
-  caption,
-  head,
-  children,
-}: Readonly<{ caption: string; head: React.ReactNode; children: React.ReactNode }>) {
-  return (
-    <ScrollRegion caption={caption}>
-      <table className="d-table">
-        <caption className="d-sr">{caption}</caption>
-        <thead>
-          <tr>{head}</tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </ScrollRegion>
   );
 }

@@ -486,7 +486,8 @@ async function mockReceiving(page: Page): Promise<ReceiveMock> {
       };
       return json({ id: "0190f000-0000-7000-8000-00000000c0ff" }, 201);
     }
-    const reason = body.shortCloseReason as string | null;
+    // RTV-46: a short-close is asked for and answers its request; here the shop's rule lets it pass.
+    const reason = action === "short-close-requests" ? (body.reason as string) : null;
     current = {
       ...current,
       state: "closed",
@@ -496,7 +497,7 @@ async function mockReceiving(page: Page): Promise<ReceiveMock> {
         lineWith(received.toFixed(4), "0.0000", reason ? (10 - received).toFixed(4) : "0.0000"),
       ],
     };
-    return json(current);
+    return reason ? json({ kind: "transfer_short_close", state: "recorded" }, 201) : json(current);
   };
   await page.route(`**${TRANSFERS}**`, (r) => {
     const req = r.request();
@@ -571,14 +572,14 @@ test("S5: owner receives part of a Transfer, then short-closes the rest as a los
 
   expect(mock.writes.map((w) => `${w.method} ${w.path.replace(T1, "{id}")}`)).toEqual([
     `POST ${TRANSFERS}/{id}/receipts`,
-    `POST ${TRANSFERS}/{id}/close`,
+    `POST ${TRANSFERS}/{id}/short-close-requests`,
   ]);
   for (const w of mock.writes) expect(w.key).toMatch(KEY_SHAPE);
   expect(mock.writes[0]?.body).toMatchObject({
     lines: [{ quantity: "4", disposition: "sellable", stockLocationId: null }],
     note: null,
   });
-  expect(mock.writes[1]?.body).toEqual({ shortCloseReason: "Pallet lost" });
+  expect(mock.writes[1]?.body).toEqual({ reason: "Pallet lost" });
 });
 
 test("S6: owner receives a Transfer in full, then closes it without a reason", async ({

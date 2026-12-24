@@ -181,11 +181,11 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.refusal.count_line_unmapped":
     "This product is not mapped to an ERPNext item, so it cannot be posted. The rest of the session proceeds.",
   "counts.refusal.count_line_uom_mismatch":
-    "The counted unit differs from the stocking unit, so it cannot be posted. The rest of the session proceeds.",
+    "The units do not match, so it cannot be posted: either it was counted in another unit, or ERPNext's unit for it is not matched in the connector's unit list. The rest of the session proceeds.",
   "counts.refusal.count_line_movement_unclear.closed":
-    "Stock of this product moved while it was being counted, so it was skipped. Start a new count for this product once its waiting sales are processed.",
+    "Stock of this product moved while it was being counted, so it was skipped. Check the clocks of the tills, then start a new count for this product once its waiting sales are processed.",
   "counts.refusal.count_line_movement_unclear":
-    "Stock of this product moved while it was being counted, so it was skipped. Count it again; if it is skipped again, start a new count for this product once its waiting sales are processed. The rest of the session proceeds.",
+    "Stock of this product moved while it was being counted, so it was skipped. Count it again; if it is skipped again, check the clocks of the tills and start a new count for this product once its waiting sales are processed. The rest of the session proceeds.",
 
   // --- Approval and recount --------------------------------------------------------------
   "counts.approve.action": "Approve the count",
@@ -209,7 +209,7 @@ export const counts: MessagesOf<typeof ar> = {
   // --- Late events -------------------------------------------------------------------------
   "counts.late.title": "Late events",
   "counts.late.sub":
-    "A sale or ERPNext document from before the product was counted that arrived after the count was submitted. No stock movement is made automatically, and there is no action to resolve a finding here.",
+    "A sale or ERPNext document from before the product was counted that arrived after the count was submitted. No stock movement is made automatically. Counting the product again puts it right.",
   "counts.late.caption": "Late event findings, oldest first",
   "counts.late.col.product": "Product",
   "counts.late.col.assessment": "Effect on availability",
@@ -225,6 +225,15 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.late.loadFailed": "Late event findings could not be loaded.",
   "counts.late.empty": "No findings.",
   "counts.late.loadMore": "Load more findings",
+  "counts.late.col.next": "What to do",
+  "counts.late.next.recount": "Count this product again",
+  "counts.late.next.settled": "Put right by a later count",
+  "counts.late.next.compensated": "Corrected by a stock movement",
+  "counts.late.asSold": "No stock movement: quantity as sold",
+  "counts.erpRefusal.refused": "ERPNext did not take this line.",
+  "counts.erpRefusal.uncertain": "It is not certain that ERPNext took this line.",
+  "counts.erpRefusal.next":
+    "The count stands in Retail Tower. Correct the cause in ERPNext, then count the product again.",
 
   "counts.cut.devices": "POS devices blocking the submit",
   "counts.cut.warehouses": "ERPNext warehouses that must catch up first",
@@ -241,7 +250,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.cut.refusedSales.ask":
     "If the device has synced, a sale it could not send must be recorded or closed first. Ask an owner or a tenant admin to do it.",
   "counts.cut.warehouse.import_not_past_cut": "No completed stock import covers the last count yet",
-  "counts.error.ownerOnly": "Only the tenant owner can read or change this setting.",
+  "counts.error.ownerOnly": "Only the owner of the business can change this setting.",
 
   "counts.selfSetting.title": "Small-shop self-approval",
   "counts.selfSetting.sub":

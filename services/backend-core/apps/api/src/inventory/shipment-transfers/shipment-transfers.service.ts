@@ -18,7 +18,7 @@
  *     `erp_state = 'not_emitted'` and no work item is emitted.
  *   - One person may create, approve and dispatch: each step is audited with its actor (owner decision 2026-11-19).
  */
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { lockPostingFeedSequence, runWithTenantContext, type InventoryStatus } from '@data-pulse-2/db';
 import { newId } from '@data-pulse-2/shared';
 import type { Pool, PoolClient } from 'pg';
@@ -50,7 +50,6 @@ import {
   TENANT_WIDE_ROLES,
   assertShipmentTransfersEnabled,
   auditTransfer,
-  inScope,
   lockLiveTransferStores,
   lockedTransferOr404,
   readAccess,
@@ -58,10 +57,12 @@ import {
   tenantOnlyLegalEntity,
   toHttp,
   transferBodyOr404,
+  visibleOr404,
   type Access,
   type CreateTransferInput,
   type TransferCaller,
 } from './shipment-transfer.access';
+import { writeTransferClose } from './shipment-transfer.close';
 import { assertDraftInputShape, createDraftTransfer } from './shipment-transfer.draft';
 import { TRANSFER_ERP_PORT, type TransferErpPort } from './transfer-erp.port';
 import {
@@ -74,7 +75,6 @@ import {
   planReceipt,
   receiptExternalId,
   stateAfterReceipt,
-  type LineQuantities,
   type TransferState,
 } from './shipment-transfer.rules';
 import {
@@ -83,6 +83,7 @@ import {
   loadTransferRow,
   receiptBodies,
   receiptBodyOf,
+  toQuantities,
   transferBodies,
   type LineRow,
   type ReceiptBody,
@@ -148,15 +149,6 @@ export class ShipmentTransfersService {
     return await readAccess(client, this.memberships, caller);
   }
 
-  /** A Transfer outside the caller's scope (neither store in it) is the non-disclosing 404. */
-  private visibleOr404(row: TransferRow | null, a: Access): TransferRow {
-    if (!row) throw new NotFoundException('Not Found');
-    if (a.scope.kind !== 'tenant' && !inScope(a.scope, row.source_store_id) && !inScope(a.scope, row.destination_store_id)) {
-      throw new NotFoundException('Not Found');
-    }
-    return row;
-  }
-
   /** The authority to act on one store: owner / tenant_admin everywhere, a store_manager inside its scope. */
   private requireStore(a: Access, storeId: string, other?: string): void {
     requireStoreAuthority(a, storeId, other);
@@ -183,7 +175,7 @@ export class ShipmentTransfersService {
     transferId: string,
     command: 'approve' | 'cancel' | 'dispatch',
   ): Promise<TransferRow> {
-    const t = this.visibleOr404(await this.lockedTransfer(client, transferId), a);
+    const t = visibleOr404(await this.lockedTransfer(client, transferId), a);
     this.requireStore(a, t.source_store_id, t.destination_store_id);
     applyCommand(t.state, command);
     if (command !== 'cancel') await lockLiveTransferStores(client, t);
@@ -485,7 +477,7 @@ export class ShipmentTransfersService {
     return await this.tx(
       caller,
       async (client, a) => {
-        const t = this.visibleOr404(await this.lockedTransfer(client, transferId), a);
+        const t = visibleOr404(await this.lockedTransfer(client, transferId), a);
         // A receipt lands only at the destination store (owner decision 2026-11-19).
         this.requireStore(a, t.destination_store_id, t.source_store_id);
         applyCommand(t.state, 'receive');
@@ -598,7 +590,7 @@ export class ShipmentTransfersService {
 
   async close(caller: TransferCaller, transferId: string, shortCloseReason: string | null): Promise<TransferBody> {
     return await this.tx(caller, async (client, a) => {
-      const t = this.visibleOr404(await this.lockedTransfer(client, transferId), a);
+      const t = visibleOr404(await this.lockedTransfer(client, transferId), a);
       applyCommand(t.state, 'close');
       const lines = await this.lockedLines(client, t.id);
       const plan = planClose(lines.map(toQuantities), shortCloseReason);
@@ -611,33 +603,7 @@ export class ShipmentTransfersService {
         // Closing a fully received Transfer: also a store_manager of the destination store.
         this.requireStore(a, t.destination_store_id, t.source_store_id);
       }
-      for (const s of plan.lines) {
-        await client.query(
-          `INSERT INTO shipment_transfer_discrepancies (id, tenant_id, transfer_id, transfer_line_id, kind, quantity, reason, approved_by)
-           VALUES ($1, $2, $3, $4, 'short_close', $5::numeric(19,4), $6, $7)`,
-          [newId(), caller.tenantId, t.id, s.transferLineId, formatQuantity(s.quantity), shortCloseReason, caller.userId],
-        );
-        await client.query(
-          `UPDATE shipment_transfer_lines SET short_closed_quantity = short_closed_quantity + $2::numeric(19,4) WHERE id = $1`,
-          [s.transferLineId, formatQuantity(s.quantity)],
-        );
-      }
-      await client.query(
-        `UPDATE shipment_transfers
-            SET state = 'closed', closed_by = $2, closed_at = now(), short_close_reason = $3,
-                short_close_approved_by = CASE WHEN $3::text IS NULL THEN NULL ELSE $2::uuid END,
-                short_close_approved_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END, updated_at = now()
-          WHERE id = $1`,
-        [t.id, caller.userId, plan.shortClose ? shortCloseReason : null],
-      );
-      // V1 keeps a short-close in Backend-Core: no ERP work item (the ERP leg is not decided), so the write-off is
-      // listed as drift (`erp_state = 'not_emitted'`) for the later reconciliation.
-      await this.audit(client, caller, 'close', t, {
-        shortClose: plan.shortClose,
-        shortCloseReason: plan.shortClose ? shortCloseReason : null,
-        writtenOff: plan.lines.map((s) => ({ lineId: s.transferLineId, quantity: formatQuantity(s.quantity) })),
-        erpState: plan.shortClose ? 'not_emitted' : null,
-      });
+      await writeTransferClose(client, t, { plan, reason: shortCloseReason, closedBy: caller.userId, approvedBy: caller.userId });
       return await this.bodyOrThrow(client, t.id);
     });
   }
@@ -647,7 +613,7 @@ export class ShipmentTransfersService {
   async get(caller: TransferCaller, transferId: string): Promise<TransferBody> {
     await this.expireDue(caller, transferId);
     return await this.tx(caller, async (client, a) => {
-      this.visibleOr404(await loadTransferRow(client, transferId, false), a);
+      visibleOr404(await loadTransferRow(client, transferId, false), a);
       return await this.bodyOrThrow(client, transferId);
     });
   }
@@ -688,7 +654,7 @@ export class ShipmentTransfersService {
   async listReceipts(caller: TransferCaller, transferId: string, cursor: string | null, limit: number): Promise<Page<ReceiptBody>> {
     const binding: TransferCursorBinding = { operation: 'receipts', tenantId: caller.tenantId, transferId, filter: null };
     return await this.tx(caller, async (client, a) => {
-      this.visibleOr404(await loadTransferRow(client, transferId, false), a);
+      visibleOr404(await loadTransferRow(client, transferId, false), a);
       const pos = cursor ? decodeTransferCursor(cursor, binding) : null;
       const r = await client.query<{ id: string; transfer_id: string; received_by: string; received_at: Date; note: string | null; cursor_key: string }>(
         `SELECT id, transfer_id, received_by, received_at, note, ${CURSOR_KEY_SQL('received_at')} AS cursor_key FROM shipment_transfer_receipts
@@ -704,15 +670,4 @@ export class ShipmentTransfersService {
       };
     });
   }
-}
-
-function toQuantities(l: LineRow): LineQuantities {
-  return {
-    id: l.id,
-    lineSeq: l.line_seq,
-    quantity: l.quantity,
-    dispatchedQuantity: l.dispatched_quantity,
-    receivedQuantity: l.received_quantity,
-    shortClosedQuantity: l.short_closed_quantity,
-  };
 }

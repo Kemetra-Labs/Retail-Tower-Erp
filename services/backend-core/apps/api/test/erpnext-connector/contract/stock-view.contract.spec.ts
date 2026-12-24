@@ -614,6 +614,21 @@ describe("stock-view.yaml — v1.2 connector-paged windows (RT-174)", () => {
     expect(info).toContain("VERSION 1.3 (RT-181");
   });
 
+  // --- 1.6 (RTV-108): the Connector's unit list ------------------------------
+
+  it("acceptsUnitMap and unitMap are optional, and the list's entries are strict", () => {
+    const base = request({ windowSeq: 0, maxItems: 500 });
+    expectValid(validateRequest, { ...base, acceptsUnitMap: true });
+    const body = { entries: [], readAt: "2026-10-04T08:00:00.000Z" };
+    const pair = { retailUnit: "each", erpnextUom: "Nos" };
+    expectValid(validateReport, body);
+    expectValid(validateReport, { ...body, unitMap: [pair] });
+    expectValid(validateReport, { ...body, unitMap: [] });
+    expectInvalid(validateReport, { ...body, unitMap: [{ retailUnit: "each" }] });
+    expectInvalid(validateReport, { ...body, unitMap: [{ ...pair, factor: 1 }] });
+    expect(doc.components?.schemas?.["BinViewRequest"]?.required ?? []).not.toContain("acceptsUnitMap");
+  });
+
   // --- Request (feed) --------------------------------------------------------
 
   it("itemWindow.maxWindows is an OPTIONAL integer >= 1", () => {

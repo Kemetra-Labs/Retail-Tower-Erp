@@ -16,14 +16,16 @@ export interface StoreDecider {
   readonly userId: string;
   readonly roleCode: string;
   readonly reachesStore: boolean;
+  /** Their membership covers every store of the tenant, also a deleted one. */
+  readonly reachesAll: boolean;
 }
 
 const DECIDER_ROLES = ["owner", "tenant_admin", "store_manager"];
 
 /** `reached` lists which of `storeIds` the membership covers. */
 async function activeDeciders(client: PoolClient, tenantId: string, storeIds: readonly string[]) {
-  const r = await client.query<{ userId: string; roleCode: string; reached: string[] }>(
-    `SELECT m.user_id::text AS "userId", r.code AS "roleCode",
+  const r = await client.query<{ userId: string; roleCode: string; reachesAll: boolean; reached: string[] }>(
+    `SELECT m.user_id::text AS "userId", r.code AS "roleCode", m.store_access_kind = 'all' AS "reachesAll",
             ARRAY(SELECT s.id::text FROM unnest($3::uuid[]) AS s(id)
                    WHERE m.store_access_kind = 'all'
                       OR EXISTS (SELECT 1 FROM store_access sa WHERE sa.membership_id = m.id AND sa.store_id = s.id)
@@ -42,7 +44,7 @@ async function activeDeciders(client: PoolClient, tenantId: string, storeIds: re
 export async function tenantDeciders(
   client: PoolClient,
   tenantId: string,
-): Promise<ReadonlyArray<Pick<StoreDecider, "userId" | "roleCode">>> {
+): Promise<ReadonlyArray<Omit<StoreDecider, "reachesStore">>> {
   return await activeDeciders(client, tenantId, []);
 }
 
@@ -57,7 +59,7 @@ export async function storeDeciders(
   return new Map(
     ids.map((id) => [
       id,
-      people.map(({ userId, roleCode, reached }) => ({ userId, roleCode, reachesStore: reached.includes(id) })),
+      people.map(({ userId, roleCode, reachesAll, reached }) => ({ userId, roleCode, reachesAll, reachesStore: reached.includes(id) })),
     ]),
   );
 }

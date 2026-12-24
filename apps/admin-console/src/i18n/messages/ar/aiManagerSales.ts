@@ -16,7 +16,8 @@ export const aiManagerSales = {
     "تُحدَّد المتاجر والفترة والعملة من هذه الخيارات فقط. أقصى فترة 31 يومًا.",
   "aiManagerSales.chips.legend": "أسئلة مقترحة",
   "aiManagerSales.question.label": "أو اكتب سؤالك",
-  "aiManagerSales.question.hint": "الكتابة تختار سؤالًا مدعومًا فقط ولا تغيّر المتاجر أو الفترة.",
+  "aiManagerSales.question.hint":
+    "الكتابة تختار سؤالًا مدعومًا على المتاجر والفترة المختارة. وبعد أي إجابة، اكتب يومًا أو متجرًا فقط لتعيد السؤال عليه.",
   "aiManagerSales.ask": "اسأل",
   "aiManagerSales.loading": "جارٍ تجهيز الإجابة…",
   "aiManagerSales.announce.answer": "الإجابة جاهزة.",

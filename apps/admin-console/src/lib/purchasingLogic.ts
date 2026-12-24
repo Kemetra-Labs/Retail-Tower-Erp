@@ -10,9 +10,9 @@ import type {
   CreateGoodsReceiptRequest,
   CreateSupplierInvoiceRequest,
   CreateSupplierPaymentRequest,
-  CreateSupplierReturnRequest,
   PaymentMethod,
   PostingStatus,
+  RequestSupplierReturnRequest,
   ReturnReason,
   SupplierFields,
 } from "@/lib/purchasing-queries";
@@ -550,6 +550,8 @@ export interface ReturnDraft {
   receiptId: string;
   businessDate: string;
   reason: ReturnReason | "";
+  /** The supplier already has the goods. */
+  goodsLeft: boolean;
   note: string;
   /** receiptLineRef → quantity typed; empty leaves the line out. */
   quantities: Readonly<Record<string, string>>;
@@ -559,7 +561,7 @@ export type ReturnField = "receiptId" | "businessDate" | "reason" | "lines";
 
 export function buildReturn(draft: ReturnDraft): {
   ok: boolean;
-  body?: CreateSupplierReturnRequest;
+  body?: RequestSupplierReturnRequest;
   errors: Errors<ReturnField>;
   lineErrors: Record<string, FieldError>;
 } {
@@ -585,6 +587,7 @@ export function buildReturn(draft: ReturnDraft): {
       receiptId: draft.receiptId,
       businessDate: draft.businessDate,
       reason: draft.reason,
+      goodsLeft: draft.goodsLeft,
       ...(optional(draft.note) ? { note: draft.note.trim() } : {}),
       lines: chosen.map(([receiptLineRef, q]) => ({
         receiptLineRef,

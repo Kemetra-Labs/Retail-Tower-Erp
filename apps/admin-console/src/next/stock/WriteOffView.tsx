@@ -26,12 +26,15 @@ import { pushedPanelState } from "../panel/usePanel";
 import { fmtQty } from "../quantity";
 import { Button } from "../ui";
 import { useStoreAccess } from "../useStoreAccess";
+import { RequestKindFacts, peopleOf } from "./RequestKindFacts";
 import { useStoreNames } from "./Transfers";
 import { type DecisionKind, WriteOffDecide } from "./WriteOffDecide";
 import type { StockCopy } from "./copy";
 import { Loading, Unavailable } from "./parts";
+import { useKindCopy } from "./requestKindsCopy";
 import { ErrorLine } from "./transferParts";
 import {
+  Fact,
   LineFacts,
   Overlaps,
   ProductName,
@@ -139,10 +142,13 @@ function WaitingWhy({
 }: Readonly<{ c: WriteOffsCopy; request: WriteOffRequest; own: boolean; role: string | null }>) {
   const causes = [...new Set(request.blocks.map((b) => b.cause))];
   const alone = own && !request.someoneElseCanApprove;
+  // Whoever dispatched the goods is told the same, though the request is not theirs to record again.
+  const stuck = request.callerRefusal === "dispatched_transfer" && !request.someoneElseCanApprove;
   return (
     <>
       {request.callerRefusal ? <p>{c.refusal[request.callerRefusal]}</p> : null}
       {alone ? <OnePersonShop c={c} request={request} role={role} /> : null}
+      {stuck ? <p className="d-wo-flag">{c.nobodyElse}</p> : null}
       {causes.length > 0 ? (
         <div className="d-wo-flag">
           <p>{c.blocked}</p>
@@ -155,25 +161,24 @@ function WaitingWhy({
   );
 }
 
-/** One labelled figure of the request. */
-const Fact = (p: Readonly<{ label: string; children: React.ReactNode }>): React.JSX.Element => (
-  <div className="d-wo-fact">
-    <dt>{p.label}</dt>
-    <dd>{p.children}</dd>
-  </div>
-);
-
 function Facts({
   c,
   request,
   storeName,
-}: Readonly<{ c: WriteOffsCopy; request: WriteOffRequest; storeName: string }>) {
+  stores,
+}: Readonly<{
+  c: WriteOffsCopy;
+  request: WriteOffRequest;
+  storeName: string;
+  stores: ReadonlyMap<string, string>;
+}>) {
   const me = useShell().adapter.userId ?? "";
-  const names = usePeopleNames([request.createdBy, request.decidedBy]);
+  const names = usePeopleNames([request.createdBy, request.decidedBy, ...peopleOf(request)]);
   const person = (id: string) => <Who c={c} id={id} me={me} names={names} />;
   return (
     <>
       <dl className="d-stock-meta">
+        <Fact label={c.request}>{c.requestKind[request.kind]}</Fact>
         <Fact label={c.store}>
           <bdi>{storeName}</bdi>
         </Fact>
@@ -205,6 +210,7 @@ function Facts({
         ) : null}
       </dl>
       {request.approvalCause === "over_limit" ? <p className="d-muted">{c.overLimitHint}</p> : null}
+      <RequestKindFacts c={c} request={request} me={me} people={names} stores={stores} />
     </>
   );
 }
@@ -305,10 +311,13 @@ function whyNoCopy(
   return activeStoreId && activeStoreId !== request.storeId ? c.otherStore(storeName) : null;
 }
 
-function Request({
-  c,
-  request,
-}: Readonly<{ c: WriteOffsCopy; request: WriteOffRequest }>): React.JSX.Element {
+/** What is on hand now helps to judge a request about goods in the store, until it is given up. */
+const showsOnHand = (request: WriteOffRequest): boolean =>
+  request.kind !== "transfer_short_close" &&
+  (request.state === "recorded" || request.state === "approved" || request.state === "pending");
+
+function Request({ request }: Readonly<{ request: WriteOffRequest }>): React.JSX.Element {
+  const c = useKindCopy(request.kind);
   const scope = useOverviewSession();
   const { adapter } = useShell();
   const role = useActiveContextValue().context?.active_role_code ?? null;
@@ -350,7 +359,7 @@ function Request({
             {c.expiresIn(daysBetween(Date.now(), new Date(request.expiresAt).getTime()))}
           </p>
         ) : null}
-        <Facts c={c} request={request} storeName={storeName} />
+        <Facts c={c} request={request} storeName={storeName} stores={storeNames} />
         <Lines c={c} request={request} />
         {request.overlaps.length > 0 ? (
           <>
@@ -358,11 +367,7 @@ function Request({
             <Overlaps c={c} request={request} />
           </>
         ) : null}
-        {request.state === "recorded" ||
-        request.state === "approved" ||
-        request.state === "pending" ? (
-          <OnHandNow c={c} request={request} />
-        ) : null}
+        {showsOnHand(request) ? <OnHandNow c={c} request={request} /> : null}
         <WriteOffDecide
           c={c}
           request={request}
@@ -420,7 +425,7 @@ export function WriteOffView({
     <>
       {back}
       {read.inlineError ? <ReadFailed c={c} error={read.inlineError} retry={read.retry} /> : null}
-      <Request key={read.data.id} c={c} request={read.data} />
+      <Request key={read.data.id} request={read.data} />
     </>
   );
 }

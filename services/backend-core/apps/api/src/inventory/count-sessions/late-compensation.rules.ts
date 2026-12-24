@@ -7,7 +7,8 @@
  * INSERT; the post-write invariants of condition I roll the whole transaction back).
  *
  *   A  causal link         immutable references agree: finding, late event, count correction, same tenant / store /
- *                          product / position; the late event was learned after the cut and stamped at or before it
+ *                          product / position; the late event was learned after the cut and stamped at or before it;
+ *                          never a till sale (RTV-57): its stamp is the till's own clock, which nothing here can prove
  *   B  independent proof   the Connector read the count's ledger row and the late event's ledger row back
  *                          (`erp_stock_import_rows`); Backend-Core's own state is never evidence
  *   C  ERP absorption      the late event is ERP book (`confirmed` or `external`) and its ledger posting stamp is
@@ -22,6 +23,8 @@
  *   E  authorization       the controller's role guard plus a mandatory reason, audited in the same transaction
  */
 import { createHash } from 'node:crypto';
+
+import { unitsMatch, type UnitMap } from '@data-pulse-2/db';
 
 /**
  * Condition E: the roles that may resolve a late event, G6-10's "authorized operator". Checked by the route guard AND
@@ -130,7 +133,13 @@ export interface CompensationEvidence {
   } | null;
   readonly countRows: readonly LedgerRow[];
   readonly lateRows: readonly LedgerRow[];
-  readonly bin: { readonly quantity: string; readonly readAt: Date; readonly uom: string | null } | null;
+  readonly bin: {
+    readonly quantity: string;
+    readonly readAt: Date;
+    readonly uom: string | null;
+    /** The unit list the Connector sent with that snapshot; null when it sent none. */
+    readonly unitMap: UnitMap | null;
+  } | null;
   readonly position: {
     readonly operationalPosition: string;
     readonly expectedErpBook: string;
@@ -256,6 +265,11 @@ function checkLink(e: CompensationEvidence): Step<{ late: Late; countEffectId: s
   }
   if (late === null || session.cutAt === null) return bad('The late event or the Count Cut is missing.');
   if (!referencesAgree(e, late)) return bad('The finding and the late event do not carry the same references.');
+  // RTV-57: a slow till can stamp a new sale before the cut. The shelf and this book are then right, only ERPNext is not,
+  // and everything B to I asks for holds all the same. Giving the quantity back would make this book wrong too.
+  if (late.eventType === 'sale') {
+    return bad('This is a till sale, and the time on it comes from the till, so it cannot be corrected here. Count the product again.');
+  }
   const learnedAfterCut = late.notInCutSnapshot ?? late.receivedAt.getTime() > session.cutAt.getTime();
   if (!learnedAfterCut || finding.erpStamp.getTime() > session.cutAt.getTime()) {
     return bad('The late event must be learned after the cut and stamped at or before it.');
@@ -337,8 +351,8 @@ function checkBook(e: CompensationEvidence, late: Late, line: CountLine, compens
   if ((confirmations.length > 0 && readAt < Math.max(...confirmations)) || readAt < newestLedger) {
     return bad('The Bin snapshot was read before the late event and the count were confirmed.');
   }
-  if (e.bin.uom !== null && e.position.operationalUnit !== null && e.bin.uom !== e.position.operationalUnit) {
-    return bad('The Bin unit differs from the operational unit.');
+  if (e.bin.uom !== null && e.position.operationalUnit !== null && !unitsMatch(e.position.operationalUnit, e.bin.uom, e.bin.unitMap)) {
+    return bad('The Bin unit does not match the operational unit.');
   }
   const bin = dec(e.bin.quantity);
   const projected = dec(e.position.expectedErpBook) + compensation;

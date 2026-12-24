@@ -1,7 +1,7 @@
 import type { PaymentAttemptRendererView, RefusalReason } from '../../../shared/payments/types.js';
 import { SHIFT_COPY } from '../../v5/shift/shift-copy.js';
 import { appliedNetMinor } from './applied-sum.js';
-import { settleVoucherRefusalCopy } from './voucher-refusal-copy.js';
+import { settleVoucherRefusalCopy, VOUCHER_REFUSAL_GENERIC_COPY } from './voucher-refusal-copy.js';
 
 /**
  * RT-340 / RT-341 — the payment lines Checkout shows after main has been read
@@ -10,6 +10,13 @@ import { settleVoucherRefusalCopy } from './voucher-refusal-copy.js';
 
 /** A settle refused for a reason a retry may clear (main still holds the attempt open). */
 export const CONFIRM_RETRY_COPY = 'تعذّر إتمام عملية الدفع. يرجى المحاولة مرة أخرى.';
+
+/**
+ * RTV-102 — main has no answer about a voucher that covers the sale. It may be used, so nothing is
+ * said about it; asking again is safe, and a cancel gives it back.
+ */
+export const VOUCHER_UNANSWERED_COPY =
+  'لم يصل رد خدمة القسائم. اضغط «تأكيد الدفع» مرة أخرى، أو اضغط «إلغاء» وأعد للعميل ما دفعه.';
 
 /** RT-340 — the attempt ended without settling (cancelled, failed or force-failed elsewhere). */
 export const CONFIRM_ENDED_COPY =
@@ -50,6 +57,31 @@ export const CARD_READ_FAILED_COPY =
  */
 export const CARD_UNRECORDED_AMOUNT_CHANGED_COPY =
   'لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. ألغِ العملية على جهاز البطاقات، ثم اضغط «إلغاء».';
+
+/**
+ * RTV-116 — the same three lines while main holds the charge. Main refuses a cancel then, so they
+ * name the two ways on: record the same charge, or set the sale aside for a manager to close.
+ */
+export const CARD_HELD_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. إذا وافق الجهاز فلا تكرر الخصم، واضغط الزر مرة أخرى لتسجيله. وإلا فعلّق البيع واطلب المدير.';
+export const CARD_HELD_ELSEWHERE_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. لا تكرر الخصم. اختر «بطاقة» لتسجيله إذا وافق الجهاز. وإلا فعلّق البيع واطلب المدير.';
+export const CARD_HELD_AMOUNT_CHANGED_COPY =
+  'لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. لا تكرر الخصم. علّق البيع واطلب المدير.';
+
+/**
+ * M-P38 — a cancel main refused because it holds the charge. The cancel dialog asked to void on the
+ * machine first, so this never says to record it: a voided charge must not become a paid sale.
+ */
+export const CARD_HELD_CANCEL_REFUSED_COPY =
+  'لم يُلغَ الدفع هنا. لا تكرر الخصم، ولا تسجّل مبلغًا أُلغي على الجهاز. علّق البيع واطلب المدير.';
+
+/** M-P36 — sets the sale aside; it records and cancels nothing. */
+export const SET_ASIDE_ACTION_COPY = 'تعليق البيع وخدمة العميل التالي';
+
+/** M-P37 — main refused to set the sale aside, or its answer was lost (a repeat is safe). */
+export const SET_ASIDE_FAILED_COPY =
+  'تعذّر تعليق البيع. اضغط «تعليق البيع» مرة أخرى، وإن تكرر اطلب المدير.';
 
 /** M-P35 — the session cannot act here (its own line says who can), so no step is named. */
 export const CARD_UNRECORDED_BLOCKED_COPY =
@@ -98,6 +130,10 @@ export function confirmRefusalCopy(reason: RefusalReason | null, stillDue: boole
   // RT-1331: V-A refused the redeem. Say which voucher problem it was; a retry cannot help.
   const voucherCopy = settleVoucherRefusalCopy(reason);
   if (voucherCopy !== null) return voucherCopy;
+  // RTV-102: main answers this only about a voucher. With money due it was taken off the sale.
+  if (reason === 'dependency_unavailable') {
+    return stillDue ? VOUCHER_REFUSAL_GENERIC_COPY : VOUCHER_UNANSWERED_COPY;
+  }
   // RT-998: a retry cannot help until a shift is open, so it is not the retry line.
   if (reason === 'shift_not_open') return SHIFT_COPY.settleNeedsShift;
   if (reason !== null && SESSION_REFUSALS.has(reason)) return CONFIRM_NOT_ALLOWED_COPY;

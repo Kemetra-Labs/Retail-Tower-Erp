@@ -35,6 +35,15 @@ export const PARK_COPY = Object.freeze({
   resume: 'استئناف البيع',
   listFoot:
     'تبقى المبيعات المعلّقة على هذا الجهاز ولا تظهر لغير صاحبها. يُراجَع كل سعر عند الاستئناف.',
+  // RTV-116: sales set aside because the card charge could not be recorded (M-H2, M-H3).
+  cardHeading: 'مبيعات لم يُسجَّل مبلغ بطاقتها',
+  cardTag: 'بطاقة غير مسجّلة',
+  cardOpen: 'متابعة',
+  cardFoot:
+    'لا تكرر الخصم على البطاقة. افتح البيع لتسجيل المبلغ إذا وافق الجهاز، أو اطلب من المدير إغلاقه.',
+  cardFinishCurrent: 'أكمل البيع الحالي أو علّقه أولًا، ثم افتح هذا البيع.',
+  cardListFailed:
+    'تعذّر عرض المبيعات التي لم يُسجَّل مبلغ بطاقتها. حاول مرة أخرى، وإن تكرر اطلب المدير.',
   // The resume review.
   reviewTitle: 'استئناف البيع',
   backToList: 'رجوع إلى القائمة',

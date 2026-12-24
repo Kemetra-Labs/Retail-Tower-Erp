@@ -337,6 +337,12 @@ Conditional rows (marked ⏳) depend on the named contract and must not ship bef
 | M-P33 | The card apply had no clear answer and main could not be read either: nothing is known, so M-P15 would be untrue. Only the read is offered (RTV-84) | «تعذّر التأكد من تسجيل مبلغ البطاقة. لا تكرر الخصم على الجهاز. اضغط «إعادة المحاولة» للتحقق.» | warning |
 | M-P34 | Card entry, in place of M-P31, when the amount owed is no longer the amount the machine was told to charge. The recording button is closed (RTV-84) | «لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. ألغِ العملية على جهاز البطاقات، ثم اضغط «إلغاء».» | danger |
 | M-P35 | The same charge beside M-P26 or M-P28: this session can record nothing, so no step is named (RTV-84) | «لم يُسجَّل مبلغ البطاقة هنا. لا تكرر الخصم على الجهاز.» | danger |
+| M-P31h | M-P31 while the till holds the charge ([doc 32](32-card-charge-held.md)): a cancel is refused then, so it names the set-aside (RTV-116) | «لم يُسجَّل مبلغ البطاقة هنا. إذا وافق الجهاز فلا تكرر الخصم، واضغط الزر مرة أخرى لتسجيله. وإلا فعلّق البيع واطلب المدير.» | danger |
+| M-P32h | M-P32 while the till holds the charge, also after a restart (RTV-116) | «لم يُسجَّل مبلغ البطاقة هنا. لا تكرر الخصم. اختر «بطاقة» لتسجيله إذا وافق الجهاز. وإلا فعلّق البيع واطلب المدير.» | danger |
+| M-P34h | M-P34 while the till holds the charge (RTV-116) | «لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. لا تكرر الخصم. علّق البيع واطلب المدير.» | danger |
+| M-P36 | The cancel slot while the till holds the charge: sets the sale aside, records and cancels nothing (RTV-116) | «تعليق البيع وخدمة العميل التالي» | neutral (button) |
+| M-P38 | A cancel was refused because the till holds the charge. The cancel dialog asked to void on the machine first, so this never says to record it (RTV-116) | «لم يُلغَ الدفع هنا. لا تكرر الخصم، ولا تسجّل مبلغًا أُلغي على الجهاز. علّق البيع واطلب المدير.» | danger |
+| M-P37 | The set-aside was refused or its answer was lost; a repeat is safe (RTV-116) | «تعذّر تعليق البيع. اضغط «تعليق البيع» مرة أخرى، وإن تكرر اطلب المدير.» | warning |
 | **Completion and receipt** | | | |
 | M-C1 | Completed | «اكتمل البيع» · «رقم البيع ‹no›» ⏳ D-N1 · «الباقي للعميل ‹amount›» | success (proven only) |
 | M-C2 | Receipt sent (OS-print) | «أُرسل الإيصال للطابعة» | info |
@@ -355,6 +361,8 @@ Conditional rows (marked ⏳) depend on the named contract and must not ship bef
 | M-A3 | Manager session expired ⏳ D-A1 ([17](17-d-a1-manager-reauth.md)) | «انتهت جلسة الدخول. سجّل الدخول مرة أخرى للمتابعة.» (UX-12 wording; owner decision 2026-10-07, RT-247) | warning |
 | **Held sales** ⏳ RT-158 | | | |
 | M-H1 | Held / resume | «عُلِّق البيع ‹label›.» / «استئناف البيع» | neutral |
+| M-H2 | Parked screen, above the parked list: this cashier's sales whose card charge the till could not record (RTV-116). The amount is tagged «بطاقة غير مسجّلة», never as paid | «مبيعات لم يُسجَّل مبلغ بطاقتها» · «متابعة» · «لا تكرر الخصم على البطاقة. افتح البيع لتسجيل المبلغ إذا وافق الجهاز، أو اطلب من المدير إغلاقه.» | neutral |
+| M-H3 | Opening one while another sale is in progress (RTV-116) | «أكمل البيع الحالي أو علّقه أولًا، ثم افتح هذا البيع.» | warning |
 | **Returns entry** | | | |
 | M-R1 | Not found | «لا يوجد بيع بهذا الرقم على هذا الجهاز. تأكد من الرقم في الإيصال.» | warning |
 | M-R2 | Not available to role | (entry hidden for cashier; no message) | — |
@@ -485,7 +493,7 @@ Every implementation slice:
 | **D-B1** | Drawer-failure presentation: today a persistent bilingual banner (about 178 px) on every screen, across sessions and restarts (N-08) | W1-A banner work, M-C4 | Show it inside cash completion and in the status indicator; clear it after an acknowledgement or the next successful drawer event. This changes 008's presentation and needs an owner decision |
 | **D-A1** | Manager JWT expiry (OQ-9): refresh vs re-auth prompt | N-01, M6, S21 | Re-auth prompt with M-A3 for pilot; refresh later. Planned in [17-d-a1-manager-reauth.md](17-d-a1-manager-reauth.md) (RT-247) |
 | **D-N1** | Sale number display / quotability | S14, returns lookup | Short display form + recent-sales list for returns |
-| **D-P1** | External-card decline / UNKNOWN input | S11, S12 trigger | Outcome selector on card entry (approved / declined / not sure) under RT-10 |
+| **D-P1** | External-card decline / UNKNOWN input | S11, S12 trigger | ~~Outcome selector on card entry (approved / declined / not sure) under RT-10~~ **Rejected 2026-11-03 (RT1044-OD-9); do not build. See [32](32-card-charge-held.md)** |
 | **D-P2** | One-step vs two-step cash commit | W1-C variant | Keep two-step (today); revisit after W1-C |
 | ~~**D-M1**~~ | ~~Manager → Cashiers PIN-status read~~ | G-3, M2–M4 | **Closed by RT-251** (owner-approved 2026-10-12): the read contract, matrix and copy are in [19](19-d-m1-cashier-pin-status.md). Planning is done; what remains is an Implementation slice (main-process read + IPC, renderer, tests, §A4 re-check), not a Lane C decision |
 | **RT-113 / 114 / 116 S4–S6 / 158 / 28 / 161** | existing contracts | S5, S6, S15–S19, M-O*, M-A*, M-H* | Unchanged owners; their UI slices follow their contracts |

@@ -10,6 +10,7 @@ import type { CancelHold, CancelRecovery } from '../../stores/payment-store.js';
 import type { TenderKind } from '../../v5/checkout/TenderPicker.js';
 import type { BackToSaleEligibility } from '../../sale/useCheckoutBackToSale.js';
 import type {
+  OperatorBridgeAPI,
   PaymentsBridgeAPI,
   PreloadBridgeAPI,
   SalesBridgeAPI,
@@ -59,6 +60,8 @@ interface BackControlInput {
    * the rest of this Checkout.
    */
   readonly cardVoidRequired: boolean;
+  /** RTV-116 — main holds an unrecorded card charge; the card warning says what to do. */
+  readonly cardHeld: boolean;
   /** start / confirm / cancel / back in flight. */
   readonly busy: boolean;
   /**
@@ -98,8 +101,8 @@ export const BACK_REASON_COPY: Readonly<Record<BackReason, string>> = {
 /**
  * A cancel proves the money went back only when every reversed line is cash and
  * nothing is still pending. Cancel reverses lines locally only: a card cannot
- * be voided on the terminal (`manual_void_required`), and a voucher's authority
- * reservation is not released (only tender.reverse calls vouchers.reverse). So
+ * be voided on the terminal (`manual_void_required`), and a voucher that may have
+ * been used is given back later, by main's resolver (RTV-102). So
  * cash is the one tender whose reversal the cancel response actually confirms.
  */
 const CANCEL_CONFIRMED_TENDERS: ReadonlySet<string> = new Set(['cash']);
@@ -275,7 +278,10 @@ export function deriveBackControl(input: BackControlInput): BackControl {
     tenderBlocked,
     enabled,
     reason,
-    showReason: reason !== null,
+    // «بعد تسجيل مبلغ… أو ألغِه» would contradict the card warning: nothing is recorded, and a
+    // cancel is refused while main holds the charge.
+    showReason:
+      reason !== null && !(input.cardHeld && (reason === 'recorded' || reason === 'blocked')),
     ariaDisabled: enabled ? undefined : 'true',
   };
 }
@@ -348,7 +354,7 @@ export const FIRST_ENABLED_TENDER_TILE =
 export const CARD_CANCEL_TITLE = 'إلغاء الدفع هنا لا يلغي الخصم على جهاز البطاقات.';
 export const CARD_CANCEL_BODY = 'ألغِ العملية على الجهاز أولاً، ثم أكّد.';
 
-interface ResolvedBridge {
+export interface ResolvedBridge {
   payments: PaymentsBridgeAPI;
   tender: TenderBridgeAPI;
   /**
@@ -360,6 +366,8 @@ interface ResolvedBridge {
    * the sale finalizes asynchronously in the main process.
    */
   sales?: SalesBridgeAPI;
+  /** RTV-116 — which payment this session holds open (after a restart, or a sale opened again). */
+  operator?: Pick<OperatorBridgeAPI, 'getResumeState'>;
 }
 
 /**
@@ -384,6 +392,7 @@ export function resolveBridge(testBridge: ResolvedBridge | undefined): ResolvedB
     payments: api.payments,
     tender: api.tender,
     ...(api.sales !== undefined ? { sales: api.sales } : {}),
+    operator: api.operator,
   };
 }
 

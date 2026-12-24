@@ -109,7 +109,8 @@ export const purchasing = {
   "purchasing.errors.vat_not_registered": "المؤسسة غير مسجلة في ضريبة القيمة المضافة.",
   "purchasing.errors.over_allocated": "مبلغ أكبر من المتبقي على فاتورة. راجع المبالغ.",
   "purchasing.errors.receipt_not_posted": "إيصال الاستلام لم يُرحَّل بعد، فلا يمكن الإرجاع عليه الآن.",
-  "purchasing.errors.return_exceeds_received": "كمية الإرجاع أكبر من المستلم ناقص ما أُرجع من قبل.",
+  "purchasing.errors.return_exceeds_received":
+    "كمية الإرجاع أكبر من المستلم بعد خصم ما أُرجع من قبل وما ينتظر الموافقة.",
   "purchasing.lines.title": "الأصناف",
   "purchasing.lines.hint": "الكمية بوحدة تخزين الصنف، والتكلفة لكل وحدة بدون ضريبة القيمة المضافة.",
   "purchasing.lines.add": "إضافة صنف",
@@ -184,6 +185,16 @@ export const purchasing = {
   "purchasing.returns.receipt": "إيصال الاستلام",
   "purchasing.returns.receiptChoose": "اختر إيصال الاستلام",
   "purchasing.returns.receiptOption": "{supplier} · {date}",
+  "purchasing.returns.goodsLeft": "البضاعة عند المورّد بالفعل",
+  "purchasing.returns.unclear":
+    "ربما سُجّل هذا الإرجاع أو ينتظر الموافقة. أرسله مرة أخرى كما هو ولن يُسجَّل مرتين، أو انتظر بضع دقائق ثم ابحث عنه في «المرتجعات للموردين» وفي «الشطب» بعد اختيار متجر {store}.",
+  "purchasing.returns.held": "أُرسل طلب إرجاع من متجر {store} ولا نعرف هل حُفظ.",
+  "purchasing.returns.heldOpen": "افتحه",
+  "purchasing.returns.arrived":
+    "حُفظ طلب الإرجاع الذي أرسلته سابقًا. ستجده في «المرتجعات للموردين»، أو في «الشطب» لمتجر {store} إن كان ينتظر الموافقة.",
+  "purchasing.returns.notRecorded": "انتظرتُ وبحثتُ: ليس في أي من القائمتين",
+  "purchasing.returns.goodsLeftHint":
+    "إن لم تكن عنده، فاحفظها جانبًا: قد يحتاج الإرجاع إلى موافقة شخص ثانٍ أولًا.",
   "purchasing.returns.pickReceipt": "اختر إيصال الاستلام لعرض أصنافه.",
   "purchasing.returns.received": "المستلم",
   "purchasing.returns.alreadyReturned": "أُرجع من قبل",
@@ -208,6 +219,82 @@ export const purchasing = {
   "purchasing.v.alreadyAdded": "هذا المنتج موجود في الاستلام بالفعل. عدّل سطره بدلًا من ذلك.",
   "purchasing.v.tooManyLines": "يقبل الاستلام {max} صنفًا على الأكثر.",
   "purchasing.v.noLinesYet": "لا توجد أصناف بعد. ابحث عن منتج بالأسفل لإضافته.",
+  "purchasing.einvoice.title": "املأ من فاتورة المورّد الإلكترونية",
+  "purchasing.einvoice.hint":
+    "اختر ملف بيانات الفاتورة الذي نزّلته من بوابة مصلحة الضرائب المصرية، وليس صورتها المطبوعة، فيملأ هذا الاستلام لتراجعه. يُقرأ الملف في هذا المتصفح ولا يُرفع.",
+  "purchasing.einvoice.choose": "اختر ملف الفاتورة",
+  "purchasing.einvoice.remove": "أزل هذه الفاتورة وأصنافها",
+  "purchasing.einvoice.file": "ملف الفاتورة الإلكترونية",
+  "purchasing.einvoice.reading": "جارٍ قراءة الفاتورة والبحث عن أصنافها…",
+  "purchasing.einvoice.refused.notInvoice":
+    "هذا الملف ليس فاتورة إلكترونية من مصلحة الضرائب المصرية. لم يتغيّر شيء.",
+  "purchasing.einvoice.refused.several":
+    "في هذا الملف أكثر من فاتورة. اختر ملفًا فيه فاتورة واحدة. لم يتغيّر شيء.",
+  "purchasing.einvoice.refused.note": "هذا الملف إشعار دائن أو مدين وليس فاتورة. لم يتغيّر شيء.",
+  "purchasing.einvoice.refused.status":
+    "هذه الفاتورة ملغاة أو مرفوضة أو غير صالحة لدى مصلحة الضرائب. لم يتغيّر شيء.",
+  "purchasing.einvoice.refused.currency": "هذه الفاتورة ليست بالجنيه المصري. لم يتغيّر شيء.",
+  "purchasing.einvoice.refused.tooMany":
+    "مع هذه الفاتورة تتجاوز أصناف الاستلام {max}. لم يتغيّر شيء.",
+  "purchasing.einvoice.from": "الفاتورة {number} من {supplier} بتاريخ {date}.",
+  "purchasing.einvoice.filled": {
+    zero: "لم يُملأ أي صنف.",
+    one: "مُلئ صنف واحد.",
+    two: "مُلئ صنفان.",
+    few: "مُلئت {count} أصناف.",
+    many: "مُلئ {count} صنفًا.",
+    other: "مُلئ {count} صنف.",
+  },
+  "purchasing.einvoice.countFirst":
+    "الفاتورة تقول ما حوسبت عليه. عُدّ ما وصل فعلًا وصحّح الكميات قبل التسجيل.",
+  "purchasing.einvoice.supplierUnknown": "اختر المورّد. رقمه الضريبي في الفاتورة هو {taxNumber}.",
+  "purchasing.einvoice.supplierOther":
+    "المورّد الذي اخترته ليس له الرقم الضريبي المكتوب في الفاتورة ({taxNumber}). راجعه.",
+  "purchasing.einvoice.noteKept": "بقي رقم إذن التسليم الذي كتبته كما هو.",
+  "purchasing.einvoice.extraDiscount":
+    "في الفاتورة خصم على الإجمالي، وهو غير محسوب في تكلفة الوحدة.",
+  "purchasing.einvoice.otherTax":
+    "في الفاتورة ضرائب أو رسوم غير القيمة المضافة، وهي غير محسوبة في تكلفة الوحدة.",
+  "purchasing.einvoice.itemsDiscount":
+    "على بعض الأصناف خصم بعد الضريبة، وهو غير محسوب في تكلفة الوحدة.",
+  "purchasing.einvoice.says":
+    "في الفاتورة: {quantity} {unit}، بتكلفة {cost} للوحدة قبل ضريبة القيمة المضافة.",
+  "purchasing.einvoice.saysNoCost": "في الفاتورة: {quantity} {unit}.",
+  "purchasing.einvoice.convert": "اكتب الكمية والتكلفة بوحدة التخزين عندك.",
+  "purchasing.einvoice.openTitle": {
+    zero: "كل أصناف الفاتورة في الاستلام",
+    one: "صنف واحد من الفاتورة ليس في الاستلام",
+    two: "صنفان من الفاتورة ليسا في الاستلام",
+    few: "{count} أصناف من الفاتورة ليست في الاستلام",
+    many: "{count} صنفًا من الفاتورة ليست في الاستلام",
+    other: "{count} صنف من الفاتورة ليست في الاستلام",
+  },
+  "purchasing.einvoice.why.notFound": "لا يوجد منتج نشط بهذا الكود.",
+  "purchasing.einvoice.why.unsure": "هذا الكود لا يدل على منتج واحد بالتأكيد.",
+  "purchasing.einvoice.why.already": "منتجه موجود في الاستلام بالفعل. أضف هذه الكمية هناك إن وصلت.",
+  "purchasing.einvoice.why.unchecked": "تعذّر التحقق من هذا الكود.",
+  "purchasing.einvoice.checkAgain": "تحقق من الأكواد مرة أخرى",
+  "purchasing.einvoice.find": "ابحث عن المنتج",
+  "purchasing.einvoice.findOf": "ابحث عن منتج {item}",
+  "purchasing.einvoice.leaveOut": "اتركه خارج الاستلام",
+  "purchasing.einvoice.leaveOutOf": "اترك {item} خارج الاستلام",
+  "purchasing.einvoice.noName": "الصنف {number}",
+  "purchasing.einvoice.confirmOpen": {
+    zero: "كل أصناف الفاتورة في هذا الاستلام.",
+    one: "صنف واحد من الفاتورة ليس في هذا الاستلام.",
+    two: "صنفان من الفاتورة ليسا في هذا الاستلام.",
+    few: "{count} أصناف من الفاتورة ليست في هذا الاستلام.",
+    many: "{count} صنفًا من الفاتورة ليست في هذا الاستلام.",
+    other: "{count} صنف من الفاتورة ليست في هذا الاستلام.",
+  },
+  "purchasing.einvoice.unit.EA": "قطعة",
+  "purchasing.einvoice.unit.CT": "كرتونة",
+  "purchasing.einvoice.unit.BOX": "صندوق",
+  "purchasing.einvoice.unit.CS": "علبة كبيرة",
+  "purchasing.einvoice.unit.PK": "عبوة",
+  "purchasing.einvoice.unit.DZN": "دستة",
+  "purchasing.einvoice.unit.BO": "زجاجة",
+  "purchasing.einvoice.unit.KGM": "كيلوجرام",
   "purchasing.confirm.receiptTitle": "تسجيل إيصال الاستلام هذا؟",
   "purchasing.confirm.returnTitle": "تسجيل هذا الإرجاع إلى المورّد؟",
   "purchasing.confirm.store": "المتجر: {store}",
@@ -226,7 +313,7 @@ export const purchasing = {
   "purchasing.confirm.receiptEffect":
     "تدخل البضاعة مخزون هذا المتجر بمجرد تسجيل الاستلام. لا يمكن تعديل الاستلام، ويُصحَّح الخطأ بإرجاع.",
   "purchasing.confirm.returnEffect":
-    "تخرج البضاعة من مخزون هذا المتجر بمجرد تسجيل الإرجاع. لا يمكن التراجع عنه هنا.",
+    "إذا سمحت قاعدة الشطب في المتجر، تخرج البضاعة من مخزون هذا المتجر فورًا ولا يمكن التراجع عن ذلك هنا. وإلا فلا يتغيّر شيء حتى يوافق شخص ثانٍ على الإرجاع.",
   "purchasing.confirm.recordReceipt": "تسجيل الاستلام",
   "purchasing.confirm.recordReturn": "تسجيل الإرجاع",
   "purchasing.confirm.back": "رجوع",
@@ -312,6 +399,8 @@ export const purchasing = {
   "purchasing.credits.notRead": "تعذّرت قراءة رصيد المورّد، لذلك لا يظهر أي رصيد غير مستخدم.",
   "purchasing.errors.earlierRefused":
     "رُفض آخر مستند أرسلته من هذا النموذج ولم يُسجَّل. راجعه ثم أدخله مرة أخرى.",
+  "purchasing.errors.tooOld":
+    "أُرسل هذا المستند منذ مدة طويلة فلا يمكن إعادة إرساله. ابحث عنه في القوائم، ولا تُدخله مرة أخرى إلا إذا لم تجده.",
   "purchasing.errors.sessionUnclear":
     "انتهت جلسة الدخول قبل وصول رد واضح. سجّل الدخول مرة أخرى ثم أعد الإرسال بالبيانات نفسها؛ لن تُسجَّل مرتين.",
   "purchasing.unclear.title": "ربما سُجّلت هذه الدفعة بالفعل",

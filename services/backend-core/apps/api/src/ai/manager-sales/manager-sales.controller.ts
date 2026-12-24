@@ -1,6 +1,6 @@
 /**
  * ManagerSalesController — RT-1539 (W8 P-06): the runtime of the P-05 contract
- * `ai-manager-sales-explain.openapi.yaml` 1.0.0-draft.
+ * `ai-manager-sales-explain.openapi.yaml` 1.1.0-draft.
  *
  *   POST /api/v1/ai/manager-sales/explain  consoleExplainSales
  *
@@ -90,7 +90,7 @@ export class ManagerSalesController {
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
 
-    return this.kit.respond(mapResult(result), started, "manager sales", (answer) =>
+    return this.kit.respond(mapResult(result, body.question), started, "manager sales", (answer) =>
       this.kit.emitAudit(request, {
         tenantId,
         storeId: request.context?.storeId ?? null,

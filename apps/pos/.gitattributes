@@ -29,3 +29,6 @@ docs/design/vnext/visual-acceptance/**/*.json text eol=lf
 # checkout (autocrlf=true) reads the same bytes. Scope stays narrow - this
 # directory only.
 contracts/backend-core/** text eol=lf
+
+# RTV-94: the help bundle is verified by hash, so its bytes must be the same on every checkout.
+src/renderer/help/bundle/*.json text eol=lf

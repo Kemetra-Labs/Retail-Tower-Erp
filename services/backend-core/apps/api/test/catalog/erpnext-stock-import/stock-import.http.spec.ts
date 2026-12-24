@@ -614,6 +614,33 @@ describe("stockImportReportRows — DC-4 import", () => {
     expect(await findingsOf(second["ledgerEntryRef"] as string)).toEqual([]);
   });
 
+  it("RTV-108: imports a listed ERPNext unit in the product's own unit; any other stays uom_mismatch", async () => {
+    if (skip) return;
+    const listed = row({ uom: "Nos", qty: "3" });
+    const other = row({ uom: "box" });
+    const item = await openRequest(tokenA, WH_A);
+    expect(item).toMatchObject({ acceptsUnitMap: true });
+    const unitMap = [{ retailUnit: "ea", erpnextUom: "Nos" }, { retailUnit: "carton", erpnextUom: "box" }];
+    await post(tokenA, item.requestRef, { ...report([listed, other]), unitMap }).expect(201);
+    const rec = (await rowRecord(listed["ledgerEntryRef"] as string))!;
+    expect(rec.outcome).toBe("imported");
+    const written = await env!.admin.query(`SELECT quantity::text AS quantity, stocking_unit FROM stock_movements WHERE id = $1`, [rec.effect_id]);
+    expect(written.rows[0]).toEqual({ quantity: "3.0000", stocking_unit: "ea" });
+    expect(await findingsOf(other["ledgerEntryRef"] as string)).toEqual(["uom_mismatch"]);
+    // Without the list (an older Connector) the same unit is a finding, as before.
+    const unlisted = row({ uom: "Nos" });
+    await importA([unlisted]);
+    expect(await findingsOf(unlisted["ledgerEntryRef"] as string)).toEqual(["uom_mismatch"]);
+  });
+
+  it("refuses a unit list that names one unit twice", async () => {
+    if (skip) return;
+    const item = await openRequest(tokenA, WH_A);
+    const unitMap = [{ retailUnit: "ea", erpnextUom: "Nos" }, { retailUnit: "ea", erpnextUom: "box" }];
+    await post(tokenA, item.requestRef, { ...report([]), unitMap }).expect(400);
+    await post(tokenA, item.requestRef, report([])).expect(201);
+  });
+
   it("raises unknown_item, uom_mismatch, unkeyable_row and quantity_precision findings", async () => {
     if (skip) return;
     const unknown = row({ item: "NOT-MAPPED" });
@@ -758,6 +785,27 @@ describe("stockImportReportRows — identity birth (RT-453, G7-3)", () => {
     expect((await rowRecord(r["ledgerEntryRef"] as string))!.outcome).toBe("awaiting_identity");
     await importA([]);
     expect(await resolutionOf(r["ledgerEntryRef"] as string)).toHaveLength(1);
+  });
+
+  it("RTV-108: a parked row in a listed ERPNext unit is imported later in the product's own unit", async () => {
+    if (skip) return;
+    const unitMap = [{ retailUnit: "ea", erpnextUom: "Nos" }];
+    const send = async (rows: Record<string, unknown>[]) => {
+      const item = await openRequest(tokenA, WH_A);
+      await post(tokenA, item.requestRef, { ...report(rows), unitMap }).expect(201);
+    };
+    // The product already holds stock counted in "ea".
+    await bornByMasterRead("EXP-UNIT-0", "2027-05-31");
+    await importA([row({ item: ITEM_EXP, batch: "EXP-UNIT-0", qty: "1" })]);
+    const r = row({ item: ITEM_EXP, batch: "EXP-UNIT", qty: "2", uom: "Nos" });
+    await send([r]);
+    expect((await rowRecord(r["ledgerEntryRef"] as string))!.outcome).toBe("awaiting_identity");
+    await bornByMasterRead("EXP-UNIT", "2027-05-31");
+    await send([]);
+    const [res] = await resolutionOf(r["ledgerEntryRef"] as string);
+    expect(res!.outcome).toBe("imported");
+    const written = await env!.admin.query(`SELECT quantity::text AS quantity, stocking_unit FROM stock_movements WHERE id = $1`, [res!.effect_id]);
+    expect(written.rows[0]).toEqual({ quantity: "2.0000", stocking_unit: "ea" });
   });
 
   it("resolves a parked receipt and its cancellation in recording order (the reverse row compensates)", async () => {

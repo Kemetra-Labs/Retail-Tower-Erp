@@ -19,16 +19,17 @@
 --
 -- Without these grants the API refuses to boot in production
 -- (DOMAIN_REQUIRED_GRANTS in apps/api/src/auth/database-pools.ts, RT-212);
--- with the boot check off, every voucher validate, redeem and reverse fails
--- with permission denied. Both tables are FORCE ROW LEVEL SECURITY by tenant,
+-- with the boot check off, every voucher validate, redeem, reverse and
+-- release fails with permission denied. Both tables are FORCE ROW LEVEL SECURITY by tenant,
 -- so the grants give access only inside runWithTenantContext.
 --
 -- voucher_redemption_intents: SELECT and INSERT table-level, and UPDATE on one
 -- column only (consumed_at; RT-1249 column grants). Validate inserts, redeem
--- reads the intent and consumes it by a conditional UPDATE of that column.
+-- reads the intent and consumes it by a conditional UPDATE of that column, and
+-- release closes an unused intent the same way.
 -- voucher_redemptions: SELECT and INSERT table-level, and UPDATE on two
--- columns only (reversed_at, reversed_by_device_id). Redeem inserts, reverse
--- is a conditional UPDATE of those columns. The domain role can therefore
+-- columns only (reversed_at, reversed_by_device_id). Redeem inserts; reverse
+-- and release are a conditional UPDATE of those columns. The domain role can therefore
 -- never rewrite an amount, a token hash or a voucher id. The updated_at
 -- trigger assigns NEW itself and needs no column privilege. Never grant
 -- DELETE or TRUNCATE on either: there is no DELETE policy, and TRUNCATE is not

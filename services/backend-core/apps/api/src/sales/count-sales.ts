@@ -63,4 +63,46 @@ export const inventoryCountSales: InventoryCountSales = {
       reversed: x.reversed,
     }));
   },
+
+  async processedSaleLines(client, tenantId, storeId, productIds, { learnedAfter, occurredUntil }) {
+    const r = await client.query<{
+      sale_id: string;
+      line_id: string;
+      product: string;
+      quantity: string;
+      occurred_at: Date;
+      source_system: string;
+      external_id: string;
+      taken_back: Array<{ at: string; quantity: string }>;
+    }>(
+      `SELECT s.id AS sale_id, l.id AS line_id, l.tenant_product_ref AS product, s.occurred_at, s.source_system, s.external_id,
+              (SELECT COALESCE(jsonb_agg(jsonb_build_object('at', b.at, 'quantity', b.quantity::text)), '[]'::jsonb)
+                 FROM (SELECT v.voided_at AS at, l.quantity FROM sale_voids v WHERE v.sale_id = s.id
+                       UNION ALL
+                       SELECT r.returned_at, rl.quantity FROM sale_returns r JOIN sale_return_lines rl ON rl.return_id = r.id
+                        WHERE r.sale_id = s.id AND rl.sale_line_id = l.id) b) AS taken_back,
+              l.quantity::text AS quantity
+         FROM sales s
+         JOIN sale_lines l ON l.sale_id = s.id
+        WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid
+          AND l.tenant_id = $1::uuid AND l.tenant_product_ref = ANY($3::uuid[]) AND l.quantity <> 0
+          AND s.processed_at IS NOT NULL AND s.tracking_status IS DISTINCT FROM 'tracking_unresolved'
+          AND (s.received_at > $4::timestamptz OR s.processed_at > $4::timestamptz)
+          AND s.occurred_at <= $5::timestamptz
+        ORDER BY l.id`,
+      [tenantId, storeId, productIds, learnedAfter, occurredUntil],
+    );
+    return r.rows.map((x) => ({
+      saleId: x.sale_id,
+      saleLineId: x.line_id,
+      productId: x.product,
+      unresolved: false,
+      reversed: false,
+      quantity: x.quantity,
+      occurredAt: x.occurred_at,
+      sourceSystem: x.source_system,
+      externalId: x.external_id,
+      takenBack: x.taken_back.map((b) => ({ at: new Date(b.at), quantity: b.quantity })),
+    }));
+  },
 };

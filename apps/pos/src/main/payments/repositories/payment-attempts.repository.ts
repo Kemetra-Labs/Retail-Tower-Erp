@@ -80,6 +80,16 @@ export interface PaymentAttemptRow {
    * before 0051 (no trustworthy attribution; never back-filled).
    */
   selling_operator_display_name: string | null;
+  /**
+   * RTV-116 (migration 0082) — when a sale with an unrecorded card charge was set aside. Such an
+   * attempt stays `started` but no longer holds the terminal: see `uncertain-card-sales.ts`.
+   */
+  set_aside_at?: string | null;
+}
+
+/** RTV-116 — the attempt is set aside: it is nobody's open payment until it is opened again. */
+export function isSetAside(row: Pick<PaymentAttemptRow, 'set_aside_at'>): boolean {
+  return row.set_aside_at !== undefined && row.set_aside_at !== null;
 }
 
 export interface InsertPaymentAttemptInput {
@@ -140,6 +150,7 @@ export interface PaymentAttemptsRepository {
    */
   updateState(input: UpdatePaymentAttemptStateInput): void;
   findById(payment_attempt_id: string): PaymentAttemptRow | undefined;
+  /** The terminal's one open payment. RTV-116: a set-aside sale is not it. */
   findStartedByTerminal(terminal_id: string): PaymentAttemptRow | undefined;
   /**
    * RT-496 — freeze the selling operator's display name on a settled row.
@@ -195,7 +206,8 @@ export function bindPaymentAttemptsRepository(db: DatabaseHandle): PaymentAttemp
   ) as PrepareGet<PaymentAttemptRow>;
 
   const findStartedByTerminalStmt = db.prepare(
-    `SELECT * FROM payment_attempts WHERE terminal_id=? AND state='started' LIMIT 1`,
+    `SELECT * FROM payment_attempts
+      WHERE terminal_id=? AND state='started' AND set_aside_at IS NULL LIMIT 1`,
   ) as PrepareGet<PaymentAttemptRow>;
 
   // Lazy: the column arrives with 0051, and callers that bind this repository
@@ -300,8 +312,9 @@ export function bindCartPaymentStatus(
  * back: in flight, applied, or awaiting a reversal. `refused` and `reversed`
  * lines are history. Force-fail and a stale-attempt discard do not settle
  * this on their own, so both guards below read it (§A4 review, 2026-09-26).
+ * RTV-100: the shift cash-up reads it too, for cash an open payment holds.
  */
-const LIVE_TENDER_STATES = `('applying', 'applied', 'reversal_pending')`;
+export const LIVE_TENDER_STATES = `('applying', 'applied', 'reversal_pending')`;
 
 /** Read-only: does this attempt hold any live tender? */
 export function bindAttemptHasLiveTender(
@@ -317,14 +330,15 @@ export function bindAttemptHasLiveTender(
 
 /**
  * RT-444 (RT-116 §3.4) — read-only: does this operator session own a `started`
- * attempt with live tender (M7)? Sign-out is refused while it does.
+ * attempt with live tender (M7)? Sign-out is refused while it does. RTV-116: a set-aside
+ * sale does not hold its operator here.
  */
 export function bindSessionHasLiveTender(
   db: DatabaseHandle,
 ): (operator_session_id: string) => boolean {
   const stmt = db.prepare(
     `SELECT 1 AS live FROM payment_attempts a
-      WHERE a.operator_session_id = ? AND a.state = 'started'
+      WHERE a.operator_session_id = ? AND a.state = 'started' AND a.set_aside_at IS NULL
         AND EXISTS (
           SELECT 1 FROM payment_tender_lines l
            WHERE l.payment_attempt_id = a.payment_attempt_id AND l.state IN ${LIVE_TENDER_STATES}
@@ -349,5 +363,15 @@ export function bindCartHasForceFailedLiveTender(
         AND t.state IN ${LIVE_TENDER_STATES}
       LIMIT 1`,
   ) as PrepareGet<{ live: 1 }>;
+  return (envelope_cart_id) => stmt.get(envelope_cart_id) !== undefined;
+}
+
+/** RTV-116 — read-only: does this cart have a set-aside sale? It is opened again, never started anew. */
+export function bindCartIsSetAside(db: DatabaseHandle): (envelope_cart_id: string) => boolean {
+  const stmt = db.prepare(
+    `SELECT 1 AS hit FROM payment_attempts
+      WHERE envelope_cart_id = ? AND state = 'started' AND set_aside_at IS NOT NULL
+      LIMIT 1`,
+  ) as PrepareGet<{ hit: 1 }>;
   return (envelope_cart_id) => stmt.get(envelope_cart_id) !== undefined;
 }

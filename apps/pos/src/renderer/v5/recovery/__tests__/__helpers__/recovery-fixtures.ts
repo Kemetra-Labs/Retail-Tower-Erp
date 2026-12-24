@@ -33,6 +33,7 @@ export function stuckAttempt(
     total_minor: 15_000,
     cash_minor: 5_000,
     card_minor: 0,
+    uncertain_card_minor: 0,
     voucher_minor: 0,
     remaining_minor: 10_000,
     started_at: '2026-10-13T09:00:00.000Z',
@@ -55,7 +56,7 @@ export function heldCart(overrides: Partial<RecoveryHeldCartView> = {}): Recover
 }
 
 export function heldView(overrides: Partial<RecoveryHeldView> = {}): RecoveryHeldView {
-  return { kind: 'held', recovery_mode: false, stuck: null, held: [], ...overrides };
+  return { kind: 'held', recovery_mode: false, stuck: null, held: [], set_aside: [], ...overrides };
 }
 
 export type FakeRecoveryBridge = { [K in keyof RecoveryBridgeAPI]: Mock<RecoveryBridgeAPI[K]> };

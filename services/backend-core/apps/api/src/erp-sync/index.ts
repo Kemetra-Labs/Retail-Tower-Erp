@@ -23,6 +23,8 @@ export {
   type PurchasePostingKind,
   type PurchasePostingRow,
   type PurchasePostingSource,
+  type PurchaseResend,
+  type RefusedPurchasePosting,
 } from "./erpnext-posting/purchase-posting.port";
 /**
  * RT-1702 (W10 RT-1684 slice II): the books cutover tables and their opening posting rows, for the Console module
@@ -37,6 +39,8 @@ export {
   settleReplacedBatch,
   type CutoverPartState,
 } from "./books-cutover/books-cutover.store";
+/** RTV-81: the day the tenant's books start (migration 0179), for the same Console module. */
+export { insertBooksStart, latestBooksStart, mayHaveErpDocument, type BooksStartRow } from "./books-cutover/books-start.store";
 /** RTV-42: the tenant's latest supplier balances read from ERPNext, as query relations, and the state of that reading. */
 export {
   requestSupplierBalanceReading,
@@ -46,3 +50,10 @@ export {
   supplierBalanceTotalsRelationSql,
   type SupplierBalanceReadingState,
 } from "./erpnext-supplier-balance/supplier-balance.port";
+/** RTV-128: offer sales and returns to the Connector again after ERPNext was restored from a backup (operator command). */
+export {
+  reofferAfterErpRestore,
+  type ErpLogEntry,
+  type ReofferInput,
+  type ReofferReport,
+} from "./erpnext-reconciliation/restore-reoffer";

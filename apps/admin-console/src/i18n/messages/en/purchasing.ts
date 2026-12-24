@@ -118,7 +118,7 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.errors.receipt_not_posted":
     "The goods receipt is not posted yet, so it cannot be returned against now.",
   "purchasing.errors.return_exceeds_received":
-    "The return quantity is above what was received less what was already returned.",
+    "The return quantity is above what was received, less what was already returned or is waiting for approval.",
   "purchasing.lines.title": "Items",
   "purchasing.lines.hint": "Quantity in the item's stocking unit; cost per unit excluding VAT.",
   "purchasing.lines.add": "Add an item",
@@ -186,6 +186,17 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.returns.receipt": "Goods receipt",
   "purchasing.returns.receiptChoose": "Choose the goods receipt",
   "purchasing.returns.receiptOption": "{supplier} · {date}",
+  "purchasing.returns.goodsLeft": "The supplier already has the goods",
+  "purchasing.returns.unclear":
+    "This return may already be recorded, or waiting for approval. Send it again as it is; it will not be recorded twice. Or wait a few minutes, then look under Returns to supplier and under Write-offs, with {store} chosen as the store.",
+  "purchasing.returns.held":
+    "A return request for {store} was sent and we do not know if it was saved.",
+  "purchasing.returns.heldOpen": "Open it",
+  "purchasing.returns.arrived":
+    "The return request you sent earlier is saved. For {store}, it is under Returns to supplier, or under Write-offs if it waits for approval.",
+  "purchasing.returns.notRecorded": "I waited and looked: it is in neither list",
+  "purchasing.returns.goodsLeftHint":
+    "If not, keep them aside: the return may need a second person's approval first.",
   "purchasing.returns.pickReceipt": "Choose the goods receipt to see its items.",
   "purchasing.returns.received": "Received",
   "purchasing.returns.alreadyReturned": "Already returned",
@@ -212,6 +223,73 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.v.alreadyAdded": "This product is already on the receipt. Change its line instead.",
   "purchasing.v.tooManyLines": "A receipt takes at most {max} items.",
   "purchasing.v.noLinesYet": "No items yet. Find a product below to add it.",
+  "purchasing.einvoice.title": "Fill in from the supplier's e-invoice",
+  "purchasing.einvoice.hint":
+    "Choose the invoice file (JSON) of the Egyptian Tax Authority. It fills in this receipt for you to check. The file is read in this browser and is not uploaded.",
+  "purchasing.einvoice.choose": "Choose the invoice file",
+  "purchasing.einvoice.remove": "Remove this invoice and its items",
+  "purchasing.einvoice.file": "E-invoice file",
+  "purchasing.einvoice.reading": "Reading the invoice and finding its products…",
+  "purchasing.einvoice.refused.notInvoice":
+    "This file is not an e-invoice of the Egyptian Tax Authority. Nothing was changed.",
+  "purchasing.einvoice.refused.several":
+    "This file holds more than one invoice. Choose a file with one. Nothing was changed.",
+  "purchasing.einvoice.refused.note":
+    "This file is a credit or debit note, not an invoice. Nothing was changed.",
+  "purchasing.einvoice.refused.status":
+    "The tax authority shows this invoice as cancelled, rejected or not valid. Nothing was changed.",
+  "purchasing.einvoice.refused.currency":
+    "This invoice is not in Egyptian pounds. Nothing was changed.",
+  "purchasing.einvoice.refused.tooMany":
+    "With this invoice the receipt would have more than {max} items. Nothing was changed.",
+  "purchasing.einvoice.from": "Invoice {number} from {supplier}, dated {date}.",
+  "purchasing.einvoice.filled": {
+    one: "{count} item filled in.",
+    other: "{count} items filled in.",
+  },
+  "purchasing.einvoice.countFirst":
+    "The invoice says what was billed. Count what arrived and correct the quantities before you record it.",
+  "purchasing.einvoice.supplierUnknown":
+    "Choose the supplier. Its tax number on the invoice is {taxNumber}.",
+  "purchasing.einvoice.supplierOther":
+    "The supplier you chose does not have the tax number on this invoice ({taxNumber}). Check it.",
+  "purchasing.einvoice.noteKept": "The delivery note number you typed was kept.",
+  "purchasing.einvoice.extraDiscount":
+    "The invoice has a discount on its total. It is not in the unit costs.",
+  "purchasing.einvoice.otherTax":
+    "The invoice has taxes or fees other than VAT. They are not in the unit costs.",
+  "purchasing.einvoice.itemsDiscount":
+    "Some items have a discount after tax. It is not in their unit costs.",
+  "purchasing.einvoice.says": "On the invoice: {quantity} {unit}, {cost} each before VAT.",
+  "purchasing.einvoice.saysNoCost": "On the invoice: {quantity} {unit}.",
+  "purchasing.einvoice.convert": "Enter the quantity and cost in your stocking unit.",
+  "purchasing.einvoice.openTitle": {
+    one: "{count} invoice item is not on the receipt",
+    other: "{count} invoice items are not on the receipt",
+  },
+  "purchasing.einvoice.why.notFound": "No active product has this code.",
+  "purchasing.einvoice.why.unsure": "This code does not point to one product for certain.",
+  "purchasing.einvoice.why.already":
+    "Its product is already on the receipt. Add this quantity there if it arrived.",
+  "purchasing.einvoice.why.unchecked": "This code could not be checked.",
+  "purchasing.einvoice.checkAgain": "Check the codes again",
+  "purchasing.einvoice.find": "Find the product",
+  "purchasing.einvoice.findOf": "Find the product for {item}",
+  "purchasing.einvoice.leaveOut": "Leave it out",
+  "purchasing.einvoice.leaveOutOf": "Leave out {item}",
+  "purchasing.einvoice.noName": "Item {number}",
+  "purchasing.einvoice.confirmOpen": {
+    one: "{count} item of the invoice is not on this receipt.",
+    other: "{count} items of the invoice are not on this receipt.",
+  },
+  "purchasing.einvoice.unit.EA": "piece",
+  "purchasing.einvoice.unit.CT": "carton",
+  "purchasing.einvoice.unit.BOX": "box",
+  "purchasing.einvoice.unit.CS": "case",
+  "purchasing.einvoice.unit.PK": "pack",
+  "purchasing.einvoice.unit.DZN": "dozen",
+  "purchasing.einvoice.unit.BO": "bottle",
+  "purchasing.einvoice.unit.KGM": "kilogram",
   "purchasing.confirm.receiptTitle": "Record this goods receipt?",
   "purchasing.confirm.returnTitle": "Record this return to the supplier?",
   "purchasing.confirm.store": "Store: {store}",
@@ -223,7 +301,7 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.confirm.receiptEffect":
     "The goods enter this store's stock as soon as the receipt is recorded. A receipt cannot be edited: a mistake is corrected with a return.",
   "purchasing.confirm.returnEffect":
-    "The goods leave this store's stock as soon as the return is recorded. It cannot be undone here.",
+    "If the shop's write-off rule allows it, the goods leave this store's stock at once, and that cannot be undone here. Otherwise nothing changes until a second person approves the return.",
   "purchasing.confirm.recordReceipt": "Record the receipt",
   "purchasing.confirm.recordReturn": "Record the return",
   "purchasing.confirm.back": "Go back",
@@ -310,6 +388,8 @@ export const purchasing: MessagesOf<typeof ar> = {
     "The supplier's balance and credit could not be read, so any unused credit is not shown.",
   "purchasing.errors.earlierRefused":
     "The last document you sent from this form was refused and not recorded. Check it and enter it again.",
+  "purchasing.errors.tooOld":
+    "This was sent too long ago to send again. Look in the lists for it, then enter it again only if it is not there.",
   "purchasing.errors.sessionUnclear":
     "Your session ended before a clear answer came back. Sign in again, then send again with the same details; it will not be recorded twice.",
   "purchasing.unclear.title": "This payment may already be recorded",

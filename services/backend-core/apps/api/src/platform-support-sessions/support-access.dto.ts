@@ -15,7 +15,7 @@ export const SUPPORT_ACCESS_STATUSES = ["requested", "lapsed", "active", "expire
 export type SupportAccessStatus = (typeof SUPPORT_ACCESS_STATUSES)[number];
 
 /** Trimmed text of `min` to `max` characters that Postgres can store. */
-const boundedText = (min: number, max: number) =>
+export const boundedText = (min: number, max: number) =>
   z
     .string()
     .trim()

@@ -43,14 +43,21 @@
  * round 2): the next open is at least 1 ms after the close.
  *
  * Review P2-2 — drawer activity in flight: while the terminal has a refund
- * payout started but not completed, or a settled payment the finalize
- * listener has not turned into a sale yet, the drawer holds (or lacks) cash
+ * payout started but not completed, a settled payment the finalize
+ * listener has not turned into a sale yet, or an unfinished payment that
+ * already took cash (RTV-100), the drawer holds (or lacks) cash
  * the cash-up cannot read. The close is refused (`drawer_activity_pending`),
  * and so is every pay-out: its guard compares against that same under-read
  * expected cash. So is an open (Codex round 2): activity started before the
  * open and completed after it would land in the new shift's window although
  * the opening float already reflects it. A pay-in only adds cash and is not
- * held. The status shows both counts (`pendingDrawerActivity`).
+ * held. The status shows the counts (`pendingDrawerActivity`).
+ *
+ * RTV-100 — one way through for an open: settling cash needs an open shift, so
+ * a payment that holds cash would leave a till with no shift stuck. The open
+ * goes ahead when the cashier confirms that the float leaves that cash out
+ * (`heldCashExcluded`). The cash then enters the new shift with its sale, or
+ * leaves the drawer on a cancel. Nothing else skips the check.
  *
  *   openShift           the float, in the terminal's capture currency.
  *   recordCashMovement  a pay-in or pay-out on the open shift. Carried item
@@ -265,6 +272,8 @@ export interface ShiftCashupManager {
 
 export interface OpenShiftInput {
   openingFloatMinor: number;
+  /** RTV-100: the float does not include the cash of an unfinished payment. */
+  heldCashExcluded?: boolean;
 }
 
 export interface OpenedShift {
@@ -629,14 +638,18 @@ function requireClockFrom(input: { now: string; floor: string | null; gapMs: 0 |
 /**
  * Review P2-2: no drawer cash in flight on the terminal, else `drawer_activity_pending`. A void payout
  * claim counts only while its own shift is open (c18183), so a stale one never blocks an open.
+ * RTV-100: an open whose float excludes the cash of unfinished payments does not wait for them.
  */
 function requireDrawerSettled(input: {
   sources: ShiftCashupSources;
   scope: ShiftScope;
   now: string;
+  heldCashExcluded?: boolean;
 }): void {
   const pending = input.sources.pendingDrawerActivity(input.scope, input.now);
-  if (pending.refundPayouts + pending.voidPayouts + pending.unfinalizedSales > 0) {
+  const { refundPayouts, voidPayouts, unfinalizedSales } = pending;
+  const heldPayments = input.heldCashExcluded === true ? 0 : pending.heldPayments;
+  if (refundPayouts + voidPayouts + unfinalizedSales + heldPayments > 0) {
     refuse('drawer_activity_pending');
   }
 }
@@ -949,7 +962,13 @@ export function createShiftCashupService(deps: ShiftCashupServiceDeps): ShiftCas
       });
       const now = deps.now();
       requireClockFrom({ now, floor: deps.sources.lastClosedAt(scope), gapMs: 1 });
-      requireDrawerSettled({ sources: deps.sources, scope, now });
+      const { heldCashExcluded } = input;
+      requireDrawerSettled({
+        sources: deps.sources,
+        scope,
+        now,
+        ...(heldCashExcluded === undefined ? {} : { heldCashExcluded }),
+      });
       const opened = { shiftId: deps.newId(), openedAt: now };
       // RT-388 (K-2): the policy is frozen with the open; a later change applies from the next.
       const frozenPolicy = deps.resolvePolicy({ scope, shiftCurrencyCode: deps.currencyCode });

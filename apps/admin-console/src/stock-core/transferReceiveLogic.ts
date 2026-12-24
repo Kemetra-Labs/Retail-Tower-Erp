@@ -16,6 +16,7 @@ import type { MessageKey } from "@/i18n";
 import type {
   CloseShipmentTransferCommand,
   RecordShipmentTransferReceiptCommand,
+  RequestTransferShortCloseCommand,
   ShipmentTransfer,
   ShipmentTransferLine,
 } from "@/lib/inventory-queries";
@@ -164,8 +165,12 @@ export function shortCloseReasonError(reason: string): MessageKey | undefined {
     : undefined;
 }
 
-/** Null closes a fully received Transfer; a reason short-closes what is still In transit. */
-export function buildCloseCommand(reason: string | null): CloseShipmentTransferCommand {
-  const trimmed = reason?.trim();
-  return { shortCloseReason: trimmed || null };
+/** Closes a fully received Transfer. */
+export function buildCloseCommand(): CloseShipmentTransferCommand {
+  return { shortCloseReason: null };
+}
+
+/** Asks to write off what is still In transit (RTV-46). */
+export function buildShortCloseCommand(reason: string): RequestTransferShortCloseCommand {
+  return { reason: reason.trim() };
 }

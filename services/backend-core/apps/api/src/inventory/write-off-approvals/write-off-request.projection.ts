@@ -1,17 +1,28 @@
-/** The wire projection of write-off requests (contract `WriteOffRequest`): Jira RTV-28. */
+/** The wire projection of approval requests (contract `WriteOffRequest`): Jira RTV-28, RTV-46. */
 import type { InventoryStatus } from '@data-pulse-2/db';
 import type { PoolClient } from 'pg';
 
 import { productNamesByIds } from '../../catalog';
-import { storeDeciders, type StoreDecider } from '../../memberships';
-import { roleOf, someoneElseCanApprove, type LimitBody } from './write-off-evidence';
-import { approverRefusal, valueOf, valueText, type ApprovalCause, type ApproverRefusal, type UnknownValueCause } from './write-off-limit.rules';
+import type { StoreDecider } from '../../memberships';
+import type { SupplierReturnDetails } from '../supplier-return-requests.port';
+import { shortCloseDetails, type ShortCloseDetails } from './short-close-request.store';
+import { refusalFor, someoneElseCanApprove, type LimitBody } from './write-off-evidence';
+import {
+  mayReject,
+  valueOf,
+  valueText,
+  type ApprovalCause,
+  type ApprovalSubject,
+  type ApproverRefusal,
+  type RequestKind,
+  type UnknownValueCause,
+} from './write-off-limit.rules';
 import {
   confirmedOverlapIds,
-  requestBlocks,
   requestLines,
   requestOverlaps,
   type BlockCause,
+  type BlockRow,
   type LineKind,
   type LineRow,
   type OverlapKind,
@@ -53,6 +64,7 @@ interface WriteOffOverlapBody {
 /** Contract `WriteOffRequest`. */
 export interface WriteOffRequestBody {
   readonly id: string;
+  readonly kind: RequestKind;
   readonly storeId: string;
   readonly state: RequestState;
   readonly note: string | null;
@@ -68,40 +80,56 @@ export interface WriteOffRequestBody {
   readonly decidedBy: string | null;
   readonly decidedAt: string | null;
   readonly decisionReason: string | null;
-  readonly blocks: ReadonlyArray<{ readonly lineNo: number; readonly cause: BlockCause }>;
+  /** `lineNo` is null when the whole request is blocked. */
+  readonly blocks: ReadonlyArray<{ readonly lineNo: number | null; readonly cause: BlockCause }>;
   readonly overlaps: readonly WriteOffOverlapBody[];
   readonly confirmedOverlapIds: readonly string[];
   /** By role, membership and store; a blocked request still says true. */
   readonly callerMayApprove: boolean;
   readonly callerRefusal: ApproverRefusal | null;
+  /** Whoever dispatched a transfer may reject its short close, but not approve it. */
+  readonly callerMayReject: boolean;
   readonly someoneElseCanApprove: boolean;
+  /** Set exactly for the kind `supplier_return`. */
+  readonly supplierReturn: SupplierReturnDetails | null;
+  /** Set exactly for the kind `transfer_short_close`. */
+  readonly shortClose: ShortCloseDetails | null;
 }
 
-/** Project `requests` for one caller, with everything needed to decide without opening each one. */
+/** What the projection needs from outside the request tables. */
+interface RequestFacts {
+  readonly blocks: readonly BlockRow[];
+  readonly deciders: ReadonlyMap<string, readonly StoreDecider[]>;
+  readonly returns: ReadonlyMap<string, SupplierReturnDetails>;
+}
+
 export async function toRequestBodies(
   client: PoolClient,
   caller: { readonly tenantId: string; readonly userId: string },
   requests: readonly RequestRow[],
+  facts: RequestFacts,
 ): Promise<WriteOffRequestBody[]> {
   const ids = requests.map((r) => r.id);
   const waiting = requests.filter((r) => r.state === 'pending').map((r) => r.id);
   const lines = groupByRequest(await requestLines(client, ids));
-  const blocks = groupByRequest(await requestBlocks(client, waiting));
+  const blocks = groupByRequest(facts.blocks);
   const overlaps = groupByRequest(await requestOverlaps(client, waiting));
   const confirmed = await confirmedOverlapIds(client, ids);
-  const deciders = await storeDeciders(client, caller.tenantId, [...new Set(requests.map((r) => r.storeId))]);
+  const closes = await shortCloseDetails(client, requests.filter((r) => r.kind === 'transfer_short_close').map((r) => r.id));
   const products = [...lines.values()].flat().flatMap((l) => (l.tenantProductRef === null ? [] : [l.tenantProductRef]));
   const names = await productNamesByIds(client, [...new Set(products)]);
   return requests.map((request) => {
     const own = lines.get(request.id) ?? [];
     return {
       ...headBody(request),
-      ...approvalBody(request, caller.userId, own, deciders.get(request.storeId) ?? []),
+      ...approvalBody(request, caller.userId, own, facts.deciders.get(request.storeId) ?? []),
       lines: own.map((line) => lineBody(line, names)),
       totalValue: totalValue(own),
       blocks: (blocks.get(request.id) ?? []).map(({ lineNo, cause }) => ({ lineNo, cause })),
       overlaps: (overlaps.get(request.id) ?? []).map(overlapBody),
       confirmedOverlapIds: confirmed.get(request.id) ?? [],
+      supplierReturn: facts.returns.get(request.id) ?? null,
+      shortClose: closes.get(request.id) ?? null,
     };
   });
 }
@@ -120,6 +148,7 @@ function headBody(r: RequestRow) {
   const open = r.state === 'pending' || r.state === 'expired';
   return {
     id: r.id,
+    kind: r.kind,
     storeId: r.storeId,
     state: r.state,
     note: r.note,
@@ -135,35 +164,29 @@ function headBody(r: RequestRow) {
   };
 }
 
-/** Who may approve it now; nobody once it no longer waits. */
-function approvalBody(request: RequestRow, callerId: string, lines: readonly LineRow[], deciders: readonly StoreDecider[]) {
-  if (request.state !== 'pending') return { callerMayApprove: false, callerRefusal: null, someoneElseCanApprove: false };
-  const statuses = lines.map((l) => l.inventoryStatus);
-  const callerRefusal = refusalFor(request.createdBy, callerId, statuses, deciders);
+/** What decides who may approve `request`. */
+export function subjectOf(request: RequestRow, lines: readonly LineRow[]): ApprovalSubject {
   return {
-    callerMayApprove: callerRefusal === null,
-    callerRefusal,
-    someoneElseCanApprove: someoneElseCanApprove(deciders, request.createdBy, statuses),
+    kind: request.kind,
+    recorderId: request.createdBy,
+    barredApproverId: request.barredApproverId,
+    statuses: lines.map((l) => l.inventoryStatus),
   };
 }
 
-/** Why `approverId` may not approve what `recorderId` recorded at this store, or null. */
-export function refusalFor(
-  recorderId: string,
-  approverId: string,
-  statuses: readonly InventoryStatus[],
-  deciders: readonly StoreDecider[],
-): ApproverRefusal | null {
-  return approverRefusal({
-    recorderId,
-    recorderRole: roleOf(deciders, recorderId),
-    approverId,
-    approverRole: roleOf(
-      deciders.filter((d) => d.reachesStore),
-      approverId,
-    ),
-    statuses,
-  });
+/** Who may decide on it now; nobody once it no longer waits. */
+function approvalBody(request: RequestRow, callerId: string, lines: readonly LineRow[], deciders: readonly StoreDecider[]) {
+  if (request.state !== 'pending') {
+    return { callerMayApprove: false, callerRefusal: null, callerMayReject: false, someoneElseCanApprove: false };
+  }
+  const subject = subjectOf(request, lines);
+  const callerRefusal = refusalFor(subject, callerId, deciders);
+  return {
+    callerMayApprove: callerRefusal === null,
+    callerRefusal,
+    callerMayReject: mayReject(callerRefusal),
+    someoneElseCanApprove: someoneElseCanApprove(subject, deciders),
+  };
 }
 
 function lineBody(line: LineRow, names: ReadonlyMap<string, string>): WriteOffRequestLineBody {

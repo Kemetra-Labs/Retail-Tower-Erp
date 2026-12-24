@@ -285,9 +285,12 @@ export function createHeldCarts(deps: HeldCartsDeps): HeldCarts {
 
   function getResumeState(session: OperatorSessionRecord | null): ResumeStateView {
     if (session === null) return NOTHING_TO_RESUME;
+    // RTV-116: an open payment names its own cart, never the newest one: Checkout adopts the
+    // payment for the cart named here, so a mismatch would settle another customer's sale.
+    const started = attempts.startedFor(session.id);
     return {
-      cart_id: currentDraft(session.id)?.cart_id ?? null,
-      payment_attempt_id: attempts.startedFor(session.id),
+      cart_id: started?.cart_id ?? currentDraft(session.id)?.cart_id ?? null,
+      payment_attempt_id: started?.payment_attempt_id ?? null,
       other_held_cart_count: otherHeldCount(session),
     };
   }

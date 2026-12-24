@@ -17,6 +17,7 @@ import { type MessageKey, useT } from "@/i18n";
 import { useId, useState } from "react";
 import { OpsAnswerView } from "./OpsAnswerView";
 import {
+  MANAGER_OPS_FEATURE_ID,
   OPS_NEXT,
   OPS_REFUSAL_COPY,
   type OpsChoice,
@@ -132,6 +133,7 @@ export function OpsAskPanel({
   return (
     <AskFrame
       uid={uid}
+      featureId={MANAGER_OPS_FEATURE_ID}
       copy={FRAME_COPY}
       scope={
         <>

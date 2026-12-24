@@ -19,9 +19,10 @@
  */
 
 import type { DatabaseHandle } from '../../db/client.js';
-import type {
-  PaymentAttemptsRepository,
-  PaymentAttemptRow,
+import {
+  isSetAside,
+  type PaymentAttemptsRepository,
+  type PaymentAttemptRow,
 } from '../repositories/payment-attempts.repository.js';
 import type {
   PaymentTenderLinesRepository,
@@ -36,6 +37,8 @@ import {
   tenderApplyActionPayload,
   tenderReverseActionPayload,
 } from '../action-payload.js';
+import { heldCardLine } from '../held-card-line.js';
+import { mayBeRedeemed } from '../voucher-lines.js';
 import type { RefusalReason, TenderType } from '../../../shared/payments/types.js';
 import { isLegalTenderLineTransition } from '../../../shared/payments/fsm-types.js';
 import { isCashAmountWithinBound } from '../../../shared/payments/cash-bound.js';
@@ -106,6 +109,22 @@ export interface ReverseTenderLineInput {
   action_id: string;
 }
 
+/** RTV-116 — a card apply the till could not record. */
+interface HoldCardInput {
+  tender_line_id: string;
+  payment_attempt_id: string;
+  amount_applied_minor: number;
+  attribution_operator_id: string;
+  /** The failed apply's own key: if it was recorded after all, nothing is held. */
+  action_id: string;
+}
+
+interface CloseHeldCardInput {
+  payment_attempt_id: string;
+  closed_at: string;
+  action_id: string;
+}
+
 export type ApplyOutcome =
   | { kind: 'ok'; tender_line_id: string; applied_at: string; change_due_minor?: number }
   | { kind: 'refused'; reason: RefusalReason };
@@ -129,7 +148,22 @@ export type ConfirmReversedOutcome =
   | { kind: 'refused'; reason: RefusalReason };
 
 export interface TenderLineFsm {
+  /**
+   * RTV-116: while the attempt holds an unrecorded card charge, the only apply accepted is that
+   * same charge; it moves the held line to `applied`, and the answer names that line.
+   */
   apply(input: ApplyTenderLineInput): ApplyOutcome;
+  /**
+   * RTV-116 — keeps a card charge the till could not record, as a line in `applying`. Re-reads
+   * inside its transaction and writes nothing (answers false) when this key is recorded, nothing is
+   * left to pay, a charge is already held, or the attempt is not the terminal's open payment.
+   */
+  holdCard(input: HoldCardInput): boolean;
+  /**
+   * RTV-116 — `applying → refused`, when a manager closes the sale. The caller MUST be inside a
+   * db.transaction(...) scope. Answers the line it closed, or undefined when none is held.
+   */
+  closeHeldCardInTransaction(input: CloseHeldCardInput): PaymentTenderLineRow | undefined;
   reverse(input: ReverseTenderLineInput): ReverseOutcome;
   /**
    * Non-transactional reverse variant. Used by callers that have already
@@ -205,26 +239,37 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
 
   function preflightReverse(
     input: ReverseTenderLineInput,
-  ): { kind: 'ok'; tender_type: TenderType } | { kind: 'refused'; reason: RefusalReason } {
-    const row = findLineRow(input.payment_attempt_id, input.tender_line_id);
+  ): { kind: 'ok'; row: PaymentTenderLineRow } | { kind: 'refused'; reason: RefusalReason } {
+    // RTV-102: the lines of a settled sale stay `applied`; its money and its voucher are final here.
+    // A cancel reverses its lines while the attempt is still `started`.
+    if (attempts.findById(input.payment_attempt_id)?.state !== 'started') {
+      return { kind: 'refused', reason: 'attempt_terminal' };
+    }
+    const rows = lines.findByAttempt(input.payment_attempt_id);
+    const row = rows.find((l) => l.tender_line_id === input.tender_line_id);
     if (row === undefined) {
       return { kind: 'refused', reason: 'line_not_applied' };
     }
-    if (!isLegalTenderLineTransition(row.state, 'reversed')) {
+    // A line on its way back is the resolver's: a second reverse would restart its pending time.
+    if (row.state === 'reversal_pending' || !isLegalTenderLineTransition(row.state, 'reversed')) {
       return { kind: 'refused', reason: 'line_not_applied' };
     }
-    // Wave 4 — voucher reverse is allowed. The handler (tender-reverse.ts
-    // T262) is responsible for calling V-A `vouchers.reverse` BEFORE this
-    // FSM call when the line is a voucher; on `authority_unreachable` it
-    // takes the `markReversalPending` branch instead of the synchronous
-    // reverse.
-    return { kind: 'ok', tender_type: row.tender_type };
+    if (heldCardLine(rows) !== undefined) {
+      return { kind: 'refused', reason: 'card_charge_unresolved' };
+    }
+    return { kind: 'ok', row };
   }
 
-  function commitReverse(input: ReverseTenderLineInput, tender_type: TenderType): ReverseOutcome {
+  /**
+   * RTV-102 (design 33, rule B): a voucher that may have been used goes to `reversal_pending`, never
+   * straight to `reversed`; the deferred resolver gives it back at the authority.
+   */
+  function commitReverse(input: ReverseTenderLineInput, row: PaymentTenderLineRow): ReverseOutcome {
+    const { tender_type } = row;
+    const state = mayBeRedeemed(row) ? 'reversal_pending' : 'reversed';
     lines.updateState({
       tender_line_id: input.tender_line_id,
-      state: 'reversed',
+      state,
       timestamp: input.reversed_at,
       last_action_id: input.action_id,
     });
@@ -241,10 +286,51 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
     return {
       kind: 'ok',
       reversed_at: input.reversed_at,
-      state: 'reversed',
+      state,
       tender_type,
       manual_void_required: tender_type === 'external_card_terminal',
     };
+  }
+
+  /**
+   * RTV-116 — an apply on an attempt that holds an unrecorded card charge. Only that same charge
+   * may be recorded; every refusal here writes nothing, so the held line stands.
+   */
+  function applyOnHeldCard(
+    input: ApplyTenderLineInput,
+    held: PaymentTenderLineRow,
+    remaining: number,
+  ): ApplyOutcome {
+    const sameCharge =
+      input.tender_type === 'external_card_terminal' &&
+      input.amount_applied_minor === held.amount_applied_minor;
+    if (!sameCharge) return { kind: 'refused', reason: 'card_charge_unresolved' };
+    if (held.amount_applied_minor > remaining) {
+      return { kind: 'refused', reason: 'non_cash_overpayment_refused' };
+    }
+    const reference = input.external_reference;
+    return db.transaction((): ApplyOutcome => {
+      lines.recordHeldCard({
+        tender_line_id: held.tender_line_id,
+        applied_at: input.applied_at,
+        external_reference: reference === undefined || reference === '' ? null : reference,
+        last_action_id: input.action_id,
+      });
+      writeApplyOutbox('tender.apply', { ...input, tender_line_id: held.tender_line_id });
+      return { kind: 'ok', tender_line_id: held.tender_line_id, applied_at: input.applied_at };
+    })();
+  }
+
+  /** This key already recorded a line for this amount, so its charge is not unrecorded. */
+  function isRecorded(input: HoldCardInput): boolean {
+    const row = outbox.findByActionId(input.action_id);
+    if (row === undefined || row.tender_line_id === null) return false;
+    const line = findLineRow(input.payment_attempt_id, row.tender_line_id);
+    return (
+      line !== undefined &&
+      line.applied_at !== null &&
+      line.amount_applied_minor === input.amount_applied_minor
+    );
   }
 
   /**
@@ -389,8 +475,15 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
         return { kind: 'refused', reason: 'attempt_terminal' };
       }
 
+      // RTV-116: a set-aside sale is opened again before anything is recorded on it.
+      if (isSetAside(attempt)) {
+        return { kind: 'refused', reason: 'card_charge_unresolved' };
+      }
+
       const existing = lines.findByAttempt(input.payment_attempt_id);
       const remaining = computeRemainingBalance(attempt, existing);
+      const held = heldCardLine(existing);
+      if (held !== undefined) return applyOnHeldCard(input, held, remaining);
       const apply_order = nextApplyOrder(input.payment_attempt_id);
 
       const txn = db.transaction((): ApplyOutcome => {
@@ -475,17 +568,63 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
       return txn();
     },
 
+    holdCard(input: HoldCardInput): boolean {
+      const { amount_applied_minor } = input;
+      if (!Number.isSafeInteger(amount_applied_minor) || amount_applied_minor <= 0) return false;
+      return db.transaction((): boolean => {
+        const attempt = attempts.findById(input.payment_attempt_id);
+        if (attempt?.state !== 'started' || isSetAside(attempt)) return false;
+        if (isRecorded(input)) return false;
+        const existing = lines.findByAttempt(input.payment_attempt_id);
+        if (heldCardLine(existing) !== undefined) return false;
+        if (computeRemainingBalance(attempt, existing) <= 0) return false;
+        lines.insert({
+          tender_line_id: input.tender_line_id,
+          payment_attempt_id: input.payment_attempt_id,
+          tender_type: 'external_card_terminal',
+          amount_applied_minor,
+          state: 'applying',
+          change_due_minor: null,
+          external_reference: null,
+          voucher_redemption_intent_token: null,
+          voucher_authority_redemption_id: null,
+          applied_at: null,
+          refused_at: null,
+          reversed_at: null,
+          reversal_pending_since: null,
+          refusal_reason: null,
+          attribution_operator_id: input.attribution_operator_id,
+          apply_order: nextApplyOrder(input.payment_attempt_id),
+          last_action_id: input.action_id,
+        });
+        return true;
+      })();
+    },
+
+    closeHeldCardInTransaction(input: CloseHeldCardInput): PaymentTenderLineRow | undefined {
+      const held = heldCardLine(lines.findByAttempt(input.payment_attempt_id));
+      if (held === undefined) return undefined;
+      lines.updateState({
+        tender_line_id: held.tender_line_id,
+        state: 'refused',
+        timestamp: input.closed_at,
+        last_action_id: input.action_id,
+        refusal_reason: 'card_charge_closed_by_manager',
+      });
+      return held;
+    },
+
     reverse(input: ReverseTenderLineInput): ReverseOutcome {
       const preflight = preflightReverse(input);
       if (preflight.kind === 'refused') return preflight;
-      const txn = db.transaction((): ReverseOutcome => commitReverse(input, preflight.tender_type));
+      const txn = db.transaction((): ReverseOutcome => commitReverse(input, preflight.row));
       return txn();
     },
 
     reverseInTransaction(input: ReverseTenderLineInput): ReverseOutcome {
       const preflight = preflightReverse(input);
       if (preflight.kind === 'refused') return preflight;
-      return commitReverse(input, preflight.tender_type);
+      return commitReverse(input, preflight.row);
     },
 
     markReversalPending(input: MarkReversalPendingInput): MarkReversalPendingOutcome {

@@ -17,7 +17,7 @@ import {
   type SessionRow,
 } from "@data-pulse-2/db/schema";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Pool } from "pg";
 
 /**
@@ -118,6 +118,22 @@ export class SessionRepository {
     if (!this.isLive(row)) return null;
     await this.cache.set(row);
     return row;
+  }
+
+  /**
+   * Whether any of these users signed in after `since`, or may have used a Console session, one revoked
+   * since included. `recordActivity` skips a use soon after the last recorded one, so a session last seen
+   * up to that long before `since` counts as used, plus a minute for clocks that differ.
+   */
+  async anyUsedSince(userIds: readonly string[], since: Date): Promise<boolean> {
+    if (userIds.length === 0) return false;
+    const seenSince = new Date(since.getTime() - SESSION_TOUCH_INTERVAL_MS - 60_000);
+    const rows = await this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(inArray(sessions.userId, [...userIds]), or(gt(sessions.issuedAt, since), gt(sessions.lastSeenAt, seenSince))))
+      .limit(1);
+    return rows.length > 0;
   }
 
   /**

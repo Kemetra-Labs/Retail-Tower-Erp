@@ -1,8 +1,58 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.39.0-draft"
+  version: "1.44.0-draft"
   description: >
+    **1.44.0-draft (RTV-43, behaviour change; [GATED: contract]).**
+    `createStockMovement` refuses a movement that lowers stock with 409
+    `adjustment_superseded` when `occurredAt` is not later than an approved
+    Count Session's last count of the product, by the rule that
+    `createWriteOffRequest` follows since 1.34.0. No schema shape or operation
+    changes.
+
+    **1.43.0-draft (RTV-46; [GATED: contract]).** Returns to a supplier and
+    transfers closed short can wait for a second person, in the same list as
+    write-offs. New operation `requestTransferShortClose`; a return is asked for
+    with `consoleRequestSupplierReturn` (`console-purchasing.openapi.yaml`
+    1.4.0-draft). `WriteOffRequest` gains `kind`, `callerMayReject`,
+    `supplierReturn` and `shortClose`, and may hold 200 lines.
+    `WriteOffRequestLine.kind` gains `supplier_return` and `short_close`,
+    `WriteOffApprovalCause` `needs_owner_or_admin`, `WriteOffApproverRefusal`
+    `dispatched_transfer`, `WriteOffOverlap.kind` `supplier_return`, and
+    `WriteOffBlock.cause` `transfer_changed` and `return_no_longer_possible`,
+    whose `lineNo` is null. New 409 codes `transfer_changed`,
+    `return_no_longer_possible` and `short_close_already_requested`, and the new
+    403 code `short_close_needs_destination`.
+    `closeShipmentTransfer` does not change.
+
+    **1.42.0-draft (RTV-57, behaviour change; [GATED: contract]).**
+    `resolveCountLateEvent` refuses the finding of a till sale with 409
+    `compensation_link_invalid`. The time on a sale comes from the till's own
+    clock, so a new sale can look like a late one, and giving its quantity back
+    would make right stock wrong. Count the product again: that count settles
+    the finding (`settledBySessionId`). A compensation made before is unchanged
+    and is still returned on a replay. No field, code or operation changes.
+
+    **1.41.0-draft (RTV-47, RTV-60, behaviour change; [GATED: contract]).** Two
+    stock count rules get stricter; no schema shape or operation changes. (1)
+    `setCountSelfApprovalSetting` needs the caller's own active `owner`
+    membership in the tenant: Retail Tower staff can still read the setting but
+    get 403 `count_self_approval_owner_only` when they change it. A tenant that
+    has it switched on keeps it. (2) `recordStockCount` refuses every count of a
+    product with stock in another location or status with 409
+    `count_position_ambiguous`. Before, only a count that lowers stock was
+    refused, and one that matched or raised it left the sellable figure wrong.
+    **1.40.0-draft (RTV-43, additive; [GATED: contract, migration]).** A stock
+    count that needs attention shows its way out. `CountVarianceLine` gains the
+    optional `erpRefusal`: why ERPNext refused the line, or the whole document
+    that carried it. `CountLateEventFinding` gains the optional
+    `settledBySessionId`: the later count that put the product right in both
+    systems; until then, count the product again. A late sale that was
+    processed without a stock movement is now a finding too, with a null
+    `linkedEvent.effectId`; `resolveCountLateEvent` refuses it with 409
+    `compensation_link_invalid`. While a finding is not settled, the next count
+    of the product is sent to ERPNext even when it agrees with Retail Tower, and
+    `CountVarianceLine.erpChange.reasons` gains `late_event`.
     **1.39.0-draft (RTV-71, additive; [GATED: contract]).** New operation
     `listWriteOffBatches`: the batches one store has a history of, for one
     product, with that store's balances. Whoever may record a write-off there
@@ -13,6 +63,7 @@ info:
     the optional `postingRefusal`: ERPNext's side refused an approved count
     because the site's time zone changed after the approval, and the shop has to
     make the zones the same and count again.
+
     **1.36.0-draft (RTV-44, behaviour change; [GATED: contract]).** A count is
     possible only while the store and the ERPNext site keep the same local time;
     otherwise ERPNext orders sales around midnight and the count wrongly.
@@ -658,6 +709,11 @@ paths:
         the goods are sent with `createWriteOffRequest` (since 1.34.0, RTV-28).
         Held stock always needs one when a platform admin with no membership as
         owner or tenant_admin takes it out.
+        Lowering stock at a time that is not later than an approved Count
+        Session's last count of the product is refused with 409
+        `adjustment_superseded`, by the rule of `createWriteOffRequest` (since
+        1.44.0, RTV-43). When the goods were still there at the count, send a
+        later `occurredAt`.
         A movement MAY carry `saleId` / `saleLineId` /
         `terminalEventRef` as provenance only (FR-032/025). Negative resulting
         on-hand is allowed and flagged, never rejected (FR-024). The `storeId`
@@ -951,9 +1007,11 @@ paths:
         `count_tracked_product_refused` and nothing is recorded (since 1.29.0,
         RTV-35). A count that lowers stock is a write-off: it needs a second
         person unless the tenant's write-off limit lets it pass (409
-        `adjustment_approval_required`), and it is refused with 409
-        `count_position_ambiguous` while some of the stock is not sellable or
-        not in the primary location (since 1.34.0, RTV-28).
+        `adjustment_approval_required`; since 1.34.0, RTV-28). Any count,
+        whether it lowers, matches or raises stock, is refused with 409
+        `count_position_ambiguous` while some of the product's stock is not
+        sellable or not in the primary location, because it cannot say which
+        stock was counted (since 1.41.0, RTV-60).
       security:
         - cookieAuth: []
       parameters:
@@ -1105,7 +1163,7 @@ paths:
       summary: Set the tenant's return landing policy.
       description: >
         RT-435 (RT-290 Q6): set where the tenant's return effects land. Owner
-        or tenant_admin. Setting the current value again is a no-op change and
+        or tenant_admin with access to every store (RTV-99); otherwise 403. Setting the current value again is a no-op change and
         answers the same body; the change is audited.
       security:
         - cookieAuth: []
@@ -1159,7 +1217,8 @@ paths:
       description: >
         RT-449 (H8): set the Safety TTL to 60–900 seconds, or null to return
         to the default of 900. It is configurable downwards only: no value
-        above the 15-minute default is accepted (400). Owner or tenant_admin.
+        above the 15-minute default is accepted (400). Owner or tenant_admin
+        with access to every store (RTV-99); otherwise 403.
         Setting the current value again writes nothing and answers the same
         body; a change is audited. A change does not step the Inventory
         Safety Revision: every feed answer carries the effective value.
@@ -2371,6 +2430,49 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
 
+  /api/inventory/v1/shipment-transfers/{transferId}/short-close-requests:
+    post:
+      operationId: requestTransferShortClose
+      tags: [inventory]
+      summary: Close a Transfer short, or send that for approval.
+      description: >
+        RTV-46. What is still in transit is a loss, valued at the selling price of
+        the destination store and measured against the tenant's write-off limit.
+        When the limit lets it pass and the caller is an owner or tenant_admin of
+        the tenant, the Transfer is closed at once, as `closeShipmentTransfer`
+        does, and the request is `recorded`. Otherwise it is `pending`, it belongs
+        to the destination store, and the Transfer does not change until a second
+        person approves it with `approveWriteOffRequest`. Goods can still be
+        received meanwhile; the request can then no longer be approved. An owner
+        or tenant_admin who reaches either store may ask, and a store_manager of
+        the destination; one who does not reach the destination gets a 403
+        `short_close_needs_destination` when it has to wait. Retail Tower staff may ask, never approve or close alone.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TransferIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestTransferShortCloseCommand"
+      responses:
+        "201":
+          description: The request, `recorded` or `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffRequest"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "409": { $ref: "#/components/responses/WriteOffRequestConflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
   /api/inventory/v1/stores/{storeId}/count-sessions:
     post:
       operationId: createCountSession
@@ -2792,7 +2894,8 @@ paths:
         sent to ERPNext when it has a variance, or when ERPNext is known to miss
         something for the product (RTV-32: stock changed by hand, or an open
         `quantity_divergence`; RTV-40: the difference from before sale effects were
-        switched on, which carries no flag); the answer settles those movements too. The
+        switched on, which carries no flag; RTV-43: a late event of an earlier count that nothing
+        has settled); the answer settles those movements too. The
         approval is refused with 409 `count_timezone_not_ready` when the store and
         the ERPNext site did not keep the same local time around the cut, or either
         zone changed since 26 hours before it (RTV-44): nothing is written, the
@@ -2949,7 +3052,8 @@ paths:
         and no original effect is updated. Conditions: A immutable causal link
         (finding, late event, count correction; same tenant, store, product and
         position; learned after the cut and stamped at or before it: a
-        finding stamped between the cut and the last count, RTV-37, is refused, and so
+        finding stamped between the cut and the last count, RTV-37, is refused, so is
+        the finding of a till sale (RTV-57: its stamp is the till's own clock), and so
         is any finding once a later session that is not cancelled covers the product,
         RTV-32: that count settles the difference; a session approved with the
         product refused does not count); B the
@@ -2992,7 +3096,7 @@ paths:
             schema:
               $ref: "#/components/schemas/ResolveCountLateEventCommand"
             example:
-              reason: Late sale of 2 was already absorbed by the ERP count; verified in ERPNext.
+              reason: Late receipt of 2 was already absorbed by the ERP count; verified in ERPNext.
       responses:
         "200":
           description: The compensation (the existing one on a replay).
@@ -3019,10 +3123,11 @@ paths:
         Session (`approveCountSession` then answers `approval.policy`
         `small_merchant_exception` and `selfApproved: true`). Off for every
         tenant until the owner turns it on; `reason`, `changedAt` and
-        `changedBy` are null while it was never enabled. Owner only: any other
-        role, tenant_admin and store_manager included, is the typed 403
-        `count_self_approval_owner_only`. There is no Retail Tower or
-        platform-admin override in V1.
+        `changedBy` are null while it was never enabled. The owner reads it, and
+        so does a platform admin, so that support can see how the shop is set
+        up; any other role, tenant_admin and store_manager included, is the
+        typed 403 `count_self_approval_owner_only`. Only the owner changes it
+        (`setCountSelfApprovalSetting`).
       security:
         - cookieAuth: []
       responses:
@@ -3042,8 +3147,10 @@ paths:
       tags: [inventory]
       summary: Enable or disable the small-merchant Count Session approval exception.
       description: >
-        RT-1420 (RT-292 G6-10). Owner only (typed 403
-        `count_self_approval_owner_only` for any other role). Enabling needs a
+        RT-1420 (RT-292 G6-10). Only by the caller's own active `owner`
+        membership in the tenant. Any other role, and a platform admin who is
+        not an owner of the tenant, gets the typed 403
+        `count_self_approval_owner_only` (since 1.41.0, RTV-47). Enabling needs a
         `reason` of 1 to 500 characters (400 otherwise); disabling clears it.
         Every change is audited with the actor, the time, the value and the
         reason. It is a whole-value PUT, naturally idempotent, so it carries no
@@ -3192,8 +3299,8 @@ paths:
         `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in
         transit or partially received). Setting the current value again is a 200 that writes nothing, records
         no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy
-        instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin;
-        any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+        instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin with access to every
+        store (RTV-99); anyone else is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
       security:
         - cookieAuth: []
       requestBody:
@@ -3273,7 +3380,7 @@ paths:
       tags: [inventory]
       summary: List write-off requests of the stores the caller reaches.
       description: >
-        RTV-28. One state at a time (`pending` by default), in keyset pages.
+        RTV-28. Every `kind` of request (RTV-46). One state at a time (`pending` by default), in keyset pages.
         Waiting and expired requests come oldest first, decided ones newest
         first. Each item carries everything needed to decide. The numbers beside
         the items count every waiting request of the caller's stores, also a
@@ -3370,6 +3477,14 @@ paths:
         another write-off, move or count of the same goods may already include the
         loss and its id is not in `confirmedOverlapIds`. Ids that are no overlap
         are ignored. The movements carry the recorder as `createdBy`.
+
+        RTV-46. A `supplier_return` is recorded as a supplier return with the id of
+        the request. A count in progress still blocks it, but a finished count or a
+        move is only an overlap to confirm. When it is no longer possible: 409
+        `return_no_longer_possible`. A `transfer_short_close` closes the Transfer.
+        One of the two is an owner or tenant_admin, and whoever dispatched the
+        Transfer never approves it. When goods arrived meanwhile, or the Transfer
+        was closed: 409 `transfer_changed`.
       security:
         - cookieAuth: []
       parameters:
@@ -3403,7 +3518,8 @@ paths:
       tags: [inventory]
       summary: Reject a waiting request; stock does not change.
       description: >
-        RTV-28. The same people who could approve it, with a reason.
+        RTV-28. The same people who could approve it, with a reason, and whoever
+        dispatched the Transfer of a short close (`callerMayReject`).
       security:
         - cookieAuth: []
       parameters:
@@ -5397,6 +5513,92 @@ components:
         `event`: something known happened (broken, expired, stolen, used).
         `counted_shortage`: the goods were found missing by counting. A late till
         sale may explain it, and nothing here checks for one.
+    WriteOffRequestKind:
+      type: string
+      enum: [write_off, supplier_return, transfer_short_close]
+      description: >
+        RTV-46. What approving it does: take goods out of stock, return them to
+        their supplier, or close a Transfer short.
+    WriteOffRequestLineKind:
+      type: string
+      enum: [event, counted_shortage, supplier_return, short_close]
+      description: >
+        The kinds of `WriteOffLineKind` for a write-off. The lines of a
+        `supplier_return` hold one product each. Those of a `short_close` have the
+        numbers of the Transfer's lines, and name the primary location of the
+        destination store, where the goods were due.
+    RequestTransferShortCloseCommand:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    WriteOffRequestSupplierReturn:
+      type: object
+      additionalProperties: false
+      required:
+        - receiptId
+        - supplierId
+        - supplierName
+        - invoiceId
+        - businessDate
+        - reason
+        - goodsLeft
+        - currencyCode
+        - totalCost
+        - returnId
+      properties:
+        receiptId: { type: string, format: uuid }
+        supplierId: { type: string, format: uuid }
+        supplierName: { type: string }
+        invoiceId:
+          type: [string, "null"]
+          format: uuid
+          description: The supplier invoice that bills the receipt, if there is one.
+        businessDate:
+          type: string
+          format: date
+          description: >
+            The date that was asked for. A return approved before the goods left is
+            dated on the day of the approval.
+        reason: { type: string, enum: [damaged, expired, wrong_item, excess, recall, other] }
+        goodsLeft:
+          type: boolean
+          description: The supplier already had the goods when the return was asked for.
+        currencyCode: { type: string, pattern: "^[A-Z]{3}$" }
+        totalCost:
+          type: string
+          pattern: '^[0-9]+\.[0-9]{2}$'
+          description: What the goods cost, excluding VAT; the supplier owes this for them.
+        returnId:
+          type: [string, "null"]
+          format: uuid
+          description: The supplier return, once it is recorded.
+    WriteOffRequestShortClose:
+      type: object
+      additionalProperties: false
+      required:
+        - transferId
+        - sourceStoreId
+        - destinationStoreId
+        - reason
+        - dispatchedBy
+        - dispatchedAt
+        - receivedBy
+      properties:
+        transferId: { type: string, format: uuid }
+        sourceStoreId: { type: string, format: uuid }
+        destinationStoreId: { type: string, format: uuid }
+        reason: { type: string }
+        dispatchedBy:
+          type: string
+          format: uuid
+          description: This person never approves the request.
+        dispatchedAt: { type: string, format: date-time }
+        receivedBy:
+          type: array
+          description: Everybody who received a part of the Transfer.
+          items: { type: string, format: uuid }
     ApproveWriteOffRequestCommand:
       type: object
       additionalProperties: false
@@ -5426,12 +5628,13 @@ components:
         days; it can only be closed or sent again.
     WriteOffApprovalCause:
       type: string
-      enum: [always, unknown_value, over_limit, held_stock]
+      enum: [always, unknown_value, over_limit, held_stock, needs_owner_or_admin]
       description: >
         `always`: the limit is zero. `unknown_value`: the value of a line is not
         known. `over_limit`: this and the last 24 hours are above the limit.
         `held_stock`: goods on hold recorded by somebody who is not an owner or
-        tenant_admin.
+        tenant_admin. `needs_owner_or_admin`: a Transfer closed short by somebody
+        who is not.
     WriteOffUnknownValueCause:
       type: string
       enum: [no_product, no_price, zero_price, currency, unit]
@@ -5470,8 +5673,8 @@ components:
         - lineValue
         - unknownValueCause
       properties:
-        lineNo: { type: integer, minimum: 1, maximum: 100 }
-        kind: { $ref: "#/components/schemas/WriteOffLineKind" }
+        lineNo: { type: integer, minimum: 1, maximum: 200 }
+        kind: { $ref: "#/components/schemas/WriteOffRequestLineKind" }
         tenantProductRef: { type: [string, "null"], format: uuid }
         productName: { type: [string, "null"] }
         stockLocationId: { type: string, format: uuid }
@@ -5499,27 +5702,32 @@ components:
       type: object
       additionalProperties: false
       required: [lineNo, cause]
-      description: Why a waiting request cannot be approved any more.
+      description: Why a waiting request cannot be approved, or not yet.
       properties:
-        lineNo: { type: integer, minimum: 1, maximum: 100 }
+        lineNo:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 200
+          description: Null when the whole request is blocked.
         cause:
           type: string
-          enum: [counted, count_in_progress, moved]
+          enum: [counted, count_in_progress, moved, transfer_changed, return_no_longer_possible]
     WriteOffOverlap:
       type: object
       additionalProperties: false
       required: [lineNo, id, kind, committed, quantity, at]
       description: >
-        Another write-off, move or count of the same goods that may already include
-        this loss, since the earlier of the line's `occurredAt` and 24 hours before
-        the request.
+        Another write-off, supplier return, move or count of the same goods that may
+        already include this loss, since the earlier of the line's `occurredAt` and
+        24 hours before the request. For a supplier return, a move or a count since
+        its goods left, or since the request when they had not.
       properties:
-        lineNo: { type: integer, minimum: 1, maximum: 100 }
+        lineNo: { type: integer, minimum: 1, maximum: 200 }
         id:
           type: string
           format: uuid
-          description: Stays the same when a waiting write-off is approved.
-        kind: { type: string, enum: [write_off, move, count] }
+          description: Stays the same when a waiting request is approved.
+        kind: { type: string, enum: [write_off, move, count, supplier_return] }
         committed:
           type: boolean
           description: False while the other request still waits; it then needs no confirmation.
@@ -5533,6 +5741,7 @@ components:
       additionalProperties: false
       required:
         - id
+        - kind
         - storeId
         - state
         - note
@@ -5552,10 +5761,17 @@ components:
         - confirmedOverlapIds
         - callerMayApprove
         - callerRefusal
+        - callerMayReject
         - someoneElseCanApprove
+        - supplierReturn
+        - shortClose
       properties:
         id: { type: string, format: uuid }
-        storeId: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/WriteOffRequestKind" }
+        storeId:
+          type: string
+          format: uuid
+          description: The store that decides; for a short close the destination.
         state: { $ref: "#/components/schemas/WriteOffRequestState" }
         note: { type: [string, "null"] }
         createdBy: { type: string, format: uuid }
@@ -5576,7 +5792,7 @@ components:
         lines:
           type: array
           minItems: 1
-          maxItems: 100
+          maxItems: 200
           items: { $ref: "#/components/schemas/WriteOffRequestLine" }
         totalValue:
           type: [string, "null"]
@@ -5602,12 +5818,28 @@ components:
           oneOf:
             - $ref: "#/components/schemas/WriteOffApproverRefusal"
             - type: "null"
+        callerMayReject:
+          type: boolean
+          description: Whoever may approve it, and whoever dispatched the Transfer.
         someoneElseCanApprove:
           type: boolean
           description: Whether anybody but the recorder could approve it now.
+        supplierReturn:
+          description: Set exactly for the kind `supplier_return`.
+          oneOf:
+            - $ref: "#/components/schemas/WriteOffRequestSupplierReturn"
+            - type: "null"
+        shortClose:
+          description: Set exactly for the kind `transfer_short_close`.
+          oneOf:
+            - $ref: "#/components/schemas/WriteOffRequestShortClose"
+            - type: "null"
     WriteOffApproverRefusal:
       type: string
-      enum: [own_request, not_an_approver, needs_owner_or_admin]
+      enum: [own_request, not_an_approver, needs_owner_or_admin, dispatched_transfer]
+      description: >
+        `dispatched_transfer`: the caller dispatched the Transfer, and nothing else
+        is in the way; they may still reject the request.
     WriteOffRequestList:
       type: object
       additionalProperties: false
@@ -5742,6 +5974,10 @@ components:
               properties:
                 state: { $ref: "#/components/schemas/WriteOffRequestState" }
                 lineNo: { type: integer, minimum: 1, maximum: 100 }
+                requestId: { type: string, format: uuid }
+                cause:
+                  type: string
+                  enum: [supplier_inactive, posting_off, receipt_not_posted, return_exceeds_received]
                 blocks:
                   type: array
                   items: { $ref: "#/components/schemas/WriteOffBlock" }
@@ -6036,7 +6272,8 @@ components:
             the product moved while it was being counted and the order is not
             certain, so nothing is written for it; count it again. If it is
             skipped again (a receipt, transfer, void or return stays after the
-            cut for the whole session), start a new session for it, after any sale of it that
+            cut for the whole session, or the clock of a till is wrong), check the clocks of the tills
+            and start a new session for it, after any sale of it that
             waits to be processed or resolved. The line does not hold the
             session.
         message: { type: string }
@@ -6102,6 +6339,15 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CountLineRefusal"
             - type: "null"
+        erpRefusal:
+          description: >
+            RTV-43 (since 1.40.0): why ERPNext did not take the line, or why it is not certain that it
+            did (code `reconciliation_required` or `retry_budget_exhausted`); null when it did,
+            when it has not answered yet, and when the line was not sent. The count stands in Retail
+            Tower. Correct the cause in ERPNext, then count the product again.
+          oneOf:
+            - $ref: "#/components/schemas/CountLineErpRefusal"
+            - type: "null"
         erpChange:
           oneOf:
             - $ref: "#/components/schemas/CountLineErpChange"
@@ -6116,6 +6362,25 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CountLineObservation"
+    CountLineErpRefusal:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      description: >
+        RTV-43 - the refusal of the line by the Connector, or of the whole document
+        when it was given up on before its lines had a result.
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: >
+            The Connector's reason, for example `uom_mismatch`, or the rejection
+            category of the document, for example `closed_period`. Show an unknown value as it is.
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: The Connector's message, with credentials removed.
     CountLineErpChange:
       type: object
       additionalProperties: false
@@ -6127,7 +6392,7 @@ components:
             - type: "null"
           description: >
             Signed change of ERPNext's stock; may be zero. Null when it cannot be
-            known: with `open_divergence`, and in every case for a store without
+            known: with `late_event` or `open_divergence`, and in every case for a store without
             an Inventory Anchor.
         reasons:
           type: array
@@ -6135,12 +6400,13 @@ components:
           uniqueItems: true
           items:
             type: string
-            enum: [variance, hand_movements, switch_difference, open_divergence]
+            enum: [variance, hand_movements, switch_difference, late_event, open_divergence]
           description: >
             `variance`: the count differs from Retail Tower. `hand_movements`:
             stock moved by hand that ERPNext never learned (RTV-32).
             `switch_difference`: a difference from before sale effects were
-            switched on (RTV-40). `open_divergence`: the latest reconciliation
+            switched on (RTV-40). `late_event` (since 1.40.0): a late event of an
+            earlier count is not settled yet (RTV-43). `open_divergence`: the latest reconciliation
             found ERPNext's stock different from what Retail Tower expects, or no
             ERPNext stock entry for the product.
     CountVarianceLineList:
@@ -6214,7 +6480,10 @@ components:
         effectId:
           type: [string, "null"]
           format: uuid
-          description: The Retail effect of the event; null for an ERP-origin event.
+          description: >
+            The stock movement of the event; null for a late sale that was processed
+            without one (RTV-43), which cannot be compensated. The finding's `quantity`
+            is then the quantity sold, in the unit of the sale.
     CountLateEventFinding:
       type: object
       additionalProperties: false
@@ -6253,6 +6522,13 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CountLateEventCompensation"
             - type: "null"
+        settledBySessionId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            RTV-43 (since 1.40.0): the first later count that knew the event and that
+            ERPNext took, so both systems are right again. Null until then, unless
+            `compensation` is set: count the product again.
     ResolveCountLateEventCommand:
       type: object
       additionalProperties: false
@@ -6753,7 +7029,9 @@ components:
         `recall_hold` and does not match what the batch has there (once a
         recall is released, stock may be added again). `adjustment_approval_required`
         (RTV-28): the write-off needs a second person; `details` say why and
-        what to do. Nothing is written.
+        what to do. `adjustment_superseded` (RTV-43): the loss is not later
+        than an approved Count Session's last count of the product. Nothing is
+        written.
       content:
         application/json:
           schema:
@@ -6763,8 +7041,9 @@ components:
         409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030);
         `count_sessions_active`, the tenant counts through Count Sessions; or
         `count_tracked_product_refused`, the product is tracked by batch or
-        serial number (RTV-35); `count_position_ambiguous`, the count lowers
-        stock and some of it is not sellable or not in the primary location; or
+        serial number (RTV-35); `count_position_ambiguous`, some of the
+        product's stock is not sellable or not in the primary location (RTV-28,
+        for every count since RTV-60); or
         `adjustment_approval_required`, the count lowers stock and needs a
         second person, with `details` (RTV-28). Nothing is written.
       content:
@@ -6782,6 +7061,10 @@ components:
         `counted_shortage_needs_count_session`: a Count Session can correct this
         shortage (`details.lineNo`). The batch refusals of `createStockMovement`,
         and an `Idempotency-Key` used for another body. Nothing is written.
+        RTV-46. `transfer_changed`: goods arrived after the request, or the Transfer
+        was closed. `return_no_longer_possible` (`details.cause`).
+        `short_close_already_requested`: another request for the Transfer waits
+        (`details.requestId`). `shipment_transfer_not_in_state`: nothing is on its way.
       content:
         application/json:
           schema:
@@ -6929,8 +7212,9 @@ components:
               request_id: 0198b000-0002-7000-8000-000000000002
     CountSelfApprovalOwnerOnly:
       description: >
-        403 `count_self_approval_owner_only` — RT-1420. Only the tenant owner
-        reads or changes the Count Session approval exception.
+        403 `count_self_approval_owner_only` — RT-1420. Only the tenant's owner
+        changes the Count Session approval exception; the owner and a platform
+        admin read it (RTV-47).
       content:
         application/json:
           schema:
@@ -6938,7 +7222,7 @@ components:
           example:
             error:
               code: count_self_approval_owner_only
-              message: Only the tenant owner can read or change the approval exception.
+              message: Only the owner of the business can change the approval exception.
     CountTimezoneConflict:
       description: >
         409 — RTV-44. `count_timezone_not_ready` carries `error.details`

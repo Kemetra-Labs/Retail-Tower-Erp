@@ -61,11 +61,12 @@ describe("inventory boundary (RT-728, RT-436, RT-1515)", () => {
       "listStoreMovements",
       "listTrackingIdentities",
       "recordShipmentTransferReceipt",
+      "requestTransferShortClose",
       "setShipmentTransfersSetting",
     ]);
   });
 
-  test("the wrappers GET the read paths and POST only the status-move and the six Transfer paths", () => {
+  test("the wrappers GET the read paths and POST only the status-move and the seven Transfer paths", () => {
     const paths = [...wrapperSrc.matchAll(/apiClient\.(\w+)\("([^"]+)"/g)].map(
       ([, method, path]) => `${method} ${path}`,
     );
@@ -83,6 +84,7 @@ describe("inventory boundary (RT-728, RT-436, RT-1515)", () => {
       "POST /api/inventory/v1/shipment-transfers/{transferId}/close",
       "POST /api/inventory/v1/shipment-transfers/{transferId}/dispatch",
       "POST /api/inventory/v1/shipment-transfers/{transferId}/receipts",
+      "POST /api/inventory/v1/shipment-transfers/{transferId}/short-close-requests",
       "POST /api/inventory/v1/stores/{storeId}/status-moves",
     ]);
     // RT-1550 follow-up: the switch goes through one path constant, GET and PUT only.
@@ -121,6 +123,7 @@ describe("inventory boundary (RT-728, RT-436, RT-1515)", () => {
       "dispatchShipmentTransfer",
       "recordShipmentTransferReceipt",
       "closeShipmentTransfer",
+      "requestTransferShortClose",
     ]) {
       const body = wrapperSrc.slice(wrapperSrc.indexOf(`export async function ${name}(`));
       const call = body.slice(0, body.indexOf("\n}\n"));

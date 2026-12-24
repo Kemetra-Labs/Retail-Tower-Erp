@@ -14,7 +14,7 @@ export const aiManagerSales: MessagesOf<typeof ar> = {
   "aiManagerSales.chips.legend": "Suggested questions",
   "aiManagerSales.question.label": "Or type your question",
   "aiManagerSales.question.hint":
-    "Typing only picks a supported question. It never changes the stores or the period.",
+    "Typing picks a supported question for the chosen stores and period. After an answer, type just a day or a store to ask it again.",
   "aiManagerSales.ask": "Ask",
   "aiManagerSales.loading": "Preparing the answer…",
   "aiManagerSales.announce.answer": "The answer is ready.",

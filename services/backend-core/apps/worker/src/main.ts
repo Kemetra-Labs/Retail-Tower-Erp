@@ -55,6 +55,7 @@ import { ImportRetentionWorker } from "./catalog/catalog-import/import-retention
 import { SaleRedriveWorker } from "./sales/sale-redrive.worker";
 import { ProvisioningSweepWorker } from "./erp-provisioning/provisioning-sweep.worker";
 import { SupportNoticeWorker } from "./platform-support-sessions/support-notice.worker";
+import { MorningBriefingWorker } from "./morning-briefing/morning-briefing.worker";
 import { SyncFailureAlertWorker } from "./sync-failure-alert/sync-failure-alert.worker";
 import { WorkerModule } from "./worker.module";
 
@@ -131,6 +132,7 @@ export async function bootstrap(
   importRetentionWorker: ImportRetentionWorker;
   syncFailureAlertWorker: SyncFailureAlertWorker;
   supportNoticeWorker: SupportNoticeWorker;
+  morningBriefingWorker: MorningBriefingWorker;
   /** Test hook: invoke the registered shutdown sequence. */
   triggerShutdown: (signal: "SIGTERM" | "SIGINT") => Promise<void>;
 }> {
@@ -182,6 +184,7 @@ export async function bootstrap(
   // RT-1034: the sync-failure email alert sweep (OFF unless enabled by config).
   const syncFailureAlertWorker = app.get(SyncFailureAlertWorker);
   const supportNoticeWorker = app.get(SupportNoticeWorker);
+  const morningBriefingWorker = app.get(MorningBriefingWorker);
   emailWorker.start();
   auditWorker.start();
   saleWorker.start();
@@ -195,6 +198,7 @@ export async function bootstrap(
   importRetentionWorker.start();
   syncFailureAlertWorker.start();
   supportNoticeWorker.start();
+  morningBriefingWorker.start();
 
   writeLine(stderr, {
     level: "info",
@@ -250,6 +254,7 @@ export async function bootstrap(
     importRetentionWorker,
     syncFailureAlertWorker,
     supportNoticeWorker,
+    morningBriefingWorker,
     triggerShutdown: shutdown,
   };
 }

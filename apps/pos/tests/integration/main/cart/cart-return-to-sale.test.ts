@@ -167,6 +167,7 @@ interface PaymentCore {
   tenderLineFsm: ReturnType<typeof createTenderLineFsm>;
   paymentAuditEmitter: ReturnType<typeof createPaymentAuditEmitter>;
   idempotency: ReturnType<typeof createIdempotencyHelper>;
+  outbox: ReturnType<typeof bindPaymentActionOutboxRepository>;
 }
 
 /** Repositories, FSMs and the payment audit emitter, as main wires them. */
@@ -183,6 +184,7 @@ function buildPaymentCore(handle: DatabaseHandle, paymentAudit: PaymentAuditEven
       sink: { write: (evt) => paymentAudit.push(evt) },
     }),
     idempotency: createIdempotencyHelper({ outbox }),
+    outbox,
   };
 }
 
@@ -243,9 +245,12 @@ function buildPaymentHandlers(
         lines: core.lines,
         auditEmitter: core.paymentAuditEmitter,
       }),
-      paymentAttemptFsm,
     }),
-    cancel: createPaymentsCancelHandler({ ...writeDeps, paymentAttemptFsm }),
+    cancel: createPaymentsCancelHandler({
+      ...writeDeps,
+      paymentAttemptFsm,
+      outboxRepo: core.outbox,
+    }),
     // RT-700: card tender flag on — these cases use the card terminal.
     apply: createTenderApplyHandler({
       ...writeDeps,

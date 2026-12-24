@@ -2,8 +2,10 @@
  * voucher-redemption-reversal.ts — RT-1343 (items 1 and 3): the one place a
  * voucher redemption is reversed, on the caller's own transaction.
  *
- * Two callers, one body:
+ * Three callers, one body:
  *   - `POST /api/pos/v1/vouchers/reverse` (`VouchersPosService.reverse`);
+ *   - `POST /api/pos/v1/vouchers/release` (`VouchersPosService.release`, RTV-141),
+ *     which already holds the voucher lock;
  *   - a full sale void of a voucher-paid sale (`SalesService.recordVoid`), which
  *     passes `allowConsumingSaleId` so its own sale's tender does not block it
  *     (owner decision 2026-11-12: a void RESTORES the voucher).
@@ -60,7 +62,7 @@ export interface ReverseRedemptionInput {
   readonly deviceId: string;
   /**
    * The verified user doing the reversing, when the caller has one (a void: the
-   * void's actor). Absent on `/vouchers/reverse`, which carries no claim (RT-1110):
+   * void's actor). Absent on `/vouchers/reverse` and `/vouchers/release`, which carry no claim (RT-1110):
    * the audit row then names the redeem-time cashier.
    */
   readonly actorUserId?: string;

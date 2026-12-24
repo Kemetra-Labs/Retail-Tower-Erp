@@ -159,6 +159,7 @@ afterEach(() => {
   cleanup();
   useOperatorSessionStore.setState({ state: { kind: 'signedOut' } });
   usePaymentStore.getState().reset();
+  usePaymentStore.setState({ unrecordedCardCharges: [] });
   useFeatureFlagsStore.getState().reset();
   vi.restoreAllMocks();
 });

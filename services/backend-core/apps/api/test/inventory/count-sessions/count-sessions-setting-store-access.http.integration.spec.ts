@@ -54,6 +54,7 @@ import { AUTH_LOOKUP_POOL, PG_POOL } from "../../../src/database";
 import { EMAIL_JOB_ENQUEUER, NoOpEmailJobEnqueuer } from "../../../src/email/email-job.enqueuer";
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "../../../src/inventory";
 import { InventoryModule } from "../../../src/inventory/inventory.module";
+import { SupplierReturnRequestsModule } from "../../../src/purchasing/supplier-return-requests.module";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { PlatformSupportSessionsModule } from "../../../src/platform-support-sessions/platform-support-sessions.module";
 import { PricingSellPathModule } from "../../../src/pricing/pricing-sell-path.module";
@@ -87,7 +88,7 @@ const countingDirectory: InventoryStoreDirectory = {
   },
 };
 
-@Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule, PricingSellPathModule] })
+@Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule, SupplierReturnRequestsModule, PricingSellPathModule] })
 class CountSessionsSettingHarness {}
 
 type Uuid = string;
@@ -114,6 +115,8 @@ const MGR_S1 = "17300000-0000-4000-8000-0000000002a5";
 const STAFF_S1 = "17300000-0000-4000-8000-0000000002a6";
 /** Platform admin, member of no tenant. */
 const ADMIN = "17300000-0000-4000-8000-0000000002a7";
+/** Platform admin who also owns this tenant. */
+const ADMIN_OWNER = "17300000-0000-4000-8000-0000000002a8";
 
 const MEM_OWNER_S1 = "17300000-0000-4000-8000-0000000003a3";
 const MEM_TA_S1 = "17300000-0000-4000-8000-0000000003a4";
@@ -122,7 +125,7 @@ const MEM_STAFF_S1 = "17300000-0000-4000-8000-0000000003a6";
 
 const OPEN_SESSION = "17300000-0000-4000-8000-0000000004a1";
 
-const USERS = [OWNER, TA_ALL, OWNER_S1, TA_S1, MGR_S1, STAFF_S1, ADMIN] as const;
+const USERS = [OWNER, TA_ALL, OWNER_S1, TA_S1, MGR_S1, STAFF_S1, ADMIN, ADMIN_OWNER] as const;
 const PASSWORD = "Rt1730-Password-ok!";
 const OWNER_TOKEN = generateRawToken();
 const EMAIL: Record<Uuid, string> = {
@@ -133,9 +136,11 @@ const EMAIL: Record<Uuid, string> = {
   [MGR_S1]: "mgr-s1.rt1730@example.com",
   [STAFF_S1]: "staff-s1.rt1730@example.com",
   [ADMIN]: "admin.rt1730@example.com",
+  [ADMIN_OWNER]: "admin-owner.rt1730@example.com",
 };
 
 const PATH = "/api/inventory/v1/settings/count-sessions";
+const SELF_APPROVAL = "/api/inventory/v1/settings/count-self-approval";
 
 let env: PgTestEnv | null = null;
 let app: INestApplication | null = null;
@@ -155,7 +160,7 @@ async function seed(e: PgTestEnv): Promise<void> {
   for (const id of USERS) {
     await e.admin.query(
       `INSERT INTO users (id, email, password_hash, is_platform_admin) VALUES ($1, $2, $3, $4)`,
-      [id, EMAIL[id], hash, id === ADMIN],
+      [id, EMAIL[id], hash, id === ADMIN || id === ADMIN_OWNER],
     );
   }
   await e.admin.query(
@@ -176,6 +181,7 @@ async function seed(e: PgTestEnv): Promise<void> {
     `INSERT INTO memberships (id, tenant_id, user_id, role_id, store_access_kind) VALUES
        (gen_random_uuid(), $1, $2, $3, 'all'),
        (gen_random_uuid(), $1, $4, $5, 'all'),
+       (gen_random_uuid(), $1, $16, $3, 'all'),
        ($6, $1, $7, $3, 'specific'),
        ($8, $1, $9, $5, 'specific'),
        ($10, $1, $11, $12, 'specific'),
@@ -188,6 +194,7 @@ async function seed(e: PgTestEnv): Promise<void> {
       MEM_TA_S1, TA_S1,
       MEM_MGR_S1, MGR_S1, ROLE_MANAGER,
       MEM_STAFF_S1, STAFF_S1, ROLE_STAFF,
+      ADMIN_OWNER,
     ],
   );
   for (const membershipId of [MEM_OWNER_S1, MEM_TA_S1, MEM_MGR_S1, MEM_STAFF_S1]) {
@@ -275,14 +282,14 @@ async function setActive(userId: Uuid, storeId: Uuid | null = null): Promise<voi
   );
 }
 
-async function get(userId: Uuid): Promise<request.Response> {
+async function get(userId: Uuid, path = PATH): Promise<request.Response> {
   const cookie = await signIn(userId);
-  return await http().get(PATH).set("Cookie", cookie);
+  return await http().get(path).set("Cookie", cookie);
 }
 
-async function put(userId: Uuid, body: unknown): Promise<request.Response> {
+async function put(userId: Uuid, body: unknown, path = PATH): Promise<request.Response> {
   const cookie = await signIn(userId);
-  return await http().put(PATH).set(SAME_ORIGIN).set("Cookie", cookie).send(body as object);
+  return await http().put(path).set(SAME_ORIGIN).set("Cookie", cookie).send(body as object);
 }
 
 /** Set the stored switch directly (admin pool), with a known last change. */
@@ -529,5 +536,37 @@ describe("RT-1730 count-sessions setting — no resolved store authority", () =>
       "bearer PUT",
     );
     expect((await stored()).enabled).toBe(true);
+  });
+});
+
+describe("RTV-47 count-self-approval — only the merchant's own owner changes it", () => {
+  const codeOf = (res: request.Response) => (res.body as { error?: { code?: string } }).error?.code;
+
+  it.each([
+    ["the owner", OWNER],
+    ["a platform admin who owns this tenant", ADMIN_OWNER],
+  ])("%s switches it on and off", async (_n, userId) => {
+    if (dockerSkipped) return;
+    const on = await put(userId, { enabled: true, reason: "one person" }, SELF_APPROVAL);
+    expect([on.status, on.body]).toEqual([200, expect.objectContaining({ enabled: true, reason: "one person", changedBy: userId })]);
+    expect((await put(userId, { enabled: false }, SELF_APPROVAL)).body).toMatchObject({ enabled: false, changedBy: userId });
+  });
+
+  it("a platform admin with no membership sees who switched it on, and cannot change it", async () => {
+    if (dockerSkipped) return;
+    await put(OWNER, { enabled: true, reason: "one person" }, SELF_APPROVAL);
+    for (const body of [{ enabled: false }, { enabled: true, reason: "support" }]) {
+      const res = await put(ADMIN, body, SELF_APPROVAL);
+      expect([res.status, codeOf(res)]).toEqual([403, "count_self_approval_owner_only"]);
+    }
+    const read = await get(ADMIN, SELF_APPROVAL);
+    expect([read.status, read.body]).toEqual([200, expect.objectContaining({ enabled: true, reason: "one person", changedBy: OWNER })]);
+  });
+
+  it("a tenant admin neither reads nor changes it", async () => {
+    if (dockerSkipped) return;
+    for (const res of [await get(TA_ALL, SELF_APPROVAL), await put(TA_ALL, { enabled: false }, SELF_APPROVAL)]) {
+      expect([res.status, codeOf(res)]).toEqual([403, "count_self_approval_owner_only"]);
+    }
   });
 });

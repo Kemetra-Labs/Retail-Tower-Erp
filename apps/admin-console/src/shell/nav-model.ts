@@ -7,6 +7,7 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import type { MessageKey } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
+import { canReadCashDifferences } from "@/lib/cashDifferencesLogic";
 import { canReadCashierExceptions } from "@/lib/cashierExceptionsLogic";
 import { canReadDevices } from "@/lib/deviceLogic";
 import { canReadLostDemand } from "@/lib/lostDemandLogic";
@@ -261,6 +262,16 @@ const TENANT_NAV: readonly GatedGroup[] = [
         to: "/cashier-exceptions",
         icon: "audit",
         canRead: canReadCashierExceptions,
+        navigatorOnly: true,
+      },
+      // RTV-144: cash differences per store have no classic screen; `/cash-differences` opens VNext
+      // Insights › Cash differences and gates its card and view. Navigator-only. The contract's roles
+      // (owner, tenant_admin, store_manager).
+      {
+        label: "cashDifferences.nav.label",
+        to: "/cash-differences",
+        icon: "audit",
+        canRead: canReadCashDifferences,
         navigatorOnly: true,
       },
     ],

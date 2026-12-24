@@ -33,7 +33,7 @@ const ledger = (over: Partial<LedgerRow> = {}): LedgerRow => ({
   ...over,
 });
 
-/** Retail 5 / ERP 7: ERP held 10, the count found 7 (correction -3), a late sale of 2 reached Retail after the cut. */
+/** Retail 5 / ERP 7: ERP held 10, the count found 7 (correction -3), a late purchase return of 2 reached Retail after the cut. */
 function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
   return {
     session: { state: 'needs_attention', cutAt: CUT },
@@ -42,9 +42,9 @@ function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
       sessionId: 's1',
       productId: PRODUCT,
       quantity: '2.0000',
-      eventType: 'sale',
-      eventReference: 'sale-1',
-      sourceSystem: 'pos',
+      eventType: 'purchase_return',
+      eventReference: 'return-1',
+      sourceSystem: 'console',
       externalId: 'ext-1',
       effectId: LATE_ID,
       erpStamp: new Date('2026-11-16T09:59:00Z'),
@@ -58,16 +58,16 @@ function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
       unit: 'each',
       locationId: LOC,
       status: 'sellable',
-      movementType: 'sale',
+      movementType: 'outbound',
       origin: 'retail',
-      eventType: 'sale',
-      eventRefId: 'sale-1',
-      sourceSystem: 'pos',
+      eventType: 'purchase_return',
+      eventRefId: 'return-1',
+      sourceSystem: 'console',
       externalId: 'ext-1',
       receivedAt: new Date('2026-11-16T10:10:00Z'),
       notInCutSnapshot: null,
       integrationState: 'confirmed',
-      erpDocumentRef: JSON.stringify({ doctype: 'Sales Invoice', name: 'SINV-1' }),
+      erpDocumentRef: JSON.stringify({ doctype: 'Purchase Receipt', name: 'MAT-PRE-1' }),
       erpConfirmedAt: new Date('2026-11-16T10:12:00Z'),
     },
     storeId: STORE,
@@ -84,7 +84,7 @@ function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
     },
     countRows: [ledger({ postingTime: '10:00:00.000001', actualQty: '-1.000000' })],
     lateRows: [ledger()],
-    bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'each' },
+    bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'each', unitMap: null },
     position: { operationalPosition: '5', expectedErpBook: '5', operationalUnit: 'each', erpStockUom: 'each' },
     ...over,
   };
@@ -141,6 +141,10 @@ describe('late-compensation rules (RT-1424)', () => {
       ['a count correction at another status', { countEffects: [{ id: 'x', movementType: 'count_correction', compensates: null, locationId: LOC, status: 'damaged' }] }],
       ['a late event that is itself a count correction', { late: { ...base().late!, movementType: 'count_correction' } }],
       ['no stock count on the line', { stockCountId: null }],
+      [
+        'a till sale, whatever else is proven: its time is the till\'s own (RTV-57)',
+        { finding: { ...base().finding, eventType: 'sale' }, late: { ...base().late!, eventType: 'sale' } },
+      ],
     ])('refuses %s', (_name, over) => {
       const r = refused(base(over as Partial<CompensationEvidence>));
       expect(r.condition).toBe('A');
@@ -236,17 +240,23 @@ describe('late-compensation rules (RT-1424)', () => {
     it.each([
       ['no position', { position: null }],
       ['no Bin snapshot', { bin: null }],
-      ['a Bin read before the late event was confirmed', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:11:00Z'), uom: 'each' } }],
-      ['a Bin read before the ledger rows were created', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:04:00Z'), uom: 'each' } }],
-      ['a Bin in another unit', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'box' } }],
-      ['unrelated divergence: the Bin is 9', { bin: { quantity: '9', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'each' } }],
+      ['a Bin read before the late event was confirmed', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:11:00Z'), uom: 'each', unitMap: null } }],
+      ['a Bin read before the ledger rows were created', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:04:00Z'), uom: 'each', unitMap: null } }],
+      ['a Bin in another unit', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'box', unitMap: null } }],
+      ['unrelated divergence: the Bin is 9', { bin: { quantity: '9', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'each', unitMap: null } }],
       ['unrelated divergence: Retail operational is 4', { position: { operationalPosition: '4', expectedErpBook: '5', operationalUnit: 'each', erpStockUom: 'each' } }],
       ['a second uncompensated late event of the same product (operational 3, expected 3, Bin 7)', { position: { operationalPosition: '3', expectedErpBook: '3', operationalUnit: 'each', erpStockUom: 'each' } }],
       ['a pending term already inside expected (expected 4, operational 5)', { position: { operationalPosition: '5', expectedErpBook: '4', operationalUnit: 'each', erpStockUom: 'each' } }],
+      ["a Bin unit the connector's list pairs with another unit", { bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'Nos', unitMap: { box: 'Nos' } } }],
     ])('refuses %s', (_name, over) => {
       const r = refused(base(over as Partial<CompensationEvidence>));
       expect(r.condition).toBe('D');
       expect(r.code).toBe('compensation_book_inconsistent');
+    });
+
+    it("RTV-108: accepts a Bin unit the connector's list pairs with the operational unit", () => {
+      const bin = { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'Nos', unitMap: { each: 'Nos' } };
+      expect(evaluateCompensation(base({ bin })).ok).toBe(true);
     });
   });
 

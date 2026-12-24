@@ -135,7 +135,11 @@
       "family": "Platform",
       "capability": "Observability and health"
     },
-    "offers": {
+    "morning-briefing": {
+   "family": "Intelligence",
+   "capability": "Exceptions and briefing"
+  },
+  "offers": {
       "family": "Commerce",
       "capability": "Offers and vouchers"
     },
@@ -334,6 +338,7 @@
       "tables": [
         "books_cutover_batches",
         "books_cutover_parts",
+        "books_start_dates",
         "erp_stock_import_findings",
         "erp_stock_import_pages",
         "erp_stock_import_row_resolutions",
@@ -400,6 +405,7 @@
         "tracking_resolutions",
         "transfer_posting_lines",
         "transfer_postings",
+        "transfer_short_close_requests",
         "write_off_records",
         "write_off_request_lines",
         "write_off_request_overlaps",
@@ -413,7 +419,14 @@
         "permissions",
         "role_permissions",
         "roles",
-        "store_access"
+        "store_access",
+        "support_owner_invitations"
+      ]
+    },
+    "morning-briefing": {
+      "tables": [
+        "morning_briefing_deliveries",
+        "morning_briefing_subscriptions"
       ]
     },
     "offers": {
@@ -437,7 +450,8 @@
       "tables": [
         "platform_support_sessions",
         "support_access_grants",
-        "support_access_notices"
+        "support_access_notices",
+        "support_owner_recoveries"
       ]
     },
     "pos-cashier-admissions": {
@@ -503,6 +517,8 @@
         "supplier_payment_credits",
         "supplier_payments",
         "supplier_return_lines",
+        "supplier_return_request_lines",
+        "supplier_return_requests",
         "supplier_returns",
         "suppliers",
         "tenant_purchasing_settings"

@@ -27,6 +27,13 @@
  * before the FSM, so nothing is written. A same-key replay still answers the
  * recorded line: it records no new tender.
  *
+ * RTV-116 (design 32 §4.1) — a card apply that main refuses or that throws, after
+ * the session gate passed, keeps the charge: the machine may already have taken
+ * the money. It becomes a line in `applying` (`tenderLineFsm.holdCard`), audited
+ * `tender.charge_unrecorded`, and stands across a restart until the same charge
+ * is recorded or a manager closes the sale. Never for `card_tender_disabled`.
+ * Recording that held charge is allowed even with the flag switched off since.
+ *
  * SECURITY:
  *   • `voucher_code` is forwarded to the FSM but NEVER appears in the
  *     bridge response (the FSM returns `tender_not_yet_supported` for
@@ -56,15 +63,16 @@ import type {
 } from '../voucher-authority-client/validate.js';
 
 import { applyVoucherForRequest } from './apply-voucher-line.js';
+import { heldCardLine } from '../held-card-line.js';
 import { priorLineOutcome } from './prior-line-outcome.js';
 
 export interface TenderApplyHandlerDeps {
   getCurrentSession: () => OperatorSessionForPayments | null;
   attemptsRepo: Pick<PaymentAttemptsRepository, 'findById'>;
   linesRepo: Pick<PaymentTenderLinesRepository, 'findByAttempt'>;
-  tenderLineFsm: Pick<TenderLineFsm, 'apply'>;
+  tenderLineFsm: Pick<TenderLineFsm, 'apply' | 'holdCard'>;
   idempotency: IdempotencyHelper;
-  auditEmitter: Pick<PaymentAuditEmitter, 'emitTenderApplied' | 'emitTenderRefused'>;
+  auditEmitter: Pick<PaymentAuditEmitter, 'emitTenderApplied' | 'emitTenderRefused' | 'emitRaw'>;
   /** Wave 4 — voucher V-A validate client (T263). Optional so callers
    *  that don't yet wire vouchers continue to work; in production the
    *  IPC registration always provides it.
@@ -72,7 +80,7 @@ export interface TenderApplyHandlerDeps {
   validateVoucher?: (input: ValidateVoucherInput) => Promise<ValidateVoucherOutcome>;
   uuid: () => string;
   clock: () => Date;
-  /** RT-437 — one `warn` line per out-of-range cash refusal; never the amount. */
+  /** RT-437 — one `warn` line per out-of-range cash refusal, or a hold that failed; never the amount. */
   logger?: Pick<Logger, 'warn'>;
   /**
    * RT-700 — `POS_PULSE_FEATURE_CARD_TENDER`, read per call. Absent means off:
@@ -139,6 +147,15 @@ function appliedAuditInput(ctx: {
     originating_terminal_id: attempt.terminal_id,
     session_id: session.operator_session_id,
   };
+}
+
+/** One apply the session gate let through. */
+interface GatedApply {
+  req: TenderApplyRequest;
+  attempt: AttemptRow;
+  session: OperatorSessionForPayments;
+  tender_line_id: string;
+  now: string;
 }
 
 export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderApplyHandler {
@@ -291,6 +308,60 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
     return { kind: 'refused', reason };
   }
 
+  /**
+   * RTV-116 — keep the card charge nothing recorded. Best effort on its own: a failure here is
+   * logged and never replaces the apply's own answer (the screen warns either way).
+   */
+  function holdCharge(ctx: GatedApply, reason: RefusalReason | null): void {
+    const { req, attempt, session, now } = ctx;
+    const tender_line_id = uuid();
+    try {
+      const held = tenderLineFsm.holdCard({
+        tender_line_id,
+        payment_attempt_id: req.payment_attempt_id,
+        amount_applied_minor: req.amount_applied_minor,
+        attribution_operator_id: session.operator_id,
+        action_id: req.idempotency_key,
+      });
+      if (!held) return;
+      auditEmitter.emitRaw({
+        action_category: 'tender.charge_unrecorded',
+        payment_attempt_id: req.payment_attempt_id,
+        attribution_operator_id: session.operator_id,
+        tenant_id: attempt.tenant_id,
+        branch_id: attempt.branch_id,
+        originating_terminal_id: attempt.terminal_id,
+        session_id: session.operator_session_id,
+        created_at: now,
+        payload: {
+          tender_line_id,
+          payment_attempt_id: req.payment_attempt_id,
+          amount_applied_minor: req.amount_applied_minor,
+          refusal_reason: reason,
+        },
+      });
+    } catch (err) {
+      logger?.warn(
+        { err, event: 'tender.apply.hold_failed', payment_attempt_id: req.payment_attempt_id },
+        'tender.apply: the unrecorded card charge could not be kept',
+      );
+    }
+  }
+
+  /** RTV-116 — a card apply that is not recorded leaves its charge held (design 32 §4.1). */
+  async function applyCardOrHold(ctx: GatedApply): Promise<TenderApplyResponse> {
+    try {
+      const answer = await applyGated(ctx);
+      if (answer.kind === 'refused' && answer.reason !== 'card_tender_disabled') {
+        holdCharge(ctx, answer.reason);
+      }
+      return answer;
+    } catch (err) {
+      holdCharge(ctx, null);
+      throw err;
+    }
+  }
+
   return async function tenderApply(req): Promise<TenderApplyResponse> {
     const session = getCurrentSession();
     if (session === null) {
@@ -325,9 +396,21 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
       return await Promise.resolve({ kind: 'refused', reason: gate.reason });
     }
 
-    const now = clock().toISOString();
-    const tender_line_id = uuid();
+    const ctx: GatedApply = {
+      req,
+      attempt,
+      session,
+      tender_line_id: uuid(),
+      now: clock().toISOString(),
+    };
+    return await (req.tender_type === 'external_card_terminal'
+      ? applyCardOrHold(ctx)
+      : applyGated(ctx));
+  };
 
+  /** The apply itself, once the session may act on the attempt. */
+  async function applyGated(ctx: GatedApply): Promise<TenderApplyResponse> {
+    const { req, attempt, session, tender_line_id, now } = ctx;
     const reservation = idempotency.checkOrReserve({
       action_id: req.idempotency_key,
       payment_attempt_id: req.payment_attempt_id,
@@ -355,7 +438,11 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
       return await Promise.resolve(replayResponse(prior));
     }
 
-    if (req.tender_type === 'external_card_terminal' && !isCardTenderEnabled()) {
+    if (
+      req.tender_type === 'external_card_terminal' &&
+      !isCardTenderEnabled() &&
+      heldCardLine(linesRepo.findByAttempt(req.payment_attempt_id)) === undefined
+    ) {
       return refuseDisabledCard({ req, attempt, session, tender_line_id, now });
     }
 
@@ -408,5 +495,5 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
       response.change_due_minor = fsmOutcome.change_due_minor;
     }
     return await Promise.resolve(response);
-  };
+  }
 }

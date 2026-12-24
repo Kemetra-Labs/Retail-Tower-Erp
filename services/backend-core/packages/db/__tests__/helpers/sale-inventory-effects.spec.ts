@@ -23,6 +23,7 @@
  */
 import type { Pool, PoolClient } from "pg";
 
+import { isSameSaleUnit, sameSaleUnitSql } from "../../src/helpers/inventory-effects/piece-units";
 import {
   linkEffectsToPostingIntent,
   readSaleEffectsActivation,
@@ -380,6 +381,122 @@ describe("flag ON", () => {
     const outcome = await asTenant(A, (c) => writeSaleLineEffects(c, { tenantId: TENANT, storeId: STORE, saleId }));
     expect(outcome.written).toHaveLength(1);
     expect(outcome.skipped).toEqual([{ lineId: lineIds[1], reason: "unit_mismatch" }]);
+  });
+
+  describe("another name for one piece (RTV-107)", () => {
+    /** A product with 10 on hand at the store, received in `unit`. */
+    async function stockedIn(unit: string): Promise<string> {
+      const product = uuid();
+      await pg().admin.query(
+        `INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by) VALUES ($1, $2, 'p', 'standard', $3, $3)`,
+        [product, TENANT, ACTOR],
+      );
+      await pg().admin.query(
+        `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref,
+                                      occurred_at, created_by, stock_location_id, inventory_status)
+         VALUES (gen_random_uuid(), $1, $2, 'inbound', 10, $3, $4, now(), $5, $6, 'sellable')`,
+        [TENANT, STORE, unit, product, ACTOR, primary],
+      );
+      return product;
+    }
+    /** The product's stock and the units it is kept in. */
+    async function onHand(product: string): Promise<[string, string]> {
+      const r = await pg().admin.query<{ q: string; units: string }>(
+        `SELECT sum(quantity)::text AS q, string_agg(DISTINCT stocking_unit, '|') AS units
+           FROM stock_movements WHERE tenant_id = $1 AND store_id = $2 AND tenant_product_ref = $3`,
+        [TENANT, STORE, product],
+      );
+      return [r.rows[0]!.q, r.rows[0]!.units];
+    }
+    const processedAt = (saleId: string, when: string) =>
+      pg().admin.query(
+        `UPDATE sales SET processed_at = (SELECT sale_effects_activated_at FROM tenant_inventory_settings WHERE tenant_id = $2) + $3::interval
+          WHERE id = $1`,
+        [saleId, TENANT, when],
+      );
+    const at = (saleId: string) => ({ tenantId: TENANT, storeId: STORE, saleId });
+    const landing = { resolveLandingStatus: async () => "sellable" };
+
+    it.each(["each", "Nos", "قطعة"])("a sale in 'unit' lowers stock kept in '%s' once, and its return and void give it back", async (unit) => {
+      if (skip()) return;
+      const product = await stockedIn(unit);
+      const sold = await seedSale(A, [{ product, quantity: "2", unit: "unit" }]);
+      // As the worker does: `processed_at` is already set when the sale's effects are written.
+      await processedAt(sold.saleId, "1 second");
+      const outcome = await asTenant(A, (c) => writeSaleLineEffects(c, at(sold.saleId)));
+      expect(outcome.skipped).toEqual([]);
+      await asTenant(A, (c) => writeSaleLineEffects(c, at(sold.saleId)));
+      expect(await onHand(product)).toEqual(["8.0000", unit]);
+
+      const { returnId } = await seedReturn(sold, [{ saleLineId: sold.lineIds[0]!, quantity: "1" }]);
+      await asTenant(A, (c) => writeReturnEffects(c, { ...at(sold.saleId), returnId, ...landing }));
+      expect(await onHand(product)).toEqual(["9.0000", unit]);
+
+      const voided = await seedSale(A, [{ product, quantity: "3", unit: "unit" }]);
+      await processedAt(voided.saleId, "1 second");
+      await asTenant(A, (c) => writeSaleLineEffects(c, at(voided.saleId)));
+      const voidId = await seedVoid(voided);
+      await asTenant(A, (c) => writeVoidEffects(c, { ...at(voided.saleId), voidId }));
+      expect(await onHand(product)).toEqual(["9.0000", unit]);
+    });
+
+    it("the SQL form answers as the function does, and NULL for a product with no unit", async () => {
+      if (skip()) return;
+      const units = ["unit", "each", " Nos ", "\tpcs\n", "\u00a0ea", "قطعة", "قطعه", "kg", "KG", "box", ""];
+      const r = await pg().admin.query<{ a: string; b: string; same: boolean }>(
+        `SELECT a, b, ${sameSaleUnitSql("a", "b")} AS same FROM unnest($1::text[]) a CROSS JOIN unnest($1::text[]) b`,
+        [units],
+      );
+      expect(r.rows).toHaveLength(units.length ** 2);
+      expect(r.rows.filter((x) => x.same !== isSameSaleUnit(x.a, x.b))).toEqual([]);
+      const none = await pg().admin.query<{ same: boolean | null }>(`SELECT ${sameSaleUnitSql("'unit'", "NULL::text")} AS same`);
+      expect(none.rows[0]!.same).toBeNull();
+    });
+
+    it("two names in one sale of a new product are both written, in the first one's unit", async () => {
+      if (skip()) return;
+      const product = await stockedIn("each");
+      await pg().admin.query(`DELETE FROM stock_movements WHERE tenant_product_ref = $1`, [product]);
+      const { saleId } = await seedSale(A, [
+        { product, quantity: "1", unit: "unit" },
+        { product, quantity: "2", unit: "pcs" },
+      ]);
+      expect((await asTenant(A, (c) => writeSaleLineEffects(c, at(saleId)))).skipped).toEqual([]);
+      expect(await onHand(product)).toEqual(["-3.0000", "unit"]);
+    });
+
+    it("a sale skipped before this rule stays skipped: its void and its return add nothing", async () => {
+      if (skip()) return;
+      const product = await stockedIn("each");
+      const voided = await seedSale(A, [{ product, quantity: "2", unit: "unit" }]);
+      const returned = await seedSale(A, [{ product, quantity: "2", unit: "unit" }]);
+      for (const s of [voided, returned]) await processedAt(s.saleId, "1 second");
+      const voidId = await seedVoid(voided);
+      const { returnId, lineIds } = await seedReturn(returned, [{ saleLineId: returned.lineIds[0]!, quantity: "1" }]);
+      const v = await asTenant(A, (c) => writeVoidEffects(c, { ...at(voided.saleId), voidId }));
+      const r = await asTenant(A, (c) => writeReturnEffects(c, { ...at(returned.saleId), returnId, ...landing }));
+      expect([v, r]).toEqual([
+        { event: "sale_void", written: [], skipped: [{ lineId: voided.lineIds[0], reason: "unit_mismatch" }] },
+        { event: "sale_return", written: [], skipped: [{ lineId: lineIds[0], reason: "unit_mismatch" }] },
+      ]);
+      expect(await onHand(product)).toEqual(["10.0000", "each"]);
+    });
+
+    it("a sale from before sales lowered stock, or not processed yet, is given back like one in the same unit", async () => {
+      if (skip()) return;
+      const product = await stockedIn("each");
+      const before = await seedSale(A, [{ product, quantity: "2", unit: "unit" }]);
+      await processedAt(before.saleId, "-1 second");
+      const beforeVoid = await seedVoid(before);
+      await asTenant(A, (c) => writeVoidEffects(c, { ...at(before.saleId), voidId: beforeVoid }));
+      expect(await onHand(product)).toEqual(["12.0000", "each"]);
+
+      const waiting = await seedSale(A, [{ product, quantity: "3", unit: "unit" }]);
+      const waitingVoid = await seedVoid(waiting);
+      await asTenant(A, (c) => writeVoidEffects(c, { ...at(waiting.saleId), voidId: waitingVoid }));
+      await asTenant(A, (c) => writeSaleLineEffects(c, at(waiting.saleId)));
+      expect(await onHand(product)).toEqual(["12.0000", "each"]);
+    });
   });
 
   it("void restores each sale effect once at its position, and still does after the flag is turned off", async () => {

@@ -10,7 +10,7 @@ export const MSX_VERSIONS = {
   dataset: MSX_DATASET_VERSION,
   contractId: "ai-manager-sales-explain.openapi",
   contractFile: "packages/contracts/openapi/ai-manager-sales-explain.openapi.yaml",
-  contractVersion: "1.0.0-draft",
+  contractVersion: "1.1.0-draft",
   operationId: "consoleExplainSales",
   templates: "msx-templates/1",
   match: "msx-match/2",

@@ -375,12 +375,16 @@ CONNECTOR = CONNECTOR_APP / "connector"
 # Every Connector module that calls Backend-Core over HTTP (RT-704 inventory), relative to CONNECTOR.
 # `../provisioner/feed_client.py` (RT-1359) is the tenant provisioner's client for provisioning-feed.yaml.
 CONNECTOR_TRANSPORTS = ("posting/transport.py", "bin_view/transport.py", "health/heartbeat.py",
-                        "stock_import/transport.py", "supplier_balance/transport.py",
+                        "health/renewal.py", "stock_import/transport.py", "supplier_balance/transport.py",
                         "../provisioner/feed_client.py")
 # The one module allowed to import an HTTP library: `RequestsTransport`, the HttpTransport the
 # transports above call through `self._transport` (shared since RT-1218). It takes the path as an
 # argument and has no path of its own.
 CONNECTOR_HTTP_ADAPTERS = ("http_transport.py",)
+# A wrapper around another module's HttpTransport (RTV-138: it refuses every call once the job's time
+# limit was reached). It passes on the path it is given, so the call's path is checked in the module that
+# names it. `test_wrappers_only_forward_the_path` keeps it that way.
+CONNECTOR_TRANSPORT_WRAPPERS = ("job_time_limit.py",)
 _HTTP_VERBS = ("get", "post", "put", "patch", "delete", "request")
 _HTTP_LIBRARIES = ("requests", "httpx", "urllib3", "aiohttp", "urllib.request", "http.client")
 _TEMPLATE_PARAM = re.compile(r"\{[^}]*\}")
@@ -490,8 +494,25 @@ class ConnectorPin(unittest.TestCase):
         """A new module that talks to Backend-Core must join CONNECTOR_TRANSPORTS, and only the
         HttpTransport adapter may import an HTTP library."""
         talks, library = connector_http_modules()
-        self.assertEqual(sorted(talks), sorted(CONNECTOR_TRANSPORTS))
+        self.assertEqual(sorted(talks), sorted(CONNECTOR_TRANSPORTS + CONNECTOR_TRANSPORT_WRAPPERS))
         self.assertEqual(sorted(library), sorted(CONNECTOR_HTTP_ADAPTERS))
+
+    def test_wrappers_only_forward_the_path(self):
+        """A wrapper names no route: each transport call sits in a method and passes on its `path` argument."""
+        for rel in CONNECTOR_TRANSPORT_WRAPPERS:
+            tree = ast.parse((CONNECTOR / rel).read_text(encoding="utf-8"))
+            literals = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)
+                        and isinstance(n.value, str) and "/api/" in n.value]
+            self.assertEqual(literals, [], rel)
+            forwarded = [call for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)
+                         and "path" in [a.arg for a in fn.args.args]
+                         and not any(isinstance(n, ast.Name) and n.id == "path" and isinstance(n.ctx, ast.Store)
+                                     for n in ast.walk(fn))
+                         for call in ast.walk(fn) if _is_transport_call(call) and call.func.attr != "request"
+                         and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id == "path"]
+            calls = [n for n in ast.walk(tree) if _is_transport_call(n)]
+            self.assertTrue(calls, rel)
+            self.assertEqual(len(forwarded), len(calls), rel)
 
 
 def connector_pinned_blob(path):

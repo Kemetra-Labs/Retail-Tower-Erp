@@ -28,19 +28,21 @@ export async function supportNoticesTableUsable(client: PoolClient): Promise<boo
 
 export async function insertNotices(
   client: PoolClient,
-  about: { readonly subject: SupportNoticeSubject; readonly tenantId: string; readonly grantId: string | null },
+  about: { readonly subject: SupportNoticeSubject; readonly tenantId: string; readonly grantId: string | null; readonly recoveryId?: string },
   recipients: readonly SupportNoticeRecipient[],
 ): Promise<void> {
   if (recipients.length === 0) return;
+  // Named only when needed, so the other notices still work on a database without 0182.
+  const column = about.recoveryId === undefined ? "" : "recovery_id, ";
   await client.query(
     `INSERT INTO support_access_notices
-       (id, tenant_id, subject_type, subject_id, grant_id, recipient_user_id, recipient_kind)
-     SELECT r.id, $1, $2, $3, $4, r.user_id, r.kind
+       (id, tenant_id, subject_type, subject_id, grant_id, ${column}recipient_user_id, recipient_kind)
+     SELECT r.id, $1, $2, $3, $4, ${column === "" ? "" : "$3, "}r.user_id, r.kind
        FROM unnest($5::uuid[], $6::uuid[], $7::text[]) AS r(id, user_id, kind)`,
     [
       about.tenantId,
       about.subject,
-      about.grantId ?? newId(),
+      about.grantId ?? about.recoveryId ?? newId(),
       about.grantId,
       recipients.map(() => newId()),
       recipients.map((r) => r.userId),
@@ -79,14 +81,14 @@ export async function grantsWithOverdueNotice(client: PoolClient, grantIds: read
 
 export interface NoticeRecord {
   readonly id: string;
-  readonly subject_type: Exclude<SupportNoticeSubject, "request">;
+  readonly subject_type: Extract<SupportNoticeSubject, "emergency" | "suspension">;
   readonly grant_id: string | null;
   readonly created_at: Date;
   readonly seen_at: Date | null;
 }
 const NOTICE = "id, subject_type, grant_id, created_at, seen_at";
-/** A person's own notices about a tenant, as the support page shows them. $1 tenant, $2 person. */
-const OWN_NOTICES = `tenant_id = $1 AND recipient_user_id = $2 AND recipient_kind = 'member' AND subject_type <> 'request'`;
+/** A person's own notices about a tenant, as the support page shows them; owner recoveries have their own list. $1 tenant, $2 person. */
+const OWN_NOTICES = `tenant_id = $1 AND recipient_user_id = $2 AND recipient_kind = 'member' AND subject_type IN ('emergency', 'suspension')`;
 
 /** Oldest first, at most 100. */
 export async function listUnseenNotices(client: PoolClient, tenantId: string, userId: string): Promise<NoticeRecord[]> {

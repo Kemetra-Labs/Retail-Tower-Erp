@@ -160,8 +160,8 @@ function makeFakeStoresRepo(): jest.Mocked<StoresRepository> {
 function makeFakeMembershipsRepo(): jest.Mocked<MembershipRepository> {
   return {
     isPlatformAdmin:             jest.fn(),
-    findActiveMembership:        jest.fn(),
-    canAccessStore:              jest.fn(),
+    findActiveMembership:        jest.fn().mockResolvedValue(makeActiveMembership()),
+    canAccessStore:              jest.fn().mockResolvedValue(true),
     listForUser:                 jest.fn(),
     findRoleCodeForUserInTenant: jest.fn(),
     findTenantSummary:           jest.fn(),

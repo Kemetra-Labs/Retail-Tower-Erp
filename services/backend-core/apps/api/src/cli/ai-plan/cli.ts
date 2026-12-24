@@ -2,7 +2,7 @@
  * ai-plan (Jira RTV-62): the database-free part of the operator command that shows, grants and revokes ONE
  * shop's AI plan. `../ai-plan.ts` wires the database.
  *
- *   - A grant is a trial on `ai_preview@2` (migration 0166) with an end date, so it lapses by itself. The end
+ *   - A grant is a trial on `ai_preview@3` (migration 0184) with an end date, so it lapses by itself. The end
  *     date is an instant with a zone, at most 92 days ahead.
  *   - A revoke publishes state `none`, effective at once. It closes whatever plan is in force, and a grant
  *     scheduled for later, because the newest revision wins. It does not trust this machine's clock to skip
@@ -16,7 +16,7 @@
 import type { CurrentRevision, RevisionInput } from "../../ai-entitlements";
 import { readFlags } from "../cli-flags";
 
-export const AI_PLAN = { planCode: "ai_preview", catalogVersion: 2 } as const;
+export const AI_PLAN = { planCode: "ai_preview", catalogVersion: 3 } as const;
 const MAX_GRANT_DAYS = 92;
 const DAY_MS = 86_400_000;
 

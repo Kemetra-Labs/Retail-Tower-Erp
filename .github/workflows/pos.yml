@@ -51,13 +51,22 @@ env:
   # the merge job fails if the number of blob reports differs from this.
   TEST_SHARD_COUNT: 3
 
-concurrency:
-  # Per-workflow prefix so the product workflows never cancel each other on one ref; the
-  # push-SHA suffix stops consecutive pushes to main from cancelling each other.
-  # RT-1471: every non-PR event (push, schedule, workflow_dispatch) gets its own group per event and SHA, so a
-  # nightly or manual run never cancels, or is cancelled by, the push run of the same commit.
-  group: pos-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}-{1}', github.event_name, github.sha) || '' }}
-  cancel-in-progress: true
+# Per-workflow prefix so the product workflows never cancel each other on one ref.
+#  - pull_request: a new push cancels the older run of the same PR.
+#  - push to main (RTV-16): one run at a time for this workflow, so main leaves job slots for PRs.
+#    `queue: max` lets up to 100 runs wait, so every main commit is still tested (RT-579); without it a
+#    newer push would replace the waiting one. Runs normally start in arrival order, but GitHub does not
+#    promise it, and it cancels a run that arrives when 100 already wait. A stuck run blocks the runs
+#    behind it: cancel that one run.
+#  - schedule and workflow_dispatch (RT-1471): a group per event and SHA, apart from the push queue.
+# One expression, because GitHub rejects `queue: max` next to `cancel-in-progress: true`, and zizmor's
+# schema (workflow-lint.yml) rejects an expression on `queue` alone.
+concurrency: >-
+  ${{ fromJSON(format(github.event_name == 'pull_request'
+  && '{{"group":"pos-{0}","cancel-in-progress":true}}'
+  || '{{"group":"pos-{0}-{1}","cancel-in-progress":false,"queue":"max"}}',
+  github.ref,
+  github.event_name == 'push' && 'push' || format('{0}-{1}', github.event_name, github.sha))) }}
 
 defaults:
   run:
@@ -365,7 +374,7 @@ jobs:
       - name: Merge shard reports + coverage thresholds
         run: npm test -- --merge-reports --coverage
 
-      # RT-901: hand the merged lcov to sonar.yml, which scans each push to main. A credential-free
+      # RT-901: hand the merged lcov to sonar.yml, which scans it within the hour. A credential-free
       # upload that cannot change this job's result; PR runs upload nothing. RT-1471: the nightly and
       # manual full runs upload it too (every non-PR run), so their coverage is kept like a push's.
       - name: Upload lcov for the Sonar scan (main runs only)

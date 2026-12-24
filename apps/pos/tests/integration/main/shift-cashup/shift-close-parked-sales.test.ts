@@ -141,6 +141,9 @@ describe('RT-441 — a manager cancel through recovery unblocks the close', () =
       approvals: { consume: () => ({ kind: 'consumed', approverUserId: 'mgr-user' }) },
       cartStore: bindCartStore(handle),
       payments: {} as never,
+      closeUncertainSale: () => {
+        throw new Error('not under test');
+      },
       auditEmitter: { emit: (e) => audit.push(e) },
       endRecoverySession: () => Promise.resolve(),
     });

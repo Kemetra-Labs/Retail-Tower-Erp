@@ -216,7 +216,7 @@ export abstract class PurchasingBase {
   /** One stock movement per goods line at the store (`purchase_receipt` in, `purchase_return` out), keyed to the document. */
   protected moveGoods(
     client: PoolClient,
-    caller: PurchasingCaller,
+    caller: Pick<PurchasingCaller, 'tenantId' | 'userId'>,
     storeId: string,
     eventType: 'purchase_receipt' | 'purchase_return',
     eventRefId: string,
@@ -236,10 +236,15 @@ export abstract class PurchasingBase {
    */
   protected recordDocument<T>(caller: PurchasingCaller, work: (client: PoolClient, on: boolean) => Promise<T>): Promise<T> {
     return this.run(caller, async (client) => {
-      const on = await postingEnabled(client, caller.tenantId);
-      if (on) await lockPostingFeedSequence(client, caller.tenantId);
-      return work(client, on);
+      return work(client, await this.lockPosting(client, caller.tenantId));
     });
+  }
+
+  /** Whether purchase posting is on until the transaction ends, with the locks of `recordDocument`: before any other lock. */
+  async lockPosting(client: PoolClient, tenantId: string): Promise<boolean> {
+    const on = await postingEnabled(client, tenantId);
+    if (on) await lockPostingFeedSequence(client, tenantId);
+    return on;
   }
 
   /** The caller's role and store scope; a non-member is the non-disclosing 404. */
@@ -269,7 +274,7 @@ export abstract class PurchasingBase {
 
   protected audit(
     client: PoolClient,
-    caller: PurchasingCaller,
+    caller: Pick<PurchasingCaller, 'tenantId' | 'userId' | 'requestId'>,
     row: { action: string; targetType: string; targetId: string; storeId: string | null; metadata: Body },
   ): Promise<unknown> {
     return insertAuditRowInTransaction(client, {

@@ -30,6 +30,8 @@ export type AuditActionKind = (typeof AUDIT_ACTION_KINDS)[number];
 
 /** `read` codes whose `@Auditable` route still exists. Sorted. */
 const LIVE_READ_CODES = [
+  // RTV-144: the cash differences of the stores in scope.
+  "cash_differences.read",
   "cash_variance_policy.device_read",
   "cash_variance_policy.store_read",
   "cash_variance_policy.store_revisions_listed",
@@ -97,6 +99,8 @@ const LIVE_READ_CODES = [
   "tenant.logo.read",
   // RT-1702: the books cutover read.
   "books_cutover.read",
+  // RTV-81: the books start date read.
+  "books_start.read",
   // RT-1694: the tenant VAT registration switch.
   "tenant_vat_setting.read",
   "tenant_vat_setting.revisions_listed",

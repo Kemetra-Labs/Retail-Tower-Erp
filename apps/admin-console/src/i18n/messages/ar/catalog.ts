@@ -302,6 +302,37 @@ export const catalog = {
   "catalog.write.error.rateLimited": "طلبات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.",
   "catalog.write.error.server": "حدث خطأ ولم يُحفظ شيء. حاول مرة أخرى.",
 
+  // --- السعر الأساسي (RTV-124, مؤقت: مؤسسة على التسعير الحالي) ---------------------------------
+  "catalog.price.start": "تغيير السعر",
+  "catalog.price.sub": "هذا هو السعر في كل المتاجر. المتجر الذي له سعر خاص يحتفظ به.",
+  "catalog.price.current": "السعر الحالي",
+  "catalog.price.field": "السعر الجديد ({currency})",
+  "catalog.price.review": "مراجعة التغيير",
+  "catalog.price.confirm.title": "تغيير هذا السعر؟",
+  "catalog.price.confirm.from": "من",
+  "catalog.price.confirm.to": "إلى",
+  "catalog.price.confirm.tills":
+    "يصل السعر الجديد إلى نقاط البيع خلال ساعة تقريبًا، أو فور تحديث الكتالوج عليها. نقطة البيع غير المتصلة يصلها السعر بعد عودة الاتصال. المبيعات التي تمت دون اتصال، والأصناف الموجودة في فاتورة مفتوحة، تبقى بالسعر القديم.",
+  "catalog.price.confirm.record": "يسجّل سجل التدقيق التغيير باسمك ووقته.",
+  "catalog.price.confirm.action": "تغيير السعر",
+  "catalog.price.saved": "تم تغيير السعر",
+  "catalog.price.error.required": "أدخل السعر الجديد.",
+  "catalog.price.error.format": "أدخل السعر رقمًا، مثل 120.50.",
+  "catalog.price.error.positive": "يجب أن يكون السعر أكبر من صفر.",
+  "catalog.price.error.precision": "استخدم خانتين عشريتين على الأكثر.",
+  "catalog.price.error.refused":
+    "لا يمكن استخدام هذا السعر. إما أنه صفر، أو كبير جدًا، أو خاناته العشرية أكثر مما تسمح به العملة.",
+  "catalog.price.error.rejected":
+    "لم يقبل الخادم هذا الطلب، ولم يُحفظ شيء. أعد تحميل الصفحة ثم حاول مرة أخرى.",
+  "catalog.price.error.unsure":
+    "لم نتمكن من التأكد من تغيّر السعر. السعر الحالي الظاهر هنا هو المحفوظ الآن.",
+  "catalog.price.error.unsureNotRead":
+    "لم نتمكن من التأكد من تغيّر السعر. أعد تحميل الصفحة وراجع السعر الحالي قبل أن تحاول مرة أخرى.",
+  "catalog.price.error.currency":
+    "لم يُحفظ شيء. يمكن تحديد أول سعر من هنا فقط إذا كانت لمؤسستك أسعار أخرى، وكلها بهذه العملة.",
+  "catalog.price.error.movedToPricing":
+    "لم يُحفظ شيء. مؤسستك تنتقل أو انتقلت إلى التسعير الجديد، لذلك لا تتغيّر الأسعار من هنا.",
+
   "catalog.retire.section": "إخراج الصنف من الكتالوج",
   "catalog.retire.sub": "إخراج الصنف يوقف بيعه. لا يمكن التراجع عنه من لوحة التحكم.",
   "catalog.retire.start": "إخراج الصنف",

@@ -21,6 +21,7 @@ import { Logger, type ConflictException } from "@nestjs/common";
 
 import type { Principal } from "../auth";
 import type { ResolvedContext } from "../context";
+import { isCoolingOff } from "./owner-recovery.store";
 import {
   pageOf,
   shopBodies,
@@ -155,7 +156,10 @@ export class SupportAccessService extends SupportAccessCallers {
     return this.asShop(context, ["owner"], async (client, caller) => {
       if ((await this.memberships.lockTenantStatus(caller.tenantId, client)) !== "active") throw notFound();
       await holdParentOf(client, id);
-      requireUndecidedByOther(await lockGrant(client, id, caller), caller);
+      const grant = requireUndecidedByOther(await lockGrant(client, id, caller), caller);
+      if (await isCoolingOff(client, caller.tenantId, grant.staff_user_id)) {
+        throw conflict("recovery_cooling_off", "This staff member added an owner to this shop in the last 7 days; another one must ask");
+      }
       const approved = await orStale("requested", approveGrant(client, id, caller.userId, hours));
       await recordApproved(client, approved, { kind: "shop_owner", userId: caller.userId, requestId }, hours);
       return shopBody(client, approved);
@@ -187,9 +191,9 @@ function requireStatus(grant: SupportAccessRecord | null, status: "requested" | 
   return grant;
 }
 
-function requireUndecidedByOther(grant: SupportAccessRecord | null, caller: ShopCaller): void {
+function requireUndecidedByOther(grant: SupportAccessRecord | null, caller: ShopCaller): SupportAccessRecord {
   if (grant?.staff_user_id === caller.userId) throw forbidden("You cannot decide on your own request");
-  requireStatus(grant, "requested");
+  return requireStatus(grant, "requested");
 }
 
 /**

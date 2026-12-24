@@ -6,6 +6,7 @@ import type { AuditEvent, OperatorRefusal } from '../../shared/audit/event-shape
 import type { Role } from '../../shared/operator/role.js';
 import type { DatabaseHandle } from '../db/client.js';
 import type { BackendClient } from './backend-client.js';
+import { createUncertainCardSales } from '../payments/uncertain-card-sales.js';
 import { signOutAbandonedSession } from './pairing-epoch.js';
 import type { SessionManager } from './session-manager.js';
 
@@ -32,6 +33,10 @@ import type { SessionManager } from './session-manager.js';
  *         refused until that payment is completed or cancelled.
  *     That covers both the locked session of another operator with live
  *     tender and a stuck attempt left by an ended session.
+ *   • RTV-116: when that attempt holds a card charge the till could not record,
+ *     anyone is admitted: `admit` sets the sale aside first, so an uncertain
+ *     charge never locks the till and no manager is forced into recovery. A
+ *     sale already set aside is not looked at.
  *   • otherwise → admitted: held carts and a zero-funds attempt never block,
  *     and U's own unresolved payment never blocks U.
  *   • an ACTIVE session on T → refused `state_invalid`. Sign-in is reachable
@@ -81,6 +86,8 @@ interface UnresolvedAttempt {
   branch_id: string;
   terminal_id: string;
   acting_operator_id: string;
+  /** RTV-116: 1 when it holds a card charge the till could not record. */
+  uncertain_card: number;
 }
 
 type Get<T> = { get(...params: unknown[]): T | undefined };
@@ -103,14 +110,19 @@ const refused = (category: OperatorRefusal['category']): AdmissionVerdict => ({
 export function createSessionAdmission(deps: SessionAdmissionDeps): SessionAdmission {
   const { db, sessionManager, resolveTerminalId, auditEmitter, logger } = deps;
   const uuid = deps.uuid ?? randomUUID;
+  const uncertainSales = createUncertainCardSales(deps);
   const now = (): string => (deps.clock?.() ?? new Date()).toISOString();
 
   // M6: at most one `started` attempt per terminal.
   const unresolvedStmt = (): Get<UnresolvedAttempt> =>
     db.prepare(
-      `SELECT a.payment_attempt_id, a.tenant_id, a.branch_id, a.terminal_id, a.acting_operator_id
+      `SELECT a.payment_attempt_id, a.tenant_id, a.branch_id, a.terminal_id, a.acting_operator_id,
+              EXISTS (SELECT 1 FROM payment_tender_lines h
+                       WHERE h.payment_attempt_id = a.payment_attempt_id
+                         AND h.tender_type = 'external_card_terminal'
+                         AND h.state = 'applying') AS uncertain_card
          FROM payment_attempts a
-        WHERE a.terminal_id = ? AND a.state = 'started'
+        WHERE a.terminal_id = ? AND a.state = 'started' AND a.set_aside_at IS NULL
           AND EXISTS (
             SELECT 1 FROM payment_tender_lines l
              WHERE l.payment_attempt_id = a.payment_attempt_id
@@ -148,7 +160,24 @@ export function createSessionAdmission(deps: SessionAdmissionDeps): SessionAdmis
     logger?.info(fields, msg);
   };
 
-  function evaluate(candidate: AdmissionCandidate): AdmissionVerdict {
+  /**
+   * RTV-116 — `admit` only: another operator's uncertain card sale leaves the way of this sign-in,
+   * before the old session ends, so that end finds nothing to hold. A failed write is logged and the
+   * ordinary rule decides (a cashier is refused, a manager recovers it).
+   */
+  function setUncertainSaleAside(candidate: AdmissionCandidate): boolean {
+    const attempt = unresolvedAttempt();
+    if (attempt?.uncertain_card !== 1 || ownsAttempt(attempt, candidate)) return true;
+    try {
+      uncertainSales.setAsideForSignIn(attempt.payment_attempt_id, candidate.operator_id);
+      return true;
+    } catch (err) {
+      logger?.error({ err }, 'operator.admission.set_aside_failed');
+      return false;
+    }
+  }
+
+  function evaluate(candidate: AdmissionCandidate, maySetAside = true): AdmissionVerdict {
     // RT-309 D9: an authority-conflict lock is resolved only by its own PIN-gated
     // actions (`operator.resolveConflict`); no sign-in or takeover may end it.
     if (sessionManager.getCurrent()?.lock_cause === 'authority_conflict') {
@@ -161,6 +190,7 @@ export function createSessionAdmission(deps: SessionAdmissionDeps): SessionAdmis
     }
     const attempt = unresolvedAttempt();
     if (attempt === undefined || ownsAttempt(attempt, candidate)) return ADMITTED;
+    if (maySetAside && attempt.uncertain_card === 1) return ADMITTED;
     if (mayRecover(candidate)) {
       info({ event: 'operator.admission.recovery_mode' }, 'admitted in recovery mode');
       return { kind: 'admitted', recovery_of: attempt.payment_attempt_id };
@@ -171,9 +201,13 @@ export function createSessionAdmission(deps: SessionAdmissionDeps): SessionAdmis
   }
 
   return {
-    check: evaluate,
+    check: (candidate) => evaluate(candidate),
     admit(candidate) {
-      const verdict = evaluate(candidate);
+      // A refused sign-in must change nothing, so the sale is set aside only once admitted.
+      let verdict = evaluate(candidate);
+      if (verdict.kind === 'admitted' && !setUncertainSaleAside(candidate)) {
+        verdict = evaluate(candidate, false);
+      }
       if (verdict.kind === 'admitted' && sessionManager.getCurrent() !== null) {
         sessionManager.end('superseded_at_lock');
       }

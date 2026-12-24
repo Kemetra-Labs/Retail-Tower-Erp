@@ -118,6 +118,7 @@ describe('recovery IPC handlers', () => {
         recovery_mode: false,
         stuck: null,
         held: [],
+        set_aside: [],
       })),
       completeAttempt: vi.fn(() =>
         Promise.resolve({ kind: 'completed' as const, change_due_minor: 0 }),

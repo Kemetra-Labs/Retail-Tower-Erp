@@ -101,6 +101,13 @@ describe("write roles and state gating", () => {
     }
   });
 
+  test("RTV-46: a store manager who reaches the destination may ask for a short-close", () => {
+    expect(canShortClose("store_manager", true)).toBe(true);
+    expect(canShortClose("store_staff", true)).toBe(false);
+    expect(actionsFor("in_transit", "store_manager", true)).toEqual(["receive", "shortClose"]);
+    expect(actionsFor("received", "store_manager", true)).toEqual(["close"]);
+  });
+
   test("a read-only role gets no action in any state", () => {
     expect(actionsFor("draft", "store_staff")).toEqual([]);
     expect(actionsFor("approved", null)).toEqual([]);

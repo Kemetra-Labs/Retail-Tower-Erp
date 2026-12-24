@@ -54,6 +54,12 @@ export async function hasShownName(client: PoolClient, userId: string): Promise<
   return shownName((await userDisplayNames(client, [userId])).get(userId)) !== null;
 }
 
+/** The names of these users as the other side may see them. */
+export async function shownNames(client: PoolClient, userIds: readonly string[]): Promise<(userId: string | null) => string | null> {
+  const names = await userDisplayNames(client, userIds);
+  return (userId) => (userId === null ? null : shownName(names.get(userId)));
+}
+
 /** A name fit to show the other side: with something visible in it, and never an email address. */
 function shownName(name: string | undefined): string | null {
   const trimmed = (name ?? "").trim();
@@ -109,11 +115,10 @@ export async function staffBody(client: PoolClient, grant: SupportAccessRecord):
 }
 
 export async function shopBodies(client: PoolClient, grants: readonly SupportAccessRecord[]): Promise<ShopGrantBody[]> {
-  const names = await userDisplayNames(
+  const nameOf = await shownNames(
     client,
     grants.flatMap((g) => [g.staff_user_id, g.decided_by_user_id, g.reviewed_by_user_id].filter((id) => id !== null)),
   );
-  const nameOf = (userId: string | null): string | null => (userId === null ? null : shownName(names.get(userId)));
   const tills = await tillActionsOf(client, emergenciesOf(grants));
   return grants.map((grant) => ({
     staff_name: nameOf(grant.staff_user_id),

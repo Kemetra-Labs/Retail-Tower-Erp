@@ -13,6 +13,7 @@ import { PickerNotice, SearchRow } from "./ProductFind";
 import { CountOutcomeLine, Mono } from "./countParts";
 import type { CountsCopy } from "./countsCopy";
 import { type Chosen, NOTE_MAX, openBody, toggleChosen } from "./countsLogic";
+import type { CountSeed } from "./reorderDrafts";
 
 /**
  * RT-1753 (W1) open a count session (`?panel=count-new` on a store's count page), as the classic
@@ -116,7 +117,7 @@ function ChosenList({
   error: string | undefined;
   disabled: boolean;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
-  onRemove: (p: CatalogProduct) => void;
+  onRemove: (p: Chosen[number]) => void;
 }>): React.JSX.Element {
   return (
     <section className="d-count-chosen" aria-label={c.chosen(chosen.length)}>
@@ -155,7 +156,10 @@ export function OpenCountSheet({
   panel,
   onClose,
   onOpened,
+  seed,
 }: Readonly<{
+  /** RTV-86: the product the Reorder row carried: chosen to start with. */
+  seed: CountSeed | null;
   c: CountsCopy;
   tenantId: string;
   storeId: string;
@@ -170,14 +174,16 @@ export function OpenCountSheet({
   const t = useT();
   const formId = useId();
   const form = useDraftForm<Draft>(draft, panel);
-  const [values, setValues] = useState<Draft>(() => form.restored ?? EMPTY);
+  const [values, setValues] = useState<Draft>(
+    () => form.restored ?? (seed ? { ...EMPTY, chosen: [seed] } : EMPTY),
+  );
   const [empty, setEmpty] = useState(false);
   const write = useKeyedCountCommand(attempt);
   const chosenHeading = useRef<HTMLHeadingElement>(null);
   const dirty = values.chosen.length > 0 || values.note.trim() !== "";
   form.sync(values, dirty);
 
-  const toggle = (p: CatalogProduct) => {
+  const toggle = (p: Chosen[number]) => {
     setEmpty(false);
     setValues((v) => ({ ...v, chosen: toggleChosen(v.chosen, p) }));
   };

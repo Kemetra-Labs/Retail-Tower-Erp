@@ -57,6 +57,11 @@ export interface PaymentTenderLineRow {
   attribution_operator_id: string;
   apply_order: number;
   last_action_id: string;
+  /**
+   * RTV-102 (migration 0083) — set just before the voucher's redeem is sent: the cashier's `users.id`
+   * in that request. Not null means the voucher may have been used. Main process only.
+   */
+  voucher_redeem_operator_user_id?: string | null;
 }
 
 export interface InsertPaymentTenderLineInput {
@@ -112,6 +117,16 @@ export interface PaymentTenderLinesRepository {
    * happens. Trust-internal-code boundary per CLAUDE.md.
    */
   updateState(input: UpdateTenderLineStateInput): void;
+  /**
+   * RTV-116 — records the card charge held in `applying`: the line becomes `applied` with the
+   * reference typed now. The FSM checks the transition first, as for `updateState`.
+   */
+  recordHeldCard(input: {
+    tender_line_id: string;
+    applied_at: string;
+    external_reference: string | null;
+    last_action_id: string;
+  }): void;
   findByAttempt(payment_attempt_id: string): PaymentTenderLineRow[];
   /**
    * S3c addition (F-005) — single-row lookup by primary key.
@@ -148,21 +163,20 @@ export interface PaymentTenderLinesRepository {
    */
   settlementSumMinor(payment_attempt_id: string): number;
   /**
+   * RTV-102 — marks an `applied` voucher line as asked for, once, before the request leaves.
+   */
+  markVoucherRedeemSent(input: { tender_line_id: string; operator_user_id: string }): void;
+  /**
    * Wave 4 voucher-redeem persistence. Stamps the V-A
    * `redemption_id` returned by `posRedeemVoucher` onto the existing
-   * `payment_tender_lines` row inside the caller's outer transaction.
-   * The line MUST already be in `applied` state — the FSM owns state
-   * transitions; this setter only fills in the durable correlation id.
-   *
-   * Returns silently when the row is absent (caller checks state via
-   * `findByLineId`/`findByAttempt` first). `last_action_id` is updated
-   * to the redeem action_id so the outbox row hash chain stays
-   * consistent.
+   * `payment_tender_lines` row, in whatever state it is by then: a cancel
+   * may have moved it to `reversal_pending` while the answer was on its way.
+   * The FSM owns state transitions; this setter only fills in the durable
+   * correlation id, and leaves `last_action_id` to the action that moved the line.
    */
   persistAuthorityRedemptionId(input: {
     tender_line_id: string;
     voucher_authority_redemption_id: string;
-    last_action_id: string;
   }): void;
 }
 
@@ -181,6 +195,12 @@ export function bindPaymentTenderLinesRepository(db: DatabaseHandle): PaymentTen
     `UPDATE payment_tender_lines
         SET state='applied', applied_at=?, last_action_id=?
       WHERE tender_line_id=?`,
+  ) as PrepareRun;
+
+  const recordHeldCardStmt = db.prepare(
+    `UPDATE payment_tender_lines
+        SET state='applied', applied_at=?, external_reference=?, last_action_id=?
+      WHERE tender_line_id=? AND state='applying'`,
   ) as PrepareRun;
 
   const updateToRefused = db.prepare(
@@ -219,8 +239,14 @@ export function bindPaymentTenderLinesRepository(db: DatabaseHandle): PaymentTen
 
   const persistRedemptionIdStmt = db.prepare(
     `UPDATE payment_tender_lines
-        SET voucher_authority_redemption_id=?, last_action_id=?
+        SET voucher_authority_redemption_id=?
       WHERE tender_line_id=?`,
+  ) as PrepareRun;
+
+  const markRedeemSentStmt = db.prepare(
+    `UPDATE payment_tender_lines
+        SET voucher_redeem_operator_user_id=?
+      WHERE tender_line_id=? AND state='applied' AND voucher_redeem_operator_user_id IS NULL`,
   ) as PrepareRun;
 
   const settlementSumStmt = db.prepare(
@@ -277,6 +303,15 @@ export function bindPaymentTenderLinesRepository(db: DatabaseHandle): PaymentTen
       }
     },
 
+    recordHeldCard(input): void {
+      recordHeldCardStmt.run(
+        input.applied_at,
+        input.external_reference,
+        input.last_action_id,
+        input.tender_line_id,
+      );
+    },
+
     findByAttempt(payment_attempt_id: string): PaymentTenderLineRow[] {
       return findByAttemptStmt.all(payment_attempt_id);
     },
@@ -289,16 +324,12 @@ export function bindPaymentTenderLinesRepository(db: DatabaseHandle): PaymentTen
       return findReversalPendingStmt.all();
     },
 
-    persistAuthorityRedemptionId(input: {
-      tender_line_id: string;
-      voucher_authority_redemption_id: string;
-      last_action_id: string;
-    }): void {
-      persistRedemptionIdStmt.run(
-        input.voucher_authority_redemption_id,
-        input.last_action_id,
-        input.tender_line_id,
-      );
+    markVoucherRedeemSent(input): void {
+      markRedeemSentStmt.run(input.operator_user_id, input.tender_line_id);
+    },
+
+    persistAuthorityRedemptionId(input): void {
+      persistRedemptionIdStmt.run(input.voucher_authority_redemption_id, input.tender_line_id);
     },
 
     settlementSumMinor(payment_attempt_id: string): number {

@@ -9,7 +9,7 @@
  * stock UOM for the stale-snapshot and UOM checks. Read-only: nothing here
  * writes an effect, an integration row or ERP stock.
  */
-import { readPendingAwarePositions, type PendingAwarePosition } from "@data-pulse-2/db";
+import { readPendingAwarePositions, unitsMatch, type PendingAwarePosition, type UnitMap } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
 import { classifyPendingAware, reasonsOf, type PendingAwareClass, type PendingAwareLine } from "./pending-aware-classify";
@@ -24,12 +24,18 @@ export interface PendingAwareResultLine {
 interface RecordedReport {
   readAt: string | null;
   uomByProduct: ReadonlyMap<string, string>;
+  unitMap: UnitMap | null;
 }
 
-/** `readAt` and per-product stock UOM from the run's recorded Bin report (none for a stub seam). */
+/** `readAt`, the Connector's unit list and per-product stock UOM from the run's recorded Bin report (none for a stub seam). */
 async function readRecordedReport(client: PoolClient, runId: string): Promise<RecordedReport> {
-  const r = await client.query<{ read_at: string | null; uoms: Array<{ ref: string; uom: string }> | null }>(
+  const r = await client.query<{
+    read_at: string | null;
+    unit_map: UnitMap | null;
+    uoms: Array<{ ref: string; uom: string }> | null;
+  }>(
     `SELECT r.summary->'bin_view_report'->>'readAt' AS read_at,
+            r.summary->'bin_view_report'->'unitMap' AS unit_map,
             (SELECT jsonb_agg(jsonb_build_object('ref', e->>'tenant_product_ref', 'uom', e->>'stockUom'))
                FROM jsonb_array_elements(COALESCE(r.summary->'bin_view_report'->'entries', '[]'::jsonb)) AS e
               WHERE e->>'tenant_product_ref' IS NOT NULL AND e->>'stockUom' IS NOT NULL) AS uoms
@@ -40,6 +46,7 @@ async function readRecordedReport(client: PoolClient, runId: string): Promise<Re
   return {
     readAt: row?.read_at ?? null,
     uomByProduct: new Map((row?.uoms ?? []).map((u) => [u.ref, u.uom])),
+    unitMap: row?.unit_map ?? null,
   };
 }
 
@@ -58,8 +65,9 @@ function isStale(readAt: string | null, latestConfirmedAt: string | null): boole
   return readAt !== null && latestConfirmedAt !== null && new Date(readAt) < new Date(latestConfirmedAt);
 }
 
-function hasUomMismatch(unit: string | null, binUom: string | null): boolean {
-  return unit !== null && binUom !== null && unit !== binUom;
+/** RTV-108: two known names that neither are equal nor are paired by the Connector's own unit list. */
+export function hasUomMismatch(unit: string | null, binUom: string | null, unitMap: UnitMap | null): boolean {
+  return unit !== null && binUom !== null && !unitsMatch(unit, binUom, unitMap);
 }
 
 function toLine(
@@ -75,7 +83,7 @@ function toLine(
     expectedErpBook: p.expectedErpBook,
     binQty,
     hasConfirmedMap: ctx.mapped.has(p.tenantProductRef),
-    uomMismatch: hasUomMismatch(p.operationalUnit, binUom),
+    uomMismatch: hasUomMismatch(p.operationalUnit, binUom, ctx.report.unitMap),
     snapshotStale: isStale(ctx.report.readAt, p.latestErpConfirmedAt),
     // No count can settle a batch or serial product, so it is not marked; `switch_difference` still shows the amount.
     unsettledSinceSwitch: p.hasSwitchDifference && !p.tracked,

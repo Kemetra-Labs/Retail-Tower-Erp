@@ -20,6 +20,10 @@ export const PAYMENTS_IPC_CHANNELS = {
   CANCEL: 'payments:cancel',
   SUBSCRIBE: 'payments:subscribe',
   READ: 'payments:read',
+  // RTV-116
+  SET_ASIDE: 'payments:set-aside',
+  RESUME_SET_ASIDE: 'payments:resume-set-aside',
+  LIST_SET_ASIDE: 'payments:list-set-aside',
 } as const;
 
 export type PaymentsIpcChannel = (typeof PAYMENTS_IPC_CHANNELS)[keyof typeof PAYMENTS_IPC_CHANNELS];

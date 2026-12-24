@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page as catalogPage, product } from "./catalog-fixtures";
+import { eInvoice, eInvoiceLine } from "./einvoice-fixtures";
 
 /**
  * RT-1759 (W6a) Stock > Purchasing in VNext, on the classic RT-1693 reads and keyed creates: a
@@ -24,6 +25,7 @@ const STORE_B = "0190f5a2-3b4c-7d8e-9f01-00000000000b";
 const SUPPLIER = "0190f5a2-3b4c-7d8e-9f01-0000000000d1";
 const OIL = "0190f5a2-3b4c-7d8e-9f01-0000000000e1";
 const RECEIPT_1 = "0190f5a2-3b4c-7d8e-9f01-0000000000f1";
+const REQUEST = "0190f5a2-3b4c-7d8e-9f01-0000000000e1";
 const KEY_SHAPE = /^[\x21-\x7E]{16,128}$/;
 
 let role = "store_manager";
@@ -52,7 +54,7 @@ const api = vi.hoisted(() => ({
   listSupplierPayments: vi.fn(),
   createSupplierPayment: vi.fn(),
   listSupplierReturns: vi.fn(),
-  createSupplierReturn: vi.fn(),
+  requestSupplierReturn: vi.fn(),
 }));
 vi.mock("@/lib/purchasing-queries", () => api);
 // RTV-59: purchase orders are off here, so every case below is the screen as it was before them.
@@ -64,10 +66,11 @@ vi.mock("@/lib/purchase-order-queries", () => ({
   closePurchaseOrder: vi.fn(),
   cancelPurchaseOrder: vi.fn(),
 }));
-const catalog = { list: vi.fn() };
+const catalog = { list: vi.fn(), get: vi.fn() };
 vi.mock("@/lib/catalog-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/catalog-queries")>()),
   consoleListCatalogProducts: (...a: unknown[]) => catalog.list(...a),
+  consoleGetCatalogProduct: (...a: unknown[]) => catalog.get(...a),
 }));
 
 const ok = <T,>(data: T, status = 200) => ({ status, data });
@@ -133,9 +136,10 @@ function supplierReturn() {
 }
 
 let allowed = ["/inventory", "/purchasing"];
+let userId = ME;
 function adapter(): VNextAdapter {
   return {
-    userId: ME,
+    userId,
     userName: "Salma",
     userInitial: "S",
     roleLabel: "",
@@ -171,8 +175,7 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
-function mount(path: string) {
-  const client = createQueryClient();
+function mount(path: string, client = createQueryClient()) {
   const router = createMemoryRouter(
     [
       {
@@ -208,9 +211,10 @@ const where = () => screen.getByTestId("where").textContent;
 
 beforeEach(() => {
   role = "store_manager";
+  userId = ME;
   allowed = ["/inventory", "/purchasing"];
   setLocale("en");
-  for (const fn of [...Object.values(api), catalog.list]) fn.mockReset();
+  for (const fn of [...Object.values(api), ...Object.values(catalog)]) fn.mockReset();
   api.listSuppliers.mockResolvedValue(
     items([{ supplierId: SUPPLIER, name: "Nile Foods", active: true, version: 1 }]),
   );
@@ -222,6 +226,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   setLocale("en");
 });
 
@@ -422,8 +427,304 @@ describe("Receive goods", () => {
 });
 
 describe("Return to a supplier", () => {
+  /** Recorded at once, or waiting for a second person (RTV-46). */
+  const answer = (state: "recorded" | "pending") => ({
+    requestId: REQUEST,
+    state,
+    returnId: state === "recorded" ? supplierReturn().returnId : null,
+  });
+
+  async function fillReturn(goodsLeft: boolean, client = createQueryClient()) {
+    const router = mount(RETURNS, client);
+    fireEvent.click(await screen.findByRole("button", { name: "Return to a supplier" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText(/^Goods receipt/), {
+      target: { value: RECEIPT_1 },
+    });
+    fireEvent.change(within(sheet).getByLabelText(/^Return reason/), {
+      target: { value: "damaged" },
+    });
+    fireEvent.change(within(sheet).getByLabelText(/^Return quantity of Olive oil/), {
+      target: { value: "2" },
+    });
+    if (goodsLeft) fireEvent.click(within(sheet).getByLabelText(/already has the goods/));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the return" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("until a second person approves");
+    fireEvent.click(within(ask).getByRole("button", { name: "Record the return" }));
+    await waitFor(() => expect(api.requestSupplierReturn).toHaveBeenCalledTimes(1));
+    return router;
+  }
+
+  const reopen = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Return to a supplier" }));
+    return screen.findByRole("dialog");
+  };
+  const quantityIn = (sheet: HTMLElement) =>
+    within(sheet).getByLabelText(/^Return quantity/) as HTMLInputElement;
+  async function sendIn(sheet: HTMLElement, name: string) {
+    fireEvent.click(within(sheet).getByRole("button", { name }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Record the return",
+      }),
+    );
+  }
+  const closed = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  test("an unclear answer locks the form and sends the very same request again", async () => {
+    api.requestSupplierReturn.mockRejectedValueOnce(new Error("offline"));
+    api.requestSupplierReturn.mockResolvedValue(ok(answer("pending"), 201));
+    await fillReturn(true);
+    const sheet = screen.getByRole("dialog");
+    expect(await within(sheet).findByTestId("return-unclear")).toBeTruthy();
+    const left = within(sheet).getByLabelText(/already has the goods/) as HTMLInputElement;
+    const quantity = within(sheet).getByLabelText(/^Return quantity/) as HTMLInputElement;
+    expect([left.disabled, quantity.disabled]).toEqual([true, true]);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Send again" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Record the return",
+      }),
+    );
+    await waitFor(() => expect(where()).toBe(`/next/stock/writeoffs/${STORE_A}/${REQUEST}`));
+    const [first, second] = api.requestSupplierReturn.mock.calls;
+    expect(second[1]).toEqual(first[1]);
+    expect(second[2]).toBe(first[2]);
+  });
+
+  test("once the person looked and it is not there, the form opens for a new return", async () => {
+    api.requestSupplierReturn.mockRejectedValueOnce(new Error("offline"));
+    await fillReturn(false);
+    const sheet = screen.getByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("button", { name: /it is in neither list/ }));
+    const quantity = within(sheet).getByLabelText(/^Return quantity/) as HTMLInputElement;
+    await waitFor(() => expect(quantity.disabled).toBe(false));
+    expect(quantity.value).toBe("2");
+    expect(within(sheet).queryByTestId("return-unclear")).toBeNull();
+    api.requestSupplierReturn.mockResolvedValue(ok(answer("recorded"), 201));
+    await sendIn(sheet, "Confirm the return");
+    expect(await screen.findByText("Return recorded.")).toBeTruthy();
+    const [first, second] = api.requestSupplierReturn.mock.calls;
+    expect(second[2]).not.toBe(first[2]);
+  });
+
+  test("an unclear return reads the list again, closes without a question and opens as it was sent", async () => {
+    // Recorded, and only its answer was lost.
+    api.requestSupplierReturn.mockImplementationOnce(async () => {
+      const recorded = { ...supplierReturn(), returnId: REQUEST };
+      api.listSupplierReturns.mockResolvedValue(items([recorded, supplierReturn()]));
+      throw new Error("offline");
+    });
+    api.requestSupplierReturn.mockResolvedValue(ok(answer("recorded"), 201));
+    await fillReturn(true);
+    const first = screen.getByRole("dialog");
+    const words = (await within(first).findByTestId("return-unclear")).textContent;
+    expect(words).toContain("Cairo Festival");
+    await waitFor(() => expect(screen.getAllByTestId("return-row")).toHaveLength(2));
+    fireEvent.click(within(first).getByRole("button", { name: "Cancel" }));
+    await closed();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const again = await reopen();
+    expect([quantityIn(again).value, quantityIn(again).disabled]).toEqual(["2", true]);
+    await sendIn(again, "Send again");
+    expect(await screen.findByText("Return recorded.")).toBeTruthy();
+    const [sent, resent] = api.requestSupplierReturn.mock.calls;
+    expect(resent[1]).toEqual(sent[1]);
+    expect(resent[2]).toBe(sent[2]);
+  });
+
+  test("a return accepted after its sheet was left closes the reopened one, and is not offered again", async () => {
+    let give: (value: unknown) => void = () => {};
+    api.requestSupplierReturn.mockReturnValueOnce(
+      new Promise((resolve) => {
+        give = resolve;
+      }),
+    );
+    const client = createQueryClient();
+    await fillReturn(false, client);
+    cleanup();
+    mount(RETURNS, client);
+    const sheet = await reopen();
+    expect([quantityIn(sheet).value, quantityIn(sheet).disabled]).toEqual(["2", true]);
+    await act(async () => give(ok(answer("pending"), 201)));
+    await closed();
+    expect(await screen.findAllByText(/The return request you sent earlier is saved/)).toBeTruthy();
+    const next = await reopen();
+    expect((within(next).getByLabelText(/^Goods receipt/) as HTMLSelectElement).value).toBe("");
+    expect(api.requestSupplierReturn).toHaveBeenCalledTimes(1);
+  });
+
+  /** A return with no answer for a minute; `give` lets the server answer after that. */
+  async function slowReturn() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let give: (value: unknown) => void = () => {};
+    api.requestSupplierReturn.mockReturnValueOnce(
+      new Promise((resolve) => {
+        give = resolve;
+      }),
+    );
+    const client = createQueryClient();
+    const router = await fillReturn(false, client);
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    await pass(59_000);
+    expect(screen.queryByTestId("return-unclear")).toBeNull();
+    await pass(2_000);
+    expect(await screen.findByTestId("return-unclear")).toBeTruthy();
+    return {
+      client,
+      router,
+      pass,
+      answer: () => act(async () => give(ok(answer("pending"), 201))),
+    };
+  }
+  const RECEIVED = /The return request you sent earlier is saved/;
+
+  test("a return with no answer stops waiting after a minute, and its answer closes the sheet", async () => {
+    const slow = await slowReturn();
+    await slow.answer();
+    await closed();
+    expect(await screen.findAllByText(RECEIVED)).toBeTruthy();
+    expect(screen.queryByTestId("return-held")).toBeNull();
+  });
+
+  test("with the sheet closed the page says a return is open, reads again, and says when it arrived", async () => {
+    const slow = await slowReturn();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await closed();
+    expect(screen.getByTestId("return-held").textContent).toContain("Cairo Festival");
+    const before = api.listSupplierReturns.mock.calls.length;
+    await slow.pass(61_000);
+    expect(api.listSupplierReturns.mock.calls.length - before).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "Open it" }));
+    expect(await screen.findByTestId("return-unclear")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await closed();
+    await slow.answer();
+    expect(await screen.findAllByText(RECEIVED)).toBeTruthy();
+    expect(screen.queryByTestId("return-held")).toBeNull();
+  });
+
+  test("an answer that came while the person was elsewhere is told when they come back, once", async () => {
+    const slow = await slowReturn();
+    cleanup();
+    await slow.answer();
+    mount(RETURNS, slow.client);
+    expect(await screen.findAllByText(RECEIVED)).toBeTruthy();
+    cleanup();
+    mount(RETURNS, slow.client);
+    await screen.findAllByTestId("return-row");
+    expect(screen.queryByText(RECEIVED)).toBeNull();
+  });
+
+  test("a return given up as lost that arrives after all closes the form before it is sent again", async () => {
+    const slow = await slowReturn();
+    fireEvent.click(screen.getByRole("button", { name: /it is in neither list/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm the return" }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await slow.answer();
+    await closed();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findAllByText(RECEIVED)).toBeTruthy();
+    expect(api.requestSupplierReturn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a different return typed meanwhile stays when the given-up one arrives", async () => {
+    const slow = await slowReturn();
+    fireEvent.click(screen.getByRole("button", { name: /it is in neither list/ }));
+    const sheet = screen.getByRole("dialog");
+    fireEvent.change(quantityIn(sheet), { target: { value: "1" } });
+    await slow.answer();
+    expect(await screen.findAllByText(RECEIVED)).toBeTruthy();
+    expect([quantityIn(sheet).value, quantityIn(sheet).disabled]).toEqual(["1", false]);
+  });
+
+  test("a refusal that came while the person was elsewhere is on the page when they come back", async () => {
+    let give: (value: unknown) => void = () => {};
+    api.requestSupplierReturn.mockReturnValueOnce(
+      new Promise((resolve) => {
+        give = resolve;
+      }),
+    );
+    const client = createQueryClient();
+    await fillReturn(false, client);
+    cleanup();
+    await act(async () => give({ status: 409, error: { error: { code: "conflict" } } }));
+    mount(RETURNS, client);
+    expect((await screen.findByTestId("return-held")).textContent).toMatch(/was refused/);
+  });
+
+  test("an unclear return is not sent again after 70 hours, when the server may record it twice", async () => {
+    await slowReturn();
+    vi.setSystemTime(Date.now() + 71 * 3_600_000);
+    const sheet = screen.getByRole("dialog");
+    await sendIn(sheet, "Send again");
+    expect(await within(sheet).findByText(/sent too long ago/)).toBeTruthy();
+    expect(sheet.textContent).not.toContain("it will not be recorded twice");
+    expect(api.requestSupplierReturn).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(sheet).getByRole("button", { name: /it is in neither list/ }));
+    await waitFor(() => expect(quantityIn(sheet).disabled).toBe(false));
+  });
+
+  test("a refusal does not come back on the next, empty form", async () => {
+    api.requestSupplierReturn.mockResolvedValue({
+      status: 409,
+      error: { error: { code: "return_exceeds_received", message: "server words" } },
+    });
+    await fillReturn(false);
+    const sheet = screen.getByRole("dialog");
+    expect(await within(sheet).findByText(/above what was received/)).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Discard/ }));
+    await closed();
+    expect(within(await reopen()).queryByText(/above what was received/)).toBeNull();
+  });
+
+  test("an unclear return stays with its store and its person", async () => {
+    api.requestSupplierReturn.mockResolvedValue({ status: 503, data: undefined });
+    const client = createQueryClient();
+    const router = await fillReturn(false, client);
+    await screen.findByTestId("return-unclear");
+    await act(() => router.navigate(`${RETURNS}?store=${STORE_B}`));
+    await closed();
+    await reopen();
+    expect(screen.queryByTestId("return-unclear")).toBeNull();
+    cleanup();
+    userId = "0190f5a2-3b4c-7d8e-9f01-0000000000c2";
+    mount(RETURNS, client);
+    await reopen();
+    expect(screen.queryByTestId("return-unclear")).toBeNull();
+    cleanup();
+    userId = ME;
+    mount(RETURNS, client);
+    await reopen();
+    expect(screen.getByTestId("return-unclear")).toBeTruthy();
+  });
+
+  test("a refused resend says why and opens the form for a change", async () => {
+    api.requestSupplierReturn.mockRejectedValueOnce(new Error("offline"));
+    api.requestSupplierReturn.mockResolvedValue({
+      status: 409,
+      error: { error: { code: "return_exceeds_received", message: "server words" } },
+    });
+    await fillReturn(false);
+    const sheet = screen.getByRole("dialog");
+    await within(sheet).findByTestId("return-unclear");
+    await sendIn(sheet, "Send again");
+    expect(await within(sheet).findByText(/above what was received/)).toBeTruthy();
+    expect([quantityIn(sheet).value, quantityIn(sheet).disabled]).toEqual(["2", false]);
+  });
+
+  test("a return that waits opens its request and is not called recorded", async () => {
+    api.requestSupplierReturn.mockResolvedValue(ok(answer("pending"), 201));
+    await fillReturn(true);
+    expect(api.requestSupplierReturn.mock.calls[0][1]).toMatchObject({ goodsLeft: true });
+    await waitFor(() => expect(where()).toBe(`/next/stock/writeoffs/${STORE_A}/${REQUEST}`));
+    expect(screen.queryByText("Return recorded.")).toBeNull();
+  });
+
   test("chooses a receipt, confirms with the receipt's costs, and sends the chosen lines", async () => {
-    api.createSupplierReturn.mockResolvedValue(ok(supplierReturn(), 201));
+    api.requestSupplierReturn.mockResolvedValue(ok(answer("recorded"), 201));
     mount(RETURNS);
     fireEvent.click(await screen.findByRole("button", { name: "Return to a supplier" }));
     const sheet = await screen.findByRole("dialog");
@@ -442,12 +743,13 @@ describe("Return to a supplier", () => {
     expect(facts).toContain("Supplier: Nile Foods");
     expect(facts).toContain("111.00 EGP");
     fireEvent.click(within(ask).getByRole("button", { name: "Record the return" }));
-    await waitFor(() => expect(api.createSupplierReturn).toHaveBeenCalledTimes(1));
-    const [store, body, key] = api.createSupplierReturn.mock.calls[0];
+    await waitFor(() => expect(api.requestSupplierReturn).toHaveBeenCalledTimes(1));
+    const [store, body, key] = api.requestSupplierReturn.mock.calls[0];
     expect(store).toBe(STORE_A);
     expect(body).toMatchObject({
       receiptId: RECEIPT_1,
       reason: "damaged",
+      goodsLeft: false,
       lines: [{ receiptLineRef: "r1", quantity: "2" }],
     });
     expect(key).toMatch(KEY_SHAPE);
@@ -455,11 +757,11 @@ describe("Return to a supplier", () => {
   });
 
   test("a refusal reads by its code and the next send is a new action", async () => {
-    api.createSupplierReturn.mockResolvedValueOnce({
+    api.requestSupplierReturn.mockResolvedValueOnce({
       status: 409,
       error: { error: { code: "return_exceeds_received", message: "server words" } },
     });
-    api.createSupplierReturn.mockResolvedValue(ok(supplierReturn(), 201));
+    api.requestSupplierReturn.mockResolvedValue(ok(answer("recorded"), 201));
     mount(`${RETURNS}?panel=return-new`);
     // A linked sheet can open before this store's receipts have been read.
     await screen.findByRole("option", { name: "Nile Foods · 2026-12-09" });
@@ -486,7 +788,7 @@ describe("Return to a supplier", () => {
     expect(screen.queryByText(/server words/)).toBeNull();
     await send();
     expect(await screen.findByText("Return recorded.")).toBeTruthy();
-    const [first, second] = api.createSupplierReturn.mock.calls;
+    const [first, second] = api.requestSupplierReturn.mock.calls;
     expect(second[2]).not.toBe(first[2]);
   });
 });
@@ -788,5 +1090,239 @@ describe("RT-1814: receiving with no suppliers", () => {
     expect(
       await within(sheet).findByText(/لا يوجد مورّدون نشطون بعد، والاستلام يحتاج مورّدًا\./),
     ).toBeTruthy();
+  });
+});
+
+/** RTV-115: the supplier's e-invoice fills in the draft; nothing is matched by name or lost. */
+describe("Receive goods from an e-invoice", () => {
+  const WATER = "0190f5a2-3b4c-7d8e-9f01-0000000000e2";
+  const CODE = "6221234567890";
+  const oil = () => product({ productId: OIL, name: "Olive oil", primaryBarcode: CODE });
+  const suppliers = () => [
+    {
+      supplierId: SUPPLIER,
+      name: "Nile Foods",
+      taxRegistrationNumber: "123456789",
+      active: true,
+      version: 1,
+    },
+    { supplierId: "s-2", name: "Delta Trade", active: true, version: 1 },
+  ];
+  beforeEach(() => {
+    api.listSuppliers.mockResolvedValue(items(suppliers()));
+    catalog.list.mockImplementation(async ({ q }: { q?: string }) =>
+      catalogPage(q === CODE ? [oil()] : []),
+    );
+  });
+
+  const choose = (sheet: HTMLElement, content: unknown) =>
+    fireEvent.change(within(sheet).getByLabelText("E-invoice file"), {
+      target: {
+        files: [
+          new File([typeof content === "string" ? content : JSON.stringify(content)], "inv.json"),
+        ],
+      },
+    });
+  const lineNames = (sheet: HTMLElement) =>
+    within(sheet)
+      .queryAllByTestId("receipt-line")
+      .map((l) => l.querySelector("bdi")?.textContent);
+  const value = (sheet: HTMLElement, label: RegExp) =>
+    (within(sheet).getByLabelText(label) as HTMLInputElement).value;
+
+  test("fills in supplier, number, product, quantity and cost, and sends the usual request", async () => {
+    api.createGoodsReceipt.mockResolvedValue(ok(receipt(), 201));
+    const sheet = await openReceiveSheet();
+    choose(sheet, eInvoice());
+    const filled = await within(sheet).findByTestId("invoice-filled");
+    expect(filled.textContent).toContain("Invoice INV-77 from Nile Foods, dated 2026-12-20.");
+    expect(filled.textContent).toContain("1 item filled in.");
+    expect(filled.textContent).toContain("Count what arrived");
+    expect(filled.textContent).not.toContain("tax number");
+    expect(value(sheet, /^Supplier/)).toBe(SUPPLIER);
+    expect(value(sheet, /^Quantity/)).toBe("10");
+    expect(value(sheet, /^Unit cost/)).toBe("55.5");
+    expect(value(sheet, /^Stocking unit/)).toBe("");
+    fireEvent.change(within(sheet).getByLabelText(/^Stocking unit/), {
+      target: { value: "bottle" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the receipt" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).not.toContain("not on this receipt");
+    fireEvent.click(within(ask).getByRole("button", { name: "Record the receipt" }));
+    await waitFor(() => expect(api.createGoodsReceipt).toHaveBeenCalledTimes(1));
+    expect(api.createGoodsReceipt.mock.calls[0][1]).toEqual({
+      supplierId: SUPPLIER,
+      businessDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      supplierDeliveryNote: "INV-77",
+      lines: [{ tenantProductRef: OIL, quantity: "10", stockingUnit: "bottle", unitCost: "55.5" }],
+    });
+  });
+
+  test("a carton shows the invoice's figures and leaves the shop's own to the person", async () => {
+    const sheet = await openReceiveSheet();
+    choose(sheet, eInvoice({ invoiceLines: [eInvoiceLine({ unitType: "CT" })] }));
+    const line = await within(sheet).findByTestId("receipt-line");
+    expect(line.textContent).toContain("On the invoice: 10 carton, 55.5 each before VAT.");
+    expect(line.textContent).toContain("Enter the quantity and cost in your stocking unit.");
+    expect(value(sheet, /^Quantity/)).toBe("");
+    expect(value(sheet, /^Unit cost/)).toBe("");
+  });
+
+  test("a name match is never taken, and the open item can be placed or left out", async () => {
+    // The search answers a name that contains the code, but the product does not hold it.
+    catalog.list.mockImplementation(async ({ q }: { q?: string }) =>
+      catalogPage(
+        q === "Water"
+          ? [product({ productId: WATER, name: "Water" })]
+          : [product({ productId: WATER, name: `Water ${q}` })],
+      ),
+    );
+    catalog.get.mockResolvedValue(ok({ identifiers: [] }));
+    const sheet = await openReceiveSheet();
+    choose(
+      sheet,
+      eInvoice({
+        invoiceLines: [
+          eInvoiceLine({ description: "Water 1.5L", itemCode: "6220000000001" }),
+          eInvoiceLine({ description: "Tea", itemCode: "6220000000002" }),
+          eInvoiceLine({ description: "Rice", itemCode: "6220000000003" }),
+        ],
+      }),
+    );
+    expect(await within(sheet).findAllByTestId("invoice-open-line")).toHaveLength(3);
+    expect(lineNames(sheet)).toEqual([]);
+    expect(within(sheet).getAllByText("No active product has this code.")).toHaveLength(3);
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Find the product for Water 1.5L" }));
+    const search = within(sheet).getByRole("searchbox", {
+      name: "Find the product for Water 1.5L",
+    });
+    fireEvent.change(search, { target: { value: "Water" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Add Water" }));
+    expect(lineNames(sheet)).toEqual(["Water"]);
+    expect(value(sheet, /^Quantity/)).toBe("10");
+    expect(document.activeElement?.textContent).toBe("2 invoice items are not on the receipt");
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Leave out Tea" }));
+    expect(within(sheet).getAllByTestId("invoice-open-line")).toHaveLength(1);
+    fireEvent.change(within(sheet).getByLabelText(/^Stocking unit/), { target: { value: "b" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the receipt" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("1 item of the invoice is not on this receipt.");
+  });
+
+  test("a second barcode matches; a code on two products, or on one store only, does not", async () => {
+    const other = product({ productId: WATER, name: "Water", primaryBarcode: null });
+    catalog.list.mockImplementation(async ({ q }: { q?: string }) =>
+      catalogPage(q === "6220000000002" ? [oil(), other] : [other]),
+    );
+    const id = (value: string, storeId: string | null = null) => ({
+      identifierType: "barcode",
+      value,
+      storeId,
+    });
+    catalog.get.mockResolvedValue(
+      ok({
+        identifiers: [id("6220000000001"), id("6220000000002"), id("6220000000003", STORE_B)],
+      }),
+    );
+    const sheet = await openReceiveSheet();
+    const line = (itemCode: string) => eInvoiceLine({ itemCode, description: itemCode });
+    choose(
+      sheet,
+      eInvoice({
+        invoiceLines: [
+          line("6220000000001"),
+          { ...line("6220000000002"), description: "two" },
+          line("6220000000003"),
+          line("6220000000001"),
+        ],
+      }),
+    );
+    const open = await within(sheet).findAllByTestId("invoice-open-line");
+    expect(lineNames(sheet)).toEqual(["Water"]);
+    expect(open.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("does not point to one product for certain"),
+      expect.stringContaining("does not point to one product for certain"),
+      expect.stringContaining("already on the receipt"),
+    ]);
+  });
+
+  test("a refused file changes nothing and says why", async () => {
+    catalog.list.mockResolvedValue(catalogPage([oil()]));
+    const sheet = await openReceiveSheet();
+    await fillReceipt(sheet);
+    const before = lineNames(sheet);
+    choose(sheet, "not json");
+    expect(
+      await within(sheet).findByText(/not an e-invoice of the Egyptian Tax Authority/),
+    ).toBeTruthy();
+    choose(sheet, eInvoice({ documentType: "C" }));
+    expect(await within(sheet).findByText(/credit or debit note/)).toBeTruthy();
+    choose(sheet, eInvoice({ invoiceLines: Array.from({ length: 200 }, () => eInvoiceLine()) }));
+    expect(await within(sheet).findByText(/more than 200 items/)).toBeTruthy();
+    expect(lineNames(sheet)).toEqual(before);
+    expect(within(sheet).queryByTestId("invoice-filled")).toBeNull();
+  });
+
+  test("what was typed stays, also when the invoice is removed", async () => {
+    const sheet = await openReceiveSheet();
+    fireEvent.change(within(sheet).getByLabelText(/^Supplier/), { target: { value: "s-2" } });
+    fireEvent.change(within(sheet).getByLabelText(/^Delivery note/), {
+      target: { value: "DN-9" },
+    });
+    choose(sheet, eInvoice());
+    const filled = await within(sheet).findByTestId("invoice-filled");
+    expect(filled.textContent).toContain(
+      "does not have the tax number on this invoice (123456789)",
+    );
+    expect(filled.textContent).toContain("The delivery note number you typed was kept.");
+    expect(value(sheet, /^Supplier/)).toBe("s-2");
+    expect(value(sheet, /^Delivery note/)).toBe("DN-9");
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Remove this invoice/ }));
+    expect(lineNames(sheet)).toEqual([]);
+    expect(value(sheet, /^Supplier/)).toBe("s-2");
+    expect(value(sheet, /^Delivery note/)).toBe("DN-9");
+  });
+
+  test("removing the invoice also takes back the supplier and number it filled in", async () => {
+    const sheet = await openReceiveSheet();
+    choose(sheet, eInvoice());
+    await within(sheet).findByTestId("invoice-filled");
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Remove this invoice/ }));
+    expect(value(sheet, /^Supplier/)).toBe("");
+    expect(value(sheet, /^Delivery note/)).toBe("");
+    expect(within(sheet).getByRole("button", { name: "Choose the invoice file" })).toBeTruthy();
+  });
+
+  test("a failed search keeps every item, stops searching, and can be checked again", async () => {
+    catalog.list.mockResolvedValue({ status: 429, error: {} });
+    const sheet = await openReceiveSheet();
+    const line = (n: number) => eInvoiceLine({ itemCode: `622000000000${n}` });
+    choose(sheet, eInvoice({ invoiceLines: [eInvoiceLine(), ...[1, 2, 3, 4, 5, 6].map(line)] }));
+    expect(await within(sheet).findAllByText("This code could not be checked.")).toHaveLength(7);
+    expect(catalog.list).toHaveBeenCalledTimes(4);
+    catalog.list.mockImplementation(async ({ q }: { q?: string }) =>
+      catalogPage(q === CODE ? [oil()] : []),
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Check the codes again" }));
+    await waitFor(() => expect(lineNames(sheet)).toEqual(["Olive oil"]));
+    expect(within(sheet).getAllByText("No active product has this code.")).toHaveLength(6);
+  });
+
+  test("an invoice with no known supplier asks for one, in Arabic too", async () => {
+    setLocale("ar");
+    api.listSuppliers.mockResolvedValue(items([{ ...suppliers()[1] }]));
+    mount(`${RECEIPTS}?panel=receipt-new`);
+    await screen.findByTestId("receipt-row");
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText("ملف الفاتورة الإلكترونية"), {
+      target: { files: [new File([JSON.stringify(eInvoice())], "inv.json")] },
+    });
+    const filled = await within(sheet).findByTestId("invoice-filled");
+    expect(filled.textContent).toContain("مُلئ صنف واحد.");
+    expect(filled.textContent).toContain("اختر المورّد. رقمه الضريبي في الفاتورة هو 123456789.");
   });
 });

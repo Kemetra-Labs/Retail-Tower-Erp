@@ -125,4 +125,7 @@ export const purchaseOrders = {
     many: "{count} أمرًا متأخرًا",
     other: "{count} أمر متأخر",
   },
+  "purchaseOrders.proposal.title": "مُعبأ من اقتراح إعادة الطلب",
+  "purchaseOrders.proposal.check":
+    "راجع الكمية ثم اختر المورد والتكلفة المتوقعة. لا يُسجَّل شيء حتى تحفظ.",
 } as const;

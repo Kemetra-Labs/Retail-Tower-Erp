@@ -10,13 +10,14 @@ import {
 import { useFeatureFlagsStore } from '../../stores/feature-flags-store.js';
 import type { TenderKind } from '../../v5/checkout/TenderPicker.js';
 import { envelopeAmountDue } from '../../../shared/cart/handoff-envelope.js';
-import { holdFor, resolveBridge, type OwnCancel, type Phase } from './payment-surface-logic.js';
+import {
+  holdFor,
+  resolveBridge,
+  type OwnCancel,
+  type Phase,
+  type ResolvedBridge,
+} from './payment-surface-logic.js';
 import type { BackToSaleEligibility } from '../../sale/useCheckoutBackToSale.js';
-import type {
-  PaymentsBridgeAPI,
-  SalesBridgeAPI,
-  TenderBridgeAPI,
-} from '../../../shared/bridge-api.js';
 
 /**
  * RT-1226 — the one place PaymentSurface's state lives. Every stage component
@@ -33,11 +34,7 @@ export interface PaymentSurfaceProps {
    * `window.api.payments` + `window.api.tender` (+ `window.api.sales`) — the
    * typed preload bridge.
    */
-  _testBridge?: {
-    payments: PaymentsBridgeAPI;
-    tender: TenderBridgeAPI;
-    sales?: SalesBridgeAPI;
-  };
+  _testBridge?: ResolvedBridge;
   /**
    * Invoked when the cashier clicks "New sale" on the settled/completed
    * surface. The route owner (CheckoutRoute) wires this to reset the payment +
@@ -69,6 +66,11 @@ export interface PaymentSurfaceProps {
    * Router-agnostic); without it the refusal shows with no way on.
    */
   onOpenShift?: () => void;
+  /**
+   * RTV-116 — main set the sale aside (its card charge is unrecorded). The route
+   * owner starts the next sale; the sale waits in the parked list.
+   */
+  onSetAside?: () => void;
 }
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
@@ -122,6 +124,9 @@ export interface SurfaceContext {
   readonly setReversalPending: Setter<boolean>;
   readonly confirmCardCancel: boolean;
   readonly setConfirmCardCancel: Setter<boolean>;
+  /** RTV-116 — a set-aside was sent and has not answered. */
+  readonly isSettingAside: boolean;
+  readonly setIsSettingAside: Setter<boolean>;
   readonly isReturning: boolean;
   readonly setIsReturning: Setter<boolean>;
   readonly tenderTouched: boolean;
@@ -188,6 +193,7 @@ export function usePaymentSurfaceState(props: PaymentSurfaceProps): SurfaceConte
   // (a payments.cancel that reversed lines clears the projection, but main
   // still refuses Back for that cart, so the control stays disabled).
   const [isReturning, setIsReturning] = useState<boolean>(false);
+  const [isSettingAside, setIsSettingAside] = useState<boolean>(false);
   const [tenderTouched, setTenderTouched] = useState<boolean>(false);
   const [tenderReversed, setTenderReversed] = useState<boolean>(false);
   // RT-256 — card facts for this handoff live in the payment store, so they
@@ -210,7 +216,9 @@ export function usePaymentSurfaceState(props: PaymentSurfaceProps): SurfaceConte
   const voucherTenderFlag = useFeatureFlagsStore((s) => s.voucherTender);
   // RT-700: card is out of the pilot (RT-536 D4). Off (the default) hides the
   // card tile and refuses a card selection here; main refuses the apply too.
-  const cardTenderFlag = useFeatureFlagsStore((s) => s.cardTender);
+  // RTV-116: a charge main already holds is still recorded after the flag goes off.
+  const cardTenderOn = useFeatureFlagsStore((s) => s.cardTender);
+  const cardTenderFlag = cardTenderOn || unrecordedCharge?.heldByMain === true;
 
   // paymentAttemptId is the source-of-truth from the paymentSlice projection
   // (set by payments.start → payments.read flow, or seeded by tests via
@@ -269,6 +277,8 @@ export function usePaymentSurfaceState(props: PaymentSurfaceProps): SurfaceConte
     setReversalPending,
     confirmCardCancel,
     setConfirmCardCancel,
+    isSettingAside,
+    setIsSettingAside,
     isReturning,
     setIsReturning,
     tenderTouched,

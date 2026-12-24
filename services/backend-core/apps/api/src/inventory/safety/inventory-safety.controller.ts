@@ -30,8 +30,8 @@
  *
  * The two reads also admit a store_manager: the Safety TTL is the tenant's
  * (as the return landing policy), and the service filters the findings to the
- * caller's store scope (H6). Setting the TTL is owner / tenant_admin; the
- * service audits it.
+ * caller's store scope (H6). Setting the TTL is owner / tenant_admin with
+ * all-store access (RTV-99, `CountActivationAccessGuard`); the service audits it.
  *
  * Auth (H1, H2; decision 965): the cookieAuth operator surface. These are
  * TENANT-level operations — a hold reaches the identity at every location of
@@ -78,6 +78,7 @@ import { ConsoleRateLimit } from '../../console-rate-limit/console-rate-limit.de
 import { TenantContextGuard } from '../../context/tenant-context.guard';
 import type { ResolvedContext, TenantContextRequest } from '../../context/types';
 import { Idempotent } from '../../idempotency/idempotent.decorator';
+import { CountActivationAccessGuard } from '../count-sessions/count-activation-access.guard';
 import { IdentityExpiryService, type ExpiryCorrectionResult } from './identity-expiry.service';
 import {
   InventoryRecallsService,
@@ -334,6 +335,7 @@ export class InventorySafetyController {
   /** Set the tenant's Safety TTL, downwards only (H8). */
   @Put('api/inventory/v1/settings/safety-ttl')
   @Roles('owner', 'tenant_admin', { denyAs: 403 })
+  @UseGuards(CountActivationAccessGuard)
   async setSafetyTtlSetting(
     @Req() request: TenantContextRequest,
     @Body(new ZodValidationPipe(SetSafetyTtlSchema)) body: SetSafetyTtlDto,

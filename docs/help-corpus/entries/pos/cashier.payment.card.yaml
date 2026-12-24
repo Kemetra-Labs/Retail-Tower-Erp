@@ -1,7 +1,7 @@
 entryId: cashier.payment.card
 entryVersion: 1
 status: draft
-contentSha256: "940823ad07dbe6d31513046bd7d1aca426c384b2f9650100f6be18d9bbc17a8e"
+contentSha256: "c0980ae8942ac42ee6928b9254f3b969d7db106f660be4cde7a7402cc40a6f73"
 class: critical
 surface: pos
 audience: [cashier]
@@ -34,7 +34,7 @@ locales:
       - "إذا رفض جهاز البطاقات العملية، فلا تؤكدها هنا. اختر طريقة أخرى من «طريقة الدفع»."
       - "إذا نجحت العملية، فاكتب مرجعها إن أردت (حتى 6 أحرف إنجليزية كبيرة أو أرقام). لا تكتب رقم البطاقة أبدًا."
       - "اضغط «تأكيد معالجة جهاز البطاقات»، ثم «تأكيد الدفع»."
-      - "إذا ظهرت «لم يُسجَّل مبلغ البطاقة هنا.» بعد نجاح العملية على جهاز البطاقات، فلا تمرّر البطاقة مرة ثانية. اضغط «تأكيد معالجة جهاز البطاقات» مرة أخرى فقط. إذا كان الجهاز قد رفض العملية، فاضغط «إلغاء» ثم اختر طريقة أخرى. إذا بقيت الرسالة، فاطلب المدير."
+      - "إذا ظهرت «لم يُسجَّل مبلغ البطاقة هنا.» بعد نجاح العملية على جهاز البطاقات، فلا تمرّر البطاقة مرة ثانية. اضغط «تأكيد معالجة جهاز البطاقات» مرة أخرى فقط. إذا كان الجهاز قد رفض العملية، فاضغط «إلغاء» ثم اختر طريقة أخرى. إذا ظهر «تعليق البيع وخدمة العميل التالي» بدل «إلغاء»، فاضغطه واطلب المدير. إذا بقيت الرسالة، فاطلب المدير."
       - "إذا أردت الإلغاء بعد نجاح العملية وقبل «تأكيد الدفع»، فألغِها على جهاز البطاقات أولًا. إلغاء الدفع هنا لا يعيد المبلغ إلى البطاقة."
   en:
     title: "Card payment"
@@ -45,5 +45,5 @@ locales:
       - "If the card machine declines, do not confirm it here. Choose another method under «طريقة الدفع» (Payment method)."
       - "If it goes through, type its reference if you want (up to 6 capital English letters or digits). Never type the card number."
       - "Press «تأكيد معالجة جهاز البطاقات» (Confirm the card machine processed it), then «تأكيد الدفع» (Confirm payment)."
-      - "If «لم يُسجَّل مبلغ البطاقة هنا.» (the card amount is not recorded here) shows after the card machine accepted the payment, do not run the card again. Only press «تأكيد معالجة جهاز البطاقات» again. If the machine declined it, press «إلغاء» (Cancel), then choose another method. If the message stays, call the manager."
+      - "If «لم يُسجَّل مبلغ البطاقة هنا.» (the card amount is not recorded here) shows after the card machine accepted the payment, do not run the card again. Only press «تأكيد معالجة جهاز البطاقات» again. If the machine declined it, press «إلغاء» (Cancel), then choose another method. If «تعليق البيع وخدمة العميل التالي» (Set the sale aside and serve the next customer) shows instead of «إلغاء», press it and call the manager. If the message stays, call the manager."
       - "If you need to cancel after it went through and before «تأكيد الدفع», cancel it on the card machine first. Cancelling here does not return money to the card."

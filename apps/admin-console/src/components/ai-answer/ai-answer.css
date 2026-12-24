@@ -263,6 +263,22 @@
   padding-block-start: var(--space-4);
   border-block-start: 1px solid var(--color-border);
 }
+/* RTV-114: what a follow-up was read as, above its answer. */
+.ams-result > .ams-note {
+  margin-block-end: var(--space-2);
+}
+/* The answers before this one, closed under it. */
+.ams-earlier {
+  margin-block-start: var(--space-4);
+}
+.ams-earlier__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 /* Room for the sheet's own header when an answer is brought into view. */
 .ams-result {
   scroll-margin-block-start: 80px;

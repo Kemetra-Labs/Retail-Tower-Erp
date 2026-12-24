@@ -182,7 +182,7 @@ RT-284 (the Policy engine) is not delivered. Until it is, a narrow tenant-level 
 
 | Actor | May author | May approve | May publish | Emergency |
 |---|---|---|---|---|
-| `owner`, `tenant_admin` | any scope | yes; **not their own sensitive set** (four eyes) | yes, once approved | yes, with capability `pricing.emergency` |
+| `owner`, `tenant_admin` | any scope inside the caller's store access (RTV-96: specific stores → only sets whose every target is one of them) | yes, on the same terms; **not their own sensitive set** (four eyes) | yes, once approved | yes, with capability `pricing.emergency` |
 | `store_manager` | **No price-change-set or store-price-override authoring in V1** (owner-ratified Q-B2); store availability permissions are separate | no | no | no |
 | others | no | no | no | no |
 

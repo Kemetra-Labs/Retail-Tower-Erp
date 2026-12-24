@@ -56,6 +56,7 @@ recordStockCount: write
 rejectWriteOffRequest: write
 releaseTrackingHold: write
 requestCountRecount: write
+requestTransferShortClose: write
 resolveCountLateEvent: write
 setCountSelfApprovalSetting: write
 setCountSessionsSetting: write

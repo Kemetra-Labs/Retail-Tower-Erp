@@ -1,0 +1,648 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Owner Recovery API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-58 (design RTV-50, owner decisions 2026-12-23). A shop's owner lost
+    access for good, and proved to support who they are. Platform staff start a
+    recovery to a new address; everyone concerned is told and can stop it during a
+    wait; then staff send an owner invitation to that address.
+
+
+    **Posture.** `[GATED]` contract. A server without the
+    `support_owner_recoveries` table, or without permission to read and end recoveries, answers
+    every operation with 503 `owner_recovery_unavailable`. While starting is paused by taking
+    away a permission to insert, start and complete answer that, a link already sent is refused,
+    and listing and cancelling still work.
+
+
+    **Who.** Staff operations: a user whose `users.is_platform_admin` is true. Any
+    staff member may complete or cancel a recovery another one started. Shop
+    operations: an active `owner` or `tenant_admin` of the session's active tenant
+    who is not a staff account. Bearer tokens are rejected (401).
+
+
+    **Proof.** Staff record what they saw, by kind, never a copy or a number: a call
+    back to the phone number on file and at least one official document of the shop,
+    or two different documents when there is no number on file.
+
+
+    **Telling the shop.** Starting writes, together with the recovery, a notice to
+    every active owner and tenant admin who is not a staff account, and an email to
+    the lost owner's old address. Nothing starts while notices are not being sent, or
+    when nobody can be told. The same people are told again when it is completed and
+    when it is accepted. The new address is never shown to the shop or put in an email.
+
+
+    **The wait.** `wait_hours` is 24 when an active owner or tenant admin other than
+    the lost owner was told, and 72 when nobody was. It counts from when the last
+    person was told: when their email was accepted by the mail service, or 6 hours
+    after the first attempt when it was not. It never counts from before the first email that was
+    accepted. `ready_at` is null until an email to each person was tried and at least one was accepted. The server may be
+    configured with longer waits, so a client shows `ready_at` and never computes it.
+
+
+    **Stopping it.** Until the invitation is accepted: any owner or tenant admin
+    cancels it; any staff member cancels it; a visit to the Console by an owner who was
+    told at the start ends it (`owner_signed_in`); so does the loss of the role of
+    anyone who was told, or of the lost owner's own role, also when it was given back,
+    and another active owner who was not one at the start (all `members_changed`), and the
+    suspension or deletion of the tenant (`tenant_suspended`). It lapses 7 days after
+    `ready_at` when nobody completes it, 14 days after its start when the wait has
+    not begun by then, and 7 days after its last invitation when that is
+    not accepted.
+
+
+    **Accepting.** The new owner uses `POST /api/v1/invitations/accept`, with the usual
+    400 when the recovery no longer stands. They join as `owner` beside the old one, whom they
+    can then remove. For 7 days after that the staff members who started or completed the
+    recovery, or sent the link that was used, get no approval in that shop (409 `recovery_cooling_off`).
+
+
+    **Audit.** `platform.owner_recovery.started`, `.completed`, `.accepted` and
+    `.ended`, with `tenant_id` = the shop, `target_id` = the recovery and
+    `OwnerRecoveryAuditMetadata`. Neither the address nor the reason is copied into it.
+
+
+    **Cross-site requests.** Every POST needs a trusted `Origin` (RT-430);
+    otherwise 403 `origin_rejected`.
+servers:
+  - url: https://api.example.com
+tags:
+  - name: platform-owner-recovery
+    description: Platform staff restoring a lost owner (RTV-58).
+  - name: shop-owner-recovery
+    description: The shop seeing and stopping it (RTV-58).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/platform/tenants/{tenant_id}/owner-recoveries:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: List the shop's recoveries and its owners.
+      operationId: listOwnerRecoveries
+      tags: [platform-owner-recovery]
+      description: >
+        Also records the end of an open one that may no longer go on. The newest 20 recoveries,
+        newest `started_at` first, and the active owners who can be
+        named as lost.
+      responses:
+        "200":
+          description: The recoveries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnerRecoveryList"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/TenantNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+    post:
+      summary: Start a recovery.
+      operationId: startOwnerRecovery
+      tags: [platform-owner-recovery]
+      description: >
+        One can be open per tenant. After a lost response, read `listOwnerRecoveries` before
+        starting again. Writes `platform.owner_recovery.started`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OwnerRecoveryStart"
+      responses:
+        "201":
+          description: Started; everyone concerned is being told.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnerRecovery"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/TenantNotFound"
+        "409":
+          $ref: "#/components/responses/NotStartable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/platform/tenants/{tenant_id}/owner-recoveries/{recovery_id}/complete:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/RecoveryId"
+    post:
+      summary: Send the new owner their invitation.
+      operationId: completeOwnerRecovery
+      tags: [platform-owner-recovery]
+      description: >
+        Only from `ready_at` on. Checks everything again, then invites the address given at the
+        start as `owner` of all stores, with a single-use link valid for 7 days. Calling it again
+        before the invitation is accepted sends a new link to the same address and revokes the one
+        before. Writes `platform.owner_recovery.completed`.
+      responses:
+        "200":
+          description: Sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnerRecovery"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/RecoveryNotFound"
+        "409":
+          $ref: "#/components/responses/NotCompletable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/platform/tenants/{tenant_id}/owner-recoveries/{recovery_id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - $ref: "#/components/parameters/RecoveryId"
+    post:
+      summary: Cancel a recovery, by staff.
+      operationId: cancelOwnerRecovery
+      tags: [platform-owner-recovery]
+      description: >
+        Until it is accepted. Its link stops working. Writes `platform.owner_recovery.ended`.
+      responses:
+        "200":
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnerRecovery"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/RecoveryNotFound"
+        "409":
+          $ref: "#/components/responses/AlreadyClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/support-access/owner-recoveries:
+    get:
+      summary: List the shop's recoveries, for the shop.
+      operationId: listShopOwnerRecoveries
+      tags: [shop-owner-recovery]
+      description: >
+        The newest 20, newest `started_at` first. An owner who opens this has visited
+        the Console, which stops an open one when they were told of it; it can still read `waiting`
+        until staff next look at it. Cancelling is immediate.
+      responses:
+        "200":
+          description: The recoveries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopOwnerRecoveryList"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopReaderRequired"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/support-access/owner-recoveries/{recovery_id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/RecoveryId"
+    post:
+      summary: Stop a recovery, by the shop.
+      operationId: cancelShopOwnerRecovery
+      tags: [shop-owner-recovery]
+      description: >
+        Until it is accepted. Its link stops working. Writes `platform.owner_recovery.ended`.
+      responses:
+        "200":
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopOwnerRecovery"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopReaderRequired"
+        "404":
+          $ref: "#/components/responses/RecoveryNotFound"
+        "409":
+          $ref: "#/components/responses/AlreadyClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie. The only accepted credential.
+
+  parameters:
+    TenantId:
+      in: path
+      name: tenant_id
+      required: true
+      schema: { type: string, format: uuid }
+    RecoveryId:
+      in: path
+      name: recovery_id
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    RecoveryDocument:
+      type: string
+      enum: [commercial_register, tax_card, national_id, lease, other_official]
+
+    OwnerRecoveryProof:
+      type: object
+      additionalProperties: false
+      required: [number_on_file, called_back, documents]
+      description: What staff saw. No copy, number or detail of a document.
+      properties:
+        number_on_file:
+          type: boolean
+          description: Whether the shop has a phone number on file.
+        called_back:
+          type: boolean
+          description: Whether staff called that number and reached the owner.
+        documents:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/RecoveryDocument"
+      if:
+        properties:
+          number_on_file: { const: true }
+      then:
+        properties:
+          called_back: { const: true }
+      else:
+        properties:
+          called_back: { const: false }
+          documents: { minItems: 2 }
+
+    OwnerRecoveryStart:
+      type: object
+      additionalProperties: false
+      required: [lost_owner_user_id, new_owner_email, reason, proof]
+      properties:
+        lost_owner_user_id: { type: string, format: uuid }
+        new_owner_email:
+          type: string
+          format: email
+          maxLength: 254
+          description: >
+            Trimmed and lower-cased. Never a staff account's, and never the address of
+            somebody who is or was a member of this shop.
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Why, in plain words. Trimmed. No document numbers and no customer data.
+        ticket_ref:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:#/-]{0,63}$"
+        proof:
+          $ref: "#/components/schemas/OwnerRecoveryProof"
+
+    OwnerRecoveryStatus:
+      type: string
+      enum: [waiting, ready, completed, accepted, ended]
+      description: >
+        `waiting` before `ready_at`; `ready` after it, until staff complete it. A lapsed one
+        reads `ended` with `end_reason: lapsed`.
+
+    OwnerRecovery:
+      type: object
+      additionalProperties: false
+      required: [id, status, wait_hours, started_at, ready_at, completed_at, accepted_at, ended_at, end_reason, lost_owner_name, started_by_name, tenant_id, lost_owner_user_id, new_owner_email, reason, ticket_ref, proof]
+      properties:
+        id: { type: string, format: uuid }
+        tenant_id: { type: string, format: uuid }
+        lost_owner_user_id: { type: string, format: uuid }
+        lost_owner_name: { type: [string, "null"] }
+        started_by_name: { type: [string, "null"] }
+        new_owner_email:
+          type: [string, "null"]
+          description: Null once the recovery is accepted or ended.
+        reason: { type: string }
+        ticket_ref: { type: [string, "null"] }
+        proof:
+          $ref: "#/components/schemas/OwnerRecoveryProof"
+        status:
+          $ref: "#/components/schemas/OwnerRecoveryStatus"
+        wait_hours: { type: integer, minimum: 24 }
+        started_at: { type: string, format: date-time }
+        ready_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the wait is over. Meaningless, and possibly null again, once completed or ended.
+        completed_at: { type: [string, "null"], format: date-time }
+        accepted_at: { type: [string, "null"], format: date-time }
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null also on an `ended` one that lapsed and was not recorded yet.
+        end_reason:
+          type: [string, "null"]
+          enum: [cancelled_by_shop, cancelled_by_staff, owner_signed_in, members_changed, tenant_suspended, lapsed, null]
+
+    OwnerRecoveryList:
+      type: object
+      additionalProperties: false
+      required: [items, owners]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/OwnerRecovery"
+        owners:
+          type: array
+          description: The active owners who are not staff accounts.
+          items:
+            type: object
+            additionalProperties: false
+            required: [user_id, name, email]
+            properties:
+              user_id: { type: string, format: uuid }
+              name: { type: [string, "null"] }
+              email: { type: string }
+
+    ShopOwnerRecovery:
+      type: object
+      additionalProperties: false
+      required: [id, status, wait_hours, started_at, ready_at, completed_at, accepted_at, ended_at, end_reason, lost_owner_name, started_by_name]
+      description: Without the new address, the reason and the proof.
+      properties:
+        id: { type: string, format: uuid }
+        lost_owner_name: { type: [string, "null"] }
+        started_by_name:
+          type: [string, "null"]
+          description: The staff member's display name.
+        status:
+          $ref: "#/components/schemas/OwnerRecoveryStatus"
+        wait_hours: { type: integer, minimum: 24 }
+        started_at: { type: string, format: date-time }
+        ready_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the wait is over. Meaningless, and possibly null again, once completed or ended.
+        completed_at: { type: [string, "null"], format: date-time }
+        accepted_at: { type: [string, "null"], format: date-time }
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null also on an `ended` one that lapsed and was not recorded yet.
+        end_reason:
+          type: [string, "null"]
+          enum: [cancelled_by_shop, cancelled_by_staff, owner_signed_in, members_changed, tenant_suspended, lapsed, null]
+
+    ShopOwnerRecoveryList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ShopOwnerRecovery"
+
+    OwnerRecoveryAuditMetadata:
+      type: object
+      additionalProperties: false
+      required: [recovery_id]
+      properties:
+        recovery_id: { type: string, format: uuid }
+        wait_hours: { type: integer }
+        called_back: { type: boolean }
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecoveryDocument"
+        invitation_id: { type: string, format: uuid }
+        resent: { type: boolean }
+        end_reason: { type: string }
+
+    Error:
+      type: object
+      required: [error]
+      description: Canonical error envelope.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data.
+            request_id:
+              type: string
+              format: uuid
+
+  responses:
+    ValidationFailure:
+      description: >
+        `validation_error` (400): a missing or unknown key, or a value outside its rule.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, a non-cookie
+        credential, or, on a shop operation, no active tenant.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PlatformAdminRequired:
+      description: >
+        `forbidden` (403): the session user is not a platform admin. Also
+        `origin_rejected` on a POST without a trusted `Origin`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TenantNotFound:
+      description: >
+        `not_found` (404): no such tenant, or it was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ShopReaderRequired:
+      description: >
+        `forbidden` (403): not an active owner or tenant admin of the active tenant, or a
+        staff account. Also `origin_rejected` on a POST without a trusted `Origin`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ShopNotFound:
+      description: >
+        `not_found` (404): the caller has no access to the active tenant any more.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RecoveryNotFound:
+      description: >
+        `not_found` (404): no such recovery in this tenant.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotStartable:
+      description: >
+        409. `tenant_not_active`; `owner_recovery_already_open`; `lost_owner_not_active` (not an
+        active owner of this shop, or a staff account); `owner_recently_active` (one of its owners
+        used the Console in the last few minutes, the lost one included; try again later);
+        `staff_account_not_allowed`
+        and `address_was_member` (the new address); `staff_name_required` (set a display name on
+        your account first).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotCompletable:
+      description: >
+        409. `owner_recovery_not_ready` (before `ready_at`); `owner_recovery_closed` (accepted
+        or ended, also when this call found out that it had to end);
+        `staff_account_not_allowed` and `address_was_member` (the new address, since the
+        start); `invitation_already_pending` (an ordinary invitation to that address is
+        waiting); `owner_role_missing`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AlreadyClosed:
+      description: >
+        `owner_recovery_closed` (409): it was accepted or has ended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        `system_failure` (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unavailable:
+      description: >
+        503. `owner_recovery_unavailable`: this feature is not available on the server.
+        `support_notices_unavailable`: nobody could be told now, so nothing was started.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`; never auto-retry a mutation. A 429 is not a 401: it
+        never means the session ended. The console limit is
+        server-configured and may not be enforced, so a client must handle a
+        429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  headers:
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600; it is not the POS
+        `RetryAfter` header.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600

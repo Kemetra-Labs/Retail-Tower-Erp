@@ -13,12 +13,14 @@ import { aiManagerStock } from "./ar/aiManagerStock";
 import { aiPlan } from "./ar/aiPlan";
 import { alerts } from "./ar/alerts";
 import { askAnywhere } from "./ar/askAnywhere";
+import { askRating } from "./ar/askRating";
 import { audit } from "./ar/audit";
 import { auth } from "./ar/auth";
 import { booksCutover } from "./ar/booksCutover";
 import { branding } from "./ar/branding";
 import { brands } from "./ar/brands";
 import { briefing } from "./ar/briefing";
+import { cashDifferences } from "./ar/cashDifferences";
 import { cashPolicy } from "./ar/cashPolicy";
 import { cashierExceptions } from "./ar/cashierExceptions";
 import { catalog } from "./ar/catalog";
@@ -103,6 +105,7 @@ export const AR_MODULES = {
   aiManagerStock,
   branding,
   askAnywhere,
+  askRating,
   briefing,
   catalog,
   catalogImport,
@@ -120,6 +123,7 @@ export const AR_MODULES = {
   offers,
   settings,
   lostDemand,
+  cashDifferences,
   cashierExceptions,
   reorder,
   stockWhy,
@@ -164,6 +168,7 @@ export const ar = {
   ...aiManagerStock,
   ...branding,
   ...askAnywhere,
+  ...askRating,
   ...briefing,
   ...catalog,
   ...catalogImport,
@@ -181,6 +186,7 @@ export const ar = {
   ...offers,
   ...settings,
   ...lostDemand,
+  ...cashDifferences,
   ...cashierExceptions,
   ...reorder,
   ...stockWhy,

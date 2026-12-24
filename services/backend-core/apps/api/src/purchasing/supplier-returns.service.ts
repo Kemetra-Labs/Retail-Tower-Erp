@@ -18,6 +18,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
 import { addPostingWaits } from '../erp-sync';
+import type { ReturnRefusal } from '../inventory';
 import {
   PurchasingBase,
   badToken,
@@ -46,25 +47,77 @@ import {
   type ReturnRow,
 } from './supplier-returns.store';
 
+type ReturnLineInput = { readonly receiptLineRef: string; readonly quantity: string };
+
 export interface CreateReturnInput {
   readonly receiptId: string;
   readonly businessDate: string;
   readonly reason: ReturnReason;
   readonly note?: string | undefined;
-  readonly lines: readonly { readonly receiptLineRef: string; readonly quantity: string }[];
+  readonly lines: readonly ReturnLineInput[];
 }
 
 const ReturnToken = recordedAtToken('returns', { s: z.string() });
 
 /** A requested return line against its receipt line, at the stored scales. */
-interface ReturnDraft {
+export interface ReturnDraft {
   readonly line: ReceiptLineRow;
   readonly quantity: string;
   readonly lineCost: bigint;
 }
 
+/** A quantity to return of one receipt line, at the stock ledger's scale. */
+export interface ScaledLine {
+  readonly ref: string;
+  readonly quantity: bigint;
+}
+
+/** A receipt that goods go back from, locked together with the invoice that bills it. */
+export interface OpenReceipt {
+  readonly receipt: ReceiptRow;
+  readonly lines: ReadonlyMap<string, ReceiptLineRow>;
+  /** Why nothing of it can be returned now, or null. */
+  readonly refusal: ReturnRefusal | null;
+}
+
+/** What is recorded, and in whose name. */
+export interface ReturnRecord {
+  readonly tenantId: string;
+  readonly returnId: string;
+  /** Whoever recorded the return, or asked for it. */
+  readonly recordedBy: string;
+  /** Whoever made it happen: the second person when it waited for one. */
+  readonly actorId: string;
+  readonly auditRequestId: string | null;
+  readonly businessDate: string;
+  readonly reason: ReturnReason;
+  readonly note: string | null;
+  readonly postingOn: boolean;
+}
+
+const REFUSAL_MESSAGE: Readonly<Record<ReturnRefusal, string>> = {
+  supplier_inactive: 'The supplier is inactive.',
+  posting_off: 'The receipt is in ERPNext and purchase posting is switched off, so ERPNext would never hear of this return.',
+  receipt_not_posted: 'The receipt is not posted yet.',
+  return_exceeds_received: 'A quantity is above what is left to return on its receipt line.',
+};
+
+export const returnRefused = (code: ReturnRefusal): Error => unprocessable(code, REFUSAL_MESSAGE[code]);
+
+/** Why nothing of a receipt can be returned now, or null. */
+export function receiptRefusal(input: {
+  readonly supplierActive: boolean;
+  readonly postingStatusId: string | null;
+  readonly postingState: { status: string } | undefined;
+  readonly postingOn: boolean;
+}): ReturnRefusal | null {
+  if (!input.supplierActive) return 'supplier_inactive';
+  if (input.postingStatusId !== null && !input.postingOn) return 'posting_off';
+  return isSettled(input.postingStatusId, input.postingState, input.postingOn) ? null : 'receipt_not_posted';
+}
+
 /** The request checks that need no read: unique receipt lines and quantities at the stock ledger's scale. */
-function scaledLines(input: CreateReturnInput): { ref: string; quantity: bigint }[] {
+export function scaledLines(input: { readonly lines: readonly ReturnLineInput[] }): ScaledLine[] {
   const lines = input.lines.map((l, i) => {
     const quantity = toScaled(l.quantity, QUANTITY_SCALE);
     if (quantity === null) throw invalid(`lines[${i}].quantity has more than ${QUANTITY_SCALE} decimal places.`);
@@ -113,67 +166,85 @@ export class SupplierReturnService extends PurchasingBase {
     const requested = scaledLines(input);
     return this.recordDocument(caller, async (client, on) => {
       const timezone = await this.liveStore(client, caller, store);
-      const [receipt] = await lockReceipts(client, [input.receiptId.toLowerCase()]);
-      if (receipt === undefined || receipt.store_id !== store) throw notFound();
-      const supplier = await loadSupplier(client, receipt.supplier_id);
-      if (supplier === null) throw notFound();
-      if (!supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
+      const open = await this.openReceipt(client, caller.tenantId, input.receiptId, on);
+      if (open === null || open.receipt.store_id !== store) throw notFound();
       if (await isFutureBusinessDate(client, timezone, input.businessDate)) throw invalid('businessDate must not be in the future.');
-      if (receipt.posting_status_id !== null && !on) {
-        throw unprocessable('posting_off', 'The receipt is in ERPNext and purchase posting is switched off, so ERPNext would never hear of this return.');
-      }
-      // A payment of the invoice and a return against it are recorded one after the other (RTV-42).
-      if (receipt.invoice_id !== null) await lockInvoices(client, [receipt.invoice_id]);
-      const states = await this.postingStates(client, [receipt.posting_status_id]);
-      const state = receipt.posting_status_id === null ? undefined : states.get(receipt.posting_status_id);
-      if (!isSettled(receipt.posting_status_id, state, on)) throw unprocessable('receipt_not_posted', 'The receipt is not posted yet.');
-      const drafts = await this.drafts(client, receipt, requested);
-      return this.record(client, caller, receipt, input, drafts, on);
+      if (open.refusal !== null) throw returnRefused(open.refusal);
+      const drafts = this.drafts(open, requested);
+      if (drafts === null) throw returnRefused('return_exceeds_received');
+      const returnId = newId();
+      await this.record(client, open.receipt, drafts, {
+        tenantId: caller.tenantId,
+        returnId,
+        recordedBy: caller.userId,
+        actorId: caller.userId,
+        auditRequestId: caller.requestId,
+        businessDate: input.businessDate,
+        reason: input.reason,
+        note: input.note ?? null,
+        postingOn: on,
+      });
+      return (await this.bodies(client, [(await loadReturn(client, returnId))!]))[0]!;
     });
   }
 
-  /** Each requested line is a line of the receipt (404 otherwise) and within what is left to return (422). */
-  private async drafts(client: PoolClient, receipt: ReceiptRow, requested: readonly { ref: string; quantity: bigint }[]): Promise<ReturnDraft[]> {
-    const lines = new Map((await loadReceiptLines(client, [receipt.id])).map((l) => [l.id, l]));
-    return requested.map((r) => {
-      const line = lines.get(r.ref);
+  /** Lock the receipt and the invoice that bills it, and read what a return is checked against. Null when there is none. */
+  async openReceipt(client: PoolClient, tenantId: string, receiptId: string, postingOn: boolean): Promise<OpenReceipt | null> {
+    const [receipt] = await lockReceipts(client, [receiptId.toLowerCase()]);
+    const supplier = receipt === undefined ? null : await loadSupplier(client, receipt.supplier_id);
+    if (receipt === undefined || supplier === null) return null;
+    // A payment of the invoice and a return against it are recorded one after the other (RTV-42).
+    if (receipt.invoice_id !== null) await lockInvoices(client, [receipt.invoice_id]);
+    const states = await this.postingStates(client, [receipt.posting_status_id]);
+    return {
+      receipt,
+      lines: new Map((await loadReceiptLines(client, [receipt.id])).map((l) => [l.id, l])),
+      refusal: receiptRefusal({
+        supplierActive: supplier.active,
+        postingStatusId: receipt.posting_status_id,
+        postingState: receipt.posting_status_id === null ? undefined : states.get(receipt.posting_status_id),
+        postingOn,
+      }),
+    };
+  }
+
+  /**
+   * Each requested line against its line of the receipt (404 when it has none), or null when one is above what is left to
+   * return. `waiting` holds what other requests already want to return, by receipt line.
+   */
+  drafts(open: OpenReceipt, requested: readonly ScaledLine[], waiting: ReadonlyMap<string, bigint> = new Map()): ReturnDraft[] | null {
+    const drafts: ReturnDraft[] = [];
+    for (const { ref, quantity } of requested) {
+      const line = open.lines.get(ref);
       if (line === undefined) throw notFound();
-      const left = toScaled(line.quantity, QUANTITY_SCALE)! - toScaled(line.returned_quantity, QUANTITY_SCALE)!;
-      if (r.quantity > left) throw unprocessable('return_exceeds_received', 'A quantity is above what is left to return on its receipt line.');
-      return { line, quantity: fromScaled(r.quantity, QUANTITY_SCALE), lineCost: lineCostOf(r.quantity, toScaled(line.unit_cost, COST_SCALE)!) };
-    });
+      const left = toScaled(line.quantity, QUANTITY_SCALE)! - toScaled(line.returned_quantity, QUANTITY_SCALE)! - (waiting.get(ref) ?? 0n);
+      if (quantity > left) return null;
+      drafts.push({ line, quantity: fromScaled(quantity, QUANTITY_SCALE), lineCost: lineCostOf(quantity, toScaled(line.unit_cost, COST_SCALE)!) });
+    }
+    return drafts;
   }
 
-  private async record(
-    client: PoolClient,
-    caller: PurchasingCaller,
-    receipt: ReceiptRow,
-    input: CreateReturnInput,
-    drafts: readonly ReturnDraft[],
-    on: boolean,
-  ): Promise<Body> {
-    const returnId = newId();
+  /** Record a checked return in the caller's transaction, under the lock of its receipt. */
+  async record(client: PoolClient, receipt: ReceiptRow, drafts: readonly ReturnDraft[], entry: ReturnRecord): Promise<void> {
+    const { tenantId, returnId, recordedBy, postingOn: on } = entry;
     await insertReturn(client, {
       id: returnId,
-      tenantId: caller.tenantId,
+      tenantId,
       receipt,
-      businessDate: input.businessDate,
-      reason: input.reason,
-      note: input.note ?? null,
-      totalCost: fromScaled(
-        drafts.reduce((sum, d) => sum + d.lineCost, 0n),
-        CURRENCY_SCALE,
-      ),
-      createdBy: caller.userId,
+      businessDate: entry.businessDate,
+      reason: entry.reason,
+      note: entry.note,
+      totalCost: totalCostOf(drafts),
+      createdBy: recordedBy,
     });
-    const movementIds = await this.moveGoods(client, caller, receipt.store_id, 'purchase_return', returnId, drafts.map((d) => ({
+    const movementIds = await this.moveGoods(client, { tenantId, userId: recordedBy }, receipt.store_id, 'purchase_return', returnId, drafts.map((d) => ({
       tenantProductRef: d.line.tenant_product_ref,
       quantity: d.quantity,
       stockingUnit: d.line.stocking_unit,
     })));
     await insertReturnLines(
       client,
-      caller.tenantId,
+      tenantId,
       returnId,
       drafts.map((d, i) => ({
         id: newId(),
@@ -192,12 +263,12 @@ export class SupplierReturnService extends PurchasingBase {
     if (on) {
       if (receipt.erpnext_warehouse_ref === null) throw unprocessable('item_not_mapped', 'The returned receipt has no frozen ERPNext references.');
       await freezeReturnWarehouse(client, returnId, receipt.erpnext_warehouse_ref);
-      const intentId = await this.emitPosting(client, caller.tenantId, { kind: 'purchase_return', id: returnId, storeId: receipt.store_id }, movementIds);
+      const intentId = await this.emitPosting(client, tenantId, { kind: 'purchase_return', id: returnId, storeId: receipt.store_id }, movementIds);
       if (receipt.invoice_id !== null) {
-        await addPostingWaits(client, caller.tenantId, intentId, await paymentIntentsOfInvoice(client, receipt.invoice_id));
+        await addPostingWaits(client, tenantId, intentId, await paymentIntentsOfInvoice(client, receipt.invoice_id));
       }
     }
-    await this.audit(client, caller, {
+    await this.audit(client, { tenantId, userId: entry.actorId, requestId: entry.auditRequestId }, {
       action: 'purchasing.supplier_return.recorded',
       targetType: 'supplier_return',
       targetId: returnId,
@@ -205,12 +276,19 @@ export class SupplierReturnService extends PurchasingBase {
       metadata: {
         return_id: returnId,
         receipt_id: receipt.id,
-        reason: input.reason,
+        reason: entry.reason,
         line_count: drafts.length,
         posting: on ? 'pending' : 'not_enabled',
+        ...(entry.actorId === recordedBy ? {} : { recorded_by: recordedBy }),
       },
     });
-    return (await this.bodies(client, [(await loadReturn(client, returnId))!]))[0]!;
   }
+}
 
+/** The cost of the returned goods, at the currency scale. */
+export function totalCostOf(drafts: ReadonlyArray<Pick<ReturnDraft, 'lineCost'>>): string {
+  return fromScaled(
+    drafts.reduce((sum, d) => sum + d.lineCost, 0n),
+    CURRENCY_SCALE,
+  );
 }

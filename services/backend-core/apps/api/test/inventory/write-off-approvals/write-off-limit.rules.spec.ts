@@ -2,6 +2,7 @@
 import {
   approvalNeeded,
   approverRefusal,
+  mayReject,
   writeOffLimitOf,
   writeOffValue,
   type WriteOffValue,
@@ -20,6 +21,7 @@ const needed = (
   extra: Partial<Parameters<typeof approvalNeeded>[0]> = {},
 ) =>
   approvalNeeded({
+    kind: 'write_off',
     limit: setting,
     lines: values.map((v) => ({ value: v, status: 'sellable' as const })),
     recentTotal: 0n,
@@ -86,7 +88,7 @@ describe('the value of a write-off', () => {
     expect(writeOffValue(input)).toEqual({ known: false, cause });
   });
 
-  it.each(['each', 'EA', ' Piece ', 'pcs', 'PC', 'unit', 'Nos'])('is known for the unit "%s"', (stockingUnit) => {
+  it.each(['each', 'EA', ' Piece ', 'pcs', 'PC', 'unit', 'Nos', 'قطعة', 'قطعه'])('is known for the unit "%s"', (stockingUnit) => {
     expect(writeOffValue({ ...base, stockingUnit })).toEqual({ known: true, value: 600_000_000n });
   });
 });
@@ -109,7 +111,11 @@ describe('who may approve', () => {
     approverRole: string | null,
     status: 'sellable' | 'damaged' | 'expired' | 'quality_hold' | 'recall_hold' = 'sellable',
     approverId = 'b',
-  ) => approverRefusal({ recorderId: 'A', recorderRole, approverId, approverRole, statuses: ['sellable', status] });
+  ) =>
+    approverRefusal(
+      { kind: 'write_off', recorderId: 'A', barredApproverId: null, statuses: ['sellable', status] },
+      { recorderRole, approverId, approverRole },
+    );
 
   it.each(['owner', 'tenant_admin', 'store_manager'])('never the recorder, as %s', (role) => {
     expect(ask(role, role, 'sellable', 'a')).toBe('own_request');
@@ -135,4 +141,38 @@ describe('who may approve', () => {
       expect(ask(null, 'store_manager', status)).toBe('needs_owner_or_admin');
     },
   );
+});
+
+describe('a transfer closed short', () => {
+  const ask = (recorderRole: string | null, approverRole: string | null, approverId = 'b') =>
+    approverRefusal(
+      { kind: 'transfer_short_close', recorderId: 'A', barredApproverId: 'D', statuses: ['sellable'] },
+      { recorderRole, approverId, approverRole },
+    );
+
+  it('waits for an owner or tenant admin whenever the limit alone would let it pass', () => {
+    const close = { kind: 'transfer_short_close' as const, recorderIsSenior: false };
+    expect(needed(NONE, [], close)).toBe('needs_owner_or_admin');
+    expect(needed(NONE, [], { ...close, recorderIsSenior: true })).toBeNull();
+    expect(needed(limit('100'), [value('1', '10')], close)).toBe('needs_owner_or_admin');
+    expect(needed(limit('5'), [value('1', '10')], close)).toBe('over_limit');
+    expect(needed(limit('0'), [value('1', '10')], close)).toBe('always');
+  });
+
+  it('is never decided by two store managers', () => {
+    expect(ask('store_manager', 'store_manager')).toBe('needs_owner_or_admin');
+    expect(ask('owner', 'store_manager')).toBeNull();
+    expect(ask('store_manager', 'tenant_admin')).toBeNull();
+    expect(ask(null, 'store_manager')).toBe('needs_owner_or_admin');
+  });
+
+  it('is not approved by whoever dispatched it, who may only reject it', () => {
+    expect(ask('store_manager', 'owner', 'd')).toBe('dispatched_transfer');
+    expect(mayReject(ask('store_manager', 'owner', 'd'))).toBe(true);
+    // Named only when nothing else is in the way.
+    expect(ask('store_manager', 'store_manager', 'd')).toBe('needs_owner_or_admin');
+    expect(ask('owner', 'store_staff', 'd')).toBe('not_an_approver');
+    expect(mayReject('needs_owner_or_admin')).toBe(false);
+    expect(mayReject('own_request')).toBe(false);
+  });
 });

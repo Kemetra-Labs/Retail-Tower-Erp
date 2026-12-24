@@ -47,6 +47,7 @@ import { ContextModule } from "../../../src/context/context.module";
 import { AUTH_LOOKUP_POOL, PG_POOL } from "../../../src/database";
 import { EMAIL_JOB_ENQUEUER, NoOpEmailJobEnqueuer } from "../../../src/email/email-job.enqueuer";
 import { InventoryModule } from "../../../src/inventory/inventory.module";
+import { SupplierReturnRequestsModule } from "../../../src/purchasing/supplier-return-requests.module";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { PlatformSupportSessionsModule } from "../../../src/platform-support-sessions/platform-support-sessions.module";
 import { TRACKED_SELLING_GATE } from "../../../src/inventory/tracked-selling/tracked-selling-gate";
@@ -68,7 +69,7 @@ class AlwaysAllowRedis implements RedisLike {
   async del(): Promise<number> { return 0; }
 }
 
-@Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule, PricingSellPathModule] })
+@Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule, SupplierReturnRequestsModule, PricingSellPathModule] })
 class TrackedSellingSettingHarness {}
 
 type Uuid = string;

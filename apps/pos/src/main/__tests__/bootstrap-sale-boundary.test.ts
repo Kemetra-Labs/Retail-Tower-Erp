@@ -59,6 +59,8 @@ describe('main/index.ts wires the sale-boundary choke point (RT-113 P2)', () => 
     const deps = /const paymentsCartDeps = \{[^}]*\};/.exec(source)?.[0] ?? '';
     expect(deps).toMatch(/^\s*guardedIpcMain,$/m);
     expect(source).toMatch(/registerCart\(paymentsCartDeps\)/);
-    expect(source).toMatch(/registerPayments\(paymentsCartDeps, paymentsCore\)/);
+    expect(source).toMatch(
+      /registerPayments\(\{ \.\.\.paymentsCartDeps, workerRegistry \}, paymentsCore\)/,
+    );
   });
 });

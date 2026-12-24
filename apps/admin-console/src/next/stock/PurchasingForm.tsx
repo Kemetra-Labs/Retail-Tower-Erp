@@ -23,7 +23,7 @@ interface Checked<B> {
  * A create sheet's state: the values (restored after Back), the field errors of the last check, the
  * body waiting on its confirm, and `send`, which the confirm runs once however often it is clicked.
  */
-export function useCreateForm<D, B>({
+export function useCreateForm<D, B, S = unknown>({
   write,
   draft,
   panel,
@@ -31,12 +31,13 @@ export function useCreateForm<D, B>({
   dirtyOf,
   onDone,
 }: Readonly<{
-  write: Pick<WriteState<unknown>, "pending"> & { submit: (body: B) => Promise<unknown> };
+  write: Pick<WriteState<S>, "pending"> & { submit: (body: B) => Promise<S | undefined> };
   draft: DraftRef;
   panel: string;
   blank: () => D;
   dirtyOf: (values: D) => boolean;
-  onDone: () => void;
+  /** `saved` is what the server answered. */
+  onDone: (saved: S) => void;
 }>) {
   const t = useT();
   const formId = useId();
@@ -68,7 +69,7 @@ export function useCreateForm<D, B>({
         setAsking(null);
         if (!saved) return false;
         form.settle();
-        onDone();
+        onDone(saved);
         return true;
       },
       () => setAsking(null),

@@ -1,7 +1,8 @@
 /**
  * RT-738 (CAT-W1 + CAT-W2) — request bodies of the interim console catalog
  * writes (`catalog/console-catalog.yaml` 1.1.0-draft), and RT-1334's brand
- * writes and product `brandId` (1.2.0-draft).
+ * writes and product `brandId` (1.2.0-draft), and RTV-124's default price
+ * (1.3.0-draft), the only body that takes a price.
  *
  * Every body is `.strict()`: an unknown key — a price, a tenant id, a status,
  * a tracking field — is a 400 `validation_error`, so a server-owned field can
@@ -94,6 +95,20 @@ export const UpdateCatalogProductBodySchema = z
     "at least one field to change is required",
   );
 export type UpdateCatalogProductBody = z.infer<typeof UpdateCatalogProductBodySchema>;
+
+/** RTV-124 `consoleSetProductDefaultPrice`. The amount and currency are the contract's `Money`. */
+export const SetProductDefaultPriceBodySchema = z
+  .object({
+    expectedUpdatedAt: InstantMillisSchema,
+    price: z
+      .object({
+        amount: z.string().regex(/^[0-9]{1,15}(\.[0-9]{1,4})?$/),
+        currencyCode: z.string().regex(/^[A-Z]{3}$/),
+      })
+      .strict(),
+  })
+  .strict();
+export type SetProductDefaultPriceBody = z.infer<typeof SetProductDefaultPriceBodySchema>;
 
 /** RT-1334 `consoleCreateCatalogBrand`. */
 export const CreateCatalogBrandBodySchema = z.object({ name: BrandName }).strict();

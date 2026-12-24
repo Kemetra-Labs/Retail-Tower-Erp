@@ -41,6 +41,7 @@ import {
   loadEvidence,
   loadFinding,
   lockLateEvent,
+  namesMovement,
   readBook,
   writeCompensation,
   type CompensationRow,
@@ -139,6 +140,9 @@ export class CountLateCompensationService {
     const finding = await loadFinding(client, sessionId, findingId);
     if (!finding || finding.store_id !== storeId || finding.tenant_id !== caller.tenantId) {
       throw new NotFoundException('Not Found');
+    }
+    if (!namesMovement(finding)) {
+      throw refusal('compensation_link_invalid', 'The late sale moved no stock here, so there is nothing to give back. Count the product again.', 'A');
     }
     await lockLateEvent(client, caller.tenantId, finding.effect_id);
 

@@ -58,6 +58,7 @@ import type {
 import type { PaymentAttemptRow } from '../../../../../src/main/payments/repositories/payment-attempts.repository.js';
 import type { SettlementCommitter } from '../../../../../src/main/payments/settlement-commit.js';
 import type { SettledAuditReconciler } from '../../../../../src/main/payments/settled-audit-reconciler.js';
+import type { PaymentActionOutboxRepository } from '../../../../../src/main/payments/repositories/payment-action-outbox.repository.js';
 import type { PaymentTenderLineRow } from '../../../../../src/main/payments/repositories/payment-tender-lines.repository.js';
 
 // ── Session source ──────────────────────────────────────────────────────────
@@ -199,6 +200,26 @@ export function makeLinesRepoDouble(rows: readonly PaymentTenderLineRow[] = []):
   };
 }
 
+/** The outbox as `payments.cancel` reads it for a replay: only which action ids exist. */
+export function makeOutboxRepoDouble(
+  actionIds: readonly string[] = [],
+): Pick<PaymentActionOutboxRepository, 'findByActionId'> {
+  return {
+    findByActionId: (action_id) =>
+      actionIds.includes(action_id)
+        ? {
+            action_id,
+            payment_attempt_id: 'pa-1',
+            tender_line_id: null,
+            action_kind: 'tender.reverse',
+            action_payload_hash: 'hash',
+            acting_operator_id: 'op-clerk-user-abc',
+            created_at: '2026-05-23T11:00:00.000Z',
+          }
+        : undefined,
+  };
+}
+
 // ── FSM doubles ─────────────────────────────────────────────────────────────
 
 export interface PaymentAttemptFsmDouble extends PaymentAttemptFsm {
@@ -251,6 +272,8 @@ export function makePaymentAttemptFsmDouble(): PaymentAttemptFsmDouble {
 
 export interface TenderLineFsmDouble extends TenderLineFsm {
   apply: Mock<TenderLineFsm['apply']>;
+  holdCard: Mock<TenderLineFsm['holdCard']>;
+  closeHeldCardInTransaction: Mock<TenderLineFsm['closeHeldCardInTransaction']>;
   reverse: Mock<TenderLineFsm['reverse']>;
   reverseInTransaction: Mock<TenderLineFsm['reverseInTransaction']>;
   markReversalPending: Mock<TenderLineFsm['markReversalPending']>;
@@ -261,6 +284,8 @@ export interface TenderLineFsmDouble extends TenderLineFsm {
 export function makeTenderLineFsmDouble(): TenderLineFsmDouble {
   // Mirror production behaviour — echo input ids + timestamps on ok.
   return {
+    holdCard: vi.fn(() => true),
+    closeHeldCardInTransaction: vi.fn(() => undefined),
     apply: vi.fn(
       (input): ApplyOutcome => ({
         kind: 'ok',

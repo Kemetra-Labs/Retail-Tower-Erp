@@ -55,6 +55,8 @@ const MIGRATIONS = [
   '0017_extend_audit_event_categories.sql',
   '0018_audit_event_tender_reversal_pending.sql',
   '0019_extend_payment_failure_reason_enum.sql',
+  '0082_payment_attempts_set_aside.sql',
+  '0083_tender_line_voucher_redeem_operator.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;

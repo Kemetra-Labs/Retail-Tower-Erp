@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Connector Health and Connection-Status API
-  version: "1.6.0-draft"
+  version: "1.7.0-draft"
   description: >
     Spec 020 connector health / connection-status contract. Two principals, two
     schemes, one shared read-model (`connector_health`, keyed to the 018
@@ -102,6 +102,11 @@ info:
     is accepted and keeps the last value, which is not relied on once it is 15 minutes old.
     The body is strict, so a Connector must not send the field to an earlier Backend-Core:
     deploy Backend-Core first. No new endpoint, no existing field or status changes.
+
+    **1.7.0-draft (RTV-119, additive; [GATED: contract]).** The heartbeat answer may carry
+    `credentialRenewalDue: true`: the Connector's credential ends soon and it should renew it
+    now (`credential-renewal.yaml`). Absent otherwise, and always absent while renewal is
+    switched off. A Connector that does not know the field ignores it.
 
 servers:
   - url: https://api.example.com
@@ -375,12 +380,18 @@ components:
       description: >
         Minimal heartbeat acknowledgement. Carries the DP2 server-clock stamp at
         which the heartbeat was recorded. No identity echo beyond what the
-        connector already knows; no secret.
+        connector already knows; no secret. `credentialRenewalDue` is present only when true.
       properties:
         acknowledgedAt:
           type: string
           format: date-time
           description: DP2 server-clock time the heartbeat was recorded (the §X clock).
+        credentialRenewalDue:
+          type: boolean
+          const: true
+          description: >
+            RTV-119. Present only when the credential of this heartbeat should be renewed now
+            with `connectorRenewCredential` (`credential-renewal.yaml`).
 
     # -----------------------------------------------------------------------
     # ConnectorHealthView — list + detail item (DP2 -> operator). toBody.
