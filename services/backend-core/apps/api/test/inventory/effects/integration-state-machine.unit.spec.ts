@@ -30,6 +30,7 @@ const SIGNALS: readonly PostingSignal[] = [
   "permanently_rejected",
   "reconciliation_required",
   "repair_re_post",
+  "erp_restored",
 ];
 
 const move = (to: InventoryIntegrationState): TransitionDecision => ({ kind: "move", to });
@@ -53,6 +54,9 @@ const LEGAL: ReadonlyArray<[InventoryIntegrationState, PostingSignal, Transition
   // repair re_post → rejected → pending
   ["rejected", "repair_re_post", move("pending")],
   ["pending", "repair_re_post", NO_OP], // a concurrent repair already re-offered it
+  // RTV-128: ERPNext went back to a backup, so the confirming document may be gone
+  ["confirmed", "erp_restored", move("pending")],
+  ["pending", "erp_restored", NO_OP],
 ];
 
 function expected(state: InventoryIntegrationState, signal: PostingSignal): TransitionDecision {
