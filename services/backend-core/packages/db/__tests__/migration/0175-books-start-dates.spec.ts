@@ -1,5 +1,5 @@
 /**
- * RTV-81: `0176_books_start_dates` migration test, on a real PostgreSQL with every earlier migration and two tenants
+ * RTV-81: `0175_books_start_dates` migration test, on a real PostgreSQL with every earlier migration and two tenants
  * already present (the UPGRADE path):
  *   - the table is FORCE RLS with exactly SELECT and INSERT policies (append-only);
  *   - the chain: one first date per tenant, one replacement per record, never itself, a same-tenant predecessor;
@@ -16,9 +16,9 @@ import { applyMigrationsBefore, asApp, asMigrationOwner, errorCode } from "../_h
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0176_books_start_dates.sql";
+const UP_NAME = "0175_books_start_dates.sql";
 const upSql = readFileSync(resolve(DRIZZLE_DIR, UP_NAME), "utf8");
-const downSql = readFileSync(resolve(DRIZZLE_DIR, "0176_books_start_dates.down.sql"), "utf8");
+const downSql = readFileSync(resolve(DRIZZLE_DIR, "0175_books_start_dates.down.sql"), "utf8");
 
 const id = (n: string): string => `81000000-0000-7000-8000-0000000${n}`;
 const TENANT_A = id("0a001");
@@ -80,7 +80,7 @@ beforeAll(async () => {
     [TENANT_A, TENANT_B],
   );
   await env.admin.query(upSql);
-  // Re-grant AFTER 0176: ensureAppRole's GRANT ON ALL TABLES only covers tables that exist at grant time.
+  // Re-grant AFTER 0175: ensureAppRole's GRANT ON ALL TABLES only covers tables that exist at grant time.
   await ensureAppRole(env);
 }, 240_000);
 
@@ -94,7 +94,7 @@ afterEach(async () => {
   await guard().admin.query(`TRUNCATE books_start_dates`);
 });
 
-describe("0176 books_start_dates", () => {
+describe("0175 books_start_dates", () => {
   it("is RLS enabled and forced with only SELECT and INSERT policies", async () => {
     if (skip()) return;
     const a = guard().admin;

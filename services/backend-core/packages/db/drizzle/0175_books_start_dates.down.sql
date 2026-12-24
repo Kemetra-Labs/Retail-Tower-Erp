@@ -1,4 +1,4 @@
--- Rollback of 0176_books_start_dates (RTV-81).
+-- Rollback of 0175_books_start_dates (RTV-81).
 --
 -- REFUSES (SQLSTATE P0001) while any start date exists: it is the audited day a tenant's books start. Back the rows up
 -- and delete them explicitly first, with the owner's approval.
@@ -24,7 +24,7 @@ BEGIN
   LOCK TABLE books_start_dates IN ACCESS EXCLUSIVE MODE;
   EXECUTE 'SELECT count(*) FROM books_start_dates' INTO n;
   IF n > 0 THEN
-    RAISE EXCEPTION '0176 down refused: % books start date(s) exist; back up and delete them explicitly first', n;
+    RAISE EXCEPTION '0175 down refused: % books start date(s) exist; back up and delete them explicitly first', n;
   END IF;
 END
 $$;

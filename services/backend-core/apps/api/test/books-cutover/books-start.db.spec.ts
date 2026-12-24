@@ -1,5 +1,5 @@
 /**
- * RTV-81 (RTV-31 slice 2a) — the books start date against real Postgres (every migration incl. 0176, the NOBYPASSRLS
+ * RTV-81 (RTV-31 slice 2a) — the books start date against real Postgres (every migration incl. 0175, the NOBYPASSRLS
  * `app_test` pool). Each test has its own tenant that meets every condition; the ERPNext facts are injected, because no
  * Connector reports them yet.
  *
@@ -15,8 +15,8 @@ import "reflect-metadata";
 
 import { randomUUID } from "node:crypto";
 
-import { lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db";
-import { Pool, type PoolClient } from "pg";
+import { lockPostingFeedSequence, POSTING_FEED_LOCK_NAMESPACE, runWithTenantContext } from "@data-pulse-2/db";
+import { Client, Pool, type PoolClient } from "pg";
 
 import type { SubmitBooksCutoverBody } from "../../src/books-cutover/books-cutover.query";
 import { OpeningBatchInvalidError } from "../../src/books-cutover/books-cutover.rules";
@@ -243,6 +243,33 @@ describe("the conditions", () => {
     else expect((await move).startDate).toBe(startDay(7));
   });
 
+  it("counts a return and a void dated ahead too", async () => {
+    if (skipped()) return;
+    const saleId = await sale("2026-05-01");
+    const common = [saleId, t.tenantId, t.storeId, startDay(30), t.actorId];
+    await admin.query(
+      `INSERT INTO sale_returns (sale_id, tenant_id, store_id, return_seq, business_date, currency_code, return_total,
+                                 source_system, external_id, payload_hash, created_by)
+       VALUES ($1, $2, $3, 1, $4, 'EGP', 5, 'pos', 'ret-1', repeat('c', 64), $5)`,
+      common,
+    );
+    await admin.query(
+      `INSERT INTO sale_voids (sale_id, tenant_id, store_id, business_date, source_system, external_id, payload_hash, created_by)
+       VALUES ($1, $2, $3, $4, 'pos', 'void-1', repeat('c', 64), $5)`,
+      common,
+    );
+    const err: unknown = await set(startDay(7)).catch((e: unknown) => e);
+    expect((err as BooksStartRefusedError).details?.documentsFromStart).toBe(2);
+  });
+
+  it("a pending document stops both only once an attempt to post it has failed", async () => {
+    if (skipped()) return;
+    await posting("pending", null);
+    const first = await set(startDay(7));
+    await admin.query(`UPDATE erpnext_posting_status SET retry_count = 1 WHERE tenant_id = $1`, [t.tenantId]);
+    expect(await refusal(set(startDay(8), first.recordId))).toBe(`${UNMET}: erp_document_exists`);
+  });
+
   it("a posted document stops both; a sale ERPNext never received (an unmapped product) stops neither", async () => {
     if (skipped()) return;
     await posting("permanently_rejected", "unmapped_item");
@@ -299,6 +326,21 @@ describe("two writers", () => {
     expect(await rows()).toHaveLength(1);
   });
 
+  it("takes the purchasing, feed and stock settings locks in that order, and reads the clock only then", async () => {
+    if (skipped()) return;
+    const query = jest.spyOn(Client.prototype, "query");
+    try {
+      await set(startDay(6));
+      const markers = ["tenant_purchasing_settings:", POSTING_FEED_LOCK_NAMESPACE, "tenant_inventory_settings:", "SELECT clock_timestamp() AS now"];
+      const steps = (query.mock.calls as unknown[][])
+        .map((call) => markers.find((m) => JSON.stringify(call.slice(0, 2)).includes(m)))
+        .filter((m) => m !== undefined);
+      expect(steps.slice(0, 4)).toEqual(markers);
+    } finally {
+      query.mockRestore();
+    }
+  });
+
   const LOCKS: readonly (readonly [string, (c: PoolClient) => Promise<unknown>])[] = [
     ["a purchase being recorded", (c) => lockPurchasingSettings(c, t.tenantId, "shared")],
     ["the posting feed sequence", (c) => lockPostingFeedSequence(c, t.tenantId)],
@@ -330,7 +372,7 @@ describe("the opening submit", () => {
   it("must use the recorded date, with every opening invoice older than it", async () => {
     if (skipped()) return;
     await recorded("2026-05-02");
-    expect(await refusal(submit(batch()))).toBe("books_start_mismatch");
+    await expect(submit(batch())).rejects.toMatchObject({ code: "books_start_mismatch", status: 409 });
     const ok = { cutoverDate: "2026-05-02" };
     expect(await refusal(submit(batch({ ...ok, receivables: [invoice("2026-05-02")] })))).toBe("validation_error");
     expect(await refusal(submit(batch({ ...ok, payables: [invoice("2026-05-02")] })))).toBe("validation_error");

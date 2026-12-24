@@ -263,10 +263,11 @@ paths:
 
 
         Order of checks, each stopping the call: (1) session, `Origin`,
-        deployment switch, recording switched off, tenant and role (`401` /
-        `403 origin_rejected` / `404`); (2) a `tenant_admin` (`403
+        deployment switch, recording switched off and role (`401` / `403
+        origin_rejected` / `404`); (2) a `tenant_admin` (`403
         owner_required`); (3) the `Idempotency-Key`; (4) the body (`400
-        validation_error`); (5) under the tenant's settings locks,
+        validation_error`), then a `{tenant_id}` that is not the session's
+        tenant (`404`); (5) under the tenant's settings locks,
         `expectedRecordId` (`409 books_start_conflict`); (6) the date already
         recorded: `200`, nothing written; (7) the recorded day has begun
         (`409 books_start_fixed`); (8) the new day is not in the future (`422

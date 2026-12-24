@@ -1,5 +1,5 @@
 /**
- * RTV-81 (RTV-31 slice 2a): the tenant's books start date (`books_start_dates`, migration 0176), as a public port of
+ * RTV-81 (RTV-31 slice 2a): the tenant's books start date (`books_start_dates`, migration 0175), as a public port of
  * `erp-sync`, on the caller's client (its transaction and RLS context stay in force). The rules and the audit are the
  * Console module's (`books-cutover`). Append-only: a move is a new row naming the one it replaces.
  */
@@ -28,7 +28,7 @@ export async function latestBooksStart(client: Queryable, tenantId: string): Pro
   return b ? { id: b.id, startDate: b.start_date, recordedAt: b.recorded_at, recordedByUserId: b.recorded_by_user_id } : null;
 }
 
-/** Insert a start date. A second first row, or a second replacement of one row, hits a 0176 unique index (23505). */
+/** Insert a start date. A second first row, or a second replacement of one row, hits a 0175 unique index (23505). */
 export async function insertBooksStart(
   client: Queryable,
   s: { readonly id: string; readonly tenantId: string; readonly startDate: string; readonly replacesId: string | null; readonly recordedByUserId: string },
@@ -41,9 +41,10 @@ export async function insertBooksStart(
 }
 
 /**
- * Whether ERPNext holds, or may hold, a document of the tenant that Retail Tower sent. The two rejection categories mean
- * "not known" (a document was found, or the answer never came), so they count. Any other rejection never became a
- * document, such as a sale of an unmapped product.
+ * Whether ERPNext holds, or may hold, a document of the tenant that Retail Tower sent. The two rejection categories, and
+ * a pending row that already failed once, mean "not known" (a document was found, or the answer never came), so they
+ * count. Any other rejection never became a document, such as a sale of an unmapped product. A row the Connector pulled
+ * and has not answered yet looks like one never sent: that case is left to what ERPNext itself reports.
  */
 export async function mayHaveErpDocument(client: Queryable, tenantId: string): Promise<boolean> {
   const r = await client.query<{ found: boolean }>(
@@ -51,7 +52,8 @@ export async function mayHaveErpDocument(client: Queryable, tenantId: string): P
                      WHERE tenant_id = $1
                        AND (status IN ('posted', 'verified_noop')
                             OR reconciliation_document_ref IS NOT NULL
-                            OR rejection_category IN ('reconciliation_required', 'retry_budget_exhausted'))) AS found`,
+                            OR rejection_category IN ('reconciliation_required', 'retry_budget_exhausted')
+                            OR (status = 'pending' AND retry_count > 0))) AS found`,
     [tenantId],
   );
   return r.rows[0]?.found === true;

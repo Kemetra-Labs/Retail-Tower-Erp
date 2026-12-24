@@ -1,8 +1,8 @@
 -- Domain-role grants for the books cutover (RT-1702, W10 RT-1684 slice II, migration 0158;
--- books_start_dates: RTV-81, migration 0176).
+-- books_start_dates: RTV-81, migration 0175).
 -- See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0158 and 0176 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0158 and 0175 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on this table). This file holds NO credential. Give psql
 -- the connection through libpq environment variables
