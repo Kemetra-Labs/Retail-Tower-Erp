@@ -71,8 +71,8 @@ class _Port:
 	def map_rows(self):
 		return self.rows
 
-	def account_facts(self, account, company):
-		return self.facts.get(account)
+	def account_facts(self, row, company):
+		return self.facts.get(row.account)
 
 	def submit(self, payload):
 		if self.submit_error is not None:
@@ -236,6 +236,7 @@ class TestRefusals:
 			("externalId", f"drawer_cash:variance:{SHIFT}"),
 			("sourceSystem", "pos"),
 			("businessDate", "2026-13-01"),
+			("businessDate", "20261224"),
 		],
 	)
 	def test_an_envelope_that_does_not_fit_the_body(self, field, value):

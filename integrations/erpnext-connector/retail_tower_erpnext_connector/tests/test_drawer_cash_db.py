@@ -361,6 +361,7 @@ class TestDrawerCashOnBench(unittest.TestCase):
 			"Receivable": self._account("Receivable", "Asset", account_type="Receivable"),
 			"Tax": self._account("Tax", "Liability", account_type="Tax"),
 			"Stock": self._account("Stock", "Asset", account_type="Stock"),
+			"Temporary Opening": self._account("Temporary", "Asset", account_type="Temporary"),
 			"Cash account itself": self.cash,
 		}
 		for text, account in cases.items():
@@ -399,6 +400,33 @@ class TestDrawerCashOnBench(unittest.TestCase):
 		frappe.clear_document_cache("Company", self.company)
 		self._refused(self._wire(reason="other", day=f"{YEAR}-05-10"), "closed_period", "")
 		self.assertEqual(self._post(self._wire(reason="other"))[0], "posted")
+
+	def test_a_cost_centre_that_can_take_no_entry_is_refused_by_the_form(self):
+		group = frappe.db.get_value("Cost Center", {"company": self.company, "is_group": 1})
+		doc = self._settings({"petty_expense": self.petty})
+		doc.drawer_cash_accounts[0].cost_center = group
+		with self.assertRaises(frappe.ValidationError) as caught:
+			doc.save(ignore_permissions=True)
+		self.assertIn("cost centre", str(caught.exception))
+
+	def test_a_failure_that_decides_nothing_about_the_fact_is_offered_again(self):
+		"""A lost connection, or a right the site lost, must never refuse a fact for good."""
+		from erpnext.accounts.doctype.journal_entry.journal_entry import JournalEntry
+
+		for error, outcome in (
+			(frappe.db.OperationalError(2013, "Lost connection to server during query"), "failed_transient"),
+			(frappe.db.OperationalError(2006, "Server has gone away"), "failed_transient"),
+			(frappe.db.InterfaceError(0, ""), "failed_transient"),
+			(frappe.PermissionError("no"), "failed_transient"),
+			(frappe.db.OperationalError(1292, "Incorrect date value"), "permanently_rejected"),
+		):
+			with self.subTest(error=repr(error)):
+				wire = self._wire(reason="other")
+				with mock.patch.object(JournalEntry, "on_submit", side_effect=error):
+					self.assertEqual(self._post(wire)[0], outcome)
+				self.assertEqual(self._entries(wire), [])
+				if outcome == "failed_transient":
+					self.assertEqual(self._post(wire)[0], "posted")
 
 	def test_an_amount_with_more_decimals_than_erpnext_keeps_is_refused(self):
 		self._refused(self._wire(reason="other", amount="0.3355"), "validation", "invalid_amount")

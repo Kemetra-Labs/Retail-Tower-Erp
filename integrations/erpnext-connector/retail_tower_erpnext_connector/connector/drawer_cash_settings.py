@@ -14,6 +14,7 @@ from collections.abc import Iterable
 import frappe
 
 from .drawer_cash_map import (
+	DrawerAccount,
 	DrawerAccountFacts,
 	DrawerCashMapError,
 	DrawerCompany,
@@ -46,22 +47,29 @@ def read_company(cash_mode: str | None) -> DrawerCompany | None:
 	return DrawerCompany(name, facts["default_currency"], cash or None, facts["cost_center"] or None)
 
 
-def account_facts(account: str, company: str) -> DrawerAccountFacts | None:
+def account_facts(row: DrawerAccount, company: str) -> DrawerAccountFacts | None:
 	"""None for an account that ``company`` does not have."""
-	row = frappe.db.get_value(
+	found = frappe.db.get_value(
 		"Account",
-		{"name": account, "company": company},
+		{"name": row.account, "company": company},
 		["report_type", "account_type", "account_currency", "is_group", "disabled"],
 		as_dict=True,
 	)
-	if not row:
+	if not found:
 		return None
 	return DrawerAccountFacts(
-		report_type=row["report_type"] or "",
-		account_type=row["account_type"] or "",
-		currency=row["account_currency"] or "",
-		is_group=bool(int(row["is_group"] or 0)),
-		disabled=bool(int(row["disabled"] or 0)),
+		report_type=found["report_type"] or "",
+		account_type=found["account_type"] or "",
+		currency=found["account_currency"] or "",
+		is_group=bool(int(found["is_group"] or 0)),
+		disabled=bool(int(found["disabled"] or 0)),
+		cost_center_ok=not row.cost_center
+		or bool(
+			frappe.db.exists(
+				"Cost Center",
+				{"name": row.cost_center, "company": company, "is_group": 0, "disabled": 0},
+			)
+		),
 	)
 
 
@@ -74,7 +82,5 @@ def map_problem(rows: Iterable, cash_mode: str | None) -> str | None:
 	company = read_company(cash_mode)
 	if company is None:
 		return "set the site's default Company before the drawer cash accounts"
-	problems = (
-		account_problem(a, account_facts(a.account, company.name), company) for a in accounts.values()
-	)
+	problems = (account_problem(a, account_facts(a, company.name), company) for a in accounts.values())
 	return next((p for p in problems if p), None)

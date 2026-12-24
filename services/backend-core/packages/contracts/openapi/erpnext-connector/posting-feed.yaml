@@ -3602,14 +3602,17 @@ components:
         shiftRef:
           type: string
           format: uuid
+          pattern: '^[0-9a-f-]{36}$'
           description: The shift; the key of a variance names it.
         movementRef:
           type: string
           format: uuid
+          pattern: '^[0-9a-f-]{36}$'
           description: Only for a movement; the key of a movement names it.
         storeId:
           type: string
           format: uuid
+          pattern: '^[0-9a-f-]{36}$'
           description: DP2 store id, lineage only.
         direction:
           type: string

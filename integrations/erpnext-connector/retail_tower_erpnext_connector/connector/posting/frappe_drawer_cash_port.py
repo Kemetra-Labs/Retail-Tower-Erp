@@ -19,7 +19,7 @@ from decimal import Decimal
 import frappe
 
 from .. import drawer_cash_settings
-from ..drawer_cash_map import DrawerAccountFacts, DrawerCompany
+from ..drawer_cash_map import DrawerAccount, DrawerAccountFacts, DrawerCompany
 from ..drawer_cash_writer import as_drawer_cash_writer
 from ..drawer_cash_writer import writer_ready as _writer_ready
 from ..schema import index_present
@@ -35,6 +35,7 @@ from .frappe_exceptions import _dup_provenance_exceptions, _transient_exceptions
 from .index_guard import DRAWER_CASH_INDEXES
 
 _SAVEPOINT = "rt_drawer_cash_submit"
+_LOST_CONNECTION = ((2006,), (2013,))  # MariaDB: server has gone away; lost connection during query
 # ERPNext raises these as plain validation errors, so only the text tells a closed period from another refusal.
 _CLOSED_MARKERS = (
 	"books have been closed",
@@ -50,14 +51,24 @@ def _dec(value) -> Decimal:
 	return Decimal(str(value or 0))
 
 
-def _reads(method):
-	"""A read that fails transiently (lock, timeout, deadlock) is ``DrawerCashTransient``, never an escape."""
+def _nothing_decided(exc: BaseException) -> bool:
+	"""A lock, a timeout, a deadlock or a lost connection. A lost connection is not in the shared set, and it must
+	never refuse a fact for good: MariaDB rolled the entry back, or the next lookup finds it by its key."""
+	if isinstance(exc, (*_transient_exceptions(), frappe.db.InterfaceError)):
+		return True
+	return isinstance(exc, frappe.db.OperationalError) and exc.args[:1] in _LOST_CONNECTION
+
+
+def _transient_as_typed(method):
+	"""A call that fails without deciding anything is ``DrawerCashTransient``, never an escape."""
 
 	@functools.wraps(method)
 	def wrapper(self, *args, **kwargs):
 		try:
 			return method(self, *args, **kwargs)
-		except _transient_exceptions() as exc:
+		except Exception as exc:
+			if not _nothing_decided(exc):
+				raise
 			raise DrawerCashTransient(f"{type(exc).__name__}: {exc}") from exc
 
 	return wrapper
@@ -69,37 +80,37 @@ class FrappeDrawerCashPort:
 	def __init__(self, cash_mode: str | None) -> None:
 		self._cash_mode = cash_mode
 
-	@_reads
+	@_transient_as_typed
 	def indexes_ready(self) -> bool:
 		return all(index_present(dt, name, cols) for dt, name, cols in DRAWER_CASH_INDEXES)
 
-	@_reads
+	@_transient_as_typed
 	def writer_ready(self) -> bool:
 		return _writer_ready()
 
-	@_reads
+	@_transient_as_typed
 	def company(self) -> DrawerCompany:
 		company = drawer_cash_settings.read_company(self._cash_mode)
 		if company is None:
 			raise DrawerCashRefused("invalid_shape", "the site has no default Company")
 		return company
 
-	@_reads
+	@_transient_as_typed
 	def amount_precision(self, currency: str) -> int:
 		from frappe.model.meta import get_field_precision
 
 		field = frappe.get_meta("Journal Entry Account").get_field("debit_in_account_currency")
 		return int(get_field_precision(field, currency=currency))
 
-	@_reads
+	@_transient_as_typed
 	def map_rows(self) -> list[dict]:
 		return drawer_cash_settings.map_rows()
 
-	@_reads
-	def account_facts(self, account: str, company: str) -> DrawerAccountFacts | None:
-		return drawer_cash_settings.account_facts(account, company)
+	@_transient_as_typed
+	def account_facts(self, row: DrawerAccount, company: str) -> DrawerAccountFacts | None:
+		return drawer_cash_settings.account_facts(row, company)
 
-	@_reads
+	@_transient_as_typed
 	def existing_entries(self, source_system: str, external_id: str) -> list[ExistingEntry]:
 		heads = frappe.get_all(
 			JOURNAL_ENTRY,
@@ -150,7 +161,7 @@ class FrappeDrawerCashPort:
 			order_by="creation desc",
 		)
 
-	@_reads
+	@_transient_as_typed
 	def ledger_effect(self, name: str) -> dict[str, Decimal]:
 		"""Debit less credit of the entry's live ledger rows, by account."""
 		effect: dict[str, Decimal] = {}
@@ -164,6 +175,7 @@ class FrappeDrawerCashPort:
 			)
 		return effect
 
+	@_transient_as_typed
 	def submit(self, payload: dict) -> str:
 		"""Insert and submit the entry as a unit; any failure rolls it back."""
 		frappe.db.savepoint(_SAVEPOINT)
@@ -181,11 +193,15 @@ class FrappeDrawerCashPort:
 		try:
 			frappe.db.rollback(save_point=_SAVEPOINT)
 		except Exception:
-			frappe.db.rollback()  # a deadlock victim loses the savepoint with its transaction
+			try:
+				frappe.db.rollback()  # a deadlock victim loses the savepoint with its transaction
+			except Exception as exc:  # the connection is gone, and the transaction with it
+				raise DrawerCashTransient(f"the rollback failed: {type(exc).__name__}: {exc}") from exc
 
 	def _typed(self, exc: BaseException) -> BaseException:
 		text = f"{type(exc).__name__}: {exc}"
-		if isinstance(exc, _transient_exceptions()):
+		# A missing right is the site's fault, not the fact's: it waits for the provisioner, as a missing user does.
+		if _nothing_decided(exc) or isinstance(exc, frappe.PermissionError):
 			return DrawerCashTransient(text)
 		if isinstance(exc, _dup_provenance_exceptions()):
 			return DrawerCashDuplicateProvenance(text)
@@ -194,5 +210,6 @@ class FrappeDrawerCashPort:
 			return DrawerCashRefused("closed_period" if closed else "erpnext_refused", text)
 		return exc
 
+	@_transient_as_typed
 	def commit(self) -> None:
 		frappe.db.commit()

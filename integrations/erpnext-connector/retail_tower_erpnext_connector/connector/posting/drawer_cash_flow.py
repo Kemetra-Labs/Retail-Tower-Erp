@@ -97,7 +97,7 @@ class DrawerCashPort(Protocol):
 
 	def map_rows(self) -> Iterable: ...
 
-	def account_facts(self, account: str, company: str) -> DrawerAccountFacts | None: ...
+	def account_facts(self, row: DrawerAccount, company: str) -> DrawerAccountFacts | None: ...
 
 	def submit(self, payload: dict) -> str: ...
 
@@ -122,10 +122,10 @@ def shape_problem(work_item: PostingWorkItem, body: DrawerCashPosting) -> str | 
 	if work_item.external_id != expected:
 		return f"externalId {work_item.external_id!r} is not the provenance key {expected!r}"
 	try:
-		date.fromisoformat(work_item.business_date)
+		valid = date.fromisoformat(work_item.business_date).isoformat() == work_item.business_date
 	except ValueError:
-		return f"businessDate {work_item.business_date!r} is not a date"
-	return None
+		valid = False
+	return None if valid else f"businessDate {work_item.business_date!r} is not a YYYY-MM-DD date"
 
 
 def cash_change(body: DrawerCashPosting) -> Decimal:
@@ -283,7 +283,7 @@ def _counter_account(body: DrawerCashPosting, port: DrawerCashPort, company: Dra
 		raise DrawerCashRefused("unmapped_account", str(exc)) from exc
 	if row is None:
 		raise DrawerCashRefused("unmapped_account", f"no account is set for {key!r} in Connector Settings")
-	problem = account_problem(row, port.account_facts(row.account, company.name), company)
+	problem = account_problem(row, port.account_facts(row, company.name), company)
 	if problem:
 		raise DrawerCashRefused("unmapped_account", problem)
 	return row

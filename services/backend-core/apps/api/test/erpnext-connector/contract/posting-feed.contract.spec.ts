@@ -1905,6 +1905,7 @@ describe("erpnext-connector/posting-feed.yaml — RTV-111 adds the drawer cash k
   });
 
   it.each([
+    ["an upper-case reference", { movementRef: MOVEMENT.toUpperCase() }],
     ["a zero amount", { amount: "0.00" }],
     ["a negative amount", { amount: "-5.00" }],
     ["a float", { amount: 5 }],

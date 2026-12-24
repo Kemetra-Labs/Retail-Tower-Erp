@@ -98,6 +98,7 @@ def test_bank_party_tax_and_stock_accounts_are_refused_for_every_reason(key, acc
 		("safe_deposits", COST, "must be a Balance Sheet"),
 		("petty_expense", SHEET, "must be a Profit and Loss"),
 		("over_short", SHEET, "must be a Profit and Loss"),
+		("other", replace(COST, cost_center_ok=False), "the cost centre"),
 	],
 )
 def test_an_account_that_does_not_fit_is_refused(key, facts, words):

@@ -46,6 +46,9 @@ _FORBIDDEN_TYPES = {
 	"Stock Adjustment": "a stock account",
 	"Stock Received But Not Billed": "a stock account",
 	"Stock Delivered But Not Billed": "a stock account",
+	"Asset Received But Not Billed": "an account of goods not billed yet",
+	"Service Received But Not Billed": "an account of services not billed yet",
+	"Temporary": "the Temporary Opening account, which must stay at zero",
 }
 
 
@@ -64,13 +67,15 @@ class DrawerAccount:
 
 @dataclass(frozen=True)
 class DrawerAccountFacts:
-	"""What ERPNext holds about one Account of the Company."""
+	"""What ERPNext holds about one row's Account of the Company, and whether the row's own cost centre (when it names
+	one) is an enabled cost centre of that Company, not a group."""
 
 	report_type: str
 	account_type: str
 	currency: str
 	is_group: bool = False
 	disabled: bool = False
+	cost_center_ok: bool = True
 
 
 @dataclass(frozen=True)
@@ -125,6 +130,8 @@ def account_problem(
 		return f"{where} is {_FORBIDDEN_TYPES[facts.account_type]}"
 	if facts.currency != company.currency:
 		return f"{where} is in {facts.currency}, the Company posts in {company.currency}"
+	if not facts.cost_center_ok:
+		return f"the cost centre {row.cost_center!r} for {row.key!r} is a group, disabled, or not in Company {company.name!r}"
 	wanted = _REPORT_OF_KEY.get(row.key, facts.report_type)
 	if facts.report_type != wanted:
 		return f"{where} must be a {wanted} account"
