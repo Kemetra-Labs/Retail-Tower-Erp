@@ -35,6 +35,7 @@ import { inventory } from "./ar/inventory";
 import { lostDemand } from "./ar/lostDemand";
 import { metrics } from "./ar/metrics";
 import { money } from "./ar/money";
+import { notSelling } from "./ar/notSelling";
 import { offers } from "./ar/offers";
 import { operators } from "./ar/operators";
 import { overview } from "./ar/overview";
@@ -126,6 +127,7 @@ export const AR_MODULES = {
   cashDifferences,
   cashierExceptions,
   reorder,
+  notSelling,
   stockWhy,
 };
 
@@ -189,5 +191,6 @@ export const ar = {
   ...cashDifferences,
   ...cashierExceptions,
   ...reorder,
+  ...notSelling,
   ...stockWhy,
 };

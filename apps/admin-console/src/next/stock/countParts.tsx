@@ -10,11 +10,13 @@ import {
   deviceReasonKey,
   warehouseReasonKey,
 } from "@/stock-core/countLogic";
-import type { InventoryError } from "@/stock-core/inventoryRead";
+import type { InventoryError, PagedState } from "@/stock-core/inventoryRead";
 import { Ic } from "../icons";
 import { Mono } from "../panel/Mono";
 import { shortRef } from "../today/format";
 import { Pill, type PillKind } from "../ui";
+import type { StockCopy } from "./copy";
+import { LoadMore } from "./parts";
 
 /**
  * RT-1753 (W1) the small parts the VNext count pages share. Every refusal, state and error reads
@@ -222,5 +224,46 @@ export function CountOutcomeLine(
         {outcome.unmet && outcome.unmet.length > 0 ? <Unmet unmet={outcome.unmet} /> : null}
       </div>
     </div>
+  );
+}
+
+/** A panel read that failed, in the panel's inset. */
+export function PanelReadError({
+  c,
+  error,
+  keys,
+  retry,
+}: Readonly<{
+  c: StockCopy;
+  error: InventoryError;
+  keys: ReadKeys;
+  retry: () => void;
+}>): React.JSX.Element {
+  return (
+    <div className="d-stock-pad">
+      <CountReadError error={error} keys={keys} retry={retry} retryLabel={c.retry} />
+    </div>
+  );
+}
+
+/** Under a keyset-paged list: a failed later read (the loaded rows stay), then Load more. */
+export function PagedFoot({
+  c,
+  list,
+  keys,
+  label,
+}: Readonly<{
+  c: StockCopy;
+  list: PagedState<unknown>;
+  keys: ReadKeys;
+  label: string;
+}>): React.JSX.Element {
+  return (
+    <>
+      {list.inlineError ? (
+        <PanelReadError c={c} error={list.inlineError} keys={keys} retry={list.retry} />
+      ) : null}
+      <LoadMore c={c} list={list} label={label} />
+    </>
   );
 }

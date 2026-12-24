@@ -177,35 +177,51 @@ export function BatchChoice({
   error,
   disabled,
   onChoose,
+  kept,
 }: Readonly<{
   scope: InventoryScope;
   line: LineDraft;
   error: MessageKey | undefined;
   disabled: boolean;
   onChoose: (identityId: string) => void;
+  /**
+   * RTV-143: what names a chosen batch that is not among the listed ones, so that it is never sent
+   * unseen. `complete`: the whole list was read, so it is not merely on a later page.
+   */
+  kept?: (complete: boolean) => React.ReactNode;
 }>) {
   const t = useT();
   const list = useTransferIdentities(scope, line.productId);
+  const batches = list.rows.filter((i) => i.kind === "batch");
+  const unlisted =
+    kept !== undefined && line.identityId && !batches.some((i) => i.id === line.identityId);
   const note = identityNote(list);
   return (
     <fieldset className="d-count-results" disabled={disabled}>
       <legend>{t("transfers.create.identity")}</legend>
-      {note ? <p className="d-muted">{t(note)}</p> : null}
-      {list.rows
-        .filter((i) => i.kind === "batch")
-        .map((i) => (
-          <label key={i.id} className="d-check">
-            <input
-              type="radio"
-              name={`d-transfer-batch-${line.id}`}
-              checked={line.identityId === i.id}
-              onChange={() => onChoose(i.id)}
-            />
-            <span>
-              <Mono value={i.code} />
-            </span>
-          </label>
-        ))}
+      {/* "No batch is recorded" would contradict the kept one. */}
+      {note && !(unlisted && note === "transfers.create.identitiesEmpty") ? (
+        <p className="d-muted">{t(note)}</p>
+      ) : null}
+      {batches.map((i) => (
+        <label key={i.id} className="d-check">
+          <input
+            type="radio"
+            name={`d-transfer-batch-${line.id}`}
+            checked={line.identityId === i.id}
+            onChange={() => onChoose(i.id)}
+          />
+          <span>
+            <Mono value={i.code} />
+          </span>
+        </label>
+      ))}
+      {unlisted ? (
+        <label className="d-check">
+          <input type="radio" name={`d-transfer-batch-${line.id}`} checked readOnly />
+          <span>{kept(!list.isLoading && !list.error && !list.inlineError && !list.hasMore)}</span>
+        </label>
+      ) : null}
       {list.inlineError ? <ErrorLine text={t("transfers.create.identitiesFailed")} /> : null}
       {(list.error && list.error.kind !== "not-found") || list.inlineError ? (
         <Button size="sm" onClick={list.retry}>

@@ -65,6 +65,11 @@ export const offers = {
   "offers.page.newTitle": "عرض جديد",
   "offers.page.subtitle": "عرض تلقائي في متاجر {tenant}. تُحسب النتائج في الخادم، لا في هذه الشاشة.",
   "offers.page.back": "العودة إلى العروض",
+  "offers.seed.title": "ملأناه من قائمة «لا يُباع»",
+  "offers.seed.skipped": "لم نملأ النموذج: لا يمكنك اختيار ذلك المتجر هنا.",
+  "offers.seed.storesFailed": "تعذّر تحميل متاجرك، فلم نستطع ملء النموذج.",
+  "offers.seed.note":
+    "هذا العرض «اشترِ عددًا واحصل على عدد بخصم»، فالقطعة الواحدة لا يقل سعرها. ولا نتأكد إن كان السعر أقل من التكلفة. لا يُحفظ شيء ولا يُنشر حتى تفعل ذلك بنفسك.",
   "offers.page.loadingNoun": "العرض",
   "offers.page.loadFailed": "تعذّر تحميل العرض.",
   "offers.page.notFound": "هذا العرض غير موجود أو لا يمكنك الاطلاع عليه.",

@@ -19,7 +19,7 @@ import {
   requestPath,
 } from "@/stock-core/writeOffLogic";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Mono } from "../panel/Mono";
 import { usePanelDraft } from "../panel/draft";
@@ -37,6 +37,7 @@ import type { StockCopy } from "./copy";
 import { LoadMore, Loading } from "./parts";
 import { useKindCopy } from "./requestKindsCopy";
 import { ProductName, ReadFailed, RequestPill, ValueText, Who } from "./writeOffParts";
+import { writeOffSeedDraft } from "./writeOffSeed";
 import { type WriteOffsCopy, useWriteOffsCopy } from "./writeOffsCopy";
 import "./writeoffs.css";
 
@@ -256,6 +257,9 @@ function CreatePanel({
     />
   );
   const frozen = useFrozen(write);
+  // RTV-143: a batch handed over by Not selling, read once: the panel's entry holds it.
+  const location = useLocation();
+  const [seeded] = useState(() => writeOffSeedDraft(location.state));
   // A request with no answer is shown as it was sent, whatever the URL asks to copy.
   if (frozen) {
     return (
@@ -269,7 +273,7 @@ function CreatePanel({
       />
     );
   }
-  if (!source) return sheet(EMPTY_DRAFT);
+  if (!source) return sheet(seeded ?? EMPTY_DRAFT);
   return <CopiedSheet c={c} s={s} scope={scope} source={source} render={sheet} />;
 }
 

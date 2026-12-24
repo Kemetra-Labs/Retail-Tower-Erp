@@ -1,5 +1,5 @@
 import type { PanelState } from "@/attention/usePanelQuery";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Ic } from "../icons";
 import { useTodayCopy } from "../today/copy";
 import { ReadError } from "../today/parts";
@@ -185,5 +185,25 @@ export function StoreLinks({
         ))}
       </ul>
     </>
+  );
+}
+
+/**
+ * Opens a form filled in from a row; the person reviews and saves it there. A button, not a link:
+ * what it carries is not in the address, so a new tab would open an empty form.
+ */
+export function DraftButton({
+  label,
+  name,
+  to,
+  state,
+}: Readonly<{ label: string; name: string; to: string; state: unknown }>): React.JSX.Element {
+  const navigate = useNavigate();
+  return (
+    <span className="d-reorder-draft">
+      <Button size="sm" aria-label={name} onClick={() => void navigate(to, { state })}>
+        {label}
+      </Button>
+    </span>
   );
 }

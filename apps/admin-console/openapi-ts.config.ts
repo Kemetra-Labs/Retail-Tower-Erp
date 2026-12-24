@@ -686,6 +686,14 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ReorderSuggestions",
     path: "services/backend-core/packages/contracts/openapi/inventory/reorder-suggestions.yaml",
   },
+  // Stock that is not selling (RTV-143 contract and runtime): the one Console read
+  // `consoleListNotSellingStock`, wrapped in src/lib/not-selling-queries.ts for the VNext
+  // Stock › Not selling view. Read only; consume-only; no YAML authored here. NEW SOURCE at
+  // the repin to e539271d.
+  {
+    name: "NotSelling",
+    path: "services/backend-core/packages/contracts/openapi/inventory/not-selling.yaml",
+  },
   // Cashier exception summary (RT-1837 contract and runtime, #1168): the one Console read
   // `consoleGetCashierExceptionSummary`, wrapped in src/lib/cashier-exceptions-queries.ts for the
   // VNext Insights view (RT-1838). Read only; consume-only; no YAML authored here. NEW SOURCE at

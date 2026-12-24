@@ -10,6 +10,7 @@ import {
 } from "@/attention/usePanelQuery";
 import { getCountSessionsSetting } from "@/lib/count-session-queries";
 import { type LowStockList, consoleListLowStock } from "@/lib/low-stock-queries";
+import { NOT_SELLING_KEY } from "@/stock-core/useNotSelling";
 import { REORDER_KEY } from "@/stock-core/useReorderSuggestions";
 import { useScopedFreshness } from "../useScopedFreshness";
 import { type CountsAudience, type CountsSetting, parseCountsSetting } from "./logic";
@@ -63,6 +64,9 @@ export const isFetchingStock = (key: readonly unknown[]): boolean =>
   key[0] === "write-offs" ||
   // RT-1841 Reorder.
   key[0] === REORDER_KEY ||
+  // RTV-143 Not selling, and the expired and near-expiry batches on the same view.
+  key[0] === NOT_SELLING_KEY ||
+  (key[0] === "tracking" && key[3] === "findings") ||
   // RT-1806 the On hand view (S-B1 ledger and locations, S-B2 on-hand and tracking).
   (key[0] === "inventory" && typeof key[3] === "string" && ON_HAND_READS.has(key[3])) ||
   (key[0] === OVERVIEW_KEY[0] && typeof key[1] === "string" && key[1].startsWith("stock-"));

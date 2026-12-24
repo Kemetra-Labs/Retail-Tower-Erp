@@ -20,16 +20,16 @@ import { useOrdersSwitch } from "@/lib/usePurchaseOrders";
 import type { PagedState } from "@/stock-core/inventoryRead";
 import { useReorderSuggestions } from "@/stock-core/useReorderSuggestions";
 import { useId, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { ScrollRegion } from "../table";
 import { dateTimeYearLabel, fmtInt, shortDate } from "../today/format";
 import { Panel } from "../today/parts";
-import { Button, EmptyState, Note, Pill } from "../ui";
+import { EmptyState, Note, Pill } from "../ui";
 import { SalesOffNote, StockWhyPanel, WhyButton, type WhyTarget } from "./StockWhyPanel";
 import type { StockCopy } from "./copy";
-import { CountReadError } from "./countParts";
-import { LoadMore, Loading } from "./parts";
+import { PagedFoot, PanelReadError } from "./countParts";
+import { DraftButton, Loading } from "./parts";
 import { Qty } from "./quantity";
 import { countDraftLink, orderDraftLink } from "./reorderDrafts";
 import {
@@ -290,26 +290,6 @@ function Notes({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element
   return lines.length > 0 ? <ul className="d-reorder-notes">{lines}</ul> : null;
 }
 
-/**
- * Opens a form filled in from this row; the person reviews and saves it there. A button, not a link:
- * what it carries is not in the address, so a new tab would open an empty form.
- */
-function DraftButton({
-  label,
-  name,
-  to,
-  state,
-}: Readonly<{ label: string; name: string; to: string; state: unknown }>): React.JSX.Element {
-  const navigate = useNavigate();
-  return (
-    <span className="d-reorder-draft">
-      <Button size="sm" aria-label={name} onClick={() => void navigate(to, { state })}>
-        {label}
-      </Button>
-    </span>
-  );
-}
-
 /** The forms a row may open: a transfer, a purchase order, or a count that would fix its figure. */
 interface RowDrafts {
   transfer: TransferProposal | null;
@@ -504,16 +484,7 @@ function Body({
   const [why, setWhy] = useState<WhyTarget | null>(null);
   if (list.isLoading) return <Loading c={c} height={260} />;
   if (list.error) {
-    return (
-      <div className="d-stock-pad">
-        <CountReadError
-          error={list.error}
-          keys={READ_KEYS}
-          retry={list.retry}
-          retryLabel={c.retry}
-        />
-      </div>
-    );
+    return <PanelReadError c={c} error={list.error} keys={READ_KEYS} retry={list.retry} />;
   }
   if (list.rows.length === 0 && !list.hasMore) {
     return (
@@ -529,17 +500,7 @@ function Body({
       <SalesOffNote salesLowerStock={list.rows[0].page.salesLowerStock} />
       <Table entries={list.rows} draftsOf={draftsOf} onWhy={setWhy} />
       {why ? <StockWhyPanel target={why} onClose={() => setWhy(null)} /> : null}
-      {list.inlineError ? (
-        <div className="d-stock-pad">
-          <CountReadError
-            error={list.inlineError}
-            keys={READ_KEYS}
-            retry={list.retry}
-            retryLabel={c.retry}
-          />
-        </div>
-      ) : null}
-      <LoadMore c={c} list={list} label={t("reorder.loadMore")} />
+      <PagedFoot c={c} list={list} keys={READ_KEYS} label={t("reorder.loadMore")} />
     </>
   );
 }
