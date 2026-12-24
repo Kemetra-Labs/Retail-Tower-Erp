@@ -25,14 +25,10 @@ import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
-import {
-  CrossUnitError,
-  MOVEMENT_COLUMNS,
-  isUnitExclusionViolation,
-  toMovementBody,
-  type MovementRow,
-  type StockMovementBody,
-} from '../inventory.service';
+import { toMovementBody } from '../inventory.mappers';
+import { MOVEMENT_COLUMNS, type MovementRow, type StockMovementBody } from '../inventory.types';
+import { CrossUnitError, isUnitExclusionViolation } from '../inventory-write.helpers';
+import { lockStock } from '../write-off-approvals/write-off-locks';
 import { netsToZeroPerBucket, v1MappingBucket } from './position-event.rules';
 import { flagIfSourcePositionNegative } from './source-position.signal';
 
@@ -149,6 +145,8 @@ export async function recordPositionEvent(
 ): Promise<InventoryPositionEventBody> {
   const replayed = await findReplay(client, cmd);
   if (replayed) return replayed;
+  // RTV-28: a move and a write-off of the same stock run one at a time, so an approval sees a move that came first.
+  await lockStock(client, cmd.storeId, [cmd.tenantProductRef]);
 
   const fromQuantity = formatQuantity(-parseQuantity(cmd.quantity));
   assertErpNeutral(cmd, fromQuantity);

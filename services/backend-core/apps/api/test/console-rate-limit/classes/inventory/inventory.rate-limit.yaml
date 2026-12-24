@@ -3,9 +3,11 @@
 
 approveCountSession: write
 approveShipmentTransfer: write
+approveWriteOffRequest: write
 bindTrackingResolution: write
 cancelCountSession: write
 cancelShipmentTransfer: write
+cancelWriteOffRequest: write
 closeShipmentTransfer: write
 correctTrackingIdentityExpiry: write
 createCountSession: write
@@ -14,6 +16,7 @@ createRelocation: write
 createShipmentTransfer: write
 createStatusMove: write
 createStockMovement: write
+createWriteOffRequest: write
 dispatchShipmentTransfer: write
 getCountSelfApprovalSetting: cheapRead
 getCountSession: cheapRead
@@ -28,6 +31,8 @@ getTrackedSellingSetting: cheapRead
 getTrackingHold: cheapRead
 getTrackingIdentity: cheapRead
 getTrackingIdentityPositions: expensiveRead
+getWriteOffLimit: cheapRead
+getWriteOffRequest: cheapRead
 listCountLateEventFindings: cheapRead
 listCountSessions: cheapRead
 listCountVarianceLines: expensiveRead
@@ -42,10 +47,12 @@ listTrackingHolds: cheapRead
 listTrackingIdentities: cheapRead
 listTrackingIdentityExpiryCorrections: cheapRead
 listTrackingResolutionQueue: expensiveRead
+listWriteOffRequests: expensiveRead
 placeQualityHold: write
 recordCountObservations: write
 recordShipmentTransferReceipt: write
 recordStockCount: write
+rejectWriteOffRequest: write
 releaseTrackingHold: write
 requestCountRecount: write
 resolveCountLateEvent: write
@@ -55,5 +62,6 @@ setShipmentTransfersSetting: write
 setReturnLandingPolicy: write
 setSafetyTtlSetting: write
 setTrackedSellingSetting: write
+setWriteOffLimit: write
 submitCountSession: write
 takeCountCut: write

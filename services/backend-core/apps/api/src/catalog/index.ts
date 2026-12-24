@@ -49,3 +49,5 @@ export { availableStoreProducts } from "./store-resolution/available-store-produ
 export { lostProductDemandInWindows } from "./lost-demand/lost-demand-window";
 /** Pricing bundle B: the read-down's emitted amount rendering, for the equivalence sweep's wire-amount check. */
 export { normalizeAmount } from "./read-down/read-down.toBody";
+// RTV-28: what a write-off is worth: the store's current price of named products, inactive and retired ones included.
+export { readStoreProductPrices } from "./store-resolution/store-product-prices";

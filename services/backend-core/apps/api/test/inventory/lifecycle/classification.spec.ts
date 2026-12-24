@@ -399,6 +399,7 @@ const BUSINESS_CLASS_COLUMNS: ReadonlyArray<{
       'counted_at',
       'created_by',
       'created_at',
+      'writer_xid',
     ],
   },
 ];

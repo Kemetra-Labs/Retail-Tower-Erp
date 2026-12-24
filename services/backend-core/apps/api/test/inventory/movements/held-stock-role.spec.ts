@@ -28,6 +28,7 @@ import {
 } from '../../catalog/__support__/isolation-harness';
 import { InventoryService } from '../../../src/inventory/inventory.service';
 import type { CreateStockMovementInput } from '../../../src/inventory/inventory.types';
+import { switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 const OWNER = '29292929-0000-4000-8000-000000000001';
 const ADMIN = '29292929-0000-4000-8000-000000000002';
@@ -66,6 +67,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedCatalogIsolationFixture(env);
+  await switchWriteOffCheckOff(env.admin, TENANT_A);
   await env.admin.query(
     `INSERT INTO users (id, email)
      SELECT id::uuid, 'rtv29-' || right(id, 4) || '@fixture.invalid' FROM unnest($1::text[]) AS id`,
@@ -134,12 +136,11 @@ describe('createStockMovement — stock on hold leaves only for owner / tenant_a
       expect(m).toMatchObject({ movementType, inventoryStatus, quantity: '-1.0000', createdBy: userId });
     });
 
-    it('is recorded for a platform admin without a membership', async () => {
+    it('waits for a second person when a platform admin without a membership records it (RTV-28)', async () => {
       if (dockerSkipped) return;
-      const m = await service.createStockMovement(
-        movement({ userId: OUTSIDER, isPlatformAdmin: true, movementType, inventoryStatus }),
-      );
-      expect(m).toMatchObject({ movementType, inventoryStatus });
+      await expect(
+        service.createStockMovement(movement({ userId: OUTSIDER, isPlatformAdmin: true, movementType, inventoryStatus })),
+      ).rejects.toMatchObject({ response: { code: 'adjustment_approval_required', details: { cause: 'held_stock' } } });
     });
   });
 
