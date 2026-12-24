@@ -316,6 +316,27 @@ describe("connectorAckOutcome — idempotency lifecycle (interceptor)", () => {
       .expect(409);
   });
 
+  it("RTV-89: after a new offer, a refusal under the first refusal's key is a replay and leaves the row waiting", async () => {
+    if (skip) return;
+    await resetPending();
+    const refuse = (key: string) =>
+      http()
+        .post(ackPath(POST_A_PENDING))
+        .set("authorization", `Bearer ${connectorToken}`)
+        .set("idempotency-key", key)
+        .send({ outcome: "permanently_rejected", reason: { category: "validation", message: "uom_mismatch: box" } });
+    const status = async () =>
+      (await env!.admin.query<{ status: string }>(`SELECT status FROM erpnext_posting_status WHERE id = $1`, [POST_A_PENDING])).rows[0]!.status;
+    await refuse(idemp("a1")).expect(201);
+    expect(await status()).toBe("permanently_rejected");
+    await resetPending(); // an operator's repair offers it again
+    expect((await refuse(idemp("a1")).expect(201)).headers["idempotent-replayed"]).toBe("true");
+    expect(await status()).toBe("pending");
+    // So the Connector's key carries the position the item was offered at.
+    await refuse(idemp("a2")).expect(201);
+    expect(await status()).toBe("permanently_rejected");
+  });
+
   it("service-level O-3 echo: a FRESH key re-acking the already-posted row → 200 + Idempotent-Replayed", async () => {
     if (skip) return;
     await resetPending();
