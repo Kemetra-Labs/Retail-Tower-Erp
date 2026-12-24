@@ -166,6 +166,17 @@ describe('recording', () => {
   });
 });
 
+describe('the unit of a product without stock yet', () => {
+  it('is the same on every line of a request', async () => {
+    const product = await t.product();
+    await t.db.query(`DELETE FROM stock_movements WHERE tenant_product_ref = $1`, [product]);
+    const line = t.line(product);
+    const damaged: LineBody = { ...line, inventoryStatus: 'damaged' };
+    expect((await t.create(MANAGER, [line, { ...damaged, stockingUnit: 'kg' }])).status).toBe(400);
+    expect((await t.create(MANAGER, [line, damaged])).status).toBe(201);
+  });
+});
+
 describe('who may approve', () => {
   const allowed: ReadonlyArray<readonly [string, Person, string, Person]> = [
     ['a manager, by the owner', MANAGER, 'sellable', OWNER],
@@ -239,7 +250,7 @@ describe('what changed while the request waited', () => {
       expect(codeOf(await waiting)).toEqual([403, 'write_off_approval_forbidden']);
       expect(await t.onHand(product)).toBe(100);
     } finally {
-      tx.release();
+      tx.release(true);
       await setRevoked(MANAGER_2, false);
     }
   });
@@ -258,7 +269,7 @@ describe('what changed while the request waited', () => {
       expect((await waiting).status).toBe(404);
       expect(await t.onHand(product)).toBe(100);
     } finally {
-      tx.release();
+      tx.release(true);
       await setRevoked(MANAGER_2, false);
     }
   });
@@ -276,7 +287,7 @@ describe('what changed while the request waited', () => {
       expect((await waiting).status).toBe(404);
       expect(await t.onHand(product)).toBe(100);
     } finally {
-      tx.release();
+      tx.release(true);
       await t.db.query(`UPDATE stores SET deleted_at = NULL WHERE id = $1`, [STORE_A_X]);
     }
   });
@@ -345,10 +356,31 @@ describe('expiry', () => {
     }
     expect((await t.list(MANAGER)).body).toMatchObject({ items: [], waitingCount: 0, oldestWaitingAt: null, ownExpiredCount: 1 });
     expect((await t.list(MANAGER, '?state=expired')).body.items).toHaveLength(1);
+    expect((await t.list(OWNER, '?state=expired')).body.items).toHaveLength(1);
+    expect((await t.list(OWNER, '?state=expired&canApprove=true')).body.items).toEqual([]);
     expect((await t.list(MANAGER_2, '?state=expired')).body).toMatchObject({ items: [], ownExpiredCount: 0 });
     expect((await t.cancel(MANAGER_2, request.id)).status).toBe(404);
     expect((await t.cancel(OWNER, request.id)).body).toMatchObject({ state: 'cancelled' });
     expect(await t.onHand(product)).toBe(100);
+  });
+
+  it('a request that expires while its approval waits for the stock is not approved', async () => {
+    const product = await t.product();
+    const request = await created(MANAGER, [t.line(product)]);
+    const tx = await t.db.connect();
+    try {
+      await tx.query('BEGIN');
+      await lockStock(tx, STORE_A_X, [product]);
+      await t.age(request.id, '29 days 23 hours 59 minutes 56 seconds');
+      const waiting = t.approve(OWNER, request.id).then((r) => r);
+      await waitForLock(t.db, tx);
+      await tx.query(`SELECT pg_sleep_until(created_at + interval '30 days 100 milliseconds') FROM write_off_requests WHERE id = $1`, [request.id]);
+      await tx.query('COMMIT');
+      expect(codeOf(await waiting)).toEqual([409, 'write_off_request_not_pending']);
+      expect(await t.onHand(product)).toBe(100);
+    } finally {
+      tx.release(true);
+    }
   });
 
   it('is sent again by a new request, which closes it, once', async () => {
@@ -554,7 +586,7 @@ describe('overlaps', () => {
       await client.query(`UPDATE stock_movements SET received_at = now() - interval '26 hours' WHERE id IN (SELECT movement_id FROM write_off_records WHERE request_id = $1)`, [old.id]);
       await client.query('COMMIT');
     } finally {
-      client.release();
+      client.release(true);
     }
     expect((await created(MANAGER, [t.line(product, { quantity: '2' })])).overlaps).toEqual([]);
     const sinceThen = await created(MANAGER_2, [t.line(product, { occurredAt: new Date(Date.now() - 27 * 3_600_000).toISOString() })]);
@@ -567,7 +599,7 @@ describe('batch products', () => {
   it('a line names its batch, at create and again at approval; the batch is on the movement', async () => {
     const product = await t.product({ mode: 'batch' });
     const batch = await t.batch(product, 'LOT-7');
-    expect((await t.create(MANAGER, [t.line(product)])).status).toBeGreaterThanOrEqual(400);
+    expect(codeOf(await t.create(MANAGER, [t.line(product)]))).toEqual([409, 'tracking_identity_required']);
     const request = await created(MANAGER, [t.line(product, { trackingIdentityId: batch })]);
     expect(request.lines[0]).toMatchObject({ trackingIdentityId: batch, trackingCode: 'LOT-7' });
     const other = await created(MANAGER, [t.line(product, { trackingIdentityId: await t.batch(product, 'LOT-8') })]);
@@ -608,7 +640,7 @@ describe('batch products', () => {
       expect((await approval).status).toBe(409);
     } finally {
       await tx.query('ROLLBACK');
-      tx.release();
+      tx.release(true);
     }
     expect([await t.onHand(product), await t.onHand(product, 'quality_hold')]).toEqual([0, 100]);
   });
