@@ -126,6 +126,8 @@ export interface SupplierPaymentBody {
   readonly currencyCode: string;
   readonly amount: string;
   readonly allocations: readonly { readonly invoiceExternalId: string; readonly amount: string }[];
+  /** RTV-42: the supplier credit used; left out when none, so such a body and its hash are as before. */
+  readonly credits?: readonly { readonly returnExternalId: string; readonly amount: string }[];
 }
 
 /** The `supplierPayment` body of a supplier payment, from its frozen head and allocations (in `alloc_seq` order). */
@@ -140,6 +142,9 @@ export function supplierPaymentBody(input: SupplierPaymentBody): SupplierPayment
     currencyCode: input.currencyCode,
     amount: input.amount,
     allocations: input.allocations.map((a) => ({ invoiceExternalId: a.invoiceExternalId, amount: a.amount })),
+    ...(input.credits === undefined || input.credits.length === 0
+      ? {}
+      : { credits: input.credits.map((c) => ({ returnExternalId: c.returnExternalId, amount: c.amount })) }),
   };
 }
 

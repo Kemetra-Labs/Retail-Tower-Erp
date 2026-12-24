@@ -1,4 +1,5 @@
 import type { CountVarianceLine } from "@/lib/count-session-queries";
+import { canUseSaleSyncOps } from "@/sales-core/saleSyncLogic";
 import {
   type ObservationDraft,
   boundaryKey,
@@ -7,6 +8,7 @@ import {
   canApprove,
   canCancel,
   canCapture,
+  canOpenRefusedSales,
   classifyCountResult,
   countStateKey,
   deviceReasonKey,
@@ -411,3 +413,10 @@ describe("activation refusals (RT-1423)", () => {
     expect(boundaryKey(code)).toBe(key);
   });
 });
+
+test.each(["owner", "tenant_admin", "store_manager", "cashier", null])(
+  "%s may open the refused sales exactly where the page allows it (RTV-38)",
+  (role) => {
+    expect(canOpenRefusedSales(role)).toBe(canUseSaleSyncOps(role));
+  },
+);

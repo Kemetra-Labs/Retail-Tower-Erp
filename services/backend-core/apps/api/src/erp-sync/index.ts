@@ -12,9 +12,11 @@ export { listActiveWarehouseRefsOfStore } from "./erpnext-warehouse-map/store-wa
  */
 export {
   PURCHASE_FEED_PORT,
+  addPostingWaits,
   countOpenPurchasePostings,
   insertPurchasePosting,
   purchaseItemRefs,
+  purchasePostingOutcomesRelationSql,
   purchasePostingStates,
   purchaseStoreWarehouseRef,
   type PurchaseFeedPort,
@@ -35,3 +37,12 @@ export {
   settleReplacedBatch,
   type CutoverPartState,
 } from "./books-cutover/books-cutover.store";
+/** RTV-42: the tenant's latest supplier balances read from ERPNext, as query relations, and the state of that reading. */
+export {
+  requestSupplierBalanceReading,
+  supplierBalanceDocumentsRelationSql,
+  supplierBalanceReadingRelationSql,
+  supplierBalanceReadingState,
+  supplierBalanceTotalsRelationSql,
+  type SupplierBalanceReadingState,
+} from "./erpnext-supplier-balance/supplier-balance.port";

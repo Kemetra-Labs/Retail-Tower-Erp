@@ -5,6 +5,7 @@
 import type { PoolClient } from 'pg';
 
 import type { SupplierRow } from './purchasing.store';
+import { paymentFilterSql, type InvoicePayment } from './supplier-balance.store';
 
 type Q = Pick<PoolClient, 'query'>;
 
@@ -195,7 +196,7 @@ export async function listInvoices(
   client: Q,
   input: {
     readonly supplierId: string | null;
-    readonly payment: 'unpaid' | 'partly_paid' | 'paid' | null;
+    readonly payment: InvoicePayment | null;
     readonly after: { readonly recordedAt: string; readonly id: string } | null;
     readonly limit: number;
   },
@@ -203,10 +204,7 @@ export async function listInvoices(
   const r = await client.query<InvoiceRow>(
     `SELECT ${INVOICE_COLUMNS} FROM supplier_invoices
       WHERE ($1::uuid IS NULL OR supplier_id = $1::uuid)
-        AND ($2::text IS NULL
-             OR ($2::text = 'unpaid' AND paid_amount = 0 AND supplier_total > 0)
-             OR ($2::text = 'partly_paid' AND paid_amount > 0 AND paid_amount < supplier_total)
-             OR ($2::text = 'paid' AND paid_amount >= supplier_total))
+        AND ${paymentFilterSql('supplier_invoices', '$2')}
         AND ($3::timestamptz IS NULL OR (recorded_at, id) < ($3::timestamptz, $4::uuid))
       ORDER BY recorded_at DESC, id DESC
       LIMIT $5`,
@@ -283,7 +281,10 @@ export async function insertPayment(
   );
 }
 
-/** The allocations, in request order, and each invoice's paid amount raised by its allocation. */
+/**
+ * The allocations, in request order. `paid_amount` is raised only on an invoice that never went to ERPNext: for one that
+ * did, ERPNext holds what is owed (RTV-42).
+ */
 export async function insertAllocations(
   client: Q,
   tenantId: string,
@@ -296,8 +297,43 @@ export async function insertAllocations(
        VALUES ($1, $2, $3, $4, $5::numeric(19,6))`,
       [paymentId, tenantId, a.invoiceId, i + 1, a.amount],
     );
-    await client.query(`UPDATE supplier_invoices SET paid_amount = paid_amount + $2::numeric(19,6) WHERE id = $1`, [a.invoiceId, a.amount]);
+    await client.query(`UPDATE supplier_invoices SET paid_amount = paid_amount + $2::numeric(19,6) WHERE id = $1 AND posting_status_id IS NULL`, [
+      a.invoiceId,
+      a.amount,
+    ]);
   }
+}
+
+export interface CreditRow {
+  readonly payment_id: string;
+  readonly return_id: string;
+  readonly amount: string;
+}
+
+/** RTV-42: the supplier credit a payment uses, in request order. */
+export async function insertCredits(
+  client: Q,
+  tenantId: string,
+  paymentId: string,
+  credits: readonly { readonly returnId: string; readonly amount: string }[],
+): Promise<void> {
+  for (const [i, c] of credits.entries()) {
+    await client.query(
+      `INSERT INTO supplier_payment_credits (payment_id, tenant_id, return_id, credit_seq, amount)
+       VALUES ($1, $2, $3, $4, $5::numeric(19,6))`,
+      [paymentId, tenantId, c.returnId, i + 1, c.amount],
+    );
+  }
+}
+
+export async function loadCredits(client: Q, paymentIds: readonly string[]): Promise<CreditRow[]> {
+  if (paymentIds.length === 0) return [];
+  const r = await client.query<CreditRow>(
+    `SELECT payment_id::text AS payment_id, return_id::text AS return_id, amount::text AS amount
+       FROM supplier_payment_credits WHERE payment_id = ANY($1::uuid[]) ORDER BY payment_id, credit_seq`,
+    [paymentIds],
+  );
+  return r.rows;
 }
 
 export async function loadPayment(client: Q, id: string): Promise<PaymentRow | null> {

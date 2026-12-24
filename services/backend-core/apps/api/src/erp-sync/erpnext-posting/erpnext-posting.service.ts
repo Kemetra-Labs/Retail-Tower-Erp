@@ -59,6 +59,7 @@ import { PostingFeedReporter } from "./posting-feed-reporter";
 import {
   PURCHASE_FEED_PORT,
   isPurchasePostingKind,
+  releasePostingWaits,
   type PurchaseFeedPort,
   type PurchasePostingKind,
 } from "./purchase-posting.port";
@@ -152,6 +153,11 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                   JOIN erpnext_posting_status sps ON sps.id = sp.posting_status_id
                  WHERE lp.posting_status_id = erpnext_posting_status.id
                    AND sps.status NOT IN ('posted', 'verified_noop')))
+              AND NOT EXISTS (
+                SELECT 1 FROM erpnext_posting_waits w
+                  JOIN erpnext_posting_status ws ON ws.id = w.waits_for_id
+                 WHERE w.intent_id = erpnext_posting_status.id
+                   AND ws.status NOT IN ('posted', 'verified_noop', 'permanently_rejected'))
             ORDER BY erpnext_posting_status.sequence
             LIMIT $2`;
 
@@ -665,6 +671,7 @@ export class ErpnextPostingService {
       const locked = cur.rows[0];
       if (!locked) continue;
       const outcome = await this.applyTransient(client, row.id, locked.retry_count);
+      if (outcome.dlqueued) await releasePostingWaits(client, row.id);
       reports.push(
         outcome.dlqueued
           ? { kind: "dead_lettered", id: row.id, detail: row.error.name, retryCount: locked.retry_count }
@@ -771,6 +778,11 @@ export class ErpnextPostingService {
         // posted, its ledger, in this same transaction under the feed sequence lock.
         if (row.kind === "opening_stock" && recorded.outcome === "posted") {
           await releaseAfterOpeningPosted(client, input.workItemRef);
+        }
+        // RTV-42: a payment's final outcome, whatever it is, releases the returns that waited for it, in this same
+        // transaction under the feed sequence lock.
+        if (row.kind === "supplier_payment" && recorded.outcome !== "failed_transient") {
+          await releasePostingWaits(client, input.workItemRef);
         }
         return { replayed: false, outcome: recorded };
       },

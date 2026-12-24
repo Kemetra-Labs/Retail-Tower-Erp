@@ -3,7 +3,7 @@
  *
  * RTV-42 — structural and instance conformance of `packages/contracts/openapi/erpnext-connector/supplier-balance-feed.yaml`
  * (loaded with an explicit `dir`: the production loader is non-recursive). It proves what a schema can carry: two
- * contract-only connectorBearer operations, one wanted reading at a time, a strict report with exact-decimal non-zero
+ * served connectorBearer operations, one wanted reading at a time, a strict report with exact-decimal non-zero
  * amounts and Retail Tower keys, typed failures, and no tenant id. Load-only: no app boot, no HTTP, no Docker.
  */
 import "reflect-metadata";
@@ -49,14 +49,14 @@ beforeAll(() => {
 });
 
 describe("RTV-42 supplier balance feed — operations", () => {
-  it("is a 3.1 draft with exactly the pull and the report, both contract-only", () => {
+  it("is a 3.1 draft with exactly the pull and the report, both served", () => {
     expect(doc.openapi).toBe("3.1.0");
     expect(asNode(doc.info).version).toBe("1.0.0-draft");
     expect(Object.keys(asNode(doc.paths))).toEqual([BASE, `${BASE}/{requestRef}/report`]);
     expect([pull().operationId, submit().operationId]).toEqual(["supplierBalancePullRequests", "supplierBalanceSubmitReport"]);
     for (const op of [pull(), submit()]) {
-      expect(op["x-runtime-status"]).toBe("contract-only");
-      expect(String(op["x-runtime-note"])).toMatch(/RTV-42/);
+      expect(op["x-runtime-status"]).toBeUndefined();
+      expect(op["x-runtime-note"]).toBeUndefined();
       expect(op.security).toEqual([{ connectorBearer: [] }]);
     }
   });
