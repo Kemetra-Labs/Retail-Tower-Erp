@@ -44,6 +44,17 @@ export interface IdempotentOptions {
    */
   claimLeaseSec?: number;
   /**
+   * RTV-76: what happens to the claim when the answer to COMMIT is lost, so
+   * nobody knows whether the handler's work was applied.
+   * Default: the claim is released like after any error, and a retry with the
+   * same key runs the handler again. That is right for a route that finds its
+   * own first run (a state, a version, a unique key).
+   * `true`: the claim stays, as it does when the process dies after COMMIT, and
+   * a retry answers 425 until the claim expires. For a route that would record
+   * the same stock or money twice.
+   */
+  holdClaimOnUnknownCommit?: boolean;
+  /**
    * `"forbid"` — the response carries credential material and is never
    * stored or replayed (RT-82 K3). The key stays occupied, so the handler
    * never runs twice; a same-key retry answers `409 idempotency_key_conflict`.
@@ -81,6 +92,12 @@ export interface IdempotentOptions {
  * two minutes.
  */
 export const GUARDED_ROUTE_CLAIM_LEASE_SEC = 120;
+
+/**
+ * RTV-76: for a route whose second run would record the same stock or money
+ * again. `test/idempotency/unknown-commit.guard.spec.ts` lists the routes.
+ */
+export const NO_SECOND_RUN = { holdClaimOnUnknownCommit: true } as const satisfies IdempotentOptions;
 
 export const IDEMPOTENT_POLICY_KEY = "dp2:idempotent:policy";
 export const IDEMPOTENT_OPTIONS_KEY = "dp2:idempotent:options";

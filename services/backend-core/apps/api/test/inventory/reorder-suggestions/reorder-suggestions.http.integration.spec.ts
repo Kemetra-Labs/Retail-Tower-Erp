@@ -109,6 +109,8 @@ interface Row {
   stockingUnit: string | null;
   sellableOnHand: string | null;
   inboundInTransit: string;
+  onOrder: string;
+  reorderLevel: string | null;
   unitsSold: string;
   unitMismatchLines: number;
   window: { from: string; to: string };
@@ -127,6 +129,8 @@ interface List {
   nextCursor: string | null;
   asOf: string;
   targetCoverDays: number;
+  leadTimeDays: number;
+  demandChangePercent: number;
   window: { from: string; to: string };
   completeness: string;
   gaps: string[];
@@ -766,6 +770,12 @@ describe("RT-1840 consoleListReorderSuggestions — query validation", () => {
     ["?target_cover_days=91"],
     ["?target_cover_days=abc"],
     ["?target_cover_days=1.5"],
+    ["?lead_time_days=-1"],
+    ["?lead_time_days=61"],
+    ["?lead_time_days=1.5"],
+    ["?demand_change_percent=-51"],
+    ["?demand_change_percent=201"],
+    ["?demand_change_percent=%2B5"],
     ["?limit=0"],
     ["?limit=101"],
     ["?limit=5&limit=6"],
@@ -825,5 +835,86 @@ describe("RT-1840 consoleListReorderSuggestions — rounding and window edges", 
         [TENANT_A],
       );
     }
+  });
+});
+
+// Adds its own pair (P14@Y), after every block that asserts the shared order.
+describe("RTV-86 consoleListReorderSuggestions — lead time, demand change, reorder level, on order", () => {
+  const P14 = a("1840000e");
+  const SUPPLIER = a("1840f101");
+  const ORDER = a("1840f102");
+  const level = a("1840f103");
+  const suggested = async (query = ""): Promise<Row> =>
+    find(ok(await get(SES_OWNER_ALL, `?store_id=${STORE_A_Y}&limit=100${query}`)), P14, STORE_A_Y);
+
+  beforeAll(async () => {
+    if (dockerSkipped) return;
+    await product(P14);
+    // 56 sold in 28 days (2 a day), 10 on hand: 14 days need 28, so 18.
+    await sale(STORE_A_Y, 3, [{ product: P14, quantity: "56" }]);
+    await move(STORE_A_Y, P14, "10");
+    await countAsRecorded(P14);
+  });
+
+  it("adds the lead time to the days to cover, and changes only the quantity", async () => {
+    if (skip()) return;
+    const before = await suggested();
+    expect(before).toEqual(expect.objectContaining({ suggestedQuantity: "18.0000", onOrder: "0.0000", reorderLevel: null }));
+    const after = await suggested("&lead_time_days=3");
+    expect(after).toEqual({ ...before, suggestedQuantity: "24.0000" });
+  });
+
+  it("raises or lowers the expected demand by the percentage, rounding the need up", async () => {
+    if (skip()) return;
+    // ceil(28 × 1.25) = 35, minus 10.
+    expect((await suggested("&demand_change_percent=25")).suggestedQuantity).toBe("25.0000");
+    // ceil(28 × 0.5) = 14, minus 10.
+    expect((await suggested("&demand_change_percent=-50")).suggestedQuantity).toBe("4.0000");
+    const body = ok(await get(SES_OWNER_ALL, "?lead_time_days=2&demand_change_percent=10"));
+    expect(body).toEqual(expect.objectContaining({ leadTimeDays: 2, demandChangePercent: 10 }));
+  });
+
+  it("never aims below the reorder level: the store's own level wins over the tenant's", async () => {
+    if (skip()) return;
+    const set = (id: string, storeId: string | null, value: string) =>
+      env!.admin.query(
+        `INSERT INTO product_stock_levels (id, tenant_id, store_id, product_id, reorder_level, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5::numeric, $6, $6)`,
+        [id, TENANT_A, storeId, P14, value, ACTOR],
+      );
+    await set(level, null, "100");
+    expect(await suggested()).toEqual(expect.objectContaining({ reorderLevel: "100.0000", suggestedQuantity: "90.0000" }));
+    await set(a("1840f104"), STORE_A_Y, "20");
+    // The pace needs 28, more than the store's level of 20.
+    expect(await suggested()).toEqual(expect.objectContaining({ reorderLevel: "20.0000", suggestedQuantity: "18.0000" }));
+    await env!.admin.query(`DELETE FROM product_stock_levels WHERE product_id = $1`, [P14]);
+  });
+
+  it("subtracts what open purchase orders still expect, only while orders are switched on", async () => {
+    if (skip()) return;
+    const admin = env!.admin;
+    await admin.query(`INSERT INTO suppliers (id, tenant_id, name, created_by) VALUES ($1, $2, 'RTV-86', $3)`, [SUPPLIER, TENANT_A, ACTOR]);
+    await admin.query(
+      `INSERT INTO purchase_orders (id, tenant_id, store_id, supplier_id, supplier_name, order_date, currency_code, total_cost,
+                                    status, created_by)
+       VALUES ($1, $2, $3, $4, 'RTV-86', current_date, 'USD', 0, 'partly_received', $5)`,
+      [ORDER, TENANT_A, STORE_A_Y, SUPPLIER, ACTOR],
+    );
+    await admin.query(
+      `INSERT INTO purchase_order_lines (id, tenant_id, order_id, line_seq, tenant_product_ref, product_name, quantity,
+                                         stocking_unit, unit_cost, line_cost, received_quantity)
+       VALUES ($1, $2, $3, 1, $4, 'p', 12, 'ea', 0, 0, 5)`,
+      [a("1840f105"), TENANT_A, ORDER, P14],
+    );
+    await admin.query(
+      `INSERT INTO tenant_purchasing_settings (tenant_id, orders_enabled, orders_changed_at, orders_changed_by)
+       VALUES ($1, true, now(), $2)
+       ON CONFLICT (tenant_id) DO UPDATE SET orders_enabled = true, orders_changed_at = now(), orders_changed_by = $2`,
+      [TENANT_A, ACTOR],
+    );
+    // 12 ordered, 5 received: 7 still expected.
+    expect(await suggested()).toEqual(expect.objectContaining({ onOrder: "7.0000", suggestedQuantity: "11.0000" }));
+    await admin.query(`UPDATE tenant_purchasing_settings SET orders_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
+    expect(await suggested()).toEqual(expect.objectContaining({ onOrder: "0.0000", suggestedQuantity: "18.0000" }));
   });
 });
