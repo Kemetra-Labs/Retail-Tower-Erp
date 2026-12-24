@@ -130,6 +130,8 @@ export function ReturnSheet(
     CreateSheetProps<WriteState<SupplierReturn>> & {
       /** This store's goods receipts read so far, newest first. */
       receipts: readonly GoodsReceipt[];
+      /** RTV-59 the tenant keeps purchase orders: a return does not reopen one. */
+      ordersOn: boolean;
     }
   >,
 ): React.JSX.Element {
@@ -170,6 +172,7 @@ export function ReturnSheet(
         confirmLabel: t("purchasing.confirm.recordReturn"),
       })}
     >
+      {props.ordersOn ? <p className="d-muted">{t("purchaseOrders.returnNote")}</p> : null}
       <form id={f.formId} onSubmit={onSubmit} noValidate className="d-prod-editfields">
         <RefSelect
           label={t("purchasing.returns.receipt")}

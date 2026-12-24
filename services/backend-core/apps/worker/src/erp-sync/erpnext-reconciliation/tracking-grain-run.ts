@@ -196,6 +196,7 @@ function identityLine(
     hasConfirmedMap: mapped.has(p.tenantProductRef),
     uomMismatch: p.operationalUnit !== null && binUom !== null && p.operationalUnit !== binUom,
     snapshotStale: isStale(readAt, p.latestErpConfirmedAt),
+    unsettledSinceSwitch: false, // a batch identity has its own anchor
   });
   return {
     mismatchClass,

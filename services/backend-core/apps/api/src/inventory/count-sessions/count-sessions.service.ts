@@ -39,7 +39,8 @@ import { MOVEMENT_COLUMNS } from '../inventory.types';
 import { writeAudit } from '../position-events/position-event.writer';
 import { INVENTORY_COUNT_SALES, type InventoryCountSales } from '../count-sales.port';
 import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from '../count-open-quarantine.port';
-import { assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
+import { switchDifferencesOf } from './count-repair';
+import { assertCutAfterAnchor, assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
 import { compensationBody } from './late-compensation.service';
 import { listCompensations } from './late-compensation.store';
 import { sessionOutcome } from './count-emission';
@@ -137,12 +138,19 @@ export class CountSessionsService {
     @Inject(INVENTORY_COUNT_SALES) private readonly sales: InventoryCountSales,
   ) {}
 
-  private async tx<T>(caller: CountCaller, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  /**
+   * `lockFeed`: a command that inserts posting rows takes the tenant's feed sequence lock FIRST. Before the session row
+   * lock (RT-1423), the order `ackOutcome` uses (sequence, posting row, session), so new chunks also commit in sequence
+   * order and the connector cursor never skips one. Before the settings lock (RTV-63), the order of the switch for
+   * tracked selling and of the shipment transfers.
+   */
+  private async tx<T>(caller: CountCaller, fn: (client: PoolClient) => Promise<T>, lockFeed = false): Promise<T> {
     try {
       return await runWithTenantContext(
         this.pool,
         { tenantId: caller.tenantId, isPlatformAdmin: false },
         async (client) => {
+          if (lockFeed) await lockPostingFeedSequence(client, caller.tenantId);
           await this.assertEnabled(client, caller.tenantId);
           return await fn(client);
         },
@@ -211,13 +219,11 @@ export class CountSessionsService {
     opts: { readonly lockFeed?: boolean } = {},
   ): Promise<T> {
     return this.scanCommitted(caller, storeId, sessionId).then(() =>
-      this.tx(caller, async (client) => {
-        // RT-1423: a command that inserts posting rows takes the tenant's feed sequence lock BEFORE the
-        // session row lock, the order `ackOutcome` uses (sequence, posting row, session), so the two
-        // cannot deadlock and new chunks commit in sequence order (the connector cursor never skips one).
-        if (opts.lockFeed) await lockPostingFeedSequence(client, caller.tenantId);
-        return fn(client, await this.lockedAndScanned(client, storeId, sessionId));
-      }),
+      this.tx(
+        caller,
+        async (client) => fn(client, await this.lockedAndScanned(client, storeId, sessionId)),
+        opts.lockFeed,
+      ),
     );
   }
 
@@ -345,10 +351,11 @@ export class CountSessionsService {
       const all = (await loadReviewLines(client, this.sales, session)).filter(
         (l) => !after || l.tenant_product_ref > after.a,
       );
+      const differences = await switchDifferencesOf(client, session, all.map((l) => l.tenant_product_ref));
       const items: VarianceLineBody[] = [];
       let nextCursor: string | null = null;
       for (const row of all) {
-        const built = await buildLine(client, this.sales, session, row);
+        const built = await buildLine(client, this.sales, session, row, differences);
         if (built.movementUnclear) await keepSkips(client, session, [row.tenant_product_ref]);
         if (flagged !== null && built.body.flags.length > 0 !== flagged) continue;
         if (items.length === limit) {
@@ -517,6 +524,7 @@ export class CountSessionsService {
   submit(caller: CountCaller, storeId: string, sessionId: string): Promise<CountSessionBody> {
     return this.command(caller, storeId, sessionId, async (client, session) => {
       nextState(session.state, 'submit');
+      await assertCutAfterAnchor(client, session);
       const lines = await loadLines(client, sessionId);
       const built: BuiltLine[] = [];
       for (const l of lines) built.push(await buildLine(client, this.sales, session, l)); // refuses an out-of-range total (400)
@@ -588,13 +596,15 @@ export class CountSessionsService {
     return this.command(caller, storeId, sessionId, async (client, session) => {
       nextState(session.state, 'approve');
       assertSubmittedUnderPresentRules(session);
+      await assertCutAfterAnchor(client, session);
       const inScope = new Set(session.scope_product_ids);
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {
         throw new BadRequestException('An acknowledged product is outside the session scope.');
       }
       const lines = await loadReviewLines(client, this.sales, session);
+      const differences = await switchDifferencesOf(client, session, lines.map((l) => l.tenant_product_ref));
       const built: BuiltLine[] = [];
-      for (const l of lines) built.push(await buildLine(client, this.sales, session, l));
+      for (const l of lines) built.push(await buildLine(client, this.sales, session, l, differences));
       checkAcknowledgements(
         built.map((b) => ({
           productId: b.body.productId,

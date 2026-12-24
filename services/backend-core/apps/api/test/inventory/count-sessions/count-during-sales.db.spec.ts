@@ -630,6 +630,7 @@ describe('what arrives after submit', () => {
           await sale({ occurred: 20, received: 0, processed: false });
           return inventoryOpenQuarantine.devicesWithOpenItems(client, tenantId, storeId);
         },
+        mayHoldProductSince: inventoryOpenQuarantine.mayHoldProductSince,
       },
       inventoryCountSales,
     );

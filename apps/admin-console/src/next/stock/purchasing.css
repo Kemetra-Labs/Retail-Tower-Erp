@@ -30,3 +30,15 @@
     min-block-size: var(--d-size-touch);
   }
 }
+/* RTV-59 an order's facts and expected costs. */
+.d-purchase-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 12px;
+}
+.d-purchase-facts dd {
+  margin: 0;
+}
+.d-purchase-prices {
+  padding-inline-start: 18px;
+}

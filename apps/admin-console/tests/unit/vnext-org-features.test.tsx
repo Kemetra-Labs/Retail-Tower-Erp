@@ -51,6 +51,12 @@ const api = vi.hoisted(() => ({
   setShipmentTransfersSetting: vi.fn(),
   setCountSessionsSetting: vi.fn(),
   setCountSelfApprovalSetting: vi.fn(),
+  getPurchaseOrdersSetting: vi.fn(),
+  setPurchaseOrdersSetting: vi.fn(),
+}));
+vi.mock("@/lib/purchase-order-queries", () => ({
+  getPurchaseOrdersSetting: api.getPurchaseOrdersSetting,
+  setPurchaseOrdersSetting: api.setPurchaseOrdersSetting,
 }));
 vi.mock("@/lib/cash-variance-policy-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/cash-variance-policy-queries")>()),
@@ -170,6 +176,7 @@ const COUNTS = {
   unmetReadiness: [{ code: "store_warehouse_unmapped", storeId: S1, message: "server words" }],
 };
 const SELF = { enabled: false, reason: null, changedAt: null, changedBy: null };
+const ORDERS_OFF = { enabled: false, changedAt: null, changedBy: null };
 
 beforeEach(() => {
   setLocale("en");
@@ -188,6 +195,7 @@ beforeEach(() => {
   api.getShipmentTransfersSetting.mockResolvedValue(ok(TRANSFERS));
   api.getCountSessionsSetting.mockResolvedValue(ok(COUNTS));
   api.getCountSelfApprovalSetting.mockResolvedValue(ok(SELF));
+  api.getPurchaseOrdersSetting.mockResolvedValue(ok(ORDERS_OFF));
 });
 afterEach(() => cleanup());
 
@@ -432,5 +440,66 @@ describe("Organization feature switches (O5)", () => {
     await waitFor(() => expect(api.getCountSessionsSetting).toHaveBeenCalled());
     await screen.findByText("Batch selling");
     expect(screen.queryByRole("button", { name: /^Switch/ })).toBeNull();
+  });
+});
+
+describe("Purchase orders switch (RTV-59)", () => {
+  const panel = () => screen.findByRole("region", { name: "Purchase orders" });
+  const NOT_SENT = "Purchase orders are kept in Retail Tower and are not sent to ERPNext.";
+
+  test("an owner with every store switches it on after the confirm", async () => {
+    api.setPurchaseOrdersSetting.mockResolvedValue(ok({ ...ORDERS_OFF, enabled: true }));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch on purchase orders");
+    expect(within(dialog).getByText(/are not sent to ERPNext, and change no stock/)).toBeTruthy();
+    expect(api.setPurchaseOrdersSetting).not.toHaveBeenCalled();
+    send(dialog, "Switch on purchase orders");
+    expect(await screen.findByText("Purchase orders are on.")).toBeTruthy();
+    expect(api.setPurchaseOrdersSetting).toHaveBeenCalledWith(true);
+  });
+
+  test("switching off while orders are open is refused and explained in words", async () => {
+    role = "tenant_admin";
+    api.getPurchaseOrdersSetting.mockResolvedValue(ok({ ...ORDERS_OFF, enabled: true }));
+    api.setPurchaseOrdersSetting.mockResolvedValue(answer(409, "purchase_orders_open"));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch off purchase orders");
+    send(dialog, "Switch off purchase orders");
+    expect(
+      await within(dialog).findByText(/Receive, close or cancel them first, in every store\./),
+    ).toBeTruthy();
+    expect(screen.queryByText(/server words/)).toBeNull();
+  });
+
+  test("a store-limited admin sees on or off only, with no switch and no error", async () => {
+    role = "tenant_admin";
+    limited = true;
+    mount("/next/org/features");
+    const region = await panel();
+    expect(await within(region).findByText("Off")).toBeTruthy();
+    expect(
+      within(region).getByText(/Only an owner or organization admin with access/),
+    ).toBeTruthy();
+    expect(within(region).queryByRole("button")).toBeNull();
+    expect(within(region).getByText(NOT_SENT)).toBeTruthy();
+    // The server sends no last change to someone who cannot change it: nothing is claimed.
+    expect(within(region).queryByText("Last change")).toBeNull();
+  });
+
+  test("a 404 on the change says it is not available to change", async () => {
+    api.setPurchaseOrdersSetting.mockResolvedValue(answer(404, "not_found"));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch on purchase orders");
+    send(dialog, "Switch on purchase orders");
+    expect(await within(dialog).findByText(/not available for you to change/)).toBeTruthy();
+  });
+
+  test("Arabic", async () => {
+    setLocale("ar");
+    mount("/next/org/features");
+    expect(await screen.findByRole("button", { name: "تشغيل أوامر الشراء" })).toBeTruthy();
+    expect(
+      screen.getByText("تُحفظ أوامر الشراء في Retail Tower ولا تُرسل إلى ERPNext."),
+    ).toBeTruthy();
   });
 });
