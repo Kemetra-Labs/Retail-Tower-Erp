@@ -62,6 +62,7 @@
  */
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
@@ -125,6 +126,7 @@ import {
 } from './write-off-approvals/write-off-evidence';
 import { approvalNeeded, isSenior, type WriteOffLimit } from './write-off-approvals/write-off-limit.rules';
 import { lockRecorder, lockStock, lockTenantSetting } from './write-off-approvals/write-off-locks';
+import { lossAlreadyCounted } from './write-off-approvals/write-off-request.store';
 
 // RT-1221 PR 1: the declarations below moved to inventory.types.ts /
 // inventory.mappers.ts; the names that were public here stay importable from
@@ -152,6 +154,16 @@ export {
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
+
+/** 409 when an approved Count Session counted the product at or after this loss, so it would come off twice (RTV-43). */
+async function assertLossNotCounted(client: PoolClient, input: CreateStockMovementInput): Promise<void> {
+  const { storeId, tenantProductRef: productId, occurredAt } = input;
+  if (!productId || !(await lossAlreadyCounted(client, { storeId, productId, occurredAt: occurredAt ?? null }))) return;
+  throw new ConflictException({
+    code: 'adjustment_superseded',
+    message: 'A stock count already covers this time. If the goods were still there at the count, send a later time.',
+  });
+}
 
 @Injectable()
 export class InventoryService {
@@ -431,6 +443,7 @@ export class InventoryService {
    *
    * RTV-28: a movement that lowers stock needs a second person unless the tenant's write-off limit lets it pass; it is
    * then refused with 409 `adjustment_approval_required`, and one that passes leaves a `write_off_records` row.
+   * RTV-43: one dated before the last count of an approved Count Session is refused with 409 `adjustment_superseded`.
    */
   async createStockMovement(input: CreateStockMovementInput): Promise<StockMovementBody> {
     const { reason, stockingUnit } = this.validateManualMovementInput(input);
@@ -487,6 +500,9 @@ export class InventoryService {
             isPlatformAdmin: input.isPlatformAdmin === true,
           });
         }
+
+        // ---- Already counted (RTV-43) ------------------------------------
+        if (lowersStock) await assertLossNotCounted(client, input);
 
         // ---- Second person (RTV-28) --------------------------------------
         const passed = lowersStock
