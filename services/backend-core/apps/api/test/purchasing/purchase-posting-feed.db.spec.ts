@@ -7,6 +7,8 @@
  *   - with posting on, a goods receipt, its invoice, a payment of that invoice and a return are each offered once on
  *     the feed as their purchase kind, with the body rebuilt from the frozen rows under its one body key and the
  *     stored `payloadHash`; a `posted` ack confirms the receipt's stock effect and settles the document;
+ *   - every offered item, a `direct` invoice included, is valid against the frozen contract, and an amount the contract
+ *     cannot carry exactly is refused when the document is recorded, only while posting is on;
  *   - a frozen row that drifted from the stored hash is never offered: the row is re-offered under the retry budget;
  *   - the switch fails closed: no Connector evidence, the purchase kinds not reported, no recent supplier balance reading
  *     (RTV-42) or documents recorded while off each block switching on; switching off is refused while a purchase posting is open; only owner or tenant_admin.
@@ -28,6 +30,7 @@ import { PurchasingService, type PurchasingCaller } from '../../src/purchasing/p
 import { SupplierInvoiceService } from '../../src/purchasing/supplier-invoices.service';
 import { SupplierPaymentService } from '../../src/purchasing/supplier-payments.service';
 import { SupplierReturnService } from '../../src/purchasing/supplier-returns.service';
+import { workItemValidator } from '../_helpers/posting-feed-validator';
 import { startPgEnvOrSkip } from '../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
 import {
@@ -168,6 +171,15 @@ async function pullPurchases(): Promise<FeedWorkItem[]> {
   return page.items.filter((i) => PURCHASE_KINDS.includes(i.kind));
 }
 
+const validate = workItemValidator();
+
+/** Every item is a valid `PostingWorkItem` of the frozen contract: the Connector refuses any other (RTV-31 c20787). */
+function expectContract(...items: FeedWorkItem[]): void {
+  for (const item of items) {
+    expect({ kind: item.kind, valid: validate(item), errors: validate.errors ?? [] }).toEqual({ kind: item.kind, valid: true, errors: [] });
+  }
+}
+
 async function ackPosted(item: FeedWorkItem, doctype: string): Promise<void> {
   await feed().ackOutcome({
     tenantId: TENANT_A,
@@ -254,6 +266,7 @@ describe('purchase documents on the posting feed', () => {
 
     const [receiptItem, ...rest] = await pullPurchases();
     expect(rest).toHaveLength(0);
+    expectContract(receiptItem!);
     expect(receiptItem).toMatchObject({
       kind: 'purchase_receipt',
       externalId: `goods_receipt:${receiptId}`,
@@ -265,15 +278,15 @@ describe('purchase documents on the posting feed', () => {
     expect(body).toMatchObject({
       receiptRef: receiptId,
       storeId: STORE_A_X,
-      warehouseRef: 'RT1691F-Stores X - T',
+      warehouseRef: { doctype: 'Warehouse', name: 'RT1691F-Stores X - T' },
     });
     expect(body['lines']).toEqual([
       {
         lineRef,
-        erpnextItemRef: 'RT1691F-ITEM-A',
+        erpnextItemRef: { doctype: 'Item', name: 'RT1691F-ITEM-A' },
         quantity: '2.0000',
         unit: 'each',
-        unitCost: '5.250000',
+        unitCost: '5.2500',
       },
     ]);
     expect(purchasePayloadHash(body)).toBe(receiptItem!.payloadHash);
@@ -304,6 +317,7 @@ describe('purchase documents on the posting feed', () => {
     } as Parameters<SupplierInvoiceService['createInvoice']>[1]);
     const invoiceId = inv['invoiceId'] as string;
     const [invoiceItem] = await pullPurchases();
+    expectContract(invoiceItem!);
     expect(invoiceItem).toMatchObject({
       kind: 'purchase_invoice',
       externalId: `supplier_invoice:${invoiceId}`,
@@ -334,6 +348,7 @@ describe('purchase documents on the posting feed', () => {
     expect(held).toHaveLength(0);
     await ackPosted(paymentItem!, 'Payment Entry');
     const items = [paymentItem!, ...(await pullPurchases())];
+    expectContract(...items);
     expect(items.map((i) => i.kind)).toEqual(['supplier_payment', 'purchase_return']);
     const payBody = (items[0] as unknown as Record<string, Record<string, unknown>>)[
       'supplierPayment'
@@ -354,6 +369,60 @@ describe('purchase documents on the posting feed', () => {
       )![1] as object;
       expect(purchasePayloadHash(b)).toBe(item.payloadHash);
     }
+  });
+
+  const goods = (unitCost: string) => [
+    { tenantProductRef: PRODUCT_A_ACTIVE, quantity: '3', stockingUnit: 'each', unitCost },
+  ];
+  const directInvoice = (supplierId: string, unitCost: string, supplierTotal: string) =>
+    ({
+      basis: 'direct',
+      supplierId,
+      supplierInvoiceNumber: `DIR-${unitCost}-${supplierTotal}`,
+      invoiceDate: TODAY,
+      dueDate: TODAY,
+      vatApplies: false,
+      supplierTotal,
+      storeId: STORE_A_X,
+      lines: goods(unitCost),
+    }) as Parameters<SupplierInvoiceService['createInvoice']>[1];
+
+  it('offers a direct invoice the contract accepts, at a cost of four decimals', async () => {
+    if (skipped()) return;
+    await mapErp();
+    await setPosting(true);
+    const s = await purchasing().createSupplier(callerA(), { name: 'Direct Supplier' });
+    await invoices().createInvoice(callerA(), directInvoice(s['supplierId'] as string, '8.3333', '25.000'));
+    const [item] = await pullPurchases();
+    expectContract(item!);
+    expect((item as unknown as Record<string, unknown>)['purchaseInvoice']).toMatchObject({
+      basis: 'direct',
+      supplierTotal: '25.00',
+      warehouseRef: { doctype: 'Warehouse', name: 'RT1691F-Stores X - T' },
+      lines: [{ receiptLineRef: null, unitCost: '8.3333' }],
+    });
+  });
+
+  it('refuses an amount the feed cannot carry exactly while posting is on, and writes nothing', async () => {
+    if (skipped()) return;
+    await mapErp();
+    const s = await purchasing().createSupplier(callerA(), { name: 'Exact Supplier' });
+    const supplierId = s['supplierId'] as string;
+    const receipt = { supplierId, businessDate: TODAY, lines: goods('8.33333') };
+    const refused = { status: 400, code: 'validation_error' };
+
+    await setPosting(true);
+    expect(await errorOf(purchasing().createReceipt(callerA(), STORE_A_X, receipt))).toEqual(refused);
+    expect(await errorOf(invoices().createInvoice(callerA(), directInvoice(supplierId, '8.33333', '25.00')))).toEqual(refused);
+    expect(await errorOf(invoices().createInvoice(callerA(), directInvoice(supplierId, '8.3333', '25.001')))).toEqual(refused);
+    for (const table of ['goods_receipts', 'supplier_invoices', 'erpnext_posting_status', 'stock_movements']) {
+      const rows = await admin.query(`SELECT 1 FROM ${table} WHERE tenant_id = $1`, [TENANT_A]);
+      expect({ table, rows: rows.rowCount }).toEqual({ table, rows: 0 });
+    }
+
+    await setPosting(false);
+    await purchasing().createReceipt(callerA(), STORE_A_X, receipt);
+    await invoices().createInvoice(callerA(), directInvoice(supplierId, '8.33333', '25.001'));
   });
 
   it('never offers a body that drifted from the stored hash: the row is re-offered under the retry budget', async () => {

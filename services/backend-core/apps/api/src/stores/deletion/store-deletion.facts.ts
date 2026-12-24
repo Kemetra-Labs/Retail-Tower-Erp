@@ -4,7 +4,7 @@
  * ONE evaluator behind `previewStoreDeletion` and `consoleDeleteStore` (the legacy
  * `softDeleteStore` is retired, RTV-15), so the preview states exactly what the write decides (the preview is
  * advisory; the write re-runs this in its own transaction). It reads, on the caller's
- * tenant-scoped client (RLS on), the facts a deletion would strand or change, derives the four
+ * tenant-scoped client (RLS on), the facts a deletion would strand or change, derives the five
  * blockers (the contract's order) and a fingerprint of the previewed state.
  *
  * The blockers (D3, D4a; there is NO force past them):
@@ -12,7 +12,9 @@
  *   2. `store_has_unretired_device`    a device is not retired (active or revoked);
  *   3. `store_device_queue_unsynced`   a non-retired device has a non-zero or unknown sale queue
  *                                      (no heartbeat row, or a NULL counter, is unknown, never zero);
- *   4. `store_has_open_count_session`  a Count Session of the store is open.
+ *   4. `store_has_open_count_session`  a Count Session of the store is open;
+ *   5. `store_has_open_transfer`       a shipment Transfer from or to the store is unfinished: draft,
+ *                                      approved, or with goods still on the way (RTV-73).
  *
  * Server-received view only: a fact a till has not synced cannot be seen (preview caveats).
  */
@@ -23,7 +25,7 @@ import type { PoolClient } from "pg";
 import { listActiveWarehouseRefsOfStore } from "../../erp-sync";
 import { canonicalJson } from "../../common/hashing/canonical-json";
 import { readStoreDeviceFacts } from "../../device-health";
-import { countOpenCountSessionsOfStore, listOpenCountSessionsOfStore } from "../../inventory";
+import { countOpenCountSessionsOfStore, countOpenTransfersOfStore, listOpenCountSessionsOfStore } from "../../inventory";
 import { listSpecificAccessMembersOfStore } from "../../memberships";
 import { countOffersInPackOfStore } from "../../offers";
 import { countStoreOpenShifts, listStoreOpenShifts, readStoreOpenShifts } from "../../pos-shifts";
@@ -32,12 +34,14 @@ const STORE_HAS_OPEN_SHIFT = "store_has_open_shift";
 const STORE_HAS_UNRETIRED_DEVICE = "store_has_unretired_device";
 const STORE_DEVICE_QUEUE_UNSYNCED = "store_device_queue_unsynced";
 const STORE_HAS_OPEN_COUNT_SESSION = "store_has_open_count_session";
+const STORE_HAS_OPEN_TRANSFER = "store_has_open_transfer";
 
 export type StoreDeletionBlockerCode =
   | typeof STORE_HAS_OPEN_SHIFT
   | typeof STORE_HAS_UNRETIRED_DEVICE
   | typeof STORE_DEVICE_QUEUE_UNSYNCED
-  | typeof STORE_HAS_OPEN_COUNT_SESSION;
+  | typeof STORE_HAS_OPEN_COUNT_SESSION
+  | typeof STORE_HAS_OPEN_TRANSFER;
 
 export interface StoreDeletionBlocker {
   readonly code: StoreDeletionBlockerCode;
@@ -50,6 +54,7 @@ export const STORE_DELETION_BLOCKER_MESSAGES: Readonly<Record<StoreDeletionBlock
   store_has_unretired_device: "The store has a device that is not retired.",
   store_device_queue_unsynced: "A device of the store has unsynced sales or does not report its sale queue.",
   store_has_open_count_session: "The store has an open Count Session.",
+  store_has_open_transfer: "The store has a stock transfer that is not finished.",
 };
 
 type DeviceTrustState = "active" | "revoked" | "retired";
@@ -72,6 +77,7 @@ interface StoreDeletionCounts {
   /** Non-retired devices with a non-zero or unknown (no heartbeat row, or a NULL counter) sale queue. */
   readonly unsyncedDevices: number;
   readonly openCountSessions: number;
+  readonly openTransfers: number;
   /** Every device of the store, retired included: the audit's `device_count`. */
   readonly totalDevices: number;
 }
@@ -146,6 +152,7 @@ export async function readStoreDeletionFacts(
     // A till with no stored queue (never reported, or a NULL counter) is unknown, never zero: it counts as unsynced.
     unsyncedDevices: unretired.filter((d) => d.queue === null || d.queue.pending + d.queue.deadLetter + d.queue.held > 0).length,
     openCountSessions: await countOpenCountSessionsOfStore(client, storeId),
+    openTransfers: await countOpenTransfersOfStore(client, storeId),
   };
   // The open-shift list (and, for the preview, each shift's eligibility) come from the pos-shifts port:
   // the Console's own stuck verdict.
@@ -204,6 +211,7 @@ export function evaluateStoreDeletionBlockers(facts: StoreDeletionFacts): StoreD
     { code: STORE_HAS_UNRETIRED_DEVICE, count: c.unretiredDevices },
     { code: STORE_DEVICE_QUEUE_UNSYNCED, count: c.unsyncedDevices },
     { code: STORE_HAS_OPEN_COUNT_SESSION, count: c.openCountSessions },
+    { code: STORE_HAS_OPEN_TRANSFER, count: c.openTransfers },
   ];
   return candidates.filter((b) => b.count > 0);
 }

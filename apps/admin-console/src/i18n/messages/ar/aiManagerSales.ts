@@ -59,7 +59,6 @@ export const aiManagerSales = {
     "المتجر: {scope} · الفترة: {period} · حتى {asOf} · يشمل ما استلمه النظام فقط",
   "aiManagerSales.ctx.line.stores":
     "المتاجر: {scope} · الفترة: {period} · حتى {asOf} · يشمل ما استلمه النظام فقط",
-  "aiManagerSales.table.region": "جدول الإجابة",
   "aiManagerSales.table.caption": "أرقام الإجابة، كل رقم له مرجع",
   "aiManagerSales.cite.open": "فتح المرجع {n}",
   "aiManagerSales.figure.seeSource": "انظر المرجع",

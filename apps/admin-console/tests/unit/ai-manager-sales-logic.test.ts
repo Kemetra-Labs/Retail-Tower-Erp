@@ -298,7 +298,7 @@ describe("unavailableView: copy by code and role (D-6)", () => {
 
 describe("answer helpers: select and index, never compute", () => {
   test("plainName strips bidi controls and nothing else", () => {
-    expect(plainName("‮Maadi⁦ <b>x</b>‏")).toBe("Maadi <b>x</b>");
+    expect(plainName("\u202eMaadi\u2066 <b>x</b>\u200f")).toBe("Maadi <b>x</b>");
   });
 
   test("the earlier asOf is the one shown; two are never merged", () => {

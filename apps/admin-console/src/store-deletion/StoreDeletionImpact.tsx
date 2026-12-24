@@ -201,6 +201,12 @@ function FixLink({ link }: Readonly<{ link: BlockerLink }>): React.JSX.Element {
           {t("storeDeletion.link.countSession", { index: formatNumber(link.index) })}
         </Link>
       );
+    case "transfers":
+      return (
+        <Link to={link.to} className="store-panel-link">
+          {t("storeDeletion.link.transfers")}
+        </Link>
+      );
   }
 }
 

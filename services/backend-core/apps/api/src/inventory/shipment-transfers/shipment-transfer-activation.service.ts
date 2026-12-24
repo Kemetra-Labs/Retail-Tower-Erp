@@ -26,13 +26,12 @@ import { MembershipRepository } from '../../context';
 import { PG_POOL } from '../../database';
 import { CONNECTOR_HEARTBEAT_MAX_AGE_MS } from '../count-sessions/count-readiness';
 import { writeAudit } from '../position-events/position-event.writer';
+import { OPEN_TRANSFER_STATES } from './shipment-transfer.rules';
 import { TRANSFER_ERP_PORT, type TransferErpPort } from './transfer-erp.port';
 
 const AUDIT_ACTION = 'inventory.shipment_transfers.update';
 const AUDIT_TARGET_TYPE = 'tenant_inventory_settings';
 const REQUIRED_KINDS = ['transfer_dispatch', 'transfer_receive'] as const;
-/** The states in which a Transfer still has an unfinished life: switching off while one exists is refused. */
-const IN_FLIGHT_TRANSFER_STATES = ['draft', 'approved', 'in_transit', 'partially_received'] as const;
 
 type TransferReadinessCode =
   | 'connector_not_seen'
@@ -217,7 +216,7 @@ export class ShipmentTransferActivationService {
   private async assertNoneInFlight(client: PoolClient, tenantId: string): Promise<void> {
     const r = await client.query<{ n: string }>(
       `SELECT count(*)::text AS n FROM shipment_transfers WHERE tenant_id = $1 AND state = ANY($2::text[])`,
-      [tenantId, IN_FLIGHT_TRANSFER_STATES],
+      [tenantId, OPEN_TRANSFER_STATES],
     );
     if (Number(r.rows[0]?.n ?? '0') > 0) {
       throw new ConflictException({

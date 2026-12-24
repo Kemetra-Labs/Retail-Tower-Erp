@@ -361,7 +361,7 @@ describe("AiGateway — Tier 0 deterministic route", () => {
       expect(invocations()).toBe(0);
       expect(h.settlements).toHaveLength(0);
       expect(h.provider.calls).toHaveLength(0);
-      expect(h.runMetrics).toEqual([{ feature: TIER0_FEATURE_ID, outcome: "declined" }]);
+      expect(h.runMetrics).toEqual([{ feature: TIER0_FEATURE_ID, outcome: "declined", declineReason: "unsupported_question" }]);
     });
 
     it("a null result continues: the budget is consulted, one unit is reserved, and the run commits", async () => {

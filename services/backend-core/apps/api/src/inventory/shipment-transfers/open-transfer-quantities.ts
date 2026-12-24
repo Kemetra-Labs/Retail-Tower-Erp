@@ -22,6 +22,8 @@
  */
 import type { PoolClient } from 'pg';
 
+import { OPEN_TRANSFER_STATES } from './shipment-transfer.rules';
+
 interface OpenTransferQuantityRow {
   readonly storeId: string;
   readonly productId: string;
@@ -92,4 +94,17 @@ export async function readOpenTransferQuantities(
     inboundInTransit: r.inbound_in_transit,
     inbound: r.inbound,
   }));
+}
+
+/**
+ * RTV-73: the store's unfinished Transfers, as source or destination, whether or not Transfers are still switched on.
+ * The tenant is the caller's tenant context (RLS).
+ */
+export async function countOpenTransfersOfStore(client: PoolClient, storeId: string): Promise<number> {
+  const r = await client.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM shipment_transfers
+      WHERE (source_store_id = $1 OR destination_store_id = $1) AND state = ANY($2::text[])`,
+    [storeId, OPEN_TRANSFER_STATES],
+  );
+  return r.rows[0]?.n ?? 0;
 }

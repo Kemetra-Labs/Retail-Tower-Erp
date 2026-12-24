@@ -145,6 +145,18 @@ describe("the command", () => {
   });
 });
 
+describe("a copied quantity", () => {
+  test.each([
+    ["10", "10"],
+    ["100.0000", "100"],
+    ["3.0000", "3"],
+    ["2.5000", "2.5"],
+  ])("%s is offered again as %s", (sent, shown) => {
+    const old = request({ lines: [requestLine({ quantity: sent })] });
+    expect(draftFrom(old, null).lines[0]?.quantity).toBe(shown);
+  });
+});
+
 describe("what a request lets this person do", () => {
   const caller = { userId: ME, role: "owner" };
   const can = (over: Record<string, unknown>, deleted = false, who = caller) =>

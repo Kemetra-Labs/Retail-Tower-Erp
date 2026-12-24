@@ -51,6 +51,7 @@ import {
   assertShipmentTransfersEnabled,
   auditTransfer,
   inScope,
+  lockLiveTransferStores,
   lockedTransferOr404,
   readAccess,
   requireStoreAuthority,
@@ -185,6 +186,7 @@ export class ShipmentTransfersService {
     const t = this.visibleOr404(await this.lockedTransfer(client, transferId), a);
     this.requireStore(a, t.source_store_id, t.destination_store_id);
     applyCommand(t.state, command);
+    if (command !== 'cancel') await lockLiveTransferStores(client, t);
     if (command === 'dispatch') await this.assertReservationLive(client, t.id);
     return t;
   }

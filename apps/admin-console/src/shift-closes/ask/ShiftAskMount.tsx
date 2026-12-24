@@ -39,8 +39,8 @@ function PanelBody({
 }
 
 /**
- * `shift`: the close of a detail page (its id and store), or omitted on the list. `enabled`
- * overrides the server's availability answer (tests only); when it is given, nothing is read.
+ * `shift`: the close of a detail page (its id and store), or omitted on the list. `enabled`:
+ * the server's availability answer, from a caller that has read it; then nothing is read.
  */
 export function ShiftAskMount({
   shift = null,

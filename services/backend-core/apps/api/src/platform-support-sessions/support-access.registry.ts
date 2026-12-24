@@ -178,6 +178,7 @@ const REPAIR_CONNECTION: Handlers = {
 const NEVER: Handlers = {
   ShopSupportAccessController: ["approve", "closeReview", "decline", "markNoticeSeen", "stop"],
   AiEntitlementsController: ["optOut"],
+  AnswerFeedbackController: ["rate"],
   BooksCutoverController: ["submit"],
   CashVariancePolicyConsoleController: ["storePublish", "tenantPublish"],
   CashierSuspensionsController: ["reactivate", "suspend"],

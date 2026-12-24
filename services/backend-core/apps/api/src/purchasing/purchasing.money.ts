@@ -11,6 +11,8 @@
 export const QUANTITY_SCALE = 4;
 export const COST_SCALE = 6;
 export const CURRENCY_SCALE = 2;
+/** The posting feed carries an amount at up to four decimals (posting-feed.yaml `NonNegativeDecimalAmount`). */
+export const POSTED_COST_SCALE = 4;
 
 const DECIMAL = /^(\d{1,13})(?:\.(\d+))?$/;
 

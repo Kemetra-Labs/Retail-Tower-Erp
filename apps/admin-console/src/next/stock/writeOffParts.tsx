@@ -1,5 +1,6 @@
 import { DateTime, useT } from "@/i18n";
 import { POLICY_CURRENCY } from "@/lib/cashPolicyLogic";
+import { trimTrailingZeros } from "@/lib/quantity";
 import type { WriteOffRequest, WriteOffRequestLine } from "@/lib/write-off-queries";
 import type { InventoryError } from "@/stock-core/inventoryRead";
 import { inventoryStatusKey } from "@/stock-core/inventoryReadLogic";
@@ -31,7 +32,7 @@ export function RequestPill({
 /** An exact decimal as money: trailing zeros dropped, never fewer than two decimals. */
 function money(value: string): string {
   const [whole = "0", fraction = ""] = value.split(".");
-  return `${whole}.${fraction.replace(/0+$/, "").padEnd(2, "0")}`;
+  return `${whole}.${trimTrailingZeros(fraction).padEnd(2, "0")}`;
 }
 
 export function ValueText({

@@ -123,7 +123,7 @@ export interface Harness {
   /** Every input the budget pre-check received (RT-1542: the zero-cost marker is asserted here). */
   readonly budgetInputs: Parameters<AiBudgetPort["check"]>[0][];
   readonly settlements: AiUsageSettlement[];
-  readonly runMetrics: { feature: string; outcome: string }[];
+  readonly runMetrics: { feature: string; outcome: string; declineReason?: string }[];
   readonly providerMetrics: { provider: string; route: string; outcome: string }[];
   readonly logs: { obj: Record<string, unknown>; msg: string }[];
 }
@@ -186,8 +186,8 @@ export function buildHarness(options: HarnessOptions = {}): Harness {
     isProduction: () => options.production ?? false,
   };
   const metrics: AiGatewayMetrics = {
-    recordRun: (attrs) => {
-      runMetrics.push({ ...attrs });
+    recordRun: (attrs, declineReason) => {
+      runMetrics.push({ ...attrs, ...(declineReason === undefined ? {} : { declineReason }) });
     },
     recordProviderCall: (attrs) => {
       providerMetrics.push({ ...attrs });

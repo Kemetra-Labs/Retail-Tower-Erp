@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 580f7964752d41a91bd673327838d0cd4814a97d
+// Source: Kemetra-Labs/Retail-Tower-Erp @ ed37484d4f94a56a8102dc87c47adca54251e547
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -1407,7 +1407,7 @@ export namespace StoresSchema {
             put?: never;
             /**
              * Delete the store, after the impact preview and a re-authentication. Owner, or a platform admin.
-             * @description RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same effect as `softDeleteStore`, with the guards, the typed reason, the preview fingerprint, the re-authentication grant and the audit row. The evaluation order, the four guards and the audit metadata are in the contract description.
+             * @description RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same effect as `softDeleteStore`, with the guards, the typed reason, the preview fingerprint, the re-authentication grant and the audit row. The evaluation order, the guards and the audit metadata are in the contract description.
              *
              *     **Owner, or a platform admin (RT-1462).** The request needs a `reauthToken` from `consoleReauthenticate` (purpose `store_deletion`, this store, 5 minutes, single use, bound to this session). `reason` is required, 1 to 200 characters, no PII; it is recorded in the `store.deleted` audit event and never logged. The 409 `error.details.blockers` lists every guard that holds. Irreversible (D7a): nothing restores the store.
              *     **Idempotency.** `Idempotency-Key` is REQUIRED. A same-key retry replays the stored 200 with `Idempotent-Replayed: true`, before the grant, the fingerprint and the cap are looked at. A new key after a successful delete is 404.
@@ -1430,7 +1430,7 @@ export namespace StoresSchema {
                  * @description In the order the 409 reports them.
                  * @enum {string}
                  */
-                code: "store_has_open_shift" | "store_has_unretired_device" | "store_device_queue_unsynced" | "store_has_open_count_session";
+                code: "store_has_open_shift" | "store_has_unretired_device" | "store_device_queue_unsynced" | "store_has_open_count_session" | "store_has_open_transfer";
                 count: number;
             };
             /** @description The till's unsent sales as of its last stored heartbeat (RT-1312), in the `pos-device-health` counters: `pending`, `dead_letter` and `held_previous_pairing`. */
@@ -1526,12 +1526,12 @@ export namespace StoresSchema {
             /** @description Canonical error envelope, with the optional `details`. */
             StoreDeletionError: {
                 error: {
-                    /** @description Stable machine-readable error code. This contract adds `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, `preview_stale`, `reauth_required`, `store_deletion_owner_only` and `force_action_rate_limited`. */
+                    /** @description Stable machine-readable error code. This contract adds `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, `store_has_open_transfer`, `preview_stale`, `reauth_required`, `store_deletion_owner_only` and `force_action_rate_limited`. */
                     code: string;
                     message: string;
                     /** Format: uuid */
                     request_id?: string;
-                    /** @description Present on the four guard codes (`blockers`); absent otherwise. */
+                    /** @description Present on the guard codes (`blockers`); absent otherwise. */
                     details?: {
                         blockers?: components["schemas"]["StoreDeletionBlocker"][];
                     };
@@ -1636,7 +1636,7 @@ export namespace StoresSchema {
             };
         };
         responses: {
-            /** @description 409 on `softDeleteStore` (from the RT-1439 runtime) and `consoleDeleteStore`. `error.code` is one of, in evaluation order: `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused with a different body, answered at the idempotency step, before every guard, so it wins on a blocked store too), then `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced` and `store_has_open_count_session` (each with `error.details.blockers` listing every guard that holds; `softDeleteStore` answers these only), then, on `consoleDeleteStore` only, `preview_stale` (the previewed state changed: read the preview again). Deterministic; nothing is deleted and no grant is consumed. */
+            /** @description 409 on `softDeleteStore` (from the RT-1439 runtime) and `consoleDeleteStore`. `error.code` is one of, in evaluation order: `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused with a different body, answered at the idempotency step, before every guard, so it wins on a blocked store too), then `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session` and `store_has_open_transfer` (each with `error.details.blockers` listing every guard that holds), then, on `consoleDeleteStore` only, `preview_stale` (the previewed state changed: read the preview again). Deterministic; nothing is deleted and no grant is consumed. */
             StoreDeletionConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -12465,6 +12465,28 @@ export namespace InventorySchema {
             patch?: never;
             trace?: never;
         };
+        "/api/inventory/v1/stores/{storeId}/products/{productId}/write-off-batches": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List the batches of a product that a write-off at this store can name.
+             * @description RTV-71. Every batch of the product that a movement of this store carries, with the store's non-zero balances per location and status (negative ones included; none at all when the batch is used up here). Batches with stock come first, then by `expiryDate` (earliest first, none last), then `code`. A serial or untracked product answers an empty list, because a write-off does not name a serial.
+             *     The figures are what was recorded: a batch that is physically on the shelf can be missing or show too little. A write-off is not limited to this list or to these balances.
+             *     A browser session only (no API token). Owner, tenant_admin or store_manager; any other role is a 403. The store must be one the caller may record a write-off at (a store_manager's is narrowed to the active store); any other store, and a product outside the tenant, is a non-disclosing 404. Keyset-paged: `cursor` is the opaque `nextCursor` of the previous page for the same store and product; anything else is a 400. Stock can change between pages, so a batch can appear twice or be missed: merge pages by `trackingIdentityId`, and read again from the first page to be sure.
+             */
+            get: operations["listWriteOffBatches"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
         "/api/inventory/v1/on-hand/{storeId}/{productId}": {
             parameters: {
                 query?: never;
@@ -14285,6 +14307,29 @@ export namespace InventorySchema {
                 /** @description Opaque cursor for the next page; null when exhausted. */
                 nextCursor: string | null;
             };
+            /** @description RTV-71. The store's balance of one batch in one location and status; never zero. */
+            WriteOffBatchPosition: {
+                /** Format: uuid */
+                stockLocationId: string;
+                inventoryStatus: components["schemas"]["InventoryStatus"];
+                /** @description Signed `numeric(19,4)`, in the product's stocking unit. */
+                quantity: string;
+            };
+            /** @description RTV-71. What it takes to name a batch on a write-off, and no more. */
+            WriteOffBatch: {
+                /** Format: uuid */
+                trackingIdentityId: string;
+                code: string;
+                /** Format: date */
+                expiryDate: string | null;
+                positions: components["schemas"]["WriteOffBatchPosition"][];
+            };
+            WriteOffBatchList: {
+                /** @description Bounded by the `limit` query parameter (max 200). */
+                items: components["schemas"]["WriteOffBatch"][];
+                /** @description Opaque cursor for the next page; null when exhausted. */
+                nextCursor: string | null;
+            };
             /**
              * @description RT-1512 — the Gate 5 lifecycle (802). `approved` means approved AND reserved (806). Dispatched and In Transit are one stored state, `in_transit`, entered by the dispatch event. `received` means nothing is left in transit; `closed` and `cancelled` are terminal.
              * @enum {string}
@@ -14954,7 +14999,7 @@ export namespace InventorySchema {
                 /** @description Null until the approval acknowledges the line. */
                 acknowledgement: components["schemas"]["CountLineAcknowledgement"] | null;
                 refusal: components["schemas"]["CountLineRefusal"] | null;
-                /** @description RTV-43 (since 1.38.0): why ERPNext did not take the line, or why it is not certain that it did (code `reconciliation_required` or `retry_budget_exhausted`); null when it did, when it has not answered yet, and when the line was not sent. The count stands in Retail Tower. Correct the cause in ERPNext, then count the product again. */
+                /** @description RTV-43 (since 1.40.0): why ERPNext did not take the line, or why it is not certain that it did (code `reconciliation_required` or `retry_budget_exhausted`); null when it did, when it has not answered yet, and when the line was not sent. The count stands in Retail Tower. Correct the cause in ERPNext, then count the product again. */
                 erpRefusal?: components["schemas"]["CountLineErpRefusal"] | null;
                 /** @description RTV-41 — what approving this line is expected to change in ERPNext's stock, from what Retail Tower knows. Sales, returns, purchases and transfers that ERPNext has not booked yet are not counted in it, and ERPNext can still refuse the line. Null when nothing is sent, and after approval. */
                 erpChange: components["schemas"]["CountLineErpChange"] | null;
@@ -14970,7 +15015,7 @@ export namespace InventorySchema {
             CountLineErpChange: {
                 /** @description Signed change of ERPNext's stock; may be zero. Null when it cannot be known: with `late_event` or `open_divergence`, and in every case for a store without an Inventory Anchor. */
                 quantity: components["schemas"]["DecimalQuantity"] | null;
-                /** @description `variance`: the count differs from Retail Tower. `hand_movements`: stock moved by hand that ERPNext never learned (RTV-32). `switch_difference`: a difference from before sale effects were switched on (RTV-40). `late_event` (since 1.38.0): a late event of an earlier count is not settled yet (RTV-43). `open_divergence`: the latest reconciliation found ERPNext's stock different from what Retail Tower expects, or no ERPNext stock entry for the product. */
+                /** @description `variance`: the count differs from Retail Tower. `hand_movements`: stock moved by hand that ERPNext never learned (RTV-32). `switch_difference`: a difference from before sale effects were switched on (RTV-40). `late_event` (since 1.40.0): a late event of an earlier count is not settled yet (RTV-43). `open_divergence`: the latest reconciliation found ERPNext's stock different from what Retail Tower expects, or no ERPNext stock entry for the product. */
                 reasons: ("variance" | "hand_movements" | "switch_difference" | "late_event" | "open_divergence")[];
             };
             CountVarianceLineList: {
@@ -15037,7 +15082,7 @@ export namespace InventorySchema {
                 compensation?: components["schemas"]["CountLateEventCompensation"] | null;
                 /**
                  * Format: uuid
-                 * @description RTV-43 (since 1.38.0): the first later count that knew the event and that ERPNext took, so both systems are right again. Null until then, unless `compensation` is set: count the product again.
+                 * @description RTV-43 (since 1.40.0): the first later count that knew the event and that ERPNext took, so both systems are right again. Null until then, unless `compensation` is set: count the product again.
                  */
                 settledBySessionId?: string | null;
             };
@@ -15725,6 +15770,40 @@ export namespace InventorySchema {
                     };
                     content: {
                         "application/json": components["schemas"]["TrackingIdentityList"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        listWriteOffBatches: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Store the request is scoped to; access is authorized server-side. */
+                    storeId: components["parameters"]["StoreIdPath"];
+                    /** @description Tenant Catalog product; resolved inside the caller's tenant only. */
+                    productId: components["parameters"]["ProductIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The store's batches of the product. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffBatchList"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];
@@ -32976,6 +33055,10 @@ export namespace ReorderSuggestionsSchema {
                 /** @description The `sellable` on-hand (low-stock LS-3); null when the pair has no recorded movement (unknown, never a zero). Negative is a stock discrepancy and makes `coverState` `unknown`. */
                 sellableOnHand: components["schemas"]["SignedQuantity"] | null;
                 inboundInTransit: components["schemas"]["Quantity"];
+                /** @description What open purchase orders of the store still expect, in the stocking unit (RTV-86). */
+                onOrder: components["schemas"]["Quantity"];
+                /** @description The product's low-stock level at the store; null when none is set (RTV-86). */
+                reorderLevel: components["schemas"]["Quantity"] | null;
                 /** @description Sold minus returned in the covered window, in the stocking unit only. Negative when more came back than was sold. */
                 unitsSold: components["schemas"]["SignedQuantity"];
                 /** @description Sale and return lines of the window in another unit; counted, never summed. */
@@ -33001,7 +33084,7 @@ export namespace ReorderSuggestionsSchema {
                 };
                 /** @description True when `sellableOnHand` is zero or below, or when `askedButUnavailable.events` is above zero: the shelf may have been empty, so the velocity may be lower than the demand. */
                 velocityMayUnderstate: boolean;
-                /** @description max(0, ceil(velocity × targetCoverDays) − sellableOnHand − inboundInTransit); "0.0000" when `no_recent_sales`; null when `unknown`. A proposal, never an order. */
+                /** @description What would bring the stock to the need (see "Suggested quantity"): "0.0000" when nothing is needed; null when `unknown`. A proposal, never an order. */
                 suggestedQuantity: components["schemas"]["Quantity"] | null;
                 trust: components["schemas"]["StockTrust"];
             };
@@ -33107,6 +33190,10 @@ export namespace ReorderSuggestionsSchema {
                 asOf: string;
                 /** @description The effective `target_cover_days` (14 when absent). */
                 targetCoverDays: number;
+                /** @description The effective `lead_time_days` (0 when absent). */
+                leadTimeDays: number;
+                /** @description The effective `demand_change_percent` (0 when absent). */
+                demandChangePercent: number;
                 /** @description The full 28-day window, from its first day to yesterday. When the scoped stores are in different time zones, the span of their windows (earliest first day to latest last day); each row carries its own covered window. With no store in scope, the UTC calendar. */
                 window: components["schemas"]["DateWindow"];
                 /**
@@ -33195,6 +33282,10 @@ export namespace ReorderSuggestionsSchema {
             ExplainedStoreIdQuery: string;
             /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
             TargetCoverDays: number;
+            /** @description How long a delivery takes; added to the days the suggestion covers (RTV-86). Outside 0..60 is 400 `validation_error`. */
+            LeadTimeDays: number;
+            /** @description How much more or less the caller expects to sell than in the window (RTV-86). Outside -50..200 is 400 `validation_error`. */
+            DemandChangePercent: number;
             /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
             Limit: number;
             /** @description The `nextCursor` of the previous page, opaque. Valid only with the same `store_id` and `target_cover_days`; any other token is 400 `validation_error`. */
@@ -33218,6 +33309,10 @@ export namespace ReorderSuggestionsSchema {
                     store_id?: components["parameters"]["StoreIdQuery"];
                     /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
                     target_cover_days?: components["parameters"]["TargetCoverDays"];
+                    /** @description How long a delivery takes; added to the days the suggestion covers (RTV-86). Outside 0..60 is 400 `validation_error`. */
+                    lead_time_days?: components["parameters"]["LeadTimeDays"];
+                    /** @description How much more or less the caller expects to sell than in the window (RTV-86). Outside -50..200 is 400 `validation_error`. */
+                    demand_change_percent?: components["parameters"]["DemandChangePercent"];
                     /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
                     limit?: components["parameters"]["Limit"];
                     /** @description The `nextCursor` of the previous page, opaque. Valid only with the same `store_id` and `target_cover_days`; any other token is 400 `validation_error`. */

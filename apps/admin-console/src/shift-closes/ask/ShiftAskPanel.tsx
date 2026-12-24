@@ -18,6 +18,7 @@ import { useId, useState } from "react";
 import { ShiftAnswerView } from "./ShiftAnswerView";
 import {
   type DayChoice,
+  SHIFT_NEXT,
   SHIFT_REFUSAL_COPY,
   type ShiftChoice,
   type ShiftControls,
@@ -193,7 +194,7 @@ export function ShiftAskPanel({
   });
   const [choice, setChoice] = useState<ShiftChoice | null>(null);
   const [errors, setErrors] = useState<ShiftErrors>({});
-  const { state, ask, retry } = useShiftAsk();
+  const { state, ask, retry, sentQuestion } = useShiftAsk();
   const busy = state.status === "loading";
   const openAllowed = openShiftsAllowed(role, tenantWide);
   const chips = chipsFor(shift, openAllowed);
@@ -230,7 +231,9 @@ export function ShiftAskPanel({
       choice={choice}
       onChoice={setChoice}
       choiceError={errors.choice}
+      next={SHIFT_NEXT}
       state={state}
+      sentQuestion={sentQuestion}
       onSubmit={submit}
       outcome={(outcome) => (
         <ShiftOutcomeView
