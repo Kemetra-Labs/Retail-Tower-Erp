@@ -8,10 +8,12 @@
 #
 # It never touches the running database: it refuses a directory that is not empty, the copy listens on no network, and
 # archiving is off in it, so it cannot write into the shop's store. It prints counts and times only, then removes the
-# copy unless --keep is given.
+# copy unless --keep is given. It notes what it read in /var/lib/postgresql/rt-last-drill, which wipe.sh asks for.
 set -euo pipefail
 umask 077
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RECORD="${RT_DRILL_RECORD:-/var/lib/postgresql/rt-last-drill}"
 die() { echo "restore-drill: $*" >&2; exit 1; }
 TO=""; TIME=""; REPO=1; DB=rtlab; KEEP=0
 while [ $# -gt 0 ]; do
@@ -64,5 +66,8 @@ echo "tables=$(q "SELECT count(*) FROM information_schema.tables WHERE table_typ
 if [ "$(q "SELECT to_regclass('public.sales') IS NOT NULL")" = t ]; then
   echo "sales=$(q 'SELECT count(*) FROM sales')"
 fi
+ROWS="$("$BIN/psql" -XAtq -v ON_ERROR_STOP=1 -h "$SOCKET" -p "$PORT" -d "$DB" -f "$HERE/rows.sql")"
+echo "rows=$ROWS"
 echo "seconds=$(( $(date +%s) - STARTED ))"
+printf '%s\n' "at=$STARTED" "db=$DB" "rows=$ROWS" > "$RECORD"
 [ "$KEEP" = 0 ] || echo "kept in $TO; start it with: $BIN/pg_ctl -D $TO start"

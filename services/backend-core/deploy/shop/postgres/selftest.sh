@@ -9,6 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 BIN="${RT_PG_BIN:-/usr/lib/postgresql/16/bin}"
 export RT_PG_BIN="$BIN" PATH="$BIN:$PATH"
 W="$(mktemp -d)"
+export RT_DRILL_RECORD="$W/last-drill" RT_RIGHTS_DIR="$W"
 cleanup() { "$BIN/pg_ctl" -D "$W/pg" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$W"; }
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -54,6 +55,41 @@ if PGBACKREST_REPO1_CIPHER_PASS=wrong pgbackrest --stanza=shop --repo=1 --log-le
   fail "the store can be read with a wrong password"
 fi
 echo "ok  the store cannot be read without its password"
+
+DB=postgres sql "CREATE ROLE shop_owner"; DB=postgres sql "CREATE ROLE shop_app"
+DB=postgres sql "ALTER DATABASE rtlab OWNER TO shop_owner"; DB=postgres sql "GRANT CONNECT ON DATABASE rtlab TO shop_app"
+DB=postgres sql "ALTER DATABASE rtlab SET timezone = 'Africa/Cairo'"; DB=postgres sql "ALTER ROLE shop_app IN DATABASE rtlab SET statement_timeout = '7s'"
+sql "GRANT USAGE ON SCHEMA public TO shop_app"; sql "GRANT SELECT, INSERT (id) ON sales TO shop_app"
+sql "CREATE EXTENSION pgcrypto"
+like() { DB=postgres sql "SELECT datdba::regrole, encoding, datcollate, datctype, datlocprovider, datacl, (SELECT array_agg(setconfig::text ORDER BY setconfig::text) FROM pg_db_role_setting WHERE setdatabase = d.oid) FROM pg_database d WHERE datname = 'rtlab'"; sql "SELECT nspacl, (SELECT array_agg(extname ORDER BY extname) FROM pg_extension) FROM pg_namespace WHERE nspname = 'public'"; }
+BEFORE="$(like)"
+out="$("$HERE/wipe.sh")"
+expect "the wipe is a dry run by default" "$(tail -n 1 <<<"$out")/$(sql "SELECT count(*) FROM sales")" "dry run: nothing was changed/1"
+SAY="wipe rtlab with 2 sales on $(hostname)"
+sql "INSERT INTO sales VALUES (3, 'after the drill')"
+if "$HERE/wipe.sh" --apply <<<"$SAY" >"$W/refused" 2>&1; then fail "it wiped sales that are in no backup"; fi
+expect "the wipe refuses rows the last drill did not read back" "$(grep -c 'read back these' "$W/refused")/$(sql "SELECT count(*) FROM sales")" 1/2
+sql "SELECT pg_switch_wal()" >/dev/null
+for _ in $(seq 60); do [ "$(sql "SELECT count(*) FROM pg_ls_archive_statusdir() WHERE name LIKE '%.ready'")" = 0 ] && break; sleep 1; done
+"$HERE/restore-drill.sh" --to "$W/r3" >/dev/null
+sed "s/^at=.*/at=$(( $(date +%s) - 90000 ))/" "$RT_DRILL_RECORD" > "$W/old-drill"
+if RT_DRILL_RECORD="$W/old-drill" "$HERE/wipe.sh" --apply <<<"$SAY" >/dev/null 2>&1; then fail "it accepted a drill of yesterday"; fi
+if "$HERE/wipe.sh" --apply <<<"yes" >/dev/null 2>&1; then fail "it accepted another sentence"; fi
+sql "SELECT pg_sleep(30)" >/dev/null 2>&1 & SLEEPER=$!
+sleep 1
+if "$HERE/wipe.sh" --apply <<<"$SAY" >/dev/null 2>&1; then fail "it wiped a database in use"; fi
+DB=postgres sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'rtlab'" >/dev/null; wait "$SLEEPER" || true
+expect "an old drill, a wrong sentence and an open connection change nothing" "$(sql "SELECT count(*) FROM sales")" 2
+"$HERE/wipe.sh" --apply <<<"$SAY" > "$W/wiped"
+expect "the wipe leaves an empty database" "$(sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" 0
+expect "with the same owner, settings, rights and extensions" "$(like)" "$BEFORE"
+OLD="$(DB=postgres sql "SELECT datname FROM pg_database WHERE datname LIKE 'rtlab_before_wipe_%' AND NOT datallowconn")"
+sql "CREATE TABLE sales(id int primary key, note text)"
+eval "$(grep '^  psql.*rights.sql' "$W/wiped")" >/dev/null
+expect "the saved rights fit the tables that migrate makes" \
+  "$(sql "SELECT has_table_privilege('shop_app', 'sales', 'SELECT'), has_table_privilege('shop_app', 'sales', 'INSERT'), has_column_privilege('shop_app', 'sales', 'id', 'INSERT')")" "t|f|t"
+eval "$(grep '^  psql.*RENAME' "$W/wiped")" >/dev/null
+expect "and can be undone" "$(sql "SELECT count(*) FROM sales")/$(DB=postgres sql "SELECT count(*) FROM pg_database WHERE datname = '$OLD'")" 2/0
 
 expect "the check reports a fresh backup and nothing waiting" \
   "$(RT_STATSD_PORT=9 python3 "$HERE/backup_check.py" | awk -F= '{ print ($2 < 120) ? "fresh" : "late" }' | sort -u)" fresh
