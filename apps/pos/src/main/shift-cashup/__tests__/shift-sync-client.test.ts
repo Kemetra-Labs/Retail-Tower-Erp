@@ -76,13 +76,13 @@ function harness(
   input: { answer?: Answer; deps?: Partial<CreateShiftSyncClientDeps> } = {},
 ): Harness {
   const sent: Sent[] = [];
-  const answer = input.answer ?? new Response('{}', { status: 201 });
+  const reply = input.answer ?? answer({ status: 201, body: RECORDED });
   const observe = vi.fn();
   const client = createShiftSyncClient({
     baseUrl: BASE,
     fetch: (req, init) => {
       sent.push({ url: urlOf(req), init: init ?? {} });
-      return answer === 'reject' ? Promise.reject(new Error('offline')) : Promise.resolve(answer);
+      return reply === 'reject' ? Promise.reject(new Error('offline')) : Promise.resolve(reply);
     },
     detector: { observe },
     getDeviceToken: () => Promise.resolve(DEVICE_TOKEN),
@@ -107,6 +107,9 @@ function sendFact(client: ShiftSyncClient, fact: QueuedShiftFact): Promise<Shift
 function errorBody(code: string): string {
   return JSON.stringify({ error: { code, message: 'refused', request_id: S1 } });
 }
+
+/** A success body: RTV-103 — it names the fact's own shift, as the contract requires. */
+const RECORDED = JSON.stringify({ shiftId: S1 });
 
 function answer(input: { status: number; body?: string; headers?: HeadersInit }): Response {
   return new Response(input.body ?? null, { status: input.status, headers: input.headers ?? {} });
@@ -170,7 +173,7 @@ describe('createShiftSyncClient — outcome mapping', () => {
   const REPLAYED = { 'Idempotent-Replayed': 'true' };
 
   it.each([
-    ['201 first record', answer({ status: 201 }), { kind: 'ok' }],
+    ['201 first record', answer({ status: 201, body: RECORDED }), { kind: 'ok' }],
     [
       '201 whose open carries the RT-592 flag policy_revision_stale_at_receipt (flagged, never refused)',
       new Response(
@@ -188,8 +191,14 @@ describe('createShiftSyncClient — outcome mapping', () => {
       ),
       { kind: 'ok' },
     ],
-    ['200 natural-key replay', answer({ status: 200, headers: REPLAYED }), { kind: 'ok' }],
-    ['201 key replay', answer({ status: 201, headers: REPLAYED }), { kind: 'ok' }],
+    [
+      '200 natural-key replay',
+      answer({ status: 200, body: RECORDED, headers: REPLAYED }),
+      { kind: 'ok' },
+    ],
+    ['201 key replay', answer({ status: 201, body: RECORDED, headers: REPLAYED }), { kind: 'ok' }],
+    ['RTV-103 201 with no body', answer({ status: 201 }), { kind: 'transient' }],
+    ['RTV-103 408', answer({ status: 408 }), { kind: 'transient' }],
     ['500', answer({ status: 500 }), { kind: 'transient' }],
     ['503', answer({ status: 503 }), { kind: 'transient' }],
     ['204 (unexpected 2xx)', answer({ status: 204 }), { kind: 'transient' }],
@@ -407,7 +416,7 @@ describe('createShiftSyncClient — RT-215 device-401 observation', () => {
 
   it('a throwing detector never breaks the send', async () => {
     const { client } = harness({
-      answer: answer({ status: 201 }),
+      answer: answer({ status: 201, body: RECORDED }),
       deps: {
         detector: {
           observe: () => {
@@ -519,7 +528,7 @@ describe('RT-554: sendEnvelope — a manager-envelope row (forced close)', () =>
       answer({ status: 409, body: errorBody('shift_payload_conflict') }),
       { kind: 'rejected', reason: 'shift_payload_conflict' },
     ],
-    ['200 (an idempotent replay) is ok', answer({ status: 200 }), { kind: 'ok' }],
+    ['200 (an idempotent replay) is ok', answer({ status: 200, body: RECORDED }), { kind: 'ok' }],
     ['500 is transient', answer({ status: 500 }), { kind: 'transient' }],
     ['a transport fault is no_connection', 'reject' as const, { kind: 'no_connection' }],
   ])('%s', async (_name, response, expected) => {
