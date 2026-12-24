@@ -18,6 +18,7 @@ import { useId, useState } from "react";
 import { ShiftAnswerView } from "./ShiftAnswerView";
 import {
   type DayChoice,
+  MANAGER_SHIFT_FEATURE_ID,
   SHIFT_NEXT,
   SHIFT_REFUSAL_COPY,
   type ShiftChoice,
@@ -212,6 +213,7 @@ export function ShiftAskPanel({
   return (
     <AskFrame
       uid={uid}
+      featureId={MANAGER_SHIFT_FEATURE_ID}
       copy={FRAME_COPY}
       scope={
         shift ? (

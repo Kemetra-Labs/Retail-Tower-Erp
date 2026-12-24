@@ -58,6 +58,7 @@ async function mockApp(page: Page, features: readonly string[]): Promise<Sent> {
     sent.push({ area, body });
     return r.fulfill(json(answers[area]?.(body.question) ?? UNREAD));
   });
+  await page.route("**/api/v1/ai/answer-feedback", (r) => r.fulfill({ status: 204 }));
   return sent;
 }
 
@@ -125,6 +126,20 @@ for (const [name, width] of [
       document.documentElement.dataset.theme = "dark";
     });
     await expectNoAxeViolations(page, `ask sheet ${name} ${appLocale} dark`);
+
+    // RTV-85: the answer is rated by the keyboard alone, and the rating names no question or figure.
+    const rated = page.waitForRequest("**/api/v1/ai/answer-feedback");
+    await sheet.getByRole("button", { name: t("askRating.no"), exact: true }).press("Enter");
+    if (dir) await page.screenshot({ path: join(dir, `ask-rating-${name}-${appLocale}.png`) });
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    expect((await rated).postDataJSON()).toEqual({
+      featureId: "ai.manager_catalog.ask_explain",
+      templateId: catalogAnswerBody().templateId,
+      verdict: "wrong",
+      reason: "figure_wrong",
+    });
+    await expect(sheet.getByRole("region", { name: t("askRating.thanks") })).toBeFocused();
 
     await next.getByRole("button").first().click();
     await expect.poll(() => sent.length).toBe(3);

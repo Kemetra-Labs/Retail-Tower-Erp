@@ -6,7 +6,9 @@
 import { BusyButton } from "@/components/BusyButton";
 import { FilterField as Field } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
+import type { AnswerFeedback } from "@/lib/ai-answer-feedback-queries";
 import { type ReactNode, useId, useRef } from "react";
+import { AnswerRating } from "./AnswerRating";
 import { plainName } from "./answerRefs";
 import { useAskLink, useAskNow } from "./askLink";
 import { QUESTION_MAX } from "./outcome";
@@ -272,6 +274,7 @@ function nextChips<Id extends string>(
  */
 export function AskFrame<Id extends string, O extends FrameOutcome<Id>>({
   uid,
+  featureId,
   copy,
   scope,
   chips,
@@ -285,6 +288,8 @@ export function AskFrame<Id extends string, O extends FrameOutcome<Id>>({
   outcome,
 }: Readonly<{
   uid: string;
+  /** The Ask this panel belongs to, for the rating of its answers. */
+  featureId: AnswerFeedback["featureId"];
   copy: FrameCopy;
   scope: ReactNode;
   chips: readonly Chip<Id>[];
@@ -363,6 +368,9 @@ export function AskFrame<Id extends string, O extends FrameOutcome<Id>>({
         {state.status === "done" ? (
           <>
             {outcome(state.outcome)}
+            {state.outcome.kind === "answer" && state.outcome.answer ? (
+              <AnswerRating featureId={featureId} templateId={state.outcome.answer.templateId} />
+            ) : null}
             <NextQuestions
               chips={nextChips(state.outcome, next, chips)}
               onAsk={(templateId) => askNow({ kind: "template", templateId })}
