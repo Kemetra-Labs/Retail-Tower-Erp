@@ -38,7 +38,7 @@ import { Link } from "react-router";
 import { useShell } from "../frame/context";
 import type { PanelFocus } from "../panel/usePanel";
 import { Pill } from "../ui";
-import { AiPlan, aiPanelFocus } from "./AiPlan";
+import { AiPlan, aiPanelFocus, useLastPlan } from "./AiPlan";
 import {
   type FeatureId,
   SwitchControl,
@@ -491,7 +491,8 @@ export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
     view: "full",
     enabled: aiPlanViewFor(access.role) === "full",
   });
-  const aiFocus = aiPanelFocus(ai);
+  const plan = useLastPlan(ai);
+  const aiFocus = aiPanelFocus(plan);
   const allowed = allowedSwitches(access);
   if (access.owner) for (const panel of Object.keys(aiFocus)) allowed.add(panel);
   const { host, toast } = useSwitchHost({ ...FOCUS, ...aiFocus }, allowed, access.tenantName);
@@ -502,7 +503,13 @@ export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
         <Transfers s={s} access={access} host={host} />
         <Counts s={s} access={access} host={host} />
         {access.owner ? <SelfApproval s={s} access={access} host={host} /> : null}
-        <AiPlan tenantId={access.tenantId} owner={access.owner} read={ai} host={host} />
+        <AiPlan
+          tenantId={access.tenantId}
+          owner={access.owner}
+          read={ai}
+          model={plan}
+          host={host}
+        />
       </div>
       {toast}
     </div>

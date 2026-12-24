@@ -13,10 +13,19 @@ import { readSource, sourcesUnder } from "./source-scan";
  * named in the panel's code. Static source scan, comments stripped.
  */
 const wrapperSrc = readSource("src/lib/ai-entitlements-queries.ts");
-const feature = [...sourcesUnder("src/ai-entitlements"), ...sourcesUnder("src/lib/ai-plan")];
+const feature = [
+  ...sourcesUnder("src/ai-entitlements"),
+  ...sourcesUnder("src/lib/ai-plan"),
+  // The released panel (RTV-69).
+  ...sourcesUnder("src/next/org").filter((f) => /\/(AiPlan\.tsx|aiPlanCopy\.ts)$/.test(f.file)),
+];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];
 
 describe("AI entitlements panel boundary (RT-665)", () => {
+  test("the released panel is among the files scanned", () => {
+    expect(feature.filter((f) => f.file.includes("next/org"))).toHaveLength(2);
+  });
+
   test("exactly two wrappers are exported: the read and the owner's opt-out", () => {
     const functions = Object.entries(queries)
       .filter(([, value]) => typeof value === "function")
@@ -38,9 +47,15 @@ describe("AI entitlements panel boundary (RT-665)", () => {
   });
 
   test("the opt-out is sent from its one hook, with the version read", () => {
-    const senders = feature.filter((f) => f.src.includes("consolePutTenantAiFeatureOptOut"));
-    expect(senders.map((f) => f.file.split("/").pop())).toEqual(["useAiOptOut.ts"]);
-    expect(senders[0].src).toContain("expectedOptOutVersion: model.optOutVersion");
+    const senders = sourcesUnder("src").filter(
+      (f) => !f.file.includes("generated/") && f.src.includes("consolePutTenantAiFeatureOptOut"),
+    );
+    expect(senders.map((f) => f.file.split("/").pop()).sort()).toEqual([
+      "ai-entitlements-queries.ts",
+      "useAiOptOut.ts",
+    ]);
+    const hook = senders.find((f) => f.file.endsWith("useAiOptOut.ts"));
+    expect(hook?.src).toContain("expectedOptOutVersion: model.optOutVersion");
   });
 
   test("the internal check is not wrapped or called", () => {

@@ -7,7 +7,6 @@ import { type Locale, useLocale } from "@/i18n";
  */
 export interface AiPlanCopy {
   title: string;
-  startsOn: string;
   endsOn: string;
   noEnd: string;
   ended: string;
@@ -27,6 +26,8 @@ export interface AiPlanCopy {
   reasonError: string;
   savedOn: (ask: string) => string;
   savedOff: (ask: string) => string;
+  /** 409: the version is the whole shop's, so another switch counts too. */
+  changed: string;
   notInPlan: string;
   forbidden: string;
   unavailable: string;
@@ -36,7 +37,6 @@ export interface AiPlanCopy {
 
 const en: AiPlanCopy = {
   title: "AI plan",
-  startsOn: "Started",
   endsOn: "Ends",
   noEnd: "No end date",
   ended: "Ended",
@@ -50,11 +50,13 @@ const en: AiPlanCopy = {
   onBody: (ask) =>
     `“${ask}” answers again for the people who could use it before, within the plan's monthly limit and end date.`,
   offBody: (ask) =>
-    `“${ask}” stops answering everyone, from the next question. Every other page keeps working, and you can switch it on again.`,
+    `“${ask}” stops answering everyone, from the next question. The rest of the Console keeps working, and you can switch it on again.`,
   reason: "Reason",
   reasonError: "Write the reason for this change.",
   savedOn: (ask) => `“${ask}” is switched on.`,
   savedOff: (ask) => `“${ask}” is switched off.`,
+  changed:
+    "One of these switches changed since this page was read. Its state was read again: send again only if it is still needed.",
   notInPlan: "This is not in the plan now, so it can't be switched on. Nothing changed.",
   forbidden: "You can't change this. Nothing changed.",
   unavailable: "This can't be changed now. Nothing changed.",
@@ -64,12 +66,11 @@ const en: AiPlanCopy = {
 
 const ar: AiPlanCopy = {
   title: "خطة الذكاء الاصطناعي",
-  startsOn: "بدأت في",
   endsOn: "تنتهي في",
   noEnd: "بلا تاريخ انتهاء",
   ended: "انتهت",
-  endNote: "تتوقف الأسئلة وحدها في هذا الموعد.",
-  endedNote: "انتهت الخطة، فلم تعد الأسئلة تُجاب.",
+  endNote: "تتوقف الإجابة عن الأسئلة في هذا الموعد.",
+  endedNote: "انتهت الخطة، فتوقفت الإجابة عن هذه الأسئلة.",
   asksTitle: "ما تتضمنه هذه الخطة",
   stockAsk: "اسأل عن المخزون",
   ownerSwitches: "المالك وحده يوقفها أو يشغّلها.",
@@ -78,11 +79,13 @@ const ar: AiPlanCopy = {
   onBody: (ask) =>
     `يعود «${ask}» إلى الإجابة لمن كان يمكنهم استخدامه، ضمن الحد الشهري للخطة وتاريخ انتهائها.`,
   offBody: (ask) =>
-    `يتوقف «${ask}» عن إجابة الجميع بدءًا من السؤال التالي. تبقى كل الصفحات الأخرى تعمل، ويمكنك تشغيله مرة أخرى.`,
+    `يتوقف «${ask}» عن إجابة الجميع بدءًا من السؤال التالي. يبقى كل ما عداه يعمل، ويمكنك تشغيله مرة أخرى.`,
   reason: "السبب",
   reasonError: "اكتب سبب هذا التغيير.",
   savedOn: (ask) => `«${ask}» يعمل الآن.`,
   savedOff: (ask) => `«${ask}» متوقف الآن.`,
+  changed:
+    "تغيّر أحد هذه المفاتيح بعد قراءة الصفحة. قُرئت الحالة مرة أخرى: أرسل مرة أخرى فقط إن كان ما زال لازمًا.",
   notInPlan: "هذا ليس في الخطة الآن، فلا يمكن تشغيله. لم يتغيّر شيء.",
   forbidden: "تغيير هذا غير متاح لك. لم يتغيّر شيء.",
   unavailable: "لا يمكن تغيير هذا الآن. لم يتغيّر شيء.",

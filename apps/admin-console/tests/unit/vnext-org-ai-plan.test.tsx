@@ -164,8 +164,9 @@ describe("what is shown", () => {
     api.read.mockResolvedValue(
       ok(plan({ effectiveUntil: "2026-10-01T00:00:00Z", features: [ask(SALES, ended)] })),
     );
-    mount();
+    mount("owner", `/f?panel=feature:ai:${SALES}`);
     const p = within(await panel());
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(p.getByText("Ended")).toBeTruthy();
     expect(p.queryByText("Trial")).toBeNull();
     expect(
@@ -174,12 +175,36 @@ describe("what is shown", () => {
     expect(p.queryByRole("button")).toBeNull();
   });
 
-  test("an Ask outside the plan has no switch", async () => {
-    api.read.mockResolvedValue(ok(plan({ features: [{ ...notInPlanFeature, featureId: SALES }] })));
+  test("an Ask outside the plan is not listed", async () => {
+    const stock = { ...notInPlanFeature, featureId: STOCK };
+    api.read.mockResolvedValue(ok(plan({ features: [ask(SALES), stock] })));
     mount();
     const p = within(await panel());
-    expect(p.getByText("Not in your plan")).toBeTruthy();
+    expect(p.getByRole("heading", { name: "Ask about sales" })).toBeTruthy();
+    expect(p.queryByText("Ask about stock")).toBeNull();
+    expect(p.queryByText("Not in your plan")).toBeNull();
+  });
+
+  test("a cancelled plan says so, with no list, no switch and no invented end date", async () => {
+    const none = { ...notInPlanFeature, featureId: SALES };
+    api.read.mockResolvedValue(
+      ok(plan({ state: "cancelled", effectiveUntil: null, features: [none] })),
+    );
+    mount();
+    const p = within(await panel());
+    expect(p.getByText("Cancelled")).toBeTruthy();
+    expect(p.queryByText("No end date")).toBeNull();
+    expect(p.queryByText("What this plan includes")).toBeNull();
     expect(p.queryByRole("button")).toBeNull();
+  });
+
+  test("in the grace period an Ask can be switched off, but not on (it would not answer)", async () => {
+    api.read.mockResolvedValue(ok(plan({ state: "grace" })));
+    mount("owner", `/f?panel=feature:ai:${SHIFT}`);
+    const p = within(await panel());
+    expect(p.getByRole("button", { name: OFF_SALES })).toBeTruthy();
+    expect(p.queryByRole("button", { name: ON_SHIFT })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("in Arabic", async () => {
@@ -312,7 +337,7 @@ describe("the owner's switch", () => {
     const dialog = await openSwitch(OFF_SALES);
     api.read.mockResolvedValue(ok(plan({ optOutVersion: 5 })));
     send(dialog, OFF_SALES);
-    expect(await within(dialog).findByText(/Someone else changed this setting/)).toBeTruthy();
+    expect(await within(dialog).findByText(/One of these switches changed since/)).toBeTruthy();
     await waitFor(() => expect(api.read).toHaveBeenCalledTimes(2));
     await act(async () => {});
     fireEvent.click(within(dialog).getByRole("button", { name: OFF_SALES }));
@@ -346,15 +371,33 @@ describe("the owner's switch", () => {
     },
   );
 
-  test("a re-read that fails keeps the sheet and blocks sending", async () => {
+  test.each([
+    ["a known Ask", SALES, OFF_SALES],
+    ["an Ask this Console does not know", "ai.new_thing.ask", "Switch off “ai.new_thing.ask”"],
+  ])("a re-read that fails keeps the sheet and blocks sending: %s", async (_name, id, off) => {
+    api.read.mockResolvedValue(ok(plan({ features: [ask(id)] })));
     api.put.mockResolvedValue({ status: 409, error: apiError("ai_opt_out_changed_concurrently") });
     mount();
-    const dialog = await openSwitch(OFF_SALES);
+    const dialog = await openSwitch(off);
     api.read.mockResolvedValue({ status: 503, error: apiError("entitlement_unavailable") });
-    send(dialog, OFF_SALES);
+    send(dialog, off);
     expect(await within(dialog).findByText(/could not be read/)).toBeTruthy();
-    const button = within(dialog).getByRole("button", { name: OFF_SALES });
+    const button = within(dialog).getByRole("button", { name: off });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(api.put).toHaveBeenCalledTimes(1);
+  });
+
+  test("the plan lost the Ask meanwhile: the sheet stays and says nothing changed", async () => {
+    api.put.mockResolvedValue({ status: 422, error: apiError("not_entitled") });
+    mount();
+    const dialog = await openSwitch(ON_SHIFT);
+    api.read.mockResolvedValue(
+      ok(plan({ features: [ask(SALES), { ...notInPlanFeature, featureId: SHIFT }] })),
+    );
+    send(dialog, ON_SHIFT);
+    await waitFor(() => expect(api.read).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(within(dialog).getByText(/not in the plan now/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   });
 });

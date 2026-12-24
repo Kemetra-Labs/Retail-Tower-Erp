@@ -3,6 +3,7 @@ import type { FeatureStatus, FullFeatureModel, FullPanelModel } from "@/lib/ai-p
 import { STATE_KEY, STATUS_KEY, meterState } from "@/lib/ai-plan/planWords";
 import { AI_OPT_OUT_REASON_MAX, type OptOutOutcome, useAiOptOut } from "@/lib/ai-plan/useAiOptOut";
 import type { AiPlanRead } from "@/lib/ai-plan/useAiPlan";
+import { useRef } from "react";
 import type { PanelFocus } from "../panel/usePanel";
 import { Pill, type PillKind } from "../ui";
 import { SwitchControl, type SwitchHost } from "./FeatureSheet";
@@ -19,7 +20,8 @@ import { type OrgWriteCopy, useOrgWriteCopy } from "./writeCopy";
  *
  * Quiet by default: a shop without a plan, a server without this read (404, 501) and the first load
  * show nothing at all, so the page does not advertise a feature the shop does not have. A read that
- * failed says so. A plan past its end date says it has ended and offers no switch.
+ * failed says so. An Ask that is not in the plan is not listed (the server names every Ask it
+ * knows). A plan past its end date says it has ended and offers no switch.
  */
 const SECTION = "d-org-f-ai";
 
@@ -44,18 +46,29 @@ function askIds(model: FullPanelModel | undefined): string[] {
 }
 
 /** The sheets of the AI plan and where each returns focus. */
-export function aiPanelFocus(read: AiPlanRead): PanelFocus {
+export function aiPanelFocus(model: FullPanelModel | undefined): PanelFocus {
   return Object.fromEntries(
-    askIds(modelOf(read)).map((id) => [
-      askPanel(id),
-      { opener: openerId(id), fallback: `${SECTION}-h` },
-    ]),
+    askIds(model).map((id) => [askPanel(id), { opener: openerId(id), fallback: `${SECTION}-h` }]),
   );
 }
 
-function modelOf(read: AiPlanRead): FullPanelModel | undefined {
+/** The last good plan: an open sheet keeps it when a re-read fails (and says it could not be read). */
+export function useLastPlan(read: AiPlanRead): FullPanelModel | undefined {
   const result = read.result;
-  return result?.kind === "ok" && result.model.kind === "full" ? result.model : undefined;
+  return useLastRead(
+    result?.kind === "ok" && result.model.kind === "full" ? result.model : undefined,
+  );
+}
+
+const isRunning = (plan: FullPanelModel): boolean =>
+  !plan.ended && (plan.state === "active" || plan.state === "trial");
+
+/**
+ * Whether a switch does what it says now: only for an Ask in a plan that has not ended, and
+ * switching on only while the plan answers new questions (not in the grace period).
+ */
+function canSwitch(plan: FullPanelModel, ask: FullFeatureModel): boolean {
+  return ask.entitled && !plan.ended && (!ask.optedOut || isRunning(plan));
 }
 
 /** What the read has to say when it is not a plan; a missing route or role is not worth a line. */
@@ -84,7 +97,7 @@ function answerOf(
   if (o.kind === "unread") return { kind: "refused", text: w.rereadFailed };
   if (o.kind === "unknown") return { kind: "unknown", text: w.unknown, requestId: o.requestId };
   const text: Record<typeof o.why, string> = {
-    changed: w.conflict,
+    changed: c.changed,
     notInPlan: c.notInPlan,
     forbidden: c.forbidden,
     unavailable: c.unavailable,
@@ -111,13 +124,13 @@ function useAskSwitch(tenantId: string, featureId: string, name: string): Featur
 function Ask({
   tenantId,
   ask,
-  ended,
+  offered,
   host,
   read,
 }: Readonly<{
   tenantId: string;
   ask: FullFeatureModel;
-  ended: boolean;
+  offered: boolean;
   host: SwitchHost;
   read: AiPlanRead;
 }>) {
@@ -128,6 +141,10 @@ function Ask({
   const known = ask.featureId === STOCK_ASK ? c.stockAsk : key && t(key);
   const name = known ?? ask.featureId;
   const sw = useAskSwitch(tenantId, ask.featureId, name);
+  // A sheet opened while the switch was offered stays to show its answer (a plan that ended or lost
+  // this Ask meanwhile); a link never opens one for a switch that is not offered.
+  const wasOffered = useRef(offered);
+  if (offered) wasOffered.current = true;
   return (
     <li className="d-org-ask">
       <div className="d-org-askhead">
@@ -150,55 +167,59 @@ function Ask({
           {t.rich("aiPlan.optOut.since", { date: <DateTime value={ask.optedOutAt} /> })}
         </p>
       ) : null}
-      <SwitchControl
-        host={host}
-        panel={askPanel(ask.featureId)}
-        openerId={openerId(ask.featureId)}
-        title={name}
-        enabled={!ask.optedOut}
-        readFailed={read.result?.kind === "error"}
-        reread={() => void read.refetch()}
-        label={(on) => (on ? c.turnOn(name) : c.turnOff(name))}
-        body={(on) => (on ? c.onBody(name) : c.offBody(name))}
-        unmet={null}
-        reason={{
-          always: true,
-          max: AI_OPT_OUT_REASON_MAX,
-          label: c.reason,
-          hint: w.reasonHint(AI_OPT_OUT_REASON_MAX),
-          error: c.reasonError,
-        }}
-        sw={sw}
-        // Switching on is refused beyond the plan, and an ended plan answers nothing either way.
-        opener={ask.entitled && !ended}
-      />
+      {wasOffered.current ? (
+        <SwitchControl
+          host={host}
+          panel={askPanel(ask.featureId)}
+          openerId={openerId(ask.featureId)}
+          title={name}
+          enabled={!ask.optedOut}
+          readFailed={read.result?.kind === "error"}
+          reread={() => void read.refetch()}
+          label={(on) => (on ? c.turnOn(name) : c.turnOff(name))}
+          body={(on) => (on ? c.onBody(name) : c.offBody(name))}
+          unmet={null}
+          reason={{
+            always: true,
+            max: AI_OPT_OUT_REASON_MAX,
+            label: c.reason,
+            hint: w.reasonHint(AI_OPT_OUT_REASON_MAX),
+            error: c.reasonError,
+          }}
+          sw={sw}
+          opener={offered}
+        />
+      ) : null}
     </li>
   );
 }
 
-function PlanFacts({ model }: Readonly<{ model: FullPanelModel }>) {
+function PlanFacts({ plan }: Readonly<{ plan: FullPanelModel }>) {
   const t = useT();
   const s = useSettingsCopy();
   const c = useAiPlanCopy();
-  const running = model.state === "active" || model.state === "trial";
-  const until = model.effectiveUntil;
+  const running = isRunning(plan);
+  const until = plan.effectiveUntil;
   return (
     <>
       <dl className="d-org-kvs">
         <Line label={s.state}>
-          <Pill kind={model.ended || !running ? "unknown" : "ok"}>
-            {model.ended ? c.ended : t(STATE_KEY[model.state])}
+          <Pill kind={running ? "ok" : "unknown"}>
+            {plan.ended ? c.ended : t(STATE_KEY[plan.state])}
           </Pill>
         </Line>
-        {model.effectiveFrom ? (
-          <Line label={c.startsOn}>
-            <DateTime value={model.effectiveFrom} />
+        {plan.effectiveFrom ? (
+          // Not "started": extending a plan moves this date.
+          <Line label={t("aiPlan.field.effectiveFrom")}>
+            <DateTime value={plan.effectiveFrom} />
           </Line>
         ) : null}
-        <Line label={c.endsOn}>{until ? <DateTime value={until} /> : c.noEnd}</Line>
+        {until || running ? (
+          <Line label={c.endsOn}>{until ? <DateTime value={until} /> : c.noEnd}</Line>
+        ) : null}
       </dl>
-      {model.ended ? <p>{c.endedNote}</p> : null}
-      {running && !model.ended && until ? <p className="d-muted">{c.endNote}</p> : null}
+      {plan.ended ? <p>{c.endedNote}</p> : null}
+      {running && until ? <p className="d-muted">{c.endNote}</p> : null}
     </>
   );
 }
@@ -207,38 +228,48 @@ export function AiPlan({
   tenantId,
   owner,
   read,
+  model,
   host,
-}: Readonly<{ tenantId: string; owner: boolean; read: AiPlanRead; host: SwitchHost }>) {
+}: Readonly<{
+  tenantId: string;
+  owner: boolean;
+  read: AiPlanRead;
+  /** The last good plan (`useLastPlan`), which also decides the sheets the view may open. */
+  model: FullPanelModel | undefined;
+  host: SwitchHost;
+}>) {
   const s = useSettingsCopy();
   const c = useAiPlanCopy();
-  // An open sheet keeps the last good plan when a re-read fails (and says it could not be read).
-  const model = useLastRead(modelOf(read));
   const plan = model && model.state !== "none" ? model : undefined;
   const issue = issueOf(read, plan !== undefined);
+  // An Ask whose sheet is open stays listed even if the plan lost it meanwhile.
+  const asks =
+    plan?.features.filter((f) => f.entitled || host.current === askPanel(f.featureId)) ?? [];
   if (!plan && !issue) return null;
-  const switches = plan && !plan.ended && plan.features.some((f) => f.entitled);
   return (
     <SettingsPanel id={SECTION} title={c.title}>
       {issue ? (
         <ReadLine s={s} section={c.title} issue={issue} onRetry={() => void read.refetch()} />
       ) : null}
-      {plan ? (
+      {plan ? <PlanFacts plan={plan} /> : null}
+      {plan && asks.length > 0 ? (
         <>
-          <PlanFacts model={plan} />
           <h3 className="d-org-h3">{c.asksTitle}</h3>
           <ul className="d-org-asks">
-            {plan.features.map((ask) => (
+            {asks.map((ask) => (
               <Ask
                 key={ask.featureId}
                 tenantId={tenantId}
                 ask={ask}
-                ended={plan.ended}
+                offered={canSwitch(plan, ask)}
                 host={host}
                 read={read}
               />
             ))}
           </ul>
-          {switches && !owner ? <p className="d-muted">{c.ownerSwitches}</p> : null}
+          {!owner && asks.some((ask) => canSwitch(plan, ask)) ? (
+            <p className="d-muted">{c.ownerSwitches}</p>
+          ) : null}
         </>
       ) : null}
     </SettingsPanel>
