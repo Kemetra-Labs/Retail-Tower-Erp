@@ -442,6 +442,31 @@ function withIncluded(frozen: readonly PositionQuantity[], judged: CountJudgemen
   return [...byPosition.values()];
 }
 
+/** What ERPNext still misses for the line's product, and whether the line may post. */
+async function judgeRefusal(
+  client: PoolClient,
+  session: SessionRow,
+  row: LineRow,
+  line: { flags: readonly CountVarianceFlag[]; varianceQuantity: string; movementUnclear: boolean },
+): Promise<{ owed: OwedToErp; refusalCode: CountRefusalCode | null }> {
+  const { approved_at: approvedAt, cut_at: cutAt, store_id: storeId } = session;
+  const productId = row.tenant_product_ref;
+  // Once approved, the stored verdict stands: the hand movements it was judged with are linked to the work item by then.
+  if (approvedAt !== null) return { owed: NOTHING_OWED, refusalCode: row.refusal_code };
+  const owed = cutAt ? await readOwedToErp(client, { ...session, cut_at: cutAt }, productId) : NOTHING_OWED;
+  const change = {
+    varianceQuantity: line.varianceQuantity,
+    erpIncrease: sumQuantities([line.varianceQuantity, owed.handQuantity], 'erpIncrease'),
+  };
+  const refusalCode = refusalFor({
+    flags: line.flags,
+    ...change,
+    hasValuationHistory: !raisesErpStock(change) || (await hasValuationHistory(client, storeId, productId)),
+    movementUnclear: line.movementUnclear,
+  });
+  return { owed, refusalCode };
+}
+
 export async function buildLine(
   client: PoolClient,
   sales: InventoryCountSales,
@@ -468,18 +493,11 @@ export async function buildLine(
   const ordered = COUNT_VARIANCE_FLAGS.filter((f) => flags.has(f));
   // Once approved, the stored verdict stands: a till's clock report changes, the approved line does not.
   const movementUnclear = row.refusal_code === SKIPPED_REFUSAL || (session.approved_at === null && judged.unclear);
-  const owed = cutAt && session.approved_at === null ? await readOwedToErp(client, { ...session, cut_at: cutAt }, productId) : NOTHING_OWED;
-  // Once approved, the stored verdict stands: the hand movements it was judged with are linked to the work item by then.
-  const change = { varianceQuantity: q.varianceQuantity, erpIncrease: sumQuantities([q.varianceQuantity, owed.handQuantity], 'erpIncrease') };
-  const refusalCode =
-    session.approved_at !== null
-      ? row.refusal_code
-      : refusalFor({
-          flags: ordered,
-          ...change,
-          hasValuationHistory: !raisesErpStock(change) || (await hasValuationHistory(client, session.store_id, productId)),
-          movementUnclear,
-        });
+  const { owed, refusalCode } = await judgeRefusal(client, session, row, {
+    flags: ordered,
+    varianceQuantity: q.varianceQuantity,
+    movementUnclear,
+  });
   const acknowledgementRequired = ordered.some(
     (f) => f === 'divergence' || f === 'stale_snapshot' || f === 'pending',
   );
