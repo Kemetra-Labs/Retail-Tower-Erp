@@ -318,6 +318,25 @@ function ProductRow({
   );
 }
 
+/** The fell and rose tables of one kind; a side with nothing in it is left out. */
+function Movers<R>({
+  lists,
+  head,
+  row,
+}: Readonly<{
+  lists: ReadonlyArray<readonly [string, readonly R[]]>;
+  head: readonly string[];
+  row: (item: R) => ReactNode;
+}>) {
+  return lists
+    .filter(([, rows]) => rows.length > 0)
+    .map(([title, rows]) => (
+      <Table key={title} title={title} head={head}>
+        {rows.map(row)}
+      </Table>
+    ));
+}
+
 function Products({
   copy,
   products,
@@ -332,10 +351,6 @@ function Products({
     copy.quantity,
     copy.averagePrice,
   ];
-  const lists = [
-    [copy.productsFell, products.fell],
-    [copy.productsRose, products.rose],
-  ] as const;
   const rest = [
     [copy.otherProducts, products.otherProducts.change],
     [copy.withoutProduct, products.withoutProduct.change],
@@ -343,15 +358,14 @@ function Products({
   ] as const;
   return (
     <>
-      {lists
-        .filter(([, rows]) => rows.length > 0)
-        .map(([title, rows]) => (
-          <Table key={title} title={title} head={head}>
-            {rows.map((row) => (
-              <ProductRow key={row.productRef} copy={copy} row={row} code={code} />
-            ))}
-          </Table>
-        ))}
+      <Movers
+        lists={[
+          [copy.productsFell, products.fell],
+          [copy.productsRose, products.rose],
+        ]}
+        head={head}
+        row={(row) => <ProductRow key={row.productRef} copy={copy} row={row} code={code} />}
+      />
       <dl className="d-ins-dl">
         {rest
           .filter(([, value]) => signed(value).direction !== "flat")
@@ -382,32 +396,27 @@ function Categories({
   days: string;
 }>) {
   const head = [copy.category, copy.thisPeriod(days), copy.beforePeriod(days), copy.difference];
-  const lists = [
-    [copy.categoriesFell, fell],
-    [copy.categoriesRose, rose],
-  ] as const;
   return (
-    <>
-      {lists
-        .filter(([, rows]) => rows.length > 0)
-        .map(([title, rows]) => (
-          <Table key={title} title={title} head={head}>
-            {rows.map((row) => (
-              <Row key={row.categoryRef ?? ""} name={<bdi>{row.name ?? copy.noCategory}</bdi>}>
-                <Cell>
-                  <Amt value={row.currentAmount} code={code} />
-                </Cell>
-                <Cell>
-                  <Amt value={row.previousAmount} code={code} />
-                </Cell>
-                <Cell>
-                  <Delta value={row.change} code={code} />
-                </Cell>
-              </Row>
-            ))}
-          </Table>
-        ))}
-    </>
+    <Movers
+      lists={[
+        [copy.categoriesFell, fell],
+        [copy.categoriesRose, rose],
+      ]}
+      head={head}
+      row={(row) => (
+        <Row key={row.categoryRef ?? ""} name={<bdi>{row.name ?? copy.noCategory}</bdi>}>
+          <Cell>
+            <Amt value={row.currentAmount} code={code} />
+          </Cell>
+          <Cell>
+            <Amt value={row.previousAmount} code={code} />
+          </Cell>
+          <Cell>
+            <Delta value={row.change} code={code} />
+          </Cell>
+        </Row>
+      )}
+    />
   );
 }
 

@@ -10,11 +10,11 @@
  */
 import { Controller, Get, Header, NotFoundException, Query, Req, UnauthorizedException, UseGuards } from "@nestjs/common";
 
+import { TenantContextGuard, type TenantContextRequest } from "../context";
 import { annotateAudit, Auditable } from "../audit";
 import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../auth";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ConsoleRateLimit } from "../console-rate-limit";
-import { TenantContextGuard, type TenantContextRequest } from "../context";
 import { SalesChangeSwitchGuard } from "./console-sales-change.gate";
 import type { ConsoleSalesChange } from "./console-sales-change.projections";
 import { ConsoleSalesChangeQuerySchema, type ConsoleSalesChangeQuery } from "./console-sales-change.query";

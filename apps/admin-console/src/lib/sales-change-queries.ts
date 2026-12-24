@@ -18,7 +18,6 @@ export type CurrencyChange = Schemas["CurrencyChange"];
 export type ChangeProducts = CurrencyChange["products"];
 export type ProductChange = ChangeProducts["fell"][number];
 export type CategoryChange = CurrencyChange["categories"]["fell"][number];
-export type ChangeDay = CurrencyChange["days"][number];
 export type SalesChangePeriod = "7" | "28";
 
 export async function consoleGetSalesChange(storeId: string, periodDays: SalesChangePeriod) {

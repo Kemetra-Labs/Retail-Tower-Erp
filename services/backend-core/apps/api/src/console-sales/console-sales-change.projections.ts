@@ -12,45 +12,45 @@ import { formatDecimal4, parseDecimal4 } from "./console-sales-summary.projectio
 import { addDays, type DateRange, type PeriodDays } from "./console-sales-change.query";
 
 /** Under this many receipts in either period the change is not split. */
-export const CHANGE_MIN_RECEIPTS = 30;
+const CHANGE_MIN_RECEIPTS = 30;
 const PRODUCTS_MAX = 10;
 const CATEGORIES_MAX = 5;
 
-export interface Facts {
+interface Facts {
   readonly count: number;
   readonly total: string;
 }
-export interface PeriodFacts extends Facts {
+interface PeriodFacts extends Facts {
   readonly averageSale: string | null;
 }
-export interface BothPeriods {
+interface BothPeriods {
   readonly current: Facts;
   readonly previous: Facts;
 }
-export interface AmountChange {
+interface AmountChange {
   readonly currentAmount: string;
   readonly previousAmount: string;
   readonly change: string;
 }
-export interface Quantities {
+interface Quantities {
   readonly unit: string;
   readonly currentQuantity: string;
   readonly previousQuantity: string;
   readonly currentAveragePrice: string | null;
   readonly previousAveragePrice: string | null;
 }
-export interface ProductChange extends AmountChange {
+interface ProductChange extends AmountChange {
   readonly productRef: string;
   readonly name: string;
   readonly quantities: Quantities | null;
 }
-export interface CategoryChange extends AmountChange {
+interface CategoryChange extends AmountChange {
   readonly categoryRef: string | null;
   readonly name: string | null;
 }
 export type ChangeVerdict = "explained" | "no_notable_change" | "too_few_receipts" | "no_sales_in_a_period";
 
-export interface CurrencyChange {
+interface CurrencyChange {
   readonly currencyCode: string;
   readonly current: PeriodFacts;
   readonly previous: PeriodFacts;
