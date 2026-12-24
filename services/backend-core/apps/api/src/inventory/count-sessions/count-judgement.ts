@@ -115,7 +115,7 @@ export async function judgeProduct(
   const judged = judgeCount(session.cut_at, window, known);
   const late =
     session.state === 'submitted' &&
-    all.some((m) => !m.row.at_submit && mayBelongToCount({ ...m, stamp: m.row.stamp }, window.lastCountAt));
+    all.some((m) => !m.row.at_submit && mayBelongToCount({ ...m, stamp: m.row.stamp }, session.cut_at, window.lastCountAt));
   return { ...judged, unclear: judged.unclear || late };
 }
 
@@ -185,7 +185,7 @@ export async function productsWithLateUnrecordedSales(
         const sale = facts.get(l.saleId);
         const lastCountAt = counts.get(l.productId);
         if (!sale || !lastCountAt) return true;
-        return mayBelongToCount({ stamp: sale.occurredAt, sale, clock: clocks.get(sale.deviceId ?? '') ?? null }, lastCountAt);
+        return mayBelongToCount({ stamp: sale.occurredAt, sale, clock: clocks.get(sale.deviceId ?? '') ?? null }, cutAt, lastCountAt);
       })
       .map((l) => l.productId),
   );

@@ -548,6 +548,47 @@ describe('what arrives after submit', () => {
     expect(await erpQuantities(id)).toEqual([]);
   });
 
+  it.each([
+    ['recorded', {}],
+    ['not processed yet', { processed: false }],
+  ])('before approval: a new sale that a slow till stamps before the cut, %s, skips the line (RTV-57)', async (_name, state) => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '7');
+    await submit(id);
+    // Made now by a till 45 minutes slow: new for Retail, but ERPNext books it before the count, which would absorb it.
+    await sale({ occurred: 45, received: 0, ...state });
+    await tillReports(0, -45);
+    expect((await lineOf(id)).refusal?.code).toBe('count_line_movement_unclear');
+    expect((await approve(id)).state).toBe('confirmed');
+    expect(await erpQuantities(id)).toEqual([]);
+  });
+
+  it('before approval: a new sale that a slow till stamps after the cut skips nothing (RTV-57)', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '7');
+    await submit(id);
+    // Stamped before the count but after the cut: ERPNext takes it off after the count, as Retail does.
+    await sale({ occurred: 25, received: 0 });
+    await tillReports(0, -25);
+    expect((await lineOf(id)).refusal).toBeNull();
+  });
+
+  it('after approval: such a sale is no finding, and the ERPNext figure to expect is lower than the count (RTV-57)', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '7');
+    await submit(id);
+    await approve(id);
+    await sale({ occurred: 45, received: 0 });
+    await tillReports(0, -45);
+    // Retail is right, so nothing may offer to correct it. ERPNext keeps the counted 7: reconciliation shows 5 against 7.
+    expect(await findings(id)).toHaveLength(0);
+    expect(await onHand()).toBe(5);
+    expect(await erpQuantities(id)).toEqual([7]);
+  });
+
   it('after approval: a sale made between the cut and the count is a finding; a newer sale is not; the line does not change', async () => {
     if (skipped()) return;
     const id = await openAndCut();

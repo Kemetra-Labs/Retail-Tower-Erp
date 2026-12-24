@@ -714,3 +714,64 @@ describe('the state is terminal and reachable by nothing else (AC5)', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('a new sale that a slow till stamps before the cut, after approval (RTV-57)', () => {
+  it('is no finding, moves no stock here, and reconciliation expects less in ERPNext than the count left there', async () => {
+    if (!env) return;
+    await seedHistory(PRODUCT_A_ACTIVE, '10');
+    const sessionId = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'test')).id;
+    await counts.takeCut(as(COUNTER), STORE_A_X, sessionId);
+    await counts.recordObservations(as(COUNTER), STORE_A_X, sessionId, [
+      { productId: PRODUCT_A_ACTIVE, locationId: primaryLocation, inventoryStatus: 'sellable', countedQuantity: '7', stockingUnit: 'each' },
+    ]);
+    await counts.submit(as(COUNTER), STORE_A_X, sessionId);
+    const line = (await counts.listVarianceLines(as(COUNTER), STORE_A_X, sessionId, null, null, 50)).items[0]!;
+    await counts.approve(as(APPROVER), STORE_A_X, sessionId, [{ productId: PRODUCT_A_ACTIVE, lineVersion: line.lineVersion, note: null }]);
+    const chunk = (await admin.query(`SELECT id FROM erpnext_posting_status WHERE count_session_id = $1`, [sessionId])).rows[0].id as string;
+    await posting.ackOutcome({
+      tenantId: TENANT_A,
+      workItemRef: chunk,
+      outcome: 'posted',
+      documentRef: DOC,
+      lines: [{ lineSeq: 1, result: 'adjusted', verifiedQtyAfter: '7.0000', refusal: null }],
+    } as never);
+
+    // The till is 45 minutes slow and sells 2 now. ERPNext books the sale before the count, so its Bin stays at 7.
+    const till = nextId();
+    await admin.query(`INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('57', 32), 'hex'))`, [till, TENANT_A, STORE_A_X]);
+    try {
+      await admin.query(
+        `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at) VALUES ($1, $2, now(), now() - interval '45 minutes')`,
+        [till, TENANT_A],
+      );
+      const saleId = nextId();
+      await admin.query(
+        `INSERT INTO sales (id, tenant_id, store_id, device_id, currency_code, pos_total, occurred_at, received_at, business_date,
+                            source_system, external_id, payload_hash, created_by)
+         VALUES ($1, $2, $3, $4, 'EGP', 0, now() - interval '45 minutes', now(), current_date, 'pos', 'slow-till-1', repeat('0', 64), $5)`,
+        [saleId, TENANT_A, STORE_A_X, till, COUNTER],
+      );
+      const effect = nextId();
+      await admin.query(
+        `INSERT INTO stock_movements
+           (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at, created_by,
+            origin, event_type, event_ref_id, source_system, external_id, stock_location_id, inventory_status)
+         VALUES ($1, $2, $3, 'outbound', -2, 'each', $4, now() - interval '45 minutes', $5, 'retail', 'sale', $6::uuid, 'pos', $6::text, $7, 'sellable')`,
+        [effect, TENANT_A, STORE_A_X, PRODUCT_A_ACTIVE, COUNTER, saleId, primaryLocation],
+      );
+      await admin.query(
+        `INSERT INTO inventory_effect_integration (effect_id, tenant_id, state, posting_status_id, erp_document_ref, erp_confirmed_at)
+         VALUES ($1, $2, 'confirmed', $3, $4, now())`,
+        [effect, TENANT_A, await seedSalePosting(), SALE_DOC],
+      );
+      expect((await counts.listLateEventFindings(as(COUNTER), STORE_A_X, sessionId, null, 50)).items).toHaveLength(0);
+      expect((await counts.getSession(as(COUNTER), STORE_A_X, sessionId)).state).toBe('confirmed');
+      expect(await book()).toEqual({ operational: 5, expected: 5, pendingErp: 0, pendingRetail: 0 });
+    } finally {
+      await admin.query(`DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE store_id = $1)`, [STORE_A_X]);
+      await admin.query(`DELETE FROM sales WHERE device_id = $1`, [till]);
+      await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [till]);
+      await admin.query(`DELETE FROM devices WHERE id = $1`, [till]);
+    }
+  });
+});
