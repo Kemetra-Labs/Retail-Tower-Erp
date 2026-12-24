@@ -211,6 +211,33 @@
 [data-ui="vnext"] .d-org-unmet li {
   overflow-wrap: anywhere;
 }
+/* RTV-69 the Asks of the AI plan: one block each, set apart by a rule. */
+[data-ui="vnext"] .d-org-asks {
+  display: grid;
+  gap: var(--d-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-org-ask {
+  display: grid;
+  gap: var(--d-2);
+  padding-block-start: var(--d-4);
+  border-block-start: 1px solid var(--d-line);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-org-askhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-2) var(--d-3);
+}
+[data-ui="vnext"] .d-org-askname {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
 /* A link inside a sentence still gives a full touch target. */
 [data-ui="vnext"] .d-org-inlinelink {
   display: inline-flex;

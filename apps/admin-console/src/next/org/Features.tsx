@@ -1,4 +1,6 @@
 import { DateTime, type MessageKey, useT } from "@/i18n";
+import { aiPlanViewFor } from "@/lib/ai-plan/aiAccess";
+import { useAiPlan } from "@/lib/ai-plan/useAiPlan";
 import {
   type CountSelfApprovalSetting,
   type CountSessionsReadinessBoundary,
@@ -36,6 +38,7 @@ import { Link } from "react-router";
 import { useShell } from "../frame/context";
 import type { PanelFocus } from "../panel/usePanel";
 import { Pill } from "../ui";
+import { AiPlan, aiPanelFocus, useLastPlan } from "./AiPlan";
 import {
   type FeatureId,
   SwitchControl,
@@ -64,7 +67,8 @@ import { useOrgWriteCopy } from "./writeCopy";
  * unmet conditions by code in words. RT-1793 (O5): each row's switch opens its confirm Sheet
  * (`?panel=feature:<id>`, `FeatureSheet`) for the roles the server accepts: owner and tenant admin,
  * the count switch only with all-store access (the server's RT-1730 rule), and self-approval for the
- * owner only.
+ * owner only. RTV-69: a shop with an AI plan also gets its panel (`AiPlan`), with a switch per Ask
+ * for the owner.
  */
 interface FeatureAccess {
   tenantId: string;
@@ -482,7 +486,16 @@ function SelfApproval({ s, access, host }: RowProps) {
 
 export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
   const s = useSettingsCopy();
-  const { host, toast } = useSwitchHost(FOCUS, allowedSwitches(access), access.tenantName);
+  const ai = useAiPlan({
+    tenantId: access.tenantId,
+    view: "full",
+    enabled: aiPlanViewFor(access.role) === "full",
+  });
+  const plan = useLastPlan(ai);
+  const aiFocus = aiPanelFocus(plan);
+  const allowed = allowedSwitches(access);
+  if (access.owner) for (const panel of Object.keys(aiFocus)) allowed.add(panel);
+  const { host, toast } = useSwitchHost({ ...FOCUS, ...aiFocus }, allowed, access.tenantName);
   return (
     <div className="d-stack">
       <div className="d-org-grid">
@@ -490,6 +503,13 @@ export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
         <Transfers s={s} access={access} host={host} />
         <Counts s={s} access={access} host={host} />
         {access.owner ? <SelfApproval s={s} access={access} host={host} /> : null}
+        <AiPlan
+          tenantId={access.tenantId}
+          owner={access.owner}
+          read={ai}
+          model={plan}
+          host={host}
+        />
       </div>
       {toast}
     </div>

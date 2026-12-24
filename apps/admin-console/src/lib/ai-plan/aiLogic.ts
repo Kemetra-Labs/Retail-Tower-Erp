@@ -56,6 +56,8 @@ export interface MeterModel {
 export interface FullFeatureModel {
   featureId: string;
   status: FeatureStatus;
+  /** In the plan, before the owner's opt-out (the server's word; false when it says nothing). */
+  entitled: boolean;
   optedOut: boolean;
   /** When the owner last changed the opt-out; null when never. */
   optedOutAt: string | null;
@@ -70,6 +72,10 @@ export interface MinimalFeatureModel {
 export interface FullPanelModel {
   kind: "full";
   state: PlanStateKey;
+  /** RTV-69: the plan's end is at or before the moment the server answered for. */
+  ended: boolean;
+  /** RTV-69: what an opt-out write must name; null when the body carries no usable version. */
+  optOutVersion: number | null;
   effectiveFrom: string | null;
   effectiveUntil: string | null;
   evaluatedAt: string | null;
@@ -122,6 +128,16 @@ function statusOf(item: Json): FeatureStatus {
   return known ? REASON_STATUS[reason] : "temporarilyUnavailable";
 }
 
+/**
+ * Whether the end date has passed, by the server's own clock (`evaluatedAt`), never the browser's.
+ * The server keeps the last state (`trial`, `active`) after the end, so the state word alone would
+ * still read as running.
+ */
+function endedOf(until: string | null, evaluatedAt: string | null): boolean {
+  if (until === null || evaluatedAt === null) return false;
+  return Date.parse(until) <= Date.parse(evaluatedAt);
+}
+
 function windowOf(value: unknown): MeterWindow {
   return value === "day" || value === "month" ? value : "unknown";
 }
@@ -153,6 +169,7 @@ function fullFeatureOf(item: unknown): FullFeatureModel | undefined {
   return {
     featureId: item.featureId,
     status,
+    entitled: item.entitled === true,
     optedOut: optOut.optedOut === true,
     optedOutAt: asString(optOut.changedAt),
     // An entitled feature that is unavailable (switched off, trial ended, read only) can
@@ -179,11 +196,14 @@ export function toPanelModel(data: unknown, view: AiPlanView): PanelModel | unde
 
   if (view === "full") {
     if (data.view !== "full") return undefined;
+    const effectiveUntil = asString(data.effectiveUntil);
     return {
       kind: "full",
       state: stateOf(data.state),
+      ended: endedOf(effectiveUntil, evaluatedAt),
+      optOutVersion: isCount(data.optOutVersion) ? data.optOutVersion : null,
       effectiveFrom: asString(data.effectiveFrom),
-      effectiveUntil: asString(data.effectiveUntil),
+      effectiveUntil,
       evaluatedAt,
       features: data.features.flatMap((f) => fullFeatureOf(f) ?? []),
     };
