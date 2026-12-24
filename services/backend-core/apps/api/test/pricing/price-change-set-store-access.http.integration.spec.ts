@@ -338,6 +338,7 @@ describe("RTV-96 a Price Change Set follows the caller's store access", () => {
     const set = await create(SES_OWNER_ALL, [price(stores(STORE_A_X), PRODUCT_A_ACTIVE)]);
     const other = await env!.admin.connect();
     try {
+      const pid = (await other.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`)).rows[0]!.pid;
       await other.query("BEGIN");
       await other.query(`UPDATE change_sets SET version = 2 WHERE id = $1`, [set.header.id]);
       await other.query(
@@ -351,8 +352,13 @@ describe("RTV-96 a Price Change Set follows the caller's store access", () => {
         [TENANT_A, set.header.id, JSON.stringify(price({ kind: "book" }, PRODUCT_A_ACTIVE)), ACTOR],
       );
       const waiting = write("post", `${CS}/${set.header.id}/cancel`, SES_ADMIN_SPEC, { expectedVersion: 2 }).then((res) => res);
-      for (let blocked = 0; blocked === 0; ) {
-        blocked = (await env!.admin.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`)).rows[0]!.n;
+      // The cancel must be waiting on this edit's row lock before the edit commits.
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const r = await env!.admin.query(`SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, [pid]);
+        if (r.rows.length > 0) break;
+        if (Date.now() > deadline) throw new Error("the cancel never waited on the edit's lock");
+        await new Promise((resolve) => setTimeout(resolve, 20));
       }
       await other.query("COMMIT");
       notFound(await waiting);
