@@ -11,6 +11,9 @@ jest.mock("bullmq", () => ({
   })),
 }));
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { Queue } from "bullmq";
 import { DEFAULT_JOB_OPTIONS } from "@data-pulse-2/shared/queues/queue-config";
 
@@ -98,5 +101,11 @@ describe("RT-1034 SyncFailureAlertScheduler", () => {
     expect(resolveSyncFailureAlertEnabled({})).toBe(false);
     expect(resolveSyncFailureAlertEnabled({ SYNC_FAILURE_ALERT_ENABLED: "1" })).toBe(false);
     expect(resolveSyncFailureAlertEnabled({ SYNC_FAILURE_ALERT_ENABLED: "true" })).toBe(true);
+  });
+
+  it("reaches the worker container through Compose, off by default (RTV-128)", () => {
+    const compose = readFileSync(resolve(__dirname, "../../../../docker-compose.prod.yml"), "utf8");
+    const worker = /\n {2}worker:\n([\s\S]*?)\n {2}[a-z]/.exec(compose)![1];
+    expect(worker).toContain("SYNC_FAILURE_ALERT_ENABLED: ${SYNC_FAILURE_ALERT_ENABLED:-}\n");
   });
 });
