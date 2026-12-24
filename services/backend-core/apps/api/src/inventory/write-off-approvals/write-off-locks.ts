@@ -1,8 +1,18 @@
 /**
- * The locks of a write-off: Jira RTV-28.
+ * The locks of a write-off and of the other approval requests: Jira RTV-28, RTV-46.
  *
- * Every write-off takes them in ONE order, and only those that apply: the tenant setting, the store row, the person at the
- * store, the request row, the product profiles, the batches in ascending id, then the stock positions in ascending product id.
+ * Everybody takes them in ONE order, and only those that apply:
+ *
+ *   1. purchase posting (a supplier return; `purchasing` takes it before anything else);
+ *   2. the tenant setting, the store row, the person at the store;
+ *   3. the request row;
+ *   4. the document: the goods receipt and then the invoice that bills it, or the Transfer and then its lines;
+ *   5. the product profiles, the batches in ascending id;
+ *   6. the stock positions in ascending product id.
+ *
+ * A new request has no row of its own to lock in step 3, only the expired one that it replaces; its row is inserted at the
+ * end. Closing a Transfer short moves no stock, so it stops after step 4, and a deleted store does not stop it.
+ *
  * Code that holds a stock position lock never goes back for an earlier one. All are transaction-scoped, and the checks
  * that depend on them run afterwards in new statements.
  */

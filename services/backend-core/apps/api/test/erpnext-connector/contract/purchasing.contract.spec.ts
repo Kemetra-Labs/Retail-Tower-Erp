@@ -57,6 +57,7 @@ const WRITES = [
   "consoleCreateSupplierInvoice",
   "consoleCreateSupplierPayment",
   "consoleCreateSupplierReturn",
+  "consoleRequestSupplierReturn",
   "consoleRequestSupplierBalanceReading",
   "consoleCreatePurchaseOrder",
   "consoleCancelPurchaseOrder",
@@ -125,7 +126,7 @@ beforeAll(() => {
 describe("RT-1690 console purchasing contract — operations and security", () => {
   it("is an OpenAPI 3.1 draft with exactly the planned operations, all served", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
-    expect(asNode(consoleDoc.info).version).toBe("1.2.0-draft");
+    expect(asNode(consoleDoc.info).version).toBe("1.3.0-draft");
     const all = ops(consoleDoc);
     expect(all.map((o) => o.op.operationId).sort()).toEqual([...READS, ...WRITES].sort());
     for (const { op } of all) {
@@ -162,6 +163,8 @@ describe("RT-1690 console purchasing contract — operations and security", () =
       const keyed = !NO_KEY.has(id);
       expect([id, op["x-idempotency"]]).toEqual([id, keyed ? "required" : undefined]);
       if (NOT_AUDITED.has(id)) expect(op["x-audit-action"]).toBeUndefined();
+      // RTV-46: the request belongs to inventory's list of approvals; the return it becomes is audited by purchasing.
+      else if (id === "consoleRequestSupplierReturn") expect(op["x-audit-action"]).toBe("inventory.write_off_request.create");
       else expect(String(op["x-audit-action"])).toMatch(/^purchasing\./);
       const params = ((op.parameters as unknown[]) ?? []).map((p) => deref(consoleDoc, p));
       expect(params.some((p) => p.name === "Idempotency-Key" && p.in === "header" && p.required === true)).toBe(keyed);

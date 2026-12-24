@@ -6,6 +6,8 @@ import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
 
+import type { PoolClient } from 'pg';
+
 import { CountSessionsService } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { reportSiteZone } from '../count-sessions/__support__/seed-site-zone';
 import { lockStock } from '../../../src/inventory/write-off-approvals/write-off-locks';
@@ -33,20 +35,6 @@ async function created(who: Person, lines: LineBody[], more: object = {}) {
 
 const limitOf = (limitAmount: string) => ({ mode: 'limit', limitAmount, reason: 'our shop' });
 const codeOf = (res: { status: number; body: { error?: { code?: string } } }) => [res.status, res.body.error?.code];
-
-async function setRole(who: Person, roleCode: string): Promise<void> {
-  await t.db.query(
-    `UPDATE memberships SET role_id = (SELECT id FROM roles WHERE tenant_id = $1 AND code = $3) WHERE tenant_id = $1 AND user_id = $2`,
-    [TENANT_A, who.userId, roleCode],
-  );
-}
-
-async function setRevoked(who: Person, revoked: boolean): Promise<void> {
-  await t.db.query(
-    `UPDATE memberships SET revoked_at = CASE WHEN $3 THEN now() END WHERE tenant_id = $1 AND user_id = $2`,
-    [TENANT_A, who.userId, revoked],
-  );
-}
 
 async function setActiveStore(who: Person, storeId: string | null): Promise<void> {
   await t.db.query(`UPDATE sessions SET active_store_id = $2 WHERE id = $1`, [who.session, storeId]);
@@ -214,11 +202,11 @@ describe('who may approve', () => {
 
   it('reads the recorder\'s role when it is approved: a demoted owner no longer covers expired goods', async () => {
     const request = await created(OWNER_2, [t.line(await t.product(), { inventoryStatus: 'expired' })]);
-    await setRole(OWNER_2, 'store_manager');
+    await t.setRole(OWNER_2, 'store_manager');
     try {
       expect(codeOf(await t.approve(MANAGER, request.id))).toEqual([403, 'write_off_approval_forbidden']);
     } finally {
-      await setRole(OWNER_2, 'owner');
+      await t.setRole(OWNER_2, 'owner');
     }
     expect((await t.approve(MANAGER, request.id)).status).toBe(200);
   });
@@ -246,13 +234,13 @@ describe('what changed while the request waited', () => {
       await lockStock(tx, STORE_A_X, [product]);
       const waiting = t.approve(MANAGER_2, request.id).then((r) => r);
       await waitForLock(t.db, tx);
-      await setRevoked(MANAGER_2, true);
+      await t.setRevoked(MANAGER_2, true);
       await tx.query('COMMIT');
       expect(codeOf(await waiting)).toEqual([403, 'write_off_approval_forbidden']);
       expect(await t.onHand(product)).toBe(100);
     } finally {
       tx.release(true);
-      await setRevoked(MANAGER_2, false);
+      await t.setRevoked(MANAGER_2, false);
     }
   });
 
@@ -265,14 +253,22 @@ describe('what changed while the request waited', () => {
       await lockStock(tx, STORE_A_X, [product]);
       const waiting = t.create(MANAGER_2, [t.line(product)]).then((r) => r);
       await waitForLock(t.db, tx);
-      await setRevoked(MANAGER_2, true);
+      await t.setRevoked(MANAGER_2, true);
       await tx.query('COMMIT');
       expect((await waiting).status).toBe(404);
       expect(await t.onHand(product)).toBe(100);
     } finally {
       tx.release(true);
-      await setRevoked(MANAGER_2, false);
+      await t.setRevoked(MANAGER_2, false);
     }
+  });
+
+  it('a person who loses their role while their write-off waits for the stock no longer records it', async () => {
+    expect((await t.setLimit(OWNER, { mode: 'none', reason: 'our shop' })).status).toBe(200);
+    const product = await t.product();
+    const lock = (tx: PoolClient) => lockStock(tx, STORE_A_X, [product]);
+    expect((await t.demotedWhileWaiting(MANAGER_2, lock, () => t.create(MANAGER_2, [t.line(product)]))).status).toBe(404);
+    expect(await t.onHand(product)).toBe(100);
   });
 
   it('an approval waits for a deletion of the store that is under way, and then writes nothing', async () => {

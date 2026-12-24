@@ -1,8 +1,23 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.39.0-draft"
+  version: "1.40.0-draft"
   description: >
+    **1.40.0-draft (RTV-46; [GATED: contract]).** Returns to a supplier and
+    transfers closed short can wait for a second person, in the same list as
+    write-offs. New operation `requestTransferShortClose`; a return is asked for
+    with `consoleRequestSupplierReturn` (`console-purchasing.openapi.yaml`
+    1.3.0-draft). `WriteOffRequest` gains `kind`, `callerMayReject`,
+    `supplierReturn` and `shortClose`, and may hold 200 lines.
+    `WriteOffRequestLine.kind` gains `supplier_return` and `short_close`,
+    `WriteOffApprovalCause` `needs_owner_or_admin`, `WriteOffApproverRefusal`
+    `dispatched_transfer`, `WriteOffOverlap.kind` `supplier_return`, and
+    `WriteOffBlock.cause` `transfer_changed` and `return_no_longer_possible`,
+    whose `lineNo` is null. New 409 codes `transfer_changed`,
+    `return_no_longer_possible` and `short_close_already_requested`, and the new
+    403 code `short_close_needs_destination`.
+    `closeShipmentTransfer` does not change.
+
     **1.39.0-draft (RTV-71, additive; [GATED: contract]).** New operation
     `listWriteOffBatches`: the batches one store has a history of, for one
     product, with that store's balances. Whoever may record a write-off there
@@ -13,6 +28,7 @@ info:
     the optional `postingRefusal`: ERPNext's side refused an approved count
     because the site's time zone changed after the approval, and the shop has to
     make the zones the same and count again.
+
     **1.36.0-draft (RTV-44, behaviour change; [GATED: contract]).** A count is
     possible only while the store and the ERPNext site keep the same local time;
     otherwise ERPNext orders sales around midnight and the count wrongly.
@@ -2371,6 +2387,49 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
 
+  /api/inventory/v1/shipment-transfers/{transferId}/short-close-requests:
+    post:
+      operationId: requestTransferShortClose
+      tags: [inventory]
+      summary: Close a Transfer short, or send that for approval.
+      description: >
+        RTV-46. What is still in transit is a loss, valued at the selling price of
+        the destination store and measured against the tenant's write-off limit.
+        When the limit lets it pass and the caller is an owner or tenant_admin of
+        the tenant, the Transfer is closed at once, as `closeShipmentTransfer`
+        does, and the request is `recorded`. Otherwise it is `pending`, it belongs
+        to the destination store, and the Transfer does not change until a second
+        person approves it with `approveWriteOffRequest`. Goods can still be
+        received meanwhile; the request can then no longer be approved. An owner
+        or tenant_admin who reaches either store may ask, and a store_manager of
+        the destination; one who does not reach the destination gets a 403
+        `short_close_needs_destination` when it has to wait. Retail Tower staff may ask, never approve or close alone.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TransferIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestTransferShortCloseCommand"
+      responses:
+        "201":
+          description: The request, `recorded` or `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffRequest"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "409": { $ref: "#/components/responses/WriteOffRequestConflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
   /api/inventory/v1/stores/{storeId}/count-sessions:
     post:
       operationId: createCountSession
@@ -3273,7 +3332,7 @@ paths:
       tags: [inventory]
       summary: List write-off requests of the stores the caller reaches.
       description: >
-        RTV-28. One state at a time (`pending` by default), in keyset pages.
+        RTV-28. Every `kind` of request (RTV-46). One state at a time (`pending` by default), in keyset pages.
         Waiting and expired requests come oldest first, decided ones newest
         first. Each item carries everything needed to decide. The numbers beside
         the items count every waiting request of the caller's stores, also a
@@ -3370,6 +3429,14 @@ paths:
         another write-off, move or count of the same goods may already include the
         loss and its id is not in `confirmedOverlapIds`. Ids that are no overlap
         are ignored. The movements carry the recorder as `createdBy`.
+
+        RTV-46. A `supplier_return` is recorded as a supplier return with the id of
+        the request. A count in progress still blocks it, but a finished count or a
+        move is only an overlap to confirm. When it is no longer possible: 409
+        `return_no_longer_possible`. A `transfer_short_close` closes the Transfer.
+        One of the two is an owner or tenant_admin, and whoever dispatched the
+        Transfer never approves it. When goods arrived meanwhile, or the Transfer
+        was closed: 409 `transfer_changed`.
       security:
         - cookieAuth: []
       parameters:
@@ -3403,7 +3470,8 @@ paths:
       tags: [inventory]
       summary: Reject a waiting request; stock does not change.
       description: >
-        RTV-28. The same people who could approve it, with a reason.
+        RTV-28. The same people who could approve it, with a reason, and whoever
+        dispatched the Transfer of a short close (`callerMayReject`).
       security:
         - cookieAuth: []
       parameters:
@@ -5397,6 +5465,92 @@ components:
         `event`: something known happened (broken, expired, stolen, used).
         `counted_shortage`: the goods were found missing by counting. A late till
         sale may explain it, and nothing here checks for one.
+    WriteOffRequestKind:
+      type: string
+      enum: [write_off, supplier_return, transfer_short_close]
+      description: >
+        RTV-46. What approving it does: take goods out of stock, return them to
+        their supplier, or close a Transfer short.
+    WriteOffRequestLineKind:
+      type: string
+      enum: [event, counted_shortage, supplier_return, short_close]
+      description: >
+        The kinds of `WriteOffLineKind` for a write-off. The lines of a
+        `supplier_return` hold one product each. Those of a `short_close` have the
+        numbers of the Transfer's lines, and name the primary location of the
+        destination store, where the goods were due.
+    RequestTransferShortCloseCommand:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    WriteOffRequestSupplierReturn:
+      type: object
+      additionalProperties: false
+      required:
+        - receiptId
+        - supplierId
+        - supplierName
+        - invoiceId
+        - businessDate
+        - reason
+        - goodsLeft
+        - currencyCode
+        - totalCost
+        - returnId
+      properties:
+        receiptId: { type: string, format: uuid }
+        supplierId: { type: string, format: uuid }
+        supplierName: { type: string }
+        invoiceId:
+          type: [string, "null"]
+          format: uuid
+          description: The supplier invoice that bills the receipt, if there is one.
+        businessDate:
+          type: string
+          format: date
+          description: >
+            The date that was asked for. A return approved before the goods left is
+            dated on the day of the approval.
+        reason: { type: string, enum: [damaged, expired, wrong_item, excess, recall, other] }
+        goodsLeft:
+          type: boolean
+          description: The supplier already had the goods when the return was asked for.
+        currencyCode: { type: string, pattern: "^[A-Z]{3}$" }
+        totalCost:
+          type: string
+          pattern: '^[0-9]+\.[0-9]{2}$'
+          description: What the goods cost, excluding VAT; the supplier owes this for them.
+        returnId:
+          type: [string, "null"]
+          format: uuid
+          description: The supplier return, once it is recorded.
+    WriteOffRequestShortClose:
+      type: object
+      additionalProperties: false
+      required:
+        - transferId
+        - sourceStoreId
+        - destinationStoreId
+        - reason
+        - dispatchedBy
+        - dispatchedAt
+        - receivedBy
+      properties:
+        transferId: { type: string, format: uuid }
+        sourceStoreId: { type: string, format: uuid }
+        destinationStoreId: { type: string, format: uuid }
+        reason: { type: string }
+        dispatchedBy:
+          type: string
+          format: uuid
+          description: This person never approves the request.
+        dispatchedAt: { type: string, format: date-time }
+        receivedBy:
+          type: array
+          description: Everybody who received a part of the Transfer.
+          items: { type: string, format: uuid }
     ApproveWriteOffRequestCommand:
       type: object
       additionalProperties: false
@@ -5426,12 +5580,13 @@ components:
         days; it can only be closed or sent again.
     WriteOffApprovalCause:
       type: string
-      enum: [always, unknown_value, over_limit, held_stock]
+      enum: [always, unknown_value, over_limit, held_stock, needs_owner_or_admin]
       description: >
         `always`: the limit is zero. `unknown_value`: the value of a line is not
         known. `over_limit`: this and the last 24 hours are above the limit.
         `held_stock`: goods on hold recorded by somebody who is not an owner or
-        tenant_admin.
+        tenant_admin. `needs_owner_or_admin`: a Transfer closed short by somebody
+        who is not.
     WriteOffUnknownValueCause:
       type: string
       enum: [no_product, no_price, zero_price, currency, unit]
@@ -5470,8 +5625,8 @@ components:
         - lineValue
         - unknownValueCause
       properties:
-        lineNo: { type: integer, minimum: 1, maximum: 100 }
-        kind: { $ref: "#/components/schemas/WriteOffLineKind" }
+        lineNo: { type: integer, minimum: 1, maximum: 200 }
+        kind: { $ref: "#/components/schemas/WriteOffRequestLineKind" }
         tenantProductRef: { type: [string, "null"], format: uuid }
         productName: { type: [string, "null"] }
         stockLocationId: { type: string, format: uuid }
@@ -5499,27 +5654,32 @@ components:
       type: object
       additionalProperties: false
       required: [lineNo, cause]
-      description: Why a waiting request cannot be approved any more.
+      description: Why a waiting request cannot be approved, or not yet.
       properties:
-        lineNo: { type: integer, minimum: 1, maximum: 100 }
+        lineNo:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 200
+          description: Null when the whole request is blocked.
         cause:
           type: string
-          enum: [counted, count_in_progress, moved]
+          enum: [counted, count_in_progress, moved, transfer_changed, return_no_longer_possible]
     WriteOffOverlap:
       type: object
       additionalProperties: false
       required: [lineNo, id, kind, committed, quantity, at]
       description: >
-        Another write-off, move or count of the same goods that may already include
-        this loss, since the earlier of the line's `occurredAt` and 24 hours before
-        the request.
+        Another write-off, supplier return, move or count of the same goods that may
+        already include this loss, since the earlier of the line's `occurredAt` and
+        24 hours before the request. For a supplier return, a move or a count since
+        its goods left, or since the request when they had not.
       properties:
-        lineNo: { type: integer, minimum: 1, maximum: 100 }
+        lineNo: { type: integer, minimum: 1, maximum: 200 }
         id:
           type: string
           format: uuid
-          description: Stays the same when a waiting write-off is approved.
-        kind: { type: string, enum: [write_off, move, count] }
+          description: Stays the same when a waiting request is approved.
+        kind: { type: string, enum: [write_off, move, count, supplier_return] }
         committed:
           type: boolean
           description: False while the other request still waits; it then needs no confirmation.
@@ -5533,6 +5693,7 @@ components:
       additionalProperties: false
       required:
         - id
+        - kind
         - storeId
         - state
         - note
@@ -5552,10 +5713,17 @@ components:
         - confirmedOverlapIds
         - callerMayApprove
         - callerRefusal
+        - callerMayReject
         - someoneElseCanApprove
+        - supplierReturn
+        - shortClose
       properties:
         id: { type: string, format: uuid }
-        storeId: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/WriteOffRequestKind" }
+        storeId:
+          type: string
+          format: uuid
+          description: The store that decides; for a short close the destination.
         state: { $ref: "#/components/schemas/WriteOffRequestState" }
         note: { type: [string, "null"] }
         createdBy: { type: string, format: uuid }
@@ -5576,7 +5744,7 @@ components:
         lines:
           type: array
           minItems: 1
-          maxItems: 100
+          maxItems: 200
           items: { $ref: "#/components/schemas/WriteOffRequestLine" }
         totalValue:
           type: [string, "null"]
@@ -5602,12 +5770,28 @@ components:
           oneOf:
             - $ref: "#/components/schemas/WriteOffApproverRefusal"
             - type: "null"
+        callerMayReject:
+          type: boolean
+          description: Whoever may approve it, and whoever dispatched the Transfer.
         someoneElseCanApprove:
           type: boolean
           description: Whether anybody but the recorder could approve it now.
+        supplierReturn:
+          description: Set exactly for the kind `supplier_return`.
+          oneOf:
+            - $ref: "#/components/schemas/WriteOffRequestSupplierReturn"
+            - type: "null"
+        shortClose:
+          description: Set exactly for the kind `transfer_short_close`.
+          oneOf:
+            - $ref: "#/components/schemas/WriteOffRequestShortClose"
+            - type: "null"
     WriteOffApproverRefusal:
       type: string
-      enum: [own_request, not_an_approver, needs_owner_or_admin]
+      enum: [own_request, not_an_approver, needs_owner_or_admin, dispatched_transfer]
+      description: >
+        `dispatched_transfer`: the caller dispatched the Transfer, and nothing else
+        is in the way; they may still reject the request.
     WriteOffRequestList:
       type: object
       additionalProperties: false
@@ -5742,6 +5926,10 @@ components:
               properties:
                 state: { $ref: "#/components/schemas/WriteOffRequestState" }
                 lineNo: { type: integer, minimum: 1, maximum: 100 }
+                requestId: { type: string, format: uuid }
+                cause:
+                  type: string
+                  enum: [supplier_inactive, posting_off, receipt_not_posted, return_exceeds_received]
                 blocks:
                   type: array
                   items: { $ref: "#/components/schemas/WriteOffBlock" }
@@ -6782,6 +6970,10 @@ components:
         `counted_shortage_needs_count_session`: a Count Session can correct this
         shortage (`details.lineNo`). The batch refusals of `createStockMovement`,
         and an `Idempotency-Key` used for another body. Nothing is written.
+        RTV-46. `transfer_changed`: goods arrived after the request, or the Transfer
+        was closed. `return_no_longer_possible` (`details.cause`).
+        `short_close_already_requested`: another request for the Transfer waits
+        (`details.requestId`). `shipment_transfer_not_in_state`: nothing is on its way.
       content:
         application/json:
           schema:

@@ -400,6 +400,7 @@
         "tracking_resolutions",
         "transfer_posting_lines",
         "transfer_postings",
+        "transfer_short_close_requests",
         "write_off_records",
         "write_off_request_lines",
         "write_off_request_overlaps",
@@ -503,6 +504,8 @@
         "supplier_payment_credits",
         "supplier_payments",
         "supplier_return_lines",
+        "supplier_return_request_lines",
+        "supplier_return_requests",
         "supplier_returns",
         "suppliers",
         "tenant_purchasing_settings"

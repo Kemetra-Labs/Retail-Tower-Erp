@@ -279,6 +279,7 @@ export class StockCountService {
       { tenantProductRef, stockingUnit: count.stockingUnit, quantity: count.variance },
     ]);
     const cause = approvalNeeded({
+      kind: 'write_off',
       limit,
       lines: [{ value: valued!.value, status: position.inventoryStatus }],
       recentTotal: await recentUnapprovedTotal(client, input),

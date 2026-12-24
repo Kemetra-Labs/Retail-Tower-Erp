@@ -273,6 +273,7 @@ const NEVER: Handlers = {
     "consoleCreateSupplierInvoice",
     "consoleCreateSupplierPayment",
     "consoleCreateSupplierReturn",
+    "consoleRequestSupplierReturn",
     "consoleRequestSupplierBalanceReading",
     "consoleUpdateSupplier",
   ],
@@ -313,6 +314,7 @@ const NEVER: Handlers = {
     "cancelWriteOffRequest",
     "createWriteOffRequest",
     "rejectWriteOffRequest",
+    "requestTransferShortClose",
     "setWriteOffLimit",
   ],
 };

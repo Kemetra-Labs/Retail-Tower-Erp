@@ -19,6 +19,7 @@
  *   POST  /supplier-balance-reading              consoleRequestSupplierBalanceReading  owner, tenant_admin     write
  *   GET   /stores/{storeId}/supplier-returns     consoleListSupplierReturns    + store scope                   cheapRead
  *   POST  /stores/{storeId}/supplier-returns     consoleCreateSupplierReturn   + store scope                   write
+ *   POST  /stores/{storeId}/supplier-return-requests  consoleRequestSupplierReturn  + store scope              write
  *
  * Guards, in order: the human cookie session (any bearer is 401), the tenant context, the role (any other role is the
  * non-disclosing 404, the `RolesGuard` default; a session platform admin decides as owner, RT-1470). The service adds
@@ -62,6 +63,7 @@ import { PurchasingService } from './purchasing.service';
 import { SupplierBalanceService } from './supplier-balance.service';
 import { SupplierInvoiceService } from './supplier-invoices.service';
 import { SupplierPaymentService } from './supplier-payments.service';
+import { SupplierReturnRequestsService, type SupplierReturnRequestResult } from './supplier-return-requests.service';
 import { SupplierReturnService } from './supplier-returns.service';
 
 /** Contract `SupplierFields`. */
@@ -185,6 +187,8 @@ const CreateReturnSchema = z
       .max(200),
   })
   .strict();
+/** Contract `RequestSupplierReturnRequest`. */
+const RequestReturnSchema = CreateReturnSchema.extend({ goodsLeft: z.boolean() }).strict();
 const ListReturnsQuery = z.object({ ...PageShape }).strict();
 
 const ListInvoicesQuery = z
@@ -201,6 +205,7 @@ export class PurchasingController {
     private readonly payments: SupplierPaymentService,
     private readonly returns: SupplierReturnService,
     private readonly balances: SupplierBalanceService,
+    private readonly returnRequests: SupplierReturnRequestsService,
   ) {}
 
   @Get(`${BASE}/suppliers`)
@@ -419,5 +424,20 @@ export class PurchasingController {
     @Body(new ZodValidationPipe(CreateReturnSchema)) body: z.infer<typeof CreateReturnSchema>,
   ): Promise<Record<string, unknown>> {
     return this.returns.createReturn(sessionCaller(request), storeId, body);
+  }
+
+  /** RTV-46: the return is recorded at once when the tenant's limit allows it, and otherwise waits for a second person. */
+  @Post(`${BASE}/stores/:storeId/supplier-return-requests`)
+  @HttpCode(HttpStatus.CREATED)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin', 'store_manager')
+  @ConsoleRateLimit('write')
+  @Idempotent('required', NO_SECOND_RUN)
+  async consoleRequestSupplierReturn(
+    @Req() request: TenantContextRequest,
+    @IdParam('storeId') storeId: string,
+    @Body(new ZodValidationPipe(RequestReturnSchema)) body: z.infer<typeof RequestReturnSchema>,
+  ): Promise<SupplierReturnRequestResult> {
+    return this.returnRequests.create(sessionCaller(request), storeId, body);
   }
 }
