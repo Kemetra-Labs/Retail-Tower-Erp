@@ -7,7 +7,7 @@
  */
 import type { PoolClient } from "pg";
 
-import { countSettled, REFUSED_IS_CLOSED, visibleIn } from "./settled-by-count";
+import { countSettled, REFUSED_IS_CLOSED } from "./settled-by-count";
 
 /**
  * `f` a finding: the count `s` knew its event at submit.
@@ -16,9 +16,9 @@ import { countSettled, REFUSED_IS_CLOSED, visibleIn } from "./settled-by-count";
  * product (RTV-37), so a line that was sent knew the sale only if it was processed by the cut.
  */
 const KNOWN_AT_SUBMIT = `CASE WHEN f.effect_id IS NOT NULL
-  THEN EXISTS (SELECT 1 FROM stock_movements mv
-                WHERE mv.id = f.effect_id
-                  AND ${visibleIn("COALESCE(s.submit_snapshot, s.cut_snapshot)", "s.cut_at")})
+  THEN EXISTS (SELECT 1 FROM stock_movements late
+                WHERE late.id = f.effect_id
+                  AND pg_visible_in_snapshot(late.writer_xid, COALESCE(s.submit_snapshot, s.cut_snapshot)))
   ELSE EXISTS (SELECT 1 FROM sale_lines sl JOIN sales sold ON sold.id = sl.sale_id
                 WHERE sl.id = f.sale_line_id AND sold.processed_at <= s.cut_at AND sold.occurred_at <= s.cut_at)
   END`;
@@ -26,8 +26,8 @@ const KNOWN_AT_SUBMIT = `CASE WHEN f.effect_id IS NOT NULL
 /**
  * A sale, void or return of the product that the count `s` knew, that has no movement here, and that ERPNext had not booked
  * when it answered the line `cl`. `earlierMovementOpen` cannot see it. After a "no change" answer ERPNext still books it.
- * One that ERPNext refused for good books nothing. A sale, void or return gets its work item shortly after it is recorded,
- * so a missing one counts as open; not for one from before the finding's own count, which may be older than posting itself.
+ * One that ERPNext refused for good books nothing. A sale gets its work item shortly after it is processed, so a missing one
+ * counts as open; not for a sale from before the finding's own count, which may be older than posting itself.
  */
 const UNRECORDED_SALE_OPEN = `EXISTS (
   SELECT 1
@@ -36,16 +36,14 @@ const UNRECORDED_SALE_OPEN = `EXISTS (
     CROSS JOIN LATERAL (
       SELECT os.id AS ref, os.occurred_at AS happened_at
       UNION ALL SELECT v.id, v.voided_at FROM sale_voids v WHERE v.sale_id = os.id
-      UNION ALL SELECT r.id, r.returned_at FROM sale_returns r
-                 WHERE r.sale_id = os.id AND EXISTS (SELECT 1 FROM sale_return_lines rl WHERE rl.return_id = r.id AND rl.sale_line_id = ol.id)) ev
+      UNION ALL SELECT r.id, r.returned_at FROM sale_returns r WHERE r.sale_id = os.id) ev
     LEFT JOIN erpnext_posting_status op ON op.tenant_id = f.tenant_id AND op.source_ref_id = ev.ref
    WHERE ol.tenant_id = f.tenant_id AND ol.store_id = f.store_id AND ol.tenant_product_ref = f.tenant_product_ref AND ol.quantity <> 0
      AND os.processed_at <= s.cut_at AND ev.happened_at <= s.cut_at
      AND (op.status IN ('pending', 'failed_transient')
           OR (op.status = 'posted' AND op.posted_at > cl.resulted_at)
-          OR (op.id IS NULL
-              AND CASE WHEN ev.ref = os.id THEN os.processed_at ELSE ev.happened_at END
-                  > (SELECT found.cut_at FROM count_sessions found WHERE found.id = f.session_id)))
+          OR (op.id IS NULL AND ev.ref = os.id
+              AND os.processed_at > (SELECT found.cut_at FROM count_sessions found WHERE found.id = f.session_id)))
      AND NOT EXISTS (SELECT 1 FROM stock_movements mv
                       WHERE mv.tenant_id = f.tenant_id AND mv.event_type IN ('sale', 'sale_void', 'sale_return') AND mv.event_ref_id = ev.ref AND mv.tenant_product_ref = f.tenant_product_ref))`;
 
