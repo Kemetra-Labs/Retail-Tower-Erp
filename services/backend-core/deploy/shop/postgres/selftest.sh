@@ -33,8 +33,16 @@ sql "INSERT INTO sales SELECT g, 'before-backup' FROM generate_series(1, 1000) g
 
 pgbackrest --stanza=shop stanza-create
 pgbackrest --stanza=shop check
-pgbackrest --stanza=shop --repo=1 --type=full backup
-pgbackrest --stanza=shop --repo=2 --type=full backup
+# The two commands of the committed unit, both at once: the second must wait, not fail.
+mkdir "$W/etc"; echo "local all all peer" > "$W/etc/pg_hba.conf"
+unit() {
+  sed -n 's/^ExecStart\(Pre\)\{0,1\}=//p' "$HERE/systemd/rt-pg-backup@.service" | sed -e "s|%i|$1|" -e "s|/etc/postgresql/16/main|$W/etc|g" \
+    -e "s|/var/lib/postgresql/16/main|$W/pg|g" -e "s|/var/lib/postgresql/rt-backup.lock|$W/backup.lock|" | bash -e
+}
+unit 1 & DAILY=$!
+unit 2 || fail "the monthly backup did not wait for the daily one"
+wait "$DAILY" || fail "the daily backup did not wait for the monthly one"
+echo "ok  two backups started together both succeed"
 sql "INSERT INTO sales SELECT g, 'after-backup' FROM generate_series(1001, 1010) g"
 GOOD_TIME="$(sql "SELECT now()")"
 sleep 1
@@ -45,10 +53,13 @@ for _ in $(seq 60); do [ "$(sql "SELECT count(*) FROM pg_ls_archive_statusdir() 
 
 out="$("$HERE/restore-drill.sh" --to "$W/r1" --time "$GOOD_TIME")"; echo "$out"
 expect "a restore to the moment before the mistake has every sale" "$(grep ^sales= <<<"$out")" sales=1010
+expect "the copy brings the server's own settings back" "$(grep ^settings= <<<"$out")" settings=saved
 expect "the drill leaves nothing behind" "$(ls -A "$W/r1")" ""
 expect "the running database was not touched" "$(sql "SELECT count(*) FROM sales")" 1
 out="$("$HERE/restore-drill.sh" --to "$W/r2" --repo 2)"
 expect "the monthly store restores to its newest change" "$(grep ^sales= <<<"$out")" sales=1
+if timeout 120 "$HERE/restore-drill.sh" --to "$W/r4" --db nosuch >/dev/null 2>"$W/nosuch"; then fail "it read a database that is not there"; fi
+expect "a database that is not in the copy ends the drill" "$(cat "$W/nosuch")" "restore-drill: the copy has no database nosuch"
 if "$HERE/restore-drill.sh" --to "$W/pg" 2>/dev/null; then fail "it accepted a directory in use"; fi
 echo "ok  a directory that is not empty is refused"
 if PGBACKREST_REPO1_CIPHER_PASS=wrong pgbackrest --stanza=shop --repo=1 --log-level-console=off --output=json info | grep -q '"label"'; then
@@ -91,12 +102,12 @@ expect "the saved rights fit the tables that migrate makes" \
 eval "$(grep '^  psql.*RENAME' "$W/wiped")" >/dev/null
 expect "and can be undone" "$(sql "SELECT count(*) FROM sales")/$(DB=postgres sql "SELECT count(*) FROM pg_database WHERE datname = '$OLD'")" 2/0
 
-expect "the check reports a fresh backup and nothing waiting" \
+expect "the check reports two fresh backups and nothing waiting" \
   "$(RT_STATSD_PORT=9 python3 "$HERE/backup_check.py" | awk -F= '{ print ($2 < 120) ? "fresh" : "late" }' | sort -u)" fresh
 mv "$W/store" "$W/store.gone"
 sql "SELECT pg_switch_wal()" >/dev/null; sql "INSERT INTO sales VALUES (2, 'x')"; sql "SELECT pg_switch_wal()" >/dev/null; sleep 3
 if RT_STATSD_PORT=9 python3 "$HERE/backup_check.py" > "$W/late" 2>/dev/null; then fail "the check passed without a store"; fi
 expect "without the store the check sends no backup age" "$(grep -c age_seconds "$W/late" || true)" 0
-[ "$(sed -n 's/^rt.backup.wal_waiting_seconds=//p' "$W/late")" -ge 1 ] || fail "waiting changes were not reported"
+[ "$(sed -n 's/^backup-postgres rt.backup.wal_waiting_seconds=//p' "$W/late")" -ge 1 ] || fail "waiting changes were not reported"
 echo "ok  waiting changes are reported"
 echo PASS

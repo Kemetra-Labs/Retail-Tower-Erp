@@ -11,7 +11,9 @@ RTV-128. How the shop's two databases are copied off their servers, how a copy i
 | Copies | every night, and every change within 5 minutes | every hour, with the attached files |
 | Kept | any moment of the last 35 days; one copy a month for 12 months | hourly for 2 days, daily for 35, monthly for 12 months |
 | Most that can be lost | about 5 minutes | about an hour of ERPNext work; the sales are offered again from PostgreSQL |
-| Alerts | copy older than 26 hours; changes waiting over 15 minutes; no report | copy older than 3 hours; no report |
+| Alerts | copy older than 26 hours; no monthly copy for 32 days; changes waiting over 15 minutes; no report | copy older than 3 hours; no report |
+
+The PostgreSQL copy also holds the server's own settings (`/etc/postgresql/16/main`), as `rt-etc` in the data directory. A certificate kept elsewhere is not in it.
 
 Both are encrypted before they leave the server. **The encryption passwords must also be in the password manager.** If only the server has them, losing the server loses every copy.
 
@@ -65,7 +67,7 @@ sudo -u postgres /opt/rt-shop/restore-drill.sh --to /var/lib/postgresql/drill   
 /opt/rt-erp/restore.sh --drill                                                   # on the ERPNext server
 ```
 
-Each restores the newest copy beside the running server, reads it, prints counts and the time it took, and removes it. Neither touches the real data, and neither copy can reach the network. Compare the counts with the Admin Console and ERPNext. Both need free disk for one more copy: check first.
+Each restores the newest copy beside the running server, reads it, prints counts and the time it took, and removes it. The first must also print `settings=saved`. Neither touches the real data, and neither copy can reach the network. Compare the counts with the Admin Console and ERPNext. Both need free disk for one more copy: check first.
 
 `restore-drill.sh --time "2027-01-10 07:55:00+02"` restores one moment, and `--repo 2` reads the monthly copies.
 
@@ -74,18 +76,30 @@ Each restores the newest copy beside the running server, reads it, prints counts
 The tills keep selling and hold their sales until Backend-Core answers again.
 
 1. Stop the api and the worker. On a damaged server, stop PostgreSQL and move its data directory aside; do not delete it.
-2. On the server that takes over: PostgreSQL 16, pgBackRest and the files above, and **the same `pgbackrest.conf`** from the password manager. Do not start PostgreSQL.
-3. Restore into the empty data directory. Leave out the second line to take everything; give the moment before a mistake to undo it:
+2. On the server that takes over, install PostgreSQL 16, pgBackRest and the files above, with **the same `pgbackrest.conf`** from the password manager. Do not switch the timers on yet. Ubuntu's package makes and starts an empty database server; move it out of the way:
+
+   ```bash
+   systemctl stop postgresql@16-main
+   mv /var/lib/postgresql/16/main /var/lib/postgresql/16/main.empty
+   install -d -o postgres -g postgres -m 700 /var/lib/postgresql/16/main
+   ```
+
+3. Restore into the empty data directory. Leave out the second line to take everything; give the moment before a mistake to undo it. Then put the old server's settings back:
 
    ```bash
    sudo -u postgres pgbackrest --stanza=shop --repo=1 restore \
      --type=time --target="2027-01-10 07:55:00+02" --target-action=promote
-   systemctl start postgresql@16-main
+   cp -r /var/lib/postgresql/16/main/rt-etc/. /etc/postgresql/16/main/
+   chown -R postgres:postgres /etc/postgresql/16/main
    ```
 
+   If this server has another address or certificate, change `listen_addresses`, `pg_hba.conf` and the `ssl_*` lines before the start, and the database addresses in `deploy/prod.env`. Then `systemctl start postgresql@16-main`.
 4. Look before you open the shop: `sudo -u postgres psql -d rtlab -c "SELECT count(*), max(occurred_at) FROM sales"`.
-5. Start the api and the worker. The roles and their passwords come back with the copy.
-6. Run `systemctl start rt-pg-backup@1` at once: the restored database starts a new history.
+5. Empty Redis, while the api and the worker are still stopped: `docker exec -it dp2-redis redis-cli --askpass FLUSHALL` asks for the password. It holds answers and jobs of the lost hours. With them, a till that sends a sale again would be told it is saved although the restored database does not have it. What is lost with it: emails still waiting to be sent. The jobs for sales come back from the database.
+6. Start the api and the worker. The roles and their passwords come back with the copy.
+7. **Make the Connector read from the start again**, or new sales never reach ERPNext and no error says so: [README](../../../../integrations/erpnext-connector/deploy/shop/README.md#after-backend-cores-database-was-restored).
+8. Run `systemctl start rt-pg-backup@1` at once: the restored database starts a new history. Then switch the timers on.
+9. Switch every till on the same day. A till sees that the server went back in time and loads its products again; one that stays off for days may not notice.
 
 Sales that reached Backend-Core after the restored moment are missing in it, and a till does not send them a second time by itself. To find them, compare ERPNext's log with Backend-Core: export it as in the next section and run `list --erp-log`. It names every document that ERPNext has and Backend-Core does not know. Then decide sale by sale; no command repairs that yet.
 
@@ -125,7 +139,7 @@ Backend-Core counts the sales and returns made after the restored copy as posted
 Once, before the shop opens. **Each step that wipes, deploys or costs money needs the owner's own yes.** Every lab check that stops a server, restores or rolls back must be finished first: afterwards there is no lab.
 
 1. Both backups run, both drills pass, and the alerts arrive.
-2. Unpair the test tills. Stop the scheduler and the workers of ERPNext, then the api and the worker.
+2. Unpair the test tills. Stop the scheduler and the workers of ERPNext, then the api and the worker, then the Datadog agent of the database server if it reads the database.
 3. Take a last copy of the test data and read it back:
 
    ```bash
@@ -143,15 +157,16 @@ Once, before the shop opens. **Each step that wipes, deploys or costs money need
 5. The same two commands with `--apply`. Each asks for a typed sentence. **Neither deletes anything:** the old database is renamed and closed, the old ERPNext volumes stay, and each prints the command that undoes it.
 6. Empty Redis on the Backend-Core server: its queues and saved answers belong to the old data. `docker exec -it dp2-redis redis-cli --askpass FLUSHALL` asks for the password.
 7. Build the empty database with **the same release as before**: `migrate`, then the rights file that `wipe.sh` named, then step 2 of the [deploy](../../deploy/README.md#deploy). The rights file is needed: the oldest rights of the api's database role are in no script of this repository.
-8. New ERPNext site: [README](../../../../integrations/erpnext-connector/deploy/shop/README.md#a-new-server-or-a-new-site), from step 2.
-9. New passwords and keys for everything the test period used: the database roles, Redis, the api's own keys, ERPNext's administrator and the store's keys.
-10. Change the label from `staging` to `pilot` everywhere in one go:
-    - `DEPLOYMENT_ENVIRONMENT` in `deploy/prod.env` and in ERPNext's `erp.env`;
-    - `env` in the Datadog agent of each server;
-    - the alerts: `node deploy/datadog/apply.mjs --env pilot`;
-    - a **new** Connector registration for `pilot`. Backend-Core refuses a `staging` one from then on.
-11. Switch the lab tools off: no `RT_LAB_FIXTURES` on the server, and no load tests. The database keeps the name `rtlab`, because the deploy documents name it, so the check of the database's name in the lab tools no longer protects anything.
-12. Start everything, take both backups, and do both drills again: now they prove the shop's copies.
-13. Remove the old data only when the owner says so, after the practice day: `dropdb <old database>`, and `docker volume rm` for the volumes named in `erp.env.before-wipe-*`.
+8. New passwords and keys for everything the test period used: the database roles, Redis, the api's own keys, ERPNext's database password and the store's keys. Keep the old `RESTIC_PASSWORD` and pgBackRest passwords: they open the last copy of the test data.
+9. Change the label from `staging` to `pilot` everywhere in one go, before anything starts on the empty database:
+   - `DEPLOYMENT_ENVIRONMENT` in `deploy/prod.env` and in ERPNext's `erp.env`;
+   - `env` in the Datadog agent of each server;
+   - the alerts: `node deploy/datadog/apply.mjs --env pilot`.
+10. Switch the lab tools off: no `RT_LAB_FIXTURES` on the server, and no load tests. The database keeps the name `rtlab`, because the deploy documents name it, so the check of the database's name in the lab tools no longer protects anything.
+11. Start the api and the worker. Then make the company, its store and its owner: the database is empty. `packages/db/src/cli/bootstrap-pilot.ts` makes the company, the store and a store manager; it runs as the migration owner. **It makes no owner or tenant admin, and step 13 needs one.** How the shop's owner gets their account must be settled before this day.
+12. New ERPNext site: [README](../../../../integrations/erpnext-connector/deploy/shop/README.md#a-new-server-or-a-new-site), from step 2.
+13. One new Connector registration for `pilot`, and its credential, as the last step of that README says. Backend-Core refuses a `staging` one from now on.
+14. Take both backups, and do both drills again: now they prove the shop's copies. The ERPNext backup works only after step 13, because a new site has no encryption key before its first saved password.
+15. Remove the old data only when the owner says so, after the practice day: `dropdb <old database>`, and `docker volume rm` for the volumes named in `erp.env.before-wipe-*`.
 
 After opening there is no lab. An update is tried first on a temporary copy, restored as in the drill on another machine, never on the shop's servers.

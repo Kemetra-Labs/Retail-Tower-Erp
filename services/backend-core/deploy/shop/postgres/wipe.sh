@@ -43,7 +43,7 @@ elif [ "$(drill db)" != "$DB" ] || [ "$(drill rows)" != "$ROWS" ]; then
   MISSING+=("a restore drill that read back these $ROWS rows; the last one read $(drill rows). Stop the shop's programs, back up, drill again")
 fi
 OTHERS="$(q "SELECT count(*) FROM pg_stat_activity WHERE datname = '$DB' AND pid <> pg_backend_pid()" postgres)"
-[ "$OTHERS" = 0 ] || MISSING+=("$OTHERS connection(s) to $DB to end: stop the api and the worker")
+[ "$OTHERS" = 0 ] || MISSING+=("$OTHERS connection(s) to $DB to end: stop the api, the worker and the Datadog agent of this server")
 
 echo "server=$(hostname) database=$DB rows=$ROWS sales=$SALES size=$(q "SELECT pg_size_pretty(pg_database_size('$DB'))" postgres)"
 echo "would rename it to $OLD, close it, and make an empty $DB"

@@ -20,7 +20,14 @@ pytestmark = pytest.mark.skipif(
 
 DOCKER = """#!/usr/bin/env bash
 echo "docker $*" >> "$RT_CALLS"
-[[ "$*" != *summary* ]] || printf '%s' "$FAKE_FACTS"
+[ "$1 $2" != "volume inspect" ] || exit "${FAKE_VOLUME_EXISTS:-1}"
+case "$*" in
+  *summary*) printf '%s' "$FAKE_FACTS" ;;
+  *" config "*) set -a; . "$(sed -E 's/.*--env-file ([^ ]+).*/\\1/' <<<"$*")"; "$RT_FAKE_CONFIG" ;;
+  *" ps -q "*) echo cid ;;
+  *db_user*) echo shop ;;
+  "exec -i "*"cat > "*) cat > /dev/null ;;
+esac
 if [ "$1" = cp ]; then
   out="${!#}"
   printf '%s\\n' "${FAKE_DUMP:-row}" "${FAKE_END:--- Dump completed on 2026-12-24}" | gzip > "$out/20261224_100000-shop-database.sql.gz"
@@ -28,6 +35,18 @@ if [ "$1" = cp ]; then
   tar -C "$out" -cf "$out/20261224_100000-shop-private-files.tar" a; rm "$out/a"
   printf '%s\\n' "${FAKE_CONFIG:-{\\"encryption_key\\": \\"k\\"\\}}" > "$out/20261224_100000-shop-site_config_backup.json"
 fi
+"""
+DC = """#!/usr/bin/env bash
+echo "dc $*" >> "$RT_CALLS"
+[ "$1" != ps ] || echo "${FAKE_CID-cid}"
+[ "$1" != config ] || { . <(sed -E 's/^([A-Z_]+)=(.*)/: "${\\1:=\\2}"/' "${FAKE_OTHER_ENV:-$RT_STACK_DIR/erp.env}"); export RT_ERP_DB_VOLUME RT_ERP_SITES_VOLUME; "$RT_FAKE_CONFIG"; }
+"""
+# What `docker compose config` resolves: the names come from the settings, unless compose.yml holds one itself.
+CONFIG = """#!/usr/bin/env bash
+db="${FAKE_DB_VOLUME:-$RT_ERP_DB_VOLUME}"
+printf '{"services": {"mariadb": {"volumes": [{"type": "volume", "source": "d", "target": "/var/lib/mysql"}]},
+"backend": {"volumes": [{"type": "volume", "source": "s", "target": "/home/frappe/frappe-bench/sites"}]}},
+"volumes": {"d": {"name": "%s"}, "s": {"name": "%s"}}}' "$db" "$RT_ERP_SITES_VOLUME"
 """
 RESTIC = """#!/usr/bin/env bash
 echo "restic $*" >> "$RT_CALLS"
@@ -49,7 +68,8 @@ def host(tmp_path):
 	(stack / "backup.env").write_text("RESTIC_PASSWORD=x\n", encoding="utf-8")
 	(stack / "compose.yml").write_text("services: {}\n", encoding="utf-8")
 	for path, text in (
-		(stack / "dc", "#!/bin/sh\necho dc $* >> $RT_CALLS\n[ $1 != ps ] || echo ${FAKE_CID-cid}\n"),
+		(stack / "dc", DC),
+		(bin_dir / "config", CONFIG),
 		(bin_dir / "docker", DOCKER),
 		(bin_dir / "restic", RESTIC),
 	):
@@ -62,6 +82,9 @@ def host(tmp_path):
 		"RT_WORK_ROOT": str(tmp_path),
 		"RT_DEPLOY_LOCK": str(tmp_path / "lock"),
 		"RT_CALLS": str(tmp_path / "calls"),
+		"RT_FAKE_CONFIG": str(bin_dir / "config"),
+		"RT_DRILL_RECORD": str(tmp_path / "drill"),
+		"RT_RESUME_MARKER": str(tmp_path / "host" / "last-resumed-at"),
 	}
 
 	def run(script, *args, typed="", **extra):
@@ -178,6 +201,59 @@ def test_a_restore_stops_at_a_copy_that_does_not_match_its_checksums(host):
 	assert "docker" not in calls
 
 
+def _copy(host):
+	copy = host.root / "copy"
+	copy.mkdir()
+	for name, text in {
+		"site": "shop.example\n",
+		"site_config.json": "{}",
+		"compose.yml": "services: {}\n",
+		"database.sql": "('System Settings','enable_scheduler','1')\n",
+		"public.tar": "",
+		"private.tar": "",
+	}.items():
+		(copy / name).write_text(text, encoding="utf-8")
+	sums = subprocess.run("sha256sum -- *", shell=True, cwd=copy, capture_output=True, text=True, check=True)
+	(copy / "SHA256SUMS").write_text(sums.stdout, encoding="utf-8")
+	return str(copy)
+
+
+def test_a_drill_uses_its_own_volumes_and_removes_them(host):
+	done, calls = host("restore.sh", "--drill", FAKE_COPY=_copy(host), FAKE_FACTS=FACTS)
+	assert done.returncode == 0, done.stderr
+	assert "FLUSHALL" not in calls
+	assert re.search(r"--project-name rt-erp-drill .* down --volumes", calls)
+	assert not re.search(r"--project-name rt-erp ", calls)
+	assert FACTS in (host.root / "drill").read_text(encoding="utf-8")
+	assert not (host.root / "host").exists()
+
+
+def test_a_live_restore_empties_the_queue_first_and_closes_the_way_back_for_earlier_updates(host):
+	done, calls = host("restore.sh", "--live", FAKE_COPY=_copy(host), FAKE_FACTS=FACTS, FAKE_CID="")
+	assert done.returncode == 0, done.stderr
+	assert calls.index("exec -T redis-queue redis-cli FLUSHALL") < calls.index("up -d --no-deps backend")
+	assert not re.search(r"--volumes|volume rm", calls)
+	assert re.search(r"RT_ERP_DB_VOLUME=rt-erp_erp_db-\d{14}\n", done.stdout)
+	marker = (host.root / "host" / "last-resumed-at").read_text(encoding="utf-8")
+	assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n", marker)
+	assert (host.root / "stack" / "erp.env").read_text(encoding="utf-8") == "RT_ERP_SITE=shop.example\n"
+
+
+@pytest.mark.parametrize("mode", ["--drill", "--live"])
+@pytest.mark.parametrize(
+	("broken", "message"),
+	[
+		({"FAKE_DB_VOLUME": "rt-erp_mariadb-restore-7"}, "does not use the new volumes"),
+		({"FAKE_VOLUME_EXISTS": "0"}, "exists already"),
+	],
+)
+def test_no_restore_starts_on_a_volume_that_is_not_new(host, mode, broken, message):
+	done, calls = host("restore.sh", mode, FAKE_COPY=_copy(host), FAKE_FACTS=FACTS, FAKE_CID="", **broken)
+	assert done.returncode == 1
+	assert message in done.stderr
+	assert " up " not in calls
+
+
 def test_the_drill_cannot_reach_backend_core_and_no_restore_starts_the_workers():
 	text = (SHOP / "restore.sh").read_text(encoding="utf-8")
 	assert re.search(r"networks:\\n  default:\\n    internal: true", text)
@@ -190,11 +266,11 @@ FACTS = "submitted_invoices=2\nnewest_invoice=2026-12-24 10:00:00\nposting_log=3
 SENTENCE = f"wipe shop.example with 2 invoices on {socket.gethostname()}\n"
 
 
-def _wipe(host, *args, drill=None, typed="", age=60):
+def _wipe(host, *args, drill=None, typed="", age=60, **extra):
 	record = host.root / "drill"
 	if drill is not None:
 		record.write_text(f"at={int(time.time()) - age}\n{drill}scheduler=off\n", encoding="utf-8")
-	done, calls = host("wipe.sh", *args, typed=typed, FAKE_FACTS=FACTS, RT_DRILL_RECORD=str(record))
+	done, calls = host("wipe.sh", *args, typed=typed, FAKE_FACTS=FACTS, **extra)
 	return done, calls, (host.root / "stack" / "erp.env").read_text(encoding="utf-8")
 
 
@@ -226,6 +302,29 @@ def test_the_wipe_refuses(host, site, drill, typed, age, reason):
 	assert "dc down" not in calls
 
 
+def test_the_wipe_refuses_a_compose_file_that_names_its_database_volume(host):
+	drill = f"site=shop.example\n{FACTS}"
+	args = ("--site", "books.example", "--apply")
+	done, calls, env = _wipe(
+		host, *args, drill=drill, typed=SENTENCE, FAKE_DB_VOLUME="rt-erp_mariadb-restore-7"
+	)
+	assert done.returncode == 1
+	assert "takes its volumes from erp.env" in done.stdout
+	assert env == "RT_ERP_SITE=shop.example\n"
+	assert "dc down" not in calls
+
+
+def test_the_wipe_puts_the_settings_back_when_the_server_reads_another_file(host):
+	other = host.root / "other.env"
+	other.write_text("RT_ERP_DB_VOLUME=rt-erp_erp_db\nRT_ERP_SITES_VOLUME=rt-erp_sites\n", encoding="utf-8")
+	drill = f"site=shop.example\n{FACTS}"
+	args = ("--site", "books.example", "--apply")
+	done, _, env = _wipe(host, *args, drill=drill, typed=SENTENCE, FAKE_OTHER_ENV=str(other))
+	assert done.returncode == 1
+	assert "reads its settings from another file" in done.stderr
+	assert env == "RT_ERP_SITE=shop.example\n"
+
+
 def test_the_wipe_keeps_the_old_volumes_and_points_at_new_ones(host):
 	drill = f"site=shop.example\n{FACTS}"
 	done, calls, env = _wipe(host, "--site", "books.example", "--apply", drill=drill, typed=SENTENCE)
@@ -237,6 +336,22 @@ def test_the_wipe_keeps_the_old_volumes_and_points_at_new_ones(host):
 	assert "dc down\n" in calls
 	assert not re.search(r"--volumes|down -v|volume rm", calls)
 	assert len(list((host.root / "stack").glob("erp.env.before-wipe-*"))) == 1
+	assert (host.root / "host" / "last-resumed-at").exists()
+
+
+def test_the_readme_forgets_the_places_the_pollers_really_keep():
+	readme = (SHOP / "README.md").read_text(encoding="utf-8")
+	connector = DEPLOY.parent / "retail_tower_erpnext_connector" / "connector"
+	for poller in ("posting", "bin_view"):
+		source = (connector / poller / "poller.py").read_text(encoding="utf-8")
+		key, field = (re.search(rf'^_CURSOR_{n} = "(\w+)"$', source, re.M).group(1) for n in ("KEY", "FIELD"))
+		assert f"forget {key} {field}\n" in readme
+
+
+def test_the_readme_puts_the_settings_where_the_deploy_looks():
+	document = (DEPLOY / "lab" / "ssm" / "RT-ErpLabDeploy.json").read_text(encoding="utf-8")
+	place = re.search(r"ENV_FILE=([^\"]+)", document).group(1)
+	assert f"ln -s /opt/rt-erp/erp.env {place}" in (SHOP / "README.md").read_text(encoding="utf-8")
 
 
 def test_the_lab_restore_can_still_rewrite_this_compose_file(tmp_path):

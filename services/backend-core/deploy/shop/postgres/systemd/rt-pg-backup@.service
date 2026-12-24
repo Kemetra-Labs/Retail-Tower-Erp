@@ -7,7 +7,10 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 User=postgres
-ExecStart=/usr/bin/pgbackrest --stanza=shop --repo=%i --type=full backup
+# Ubuntu keeps postgresql.conf and pg_hba.conf outside the data directory, where no backup reads them.
+ExecStartPre=/bin/sh -c 'rm -rf /var/lib/postgresql/16/main/rt-etc && cp -rL /etc/postgresql/16/main /var/lib/postgresql/16/main/rt-etc'
+# pgBackRest runs one backup at a time and fails the second, so the second waits here.
+ExecStart=/usr/bin/flock /var/lib/postgresql/rt-backup.lock /usr/bin/pgbackrest --stanza=shop --repo=%i --type=full backup
 Nice=10
 IOSchedulingClass=idle
-TimeoutStartSec=3h
+TimeoutStartSec=6h

@@ -116,6 +116,10 @@ Runbook: `services/backend-core/docs/operations/shop-backup-restore.md`. Traps f
   the ERPNext workers start.
 - A restored ERPNext copy holds the real Connector credential. Never start its scheduler or workers, and keep it on an
   `internal` Docker network, or it takes the live server's sales.
+- After a PostgreSQL restore, the Connector's saved place in the posting feed is ahead of Backend-Core's counter, so new
+  sales are skipped without an error. Clear the place (the ERPNext `deploy/shop/README.md`) and empty Redis.
+- `deploy/lab/restore.sh` writes its database volume into `compose.yml`, so the volume names in `erp.env` stop working
+  until that line is put back. `restore.sh` and `wipe.sh` check it and refuse.
 - An empty database plus `migrate` is not a working one: the domain role's oldest table rights are in no script here.
   `wipe.sh` saves them to a file to run after `migrate`.
 - `pg_restore --list` hides the database's own rights and settings unless `--create` is also given.

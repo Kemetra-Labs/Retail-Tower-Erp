@@ -123,6 +123,32 @@
     }
   },
   {
+    "key": "p1-backup-postgres-monthly-late",
+    "name": "PostgreSQL monthly backup late or unknown (lab)",
+    "type": "query alert",
+    "query": "min(last_15m):max:rt.backup.age_seconds{env:staging,service:backup-postgres-monthly} > 2764800",
+    "message": "{{#is_alert}}The newest monthly PostgreSQL backup is older than 32 days, so this month has no copy. Read `journalctl -u 'rt-pg-backup@*'` on the database server, then start it again.{{/is_alert}}\n{{#is_no_data}}The age of the monthly PostgreSQL backup is not reported, so it is not known whether a backup exists. Read `journalctl -u rt-pg-backup-check` on the database server.{{/is_no_data}}\n{{#is_recovery}}Back to normal.{{/is_recovery}}\n\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RTV-128).\n__ALERT_RECIPIENTS__",
+    "tags": [
+      "env:staging",
+      "service:backup-postgres-monthly",
+      "rt:rtv-128",
+      "priority:p1",
+      "managed-by:deploy-datadog"
+    ],
+    "priority": 1,
+    "options": {
+      "thresholds": {
+        "critical": 2764800
+      },
+      "notify_no_data": true,
+      "no_data_timeframe": 30,
+      "require_full_window": false,
+      "renotify_interval": 240,
+      "notify_audit": false,
+      "include_tags": false
+    }
+  },
+  {
     "key": "p1-backup-postgres-changes-waiting",
     "name": "PostgreSQL changes not copied off the server (lab)",
     "type": "query alert",

@@ -42,6 +42,7 @@ describe("RTV-128: the shop's alerts", () => {
   it.each([
     ["p1-disk-space", "avg(last_15m):max:system.disk.in_use{env:staging,!device:/dev/loop*} by {host} > 0.85"],
     ["p1-backup-postgres-late", "min(last_15m):max:rt.backup.age_seconds{env:staging,service:backup-postgres} > 93600"],
+    ["p1-backup-postgres-monthly-late", "min(last_15m):max:rt.backup.age_seconds{env:staging,service:backup-postgres-monthly} > 2764800"],
     ["p1-backup-erpnext-late", "min(last_15m):max:rt.backup.age_seconds{env:staging,service:backup-erpnext} > 10800"],
     ["p1-backup-postgres-changes-waiting", "min(last_15m):max:rt.backup.wal_waiting_seconds{env:staging,service:backup-postgres} > 900"],
   ])("%s watches its value and alerts when the value stops arriving", (key, query) => {
@@ -56,10 +57,9 @@ describe("RTV-128: the shop's alerts", () => {
   // The ERPNext check belongs to the Connector: its own test pins the same name and service.
   it("the PostgreSQL values are the ones the server's check sends", () => {
     const source = readFileSync(resolve(serviceRoot, "deploy/shop/postgres/backup_check.py"), "utf8");
-    expect(source).toContain("service:backup-postgres");
-    for (const m of monitors.filter((x) => x.query.includes("service:backup-postgres"))) {
-      expect(source).toContain(/rt\.backup\.\w+/.exec(m.query)![0]);
-    }
+    const watched = monitors.flatMap((m) => /(rt\.backup\.\w+)\{.*service:(backup-postgres[\w-]*)\}/.exec(m.query)?.slice(1, 3).join('", "') ?? []);
+    expect(watched).toHaveLength(3);
+    for (const pair of watched) expect(source).toContain(`("${pair}", `);
   });
 
   it("p1-connector-stale counts the heartbeats Backend-Core accepted, and missing data is zero", () => {
@@ -74,7 +74,7 @@ describe("RTV-128: the shop's alerts", () => {
 
   it("the messages carry only the recipient placeholder", () => {
     const own = monitors.filter((m) => m.tags.includes("rt:rtv-128"));
-    expect(own).toHaveLength(5);
+    expect(own).toHaveLength(6);
     for (const m of own) {
       expect(m.message).toContain("__ALERT_RECIPIENTS__");
       expect(m.message).not.toMatch(/@[\w.-]/);

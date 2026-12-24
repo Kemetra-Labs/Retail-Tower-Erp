@@ -1,4 +1,4 @@
-# RTV-128. An hour after the daily one: pgBackRest runs one backup at a time.
+# RTV-128. An hour after the daily one; if that still runs, this one waits for it.
 [Unit]
 Description=Monthly PostgreSQL backup of the shop
 

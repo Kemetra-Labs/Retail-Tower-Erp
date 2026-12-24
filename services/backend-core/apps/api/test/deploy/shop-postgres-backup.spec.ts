@@ -82,12 +82,18 @@ async function check(pgbackrest: string, psql: string): Promise<{ code: number; 
 }
 
 describe("backup_check.py", () => {
-  it("sends the age of the newest good daily backup and of the oldest change still waiting to be copied", async () => {
-    const body = info([{ stop: NOW - 90_000 }, { stop: NOW - 3_600 }, { stop: NOW - 60, error: true }, { stop: NOW - 30, repo: 2 }]);
+  it("sends the age of the newest good daily and monthly backup and of the oldest change still waiting to be copied", async () => {
+    const body = info([{ stop: NOW - 90_000 }, { stop: NOW - 3_600 }, { stop: NOW - 60, error: true }, { stop: NOW - 86_400, repo: 2 }]);
     expect(await check(`echo '${body}'`, "echo 'on|420'")).toEqual({
       code: 0,
-      sent: ["rt.backup.age_seconds:3600|g|#service:backup-postgres", "rt.backup.wal_waiting_seconds:420|g|#service:backup-postgres"],
+      sent: ["rt.backup.age_seconds:3600|g|#service:backup-postgres", "rt.backup.age_seconds:86400|g|#service:backup-postgres-monthly", "rt.backup.wal_waiting_seconds:420|g|#service:backup-postgres"],
     });
+  });
+
+  it("still sends the rest, and fails, when there is no monthly backup", async () => {
+    const { code, sent } = await check(`echo '${info([{ stop: NOW - 60 }])}'`, "echo 'on|0'");
+    expect(code).toBe(1);
+    expect(sent).toEqual(["rt.backup.age_seconds:60|g|#service:backup-postgres", "rt.backup.wal_waiting_seconds:0|g|#service:backup-postgres"]);
   });
 
   it.each([

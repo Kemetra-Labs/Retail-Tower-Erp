@@ -3,12 +3,14 @@
 #
 #   restore.sh --drill [--snapshot <id>]    a throwaway copy beside the real one: restore, read, remove
 #   restore.sh --live  [--snapshot <id>]    the real server: fill NEW volumes, then stop and say what to do next
+#   --compose <file>                        use this compose file, not the one stored with the copy (README.md, "Restoring")
 #
 # Run as root with /opt/rt-erp/{compose.yml,erp.env,backup.env}. Without --snapshot it takes the newest copy.
 # `restic snapshots --host rt-erp` lists them.
 #
 # What keeps it safe:
-#   - it never writes to an existing database or files volume, so the old books stay until someone removes them by hand;
+#   - it never writes to an existing database or files volume, so the old books stay until someone removes them by hand.
+#     It checks that the compose file really uses the new volumes before it starts anything;
 #   - it uses the compose.yml stored with the copy, so the database meets the ERPNext version it belongs to;
 #   - the drill has its own project, volumes and password, and a network without a way out. Its Connector holds the
 #     real credential, so a copy that could reach Backend-Core would take the shop's sales;
@@ -21,21 +23,24 @@ umask 077
 STACK="${RT_STACK_DIR:-/opt/rt-erp}"
 LOCK="${RT_DEPLOY_LOCK:-/run/rt-erp-deploy.lock}"
 RECORD="${RT_DRILL_RECORD:-/var/lib/rt-erp-last-drill}"
+MARKER="${RT_RESUME_MARKER:-/var/backups/rt-erp/last-resumed-at}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SITES=/home/frappe/frappe-bench/sites
 die() { echo "restore: $*" >&2; exit 1; }
 
-MODE=""; SNAPSHOT=latest
+MODE=""; SNAPSHOT=latest; COMPOSE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --drill|--live) [ -z "$MODE" ] || die "choose --drill or --live"; MODE="${1#--}" ;;
     --snapshot) SNAPSHOT="${2:?}"; shift ;;
+    --compose) COMPOSE="${2:?}"; shift ;;
     *) die "unknown option $1" ;;
   esac
   shift
 done
 [ -n "$MODE" ] || die "choose --drill or --live"
 [[ "$SNAPSHOT" =~ ^(latest|[0-9a-f]{8,64})$ ]] || die "--snapshot is an id from: restic snapshots"
+[ -z "$COMPOSE" ] || [ -f "$COMPOSE" ] || die "there is no file $COMPOSE"
 STARTED=$(date +%s)
 
 exec 9>"$LOCK"
@@ -61,6 +66,7 @@ set -a
 set +a
 restic restore --quiet "$SNAPSHOT" --host rt-erp --tag erpnext --target "$WORK/copy" >/dev/null || die "the copy could not be read from the store"
 (cd "$WORK/copy" && sha256sum -c --quiet SHA256SUMS) || die "the copy does not match its checksums"
+[ -z "$COMPOSE" ] || cp "$COMPOSE" "$WORK/copy/compose.yml"
 SITE="$(cat "$WORK/copy/site")"
 [[ "$SITE" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "the copy names no valid site"
 # A forced restore turns the site's scheduler off whatever the copy had (../lab/restore.sh), so read it here.
@@ -80,9 +86,18 @@ else
   printf 'networks:\n  default:\n    internal: true\n' > "$WORK/override.yml"
 fi
 printf '%s\n' "RT_ERP_DB_VOLUME=$DB_VOLUME" "RT_ERP_SITES_VOLUME=$SITES_VOLUME" >> "$WORK/erp.env"
+c config --format json | python3 "$HERE/compose_volumes.py" "$DB_VOLUME" "$SITES_VOLUME" "$PROJECT" \
+  || die "the compose file of this copy does not use the new volumes, so nothing was started. Give it another one with --compose: README.md, \"Restoring\""
+for volume in "$DB_VOLUME" "$SITES_VOLUME"; do
+  if docker volume inspect "$volume" >/dev/null 2>&1; then die "the volume $volume exists already"; fi
+done
 
 echo "STEP 2 start an empty MariaDB and the ERPNext backend on new volumes"
 c up -d --wait --wait-timeout 300 mariadb redis-cache redis-queue || die "MariaDB or Redis did not start"
+if [ "$MODE" = live ]; then
+  # Jobs of before the loss that still wait in the queue must not run against the restored books.
+  for redis in redis-cache redis-queue; do c exec -T "$redis" redis-cli FLUSHALL >/dev/null || die "$redis could not be emptied"; done
+fi
 c run --rm --no-deps configurator >/dev/null || die "the settings could not be written"
 c up -d --no-deps backend || die "the backend did not start"
 BACKEND="$(c ps -q backend)"
@@ -133,8 +148,11 @@ fi
 [ "$SCHEDULER" = 0 ] || docker exec "$BACKEND" bench --site "$SITE" enable-scheduler >/dev/null || die "the scheduler could not be switched back on"
 cp "$WORK/copy/compose.yml" "$STACK/compose.restored.yml"
 c stop >/dev/null
+# From here ../lab/restore.sh must refuse every earlier update: its copy is older than these books.
+mkdir -p "$(dirname "$MARKER")"
+date -u +%Y-%m-%dT%H:%M:%SZ > "$MARKER"
 cat <<EOF
-The books are restored into new volumes; nothing is running and nothing old was changed. Next, in this order:
+The books are restored into new volumes; nothing is running, and the old volumes were not touched. Next, in this order:
   1. In $STACK/erp.env set:   RT_ERP_DB_VOLUME=$DB_VOLUME
                               RT_ERP_SITES_VOLUME=$SITES_VOLUME
   2. mv $STACK/compose.restored.yml $STACK/compose.yml

@@ -25,6 +25,7 @@ These are the Datadog EU1 (`datadoghq.eu`) definitions for the servers (`env:sta
 | `p1-lab02-postgres-listener` | P1 | service check `tcp.can_connect` on `host:retail-tower-lab-02` (lab-02 host agent `tcp_check` instance `lab02_postgres_private` to its own private address :5432; RT-1738) | CRITICAL on 2 consecutive failed runs | 5 min |
 | `p1-disk-space` | P1 | `system.disk.in_use` by `host`, without snap's always-full `/dev/loop*` | warn 75%, alert 85% | 30 min |
 | `p1-backup-postgres-late` | P1 | `rt.backup.age_seconds{service:backup-postgres}`: age of the newest good daily copy off the server ([backup_check.py](../shop/postgres/backup_check.py)) | over 26 h | 30 min |
+| `p1-backup-postgres-monthly-late` | P1 | `rt.backup.age_seconds{service:backup-postgres-monthly}`: age of the newest good monthly copy | over 32 days | 30 min |
 | `p1-backup-postgres-changes-waiting` | P1 | `rt.backup.wal_waiting_seconds`: the oldest database change not yet copied off the server | over 15 min | 30 min |
 | `p1-backup-erpnext-late` | P1 | `rt.backup.age_seconds{service:backup-erpnext}` (hourly copies) | over 3 h | 30 min |
 | `p1-connector-stale` | P1 | `dp2.http_request_count` 2xx on the Connector's heartbeat route | none accepted in 15 min (`default_zero`: missing data alerts here) | 60 min (backstop) |

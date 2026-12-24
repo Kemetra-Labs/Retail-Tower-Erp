@@ -9,7 +9,7 @@ RTV-128. Until now the compose file of the ERPNext server existed only on the se
 | `erp.env.example` | `/opt/rt-erp/erp.env` (0600) | the site name and the database password |
 | `backup.env.example` | `/opt/rt-erp/backup.env` (0600) | the off-server store and its keys |
 | `backup.sh`, `backup_check.py` | `/opt/rt-erp/` | the hourly backup, and the age it reports to Datadog |
-| `restore.sh`, `site_report.py` | `/opt/rt-erp/` | the restore and its monthly drill |
+| `restore.sh`, `site_report.py`, `compose_volumes.py` | `/opt/rt-erp/` | the restore and its monthly drill |
 | `wipe.sh` | `/opt/rt-erp/` | puts the test books aside before the shop opens, once |
 | `systemd/` | `/etc/systemd/system/` | the timers |
 
@@ -33,13 +33,15 @@ RTV-128. Until now the compose file of the ERPNext server existed only on the se
    - the MariaDB and Redis versions, and any MariaDB option the live file has.
 3. Put the live image digest on the `image:` line of `x-erp`. The one in this repository is a placeholder that cannot be pulled.
 
+4. Keep one settings file. The deploy looks for `/root/rt-lab-secrets/erp.env`, and `dc` here reads `/opt/rt-erp/erp.env`. If the live `dc` reads the first, move that file to the second place, keep its lines and add the ones above, then link it: `ln -s /opt/rt-erp/erp.env /root/rt-lab-secrets/erp.env`.
+
 `docker compose config` without `--no-interpolate` prints the database password. Do not paste it anywhere.
 
 ## A new server or a new site
 
 Docker with the compose plugin, restic 0.16 or newer and the Datadog agent must be installed. As root:
 
-1. Copy the files to the places in the table. Fill `erp.env` and set the image digest from `build-erp-image.yml`. Then `./dc config --quiet` must print nothing.
+1. Copy the files to the places in the table. Fill `erp.env` and set the image digest from `build-erp-image.yml`. Then `./dc config --quiet` must print nothing. The deploy looks for the settings in another place, so link them: `mkdir -p -m 700 /root/rt-lab-secrets && ln -s /opt/rt-erp/erp.env /root/rt-lab-secrets/erp.env`.
 2. `./dc up -d backend`. MariaDB and Redis start with it.
 3. Make the site. The commands ask for both passwords, so they stay out of the shell history:
 
@@ -81,8 +83,34 @@ systemctl start rt-erp-backup.service && restic snapshots
 
 `./restore.sh --live` is for a lost or damaged server. It fills new volumes, leaves the old ones alone, and prints the next steps. One of them must not be skipped: Backend-Core counts the sales made after the copy as posted, so they have to be offered to ERPNext again **before** the workers start. The [runbook](../../../../services/backend-core/docs/operations/shop-backup-restore.md) has the steps.
 
+Docker Compose then warns that old volumes are "no longer needed" and can be removed. They are the old books: leave them.
+
+Both start only if the compose file stored with the copy takes its volumes from `erp.env`. If it does not, they say so and start nothing. Then make a file from `compose.yml` of this repository with the `image:` line of the stored one (`restic dump --host rt-erp latest compose.yml` prints it, with `backup.env` loaded as above), and give it with `--compose <file>`.
+
+### After an undone update
+
+`../lab/restore.sh`, which undoes a failed update, writes the name of its new database volume into `/opt/rt-erp/compose.yml` itself. From then on `RT_ERP_DB_VOLUME` in `erp.env` changes nothing, and `restore.sh` and `wipe.sh` refuse. Put it right the same day:
+
+1. `docker inspect "$(./dc ps -q mariadb)" --format '{{range .Mounts}}{{.Name}} {{end}}'` prints the volume in use, `rt-erp_mariadb-restore-…`. Put that name in `erp.env` as `RT_ERP_DB_VOLUME`.
+2. In `compose.yml` change the line `- rt-erp_mariadb-restore-…:/var/lib/mysql` back to `- erp_db:/var/lib/mysql`, and remove the two lines that declare that volume under `volumes:`.
+3. `./dc config --format json | python3 compose_volumes.py <the volume> <the sites volume> rt-erp` must print nothing. Then `./dc up -d`, `systemctl start rt-erp-backup` and a drill.
+
+### After Backend-Core's database was restored
+
+The Connector remembers how far it has read Backend-Core's list of sales. A restored Backend-Core counts from an earlier point again, so new sales would get numbers the Connector believes it has seen, and **would never reach ERPNext, without any error**. Make it read from the start once. That is safe: Backend-Core offers only what is not posted yet, and a sale that ERPNext already has is recognised by its own number.
+
+```bash
+cd /opt/rt-erp && ./dc stop scheduler queue-short queue-long
+forget() { ./dc exec backend bench --site <site> execute retail_tower_erpnext_connector.connector.feed_state.save --args "['$1', '$2', None]"; }
+forget rt_posting_cursor posting_feed_cursor
+forget rt_bin_view_cursor bin_view_feed_cursor
+./dc up -d
+```
+
+The stock-ledger import needs nothing: Backend-Core tells it to start again by itself.
+
 ## From test books to the shop's books
 
-Once, before the shop opens. `./wipe.sh --site <new site name>` is a dry run: it prints what is there and what is missing. With `--apply` it asks for a typed sentence, stops the server, and points `erp.env` at new, empty volumes and the new site name. The old volumes stay until someone removes them, and it prints the command that undoes it. It refuses unless `./restore.sh --drill` read back the same books in the last 24 hours. Then make the new site as above, from step 2.
+Once, before the shop opens. `./wipe.sh --site <new site name>` is a dry run: it prints what is there and what is missing. With `--apply` it asks for a typed sentence, stops the server, and points `erp.env` at new, empty volumes and the new site name. The old volumes stay until someone removes them, and it prints the command that undoes it. It refuses unless `./restore.sh --drill` read back as many invoices and Connector documents in the last 24 hours, up to the same newest invoice. Then make the new site as above, from step 2.
 
 The order around it, for both servers, is "From the lab to the shop" in the [runbook](../../../../services/backend-core/docs/operations/shop-backup-restore.md).

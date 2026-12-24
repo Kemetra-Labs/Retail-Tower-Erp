@@ -28,6 +28,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [[ "$TO" = /* ]] || die "--to needs an absolute path"
+[[ "$DB" =~ ^[a-z][a-z0-9_]{0,62}$ ]] || die "--db is not a plain database name"
 [[ "$REPO" =~ ^[12]$ ]] || die "--repo is 1 (daily) or 2 (monthly)"
 [ "$(id -u)" != 0 ] || die "run it as the postgres user"
 mkdir -p "$TO"
@@ -55,12 +56,13 @@ echo "local all all peer" > "$TO/pg_hba.conf"
 : > "$TO/pg_ident.conf"
 "$BIN/pg_ctl" -D "$TO" -l "$TO/drill.log" -w -t 3600 start >/dev/null || { tail -n 20 "$TO/drill.log" >&2; die "the copy did not start"; }
 
-q() { "$BIN/psql" -XAtq -h "$SOCKET" -p "$PORT" -d "$DB" -c "$1"; }
+q() { "$BIN/psql" -XAtq -h "$SOCKET" -p "$PORT" -d "${2:-$DB}" -c "$1"; }
 # While the changes are replayed the copy refuses connections; if it stops, so does the drill.
-until [ "$(q 'SELECT pg_is_in_recovery()' 2>/dev/null)" = f ]; do
+until [ "$(q 'SELECT pg_is_in_recovery()' postgres 2>/dev/null)" = f ]; do
   "$BIN/pg_ctl" -D "$TO" status >/dev/null || { tail -n 20 "$TO/drill.log" >&2; die "the copy stopped while replaying"; }
   sleep 1
 done
+[ "$(q "SELECT count(*) FROM pg_database WHERE datname = '$DB'" postgres)" = 1 ] || die "the copy has no database $DB"
 echo "last_change_restored=$(q "SELECT coalesce(pg_last_xact_replay_timestamp()::text, 'none')")"
 echo "tables=$(q "SELECT count(*) FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema')")"
 if [ "$(q "SELECT to_regclass('public.sales') IS NOT NULL")" = t ]; then
@@ -68,6 +70,8 @@ if [ "$(q "SELECT to_regclass('public.sales') IS NOT NULL")" = t ]; then
 fi
 ROWS="$("$BIN/psql" -XAtq -v ON_ERROR_STOP=1 -h "$SOCKET" -p "$PORT" -d "$DB" -f "$HERE/rows.sql")"
 echo "rows=$ROWS"
+# The server's own settings, which rt-pg-backup@.service puts beside the data before each copy.
+if [ -f "$TO/rt-etc/pg_hba.conf" ]; then echo "settings=saved"; else echo "settings=missing"; fi
 echo "seconds=$(( $(date +%s) - STARTED ))"
 printf '%s\n' "at=$STARTED" "db=$DB" "rows=$ROWS" > "$RECORD"
 [ "$KEEP" = 0 ] || echo "kept in $TO; start it with: $BIN/pg_ctl -D $TO start"
