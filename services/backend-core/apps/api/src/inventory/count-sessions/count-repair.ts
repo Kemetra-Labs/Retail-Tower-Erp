@@ -7,6 +7,7 @@
  * Sales, voids, returns, purchases and shipment transfers have their own ERPNext posting and are never settled here.
  */
 import {
+  doubtfulBookReadAt,
   IS_SHIPMENT_LEG,
   latestAnchorActivatedAt,
   notInAnchor,
@@ -18,6 +19,7 @@ import {
 } from '@data-pulse-2/db';
 import type { PoolClient } from 'pg';
 
+import { parseQuantity } from '../../common/quantity/decimal-quantity';
 import type { SessionRow } from './count-session.store';
 
 export interface OwedToErp {
@@ -29,12 +31,43 @@ export interface OwedToErp {
   readonly openDivergence: boolean;
   /** RTV-40: the product already differed when sale effects were switched on, and no count has settled that; null otherwise. */
   readonly switchDifference: SwitchDifference | null;
+  /** The store has an Inventory Anchor: without one, what ERPNext holds cannot be told from Retail Tower's figures (RTV-41). */
+  readonly anchored: boolean;
+  /** RTV-41: the latest reconciliation leaves open what ERPNext holds, also where no count is owed for it. */
+  readonly bookDoubted: boolean;
 }
 
-export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null };
+export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null, anchored: false, bookDoubted: false };
 
 /** True when ERPNext is known to miss something, so the line is sent even if it agrees with Retail Tower (G6-2). */
 export const isOwed = (o: OwedToErp): boolean => o.handEffectIds.length > 0 || o.openDivergence || o.switchDifference !== null;
+
+/** Why approving a line changes, or may change, ERPNext's stock. */
+type CountErpChangeReason = 'variance' | 'hand_movements' | 'switch_difference' | 'open_divergence';
+
+/** RTV-41: what approving a line is expected to change in ERPNext; `quantity` is null when it cannot be known. */
+export interface CountErpChange {
+  readonly quantity: string | null;
+  readonly reasons: readonly CountErpChangeReason[];
+}
+
+/**
+ * RTV-41: null when the line sends nothing (the same two conditions the emission skips on). `erpIncrease` is the figure the
+ * refusal is judged with. It is unknown in a store without an anchor (ERPNext may hold another figure than Retail Tower),
+ * and while the latest reconciliation leaves open what ERPNext holds.
+ */
+export function erpChangeOf(change: { varianceQuantity: string; erpIncrease: string }, owed: OwedToErp): CountErpChange | null {
+  const varies = parseQuantity(change.varianceQuantity, 'varianceQuantity') !== 0n;
+  if (!varies && !isOwed(owed)) return null;
+  const doubted = owed.openDivergence || owed.bookDoubted;
+  const reasons: CountErpChangeReason[] = [
+    ...(varies ? (['variance'] as const) : []),
+    ...(owed.handEffectIds.length > 0 ? (['hand_movements'] as const) : []),
+    ...(owed.switchDifference !== null ? (['switch_difference'] as const) : []),
+    ...(doubted ? (['open_divergence'] as const) : []),
+  ];
+  return { quantity: doubted || !owed.anchored ? null : change.erpIncrease, reasons };
+}
 
 export type SwitchDifferences = ReadonlyMap<string, SwitchDifference>;
 
@@ -53,6 +86,7 @@ export async function readOwedToErp(
   productId: string,
   switchDifference: SwitchDifference | null,
 ): Promise<OwedToErp> {
+  const anchorActivatedAt = await latestAnchorActivatedAt(client, session.store_id);
   const hand = await client.query<{ ids: string[] | null; quantity: string }>(
     `SELECT array_agg(mv.id ORDER BY mv.id) AS ids, COALESCE(sum(mv.quantity), 0)::text AS quantity
        FROM stock_movements mv
@@ -63,19 +97,21 @@ export async function readOwedToErp(
              AND EXISTS (SELECT 1 FROM count_posting_lines l WHERE l.intent_id = ei.posting_status_id)))
         AND ${visibleIn('$3::pg_snapshot', '$4::timestamptz')}
         AND ${notInAnchor('$5::timestamptz')}`,
-    [session.store_id, productId, session.cut_snapshot, session.cut_at, await latestAnchorActivatedAt(client, session.store_id)],
+    [session.store_id, productId, session.cut_snapshot, session.cut_at, anchorActivatedAt],
   );
   const row = hand.rows[0];
   return {
     handEffectIds: row?.ids ?? [],
     handQuantity: row?.quantity ?? '0',
-    openDivergence: await hasOpenDivergence(client, session.store_id, productId),
+    openDivergence: await stillOpen(client, session.store_id, productId, openDivergenceReadAt),
+    bookDoubted: await stillOpen(client, session.store_id, productId, doubtfulBookReadAt),
     switchDifference,
+    anchored: anchorActivatedAt !== null,
   };
 }
 
-/** The latest reconciliation found ERPNext wrong, and no count that ERPNext answered since its stock was read put it right. */
-async function hasOpenDivergence(client: PoolClient, storeId: string, productId: string): Promise<boolean> {
-  const readAt = await openDivergenceReadAt(client, storeId, productId);
+/** What the latest reconciliation found still stands: no count that ERPNext answered since its stock was read put it right. */
+async function stillOpen(client: PoolClient, storeId: string, productId: string, readAtOf: typeof openDivergenceReadAt): Promise<boolean> {
+  const readAt = await readAtOf(client, storeId, productId);
   return readAt !== null && !(await settledByCountSince(client, storeId, productId, readAt));
 }

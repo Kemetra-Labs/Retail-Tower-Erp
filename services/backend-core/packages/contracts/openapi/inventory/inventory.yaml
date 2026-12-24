@@ -12,6 +12,10 @@ info:
     product with stock in another location or status with 409
     `count_position_ambiguous`. Before, only a count that lowers stock was
     refused, and one that matched or raised it left the sellable figure wrong.
+    **1.35.0-draft (RTV-41; [GATED: contract]).** A review line says what
+    approving it is expected to change in ERPNext: `CountVarianceLine.erpChange`
+    (new, required, nullable). The `divergence` flag is no longer raised for
+    movements a count already took in while both sides hold the same quantity.
     **1.34.0-draft (RTV-28, additive operations and behaviour change;
     [GATED: contract, migration]).** A write-off needs a second person unless
     the tenant's limit lets it pass. The limit starts at zero, so for a tenant
@@ -2602,7 +2606,8 @@ paths:
         is sent to ERPNext too when ERPNext is known to miss something for the
         product (RTV-32); such a line carries `pending` or `divergence`. A line
         whose only reason is the difference from before sale effects were switched
-        on (RTV-40) carries no flag and needs no acknowledgement. Keyset pagination as
+        on (RTV-40) carries no flag and needs no acknowledgement; `erpChange` says
+        what approving it changes (RTV-41). Keyset pagination as
         `listStockMovements` (RT-731), ordered by `productId`. Owner,
         tenant_admin or store_manager (a store_manager only in its store
         scope).
@@ -2636,6 +2641,7 @@ paths:
                     acknowledgementRequired: true
                     acknowledgement: null
                     refusal: null
+                    erpChange: { quantity: null, reasons: [variance, open_divergence] }
                     observations:
                       - locationId: 0198a0c4-7b5e-7c11-9d52-3f1b6a9e2b01
                         inventoryStatus: sellable
@@ -5936,7 +5942,7 @@ components:
       additionalProperties: false
       required:
         [productId, lineVersion, stockingUnit, expectedQuantity, countedQuantity, varianceQuantity, flags, acknowledgementRequired,
-         acknowledgement, refusal, observations]
+         acknowledgement, refusal, erpChange, observations]
       description: >
         RT-1419 (decision 831) — one product of the scope: counted (the sum of
         its observed positions, G6-1) minus expected at the cut.
@@ -5975,10 +5981,47 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CountLineRefusal"
             - type: "null"
+        erpChange:
+          oneOf:
+            - $ref: "#/components/schemas/CountLineErpChange"
+            - type: "null"
+          description: >
+            RTV-41 — what approving this line is expected to change in ERPNext's
+            stock, from what Retail Tower knows. Sales, returns, purchases and
+            transfers that ERPNext has not booked yet are not counted in it, and
+            ERPNext can still refuse the line. Null when nothing is sent, and
+            after approval.
         observations:
           type: array
           items:
             $ref: "#/components/schemas/CountLineObservation"
+    CountLineErpChange:
+      type: object
+      additionalProperties: false
+      required: [quantity, reasons]
+      properties:
+        quantity:
+          oneOf:
+            - $ref: "#/components/schemas/DecimalQuantity"
+            - type: "null"
+          description: >
+            Signed change of ERPNext's stock; may be zero. Null when it cannot be
+            known: with `open_divergence`, and in every case for a store without
+            an Inventory Anchor.
+        reasons:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [variance, hand_movements, switch_difference, open_divergence]
+          description: >
+            `variance`: the count differs from Retail Tower. `hand_movements`:
+            stock moved by hand that ERPNext never learned (RTV-32).
+            `switch_difference`: a difference from before sale effects were
+            switched on (RTV-40). `open_divergence`: the latest reconciliation
+            found ERPNext's stock different from what Retail Tower expects, or no
+            ERPNext stock entry for the product.
     CountVarianceLineList:
       type: object
       additionalProperties: false

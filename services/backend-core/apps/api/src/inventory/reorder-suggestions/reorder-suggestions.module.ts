@@ -25,5 +25,6 @@ import { ConsoleReorderSuggestionsService } from "./reorder-suggestions.service"
   imports: [AuthModule, ContextModule],
   controllers: [ConsoleReorderSuggestionsController],
   providers: [ConsoleReorderSuggestionsService, ReorderExplanationService, StockTrustService],
+  exports: [ConsoleReorderSuggestionsService, ReorderExplanationService],
 })
 export class ConsoleReorderSuggestionsModule {}

@@ -1,0 +1,739 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Manager Stock Ask/Explain API (explain-only)
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-64 (`[GATED: OpenAPI]`). One operation:
+
+      `consoleExplainStock` — `POST /api/v1/ai/manager-stock/explain`: a
+      read-only, deterministic, routing-tier-0 answer (no model, no
+      provider, no tool call) to one of the stock questions `ST-01` ..
+      `ST-05` (`mst-templates/1`) over the caller's own stock reads, or a
+      typed refusal, or a typed gateway `unavailable`.
+
+    A SIBLING of `ai-manager-sales-explain.openapi.yaml`,
+    `ai-manager-ops-explain.openapi.yaml`,
+    `ai-manager-catalog-explain.openapi.yaml` and
+    `ai-manager-shift-explain.openapi.yaml`, not an addition to their
+    routes: its own feature key `ai.manager_stock.ask_explain`, skill
+    `manager_stock`, audit action `ai.manager_stock.explain` and versions
+    (`mst-templates/1`, `mst-match/1`, `mst-pack/1`, output schema
+    `manager_stock.answer/1`, codes `mst-answer-codes/1`). Explain-only:
+    every order, transfer, count and level change stays a human Console
+    flow.
+
+
+    **Posture.** `1.0.0-draft`, served by the RTV-64 runtime. It adds NO
+    ledger outcome, NO migration and NO entitlement catalogue grant, and no
+    provider is called; the AI route allowlist is unchanged (empty) and the
+    kill switch defaults OFF. No plan version holds this feature until a
+    later gated migration, so a production caller receives `unavailable` /
+    `not_entitled`.
+
+
+    **Auth.** The HUMAN `cookieAuth` session only (httpOnly `dp2_session`):
+    `SessionOnlyAdminGuard` → `TenantContextGuard` → `RolesGuard`, roles
+    `owner`, `tenant_admin` and `store_manager` (those of the three reads).
+    Any other role, a session platform admin and a token principal are
+    refused: a token is 401, the others the non-disclosing 404. The tenant
+    comes ONLY from the session: there is no tenant field, and `tenant_id` or
+    any other unknown key is 400 `validation_error`. The only 403 is the
+    RT-430 `origin_rejected` check.
+
+
+    **Denial ordering.** After the edge guards and strict validation:
+
+      0. kill switch (`feature_disabled_system`; default OFF), before any
+         scope check;
+      1. store scope (owner decision RT-1538): a `storeIds` entry outside the
+         caller's scope or unknown in the tenant, or an empty list without
+         tenant-wide access, is the non-disclosing 404 for the whole request
+         (refuse, never narrow) — nothing read, nothing reserved;
+      2. tenant lifecycle and entitlement (`tenant_inactive`,
+         `not_entitled`, `trial_expired`, `grace_read_only`,
+         `feature_disabled_tenant`, `entitlement_unavailable`);
+      3. deterministic intent match (`mst-match/1`), one outcome per input,
+         even with a chip, in this priority: misconduct attribution > write
+         action > a substitute for a medicine > the money value of stock >
+         forecast > template. A refusal ends here, with no read and no
+         charge;
+      4. spend and quota pre-check, then ONE request-quota reservation
+         (`quota_exhausted`, `spend_cap_reached`, `free_credit_exhausted`);
+      5. the evidence read (below), the deterministic render, the strict
+         output validation, then settle.
+
+
+    **Reads (in process, the session's tenant and the caller's own context,
+    GET-equivalent only; one per answer).** `consoleGetReorderExplanation`
+    (`ST-01`, one product at one store); `consoleListReorderSuggestions`
+    (`ST-02`, `ST-04`: its first page of 100 rows, at its own 14 target
+    days); `consoleListLowStock` (`ST-03`: its first 20 rows and its counts).
+    A product that is absent, foreign or not carried by the store is the 404,
+    with the reservation released. Any other failed read is `unavailable` /
+    `evidence_unavailable`, with no partial answer and the reservation
+    released.
+
+
+    **Trust (RTV-54, RTV-61).** Whether a stock figure can be trusted is the
+    reads' own `StockTrust`. A figure that is not trusted has no days of
+    cover and no suggested quantity in any answer, and its reason is stated
+    (notice `figure_not_trusted`). `ST-02` lists such products apart from
+    those to reorder and never says "nothing to reorder" over them. In
+    `ST-03` the band and the counts are the recorded figures', as in the
+    list, with the trust of each listed row beside it.
+
+
+    **Numbers.** Every number is a field the read returned, copied as decimal
+    text or an integer with its citation. Nothing is computed: no total, no
+    difference, no count of rows. A list cut by another page, or longer than
+    the 20 rows an answer lists, is `truncated_list` and declines a
+    conclusive reading.
+
+
+    **Untrusted text.** A product name and a stocking unit come from the
+    tenant's catalog: bidi controls are stripped and the cell is marked
+    `untrusted`, so the client fences and isolates it. A store is named by its
+    id only. The question text is never echoed.
+
+
+    **Copy.** Server codes and typed slots only: the Admin Console renders
+    the copy from its i18n catalogue.
+
+
+    **Audit and limits.** One `ai.manager_stock.explain` event per 200
+    answer (metadata: template id, scope mode, whether a product was named;
+    never an id, a figure, a name or the question). Console rate-limit class
+    `expensiveRead`. `Cache-Control: no-store` on every 200.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: ai-manager-stock
+    description: >
+      Manager Stock Ask/Explain, a read-only deterministic experience over the
+      reorder, explanation and low-stock reads (RTV-64).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/ai/manager-stock/explain:
+    post:
+      summary: Explain the caller's stock and shortages with a deterministic, cited, tier-0 answer.
+      operationId: consoleExplainStock
+      x-audit-action: ai.manager_stock.explain
+      x-idempotency: required
+      tags: [ai-manager-stock]
+      security:
+        - cookieAuth: []
+      description: >
+        Answers one stock question over the caller's authorized stores,
+        without any model. Read only: it writes only the Gateway usage
+        reservation and the audit event. See the API description for the
+        denial ordering, the reads, the trust rule and the 404.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagerStockExplainRequest"
+      responses:
+        "200":
+          description: >
+            An answer, a refusal or a gateway-unavailable outcome. A
+            same-`Idempotency-Key` retry replays this 200 with
+            `Idempotent-Replayed: true`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagerStockExplainResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`, the only accepted credential. `RolesGuard`
+        + `@Roles("owner", "tenant_admin", "store_manager")` gate the route
+        (default deny → 404).
+
+  headers:
+    CacheControlNoStore:
+      description: "`no-store` on every 200."
+      required: true
+      schema:
+        type: string
+        const: no-store
+    IdempotentReplayed:
+      description: Present and `true` on a same-`Idempotency-Key` replay.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It
+        is also the Gateway quota reservation key. After a 5xx the client
+        MUST mint a new key.
+
+  schemas:
+    TemplateId:
+      type: string
+      enum: [ST-01, ST-02, ST-03, ST-04, ST-05]
+      description: >
+        The closed catalogue `mst-templates/1`: `ST-01` product_explain (one
+        product at one store: can its figure be trusted, how many days are
+        left, what the records show about why it is running out), `ST-02`
+        to_reorder, `ST-03` below_level, `ST-04` not_trusted (the figures that
+        cannot be trusted), `ST-05` freshness. With one product at one store in
+        the request, a stock question is `ST-01` unless it asks how fresh the
+        figures are; otherwise a question that matches several is resolved one
+        product > trust > freshness > below the level > reorder.
+    Uuid:
+      type: string
+      format: uuid
+
+    ManagerStockExplainRequest:
+      type: object
+      additionalProperties: false
+      required: [storeIds, locale]
+      description: >
+        Strict request. At least one of `templateId` and `question`. There is
+        no tenant field: `tenant_id` or any other unknown key is 400
+        `validation_error`. Every parameter comes from the panel's controls
+        and the page route, never from the question text (a period word adds
+        the notice `parameters_from_controls_only`).
+      anyOf:
+        - required: [templateId]
+        - required: [question]
+      properties:
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        question:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: >
+            Untrusted text. It selects a template only, through the closed
+            `mst-match/1` lexicon (en, ar-EG, ar-Gulf, Egyptian Arabizi); it is
+            never executed or echoed.
+        storeIds:
+          type: array
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/Uuid"
+          description: >
+            The selected store (needed for `ST-01`), or empty for every store of
+            the caller's scope (needs tenant-wide access). An entry outside the
+            scope or unknown in the tenant: the non-disclosing 404.
+        productId:
+          allOf:
+            - $ref: "#/components/schemas/Uuid"
+          description: >
+            The chosen product (`ST-01`). One that is absent, foreign or not
+            carried by the store: the 404.
+        locale:
+          type: string
+          enum: [ar, en]
+
+    ManagerStockExplainResponse:
+      description: Exactly one of `answer`, `refusal` and `unavailable`, selected by `kind`.
+      oneOf:
+        - $ref: "#/components/schemas/ManagerStockAnswer"
+        - $ref: "#/components/schemas/ManagerStockRefusal"
+        - $ref: "#/components/schemas/ManagerStockUnavailable"
+      discriminator:
+        propertyName: kind
+        mapping:
+          answer: "#/components/schemas/ManagerStockAnswer"
+          refusal: "#/components/schemas/ManagerStockRefusal"
+          unavailable: "#/components/schemas/ManagerStockUnavailable"
+
+    ManagerStockAnswer:
+      type: object
+      additionalProperties: false
+      required: [kind, templateId, templateVersion, outputSchemaId, asOf, sources, blocks, citations, notices, declined, gaps, ledger]
+      description: >
+        A deterministic tier-0 answer. Every value in `blocks` is a field a
+        read returned and carries its citation `ref`. Nothing is computed. Charged: one
+        request-quota unit, zero provider cost.
+      properties:
+        kind:
+          type: string
+          const: answer
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        templateVersion:
+          type: string
+          const: mst-templates/1
+        outputSchemaId:
+          type: string
+          const: manager_stock.answer/1
+        asOf:
+          type: [string, "null"]
+          format: date-time
+          description: The earliest `asOf` of the sources (null when none has one).
+        sources:
+          type: array
+          description: The reads behind the answer, in read order, each with its OWN `asOf`. Empty for `ST-05`.
+          items:
+            $ref: "#/components/schemas/AnswerSource"
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnswerBlock"
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Citation"
+        notices:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/AnswerNotice"
+        declined:
+          type: array
+          uniqueItems: true
+          description: Declines inside a successful answer; the facts are still shown.
+          items:
+            $ref: "#/components/schemas/AnswerDecline"
+        gaps:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/SourceGap"
+        ledger:
+          $ref: "#/components/schemas/AnswerLedger"
+
+    ManagerStockRefusal:
+      type: object
+      additionalProperties: false
+      required: [kind, family, code]
+      description: A product refusal (a successful outcome, not a gateway fallback). Never charged.
+      properties:
+        kind:
+          type: string
+          const: refusal
+        family:
+          type: string
+          const: answer
+        code:
+          $ref: "#/components/schemas/AnswerRefusalCode"
+
+    ManagerStockUnavailable:
+      type: object
+      additionalProperties: false
+      required: [kind, family, code]
+      description: A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged.
+      properties:
+        kind:
+          type: string
+          const: unavailable
+        family:
+          type: string
+          const: gateway
+        code:
+          $ref: "#/components/schemas/GatewayUnavailableCode"
+
+    AnswerRefusalCode:
+      type: string
+      enum:
+        - misconduct_attribution_not_supported
+        - write_action_not_supported
+        - medication_equivalence_refused
+        - stock_value_not_supported
+        - forecast_not_supported
+        - product_and_store_required
+        - unsupported_question
+      description: >
+        The `mst-answer-codes/1` that refuse.
+        `misconduct_attribution_not_supported`: theft or blame ("who took the
+        stock?"); the assistant never says who is responsible for a missing
+        quantity. `write_action_not_supported`: an order, a transfer, a count,
+        a stock correction or a level change ("what should I order?" is a
+        question, "order it" is not). `medication_equivalence_refused`: a
+        substitute for a medicine. `stock_value_not_supported`: the price, cost,
+        value or margin of stock. `forecast_not_supported`: future sales or
+        needs. A future period beside a stock question ("what will run out next
+        week?") is not one: the answer is the days of cover as they are, with
+        the notice `parameters_from_controls_only`.
+        `product_and_store_required`: `ST-01` without one product at one store.
+        `unsupported_question`: no template match.
+    GatewayUnavailableCode:
+      type: string
+      enum:
+        - feature_disabled_system
+        - tenant_inactive
+        - not_entitled
+        - trial_expired
+        - grace_read_only
+        - feature_disabled_tenant
+        - entitlement_unavailable
+        - quota_exhausted
+        - spend_cap_reached
+        - free_credit_exhausted
+        - evidence_unavailable
+      description: >
+        The subset of RT-641 `AI_FALLBACK_REASONS` a tier-0 request can reach
+        as a 200 (the Manager Sales set). `store_out_of_scope` and
+        `not_authorized` are the 404, never a body.
+
+    OperationId:
+      type: string
+      enum:
+        - consoleGetReorderExplanation
+        - consoleListReorderSuggestions
+        - consoleListLowStock
+
+    AnswerSource:
+      type: object
+      additionalProperties: false
+      required: [operationId, contractVersion, asOf, readAt, complete, pagesRead, rowsReturned]
+      properties:
+        operationId:
+          $ref: "#/components/schemas/OperationId"
+        contractVersion:
+          type: string
+          minLength: 1
+        asOf:
+          type: [string, "null"]
+          format: date-time
+          description: The read's own `asOf`, the start of its one-snapshot transaction.
+        readAt:
+          type: string
+          format: date-time
+        complete:
+          type: boolean
+          description: Every row of the read was seen (no further page, nothing truncated).
+        pagesRead:
+          type: integer
+          minimum: 0
+        rowsReturned:
+          type: [integer, "null"]
+          minimum: 0
+          description: The rows the read returned (null for `ST-01`); never a total.
+
+    AnswerBlock:
+      oneOf:
+        - $ref: "#/components/schemas/StatementBlock"
+        - $ref: "#/components/schemas/TableBlock"
+      discriminator:
+        propertyName: type
+        mapping:
+          statement: "#/components/schemas/StatementBlock"
+          table: "#/components/schemas/TableBlock"
+    StatementBlock:
+      type: object
+      additionalProperties: false
+      required: [type, key, slots]
+      properties:
+        type:
+          type: string
+          const: statement
+        key:
+          type: string
+          minLength: 1
+          description: >
+            A message key: `mst.st01.<not_trusted|days_left|no_recent_sales|stock_unknown|no_cause_recorded>`,
+            `mst.st02.<to_reorder|none|none_in_rows_read|cannot_say|pace_unknown>`,
+            `mst.st03.<below_level|none_recorded_below|some_not_listed|no_levels_set>`,
+            `mst.st04.<cannot_trust|none|none_in_rows_read>`,
+            `mst.st05.freshness`. `none` is said only when every row was read,
+            every figure in it can be trusted and the pace of each is known.
+            `pace_unknown`: products with no recorded stock, no covered day, or
+            sales only the pace does not see; no suggestion there is not "enough".
+            `some_not_listed`: products recorded below zero or never recorded,
+            which are in the counts and not in the rows.
+        slots:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/FigureRef"
+    TableBlock:
+      type: object
+      additionalProperties: false
+      required: [type, columns, rows]
+      description: A table of cited cells, one row per product, cause or kind of movement. Never a total row.
+      properties:
+        type:
+          type: string
+          const: table
+        columns:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+        rows:
+          type: array
+          items:
+            type: array
+            minItems: 1
+            items:
+              $ref: "#/components/schemas/TableCell"
+    FigureRef:
+      type: object
+      additionalProperties: false
+      required: [ref]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+    TableCell:
+      type: object
+      additionalProperties: false
+      required: [ref, value]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        value:
+          description: The pack fact (null when the read returned null).
+          oneOf:
+            - type: string
+            - type: integer
+            - type: "null"
+        label:
+          type: string
+          minLength: 1
+          description: For a state value, `<enum>.<value>`, or `unknown_state` for a value the enum does not hold.
+        untrusted:
+          type: boolean
+          const: true
+          description: Present on tenant text (a product name, a stocking unit). The client fences and isolates it.
+    EvidenceRef:
+      type: string
+      minLength: 1
+      maxLength: 256
+      description: >
+        A `mst-pack/1` ref, grammar `<ns>:<scopeRef>:<fieldPath>`, `ns` one of
+        `rex` (one product's explanation), `rsl` (reorder suggestions), `lsl`
+        (low stock); `scopeRef` is a store id or `tenant`.
+    Citation:
+      type: object
+      additionalProperties: false
+      required: [ref, operationId, fieldPath]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        operationId:
+          $ref: "#/components/schemas/OperationId"
+        fieldPath:
+          type: string
+          minLength: 1
+
+    AnswerNotice:
+      type: string
+      enum:
+        - received_only
+        - figure_not_trusted
+        - sales_do_not_lower_stock
+        - store_local_days
+        - short_history
+        - other_units_not_counted
+        - pace_may_understate
+        - truncated_list
+        - parameters_from_controls_only
+      description: >
+        `received_only`: only what the server received by `asOf`.
+        `figure_not_trusted`: at least one listed figure cannot be trusted.
+        `sales_do_not_lower_stock`: the tenant has not switched on sale
+        inventory effects. `store_local_days`: the pace is over complete days in
+        the store's own time zone. `short_history`: fewer than 28 covered days.
+        `other_units_not_counted`: sales in another unit are not in the pace.
+        `pace_may_understate`: nothing was on the shelf, or shoppers asked in
+        vain. `truncated_list`: more rows exist than were read or listed.
+    AnswerDecline:
+      type: string
+      enum: [causal_not_supported, partial_data_not_conclusive]
+      description: >
+        `causal_not_supported`: "why" over a list; the records' reasons exist
+        for one product only (`ST-01`). `partial_data_not_conclusive`: "is that
+        all?", or a truncated list.
+    SourceGap:
+      type: string
+      enum:
+        - terminals_may_hold_unsent_sales
+        - supplier_orders_and_lead_times_not_counted
+        - only_products_sold_or_in_stock
+        - only_products_with_a_reorder_level
+        - trust_only_for_listed
+      description: >
+        What the reads cannot say. `terminals_may_hold_unsent_sales`: an
+        offline till's sales are not in any figure.
+        `supplier_orders_and_lead_times_not_counted`: a suggestion counts
+        Transfers on the way, not orders placed with a supplier.
+        `only_products_sold_or_in_stock` and
+        `only_products_with_a_reorder_level`: the products each list evaluates.
+        `trust_only_for_listed`: the trust of products `ST-03` does not list is
+        not stated.
+    AnswerLedger:
+      type: object
+      additionalProperties: false
+      required: [routeKey, routing_tier, task_class, classifier_version, catalogue_version, latency_ms]
+      properties:
+        routeKey:
+          type: string
+          const: deterministic_no_model
+        routing_tier:
+          type: integer
+          const: 0
+        task_class:
+          type: string
+          const: manager_stock_deterministic_answer
+        classifier_version:
+          type: string
+          const: mst-match/1
+        catalogue_version:
+          type: string
+          const: mst-templates/1
+        latency_ms:
+          type: integer
+          minimum: 0
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a malformed, unknown (including `tenant_id`)
+        or missing request key, more than one entry in `storeIds`, a `templateId`
+        outside the catalogue, neither `templateId` nor `question`; also `idempotency_key_required` /
+        `idempotency_key_malformed`. Nothing is read, reserved or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Unauthenticated (401), including any token principal. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: 403 `origin_rejected` (RT-430), the only 403. Nothing is read, reserved or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing and identical for: a role outside
+        `owner` / `tenant_admin` / `store_manager`; a session platform admin;
+        any `storeIds` entry outside the caller's scope or unknown in the
+        tenant, or an empty `storeIds` without tenant-wide access (decided
+        before any read and any reservation); a `productId` absent, foreign or
+        not carried by the selected store (decided by the read; the reservation
+        is released).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyConflict:
+      description: "409 `idempotency_key_conflict`: the same key with a different body."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: 425 `idempotency_in_progress`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: system_failure (500). A reservation taken for the call is released.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: 429 `rate_limited` (RT-574). Honour `Retry-After`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

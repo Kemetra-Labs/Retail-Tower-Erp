@@ -110,7 +110,7 @@ describe('the setting', () => {
       await tx.query('COMMIT');
       expect((await waiting).status).toBe(403);
     } finally {
-      tx.release();
+      tx.release(true);
       await revoke(false);
     }
     expect((await t.getLimit(OWNER)).body).toMatchObject({ mode: 'limit', isDefault: true });
