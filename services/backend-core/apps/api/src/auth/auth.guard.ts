@@ -107,7 +107,13 @@ export type AuthedRequest = Request & {
    * `ConnectorAuthGuard` on a successful connector request (FR-017). Absent on
    * non-connector requests.
    */
-  connector?: { registrationId: string; tenantId: string; environment: string };
+  connector?: {
+    registrationId: string;
+    tenantId: string;
+    environment: string;
+    /** RTV-119: when the credential of this request ends; the heartbeat says from it that a renewal is due. */
+    credentialExpiresAt?: Date;
+  };
 };
 
 @Injectable()

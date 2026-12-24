@@ -17,14 +17,27 @@ import {
   type NewAuthTokenRow,
 } from "@data-pulse-2/db/schema";
 import { hashToken } from "@data-pulse-2/auth";
+import { runWithTenantContext } from "@data-pulse-2/db";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Pool, PoolClient } from "pg";
+
+import { promoteConnectorRenewal, type ConnectorCredentialRef } from "./connector-credential-renewal";
 
 type DrizzleClient = NodePgDatabase;
 
 function db(client: Pool | PoolClient): DrizzleClient {
   return drizzle(client as Pool);
+}
+
+/** The registration an active connector credential belongs to, and the state of that credential. */
+interface ActiveConnectorCredential {
+  readonly registrationId: string;
+  readonly tenantId: string;
+  readonly environment: string;
+  readonly expiresAt: Date;
+  /** RTV-119: a renewed credential seen for the first time; the guard promotes it before the request goes on. */
+  readonly renewalWaiting: boolean;
 }
 
 @Injectable()
@@ -99,10 +112,12 @@ export class AuthTokenRepository {
   async findActiveConnectorCredentialByTokenId(
     tokenId: string,
     client?: PoolClient,
-  ): Promise<{ registrationId: string; tenantId: string; environment: string } | null> {
+  ): Promise<ActiveConnectorCredential | null> {
     const target = client ?? this.pool;
     const result = await db(target).execute(sql`
-      SELECT cr.id AS registration_id, cr.tenant_id, cr.environment
+      SELECT cr.id AS registration_id, cr.tenant_id, cr.environment,
+             (extract(epoch FROM t.expires_at) * 1000)::float8 AS expires_at_ms,
+             COALESCE(t.pending_rotation_kind = 'connector.renew', false) AS renewal_waiting
         FROM auth_tokens t
         JOIN connector_registration cr
           ON cr.id = t.connector_registration_id
@@ -118,10 +133,25 @@ export class AuthTokenRepository {
       registration_id: string;
       tenant_id: string;
       environment: string;
+      expires_at_ms: number;
+      renewal_waiting: boolean;
     }>;
     const r = rows[0];
     if (!r) return null;
-    return { registrationId: r.registration_id, tenantId: r.tenant_id, environment: r.environment };
+    return {
+      registrationId: r.registration_id,
+      tenantId: r.tenant_id,
+      environment: r.environment,
+      expiresAt: new Date(r.expires_at_ms),
+      renewalWaiting: r.renewal_waiting,
+    };
+  }
+
+  /** RTV-119: make a renewed connector credential the current one, in its own transaction, before its first request goes on. */
+  async promoteConnectorRenewal(ref: ConnectorCredentialRef): Promise<boolean> {
+    return await runWithTenantContext(this.pool, { tenantId: ref.tenantId, isPlatformAdmin: false }, (client) =>
+      promoteConnectorRenewal(client, ref),
+    );
   }
 
   /**

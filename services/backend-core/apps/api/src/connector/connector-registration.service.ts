@@ -20,6 +20,7 @@ import { runWithTenantContext } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
+import { lockConnectorCredentials } from "../auth";
 import { PG_POOL } from "../database";
 import { recordConnectorLifecycle } from "../observability/metrics/api.metrics";
 import {
@@ -64,16 +65,8 @@ type IssueResult =
   | { kind: "not_found" }
   | { kind: "conflict" };
 
-/**
- * At most one unrevoked connector credential per registration (0021, `uq_auth_tokens_active_connector_credential`),
- * and at most one CURRENT one (0140, RT-1362 S2: the same rule narrowed to credentials with no pending-rotation
- * marker). Both indexes exist now and either can report the violation of a second issue, so both names map to the
- * 409; once a later PR drops the 0021 index, only the 0140 name remains.
- */
-const CURRENT_CONNECTOR_CREDENTIAL_UNIQUE: ReadonlySet<string> = new Set([
-  "uq_auth_tokens_current_connector_credential",
-  "uq_auth_tokens_active_connector_credential",
-]);
+/** At most one CURRENT connector credential per registration (0177): a second issue is the 409. */
+const CURRENT_CONNECTOR_CREDENTIAL_UNIQUE = "uq_auth_tokens_connector_credential_current";
 
 const INSTANCE_COLS =
   "id, display_name, erpnext_site_ref, environment, created_at, disabled_at";
@@ -229,7 +222,7 @@ export class ConnectorRegistrationService {
           });
         } catch (err) {
           const pgErr = err as { code?: string; constraint?: string };
-          if (pgErr.code === "23505" && pgErr.constraint !== undefined && CURRENT_CONNECTOR_CREDENTIAL_UNIQUE.has(pgErr.constraint)) {
+          if (pgErr.code === "23505" && pgErr.constraint === CURRENT_CONNECTOR_CREDENTIAL_UNIQUE) {
             return { kind: "conflict" };
           }
           throw err;
@@ -266,8 +259,9 @@ export class ConnectorRegistrationService {
         if (row?.disabled_at !== null) return { kind: "not_found" };
         if (await this.managedRefusal(client, input.instanceId, input.actorUserId)) return { kind: "not_found" };
 
-        // Revoke the current active credential(s) FIRST so the new insert does
-        // not collide with the at-most-one-unrevoked partial-unique.
+        // Revoke the current credential, and a renewal that still waits (RTV-119), FIRST so the new
+        // insert does not collide with the at-most-one-current partial-unique.
+        await lockConnectorCredentials(client, { tenantId: input.tenantId, registrationId: input.instanceId });
         await client.query(
           `UPDATE auth_tokens
               SET revoked_at = now()
@@ -298,7 +292,8 @@ export class ConnectorRegistrationService {
    * Revoke one credential by id (US2). RLS-scoped: a cross-tenant / absent id
    * resolves to 0 rows → not_found (non-disclosing). Idempotent: revoking an
    * already-revoked credential is a success no-op. The registration stays
-   * active. Audited in-tx.
+   * active. A renewal that still waits is revoked with it (RTV-119): otherwise the
+   * access a person just ended would come back with its replacement. Audited in-tx.
    */
   revoke(input: {
     tenantId: string;
@@ -324,10 +319,14 @@ export class ConnectorRegistrationService {
           return { kind: "not_found" };
         }
 
+        if (r.connector_registration_id !== null) {
+          await lockConnectorCredentials(client, { tenantId: input.tenantId, registrationId: r.connector_registration_id });
+        }
         await client.query(
           `UPDATE auth_tokens SET revoked_at = now()
-            WHERE id = $1 AND revoked_at IS NULL`,
-          [input.credentialId],
+            WHERE revoked_at IS NULL
+              AND (id = $1 OR (connector_registration_id = $2 AND pending_rotation_kind = 'connector.renew'))`,
+          [input.credentialId, r.connector_registration_id],
         );
         await this.insertAudit(client, input.tenantId, input.actorUserId, {
           action: "connector.credential.revoked",
@@ -400,7 +399,7 @@ export class ConnectorRegistrationService {
     };
   }
 
-  /** The instance's current active (unrevoked, unexpired) credential status, or null. */
+  /** The instance's current unrevoked credential status, or null. A waiting renewal is not the current one. */
   private async activeCredential(
     client: PoolClient,
     instanceId: string,
@@ -416,6 +415,7 @@ export class ConnectorRegistrationService {
         WHERE connector_registration_id = $1
           AND scope = 'connector'
           AND revoked_at IS NULL
+          AND pending_rotation_kind IS NULL
         LIMIT 1`,
       [instanceId],
     );

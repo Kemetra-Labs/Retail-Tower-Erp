@@ -54,6 +54,7 @@ import {
 } from "../../src/pos-cashier-admissions/cashier-admissions.config";
 import { descopeVerifierConfig } from "../../src/pos-operators/descope-verifier";
 import { isDeviceTokenExpiryEnforced } from "../../src/pos-operators/device-token-expiry-gate";
+import { connectorRenewalEnabled, connectorRenewalLeadDays } from "../../src/connector/connector-renewal.config";
 import { readSupportAccessMode } from "../../src/platform-support-sessions/support-access.mode";
 import { readPreAuthRateLimitConfig } from "../../src/preauth-rate-limit/preauth-rate-limit.config";
 
@@ -254,6 +255,8 @@ describe("RT-984 production compose passes every API env setting", () => {
       ["CONSOLE_RATE_LIMIT_TIMEOUT_MS", () => readConsoleRateLimitConfig()],
       ["SUPPORT_ACCESS_MODE", () => readSupportAccessMode()],
       ["SUPPORT_NOTICES_ENABLED", () => supportNoticesEnabled()],
+      ["CONNECTOR_SELF_RENEWAL_ENABLED", () => connectorRenewalEnabled()],
+      ["CONNECTOR_SELF_RENEWAL_LEAD_DAYS", () => connectorRenewalLeadDays()],
       ["PREAUTH_RATE_LIMIT_MODE", () => readPreAuthRateLimitConfig()],
       ["PREAUTH_RATE_LIMIT_LIMIT", () => readPreAuthRateLimitConfig()],
       ["PREAUTH_RATE_LIMIT_WINDOW_MS", () => readPreAuthRateLimitConfig()],

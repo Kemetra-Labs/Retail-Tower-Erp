@@ -19,10 +19,13 @@
 import {
   type ExecutionContext,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from "@nestjs/common";
 import { AuthGuard } from "./auth.guard";
 import type { AuthedRequest } from "./auth.guard";
+
+const logger = new Logger("ConnectorAuthGuard");
 
 @Injectable()
 export class ConnectorAuthGuard extends AuthGuard {
@@ -49,8 +52,17 @@ export class ConnectorAuthGuard extends AuthGuard {
       throw new UnauthorizedException("Unauthorized");
     }
 
+    // RTV-119: the first request with a renewed credential makes it the current one and ends the old one, before
+    // anything else happens. False: a person revoked it meanwhile.
+    const { registrationId, tenantId, environment, expiresAt } = resolved;
+    if (resolved.renewalWaiting) {
+      const ref = { tenantId, registrationId, tokenId: principal.tokenId };
+      if (!(await this.authTokens.promoteConnectorRenewal(ref))) throw new UnauthorizedException("Unauthorized");
+      logger.log({ event: "connector.credential.renewed", registration_id: registrationId, credential_id: principal.tokenId });
+    }
+
     // Attach the calling connector instance identity (FR-017) for handlers/audit.
-    request.connector = resolved;
+    request.connector = { registrationId, tenantId, environment, credentialExpiresAt: expiresAt };
     return true;
   }
 }

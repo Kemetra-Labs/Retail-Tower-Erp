@@ -28,3 +28,10 @@ export { PosWriteRateLimitGuard } from "./pos-write-rate-limit.guard";
 // RTV-42: the Connector's guards, for a new connector feed: its machine bearer, then its registration's environment.
 export { ConnectorAuthGuard } from "./connector-auth.guard";
 export { ConnectorEnvironmentGuard } from "./connector-environment.guard";
+// RTV-119: the credential rows of a Connector's own renewal, on the caller's client.
+export {
+  issueConnectorRenewal,
+  lockConnectorCredentials,
+  type ConnectorCredentialRef,
+  type ConnectorRenewalResult,
+} from "./connector-credential-renewal";
