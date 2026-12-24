@@ -10,6 +10,7 @@ import type { Principal } from "../auth";
 import { MembershipRepository } from "../context";
 import { PG_POOL } from "../database";
 import { EMAIL_JOB_ENQUEUER, type EmailJobEnqueuer } from "../email";
+import { StaffCaller } from "../platform-support-sessions";
 import {
   firstOwnerRefusal,
   firstOwnerTable,
@@ -20,7 +21,7 @@ import {
   type FirstOwnerRefusal,
 } from "./first-owner.store";
 import { InvitationsRepository } from "./invitations.repository";
-import { conflict, createOwnerInvitation, inTenantAsStaff, lockTenant, requireNotStaffAddress, requireStaff } from "./owner-invitation";
+import { conflict, createOwnerInvitation, inTenantAsStaff, lockTenant, requireNotStaffAddress } from "./owner-invitation";
 
 export interface FirstOwnerState {
   readonly tenant_id: string;
@@ -44,8 +45,8 @@ export class FirstOwnerInvitationService {
   ) {}
 
   async read(principal: Principal | undefined, tenantId: string): Promise<FirstOwnerState> {
-    await requireStaff(this.memberships, principal);
-    return inTenantAsStaff(this.pool, tenantId, requireReadable, async (client) => {
+    const staff = await StaffCaller.check(this.memberships, principal);
+    return inTenantAsStaff(this.pool, staff, tenantId, requireReadable, async (client) => {
       const status = await tenantStatus(client, tenantId, "none");
       if (status === null) throw new NotFoundException("Not Found");
       return state(client, tenantId, status);
@@ -58,8 +59,8 @@ export class FirstOwnerInvitationService {
     email: string,
     requestId: string | null,
   ): Promise<FirstOwnerState> {
-    const staffUserId = await requireStaff(this.memberships, principal);
-    const { rawToken, result } = await inTenantAsStaff(this.pool, tenantId, requireUsable, async (client) => {
+    const staff = await StaffCaller.check(this.memberships, principal);
+    const { rawToken, result } = await inTenantAsStaff(this.pool, staff, tenantId, requireUsable, async (client) => {
       const status = await lockTenant(client, tenantId, "update");
       const refusal = await firstOwnerRefusal(client, tenantId, status);
       if (refusal !== null) throw conflict(refusal, REFUSALS[refusal]);
@@ -68,10 +69,10 @@ export class FirstOwnerInvitationService {
       const { invitationId, rawToken } = await createOwnerInvitation(client, this.invitations, {
         tenantId,
         email,
-        staffUserId,
+        staffUserId: staff.userId,
         kind: "first_owner",
       });
-      await audit(client, "platform.first_owner.invited", { tenantId, staffUserId, invitationId, requestId, replaced: replaced.length > 0 });
+      await audit(client, "platform.first_owner.invited", { tenantId, staffUserId: staff.userId, invitationId, requestId, replaced: replaced.length > 0 });
       return { rawToken, result: await state(client, tenantId, status) };
     });
     // After the commit, as for an ordinary invitation. A lost job is repaired by sending again.
@@ -80,12 +81,12 @@ export class FirstOwnerInvitationService {
   }
 
   async cancel(principal: Principal | undefined, tenantId: string, requestId: string | null): Promise<FirstOwnerState> {
-    const staffUserId = await requireStaff(this.memberships, principal);
-    return inTenantAsStaff(this.pool, tenantId, requireReadable, async (client) => {
+    const staff = await StaffCaller.check(this.memberships, principal);
+    return inTenantAsStaff(this.pool, staff, tenantId, requireReadable, async (client) => {
       const status = await lockTenant(client, tenantId, "update");
       const revoked = await revokeOwnerInvitations(client, tenantId, "first_owner");
       for (const invitationId of revoked) {
-        await audit(client, "platform.first_owner.cancelled", { tenantId, staffUserId, invitationId, requestId, replaced: false });
+        await audit(client, "platform.first_owner.cancelled", { tenantId, staffUserId: staff.userId, invitationId, requestId, replaced: false });
       }
       const after = await state(client, tenantId, status);
       if (after.invitation?.status === "accepted") {

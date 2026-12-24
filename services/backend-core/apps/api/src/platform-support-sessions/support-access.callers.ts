@@ -12,6 +12,7 @@ import { runWithTenantContext } from "@data-pulse-2/db";
 
 import type { Principal } from "../auth";
 import type { MembershipRepository, ResolvedContext } from "../context";
+import { StaffCaller } from "./staff-caller";
 import { hasShownName } from "./support-access.bodies";
 import { supportAccessTable } from "./support-access.store";
 import { withSupportSessionCtx } from "./support-session.lifecycle";
@@ -31,9 +32,7 @@ export abstract class SupportAccessCallers {
   ) {}
 
   protected async requireStaff(principal: Principal | undefined): Promise<string> {
-    if (principal?.kind !== "session") throw new UnauthorizedException("Unauthorized");
-    if (!(await this.memberships.isPlatformAdmin(principal.userId))) throw forbidden("Platform admin required");
-    return principal.userId;
+    return (await StaffCaller.check(this.memberships, principal)).userId;
   }
 
   /** Throws the 503 when a table, or this role's permission on it, is missing. */
