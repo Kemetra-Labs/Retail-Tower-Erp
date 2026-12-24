@@ -11,6 +11,7 @@
  *
  * RT-603 (S6-2) bridges the snapshot: `terminal-status-publisher.ts`.
  */
+import { priceChecks } from '../pricing/price-checks.js';
 import { LIVENESS_PROBE_DEFAULTS, runLivenessProbe } from './liveness-probe.js';
 import {
   createLivenessProbeScheduler,
@@ -75,6 +76,8 @@ export function composeTerminalStatus(deps: ComposeTerminalStatusDeps): Terminal
     monotonicNow,
     onTransition: (transition) => {
       logTerminalStatusTransition(deps.logger, transition);
+      // RTV-20 (spec 043 §7.3): back online, the price list is checked at once, not at its next turn.
+      if (transition.to === 'online') void priceChecks.now();
     },
   });
   const active =

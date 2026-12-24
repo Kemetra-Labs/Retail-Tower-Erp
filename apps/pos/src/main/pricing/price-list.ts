@@ -9,6 +9,7 @@
  * Nothing here is cached. Take a reading and use it without waiting in between: a list read before an
  * `await` may have been replaced after it.
  */
+import type { PricingNotice, PricingStatus } from '../../shared/catalogue/pricing-status.js';
 import type { DatabaseHandle } from '../db/client.js';
 import { DEFAULT_CURRENCY_CODE } from '../sales-sync/create-sale-sync-client.js';
 import type { ClockSnapshot, ClockState, TrustedClock } from '../trusted-clock/trusted-clock.js';
@@ -59,9 +60,17 @@ interface StateRow {
   readonly applied_epoch: number;
   readonly offline_mode: PricingFreshness['offlineMode'] | null;
   readonly max_staleness_seconds: number | null;
+  readonly warn_after_seconds: number | null;
   readonly online_window_seconds: number | null;
   readonly last_check_ms: number | null;
 }
+
+/** What the till holds, usable or not. The epoch comes with the revision, the code with the failure. */
+type HeldRow = Pick<StateRow, 'offline_mode' | 'applied_epoch'> & {
+  readonly applied_revision: number | null;
+  readonly failed_revision: number | null;
+  readonly failure_code: string;
+};
 
 interface SegmentRow {
   readonly to_at: string | null;
@@ -88,9 +97,12 @@ interface Look {
 
 const SELECT_AUTHORITY = 'SELECT pricing_authority FROM catalogue_sync_state WHERE tenant_id = ?';
 const SELECT_STATE = `SELECT s.active_generation, s.applied_epoch, s.offline_mode,
-    s.max_staleness_seconds, s.online_window_seconds, s.last_check_ms
+    s.max_staleness_seconds, s.warn_after_seconds, s.online_window_seconds, s.last_check_ms
   FROM ${OF_THIS_PAIRING}
   WHERE s.id = 1 AND s.tenant_id = ? AND s.applied_revision IS NOT NULL`;
+const SELECT_HELD = `SELECT s.offline_mode, s.applied_revision, s.applied_epoch, s.failed_revision, s.failure_code
+  FROM ${OF_THIS_PAIRING}
+  WHERE s.id = 1 AND s.tenant_id = ?`;
 /** Instants have one fixed-width form, so text order is time order. Segments never overlap. */
 const SELECT_SEGMENT = `SELECT to_at, amount, currency_code, tax_price_basis, source_scope,
     price_event_id, price_kind, pricing_revision
@@ -196,6 +208,30 @@ export class PriceList {
     return this.waiting > 0;
   }
 
+  /** How current the list is, for the cashier and the diagnostics; null under `legacy`. */
+  status(tenantId: string): PricingStatus | null {
+    if (this.authority(tenantId) === 'legacy') return null;
+    const held = this.sql(SELECT_HELD).get(tenantId) as HeldRow | undefined;
+    const look = this.look(tenantId);
+    return {
+      notice: noticeOf(look),
+      last_check_at:
+        look === null || look.ageMs === Infinity
+          ? null
+          : new Date(look.upperMs - look.ageMs).toISOString(),
+      offline_mode: held?.offline_mode ?? DEFAULT_FRESHNESS.offlineMode,
+      clock_state: look?.clock.state ?? this.deps.clock.read().state,
+      applied:
+        held === undefined || held.applied_revision === null
+          ? null
+          : { revision: held.applied_revision, epoch: held.applied_epoch },
+      failure:
+        held === undefined || held.failed_revision === null
+          ? null
+          : { revision: held.failed_revision, code: held.failure_code },
+    };
+  }
+
   private look(tenantId: string): Look | null {
     if (!this.deps.ready) return null;
     const state = this.sql(SELECT_STATE).get(tenantId) as StateRow | undefined;
@@ -218,6 +254,17 @@ export class PriceList {
 
 /** What a consumer of prices needs. */
 export type Prices = Pick<PriceList, 'authority' | 'reading' | 'admits' | 'checking'>;
+
+function noticeOf(look: Look | null): PricingNotice | null {
+  if (look === null) return 'blocked';
+  const { state, stale, ageMs, clock } = look;
+  const mode = state.offline_mode ?? DEFAULT_FRESHNESS.offlineMode;
+  if (mode === 'online_only' && !isOnline(look)) return 'blocked';
+  if (stale) return mode === 'deny_if_stale' ? 'blocked' : 'stale';
+  if (clock.state !== 'anchored') return 'paused';
+  const warnS = state.warn_after_seconds ?? DEFAULT_FRESHNESS.warnAfterSeconds;
+  return ageMs > warnS * 1_000 ? 'ageing' : null;
+}
 
 /** Outside `anchored` trusted time stands still, so only a new check can prove the till is online. */
 function isOnline({ clock, ageMs, state }: Look): boolean {

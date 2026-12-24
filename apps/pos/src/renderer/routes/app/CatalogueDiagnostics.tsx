@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 
 import { ScreenSection } from '../../v5/foundation/ScreenSection';
+import { loadPricingStatus, usePricingStatusStore } from '../../v5/pricing/pricing-status-store';
 import { DIAGNOSTICS_COPY } from '../../v5/manager/diagnostics/diagnostics-copy';
 import { searchMessage, searchRows } from '../../v5/manager/diagnostics/diagnostics-model';
 import {
   CountsPanel,
   DevicePanel,
+  PricingPanel,
   SearchPanel,
   SyncPanel,
 } from '../../v5/manager/diagnostics/DiagnosticsPanels';
@@ -91,6 +93,8 @@ export function CatalogueDiagnostics(props: Readonly<CatalogueDiagnosticsProps>)
   const injected = props.bridge;
   const calls = useMemo(() => injected ?? readBridge(), [injected]);
 
+  // Kept current by the frame's notices.
+  const pricing = usePricingStatusStore((s) => s.status);
   const [pairing, setPairing] = useState<PairingStatus | null>(null);
   const [counts, setCounts] = useState<CatalogueCountsResponse | null>(null);
   const [freshness, setFreshness] = useState<CatalogueFreshnessResponse | null>(null);
@@ -147,6 +151,7 @@ export function CatalogueDiagnostics(props: Readonly<CatalogueDiagnosticsProps>)
     setRefreshKind(res.kind);
     void loadFreshness();
     void loadCounts();
+    void loadPricingStatus();
   }, [calls, loadCounts, loadFreshness]);
 
   const onSearch = useCallback(
@@ -191,6 +196,7 @@ export function CatalogueDiagnostics(props: Readonly<CatalogueDiagnosticsProps>)
           refreshKind={refreshKind}
           onRefresh={() => void onRefresh()}
         />
+        <PricingPanel status={pricing} />
         <CountsPanel counts={counts} />
         <SearchPanel
           query={query}
