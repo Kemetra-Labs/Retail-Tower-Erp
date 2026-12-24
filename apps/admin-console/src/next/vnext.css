@@ -1353,7 +1353,7 @@
   box-shadow: inset 0 -2px 0 var(--d-ink);
   white-space: nowrap;
 }
-.d-table th button {
+.d-table th button:not(.d-btn) {
   all: unset;
   display: inline-flex;
   align-items: center;
@@ -1361,7 +1361,7 @@
   cursor: pointer;
   color: inherit;
 }
-.d-table th button:focus-visible {
+.d-table th button:not(.d-btn):focus-visible {
   outline: 2px solid var(--d-focus);
   outline-offset: 3px;
   border-radius: 4px;
@@ -2680,7 +2680,7 @@ fieldset.d-filters {
   .d-chipx .x {
     min-inline-size: var(--d-size-touch);
   }
-  .d-table th button {
+  .d-table th button:not(.d-btn) {
     min-block-size: var(--d-size-touch);
   }
 }

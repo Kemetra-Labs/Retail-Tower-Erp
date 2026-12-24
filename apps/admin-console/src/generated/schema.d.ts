@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ adef9199af3555c177b5c0fe032e937da2847a90
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 8510dea2d9e9869c7d891dda4d022ad7ce901290
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -4386,7 +4386,7 @@ export namespace ErpnextReconciliationSchema {
                 /** Format: uuid */
                 runId: string;
                 /**
-                 * @description 014's mismatch-class vocabulary (014 data-model §6.2). 017 owns no class. `negative_balance_flagged` is derived from the 009 `stock_movements` ledger (a negative Retail Tower on-hand balance); it is NOT an ERPNext Bin signal and must not be presented as "negative ERPNext stock". Negative ERPNext Bin quantities are surfaced by `listErpnextNegativeOnHand` / `listErpnextNegativeOnHandStores`. RT-428 (1.4.0-draft, RT-289 DC-7, Reconciliation 926–930): for a tenant with activated sale effects the compared Retail Tower side is the expected ERP book, i.e. the Inventory Anchor plus the effects since it, minus the effects ERPNext has not booked yet. Classes: `match` (926, in sync); `expected_pending_erp` (927, the gap is explained by effects with an ERP intent that ERPNext has not booked as-is: pending, rejected or reconciliation_required); `expected_pending_retail` (928, explained by Retail effects with no ERP intent yet, such as a manual adjustment); `erp_snapshot_stale` (929, the Bin was read before an effect's ERP confirmation); `quantity_divergence` (930, a residual the pending terms do not explain); `uom_mismatch` (the Retail Tower unit differs from the Bin stock UOM, never a quantity divergence). Every other tenant keeps the comparison against the raw 009 SUM and never receives the four RT-428 classes. A class is explanatory: no reconciliation result changes an effect or ERPNext stock. `detail` then also carries `expected_erp_book`, `pending_erp`, `pending_retail` and `legacy_on_hand`. RT-453 (1.7.0-draft, RT-50 G7-12): for a store with a per-identity anchor, a batch-tracked product is compared per tracking identity (one result per identity, same classes, `detail.grain` `tracking_identity`). `tracking_mismatch` is one result per tracked product that cannot be fully reconciled at that grain; `detail.reasons` names why (`tracking_evidence_missing`, `erp_flags_disagree`, `batch_without_identity`, `batches_differ_from_item`, `untracked_effects`).
+                 * @description 014's mismatch-class vocabulary (014 data-model §6.2). 017 owns no class. `negative_balance_flagged` is derived from the 009 `stock_movements` ledger (a negative Retail Tower on-hand balance); it is NOT an ERPNext Bin signal and must not be presented as "negative ERPNext stock". Negative ERPNext Bin quantities are surfaced by `listErpnextNegativeOnHand` / `listErpnextNegativeOnHandStores`. RT-428 (1.4.0-draft, RT-289 DC-7, Reconciliation 926–930): for a tenant with activated sale effects the compared Retail Tower side is the expected ERP book, i.e. the Inventory Anchor plus the effects since it, minus the effects ERPNext has not booked yet. Classes: `match` (926, in sync); `expected_pending_erp` (927, the gap is explained by effects with an ERP intent that ERPNext has not booked as-is: pending, rejected or reconciliation_required); `expected_pending_retail` (928, explained by Retail effects with no ERP intent yet, such as a manual adjustment); `erp_snapshot_stale` (929, the Bin was read before an effect's ERP confirmation); `quantity_divergence` (930, a residual the pending terms do not explain); `uom_mismatch` (the Retail Tower unit differs from the Bin stock UOM, never a quantity divergence). Every other tenant keeps the comparison against the raw 009 SUM and never receives the four RT-428 classes. A class is explanatory: no reconciliation result changes an effect or ERPNext stock. `detail` then also carries `expected_erp_book`, `pending_erp`, `pending_retail` and `legacy_on_hand`. RT-453 (1.7.0-draft, RT-50 G7-12): for a store with a per-identity anchor, a batch-tracked product is compared per tracking identity (one result per identity, same classes, `detail.grain` `tracking_identity`). `tracking_mismatch` is one result per tracked product that cannot be fully reconciled at that grain; `detail.reasons` names why (`tracking_evidence_missing`, `erp_flags_disagree`, `batch_without_identity`, `batches_differ_from_item`, `untracked_effects`). RTV-40 (1.8.0-draft): stock moved in Retail Tower before the switch, or opening stock only ERPNext knew, leaves on hand different from the Inventory Anchor plus the effects since it. `detail.switch_difference` is that amount (on hand minus the position). Until a stock count that ERPNext answered after the switch settles it, the product is `quantity_divergence` even when ERPNext's book is as expected, and it is never `match`, `expected_pending_erp`, `expected_pending_retail` or `negative_balance_flagged`. After it, the position is on hand. `detail.reasons` of a product-grain result lists what is wrong: `erp_book_differs` (ERPNext differs from the expected ERP book), `not_settled_since_switch` (the old difference; count the product), or both. A batch or serial product cannot be counted yet, so only `detail.switch_difference` shows it.
                  * @enum {string}
                  */
                 mismatchClass: "match" | "quantity_divergence" | "unmapped_store" | "unmapped_item" | "dp2_only" | "erpnext_only" | "negative_balance_flagged" | "expected_pending_erp" | "expected_pending_retail" | "erp_snapshot_stale" | "uom_mismatch" | "tracking_mismatch";
@@ -13098,7 +13098,7 @@ export namespace InventorySchema {
             };
             /**
              * List the review lines of a submitted Count Session.
-             * @description RT-1419 (decisions 831, 832; G6-2). One line per product of the scope: expected at the cut, counted, variance, the flags that need an acknowledgement or block posting, and the line's per-position observations. Available once the session is `submitted` or later; before that, 409 `count_session_not_in_state` (blind capture). Filter `flagged=true` for lines with at least one flag. A line with no variance is sent to ERPNext too when ERPNext is known to miss something for the product (RTV-32); such a line carries `pending` or `divergence`. Keyset pagination as `listStockMovements` (RT-731), ordered by `productId`. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
+             * @description RT-1419 (decisions 831, 832; G6-2). One line per product of the scope: expected at the cut, counted, variance, the flags that need an acknowledgement or block posting, and the line's per-position observations. Available once the session is `submitted` or later; before that, 409 `count_session_not_in_state` (blind capture). Filter `flagged=true` for lines with at least one flag. A line with no variance is sent to ERPNext too when ERPNext is known to miss something for the product (RTV-32); such a line carries `pending` or `divergence`. A line whose only reason is the difference from before sale effects were switched on (RTV-40) carries no flag and needs no acknowledgement. Keyset pagination as `listStockMovements` (RT-731), ordered by `productId`. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
              */
             get: operations["listCountVarianceLines"];
             put?: never;
@@ -13140,7 +13140,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Approve a submitted Count Session under the approval policy.
-             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`); the answer settles those movements too. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`; RTV-40: the difference from before sale effects were switched on, which carries no flag); the answer settles those movements too. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["approveCountSession"];
             delete?: never;
@@ -14465,7 +14465,7 @@ export namespace InventorySchema {
             /** @description A line that cannot post; the rest of the session proceeds (G6-2). The refusal is visible as a Health finding. */
             CountLineRefusal: {
                 /**
-                 * @description `count_up_without_valuation_history`: the count would raise ERPNext's stock (counted above expected, or stock added by hand that ERPNext does not have, RTV-32) for an item with no stock or valuation history; Retail never supplies a valuation rate. A count below expected is never refused for this: Retail Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. If it is skipped again (a receipt, transfer, void or return stays after the cut for the whole session), start a new session for it, after any sale of it that waits to be processed or resolved. The line does not hold the session.
+                 * @description `count_up_without_valuation_history`: the count would raise ERPNext's stock (counted above expected, or stock added by hand that ERPNext does not have, RTV-32, or stock Retail Tower already had when sale effects were switched on, RTV-40) for an item with no stock or valuation history; Retail never supplies a valuation rate. A count below expected is never refused for this: Retail Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. If it is skipped again (a receipt, transfer, void or return stays after the cut for the whole session), start a new session for it, after any sale of it that waits to be processed or resolved. The line does not hold the session.
                  * @enum {string}
                  */
                 code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch" | "count_line_movement_unclear";
@@ -21016,6 +21016,24 @@ export namespace LowStockSchema {
                  */
                 band: "critical" | "low";
                 levelRatio: components["schemas"]["LevelRatio"];
+                trust: components["schemas"]["StockTrust"];
+            };
+            /** @description Whether the recorded stock of the pair can be trusted, and why not. */
+            StockTrust: {
+                /** @enum {string} */
+                state: "trusted" | "not_trusted";
+                /**
+                 * @description The first reason that applies; null exactly when `state` is `trusted`.
+                 * @enum {string|null}
+                 */
+                reason: "tracked_product" | "last_count_not_applied" | "count_waiting_for_approval" | "never_counted" | "sales_do_not_lower_stock" | "sales_not_in_stock" | "sale_held_back" | "sales_waiting_on_till" | "erp_movement_not_in_stock" | "count_unclear" | "stock_below_zero" | null;
+                /** @description True when the tenant has activated sale inventory effects. False: the shop's sales do not lower its recorded stock. */
+                salesLowerStock: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the goods were first counted in the last count that was applied to the figure; null when never counted.
+                 */
+                lastCountedAt: string | null;
             };
             ConsoleLowStockList: {
                 /**
@@ -21049,6 +21067,8 @@ export namespace LowStockSchema {
                 truncated: boolean;
                 /** @description The first `limit` low pairs: `critical` before `low`, then the exact level ratio ascending, then `storeId`, then `productId`. */
                 items: components["schemas"]["LowStockItem"][];
+                /** @description `StockTrust.salesLowerStock` of the tenant, for a list without an item too. */
+                salesLowerStock: boolean;
             };
             /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
             Error: {
@@ -31720,6 +31740,26 @@ export namespace ReorderSuggestionsSchema {
             patch?: never;
             trace?: never;
         };
+        "/api/v1/inventory/reorder-suggestions/{productId}/explanation": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Why one product is running out at one store, and whether its stock figure can be trusted.
+             * @description RTV-54. Read only; every figure is computed by the server over what it had received by `asOf` (see the API description for every rule). A product the store carries is answered also when the list omits it (no recent sale and no stock).
+             */
+            get: operations["consoleGetReorderExplanation"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
     }
     export type webhooks = Record<string, never>;
     export interface components {
@@ -31767,7 +31807,10 @@ export namespace ReorderSuggestionsSchema {
                 shortHistory: boolean;
                 /** @description `unitsSold / coveredDays`, rounded to four fractional digits; "0.0000" when no day is covered. */
                 velocityPerDay: components["schemas"]["SignedQuantity"];
-                /** @enum {string} */
+                /**
+                 * @description Always `unknown` when `trust.state` is `not_trusted`.
+                 * @enum {string}
+                 */
                 coverState: "ok" | "no_recent_sales" | "unknown";
                 /** @description `sellableOnHand / velocityPerDay` (exact quotient, one fractional digit) when `coverState` is `ok`; null otherwise. */
                 daysOfCover: string | null;
@@ -31780,15 +31823,106 @@ export namespace ReorderSuggestionsSchema {
                 velocityMayUnderstate: boolean;
                 /** @description max(0, ceil(velocity × targetCoverDays) − sellableOnHand − inboundInTransit); "0.0000" when `no_recent_sales`; null when `unknown`. A proposal, never an order. */
                 suggestedQuantity: components["schemas"]["Quantity"] | null;
+                trust: components["schemas"]["StockTrust"];
+            };
+            /** @description Whether the recorded stock of the pair can be trusted, and why not. */
+            StockTrust: {
+                /** @enum {string} */
+                state: "trusted" | "not_trusted";
+                /**
+                 * @description The first reason that applies; null exactly when `state` is `trusted`.
+                 * @enum {string|null}
+                 */
+                reason: "tracked_product" | "last_count_not_applied" | "count_waiting_for_approval" | "never_counted" | "sales_do_not_lower_stock" | "sales_not_in_stock" | "sale_held_back" | "sales_waiting_on_till" | "erp_movement_not_in_stock" | "count_unclear" | "stock_below_zero" | null;
+                /** @description True when the tenant has activated sale inventory effects. False: the shop's sales do not lower its recorded stock. */
+                salesLowerStock: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the goods were first counted in the last count that was applied to the figure; null when never counted.
+                 */
+                lastCountedAt: string | null;
+            };
+            PacePart: {
+                unitsSold: components["schemas"]["SignedQuantity"];
+                velocityPerDay: components["schemas"]["SignedQuantity"];
+            };
+            ReorderExplanation: {
+                /** Format: uuid */
+                storeId: string;
+                storeName: string;
+                /** @enum {string} */
+                storeStatus: "active" | "inactive";
+                /** Format: uuid */
+                productId: string;
+                productName: string;
+                /** @description The unit of every quantity here; null when the pair has no movement. */
+                stockingUnit: string | null;
+                /** @description The recorded figure, trusted or not; null when the pair has no movement. */
+                sellableOnHand: components["schemas"]["SignedQuantity"] | null;
+                trust: components["schemas"]["StockTrust"];
+                /**
+                 * @description The list's value when the figure is trusted; `unknown` otherwise.
+                 * @enum {string}
+                 */
+                coverState: "ok" | "no_recent_sales" | "unknown";
+                /** @description The list's value when the figure is trusted and `coverState` is `ok`; null otherwise. */
+                daysOfCover: string | null;
+                /** @description The covered window of the store, as the list's row. */
+                window: components["schemas"]["DateWindow"];
+                coveredDays: number;
+                unitsSold: components["schemas"]["SignedQuantity"];
+                velocityPerDay: components["schemas"]["SignedQuantity"];
+                velocityMayUnderstate: boolean;
+                /** @description The list's value; those lines are in no figure here. */
+                unitMismatchLines: number;
+                /** @description Null unless all 28 days are covered. */
+                paceChange: {
+                    last7Days: components["schemas"]["PacePart"];
+                    previous21Days: components["schemas"]["PacePart"];
+                } | null;
+                /** @description The covered window's sellable movements by kind, in the order of the enum. */
+                movements: {
+                    /**
+                     * @description `customer_returns` holds voids and returns; `delivered` goods from a supplier; `other` manual entries, status changes and ERPNext manufacturing, opening and correction entries.
+                     * @enum {string}
+                     */
+                    kind: "sold" | "customer_returns" | "delivered" | "returned_to_supplier" | "transferred_in" | "transferred_out" | "count_corrections" | "other";
+                    quantity: components["schemas"]["SignedQuantity"];
+                    count: number;
+                }[];
+                lastDelivery: {
+                    /** Format: date-time */
+                    at: string;
+                    quantity: components["schemas"]["Quantity"];
+                    /** @enum {string} */
+                    source: "supplier" | "transfer";
+                } | null;
+                inboundInTransit: components["schemas"]["Quantity"];
+                askedButUnavailable: {
+                    events: number;
+                    quantityRequested: number;
+                };
+                /** @description What the records show, largest quantity first; never a proven cause. */
+                causes: {
+                    /** @enum {string} */
+                    code: "selling_faster" | "transferred_out" | "returned_to_supplier" | "corrected_down" | "sold_more_than_received" | "no_delivery";
+                    /** @description Null only for `no_delivery`. */
+                    quantity: components["schemas"]["Quantity"] | null;
+                }[];
+                /** Format: date-time */
+                asOf: string;
+                /** @constant */
+                completeness: "received_only";
+                gaps: "terminals_may_hold_unsent_sales"[];
             };
             ConsoleReorderSuggestionList: {
-                /** @description One page in contract order: `ok` by days of cover ascending, then `no_recent_sales`, then `unknown`; then `storeId`, `productId`. */
+                /** @description One page in contract order, that of the recorded figures: by days of cover ascending, then no recent sales, then an unknown on-hand; then `storeId`, `productId`. */
                 rows: components["schemas"]["ReorderSuggestion"][];
                 /** @description The `cursor` of the next page; null on the last page. */
                 nextCursor: string | null;
                 /**
                  * Format: date-time
-                 * @description Server time after every figure was read: they cover what had been received by then, and no sale still queued on a terminal.
+                 * @description Server time of the read's snapshot: every figure covers what had been received by then, and no sale still queued on a terminal.
                  */
                 asOf: string;
                 /** @description The effective `target_cover_days` (14 when absent). */
@@ -31802,6 +31936,8 @@ export namespace ReorderSuggestionsSchema {
                 completeness: "received_only";
                 /** @description The known gaps of every figure. */
                 gaps: "terminals_may_hold_unsent_sales"[];
+                /** @description `StockTrust.salesLowerStock` of the tenant, for a list without a row too. */
+                salesLowerStock: boolean;
             };
             /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
             Error: {
@@ -31837,7 +31973,7 @@ export namespace ReorderSuggestionsSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_found (404), non-disclosing: a role outside `owner` / `tenant_admin` / `store_manager`, or a `store_id` outside the caller's store scope, soft-deleted or of another tenant. */
+            /** @description not_found (404), non-disclosing: a role outside `owner` / `tenant_admin` / `store_manager`, or a `store_id` outside the caller's store scope, soft-deleted or of another tenant; for the explanation, also a product the store does not carry. */
             NotFound: {
                 headers: {
                     [name: string]: unknown;
@@ -31873,6 +32009,10 @@ export namespace ReorderSuggestionsSchema {
         parameters: {
             /** @description Limits the read to this store. Validated against the caller's store scope: a store outside it, soft-deleted, or of another tenant, is the non-disclosing 404. Absent: every store of the scope. */
             StoreIdQuery: string;
+            /** @description The Tenant Catalog product. Unknown, inactive, retired, of another tenant or not available at the store: the non-disclosing 404. Not a UUID: 400 `validation_error`. */
+            ProductIdPath: string;
+            /** @description The store. Validated against the caller's store scope as the list's `store_id`: outside it, soft-deleted, or of another tenant, is the non-disclosing 404. */
+            ExplainedStoreIdQuery: string;
             /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
             TargetCoverDays: number;
             /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
@@ -31917,6 +32057,38 @@ export namespace ReorderSuggestionsSchema {
                     };
                     content: {
                         "application/json": components["schemas"]["ConsoleReorderSuggestionList"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetReorderExplanation: {
+            parameters: {
+                query: {
+                    /** @description The store. Validated against the caller's store scope as the list's `store_id`: outside it, soft-deleted, or of another tenant, is the non-disclosing 404. */
+                    store_id: components["parameters"]["ExplainedStoreIdQuery"];
+                };
+                header?: never;
+                path: {
+                    /** @description The Tenant Catalog product. Unknown, inactive, retired, of another tenant or not available at the store: the non-disclosing 404. Not a UUID: 400 `validation_error`. */
+                    productId: components["parameters"]["ProductIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The explanation of the pair. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReorderExplanation"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];

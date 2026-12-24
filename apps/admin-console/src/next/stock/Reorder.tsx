@@ -10,17 +10,20 @@ import {
   isZeroQuantity,
   understateReasons,
 } from "@/lib/reorderSuggestionsLogic";
+import { rowReasonKey } from "@/lib/stockWhyLogic";
 import type { PagedState } from "@/stock-core/inventoryRead";
 import { useReorderSuggestions } from "@/stock-core/useReorderSuggestions";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ScrollRegion } from "../table";
 import { dateTimeYearLabel, fmtInt, shortDate } from "../today/format";
 import { Panel } from "../today/parts";
 import { EmptyState, Note, Pill } from "../ui";
+import { SalesOffNote, StockWhyPanel, WhyButton, type WhyTarget } from "./StockWhyPanel";
 import type { StockCopy } from "./copy";
 import { CountReadError } from "./countParts";
 import { LoadMore, Loading } from "./parts";
+import { Qty } from "./quantity";
 
 /**
  * RT-1841 Stock › Reorder (RT-1824 slice 2): the server's reorder proposals
@@ -35,27 +38,6 @@ const LIST_H = "d-stock-reorder-h";
 const PURCHASING_PATH = "/next/stock/purchasing/receipts";
 const TRANSFERS_PATH = "/next/stock/transfers";
 const READ_KEYS = { failed: "reorder.error.failed", notFound: "reorder.error.notFound" } as const;
-
-function Unknown(): React.JSX.Element {
-  const t = useT();
-  return <span className="d-muted">{t("reorder.unknown")}</span>;
-}
-
-/** A served quantity, trimmed of trailing zeros for display only, in the row's stocking unit. */
-function Qty({
-  value,
-  unit,
-}: Readonly<{ value: string | null; unit?: string | null }>): React.JSX.Element {
-  if (value === null) return <Unknown />;
-  return (
-    <>
-      <bdi dir="ltr" className="d-num">
-        {trimQuantity(value)}
-      </bdi>
-      {unit ? <span className="d-muted"> {unit}</span> : null}
-    </>
-  );
-}
 
 /** The target selector: writes the URL at once (one new read from the first page). */
 function CoverOptions({
@@ -168,7 +150,7 @@ function OnHand({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Elemen
 function Cover({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
   const t = useT();
   const word = coverWordKey(row);
-  if (word) return <span className="d-muted">{t(word)}</span>;
+  if (word) return <span className="d-reorder-word d-muted">{t(word)}</span>;
   return <Qty value={row.daysOfCover} />;
 }
 
@@ -178,6 +160,14 @@ function Notes({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element
   const reasons = understateReasons(row);
   const asked = row.askedButUnavailable;
   const lines: React.ReactNode[] = [];
+  const untrusted = rowReasonKey(row.trust);
+  if (untrusted) {
+    lines.push(
+      <li key="trust" className="d-why-reason">
+        {t(untrusted)}
+      </li>,
+    );
+  }
   if (row.velocityMayUnderstate) {
     lines.push(
       <li key="understate">
@@ -206,12 +196,18 @@ function Notes({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element
   return lines.length > 0 ? <ul className="d-reorder-notes">{lines}</ul> : null;
 }
 
-function Row({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
+function Row({
+  row,
+  onWhy,
+}: Readonly<{ row: ReorderSuggestion; onWhy: (target: WhyTarget) => void }>): React.JSX.Element {
   const t = useT();
   return (
     <tr data-cover={row.coverState}>
       <th scope="row" className="em">
-        <bdi>{row.productName}</bdi>
+        <span className="d-why">
+          <bdi>{row.productName}</bdi>
+          <WhyButton target={row} onOpen={onWhy} />
+        </span>
         <Notes row={row} />
       </th>
       <td>
@@ -240,7 +236,13 @@ function Row({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
   );
 }
 
-function Table({ entries }: Readonly<{ entries: readonly ReorderEntry[] }>): React.JSX.Element {
+function Table({
+  entries,
+  onWhy,
+}: Readonly<{
+  entries: readonly ReorderEntry[];
+  onWhy: (target: WhyTarget) => void;
+}>): React.JSX.Element {
   const t = useT();
   const caption = t("reorder.table.caption");
   return (
@@ -270,7 +272,7 @@ function Table({ entries }: Readonly<{ entries: readonly ReorderEntry[] }>): Rea
         </thead>
         <tbody>
           {entries.map(({ row }) => (
-            <Row key={`${row.storeId}/${row.productId}`} row={row} />
+            <Row key={`${row.storeId}/${row.productId}`} row={row} onWhy={onWhy} />
           ))}
         </tbody>
       </table>
@@ -290,6 +292,7 @@ function Body({
   locale: Locale;
 }>): React.JSX.Element {
   const t = useT();
+  const [why, setWhy] = useState<WhyTarget | null>(null);
   if (list.isLoading) return <Loading c={c} height={260} />;
   if (list.error) {
     return (
@@ -314,7 +317,9 @@ function Body({
   return (
     <>
       <Context entry={list.rows[0]} cover={cover} locale={locale} />
-      <Table entries={list.rows} />
+      <SalesOffNote salesLowerStock={list.rows[0].page.salesLowerStock} />
+      <Table entries={list.rows} onWhy={setWhy} />
+      {why ? <StockWhyPanel target={why} onClose={() => setWhy(null)} /> : null}
       {list.inlineError ? (
         <div className="d-stock-pad">
           <CountReadError

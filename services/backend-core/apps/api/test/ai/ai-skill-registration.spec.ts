@@ -35,6 +35,7 @@ const PINNED: Readonly<Record<string, { readonly path: string; readonly roles: r
   "ai.manager_ops.ask_explain": { path: "api/v1/ai/manager-ops/explain", roles: ["owner", "tenant_admin"] },
   "ai.manager_catalog.ask_explain": { path: "api/v1/ai/manager-catalog/explain", roles: ["owner", "tenant_admin", "store_manager"] },
   "ai.manager_shift.ask_explain": { path: "api/v1/ai/manager-shift/explain", roles: ["owner", "tenant_admin", "store_manager"] },
+  "ai.manager_stock.ask_explain": { path: "api/v1/ai/manager-stock/explain", roles: ["owner", "tenant_admin", "store_manager"] },
 };
 
 const AI_SRC = join(__dirname, "..", "..", "src", "ai");
@@ -100,7 +101,7 @@ const skills = discoverSkills();
 
 describe("RT-1821 AI skill registration — one engine, many skills (P1, P5)", () => {
   it("discovers every skill module, and each registers exactly the pinned features", () => {
-    expect(skills.map((s) => s.module).sort()).toEqual(["ManagerCatalogModule", "ManagerOpsModule", "ManagerSalesModule", "ManagerShiftModule"]);
+    expect(skills.map((s) => s.module).sort()).toEqual(["ManagerCatalogModule", "ManagerOpsModule", "ManagerSalesModule", "ManagerShiftModule", "ManagerStockModule"]);
     const ids = skills.flatMap((s) => s.features.map((f) => f.featureId));
     expect([...ids].sort()).toEqual(Object.keys(PINNED).sort());
   });

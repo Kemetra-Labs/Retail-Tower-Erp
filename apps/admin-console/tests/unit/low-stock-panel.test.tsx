@@ -32,6 +32,12 @@ function item(n: number, band: "critical" | "low", ratio: string) {
     thresholdSource: "tenant",
     band,
     levelRatio: ratio,
+    trust: {
+      state: "trusted",
+      reason: null,
+      salesLowerStock: true,
+      lastCountedAt: "2026-12-01T08:00:00Z",
+    },
   };
 }
 function list(over: Record<string, unknown> = {}) {
@@ -42,6 +48,7 @@ function list(over: Record<string, unknown> = {}) {
     limit: 10,
     evaluatedCount: 5,
     belowReorderCount: 2,
+    salesLowerStock: true,
     criticalCount: 1,
     unknownOnHandCount: 0,
     negativeOnHandCount: 0,
@@ -77,6 +84,26 @@ describe("RT-1073 low-stock panel", () => {
     expect(items[0].textContent).toContain("2 box on hand, reorder level 10 box (critical)");
     expect((container.querySelector(".low-stock__fill") as HTMLElement).style.width).toBe("20%");
     expect(container.querySelector(".low-stock__bar")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  test("a figure that is not trusted says so (RTV-61)", async () => {
+    const items = list().items.map((item, i) =>
+      i === 0
+        ? { ...item, trust: { ...item.trust, state: "not_trusted", reason: "never_counted" } }
+        : item,
+    );
+    consoleListLowStock.mockImplementation(() => ok(list({ items })));
+    const first = renderPanel();
+    expect(await screen.findAllByText("Not reliable yet")).toHaveLength(1);
+    expect(screen.getByText("This product has never been counted in this store.")).toBeTruthy();
+    expect(screen.queryByText(/can be missing here/)).toBeNull();
+    first.unmount();
+    consoleListLowStock.mockImplementation(() =>
+      ok(list({ items: [], belowReorderCount: 0, salesLowerStock: false })),
+    );
+    renderPanel();
+    await screen.findByText("No item is below its reorder level.");
+    expect(screen.getByText(/can be missing here/)).toBeTruthy();
   });
 
   test("shows count hints and truncation", async () => {

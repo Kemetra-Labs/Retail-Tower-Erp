@@ -38,6 +38,12 @@ const row = (over: Partial<ReorderSuggestion> = {}): ReorderSuggestion => ({
   coveredDays: 28,
   shortHistory: false,
   velocityPerDay: "2.0000",
+  trust: {
+    state: "trusted",
+    reason: null,
+    salesLowerStock: true,
+    lastCountedAt: "2026-12-20T08:00:00Z",
+  },
   coverState: "ok",
   daysOfCover: "2.5",
   askedButUnavailable: { events: 0, quantityRequested: 0 },
@@ -49,6 +55,15 @@ const fine = row({ sellableOnHand: "40.0000", daysOfCover: "20.0", suggestedQuan
 const slow = row({ coverState: "no_recent_sales", daysOfCover: null, suggestedQuantity: "0.0000" });
 const unknown = (sellableOnHand: string | null) =>
   row({ coverState: "unknown", sellableOnHand, daysOfCover: null, suggestedQuantity: null });
+/** As the server sends it: the recorded stock stays, the cover and the suggestion do not (RTV-61). */
+const untrusted = (over: Partial<ReorderSuggestion> = {}) =>
+  row({
+    trust: { ...row().trust, state: "not_trusted", reason: "sales_do_not_lower_stock" },
+    coverState: "unknown",
+    daysOfCover: null,
+    suggestedQuantity: null,
+    ...over,
+  });
 const read = (rows: ReorderSuggestion[], nextCursor: string | null = null) => {
   const f = runoutFoundOf({ rows, nextCursor });
   if (!f) throw new Error("fixture");
@@ -101,6 +116,22 @@ describe("how sure the number is", () => {
     expect(read([covered], "next")).toMatchObject({ count: { kind: "unproven" }, partial: true });
     // An inactive store's row past the limit still proves that the page got there.
     expect(read([row(), { ...fine, storeStatus: "inactive" }], "next").count.kind).toBe("exact");
+  });
+
+  test("a figure that is not trusted is not counted, and never reads as fine (RTV-61)", () => {
+    expect(read([untrusted(), fine])).toMatchObject({ count: { kind: "unproven" }, partial: true });
+    const beside = read([untrusted({ storeId: "s2" }), row(), fine]);
+    expect(beside.count).toEqual({ kind: "exact", count: 1 });
+    expect(beside.storeIds).toEqual(["s1"]);
+    expect(typesForStore("s2", owner, readingsWith(beside))).toMatchObject({ unsure: true });
+  });
+
+  test("it says nothing about where the page ends; a row without usable stock does", () => {
+    expect(read([row(), untrusted()], "next").count).toEqual({ kind: "atLeast", count: 1 });
+    expect(read([untrusted()], "next").partial).toBe(true);
+    for (const past of [fine, slow, unknown(null), unknown("-3.0000")]) {
+      expect(read([row(), untrusted(), past], "next").count).toEqual({ kind: "exact", count: 1 });
+    }
   });
 
   test("an inactive store's unknown stock is not a row", () => {

@@ -22,5 +22,6 @@ import { ConsoleLowStockService } from "./low-stock.service";
   imports: [AuthModule, ContextModule],
   controllers: [ConsoleLowStockController],
   providers: [ConsoleLowStockService, StockTrustService],
+  exports: [ConsoleLowStockService],
 })
 export class ConsoleLowStockModule {}
