@@ -116,7 +116,7 @@ info:
     corrected by a return to the supplier or (later) a cancellation event.
 
 
-    **Posture.** `1.0.0-draft`. The runtime is W10 I-10b (RT-1691), served
+    **Posture.** `1.1.0-draft`. The runtime is W10 I-10b (RT-1691), served
     in slices; every operation is served. The Console
     pages are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c
     (RT-1692). No generated client or consumer PIN changes. Landed cost
@@ -184,9 +184,8 @@ info:
 
     **Version 1.1 (RTV-42, `[GATED: OpenAPI]`, design version 3 approved
     2026-12-23): balances from ERPNext, and supplier credit.** Additive.
-    Every field and code named here is CONTRACT ONLY until the Backend-Core
-    part of RTV-42 serves it: until then `balance` is absent, `credits` is
-    refused as an unknown key (400), and the rules above hold unchanged.
+    Served since the Backend-Core part of RTV-42. Where a rule above differs,
+    this version holds.
 
 
       * **Where the debt comes from.** For an invoice sent to ERPNext, what is
@@ -820,8 +819,6 @@ paths:
     get:
       summary: Read what is owed to one supplier, and its unused credit.
       operationId: consoleGetSupplierBalance
-      x-runtime-status: contract-only
-      x-runtime-note: Served by the Backend-Core part of RTV-42.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -856,8 +853,6 @@ paths:
     get:
       summary: Read how old the latest supplier balance reading is.
       operationId: consoleGetSupplierBalanceReading
-      x-runtime-status: contract-only
-      x-runtime-note: Served by the Backend-Core part of RTV-42.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -883,8 +878,6 @@ paths:
     post:
       summary: Ask ERPNext for a new supplier balance reading.
       operationId: consoleRequestSupplierBalanceReading
-      x-runtime-status: contract-only
-      x-runtime-note: Served by the Backend-Core part of RTV-42.
       x-idempotency: required
       tags: [console-purchasing]
       security:
@@ -1457,9 +1450,8 @@ components:
       type: string
       enum: [unpaid, partly_paid, paid]
       description: >
-        From the recorded supplier payments allocated to the invoice. Once
-        RTV-42 is served, and for the list filter too: `paid` when nothing is
-        owed on an invoice that is not cancelled, `partly_paid` when something
+        By `balance` since RTV-42, and the list filter uses the same rule:
+        `paid` when nothing is owed on an invoice that is not cancelled, `partly_paid` when something
         is owed and a recorded payment or a return counts against it,
         otherwise `unpaid`.
     CreateSupplierInvoiceRequest:
@@ -1638,7 +1630,7 @@ components:
           $ref: "#/components/schemas/InvoicePaymentState"
         balance:
           $ref: "#/components/schemas/InvoiceBalance"
-          description: RTV-42, contract only until served. What is owed, and from where.
+          description: RTV-42. What is owed, and from where.
         note:
           type: [string, "null"]
         posting:
@@ -1916,7 +1908,7 @@ components:
           items:
             $ref: "#/components/schemas/PaymentCredit"
           description: >
-            RTV-42, contract only until served. The supplier credit used, each
+            RTV-42. The supplier credit used, each
             return at most once. Leave it out when none is used.
         note:
           $ref: "#/components/schemas/Note"
@@ -2117,7 +2109,7 @@ components:
                 total_mismatch | receipt_not_billable | invoice_not_payable |
                 over_allocated | return_exceeds_received | receipt_not_posted |
                 closed_period | rate_limited | system_failure (plus the
-                generic 401 refusal). RTV-42 adds, once served:
+                generic 401 refusal). RTV-42 adds:
                 balance_unavailable | invoice_updating |
                 invoice_blocked_by_return | credit_not_available |
                 posting_off.
@@ -2142,7 +2134,7 @@ components:
       type: object
       additionalProperties: false
       description: >
-        RTV-42, contract only until served. What the person needs to know when
+        RTV-42. What the person needs to know when
         a supplier payment is refused, all about the caller's own tenant.
         `reason`, `lastReadingAt` and `readingRequested` come with
         `balance_unavailable`; `invoiceIds` with `invoice_updating`,
@@ -2245,7 +2237,7 @@ components:
         supplier or not posted); `invoice_not_payable` (an invoice of another
         supplier or not posted); `over_allocated`; `receipt_not_posted` and
         `return_exceeds_received` (returns); `closed_period` (a business date
-        in a closed accounting period). RTV-42 adds, once served:
+        in a closed accounting period). RTV-42 adds:
         `balance_unavailable` (no ERPNext reading of the last 15 minutes; only
         the request for a new one is kept), `invoice_updating`,
         `invoice_blocked_by_return`, `credit_not_available` and `posting_off`,

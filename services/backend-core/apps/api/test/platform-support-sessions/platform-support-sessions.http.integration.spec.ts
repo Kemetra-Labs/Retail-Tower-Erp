@@ -44,8 +44,10 @@ import { LoggingInterceptor } from "../../src/common/logging.interceptor";
 import { RequestIdInterceptor } from "../../src/common/request-id.interceptor";
 import { ZodValidationPipe } from "../../src/common/zod-validation.pipe";
 import { ContextModule } from "../../src/context/context.module";
+import * as supportAccessMetrics from "../../src/observability/metrics/support-access.metrics";
 import { loadOpenApiContracts } from "../../src/openapi/loader";
 import { PlatformSupportSessionsModule } from "../../src/platform-support-sessions/platform-support-sessions.module";
+import { supportAccessClass } from "../../src/platform-support-sessions/support-access.registry";
 import { StoresModule } from "../../src/stores/stores.module";
 import { PricingStoreLifecycleModule } from "../../src/pricing/pricing-store-lifecycle.module";
 import { TenantsModule } from "../../src/tenants/tenants.module";
@@ -556,6 +558,30 @@ describe("RT-414 support sessions — enforcement and audit", () => {
       expect(body(await get(`${BASE}/current`, admin).expect(200))["support_session"]).toBeNull();
       expect(errorCode(await post(`${BASE}/current/renew`, admin).expect(409))).toBe("support_session_absent");
       expect(errorCode(await post(`${BASE}/current/end`, admin).expect(409))).toBe("support_session_absent");
+    });
+  });
+
+  describe("RTV-58: SUPPORT_ACCESS_MODE=report", () => {
+    const saved = process.env["SUPPORT_ACCESS_MODE"];
+    afterEach(() => {
+      if (saved === undefined) delete process.env["SUPPORT_ACCESS_MODE"];
+      else process.env["SUPPORT_ACCESS_MODE"] = saved;
+    });
+
+    it("counts the real handler's class on each kind of covered route, and refuses none", async () => {
+      if (dockerSkipped) return;
+      const cookie = await signIn(ADMIN);
+      await forceActiveTenant(cookie, ACME);
+      const record = jest.spyOn(supportAccessMetrics, "recordSupportAccessRequest").mockImplementation(() => undefined);
+      process.env["SUPPORT_ACCESS_MODE"] = "report";
+      await get("/api/v1/stores", cookie).expect(200);
+      await post("/api/v1/context/store", cookie).send({ store_id: ACME_STORE }).expect(200);
+      await get(`/api/v1/tenants/${ACME}/members`, cookie).expect(200);
+      expect(record.mock.calls.map(([attrs]) => attrs)).toEqual([
+        { class: supportAccessClass("StoresController.list"), route: "/api/v1/stores" },
+        { class: "platform", route: "/api/v1/context/store" },
+        { class: supportAccessClass("TenantsController.listMembers"), route: "/api/v1/tenants/:id/members" },
+      ]);
     });
   });
 

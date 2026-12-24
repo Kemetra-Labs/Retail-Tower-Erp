@@ -1,5 +1,7 @@
+import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type MessageKey, useT } from "@/i18n";
 import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries";
+import { RefusedSalesHint } from "@/stock-core/RefusedSalesHint";
 import {
   type CountOutcome,
   boundaryKey,
@@ -111,6 +113,7 @@ function Blockers({
   details: NonNullable<Extract<CountOutcome, { kind: "rejected" }>["blockers"]>;
 }>): React.JSX.Element {
   const t = useT();
+  const { role } = useOverviewSession();
   // [key, shown, reason]: the key is the full id (short labels of two ids can collide).
   type Line = readonly [string, string, MessageKey];
   const groups: ReadonlyArray<{ title: MessageKey; lines: readonly Line[] }> = [
@@ -143,6 +146,7 @@ function Blockers({
             </ul>
           </section>
         ))}
+      <RefusedSalesHint devices={details.devices} role={role} />
     </div>
   );
 }

@@ -39,7 +39,8 @@ import {
 } from './purchasing.base';
 import { COST_SCALE, CURRENCY_SCALE, fromScaled, toScaled } from './purchasing.money';
 import { invoiceBody } from './purchasing.projection';
-import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, postingEnabled, type SupplierRow } from './purchasing.store';
+import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type SupplierRow } from './purchasing.store';
+import { invoiceBalances, type InvoicePayment } from './supplier-balance.store';
 import {
   freezeInvoiceWarehouse,
   insertInvoice,
@@ -67,8 +68,6 @@ interface InvoiceHeadInput {
 export type CreateInvoiceInput =
   | (InvoiceHeadInput & { readonly basis: 'receipts'; readonly receiptIds: readonly string[] })
   | (InvoiceHeadInput & { readonly basis: 'direct'; readonly storeId: string; readonly lines: readonly GoodsLineInput[] });
-
-type InvoicePaymentFilter = 'unpaid' | 'partly_paid' | 'paid';
 
 const INVOICE_NUMBER_INDEX = 'UQ_idx_supplier_invoices_number';
 const VAT_FACTOR_PERCENT = 114n;
@@ -110,15 +109,19 @@ export class SupplierInvoiceService extends PurchasingBase {
       client,
       rows.map((r) => r.posting_status_id),
     );
+    const balances = await invoiceBalances(
+      client,
+      rows.map((r) => r.id),
+    );
     const byInvoice = groupBy(lines, (l) => l.invoice_id);
     return rows.map((r) =>
-      invoiceBody(r, byInvoice.get(r.id) ?? [], r.posting_status_id === null ? undefined : states.get(r.posting_status_id)),
+      invoiceBody(r, byInvoice.get(r.id) ?? [], balances.get(r.id)!, r.posting_status_id === null ? undefined : states.get(r.posting_status_id)),
     );
   }
 
   async listInvoices(
     caller: PurchasingCaller,
-    query: { supplierId: string | null; payment: InvoicePaymentFilter | null; pageToken: string | null; pageSize: number | null },
+    query: { supplierId: string | null; payment: InvoicePayment | null; pageToken: string | null; pageSize: number | null },
   ): Promise<Body> {
     const supplier = query.supplierId?.toLowerCase() ?? null;
     const after = this.decodeToken(query.pageToken, InvoiceToken);
@@ -146,12 +149,11 @@ export class SupplierInvoiceService extends PurchasingBase {
     if (input.dueDate < input.invoiceDate) throw invalid('dueDate must not be before invoiceDate.');
     const goods = input.basis === 'direct' ? priceLines(input.lines) : null;
     try {
-      return await this.run(caller, async (client) => {
+      return await this.recordDocument(caller, async (client, on) => {
         const { scope } = await this.access(client, caller);
         const supplier = await loadSupplier(client, input.supplierId);
         if (supplier === null) throw notFound();
         if (!supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
-        const on = await postingEnabled(client, caller.tenantId);
         const plan =
           input.basis === 'direct'
             ? await this.directPlan(client, caller, scope, input.storeId.toLowerCase(), goods!, input.invoiceDate, on)
@@ -188,6 +190,9 @@ export class SupplierInvoiceService extends PurchasingBase {
       client,
       receipts.map((r) => r.posting_status_id),
     );
+    if (!on && receipts.some((r) => r.posting_status_id !== null)) {
+      throw unprocessable('posting_off', 'A receipt is in ERPNext and purchase posting is switched off, so ERPNext would never hear of this invoice.');
+    }
     const billable = (r: (typeof receipts)[number]): boolean =>
       r.supplier_id === supplier.id &&
       r.invoice_id === null &&

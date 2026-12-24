@@ -5,7 +5,7 @@
  * the domain pool by `TenantContextGuard`, `ContextService` and the path-tenant
  * guard on `TenantsController`, so those keep their existing wiring.
  */
-import { Module } from "@nestjs/common";
+import { Logger, Module, type OnModuleInit } from "@nestjs/common";
 import type { Pool } from "pg";
 
 import { AuthModule } from "../auth/auth.module";
@@ -15,6 +15,7 @@ import { ContextModule } from "../context/context.module";
 import { MembershipRepository } from "../context/membership.repository";
 import { PlatformSupportSessionsController } from "./platform-support-sessions.controller";
 import { PlatformSupportSessionsService } from "./platform-support-sessions.service";
+import { readSupportAccessMode } from "./support-access.mode";
 
 @Module({
   imports: [AuthModule, ContextModule],
@@ -32,4 +33,11 @@ import { PlatformSupportSessionsService } from "./platform-support-sessions.serv
     },
   ],
 })
-export class PlatformSupportSessionsModule {}
+export class PlatformSupportSessionsModule implements OnModuleInit {
+  private readonly logger = new Logger(PlatformSupportSessionsModule.name);
+
+  onModuleInit(): void {
+    if (readSupportAccessMode().recognised) return;
+    this.logger.warn("SUPPORT_ACCESS_MODE is not a supported value; support access stays off");
+  }
+}
