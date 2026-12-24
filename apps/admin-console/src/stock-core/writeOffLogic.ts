@@ -395,3 +395,11 @@ export function totalOf(requests: readonly WriteOffRequest[]): { value?: string;
   const digits = String(sum).padStart(5, "0");
   return { value: `${digits.slice(0, -4)}.${digits.slice(-4)}`, unknown: 0 };
 }
+
+/** A quantity text (up to 4 decimals) in ten-thousandths, for exact comparison without `Number()`. */
+export function scaled(value: string): bigint | null {
+  const found = /^(-?)(\d+)(?:\.(\d{1,4})\d*)?$/.exec(value);
+  if (!found) return null;
+  const n = BigInt(`${found[2]}${(found[3] ?? "").padEnd(4, "0")}`);
+  return found[1] ? -n : n;
+}

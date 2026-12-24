@@ -42,6 +42,7 @@ const api = vi.hoisted(() => ({
   listWriteOffRequests: vi.fn(),
   getWriteOffRequest: vi.fn(),
   createWriteOffRequest: vi.fn(),
+  listWriteOffBatches: vi.fn(),
 }));
 vi.mock("@/lib/write-off-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/write-off-queries")>()),
@@ -55,11 +56,6 @@ const stock = vi.hoisted(() => ({
 vi.mock("@/lib/inventory-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/inventory-queries")>()),
   ...stock,
-}));
-const findings = vi.hoisted(() => ({ listSafetyFindings: vi.fn() }));
-vi.mock("@/lib/tracking-queries", async (orig) => ({
-  ...(await orig<typeof import("@/lib/tracking-queries")>()),
-  ...findings,
 }));
 vi.mock("@/lib/rf2-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/rf2-queries")>()),
@@ -77,6 +73,21 @@ const refused = (status: number, code: string, details?: unknown) => ({
   error: { error: { code, message: "server words", request_id: "req-1", details } },
 });
 const NEW = `${LIST}?panel=writeoff-new`;
+const LOC_BACK = "0190f000-0000-7000-8000-0000000007d2";
+const BATCH_B = "0190f000-0000-7000-8000-0000000007f2";
+const balance = (inventoryStatus: string, quantity: string, stockLocationId = LOC_MAIN) => ({
+  stockLocationId,
+  inventoryStatus,
+  quantity,
+});
+const storeBatch = (over: Record<string, unknown> = {}) => ({
+  trackingIdentityId: BATCH_A,
+  code: "LOT-A",
+  expiryDate: "2027-03-01",
+  positions: [balance("sellable", "4.0000")],
+  ...over,
+});
+const batchPage = (items: unknown[], nextCursor: string | null = null) => ({ items, nextCursor });
 const dialog = () => screen.getByRole("dialog");
 const inDialog = () => within(dialog());
 const field = (label: string) => inDialog().getByLabelText(new RegExp(`^${label}`));
@@ -117,7 +128,6 @@ beforeEach(() => {
   resetRateLimit();
   role = "owner";
   for (const fn of [...Object.values(api), ...Object.values(stock), catalog.list]) fn.mockReset();
-  findings.listSafetyFindings.mockReset();
   api.listWriteOffRequests.mockResolvedValue(ok(listOf([])));
   api.getWriteOffRequest.mockResolvedValue(ok(writeOff()));
   api.createWriteOffRequest.mockResolvedValue(ok(writeOff({ id: R_NEW }), 201));
@@ -152,19 +162,7 @@ beforeEach(() => {
       nextCursor: null,
     }),
   );
-  findings.listSafetyFindings.mockResolvedValue(
-    ok({
-      findings: [
-        {
-          identityKind: "batch",
-          tenantProductRef: MILK,
-          storeId: CAIRO,
-          trackingIdentityId: BATCH_A,
-          identityCode: "LOT-A",
-        },
-      ],
-    }),
-  );
+  api.listWriteOffBatches.mockResolvedValue(ok(batchPage([storeBatch()])));
   catalog.list.mockImplementation(async () =>
     catalogPage([
       product({ productId: OIL, name: "Olive oil", trackingMode: "none" }),
@@ -230,23 +228,6 @@ describe("the record form", () => {
     expect(inDialog().getByText("This is more than what is on hand.")).toBeTruthy();
     await addProduct("Phone");
     expect(inDialog().getByText(/serial number cannot be written off/)).toBeTruthy();
-  });
-
-  test("a store manager picks only from the found batches and is told who can record others", async () => {
-    role = "store_manager";
-    await mountForm();
-    type("Store", CAIRO);
-    type("Reason", "Expired");
-    fireEvent.click(inDialog().getByRole("button", { name: "Now" }));
-    await addProduct("Fresh milk");
-    fireEvent.click(await inDialog().findByRole("radio", { name: "LOT-A" }));
-    expect(inDialog().getByText(/An owner or admin can record any other batch/)).toBeTruthy();
-    expect(stock.listTrackingIdentities).not.toHaveBeenCalled();
-    await inDialog().findByText("On hand · Sellable");
-    type("Quantity", "1");
-    record();
-    await waitFor(() => expect(api.createWriteOffRequest).toHaveBeenCalledTimes(1));
-    expect(sent()[1]).toMatchObject({ lines: [{ trackingIdentityId: BATCH_A }] });
   });
 
   test("a refusal of a line is said on the line, and counting is offered", async () => {
@@ -497,7 +478,7 @@ describe("what an old request leaves behind", () => {
     await mountForm(`${NEW}&copy=${CAIRO}:${R1}`);
     const kept = await inDialog().findByRole("radio", { name: /not in this list/ });
     expect((kept as HTMLInputElement).checked).toBe(true);
-    expect((inDialog().getByRole("radio", { name: "LOT-A" }) as HTMLInputElement).checked).toBe(
+    expect((inDialog().getByRole("radio", { name: /LOT-A/ }) as HTMLInputElement).checked).toBe(
       false,
     );
   });
@@ -514,5 +495,147 @@ describe("what an old request leaves behind", () => {
     expect(await inDialog().findByText(/too long ago to send again/)).toBeTruthy();
     expect(api.createWriteOffRequest).toHaveBeenCalledTimes(1);
     clock.mockRestore();
+  });
+});
+
+/** RTV-71: a store manager names any batch their store has a record of. */
+describe("a store manager's batch list", () => {
+  beforeEach(() => {
+    role = "store_manager";
+  });
+
+  async function withMilk() {
+    await mountForm();
+    type("Store", CAIRO);
+    type("Reason", "Broken");
+    fireEvent.click(inDialog().getByRole("button", { name: "Now" }));
+    await addProduct("Fresh milk");
+    await inDialog().findByText("On hand · Sellable");
+  }
+  const radio = (code: string) => inDialog().getByRole("radio", { name: new RegExp(code) });
+  const NONE_HERE = "None recorded in this status and location";
+  const MORE = "This is more than this batch has in this status and location.";
+
+  test("lists the store's batches with expiry and balance, and sends the chosen one", async () => {
+    await withMilk();
+    fireEvent.click(await inDialog().findByRole("radio", { name: /LOT-A/ }));
+    expect(api.listWriteOffBatches).toHaveBeenCalledWith(CAIRO, MILK, undefined);
+    expect(radio("LOT-A").closest("label")?.textContent).toMatch(/2027-03-01.*Sellable 4/);
+    expect(inDialog().getByText(/can be incomplete/)).toBeTruthy();
+    expect(stock.listTrackingIdentities).not.toHaveBeenCalled();
+    // The form's "no location chosen" is the primary location: the batch is there.
+    await waitFor(() => expect(inDialog().queryByText(NONE_HERE)).toBeNull());
+    type("Quantity", "1");
+    record();
+    await waitFor(() => expect(api.createWriteOffRequest).toHaveBeenCalledTimes(1));
+    expect(sent()[1]).toMatchObject({ lines: [{ trackingIdentityId: BATCH_A }] });
+  });
+
+  test("marks a batch with nothing in the chosen status, and offers where it is", async () => {
+    api.listWriteOffBatches.mockResolvedValue(
+      ok(batchPage([storeBatch({ positions: [balance("damaged", "2.0000")] })])),
+    );
+    await withMilk();
+    expect(await inDialog().findByText(NONE_HERE)).toBeTruthy();
+    fireEvent.click(radio("LOT-A"));
+    type("Quantity", "1");
+    expect(inDialog().getByText(MORE)).toBeTruthy();
+    fireEvent.click(inDialog().getByRole("button", { name: "Use Damaged" }));
+    expect((field("Stock status") as HTMLSelectElement).value).toBe("damaged");
+    expect(inDialog().queryByText(NONE_HERE)).toBeNull();
+    expect(inDialog().queryByText(MORE)).toBeNull();
+    expect(inDialog().queryByRole("button", { name: /^Use / })).toBeNull();
+    type("Quantity", "3");
+    expect(inDialog().getByText(MORE)).toBeTruthy();
+  });
+
+  test("offers no single place for a batch held in two, and names another location", async () => {
+    stock.listStockLocations.mockResolvedValue(
+      ok({
+        items: [
+          {
+            id: LOC_MAIN,
+            storeId: CAIRO,
+            code: "MAIN",
+            name: "Main",
+            kind: "primary",
+            isActive: true,
+          },
+          {
+            id: LOC_BACK,
+            storeId: CAIRO,
+            code: "BACK",
+            name: "Back room",
+            kind: "other",
+            isActive: true,
+          },
+        ],
+      }),
+    );
+    api.listWriteOffBatches.mockResolvedValue(
+      ok(
+        batchPage([
+          storeBatch({
+            positions: [balance("sellable", "1.0000", LOC_BACK), balance("expired", "2.0000")],
+          }),
+        ]),
+      ),
+    );
+    await withMilk();
+    fireEvent.click(await inDialog().findByRole("radio", { name: /LOT-A/ }));
+    await waitFor(() => expect(radio("LOT-A").closest("label")?.textContent).toMatch(/Back room/));
+    expect(inDialog().queryByRole("button", { name: /^Use / })).toBeNull();
+  });
+
+  test("reads further pages without repeating a batch", async () => {
+    api.listWriteOffBatches.mockImplementation(async (_s: string, _p: string, cursor?: string) =>
+      ok(
+        cursor
+          ? batchPage([storeBatch(), storeBatch({ trackingIdentityId: BATCH_B, code: "LOT-B" })])
+          : batchPage([storeBatch()], "next-1"),
+      ),
+    );
+    await withMilk();
+    fireEvent.click(await inDialog().findByRole("button", { name: "Load more" }));
+    await inDialog().findByRole("radio", { name: /LOT-B/ });
+    expect(inDialog().getAllByRole("radio", { name: /LOT-A/ })).toHaveLength(1);
+    expect(api.listWriteOffBatches).toHaveBeenLastCalledWith(CAIRO, MILK, "next-1");
+    expect(inDialog().queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  test("says when the store has no batch, and offers a retry after a failed read", async () => {
+    api.listWriteOffBatches.mockResolvedValueOnce(refused(500, "internal_error"));
+    api.listWriteOffBatches.mockResolvedValue(ok(batchPage([])));
+    await withMilk();
+    fireEvent.click(await inDialog().findByRole("button", { name: "Read again" }));
+    expect(
+      await inDialog().findByText("No batch of this product has a record at this store."),
+    ).toBeTruthy();
+    expect(inDialog().getByText(/ask an owner or admin/)).toBeTruthy();
+  });
+
+  test("does not say a copied batch is missing while more pages remain", async () => {
+    api.listWriteOffBatches.mockResolvedValue(ok(batchPage([storeBatch()], "next-1")));
+    api.getWriteOffRequest.mockResolvedValue(
+      ok(
+        writeOff({
+          state: "rejected",
+          createdBy: ME,
+          lines: [
+            requestLine({
+              tenantProductRef: MILK,
+              productName: "Fresh milk",
+              trackingIdentityId: MOVE,
+              trackingCode: "LOT-OLD",
+            }),
+          ],
+        }),
+      ),
+    );
+    await mountForm(`${NEW}&copy=${CAIRO}:${R1}`);
+    const kept = await inDialog().findByRole("radio", {
+      name: "The batch from the earlier request",
+    });
+    expect((kept as HTMLInputElement).checked).toBe(true);
   });
 });

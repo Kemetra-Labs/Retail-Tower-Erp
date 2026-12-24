@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: 15d709fb8b2baffb34fd8ee9e1efffbd51219582
+commit: 174c0e6ae887fcdba70eba78a5b55f617f592d13
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-catalog-explain.openapi.yaml 6400c98cfcc93365ce2c71c968d576f686ad8963
@@ -38,10 +38,10 @@ file: devices.openapi.yaml 00e999747e20603f521537e2cc0c4a5f090038b4
 file: erpnext-connector/connector-health.yaml 90b097decc86352fe79aef991a7dda5887547d5f
 file: erpnext-reconciliation/reconciliation.yaml ad07ee0f3cb29beb8b9847b42c537ee23957b816
 file: erpnext-sync-ops/console-sync-ops.yaml ed429c7591b62cad81feb2a9ac4a787738abb4db
-file: inventory/inventory.yaml 17e387ad52ebb6b551cd724cab15890dfb7fd20d
+file: inventory/inventory.yaml d3bf1f800d1334d56f68047b753272f5803618ad
 file: inventory/low-stock.yaml ed1feeb2b4cb6f9699ae22358d7590755a4a95df
 file: inventory/redistribution-proposals.yaml 3bb64bf55fe4f768a02b77724d8e321562033ab8
-file: inventory/reorder-suggestions.yaml e10cb13d54213a3be94d372d2765f75964bdaee0
+file: inventory/reorder-suggestions.yaml 57d9bb7d338db6d3ef1c2b8fa706151bd2232fa1
 file: memberships.openapi.yaml 3aad5b26c9c162fb0e7dc685f5738e40431d92b1
 file: offers.openapi.yaml 84af9bd90e35cc3893dc29f40ba8e3e2199a502c
 file: platform-support-sessions.openapi.yaml ce461d8195891b69b64453dc5520cf66c60fe3a6

@@ -20,6 +20,7 @@ export type WriteOffRequestState = Schemas["WriteOffRequestState"];
 export type WriteOffOverlap = Schemas["WriteOffOverlap"];
 export type CreateWriteOffRequestCommand = Schemas["CreateWriteOffRequestCommand"];
 export type CreateWriteOffRequestLine = Schemas["CreateWriteOffRequestLine"];
+export type WriteOffBatch = Schemas["WriteOffBatch"];
 
 /** The list's filters: one state at a time; `canApprove` narrows the waiting ones. */
 export interface WriteOffListQuery {
@@ -33,6 +34,8 @@ const LIMIT = "/api/inventory/v1/settings/write-off-limit" as const;
 const LIST = "/api/inventory/v1/write-off-requests" as const;
 const CREATE = "/api/inventory/v1/stores/{storeId}/write-off-requests" as const;
 const ONE = "/api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}" as const;
+const BATCHES =
+  "/api/inventory/v1/stores/{storeId}/products/{productId}/write-off-batches" as const;
 const APPROVE = `${ONE}/approve` as const;
 const REJECT = `${ONE}/reject` as const;
 const CANCEL = `${ONE}/cancel` as const;
@@ -56,6 +59,12 @@ export async function setWriteOffLimit(command: SetWriteOffLimitCommand, signal?
 /** GET .../write-off-requests: a keyset page with the waiting numbers. */
 export async function listWriteOffRequests(query: WriteOffListQuery) {
   return settled(apiClient.GET(LIST, { params: { query } }));
+}
+
+/** GET a page of the batches this store has a record of, for one product (RTV-71). */
+export async function listWriteOffBatches(storeId: string, productId: string, cursor?: string) {
+  const params = { path: { storeId, productId }, query: { cursor } };
+  return settled(apiClient.GET(BATCHES, { params }));
 }
 
 /** GET one request with everything needed to decide it. */
