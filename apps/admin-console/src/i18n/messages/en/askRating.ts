@@ -11,7 +11,7 @@ export const askRating: MessagesOf<typeof ar> = {
   "askRating.reason.other": "Not what I asked",
   "askRating.reason.unclear": "Hard to understand",
   "askRating.reason.none": "Something else",
-  "askRating.thanks": "Thank you. Your rating is saved.",
+  "askRating.thanks": "Thank you. We have your rating.",
   "askRating.failed": "Your rating was not saved. Try again.",
   "askRating.note":
     "Your rating is saved with your name in the audit log. Your question and the figures are not.",

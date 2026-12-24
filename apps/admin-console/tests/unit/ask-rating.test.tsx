@@ -1,10 +1,11 @@
 import { setLocale } from "@/i18n/locale";
 import { translate } from "@/i18n/translate";
 import { createQueryClient } from "@/lib/query";
+import { reportRateLimited, resetRateLimit } from "@/lib/rate-limit";
 import { AskAnywhere } from "@/shell/AskAnywhere";
 import type { LineId } from "@/shell/briefing/briefingLines";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { catalogAnswerBody } from "./ai-manager-catalog-fixtures";
@@ -131,6 +132,37 @@ describe("rating an answer", () => {
     press("askRating.yes");
     await screen.findByRole("region", { name: t("askRating.thanks") });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("a retry of a lost request keeps its key; another verdict and a retry after a 5xx do not", async () => {
+    await answered("stock", stockAnswerBody());
+    api.rate
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"));
+    press("askRating.yes");
+    await screen.findByRole("alert");
+    press("askRating.yes");
+    await waitFor(() => expect(api.rate).toHaveBeenCalledTimes(2));
+    await screen.findByRole("alert");
+    api.rate.mockResolvedValueOnce({ status: 500 });
+    press("askRating.no");
+    press("askRating.reason.none");
+    await waitFor(() => expect(api.rate).toHaveBeenCalledTimes(3));
+    await screen.findByRole("alert");
+    press("askRating.reason.none");
+    await screen.findByRole("region", { name: t("askRating.thanks") });
+    const keys = api.rate.mock.calls.map(([, key]) => key);
+    expect(keys[1]).toBe(keys[0]);
+    expect(new Set(keys).size).toBe(3);
+  });
+
+  test("while the server asked to wait, no rating is sent", async () => {
+    await answered("stock", stockAnswerBody());
+    act(() => reportRateLimited(30));
+    const yes = screen.getByRole<HTMLButtonElement>("button", { name: t("askRating.yes") });
+    expect(yes.disabled).toBe(true);
+    act(() => resetRateLimit());
+    expect(yes.disabled).toBe(false);
   });
 
   test("a new answer starts unrated; a refusal has nothing to rate", async () => {

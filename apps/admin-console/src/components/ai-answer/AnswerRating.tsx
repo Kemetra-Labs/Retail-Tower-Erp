@@ -7,7 +7,8 @@
  */
 import { type MessageKey, useT } from "@/i18n";
 import { type AnswerFeedback, consoleRateAiAnswer } from "@/lib/ai-answer-feedback-queries";
-import { newIdempotencyKey } from "@/lib/idempotency-key";
+import { type KeyedAttempt, reuseOrNewKey } from "@/lib/idempotency-key";
+import { useRateLimit } from "@/lib/useRateLimit";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTenantBound } from "./useTenantBound";
@@ -30,13 +31,17 @@ export function AnswerRating({
   const titleId = useId();
   const box = useRef<HTMLElement>(null);
   const bound = useTenantBound();
+  const { active: mustWait } = useRateLimit();
+  // A retry of the same rating keeps its key, so a lost response cannot record it twice.
+  const attempt = useRef<KeyedAttempt | null>(null);
   const [asksWhy, setAsksWhy] = useState(false);
   const { mutate, isPending, isSuccess, isError } = useMutation({
     mutationFn: async (verdict: Verdict) => {
       const body = { featureId, templateId, ...verdict };
-      const { status } = await bound(() => consoleRateAiAnswer(body, newIdempotencyKey()), {
-        status: 0,
-      });
+      const { fingerprint, key } = reuseOrNewKey(attempt.current, JSON.stringify(body));
+      attempt.current = { fingerprint, key };
+      const { status } = await bound(() => consoleRateAiAnswer(body, key), { status: 0 });
+      if (status >= 500) attempt.current = null;
       if (status !== 204) throw new Error("not saved");
     },
   });
@@ -48,7 +53,7 @@ export function AnswerRating({
   }, [step]);
 
   const button = (label: MessageKey, onClick: () => void) => (
-    <button key={label} type="button" className="ams-chip" onClick={onClick}>
+    <button key={label} type="button" className="ams-chip" disabled={mustWait} onClick={onClick}>
       {t(label)}
     </button>
   );
