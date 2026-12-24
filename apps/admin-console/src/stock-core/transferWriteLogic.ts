@@ -327,3 +327,13 @@ export function refusalOf(outcome: Refused): Refusal {
     unknownCode: outcome.code || undefined,
   };
 }
+
+/** The refusal's line, worded: a 429 says how long to wait. */
+export function refusalText(
+  outcome: Refused,
+  t: (key: MessageKey, values?: Record<string, number>) => string,
+): { message: string; unknownCode?: string } {
+  const { key, wait, unknownCode } = refusalOf(outcome);
+  const message = wait ? t("transfers.write.error.rateLimitedFor", { count: wait }) : t(key);
+  return { message, unknownCode };
+}

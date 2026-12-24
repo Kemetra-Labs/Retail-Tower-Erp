@@ -107,8 +107,8 @@ export function TransferCreateDrawer({
     lines.map((l) => l.productId),
   );
 
-  // An edit makes a refusal stale, so it is cleared. "No answer" is not cleared: the
-  // earlier request may still have been recorded, and that stays true until a new answer.
+  // An edit makes a refusal stale, so it is cleared. An unknown result is not cleared: the
+  // earlier request may still have been recorded, and that stays true until a write is recorded.
   const edited = () => write.clearRefusal();
   const addLine = (product: CatalogProduct) => {
     edited();
@@ -267,7 +267,11 @@ export function TransferCreateDrawer({
           <InlineError message={errors.reason ? t(errors.reason) : undefined} />
         </div>
         <p className="inventory__note">{t("transfers.create.effect")}</p>
-        <WriteNotice outcome={write.outcome} />
+        <WriteNotice
+          outcome={write.outcome}
+          unconfirmed={write.unconfirmed(operatorInput)}
+          earlierKey="transfers.write.earlier.create"
+        />
         <SubmitRow
           label={t("transfers.create.submit")}
           sameRequest={write.holds(operatorInput)}

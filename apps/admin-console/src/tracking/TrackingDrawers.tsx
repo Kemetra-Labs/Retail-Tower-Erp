@@ -10,6 +10,7 @@ import { Drawer } from "@/components/Drawer";
 import { ListState } from "@/components/ListState";
 import { useT } from "@/i18n";
 import type { InventoryRecall, TrackingHold } from "@/lib/tracking-queries";
+import { useState } from "react";
 import { Machine, ReadError } from "../inventory/parts";
 import type { InventoryScope } from "../inventory/useInventory";
 import { IdentityLink } from "./HistoryPanels";
@@ -18,6 +19,7 @@ import { ActorName, HoldKindBadge, ProductName, ReasonLabel, When } from "./part
 import { canReleaseHold, holdKindKey } from "./trackingLogic";
 import { useRecall, useTrackingHold } from "./useTracking";
 import { useReleaseHold } from "./useTrackingWrites";
+import { buildReleaseCommand } from "./writeLogic";
 
 function Field({
   label,
@@ -92,6 +94,8 @@ export function HoldDrawer({
   const t = useT();
   const hold = useTrackingHold(scope, holdId);
   const release = useReleaseHold(holdId);
+  // Held here, not in the release section: the result line compares it with what was sent.
+  const [releaseNote, setReleaseNote] = useState("");
   const data = hold.data;
   const title = data
     ? t("tracking.hold.title", {
@@ -127,12 +131,17 @@ export function HoldDrawer({
                 write={release}
                 code={code ?? data.trackingIdentityId}
                 canRelease={canReleaseHold(scope.role)}
+                note={releaseNote}
+                onNote={setReleaseNote}
               />
             ) : null}
             {/* Outside the active branch: a recorded release re-reads the hold as released. */}
             <WriteResult
               outcome={release.outcome}
               recorded={t("tracking.release.recorded", { code: code ?? data.trackingIdentityId })}
+              unconfirmed={release.unconfirmed(buildReleaseCommand(releaseNote))}
+              earlierKey="tracking.write.earlier.release"
+              failedKey={data.active ? undefined : "tracking.release.unconfirmedReleased"}
             />
           </>
         ) : null}

@@ -276,7 +276,9 @@ describe("place a quality hold", () => {
       target: { value: "supplier_notice" },
     });
     fireEvent.click(within(form).getByRole("button", { name: "Place hold" }));
-    expect(await within(form).findByText(/No answer arrived/)).toBeTruthy();
+    expect(
+      await within(form).findByText(/not known whether the command was recorded/),
+    ).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "Place hold" }));
     await waitFor(() => expect(api.placeQualityHold).toHaveBeenCalledTimes(2));
     const [first, second] = api.placeQualityHold.mock.calls.map((call) => call[1]);
@@ -564,5 +566,192 @@ describe("CodeRabbit round 2", () => {
     fireEvent.click(within(drawer).getByRole("button", { name: "Record the recall" }));
     const change = await within(drawer).findByRole("button", { name: "Change product" });
     await waitFor(() => expect((change as HTMLButtonElement).disabled).toBe(true));
+  });
+});
+
+// RTV-137: after a server failure the server may have recorded the command, so no form may say it
+// did not. Pressing again unchanged replays it; anything else warns first and says where to check.
+const serverFailure = (status: number) => ({
+  status,
+  error: { error: { code: "internal_error", message: "Server error.", request_id: "req-5xx" } },
+});
+
+const EARLIER = /An earlier try was not confirmed and may already be recorded/;
+
+function expectUnknown(scope: HTMLElement): Promise<HTMLElement> {
+  return within(scope).findByText(/not known whether the command was recorded/);
+}
+
+function expectNeverNotRecorded(scope: HTMLElement): void {
+  expect(within(scope).queryByText(/Nothing was recorded/i)).toBeNull();
+  expect(within(scope).queryByTestId("tracking-write-refusal")).toBeNull();
+}
+
+describe("RTV-137: a server failure is an unknown result", () => {
+  async function fillHold(): Promise<HTMLElement> {
+    const form = await openPlaceHold();
+    fireEvent.change(within(form).getByLabelText("Reason"), {
+      target: { value: "supplier_notice" },
+    });
+    return form;
+  }
+  const place = (form: HTMLElement) =>
+    fireEvent.click(within(form).getByRole("button", { name: "Place hold" }));
+
+  test.each([500, 502, 503, 504])(
+    "place a hold: %i reads as unknown and the same press keeps the key",
+    async (status) => {
+      api.placeQualityHold.mockResolvedValue(serverFailure(status));
+      const form = await fillHold();
+      place(form);
+      expect(await expectUnknown(form)).toBeTruthy();
+      expect(within(form).getByText("req-5xx")).toBeTruthy();
+      expectNeverNotRecorded(form);
+      place(form);
+      await waitFor(() => expect(api.placeQualityHold).toHaveBeenCalledTimes(2));
+      const [first, second] = api.placeQualityHold.mock.calls.map((call) => call[1]);
+      expect(second).toBe(first);
+    },
+  );
+
+  test("place a hold: changed details warn and say where to check; changing back clears it", async () => {
+    api.placeQualityHold.mockResolvedValue(serverFailure(502));
+    const form = await fillHold();
+    place(form);
+    await expectUnknown(form);
+    const note = within(form).getByLabelText(/^Note/);
+    fireEvent.change(note, { target: { value: "torn" } });
+    const warning = await within(form).findByText(EARLIER);
+    expect(warning.textContent).toContain("check the active holds list");
+    expect(within(form).getByText("req-5xx")).toBeTruthy();
+    expect(within(form).queryByText(/not known whether the command was recorded/)).toBeNull();
+    fireEvent.change(note, { target: { value: "" } });
+    expect(within(form).queryByText(EARLIER)).toBeNull();
+    expect(await expectUnknown(form)).toBeTruthy();
+  });
+
+  test("place a hold: a refusal of the resend never says the earlier try was not recorded", async () => {
+    api.placeQualityHold
+      .mockResolvedValueOnce(serverFailure(504))
+      .mockResolvedValue({ status: 429, error: {}, retryAfter: 5 });
+    const form = await fillHold();
+    place(form);
+    await expectUnknown(form);
+    resetRateLimit();
+    place(form);
+    const refusal = await within(form).findByTestId("tracking-write-refusal");
+    expect(within(refusal).getByText("This request was refused")).toBeTruthy();
+    expect(within(form).queryByText(/Nothing was recorded/)).toBeNull();
+    expect(await within(form).findByText(EARLIER)).toBeTruthy();
+  });
+
+  test("place a hold: «the first try is still running» is unknown too", async () => {
+    api.placeQualityHold.mockResolvedValue({
+      status: 425,
+      error: { error: "idempotency_in_progress", retryAfterSec: 2 },
+    });
+    const form = await fillHold();
+    place(form);
+    expect(await expectUnknown(form)).toBeTruthy();
+    expectNeverNotRecorded(form);
+  });
+
+  test("release a hold: unknown, the resend is the same release, a changed note warns", async () => {
+    api.listTrackingHolds.mockResolvedValue(page([activeHold]));
+    api.releaseTrackingHold.mockResolvedValue(serverFailure(504));
+    renderAt(`/tracking/identities/${IDENTITY}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Release hold" }));
+    const drawer = await screen.findByTestId("tracking-hold-drawer");
+    const release = await within(drawer).findByTestId("tracking-release");
+    const releaseNow = async () => {
+      fireEvent.click(await within(release).findByRole("button", { name: "Release hold" }));
+      fireEvent.click(within(release).getByRole("button", { name: "Yes, release the hold" }));
+    };
+    await releaseNow();
+    expect(await expectUnknown(drawer)).toBeTruthy();
+    expectNeverNotRecorded(drawer);
+    await releaseNow();
+    await waitFor(() => expect(api.releaseTrackingHold).toHaveBeenCalledTimes(2));
+    expect(api.releaseTrackingHold.mock.calls[1][1]).toEqual(
+      api.releaseTrackingHold.mock.calls[0][1],
+    );
+    await expectUnknown(drawer);
+    fireEvent.change(within(release).getByLabelText(/^Note/), { target: { value: "checked" } });
+    const warning = await within(drawer).findByText(EARLIER);
+    expect(warning.textContent).toContain("check whether this hold is already released");
+  });
+
+  test("release a hold: when the hold re-reads as released, no button is asked for", async () => {
+    api.listTrackingHolds.mockResolvedValue(page([activeHold]));
+    api.releaseTrackingHold.mockResolvedValue(serverFailure(502));
+    api.getTrackingHold
+      .mockResolvedValueOnce(ok(activeHold))
+      .mockResolvedValue(ok({ ...activeHold, active: false, releasedAt: "2026-11-03T13:00:00Z" }));
+    renderAt(`/tracking/identities/${IDENTITY}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Release hold" }));
+    const drawer = await screen.findByTestId("tracking-hold-drawer");
+    const release = await within(drawer).findByTestId("tracking-release");
+    fireEvent.click(within(release).getByRole("button", { name: "Release hold" }));
+    fireEvent.click(within(release).getByRole("button", { name: "Yes, release the hold" }));
+    await waitFor(() => expect(within(drawer).queryByTestId("tracking-release")).toBeNull());
+    expect(await within(drawer).findByText(/the hold now shows as released/)).toBeTruthy();
+    expect(within(drawer).queryByText(/press the same button again/)).toBeNull();
+    expectNeverNotRecorded(drawer);
+  });
+
+  test("correct an expiry date: unknown, same key, a changed date warns", async () => {
+    api.correctTrackingIdentityExpiry.mockResolvedValue(serverFailure(503));
+    renderAt(`/tracking/identities/${IDENTITY}`);
+    const form = await screen.findByTestId("tracking-expiry-form");
+    const date = within(form).getByLabelText("New expiry date");
+    fireEvent.change(date, { target: { value: "2027-04-04" } });
+    fireEvent.change(within(form).getByLabelText("Reason"), {
+      target: { value: "label_misprint" },
+    });
+    const send = () =>
+      fireEvent.click(within(form).getByRole("button", { name: "Record correction" }));
+    send();
+    expect(await expectUnknown(form)).toBeTruthy();
+    expectNeverNotRecorded(form);
+    send();
+    await waitFor(() => expect(api.correctTrackingIdentityExpiry).toHaveBeenCalledTimes(2));
+    const [first, second] = api.correctTrackingIdentityExpiry.mock.calls;
+    expect(second[2]).toBe(first[2]);
+    await expectUnknown(form);
+    fireEvent.change(date, { target: { value: "2027-04-05" } });
+    const warning = await within(form).findByText(EARLIER);
+    expect(warning.textContent).toContain("expiry date corrections");
+  });
+
+  test("record a recall: unknown, same key, changed details and another product warn", async () => {
+    api.createInventoryRecall.mockResolvedValue(serverFailure(500));
+    renderAt("/tracking");
+    fireEvent.click(await screen.findByRole("button", { name: "Record recall" }));
+    const drawer = await screen.findByTestId("tracking-recall-create");
+    fireEvent.click(await within(drawer).findByRole("option", { name: /Mango juice 1 L/ }));
+    await within(drawer).findByText("LOT-2026-1005");
+    fireEvent.click(within(drawer).getAllByRole("checkbox")[0]);
+    fireEvent.change(within(drawer).getByLabelText("Reason"), {
+      target: { value: "authority_notice" },
+    });
+    const reference = within(drawer).getByLabelText("Reference");
+    fireEvent.change(reference, { target: { value: "EDA-1" } });
+    const send = () =>
+      fireEvent.click(within(drawer).getByRole("button", { name: "Record the recall" }));
+    send();
+    expect(await expectUnknown(drawer)).toBeTruthy();
+    expectNeverNotRecorded(drawer);
+    send();
+    await waitFor(() => expect(api.createInventoryRecall).toHaveBeenCalledTimes(2));
+    const [first, second] = api.createInventoryRecall.mock.calls;
+    expect(second[1]).toBe(first[1]);
+    await expectUnknown(drawer);
+    fireEvent.change(reference, { target: { value: "EDA-2" } });
+    const warning = await within(drawer).findByText(EARLIER);
+    expect(warning.textContent).toContain("check the Recalls tab");
+    // Picking the product again clears the batches: the earlier recall stays in view.
+    fireEvent.click(within(drawer).getByRole("button", { name: "Change product" }));
+    fireEvent.click(await within(drawer).findByRole("option", { name: /Mango juice 1 L/ }));
+    expect(await within(drawer).findByText(EARLIER)).toBeTruthy();
   });
 });

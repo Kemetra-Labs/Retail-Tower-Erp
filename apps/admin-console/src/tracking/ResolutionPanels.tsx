@@ -431,6 +431,8 @@ function BindDrawer({
           outcome={write.outcome}
           recorded={t("tracking.resolution.recorded", { count: lineIds.length })}
           notFoundHint="tracking.write.hint.bindNotFound"
+          unconfirmed={write.unconfirmed(buildBindCommand(draft, lineIds))}
+          earlierKey="tracking.write.earlier.bind"
         />
         {confirming && !recorded ? (
           <fieldset className="tracking__confirm">

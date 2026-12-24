@@ -8,14 +8,18 @@
  * The outcome is the server's: success only on a 200 / 201 with a body; a
  * refusal shows the server's message and code as sent, plus one console line
  * for the known cases (the 404 every command answers until RT-453, the two 409
- * codes); no answer at all says the result is unknown and a retry is safe.
+ * codes). No answer, or a server failure, says the result is unknown and asks
+ * for the same press again (RTV-137); once the details differ from such a try,
+ * the form says it may be recorded and where to check.
  */
 import { Banner } from "@/components/Banner";
 import { Drawer } from "@/components/Drawer";
 import { GatedButton } from "@/components/GatedButton";
 import { InlineError } from "@/components/InlineError";
+import { UnknownResult } from "@/components/UnknownResult";
 import { type MessageKey, useT } from "@/i18n";
 import type { ReleaseTrackingHoldCommand, SafetyReasonCodeInput } from "@/lib/tracking-queries";
+import type { Unconfirmed } from "@/lib/write-outcome";
 import { useState } from "react";
 import { Machine } from "../inventory/parts";
 import { REASON_CODES, reasonKey } from "./trackingLogic";
@@ -122,24 +126,57 @@ function NoteField({
   );
 }
 
-/** The command's outcome, as the server answered it. */
+/** The command's outcome, as the server answered it, and what an earlier try may have done. */
 export function WriteResult({
   outcome,
   recorded,
   notFoundHint,
+  unconfirmed,
+  earlierKey,
+  failedKey = "tracking.write.failed",
 }: Readonly<{
   outcome: WriteOutcome | null;
   recorded: string;
   /** The line for a 404 when it does not mean «batches not imported yet» (the bind). */
   notFoundHint?: MessageKey;
+  /** RTV-137: the tries that may already be recorded, and where this form says to check. */
+  unconfirmed: Unconfirmed | null;
+  earlierKey: MessageKey;
+  failedKey?: MessageKey;
 }>): React.JSX.Element | null {
   const t = useT();
-  if (!outcome) return null;
-  if (outcome.kind === "recorded") return <Banner variant="success" message={recorded} />;
-  if (outcome.kind === "failed") {
-    return <Banner variant="danger" message={t("tracking.write.failed")} />;
-  }
-  const hint = refusalHint(outcome, notFoundHint);
+  if (outcome?.kind === "recorded") return <Banner variant="success" message={recorded} />;
+  return (
+    <>
+      {outcome?.kind === "rejected" ? (
+        <WriteRefusal
+          outcome={outcome}
+          notFoundHint={notFoundHint}
+          earlierTry={unconfirmed !== null}
+        />
+      ) : null}
+      <UnknownResult
+        outcome={outcome}
+        unconfirmed={unconfirmed}
+        failed={t(failedKey)}
+        earlier={t(earlierKey)}
+      />
+    </>
+  );
+}
+
+/** A refusal. After an unconfirmed try it never says that nothing was recorded. */
+function WriteRefusal({
+  outcome,
+  notFoundHint,
+  earlierTry,
+}: Readonly<{
+  outcome: Extract<WriteOutcome, { kind: "rejected" }>;
+  notFoundHint?: MessageKey;
+  earlierTry: boolean;
+}>): React.JSX.Element {
+  const t = useT();
+  const hint = earlierTry ? undefined : refusalHint(outcome, notFoundHint);
   const waited =
     outcome.status === 429 && outcome.retryAfter
       ? t("inventory.error.rateLimitedFor", { count: outcome.retryAfter })
@@ -148,7 +185,7 @@ export function WriteResult({
     <div className="tracking__refusal" data-testid="tracking-write-refusal">
       <Banner
         variant="danger"
-        title={t("tracking.write.rejected")}
+        title={t(earlierTry ? "tracking.write.refused" : "tracking.write.rejected")}
         message={
           waited ?? outcome.message ?? t("tracking.write.noBody", { status: outcome.status })
         }
@@ -245,6 +282,8 @@ export function PlaceHoldDrawer({
         <WriteResult
           outcome={write.outcome}
           recorded={t("tracking.placeHold.recorded", { code })}
+          unconfirmed={write.unconfirmed(buildHoldCommand(identityId, { reason, note }))}
+          earlierKey="tracking.write.earlier.hold"
         />
         <DrawerActions
           recorded={recorded}
@@ -268,13 +307,16 @@ export function ReleaseSection({
   write,
   code,
   canRelease,
+  note,
+  onNote,
 }: Readonly<{
   write: GovernedWrite<ReleaseTrackingHoldCommand>;
   code: string;
   canRelease: boolean;
+  note: string;
+  onNote: (note: string) => void;
 }>): React.JSX.Element {
   const t = useT();
-  const [note, setNote] = useState("");
   const [errors, setErrors] = useState<WriteErrors>({});
   const [confirming, setConfirming] = useState(false);
 
@@ -319,7 +361,7 @@ export function ReleaseSection({
           note={note}
           required={false}
           error={errors.note}
-          onNote={setNote}
+          onNote={onNote}
         />
       )}
       {confirming ? (
@@ -427,6 +469,8 @@ export function ExpiryForm({
             ? t("tracking.expiry.recorded", { date: submitted })
             : t("tracking.expiry.cleared")
         }
+        unconfirmed={write.unconfirmed(buildExpiryCommand({ date, clear, reason, note }))}
+        earlierKey="tracking.write.earlier.expiry"
       />
       <div className="tracking__actions">
         <GatedButton type="submit" className="btn-primary" disabled={write.pending}>

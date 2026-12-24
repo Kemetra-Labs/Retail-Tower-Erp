@@ -141,7 +141,19 @@ describe("idempotency and outcome", () => {
   test("success only on 200 / 201 with a body", () => {
     expect(classifyWrite({ status: 201, data: { hold: {} } })).toEqual({ kind: "recorded" });
     expect(classifyWrite({ status: 200, data: { hold: {} } })).toEqual({ kind: "recorded" });
-    expect(classifyWrite({ status: 201 }).kind).toBe("rejected");
+    expect(classifyWrite({ status: 201 }).kind).toBe("failed");
+  });
+
+  test("RTV-137: an answer that does not say whether it was recorded is never a refusal", () => {
+    for (const status of [408, 425, 500, 502, 503, 504]) {
+      expect(classifyWrite({ status, error: { error: { request_id: "req-9" } } })).toEqual({
+        kind: "failed",
+        requestId: "req-9",
+      });
+    }
+    for (const status of [400, 401, 403, 404, 409, 429]) {
+      expect(classifyWrite({ status }).kind).toBe("rejected");
+    }
   });
 
   test("the 404 until RT-453 is a refusal with the server's words and a console hint", () => {

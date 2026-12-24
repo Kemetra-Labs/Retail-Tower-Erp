@@ -1,5 +1,4 @@
 import type { MessageKey } from "@/i18n";
-import { errorBodyOf } from "@/lib/backend-envelope";
 /**
  * RT-455 pure helpers for the four governed tracking commands (owner approval,
  * RT-455 comment 15245): place a quality hold, release a hold (owner only),
@@ -24,6 +23,7 @@ import type {
   ReleaseTrackingHoldCommand,
   SafetyReasonCodeInput,
 } from "@/lib/tracking-queries";
+import { type UnrecordedOutcome, unrecordedOutcome } from "@/lib/write-outcome";
 import { REASON_CODES } from "./trackingReasonCodes";
 
 export const NOTE_MAX_LENGTH = 500;
@@ -249,20 +249,9 @@ export function keyFor(held: KeyedCommand | null, command: unknown): KeyedComman
 
 // --- Outcome ----------------------------------------------------------------------
 
-export type WriteOutcome =
-  | { kind: "recorded" }
-  /** No response at all: whether it was recorded is unknown. */
-  | { kind: "failed" }
-  | {
-      kind: "rejected";
-      status: number;
-      message?: string;
-      code?: string;
-      requestId?: string;
-      retryAfter?: number;
-    };
+export type WriteOutcome = { kind: "recorded" } | UnrecordedOutcome;
 
-/** Only a 200 / 201 with a body is a success; everything else is the server's refusal. */
+/** Only a 200 / 201 with a body is a success, and only a refusal status is a refusal. */
 export function classifyWrite(result: {
   status: number;
   data?: unknown;
@@ -270,15 +259,7 @@ export function classifyWrite(result: {
   retryAfter?: number;
 }): WriteOutcome {
   if ((result.status === 200 || result.status === 201) && result.data) return { kind: "recorded" };
-  const body = errorBodyOf(result.error);
-  return {
-    kind: "rejected",
-    status: result.status,
-    message: body?.message,
-    code: body?.code,
-    requestId: body?.request_id,
-    retryAfter: result.retryAfter,
-  };
+  return unrecordedOutcome(result);
 }
 
 /** A conflict on the key itself: the next attempt needs a fresh key. */

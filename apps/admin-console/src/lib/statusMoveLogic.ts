@@ -1,5 +1,4 @@
 import type { MessageKey } from "@/i18n";
-import { errorBodyOf } from "@/lib/backend-envelope";
 /**
  * RT-436 pure helpers for the status-disposition action (RT-435
  * `createStatusMove`). No React, no fetch.
@@ -18,6 +17,7 @@ import type {
   InventoryReasonCode,
   InventoryStatus,
 } from "@/lib/inventory-queries";
+import { type UnrecordedOutcome, unrecordedOutcome } from "@/lib/write-outcome";
 
 /** Roles the status-move operation accepts (store_manager only inside its store scope). */
 export const MOVE_ROLES = ["owner", "tenant_admin", "store_manager"] as const;
@@ -160,19 +160,7 @@ export function keyFor(held: KeyedCommand | null, command: CreateStatusMoveComma
 
 // --- Outcome -------------------------------------------------------------------------
 
-export type MoveOutcome =
-  | { kind: "recorded" }
-  /** The request got no response at all: whether it was recorded is unknown. */
-  | { kind: "failed" }
-  | {
-      kind: "rejected";
-      status: number;
-      /** The server's own words, shown verbatim. */
-      message?: string;
-      code?: string;
-      requestId?: string;
-      retryAfter?: number;
-    };
+export type MoveOutcome = { kind: "recorded" } | UnrecordedOutcome;
 
 export function classifyMoveResult(result: {
   status: number;
@@ -180,15 +168,7 @@ export function classifyMoveResult(result: {
   retryAfter?: number;
 }): MoveOutcome {
   if (result.status === 200 || result.status === 201) return { kind: "recorded" };
-  const body = errorBodyOf(result.error);
-  return {
-    kind: "rejected",
-    status: result.status,
-    message: body?.message,
-    code: body?.code,
-    requestId: body?.request_id,
-    retryAfter: result.retryAfter,
-  };
+  return unrecordedOutcome(result);
 }
 
 /** A conflict on the key itself: the next attempt must use a fresh key. */

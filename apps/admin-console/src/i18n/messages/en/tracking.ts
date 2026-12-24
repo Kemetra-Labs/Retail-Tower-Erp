@@ -278,7 +278,20 @@ export const tracking: MessagesOf<typeof ar> = {
   "tracking.write.noBody": "The server refused the command (status {status}) without a message.",
   "tracking.write.code": "Code: {code}",
   "tracking.write.failed":
-    "No answer arrived, so it is not known whether the command was recorded. Retrying the same command is safe: it is never recorded twice.",
+    "No confirmation arrived, so it is not known whether the command was recorded. Before you change or close anything, press the same button again: the same command is never recorded twice.",
+  "tracking.write.earlier.hold":
+    "An earlier try was not confirmed and may already be recorded. Before you send anything else, check the active holds list.",
+  "tracking.write.earlier.release":
+    "An earlier try was not confirmed and may already be recorded. Before you send anything else, check whether this hold is already released.",
+  "tracking.write.earlier.recall":
+    "An earlier try was not confirmed and may already be recorded. Before you send anything else, check the Recalls tab.",
+  "tracking.write.earlier.expiry":
+    "An earlier try was not confirmed and may already be recorded. Before you send anything else, check the expiry date corrections.",
+  "tracking.write.earlier.bind":
+    "An earlier try was not confirmed and may already be recorded. Before you send anything else, check the resolution queue: a bound sale leaves it.",
+  "tracking.write.refused": "This request was refused",
+  "tracking.release.unconfirmedReleased":
+    "The server did not confirm your release, but the hold now shows as released.",
   "tracking.write.hint.notFound":
     "The server did not find this batch. Tracking commands work only once batches are imported from ERPNext.",
   "tracking.write.hint.forbidden": "This command is not available to your role.",

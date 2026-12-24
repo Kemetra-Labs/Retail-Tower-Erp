@@ -630,7 +630,12 @@ export function TransferCreateSheet({
           )}
         </Field>
         <p className="d-muted">{t("transfers.create.effect")}</p>
-        <TransferOutcome write={write} input={input} openedWith={openedWith} />
+        <TransferOutcome
+          write={write}
+          input={input}
+          openedWith={openedWith}
+          earlierKey="transfers.write.earlier.create"
+        />
       </form>
     </FormSheet>
   );

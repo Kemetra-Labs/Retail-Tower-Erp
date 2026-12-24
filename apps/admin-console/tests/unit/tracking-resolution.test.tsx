@@ -359,8 +359,34 @@ describe("bind flow (owner)", () => {
     await fillBind(form);
     fireEvent.click(within(form).getByRole("button", { name: "Review binding" }));
     fireEvent.click(within(form).getByRole("button", { name: "Confirm binding" }));
-    expect(await within(form).findByText(/No answer arrived/)).toBeTruthy();
+    expect(
+      await within(form).findByText(/not known whether the command was recorded/),
+    ).toBeTruthy();
     expect(within(form).getByRole("button", { name: "Review binding" })).toBeTruthy();
+  });
+
+  test("RTV-137: a server failure is unknown, resends the same key, and a change warns", async () => {
+    api.bindTrackingResolution.mockResolvedValue(failure(502, "internal_error", "Server error."));
+    const form = await openBind();
+    await fillBind(form, "first");
+    const send = () => {
+      fireEvent.click(within(form).getByRole("button", { name: "Review binding" }));
+      fireEvent.click(within(form).getByRole("button", { name: "Confirm binding" }));
+    };
+    send();
+    expect(
+      await within(form).findByText(/not known whether the command was recorded/),
+    ).toBeTruthy();
+    expect(within(form).queryByText(/Nothing was recorded/)).toBeNull();
+    expect(within(form).queryByTestId("tracking-write-refusal")).toBeNull();
+    send();
+    await waitFor(() => expect(api.bindTrackingResolution).toHaveBeenCalledTimes(2));
+    const [first, second] = api.bindTrackingResolution.mock.calls;
+    expect(second[2]).toBe(first[2]);
+    await within(form).findByText(/not known whether the command was recorded/);
+    fireEvent.change(within(form).getByLabelText(/^Note/), { target: { value: "second" } });
+    const warning = await within(form).findByText(/may already be recorded/);
+    expect(warning.textContent).toContain("check the resolution queue");
   });
 
   test("a sale with two lines asks for an identity per line", async () => {

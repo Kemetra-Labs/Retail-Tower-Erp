@@ -19,13 +19,19 @@
  * outcome (recorded, rejected, no answer) now reads above the submit button,
  * where the field errors already are; the held key, the command and every
  * message are untouched.
+ *
+ * RTV-137: after no answer or a server failure the result is unknown; once the
+ * details differ from such a try, the form says it may be recorded and where
+ * to check.
  */
 import { Banner } from "@/components/Banner";
 import { DetailPanel } from "@/components/DetailPanel";
 import { GatedButton } from "@/components/GatedButton";
 import { InlineError } from "@/components/InlineError";
+import { UnknownResult } from "@/components/UnknownResult";
 import { useT } from "@/i18n";
 import type { InventoryReasonCode, OnHand, StockLocation } from "@/lib/inventory-queries";
+import { type UnconfirmedTry, addUnconfirmed, unconfirmedOf } from "@/lib/write-outcome";
 import { useRef, useState } from "react";
 import { inventoryStatusKey, locationKindKey } from "./inventoryLogic";
 import { Machine, Unknown } from "./parts";
@@ -62,7 +68,14 @@ function activeLocations(locations: readonly StockLocation[] | undefined): Stock
   return (locations ?? []).filter((l) => l.isActive);
 }
 
-function Rejection({ outcome }: Readonly<{ outcome: Extract<MoveOutcome, { kind: "rejected" }> }>) {
+function Rejection({
+  outcome,
+  earlierTry,
+}: Readonly<{
+  outcome: Extract<MoveOutcome, { kind: "rejected" }>;
+  /** An unconfirmed try exists: the title must not say that nothing was recorded. */
+  earlierTry: boolean;
+}>) {
   const t = useT();
   // The server's words are shown verbatim; only a body-less failure gets console copy.
   const message =
@@ -71,7 +84,9 @@ function Rejection({ outcome }: Readonly<{ outcome: Extract<MoveOutcome, { kind:
     <div data-testid="move-rejection">
       <Banner
         variant="danger"
-        title={t("inventory.move.rejected.title")}
+        title={t(
+          earlierTry ? "inventory.move.rejected.titleEarlier" : "inventory.move.rejected.title",
+        )}
         message={message}
         requestId={outcome.requestId}
       />
@@ -99,6 +114,7 @@ export function StatusMoveSection({ scope, storeId, productId, onHand, index }: 
   const [locationId, setLocationId] = useState("");
   const [errors, setErrors] = useState<MoveErrors>({});
   const [outcome, setOutcome] = useState<MoveOutcome | null>(null);
+  const [tries, setTries] = useState<readonly UnconfirmedTry[]>([]);
 
   const stockingUnit = onHand.data?.stockingUnit;
   const reasons = reasonsFor(from, to);
@@ -116,10 +132,13 @@ export function StatusMoveSection({ scope, storeId, productId, onHand, index }: 
     setReason(reasonsFor(from, next)[0] ?? "");
   };
 
+  const draft = { productId, from, to, reason, quantity, note, locationId, stockingUnit };
+  const unconfirmed = unconfirmedOf(tries, buildCommand(draft));
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setOutcome(null);
-    const draft = { productId, from, to, reason, quantity, note, locationId, stockingUnit };
+    // An unknown result stays on screen until a new answer, also past a field error.
+    setOutcome((last) => (last?.kind === "failed" ? last : null));
     const found = validateMove(draft);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -132,14 +151,17 @@ export function StatusMoveSection({ scope, storeId, productId, onHand, index }: 
         idempotencyKey: held.current.key,
       });
     } catch {
-      // No response at all (offline, aborted): the result is unknown. Keep the
-      // held key so a retry of the same command cannot record it twice.
-      setOutcome({ kind: "failed" });
-      return;
+      // No response at all (offline, aborted): the result is unknown.
+      result = { kind: "failed" };
     }
     setOutcome(result);
-    if (result.kind === "recorded") {
+    if (result.kind === "failed") {
+      // Keep the held key so a retry of the same command cannot record it twice.
+      const { requestId } = result;
+      setTries((all) => addUnconfirmed(all, command, requestId));
+    } else if (result.kind === "recorded") {
       held.current = null;
+      setTries([]);
       setQuantity("");
       setNote("");
     } else if (isKeyConflict(result)) {
@@ -271,10 +293,15 @@ export function StatusMoveSection({ scope, storeId, productId, onHand, index }: 
           {outcome?.kind === "recorded" ? (
             <Banner variant="success" message={t("inventory.move.recorded")} />
           ) : null}
-          {outcome?.kind === "rejected" ? <Rejection outcome={outcome} /> : null}
-          {outcome?.kind === "failed" ? (
-            <Banner variant="danger" message={t("inventory.move.failed")} />
+          {outcome?.kind === "rejected" ? (
+            <Rejection outcome={outcome} earlierTry={unconfirmed !== null} />
           ) : null}
+          <UnknownResult
+            outcome={outcome}
+            unconfirmed={unconfirmed}
+            failed={t("inventory.move.failed")}
+            earlier={t("inventory.move.earlier")}
+          />
           <div className="inventory__move-submit">
             <GatedButton type="submit" className="btn-primary" disabled={move.isPending}>
               {move.isPending ? t("common.loading") : t("inventory.move.submit")}

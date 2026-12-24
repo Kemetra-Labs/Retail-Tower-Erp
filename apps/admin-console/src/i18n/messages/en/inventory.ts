@@ -196,7 +196,10 @@ export const inventory: MessagesOf<typeof ar> = {
   "inventory.move.note.physical":
     "The server decides who may move stock and between which statuses; any refusal is shown as sent.",
   "inventory.move.failed":
-    "No answer came back, so it is not known whether the move was recorded. Retrying the same move is safe: it cannot be recorded twice.",
+    "No confirmation arrived, so it is not known whether the move was recorded. Before you change anything, press the same button again: the same move is never recorded twice.",
+  "inventory.move.earlier":
+    "An earlier try was not confirmed and may already be recorded. Before you send anything else, check the table “On-hand by inventory status” on this page.",
+  "inventory.move.rejected.titleEarlier": "This request was refused",
   "inventory.move.rejected.title": "The status move was not recorded",
   "inventory.move.rejected.noBody":
     "The server refused the request (status {status}) without a reason.",

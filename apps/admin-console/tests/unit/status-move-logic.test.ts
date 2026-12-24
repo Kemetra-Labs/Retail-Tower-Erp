@@ -184,6 +184,10 @@ describe("status move outcome (RT-436)", () => {
     expect(isKeyConflict(outcome)).toBe(false);
   });
 
+  test("a body-less refusal still reports its status", () => {
+    expect(classifyMoveResult({ status: 403 })).toMatchObject({ kind: "rejected", status: 403 });
+  });
+
   test("an idempotency_key_conflict is recognised so the next try uses a new key", () => {
     const outcome = classifyMoveResult({
       status: 409,
@@ -192,7 +196,7 @@ describe("status move outcome (RT-436)", () => {
     expect(isKeyConflict(outcome)).toBe(true);
   });
 
-  test("a body-less failure still reports its status", () => {
-    expect(classifyMoveResult({ status: 502 })).toMatchObject({ kind: "rejected", status: 502 });
+  test("RTV-137: a server failure does not say whether the move was recorded", () => {
+    expect(classifyMoveResult({ status: 502 })).toEqual({ kind: "failed", requestId: undefined });
   });
 });

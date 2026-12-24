@@ -467,9 +467,9 @@ describe("create a Draft (RT-1515 PR 2)", () => {
     expect(
       within(dialog).queryByRole("button", { name: "Send the same request again" }),
     ).toBeNull();
-    // The unknown-recorded notice stays: the earlier request may still have been recorded.
+    // The warning stays: the earlier request may still have been recorded (RTV-137).
     expect(
-      within(dialog).getByText(/it is unknown whether the request was recorded/),
+      within(dialog).getByText(/may already be recorded.*check the transfers list/),
     ).toBeDefined();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save transfer draft" }));
     await waitFor(() => expect(api.createShipmentTransfer).toHaveBeenCalledTimes(2));
@@ -1115,7 +1115,7 @@ describe("edits after an answer (#819 review, RT-1515 PR 3)", () => {
     await within(dialog).findByRole("button", { name: "Send the same request again" });
     fireEvent.change(reason, { target: { value: "Store closed" } });
     expect(
-      within(dialog).getByText(/it is unknown whether the request was recorded/),
+      within(dialog).getByText(/may already be recorded.*check this transfer's state and receipts/),
     ).toBeDefined();
     expect(within(dialog).getByRole("button", { name: "Confirm cancellation" })).toBeDefined();
     // Back to the unanswered input: the resend is offered again.
@@ -1200,5 +1200,117 @@ describe("receive form after a re-read and after an error (RT-1515 PR 3 review)"
     fireEvent.change(quantityField(dialog), { target: { value: "2" } });
     expect(quantityField(dialog).getAttribute("aria-invalid")).toBeNull();
     expect(api.recordShipmentTransferReceipt).not.toHaveBeenCalled();
+  });
+});
+
+// RTV-137: after a server failure the request may have been recorded. Every Transfer form says the
+// result is unknown, resends the same key, and warns once the details differ from what was sent.
+describe("RTV-137: a server failure is an unknown result", () => {
+  const UNKNOWN = /unknown whether the request was recorded/;
+  const EARLIER = /An earlier try was not confirmed and may already be recorded/;
+  const serverFailure = (status: number) => failure(status, "internal_error");
+  const resend = (dialog: HTMLElement) =>
+    within(dialog).getByRole("button", { name: "Send the same request again" });
+
+  async function expectUnknownThenSameKey(dialog: HTMLElement, send: ReturnType<typeof vi.fn>) {
+    expect(await within(dialog).findByText(UNKNOWN)).toBeDefined();
+    expect(within(dialog).getByText(REQUEST_ID)).toBeDefined();
+    expect(within(dialog).queryByTestId("transfer-write-refusal")).toBeNull();
+    fireEvent.click(resend(dialog));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    const keys = send.mock.calls.map((call) => call[call.length - 2]);
+    expect(keys[1]).toBe(keys[0]);
+    await within(dialog).findByText(UNKNOWN);
+  }
+
+  async function expectWarning(dialog: HTMLElement, place: string) {
+    const warning = await within(dialog).findByText(EARLIER);
+    expect(warning.textContent).toContain(place);
+    expect(within(dialog).queryByText(UNKNOWN)).toBeNull();
+  }
+
+  const ACTION_PLACE = "check this transfer's state and receipts";
+
+  test.each([500, 502, 503, 504])(
+    "create: %i reads as unknown and keeps the key",
+    async (status) => {
+      api.createShipmentTransfer.mockResolvedValue(serverFailure(status));
+      const dialog = await openCreate();
+      await fillReady(dialog);
+      fireEvent.click(sendButton(dialog));
+      await expectUnknownThenSameKey(dialog, api.createShipmentTransfer);
+      fireEvent.change(within(dialog).getByLabelText(/^Quantity/), { target: { value: "3" } });
+      await expectWarning(dialog, "check the transfers list");
+    },
+  );
+
+  test("approve", async () => {
+    api.approveShipmentTransfer.mockResolvedValue(serverFailure(502));
+    const dialog = await openTransfer();
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Approve transfer" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await expectUnknownThenSameKey(dialog, api.approveShipmentTransfer);
+    fireEvent.change(within(dialog).getByLabelText("Reservation window"), {
+      target: { value: "7" },
+    });
+    await expectWarning(dialog, ACTION_PLACE);
+  });
+
+  test("cancel", async () => {
+    api.cancelShipmentTransfer.mockResolvedValue(serverFailure(503));
+    const dialog = await openTransfer();
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Cancel transfer" }));
+    const reason = within(dialog).getByLabelText("Reason for cancelling");
+    fireEvent.change(reason, { target: { value: "Wrong store" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm cancellation" }));
+    await expectUnknownThenSameKey(dialog, api.cancelShipmentTransfer);
+    fireEvent.change(reason, { target: { value: "Closed" } });
+    await expectWarning(dialog, ACTION_PLACE);
+  });
+
+  test("dispatch", async () => {
+    api.getShipmentTransfer.mockResolvedValue(ok(approved()));
+    api.dispatchShipmentTransfer.mockResolvedValue(serverFailure(504));
+    const dialog = await openTransfer();
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Dispatch transfer" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm dispatch" }));
+    await expectUnknownThenSameKey(dialog, api.dispatchShipmentTransfer);
+    fireEvent.change(within(dialog).getByLabelText(/^Dispatch note/), {
+      target: { value: "van 2" },
+    });
+    await expectWarning(dialog, ACTION_PLACE);
+  });
+
+  test("receive", async () => {
+    api.recordShipmentTransferReceipt.mockResolvedValue(serverFailure(500));
+    const dialog = await openReceive();
+    fireEvent.change(quantityField(dialog), { target: { value: "4" } });
+    fireEvent.click(receiveSend(dialog));
+    await expectUnknownThenSameKey(dialog, api.recordShipmentTransferReceipt);
+    fireEvent.change(quantityField(dialog), { target: { value: "3" } });
+    await expectWarning(dialog, ACTION_PLACE);
+  });
+
+  test("close", async () => {
+    api.getShipmentTransfer.mockResolvedValue(
+      ok(onTheRoad("received", { lines: [inLine(LINE, 1, "0.0000", "10.0000")] })),
+    );
+    api.closeShipmentTransfer.mockResolvedValue(serverFailure(502));
+    const dialog = await openTransfer();
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Close transfer" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm close" }));
+    await expectUnknownThenSameKey(dialog, api.closeShipmentTransfer);
+  });
+
+  test("short-close", async () => {
+    api.closeShipmentTransfer.mockResolvedValue(serverFailure(503));
+    const dialog = await openReceive();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Short-close" }));
+    const reason = within(dialog).getByLabelText("Reason for the short-close");
+    fireEvent.change(reason, { target: { value: "lost" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm short-close" }));
+    await expectUnknownThenSameKey(dialog, api.closeShipmentTransfer);
+    fireEvent.change(reason, { target: { value: "damaged" } });
+    await expectWarning(dialog, ACTION_PLACE);
   });
 });

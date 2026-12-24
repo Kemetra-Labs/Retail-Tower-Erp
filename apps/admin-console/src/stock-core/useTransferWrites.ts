@@ -7,8 +7,9 @@ import type { ApiResult } from "@/lib/backend-envelope";
  *
  * A recorded write invalidates the Transfer and inventory reads, so what the
  * screen shows next is the server's answer, never an optimistic edit. A request
- * with no response (or no answer within the timeout, which also aborts it) is
- * "failed": whether it was recorded is unknown, never success.
+ * with no response (or no answer within the timeout, which also aborts it) or a
+ * server failure is "failed": whether it was recorded is unknown, never success.
+ * Such a try is remembered until a write is recorded (RTV-137).
  */
 import {
   type ApproveShipmentTransferCommand,
@@ -25,6 +26,12 @@ import {
   dispatchShipmentTransfer,
   recordShipmentTransferReceipt,
 } from "@/lib/inventory-queries";
+import {
+  type Unconfirmed,
+  type UnconfirmedTry,
+  addUnconfirmed,
+  unconfirmedOf,
+} from "@/lib/write-outcome";
 import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -49,6 +56,8 @@ export interface TransferWrite<C> {
   submit: (input: unknown, build: () => C) => Promise<TransferWriteResult>;
   /** Whether `input` is the request whose key is held: only then is a resend "the same request". */
   holds: (input: unknown) => boolean;
+  /** RTV-137: the tries that may already be recorded, against the input now on screen. */
+  unconfirmed: (input: unknown) => Unconfirmed | null;
   /** On an edit: a refusal no longer describes the input, so it is cleared. "No answer" stays. */
   clearRefusal: () => void;
   reset: () => void;
@@ -80,9 +89,14 @@ async function attempt<C>(
 function useTransferWrite<C>(send: Send<C>): TransferWrite<C> {
   const qc = useQueryClient();
   const held = useRef<HeldWrite<C> | null>(null);
+  const tries = useRef<readonly UnconfirmedTry[]>([]);
   const mutation = useMutation({
     mutationFn: (request: Attempt<C>) => attempt(held, send, request),
-    onSuccess: ({ outcome }) => {
+    onSuccess: ({ outcome }, { input }) => {
+      if (outcome.kind === "recorded") tries.current = [];
+      else if (outcome.kind === "failed") {
+        tries.current = addUnconfirmed(tries.current, input, outcome.requestId);
+      }
       // A recorded write and a key conflict both end the held key; the reads follow the server.
       if (outcome.kind === "recorded" || isKeyConflict(outcome)) held.current = null;
       if (outcome.kind === "recorded") {
@@ -96,6 +110,7 @@ function useTransferWrite<C>(send: Send<C>): TransferWrite<C> {
     pending: mutation.isPending,
     submit: (input, build) => mutation.mutateAsync({ input, build }),
     holds: (input) => held.current?.fingerprint === JSON.stringify(input),
+    unconfirmed: (input) => unconfirmedOf(tries.current, input),
     clearRefusal: () => {
       if (mutation.data?.outcome.kind === "rejected") mutation.reset();
     },

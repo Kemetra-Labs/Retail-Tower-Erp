@@ -5,8 +5,10 @@ import type { ApiResult } from "@/lib/backend-envelope";
  * retry after no answer cannot record it twice; a recorded command, an edit or
  * a key conflict starts a new key. A recorded command invalidates the tracking
  * and inventory reads, so what the screen shows next is the server's answer,
- * never an optimistic edit. A thrown request (no response) is "failed": the
- * outcome is unknown, never success.
+ * never an optimistic edit. A thrown request (no response) or a server failure
+ * is "failed": the outcome is unknown, never success. Such a try is remembered
+ * until a command is recorded (RTV-137), and the reads are refreshed so the
+ * place the form says to check is current.
  */
 import {
   type BindResolutionCommand,
@@ -20,6 +22,12 @@ import {
   placeQualityHold,
   releaseTrackingHold,
 } from "@/lib/tracking-queries";
+import {
+  type Unconfirmed,
+  type UnconfirmedTry,
+  addUnconfirmed,
+  unconfirmedOf,
+} from "@/lib/write-outcome";
 import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
@@ -39,6 +47,9 @@ export interface GovernedWrite<C> {
   pending: boolean;
   /** Sends the command; resolves to the outcome it also stores. */
   submit: (command: C) => Promise<WriteOutcome>;
+  /** RTV-137: the tries that may already be recorded, against the command now on screen. */
+  unconfirmed: (command: C) => Unconfirmed | null;
+  /** Clears the shown outcome; unconfirmed tries stay. */
   reset: () => void;
 }
 
@@ -49,6 +60,7 @@ function useGovernedWrite<C>(
   const held = useRef<KeyedCommand | null>(null);
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [pending, setPending] = useState(false);
+  const [tries, setTries] = useState<readonly UnconfirmedTry[]>([]);
   const submit = useCallback(
     async (command: C): Promise<WriteOutcome> => {
       held.current = keyFor(held.current, command);
@@ -67,17 +79,23 @@ function useGovernedWrite<C>(
       setOutcome(result);
       if (result.kind === "recorded") {
         held.current = null;
-        void qc.invalidateQueries({ queryKey: ["tracking"] });
-        void qc.invalidateQueries({ queryKey: ["inventory"] });
+        setTries([]);
+      } else if (result.kind === "failed") {
+        setTries((all) => addUnconfirmed(all, command, result.requestId));
       } else if (isKeyConflict(result)) {
         held.current = null;
+      }
+      if (result.kind !== "rejected") {
+        void qc.invalidateQueries({ queryKey: ["tracking"] });
+        void qc.invalidateQueries({ queryKey: ["inventory"] });
       }
       return result;
     },
     [qc, send],
   );
   const reset = useCallback(() => setOutcome(null), []);
-  return { outcome, pending, submit, reset };
+  const unconfirmed = (command: C) => unconfirmedOf(tries, command);
+  return { outcome, pending, submit, unconfirmed, reset };
 }
 
 const sendHold = (command: PlaceQualityHoldCommand, key: string, signal: AbortSignal) =>

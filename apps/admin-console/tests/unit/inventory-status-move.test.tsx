@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -261,7 +261,7 @@ describe("status move submit (RT-436)", () => {
     const submit = screen.getByRole("button", { name: "Record status move" });
     fireEvent.click(submit);
     await waitFor(() => expect(api.createStatusMove).toHaveBeenCalledTimes(1));
-    await screen.findByTestId("move-rejection");
+    await screen.findByText(/not known whether the move was recorded/);
     fireEvent.click(submit);
     await waitFor(() => expect(api.createStatusMove).toHaveBeenCalledTimes(2));
     expect(api.createStatusMove.mock.calls[1][2]).toBe(api.createStatusMove.mock.calls[0][2]);
@@ -347,5 +347,61 @@ describe("no response from the server (RT-436)", () => {
     fireEvent.click(submit);
     await waitFor(() => expect(api.createStatusMove).toHaveBeenCalledTimes(3));
     expect(api.createStatusMove.mock.calls[2][2]).toBe(api.createStatusMove.mock.calls[1][2]);
+  });
+});
+
+describe("RTV-137: a server failure is an unknown result", () => {
+  const serverFailure = (status: number) => ({
+    status,
+    error: { error: { code: "internal_error", message: "Server error.", request_id: "req-5xx" } },
+  });
+  const send = () => fireEvent.click(screen.getByRole("button", { name: "Record status move" }));
+
+  test.each([500, 502, 503, 504])(
+    "%i reads as unknown with its reference, never as not recorded",
+    async (status) => {
+      api.createStatusMove.mockResolvedValue(serverFailure(status));
+      renderProduct();
+      await fillDamage();
+      send();
+      expect(await screen.findByText(/not known whether the move was recorded/)).toBeDefined();
+      expect(screen.getByText("req-5xx")).toBeDefined();
+      expect(screen.queryByText(/was not recorded/)).toBeNull();
+      expect(screen.queryByTestId("move-rejection")).toBeNull();
+    },
+  );
+
+  test("changed details warn and say where to check, also while a field is invalid", async () => {
+    api.createStatusMove.mockResolvedValue(serverFailure(504));
+    renderProduct();
+    await fillDamage();
+    send();
+    await screen.findByText(/not known whether the move was recorded/);
+    type(/^Quantity/, "3");
+    const warning = await screen.findByText(/may already be recorded/);
+    expect(warning.textContent).toContain("On-hand by inventory status");
+    expect(screen.queryByText(/not known whether the move was recorded/)).toBeNull();
+    type(/^Quantity/, "0");
+    send();
+    expect(await screen.findByText(/Enter a quantity above zero/)).toBeDefined();
+    expect(screen.getByText(/may already be recorded/)).toBeDefined();
+    type(/^Quantity/, "2.5");
+    expect(screen.queryByText(/may already be recorded/)).toBeNull();
+    expect(await screen.findByText(/not known whether the move was recorded/)).toBeDefined();
+  });
+
+  test("a refusal of the resend keeps the warning about the earlier try", async () => {
+    api.createStatusMove
+      .mockResolvedValueOnce(serverFailure(502))
+      .mockResolvedValue({ status: 401, error: {} });
+    renderProduct();
+    await fillDamage();
+    send();
+    await screen.findByText(/not known whether the move was recorded/);
+    send();
+    const rejection = await screen.findByTestId("move-rejection");
+    expect(within(rejection).getByText("This request was refused")).toBeDefined();
+    expect(screen.queryByText(/was not recorded/)).toBeNull();
+    expect(screen.getByText(/may already be recorded/)).toBeDefined();
   });
 });

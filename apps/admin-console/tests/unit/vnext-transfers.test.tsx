@@ -715,11 +715,16 @@ describe("New transfer (RT-1755)", () => {
     await mountSheet();
     await fillReady();
     fireEvent.click(sendButton());
-    expect(await within(dialog()).findByText(/No answer came back/)).toBeTruthy();
+    expect(
+      await within(dialog()).findByText(/unknown whether the request was recorded/),
+    ).toBeTruthy();
     fireEvent.change(within(dialog()).getByLabelText(/^Reason for the transfer/), {
       target: { value: "restock" },
     });
-    expect(within(dialog()).getByText(/No answer came back/)).toBeTruthy();
+    // RTV-137: the edited form can no longer resend, so it says where to check instead.
+    expect(
+      within(dialog()).getByText(/may already be recorded.*check the transfers list/),
+    ).toBeTruthy();
   });
 
   test("the same request again needs no new stock read (the held command is resent)", async () => {
@@ -727,7 +732,9 @@ describe("New transfer (RT-1755)", () => {
     await mountSheet();
     await fillReady();
     fireEvent.click(sendButton());
-    expect(await within(dialog()).findByText(/No answer came back/)).toBeTruthy();
+    expect(
+      await within(dialog()).findByText(/unknown whether the request was recorded/),
+    ).toBeTruthy();
     // The source's stock can no longer be read: the line's unit is unknown again.
     api.getOnHand.mockResolvedValue({ status: 503, error: {} });
     await act(async () => {
@@ -1025,7 +1032,7 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     const ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("These quantities leave the source store now:");
     fireEvent.click(within(ask).getByRole("button", { name: "Confirm dispatch" }));
-    expect(await within(sheet).findByText(/No answer came back/)).toBeTruthy();
+    expect(await within(sheet).findByText(/unknown whether the request was recorded/)).toBeTruthy();
     // The same request again was already confirmed: it resends without a second ask.
     submitIn(sheet, "Send the same request again");
     await waitFor(() => expect(api.dispatchShipmentTransfer).toHaveBeenCalledTimes(2));
@@ -1073,7 +1080,7 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
         name: "Record receipt",
       }),
     );
-    expect(await within(sheet).findByText(/No answer came back/)).toBeTruthy();
+    expect(await within(sheet).findByText(/unknown whether the request was recorded/)).toBeTruthy();
     // The server did record it: a re-read shows only 2 still in transit.
     const moved = inTransit();
     moved.lines[0] = { ...moved.lines[0], receivedQuantity: "8.0000", inTransitQuantity: "2.0000" };
@@ -1203,5 +1210,130 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "تأكيد الشحن" }));
     const ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("تخرج هذه الكميات من المتجر المصدر الآن:");
+  });
+});
+
+// RTV-137: the new-design sheets say the same after a server failure as the classic drawer.
+describe("RTV-137: a server failure is an unknown result", () => {
+  const UNKNOWN = /unknown whether the request was recorded/;
+  const EARLIER = /An earlier try was not confirmed and may already be recorded/;
+  const serverFailure = (status: number) => ({
+    status,
+    error: { error: { code: "internal_error", message: "x", request_id: "req-5xx" } },
+  });
+
+  async function expectUnknownThenSameKey(sheet: HTMLElement, send: ReturnType<typeof vi.fn>) {
+    expect(await within(sheet).findByText(UNKNOWN)).toBeTruthy();
+    expect(within(sheet).getByText("req-5xx")).toBeTruthy();
+    expect(within(sheet).queryByTestId("transfer-write-refusal")).toBeNull();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    submitIn(sheet, "Send the same request again");
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    const keys = send.mock.calls.map((call) => call[call.length - 2]);
+    expect(keys[1]).toBe(keys[0]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await within(sheet).findByText(UNKNOWN);
+  }
+
+  async function expectWarning(sheet: HTMLElement, place: string) {
+    const warning = await within(sheet).findByText(EARLIER);
+    expect(warning.textContent).toContain(place);
+    expect(within(sheet).queryByText(UNKNOWN)).toBeNull();
+  }
+
+  const ACTION_PLACE = "check this transfer's state and receipts";
+  const confirmIn = async (name: string) =>
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name }));
+
+  test.each([500, 502, 503, 504])(
+    "create: %i reads as unknown and keeps the key",
+    async (status) => {
+      api.createShipmentTransfer.mockResolvedValue(serverFailure(status));
+      await mountSheet();
+      await fillReady();
+      fireEvent.click(sendButton());
+      await expectUnknownThenSameKey(dialog(), api.createShipmentTransfer);
+      fireEvent.change(within(dialog()).getByLabelText(/^Quantity/), { target: { value: "3" } });
+      await expectWarning(dialog(), "check the transfers list");
+    },
+  );
+
+  test("approve", async () => {
+    api.approveShipmentTransfer.mockResolvedValue(serverFailure(502));
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    submitIn(sheet, "Approve");
+    await confirmIn("Approve");
+    await expectUnknownThenSameKey(sheet, api.approveShipmentTransfer);
+    fireEvent.change(within(sheet).getByLabelText(/^Reservation window/), {
+      target: { value: "7" },
+    });
+    await expectWarning(sheet, ACTION_PLACE);
+  });
+
+  test("cancel", async () => {
+    api.cancelShipmentTransfer.mockResolvedValue(serverFailure(503));
+    const { sheet } = await openAction(transfer(), "Cancel transfer");
+    const reason = within(sheet).getByLabelText(/^Reason for cancelling/);
+    fireEvent.change(reason, { target: { value: "wrong store" } });
+    submitIn(sheet, "Confirm cancellation");
+    await expectUnknownThenSameKey(sheet, api.cancelShipmentTransfer);
+    fireEvent.change(reason, { target: { value: "closed" } });
+    await expectWarning(sheet, ACTION_PLACE);
+  });
+
+  test("dispatch", async () => {
+    api.dispatchShipmentTransfer.mockResolvedValue(serverFailure(504));
+    const { sheet } = await openAction(transfer({ state: "approved" }), "Dispatch transfer");
+    submitIn(sheet, "Confirm dispatch");
+    await confirmIn("Confirm dispatch");
+    await expectUnknownThenSameKey(sheet, api.dispatchShipmentTransfer);
+    fireEvent.change(within(sheet).getByLabelText(/^Dispatch note/), {
+      target: { value: "van 2" },
+    });
+    await expectWarning(sheet, ACTION_PLACE);
+  });
+
+  test("receive", async () => {
+    api.recordShipmentTransferReceipt.mockResolvedValue(serverFailure(500));
+    const { sheet } = await openAction(inTransit(), "Receive goods");
+    const quantity = await within(sheet).findByLabelText(/^Quantity received, line 1/);
+    fireEvent.change(quantity, { target: { value: "4" } });
+    submitIn(sheet, "Record receipt");
+    await confirmIn("Record receipt");
+    await expectUnknownThenSameKey(sheet, api.recordShipmentTransferReceipt);
+    fireEvent.change(quantity, { target: { value: "3" } });
+    await expectWarning(sheet, ACTION_PLACE);
+  });
+
+  test("close", async () => {
+    api.closeShipmentTransfer.mockResolvedValue(serverFailure(502));
+    const { sheet } = await openAction(transfer({ state: "received" }), "Close transfer");
+    submitIn(sheet, "Confirm close");
+    await expectUnknownThenSameKey(sheet, api.closeShipmentTransfer);
+  });
+
+  test("short-close", async () => {
+    api.closeShipmentTransfer.mockResolvedValue(serverFailure(503));
+    const { sheet } = await openAction(inTransit(), "Short-close");
+    const reason = await within(sheet).findByLabelText(/^Reason for the short-close/);
+    fireEvent.change(reason, { target: { value: "lost" } });
+    submitIn(sheet, "Confirm short-close");
+    await confirmIn("Confirm short-close");
+    await expectUnknownThenSameKey(sheet, api.closeShipmentTransfer);
+    fireEvent.change(reason, { target: { value: "damaged" } });
+    await expectWarning(sheet, ACTION_PLACE);
+  });
+
+  test("a sheet whose transfer moved on says to check, not to resend", async () => {
+    api.dispatchShipmentTransfer.mockResolvedValue(serverFailure(502));
+    const { sheet } = await openAction(transfer({ state: "approved" }), "Dispatch transfer");
+    submitIn(sheet, "Confirm dispatch");
+    // The server did record it: the re-read after its answer shows the goods on the road.
+    api.getShipmentTransfer.mockResolvedValue(ok(inTransit()));
+    await confirmIn("Confirm dispatch");
+    expect(await within(sheet).findByTestId("transfer-conflict")).toBeTruthy();
+    await expectWarning(sheet, ACTION_PLACE);
   });
 });

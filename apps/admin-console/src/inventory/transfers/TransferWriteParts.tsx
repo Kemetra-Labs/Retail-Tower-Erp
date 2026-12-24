@@ -3,31 +3,51 @@
  * outcome of a write that was not recorded (copy by `error.code`, with the
  * request id; never the server's own message text) and the submit row.
  *
- * No answer at all says it is unknown whether the request was recorded, and the
- * submit button becomes a retry of the SAME request: it reuses the held
- * Idempotency-Key, so it cannot record twice.
+ * No answer, or a server failure, says it is unknown whether the request was
+ * recorded, and the submit button becomes a retry of the SAME request: it reuses
+ * the held Idempotency-Key, so it cannot record twice. Once the details differ
+ * from such a try, the form says it may be recorded and where to check (RTV-137).
  */
 import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
-import { useT } from "@/i18n";
-import { type WriteOutcome, refusalOf } from "@/stock-core/transferWriteLogic";
+import { UnknownResult } from "@/components/UnknownResult";
+import { type MessageKey, useT } from "@/i18n";
+import type { Unconfirmed } from "@/lib/write-outcome";
+import { type WriteOutcome, refusalText } from "@/stock-core/transferWriteLogic";
 import { Machine } from "../parts";
 
 export function WriteNotice({
   outcome,
-}: Readonly<{ outcome: WriteOutcome | null }>): React.JSX.Element | null {
+  unconfirmed,
+  earlierKey = "transfers.write.earlier.action",
+}: Readonly<{
+  outcome: WriteOutcome | null;
+  unconfirmed: Unconfirmed | null;
+  earlierKey?: MessageKey;
+}>): React.JSX.Element | null {
   const t = useT();
-  if (!outcome || outcome.kind === "recorded") return null;
-  if (outcome.kind === "failed") {
-    return <Banner variant="danger" message={t("transfers.write.failed")} />;
-  }
-  const refusal = refusalOf(outcome);
-  const message = refusal.wait
-    ? t("transfers.write.error.rateLimitedFor", { count: refusal.wait })
-    : t(refusal.key);
+  if (outcome?.kind === "recorded") return null;
+  return (
+    <>
+      {outcome?.kind === "rejected" ? <Refused outcome={outcome} /> : null}
+      <UnknownResult
+        outcome={outcome}
+        unconfirmed={unconfirmed}
+        failed={t("transfers.write.failed")}
+        earlier={t(earlierKey)}
+      />
+    </>
+  );
+}
+
+function Refused({
+  outcome,
+}: Readonly<{ outcome: Extract<WriteOutcome, { kind: "rejected" }> }>): React.JSX.Element {
+  const t = useT();
+  const refusal = refusalText(outcome, t);
   return (
     <div data-testid="transfer-write-refusal">
-      <Banner variant="danger" message={message} requestId={outcome.requestId} />
+      <Banner variant="danger" message={refusal.message} requestId={outcome.requestId} />
       {refusal.unknownCode ? (
         <p className="inventory__note">
           {t.rich("transfers.write.error.code", { code: <Machine value={refusal.unknownCode} /> })}

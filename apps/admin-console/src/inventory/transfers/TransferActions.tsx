@@ -75,7 +75,7 @@ function ApproveForm({
       <p>
         {t.rich("transfers.approve.until", { at: <DateTime value={expiryAt(days, new Date())} /> })}
       </p>
-      <WriteNotice outcome={write.outcome} />
+      <WriteNotice outcome={write.outcome} unconfirmed={write.unconfirmed({ days })} />
       <SubmitRow
         label={t("transfers.approve.submit")}
         sameRequest={write.holds({ days })}
@@ -121,7 +121,10 @@ function CancelForm({
           if (error) setError(cancelReasonError(value));
         }}
       />
-      <WriteNotice outcome={write.outcome} />
+      <WriteNotice
+        outcome={write.outcome}
+        unconfirmed={write.unconfirmed({ reason: reason.trim() })}
+      />
       <SubmitRow
         label={t("transfers.cancel.submit")}
         className="btn-destructive"
@@ -166,7 +169,7 @@ function DispatchForm({
           if (error) setError(noteError(value));
         }}
       />
-      <WriteNotice outcome={write.outcome} />
+      <WriteNotice outcome={write.outcome} unconfirmed={write.unconfirmed({ note: note.trim() })} />
       <SubmitRow
         label={t("transfers.dispatch.submit")}
         sameRequest={write.holds({ note: note.trim() })}

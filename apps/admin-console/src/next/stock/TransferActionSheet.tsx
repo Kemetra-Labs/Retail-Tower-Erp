@@ -57,8 +57,8 @@ import { asksFirst } from "./transfersLogic";
  * The page holds each action's write, so a retry after no answer, also after Back and the restored
  * draft, replays the same key and command (W3b-3). The key follows what the operator chose, never
  * the built command. When the Transfer moved on (another tab, a refusal "not in this state"), the
- * sheet shows the conflict and the current state instead of the form (W3b-2); every refusal re-reads
- * the Transfer, so the page below shows what the server holds.
+ * sheet shows the conflict and the current state instead of the form (W3b-2); every write that is not
+ * recorded re-reads the Transfer, so the page below shows what the server holds.
  */
 
 interface ActionValues {
@@ -660,8 +660,9 @@ function ActionSheet({
           buildFor(action, values, transfer, Boolean(locations)),
         );
         setAsking(false);
-        if (outcome.kind === "rejected") {
-          // A refusal may mean the Transfer moved on: read it again, so the conflict shows.
+        if (outcome.kind !== "recorded") {
+          // A refusal or an unknown result may mean the Transfer moved on: read it again, so the
+          // conflict or the server's state shows.
           void qc.invalidateQueries({ queryKey: ["transfers"] });
         }
         if (outcome.kind !== "recorded") return false;
@@ -719,7 +720,7 @@ function ActionSheet({
             disabled={busy}
             edit={edit}
           />
-          <TransferOutcome write={write} input={input} openedWith={openedWith} />
+          <TransferOutcome write={write} input={input} openedWith={openedWith} stale={stale} />
         </form>
       </FormSheet>
       {asking && !stale ? (

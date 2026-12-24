@@ -243,6 +243,17 @@ export function RecallCreateDrawer({
             <WriteResult
               outcome={write.outcome}
               recorded={t("tracking.recallCreate.recorded", { count: identityIds.length })}
+              unconfirmed={write.unconfirmed(
+                buildRecallCommand({
+                  productId: product.productId,
+                  identityIds,
+                  reason,
+                  reference,
+                  effectiveAt,
+                  note,
+                }),
+              )}
+              earlierKey="tracking.write.earlier.recall"
             />
             <div className="tracking__actions">
               {recorded ? (

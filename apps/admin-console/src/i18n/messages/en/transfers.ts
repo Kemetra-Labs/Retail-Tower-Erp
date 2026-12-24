@@ -168,7 +168,11 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.write.optional": "(optional)",
   "transfers.write.retry": "Send the same request again",
   "transfers.write.failed":
-    "No answer came back, so it is unknown whether the request was recorded. Send the same request again: it will not be recorded twice.",
+    "No confirmation arrived, so it is unknown whether the request was recorded. Before you change or close anything, send the same request again: it will not be recorded twice.",
+  "transfers.write.earlier.create":
+    "An earlier try was not confirmed and may already be recorded. Before you send anything else, check the transfers list.",
+  "transfers.write.earlier.action":
+    "An earlier try was not confirmed and may already be recorded. Before you send anything else, check this transfer's state and receipts.",
   "transfers.write.error.validation":
     "The server rejected the request data. Check the fields, then try again.",
   "transfers.write.error.session": "Your session has ended. Sign in again.",
