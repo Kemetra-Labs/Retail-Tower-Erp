@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 8947a5c81786782b59246e3ea45e5a0e4455451e
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 5b80559a4ef6868d788129ed6f89037ad5e47b0b
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -14862,7 +14862,7 @@ export namespace InventorySchema {
                 cancellation: components["schemas"]["CountCancellation"] | null;
                 /** @description Late pre-cut event findings recorded for the session (G6-4). */
                 lateEventFindingCount: number;
-                /** @description RTV-70. Present only while the session is `needs_attention` because ERPNext's side refused a document of this approved count for a reason the shop can put right. It is never sent again. `site_timezone_changed`: the ERPNext site's time zone changed after the approval. Make the time zones of the store and the site the same, then start a new count. More codes may be added. */
+                /** @description RTV-70. Present only while the session is `needs_attention` because ERPNext's side refused a document of this approved count for a reason the shop can put right. It is never sent again. `site_timezone_changed`: the ERPNext site's time zone changed after the approval. Make the time zones of the store and the site the same, then start a new count. It stays on this session after such a count. More codes may be added. */
                 postingRefusal?: {
                     /** @description Today `site_timezone_changed` only. */
                     code: string;
