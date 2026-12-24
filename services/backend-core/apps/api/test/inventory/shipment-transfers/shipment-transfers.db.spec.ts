@@ -50,6 +50,7 @@ import {
   TENANT_B,
   seedCatalogIsolationFixture,
 } from '../../catalog/__support__/isolation-harness';
+import { setNoWriteOffLimit } from '../../purchasing/__older-return-route';
 
 const OWNER = ACTOR_A;
 const MANAGER_X = '0a000000-0000-7000-8000-0000000c1a01';
@@ -251,6 +252,12 @@ beforeEach(async () => {
   await admin.query(`DELETE FROM transfer_postings`);
   await admin.query(`DELETE FROM inventory_effect_integration WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM erpnext_posting_status WHERE kind IN ('transfer_dispatch', 'transfer_receive')`);
+  // RTV-46: a short close leaves its request, and one test turns the write-off limit off.
+  await admin.query(`SET session_replication_role = replica; DELETE FROM transfer_short_close_requests; DELETE FROM write_off_request_lines; DELETE FROM write_off_requests; SET session_replication_role = DEFAULT`);
+  await admin.query(
+    `UPDATE tenant_inventory_settings SET write_off_limit_mode = NULL, write_off_limit_amount = NULL,
+            write_off_limit_changed_at = NULL, write_off_limit_changed_by = NULL, write_off_limit_reason = NULL`,
+  );
   for (const t of [
     'shipment_transfer_discrepancies', 'shipment_transfer_receipt_lines', 'shipment_transfer_receipts',
     'shipment_transfer_lines', 'inventory_reservations', 'shipment_transfers',
@@ -610,6 +617,8 @@ describe('close and short-close (812)', () => {
     if (skipped()) return;
     const t = await dispatched('10');
     await svc.receive(owner(), t.id, recv(t, '4'));
+    // RTV-46: one person closes short only when the tenant's write-off limit lets them.
+    await setNoWriteOffLimit(admin, TENANT_A, OWNER);
     const c = await svc.close(owner(), t.id, 'lost in transit');
     expect(c.state).toBe('closed');
     expect(c.shortClose).toMatchObject({ approvedBy: OWNER, reason: 'lost in transit' });
