@@ -179,6 +179,8 @@ interface LineFactsRow {
    */
   line_identity: string | null;
   sale_tracking_status: string | null;
+  /** The sale was processed while sale effects were on, and this line has no sale effect. */
+  sale_was_skipped: boolean;
 }
 
 /**
@@ -191,7 +193,8 @@ interface LineFactsRow {
  * target), so it is NULL rather than an FK error if it is not. A row-4 line
  * (`unresolved`) has the identity a Tracking Resolution bound to it
  * (`tracking_resolution_lines`, RT-451 S5), joined the same way; NULL until
- * it is bound.
+ * it is bound. `sale_was_skipped` compares the sale's processing with the
+ * current activation: what was processed before it is in the store's anchor.
  */
 function lineFactsSql(source: string, order: string): string {
   return `SELECT l.line_id, sl.id AS sale_line_id, l.quantity::text AS quantity, sl.unit,
@@ -205,10 +208,12 @@ function lineFactsSql(source: string, order: string): string {
                  e.inventory_status AS sale_effect_status, e.tracking_identity_id AS sale_effect_identity,
                  CASE WHEN sl.tracking_class IN ('valid', 'flagged') THEN ti.id
                       WHEN sl.tracking_class = 'unresolved' THEN bi.id END AS line_identity,
-                 s.tracking_status AS sale_tracking_status
+                 s.tracking_status AS sale_tracking_status,
+                 (e.id IS NULL AND COALESCE(s.processed_at >= st.sale_effects_activated_at, false)) AS sale_was_skipped
             FROM ${source} l
             JOIN sale_lines sl ON sl.id = l.sale_line_ref
             JOIN sales s ON s.id = sl.sale_id
+            LEFT JOIN tenant_inventory_settings st ON st.tenant_id = s.tenant_id
             LEFT JOIN tenant_products tp ON tp.id = sl.tenant_product_ref
             LEFT JOIN tracking_identities ti
               ON ti.id = sl.tracking_identity_id AND ti.tenant_product_ref = sl.tenant_product_ref
@@ -235,9 +240,10 @@ const classifiedIdentity = (row: LineFactsRow): string | null => row.line_identi
 type EffectPlacement = Omit<EffectRow, "quantity" | "unit" | "tenantProductRef" | "saleLineId" | "trackingIdentityId">;
 
 /**
- * Decide every line in order. The unit a written line uses becomes the
- * product's established unit for the lines after it, so two lines of one
- * product in two units never both reach the 0016 guard. `identityOf` names
+ * Decide every line in order. A written line uses the product's established
+ * unit (RTV-107: its own may be another name for one piece); with none yet,
+ * its own unit becomes the established one for the lines after it, so two
+ * lines of one product in two units never both reach the 0016 guard. `identityOf` names
  * the identity a line would move; the decision keeps it only for a `batch`
  * line, and `build` sees the kept one.
  */
@@ -245,7 +251,7 @@ function decideLines(
   rows: readonly LineFactsRow[],
   identityOf: (row: LineFactsRow) => string | null,
   build: (row: LineFactsRow, trackingIdentityId: string | null) => EffectPlacement,
-  sign: 1 | -1,
+  event: "sale" | "reversal",
 ): { effects: EffectRow[]; skipped: SkippedEffectLine[] } {
   const established = new Map<string, string>();
   const effects: EffectRow[] = [];
@@ -259,15 +265,18 @@ function decideLines(
       trackingMode: row.tracking_mode,
       establishedUnit: (product !== null ? established.get(product) : undefined) ?? row.established_unit,
       trackingIdentityId: identityOf(row),
+      // The sale itself is processed in this same transaction, so only its reversal may ask.
+      saleWasSkipped: event === "reversal" && row.sale_was_skipped,
     };
     const decision = decideEffectLine(facts);
     if (decision.kind === "skip") skipped.push({ lineId: row.line_id, reason: decision.reason });
     if (decision.kind !== "write" || product === null) continue;
-    established.set(product, row.unit);
+    const unit = facts.establishedUnit ?? row.unit;
+    established.set(product, unit);
     effects.push({
       ...build(row, decision.trackingIdentityId),
-      quantity: sign < 0 ? `-${row.quantity}` : row.quantity,
-      unit: row.unit,
+      quantity: event === "sale" ? `-${row.quantity}` : row.quantity,
+      unit,
       tenantProductRef: product,
       saleLineId: row.sale_line_id,
       trackingIdentityId: decision.trackingIdentityId,
@@ -422,7 +431,7 @@ export async function writeSaleLineEffects(client: Client, input: SaleEffectsInp
       stockLocationId: null,
       inventoryStatus: "sellable",
     }),
-    -1,
+    "sale",
   );
   const written = await appendEffects(
     client,
@@ -500,7 +509,7 @@ export async function writeVoidEffects(client: Client, input: VoidEffectsInput):
         stockLocationId: null,
         inventoryStatus: "sellable",
       }),
-      1,
+      "reversal",
     ));
   } else {
     return none;
@@ -621,7 +630,7 @@ export async function writeReturnEffects(client: Client, input: ReturnEffectsInp
       stockLocationId: null,
       inventoryStatus: identity === null ? landingStatus : trackedReturnLanding(identity, recalled),
     }),
-    1,
+    "reversal",
   );
   const written = await appendEffects(
     client,

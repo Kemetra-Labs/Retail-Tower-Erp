@@ -12,7 +12,7 @@
 
 Everything that cannot be compared fails (fail closed). The mapping of Connector constants to schema locations is in `config.yaml`; a new constant must be mapped or listed as `local` with a reason.
 
-The Connector PIN (RT-704) pins the five files the Connector calls: `erpnext-connector/posting-feed.yaml`, `stock-view.yaml`, `connector-health.yaml` (heartbeat), `stock-import.yaml` (RT-1287) and `provisioning-feed.yaml` (the tenant provisioner, RT-1359). `tests/test_pins.py` (`ConnectorPin`) fails when a `contract:` under `connector:` is not pinned, or when a `get`/`post` in the Connector transports targets a method and path that no pinned file serves.
+The Connector PIN (RT-704) pins the files the Connector calls: `erpnext-connector/posting-feed.yaml`, `stock-view.yaml`, `connector-health.yaml` (heartbeat), `credential-renewal.yaml` (RTV-119), `stock-import.yaml` (RT-1287), `supplier-balance-feed.yaml` (RTV-42) and `provisioning-feed.yaml` (the tenant provisioner, RT-1359). `tests/test_pins.py` (`ConnectorPin`) fails when a `contract:` under `connector:` is not pinned, or when a `get`/`post` in the Connector transports targets a method and path that no pinned file serves.
 
 ### Repinning (one commit per PIN, RT-1407)
 

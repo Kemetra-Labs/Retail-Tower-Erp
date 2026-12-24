@@ -4,9 +4,10 @@
  *
  *   - 2xx: the body is the success shape (checked by the client's own guard), else
  *     `authority_unreachable` (a malformed or unparsable success body);
- *   - a 4xx that is not 401 / 425 / 429: the closed-set refusal (`error.code`), or
- *     `validation_failure` when the body has no code;
- *   - 401 / 425 / 429 / 5xx / anything else: `authority_unreachable`.
+ *   - a 4xx that is not 401 / 408 / 425 / 429: the closed-set refusal (`error.code`), or
+ *     `validation_failure` when the body has no code (redeem: `authority_unreachable`, RTV-102,
+ *     because a refusal there says the voucher was not used, and this one may not be V-A's);
+ *   - 401 / 408 / 425 / 429 / 5xx / anything else: `authority_unreachable`.
  *
  * Redaction (FR-017): only the validated `error.code` is propagated; the raw body is
  * never stringified into a log argument.
@@ -27,13 +28,16 @@ export type VoucherClientOutcome<T> =
 
 const UNREACHABLE = { kind: 'authority_unreachable' } as const;
 
+const NOT_A_REFUSAL: ReadonlySet<number> = new Set([401, 408, 425, 429]);
+
 /**
- * A 4xx the closed refusal set can describe: not 401 (auth), not 425 (in flight) and, RT-1331,
+ * A 4xx the closed refusal set can describe: not 401 (auth), 408 (timeout, RTV-102) or 425 (in
+ * flight), and, RT-1331,
  * not 429 (`RATE_LIMITED`: the authority is throttling this terminal, which says nothing about
  * the voucher, so it is the retryable `authority_unreachable`, never a "not found").
  */
 function isRefusalStatus(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 401 && status !== 425 && status !== 429;
+  return status >= 400 && status < 500 && !NOT_A_REFUSAL.has(status);
 }
 
 async function readSuccessBody<T>(
@@ -61,7 +65,7 @@ async function readRefusal(
   response: Response,
   endpoint: VoucherEndpoint,
   logger: VoucherAuthorityLogger,
-): Promise<{ kind: 'refused'; reason: VoucherRefusalReason }> {
+): Promise<{ kind: 'refused'; reason: VoucherRefusalReason } | typeof UNREACHABLE> {
   let code: string | undefined;
   try {
     // Extract ONLY the `error.code`: never log the whole body.
@@ -74,7 +78,7 @@ async function readRefusal(
       { endpoint, reason: 'missing_error_code', status: response.status },
       'voucher_authority:refused_no_code',
     );
-    return { kind: 'refused', reason: 'validation_failure' };
+    return endpoint === 'redeem' ? UNREACHABLE : { kind: 'refused', reason: 'validation_failure' };
   }
   return { kind: 'refused', reason: mapRefusalCode(code, endpoint, logger) };
 }
@@ -87,7 +91,7 @@ export async function interpretVoucherResponse<T>(
 ): Promise<VoucherClientOutcome<T>> {
   if (response.ok) return readSuccessBody(response, endpoint, isSuccess, logger);
   if (isRefusalStatus(response.status)) return readRefusal(response, endpoint, logger);
-  // 401 / 425 / 5xx / anything else.
+  // 401 / 408 / 425 / 429 / 5xx / anything else.
   logger.warn(
     { endpoint, status: response.status, outcome: 'authority_unreachable' },
     'voucher_authority:non_ok_response',

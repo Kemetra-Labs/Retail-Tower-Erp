@@ -159,7 +159,7 @@ function boot() {
     applyDeps,
     apply: createTenderApplyHandler(applyDeps),
     reverse: createTenderReverseHandler({ ...shared, tenderLineFsm }),
-    cancel: createPaymentsCancelHandler({ ...shared, paymentAttemptFsm }),
+    cancel: createPaymentsCancelHandler({ ...shared, paymentAttemptFsm, outboxRepo: outbox }),
     confirm: createPaymentsConfirmHandler({
       ...shared,
       ...realSettlementDeps({
@@ -169,7 +169,6 @@ function boot() {
         lines,
         auditEmitter: paymentAuditEmitter,
       }),
-      paymentAttemptFsm,
     }),
     setAside: (id: string) => uncertain.setAside(scope(), id),
     resume: (id: string) => uncertain.resume(scope(), id),

@@ -21,7 +21,7 @@ export const aiManagerShift = {
   "aiManagerShift.chips.legend": "أسئلة مقترحة",
   "aiManagerShift.question.label": "أو اكتب سؤالك",
   "aiManagerShift.question.hint":
-    "الكتابة تختار سؤالًا مدعومًا فقط، بالعربية أو الإنجليزية أو الفرانكو. لا تغيّر المتاجر ولا اليوم.",
+    "الكتابة تختار سؤالًا مدعومًا، بالعربية أو الإنجليزية أو الفرانكو. وبعد أي إجابة، اكتب يومًا أو متجرًا فقط لتعيد السؤال عليه.",
   "aiManagerShift.ask": "اسأل",
   "aiManagerShift.loading": "جارٍ تجهيز الإجابة…",
   "aiManagerShift.announce.answer": "الإجابة جاهزة.",
@@ -30,6 +30,10 @@ export const aiManagerShift = {
   "aiManagerShift.crashed": "المساعد متوقف الآن. تقارير الورديات تعمل كالمعتاد.",
 
   // --- Chips ------------------------------------------------------------------------
+  "aiManagerShift.followUp.oneDay":
+    "السؤال عن الورديات يكون عن يوم واحد في كل مرة. اختر اليوم من الأعلى.",
+  "aiManagerShift.followUp.openNow":
+    "الورديات المفتوحة تظهر دائمًا كما هي الآن، فلا ينطبق عليها اختيار يوم.",
   "aiManagerShift.chip.TS1": "اشرح هذا الإقفال",
   "aiManagerShift.chip.TS2": "إقفالات هذا اليوم",
   "aiManagerShift.chip.TS3": "إقفالات تتطلب موافقة حسب الحد",

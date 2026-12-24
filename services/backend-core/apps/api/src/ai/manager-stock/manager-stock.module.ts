@@ -7,9 +7,9 @@
  * disabled provider, kill switch OFF) stay, and only this feature's registration (`AI_FEATURES`) and its
  * evidence builder (`AI_EVIDENCE_BUILDER`, which reads the stock reads in process) are replaced.
  *
- * ENTITLEMENT (expected, not a defect): no plan version grants this feature and RTV-64 adds no migration, so
- * in production the route answers `unavailable / not_entitled` (and `feature_disabled_system` while
- * `AI_GATEWAY_ENABLED` is unset) until a later, gated migration publishes a plan with it.
+ * ENTITLEMENT (expected, not a defect): `ai_preview@3` (RTV-74) holds this feature, and no shop has it without a
+ * grant. Until then the route answers `unavailable / not_entitled` (and `feature_disabled_system` while
+ * `AI_GATEWAY_ENABLED` is unset).
  */
 import { Module } from "@nestjs/common";
 

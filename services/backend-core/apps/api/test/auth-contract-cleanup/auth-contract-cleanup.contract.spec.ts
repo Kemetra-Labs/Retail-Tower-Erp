@@ -175,6 +175,7 @@ const DEVICE_OPS: Array<[string[], string, string]> = [
   [["pos-payments"], "vouchers", "posValidateVoucher"],
   [["pos-payments"], "vouchers", "posRedeemVoucher"],
   [["pos-payments"], "vouchers", "posReverseVoucher"],
+  [["pos-payments"], "vouchers", "posReleaseVoucher"],
 ];
 
 // operator-identity-classified operations (CONFIRMED Clerk-JWT-verified). The

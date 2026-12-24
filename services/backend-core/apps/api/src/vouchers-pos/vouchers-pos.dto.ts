@@ -43,6 +43,9 @@ export const ReverseVoucherSchema = z
   .strict();
 export type ReverseVoucherDto = z.infer<typeof ReverseVoucherSchema>;
 
+export const ReleaseVoucherSchema = RedeemVoucherSchema.omit({ operatorUserId: true });
+export type ReleaseVoucherDto = z.infer<typeof ReleaseVoucherSchema>;
+
 /** `PosValidateVoucherResponse`. */
 export interface ValidateVoucherBody {
   readonly kind: "validated";
@@ -67,3 +70,13 @@ export interface ReverseVoucherBody {
   readonly reversed_at: string;
   readonly already_reversed: boolean;
 }
+
+/** `PosReleaseVoucherResponse` (RTV-141): the voucher is not used by this token, now or later. */
+export type ReleaseVoucherBody =
+  | { readonly kind: "never_used"; readonly already_resolved: boolean }
+  | {
+      readonly kind: "reversed";
+      readonly redemption_id: string;
+      readonly reversed_at: string;
+      readonly already_resolved: boolean;
+    };

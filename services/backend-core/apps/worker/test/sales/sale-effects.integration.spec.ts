@@ -12,6 +12,8 @@
  *     `processed_at` and the intent; a re-run writes nothing more;
  *   - DC-2: when the intent cannot be written, the effects and `processed_at`
  *     roll back together;
+ *   - a line in the till's `unit` lowers stock kept in another name for one
+ *     piece, in the stock's own unit (RTV-107);
  *   - a skipped line warns (identifiers only) and never stalls the sale;
  *   - the consumer links the sale's effects to the posting row it creates:
  *     `pending`, or `rejected` with the category for an unmapped item; a
@@ -54,7 +56,7 @@ function nextId(): string {
   return `01900000-0000-7000-8000-${(0x427f00000000 + seq).toString(16)}`;
 }
 
-async function seedSale(tenantId: string, storeId: string, products: ReadonlyArray<string | null>): Promise<string> {
+async function seedSale(tenantId: string, storeId: string, products: ReadonlyArray<string | null>, unit = "ea"): Promise<string> {
   const saleId = nextId();
   await pg().admin.query(
     `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date,
@@ -66,8 +68,8 @@ async function seedSale(tenantId: string, storeId: string, products: ReadonlyArr
     await pg().admin.query(
       `INSERT INTO sale_lines (id, sale_id, tenant_id, store_id, line_name, unit_price, currency_code,
                                quantity, line_amount, unit, tenant_product_ref)
-       VALUES (gen_random_uuid(), $1, $2, $3, 'x', 0, 'USD', 2, 0, 'ea', $4)`,
-      [saleId, tenantId, storeId, product],
+       VALUES (gen_random_uuid(), $1, $2, $3, 'x', 0, 'USD', 2, 0, $5, $4)`,
+      [saleId, tenantId, storeId, product, unit],
     );
   }
   return saleId;
@@ -231,6 +233,18 @@ describe("flag ON", () => {
     expect(await processedAt(saleId)).toBeNull();
     expect(await effects(saleId)).toEqual([]);
     expect(await outboxTypes(saleId)).toEqual([]);
+  });
+
+  it("a line sold in the till's 'unit' lowers stock kept in 'ea', once (RTV-107)", async () => {
+    if (skip()) return;
+    const kept = await seedSale(TENANT, STORE, [MAPPED]);
+    await processor().process({ saleId: kept, tenantId: TENANT, storeId: STORE });
+    const saleId = await seedSale(TENANT, STORE, [MAPPED], "unit");
+    await processor().process({ saleId, tenantId: TENANT, storeId: STORE });
+    await processor().process({ saleId, tenantId: TENANT, storeId: STORE });
+    const moved = await pg().admin.query(`SELECT quantity::text AS quantity, stocking_unit FROM stock_movements WHERE sale_id = $1`, [saleId]);
+    expect(moved.rows).toEqual([{ quantity: "-2.0000", stocking_unit: "ea" }]);
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it("a skipped line warns with identifiers only and the sale still processes", async () => {

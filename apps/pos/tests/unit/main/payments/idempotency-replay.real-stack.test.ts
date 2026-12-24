@@ -32,13 +32,8 @@ import type {
   ValidateVoucherInput,
   ValidateVoucherOutcome,
 } from '../../../../src/main/payments/voucher-authority-client/validate.js';
-import type {
-  ReverseVoucherInput,
-  ReverseVoucherOutcome,
-} from '../../../../src/main/payments/voucher-authority-client/reverse.js';
 
 type ValidateVoucherFn = (input: ValidateVoucherInput) => Promise<ValidateVoucherOutcome>;
-type ReverseVoucherFn = (input: ReverseVoucherInput) => Promise<ReverseVoucherOutcome>;
 
 const currentDb = freshMigratedDbPerTest();
 
@@ -46,7 +41,6 @@ const currentDb = freshMigratedDbPerTest();
 
 interface StackOptions {
   validateVoucher?: ValidateVoucherFn;
-  reverseVoucher?: ReverseVoucherFn;
 }
 
 /** V-A answers every validate with the same capped value. */
@@ -73,7 +67,7 @@ function build(options: StackOptions = {}) {
   const { handle, attempts, lines, outbox, tenderLineFsm, paymentAttemptFsm, idempotency } =
     bindRealPaymentsCore(currentDb());
   const auditEmitter = makeAuditEmitterDouble();
-  const { validateVoucher = cappedVoucherAuthority(0), reverseVoucher } = options;
+  const { validateVoucher = cappedVoucherAuthority(0) } = options;
   let session: OperatorSessionForPayments = cashierSession();
   let n = 0;
   const shared = {
@@ -119,15 +113,18 @@ function build(options: StackOptions = {}) {
       ...shared,
       linesRepo: lines,
       tenderLineFsm,
-      ...(reverseVoucher !== undefined ? { reverseVoucher } : {}),
     }),
     confirm: createPaymentsConfirmHandler({
       ...shared,
       ...realSettlementDeps({ db: handle, paymentAttemptFsm, attempts, lines, auditEmitter }),
       linesRepo: lines,
+    }),
+    cancel: createPaymentsCancelHandler({
+      ...shared,
+      linesRepo: lines,
+      outboxRepo: outbox,
       paymentAttemptFsm,
     }),
-    cancel: createPaymentsCancelHandler({ ...shared, linesRepo: lines, paymentAttemptFsm }),
     forceFail: createPaymentsForceFailHandler({ ...shared, paymentAttemptFsm }),
   };
 }
@@ -411,10 +408,7 @@ describe('RT-304 — replay after the original action has been superseded', () =
   });
 
   it('tender.reverse replays a voucher reversal that is still pending at the authority', async () => {
-    const s = build({
-      validateVoucher: cappedVoucherAuthority(1000),
-      reverseVoucher: () => Promise.resolve({ kind: 'authority_unreachable' }),
-    });
+    const s = build({ validateVoucher: cappedVoucherAuthority(1000) });
     const attempt = await startAttempt(s);
     const applied = await s.apply({
       payment_attempt_id: attempt,
@@ -427,7 +421,6 @@ describe('RT-304 — replay after the original action has been superseded', () =
     s.lines.persistAuthorityRedemptionId({
       tender_line_id: applied.tender_line_id,
       voucher_authority_redemption_id: 'redemption-1',
-      last_action_id: 'k-apply',
     });
     const req = { tender_line_id: applied.tender_line_id, idempotency_key: 'k-rev' };
     const first = await s.reverse(req);

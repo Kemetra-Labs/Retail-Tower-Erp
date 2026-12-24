@@ -96,7 +96,6 @@ function build(flag: { shiftCashup: boolean }, gate?: CashShiftGate) {
     paymentsConfirm: createPaymentsConfirmHandler({
       ...shared,
       linesRepo: lines,
-      paymentAttemptFsm,
       cashShiftGate,
       ...realSettlementDeps({ db: core.handle, paymentAttemptFsm, attempts, lines, auditEmitter }),
     }),

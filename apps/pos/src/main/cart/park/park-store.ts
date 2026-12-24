@@ -75,7 +75,9 @@ const CART_COLUMNS = `cart_id, tenant_id, branch_id, terminal_id, owning_operato
  * line is final money, not live payment: under a `started` attempt the attempt itself
  * is the open payment, and under a terminal one (settled, cancelled, failed,
  * force_failed) it is a finished sale or a closed attempt (RT-836). Only `applying` /
- * `reversal_pending` stay live after the attempt ended, as in safe-point-inputs.
+ * `reversal_pending` stay live after the attempt ended, as in safe-point-inputs. RTV-102: not a
+ * voucher on its way back; the resolver gives it back on its own, it may take days, and it holds
+ * no money of the next sale.
  */
 const OPEN_PAYMENT = `EXISTS (
     SELECT 1 FROM payment_attempts a
@@ -83,7 +85,8 @@ const OPEN_PAYMENT = `EXISTS (
        AND (a.state = 'started' OR EXISTS (
              SELECT 1 FROM payment_tender_lines l
               WHERE l.payment_attempt_id = a.payment_attempt_id
-                AND l.state IN ('applying', 'reversal_pending'))))`;
+                AND (l.state = 'applying'
+                     OR (l.state = 'reversal_pending' AND l.tender_type <> 'internal_voucher')))))`;
 
 /** RTV-116: set aside with an unrecorded card charge; it waits outside the session's work. */
 const SET_ASIDE = `EXISTS (
