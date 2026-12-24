@@ -21,6 +21,7 @@ export type WriteOffOverlap = Schemas["WriteOffOverlap"];
 export type CreateWriteOffRequestCommand = Schemas["CreateWriteOffRequestCommand"];
 export type CreateWriteOffRequestLine = Schemas["CreateWriteOffRequestLine"];
 export type WriteOffBatch = Schemas["WriteOffBatch"];
+export type WriteOffBatchList = Schemas["WriteOffBatchList"];
 
 /** The list's filters: one state at a time; `canApprove` narrows the waiting ones. */
 export interface WriteOffListQuery {

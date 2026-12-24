@@ -129,8 +129,10 @@ interface Words {
   batchExpires: string;
   batchNoneHere: string;
   batchMoreThanHere: string;
-  batchUse: (status: string, location: string | undefined) => string;
+  batchUse: (status: string) => string;
   batchKept: string;
+  batchesFailed: string;
+  otherLocation: string;
   submit: string;
   frozen: string;
   checkList: string;
@@ -354,8 +356,10 @@ const en: Words = {
   batchExpires: "Expires",
   batchNoneHere: "None recorded in this status and location",
   batchMoreThanHere: "This is more than this batch has in this status and location.",
-  batchUse: (status, location) => (location ? `Use ${status}, ${location}` : `Use ${status}`),
-  batchKept: "The batch from the earlier request",
+  batchUse: (status) => `Use ${status}`,
+  batchKept: "The batch chosen before",
+  batchesFailed: "The batches could not be read.",
+  otherLocation: "another location",
   submit: "Record",
   frozen: "This request was sent and we do not know if it was saved. It cannot be changed.",
   checkList: "Check the list",
@@ -364,7 +368,7 @@ const en: Words = {
     "First check Waiting for approval and Taken off without approval. If it is there, it was saved.",
   heldBanner: (store) => `A write-off for ${store} was sent and we do not know if it was saved.`,
   cannotCopy: "This request has goods with no product, which this form cannot record.",
-  batchCopied: "The batch from the earlier request, not in this list",
+  batchCopied: "The batch chosen before, not in this list",
   tooOld: "This was sent too long ago to send again. Check the list, then discard it.",
   selectRow: (store, products) => `Select ${store}: ${products}`,
   notTickable: {
@@ -599,8 +603,10 @@ const ar: Words = {
   batchExpires: "تنتهي في",
   batchNoneHere: "لا رصيد مسجَّل منها في هذه الحالة وهذا الموقع",
   batchMoreThanHere: "هذه الكمية أكبر من رصيد التشغيلة في هذه الحالة وهذا الموقع.",
-  batchUse: (status, location) => (location ? `اختيار ${status}، ${location}` : `اختيار ${status}`),
-  batchKept: "تشغيلة الطلب السابق",
+  batchUse: (status) => `اختيار ${status}`,
+  batchKept: "التشغيلة المختارة من قبل",
+  batchesFailed: "تعذّرت قراءة التشغيلات.",
+  otherLocation: "موقع آخر",
   submit: "تسجيل",
   frozen: "أُرسل هذا الطلب ولا نعرف إن كان قد حُفظ. لا يمكن تعديله.",
   checkList: "مراجعة القائمة",
@@ -608,7 +614,7 @@ const ar: Words = {
   discardHeldBody: "راجع أولًا «بانتظار الموافقة» و«خُصمت دون موافقة». إن وجدته هناك فقد حُفظ.",
   heldBanner: (store) => `أُرسل طلب شطب لمتجر ${store} ولا نعرف هل حُفظ.`,
   cannotCopy: "في هذا الطلب بضاعة بلا منتج، ولا يمكن تسجيلها من هذا النموذج.",
-  batchCopied: "تشغيلة الطلب السابق، وليست في هذه القائمة",
+  batchCopied: "التشغيلة المختارة من قبل، وليست في هذه القائمة",
   tooOld: "مضى وقت طويل على الإرسال فلا يمكن إعادته. راجع القائمة ثم تجاهله.",
   selectRow: (store, products) => `تحديد ${store}: ${products}`,
   notTickable: {
