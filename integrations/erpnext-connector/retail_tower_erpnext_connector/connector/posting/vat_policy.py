@@ -17,7 +17,8 @@ is the ``disabled`` flag of the site's ``RT VAT 14% included`` Sales Taxes and C
   because no tax row would carry it.
 * **Credit notes** copy the treatment of their ORIGINAL invoice (:func:`vat_from_invoice_rows`), so a
   return of a sale posted before the switch was turned on posts without tax, and one posted with VAT
-  reverses its VAT, whatever the switch says today.
+  reverses its VAT, whatever the switch says today. Only the row is copied, not the template's name:
+  ERPNext refuses a document that names a disabled template (RTV-110), and the row alone decides the tax.
 
 This module imports NO frappe.
 """
@@ -47,8 +48,8 @@ class UnsupportedTaxRows(Exception):
 
 @dataclass(frozen=True)
 class VatRow:
-	"""The one included VAT row: its template (``None`` when copied from an invoice without one), the
-	tax account and the rate as an exact-decimal string."""
+	"""The one included VAT row: its template (``None`` on a credit note, which is sent without one),
+	the tax account and the rate as an exact-decimal string."""
 
 	template: str | None
 	account: str
@@ -111,18 +112,19 @@ def vat_from_template_rows(template: str, rows: Iterable[Mapping[str, object]]) 
 	)
 
 
-def vat_from_invoice_rows(template: object, rows: Iterable[Mapping[str, object]]) -> VatRow | None:
+def vat_from_invoice_rows(rows: Iterable[Mapping[str, object]]) -> VatRow | None:
 	"""The treatment a credit note copies from its ORIGINAL invoice: ``None`` for no tax row, the
-	:class:`VatRow` for exactly one included ``On Net Total`` row, :class:`UnsupportedTaxRows` otherwise."""
+	:class:`VatRow` (without a template) for exactly one included ``On Net Total`` row,
+	:class:`UnsupportedTaxRows` otherwise."""
 	rows = list(rows)
 	if not rows:
 		return None
 	if len(rows) != 1:
 		raise UnsupportedTaxRows(f"{len(rows)} rows")
-	vat = vat_from_template_rows(str(template) if template else "", rows)
+	vat = vat_from_template_rows("", rows)
 	if vat is None:
 		raise UnsupportedTaxRows(f"{rows[0].get('charge_type')!r} row is not an included On Net Total row")
-	return dataclasses.replace(vat, template=str(template) if template else None)
+	return dataclasses.replace(vat, template=None)
 
 
 def expected_tax_rows(payload: Mapping[str, object]) -> tuple[tuple[str, str, str, bool], ...]:

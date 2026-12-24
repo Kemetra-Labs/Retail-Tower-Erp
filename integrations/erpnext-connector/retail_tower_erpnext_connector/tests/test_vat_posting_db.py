@@ -14,7 +14,9 @@ read-back, the Posting Log). It proves:
 * an Item that carries its own Item Tax Template is reported by the site check, and its VAT sale or return is
   refused with nothing left behind, whatever ``add_taxes_from_item_tax_template`` says (RTV-106);
 * a sale posted while the switch was off is returned WITHOUT tax after the switch is turned on (a
-  credit note copies its original's treatment).
+  credit note copies its original's treatment);
+* a VAT sale is returned, and another one voided, WITH its VAT row after the switch is turned off
+  (RTV-110: ERPNext refuses a document that names a disabled template).
 
 Isolation: everything runs in the test transaction with ``frappe.db.commit`` patched to a no-op and
 is rolled back in cleanup. Runs only on a bench (``bench run-tests``); otherwise it skips.
@@ -218,6 +220,16 @@ class TestVatPostingOnBench(unittest.TestCase):
 		}
 		return self._work_item(ref, "reversal", external_id, reversalOf=reversal)
 
+	def _void(self, ref, external_id):
+		reversal = {
+			"sourceSystem": "pos-pulse",
+			"externalId": external_id,
+			"reversalKind": "void",
+			"recordedAt": "2026-06-05T09:10:00Z",
+			"businessDate": "2026-06-05",
+		}
+		return self._work_item(ref, "reversal", external_id, reversalOf=reversal)
+
 	def _post(self, work_item):
 		outcome, client = self._offer(work_item)
 		self.assertEqual(outcome, "posted", client.acks)
@@ -364,3 +376,38 @@ class TestVatPostingOnBench(unittest.TestCase):
 		)
 		self._assert_books(ret, "-9.49")
 		self.assertEqual(len(ret.taxes), 0)
+
+	def test_a_vat_sale_is_returned_and_voided_with_its_vat_after_the_switch_is_turned_off(self):
+		self._switch(True)
+		sales = [
+			self._post(
+				self._work_item(f"16880000-0000-4000-8000-0000000001{n}", "sale_post", f"POS-1688-01{n}")
+			)
+			for n in ("01", "02")
+		]
+		row = [(t.charge_type, t.account_head, t.rate, t.included_in_print_rate) for t in sales[0].taxes]
+		self.assertEqual(len(row), 1)
+		self._switch(False)
+
+		ret = self._post(
+			self._return("16880000-0000-4000-8000-000000000103", "POS-1688-0101", "RT1688-A", "1", "10.49")
+		)
+		void = self._post(self._void("16880000-0000-4000-8000-000000000104", "POS-1688-0102"))
+		for doc, original, total in ((ret, sales[0], "-10.49"), (void, sales[1], "-50.45")):
+			with self.subTest(total=total):
+				self.assertEqual(doc.return_against, original.name)
+				gl = self._assert_books(doc, total)
+				held = [(t.charge_type, t.account_head, t.rate, t.included_in_print_rate) for t in doc.taxes]
+				self.assertEqual(held, row)
+				self._assert_split(doc, gl, total)
+				share = (Decimal(total) * 14 / 114).quantize(CENT)
+				self.assertLessEqual(abs(_d(doc.total_taxes_and_charges) - share), CENT)
+		# the whole sale voided: its VAT is reversed to the cent
+		self.assertEqual(_d(void.total_taxes_and_charges), -_d(sales[1].total_taxes_and_charges))
+
+		# the switch itself is unchanged: a new sale carries no VAT
+		sale = self._post(
+			self._work_item("16880000-0000-4000-8000-000000000105", "sale_post", "POS-1688-0105")
+		)
+		self._assert_books(sale, "50.45")
+		self.assertEqual(len(sale.taxes), 0)

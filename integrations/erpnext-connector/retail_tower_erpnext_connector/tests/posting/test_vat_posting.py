@@ -122,9 +122,10 @@ class TestCreditNotes:
 
 class TestOriginalTreatment:
 	def test_no_rows_means_no_vat(self):
-		assert v.vat_from_invoice_rows(None, []) is None
+		assert v.vat_from_invoice_rows([]) is None
 
-	def test_one_included_row_is_copied(self):
+	def test_one_included_row_is_copied_without_the_template_name(self):
+		# RTV-110: ERPNext refuses a credit note that names the template once the switch is off.
 		rows = [
 			{
 				"charge_type": "On Net Total",
@@ -133,8 +134,11 @@ class TestOriginalTreatment:
 				"included_in_print_rate": 1,
 			}
 		]
-		assert v.vat_from_invoice_rows(VAT.template, rows) == VAT
-		assert v.vat_from_invoice_rows(None, rows) == dataclasses.replace(VAT, template=None)
+		copied = v.vat_from_invoice_rows(rows)
+		assert copied == dataclasses.replace(VAT, template=None)
+		for doc in (trb._build(trb._return(), vat=copied), trv._build(vat=copied)):
+			assert doc["taxes"] == [ROW]
+			assert "taxes_and_charges" not in doc
 
 	@pytest.mark.parametrize(
 		"rows",
@@ -149,7 +153,7 @@ class TestOriginalTreatment:
 	)
 	def test_any_other_shape_is_refused(self, rows):
 		with pytest.raises(v.UnsupportedTaxRows):
-			v.vat_from_invoice_rows("T", rows)
+			v.vat_from_invoice_rows(rows)
 
 	def test_an_enabled_template_with_a_wrong_row_reads_as_no_vat_row(self):
 		row = {"charge_type": "On Net Total", "account_head": "A", "rate": 14, "included_in_print_rate": 0}
@@ -178,6 +182,19 @@ class TestRepresentation:
 		assert "tax rows" in rc.check_representation(expected, _persisted(payload, []))
 		other = [{**ROW, "included_in_print_rate": 0}]
 		assert "tax rows" in rc.check_representation(expected, _persisted(payload, other))
+
+	def test_a_credit_note_is_held_to_the_row_copied_from_its_original(self):
+		copied = dataclasses.replace(VAT, template=None)
+		payload = {**trb._build(trb._return(), vat=copied), "company": "RT"}
+		expected = rc.expected_from_payload(payload)
+
+		def check(rows):
+			doc = {**payload, "taxes": rows, "grand_total": "-100.00", "ignore_pricing_rule": 1}
+			return rc.check_representation(expected, rc.persisted_from_doc(doc))
+
+		assert check([{**ROW, "rate": 14.0}]) is None
+		for rows in ([], [{**ROW, "rate": 5.0}], [ROW, ROW]):
+			assert "tax rows" in check(rows)
 
 	def test_switch_off_still_rejects_any_row(self):
 		payload = {**_sale(), "company": "RT"}

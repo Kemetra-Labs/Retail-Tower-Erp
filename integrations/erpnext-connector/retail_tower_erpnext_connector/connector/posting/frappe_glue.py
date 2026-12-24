@@ -1784,10 +1784,7 @@ def _original_vat(work_item: PostingWorkItem) -> VatRow | None:
 		fields=_TAX_ROW_FIELDS,
 		order_by="idx asc",
 	)
-	if not rows:
-		return None
-	template = frappe.db.get_value(_SALES_INVOICE, original, "taxes_and_charges")
-	return vat_from_invoice_rows(template, rows)
+	return vat_from_invoice_rows(rows)
 
 
 def _give_back_item() -> GiveBackItem:
