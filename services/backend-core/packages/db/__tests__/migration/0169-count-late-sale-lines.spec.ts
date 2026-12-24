@@ -1,5 +1,5 @@
 /**
- * RTV-43: `0168_count_late_sale_lines` on a real PostgreSQL 16 (Testcontainers), on top of every earlier migration.
+ * RTV-43: `0169_count_late_sale_lines` on a real PostgreSQL 16 (Testcontainers), on top of every earlier migration.
  *
  * Proves:
  *   - BEFORE: a finding without an effect is refused;
@@ -18,7 +18,7 @@ import { applyMigrationsBefore, asMigrationOwner, startPgEnvOrSkip } from "../_h
 import { startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const ID = "0168_count_late_sale_lines";
+const ID = "0169_count_late_sale_lines";
 const UP = readFileSync(resolve(DRIZZLE_DIR, `${ID}.sql`), "utf8");
 const DOWN = readFileSync(resolve(DRIZZLE_DIR, `${ID}.down.sql`), "utf8");
 
@@ -101,7 +101,7 @@ beforeAll(async () => {
   const started = await startPgEnvOrSkip(startPgEnv, process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1");
   if (started.env === null) {
     // eslint-disable-next-line no-console
-    console.warn(`\n[0168-count-late-sale-lines.spec] Docker NOT AVAILABLE - skipping: ${started.skipReason}\n`);
+    console.warn(`\n[0169-count-late-sale-lines.spec] Docker NOT AVAILABLE - skipping: ${started.skipReason}\n`);
     return;
   }
   env = started.env;
@@ -112,7 +112,7 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-describe("0168_count_late_sale_lines", () => {
+describe("0169_count_late_sale_lines", () => {
   it("before: a finding without an effect is refused", async () => {
     if (skip()) return;
     expect(await shape()).toEqual(BEFORE);

@@ -1,4 +1,4 @@
--- 0168_count_late_sale_lines.sql
+-- 0169_count_late_sale_lines.sql
 --
 -- Jira RTV-43. `[GATED: migration]`. Applying it to a lab or live database needs its own approval.
 --
@@ -17,7 +17,7 @@
 --
 -- DATA-LIFECYCLE CLASSIFICATION (§XIV): a UUID. No PII, no money.
 --
--- Re-runnable. Reversal: 0168_count_late_sale_lines.down.sql REFUSES while a finding of a sale line exists.
+-- Re-runnable. Reversal: 0169_count_late_sale_lines.down.sql REFUSES while a finding of a sale line exists.
 
 BEGIN;
 
