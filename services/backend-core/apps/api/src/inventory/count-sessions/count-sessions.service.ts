@@ -137,12 +137,19 @@ export class CountSessionsService {
     @Inject(INVENTORY_COUNT_SALES) private readonly sales: InventoryCountSales,
   ) {}
 
-  private async tx<T>(caller: CountCaller, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  /**
+   * `lockFeed`: a command that inserts posting rows takes the tenant's feed sequence lock FIRST. Before the session row
+   * lock (RT-1423), the order `ackOutcome` uses (sequence, posting row, session), so new chunks also commit in sequence
+   * order and the connector cursor never skips one. Before the settings lock (RTV-63), the order of the switch for
+   * tracked selling and of the shipment transfers.
+   */
+  private async tx<T>(caller: CountCaller, fn: (client: PoolClient) => Promise<T>, lockFeed = false): Promise<T> {
     try {
       return await runWithTenantContext(
         this.pool,
         { tenantId: caller.tenantId, isPlatformAdmin: false },
         async (client) => {
+          if (lockFeed) await lockPostingFeedSequence(client, caller.tenantId);
           await this.assertEnabled(client, caller.tenantId);
           return await fn(client);
         },
@@ -211,13 +218,11 @@ export class CountSessionsService {
     opts: { readonly lockFeed?: boolean } = {},
   ): Promise<T> {
     return this.scanCommitted(caller, storeId, sessionId).then(() =>
-      this.tx(caller, async (client) => {
-        // RT-1423: a command that inserts posting rows takes the tenant's feed sequence lock BEFORE the
-        // session row lock, the order `ackOutcome` uses (sequence, posting row, session), so the two
-        // cannot deadlock and new chunks commit in sequence order (the connector cursor never skips one).
-        if (opts.lockFeed) await lockPostingFeedSequence(client, caller.tenantId);
-        return fn(client, await this.lockedAndScanned(client, storeId, sessionId));
-      }),
+      this.tx(
+        caller,
+        async (client) => fn(client, await this.lockedAndScanned(client, storeId, sessionId)),
+        opts.lockFeed,
+      ),
     );
   }
 
