@@ -62,6 +62,11 @@ class _Source:
 		self.books_read += 1
 		return c.Books(False, ((date(2027, 1, 1), date(2027, 12, 31)),))
 
+	def opening_documents(self, source_system):
+		return (
+			c.OpeningDocument(f"opening_stock:{REF}", "Stock Reconciliation", source_system, "submitted"),
+		)
+
 
 class TestRequest:
 	def test_parses_and_ignores_an_added_field(self):
@@ -185,6 +190,43 @@ class TestBooks:
 	def test_a_value_the_contract_does_not_know_is_an_error(self, history, years):
 		with pytest.raises(ValueError):
 			c.Books(history, years)
+
+
+OPENING = "opening_ledger:55555555-5555-4555-8555-555555555555"
+
+
+class TestOpeningDocuments:
+	@pytest.mark.parametrize(
+		"asked, expected",
+		[
+			({}, None),
+			({"openingSourceSystem": "retail-tower"}, "retail-tower"),
+			({"openingSourceSystem": 1}, None),
+		],
+	)
+	def test_only_a_named_source_asks_for_them(self, asked, expected):
+		assert request(**asked).opening_source_system == expected
+
+	def test_nothing_found_and_not_known_are_told_apart(self):
+		assert "openingDocuments" not in c.FailedSupplierBalanceReport("read_failed", NOW).to_wire()
+		none = c.FailedSupplierBalanceReport("read_failed", NOW, None, ())
+		assert none.to_wire()["openingDocuments"] == []
+
+	def test_the_contract_shape(self):
+		doc = c.OpeningDocument(f"{OPENING}#journal", "Journal Entry", "JV-1", "draft")
+		assert doc.to_wire() == {
+			"externalId": f"{OPENING}#journal",
+			"doctype": "Journal Entry",
+			"name": "JV-1",
+			"state": "draft",
+		}
+
+	@pytest.mark.parametrize(
+		"key", [OPENING, f"{OPENING}#receivable:R1", "opening_stock:1", f"x{OPENING}#journal"]
+	)
+	def test_an_unknown_reference_is_an_error_and_not_skipped(self, key):
+		with pytest.raises(ValueError):
+			c.OpeningDocument(key, "Journal Entry", "JV-1", "draft")
 
 
 class _Response:

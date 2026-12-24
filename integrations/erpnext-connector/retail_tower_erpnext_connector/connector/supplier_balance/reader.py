@@ -20,6 +20,7 @@ from .contracts import (
 	CompletedSupplierBalanceReport,
 	FailedSupplierBalanceReport,
 	OpenDocument,
+	OpeningDocument,
 	SupplierBalanceRequest,
 	SupplierTotal,
 )
@@ -53,6 +54,10 @@ class BalanceSource(Protocol):
 
 	def books(self) -> Books:
 		"""Whole or an error. Only after :meth:`currency`, which finds the Company."""
+		...
+
+	def opening_documents(self, source_system: str) -> tuple[OpeningDocument, ...]:
+		"""Whole or an error, on the whole site."""
 		...
 
 

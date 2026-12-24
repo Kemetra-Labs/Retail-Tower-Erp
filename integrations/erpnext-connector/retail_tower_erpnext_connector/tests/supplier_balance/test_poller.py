@@ -221,3 +221,40 @@ def test_a_backend_core_that_refuses_the_books_gets_the_same_reading_without_the
 	assert second == first
 	first, second, third = bench.tick(("invalid",), ("invalid",), ("recorded",), wanted=request(**WITH_BOOKS))
 	assert (second["outcome"], third["failureCode"]) == ("completed", "read_failed")
+
+
+WITH_LOOK = {"openingSourceSystem": "retail-tower"}
+LOOK_WIRE = [
+	{
+		"externalId": f"opening_stock:{REF}",
+		"doctype": "Stock Reconciliation",
+		"name": "retail-tower",
+		"state": "submitted",
+	}
+]
+
+
+@pytest.mark.parametrize("wanted, outcome", [({}, "completed"), ({"currencyCode": "USD"}, "failed")])
+def test_the_opening_documents_ride_on_every_report_that_asked(bench, wanted, outcome):
+	(body,) = bench.tick(("recorded",), wanted=request(**WITH_LOOK, **wanted))
+	assert (body["outcome"], body["openingDocuments"]) == (outcome, LOOK_WIRE)
+	assert "books" not in body
+	(plain,) = bench.tick(("recorded",))
+	assert "openingDocuments" not in plain
+
+
+def test_opening_documents_that_cannot_be_read_cost_neither_the_books_nor_the_reading(bench):
+	def too_many(_source):
+		raise bench.poller.TooManyOpeningDocuments("more than 5000")
+
+	bench.source.opening_documents = too_many
+	(body,) = bench.tick(("recorded",), wanted=request(**WITH_LOOK, **WITH_BOOKS))
+	assert (body["outcome"], body["books"]) == ("completed", BOOKS_WIRE) and "openingDocuments" not in body
+	assert bench.captured == []
+	assert bench.log.events[0] == ("warning", "supplier_balance.opening_documents.left_out")
+
+
+def test_a_backend_core_that_refuses_the_opening_documents_gets_the_balances_alone(bench):
+	first, second = bench.tick(("invalid", "x"), ("recorded",), wanted=request(**WITH_LOOK, **WITH_BOOKS))
+	assert first.pop("openingDocuments") == LOOK_WIRE and first.pop("books") == BOOKS_WIRE
+	assert second == first

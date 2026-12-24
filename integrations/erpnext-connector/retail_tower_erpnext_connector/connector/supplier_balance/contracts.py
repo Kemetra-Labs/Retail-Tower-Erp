@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Retail Tower OS and contributors
 # For license information, please see license.txt
 
-"""Wire shapes of Backend-Core's supplier balance feed (``supplier-balance-feed.yaml`` 1.1.0-draft, RTV-42, RTV-88).
+"""Wire shapes of Backend-Core's supplier balance feed (``supplier-balance-feed.yaml`` 1.2.0-draft, RTV-42, RTV-88, RTV-90).
 
 Class names are the contract's schema names. The feed item is parsed tolerantly (an additive field never stops
 a reading); what the Connector sends is built here, exactly as the strict report schema wants it. NO frappe.
@@ -9,6 +9,7 @@ a reading); what the Connector sends is built here, exactly as the strict report
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -18,6 +19,12 @@ RESULT_TOO_LARGE = "result_too_large"
 READ_FAILED = "read_failed"
 _CONTRACT_MAX_ROWS = 10000
 _CONTRACT_MAX_FISCAL_YEARS = 100
+MAX_OPENING_DOCUMENTS = 5000
+_UUID = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+_OPENING_KEY = re.compile(
+	f"opening_stock:{_UUID}|opening_ledger:{_UUID}#(receivable:{_UUID}|payable:{_UUID}|journal)",
+	re.IGNORECASE,
+)
 
 
 def _text(wire: Mapping[str, object], key: str) -> str:
@@ -37,6 +44,7 @@ class SupplierBalanceRequest:
 	currency_code: str
 	max_rows: int
 	include_books: bool = False
+	opening_source_system: str | None = None  # whose opening documents are wanted (RTV-90)
 
 	@classmethod
 	def from_wire(cls, wire: Mapping[str, object]) -> SupplierBalanceRequest:
@@ -50,6 +58,7 @@ class SupplierBalanceRequest:
 		expires_at = datetime.fromisoformat(_text(wire, "expiresAt"))
 		if expires_at.tzinfo is None:
 			raise ValueError("SupplierBalanceRequest.expiresAt has no time zone")
+		opening_source = wire.get("openingSourceSystem")
 		return cls(
 			request_ref=_text(wire, "requestRef"),
 			requested_at=_text(wire, "requestedAt"),
@@ -57,6 +66,9 @@ class SupplierBalanceRequest:
 			currency_code=_text(wire, "currencyCode"),
 			max_rows=max_rows,
 			include_books=wire.get("includeBooks") is True,
+			opening_source_system=opening_source
+			if isinstance(opening_source, str) and opening_source
+			else None,
 		)
 
 
@@ -89,8 +101,34 @@ class Books:
 		}
 
 
-def _books_part(books: Books | None) -> dict:
-	return {} if books is None else {"books": books.to_wire()}
+@dataclass(frozen=True)
+class OpeningDocument:
+	"""A document in ERPNext that carries an opening reference of Retail Tower and is not cancelled (RTV-90)."""
+
+	external_id: str
+	doctype: str
+	name: str
+	state: str  # submitted | draft | in_progress
+
+	def __post_init__(self) -> None:
+		if not _OPENING_KEY.fullmatch(self.external_id):
+			raise ValueError(f"{self.doctype} {self.name} carries an unknown opening reference")
+
+	def to_wire(self) -> dict:
+		return {
+			"externalId": self.external_id,
+			"doctype": self.doctype,
+			"name": self.name,
+			"state": self.state,
+		}
+
+
+def _extra_parts(books: Books | None, opening_documents: tuple[OpeningDocument, ...] | None) -> dict:
+	"""What was asked for beside the balances. An absent key means unknown; an empty list means nothing was found."""
+	parts: dict = {} if books is None else {"books": books.to_wire()}
+	if opening_documents is not None:
+		parts["openingDocuments"] = [d.to_wire() for d in opening_documents]
+	return parts
 
 
 @dataclass(frozen=True)
@@ -140,6 +178,7 @@ class CompletedSupplierBalanceReport:
 	cancelled_documents: tuple[CancelledDocument, ...]
 	suppliers: tuple[SupplierTotal, ...]
 	books: Books | None = None
+	opening_documents: tuple[OpeningDocument, ...] | None = None
 
 	def to_wire(self) -> dict:
 		return {
@@ -149,7 +188,7 @@ class CompletedSupplierBalanceReport:
 			"openDocuments": [d.to_wire() for d in self.open_documents],
 			"cancelledDocuments": [d.to_wire() for d in self.cancelled_documents],
 			"suppliers": [s.to_wire() for s in self.suppliers],
-			**_books_part(self.books),
+			**_extra_parts(self.books, self.opening_documents),
 		}
 
 
@@ -158,11 +197,12 @@ class FailedSupplierBalanceReport:
 	failure_code: str
 	observed_at: str
 	books: Books | None = None
+	opening_documents: tuple[OpeningDocument, ...] | None = None
 
 	def to_wire(self) -> dict:
 		return {
 			"outcome": "failed",
 			"failureCode": self.failure_code,
 			"observedAt": self.observed_at,
-			**_books_part(self.books),
+			**_extra_parts(self.books, self.opening_documents),
 		}

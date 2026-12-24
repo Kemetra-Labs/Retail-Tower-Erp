@@ -22,6 +22,9 @@ Asked for the books too (RTV-88), it also reads, after the balances and under on
   a ledger entry), or a submitted ``POS Invoice`` that is not consolidated (it writes its entries later);
 * the fiscal years ERPNext accepts for the Company, by the rule of ERPNext's own ``get_fiscal_years`` but not from
   its cache: not disabled, and either for every company or listing this one.
+
+Asked for the opening documents (RTV-90), it finds every live document and draft that carries an opening reference
+of the named source, in every Company because the references are unique on the site. Never a party name or an amount.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from decimal import Decimal
 
 import frappe
 
-from .contracts import Books, CancelledDocument, SupplierTotal
+from .contracts import MAX_OPENING_DOCUMENTS, Books, CancelledDocument, OpeningDocument, SupplierTotal
 from .reader import RawDocument
 
 _UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -41,12 +44,18 @@ _REF = f"^{_UUID}$"
 # For all the books queries together, because a person may be waiting: MariaDB ends a slower query with an error.
 # `Stock Ledger Entry` has no index on the company, so a large ledger with no live row of this Company is read whole.
 _BOOKS_LIMIT_S = 5
+_OPENING_LIMIT_S = 5
+_OPENING_DOCTYPES = ("Stock Reconciliation", "Sales Invoice", "Purchase Invoice", "Journal Entry")
 _LIVE_ENTRIES = (
 	"select 1 from `tabGL Entry` where company = %(company)s and is_cancelled = 0 limit 1",
 	"select 1 from `tabStock Ledger Entry` where company = %(company)s and is_cancelled = 0 limit 1",
 	"""select 1 from `tabPOS Invoice`
 	where company = %(company)s and docstatus = 1 and ifnull(consolidated_invoice, '') = '' limit 1""",
 )
+
+
+class TooManyOpeningDocuments(Exception):
+	"""More than the contract takes. The list is never sent in part."""
 
 
 def utc_now() -> datetime:
@@ -139,9 +148,52 @@ class FrappeBalanceSource:
 		)
 		return Books(has_history, tuple((start, end) for start, end in years))
 
-	def _limited(self, query: str, deadline: float) -> list:
+	def opening_documents(self, source_system: str) -> tuple[OpeningDocument, ...]:
+		deadline = time.monotonic() + _OPENING_LIMIT_S
+		found: list[OpeningDocument] = []
+		for doctype in _OPENING_DOCTYPES:
+			# By the unique key (source, reference). A backslash keeps `_` from matching any character.
+			rows = self._limited(
+				f"""
+				select rt_external_id, name, docstatus from `tab{doctype}`
+				where rt_source_system = %(source)s and docstatus < 2
+					and (rt_external_id like 'opening\\_stock:%%' or rt_external_id like 'opening\\_ledger:%%')
+				order by rt_external_id limit {MAX_OPENING_DOCUMENTS + 1}
+				""",
+				deadline,
+				source=source_system,
+			)
+			if len(found) + len(rows) > MAX_OPENING_DOCUMENTS:
+				raise TooManyOpeningDocuments(f"more than {MAX_OPENING_DOCUMENTS} opening documents")
+			busy = self._busy(doctype, [name for _, name, status in rows if status == 0], deadline)
+			found += [
+				OpeningDocument(
+					key,
+					doctype,
+					name,
+					"submitted" if status == 1 else "in_progress" if name in busy else "draft",
+				)
+				for key, name, status in rows
+			]
+		return tuple(found)
+
+	def _busy(self, doctype: str, drafts: list[str], deadline: float) -> set[str]:
+		"""The drafts ERPNext still works on: locked by a background job, or waiting in the Submission Queue."""
+		if not drafts:
+			return set()
+		queued = self._limited(
+			"""select ref_docname from `tabSubmission Queue`
+			where ref_doctype = %(doctype)s and ref_docname in %(drafts)s and status = 'Queued'""",
+			deadline,
+			doctype=doctype,
+			drafts=drafts,
+		)
+		locked = {name for name in drafts if frappe.get_doc({"doctype": doctype, "name": name}).is_locked}
+		return locked | {row[0] for row in queued}
+
+	def _limited(self, query: str, deadline: float, **values) -> list:
 		seconds = max(deadline - time.monotonic(), 0.05)  # 0 would mean no limit
 		return frappe.db.sql(
 			f"set statement max_statement_time = {seconds:.3f} for {query}",
-			{"company": self._company},
+			{"company": self._company, **values},
 		)

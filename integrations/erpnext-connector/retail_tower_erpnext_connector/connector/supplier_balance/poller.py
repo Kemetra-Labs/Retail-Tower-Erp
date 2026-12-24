@@ -12,8 +12,8 @@ a tick that fails is simply run again, and the request expires in Backend-Core i
 is reported as ``read_failed``, so the person is told now and can ask again. Purchase posting does not have to be
 on: a reading with no documents is valid.
 
-When Backend-Core asks for the books too (RTV-88), they are read after the balances and ride on the same report,
-failed ones included. They never cost a reading: what cannot be read is left out, and a report that Backend-Core
+When Backend-Core asks for the books (RTV-88) or the opening documents (RTV-90) too, they are read after the balances
+and ride on the same report, failed ones included. They never cost a reading: what cannot be read is left out, and a report that Backend-Core
 refuses with them (rolled back after it asked, or just over the size limit) is sent once more without them.
 """
 
@@ -28,7 +28,7 @@ from ..observability.sentry_client import capture_tick_error, report_unhandled
 from ..request_id import new_request_id
 from ..text import scrub
 from .contracts import READ_FAILED, RESULT_TOO_LARGE, FailedSupplierBalanceReport
-from .frappe_glue import FrappeBalanceSource, utc_now
+from .frappe_glue import FrappeBalanceSource, TooManyOpeningDocuments, utc_now
 from .reader import build_report
 from .transport import BUSY, INVALID, RECORDED, SETTLED, TOO_LARGE, ReportResult, SupplierBalanceClient
 
@@ -37,7 +37,7 @@ _JOB = "supplier_balance_poll"
 _SETTLED_KEY = "rt_supplier_balance_settled"
 _SETTLED_TTL_S = 24 * 3600
 # 425/503: the same body again after `Retry-After`, a few times. No repeat starts past the budget, so the job, with
-# up to three last 35 s calls (this body, the one without the books, a typed failure), stays under the 300 s of
+# up to three last 35 s calls (this body, the one with the balances alone, a typed failure), stays under the 300 s of
 # Frappe's default queue.
 _MAX_SENDS = 4
 _MAX_PAUSE_S = 30
@@ -70,15 +70,16 @@ def _run_tick(request_id: str) -> None:
 		return
 	report = _read(request, request_id)
 	result = _send(client, request, report.to_wire(), deadline)
-	if result.outcome in (INVALID, TOO_LARGE) and report.books is not None:
+	balances = replace(report, books=None, opening_documents=None)
+	if result.outcome in (INVALID, TOO_LARGE) and report != balances:
 		log.error(
 			{
-				"event": "supplier_balance.books.refused",
+				"event": "supplier_balance.extra_parts.refused",
 				"request_ref": request.request_ref,
 				"code": scrub(result.code),
 			}
 		)
-		result = _send(client, request, replace(report, books=None).to_wire(), deadline)
+		result = _send(client, request, balances.to_wire(), deadline)
 	if result.outcome in (INVALID, TOO_LARGE):
 		# Nothing was recorded. Say so in the contract's words, so the person is not told "offline".
 		log.error(
@@ -103,24 +104,32 @@ def _read(request, request_id: str):
 		except Exception as exc:
 			_read_error("supplier_balance.read.failed", exc, request, request_id)
 			report = _failed(READ_FAILED)
-		return replace(report, books=_books(source, request, request_id))
+		wanted = request.opening_source_system
+		return replace(
+			report,
+			books=_extra("books", source.books, request, request_id) if request.include_books else None,
+			opening_documents=_extra(
+				"opening_documents", lambda: source.opening_documents(wanted), request, request_id
+			)
+			if wanted
+			else None,
+		)
 	finally:
 		source.close_snapshot()
 
 
-def _books(source: FrappeBalanceSource, request, request_id: str):
-	"""The books when they were asked for and could be read, else ``None``: never a guess."""
-	if not request.include_books:
-		return None
+def _extra(part: str, read, request, request_id: str):
+	"""A part that was asked for beside the balances, or ``None`` when it could not be read: never a guess."""
 	try:
-		return source.books()
+		return read()
 	except Exception as exc:
-		event = "supplier_balance.books.left_out"
-		if exc.args[:1] == (
-			_STATEMENT_TIMEOUT,
-		):  # a very large ledger: expected, and every reading would alert
+		event = f"supplier_balance.{part}.left_out"
+		slow = exc.args[:1] == (_STATEMENT_TIMEOUT,)
+		if slow or isinstance(exc, TooManyOpeningDocuments):
+			# A very large site: expected, and every reading would alert.
+			detail = "time limit" if slow else "too many"
 			frappe.logger(_LOGGER).warning(
-				{"event": event, "request_ref": request.request_ref, "detail": "time limit"}
+				{"event": event, "request_ref": request.request_ref, "detail": detail}
 			)
 		else:
 			_read_error(event, exc, request, request_id)

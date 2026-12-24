@@ -17,6 +17,9 @@ ERPNext's documents do (plan Confluence page 105742337).
   - posted at the start of the cutover date (``businessDate`` 00:00:00), before any sale of that day;
   - an opening is the FIRST movement of its Item at its warehouse: an Item with stock history there is refused
     (``opening_stock_not_first``), never silently re-valued;
+  - Backend-Core adds up line values rounded half to even to two decimals (RTV-90), and the ledger must end at zero: a
+    site that rounds a line's value otherwise, or keeps fewer decimals of its quantity, is refused
+    (``stock_value_rounding``, ``quantity_precision``);
   - one bad line, Item, unit or warehouse refuses the WHOLE part before anything is written;
   - after the write each row's ``qty_after_transaction`` and valuation rate must equal the intent.
 
@@ -30,6 +33,8 @@ ERPNext's documents do (plan Confluence page 105742337).
     (``control_account_in_journal``): only the invoices and the Stock Reconciliations post those;
   - ZERO CHECK, before anything new is submitted: the live Temporary Opening balance plus the effect of every
     document still to post must be zero, else ``temporary_opening_not_zero`` and nothing is submitted;
+  - also before the first document (RTV-90): every posting date is open (``closed_period``) and every Customer and
+    Supplier is found or created, so a name conflict (``party_conflict``) does not stop the batch in the middle;
   - every document carries its own provenance key, ``opening_ledger:<batchRef>#receivable:<rowRef>``,
     ``#payable:<rowRef>`` or ``#journal``: a re-run finds what exists and creates only what is missing;
   - after the writes Temporary Opening must read back zero, else ``reconciliation_required``.
@@ -38,7 +43,7 @@ ERPNext's documents do (plan Confluence page 105742337).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Protocol
 
 from .contracts import (
@@ -59,12 +64,14 @@ STOCK_RECONCILIATION = "Stock Reconciliation"
 SALES_INVOICE = "Sales Invoice"
 PURCHASE_INVOICE = "Purchase Invoice"
 JOURNAL_ENTRY = "Journal Entry"
+_PARTY_DOCTYPE = {SALES_INVOICE: "Customer", PURCHASE_INVOICE: "Supplier"}
 OPENING_PURPOSE = "Opening Stock"
 START_OF_DAY = "00:00:00.000000"  # the HH:MM:SS.ffffff form format_time uses
 OPENING_ITEM_NAME = "Opening Invoice Item"  # the row name ERPNext's Opening Invoice Creation Tool gives
 # RTV-89: ERPNext submits a Stock Reconciliation or a Journal Entry of more rows in a background job, so it could not
 # be checked here. Backend-Core cuts and checks to the same number.
 MAX_ROWS = 100
+LINE_VALUE_UNIT = Decimal("0.01")  # Backend-Core rounds each stock line's value to it, half to even
 CONTROL_ACCOUNT_TYPES = frozenset({"Receivable", "Payable", "Stock"})
 
 OpeningTransient = CountTransient
@@ -133,6 +140,12 @@ class OpeningErpPort(Protocol):
 
 	def rate_precision(self, currency: str) -> int: ...
 
+	def quantity_precision(self) -> int: ...
+
+	def line_values(self, lines: list[tuple[str, str]]) -> list[Decimal]:
+		"""The value ERPNext will post for each ``(quantity, rate)``, rounded as the site rounds."""
+		...
+
 	def item_facts(self, item_codes: list[str]) -> dict[str, PurchaseItemFacts]: ...
 
 	def warehouse_problem(self, warehouse: str, company: str) -> str | None: ...
@@ -144,6 +157,14 @@ class OpeningErpPort(Protocol):
 	def cost_center(self, company: str) -> str | None: ...
 
 	def account_facts(self, accounts: list[str], company: str) -> dict[str, AccountFacts]: ...
+
+	def check_posting_date(self, doctype: str, company: str, posting_date: str) -> None:
+		"""Raises the refusal ERPNext would give for a document of that day."""
+		...
+
+	def find_party(self, doctype: str, party_ref: str, name: str) -> str | None:
+		"""The mirror of the party, or ``None``. ``party_conflict`` when only the name is taken."""
+		...
 
 	def ensure_customer(self, party_ref: str, name: str) -> str: ...
 
@@ -537,6 +558,7 @@ def _check_stock_part(body: OpeningStockPosting, port: OpeningErpPort, company: 
 				f"valuationRate {line.valuation_rate} of {line.item_code!r} has more than the {precision} decimal "
 				"places the site keeps for a rate",
 			)
+	_check_line_values(body, port)
 	problem = port.warehouse_problem(body.warehouse, company)
 	if problem:
 		raise _refuse("unmapped_bucket", f"warehouse {body.warehouse!r}: {problem}")
@@ -547,6 +569,27 @@ def _check_stock_part(body: OpeningStockPosting, port: OpeningErpPort, company: 
 			f"{sorted(moved)} already have stock movements at {body.warehouse!r}; an opening is the first movement",
 		)
 	return _temporary_opening(port, company)
+
+
+def _check_line_values(body: OpeningStockPosting, port: OpeningErpPort) -> None:
+	"""The stock posts long before the ledger, so a line the site would value otherwise is refused here."""
+	precision = port.quantity_precision()
+	values = port.line_values([(line.quantity, line.valuation_rate) for line in body.lines])
+	for line, value in zip(body.lines, values, strict=True):
+		if _decimals(line.quantity) > precision:
+			raise _refuse(
+				"quantity_precision",
+				f"quantity {line.quantity} of {line.item_code!r} has more than the {precision} decimal places the "
+				"site keeps for a quantity",
+			)
+		exact = Decimal(line.quantity) * Decimal(line.valuation_rate)
+		expected = exact.quantize(LINE_VALUE_UNIT, ROUND_HALF_EVEN)
+		if value != expected:
+			raise _refuse(
+				"stock_value_rounding",
+				f"ERPNext would value {line.item_code!r} at {value}, Retail Tower at {expected}: the site's currency "
+				"precision or rounding method differs",
+			)
 
 
 def _too_many_rows(what: str, rows: int) -> OpeningRefused:
@@ -726,15 +769,41 @@ def post_opening_ledger(
 		if doc.decision.action in ("reconcile", "in_flight"):
 			return _halt(acker, doc)
 	to_create = [d for d in planned if d.decision.action == "proceed"]
-	for doc in to_create:
-		if doc.doctype == JOURNAL_ENTRY and len(doc.signature) > MAX_ROWS:
-			raise _too_many_rows("the opening journal", len(doc.signature))
-	_zero_check(port, site, to_create)
+	_check_before_the_first_document(port, site, to_create)
 	for doc in to_create:
 		halted = _create(work_item, doc, port, body, site, acker)
 		if halted is not None:
 			return halted
 	return _finish(work_item, acker, store, port, site, planned, first_part)  # type: ignore[arg-type]
+
+
+def _check_before_the_first_document(
+	port: OpeningErpPort, site: _LedgerSite, to_create: list[PlannedDocument]
+) -> None:
+	"""Everything that can be refused is refused here, because a batch that stops halfway needs work by hand."""
+	for doc in to_create:
+		if doc.doctype == JOURNAL_ENTRY and len(doc.signature) > MAX_ROWS:
+			raise _too_many_rows("the opening journal", len(doc.signature))
+	_zero_check(port, site, to_create)
+	for doctype, posting_date in sorted({(d.doctype, d.stamp[0]) for d in to_create}):
+		port.check_posting_date(doctype, site.company, posting_date)
+	_ensure_parties(port, to_create)
+
+
+def _ensure_parties(port: OpeningErpPort, to_create: list[PlannedDocument]) -> None:
+	"""Give every invoice its party. All names are checked before the first party is created: two parties of one name
+	would otherwise leave the wrong one in ERPNext, and a corrected file would conflict with it."""
+	refs_by_name: dict[tuple[str, str], str] = {}
+	rows = [(doc, _PARTY_DOCTYPE[doc.doctype], doc.row) for doc in to_create if doc.row is not None]
+	for _, party_doctype, row in rows:
+		if port.find_party(party_doctype, row.party_ref, row.party_name) is not None:
+			continue
+		key = (party_doctype, row.party_name.strip().casefold())
+		if refs_by_name.setdefault(key, row.party_ref) != row.party_ref:
+			raise _refuse("party_conflict", f"two {party_doctype}s of the batch are named {row.party_name!r}")
+	for doc, party_doctype, row in rows:
+		ensure = port.ensure_customer if party_doctype == "Customer" else port.ensure_supplier
+		doc.party = ensure(row.party_ref, row.party_name)
 
 
 def _documents_of_earlier_runs(
@@ -780,8 +849,8 @@ def _halt(acker: _Acker, doc: PlannedDocument) -> str:
 
 
 def _payload(
-	work_item: PostingWorkItem, doc: PlannedDocument, port: OpeningErpPort, body, site: _LedgerSite
-) -> dict:  # type: ignore[no-untyped-def]
+	work_item: PostingWorkItem, doc: PlannedDocument, body: OpeningLedgerPosting, site: _LedgerSite
+) -> dict:
 	if doc.doctype == JOURNAL_ENTRY:
 		return build_opening_journal(
 			doc,
@@ -790,10 +859,6 @@ def _payload(
 			source_system=work_item.source_system,
 			accountant=body.accountant.name,
 		)
-	row = doc.row
-	assert row is not None
-	ensure = port.ensure_customer if doc.doctype == SALES_INVOICE else port.ensure_supplier
-	doc.party = ensure(row.party_ref, row.party_name)
 	return build_opening_invoice(
 		doc,
 		company=site.company,
@@ -814,7 +879,7 @@ def _create(
 ) -> str | None:
 	"""Submit one document and check its Temporary Opening effect. Returns the ack outcome when the batch halts."""
 	try:
-		name = port.submit(_payload(work_item, doc, port, body, site))
+		name = port.submit(_payload(work_item, doc, body, site))
 	except OpeningDuplicateProvenance as exc:
 		# A race: the next run re-classifies, never resubmits.
 		raise OpeningTransient(str(exc)) from exc

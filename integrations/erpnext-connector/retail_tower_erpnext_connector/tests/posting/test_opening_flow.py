@@ -12,7 +12,7 @@ a re-run finds it. Real ERPNext behaviour is proven by the bench test ``test_ope
 from __future__ import annotations
 
 import copy
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 
 import pytest
 
@@ -54,6 +54,9 @@ class _Port:
 		self.duplicate_on_submit = False
 		self.ledger_override: list[of.StockRowReadBack] | None = None
 		self.commits = 0
+		self.quantity_decimals = 3
+		self.rounding = ROUND_HALF_EVEN
+		self.closed: set[tuple[str, str]] = set()
 		self._n = 0
 
 	def indexes_ready(self):
@@ -92,9 +95,22 @@ class _Port:
 	def account_facts(self, accounts, company):
 		return {a: _ACCOUNTS[a] for a in accounts if a in _ACCOUNTS}
 
-	def _party(self, ref, name):
+	def quantity_precision(self):
+		return self.quantity_decimals
+
+	def line_values(self, lines):
+		return [(Decimal(q) * Decimal(r)).quantize(Decimal("0.01"), self.rounding) for q, r in lines]
+
+	def check_posting_date(self, doctype, company, posting_date):
+		if (doctype, posting_date) in self.closed:
+			raise of.OpeningRefused("closed_period", f"{posting_date} is closed")
+
+	def find_party(self, doctype, ref, name):
 		if name == self.conflict_party:
 			raise of.OpeningRefused("party_conflict", f"{name} exists unlinked")
+		return name if self.parties.get(name) == ref else None
+
+	def _party(self, ref, name):
 		self.parties[name] = ref
 		return name
 
@@ -270,6 +286,27 @@ class TestOpeningStock:
 		if outcome != "posted":
 			assert _rejected_code(client) == "too_many_rows" and not port.submitted
 
+	def _weighed(self, quantity, rate):
+		return _item(
+			stock_wire(),
+			lambda w: w["openingStock"]["lines"][0].update(quantity=quantity, valuationRate=rate),
+		)
+
+	def test_weighed_goods_post_when_the_site_rounds_as_retail_tower_does(self) -> None:
+		assert _run(_Port(), self._weighed("0.345", "1.00"))[0] == "posted"
+
+	def test_a_site_that_rounds_otherwise_is_refused_only_where_it_matters(self) -> None:
+		port = _Port()
+		port.rounding = ROUND_HALF_UP
+		_, client, _ = _run(port, self._weighed("0.345", "1.00"))  # 0.34 for us, 0.35 there
+		assert _rejected_code(client) == "stock_value_rounding" and not port.submitted
+		assert _run(port, self._weighed("0.335", "1.00"))[0] == "posted"
+
+	def test_a_quantity_the_site_would_cut_is_refused(self) -> None:
+		port = _Port()
+		_, client, _ = _run(port, self._weighed("0.1234", "1.00"))
+		assert _rejected_code(client) == "quantity_precision" and not port.submitted
+
 	def test_the_provenance_key_must_match_the_part(self) -> None:
 		port = _Port()
 		item = _item(stock_wire(), lambda w: w.update(externalId="opening_stock:other"))
@@ -365,14 +402,19 @@ class TestOpeningLedger:
 
 	def test_a_partial_run_creates_only_what_is_missing(self) -> None:
 		port = _posted_stock()
-		port.conflict_party = (
-			"Party P1"  # the payable's supplier conflicts: the run stops after the receivable
-		)
+		submit = port.submit
+
+		def refused_at_the_payable(payload):
+			if payload["doctype"] == of.PURCHASE_INVOICE:
+				raise of.OpeningRefused("invalid_shape", "a site rule")
+			return submit(payload)
+
+		port.submit = refused_at_the_payable  # type: ignore[method-assign]
 		outcome, client, _ = _run(port, _item(ledger_wire()))
 		assert outcome == "reconciliation_required"  # a document exists: never acked as nothing posted
-		assert "party_conflict" in client.last["reason"]["message"]
+		assert "a site rule" in client.last["reason"]["message"]
 		assert [p["doctype"] for p in port.submitted[1:]] == [of.SALES_INVOICE]
-		port.conflict_party = None
+		port.submit = submit  # type: ignore[method-assign]
 		outcome, _, _ = _run(port, _item(ledger_wire()))
 		assert outcome == "posted"
 		assert [p["doctype"] for p in port.submitted[1:]] == [
@@ -381,6 +423,36 @@ class TestOpeningLedger:
 			of.JOURNAL_ENTRY,
 		]
 		assert port.to_balance == 0
+
+	def test_a_taken_name_stops_the_batch_before_any_document_or_party(self) -> None:
+		port = _posted_stock()
+		port.conflict_party = "Party P1"  # the payable's, so the receivable's customer comes first
+		_, client, _ = _run(port, _item(ledger_wire()))
+		assert _rejected_code(client) == "party_conflict"
+		assert len(port.submitted) == 1 and not port.parties
+
+	@pytest.mark.parametrize("second_name", ["Party R1", " party r1"])
+	def test_two_new_customers_of_one_name_are_refused_before_any_party(self, second_name) -> None:
+		def add(wire):
+			ledger = wire["openingLedger"]
+			(row,) = ledger["receivables"]
+			half = {**row, "outstandingAmount": str(Decimal(row["outstandingAmount"]) / 2)}
+			other = {**half, "rowRef": f"{row['rowRef'][:-1]}f", "partyRef": f"{row['partyRef'][:-1]}f"}
+			ledger["receivables"] = [half, {**other, "partyName": second_name}]
+
+		port = _posted_stock()
+		_, client, _ = _run(port, _item(ledger_wire(), add))
+		assert _rejected_code(client) == "party_conflict"
+		assert len(port.submitted) == 1 and not port.parties
+
+	@pytest.mark.parametrize("closed", [(of.SALES_INVOICE, "2026-11-20"), (of.JOURNAL_ENTRY, "2027-01-01")])
+	def test_a_closed_day_stops_the_batch_before_any_document_or_party(self, closed) -> None:
+		port = _posted_stock()
+		port.closed = {closed}
+		_, client, _ = _run(port, _item(ledger_wire()))
+		assert _rejected_code(client) == "closed_period"
+		assert client.last["reason"]["category"] == "closed_period"
+		assert len(port.submitted) == 1 and not port.parties
 
 	def test_a_passing_error_halfway_saves_what_exists_before_it_answers(self) -> None:
 		port = _posted_stock()
