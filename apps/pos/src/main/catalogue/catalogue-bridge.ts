@@ -33,6 +33,7 @@ import type {
 } from '../../shared/bridge-api.js';
 import type {
   CataloguePricingStatusResponse,
+  CatalogueRepairPriceClockResponse,
   PricingStatus,
 } from '../../shared/catalogue/pricing-status.js';
 import {
@@ -112,6 +113,8 @@ export interface CatalogueBridgeDependencies {
   pricingStatus?: (tenantId: string) => PricingStatus | null;
   /** RTV-20 — a manual refresh also asks for a check of the price list. Nobody waits for it. */
   onRefresh?: () => void;
+  /** RTV-20 — has its own gate: a manager of this terminal, not locked (`clock-repair.ts`). */
+  repairPriceClock?: CatalogueBridge['repairPriceClock'];
 }
 
 /** RT-1490 — notify the unknown-item reporter; never affects the lookup. */
@@ -280,6 +283,10 @@ export function createCatalogueBridge(deps: CatalogueBridgeDependencies): Catalo
       if (gate.kind === 'refused') return gate;
       const status = deps.pricingStatus?.(gate.session.tenant_id) ?? null;
       return await Promise.resolve({ kind: 'ok', status });
+    },
+
+    async repairPriceClock(): Promise<CatalogueRepairPriceClockResponse> {
+      return (await deps.repairPriceClock?.()) ?? { kind: 'refused', reason: 'not_needed' };
     },
   };
 }

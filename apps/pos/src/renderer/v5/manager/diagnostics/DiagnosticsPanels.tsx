@@ -17,6 +17,7 @@ import type {
   CatalogueRefreshResponse,
 } from '../../../../shared/bridge-api';
 import type { PricingStatus } from '../../../../shared/catalogue/pricing-status';
+import { ClockRepair } from '../../pricing/ClockRepair';
 import {
   CLOCK_STATE_COPY,
   OFFLINE_MODE_COPY,
@@ -177,6 +178,7 @@ export function PricingPanel({
           </>
         )}
       </dl>
+      <ClockRepair offered={status.clock_repairable} />
     </Panel>
   );
 }

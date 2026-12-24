@@ -49,7 +49,7 @@ export interface PriceReading {
 
 interface PriceListDeps {
   readonly db: DatabaseHandle;
-  readonly clock: Pick<TrustedClock, 'read'>;
+  readonly clock: Pick<TrustedClock, 'read' | 'refused'>;
   /** `PRICING_STREAM_READY`: whether this build keeps the list current. */
   readonly ready: boolean;
   readonly checks: Pick<PriceChecks, 'now' | 'soon'>;
@@ -222,6 +222,7 @@ export class PriceList {
       checked: held !== undefined && held.last_check_ms !== null,
       offline_mode: held?.offline_mode ?? DEFAULT_FRESHNESS.offlineMode,
       clock_state: look?.clock.state ?? this.deps.clock.read().state,
+      clock_repairable: this.deps.clock.refused() !== null,
       applied:
         held === undefined || held.applied_revision === null
           ? null

@@ -128,7 +128,7 @@ function open(): void {
   const handle = handleFor(db);
   prices = new PriceList({
     db: handle,
-    clock: { read: () => ((looks += 1), clock) },
+    clock: { read: () => ((looks += 1), clock), refused: () => null },
     get ready() {
       return ready;
     },
@@ -472,6 +472,7 @@ describe('what the cashier is told about the list', () => {
       checked: true,
       offline_mode: 'allow_cached',
       clock_state: 'anchored',
+      clock_repairable: false,
       applied: { revision: 3, epoch: 0 },
       failure: null,
     });
@@ -525,6 +526,7 @@ describe('what the cashier is told about the list', () => {
       checked: false,
       offline_mode: 'allow_cached',
       clock_state: 'anchored',
+      clock_repairable: false,
       applied: null,
       failure: null,
     });

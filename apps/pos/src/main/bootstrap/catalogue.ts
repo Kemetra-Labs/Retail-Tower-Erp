@@ -8,6 +8,10 @@ import { createProductRepo } from '../catalogue/product-repo.js';
 import { createReadDownClient } from '../catalogue/read-down/read-down-client.js';
 import { createReadDownDriver } from '../catalogue/read-down/read-down-driver.js';
 import { createReadDownWriter } from '../catalogue/read-down/read-down-writer.js';
+import { AuditEmitter } from '../audit/audit-emitter.js';
+import { bindAuditEventsStoreDb } from '../audit/audit-events-store.js';
+import { createClockRepair } from '../trusted-clock/clock-repair.js';
+import { trustedClock } from '../trusted-clock/runtime.js';
 import { priceChecks } from '../pricing/price-checks.js';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { PairedWorkers } from '../app/paired-workers.js';
@@ -164,6 +168,20 @@ export async function registerCatalogue(
     onRefresh: () => {
       priceChecks.afresh();
     },
+    repairPriceClock: createClockRepair({
+      db,
+      clock: trustedClock,
+      checks: priceChecks,
+      getSession: () => operatorSessionManager.getCurrent(),
+      getTerminalId: () => pairingStore.getCurrentTerminalId(),
+      pricesFromList: (tenantId) => prices.authority(tenantId) === 'pricing',
+      audit: {
+        emit: (event) => {
+          new AuditEmitter(bindAuditEventsStoreDb(db)).emit(event);
+        },
+      },
+      logger: mainLogger,
+    }),
   });
   registerCatalogueHandlers(guardedIpcMain, { bridge: catalogueBridge });
 

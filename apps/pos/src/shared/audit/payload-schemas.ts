@@ -984,6 +984,14 @@ export interface TerminalPrinterTestPrintedPayload {
   failure_reason: TestPrintFailure | null;
 }
 
+// ─── RTV-20 — the trusted clock repaired by a manager ─────────────────────
+
+/** `terminal.trusted_clock.repaired`: the trusted time given up, and the server's time taken instead. */
+export interface TerminalTrustedClockRepairedPayload {
+  floor_ms: number | null;
+  server_ms: number;
+}
+
 // ─── RT-906 — the resolved approver role of a held discount line ──────────
 
 /**
@@ -1125,6 +1133,8 @@ export type AuditPayloadMap = {
   // RT-886
   'terminal.printer.selected': TerminalPrinterSelectedPayload;
   'terminal.printer.test_printed': TerminalPrinterTestPrintedPayload;
+  // RTV-20
+  'terminal.trusted_clock.repaired': TerminalTrustedClockRepairedPayload;
   // RT-906
   'sale.discount.approver_role_resolved': SaleDiscountApproverRoleResolvedPayload;
 };

@@ -1,0 +1,116 @@
+/**
+ * RTV-20 B4 (spec 043 §4) — the support step for a trusted clock that a wrong server time pushed far
+ * ahead. Until real time catches up, such a till refuses every right server time, so its prices only grow
+ * old; and because the marks are sealed, a restart does not help.
+ *
+ * A manager of this terminal asks for it. The till first asks the server again: only an answer that arrives
+ * after the click, and is refused as well, is trusted instead. So a single odd answer changes nothing, and
+ * an offline till is told so. The new time, the audit record and the forgotten last check are one
+ * transaction.
+ *
+ * Not undone here: lines and sales priced while the time was wrong. Offers keep their own last reading in
+ * memory; a restart clears it.
+ */
+import { randomUUID } from 'node:crypto';
+
+import type { TerminalTrustedClockRepairedPayload } from '../../shared/audit/payload-schemas.js';
+import type { CatalogueRepairPriceClockResponse } from '../../shared/catalogue/pricing-status.js';
+import type { AuditEmitter } from '../audit/audit-emitter.js';
+import { machineCodeOf, type DatabaseHandle } from '../db/client.js';
+import type { OperatorSessionRecord } from '../operator/session-manager.js';
+import type { PriceChecks } from '../pricing/price-checks.js';
+import type { TrustedClock } from './trusted-clock.js';
+
+/** The old check time came from the wrong clock: once real time passes it, an old list would look fresh. */
+const FORGET_LAST_CHECK = 'UPDATE pricing_sync_state SET last_check_ms = NULL WHERE id = 1';
+
+export interface ClockRepairDeps {
+  readonly db: DatabaseHandle;
+  readonly clock: Pick<TrustedClock, 'read' | 'refused' | 'acceptRefused'>;
+  readonly checks: Pick<PriceChecks, 'now' | 'afresh'>;
+  readonly getSession: () => OperatorSessionRecord | null;
+  readonly getTerminalId: () => string | null;
+  /** Whether this tenant's prices come from the price list; the clock matters to nothing else here. */
+  readonly pricesFromList: (tenantId: string) => boolean;
+  readonly audit: Pick<AuditEmitter, 'emit'>;
+  readonly logger: {
+    info(payload: Record<string, unknown>, message: string): void;
+    warn(payload: Record<string, unknown>, message: string): void;
+  };
+}
+
+type Reason = Extract<CatalogueRepairPriceClockResponse, { kind: 'refused' }>['reason'];
+
+const refused = (reason: Reason): CatalogueRepairPriceClockResponse => ({
+  kind: 'refused',
+  reason,
+});
+
+interface Asker {
+  readonly session: OperatorSessionRecord;
+  readonly terminalId: string;
+}
+
+export function createClockRepair(
+  deps: ClockRepairDeps,
+): () => Promise<CatalogueRepairPriceClockResponse> {
+  /** A signed-in manager acts directly (RT-114 C6). */
+  function asker(): Asker | null {
+    const session = deps.getSession();
+    const terminalId = deps.getTerminalId();
+    if (session === null || terminalId === null || session.lock_state === 'locked') return null;
+    return session.role === 'manager' || session.role === 'admin' ? { session, terminalId } : null;
+  }
+
+  function audit(
+    { session, terminalId }: Asker,
+    payload: TerminalTrustedClockRepairedPayload,
+  ): void {
+    deps.audit.emit({
+      event_id: randomUUID(),
+      tenant_id: session.tenant_id,
+      branch_id: session.branch_id,
+      originating_terminal_id: terminalId,
+      acting_operator_id: session.operator_id,
+      session_id: session.id,
+      shift_id: null,
+      action_category: 'terminal.trusted_clock.repaired',
+      created_at: new Date(payload.server_ms).toISOString(),
+      approving_supervisor_id: null,
+      payload: { ...payload },
+    });
+  }
+
+  return async () => {
+    const asked = asker();
+    if (asked === null) return refused('not_allowed');
+    const before = deps.clock.refused();
+    if (before === null || !deps.pricesFromList(asked.session.tenant_id))
+      return refused('not_needed');
+
+    await deps.checks.now();
+    const by = asker();
+    if (by === null || by.session.id !== asked.session.id) return refused('not_allowed');
+    const reading = deps.clock.refused();
+    if (reading === null) return refused('not_needed');
+    if (reading === before) return refused('not_confirmed');
+
+    const payload = { floor_ms: deps.clock.read().lowerMs, server_ms: reading.serverMs };
+    const repaired = deps.clock.acceptRefused(reading, (save) => {
+      try {
+        deps.db.transaction(() => {
+          save();
+          (deps.db.prepare(FORGET_LAST_CHECK) as { run(): unknown }).run();
+          audit(by, payload);
+        })();
+      } catch (err) {
+        deps.logger.warn({ code: machineCodeOf(err) }, 'trusted_clock:repair_failed');
+        throw err;
+      }
+    });
+    if (!repaired) return refused('failed');
+    deps.logger.info({ ...payload }, 'trusted_clock:repaired');
+    deps.checks.afresh();
+    return { kind: 'ok' };
+  };
+}

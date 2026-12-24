@@ -19,6 +19,8 @@ export interface PricingStatus {
   readonly checked: boolean;
   readonly offline_mode: 'allow_cached' | 'deny_if_stale' | 'online_only';
   readonly clock_state: 'anchored' | 'unverified' | 'suspect';
+  /** The server's time is refused as older than the till's trusted time: a manager can repair the clock. */
+  readonly clock_repairable: boolean;
   /** The list the till holds. */
   readonly applied: { readonly revision: number; readonly epoch: number } | null;
   /** The newest list the till could not take, until it takes one. */
@@ -29,3 +31,11 @@ export type CataloguePricingStatusResponse =
   /** `status` is null while the Store's prices still come from the catalogue. */
   | { kind: 'ok'; status: PricingStatus | null }
   | { kind: 'refused'; reason: CatalogueRefusalReason };
+
+/**
+ * `catalogue.repairPriceClock`. `not_needed`: the till's time agrees with the server again. `not_confirmed`:
+ * no fresh answer from the server, so nothing was changed.
+ */
+export type CatalogueRepairPriceClockResponse =
+  | { kind: 'ok' }
+  | { kind: 'refused'; reason: 'not_allowed' | 'not_needed' | 'not_confirmed' | 'failed' };

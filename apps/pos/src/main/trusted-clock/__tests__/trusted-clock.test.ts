@@ -542,3 +542,79 @@ describe('episodes and incidents', () => {
     expect(till.store.incidents).toHaveLength(1);
   });
 });
+
+describe('a wrong server time from far ahead', () => {
+  const direct = (save: () => void): void => {
+    save();
+  };
+  /** One answer from three days ahead, then the server is right again. */
+  function pushedAhead(): Till {
+    const till = anchoredTill();
+    const start = till.mono;
+    till.pass(100);
+    expect(till.clock.observe(till.trueMs + 3 * DAY, start).outcome).toBe('anchored');
+    expect(till.clock.refused()).toBeNull();
+    till.pass(MINUTE);
+    return till;
+  }
+
+  it('refuses every right answer, also after a restart, until a manager accepts one', () => {
+    const till = pushedAhead();
+    expect(till.online().outcome).toBe('replayed');
+    expect(till.restart().clock.refused()).toBeNull();
+    const { outcome, reading } = till.online();
+    expect(outcome).toBe('replayed');
+    const episode = till.clock.read().untrustedEpisode ?? 0;
+
+    expect(till.clock.acceptRefused(reading, direct)).toBe(true);
+    expect(till.clock.refused()).toBeNull();
+    expect(till.clock.read()).toMatchObject({ state: 'anchored', untrustedEpisode: null });
+    expect(Math.abs((till.clock.read().lowerMs ?? 0) - till.trueMs)).toBeLessThan(SECOND);
+    expect(till.online().outcome).toBe('anchored');
+    expect(till.restart().clock.read().untrustedEpisode).toBeGreaterThan(episode);
+  });
+
+  it('keeps an episode number above every number used, and reports the episode it closes', () => {
+    const till = pushedAhead();
+    till.wallOffset = 4 * DAY;
+    till.online();
+    const used = till.clock.read().untrustedEpisode;
+    const { reading } = till.online();
+    expect(till.clock.acceptRefused(reading, direct)).toBe(true);
+    expect(till.store.incidents).toEqual([
+      expect.objectContaining({ kind: 'ran_ahead', untrustedEpisode: used }),
+    ]);
+    expect(till.store.marks?.lastEpisode).toBeGreaterThanOrEqual(used ?? Infinity);
+  });
+
+  it('accepts nothing but the last refused answer', () => {
+    const till = pushedAhead();
+    const old = till.online().reading;
+    const last = till.online().reading;
+    expect(till.clock.acceptRefused(old, direct)).toBe(false);
+    expect(till.clock.acceptRefused(last, direct)).toBe(true);
+    expect(till.clock.acceptRefused(last, direct)).toBe(false);
+  });
+
+  it('changes nothing when the save, or what goes with it, fails', () => {
+    const till = pushedAhead();
+    till.wallOffset = 4 * DAY;
+    const { reading } = till.online();
+    const before = till.clock.read();
+    till.store.failing = true;
+    expect(till.clock.acceptRefused(reading, direct)).toBe(false);
+    till.store.failing = false;
+    const refuse = (save: () => void): void => {
+      const { marks, incidents } = till.store;
+      till.store.incidents = [...incidents];
+      save();
+      Object.assign(till.store, { marks, incidents });
+      throw new Error('commit');
+    };
+    expect(till.clock.acceptRefused(reading, refuse)).toBe(false);
+    expect(till.clock.read()).toEqual(before);
+    expect(till.clock.refused()).toBe(reading);
+    expect(till.clock.acceptRefused(reading, direct)).toBe(true);
+    expect(till.store.incidents).toHaveLength(1);
+  });
+});
