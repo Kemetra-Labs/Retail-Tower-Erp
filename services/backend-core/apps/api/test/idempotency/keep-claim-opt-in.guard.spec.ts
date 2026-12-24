@@ -40,7 +40,9 @@ describe('RTV-76 — the routes that keep the claim when the outcome of COMMIT i
   });
 
   it('no other route does', () => {
-    const uses = sourceFiles(SRC).flatMap((path) => readFileSync(path, 'utf8').match(/keepClaimOnUnknownCommit: true/g) ?? []);
+    // Every mention outside the idempotency module itself, however it is written.
+    const outside = sourceFiles(SRC).filter((path) => !path.startsWith(join(SRC, 'idempotency')));
+    const uses = outside.flatMap((path) => readFileSync(path, 'utf8').match(/keepClaimOnUnknownCommit/g) ?? []);
     expect(uses).toHaveLength(KEEPING.length);
   });
 });

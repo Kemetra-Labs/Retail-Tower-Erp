@@ -10,7 +10,7 @@
  *   - The non-superuser `app_test` role + the middleware together produce
  *     the expected RLS isolation.
  */
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import {
   APP_ROLE_NAME,
   applyUpAndCreateAppRole,
@@ -299,19 +299,59 @@ describe("runWithTenantContext — a failed COMMIT on real Postgres (RTV-76)", (
     expect(isCommitOutcomeUnknown(error)).toBe(false);
   });
 
-  it("a session ended under the COMMIT is marked as unknown", async () => {
+  /** Runs `work` on a pool of one connection whose loss does not crash the test. */
+  async function failingOn(work: (client: PoolClient) => Promise<unknown>): Promise<unknown> {
     const pool = new Pool({ connectionString: env!.admin.options.connectionString, max: 1 });
     // The checked-out client also emits the loss as an event.
     pool.on("connect", (client) => client.on("error", () => undefined));
     try {
-      const error: unknown = await runWithTenantContext(pool, ctx, async (client) => {
-        const { rows } = await client.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
-        await env!.admin.query(`SELECT pg_terminate_backend($1, 5000)`, [rows[0]!.pid]);
-      }).catch((err: unknown) => err);
-      expect(error).toBeInstanceOf(Error);
-      expect(isCommitOutcomeUnknown(error)).toBe(true);
+      return await runWithTenantContext(pool, ctx, work).catch((err: unknown) => err);
     } finally {
       await pool.end();
     }
+  }
+
+  it("a session ended while COMMIT runs is marked as unknown", async () => {
+    // COMMIT itself runs the deferred trigger, so it is on the server and unanswered while the trigger sleeps.
+    await env!.admin.query(`
+      CREATE TABLE rtv76_slow_commit (id int);
+      CREATE FUNCTION rtv76_sleep() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(30); RETURN NULL; END $$;
+      CREATE CONSTRAINT TRIGGER rtv76_slow_commit_tg AFTER INSERT ON rtv76_slow_commit
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION rtv76_sleep()`);
+    let ended: Promise<void> | undefined;
+    const error = await failingOn(async (client) => {
+      const { rows } = await client.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
+      await client.query(`INSERT INTO rtv76_slow_commit VALUES (1)`);
+      ended = endWhileCommitting(rows[0]!.pid);
+    });
+    await ended;
+    expect(error).toBeInstanceOf(Error);
+    expect(isCommitOutcomeUnknown(error)).toBe(true);
   });
+
+  it("a session lost before COMMIT is not marked: node-postgres never sent it", async () => {
+    const error = await failingOn(async (client) => {
+      const { rows } = await client.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
+      const lost = new Promise((done) => client.once("end", done));
+      await env!.admin.query(`SELECT pg_terminate_backend($1, 5000)`, [rows[0]!.pid]);
+      await lost;
+    });
+    expect(error).toMatchObject({ message: expect.stringMatching(/is not queryable$/) as unknown });
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
+  async function endWhileCommitting(pid: number): Promise<void> {
+    for (let i = 0; i < 400; i += 1) {
+      const { rows } = await env!.admin.query<{ query: string }>(
+        `SELECT query FROM pg_stat_activity WHERE pid = $1 AND wait_event = 'PgSleep'`,
+        [pid],
+      );
+      if (rows[0]?.query === "COMMIT") {
+        await env!.admin.query(`SELECT pg_terminate_backend($1, 5000)`, [pid]);
+        return;
+      }
+      await new Promise((done) => setTimeout(done, 25));
+    }
+    throw new Error("COMMIT never reached the server");
+  }
 });

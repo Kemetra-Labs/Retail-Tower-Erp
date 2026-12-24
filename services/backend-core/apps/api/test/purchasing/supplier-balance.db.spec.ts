@@ -21,7 +21,7 @@
 import 'reflect-metadata';
 
 import { HttpException } from '@nestjs/common';
-import { runWithTenantContext } from '@data-pulse-2/db';
+import { isCommitOutcomeUnknown, runWithTenantContext } from '@data-pulse-2/db';
 import { Pool } from 'pg';
 
 import type { MembershipRepository, ResolvedContext } from '../../src/context';
@@ -43,6 +43,7 @@ import { SupplierInvoiceService, type CreateInvoiceInput } from '../../src/purch
 import { SupplierPaymentService, type CreatePaymentInput } from '../../src/purchasing/supplier-payments.service';
 import { SupplierReturnService } from '../../src/purchasing/supplier-returns.service';
 import { startPgEnvOrSkip } from '../_helpers/device-module-app';
+import { breakCommitOnce } from '../_helpers/lost-commit';
 import { workItemValidator } from '../_helpers/posting-feed-validator';
 import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
 import { PRODUCT_A_ACTIVE, STORE_A_X, TENANT_A, TENANT_B, seedCatalogIsolationFixture } from '../catalog/__support__/isolation-harness';
@@ -477,6 +478,25 @@ describe('RTV-42 no recent reading', () => {
     // Asked again while it is awaited: the same request.
     expect(await refusalOf(pay(b, '10'))).toMatchObject({ details: { reason: 'reading_in_progress', readingRequested: true } });
     expect(await n(`SELECT count(*) FROM erpnext_supplier_balance_requests`)).toBe(1);
+  });
+
+  it('a lost answer to the request for a reading does not read as a payment that may be recorded (RTV-76)', async () => {
+    if (skipped()) return;
+    await setPosting(true);
+    const b = await bill(true);
+    const commit = breakCommitOnce('lose', 'INSERT INTO erpnext_supplier_balance_requests');
+    let error: unknown;
+    try {
+      error = await pay(b, '10').catch((err: unknown) => err);
+    } finally {
+      commit.restore();
+    }
+    expect(commit.broken()).toBe(1);
+    expect(error).toBeInstanceOf(Error);
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+    expect(await n(`SELECT count(*) FROM supplier_payments`)).toBe(0);
+    // The same payment again gets the refusal it should have had.
+    expect(await refusalOf(pay(b, '10'))).toMatchObject({ status: 422, code: 'balance_unavailable' });
   });
 
   it('says too old, offline, too many rows or read failed, and pays again after a new reading', async () => {

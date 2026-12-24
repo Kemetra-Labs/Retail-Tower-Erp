@@ -14,6 +14,7 @@
  * paid what it is owed.
  */
 import { Injectable } from '@nestjs/common';
+import { isCommitOutcomeUnknown } from '@data-pulse-2/db';
 import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -76,6 +77,15 @@ class BalanceUnavailable extends Error {
   constructor(readonly reading: SupplierBalanceReadingState) {
     super('No recent supplier balance reading.');
   }
+}
+
+/**
+ * RTV-76: the payment was refused before the reading was asked for. When only the answer to that request's COMMIT is lost,
+ * its error must not read as a payment that may be recorded, so the mark is dropped and the original is not kept as cause.
+ */
+function paymentNotRecorded(err: unknown): never {
+  if (!isCommitOutcomeUnknown(err)) throw err;
+  throw new Error(`The payment was refused, and asking for a new balance reading failed: ${(err as Error).message}`);
 }
 
 /** The request checks that need no read: the method's store rule, no document twice, and the amounts adding up. */
@@ -143,7 +153,7 @@ export class SupplierPaymentService extends PurchasingBase {
       return await this.record(caller, input, parts);
     } catch (err: unknown) {
       if (!(err instanceof BalanceUnavailable)) throw err;
-      throw await this.askForReading(caller, err.reading);
+      throw await this.askForReading(caller, err.reading).catch(paymentNotRecorded);
     }
   }
 

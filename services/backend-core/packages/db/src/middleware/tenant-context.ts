@@ -98,11 +98,16 @@ function refusedByServer(err: unknown): boolean {
   return severity === "ERROR" && typeof code === "string" && !code.startsWith("08");
 }
 
+/** True when node-postgres knew that the connection was gone and refused to send the statement: nothing was committed. */
+function neverSent(err: Error): boolean {
+  return err.message.endsWith("is not queryable");
+}
+
 async function commit(client: PoolClient): Promise<void> {
   try {
     await client.query("COMMIT");
   } catch (err) {
-    if (err instanceof Error && !refusedByServer(err)) {
+    if (err instanceof Error && !refusedByServer(err) && !neverSent(err)) {
       Object.defineProperty(err, COMMIT_OUTCOME_UNKNOWN, { value: true });
     }
     throw err;

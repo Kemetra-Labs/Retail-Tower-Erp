@@ -429,10 +429,9 @@ the second retry will:
 The marker deletion is best-effort. The TTL is the authoritative
 cleanup. A worker crashing after the handler completes but before
 `IdempotencyKeyStore.save(...)` runs leaves the marker in place for up
-to `inflightTtlSec`; subsequent retries see 425 until the TTL expires,
-then are treated as fresh requests. This is consistent with
-"replay-record TTL is authoritative; in-progress marker TTL is
-transitional" (research §3).
+to `inflightTtlSec`. The Postgres claim of that request outlives the
+marker: retries see 425 until the claim expires (72h by default, or the
+route's `claimLeaseSec`), and only then run as fresh requests.
 
 ### 9.6 A COMMIT whose outcome is unknown  (RTV-76)
 When the connection breaks after `COMMIT` was sent and before its answer
@@ -441,7 +440,8 @@ Postgres claim would let the same request run again and apply twice.
 
 - `runWithTenantContext` marks such an error; `isCommitOutcomeUnknown(err)`
   reads the mark. A `COMMIT` that Postgres refused (an `ERROR` with its
-  SQLSTATE) was rolled back and is not marked.
+  SQLSTATE) was rolled back, and one that node-postgres never sent (the
+  connection was already gone) did nothing: neither is marked.
 - A route with `@Idempotent(..., { keepClaimOnUnknownCommit: true })` then
   keeps its claim: a retry answers `425` until the claim expires (72h by
   default), exactly as after a crash. The interceptor logs a warning with

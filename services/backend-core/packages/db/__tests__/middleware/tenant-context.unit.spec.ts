@@ -408,6 +408,15 @@ describe("runWithTenantContext — a failed COMMIT (RTV-76)", () => {
     expect(isCommitOutcomeUnknown(error)).toBe(false);
   });
 
+  it.each([
+    ["Client has encountered a connection error and is not queryable"],
+    ["Client was closed and is not queryable"],
+  ])("a COMMIT node-postgres refused to send is not marked: %s", async (message) => {
+    const error = new Error(message);
+    await expect(failing("COMMIT", error)).rejects.toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
   it("a connection lost before COMMIT was sent is not marked: nothing was committed", async () => {
     const error = new Error("Connection terminated unexpectedly");
     const { client } = makeClient();
