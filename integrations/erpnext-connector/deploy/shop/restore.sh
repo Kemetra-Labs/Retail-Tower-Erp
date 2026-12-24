@@ -13,7 +13,7 @@
 #   - the drill has its own project, volumes and password, and a network without a way out. Its Connector holds the
 #     real credential, so a copy that could reach Backend-Core would take the shop's sales;
 #   - the scheduler and the workers are never started. After --live, sales made since the copy must first be offered
-#     again (services/backend-core/docs/operations/shop-backup-restore.md), or their invoices stay missing.
+#     again (README.md, "Restoring"), or their invoices stay missing.
 set -Eeuo pipefail
 export LC_ALL=C
 umask 077
@@ -139,7 +139,7 @@ The books are restored into new volumes; nothing is running and nothing old was 
                               RT_ERP_SITES_VOLUME=$SITES_VOLUME
   2. mv $STACK/compose.restored.yml $STACK/compose.yml
   3. $STACK/dc up -d --no-deps mariadb redis-cache redis-queue backend     (not the scheduler, not the workers)
-  4. Offer the sales made since this copy again: "After an ERPNext restore" in
-     services/backend-core/docs/operations/shop-backup-restore.md
+  4. Offer the sales made since this copy again: "After an ERPNext restore" in the
+     runbook that README.md links to
   5. $STACK/dc up -d
 EOF

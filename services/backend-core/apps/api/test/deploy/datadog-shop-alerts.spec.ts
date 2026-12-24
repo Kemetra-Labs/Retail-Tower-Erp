@@ -53,13 +53,11 @@ describe("RTV-128: the shop's alerts", () => {
     expect(m.priority).toBe(1);
   });
 
-  it.each([
-    ["backup-postgres", resolve(serviceRoot, "deploy/shop/postgres/backup_check.py")],
-    ["backup-erpnext", resolve(serviceRoot, "../../integrations/erpnext-connector/deploy/shop/backup_check.py")],
-  ])("the %s values are the ones the server's check sends", (service, script) => {
-    const source = readFileSync(script, "utf8");
-    expect(source).toContain(`service:${service}`);
-    for (const m of monitors.filter((x) => x.query.includes(`service:${service}`))) {
+  // The ERPNext check belongs to the Connector: its own test pins the same name and service.
+  it("the PostgreSQL values are the ones the server's check sends", () => {
+    const source = readFileSync(resolve(serviceRoot, "deploy/shop/postgres/backup_check.py"), "utf8");
+    expect(source).toContain("service:backup-postgres");
+    for (const m of monitors.filter((x) => x.query.includes("service:backup-postgres"))) {
       expect(source).toContain(/rt\.backup\.\w+/.exec(m.query)![0]);
     }
   });
