@@ -600,6 +600,7 @@ export class ErpnextPostingService {
               externalId: row.external_id,
               payloadHash: row.payload_hash,
               sequence: row.sequence,
+              currentResolutionVersion: row.current_resolution_version,
             }),
           );
           continue;

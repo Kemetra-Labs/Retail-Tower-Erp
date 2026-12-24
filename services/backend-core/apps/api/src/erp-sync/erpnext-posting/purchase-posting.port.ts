@@ -14,7 +14,7 @@ type Queryable = Pick<PoolClient, "query">;
 export type PurchasePostingKind = "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return";
 
 const PURCHASE_KINDS_SQL = "('purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return')";
-/** The final outcomes: the row never changes to another one (a dead-letter may only become `reconciliation_required`). */
+/** The final outcomes: the row never changes to another one (a dead-letter may only become `reconciliation_required`, or pending when a person sends it again, RTV-79). */
 const TERMINAL_SQL = "('posted', 'verified_noop', 'permanently_rejected')";
 
 /** productId -> the confirmed, active ERPNext Item reference. A product with none is absent. */
@@ -93,7 +93,13 @@ export interface PurchasePostingRow {
   readonly documentRef: string | null;
   readonly rejectionCategory: string | null;
   readonly updatedAt: Date;
+  /** RTV-79: the handle `repairPosting` takes, on a refused document that can be sent again; null on any other. */
+  readonly resendRef: string | null;
 }
+
+/** RTV-79: a payment is recorded anew, and a document that needs reconciliation is settled in ERPNext first. */
+const canResend = (kind: string, status: string, category: string | null): boolean =>
+  status === 'permanently_rejected' && kind !== 'supplier_payment' && category !== 'reconciliation_required';
 
 /** intentId -> its status, ERPNext document reference (once posted), rejection category and last change. */
 export async function purchasePostingStates(
@@ -103,19 +109,29 @@ export async function purchasePostingStates(
   if (intentIds.length === 0) return new Map();
   const r = await client.query<{
     id: string;
+    kind: string;
     status: string;
     document_ref: string | null;
     rejection_category: string | null;
     updated_at: Date;
   }>(
-    `SELECT id::text AS id, status, document_ref, rejection_category, updated_at
+    `SELECT id::text AS id, kind, status, document_ref, rejection_category, updated_at
        FROM erpnext_posting_status WHERE id = ANY($1::uuid[]) AND kind IN ${PURCHASE_KINDS_SQL}`,
     [intentIds],
   );
   return new Map(
     r.rows.map(
       (x) =>
-        [x.id, { status: x.status, documentRef: x.document_ref, rejectionCategory: x.rejection_category, updatedAt: x.updated_at }] as const,
+        [
+          x.id,
+          {
+            status: x.status,
+            documentRef: x.document_ref,
+            rejectionCategory: x.rejection_category,
+            updatedAt: x.updated_at,
+            resendRef: canResend(x.kind, x.status, x.rejection_category) ? x.id : null,
+          },
+        ] as const,
     ),
   );
 }
@@ -135,7 +151,28 @@ export interface PurchasePostingSource {
 export interface PurchaseFeedPort {
   /** The document's frozen body and business date, or null when it is not visible or not frozen. */
   postingSource(client: Queryable, kind: PurchasePostingKind, sourceRefId: string): Promise<PurchasePostingSource | null>;
+  /**
+   * RTV-79: whether purchase posting is on, held so until the caller's transaction ends. Its lock comes before the
+   * tenant's feed sequence lock, as when a document is recorded.
+   */
+  postingOn(client: Queryable, tenantId: string): Promise<boolean>;
+  /** RTV-79: prepare a refused document to be offered again, or say why it may not be. A refusal writes nothing. */
+  resend(client: Queryable, refused: RefusedPurchasePosting): Promise<PurchaseResend>;
 }
+
+/** RTV-79: a purchase posting row that ERPNext, or the retry budget, refused. */
+export interface RefusedPurchasePosting {
+  readonly kind: PurchasePostingKind;
+  readonly sourceRefId: string;
+  readonly payloadHash: string;
+  readonly rejectionCategory: string | null;
+}
+
+/** Why a refused purchase document is not sent again (audit metadata, never shown as is). */
+type PurchaseResendRefusal = "posting_off" | "reconciliation_required" | "payment_not_resent" | "payload_drift" | "mapping_missing";
+
+/** The hash of the body to offer, or the reason it is not offered. */
+export type PurchaseResend = { readonly payloadHash: string } | { readonly refusal: PurchaseResendRefusal };
 
 export const PURCHASE_FEED_PORT = Symbol("PURCHASE_FEED_PORT");
 
