@@ -461,7 +461,6 @@ export class CountSessionsService {
     return this.tx(caller, async (client) => {
       const session = await this.lockedSession(client, storeId, sessionId);
       nextState(session.state, 'cut');
-      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, null);
       // RTV-37: the cut is taken at once; the tills and the ERP import are proven at submit. The snapshot taken
       // in the same statement decides what the cut counts (RT-1634): a movement is expected-at-cut only when
       // its writer had committed by then. `received_at` is the writer's transaction START, so a writer that
@@ -474,6 +473,7 @@ export class CountSessionsService {
       ).rows[0]!;
       const requested = cutRow.t;
       const snapshot = cutRow.snap;
+      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, { at: requested, taken: false });
       const effects = await client.query<{ n: string; last_id: string | null }>(
         `SELECT count(*)::text AS n, max(id::text) AS last_id FROM stock_movements
           WHERE store_id = $1 AND pg_visible_in_snapshot(writer_xid, $2::pg_snapshot)`,
@@ -590,7 +590,7 @@ export class CountSessionsService {
     return this.command(caller, storeId, sessionId, async (client, session) => {
       nextState(session.state, 'approve');
       assertSubmittedUnderPresentRules(session);
-      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, session.cut_at);
+      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, { at: session.cut_at!, taken: true });
       await assertCutAfterAnchor(client, session);
       const inScope = new Set(session.scope_product_ids);
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {

@@ -83,12 +83,18 @@ interface Refusal {
   readonly retryAt?: Date;
 }
 
-/** Why a cut at `cutAt` cannot stand, or null when it can. `taken`: the cut exists already (approval). */
+/** The moment of a cut. `taken`: the cut exists already (approval). */
+interface CutMoment {
+  readonly at: Date;
+  readonly taken: boolean;
+}
+
+/** Why a cut cannot stand, or null when it can. */
 export async function refusalOf(
   client: PoolClient,
   store: DirectoryStoreZone,
   site: SiteZone,
-  cut: { readonly at: Date; readonly taken: boolean },
+  cut: CutMoment,
 ): Promise<Refusal | null> {
   if (site.status === 'unreported') {
     return { reason: 'site_zone_unreported', message: SITE_ZONE_UNREPORTED_MESSAGE, siteTimezone: null };
@@ -127,19 +133,19 @@ export async function refusalOf(
 }
 
 /**
- * Refuse a cut now (`cutAt` null) or the approval of a cut taken at `cutAt`. The store row is read `FOR SHARE`: a zone
+ * Refuse a cut about to be stored at `cut.at`, or the approval of one that was taken then. The store row is read `FOR SHARE`: a zone
  * change holds it `FOR UPDATE`, so it cannot commit between this check and the caller's commit.
  */
 export async function assertSameLocalTime(
   client: PoolClient,
   directory: InventoryStoreDirectory,
   target: { readonly tenantId: string; readonly storeId: string },
-  cutAt: Date | null,
+  cut: CutMoment,
 ): Promise<void> {
   const store = await directory.lockStoreZone(client, target.tenantId, target.storeId);
   if (store === null) throw new Error('assertSameLocalTime: the store of a live count session is missing');
-  const { now, site } = await readSiteZone(client, target.tenantId);
-  const refusal = await refusalOf(client, store, site, { at: cutAt ?? now, taken: cutAt !== null });
+  const { site } = await readSiteZone(client, target.tenantId);
+  const refusal = await refusalOf(client, store, site, cut);
   if (refusal === null) return;
   throw new ConflictException({
     code: 'count_timezone_not_ready',

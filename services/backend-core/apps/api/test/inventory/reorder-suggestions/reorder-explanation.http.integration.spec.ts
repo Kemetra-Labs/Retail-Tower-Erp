@@ -49,7 +49,8 @@ const uuid = (tag: string): string => `0a000000-0000-7000-8000-${tag.padStart(12
 const ACTOR = uuid("5400e001");
 const APPROVER = uuid("5400e002");
 const TILL = uuid("5400de01");
-const CAIRO = "Africa/Cairo";
+/** No summer time: a count cannot be cut in an hour that repeats (RTV-44). */
+const STORE_ZONE = "Africa/Johannesburg";
 const COUNT = "2 days";
 
 interface Explanation {
@@ -125,7 +126,7 @@ async function move(p: string, quantity: string, o: MoveOptions = {}): Promise<s
 
 const DOCUMENT_COLUMNS = "tenant_id, store_id, supplier_id, supplier_name, currency_code, total_cost, created_by, business_date, id";
 /** `$5`: how long ago the business date is, on the store's calendar. */
-const DOCUMENT_VALUES = `$1, $2, $3::uuid, 'S', 'EGP', 0, $4, (now() AT TIME ZONE '${CAIRO}' - $5::interval)::date, $6::uuid`;
+const DOCUMENT_VALUES = `$1, $2, $3::uuid, 'S', 'EGP', 0, $4, (now() AT TIME ZONE '${STORE_ZONE}' - $5::interval)::date, $6::uuid`;
 /** Goods received from a supplier (`quantity` above zero) or returned to one, dated `dated` ago and entered `entered` ago. */
 async function purchase(p: string, quantity: string, dated: string, entered = "1 day"): Promise<void> {
   const [supplier, receipt, returned] = [id(), id(), id()];
@@ -244,7 +245,7 @@ async function sale(p: string | null, quantity: string, o: SaleOptions = {}): Pr
                         external_id, payload_hash, created_by, receipt_settled_at, receipt_sale_number, receipt_terminal_label,
                         receipt_branch_name, receipt_branch_address, receipt_tax_registration_id, device_id)
      SELECT $1::uuid, $2::uuid, $3::uuid, 'USD', 1, now() - $4::interval, now() - $5::interval,
-            COALESCE((now() AT TIME ZONE '${CAIRO}')::date - $6::int, ((now() - $4::interval) AT TIME ZONE '${CAIRO}')::date),
+            COALESCE((now() AT TIME ZONE '${STORE_ZONE}')::date - $6::int, ((now() - $4::interval) AT TIME ZONE '${STORE_ZONE}')::date),
             'rtv54', $1::uuid::text, 'h', $7, now() - $8::interval, $9::text, $9, $9, $9, $9, $10`,
     [saleId, TENANT_A, o.store ?? STORE_A_X, o.ago ?? "1 day", o.learned ?? o.ago ?? "1 day", o.day ?? null, ACTOR, o.paid ?? null, o.paid && "x", o.till ?? null],
   );
@@ -264,7 +265,7 @@ async function voidSale(s: Sale, o: { learned?: string; write?: boolean } = {}):
   await sql(
     `INSERT INTO sale_voids (id, sale_id, tenant_id, store_id, voided_at, created_at, business_date, source_system, external_id,
                              payload_hash, created_by)
-     VALUES ($1::uuid, $2, $3, $4, now() - $5::interval, now() - $5::interval, (now() AT TIME ZONE '${CAIRO}')::date, 'rtv54', $1::uuid::text, 'h', $6)`,
+     VALUES ($1::uuid, $2, $3, $4, now() - $5::interval, now() - $5::interval, (now() AT TIME ZONE '${STORE_ZONE}')::date, 'rtv54', $1::uuid::text, 'h', $6)`,
     [voidId, s.saleId, TENANT_A, STORE_A_X, o.learned ?? "1 hour", ACTOR],
   );
   if (o.write !== false) {
@@ -276,7 +277,7 @@ async function returnLine(s: Sale, quantity: string, o: { learned?: string; writ
   await sql(
     `INSERT INTO sale_returns (id, sale_id, tenant_id, store_id, return_seq, returned_at, created_at, business_date, currency_code,
                                return_total, source_system, external_id, payload_hash, created_by)
-     VALUES ($1::uuid, $2, $3, $4, 1, now() - $5::interval, now() - $5::interval, (now() AT TIME ZONE '${CAIRO}')::date - 1, 'USD', 1, 'rtv54',
+     VALUES ($1::uuid, $2, $3, $4, 1, now() - $5::interval, now() - $5::interval, (now() AT TIME ZONE '${STORE_ZONE}')::date - 1, 'USD', 1, 'rtv54',
              $1::uuid::text, 'h', $6)`,
     [returnId, s.saleId, TENANT_A, STORE_A_X, o.learned ?? "1 hour", ACTOR],
   );
@@ -389,8 +390,8 @@ async function importedErpRow(p: string, quantity: string, posted: string | null
                                         voucher_type, voucher_no, erpnext_item_ref, creation, is_cancelled, actual_qty, stock_uom,
                                         outcome, tenant_product_ref, effect_id, posting_date, posting_time)
      VALUES ($1::uuid, $2, $3, $4, 'W', $1::uuid::text, 0, 'Purchase Receipt', $1::uuid::text, 'ITEM', now() - $5::interval, false,
-             $6::numeric, 'ea', 'imported', $7, $8, (now() AT TIME ZONE '${CAIRO}' - $9::interval)::date,
-             (now() AT TIME ZONE '${CAIRO}' - $9::interval)::time)`,
+             $6::numeric, 'ea', 'imported', $7, $8, (now() AT TIME ZONE '${STORE_ZONE}' - $9::interval)::date,
+             (now() AT TIME ZONE '${STORE_ZONE}' - $9::interval)::time)`,
     [row, TENANT_A, STORE_A_X, page.id, created, quantity, p, effect, posted],
   );
 }
@@ -483,7 +484,7 @@ beforeAll(async () => {
   await applyAllUpAndCreateAppRole(env);
   await seedConsoleCatalogFixture(env);
   await sql(`INSERT INTO users (id, email) VALUES ($1, 'rtv54-actor@example.test'), ($2, 'rtv54-approver@example.test')`, [ACTOR, APPROVER]);
-  await sql(`UPDATE stores SET created_at = now() - interval '200 days', timezone = $2 WHERE tenant_id = $1`, [TENANT_A, CAIRO]);
+  await sql(`UPDATE stores SET created_at = now() - interval '200 days', timezone = $2 WHERE tenant_id = $1`, [TENANT_A, STORE_ZONE]);
   await sql(
     `INSERT INTO devices (id, tenant_id, store_id, label, token_hash, expires_at)
      VALUES ($1::uuid, $2, $3, 'rtv54', decode(md5('rtv54'), 'hex'), now() + interval '1 year')`,
@@ -901,10 +902,10 @@ describe("RTV-54 trust — movements the count could not see", () => {
   });
 
   it("the day of the count is the store's, not UTC's", async () => {
-    // Counted half an hour after midnight in Cairo: in UTC that is still the day before.
+    // Counted half an hour after the store's midnight: in UTC that is still the day before.
     const r = await sql(
       `SELECT (now() - (date_trunc('day', now() AT TIME ZONE $1) - interval '47 hours 30 minutes') AT TIME ZONE $1)::text AS ago`,
-      [CAIRO],
+      [STORE_ZONE],
     );
     const p = await product();
     await move(p, "10", { ago: "40 days" });
@@ -1247,7 +1248,7 @@ describe("RTV-54 trust — written by the real count services", () => {
   beforeEach(async () => {
     await switchWriteOffCheckOff(env!.admin, TENANT_A);
     // RTV-44: a cut needs the ERPNext site on the time zone of this fixture's store.
-    await reportSiteZone(env!.admin, TENANT_A, ACTOR, "Africa/Cairo");
+    await reportSiteZone(env!.admin, TENANT_A, ACTOR, STORE_ZONE);
     await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
     // A count that lowers stock is refused until the tenant has a write-off limit (RTV-28).
     await switchWriteOffCheckOff({ query: sql }, TENANT_A);
@@ -1421,7 +1422,7 @@ describe("RTV-54 figures", () => {
     const p = await product();
     const today = await move(p, "5", { event: "purchase_receipt" });
     const yesterday = await move(p, "3", { event: "purchase_receipt" });
-    const midnight = `(date_trunc('day', now() AT TIME ZONE '${CAIRO}') AT TIME ZONE '${CAIRO}')`;
+    const midnight = `(date_trunc('day', now() AT TIME ZONE '${STORE_ZONE}') AT TIME ZONE '${STORE_ZONE}')`;
     await sql(`UPDATE stock_movements SET occurred_at = ${midnight} WHERE id = $1`, [today]);
     await sql(`UPDATE stock_movements SET occurred_at = ${midnight} - interval '1 second' WHERE id = $1`, [yesterday]);
     expect((await explain(p)).movements).toEqual([{ kind: "delivered", quantity: "3.0000", count: 1 }]);

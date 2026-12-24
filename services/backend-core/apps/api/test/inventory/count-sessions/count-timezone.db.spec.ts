@@ -25,6 +25,8 @@ import {
 } from '../../catalog/__support__/isolation-harness';
 import { inventoryStoreDirectory, reportSiteZone } from './__support__/seed-site-zone';
 
+/** The live-clock tests need a zone whose hours never repeat; the fixed moments use Cairo. */
+const ZONE = 'Africa/Johannesburg';
 const CAIRO = 'Africa/Cairo';
 const APPROVER = '0a000000-0000-7000-8000-00000000c0a1';
 const caller: CountCaller = { tenantId: TENANT_A, userId: ACTOR_A };
@@ -109,9 +111,9 @@ afterAll(async () => {
 beforeEach(async () => {
   if (skipped()) return;
   for (const t of ['count_observations', 'count_session_expected', 'count_session_lines', 'count_sessions']) await admin.query(`DELETE FROM ${t}`);
-  await storeZone(CAIRO);
-  await storeZone(CAIRO, null, STORE_A_Y);
-  await siteZone(CAIRO);
+  await storeZone(ZONE);
+  await storeZone(ZONE, null, STORE_A_Y);
+  await siteZone(ZONE);
 });
 
 describe('the cut', () => {
@@ -128,9 +130,9 @@ describe('the cut', () => {
     const id = await open();
     const r = await refusal(cut(id));
     expect(r.code).toBe('count_timezone_not_ready');
-    expect(r.details).toEqual({ reason: 'zones_differ', storeTimezone: 'UTC', siteTimezone: CAIRO, retryAt: null });
+    expect(r.details).toEqual({ reason: 'zones_differ', storeTimezone: 'UTC', siteTimezone: ZONE, retryAt: null });
     const name = (await admin.query(`SELECT name FROM stores WHERE id = $1`, [STORE_A_X])).rows[0].name as string;
-    for (const part of [name, 'UTC', CAIRO, 'store settings', '26 hours after the change']) expect(r.message).toContain(part);
+    for (const part of [name, 'UTC', ZONE, 'store settings', '26 hours after the change']) expect(r.message).toContain(part);
     const after = await admin.query(`SELECT state, cut_at FROM count_sessions WHERE id = $1`, [id]);
     expect(after.rows[0]).toEqual({ state: 'open', cut_at: null });
     expect((await admin.query(`SELECT 1 FROM count_session_expected WHERE session_id = $1`, [id])).rows).toEqual([]);
@@ -154,12 +156,12 @@ describe('the cut', () => {
 
   it.each([
     ['never reported', null, undefined],
-    ['reported 16 minutes ago', CAIRO, { reportedAgo: '16 minutes' }],
+    ['reported 16 minutes ago', ZONE, { reportedAgo: '16 minutes' }],
   ])('refuses a site zone that was %s', async (_name, zone, at) => {
     if (skipped()) return;
     await siteZone(zone, at);
     const r = await refusal(cut(await open()));
-    expect(r.details).toEqual({ reason: 'site_zone_unreported', storeTimezone: CAIRO, siteTimezone: null, retryAt: null });
+    expect(r.details).toEqual({ reason: 'site_zone_unreported', storeTimezone: ZONE, siteTimezone: null, retryAt: null });
   });
 
   it('refuses a name PostgreSQL does not know, with its own fix', async () => {
@@ -178,14 +180,14 @@ describe('the cut', () => {
 
   it('waits 26 hours after the store zone changed, and says until when', async () => {
     if (skipped()) return;
-    await storeZone(CAIRO, '25 hours');
+    await storeZone(ZONE, '25 hours');
     const r = await refusal(cut(await open()));
     expect(r.details.reason).toBe('zone_changed');
     const wait = new Date(r.details.retryAt!).getTime() - Date.now();
     expect(wait).toBeGreaterThan(55 * 60_000);
     expect(wait).toBeLessThan(65 * 60_000);
     expect(r.message).toContain(r.details.retryAt!);
-    await storeZone(CAIRO, '27 hours');
+    await storeZone(ZONE, '27 hours');
     await admin.query(`DELETE FROM count_session_lines`);
     await admin.query(`DELETE FROM count_sessions`);
     await expect(cut(await open())).resolves.toMatchObject({ state: 'cut_taken' });
@@ -193,7 +195,7 @@ describe('the cut', () => {
 
   it('waits 26 hours after the site zone was first reported or changed', async () => {
     if (skipped()) return;
-    await siteZone(CAIRO, { sinceAgo: '1 hour' });
+    await siteZone(ZONE, { sinceAgo: '1 hour' });
     expect((await refusal(cut(await open()))).details.reason).toBe('zone_changed');
   });
 
@@ -274,8 +276,8 @@ describe('the approval', () => {
   });
 
   it.each([
-    ['store', () => storeZone(CAIRO, '1 hour')],
-    ['ERPNext site', () => siteZone(CAIRO, { sinceAgo: '1 hour' })],
+    ['store', () => storeZone(ZONE, '1 hour')],
+    ['ERPNext site', () => siteZone(ZONE, { sinceAgo: '1 hour' })],
   ])('refuses when the %s zone changed between the cut and the approval, also back to a matching one', async (_name, change) => {
     if (skipped()) return;
     const id = await submitted();
@@ -293,7 +295,7 @@ describe('the approval', () => {
     // Cairo and Athens keep the same time in January 2026 and differ from 29 March to 23 April 2026.
     const id = await submitted();
     await storeZone('Europe/Athens');
-    await siteZone(CAIRO, { sinceAgo: '20 years' });
+    await siteZone(ZONE, { sinceAgo: '20 years' });
     const cutAt = (at: string): Promise<unknown> => admin.query(`UPDATE count_sessions SET cut_at = $2 WHERE id = $1`, [id, at]);
     await cutAt('2026-04-10T12:00:00Z');
     expect((await refusal(approve(id))).details.reason).toBe('zones_differ');
@@ -305,7 +307,7 @@ describe('the approval', () => {
   it('refuses while the Connector is silent', async () => {
     if (skipped()) return;
     const id = await submitted();
-    await siteZone(CAIRO, { reportedAgo: '16 minutes' });
+    await siteZone(ZONE, { reportedAgo: '16 minutes' });
     expect((await refusal(approve(id))).details.reason).toBe('site_zone_unreported');
   });
 });
@@ -327,7 +329,7 @@ describe('switching counts on', () => {
     await admin.query(`UPDATE stores SET is_active = false WHERE id = $1`, [STORE_A_Y]);
     await admin.query(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
     try {
-      const expected = { code: 'store_timezone_mismatch', storeId: STORE_A_Y, timezones: { store: 'UTC', erpnextSite: CAIRO } };
+      const expected = { code: 'store_timezone_mismatch', storeId: STORE_A_Y, timezones: { store: 'UTC', erpnextSite: ZONE } };
       expect(await zoneBoundaries()).toEqual([expected]);
       const r = (await refusal(setting.setSetting({ ...caller, isPlatformAdmin: true, allStores: true }, true))) as unknown as {
         code: string;
@@ -376,12 +378,12 @@ describe('what the reports and the store settings record', () => {
 
     await beat(); // an older Connector
     expect(await zoneRow(reg)).toEqual({ zone: null, reported: null, since: null });
-    await beat(CAIRO);
+    await beat(ZONE);
     const first = await zoneRow(reg);
-    expect(first).toEqual({ zone: CAIRO, reported: expect.any(Date), since: first.reported });
+    expect(first).toEqual({ zone: ZONE, reported: expect.any(Date), since: first.reported });
     await beat();
     expect(await zoneRow(reg)).toEqual(first);
-    await beat(CAIRO);
+    await beat(ZONE);
     const again = await zoneRow(reg);
     expect(again.since).toEqual(first.since);
     expect(again.reported!.getTime()).toBeGreaterThan(first.reported!.getTime());
@@ -403,7 +405,7 @@ describe('what the reports and the store settings record', () => {
     const changedAt = async (): Promise<Date | null> =>
       (await admin.query(`SELECT timezone_changed_at AS t FROM stores WHERE id = $1`, [STORE_A_X])).rows[0].t;
 
-    await update({ timezone: CAIRO });
+    await update({ timezone: ZONE });
     expect(await changedAt()).toBeNull();
     await update({ timezone: 'UTC' });
     const at = await changedAt();
