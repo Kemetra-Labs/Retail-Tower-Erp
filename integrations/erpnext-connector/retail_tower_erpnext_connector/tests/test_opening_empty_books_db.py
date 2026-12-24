@@ -163,6 +163,19 @@ class TestEmptyBooksOnBench(OpeningBenchCase):
 
 	# ------------------------------------------------------------------ never a guess
 
+	def test_the_check_starts_a_new_snapshot(self):
+		"""Without the commit, an entry a person posted since this run's first read would not be seen."""
+		from retail_tower_erpnext_connector.connector.posting import frappe_opening_port as port
+
+		steps = mock.Mock()
+		steps.read.return_value = []
+		with (
+			mock.patch.object(frappe.db, "commit", steps.commit),
+			mock.patch.object(port, "limited_sql", steps.read),
+		):
+			self._foreign()
+		self.assertEqual([call[0] for call in steps.mock_calls], ["commit", "read", "read", "read"])
+
 	def test_a_check_that_runs_too_long_or_fails_is_try_later(self):
 		from retail_tower_erpnext_connector.connector.posting import frappe_opening_port as port
 
@@ -172,7 +185,10 @@ class TestEmptyBooksOnBench(OpeningBenchCase):
 				mock.patch.object(port, "_FOREIGN_ENTRIES", queries),
 				mock.patch.object(port, "_BOOKS_CHECK_LIMIT_S", 0.2),
 			):
-				outcome, ack = self._post(self._stock_item())
+				with mock.patch.object(frappe, "logger") as logger:
+					outcome, ack = self._post(self._stock_item())
 				self.assertEqual(outcome, "failed_transient", ack)
+				(record,) = logger.return_value.warning.call_args.args
+				self.assertEqual(record["event"], "posting.opening.books_check_failed")
 		self.assertEqual(self._count("Stock Reconciliation", f"opening_stock:{PART}"), 0)
 		self._posts(self._stock_item())

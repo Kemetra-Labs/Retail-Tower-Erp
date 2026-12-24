@@ -23,8 +23,8 @@ ERPNext's documents do (plan Confluence page 105742337).
   - one bad line, Item, unit or warehouse refuses the WHOLE part before anything is written;
   - after the write each row's ``qty_after_transaction`` and valuation rate must equal the intent.
 
-Both legs, when the part says ``requireEmptyBooks`` (RTV-92, a business with a books start date): just before the first
-document of the run is written, the Company must have no live entry of a document that is not an opening of Retail
+Both legs, when the part says ``requireEmptyBooks`` (RTV-92, a business with a books start date): before a run writes
+anything (for the ledger, before its missing parties), the Company must have no live entry of a document that is not an opening of Retail
 Tower, else ``books_not_empty`` names one and nothing is written. A check that fails or takes too long is "try later".
 A part whose documents all exist is not checked, so a lost answer never blocks an opening that is in.
 

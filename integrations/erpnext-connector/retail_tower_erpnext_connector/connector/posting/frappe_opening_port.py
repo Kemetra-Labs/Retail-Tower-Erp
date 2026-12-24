@@ -31,6 +31,7 @@ import frappe
 
 from ..limited_sql import limited_sql
 from ..schema import index_present
+from ..text import scrub
 from .frappe_count_port import _reads, classify_submit_failure
 from .frappe_exceptions import _dup_provenance_exceptions, _transient_exceptions
 from .frappe_refusals import failure_comment
@@ -53,6 +54,7 @@ from .opening_writer import writer_ready as _writer_ready
 from .purchase_flow import PurchaseItemFacts
 from .warehouse_policy import FrozenWarehouseRejected, assert_postable_warehouse
 
+_LOGGER = "retail_tower_posting"
 _SAVEPOINT = "rt_opening_submit"
 _PARTIES_SAVEPOINT = "rt_opening_parties"
 # For the whole empty-books check. 200,000 stock rows of our own opening took 0.4 s on the practice site.
@@ -177,7 +179,10 @@ class FrappeOpeningPort:
 				for doctype, name in limited_sql(query, values, deadline):
 					return f"{doctype} {name}"
 		except Exception as exc:  # never a pass
-			raise OpeningTransient(f"the empty-books check failed: {type(exc).__name__}: {exc}") from exc
+			# "Try later" carries no reason, and Backend-Core gives up after its retry budget: say here why.
+			detail = scrub(f"{type(exc).__name__}: {exc}")
+			frappe.logger(_LOGGER).warning({"event": "posting.opening.books_check_failed", "detail": detail})
+			raise OpeningTransient(f"the empty-books check failed: {detail}") from exc
 		return None
 
 	@_reads
