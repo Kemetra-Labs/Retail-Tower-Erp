@@ -26,6 +26,7 @@ import { ReplayPurgeWorker } from "../src/pos-cashier-admissions/replay-purge.wo
 import { SaleRedriveWorker } from "../src/sales/sale-redrive.worker";
 import { ProvisioningSweepWorker } from "../src/erp-provisioning/provisioning-sweep.worker";
 import { ImportRetentionWorker } from "../src/catalog/catalog-import/import-retention.worker";
+import { SupportNoticeWorker } from "../src/platform-support-sessions/support-notice.worker";
 import { SyncFailureAlertWorker } from "../src/sync-failure-alert/sync-failure-alert.worker";
 import { RepeatableWorker } from "../src/common/repeatable-worker";
 import { WorkerModule } from "../src/worker.module";
@@ -93,6 +94,7 @@ class FakeAppContext implements Partial<INestApplicationContext> {
   readonly provisioningSweepWorker = new FakeRetentionWorker();
   readonly importRetentionWorker = new FakeRetentionWorker();
   readonly syncFailureAlertWorker = new FakeRetentionWorker();
+  readonly supportNoticeWorker = new FakeRetentionWorker();
   /** Every token `bootstrap` resolved, with the fake it got back (RT-1358 guard). */
   readonly resolved = new Map<unknown, { starts: number }>();
   constructor(
@@ -116,6 +118,9 @@ class FakeAppContext implements Partial<INestApplicationContext> {
     }
     if ((token as unknown) === SyncFailureAlertWorker) {
       return this.syncFailureAlertWorker as unknown as TResult;
+    }
+    if ((token as unknown) === SupportNoticeWorker) {
+      return this.supportNoticeWorker as unknown as TResult;
     }
     if ((token as unknown) === ImportRetentionWorker) {
       return this.importRetentionWorker as unknown as TResult;
@@ -400,6 +405,7 @@ describe("bootstrap — happy path", () => {
     expect(result.syncFailureAlertWorker).toBe(
       ctx.syncFailureAlertWorker as unknown as SyncFailureAlertWorker,
     );
+    expect(result.supportNoticeWorker).toBe(ctx.supportNoticeWorker as unknown as SupportNoticeWorker);
   });
 });
 

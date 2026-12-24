@@ -436,7 +436,8 @@
     "platform-support-sessions": {
       "tables": [
         "platform_support_sessions",
-        "support_access_grants"
+        "support_access_grants",
+        "support_access_notices"
       ]
     },
     "pos-cashier-admissions": {

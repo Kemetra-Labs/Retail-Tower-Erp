@@ -9,6 +9,3 @@
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
-RTV-58 consumer:none intentional; no released client calls this operation, and every body the old version accepted (kind view, no other kind existed) is still accepted: in API POST /api/v1/platform/support-access added 'else' subschema to the request body [request-body-else-added].
-RTV-58 consumer:none intentional; no released client calls this operation, and every body the old version accepted (kind view, no other kind existed) is still accepted: in API POST /api/v1/platform/support-access added 'if' subschema to the request body [request-body-if-added].
-RTV-58 consumer:none intentional; no released client calls this operation, and every body the old version accepted (kind view, no other kind existed) is still accepted: in API POST /api/v1/platform/support-access added 'then' subschema to the request body [request-body-then-added].

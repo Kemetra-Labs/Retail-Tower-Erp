@@ -57,7 +57,7 @@ const requested = {
 const active = { ...requested, status: "active", starts_at: T0, expires_at: T1 };
 
 describe("support access contract", () => {
-  it("declares exactly the eight operations, all served", () => {
+  it("declares exactly these operations, all served", () => {
     const found = Object.entries(doc.paths).flatMap(([path, methods]) =>
       Object.entries(methods).map(([method, op]) => [path, method, op.operationId, op["x-runtime-status"] ?? "served"]),
     );
@@ -66,25 +66,32 @@ describe("support access contract", () => {
       [STAFF, "post", "requestSupportAccess", "served"],
       [`${STAFF}/{grant_id}/withdraw`, "post", "withdrawSupportAccess", "served"],
       [`${STAFF}/{grant_id}/end`, "post", "endSupportAccess", "served"],
+      [`${STAFF}/emergency`, "post", "startEmergencySupportAccess", "served"],
+      [`${STAFF}/{grant_id}/report`, "post", "reportEmergencySupportAccess", "served"],
       [SHOP, "get", "listShopSupportAccess", "served"],
       [`${SHOP}/{grant_id}/approve`, "post", "approveSupportAccess", "served"],
       [`${SHOP}/{grant_id}/decline`, "post", "declineSupportAccess", "served"],
       [`${SHOP}/{grant_id}/stop`, "post", "stopSupportAccess", "served"],
+      [`${SHOP}/{grant_id}/close-review`, "post", "closeEmergencySupportAccessReview", "served"],
+      [`${SHOP}/notices`, "get", "listSupportAccessNotices", "served"],
+      [`${SHOP}/notices/{notice_id}/seen`, "post", "markSupportAccessNoticeSeen", "served"],
     ]);
     expect(doc.security).toEqual([{ cookieAuth: [] }]);
   });
 
   it("only an owner decides or stops; an owner or tenant admin reads", () => {
     const refusal = (path: string, method: string): string | undefined => doc.paths[path]?.[method]?.responses["403"]?.$ref;
-    for (const action of ["approve", "decline", "stop"]) {
+    for (const action of ["approve", "decline", "stop", "close-review"]) {
       expect(refusal(`${SHOP}/{grant_id}/${action}`, "post")).toBe("#/components/responses/ShopOwnerRequired");
     }
-    expect(refusal(SHOP, "get")).toBe("#/components/responses/ShopReaderRequired");
+    for (const [path, method] of [[SHOP, "get"], [`${SHOP}/notices`, "get"], [`${SHOP}/notices/{notice_id}/seen`, "post"]] as const) {
+      expect(refusal(path, method)).toBe("#/components/responses/ShopReaderRequired");
+    }
   });
 
   it("every shop operation declares the guard's 404", () => {
     const shop = Object.entries(doc.paths).filter(([path]) => path.startsWith(SHOP));
-    expect(shop).toHaveLength(4);
+    expect(shop).toHaveLength(7);
     for (const [, methods] of shop) for (const op of Object.values(methods)) expect(op.responses["404"]).toBeDefined();
   });
 
@@ -101,6 +108,32 @@ describe("support access contract", () => {
     [{ tenant_id: ID, kind: "view", reason: "Till 2 shows old prices", duration_hours: 24 }, false],
   ])("request %j is valid: %s", (body, valid) => {
     expect(validator("RequestSupportAccessRequest")(body)).toBe(valid);
+  });
+
+  const attempt = { at: T0, note: "Called, no answer" };
+  it.each([
+    [{ contact_attempts: [attempt, attempt] }, true],
+    [{ contact_attempts: [attempt] }, false],
+    [{}, false],
+    [{ contact_attempts: [attempt, { at: T0 }] }, false],
+    [{ contact_attempts: [attempt, attempt], duration_hours: 4 }, false],
+  ])("emergency entry with %j is valid: %s", (extra, valid) => {
+    const body = { tenant_id: ID, reason: "No till can sell", ...extra };
+    expect(validator("StartEmergencySupportAccessRequest")(body)).toBe(valid);
+  });
+
+  it("an emergency grant carries its details, and the shop sees who closed the review", () => {
+    const grant = { ...active, kind: "emergency", request_expires_at: null };
+    const details = { contact_attempts: [attempt, attempt], report: null, reported_at: null, needs_review: true, reviewed_at: null };
+    const staff = { ...grant, tenant_id: ID, emergency: { ...details, notice_overdue: false } };
+    expect(validator("StaffSupportAccessGrant")(staff)).toBe(true);
+    expect(validator("StaffSupportAccessGrant")({ ...staff, emergency: { ...staff.emergency, reviewed_by_name: "Olive" } })).toBe(false);
+    const till = { action: "till_revoked", at: T0, target_id: ID };
+    const shop = {
+      ...grant, staff_name: "Sam", decided_by_name: null,
+      emergency: { ...details, reviewed_by_name: null, till_actions: [till], till_actions_truncated: false },
+    };
+    expect(validator("ShopSupportAccessGrant")(shop)).toBe(true);
   });
 
   it.each([

@@ -192,6 +192,7 @@ describe("QUEUE_NAMES (RT-125)", () => {
       erpProvisioningSweep: "erp-provisioning-sweep",
       catalogImportRetention: "catalog-import-retention",
       syncFailureAlertSweep: "sync-failure-alert-sweep",
+      supportNoticeSweep: "support-notice-sweep",
     });
   });
 
