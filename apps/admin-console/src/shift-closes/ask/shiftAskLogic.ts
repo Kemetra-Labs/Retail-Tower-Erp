@@ -89,6 +89,16 @@ export function chipsFor(shift: ShiftOnPage | null, openAllowed: boolean): reado
   return openAllowed ? [...LIST_CHIPS, ...OPEN_CHIPS] : LIST_CHIPS;
 }
 
+/** RTV-78: what is worth asking after each answer; none needs a scope the answered question did not. */
+export const SHIFT_NEXT: Readonly<Partial<Record<ShiftTemplateId, readonly ShiftTemplateId[]>>> = {
+  "T-S1": ["T-S8"],
+  "T-S2": ["T-S3", "T-S4", "T-S8"],
+  "T-S3": ["T-S4", "T-S2"],
+  "T-S4": ["T-S3", "T-S2"],
+  "T-S5": ["T-S8"],
+  "T-S6": ["T-S2", "T-S8"],
+};
+
 // --- Controls and the request ---------------------------------------------------
 
 /** The contract's `storeIds` maxItems. */

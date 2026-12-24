@@ -11,25 +11,24 @@
  * is persistent text; the answer's figures are a semantic table; RTL by logical properties.
  * Nothing is logged, and no question or figure is stored.
  */
-import { BusyButton } from "@/components/BusyButton";
 import { FilterField as Field } from "@/components/FilterBar";
-import { AskResult, StoreChecklist, TemplateChips } from "@/components/ai-answer/AskParts";
+import { AskFrame, type FrameCopy, StoreChecklist } from "@/components/ai-answer/AskParts";
 import { type MessageKey, useT } from "@/i18n";
 import { defaultRange } from "@/sales-core/dailyLogic";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { OutcomeView } from "./OutcomeView";
 import {
   type AskChoice,
   type AskControls,
   type ControlErrors,
   DEFAULT_CURRENCY,
-  QUESTION_MAX,
+  SALES_NEXT,
   type StoreOption,
   TEMPLATE_CHIPS,
   buildExplainRequest,
   validateAsk,
 } from "./managerSalesLogic";
-import { type AskState, useManagerSalesAsk } from "./useManagerSalesAsk";
+import { useManagerSalesAsk } from "./useManagerSalesAsk";
 import "@/components/ai-answer/ai-answer.css";
 
 export interface ManagerSalesPanelProps {
@@ -39,15 +38,6 @@ export interface ManagerSalesPanelProps {
   tenantWide: boolean;
   /** owner | tenant_admin | store_manager: only picks the copy of an entitlement-denied state. */
   role: string;
-}
-
-/** The text of the polite live region: a short fact, never the figures themselves. */
-function announceKey(state: AskState): MessageKey | null {
-  if (state.status === "loading") return "aiManagerSales.loading";
-  if (state.status !== "done") return null;
-  return state.outcome.kind === "answer"
-    ? "aiManagerSales.announce.answer"
-    : "aiManagerSales.announce.noAnswer";
 }
 
 interface FieldsProps {
@@ -159,58 +149,19 @@ function ScopeFields({
   );
 }
 
-function QuestionFields({
-  choice,
-  setChoice,
-  errors,
-  uid,
-  busy,
-}: Readonly<
-  FieldsProps & {
-    choice: AskChoice | null;
-    setChoice: (next: AskChoice | null) => void;
-    busy: boolean;
-  }
->): React.JSX.Element {
-  const t = useT();
-  return (
-    <fieldset className="ams-fieldset">
-      <legend className="ams-legend">{t("aiManagerSales.chips.legend")}</legend>
-      <TemplateChips
-        chips={TEMPLATE_CHIPS}
-        chosen={choice?.kind === "template" ? choice.templateId : null}
-        onChoose={(id) => setChoice(id === null ? null : { kind: "template", templateId: id })}
-      />
-      <Field
-        id={`${uid}-question`}
-        label={t("aiManagerSales.question.label")}
-        error={errors.choice ? t(errors.choice) : undefined}
-      >
-        <input
-          id={`${uid}-question`}
-          type="text"
-          className="input"
-          maxLength={QUESTION_MAX}
-          autoComplete="off"
-          value={choice?.kind === "question" ? choice.question : ""}
-          aria-describedby={`${uid}-question-hint`}
-          aria-invalid={errors.choice ? true : undefined}
-          onChange={(e) =>
-            setChoice(e.target.value === "" ? null : { kind: "question", question: e.target.value })
-          }
-        />
-        <p id={`${uid}-question-hint`} className="ams-note">
-          {t("aiManagerSales.question.hint")}
-        </p>
-      </Field>
-      <div className="ams-actions">
-        <BusyButton type="submit" className="btn-primary" busy={busy}>
-          {t("aiManagerSales.ask")}
-        </BusyButton>
-      </div>
-    </fieldset>
-  );
-}
+const FRAME_COPY: FrameCopy = {
+  title: "aiManagerSales.title",
+  sub: "aiManagerSales.sub",
+  chipsLegend: "aiManagerSales.chips.legend",
+  question: {
+    label: "aiManagerSales.question.label",
+    hint: "aiManagerSales.question.hint",
+    ask: "aiManagerSales.ask",
+  },
+  loading: "aiManagerSales.loading",
+  announceAnswer: "aiManagerSales.announce.answer",
+  announceNoAnswer: "aiManagerSales.announce.noAnswer",
+};
 
 export function ManagerSalesPanel({
   stores,
@@ -230,53 +181,37 @@ export function ManagerSalesPanel({
   });
   const [choice, setChoice] = useState<AskChoice | null>(null);
   const [errors, setErrors] = useState<ControlErrors>({});
-  const { state, ask } = useManagerSalesAsk();
-  const lastRequest = useRef<ReturnType<typeof buildExplainRequest> | null>(null);
+  const { state, ask, retry, sentQuestion } = useManagerSalesAsk();
   const set = (patch: Partial<AskControls>) => setControls((c) => ({ ...c, ...patch }));
-  const busy = state.status === "loading";
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (state.status === "loading") return;
     const current = { ...controls, locale: t.locale };
     const found = validateAsk(current, choice, stores);
     setErrors(found);
     if (Object.keys(found).length > 0 || choice === null) return;
-    const request = buildExplainRequest(current, choice, tenantWide, stores);
-    lastRequest.current = request;
-    ask(request);
+    ask(buildExplainRequest(current, choice, tenantWide, stores));
   };
-  const retry = () => {
-    if (lastRequest.current) ask(lastRequest.current);
-  };
-  const titleId = `${uid}-title`;
-  const announce = announceKey(state);
 
   return (
-    <section className="ams" aria-labelledby={titleId}>
-      <header className="ams-head">
-        <h2 id={titleId} className="surface__section-title">
-          {t("aiManagerSales.title")}
-        </h2>
-        <p className="content__sub">{t("aiManagerSales.sub")}</p>
-      </header>
-
-      <form className="ams-form" onSubmit={submit} noValidate data-dirty-guard="off">
+    <AskFrame
+      uid={uid}
+      copy={FRAME_COPY}
+      scope={
         <ScopeFields controls={controls} set={set} stores={stores} uid={uid} errors={errors} />
-        <QuestionFields
-          choice={choice}
-          setChoice={setChoice}
-          errors={errors}
-          uid={uid}
-          busy={busy}
-        />
-      </form>
-
-      <AskResult busy={busy} announceKey={announce} loadingKey="aiManagerSales.loading">
-        {state.status === "done" ? (
-          <OutcomeView outcome={state.outcome} role={role} stores={stores} onRetry={retry} />
-        ) : null}
-      </AskResult>
-    </section>
+      }
+      chips={TEMPLATE_CHIPS}
+      choice={choice}
+      onChoice={setChoice}
+      choiceError={errors.choice}
+      next={SALES_NEXT}
+      state={state}
+      sentQuestion={sentQuestion}
+      onSubmit={submit}
+      outcome={(outcome) => (
+        <OutcomeView outcome={outcome} role={role} stores={stores} onRetry={retry} />
+      )}
+    />
   );
 }

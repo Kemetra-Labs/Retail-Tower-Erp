@@ -29,6 +29,8 @@ export function useOpsAsk(): {
   state: OpsAskState;
   ask: (request: ManagerOpsExplainRequest) => void;
   retry: () => void;
+  /** The typed question of the last request, or undefined when it was a chip. */
+  sentQuestion: string | undefined;
 } {
   const bound = useTenantBound();
   const { isPending, data, mutate, variables } = useMutation({
@@ -40,5 +42,10 @@ export function useOpsAsk(): {
     : data
       ? { status: "done", ...data }
       : { status: "idle" };
-  return { state, ask: mutate, retry: () => variables !== undefined && mutate(variables) };
+  return {
+    state,
+    ask: mutate,
+    retry: () => variables !== undefined && mutate(variables),
+    sentQuestion: variables?.question,
+  };
 }

@@ -10,10 +10,10 @@
  */
 import "@/components/ai-answer/ai-answer.css";
 import { AskBoundary } from "@/components/ai-answer/AnswerLists";
+import { AskDisclosure } from "@/components/ai-answer/AskParts";
 import { askAccessOf } from "@/components/ai-answer/askAccess";
 import { useAiFeatureAvailable } from "@/components/ai-answer/useAiFeatureAvailable";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
-import { useT } from "@/i18n";
 import { StockAskPanel } from "./StockAskPanel";
 import { MANAGER_STOCK_FEATURE_ID, type StockAskPage, stockAskRoleOf } from "./stockAskLogic";
 
@@ -21,7 +21,9 @@ export interface StockAskMountProps {
   page: StockAskPage;
   /** Store names by id. A hook, so the store list is read only when the panel is really shown. */
   useStoreNames: () => ReadonlyMap<string, string>;
-  /** Overrides the server's availability answer (tests only); when given, nothing is read. */
+  /** Behind a closed "Ask about stock" line (a page led by a list), or open (the Ask sheet). */
+  collapsed?: boolean;
+  /** The server's availability answer, from a caller that has read it; when given, nothing is read. */
   enabled?: boolean;
 }
 
@@ -53,9 +55,9 @@ function Body({
 export function StockAskMount({
   page,
   useStoreNames,
+  collapsed = true,
   enabled,
 }: Readonly<StockAskMountProps>): React.JSX.Element | null {
-  const t = useT();
   const { context } = useActiveContextValue();
   const role = stockAskRoleOf(context);
   const tenantId = context?.active_tenant?.id ?? null;
@@ -67,11 +69,10 @@ export function StockAskMount({
   );
   if (!(enabled ?? available) || role === null || tenantId === null) return null;
   return (
-    <details className="ams-disclosure">
-      <summary>{t("aiManagerStock.title")}</summary>
+    <AskDisclosure collapsed={collapsed} titleKey="aiManagerStock.title">
       <AskBoundary crashedKey="aiManagerStock.crashed">
         <Body tenantId={tenantId} role={role} page={page} useStoreNames={useStoreNames} />
       </AskBoundary>
-    </details>
+    </AskDisclosure>
   );
 }

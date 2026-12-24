@@ -24,6 +24,10 @@ export interface Copy {
   collapse: string;
   expand: string;
   more: string;
+  /** The Ask button, and the name of the button and its sheet (RTV-78). */
+  ask: string;
+  askQuestion: string;
+  close: string;
   search: string;
   searchPlaceholder: string;
   searchEmpty: string;
@@ -148,6 +152,9 @@ const ar: Copy = {
   collapse: "طيّ القائمة",
   expand: "فتح القائمة",
   more: "المزيد",
+  ask: "اسأل",
+  askQuestion: "اسأل عن نشاطك",
+  close: "إغلاق",
   search: "ابحث عن إيصال أو صنف أو متجر أو شخص",
   searchPlaceholder: "اكتب للبحث أو للانتقال",
   searchEmpty: "لا نتائج مطابقة",
@@ -278,6 +285,9 @@ const en: Copy = {
   collapse: "Collapse menu",
   expand: "Expand menu",
   more: "More",
+  ask: "Ask",
+  askQuestion: "Ask about your business",
+  close: "Close",
   search: "Search receipts, items, stores, people",
   searchPlaceholder: "Type to search or jump",
   searchEmpty: "No matches",
