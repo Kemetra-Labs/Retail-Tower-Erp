@@ -156,6 +156,7 @@ export interface StockCopy {
   resolveDevice: string;
   resolveMappings: string;
   resolveConnector: string;
+  resolveTimezone: string;
 }
 
 const en: StockCopy = {
@@ -330,6 +331,12 @@ const en: StockCopy = {
         return "The Connector has not confirmed that it accepts counts";
       case "erp_back_dated_role_unverified":
         return "The Connector has not recently confirmed it can post back-dated stock";
+      case "erp_timezone_unreported":
+        return "The Connector has not recently reported ERPNext's time zone";
+      case "erp_timezone_unrecognised":
+        return "ERPNext's time zone is not recognised: choose an Area/City name in its System Settings";
+      case "store_timezone_mismatch":
+        return "This store and ERPNext are on different time zones";
       case "no_live_store":
         return "There is no live store to count yet";
       default:
@@ -339,6 +346,7 @@ const en: StockCopy = {
   resolveDevice: "Open the till",
   resolveMappings: "Open warehouse mappings",
   resolveConnector: "Open ERP connection status",
+  resolveTimezone: "Open the store's time zone",
 };
 
 const ar: StockCopy = {
@@ -506,6 +514,12 @@ const ar: StockCopy = {
         return "الموصّل لم يؤكد أنه يقبل الجرد";
       case "erp_back_dated_role_unverified":
         return "الموصّل لم يؤكد حديثًا قدرته على ترحيل مخزون بتاريخ سابق";
+      case "erp_timezone_unreported":
+        return "الموصّل لم يُبلّغ حديثًا بالمنطقة الزمنية في ERPNext";
+      case "erp_timezone_unrecognised":
+        return "المنطقة الزمنية في ERPNext غير معروفة الاسم: اختر اسمًا بصيغة «منطقة/مدينة» من إعدادات النظام فيه";
+      case "store_timezone_mismatch":
+        return "هذا المتجر وERPNext على منطقتين زمنيتين مختلفتين";
       case "no_live_store":
         return "لا يوجد متجر فعّال للجرد بعد";
       default:
@@ -515,6 +529,7 @@ const ar: StockCopy = {
   resolveDevice: "افتح الجهاز",
   resolveMappings: "افتح ربط المستودعات",
   resolveConnector: "افتح حالة الاتصال بـERP",
+  resolveTimezone: "افتح المنطقة الزمنية للمتجر",
 };
 
 const COPY: Record<Locale, StockCopy> = { ar, en };
