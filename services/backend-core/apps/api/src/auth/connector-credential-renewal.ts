@@ -139,3 +139,26 @@ export async function promoteConnectorRenewal(client: Client, ref: ConnectorCred
   await client.query(`UPDATE auth_tokens SET pending_rotation_kind = NULL WHERE id = $1`, [ref.tokenId]);
   return true;
 }
+
+/**
+ * A person revokes one credential. When it is still the current one, the Connector's own replacement ends with it,
+ * waiting or just promoted; a rotation request keeps its own. The caller holds the registration row lock, so no
+ * replacement is added and nobody rotates between the two reads. A credential without a registration is revoked alone.
+ */
+export async function revokeConnectorCredential(
+  client: Client,
+  ref: { readonly tenantId: string; readonly registrationId: string | null; readonly tokenId: string },
+): Promise<void> {
+  const ids = [ref.tokenId];
+  if (ref.registrationId !== null) {
+    const status = await client.query<{ current: boolean }>(
+      `SELECT revoked_at IS NULL AND pending_rotation_kind IS NULL AS current FROM auth_tokens WHERE id = $1`,
+      [ref.tokenId],
+    );
+    const live = await lockConnectorCredentials(client, { tenantId: ref.tenantId, registrationId: ref.registrationId });
+    if (status.rows[0]?.current) {
+      ids.push(...live.filter((row) => row.pending_rotation_kind === null || row.pending_rotation_kind === RENEWAL_KIND).map((row) => row.id));
+    }
+  }
+  await client.query(`UPDATE auth_tokens SET revoked_at = now() WHERE id = ANY($1::uuid[]) AND revoked_at IS NULL`, [ids]);
+}

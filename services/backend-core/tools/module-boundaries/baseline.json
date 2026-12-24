@@ -966,7 +966,7 @@
     "apps/api/src/cli/lab-fixtures/guards.ts :: tenants": 1,
     "apps/api/src/connector-health/connector-health.service.ts :: connector_registration": 1,
     "apps/api/src/connector/connector-registration.service.ts :: audit_events": 1,
-    "apps/api/src/connector/connector-registration.service.ts :: auth_tokens": 5,
+    "apps/api/src/connector/connector-registration.service.ts :: auth_tokens": 4,
     "apps/api/src/connector/connector-registration.service.ts :: users": 1,
     "apps/api/src/console-action-cap/force-action-cap.ts :: audit_events": 2,
     "apps/api/src/console-force-actions/console-force-actions.service.ts :: stores": 1,

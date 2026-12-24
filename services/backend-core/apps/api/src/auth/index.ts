@@ -33,6 +33,7 @@ export {
   connectorCredentialDue,
   issueConnectorRenewal,
   lockConnectorCredentials,
+  revokeConnectorCredential,
   type ConnectorCredentialRef,
   type ConnectorRenewalResult,
 } from "./connector-credential-renewal";

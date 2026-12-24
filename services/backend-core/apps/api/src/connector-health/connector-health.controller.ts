@@ -73,8 +73,10 @@ export class ConnectorHealthHeartbeatController {
       { registrationId: connector.registrationId, tenantId: connector.tenantId },
       body,
     );
-    // RTV-119: present only when true, so the answer is unchanged while the switch is off.
-    return connectorRenewalDue(connector) ? { ...ack, credentialRenewalDue: true } : ack;
+    // RTV-119: present only when true, so the answer is unchanged while the switch is off. The tenant is read only then:
+    // the renew route refuses one that is not active.
+    if (!connectorRenewalDue(connector) || !(await this.service.tenantIsActive(connector.tenantId))) return ack;
+    return { ...ack, credentialRenewalDue: true };
   }
 }
 

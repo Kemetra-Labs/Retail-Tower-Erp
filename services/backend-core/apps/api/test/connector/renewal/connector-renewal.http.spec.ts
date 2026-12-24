@@ -27,7 +27,7 @@ import request from "supertest";
 import { AuthGuard } from "../../../src/auth/auth.guard";
 import { AuthTokenRepository } from "../../../src/auth/auth-token.repository";
 import { ConnectorAuthGuard } from "../../../src/auth/connector-auth.guard";
-import { promoteConnectorRenewal } from "../../../src/auth/connector-credential-renewal";
+import { issueConnectorRenewal, promoteConnectorRenewal } from "../../../src/auth/connector-credential-renewal";
 import { SessionRepository } from "../../../src/auth/session.repository";
 import { GlobalExceptionFilter } from "../../../src/common/exception.filter";
 import { ConnectorRegistrationService } from "../../../src/connector/connector-registration.service";
@@ -103,13 +103,13 @@ const live = async (registrationId: string) => (await rows(registrationId)).filt
 const ageReplacement = (id: string) =>
   env!.admin.query(`UPDATE auth_tokens SET issued_at = now() - interval '61 minutes' WHERE id = $1`, [id]);
 
-/** Until a statement on this database waits for a row lock. */
-async function waitForLockWait(): Promise<void> {
+/** Until `count` statements on this database wait for a lock. */
+async function waitForLockWait(count = 1): Promise<void> {
   for (let i = 0; i < 100; i += 1) {
     const r = await env!.admin.query(
-      `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' LIMIT 1`,
+      `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
     );
-    if (r.rowCount !== 0) return;
+    if ((r.rowCount ?? 0) >= count) return;
     await new Promise((done) => setTimeout(done, 20));
   }
   throw new Error("nothing waited for a lock");
@@ -289,6 +289,7 @@ describe("RTV-119 — a renewal", () => {
     const c = await connector(5, { tenantId: TENANT_B });
     await env!.admin.query(change, [TENANT_B]);
     try {
+      expect(Object.keys((await beat(c.secret).expect(200)).body)).toEqual(["acknowledgedAt"]);
       expect((await renew(c.secret).expect(409)).body.error.code).toBe("renewal_not_due");
       expect(await live(c.registrationId)).toEqual([[c.credentialId, null]]);
     } finally {
@@ -368,6 +369,48 @@ describe("RTV-119 — what a person does wins over a waiting replacement", () =>
     }
     expect(await live(c.registrationId)).toEqual([]);
     await beat(secret).expect(401);
+  });
+
+  it("revoke also ends a replacement that was issued while the revoke waited", async () => {
+    if (skipped()) return;
+    const c = await connector();
+    const ref = { tenantId: TENANT_A, registrationId: c.registrationId, tokenId: c.credentialId };
+    const renewal = await env!.admin.connect();
+    try {
+      await renewal.query("BEGIN");
+      await renewal.query(`SELECT 1 FROM connector_registration WHERE id = $1 FOR NO KEY UPDATE`, [c.registrationId]);
+      const issued = await issueConnectorRenewal(renewal, ref, { leadDays: 21, lifetimeDays: 90 });
+      expect(issued.kind).toBe("issued");
+      const revoked = registrations.revoke({ ...actor, credentialId: c.credentialId });
+      await waitForLockWait();
+      await renewal.query("COMMIT");
+      expect(await revoked).toEqual({ kind: "ok" });
+    } finally {
+      renewal.release();
+    }
+    expect(await live(c.registrationId)).toEqual([]);
+  });
+
+  it("revoke of a credential that is being rotated leaves the new one", async () => {
+    if (skipped()) return;
+    const c = await connector();
+    const lock = await env!.admin.connect();
+    try {
+      await lock.query("BEGIN");
+      await lock.query(`SELECT 1 FROM connector_registration WHERE id = $1 FOR UPDATE`, [c.registrationId]);
+      const rotated = registrations.rotate({ ...actor, instanceId: c.registrationId });
+      await waitForLockWait();
+      const revoked = registrations.revoke({ ...actor, credentialId: c.credentialId });
+      await waitForLockWait(2);
+      await lock.query("COMMIT");
+      const result = await rotated;
+      expect(await revoked).toEqual({ kind: "ok" });
+      expect(result.kind).toBe("ok");
+      const id = result.kind === "ok" ? result.credential.credential_id : "";
+      expect(await live(c.registrationId)).toEqual([[id, null]]);
+    } finally {
+      lock.release();
+    }
   });
 
   it("revoking a credential that ended long ago changes nothing else", async () => {
