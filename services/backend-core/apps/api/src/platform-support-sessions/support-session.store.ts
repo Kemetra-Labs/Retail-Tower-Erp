@@ -258,11 +258,13 @@ export async function endLiveSupportSessions(
 
 // ----- Audit rows ----------------------------------------------------------
 
-async function insertAuditRow(
+/** One audit row of a support action. `actorLabel` is `platform_support` unless the actor is a shop's owner (null). */
+export async function insertSupportAuditRow(
   client: PoolClient,
   row: {
     readonly tenantId: string | null;
     readonly actorUserId: string;
+    readonly actorLabel?: null;
     readonly action: string;
     readonly requestId: string | null;
     readonly metadata: Readonly<Record<string, unknown>>;
@@ -275,7 +277,7 @@ async function insertAuditRow(
     [
       newId(),
       row.actorUserId,
-      SUPPORT_ACTOR_LABEL,
+      row.actorLabel === null ? null : SUPPORT_ACTOR_LABEL,
       row.tenantId,
       row.action,
       row.requestId,
@@ -298,7 +300,7 @@ export async function recordSupportSessionChange(
     action === SUPPORT_SESSION_ENDED
       ? { end_reason: record.endReason }
       : { expires_at: record.expiresAt.toISOString() };
-  await insertAuditRow(client, {
+  await insertSupportAuditRow(client, {
     tenantId: record.tenantId,
     actorUserId: record.userId,
     action,
@@ -344,7 +346,7 @@ export async function recordCrossTenantAccess(
   // A `support_session_required` row names no session: the caller's live one,
   // if any, belongs to another tenant, and this tenant's owner must not see it.
   const session = access.reason === "support_session_required" ? null : access.session;
-  await insertAuditRow(client, {
+  await insertSupportAuditRow(client, {
     tenantId: access.tenantId,
     actorUserId: access.actorUserId,
     action: CROSS_TENANT_ACCESSED,

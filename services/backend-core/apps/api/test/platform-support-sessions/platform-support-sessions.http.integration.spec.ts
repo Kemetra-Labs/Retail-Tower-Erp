@@ -577,11 +577,17 @@ describe("RT-414 support sessions — enforcement and audit", () => {
       await get("/api/v1/stores", cookie).expect(200);
       await post("/api/v1/context/store", cookie).send({ store_id: ACME_STORE }).expect(200);
       await get(`/api/v1/tenants/${ACME}/members`, cookie).expect(200);
-      expect(record.mock.calls.map(([attrs]) => attrs)).toEqual([
-        { class: supportAccessClass("StoresController.list"), route: "/api/v1/stores" },
-        { class: "platform", route: "/api/v1/context/store" },
-        { class: supportAccessClass("TenantsController.listMembers"), route: "/api/v1/tenants/:id/members" },
-      ]);
+      // A view is counted after the request, once its grant was looked up.
+      for (let i = 0; i < 100 && record.mock.calls.length < 3; i += 1) await new Promise((r) => setTimeout(r, 20));
+      const counted = record.mock.calls.map(([attrs]) => attrs);
+      expect(counted).toHaveLength(3);
+      expect(counted).toEqual(
+        expect.arrayContaining([
+          { class: supportAccessClass("StoresController.list"), route: "/api/v1/stores", grant: "none" },
+          { class: "platform", route: "/api/v1/context/store", grant: "not_checked" },
+          { class: supportAccessClass("TenantsController.listMembers"), route: "/api/v1/tenants/:id/members", grant: "none" },
+        ]),
+      );
     });
   });
 

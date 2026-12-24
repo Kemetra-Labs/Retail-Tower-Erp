@@ -7,11 +7,13 @@
  * device guard and its route marker (`PosDeviceAuthGuard`, `DeviceBearer`) for a new device-bearer route. RT-1695 adds
  * the POS operator guard (`PosOperatorAuthGuard`) for the lost-demand capture.
  */
-export type { AuthedRequest } from "./auth.guard";
+export type { AuthedRequest, Principal } from "./auth.guard";
 export { DashboardAuthGuard } from "./dashboard-auth.guard";
 export { Roles } from "./roles.decorator";
 export { RolesGuard } from "./roles.guard";
 export { SessionOnlyAdminGuard } from "./session-only-admin.guard";
+// RTV-58: the names support access shows to the other side.
+export { userDisplayNames } from "./user-display-names";
 export { usersLiveAt } from "./users-live-at";
 export { PosDeviceAuthGuard } from "./pos-device-auth.guard";
 export { PosOperatorAuthGuard } from "./pos-operator-auth.guard";

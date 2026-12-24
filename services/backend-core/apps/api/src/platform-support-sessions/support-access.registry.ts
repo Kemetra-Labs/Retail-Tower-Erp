@@ -30,6 +30,7 @@ const PLATFORM: Handlers = {
   // The caller's own session.
   AuthController: ["changePassword", "refresh", "requestEmailVerification", "signOut"],
   ContextController: ["clearStore", "me", "switchStore", "switchTenant"],
+  PlatformSupportAccessController: ["end", "list", "request", "withdraw"],
   PlatformSupportSessionsController: ["current", "end", "open", "renew"],
   // Running the platform.
   OutboxAdminController: ["get", "list"],
@@ -48,6 +49,7 @@ const PLATFORM: Handlers = {
  * that applies the classes must decide what those reads do for staff.
  */
 const VIEW: Handlers = {
+  ShopSupportAccessController: ["list"],
   AiEntitlementsController: ["read"],
   AuditController: ["listAuditEvents"],
   BooksCutoverController: ["read"],
@@ -172,6 +174,7 @@ const REPAIR_CONNECTION: Handlers = {
 };
 
 const NEVER: Handlers = {
+  ShopSupportAccessController: ["approve", "decline", "stop"],
   AiEntitlementsController: ["optOut"],
   BooksCutoverController: ["submit"],
   CashVariancePolicyConsoleController: ["storePublish", "tenantPublish"],

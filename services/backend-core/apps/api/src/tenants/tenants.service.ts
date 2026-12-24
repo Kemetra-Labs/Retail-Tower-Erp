@@ -53,6 +53,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from "@nestjs/common";
@@ -65,6 +66,7 @@ import {
 } from "@data-pulse-2/db";
 import type { Principal } from "../auth/auth.guard";
 import { PG_POOL } from "../database";
+import { endGrantsOfTenant, tryEndGrantsOfTenant } from "../platform-support-sessions";
 import { endAdmissionsForTenant } from "../pos-cashier-admissions";
 import {
   MembershipRepository,
@@ -96,6 +98,7 @@ type TenantTxRunner = <T>(
 
 @Injectable()
 export class TenantsService {
+  private readonly logger = new Logger(TenantsService.name);
   private readonly tx: TenantTxRunner;
 
   constructor(
@@ -284,8 +287,13 @@ export class TenantsService {
       async (client) => {
         const before = await this.tenants.lockLive(client, tenantId);
         if (!before) throw notFound();
+        // RTV-58: access left open by a suspension ends before the tenant is active again.
+        if (before.status !== "active" && next.status === "active") {
+          this.warnSupportAccessLeftOpen(await endGrantsOfTenant(client, tenantId, by), requestId);
+        }
         const row = await this.tenants.update(client, tenantId, next);
         if (!row) throw notFound();
+        if (before.status === "active" && row.status !== "active") await this.closeSupportAccess(client, tenantId, by);
         await auditTenantUpdated(client, before, row, by);
         return row;
       },
@@ -318,9 +326,24 @@ export class TenantsService {
         // RT-1619 (D1, D2): a deleted tenant's live cashier admissions end in this same transaction.
         // Only when this call deleted it: a repeat delete is a no-op and ends nothing.
         await endAdmissionsForTenant(client, { tenantId, actorUserId: null, requestId: null });
+        await this.closeSupportAccess(client, tenantId, by);
         await auditTenantDeleted(client, tenant, by);
       },
     );
+  }
+
+  /** RTV-58: end the tenant's open support access. Never blocks the suspension or deletion. */
+  private async closeSupportAccess(
+    client: PoolClient,
+    tenantId: string,
+    by: { readonly actorUserId: string; readonly requestId: string | null },
+  ): Promise<void> {
+    this.warnSupportAccessLeftOpen(await tryEndGrantsOfTenant(client, tenantId, by), by.requestId);
+  }
+
+  private warnSupportAccessLeftOpen(reason: string | null, requestId: string | null): void {
+    if (reason === null) return;
+    this.logger.warn(`A tenant's open support access was not ended (${reason}); request ${requestId ?? "unknown"}`);
   }
 
   // ===== LIST MEMBERS ===============================================
