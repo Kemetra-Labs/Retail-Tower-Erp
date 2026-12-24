@@ -11,11 +11,16 @@ Nothing is kept between ticks except the ref of a request Backend-Core has close
 a tick that fails is simply run again, and the request expires in Backend-Core if none succeeds. A read that fails
 is reported as ``read_failed``, so the person is told now and can ask again. Purchase posting does not have to be
 on: a reading with no documents is valid.
+
+When Backend-Core asks for the books too (RTV-88), they are read after the balances and ride on the same report,
+failed ones included. They never cost a reading: what cannot be read is left out, and a report that Backend-Core
+refuses with them (it was rolled back after it asked) is sent once more without them.
 """
 
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 import frappe
 
@@ -61,7 +66,11 @@ def _run_tick(request_id: str) -> None:
 	if utc_now() >= request.expires_at:
 		log.warning({"event": "supplier_balance.request.expired", "request_ref": request.request_ref})
 		return
-	result = _send(client, request, _read(request, request_id).to_wire(), deadline)
+	report = _read(request, request_id)
+	result = _send(client, request, report.to_wire(), deadline)
+	if result.outcome == INVALID and report.books is not None:
+		log.error({"event": "supplier_balance.books.refused", "request_ref": request.request_ref})
+		result = _send(client, request, replace(report, books=None).to_wire(), deadline)
 	if result.outcome in (INVALID, TOO_LARGE):
 		# Nothing was recorded. Say so in the contract's words, so the person is not told "offline".
 		log.error(
@@ -81,19 +90,32 @@ def _read(request, request_id: str):
 	source = FrappeBalanceSource()
 	source.open_snapshot()
 	try:
-		return build_report(source, request, read_at=_iso(utc_now()))
-	except Exception as exc:
-		frappe.logger(_LOGGER).error(
-			{
-				"event": "supplier_balance.read.failed",
-				"request_ref": request.request_ref,
-				"detail": scrub(str(exc)),
-			}
-		)
-		capture_tick_error(exc, request_id=request_id, job_name=_JOB)
-		return _failed(READ_FAILED)
+		try:
+			report = build_report(source, request, read_at=_iso(utc_now()))
+		except Exception as exc:
+			_read_error("supplier_balance.read.failed", exc, request, request_id)
+			report = _failed(READ_FAILED)
+		return replace(report, books=_books(source, request, request_id))
 	finally:
 		source.close_snapshot()
+
+
+def _books(source: FrappeBalanceSource, request, request_id: str):
+	"""The books when they were asked for and could be read, else ``None``: never a guess."""
+	if not request.include_books:
+		return None
+	try:
+		return source.books()
+	except Exception as exc:
+		_read_error("supplier_balance.books.left_out", exc, request, request_id)
+		return None
+
+
+def _read_error(event: str, exc: Exception, request, request_id: str) -> None:
+	frappe.logger(_LOGGER).error(
+		{"event": event, "request_ref": request.request_ref, "detail": scrub(str(exc))}
+	)
+	capture_tick_error(exc, request_id=request_id, job_name=_JOB)
 
 
 def _send(client: SupplierBalanceClient, request, body: dict, deadline: float) -> ReportResult:

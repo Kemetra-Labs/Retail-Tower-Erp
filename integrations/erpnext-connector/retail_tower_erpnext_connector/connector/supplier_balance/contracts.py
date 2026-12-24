@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Retail Tower OS and contributors
 # For license information, please see license.txt
 
-"""Wire shapes of Backend-Core's supplier balance feed (``supplier-balance-feed.yaml`` 1.0.0-draft, RTV-42).
+"""Wire shapes of Backend-Core's supplier balance feed (``supplier-balance-feed.yaml`` 1.1.0-draft, RTV-42, RTV-88).
 
 Class names are the contract's schema names. The feed item is parsed tolerantly (an additive field never stops
 a reading); what the Connector sends is built here, exactly as the strict report schema wants it. NO frappe.
@@ -11,12 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 RESULT_TOO_LARGE = "result_too_large"
 READ_FAILED = "read_failed"
 _CONTRACT_MAX_ROWS = 10000
+_CONTRACT_MAX_FISCAL_YEARS = 100
 
 
 def _text(wire: Mapping[str, object], key: str) -> str:
@@ -35,6 +36,7 @@ class SupplierBalanceRequest:
 	expires_at: datetime
 	currency_code: str
 	max_rows: int
+	include_books: bool = False
 
 	@classmethod
 	def from_wire(cls, wire: Mapping[str, object]) -> SupplierBalanceRequest:
@@ -54,6 +56,7 @@ class SupplierBalanceRequest:
 			expires_at=expires_at,
 			currency_code=_text(wire, "currencyCode"),
 			max_rows=max_rows,
+			include_books=wire.get("includeBooks") is True,
 		)
 
 
@@ -61,6 +64,33 @@ def amount(value: Decimal) -> str:
 	"""ERPNext's own figure as an exact decimal string, without trailing zeros or an exponent."""
 	text = format(value, "f")
 	return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+@dataclass(frozen=True)
+class Books:
+	"""Whether the Company already has live entries, and the fiscal years ERPNext accepts for it (RTV-88)."""
+
+	has_history: bool
+	fiscal_years: tuple[tuple[date, date], ...]  # first and last day, newest first
+
+	def __post_init__(self) -> None:
+		if not isinstance(self.has_history, bool):
+			raise ValueError("Books.has_history must be a bool")
+		if any(type(day) is not date for year in self.fiscal_years for day in year):
+			raise ValueError("Books.fiscal_years must hold dates")
+
+	def to_wire(self) -> dict:
+		return {
+			"history": "present" if self.has_history else "none",
+			"fiscalYears": [
+				{"startDate": start.isoformat(), "endDate": end.isoformat()}
+				for start, end in self.fiscal_years[:_CONTRACT_MAX_FISCAL_YEARS]
+			],
+		}
+
+
+def _books_part(books: Books | None) -> dict:
+	return {} if books is None else {"books": books.to_wire()}
 
 
 @dataclass(frozen=True)
@@ -109,6 +139,7 @@ class CompletedSupplierBalanceReport:
 	open_documents: tuple[OpenDocument, ...]
 	cancelled_documents: tuple[CancelledDocument, ...]
 	suppliers: tuple[SupplierTotal, ...]
+	books: Books | None = None
 
 	def to_wire(self) -> dict:
 		return {
@@ -118,6 +149,7 @@ class CompletedSupplierBalanceReport:
 			"openDocuments": [d.to_wire() for d in self.open_documents],
 			"cancelledDocuments": [d.to_wire() for d in self.cancelled_documents],
 			"suppliers": [s.to_wire() for s in self.suppliers],
+			**_books_part(self.books),
 		}
 
 
@@ -125,6 +157,12 @@ class CompletedSupplierBalanceReport:
 class FailedSupplierBalanceReport:
 	failure_code: str
 	observed_at: str
+	books: Books | None = None
 
 	def to_wire(self) -> dict:
-		return {"outcome": "failed", "failureCode": self.failure_code, "observedAt": self.observed_at}
+		return {
+			"outcome": "failed",
+			"failureCode": self.failure_code,
+			"observedAt": self.observed_at,
+			**_books_part(self.books),
+		}

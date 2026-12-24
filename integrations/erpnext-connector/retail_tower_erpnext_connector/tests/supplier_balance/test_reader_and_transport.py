@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -43,6 +43,7 @@ class _Source:
 			reader.RawDocument("retail-tower", RETURN, "PINV-2", Decimal("-19.950000000"), open_currency),
 		]
 		self.limits = []
+		self.books_read = 0
 
 	def currency(self):
 		return self._currency
@@ -56,6 +57,10 @@ class _Source:
 
 	def supplier_totals(self, limit):
 		return [c.SupplierTotal(SUPPLIER, Decimal("1200.000000000"))][:limit]
+
+	def books(self):
+		self.books_read += 1
+		return c.Books(False, ((date(2027, 1, 1), date(2027, 12, 31)),))
 
 
 class TestRequest:
@@ -142,6 +147,44 @@ class TestReport:
 	)
 	def test_amounts_are_plain_decimals(self, value, text):
 		assert c.amount(Decimal(value)) == text
+
+
+BOOKS_WIRE = {"history": "none", "fiscalYears": [{"startDate": "2027-01-01", "endDate": "2027-12-31"}]}
+
+
+class TestBooks:
+	@pytest.mark.parametrize(
+		"asked, expected", [({}, False), ({"includeBooks": False}, False), ({"includeBooks": True}, True)]
+	)
+	def test_only_a_clear_yes_asks_for_them(self, asked, expected):
+		assert request(**asked).include_books is expected
+
+	def test_both_reports_carry_them_only_when_read(self):
+		books = _Source().books()
+		assert books.to_wire() == BOOKS_WIRE
+		assert c.Books(True, ()).to_wire() == {"history": "present", "fiscalYears": []}
+		failed = c.FailedSupplierBalanceReport("read_failed", NOW, books)
+		assert failed.to_wire()["books"] == BOOKS_WIRE
+		assert "books" not in c.FailedSupplierBalanceReport("read_failed", NOW).to_wire()
+		assert "books" not in reader.build_report(_Source(), request(), read_at=NOW).to_wire()
+
+	def test_no_more_years_than_the_contract_takes_newest_first(self):
+		years = tuple((date(y, 1, 1), date(y, 12, 31)) for y in range(2150, 2020, -1))
+		wire = c.Books(False, years).to_wire()["fiscalYears"]
+		assert (len(wire), wire[0]["startDate"], wire[-1]["startDate"]) == (100, "2150-01-01", "2051-01-01")
+
+	@pytest.mark.parametrize(
+		"history, years",
+		[
+			(None, ()),
+			(1, ()),
+			(False, ((None, date(2027, 12, 31)),)),
+			(False, (("2027-01-01", "2027-12-31"),)),
+		],
+	)
+	def test_a_value_the_contract_does_not_know_is_an_error(self, history, years):
+		with pytest.raises(ValueError):
+			c.Books(history, years)
 
 
 class _Response:

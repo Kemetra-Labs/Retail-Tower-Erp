@@ -15,6 +15,13 @@ What is read, for the site's default Company:
   ``supplier_return:`` key, submitted with an ``outstanding_amount`` or cancelled;
 * ``Payment Ledger Entry``: ``sum(amount)`` for each Supplier mirrored from Retail Tower, payable accounts,
   not delinked. ``amount`` is in the company currency.
+
+Asked for the books too (RTV-88), it also reads, after the balances and each query under a time limit:
+
+* whether the Company has a live ``GL Entry``, a live ``Stock Ledger Entry`` (goods at zero cost move stock without
+  a ledger entry), or a submitted ``POS Invoice`` that is not consolidated (it writes its entries later);
+* the fiscal years ERPNext accepts for the Company, by the rule of ERPNext's own ``get_fiscal_years`` but not from
+  its cache: not disabled, and either for every company or listing this one.
 """
 
 from __future__ import annotations
@@ -24,12 +31,21 @@ from decimal import Decimal
 
 import frappe
 
-from .contracts import CancelledDocument, SupplierTotal
+from .contracts import Books, CancelledDocument, SupplierTotal
 from .reader import RawDocument
 
 _UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _KEY = f"^(supplier_invoice|supplier_return):{_UUID}$"
 _REF = f"^{_UUID}$"
+# MariaDB ends a slower query with an error. `Stock Ledger Entry` has no index on the company, so a large ledger with
+# no live row of this Company would be read whole.
+_BOOKS_QUERY_LIMIT_S = 5
+_LIVE_ENTRIES = (
+	"select 1 from `tabGL Entry` where company = %(company)s and is_cancelled = 0 limit 1",
+	"select 1 from `tabStock Ledger Entry` where company = %(company)s and is_cancelled = 0 limit 1",
+	"""select 1 from `tabPOS Invoice`
+	where company = %(company)s and docstatus = 1 and ifnull(consolidated_invoice, '') = '' limit 1""",
+)
 
 
 def utc_now() -> datetime:
@@ -97,3 +113,28 @@ class FrappeBalanceSource:
 			{"company": self._company, "ref": _REF, "limit": limit},
 		)
 		return [SupplierTotal(r[0], Decimal(r[1])) for r in rows]
+
+	def books(self) -> Books:
+		if self._company is None:
+			raise ValueError("the site has no default Company")
+		has_history = any(self._limited(query) for query in _LIVE_ENTRIES)
+		years = self._limited(
+			"""
+			select y.year_start_date, y.year_end_date
+			from `tabFiscal Year` y
+			where y.disabled = 0 and (
+				not exists (select 1 from `tabFiscal Year Company` c where c.parent = y.name)
+				or exists (
+					select 1 from `tabFiscal Year Company` c where c.parent = y.name and c.company = %(company)s
+				)
+			)
+			order by y.year_start_date desc
+			"""
+		)
+		return Books(has_history, tuple((start, end) for start, end in years))
+
+	def _limited(self, query: str) -> list:
+		return frappe.db.sql(
+			f"set statement max_statement_time = {_BOOKS_QUERY_LIMIT_S} for {query}",
+			{"company": self._company},
+		)

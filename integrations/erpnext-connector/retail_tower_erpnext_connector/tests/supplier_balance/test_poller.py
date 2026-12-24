@@ -17,7 +17,7 @@ import pytest
 
 from retail_tower_erpnext_connector.connector.supplier_balance import transport
 
-from .test_reader_and_transport import REF, _Source, request
+from .test_reader_and_transport import BOOKS_WIRE, REF, _Source, request
 
 _POLLER = "retail_tower_erpnext_connector.connector.supplier_balance.poller"
 _GLUE = "retail_tower_erpnext_connector.connector.supplier_balance.frappe_glue"
@@ -168,3 +168,42 @@ def test_a_missing_configuration_skips_the_tick(bench):
 	bench._monkeypatch.setattr(bench.poller, "_build_client", unset)
 	bench.poller.run_supplier_balance_poll()
 	assert bench.log.events == [("warning", "supplier_balance.poll.skipped")]
+
+
+WITH_BOOKS = {"includeBooks": True}
+
+
+def test_the_books_are_read_in_the_same_snapshot_and_only_when_asked(bench):
+	bench.source.books = lambda: bench.order.append("books") or _Source().books()
+	(plain,) = bench.tick(("recorded",))
+	assert "books" not in plain and bench.order == ["open", "close"]
+	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS))
+	assert (body["outcome"], body["books"]) == ("completed", BOOKS_WIRE)
+	assert bench.order[2:] == ["open", "books", "close"]
+
+
+def test_books_that_cannot_be_read_never_cost_the_reading(bench):
+	def slow():
+		raise RuntimeError("max_statement_time exceeded")
+
+	bench.source.books = slow
+	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS))
+	assert body["outcome"] == "completed" and "books" not in body
+	assert len(bench.captured) == 1 and bench.order == ["open", "close"]
+	assert bench.log.events[0] == ("error", "supplier_balance.books.left_out")
+
+
+@pytest.mark.parametrize(
+	"wanted, code", [({"currencyCode": "USD"}, "read_failed"), ({"maxRows": 1}, "result_too_large")]
+)
+def test_a_failed_reading_still_carries_the_books(bench, wanted, code):
+	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS, **wanted))
+	assert (body["outcome"], body["failureCode"], body["books"]) == ("failed", code, BOOKS_WIRE)
+
+
+def test_a_backend_core_that_refuses_the_books_gets_the_same_reading_without_them(bench):
+	first, second = bench.tick(("invalid", "validation_error"), ("recorded",), wanted=request(**WITH_BOOKS))
+	assert first.pop("books") == BOOKS_WIRE
+	assert second == first
+	first, second, third = bench.tick(("invalid",), ("invalid",), ("recorded",), wanted=request(**WITH_BOOKS))
+	assert (second["outcome"], third["failureCode"]) == ("completed", "read_failed")

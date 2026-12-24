@@ -15,6 +15,7 @@ from typing import Protocol
 
 from .contracts import (
 	RESULT_TOO_LARGE,
+	Books,
 	CancelledDocument,
 	CompletedSupplierBalanceReport,
 	FailedSupplierBalanceReport,
@@ -49,6 +50,10 @@ class BalanceSource(Protocol):
 	def cancelled_documents(self, limit: int) -> list[CancelledDocument]: ...
 
 	def supplier_totals(self, limit: int) -> list[SupplierTotal]: ...
+
+	def books(self) -> Books:
+		"""Whole or an error. Only after :meth:`currency`, which finds the Company."""
+		...
 
 
 def build_report(
