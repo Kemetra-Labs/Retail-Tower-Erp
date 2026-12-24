@@ -8,6 +8,7 @@ import { aiManagerCatalog } from "./en/aiManagerCatalog";
 import { aiManagerOps } from "./en/aiManagerOps";
 import { aiManagerSales } from "./en/aiManagerSales";
 import { aiManagerShift } from "./en/aiManagerShift";
+import { aiManagerStock } from "./en/aiManagerStock";
 import { aiPlan } from "./en/aiPlan";
 import { alerts } from "./en/alerts";
 import { audit } from "./en/audit";
@@ -15,6 +16,7 @@ import { auth } from "./en/auth";
 import { booksCutover } from "./en/booksCutover";
 import { branding } from "./en/branding";
 import { brands } from "./en/brands";
+import { briefing } from "./en/briefing";
 import { cashPolicy } from "./en/cashPolicy";
 import { cashierExceptions } from "./en/cashierExceptions";
 import { catalog } from "./en/catalog";
@@ -97,7 +99,9 @@ export const EN_MODULES = {
   aiManagerCatalog,
   aiManagerOps,
   aiManagerShift,
+  aiManagerStock,
   branding,
+  briefing,
   catalog,
   catalogImport,
   metrics,
@@ -155,7 +159,9 @@ export const en: MessagesOf<typeof ar> = {
   ...aiManagerCatalog,
   ...aiManagerOps,
   ...aiManagerShift,
+  ...aiManagerStock,
   ...branding,
+  ...briefing,
   ...catalog,
   ...catalogImport,
   ...metrics,

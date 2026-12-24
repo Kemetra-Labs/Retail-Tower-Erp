@@ -1,5 +1,4 @@
 import { glanceWindow } from "@/attention/glanceLogic";
-import { trimQuantity } from "@/attention/lowStockLogic";
 import { type Found, type OpenShiftsToday, RUNOUT_DAYS } from "@/attention/todayPanels";
 import type { OverviewSession } from "@/attention/useOverviewPanels";
 import {
@@ -12,6 +11,7 @@ import {
 } from "@/attention/usePanelQuery";
 import { type Locale, useT } from "@/i18n";
 import type { LowStockItem } from "@/lib/low-stock-queries";
+import { trimQuantity } from "@/lib/quantity";
 import { coverToSearch, isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
 import { isTrusted } from "@/lib/stockWhyLogic";

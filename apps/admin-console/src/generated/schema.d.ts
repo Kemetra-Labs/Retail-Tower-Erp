@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 8510dea2d9e9869c7d891dda4d022ad7ce901290
+// Source: Kemetra-Labs/Retail-Tower-Erp @ db697a4dabda71abdecb23d51251b0018351c81a
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -49,6 +49,7 @@
 // - services/backend-core/packages/contracts/openapi/ai-manager-shift-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/ai-manager-ops-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/ai-manager-catalog-explain.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/ai-manager-stock-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/inventory/redistribution-proposals.yaml
 // - services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml
@@ -4386,7 +4387,7 @@ export namespace ErpnextReconciliationSchema {
                 /** Format: uuid */
                 runId: string;
                 /**
-                 * @description 014's mismatch-class vocabulary (014 data-model §6.2). 017 owns no class. `negative_balance_flagged` is derived from the 009 `stock_movements` ledger (a negative Retail Tower on-hand balance); it is NOT an ERPNext Bin signal and must not be presented as "negative ERPNext stock". Negative ERPNext Bin quantities are surfaced by `listErpnextNegativeOnHand` / `listErpnextNegativeOnHandStores`. RT-428 (1.4.0-draft, RT-289 DC-7, Reconciliation 926–930): for a tenant with activated sale effects the compared Retail Tower side is the expected ERP book, i.e. the Inventory Anchor plus the effects since it, minus the effects ERPNext has not booked yet. Classes: `match` (926, in sync); `expected_pending_erp` (927, the gap is explained by effects with an ERP intent that ERPNext has not booked as-is: pending, rejected or reconciliation_required); `expected_pending_retail` (928, explained by Retail effects with no ERP intent yet, such as a manual adjustment); `erp_snapshot_stale` (929, the Bin was read before an effect's ERP confirmation); `quantity_divergence` (930, a residual the pending terms do not explain); `uom_mismatch` (the Retail Tower unit differs from the Bin stock UOM, never a quantity divergence). Every other tenant keeps the comparison against the raw 009 SUM and never receives the four RT-428 classes. A class is explanatory: no reconciliation result changes an effect or ERPNext stock. `detail` then also carries `expected_erp_book`, `pending_erp`, `pending_retail` and `legacy_on_hand`. RT-453 (1.7.0-draft, RT-50 G7-12): for a store with a per-identity anchor, a batch-tracked product is compared per tracking identity (one result per identity, same classes, `detail.grain` `tracking_identity`). `tracking_mismatch` is one result per tracked product that cannot be fully reconciled at that grain; `detail.reasons` names why (`tracking_evidence_missing`, `erp_flags_disagree`, `batch_without_identity`, `batches_differ_from_item`, `untracked_effects`). RTV-40 (1.8.0-draft): stock moved in Retail Tower before the switch, or opening stock only ERPNext knew, leaves on hand different from the Inventory Anchor plus the effects since it. `detail.switch_difference` is that amount (on hand minus the position). Until a stock count that ERPNext answered after the switch settles it, the product is `quantity_divergence` even when ERPNext's book is as expected, and it is never `match`, `expected_pending_erp`, `expected_pending_retail` or `negative_balance_flagged`. After it, the position is on hand. `detail.reasons` of a product-grain result lists what is wrong: `erp_book_differs` (ERPNext differs from the expected ERP book), `not_settled_since_switch` (the old difference; count the product), or both. A batch or serial product cannot be counted yet, so only `detail.switch_difference` shows it.
+                 * @description 014's mismatch-class vocabulary (014 data-model §6.2). 017 owns no class. `negative_balance_flagged` is derived from the 009 `stock_movements` ledger (a negative Retail Tower on-hand balance); it is NOT an ERPNext Bin signal and must not be presented as "negative ERPNext stock". Negative ERPNext Bin quantities are surfaced by `listErpnextNegativeOnHand` / `listErpnextNegativeOnHandStores`. RT-428 (1.4.0-draft, RT-289 DC-7, Reconciliation 926–930): for a tenant with activated sale effects the compared Retail Tower side is the expected ERP book, i.e. the Inventory Anchor plus the effects since it, minus the effects ERPNext has not booked yet. Classes: `match` (926, in sync); `expected_pending_erp` (927, the gap is explained by effects with an ERP intent that ERPNext has not booked as-is: pending, rejected or reconciliation_required); `expected_pending_retail` (928, explained by Retail effects with no ERP intent yet, such as a manual adjustment); `erp_snapshot_stale` (929, the Bin was read before an effect's ERP confirmation); `quantity_divergence` (930, a residual the pending terms do not explain); `uom_mismatch` (the Retail Tower unit differs from the Bin stock UOM, never a quantity divergence). Every other tenant keeps the comparison against the raw 009 SUM and never receives the four RT-428 classes. A class is explanatory: no reconciliation result changes an effect or ERPNext stock. `detail` then also carries `expected_erp_book`, `pending_erp`, `pending_retail` and `legacy_on_hand`. RT-453 (1.7.0-draft, RT-50 G7-12): for a store with a per-identity anchor, a batch-tracked product is compared per tracking identity (one result per identity, same classes, `detail.grain` `tracking_identity`). `tracking_mismatch` is one result per tracked product that cannot be fully reconciled at that grain; `detail.reasons` names why (`tracking_evidence_missing`, `erp_flags_disagree`, `batch_without_identity`, `batches_differ_from_item`, `untracked_effects`). RTV-40 (1.8.0-draft): stock moved in Retail Tower before the switch, or opening stock only ERPNext knew, leaves on hand different from the Inventory Anchor plus the effects since it. `detail.switch_difference` is that amount (on hand minus the position). Until a stock count that ERPNext answered after the switch settles it, the product is `quantity_divergence` even when ERPNext's book is as expected, and it is never `match`, `expected_pending_erp`, `expected_pending_retail` or `negative_balance_flagged`. After it, the position is on hand. `detail.reasons` of a product-grain result lists what is wrong: `erp_book_differs` (ERPNext differs from the expected ERP book), `not_settled_since_switch` (the old difference; count the product), or both. A batch or serial product cannot be counted yet, so only `detail.switch_difference` shows it. RTV-41 (1.9.0-draft): `pending_covered_by_count` replaces `erp_book_differs` when ERPNext differs from the expected ERP book by exactly the movements it has yet to book that a stock count already took in (a count document sends an absolute quantity, so booking them later does not move the stock again). The waiting documents still need to be processed. A client shows a reason it does not know as it is.
                  * @enum {string}
                  */
                 mismatchClass: "match" | "quantity_divergence" | "unmapped_store" | "unmapped_item" | "dp2_only" | "erpnext_only" | "negative_balance_flagged" | "expected_pending_erp" | "expected_pending_retail" | "erp_snapshot_stale" | "uom_mismatch" | "tracking_mismatch";
@@ -4402,6 +4403,19 @@ export namespace ErpnextReconciliationSchema {
                 resultState: "open" | "repaired" | "accepted";
                 /** @description Operator-facing values (DP2 vs ERPNext qty etc.). No PII/money. */
                 detail?: Record<string, never> | null;
+                /** @description The tenant product of the line; null for a line that is no product of the catalogue. */
+                product: components["schemas"]["ReconciliationResultProduct"] | null;
+                /** @description Retail Tower's on hand as the run read it (for a tracking identity, that identity's position). Exact decimal text. */
+                retailQuantity: string | null;
+                /** @description ERPNext's quantity as the run read it. Exact decimal text, up to ERPNext's precision. */
+                erpnextQuantity: string | null;
+                /** @description `erpnextQuantity` minus `retailQuantity`; null when either is unknown or the units differ, whatever the class. A difference is not by itself a fault: read it with `mismatchClass`. */
+                differenceQuantity: string | null;
+            };
+            ReconciliationResultProduct: {
+                /** Format: uuid */
+                id: string;
+                name: string;
             };
             ReconciliationResultPage: {
                 items: components["schemas"]["ReconciliationResult"][];
@@ -12384,7 +12398,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Append a stock movement (inbound / outbound / adjustment).
-             * @description Append an append-only stock movement at the path-scoped store. `movementType` is one of `inbound` | `outbound` | `adjustment` (write-off is a reason-coded `outbound`; `transfer_out`/`transfer_in` exist only on history rows of the removed instant transfer, and `count_correction` is produced only by `recordStockCount`; none is accepted here). Quantity is a SIGNED exact-decimal string in the product's single stocking unit (see `DecimalQuantity` — `outbound` carries a negative value, `inbound` positive); a unit inconsistent with the product's stocking unit is rejected (no coercion, FR-022). `outbound` and `adjustment` require a non-blank `reason` (400 otherwise; `outbound` since 1.26.0, RTV-23). Taking stock out of `quality_hold` or `recall_hold` (`outbound`, or a negative `adjustment`) is limited to owner and tenant_admin (or a platform-admin session): a store_manager gets `403 sensitive_move_forbidden` and nothing is recorded (since 1.27.0, RTV-29). A product tracked by batch needs `trackingIdentityId`, a product tracked by serial number is refused, and held stock of a batch leaves only through the hold's status (since 1.29.0, RTV-35). A movement MAY carry `saleId` / `saleLineId` / `terminalEventRef` as provenance only (FR-032/025). Negative resulting on-hand is allowed and flagged, never rejected (FR-024). The `storeId` is the PATH-scoped selection target, authorized server-side against the principal's store-access set; tenant / store-write-authority / actor are resolved server-side and are NEVER taken from the body (Constitution §XII, FR-052). Idempotent via the required `Idempotency-Key` header (FR-030).
+             * @description Append an append-only stock movement at the path-scoped store. `movementType` is one of `inbound` | `outbound` | `adjustment` (write-off is a reason-coded `outbound`; `transfer_out`/`transfer_in` exist only on history rows of the removed instant transfer, and `count_correction` is produced only by `recordStockCount`; none is accepted here). Quantity is a SIGNED exact-decimal string in the product's single stocking unit (see `DecimalQuantity` — `outbound` carries a negative value, `inbound` positive); a unit inconsistent with the product's stocking unit is rejected (no coercion, FR-022). `outbound` and `adjustment` require a non-blank `reason` (400 otherwise; `outbound` since 1.26.0, RTV-23). Taking stock out of `quality_hold` or `recall_hold` (`outbound`, or a negative `adjustment`) is limited to owner and tenant_admin (or a platform-admin session): a store_manager gets `403 sensitive_move_forbidden` and nothing is recorded (since 1.27.0, RTV-29). A product tracked by batch needs `trackingIdentityId`, a product tracked by serial number is refused, and held stock of a batch leaves only through the hold's status (since 1.29.0, RTV-35). Taking stock out needs a second person unless the tenant's write-off limit lets it pass: otherwise 409 `adjustment_approval_required`, and the goods are sent with `createWriteOffRequest` (since 1.34.0, RTV-28). Held stock always needs one when a platform admin with no membership as owner or tenant_admin takes it out. A movement MAY carry `saleId` / `saleLineId` / `terminalEventRef` as provenance only (FR-032/025). Negative resulting on-hand is allowed and flagged, never rejected (FR-024). The `storeId` is the PATH-scoped selection target, authorized server-side against the principal's store-access set; tenant / store-write-authority / actor are resolved server-side and are NEVER taken from the body (Constitution §XII, FR-052). Idempotent via the required `Idempotency-Key` header (FR-030).
              */
             post: operations["createStockMovement"];
             delete?: never;
@@ -12464,7 +12478,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Record a physical count; append a correction movement for any variance.
-             * @description Record a physical stock count for a product at the path-scoped store. Any variance from the derived on-hand is appended as a `count_correction` movement (signed variance) linked to the count; the movement history is NEVER rewritten (FR-021/SC-005). After the count, the derived on-hand equals the counted quantity. A zero-variance count is deterministic (no correction, or an explicit zero-variance record). The `storeId` is the PATH-scoped selection target, authorized server-side; it is never taken from the body (§XII). Idempotent via the `Idempotency-Key` header. RT-1423 (RT-292 G6-7): this legacy route is unchanged while the tenant has NOT activated Count Sessions (the default). Once the tenant has (`setCountSessionsSetting`), it answers the typed 409 `count_sessions_active` and writes nothing: the tenant counts through Count Sessions, so there is one count writer. A tracked product (batch or serial) is refused with 409 `count_tracked_product_refused` and nothing is recorded (since 1.29.0, RTV-35).
+             * @description Record a physical stock count for a product at the path-scoped store. Any variance from the derived on-hand is appended as a `count_correction` movement (signed variance) linked to the count; the movement history is NEVER rewritten (FR-021/SC-005). After the count, the derived on-hand equals the counted quantity. A zero-variance count is deterministic (no correction, or an explicit zero-variance record). The `storeId` is the PATH-scoped selection target, authorized server-side; it is never taken from the body (§XII). Idempotent via the `Idempotency-Key` header. RT-1423 (RT-292 G6-7): this legacy route is unchanged while the tenant has NOT activated Count Sessions (the default). Once the tenant has (`setCountSessionsSetting`), it answers the typed 409 `count_sessions_active` and writes nothing: the tenant counts through Count Sessions, so there is one count writer. A tracked product (batch or serial) is refused with 409 `count_tracked_product_refused` and nothing is recorded (since 1.29.0, RTV-35). A count that lowers stock is a write-off: it needs a second person unless the tenant's write-off limit lets it pass (409 `adjustment_approval_required`), and it is refused with 409 `count_position_ambiguous` while some of the stock is not sellable or not in the primary location (since 1.34.0, RTV-28).
              */
             post: operations["recordStockCount"];
             delete?: never;
@@ -13098,7 +13112,7 @@ export namespace InventorySchema {
             };
             /**
              * List the review lines of a submitted Count Session.
-             * @description RT-1419 (decisions 831, 832; G6-2). One line per product of the scope: expected at the cut, counted, variance, the flags that need an acknowledgement or block posting, and the line's per-position observations. Available once the session is `submitted` or later; before that, 409 `count_session_not_in_state` (blind capture). Filter `flagged=true` for lines with at least one flag. A line with no variance is sent to ERPNext too when ERPNext is known to miss something for the product (RTV-32); such a line carries `pending` or `divergence`. A line whose only reason is the difference from before sale effects were switched on (RTV-40) carries no flag and needs no acknowledgement. Keyset pagination as `listStockMovements` (RT-731), ordered by `productId`. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
+             * @description RT-1419 (decisions 831, 832; G6-2). One line per product of the scope: expected at the cut, counted, variance, the flags that need an acknowledgement or block posting, and the line's per-position observations. Available once the session is `submitted` or later; before that, 409 `count_session_not_in_state` (blind capture). Filter `flagged=true` for lines with at least one flag. A line with no variance is sent to ERPNext too when ERPNext is known to miss something for the product (RTV-32); such a line carries `pending` or `divergence`. A line whose only reason is the difference from before sale effects were switched on (RTV-40) carries no flag and needs no acknowledgement; `erpChange` says what approving it changes (RTV-41). Keyset pagination as `listStockMovements` (RT-731), ordered by `productId`. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
              */
             get: operations["listCountVarianceLines"];
             put?: never;
@@ -13274,6 +13288,150 @@ export namespace InventorySchema {
              * @description RT-1517 (RT-291 Gate 5). Switching on (`{"enabled": true}` while the switch is off) evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `shipment_transfers_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. Switching off (`{"enabled": false}` while the switch is on) is refused with 409 `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in transit or partially received). Setting the current value again is a 200 that writes nothing, records no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin; any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
              */
             put: operations["setShipmentTransfersSetting"];
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/inventory/v1/stores/{storeId}/write-off-requests": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Record goods that left the stock, or send them for approval.
+             * @description RTV-28. One request holds 1 to 100 lines that leave the stock together. When the tenant's limit lets it pass, the request is `recorded` and its movements are written at once. Otherwise it is `pending`: stock does not change until a second person approves it. At a limit of zero every request waits. Above zero it waits when the value of any line is unknown, or when its value plus what the same person wrote off without approval in this store in the last 24 hours is above the limit. With no limit (`none`) only a line from `quality_hold` or `recall_hold` waits, unless an owner or tenant_admin of the tenant records it. Each line follows the rules of `createStockMovement` for its product, unit, location and batch. Two lines for the same stock, or a time in the future or more than 365 days ago, are a 400. A loss that is not later than an approved Count Session's last count of the product is refused with 409 `adjustment_superseded`: that count already took it off. When the goods were still there at the count, send a later `occurredAt`. A product the count skipped or refused is not affected, except a refusal `count_up_without_valuation_history`: that count found no shortage. A `counted_shortage` is accepted only when a Count Session cannot correct it. Owner, tenant_admin or store_manager of the store; Retail Tower staff may record and read, never approve.
+             */
+            post: operations["createWriteOffRequest"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/inventory/v1/write-off-requests": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List write-off requests of the stores the caller reaches.
+             * @description RTV-28. One state at a time (`pending` by default), in keyset pages. Waiting and expired requests come oldest first, decided ones newest first. Each item carries everything needed to decide. The numbers beside the items count every waiting request of the caller's stores, also a blocked one, whatever the `state`, `canApprove` or page; `storeId` narrows them. An owner or tenant_admin sees every store of their membership, also the ones that are not the active store. An expired request is shown to the person who recorded it and to owners and tenant admins.
+             */
+            get: operations["listWriteOffRequests"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read one write-off request.
+             * @description RTV-28. An expired request is a non-disclosing 404 for anybody but the person who recorded it, an owner or a tenant admin.
+             */
+            get: operations["getWriteOffRequest"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/approve": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Approve a waiting request and take the goods out of stock.
+             * @description RTV-28. Writes a movement for every line, or none. The approver has their own active membership as owner, tenant_admin or store_manager with access to the store, and is not the person who recorded it (403 `write_off_approval_forbidden`, `details.cause`). For damaged, expired or held goods one of the two must be an owner or tenant_admin, by their role now. Refused with 409 `adjustment_superseded` when stock of a line was counted, is being counted or was moved after the request: the goods must be recorded again. Refused with 409 `adjustment_overlap_unconfirmed` when another write-off, move or count of the same goods may already include the loss and its id is not in `confirmedOverlapIds`. Ids that are no overlap are ignored. The movements carry the recorder as `createdBy`.
+             */
+            post: operations["approveWriteOffRequest"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/reject": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Reject a waiting request; stock does not change.
+             * @description RTV-28. The same people who could approve it, with a reason.
+             */
+            post: operations["rejectWriteOffRequest"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/cancel": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Take back a waiting or expired request; stock does not change.
+             * @description RTV-28. The person who recorded it, at any time before a decision. An owner or tenant_admin may also close an expired one. Anybody else gets the 403 `write_off_cancel_forbidden`.
+             */
+            post: operations["cancelWriteOffRequest"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/inventory/v1/settings/write-off-limit": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read the tenant's write-off limit.
+             * @description RTV-28. Owner, tenant_admin or store_manager. A tenant that never chose reads `limit` `0.0000` with `isDefault` true: every write-off needs approval.
+             */
+            get: operations["getWriteOffLimit"];
+            /**
+             * Change the tenant's write-off limit.
+             * @description RTV-28. The tenant's owner only, by their own membership: anybody else, Retail Tower staff included, gets the 403 `write_off_limit_owner_only`. `none` turns the check off and must be sent as a mode of its own; a missing amount is a 400. Every change is audited with its reason. It is a whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+             */
+            put: operations["setWriteOffLimit"];
             post?: never;
             delete?: never;
             options?: never;
@@ -14325,8 +14483,281 @@ export namespace InventorySchema {
             PositiveDecimalQuantity: string;
             /** @description Non-negative exact-decimal quantity as a STRING (`numeric(19,4)`): unsigned, ≤15 integer and ≤4 fraction digits. */
             NonNegativeDecimalQuantity: string;
-            /** @description Exact-decimal quantity as a STRING (`numeric(p,s)` at rest); no float on the wire. May be negative on a derived on-hand (allow-and-flag, FR-024). There is NO money / currency / tender field anywhere in this contract. */
+            /** @description Exact-decimal quantity as a STRING (`numeric(p,s)` at rest); no float on the wire. May be negative on a derived on-hand (allow-and-flag, FR-024). The only money in this contract is in the write-off schemas (RTV-28). */
             DecimalQuantity: string;
+            /** @description RTV-28. The tenant, the store and the person never come from the body. */
+            CreateWriteOffRequestCommand: {
+                note?: string | null;
+                /**
+                 * Format: uuid
+                 * @description An expired request that this one sends again, by its recorder or by an owner or tenant_admin. It is closed in the same step. One that is not expired is a 409 `write_off_request_not_expired`.
+                 */
+                replacesRequestId?: string | null;
+                lines: components["schemas"]["CreateWriteOffRequestLine"][];
+            };
+            CreateWriteOffRequestLine: {
+                /** @default event */
+                kind: components["schemas"]["WriteOffLineKind"];
+                /**
+                 * Format: uuid
+                 * @description Null for goods with no product; their value is unknown.
+                 */
+                tenantProductRef: string | null;
+                /** @description How much leaves the stock, as a positive number. */
+                quantity: components["schemas"]["PositiveDecimalQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                reason: string;
+                /**
+                 * Format: date-time
+                 * @description When the goods were lost; if that is not known, the last time they were known to be there. Never in the future or more than 365 days ago.
+                 */
+                occurredAt: string;
+                /**
+                 * Format: uuid
+                 * @description Omitted means the store's primary location.
+                 */
+                stockLocationId?: string;
+                /** @description Omitted means `sellable`. */
+                inventoryStatus?: components["schemas"]["InventoryStatus"];
+                /**
+                 * Format: uuid
+                 * @description The batch, required exactly when the product is tracked by batch.
+                 */
+                trackingIdentityId?: string | null;
+            };
+            /**
+             * @description `event`: something known happened (broken, expired, stolen, used). `counted_shortage`: the goods were found missing by counting. A late till sale may explain it, and nothing here checks for one.
+             * @enum {string}
+             */
+            WriteOffLineKind: "event" | "counted_shortage";
+            ApproveWriteOffRequestCommand: {
+                /**
+                 * @description The `overlaps[].id` that the approver was shown and accepts.
+                 * @default []
+                 */
+                confirmedOverlapIds: string[];
+            };
+            RejectWriteOffRequestCommand: {
+                reason: string;
+            };
+            CancelWriteOffRequestCommand: {
+                reason?: string | null;
+            };
+            /**
+             * @description `recorded`: written at once, no approval needed. `expired`: it waited 30 days; it can only be closed or sent again.
+             * @enum {string}
+             */
+            WriteOffRequestState: "pending" | "expired" | "recorded" | "approved" | "rejected" | "cancelled";
+            /**
+             * @description `always`: the limit is zero. `unknown_value`: the value of a line is not known. `over_limit`: this and the last 24 hours are above the limit. `held_stock`: goods on hold recorded by somebody who is not an owner or tenant_admin.
+             * @enum {string}
+             */
+            WriteOffApprovalCause: "always" | "unknown_value" | "over_limit" | "held_stock";
+            /**
+             * @description Why a line has no value. `unit`: the stocking unit does not mean one piece, so the price cannot be applied. `currency`: the price is not in EGP.
+             * @enum {string}
+             */
+            WriteOffUnknownValueCause: "no_product" | "no_price" | "zero_price" | "currency" | "unit";
+            WriteOffLimitValue: {
+                /** @enum {string} */
+                mode: "limit" | "none";
+                /** @description In EGP; null exactly when `mode` is `none`. */
+                limitAmount: string | null;
+            };
+            WriteOffRequestLine: {
+                lineNo: number;
+                kind: components["schemas"]["WriteOffLineKind"];
+                /** Format: uuid */
+                tenantProductRef: string | null;
+                productName: string | null;
+                /** Format: uuid */
+                stockLocationId: string;
+                inventoryStatus: components["schemas"]["InventoryStatus"];
+                /** Format: uuid */
+                trackingIdentityId: string | null;
+                trackingCode: string | null;
+                quantity: components["schemas"]["PositiveDecimalQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                reason: string;
+                /** Format: date-time */
+                occurredAt: string;
+                /** @description The store's selling price when the request was recorded. Never a cost. */
+                unitPrice: string | null;
+                currencyCode: string | null;
+                /** @description Quantity times price, not rounded; null when it is unknown. */
+                lineValue: string | null;
+                unknownValueCause: components["schemas"]["WriteOffUnknownValueCause"] | null;
+            };
+            /** @description Why a waiting request cannot be approved any more. */
+            WriteOffBlock: {
+                lineNo: number;
+                /** @enum {string} */
+                cause: "counted" | "count_in_progress" | "moved";
+            };
+            /** @description Another write-off, move or count of the same goods that may already include this loss, since the earlier of the line's `occurredAt` and 24 hours before the request. */
+            WriteOffOverlap: {
+                lineNo: number;
+                /**
+                 * Format: uuid
+                 * @description Stays the same when a waiting write-off is approved.
+                 */
+                id: string;
+                /** @enum {string} */
+                kind: "write_off" | "move" | "count";
+                /** @description False while the other request still waits; it then needs no confirmation. */
+                committed: boolean;
+                /** @description How much it took away; null for a count. */
+                quantity: string | null;
+                /** Format: date-time */
+                at: string;
+            };
+            WriteOffRequest: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                storeId: string;
+                state: components["schemas"]["WriteOffRequestState"];
+                note: string | null;
+                /** Format: uuid */
+                createdBy: string;
+                /** Format: date-time */
+                createdAt: string;
+                /**
+                 * Format: date-time
+                 * @description Null once it is decided or recorded.
+                 */
+                expiresAt: string | null;
+                /** @description Why it had to wait; null when it was recorded at once. */
+                approvalCause: components["schemas"]["WriteOffApprovalCause"] | null;
+                /** @description The limit when it was recorded. */
+                limit: components["schemas"]["WriteOffLimitValue"];
+                lines: components["schemas"]["WriteOffRequestLine"][];
+                /** @description Null when the value of any line is unknown. */
+                totalValue: string | null;
+                /** Format: uuid */
+                replacesRequestId: string | null;
+                /** Format: uuid */
+                decidedBy: string | null;
+                /** Format: date-time */
+                decidedAt: string | null;
+                decisionReason: string | null;
+                blocks: components["schemas"]["WriteOffBlock"][];
+                overlaps: components["schemas"]["WriteOffOverlap"][];
+                confirmedOverlapIds: string[];
+                /** @description By role and store. A blocked request still says true. */
+                callerMayApprove: boolean;
+                callerRefusal: components["schemas"]["WriteOffApproverRefusal"] | null;
+                /** @description Whether anybody but the recorder could approve it now. */
+                someoneElseCanApprove: boolean;
+            };
+            /** @enum {string} */
+            WriteOffApproverRefusal: "own_request" | "not_an_approver" | "needs_owner_or_admin";
+            WriteOffRequestList: {
+                items: components["schemas"]["WriteOffRequest"][];
+                nextCursor: string | null;
+                /** @description Every waiting request, blocked ones included, expired ones not. */
+                waitingCount: number;
+                blockedCount: number;
+                /** Format: date-time */
+                oldestWaitingAt: string | null;
+                /** @description The caller's own expired requests that nobody closed yet. */
+                ownExpiredCount: number;
+            };
+            WriteOffLimitSetting: {
+                /** @enum {string} */
+                mode: "limit" | "none";
+                /** @description In EGP; null exactly when `mode` is `none`. */
+                limitAmount: string | null;
+                /** @description True when the tenant never chose a limit. */
+                isDefault: boolean;
+                reason: string | null;
+                /** Format: date-time */
+                changedAt: string | null;
+                /** Format: uuid */
+                changedBy: string | null;
+            };
+            SetWriteOffLimitCommand: {
+                /** @enum {string} */
+                mode: "limit";
+                /** @description In EGP. Zero means every write-off needs approval. */
+                limitAmount: string;
+                reason: string;
+            } | {
+                /** @enum {string} */
+                mode: "none";
+                reason: string;
+            };
+            /** @description The canonical error envelope (`Error`) of a manual movement 409. `details` is present for `adjustment_approval_required` only. */
+            WriteOffApprovalRequiredError: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                    details?: components["schemas"]["WriteOffApprovalDetails"];
+                };
+            };
+            WriteOffApprovalDetails: {
+                cause: components["schemas"]["WriteOffApprovalCause"];
+                limit: components["schemas"]["WriteOffLimitValue"];
+                /**
+                 * @description Where to record it instead.
+                 * @enum {string}
+                 */
+                route: "write_off_request" | "count_session";
+                someoneElseCanApprove: boolean;
+                /** @description How much the count would have taken off. Counts only. */
+                shortage?: components["schemas"]["PositiveDecimalQuantity"];
+            };
+            /** @description Where the product's stock is, for a count that cannot say which of it is missing. */
+            StockCountPositionDetails: {
+                positions: {
+                    /** Format: uuid */
+                    stockLocationId: string;
+                    inventoryStatus: components["schemas"]["InventoryStatus"];
+                    quantity: components["schemas"]["DecimalQuantity"];
+                }[];
+            };
+            /** @description The canonical error envelope (`Error`) of an immediate count 409. `details` is present for `adjustment_approval_required` and `count_position_ambiguous`. */
+            StockCountConflictError: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                    details?: components["schemas"]["WriteOffApprovalDetails"] | components["schemas"]["StockCountPositionDetails"];
+                };
+            };
+            /** @description The canonical error envelope (`Error`) of a write-off request 409, with the optional `details`. */
+            WriteOffRequestConflictError: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                    details?: {
+                        state?: components["schemas"]["WriteOffRequestState"];
+                        lineNo?: number;
+                        blocks?: components["schemas"]["WriteOffBlock"][];
+                        overlapIds?: string[];
+                    };
+                };
+            };
             /** @description Canonical error envelope, identical to the shared shape in `auth.openapi.yaml` / `outbox.openapi.yaml` (used verbatim — no extra fields, no `details`). Cross-tenant / out-of-scope refusals are non-disclosing (§II/§XII) — they never enumerate the underlying cause. NOTE: negative resulting stock is NOT an error (allow-and-flag, FR-024) — there is no error code for going below zero. */
             Error: {
                 error: {
@@ -14500,7 +14931,15 @@ export namespace InventorySchema {
                 /** @description Null until the approval acknowledges the line. */
                 acknowledgement: components["schemas"]["CountLineAcknowledgement"] | null;
                 refusal: components["schemas"]["CountLineRefusal"] | null;
+                /** @description RTV-41 — what approving this line is expected to change in ERPNext's stock, from what Retail Tower knows. Sales, returns, purchases and transfers that ERPNext has not booked yet are not counted in it, and ERPNext can still refuse the line. Null when nothing is sent, and after approval. */
+                erpChange: components["schemas"]["CountLineErpChange"] | null;
                 observations: components["schemas"]["CountLineObservation"][];
+            };
+            CountLineErpChange: {
+                /** @description Signed change of ERPNext's stock; may be zero. Null when it cannot be known: with `open_divergence`, and in every case for a store without an Inventory Anchor. */
+                quantity: components["schemas"]["DecimalQuantity"] | null;
+                /** @description `variance`: the count differs from Retail Tower. `hand_movements`: stock moved by hand that ERPNext never learned (RTV-32). `switch_difference`: a difference from before sale effects were switched on (RTV-40). `open_divergence`: the latest reconciliation found ERPNext's stock different from what Retail Tower expects, or no ERPNext stock entry for the product. */
+                reasons: ("variance" | "hand_movements" | "switch_difference" | "open_divergence")[];
             };
             CountVarianceLineList: {
                 items: components["schemas"]["CountVarianceLine"][];
@@ -14821,22 +15260,31 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030), or one of the RTV-35 refusals: `tracking_identity_required`, the product is tracked by batch and the movement names no batch; `serial_movement_not_supported`, the product is tracked by serial number; `tracking_identity_held`, the batch is on hold or was recalled, and the movement is in another status than `quality_hold` or `recall_hold` and does not match what the batch has there (once a recall is released, stock may be added again). Nothing is written. */
+            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030), or one of the RTV-35 refusals: `tracking_identity_required`, the product is tracked by batch and the movement names no batch; `serial_movement_not_supported`, the product is tracked by serial number; `tracking_identity_held`, the batch is on hold or was recalled, and the movement is in another status than `quality_hold` or `recall_hold` and does not match what the batch has there (once a recall is released, stock may be added again). `adjustment_approval_required` (RTV-28): the write-off needs a second person; `details` say why and what to do. Nothing is written. */
             StockMovementConflict: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["WriteOffApprovalRequiredError"];
                 };
             };
-            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030); `count_sessions_active`, the tenant counts through Count Sessions; or `count_tracked_product_refused`, the product is tracked by batch or serial number (RTV-35). Nothing is written. */
+            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030); `count_sessions_active`, the tenant counts through Count Sessions; or `count_tracked_product_refused`, the product is tracked by batch or serial number (RTV-35); `count_position_ambiguous`, the count lowers stock and some of it is not sellable or not in the primary location; or `adjustment_approval_required`, the count lowers stock and needs a second person, with `details` (RTV-28). Nothing is written. */
             RecordStockCountConflict: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["StockCountConflictError"];
+                };
+            };
+            /** @description 409. RTV-28. `write_off_request_not_pending`: it was already decided or has expired (`details.state`). `write_off_request_not_expired`: only an expired request can be sent again. `adjustment_superseded`: stock of a line was counted or moved after the request, or a Count Session counted it after the loss (`details.blocks`). `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed. `counted_shortage_needs_count_session`: a Count Session can correct this shortage (`details.lineNo`). The batch refusals of `createStockMovement`, and an `Idempotency-Key` used for another body. Nothing is written. */
+            WriteOffRequestConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteOffRequestConflictError"];
                 };
             };
             /** @description 409 — RT-435. `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. `erp_transfer_intent_required`: the move does not net to zero in every ERP mapping bucket, which needs the Gate 8 transfer intent (never under the V1 profile). `tracking_identity_required`: the product is tracked, and tracked moves are not supported yet. Nothing is written. */
@@ -15036,6 +15484,8 @@ export namespace InventorySchema {
             TransferIdPath: string;
             /** @description A Count Session of the path store; resolved inside the caller's tenant and store scope only. */
             CountSessionIdPath: string;
+            /** @description A write-off request of the path store; resolved inside the caller's tenant and store scope only. */
+            WriteOffRequestIdPath: string;
             /** @description Opaque keyset cursor from a prior page's `nextCursor`, bound to the operation, the tenant, the store, the session (when the path has one) and the filters. A value the server did not issue, or one reused with other filters, is 400 `validation_error`. The role and store scope are checked on every request and are never carried by the cursor. */
             CountCursor: string;
             CountLimit: number;
@@ -16575,6 +17025,13 @@ export namespace InventorySchema {
                          *           "acknowledgementRequired": true,
                          *           "acknowledgement": null,
                          *           "refusal": null,
+                         *           "erpChange": {
+                         *             "quantity": null,
+                         *             "reasons": [
+                         *               "variance",
+                         *               "open_divergence"
+                         *             ]
+                         *           },
                          *           "observations": [
                          *             {
                          *               "locationId": "0198a0c4-7b5e-7c11-9d52-3f1b6a9e2b01",
@@ -17054,6 +17511,279 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 409: components["responses"]["ShipmentTransfersSettingConflict"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        createWriteOffRequest: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Replay-safety key for write operations (FR-030). A replay with the same key + same body returns the prior result with no second movement; a replay with the same key + different body is a 409 conflict. Resolved by the reused 001/005 idempotency interceptor (the manual-movement dedup contract). */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Store the request is scoped to; access is authorized server-side. */
+                    storeId: components["parameters"]["StoreIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateWriteOffRequestCommand"];
+                };
+            };
+            responses: {
+                /** @description The request, `recorded` or `pending`. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffRequest"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["ForbiddenOrOriginRejected"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                409: components["responses"]["WriteOffRequestConflict"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        listWriteOffRequests: {
+            parameters: {
+                query?: {
+                    state?: "pending" | "expired" | "recorded" | "approved" | "rejected" | "cancelled";
+                    /** @description Only the waiting requests that the caller may approve. A blocked one is still listed. */
+                    canApprove?: boolean;
+                    /** @description Only this store. A store outside the caller's scope is a non-disclosing 404. */
+                    storeId?: string;
+                    /** @description Opaque keyset cursor from a prior page's `nextCursor`, bound to the tenant and the filters. Anything else is a 400. */
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of requests with the waiting numbers. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffRequestList"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        getWriteOffRequest: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Store the request is scoped to; access is authorized server-side. */
+                    storeId: components["parameters"]["StoreIdPath"];
+                    /** @description A write-off request of the path store; resolved inside the caller's tenant and store scope only. */
+                    requestId: components["parameters"]["WriteOffRequestIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffRequest"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        approveWriteOffRequest: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Replay-safety key for write operations (FR-030). A replay with the same key + same body returns the prior result with no second movement; a replay with the same key + different body is a 409 conflict. Resolved by the reused 001/005 idempotency interceptor (the manual-movement dedup contract). */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Store the request is scoped to; access is authorized server-side. */
+                    storeId: components["parameters"]["StoreIdPath"];
+                    /** @description A write-off request of the path store; resolved inside the caller's tenant and store scope only. */
+                    requestId: components["parameters"]["WriteOffRequestIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ApproveWriteOffRequestCommand"];
+                };
+            };
+            responses: {
+                /** @description The approved request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffRequest"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["ForbiddenOrOriginRejected"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                409: components["responses"]["WriteOffRequestConflict"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        rejectWriteOffRequest: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Replay-safety key for write operations (FR-030). A replay with the same key + same body returns the prior result with no second movement; a replay with the same key + different body is a 409 conflict. Resolved by the reused 001/005 idempotency interceptor (the manual-movement dedup contract). */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Store the request is scoped to; access is authorized server-side. */
+                    storeId: components["parameters"]["StoreIdPath"];
+                    /** @description A write-off request of the path store; resolved inside the caller's tenant and store scope only. */
+                    requestId: components["parameters"]["WriteOffRequestIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RejectWriteOffRequestCommand"];
+                };
+            };
+            responses: {
+                /** @description The rejected request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffRequest"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["ForbiddenOrOriginRejected"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                409: components["responses"]["WriteOffRequestConflict"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        cancelWriteOffRequest: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Replay-safety key for write operations (FR-030). A replay with the same key + same body returns the prior result with no second movement; a replay with the same key + different body is a 409 conflict. Resolved by the reused 001/005 idempotency interceptor (the manual-movement dedup contract). */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Store the request is scoped to; access is authorized server-side. */
+                    storeId: components["parameters"]["StoreIdPath"];
+                    /** @description A write-off request of the path store; resolved inside the caller's tenant and store scope only. */
+                    requestId: components["parameters"]["WriteOffRequestIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CancelWriteOffRequestCommand"];
+                };
+            };
+            responses: {
+                /** @description The cancelled request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffRequest"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["ForbiddenOrOriginRejected"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                409: components["responses"]["WriteOffRequestConflict"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        getWriteOffLimit: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The limit in effect. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffLimitSetting"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        setWriteOffLimit: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetWriteOffLimitCommand"];
+                };
+            };
+            responses: {
+                /** @description The limit after the command. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffLimitSetting"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["ForbiddenOrOriginRejected"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -27792,6 +28522,355 @@ export namespace AiManagerCatalogExplainSchema {
     }
 }
 
+export namespace AiManagerStockExplainSchema {
+    export interface paths {
+        "/api/v1/ai/manager-stock/explain": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Explain the caller's stock and shortages with a deterministic, cited, tier-0 answer.
+             * @description Answers one stock question over the caller's authorized stores, without any model. Read only: it writes only the Gateway usage reservation and the audit event. See the API description for the denial ordering, the reads, the trust rule and the 404.
+             */
+            post: operations["consoleExplainStock"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /**
+             * @description The closed catalogue `mst-templates/1`: `ST-01` product_explain (one product at one store: can its figure be trusted, how many days are left, what the records show about why it is running out), `ST-02` to_reorder, `ST-03` below_level, `ST-04` not_trusted (the figures that cannot be trusted), `ST-05` freshness. With one product at one store in the request, a stock question is `ST-01` unless it asks how fresh the figures are; otherwise a question that matches several is resolved one product > trust > freshness > below the level > reorder.
+             * @enum {string}
+             */
+            TemplateId: "ST-01" | "ST-02" | "ST-03" | "ST-04" | "ST-05";
+            /** Format: uuid */
+            Uuid: string;
+            /** @description Strict request. At least one of `templateId` and `question`. There is no tenant field: `tenant_id` or any other unknown key is 400 `validation_error`. Every parameter comes from the panel's controls and the page route, never from the question text (a period word adds the notice `parameters_from_controls_only`). */
+            ManagerStockExplainRequest: {
+                templateId?: components["schemas"]["TemplateId"];
+                /** @description Untrusted text. It selects a template only, through the closed `mst-match/1` lexicon (en, ar-EG, ar-Gulf, Egyptian Arabizi); it is never executed or echoed. */
+                question?: string;
+                /** @description The selected store (needed for `ST-01`), or empty for every store of the caller's scope (needs tenant-wide access). An entry outside the scope or unknown in the tenant: the non-disclosing 404. */
+                storeIds: components["schemas"]["Uuid"][];
+                /** @description The chosen product (`ST-01`). One that is absent, foreign or not carried by the store: the 404. */
+                productId?: components["schemas"]["Uuid"];
+                /** @enum {string} */
+                locale: "ar" | "en";
+            } | unknown | unknown;
+            /** @description Exactly one of `answer`, `refusal` and `unavailable`, selected by `kind`. */
+            ManagerStockExplainResponse: components["schemas"]["ManagerStockAnswer"] | components["schemas"]["ManagerStockRefusal"] | components["schemas"]["ManagerStockUnavailable"];
+            /** @description A deterministic tier-0 answer. Every value in `blocks` is a field a read returned and carries its citation `ref`. Nothing is computed. Charged: one request-quota unit, zero provider cost. */
+            ManagerStockAnswer: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "answer";
+                templateId: components["schemas"]["TemplateId"];
+                /** @constant */
+                templateVersion: "mst-templates/1";
+                /** @constant */
+                outputSchemaId: "manager_stock.answer/1";
+                /**
+                 * Format: date-time
+                 * @description The earliest `asOf` of the sources (null when none has one).
+                 */
+                asOf: string | null;
+                /** @description The reads behind the answer, in read order, each with its OWN `asOf`. Empty for `ST-05`. */
+                sources: components["schemas"]["AnswerSource"][];
+                blocks: components["schemas"]["AnswerBlock"][];
+                citations: components["schemas"]["Citation"][];
+                notices: components["schemas"]["AnswerNotice"][];
+                /** @description Declines inside a successful answer; the facts are still shown. */
+                declined: components["schemas"]["AnswerDecline"][];
+                gaps: components["schemas"]["SourceGap"][];
+                ledger: components["schemas"]["AnswerLedger"];
+            };
+            /** @description A product refusal (a successful outcome, not a gateway fallback). Never charged. */
+            ManagerStockRefusal: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "refusal";
+                /** @constant */
+                family: "answer";
+                code: components["schemas"]["AnswerRefusalCode"];
+            };
+            /** @description A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged. */
+            ManagerStockUnavailable: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "unavailable";
+                /** @constant */
+                family: "gateway";
+                code: components["schemas"]["GatewayUnavailableCode"];
+            };
+            /**
+             * @description The `mst-answer-codes/1` that refuse. `misconduct_attribution_not_supported`: theft or blame ("who took the stock?"); the assistant never says who is responsible for a missing quantity. `write_action_not_supported`: an order, a transfer, a count, a stock correction or a level change ("what should I order?" is a question, "order it" is not). `medication_equivalence_refused`: a substitute for a medicine. `stock_value_not_supported`: the price, cost, value or margin of stock. `forecast_not_supported`: future sales or needs. A future period beside a stock question ("what will run out next week?") is not one: the answer is the days of cover as they are, with the notice `parameters_from_controls_only`. `product_and_store_required`: `ST-01` without one product at one store. `unsupported_question`: no template match.
+             * @enum {string}
+             */
+            AnswerRefusalCode: "misconduct_attribution_not_supported" | "write_action_not_supported" | "medication_equivalence_refused" | "stock_value_not_supported" | "forecast_not_supported" | "product_and_store_required" | "unsupported_question";
+            /**
+             * @description The subset of RT-641 `AI_FALLBACK_REASONS` a tier-0 request can reach as a 200 (the Manager Sales set). `store_out_of_scope` and `not_authorized` are the 404, never a body.
+             * @enum {string}
+             */
+            GatewayUnavailableCode: "feature_disabled_system" | "tenant_inactive" | "not_entitled" | "trial_expired" | "grace_read_only" | "feature_disabled_tenant" | "entitlement_unavailable" | "quota_exhausted" | "spend_cap_reached" | "free_credit_exhausted" | "evidence_unavailable";
+            /** @enum {string} */
+            OperationId: "consoleGetReorderExplanation" | "consoleListReorderSuggestions" | "consoleListLowStock";
+            AnswerSource: {
+                operationId: components["schemas"]["OperationId"];
+                contractVersion: string;
+                /**
+                 * Format: date-time
+                 * @description The read's own `asOf`, the start of its one-snapshot transaction.
+                 */
+                asOf: string | null;
+                /** Format: date-time */
+                readAt: string;
+                /** @description Every row of the read was seen (no further page, nothing truncated). */
+                complete: boolean;
+                pagesRead: number;
+                /** @description The rows the read returned (null for `ST-01`); never a total. */
+                rowsReturned: number | null;
+            };
+            AnswerBlock: components["schemas"]["StatementBlock"] | components["schemas"]["TableBlock"];
+            StatementBlock: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                type: "statement";
+                /** @description A message key: `mst.st01.<not_trusted|days_left|no_recent_sales|stock_unknown|no_cause_recorded>`, `mst.st02.<to_reorder|none|none_in_rows_read|cannot_say|pace_unknown>`, `mst.st03.<below_level|none_recorded_below|some_not_listed|no_levels_set>`, `mst.st04.<cannot_trust|none|none_in_rows_read>`, `mst.st05.freshness`. `none` is said only when every row was read, every figure in it can be trusted and the pace of each is known. `pace_unknown`: products with no recorded stock, no covered day, or sales only the pace does not see; no suggestion there is not "enough". `some_not_listed`: products recorded below zero or never recorded, which are in the counts and not in the rows. */
+                key: string;
+                slots: {
+                    [key: string]: components["schemas"]["FigureRef"];
+                };
+            };
+            /** @description A table of cited cells, one row per product, cause or kind of movement. Never a total row. */
+            TableBlock: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                type: "table";
+                columns: string[];
+                rows: components["schemas"]["TableCell"][][];
+            };
+            FigureRef: {
+                ref: components["schemas"]["EvidenceRef"];
+            };
+            TableCell: {
+                ref: components["schemas"]["EvidenceRef"];
+                /** @description The pack fact (null when the read returned null). */
+                value: string | number | null;
+                /** @description For a state value, `<enum>.<value>`, or `unknown_state` for a value the enum does not hold. */
+                label?: string;
+                /**
+                 * @description Present on tenant text (a product name, a stocking unit). The client fences and isolates it.
+                 * @constant
+                 */
+                untrusted?: true;
+            };
+            /** @description A `mst-pack/1` ref, grammar `<ns>:<scopeRef>:<fieldPath>`, `ns` one of `rex` (one product's explanation), `rsl` (reorder suggestions), `lsl` (low stock); `scopeRef` is a store id or `tenant`. */
+            EvidenceRef: string;
+            Citation: {
+                ref: components["schemas"]["EvidenceRef"];
+                operationId: components["schemas"]["OperationId"];
+                fieldPath: string;
+            };
+            /**
+             * @description `received_only`: only what the server received by `asOf`. `figure_not_trusted`: at least one listed figure cannot be trusted. `sales_do_not_lower_stock`: the tenant has not switched on sale inventory effects. `store_local_days`: the pace is over complete days in the store's own time zone. `short_history`: fewer than 28 covered days. `other_units_not_counted`: sales in another unit are not in the pace. `pace_may_understate`: nothing was on the shelf, or shoppers asked in vain. `truncated_list`: more rows exist than were read or listed.
+             * @enum {string}
+             */
+            AnswerNotice: "received_only" | "figure_not_trusted" | "sales_do_not_lower_stock" | "store_local_days" | "short_history" | "other_units_not_counted" | "pace_may_understate" | "truncated_list" | "parameters_from_controls_only";
+            /**
+             * @description `causal_not_supported`: "why" over a list; the records' reasons exist for one product only (`ST-01`). `partial_data_not_conclusive`: "is that all?", or a truncated list.
+             * @enum {string}
+             */
+            AnswerDecline: "causal_not_supported" | "partial_data_not_conclusive";
+            /**
+             * @description What the reads cannot say. `terminals_may_hold_unsent_sales`: an offline till's sales are not in any figure. `supplier_orders_and_lead_times_not_counted`: a suggestion counts Transfers on the way, not orders placed with a supplier. `only_products_sold_or_in_stock` and `only_products_with_a_reorder_level`: the products each list evaluates. `trust_only_for_listed`: the trust of products `ST-03` does not list is not stated.
+             * @enum {string}
+             */
+            SourceGap: "terminals_may_hold_unsent_sales" | "supplier_orders_and_lead_times_not_counted" | "only_products_sold_or_in_stock" | "only_products_with_a_reorder_level" | "trust_only_for_listed";
+            AnswerLedger: {
+                /** @constant */
+                routeKey: "deterministic_no_model";
+                /** @constant */
+                routing_tier: 0;
+                /** @constant */
+                task_class: "manager_stock_deterministic_answer";
+                /** @constant */
+                classifier_version: "mst-match/1";
+                /** @constant */
+                catalogue_version: "mst-templates/1";
+                latency_ms: number;
+            };
+            Error: {
+                error: {
+                    code: string;
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                };
+            };
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+            };
+        };
+        responses: {
+            /** @description validation_error (400): a malformed, unknown (including `tenant_id`) or missing request key, more than one entry in `storeIds`, a `templateId` outside the catalogue, neither `templateId` nor `question`; also `idempotency_key_required` / `idempotency_key_malformed`. Nothing is read, reserved or charged. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated (401), including any token principal. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403 `origin_rejected` (RT-430), the only 403. Nothing is read, reserved or charged. */
+            OriginRejected: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found (404), non-disclosing and identical for: a role outside `owner` / `tenant_admin` / `store_manager`; a session platform admin; any `storeIds` entry outside the caller's scope or unknown in the tenant, or an empty `storeIds` without tenant-wide access (decided before any read and any reservation); a `productId` absent, foreign or not carried by the selected store (decided by the read; the reservation is released). */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 `idempotency_key_conflict`: the same key with a different body. */
+            IdempotencyConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description system_failure (500). A reservation taken for the call is released. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574). Honour `Retry-After`. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It is also the Gateway quota reservation key. After a 5xx the client MUST mint a new key. */
+            IdempotencyKey: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200. */
+            CacheControlNoStore: "no-store";
+            /** @description Present and `true` on a same-`Idempotency-Key` replay. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+            /** @description Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleExplainStock: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It is also the Gateway quota reservation key. After a 5xx the client MUST mint a new key. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ManagerStockExplainRequest"];
+                };
+            };
+            responses: {
+                /** @description An answer, a refusal or a gateway-unavailable outcome. A same-`Idempotency-Key` retry replays this 200 with `Idempotent-Replayed: true`. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManagerStockExplainResponse"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["IdempotencyConflict"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
 export namespace RedistributionProposalsSchema {
     export interface paths {
         "/api/inventory/v1/redistribution-proposals": {
@@ -28687,12 +29766,12 @@ export namespace PurchasingSchema {
             };
             /**
              * Read the tenant's purchase orders switch.
-             * @description Owner, `tenant_admin` or `store_manager`; for a `store_manager`, `changedAt` and `changedBy` are null. Served whether the switch is on or off.
+             * @description Owner, `tenant_admin` or `store_manager`. `changedAt` and `changedBy` are null for a `store_manager` and for anyone without all-store access. Served whether the switch is on or off.
              */
             get: operations["consoleGetPurchaseOrdersSetting"];
             /**
              * Switch purchase orders on or off for the tenant.
-             * @description Owner or `tenant_admin`. Switching off is 409 `purchase_orders_open` while an order of a store that is not deleted is open or partly received. Setting the current value again writes nothing and is not audited. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+             * @description Owner or `tenant_admin` with all-store access; without it, 404. Switching off is 409 `purchase_orders_open` while an order of a store that is not deleted is open or partly received. Setting the current value again writes nothing and is not audited. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
              */
             put: operations["consoleSetPurchaseOrdersSetting"];
             post?: never;
@@ -29159,12 +30238,12 @@ export namespace PurchasingSchema {
                 enabled: boolean;
                 /**
                  * Format: date-time
-                 * @description Null while never changed, and for a `store_manager`.
+                 * @description Null while never changed, and for a caller that may not change the switch.
                  */
                 changedAt: string | null;
                 /**
                  * Format: uuid
-                 * @description Null while never changed, and for a `store_manager`.
+                 * @description Null while never changed, and for a caller that may not change the switch.
                  */
                 changedBy: string | null;
             };
@@ -32866,6 +33945,6 @@ export namespace PricingOfflineSettingsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths & PricingOfflineSettingsSchema.paths;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths & PricingOfflineSettingsSchema.paths;
 export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components & PricingOfflineSettingsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations & PricingOfflineSettingsSchema.operations;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations & PricingOfflineSettingsSchema.operations;

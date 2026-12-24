@@ -110,6 +110,10 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.create.scope": "A draft transfer between two stores",
   "transfers.create.intro":
     "Choose the source store and the destination store, then add products and quantities. The transfer is saved as a draft: no goods move and no stock is reserved before approval.",
+  "transfers.create.proposal.title": "Filled in from a reorder suggestion",
+  "transfers.create.proposal.body": "Suggested: {qty} of {product} for {store}.",
+  "transfers.create.proposal.check":
+    "Choose the store it comes from and check that store's stock. You can change everything before saving.",
   "transfers.create.chooseStore": "Choose a store",
   "transfers.create.source": "Source store",
   "transfers.create.destination": "Destination store",
@@ -154,6 +158,8 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.create.error.reason": "The transfer reason is longer than 500 characters.",
   "transfers.create.error.identity": "Choose a batch for this product.",
   "transfers.create.error.quantity": "Enter a quantity above zero, up to 4 decimal places.",
+  "transfers.create.error.otherUnit":
+    "This quantity was entered in another unit than the source store counts in. Type it again in the source store's unit.",
   "transfers.create.error.unit":
     "The stocking unit of this product at the source store is unknown.",
   "transfers.create.error.duplicate":

@@ -8,7 +8,7 @@ import { canWriteTransfers } from "@/stock-core/transferWriteLogic";
 import { useCreateTransfer } from "@/stock-core/useTransferWrites";
 import { useShipmentTransfers } from "@/stock-core/useTransfers";
 import { useMemo } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { usePanelDraft } from "../panel/draft";
 import { useOpenCreated } from "../panel/useOpenCreated";
 import { usePanel } from "../panel/usePanel";
@@ -20,6 +20,7 @@ import { TransferCreateSheet } from "./TransferCreateSheet";
 import type { StockCopy } from "./copy";
 import { CountReadError, NameOrRef } from "./countParts";
 import { LoadMore, Loading } from "./parts";
+import { proposalFrom } from "./transferProposal";
 import { TRANSFER_NEW_PANEL, transferPill, transfersPath } from "./transfersLogic";
 import "./transfers.css";
 
@@ -248,6 +249,8 @@ export function Transfers({ s, locale }: Readonly<{ s: StockCopy; locale: Locale
   const create = useCreateTransfer();
   const openCreated = useOpenCreated(TRANSFER_NEW_PANEL);
   const names = useStoreNames(scope.tenantId);
+  // RTV-65: only the entry a Reorder suggestion opened carries one; "New transfer" starts empty.
+  const proposal = proposalFrom(useLocation().state);
   return (
     <>
       <div className="d-count-head">
@@ -269,6 +272,7 @@ export function Transfers({ s, locale }: Readonly<{ s: StockCopy; locale: Locale
           write={create}
           draft={draft}
           panel={TRANSFER_NEW_PANEL}
+          proposal={proposal}
           onClose={panel.close}
           onCreated={(id) => openCreated(transfersPath(id))}
         />

@@ -14,13 +14,13 @@
 import { AskFrame, type FrameCopy } from "@/components/ai-answer/AskParts";
 import { AskOutcomeView, type OutcomeCopy } from "@/components/ai-answer/OutcomeParts";
 import { type MessageKey, useT } from "@/i18n";
-import type { ManagerOpsExplainRequest } from "@/lib/ai-manager-ops-queries";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { OpsAnswerView } from "./OpsAnswerView";
 import {
   OPS_REFUSAL_COPY,
   type OpsChoice,
   type OpsErrors,
+  type OpsOutcome,
   type OpsPage,
   type OpsPreviousIntent,
   buildOpsRequest,
@@ -59,6 +59,40 @@ const FRAME_COPY: FrameCopy = {
   announceNoAnswer: "aiManagerOps.announce.noAnswer",
 };
 
+/** Every state of one sync question: the answer, or why there is none. */
+export function OpsOutcomeView({
+  outcome,
+  pageKind,
+  role,
+  onRetry,
+}: Readonly<{
+  outcome: OpsOutcome;
+  pageKind: OpsPage["kind"];
+  role: string;
+  onRetry: () => void;
+}>): React.JSX.Element {
+  const copy: OutcomeCopy = {
+    retry: "aiManagerOps.retry",
+    invalid: "aiManagerOps.error.invalid",
+    denied: "aiManagerOps.denied",
+    deniedHint: pageKind === "sale" ? "aiManagerOps.deniedHintSale" : "aiManagerOps.deniedHint",
+    session: "aiManagerOps.error.session",
+    rateLimited: "aiManagerOps.error.rateLimited",
+    rateLimitedHint: "aiManagerOps.error.rateLimitedHint",
+    generic: "aiManagerOps.error.generic",
+  };
+  return (
+    <AskOutcomeView
+      outcome={outcome}
+      copy={copy}
+      answer={(answer) => <OpsAnswerView answer={answer} />}
+      refusalKey={(code) => OPS_REFUSAL_COPY[code]}
+      unavailableView={(code) => opsUnavailableView(code, role)}
+      onRetry={onRetry}
+    />
+  );
+}
+
 export function OpsAskPanel({
   page,
   tenantWide,
@@ -68,8 +102,7 @@ export function OpsAskPanel({
   const uid = useId();
   const [choice, setChoice] = useState<OpsChoice | null>(null);
   const [errors, setErrors] = useState<OpsErrors>({});
-  const { state, ask } = useOpsAsk();
-  const last = useRef<ManagerOpsExplainRequest | null>(null);
+  const { state, ask, retry } = useOpsAsk();
   const busy = state.status === "loading";
   // What the answer on screen is about, for OPS-06; an OPS-06 answer keeps the intent it explained.
   const [explained, setExplained] = useState<OpsPreviousIntent | null>(null);
@@ -93,21 +126,7 @@ export function OpsAskPanel({
         ? (previousIntentOf(state.outcome.answer, state.sent) ?? explained)
         : null;
     setExplained(previous);
-    last.current = buildOpsRequest(page, picked, storeId, t.locale, previous);
-    ask(last.current);
-  };
-  const retry = () => {
-    if (last.current) ask(last.current);
-  };
-  const copy: OutcomeCopy = {
-    retry: "aiManagerOps.retry",
-    invalid: "aiManagerOps.error.invalid",
-    denied: "aiManagerOps.denied",
-    deniedHint: page.kind === "sale" ? "aiManagerOps.deniedHintSale" : "aiManagerOps.deniedHint",
-    session: "aiManagerOps.error.session",
-    rateLimited: "aiManagerOps.error.rateLimited",
-    rateLimitedHint: "aiManagerOps.error.rateLimitedHint",
-    generic: "aiManagerOps.error.generic",
+    ask(buildOpsRequest(page, picked, storeId, t.locale, previous));
   };
   return (
     <AskFrame
@@ -130,14 +149,7 @@ export function OpsAskPanel({
       state={state}
       onSubmit={submit}
       outcome={(outcome) => (
-        <AskOutcomeView
-          outcome={outcome}
-          copy={copy}
-          answer={(answer) => <OpsAnswerView answer={answer} />}
-          refusalKey={(code) => OPS_REFUSAL_COPY[code]}
-          unavailableView={(code) => opsUnavailableView(code, role)}
-          onRetry={retry}
-        />
+        <OpsOutcomeView outcome={outcome} pageKind={page.kind} role={role} onRetry={retry} />
       )}
     />
   );

@@ -10,6 +10,7 @@ import { arMinutes } from "../arabicCount";
  */
 export interface StockCopy {
   title: string;
+  askSlotLabel: string;
   views: string;
   tLow: string;
   tDiff: string;
@@ -160,6 +161,7 @@ export interface StockCopy {
 
 const en: StockCopy = {
   title: "Stock",
+  askSlotLabel: "Ask about stock",
   views: "Stock views",
   tLow: "Low stock",
   tDiff: "Differences",
@@ -343,6 +345,7 @@ const en: StockCopy = {
 
 const ar: StockCopy = {
   title: "المخزون",
+  askSlotLabel: "اسأل عن المخزون",
   views: "طرق عرض المخزون",
   tLow: "المخزون المنخفض",
   tDiff: "الفروق",

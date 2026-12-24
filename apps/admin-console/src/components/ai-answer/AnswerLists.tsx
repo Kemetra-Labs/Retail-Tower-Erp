@@ -124,13 +124,17 @@ function Crashed({ messageKey }: Readonly<{ messageKey: MessageKey }>): React.JS
  * can leave with it.
  */
 export class AskBoundary extends Component<
-  { crashedKey: MessageKey; children: ReactNode },
+  { crashedKey: MessageKey; onCrash?: () => void; children: ReactNode },
   { failed: boolean }
 > {
   override state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
+  }
+
+  override componentDidCatch(): void {
+    this.props.onCrash?.();
   }
 
   override render(): ReactNode {
