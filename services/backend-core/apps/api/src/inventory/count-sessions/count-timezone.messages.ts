@@ -11,7 +11,7 @@ export function zonesDifferMessage(store: string, storeZone: string, siteZone: s
     storeZone === 'UTC'
       ? "Set the store's time zone in the Admin Console store settings"
       : "Correct the wrong one: the store's in the Admin Console store settings, or ERPNext's in its System Settings";
-  return `${store} is set to ${storeZone} and the ERPNext site to ${siteZone}, so ERPNext would order sales and the count wrongly. ${where}.`;
+  return `${store} is set to ${storeZone} and the ERPNext site to ${siteZone}, so ERPNext would order sales and the count wrongly. ${where}. Counting is possible 26 hours after the change.`;
 }
 
 export const SITE_ZONE_UNREPORTED_MESSAGE =

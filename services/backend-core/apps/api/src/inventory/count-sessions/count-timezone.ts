@@ -61,7 +61,7 @@ export async function zonesMatching(client: PoolClient, zones: readonly string[]
 }
 
 /** True when the local time of `at` occurs twice in `zone` (the clock was or will be set back). */
-async function isRepeatedHour(client: PoolClient, zone: string, at: Date): Promise<boolean> {
+export async function isRepeatedHour(client: PoolClient, zone: string, at: Date): Promise<boolean> {
   const r = await client.query<{ repeated: boolean }>(
     `SELECT bool_or(($2::timestamptz + make_interval(mins => m)) AT TIME ZONE $1::text = $2::timestamptz AT TIME ZONE $1::text) AS repeated
        FROM generate_series(-180, 180, 30) AS m WHERE m <> 0`,
@@ -81,7 +81,7 @@ interface Refusal {
 }
 
 /** Why a cut at `cutAt` cannot stand, or null when it can. `taken`: the cut exists already (approval). */
-async function refusalOf(
+export async function refusalOf(
   client: PoolClient,
   store: DirectoryStoreZone,
   site: SiteZone,
@@ -97,13 +97,13 @@ async function refusalOf(
     const fix = zonesDifferMessage(`Store ${store.name}`, store.timezone, site.name);
     return {
       reason: 'zones_differ',
-      message: cut.taken ? `${fix} Then cancel this count and start a new one.` : fix,
+      message: cut.taken ? `${fix} Cancel this count and start a new one then.` : fix,
       siteTimezone: site.name,
     };
   }
   const settledAt = new Date(Math.max(site.since.getTime(), store.timezoneChangedAt?.getTime() ?? 0) + WINDOW_MS);
   if (cut.at < settledAt) {
-    const why = `The time zone of store ${store.name} or of the ERPNext site changed, or was first reported, less than ${WINDOW_HOURS} hours before the count.`;
+    const why = `The time zone of store ${store.name} or of the ERPNext site changed, or was first reported, less than ${WINDOW_HOURS} hours before the count, or after it.`;
     return {
       reason: 'zone_changed',
       message: cut.taken

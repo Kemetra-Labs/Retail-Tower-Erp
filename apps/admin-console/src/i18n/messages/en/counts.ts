@@ -276,11 +276,12 @@ export const counts: MessagesOf<typeof ar> = {
     "ERPNext's time zone is not known: the Connector has not reported it in the last 15 minutes. Check that the Connector runs and is up to date, then try again.",
   "counts.zone.unrecognised":
     "ERPNext's time zone is not recognised. Choose an Area/City name, such as Africa/Cairo, in ERPNext's System Settings.",
-  "counts.zone.fixStore": "Set the store's time zone in the store's settings.",
+  "counts.zone.fixStore":
+    "Set the store's time zone in the store's settings. Counting is possible 26 hours after the change.",
   "counts.zone.fixEither":
-    "Correct the one that is wrong: the store's in the store's settings, or ERPNext's in its System Settings.",
+    "Correct the one that is wrong: the store's in the store's settings, or ERPNext's in its System Settings. Counting is possible 26 hours after the change.",
   "counts.zone.changed":
-    "One of the two time zones changed, or was reported for the first time, less than 26 hours before the count.",
+    "One of the two time zones changed, or was reported for the first time, less than 26 hours before the count, or after it.",
   "counts.zone.retryAt": "Counting is possible again after {time}.",
   "counts.zone.clock":
     "The clock is set back now, so this hour occurs twice and ERPNext cannot order the count. Try again when the repeated hour is over.",
@@ -327,7 +328,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.boundary.erp_timezone_unrecognised":
     "ERPNext's time zone is not recognised. Choose an Area/City name, such as Africa/Cairo, in ERPNext's System Settings.",
   "counts.boundary.store_timezone_mismatch":
-    "The store and ERPNext are on different time zones, so a count would leave ERPNext with wrong stock.",
+    "The store and ERPNext are on different time zones, so a count would leave ERPNext with wrong stock. Counting is possible 26 hours after this is corrected.",
   "counts.activation.link.timezone": "Open the store's time zone",
   "counts.activation.title": "Count Sessions activation",
   "counts.activation.sub":

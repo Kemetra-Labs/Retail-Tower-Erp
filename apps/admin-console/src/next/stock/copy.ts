@@ -336,7 +336,7 @@ const en: StockCopy = {
       case "erp_timezone_unrecognised":
         return "ERPNext's time zone is not recognised: choose an Area/City name in its System Settings";
       case "store_timezone_mismatch":
-        return "This store and ERPNext are on different time zones";
+        return "This store and ERPNext are on different time zones. Counting is possible 26 hours after this is corrected";
       case "no_live_store":
         return "There is no live store to count yet";
       default:
@@ -519,7 +519,7 @@ const ar: StockCopy = {
       case "erp_timezone_unrecognised":
         return "المنطقة الزمنية في ERPNext غير معروفة الاسم: اختر اسمًا بصيغة «منطقة/مدينة» من إعدادات النظام فيه";
       case "store_timezone_mismatch":
-        return "هذا المتجر وERPNext على منطقتين زمنيتين مختلفتين";
+        return "هذا المتجر وERPNext على منطقتين زمنيتين مختلفتين. يمكن الجرد بعد 26 ساعة من تصحيح ذلك";
       case "no_live_store":
         return "لا يوجد متجر فعّال للجرد بعد";
       default:

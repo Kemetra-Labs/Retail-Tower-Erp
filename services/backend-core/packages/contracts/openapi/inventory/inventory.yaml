@@ -6007,7 +6007,7 @@ components:
           example:
             error:
               code: count_timezone_not_ready
-              message: "Store Maadi is set to UTC and the ERPNext site to Africa/Cairo, so ERPNext would order sales and the count wrongly. Set the store's time zone in the Admin Console store settings. Then cancel this count and start a new one."
+              message: "Store Maadi is set to UTC and the ERPNext site to Africa/Cairo, so ERPNext would order sales and the count wrongly. Set the store's time zone in the Admin Console store settings. Counting is possible 26 hours after the change. Cancel this count and start a new one then."
               details:
                 reason: zones_differ
                 storeTimezone: UTC

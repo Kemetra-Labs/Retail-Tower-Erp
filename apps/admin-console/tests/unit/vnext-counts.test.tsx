@@ -608,7 +608,10 @@ describe("cut, submit and cancel (RT-1753)", () => {
         siteTimezone: "Africa/Cairo",
         retryAt: "2026-12-25T10:00:00.000Z",
       },
-      ["less than 26 hours before", "Counting is possible again after Dec 25, 2026, 12:00"],
+      [
+        "less than 26 hours before the count, or after it",
+        "Counting is possible again after Dec 25, 2026, 12:00",
+      ],
     ],
     [
       "en",

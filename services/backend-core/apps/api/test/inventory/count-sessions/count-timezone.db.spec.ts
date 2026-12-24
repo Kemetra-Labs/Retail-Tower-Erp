@@ -4,11 +4,12 @@
  * refusals that keep such a shop from counting, and what a right shop, an old Connector and a changed zone get.
  */
 import { runWithTenantContext } from '@data-pulse-2/db';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import { ConnectorHealthService } from '../../../src/connector-health/connector-health.service';
 import { inventoryCountSales } from '../../../src/sales/count-sales';
+import { isRepeatedHour, refusalOf, zonesMatching } from '../../../src/inventory/count-sessions/count-timezone';
 import { CountSessionsSettingService } from '../../../src/inventory/count-sessions/count-sessions-setting.service';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
@@ -129,7 +130,7 @@ describe('the cut', () => {
     expect(r.code).toBe('count_timezone_not_ready');
     expect(r.details).toEqual({ reason: 'zones_differ', storeTimezone: 'UTC', siteTimezone: CAIRO, retryAt: null });
     const name = (await admin.query(`SELECT name FROM stores WHERE id = $1`, [STORE_A_X])).rows[0].name as string;
-    for (const part of [name, 'UTC', CAIRO, 'store settings']) expect(r.message).toContain(part);
+    for (const part of [name, 'UTC', CAIRO, 'store settings', '26 hours after the change']) expect(r.message).toContain(part);
     const after = await admin.query(`SELECT state, cut_at FROM count_sessions WHERE id = $1`, [id]);
     expect(after.rows[0]).toEqual({ state: 'open', cut_at: null });
     expect((await admin.query(`SELECT 1 FROM count_session_expected WHERE session_id = $1`, [id])).rows).toEqual([]);
@@ -208,6 +209,44 @@ describe('the cut', () => {
   });
 });
 
+describe('the clock rules at fixed moments', () => {
+  const asApp = <T>(read: (client: PoolClient) => Promise<T>): Promise<T> =>
+    runWithTenantContext(env!.app as unknown as Pool, { tenantId: TENANT_A, isPlatformAdmin: false }, read);
+
+  it.each([
+    ['2026-10-29T19:59:59Z', false],
+    ['2026-10-29T20:00:00Z', true], // 23:00, the first time
+    ['2026-10-29T20:59:59Z', true],
+    ['2026-10-29T21:30:00Z', true], // 23:30, the second time
+    ['2026-10-29T22:00:00Z', false],
+    ['2026-04-23T22:00:00Z', false], // set forward: an hour is missing, none repeats
+  ])('Cairo at %s is in the repeated hour: %s', async (at, repeated) => {
+    if (skipped()) return;
+    expect(await asApp((c) => isRepeatedHour(c, CAIRO, new Date(at)))).toBe(repeated);
+  });
+
+  it('refuses a cut in the repeated hour, not the approval of one taken then', async () => {
+    if (skipped()) return;
+    const store = { name: 'S', timezone: CAIRO, timezoneChangedAt: null };
+    const site = { status: 'known', name: CAIRO, since: new Date('2025-01-01T00:00:00Z') } as const;
+    const at = new Date('2026-10-29T20:30:00Z');
+    expect(await asApp((c) => refusalOf(c, store, site, { at, taken: false }))).toMatchObject({ reason: 'clock_change_hour' });
+    expect(await asApp((c) => refusalOf(c, store, site, { at, taken: true }))).toBeNull();
+  });
+
+  it.each([
+    // Athens sets its clock forward on 2026-03-29 at 01:00Z, Cairo four weeks later.
+    ['2026-03-26T00:00:00Z', true],
+    ['2026-03-28T00:00:00Z', false], // equal now, different in 25 hours
+    ['2026-04-10T12:00:00Z', false],
+    ['2026-04-24T22:00:00Z', false], // equal again, different 25 hours ago
+    ['2026-04-26T00:00:00Z', true],
+  ])('Athens and Cairo keep the same time around %s: %s', async (at, same) => {
+    if (skipped()) return;
+    expect((await asApp((c) => zonesMatching(c, ['Europe/Athens'], CAIRO, new Date(at)))).has('Europe/Athens')).toBe(same);
+  });
+});
+
 describe('the approval', () => {
   it('goes through when nothing changed', async () => {
     if (skipped()) return;
@@ -224,7 +263,7 @@ describe('the approval', () => {
     await storeZone('UTC');
     const r = await refusal(approve(id));
     expect(r.details.reason).toBe('zones_differ');
-    expect(r.message).toContain('cancel this count');
+    expect(r.message).toContain('Cancel this count');
     expect(await stateOf(id)).toBe('submitted');
   });
 
@@ -238,8 +277,23 @@ describe('the approval', () => {
     await change();
     const r = await refusal(approve(id));
     expect(r.details.reason).toBe('zone_changed');
+    expect(r.message).toContain('or after it');
     expect(r.message).toContain('Cancel this count');
     expect(await stateOf(id)).toBe('submitted');
+  });
+
+  it('compares the zones around the cut, not around the approval', async () => {
+    if (skipped()) return;
+    // Cairo and Athens keep the same time in January 2026 and differ from 29 March to 23 April 2026.
+    const id = await submitted();
+    await storeZone('Europe/Athens');
+    await siteZone(CAIRO, { sinceAgo: '20 years' });
+    const cutAt = (at: string): Promise<unknown> => admin.query(`UPDATE count_sessions SET cut_at = $2 WHERE id = $1`, [id, at]);
+    await cutAt('2026-04-10T12:00:00Z');
+    expect((await refusal(approve(id))).details.reason).toBe('zones_differ');
+    await cutAt('2026-01-10T12:00:00Z');
+    await approve(id);
+    expect(await stateOf(id)).not.toBe('submitted');
   });
 
   it('refuses while the Connector is silent', async () => {
