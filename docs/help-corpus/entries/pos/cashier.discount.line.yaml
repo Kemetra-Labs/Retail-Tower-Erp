@@ -1,0 +1,51 @@
+entryId: cashier.discount.line
+entryVersion: 1
+status: draft
+contentSha256: "fc634734ccc96f2fed06426f03be7890c46042125e4def6a8ada613932f2e1b8"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: true
+  approverRoles: [store_manager, tenant_admin]
+  when: every_cashier_discount
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [cart_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/sale/discount/DiscountControl.tsx
+  - apps/pos/src/renderer/v5/sale/discount/DiscountSheet.tsx
+  - apps/pos/src/renderer/v5/sale/discount/DiscountApprovalDialog.tsx
+  - apps/pos/src/renderer/v5/sale/discount/discount-copy.ts
+  - apps/pos/src/main/cart/cart-bridge.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "خصم على صنف"
+    summary: "كل خصم يطلبه الكاشير يحتاج موافقة مدير على هذا الجهاز."
+    permissionNote: "يلزم مدير له رقم سري محفوظ على هذا الجهاز لكل خصم يطلبه الكاشير، مهما كانت قيمته."
+    steps:
+      - "اضبط كمية الصنف أولًا. لا تتغير كمية صنف عليه خصم إلا بعد إزالة الخصم."
+      - "اختر الصنف في السلة، ثم اضغط «خصم»."
+      - "اختر «نسبة مئوية» أو «مبلغ ثابت»، واكتب «قيمة الخصم»، ثم اختر «سبب الخصم»."
+      - text: "اضغط «طلب موافقة المدير». يختار المدير اسمه ويكتب رقمه السري بنفسه، ثم يضغط «اعتماد الخصم»."
+        gate: approval
+      - "تأكد أن الخصم ظهر على الصنف وأن «الإجمالي الحالي» تغيّر، ثم أكمل البيع."
+  en:
+    title: "Discount on an item"
+    summary: "Every discount a cashier asks for needs a manager's approval on this till."
+    permissionNote: "A manager with a PIN saved on this till is needed for every discount a cashier asks for, whatever its size."
+    steps:
+      - "Set the item's quantity first. The quantity of a discounted item changes only after you remove the discount."
+      - "Select the item in the cart, then press «خصم» (Discount)."
+      - "Choose «نسبة مئوية» (percent) or «مبلغ ثابت» (fixed amount), type «قيمة الخصم» (the value), then choose «سبب الخصم» (the reason)."
+      - text: "Press «طلب موافقة المدير» (Ask for manager approval). The manager picks their name, types their own PIN and presses «اعتماد الخصم» (Approve the discount)."
+        gate: approval
+      - "Check that the discount shows on the item and that «الإجمالي الحالي» (the current total) changed, then go on with the sale."

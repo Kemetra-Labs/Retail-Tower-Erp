@@ -1,0 +1,60 @@
+entryId: cashier.sale.void
+entryVersion: 1
+status: draft
+contentSha256: "7da4ad899da178df6dd56cc47f3314bfc9648e248a5237c303b86b1180d962bf"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: true
+  approverRoles: [store_manager, tenant_admin]
+  when: every_void_of_a_completed_sale
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [sale_void_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/void/VoidLookup.tsx
+  - apps/pos/src/renderer/v5/void/VoidActionDialog.tsx
+  - apps/pos/src/renderer/v5/void/VoidCash.tsx
+  - apps/pos/src/renderer/v5/void/void-copy.ts
+  - apps/pos/src/main/sale-void/sale-void-service.ts
+  - apps/pos/src/main/sale-void/sale-void-payout-gate.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "إلغاء بيع مكتمل في اليوم نفسه"
+    summary: "يُلغى البيع المكتمل في يوم بيعه فقط، وبتأكيد مدير. لا يخرج نقد من الدرج عند الطلب."
+    permissionNote: "يلزم مدير ليس طالب الإلغاء وليس بائع الفاتورة. ويصرف النقد مدير."
+    steps:
+      - "اضغط «إلغاء بيع» أعلى الشاشة."
+      - "اكتب «رقم البيع» من الإيصال واضغط «بحث»، أو اختر البيع من «مبيعاتك اليوم»."
+      - "تأكد من الإجمالي ووقت البيع، ثم اضغط «إلغاء هذا البيع»."
+      - text: "يختار مدير آخر اسمه ويكتب رقمه السري بنفسه، ثم يضغط «تأكيد الإلغاء»."
+        gate: approval
+      - "لا تُسلّم العميل أي نقد الآن. ابقَ مسجّلًا دخولك والجهاز متصل حتى تظهر «تم الإلغاء» في «طلبات الإلغاء». إذا ظهرت «رُفض الإلغاء»، فلا تصرف شيئًا واطلب المدير."
+      - text: "بعد «تم الإلغاء» سجّل خروجك. يسجّل المدير دخوله ويفتح «إلغاء بيع»، ثم يصرف النقد المستحق بزر «صرف النقد» في اليوم نفسه وقبل إغلاق الوردية."
+        gate: approval
+      - "إذا دُفع البيع أو جزء منه ببطاقة، فالإلغاء هنا لا يعيد مبلغ البطاقة. اطلب من المدير إعادته على جهاز البطاقات."
+      - "إذا انتهى يوم البيع، فلا يُلغى. يستخدم المدير «المرتجعات» بدلًا من ذلك."
+  en:
+    title: "Void a completed sale on the same day"
+    summary: "A completed sale can be voided only on the day it was sold, with a manager's confirmation. No cash leaves the drawer when you ask."
+    permissionNote: "A manager who is neither the person asking nor the seller is needed. A manager pays out the cash."
+    steps:
+      - "Press «إلغاء بيع» (Void a sale) at the top of the screen."
+      - "Type «رقم البيع» (the sale number) from the receipt and press «بحث» (Search), or pick the sale from «مبيعاتك اليوم» (your sales today)."
+      - "Check the total and the time of the sale, then press «إلغاء هذا البيع» (Void this sale)."
+      - text: "Another manager picks their name, types their own PIN and presses «تأكيد الإلغاء» (Confirm the void)."
+        gate: approval
+      - "Give the customer no cash yet. Stay signed in, with the till online, until «طلبات الإلغاء» (void requests) shows «تم الإلغاء» (voided). If it shows «رُفض الإلغاء» (void refused), pay nothing and call the manager."
+      - text: "After «تم الإلغاء», sign out. The manager signs in, opens «إلغاء بيع» and pays the cash due with «صرف النقد» (Pay out the cash), on the same day and before the shift is closed."
+        gate: approval
+      - "If any part was paid by card, voiding here does not return the card money. Ask the manager to return it on the card machine."
+      - "If the day of the sale is over, it cannot be voided. The manager uses «المرتجعات» (Returns) instead."

@@ -1,0 +1,45 @@
+entryId: cashier.sale.cancel-before-payment
+entryVersion: 1
+status: draft
+contentSha256: "8341a9c6e6ef27134251da2a8c00eab4bfd6e8386136cf0d75bc1c6d33bba766"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [cart_on, payments_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/sale/LiveCartParts.tsx
+  - apps/pos/src/renderer/v5/sale/LiveSaleWorkspace.tsx
+  - apps/pos/src/main/payments/checkout-return-guard.ts
+  - apps/pos/src/renderer/ui/payments/checkout-parts.tsx
+  - apps/pos/src/renderer/ui/payments/payment-surface-logic.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "إلغاء البيع قبل الدفع"
+    summary: "يمكنك إلغاء السلة الحالية ما دام العميل لم يدفع شيئًا."
+    steps:
+      - "إذا سلّمت السلة للدفع ولم يُسجَّل أي مبلغ، فافتح شاشة الدفع بزر «المتابعة إلى الدفع»، ثم اضغط «رجوع إلى البيع». إذا كان إدخال المبلغ مفتوحًا، فاضغط Esc أولًا."
+      - "في شاشة البيع اضغط «إلغاء البيع»."
+      - "تأكد أنها السلة الصحيحة، ثم اضغط «تأكيد الإلغاء». إذا أردت إبقاءها فاضغط «العودة»."
+      - "إذا سُجّل مبلغ في شاشة الدفع، فلا يمكنك إلغاء البيع بنفسك. أكمل الدفع، أو اترك الشاشة كما هي واطلب المدير."
+      - "إذا أُلغي الدفع، فأعد النقد المسجّل إلى العميل، وألغِ عملية البطاقة على جهاز البطاقات."
+  en:
+    title: "Cancel the sale before payment"
+    summary: "You can cancel the current cart as long as the customer has paid nothing."
+    steps:
+      - "If you already sent the cart to payment and no amount is recorded, open the payment screen with «المتابعة إلى الدفع» (Continue to payment), then press «رجوع إلى البيع» (Back to the sale). If an amount entry is open, press Esc first."
+      - "On the sale screen press «إلغاء البيع» (Cancel the sale)."
+      - "Check that it is the right cart, then press «تأكيد الإلغاء» (Confirm cancellation). To keep it, press «العودة» (Go back)."
+      - "If an amount is recorded on the payment screen, you cannot cancel the sale yourself. Complete the payment, or leave the screen as it is and call the manager."
+      - "If the payment is cancelled, give the recorded cash back to the customer and cancel the card payment on the card machine."
