@@ -102,6 +102,11 @@ const VIEW: Handlers = {
   PriceChangeSetsController: ["get", "list", "preview"],
   PriceInquiryController: ["explain", "price", "timeline"],
   PriceStructureController: ["getBook", "listBooks", "listZoneStores", "storeMemberships"],
+  PurchaseOrderController: [
+    "consoleGetPurchaseOrder",
+    "consoleGetPurchaseOrdersSetting",
+    "consoleListPurchaseOrders",
+  ],
   PurchasingController: [
     "consoleGetGoodsReceipt",
     "consoleGetSupplier",
@@ -249,6 +254,12 @@ const NEVER: Handlers = {
     "validate",
   ],
   PriceStructureController: ["createBook", "createZone", "retireZone"],
+  PurchaseOrderController: [
+    "consoleCancelPurchaseOrder",
+    "consoleClosePurchaseOrder",
+    "consoleCreatePurchaseOrder",
+    "consoleSetPurchaseOrdersSetting",
+  ],
   PurchasingController: [
     "consoleCreateGoodsReceipt",
     "consoleCreateSupplier",

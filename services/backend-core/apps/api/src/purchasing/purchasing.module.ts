@@ -1,6 +1,6 @@
 /**
- * PurchasingModule — RT-1691 (W10 I-10b): suppliers, goods received, supplier invoices, supplier payments and returns
- * (console-purchasing.openapi.yaml, RT-1690;
+ * PurchasingModule — RT-1691 (W10 I-10b): suppliers, goods received, supplier invoices, supplier payments, returns
+ * and purchase orders (RTV-59, migration 0168) (console-purchasing.openapi.yaml, RT-1690;
  * tables of migration 0154).
  *
  * `AuthModule` brings the session guard and `RolesGuard`'s dependencies; `ContextModule` brings `TenantContextGuard`
@@ -13,6 +13,8 @@ import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { ContextModule } from "../context/context.module";
 import { PurchasingController } from "./purchasing.controller";
+import { PurchaseOrderController } from "./purchase-orders.controller";
+import { PurchaseOrderService } from "./purchase-orders.service";
 import { PurchasePostingActivationService } from "./purchase-posting-activation.service";
 import { PurchasingService } from "./purchasing.service";
 import { SupplierBalanceService } from "./supplier-balance.service";
@@ -22,8 +24,8 @@ import { SupplierReturnService } from "./supplier-returns.service";
 
 @Module({
   imports: [AuthModule, ContextModule],
-  controllers: [PurchasingController],
-  providers: [PurchasingService, SupplierInvoiceService, SupplierPaymentService, SupplierReturnService, SupplierBalanceService, PurchasePostingActivationService],
+  controllers: [PurchasingController, PurchaseOrderController],
+  providers: [PurchasingService, SupplierInvoiceService, SupplierPaymentService, SupplierReturnService, SupplierBalanceService, PurchaseOrderService, PurchasePostingActivationService],
   exports: [PurchasePostingActivationService],
 })
 export class PurchasingModule {}

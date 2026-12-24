@@ -24,6 +24,7 @@ import {
   emitMovementCreated,
   flagIfNegativeOnHand,
   insertMovementRow,
+  readEstablishedUnits,
   recordNotPosted,
   resolvePosition,
 } from './inventory-write.helpers';
@@ -107,4 +108,14 @@ export async function linkPurchaseEffects(client: PoolClient, intentId: string, 
   if (!(await markEffectsPending(client, intentId, effectIds))) {
     throw new Error('PurchaseMovements: a purchase effect is not in the not_posted state');
   }
+}
+
+/** RTV-59: the unit each of the products is stocked in at the store; a product without a movement there has none yet. */
+export async function establishedUnitsOfStore(
+  client: PoolClient,
+  storeId: string,
+  productIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const rows = await readEstablishedUnits(client, [storeId], productIds);
+  return new Map(rows.map((r) => [r.productId, r.unit]));
 }
