@@ -236,6 +236,7 @@ class CliFirstParentTests(unittest.TestCase):
 SONAR = REPO_ROOT / ".github/workflows/sonar.yml"
 SONAR_SCRIPTS = REPO_ROOT / ".github/scripts"
 SELECTED_STEP = "Is there new coverage for ${{ matrix.product }}?"
+SWITCH_STEP = "Switch the source to the measured commit"
 COVERAGE_JOBS = {"pos": "pos/test", "admin-console": "admin/build-test",
                  "backend-core": "bc/db-integration", "erpnext-connector": "connector/unit-tests-and-lint"}
 
@@ -297,8 +298,65 @@ class SonarConfigTests(unittest.TestCase):
 
     def test_the_scan_uses_the_commit_the_coverage_was_measured_on(self):
         checkout = [s for s in self.scan["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
-        self.assertEqual([s["with"]["ref"] for s in checkout], ["${{ steps.selected.outputs.sha }}"])
+        self.assertEqual([s["with"]["ref"] for s in checkout], ["refs/heads/main"])
         self.assertIn("-Dsonar.scm.revision=${{ steps.selected.outputs.sha }}", self.scan["steps"][-1]["with"]["args"])
+
+    def test_nothing_from_the_measured_commit_is_executed(self):
+        names = [s.get("name") for s in self.scan["steps"]]
+        after = self.scan["steps"][names.index(SWITCH_STEP) + 1:]
+        self.assertTrue(after)
+        for step in after:
+            with self.subTest(step=step.get("name")):
+                self.assertNotIn(".github/", step.get("run", ""))
+                self.assertFalse(str(step.get("uses", "")).startswith(("./", "$/")))
+
+
+@unittest.skipUnless(BASH and GIT, "bash and git are required")
+class SonarSwitchStepTests(unittest.TestCase):
+    """The switch to the measured commit, run for real in a throwaway repository."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = pathlib.Path(tmp.name, "repo")
+        self.tools = pathlib.Path(tmp.name, "tools")
+        for path in (".github/scripts/sonar_coverage_prep.py", ".github/sonar/pos.properties"):
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        self._git("init", "-q", "-b", "main")
+        self.old = self._commit("old")
+        self._git("checkout", "-q", "-b", "other")
+        self.stray = self._commit("stray")
+        self._git("checkout", "-q", "main")
+        self.tip = self._commit("tip")
+
+    def _git(self, *args):
+        return subprocess.run([GIT, "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=self.repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def _commit(self, text):
+        for path in (".github/scripts/sonar_coverage_prep.py", ".github/sonar/pos.properties"):
+            (self.repo / path).write_text(text, encoding="utf-8")
+        self._git("add", ".github")
+        self._git("commit", "-q", "-m", text)
+        return self._git("rev-parse", "HEAD")
+
+    def _run(self, sha):
+        steps = yaml.safe_load(SONAR.read_text(encoding="utf-8"))["jobs"]["scan"]["steps"]
+        script = [s for s in steps if s.get("name") == SWITCH_STEP][0]["run"]
+        env = {**os.environ, "SHA": sha, "PRODUCT": "pos", "SONAR_TOOLS": str(self.tools)}
+        return subprocess.run([BASH, "-c", script], cwd=self.repo, env=env, capture_output=True, text=True).returncode
+
+    def test_an_older_commit_of_main_is_checked_out_and_the_tools_stay_those_of_the_tip(self):
+        self.assertEqual(self._run(self.old), 0)
+        self.assertEqual(self._git("rev-parse", "HEAD"), self.old)
+        for name in ("sonar_coverage_prep.py", "pos.properties"):
+            self.assertEqual((self.tools / name).read_text(encoding="utf-8"), "tip")
+
+    def test_a_commit_that_is_not_part_of_main_is_refused(self):
+        for sha in (self.stray, "a" * 40):
+            with self.subTest(sha):
+                self.assertNotEqual(self._run(sha), 0)
+                self.assertEqual(self._git("rev-parse", "HEAD"), self.tip)
 
 
 @unittest.skipUnless(BASH, "bash is required")

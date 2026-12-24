@@ -19,8 +19,8 @@
 # Coverage is not recomputed. The product workflows run the tests on each push and upload the
 # coverage file as a `sonar-coverage-*` artifact (pos/test, admin/build-test, bc/db-integration,
 # connector/unit-tests-and-lint). `find` picks, per product, the newest completed push run that has
-# coverage (rules in .github/scripts/sonar_find_runs.py); each scan job checks out
-# that run's commit, downloads the artifact, rewrites its paths to be relative to the project base
+# coverage (rules in .github/scripts/sonar_find_runs.py); each scan job switches
+# to that run's commit, downloads the artifact, rewrites its paths to be relative to the project base
 # directory (failing if any file is missing), and scans. A green coverage job without an artifact
 # fails its product's job instead of posting an analysis without coverage.
 #
@@ -125,6 +125,7 @@ jobs:
             source_subdir: retail_tower_erpnext_connector
     env:
       INCOMING: ${{ github.workspace }}/.sonar-incoming
+      SONAR_TOOLS: ${{ github.workspace }}/.sonar-tools
     steps:
       - name: Is there new coverage for ${{ matrix.product }}?
         id: selected
@@ -152,19 +153,35 @@ jobs:
             echo "::error::repository secret $TOKEN_SECRET is missing or empty"; exit 1
           fi
 
-      # The commit the coverage was measured on, so its line numbers match the source. Full history:
-      # the scanner reads blame and new-code data from git.
+      # The tip of main first, with full history: the scanner reads blame and new-code data from git.
       - name: Checkout
         if: steps.selected.outputs.scan == 'true'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ steps.selected.outputs.sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
 
       - name: Self-test the coverage path rewriter
         if: steps.selected.outputs.scan == 'true'
         run: python3 -m unittest discover -s .github/scripts -p 'test_sonar_coverage_prep.py' -v
+
+      # Then the source of the commit the coverage was measured on, so line numbers match. It must
+      # already be part of main, and nothing from it is executed: the rewriter and the scanner
+      # settings used below are the copies taken here from the tip of main.
+      - name: Switch the source to the measured commit
+        if: steps.selected.outputs.scan == 'true'
+        env:
+          SHA: ${{ steps.selected.outputs.sha }}
+          PRODUCT: ${{ matrix.product }}
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor "$SHA" HEAD; then
+            echo "::error::$SHA is not a commit of main"; exit 1
+          fi
+          mkdir -p "$SONAR_TOOLS"
+          cp .github/scripts/sonar_coverage_prep.py ".github/sonar/$PRODUCT.properties" "$SONAR_TOOLS/"
+          git checkout --quiet --detach "$SHA"
 
       - name: Download the coverage artifact
         if: steps.selected.outputs.scan == 'true'
@@ -192,7 +209,7 @@ jobs:
           args=()
           [ -n "$LCOV_PREFIX" ] && args+=(--prefix "$LCOV_PREFIX")
           [ -n "$SOURCE_SUBDIR" ] && args+=(--source-subdir "$SOURCE_SUBDIR")
-          python3 .github/scripts/sonar_coverage_prep.py "$KIND" "$INCOMING/$REPORT" \
+          python3 "$SONAR_TOOLS/sonar_coverage_prep.py" "$KIND" "$INCOMING/$REPORT" \
             "$BASE_DIR/.sonar-coverage/$REPORT" --base "$BASE_DIR" "${args[@]}" | tee "$RUNNER_TEMP/prep.txt"
           { echo "### $PRODUCT coverage import"; echo; echo "\`$(cat "$RUNNER_TEMP/prep.txt")\`"; } >> "$GITHUB_STEP_SUMMARY"
 
@@ -204,7 +221,7 @@ jobs:
         env:
           BASE_DIR: ${{ matrix.base_dir }}
           PRODUCT: ${{ matrix.product }}
-        run: cp ".github/sonar/$PRODUCT.properties" "$BASE_DIR/sonar-project.properties"
+        run: cp "$SONAR_TOOLS/$PRODUCT.properties" "$BASE_DIR/sonar-project.properties"
 
       - name: SonarQube Cloud scan
         if: steps.selected.outputs.scan == 'true'
