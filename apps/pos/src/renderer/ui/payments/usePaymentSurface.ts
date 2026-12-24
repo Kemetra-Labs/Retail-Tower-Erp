@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { usePaymentStore } from '../../stores/payment-store.js';
+import { isCardChargeHeld, usePaymentStore } from '../../stores/payment-store.js';
 import {
   CANCEL_HOLD_COPY,
   deriveBackControl,
@@ -210,7 +210,7 @@ export function usePaymentSurface(props: PaymentSurfaceProps): PaymentSurfaceCon
       ctx.unrecordedCharge !== null,
     ].some(Boolean),
     cardVoidRequired,
-    cardHeld: ctx.unrecordedCharge?.heldByMain === true,
+    cardHeld: isCardChargeHeld(ctx.unrecordedCharge),
     tenderReversed: ctx.tenderReversed,
     busy: [
       ctx.isStarting,

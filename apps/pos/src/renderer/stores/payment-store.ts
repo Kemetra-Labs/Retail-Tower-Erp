@@ -221,6 +221,11 @@ export function unrecordedCardCharge(s: PaymentState): UnrecordedCardCharge | nu
   return s.unrecordedCardCharges.find((c) => c.cartId === s.envelope?.cart_id) ?? null;
 }
 
+/** RTV-116 — main keeps that charge as a held line: a cancel is refused, a set-aside is possible. */
+export function isCardChargeHeld(charge: UnrecordedCardCharge | null): boolean {
+  return charge?.heldByMain === true;
+}
+
 const INITIAL: PaymentState = {
   envelope: null,
   paymentSlice: null,
