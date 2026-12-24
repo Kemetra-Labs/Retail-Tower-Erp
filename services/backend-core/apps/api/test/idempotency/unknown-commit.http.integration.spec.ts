@@ -20,6 +20,7 @@ import { InventoryModule } from '../../src/inventory/inventory.module';
 import { PurchasingModule } from '../../src/purchasing/purchasing.module';
 import { InventoryOpenQuarantineModule } from '../../src/sales/inventory-open-quarantine.module';
 import { InventoryStoreDirectoryModule } from '../../src/stores/inventory-store-directory.module';
+import { VouchersAdminModule } from '../../src/vouchers-admin/vouchers-admin.module';
 import { seedPolicyFixture } from '../cash-variance-policy/__support__/policy-fixture';
 import { PRODUCT_A_ACTIVE, STORE_A_X, STORE_A_Y, TENANT_A } from '../catalog/__support__/isolation-harness';
 import { SES_OWNER_ALL } from '../catalog/erpnext-reconciliation/__support__/read-store-scope';
@@ -31,14 +32,21 @@ const PURCHASING = '/api/v1/purchasing';
 const TODAY = new Date().toISOString().slice(0, 10);
 
 @Module({
-  imports: [InventoryModule, PurchasingModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule],
+  imports: [
+    InventoryModule,
+    PurchasingModule,
+    VouchersAdminModule,
+    TransferErpPortModule,
+    InventoryStoreDirectoryModule,
+    InventoryOpenQuarantineModule,
+  ],
 })
-class StockAndPurchasingModule {}
+class StockAndMoneyModule {}
 
 const h = scopedHttpHarness({
   label: 'RTV-76 unknown commit',
   contractId: 'console-purchasing.openapi',
-  module: StockAndPurchasingModule,
+  module: StockAndMoneyModule,
   seed: async (env) => {
     await seedPolicyFixture(env);
     await switchWriteOffCheckOff(env.admin, TENANT_A);
@@ -187,6 +195,11 @@ const CASES: readonly Case[] = [
         body: { supplierId, businessDate: TODAY, method: 'bank_transfer', amount: '5.00', allocations: [{ invoiceId, amount: '5.00' }] },
       };
     },
+  },
+  {
+    name: 'a voucher',
+    table: 'vouchers',
+    request: async () => ({ path: '/api/v1/vouchers', body: { count: 1, amount_minor: 5000, applies_to_all_stores: true } }),
   },
   {
     name: 'goods received from a transfer',

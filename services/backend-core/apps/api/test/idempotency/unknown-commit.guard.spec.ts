@@ -14,13 +14,14 @@ const SRC = resolve(__dirname, '..', '..', 'src');
 it('only the reviewed routes keep their claim', () => {
   const handlers = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
     .filter((path) => path.endsWith('.controller.ts'))
-    .flatMap((path) => [...readFileSync(join(SRC, path), 'utf8').matchAll(/NO_SECOND_RUN\)\s+async (\w+)\(/g)].map((match) => match[1]));
+    .flatMap((path) => [...readFileSync(join(SRC, path), 'utf8').matchAll(/NO_SECOND_RUN\b[^;]*?\basync (\w+)\(/g)].map((match) => match[1]));
   expect(handlers.sort()).toEqual([
     'consoleCreateGoodsReceipt',
     'consoleCreateSupplierPayment',
     'consoleCreateSupplierReturn',
     'createStockMovement',
     'createWriteOffRequest',
+    'issue', // vouchers
     'recordShipmentTransferReceipt',
     'recordStockCount',
   ]);

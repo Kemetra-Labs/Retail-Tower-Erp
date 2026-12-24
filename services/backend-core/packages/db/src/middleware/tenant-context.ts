@@ -99,11 +99,17 @@ export function isCommitOutcomeUnknown(err: unknown): boolean {
 /** SQLSTATE classes that end the connection: connection exceptions (08) and operator intervention (57P). */
 const CONNECTION_ENDED = /^(08|57P)/;
 
+/** How `pg` refuses a query on a client whose connection has ended (`lib/client.js`). */
+const NOT_SENT = /is not queryable$/;
+
 function rememberUnknownCommit(err: unknown): void {
   if (typeof err !== "object" || err === null) return;
-  // Only an error that the server sent has a severity; every other one means that no answer arrived.
-  const { severity, code } = err as { severity?: unknown; code?: unknown };
-  const refused = typeof severity === "string" && !CONNECTION_ENDED.test(String(code));
+  const { severity, code, message } = err as { severity?: unknown; code?: unknown; message?: unknown };
+  // `pg` already knew that the connection was gone, so it never sent the COMMIT.
+  if (NOT_SENT.test(String(message))) return;
+  // Only an error that the server sent has a severity; every other one means that no answer arrived. A PANIC can come
+  // after the commit was written.
+  const refused = typeof severity === "string" && severity !== "PANIC" && !CONNECTION_ENDED.test(String(code));
   if (!refused) unknownCommits.add(err);
 }
 

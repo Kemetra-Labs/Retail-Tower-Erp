@@ -35,7 +35,7 @@ describe("VouchersAdminController wiring", () => {
 
   it("issue is non-replayable with only batch_id kept, 201 and no-store", () => {
     expect(meta(IDEMPOTENT_POLICY_KEY, "issue")).toBe("required");
-    expect(meta(IDEMPOTENT_OPTIONS_KEY, "issue")).toEqual({ replay: "forbid", replayMarkerFields: ["batch_id"] });
+    expect(meta(IDEMPOTENT_OPTIONS_KEY, "issue")).toEqual({ holdClaimOnUnknownCommit: true, replay: "forbid", replayMarkerFields: ["batch_id"] });
     expect(meta(HTTP_CODE_METADATA, "issue")).toBe(201);
     expect(meta(HEADERS_METADATA, "issue")).toEqual([{ name: "Cache-Control", value: "no-store" }]);
   });

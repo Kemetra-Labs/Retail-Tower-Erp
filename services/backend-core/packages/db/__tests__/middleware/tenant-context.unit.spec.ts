@@ -394,6 +394,7 @@ describe("isCommitOutcomeUnknown", () => {
     ["the socket broke", Object.assign(new Error("write EPIPE"), { code: "EPIPE" })],
     ["the server was shut down", sent("FATAL", "57P01")],
     ["the server reports a broken connection", sent("FATAL", "08006")],
+    ["the server crashed", sent("PANIC", "XX000")],
   ])("is true when %s during COMMIT, and the same error is thrown", async (_name, error) => {
     expect(await failureOf("COMMIT", error)).toBe(error);
     expect(isCommitOutcomeUnknown(error)).toBe(true);
@@ -403,6 +404,15 @@ describe("isCommitOutcomeUnknown", () => {
     ["a serialization failure", sent("ERROR", "40001")],
     ["a deferred constraint", sent("ERROR", "23503")],
   ])("is false when the server refused the COMMIT: %s", async (_name, error) => {
+    expect(await failureOf("COMMIT", error)).toBe(error);
+    expect(isCommitOutcomeUnknown(error)).toBe(false);
+  });
+
+  it.each([
+    ["Client has encountered a connection error and is not queryable"],
+    ["Client was closed and is not queryable"],
+  ])("is false when pg never sent the COMMIT: %s", async (message) => {
+    const error = new Error(message);
     expect(await failureOf("COMMIT", error)).toBe(error);
     expect(isCommitOutcomeUnknown(error)).toBe(false);
   });
