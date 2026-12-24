@@ -38,6 +38,7 @@ import { posPilot } from "./ar/posPilot";
 import { postingHealth } from "./ar/postingHealth";
 import { postingRepair } from "./ar/postingRepair";
 import { productRecon } from "./ar/productRecon";
+import { purchaseOrders } from "./ar/purchaseOrders";
 import { purchasing } from "./ar/purchasing";
 import { redistribution } from "./ar/redistribution";
 import { reorder } from "./ar/reorder";
@@ -87,6 +88,7 @@ export const AR_MODULES = {
   inventory,
   counts,
   transfers,
+  purchaseOrders,
   purchasing,
   redistribution,
   aiPlan,
@@ -143,6 +145,7 @@ export const ar = {
   ...inventory,
   ...counts,
   ...transfers,
+  ...purchaseOrders,
   ...purchasing,
   ...redistribution,
   ...aiPlan,

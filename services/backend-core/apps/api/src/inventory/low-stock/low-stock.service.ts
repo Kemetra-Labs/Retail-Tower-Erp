@@ -37,19 +37,23 @@
  *     distinct ratios differ by more than 10^-38 and the truncated key keeps
  *     their order exactly. The wire ratio is `div(sellable * 10^4, reorder)`
  *     (truncated toward zero, 4 digits, at most `0.9999`).
- *   - One snapshot: every count and every item come from ONE statement, so
- *     the counts and the items always agree. `asOf` is that statement's
- *     `statement_timestamp()`: every movement committed by then is visible
- *     to the statement's snapshot.
+ *   - Trust (RTV-61): every listed item carries `StockTrust`, the rule of the
+ *     reorder explanation. It changes neither the band, the order nor the
+ *     counts: they are the recorded figures', and the client says so.
+ *   - One snapshot: every count, item and trust is read in ONE `oneSnapshot`
+ *     transaction, so they always agree. `asOf` is its start: every movement
+ *     committed by then is visible to the snapshot.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
 import { MembershipRepository } from "../../context/membership.repository";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../../context/operator-store-scope";
 import type { ResolvedContext } from "../../context/types";
+import { readSalesLowerStock, type StockTrust } from "../stock-trust/stock-trust";
+import { StockTrustService } from "../stock-trust/stock-trust.service";
 
 /** One listed pair on the wire (`LowStockItem`). */
 export interface LowStockItem {
@@ -65,6 +69,7 @@ export interface LowStockItem {
   readonly thresholdSource: "tenant" | "store";
   readonly band: "critical" | "low";
   readonly levelRatio: string;
+  readonly trust: StockTrust;
 }
 
 /** `ConsoleLowStockList`. */
@@ -80,6 +85,7 @@ export interface ConsoleLowStockList {
   readonly negativeOnHandCount: number;
   readonly truncated: boolean;
   readonly items: LowStockItem[];
+  readonly salesLowerStock: boolean;
 }
 
 /** A `store_id` outside the caller's scope, of another tenant or soft-deleted → 404. */
@@ -103,6 +109,7 @@ export interface LowStockItemRow {
   readonly store_id: string;
   readonly store_name: string;
   readonly store_active: boolean;
+  readonly store_timezone: string;
   readonly product_id: string;
   readonly product_name: string;
   readonly stocking_unit: string | null;
@@ -134,7 +141,7 @@ const LIVE_STORE_SQL = `SELECT 1 FROM stores WHERE id = $1::uuid AND tenant_id =
  */
 const LOW_STOCK_SQL = `
   WITH st AS MATERIALIZED (
-    SELECT id, name, is_active FROM stores
+    SELECT id, name, is_active, timezone FROM stores
      WHERE tenant_id = $1::uuid AND deleted_at IS NULL
        AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
   ),
@@ -150,7 +157,7 @@ const LOW_STOCK_SQL = `
     SELECT s.store_id, s.product_id FROM lv s WHERE s.store_id IS NOT NULL
   ),
   ev AS MATERIALIZED (
-    SELECT p.store_id, st.name AS store_name, st.is_active AS store_active,
+    SELECT p.store_id, st.name AS store_name, st.is_active AS store_active, st.timezone AS store_timezone,
            p.product_id, tp.name AS product_name,
            CASE WHEN sl.product_id IS NOT NULL THEN 'store' ELSE 'tenant' END AS threshold_source,
            CASE WHEN sl.product_id IS NOT NULL THEN sl.reorder_level ELSE tl.reorder_level END AS reorder_level,
@@ -188,7 +195,7 @@ const LOW_STOCK_SQL = `
   head_n AS (
     SELECT * FROM low ORDER BY critical DESC, ratio_key, store_id, product_id LIMIT $3
   )
-  SELECT statement_timestamp() AS as_of,
+  SELECT now() AS as_of,
          (SELECT count(*)::int FROM oh) AS evaluated_count,
          (SELECT count(*)::int FROM low) AS below_reorder_count,
          (SELECT count(*)::int FROM low WHERE critical) AS critical_count,
@@ -198,6 +205,7 @@ const LOW_STOCK_SQL = `
                     'store_id', t.store_id::text,
                     'store_name', t.store_name,
                     'store_active', t.store_active,
+                    'store_timezone', t.store_timezone,
                     'product_id', t.product_id::text,
                     'product_name', t.product_name,
                     'stocking_unit', t.stocking_unit,
@@ -218,7 +226,7 @@ export function levelRatioOf(ratioDigits: number): string {
   return `0.${String(ratioDigits).padStart(4, "0")}`;
 }
 
-export function toLowStockItem(row: LowStockItemRow): LowStockItem {
+export function toLowStockItem(row: LowStockItemRow, trust: StockTrust): LowStockItem {
   return {
     storeId: row.store_id,
     storeName: row.store_name,
@@ -232,6 +240,7 @@ export function toLowStockItem(row: LowStockItemRow): LowStockItem {
     thresholdSource: row.threshold_source,
     band: row.critical ? "critical" : "low",
     levelRatio: levelRatioOf(row.ratio_digits),
+    trust,
   };
 }
 
@@ -240,11 +249,12 @@ export class ConsoleLowStockService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
+    private readonly trust: StockTrustService,
   ) {}
 
   /** consoleListLowStock — the scope's top `limit` low pairs and its counts, from one snapshot. */
   async list(input: LowStockInput): Promise<ConsoleLowStockList> {
-    return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
+    const read = async (client: PoolClient): Promise<ConsoleLowStockList> => {
       const scope = await callerStoreScope(client, this.memberships, input);
       let stores: readonly string[] | null = scopeStoreIds(scope);
       if (input.storeId !== null) {
@@ -262,7 +272,12 @@ export class ConsoleLowStockService {
       ]);
       const row = r.rows[0];
       if (row === undefined) throw new Error("low-stock: the statement returned no row");
-      const items = row.items.map(toLowStockItem);
+      const judged = await this.trust.withTrust(client, input.tenantId, row.items, (item) => ({
+        storeId: item.store_id,
+        productId: item.product_id,
+        timezone: item.store_timezone,
+      }));
+      const items = judged.map(({ item, trust }) => toLowStockItem(item, trust));
       return {
         asOf: row.as_of.toISOString(),
         completeness: "received_only",
@@ -275,7 +290,9 @@ export class ConsoleLowStockService {
         negativeOnHandCount: row.negative_count,
         truncated: row.below_reorder_count > items.length,
         items,
+        salesLowerStock: await readSalesLowerStock(client, input.tenantId),
       };
-    });
+    };
+    return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, read, { oneSnapshot: true });
   }
 }

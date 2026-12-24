@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 1292894076941796e82dba6358f46bdd98ad5187
+// Source: Kemetra-Labs/Retail-Tower-Erp @ adef9199af3555c177b5c0fe032e937da2847a90
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -6018,8 +6018,6 @@ export namespace ConnectorHealthSchema {
                 /** @description RT-1427. The posting work-item kinds the deployed Connector accepts (its own `WORK_ITEM_KINDS`). Self-report; stored verbatim. */
                 acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[];
                 backDatedRole?: components["schemas"]["HeartbeatBackDatedRole"];
-                /** @description RTV-44. The time zone of the ERPNext site (`System Settings`), for example `Africa/Cairo`. Self-report; stored as sent. A name that is not known is accepted here and keeps stock counts off. */
-                siteTimezone?: string;
             };
             /** @description RT-1427. Whether the Connector's ERP user may create and edit back-dated stock documents (read-only permission check; the Connector never changes ERP data to find out). `unknown` when the check itself could not run; a failed check is never reported as `verified`. */
             HeartbeatBackDatedRole: {
@@ -6042,15 +6040,6 @@ export namespace ConnectorHealthSchema {
                 /**
                  * Format: date-time
                  * @description DP2 server clock when the status last arrived. Freshness is judged by this alone (§X).
-                 */
-                reportedAt: string;
-            };
-            ConnectorHealthSiteTimezone: {
-                /** @description The time zone as the Connector reported it. */
-                name: string;
-                /**
-                 * Format: date-time
-                 * @description DP2 server clock when it last arrived. Freshness is judged by this alone (§X).
                  */
                 reportedAt: string;
             };
@@ -6105,8 +6094,6 @@ export namespace ConnectorHealthSchema {
                 acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[] | null;
                 /** @description RT-1427. The last reported back-dated stock role readiness; null until reported (no evidence). */
                 backDatedRole?: components["schemas"]["ConnectorHealthBackDatedRole"] | null;
-                /** @description RTV-44. The last reported time zone of the ERPNext site; null until reported. */
-                siteTimezone?: components["schemas"]["ConnectorHealthSiteTimezone"] | null;
             };
             /** @description The tenant's connector connection-status list. `items` is possibly empty (no registrations). Only the caller's tenant's instances appear (RLS). */
             ConnectorHealthList: {
@@ -13073,7 +13060,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Take the Count Cut of a session.
-             * @description RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session from `open` to `cut_taken`: records the Count Cut, a frozen watermark (not a timestamp), and freezes the expected quantity per product at the cut from the effects recorded before it. The cut is taken at once: the tills and the ERP import are proven at `submitCountSession` (RTV-37), so selling goes on. Count only after the cut. A session not `open` is 409 `count_session_not_in_state`. The cut is refused with 409 `count_timezone_not_ready` unless the store and the ERPNext site keep the same local time and have for 26 hours (RTV-44); `error.details` (`CountTimezoneDetails`) says why, and nothing is written. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session from `open` to `cut_taken`: records the Count Cut, a frozen watermark (not a timestamp), and freezes the expected quantity per product at the cut from the effects recorded before it. The cut is taken at once: the tills and the ERP import are proven at `submitCountSession` (RTV-37), so selling goes on. Count only after the cut. A session not `open` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["takeCountCut"];
             delete?: never;
@@ -13153,7 +13140,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Approve a submitted Count Session under the approval policy.
-             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`); the answer settles those movements too. The approval is refused with 409 `count_timezone_not_ready` when the store and the ERPNext site did not keep the same local time around the cut, or either zone changed since 26 hours before it (RTV-44): nothing is written, the session stays `submitted`, and a new count is needed. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`); the answer settles those movements too. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["approveCountSession"];
             delete?: never;
@@ -14631,7 +14618,7 @@ export namespace InventorySchema {
             /** @description RT-1423 — one readiness boundary that does not hold. */
             CountSessionsReadinessBoundary: {
                 /** @enum {string} */
-                code: "no_live_store" | "store_warehouse_unmapped" | "store_barrier_unprovable" | "connector_not_seen" | "connector_version_unlisted" | "erp_back_dated_role_unverified" | "erp_timezone_unreported" | "erp_timezone_unrecognised" | "store_timezone_mismatch";
+                code: "no_live_store" | "store_warehouse_unmapped" | "store_barrier_unprovable" | "connector_not_seen" | "connector_version_unlisted" | "erp_back_dated_role_unverified";
                 /**
                  * Format: uuid
                  * @description The store the boundary is about; null for a tenant-wide boundary.
@@ -14640,15 +14627,6 @@ export namespace InventorySchema {
                 message: string;
                 /** @description RT-1444 (RT-1437 A3). The one device or ERP warehouse the boundary is about, as a structured id so a client can link to the screen that clears it instead of parsing `message`. Optional: absent for a boundary that is not about one device or warehouse (`no_live_store`, `store_warehouse_unmapped` (the store has none), `connector_not_seen`, `connector_version_unlisted`, `erp_back_dated_role_unverified`). Present on `store_barrier_unprovable`. `message` is unchanged. */
                 subject?: components["schemas"]["CountSessionsReadinessSubject"];
-                /** @description RTV-44. The time zones as they are set. Present on `store_timezone_mismatch` and `erp_timezone_unrecognised`, absent otherwise. */
-                timezones?: components["schemas"]["CountSessionsReadinessTimezones"];
-            };
-            /** @description RTV-44. The zones a time zone boundary is about. */
-            CountSessionsReadinessTimezones: {
-                /** @description The store's zone; null for a tenant-wide boundary. */
-                store: string | null;
-                /** @description The zone of the ERPNext site as the Connector reported it, which may be a name that is not recognised. */
-                erpnextSite: string;
             };
             /** @description RT-1444. Exactly one of `deviceId` and `warehouseRef`. `deviceId` is the device whose heartbeat or sale, void or return queue (RT-1635), or event sequence (RT-1636), cannot be trusted. `warehouseRef` is the ERP warehouse of the store stock mapping that has no completed ERP stock import. */
             CountSessionsReadinessSubject: {
@@ -14717,39 +14695,7 @@ export namespace InventorySchema {
                 devices: components["schemas"]["CountCutBarrierDevice"][];
                 warehouses: components["schemas"]["CountCutBarrierWarehouse"][];
             };
-            /** @description RTV-44 — `error.details` of the 409 `count_timezone_not_ready`. */
-            CountTimezoneDetails: {
-                /**
-                 * @description `site_zone_unreported`: the Connector has not reported the site's zone in the last 15 minutes. `site_zone_unrecognised`: it reported a name that is not known. `zones_differ`: the store and the site do not keep the same local time around the cut. `zone_changed`: either zone changed or was first reported less than 26 hours before the cut, or after it. `clock_change_hour`: the hour now occurs twice because the clock is set back (cut only).
-                 * @enum {string}
-                 */
-                reason: "site_zone_unreported" | "site_zone_unrecognised" | "zones_differ" | "zone_changed" | "clock_change_hour";
-                /** @description The store's zone. */
-                storeTimezone: string;
-                /** @description The ERPNext site's zone; null for `site_zone_unreported`. */
-                siteTimezone: string | null;
-                /**
-                 * Format: date-time
-                 * @description From when a cut is possible again, if nothing else changes. Set for `zone_changed`, null otherwise.
-                 */
-                retryAt: string | null;
-            };
-            /** @description The canonical error envelope (`Error`) of the cut and approval 409, with the optional `details`. `details` is present for `count_timezone_not_ready` and absent for the other 409 codes. */
-            CountTimezoneConflictError: {
-                error: {
-                    /** @description Stable machine-readable error code. */
-                    code: string;
-                    /** @description Human-readable summary. No sensitive data. */
-                    message: string;
-                    /**
-                     * Format: uuid
-                     * @description Server-side correlation id.
-                     */
-                    request_id?: string;
-                    details?: components["schemas"]["CountTimezoneDetails"];
-                };
-            };
-            /** @description The canonical error envelope (`Error`) of the submit 409, with the envelope optional `details` carrying the blockers. `details` is present for `count_cut_barrier_not_met` and absent for the other 409 codes. */
+            /** @description The canonical error envelope (`Error`) of the Count Cut and submit 409, with the envelope optional `details` carrying the blockers. `details` is present for `count_cut_barrier_not_met` and absent for the other 409 codes. */
             CountCutConflictError: {
                 error: {
                     /** @description Stable machine-readable error code. */
@@ -15014,29 +14960,6 @@ export namespace InventorySchema {
                      *     }
                      */
                     "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description 409 — RTV-44. `count_timezone_not_ready` carries `error.details` (`CountTimezoneDetails`). The other codes are those of `CountSessionConflict` in the plain envelope. Nothing is written. */
-            CountTimezoneConflict: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "error": {
-                     *         "code": "count_timezone_not_ready",
-                     *         "message": "Store Maadi is set to UTC and the ERPNext site to Africa/Cairo, so ERPNext would order sales and the count wrongly. Set the store's time zone in the Admin Console store settings. Then cancel this count and start a new one.",
-                     *         "details": {
-                     *           "reason": "zones_differ",
-                     *           "storeTimezone": "UTC",
-                     *           "siteTimezone": "Africa/Cairo",
-                     *           "retryAt": null
-                     *         }
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["CountTimezoneConflictError"];
                 };
             };
             /** @description 409 — RT-1420. `count_cut_barrier_not_met` carries the blockers in `error.details` (`CountCutBarrierDetails`). The other codes are those of `CountSessionConflict` (`count_session_not_in_state`, `idempotency_key_conflict`) in the plain envelope. Nothing is written. */
@@ -16571,7 +16494,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["CountTimezoneConflict"];
+                409: components["responses"]["CountCutConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -16795,7 +16718,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["CountTimezoneConflict"];
+                409: components["responses"]["CountSessionConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };

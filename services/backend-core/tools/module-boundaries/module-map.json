@@ -399,7 +399,11 @@
         "tracking_resolution_lines",
         "tracking_resolutions",
         "transfer_posting_lines",
-        "transfer_postings"
+        "transfer_postings",
+        "write_off_records",
+        "write_off_request_lines",
+        "write_off_request_overlaps",
+        "write_off_requests"
       ]
     },
     "memberships": {
@@ -489,6 +493,8 @@
       "tables": [
         "goods_receipt_lines",
         "goods_receipts",
+        "purchase_order_lines",
+        "purchase_orders",
         "supplier_invoice_lines",
         "supplier_invoices",
         "supplier_payment_allocations",

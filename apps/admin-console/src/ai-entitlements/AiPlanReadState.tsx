@@ -11,8 +11,8 @@
 import { Banner } from "@/components/Banner";
 import { ListState } from "@/components/ListState";
 import { useT } from "@/i18n";
-import type { AiPlanView } from "./aiAccess";
-import type { AiPlanResult } from "./useAiPlan";
+import type { AiPlanView } from "@/lib/ai-plan/aiAccess";
+import type { AiPlanResult } from "@/lib/ai-plan/useAiPlan";
 
 /** A missing route, a not-yet-served route and a store that cannot be read. */
 const NOT_YET_STATUSES: readonly number[] = [404, 501, 503];

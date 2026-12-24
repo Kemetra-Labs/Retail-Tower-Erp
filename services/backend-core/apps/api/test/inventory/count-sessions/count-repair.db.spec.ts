@@ -53,6 +53,7 @@ import { ReportBackedBinView } from '../../../../worker/src/erp-sync/erpnext-rec
 import { inventoryStoreDirectory, reportSiteZone } from './__support__/seed-site-zone';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
+import { deleteWriteOffEvidence, switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 const COUNTER = ACTOR_A;
 const APPROVER = '0a000000-0000-7000-8000-00000000c0a1';
@@ -314,6 +315,7 @@ beforeEach(async () => {
   for (const t of ['inventory_anchor_lines', 'inventory_anchors']) await admin.query(`DELETE FROM ${t} WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM erpnext_reconciliation_result WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM erpnext_reconciliation_run WHERE tenant_id = $1`, [TENANT_A]);
+  await deleteWriteOffEvidence(admin);
   await admin.query(`DELETE FROM stock_movements WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM shipment_transfers WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM sales WHERE store_id = $1`, [STORE_A_X]);
@@ -322,6 +324,7 @@ beforeEach(async () => {
      ON CONFLICT (tenant_id) DO UPDATE SET count_sessions_enabled = true, sale_effects_activated_at = NULL, sale_effects_activated_by = NULL`,
     [TENANT_A, COUNTER],
   );
+  await switchWriteOffCheckOff(admin, TENANT_A);
 });
 
 describe('which lines are sent', () => {

@@ -1,6 +1,6 @@
--- 0167_count_time_zones.down.sql
+-- 0169_count_time_zones.down.sql
 --
--- RTV-44 -- rollback for 0167. The site zone is telemetry that the next heartbeat reports again; when a store's zone
+-- RTV-44 -- rollback for 0169. The site zone is telemetry that the next heartbeat reports again; when a store's zone
 -- changed stays in the audit log (`store.timezone.changed`).
 
 BEGIN;

@@ -127,6 +127,15 @@ const OPERATION_IDS = [
   // RT-1517: the tenant's shipment-Transfer activation switch.
   "getShipmentTransfersSetting",
   "setShipmentTransfersSetting",
+  // RTV-28: write-off requests and the limit.
+  "approveWriteOffRequest",
+  "cancelWriteOffRequest",
+  "createWriteOffRequest",
+  "rejectWriteOffRequest",
+  "getWriteOffLimit",
+  "getWriteOffRequest",
+  "listWriteOffRequests",
+  "setWriteOffLimit",
 ] as const;
 
 // Operator-surface ops use cookieAuth.
@@ -191,6 +200,15 @@ const OPERATOR_OPERATION_IDS = [
   // RT-1517: the tenant's shipment-Transfer activation switch.
   "getShipmentTransfersSetting",
   "setShipmentTransfersSetting",
+  // RTV-28: write-off requests and the limit.
+  "approveWriteOffRequest",
+  "cancelWriteOffRequest",
+  "createWriteOffRequest",
+  "rejectWriteOffRequest",
+  "getWriteOffLimit",
+  "getWriteOffRequest",
+  "listWriteOffRequests",
+  "setWriteOffLimit",
 ];
 
 // Write ops that MUST carry a required Idempotency-Key.
@@ -219,6 +237,11 @@ const WRITE_OPERATION_IDS = [
   "createShipmentTransfer",
   "dispatchShipmentTransfer",
   "recordShipmentTransferReceipt",
+  // RTV-28: write-off requests and the limit.
+  "approveWriteOffRequest",
+  "cancelWriteOffRequest",
+  "createWriteOffRequest",
+  "rejectWriteOffRequest",
 ];
 // releaseTrackingHold is naturally idempotent (a released hold is final; a
 // second release writes nothing), so it carries no Idempotency-Key.
@@ -245,6 +268,10 @@ const READ_OPERATION_IDS = [
   "listTrackingResolutionQueue",
   "listSaleLineFindings",
   "getTrackedSellingSetting",
+  // RTV-28: write-off requests and the limit.
+  "getWriteOffLimit",
+  "getWriteOffRequest",
+  "listWriteOffRequests",
 ];
 
 // RT-1419: the Count Session reads (the commands are in WRITE_OPERATION_IDS).
@@ -631,7 +658,10 @@ describe("inventory/inventory.yaml — §XIV no PII/payment", () => {
   it("declares no field name matching a PII / money / payment / tender substring", () => {
     const offenders: string[] = [];
     const schemas = inventoryDoc.components?.schemas ?? {};
+    // RTV-28: the write-off limit is an amount, so these four show a selling price. No other schema may.
+    const showsPrice = new Set(["WriteOffLimitValue", "WriteOffLimitSetting", "WriteOffRequestLine", "SetWriteOffLimitCommand"]);
     for (const [schemaName, schema] of Object.entries(schemas)) {
+      if (showsPrice.has(schemaName)) continue;
       const props = schema.properties ?? {};
       for (const fieldName of Object.keys(props)) {
         const lower = fieldName.toLowerCase();
@@ -2143,7 +2173,7 @@ describe("inventory/inventory.yaml — RTV-37 moves the barrier from the cut to 
       `/api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/${path}`
     ]?.post;
 
-  it("bumps to 1.31.0-draft with a note citing RTV-37", () => {
+  it("keeps the 1.31.0-draft note citing RTV-37", () => {
     expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.31.0-draft (RTV-37, behaviour change;");
   });
@@ -2161,7 +2191,7 @@ describe("inventory/inventory.yaml — RTV-32 lets a count repair ERPNext (1.32.
   const flat = (text: unknown): string => String(text).replace(/\s+/g, " ");
   const text = (): string => flat(JSON.stringify(inventoryDoc).replace(/\\n/g, " "));
 
-  it("bumps to 1.32.0-draft with a note citing RTV-32", () => {
+  it("keeps the 1.32.0-draft note citing RTV-32; version moved on in RTV-40", () => {
     expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.32.0-draft (RTV-32, behaviour change;");
   });
@@ -2170,6 +2200,47 @@ describe("inventory/inventory.yaml — RTV-32 lets a count repair ERPNext (1.32.
     expect(text()).toContain("A line with no variance is sent to ERPNext too when ERPNext is known to miss something");
     expect(text()).toContain("An answered product is free also while its session is in `needs_attention`");
     expect(text()).toContain("any finding once a later session that is not cancelled covers the product");
+  });
+});
+
+// RTV-40 — a count settles the difference from before the switch (1.33.0-draft)
+describe("inventory/inventory.yaml — RTV-40 lets a count settle the difference from the switch (1.33.0-draft)", () => {
+  it("keeps the 1.33.0-draft note citing RTV-40", () => {
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
+    const description = String(inventoryDoc.info?.description).replace(/\s+/g, " ");
+    expect(description).toContain("**1.33.0-draft (RTV-40, behaviour change;");
+    expect(description).toContain("can no longer be submitted or approved (409 `count_session_not_in_state`)");
+  });
+});
+
+// RTV-28: a write-off needs a second person above the tenant's limit (1.34.0-draft)
+describe("inventory/inventory.yaml — RTV-28 write-off approval (1.34.0-draft)", () => {
+  const flat = (text: string | undefined): string => (text ?? "").replace(/\s+/g, " ");
+  const response = (name: string) =>
+    flat((inventoryDoc.components?.responses?.[name] as { description?: string } | undefined)?.description);
+
+  it("keeps the 1.34.0-draft note citing RTV-28; version moved on in RTV-44", () => {
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
+    expect(flat(inventoryDoc.info?.description)).toContain("**1.34.0-draft (RTV-28,");
+  });
+
+  it("names the refusal on both older routes", () => {
+    for (const name of ["StockMovementConflict", "RecordStockCountConflict"]) {
+      expect(response(name)).toContain("`adjustment_approval_required`");
+    }
+    expect(response("RecordStockCountConflict")).toContain("`count_position_ambiguous`");
+  });
+
+  it("names every typed 409 of a request", () => {
+    for (const code of [
+      "write_off_request_not_pending",
+      "write_off_request_not_expired",
+      "adjustment_superseded",
+      "adjustment_overlap_unconfirmed",
+      "counted_shortage_needs_count_session",
+    ]) {
+      expect(response("WriteOffRequestConflict")).toContain(`\`${code}\``);
+    }
   });
 });
 

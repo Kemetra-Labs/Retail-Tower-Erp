@@ -14,6 +14,17 @@ export interface InventoryOpenQuarantine {
    * retired or expired by now: the item still belongs to the store. Runs on the caller's client (tenant RLS).
    */
   devicesWithOpenItems(client: PoolClient, tenantId: string, storeId: string): Promise<readonly string[]>;
+
+  /**
+   * RTV-54: for each query, in order, whether a refused or held sale of the store that never became a captured sale (`open`,
+   * or written off) may hold the product and was made after `after` (an ISO instant) or has no time. A sale whose lines cannot be read
+   * may hold any product; a line without a product reference holds none.
+   */
+  mayHoldProductSince(
+    client: PoolClient,
+    tenantId: string,
+    queries: readonly { readonly storeId: string; readonly productId: string; readonly after: string }[],
+  ): Promise<readonly boolean[]>;
 }
 
 export const INVENTORY_OPEN_QUARANTINE = Symbol('INVENTORY_OPEN_QUARANTINE');

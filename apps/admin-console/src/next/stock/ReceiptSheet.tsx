@@ -1,5 +1,6 @@
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
+import type { PurchaseOrder } from "@/lib/purchase-order-queries";
 import type { CreateGoodsReceiptRequest, GoodsReceipt, Supplier } from "@/lib/purchasing-queries";
 import {
   type GoodsLineDraft,
@@ -25,6 +26,7 @@ import {
   useCreateForm,
 } from "./PurchasingForm";
 import { useCountsCopy } from "./countsCopy";
+import { ExtraDialog, OrderedNote, orderedLine, useOrderReceipt } from "./orderReceipt";
 import { fromReceiptState } from "./purchasingPaths";
 import { ErrorLine, QuantityInput } from "./transferParts";
 
@@ -37,7 +39,7 @@ import { ErrorLine, QuantityInput } from "./transferParts";
  * Back) replays the same Idempotency-Key for the same receipt.
  */
 
-interface Draft {
+export interface ReceiptSheetDraft {
   supplierId: string;
   businessDate: string;
   deliveryNote: string;
@@ -46,7 +48,7 @@ interface Draft {
   nextId: number;
 }
 
-const blank = (): Draft => ({
+const blank = (): ReceiptSheetDraft => ({
   supplierId: "",
   businessDate: todayDate(),
   deliveryNote: "",
@@ -55,39 +57,51 @@ const blank = (): Draft => ({
   nextId: 1,
 });
 
-function isDirty(v: Draft): boolean {
+function isDirty(v: ReceiptSheetDraft): boolean {
   return Boolean(v.supplierId || v.deliveryNote.trim() || v.note.trim() || v.lines.length > 0);
 }
 
 /** Leaving for add-supplier loses the sheet, so a changed date counts too. */
-function hasTyped(v: Draft): boolean {
+function hasTyped(v: ReceiptSheetDraft): boolean {
   return isDirty(v) || v.businessDate !== todayDate();
 }
 
 /** RT-1814: how far the active-supplier list was read; only "all" may say there are none. */
 export type SuppliersRead = "loading" | "failed" | "partial" | "all";
 
-function AddProduct({
+export function AddProduct({
   tenantId,
   lines,
   disabled,
   onAdd,
+  refuse,
+  alreadyKey = "purchasing.v.alreadyAdded",
+  tooManyKey = "purchasing.v.tooManyLines",
 }: Readonly<{
   tenantId: string;
   lines: readonly GoodsLineDraft[];
   disabled: boolean;
   onAdd: (p: CatalogProduct) => void;
+  /** RTV-59 why this product cannot go on this document, if it cannot. */
+  refuse?: (p: CatalogProduct) => MessageKey | undefined;
+  alreadyKey?: MessageKey;
+  tooManyKey?: MessageKey;
 }>) {
   const t = useT();
   const [q, setQ] = useState("");
   const [refusal, setRefusal] = useState<string | undefined>();
   const choose = (p: CatalogProduct) => {
     if (lines.some((l) => l.productId === p.productId)) {
-      setRefusal(t("purchasing.v.alreadyAdded"));
+      setRefusal(t(alreadyKey));
       return;
     }
     if (lines.length >= MAX_GOODS_LINES) {
-      setRefusal(t("purchasing.v.tooManyLines", { max: MAX_GOODS_LINES }));
+      setRefusal(t(tooManyKey, { max: MAX_GOODS_LINES }));
+      return;
+    }
+    const no = refuse?.(p);
+    if (no) {
+      setRefusal(t(no));
       return;
     }
     setRefusal(undefined);
@@ -117,7 +131,14 @@ function LineCard({
   disabled,
   onChange,
   onRemove,
+  testId = "receipt-line",
+  costKey = "purchasing.col.unitCost",
+  note,
 }: Readonly<{
+  testId?: string;
+  costKey?: MessageKey;
+  /** RTV-59 what an order says about this line; its unit is then the order's. */
+  note?: React.ReactNode;
   line: GoodsLineDraft;
   errors: LineErrors | undefined;
   disabled: boolean;
@@ -130,13 +151,14 @@ function LineCard({
     return e ? t(e) : undefined;
   };
   return (
-    <li className="d-transfer-line" data-testid="receipt-line">
+    <li className="d-transfer-line" data-testid={testId}>
       <div className="d-transfer-linehead">
         <bdi dir="auto">{line.productName}</bdi>
         <Button size="sm" variant="text" disabled={disabled} onClick={onRemove}>
           {t("purchasing.lines.removeOf", { product: line.productName })}
         </Button>
       </div>
+      {note}
       <div className="d-purchase-linefields">
         <Field label={t("purchasing.col.quantity")} error={err("quantity")} required>
           {(ids) => (
@@ -158,11 +180,12 @@ function LineCard({
               autoComplete="off"
               value={line.unit}
               disabled={disabled}
+              readOnly={Boolean(line.orderLineRef)}
               onChange={(e) => onChange({ unit: e.target.value })}
             />
           )}
         </Field>
-        <Field label={t("purchasing.col.unitCost")} error={err("unitCost")} required>
+        <Field label={t(costKey)} error={err("unitCost")} required>
           {(ids) => (
             <QuantityInput
               ids={ids}
@@ -177,7 +200,7 @@ function LineCard({
   );
 }
 
-function newLine(id: number, p: CatalogProduct): GoodsLineDraft {
+export function newLine(id: number, p: CatalogProduct): GoodsLineDraft {
   return {
     key: `line-${id}`,
     productId: p.productId,
@@ -196,6 +219,77 @@ function supplierHint(read: SuppliersRead, activeCount: number): MessageKey | un
       : "purchasing.v.suppliersFailedCached";
   }
   return read === "all" && activeCount === 0 ? "purchasing.v.noSuppliers" : undefined;
+}
+
+/** The active suppliers as a required select (a receipt, or a new order), bound to its form. */
+export function SupplierSelect<D extends { supplierId: string }>({
+  f,
+  active,
+  hint,
+  disabled,
+}: Readonly<{
+  f: Pick<ReturnType<typeof useCreateForm<D, unknown>>, "values" | "edit" | "errors">;
+  active: readonly Supplier[];
+  hint: MessageKey | undefined;
+  disabled: boolean;
+}>) {
+  const t = useT();
+  return (
+    <RefSelect
+      label={t("purchasing.field.supplier")}
+      hint={hint ? t(hint) : undefined}
+      required
+      value={f.values.supplierId}
+      options={[
+        ["", t("purchasing.field.supplierChoose")],
+        ...active.map((s) => [s.supplierId, s.name] as const),
+      ]}
+      error={f.errors.supplierId}
+      disabled={disabled}
+      onChange={(supplierId) => f.edit((v) => ({ ...v, supplierId }))}
+    />
+  );
+}
+
+/** The lines added so far, each editable and removable. */
+export function LineList({
+  lines,
+  errors,
+  disabled,
+  onLines,
+  note,
+  testId,
+  costKey,
+}: Readonly<{
+  lines: readonly GoodsLineDraft[];
+  errors: Readonly<Record<string, LineErrors>>;
+  disabled: boolean;
+  onLines: (next: (lines: GoodsLineDraft[]) => GoodsLineDraft[]) => void;
+  note?: (line: GoodsLineDraft) => React.ReactNode;
+  testId?: string;
+  costKey?: MessageKey;
+}>) {
+  const t = useT();
+  if (lines.length === 0) return <p className="d-muted">{t("purchasing.v.noLinesYet")}</p>;
+  return (
+    <ul>
+      {lines.map((line) => (
+        <LineCard
+          key={line.key}
+          testId={testId}
+          costKey={costKey}
+          line={line}
+          errors={errors[line.key]}
+          disabled={disabled}
+          note={note?.(line)}
+          onChange={(patch) =>
+            onLines((all) => all.map((l) => (l.key === line.key ? { ...l, ...patch } : l)))
+          }
+          onRemove={() => onLines((all) => all.filter((l) => l.key !== line.key))}
+        />
+      ))}
+    </ul>
+  );
 }
 
 /** RT-1814: where to add a supplier (or who can); a typed receipt is closed first, never dropped. */
@@ -223,19 +317,30 @@ export function ReceiptSheet(
       suppliersRead: SuppliersRead;
       /** RT-1814: add a supplier and come back; null when this person cannot add one. */
       addSupplierHref: string | null;
+      /** RTV-59 the purchase order received against: its supplier is fixed, its lines are filled. */
+      order?: PurchaseOrder;
     }
   >,
 ): React.JSX.Element {
-  const { tenantId, storeName, suppliers, write, onClose } = props;
+  const { tenantId, storeName, suppliers, onClose, order } = props;
   const t = useT();
   const c = useCountsCopy();
-  const f = useCreateForm<Draft, CreateGoodsReceiptRequest>({ ...props, blank, dirtyOf: isDirty });
+  const against = useOrderReceipt(order, props.write, blank, isDirty);
+  const { write } = against;
+  const f = useCreateForm<ReceiptSheetDraft, CreateGoodsReceiptRequest>({
+    ...props,
+    write,
+    blank: against.blank,
+    dirtyOf: against.dirtyOf,
+  });
+  against.sync(f.values);
   const [lineErrors, setLineErrors] = useState<Record<string, LineErrors>>({});
   const { values, edit, errors } = f;
   const busy = write.pending;
   const active = suppliers.filter((s) => s.active);
   const hint = supplierHint(props.suppliersRead, active.length);
-  const supplierName = active.find((s) => s.supplierId === values.supplierId)?.name ?? "";
+  const supplierName =
+    order?.supplierName ?? active.find((s) => s.supplierId === values.supplierId)?.name ?? "";
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>): void {
     e.preventDefault();
@@ -246,97 +351,97 @@ export function ReceiptSheet(
       supplierDeliveryNote: values.deliveryNote,
       note: values.note,
       lines: values.lines,
+      order,
     });
     setLineErrors(built.lineErrors);
-    f.check(built);
+    f.check({ ...built, body: against.bodyToSend(built.body) });
   }
 
   return (
-    <CreateSheetFrame
-      f={f}
-      write={write}
-      title={t("purchasing.receipts.addTitle")}
-      storeName={storeName}
-      submitLabel={t("purchasing.receipts.submit")}
-      onClose={onClose}
-      confirm={(body) => ({
-        title: t("purchasing.confirm.receiptTitle"),
-        supplier: supplierName,
-        count: body.lines.length,
-        total: expectedTotal(values.lines),
-        effect: t("purchasing.confirm.receiptEffect"),
-        confirmLabel: t("purchasing.confirm.recordReceipt"),
-      })}
-    >
-      <p className="d-muted">{t("purchasing.lines.hint")}</p>
-      <div className="d-prod-editfields">
-        <RefSelect
-          label={t("purchasing.field.supplier")}
-          hint={hint ? t(hint) : undefined}
-          required
-          value={values.supplierId}
-          options={[
-            ["", t("purchasing.field.supplierChoose")],
-            ...active.map((s) => [s.supplierId, s.name] as const),
-          ]}
-          error={errors.supplierId}
-          disabled={busy}
-          onChange={(supplierId) => edit((v) => ({ ...v, supplierId }))}
-        />
-        {hint === "purchasing.v.noSuppliers" ? (
-          <AddSupplierPath href={props.addSupplierHref} dirty={hasTyped(values)} />
-        ) : null}
-      </div>
-      <section className="d-transfer-lines" aria-labelledby={`${f.formId}-lines`}>
-        <h3 id={`${f.formId}-lines`}>{t("purchasing.lines.title")}</h3>
-        {values.lines.length === 0 ? (
-          <p className="d-muted">{t("purchasing.v.noLinesYet")}</p>
-        ) : (
-          <ul>
-            {values.lines.map((line) => (
-              <LineCard
-                key={line.key}
-                line={line}
-                errors={lineErrors[line.key]}
-                disabled={busy}
-                onChange={(patch) =>
-                  edit((v) => ({
-                    ...v,
-                    lines: v.lines.map((l) => (l.key === line.key ? { ...l, ...patch } : l)),
-                  }))
-                }
-                onRemove={() =>
-                  edit((v) => ({ ...v, lines: v.lines.filter((l) => l.key !== line.key) }))
-                }
-              />
-            ))}
-          </ul>
-        )}
-        <ErrorLine text={errors.lines} />
-        <AddProduct
-          tenantId={tenantId}
-          lines={values.lines}
-          disabled={busy}
-          onAdd={(p) =>
-            edit((v) => ({ ...v, lines: [...v.lines, newLine(v.nextId, p)], nextId: v.nextId + 1 }))
-          }
-        />
-      </section>
-      {/* The product search holds its own form, and forms do not nest: the other fields and the
+    <>
+      <CreateSheetFrame
+        f={f}
+        write={write}
+        title={t("purchasing.receipts.addTitle")}
+        storeName={storeName}
+        submitLabel={t("purchasing.receipts.submit")}
+        onClose={onClose}
+        // An order's supplier is fixed: start on what arrived.
+        initialFocus={order ? ".d-transfer-line input" : undefined}
+        confirm={(body) => ({
+          title: t("purchasing.confirm.receiptTitle"),
+          supplier: supplierName,
+          count: body.lines.length,
+          total: expectedTotal(values.lines),
+          effect: against.effect(body),
+          confirmLabel: t("purchasing.confirm.recordReceipt"),
+        })}
+      >
+        {against.notes(values)}
+        <p className="d-muted">{t("purchasing.lines.hint")}</p>
+        <div className="d-prod-editfields">
+          {order ? (
+            <TextField
+              label={t("purchasing.field.supplier")}
+              value={order.supplierName}
+              disabled
+              onChange={() => undefined}
+            />
+          ) : (
+            <>
+              <SupplierSelect f={f} active={active} hint={hint} disabled={busy} />
+              {hint === "purchasing.v.noSuppliers" ? (
+                <AddSupplierPath href={props.addSupplierHref} dirty={hasTyped(values)} />
+              ) : null}
+            </>
+          )}
+        </div>
+        <section className="d-transfer-lines" aria-labelledby={`${f.formId}-lines`}>
+          <h3 id={`${f.formId}-lines`}>{t("purchasing.lines.title")}</h3>
+          <LineList
+            lines={values.lines}
+            errors={lineErrors}
+            disabled={busy}
+            onLines={(next) => edit((v) => ({ ...v, lines: next(v.lines) }))}
+            note={
+              order
+                ? (line) => <OrderedNote order={order} line={line} over={against.overOf(line)} />
+                : undefined
+            }
+          />
+          <ErrorLine text={errors.lines} />
+          <AddProduct
+            tenantId={tenantId}
+            lines={values.lines}
+            disabled={busy}
+            onAdd={(p) =>
+              edit((v) => ({
+                ...v,
+                lines: [...v.lines, orderedLine(order, newLine(v.nextId, p))],
+                nextId: v.nextId + 1,
+              }))
+            }
+          />
+        </section>
+        {/* The product search holds its own form, and forms do not nest: the other fields and the
           submit live in this one, which the sheet's footer button submits. */}
-      <form id={f.formId} onSubmit={onSubmit} noValidate className="d-prod-editfields">
-        <TextField
-          label={t("purchasing.field.deliveryNote")}
-          optionalLabel={c.optional}
-          error={errors.supplierDeliveryNote}
-          dir="ltr"
-          value={values.deliveryNote}
-          disabled={busy}
-          onChange={(deliveryNote) => edit((v) => ({ ...v, deliveryNote }))}
-        />
-        <DateNoteFields f={f} disabled={busy} />
-        <WriteBanner write={write} />
-      </form>
-    </CreateSheetFrame>
+        <form id={f.formId} onSubmit={onSubmit} noValidate className="d-prod-editfields">
+          <TextField
+            label={t("purchasing.field.deliveryNote")}
+            optionalLabel={c.optional}
+            error={errors.supplierDeliveryNote}
+            dir="ltr"
+            value={values.deliveryNote}
+            disabled={busy}
+            onChange={(deliveryNote) => edit((v) => ({ ...v, deliveryNote }))}
+          />
+          <DateNoteFields f={f} disabled={busy} />
+          <WriteBanner write={write} />
+        </form>
+      </CreateSheetFrame>
+      {order ? (
+        <ExtraDialog order={order} against={against} onAccept={(body) => void f.send(body)} />
+      ) : null}
+    </>
   );
 }

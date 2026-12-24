@@ -108,6 +108,14 @@ export const INVENTORY_STATUSES = [
 export type InventoryStatus = (typeof INVENTORY_STATUSES)[number];
 
 /**
+ * PostgreSQL `xid8` (a 64-bit transaction id), carried as its decimal text so it
+ * never passes through a JS number (the RT-1625 catalog_change_log pattern).
+ */
+const stockMovementXid8 = customType<{ data: string; driverData: string }>({
+  dataType: () => "xid8",
+});
+
+/**
  * `stock_counts` — a recorded physical count for a (tenant, store, product).
  * Provenance for the `count_correction` movement created from its variance
  * (FR-021). The count itself does not mutate on-hand — only its correction
@@ -145,6 +153,10 @@ export const stockCounts = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // RTV-28 (0167): the writer's transaction id, so "counted after a write-off request" follows commits.
+    writerXid: stockMovementXid8("writer_xid")
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
   },
   (t) => [
     // Backs the composite FK from stock_movements.stock_count_id so a
@@ -166,14 +178,6 @@ export type NewStockCountRow = typeof stockCounts.$inferInsert;
  * On-hand for a (tenant, store, product) is the compute-on-read signed SUM of
  * its movements (FR-003); there is no materialized balance in v1.
  */
-/**
- * PostgreSQL `xid8` (a 64-bit transaction id), carried as its decimal text so it
- * never passes through a JS number (the RT-1625 catalog_change_log pattern).
- */
-const stockMovementXid8 = customType<{ data: string; driverData: string }>({
-  dataType: () => "xid8",
-});
-
 export const stockMovements = pgTable(
   "stock_movements",
   {

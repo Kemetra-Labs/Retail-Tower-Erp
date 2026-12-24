@@ -1,8 +1,8 @@
-/** 0167_count_time_zones (RTV-44): [the site zone and its two stamps, stores.timezone_changed_at, the two CHECKs]. */
+/** 0169_count_time_zones (RTV-44): [the site zone and its two stamps, stores.timezone_changed_at, the two CHECKs]. */
 import { countColumns, type MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {
-  id: "0167_count_time_zones",
+  id: "0169_count_time_zones",
   probe: {
     measure: async (db) => [
       await countColumns(db, "connector_health", [

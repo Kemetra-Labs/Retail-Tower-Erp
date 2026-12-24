@@ -2,7 +2,7 @@
  * apps/api/test/inventory/low-stock/low-stock.contract.spec.ts
  *
  * RT-1069: `inventory/low-stock.yaml` (RT-1055 `[GATED]` contract,
- * `1.0.0-draft`), now served by the RT-1069 runtime
+ * `1.1.0-draft`), now served by the RT-1069 runtime
  * (`low-stock.http.integration.spec.ts`). Structural / load-only, plus AJV
  * fixtures and runtime agreement. No app boot and no HTTP. Pins:
  *
@@ -84,10 +84,16 @@ describe("low-stock contract — the operation (RT-1069 runtime)", () => {
     expect(op()["x-runtime-note"]).toBeUndefined();
   });
 
-  it("keeps 1.0.0-draft and states the RT-1069 posture", () => {
-    expect(doc.info?.version).toBe("1.0.0-draft");
+  it("keeps 1.1.0-draft and states the RT-1069 posture", () => {
+    expect(doc.info?.version).toBe("1.1.0-draft");
     expect(doc.info?.description).toMatch(/The runtime serves this path since\s+RT-1069/);
     expect(doc.info?.description).not.toMatch(/No\s+controller, guard wiring, service or query serves this path yet/);
+  });
+
+  it("declares StockTrust exactly as the reorder contract does (RTV-61)", () => {
+    type Doc = { components: { schemas: Record<string, unknown> } };
+    const reorder = contractDocument(allContracts(), "reorder-suggestions") as unknown as Doc;
+    expect((doc as unknown as Doc).components.schemas["StockTrust"]).toEqual(reorder.components.schemas["StockTrust"]);
   });
 
   it("collides with no operationId in any other contract", () => {
@@ -152,6 +158,7 @@ describe("low-stock contract — the runtime's wire formats validate", () => {
       store_id: "0a000000-0000-7000-8000-00000000a5a1",
       store_name: "Store X",
       store_active: false,
+      store_timezone: "UTC",
       product_id: "0a000000-0000-7000-8000-000010690001",
       product_name: "Water",
       stocking_unit: "ea",
@@ -161,7 +168,7 @@ describe("low-stock contract — the runtime's wire formats validate", () => {
       threshold_source: "store",
       critical: true,
       ratio_digits: 0,
-    });
+    }, { state: "not_trusted", reason: "never_counted", salesLowerStock: false, lastCountedAt: null });
     expect(item).toEqual(
       expect.objectContaining({ storeStatus: "inactive", band: "critical", levelRatio: "0.0000", thresholdSource: "store" }),
     );

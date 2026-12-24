@@ -85,7 +85,7 @@ export const connectorHealth = pgTable(
     backDatedRoleReportedAt: timestamp("back_dated_role_reported_at", {
       withTimezone: true,
     }),
-    // RTV-44 (migration 0167): the ERPNext site's zone, self-reported. A beat without it keeps the last value.
+    // RTV-44 (migration 0169): the ERPNext site's zone, self-reported. A beat without it keeps the last value.
     siteTimezone: text("site_timezone"),
     // DP2 SERVER clock of the last beat that carried it; the only freshness clock.
     siteTimezoneReportedAt: timestamp("site_timezone_reported_at", {

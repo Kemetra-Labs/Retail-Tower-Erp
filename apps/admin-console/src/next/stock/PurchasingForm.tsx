@@ -101,6 +101,7 @@ export function CreateSheetFrame<D, B>({
   submitLabel,
   confirm,
   onClose,
+  initialFocus = "select",
   children,
 }: Readonly<{
   f: ReturnType<typeof useCreateForm<D, B>>;
@@ -110,6 +111,7 @@ export function CreateSheetFrame<D, B>({
   submitLabel: string;
   confirm: (body: B) => Omit<ConfirmProps, "store" | "busy" | "onConfirm" | "onCancel">;
   onClose: () => void;
+  initialFocus?: string;
   children: ReactNode;
 }>): React.JSX.Element {
   const t = useT();
@@ -125,7 +127,7 @@ export function CreateSheetFrame<D, B>({
         onClose={onClose}
         title={title}
         productName={storeName}
-        initialFocus="select"
+        initialFocus={initialFocus}
         formId={f.formId}
         submitLabel={
           write.banner?.variant === "warning" ? t("purchasing.v.sendAgain") : submitLabel

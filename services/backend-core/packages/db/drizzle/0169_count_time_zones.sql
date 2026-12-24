@@ -1,4 +1,4 @@
--- 0167_count_time_zones -- Jira RTV-44 [GATED: migration].
+-- 0169_count_time_zones -- Jira RTV-44 [GATED: migration].
 --
 -- A stock count reaches ERPNext in the right order with the sales around it only while the store and the ERPNext site keep
 -- the same local time. These columns hold what Backend-Core needs to refuse a count otherwise.

@@ -17,7 +17,8 @@
  */
 import 'reflect-metadata';
 
-import { Pool } from 'pg';
+import { lockPostingFeedSequence } from '@data-pulse-2/db';
+import { Pool, type PoolClient } from 'pg';
 
 import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { FeedWorkItem } from '../../../src/erp-sync/erpnext-posting/posting-work-item.projection';
@@ -25,6 +26,8 @@ import type { MembershipRepository } from '../../../src/context/membership.repos
 import { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { CountSessionsSettingService } from '../../../src/inventory/count-sessions/count-sessions-setting.service';
+import type { TrackedSellingPreconditions } from '../../../src/inventory/tracked-selling/tracked-selling-preconditions';
+import { TrackedSellingSettingService } from '../../../src/inventory/tracked-selling/tracked-selling-setting.service';
 import { StockCountService } from '../../../src/inventory/stock-count.service';
 import { inventoryCountSales } from '../../../src/sales/count-sales';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
@@ -81,8 +84,8 @@ async function seedHistory(productId: string, quantity: string): Promise<void> {
   );
 }
 
-/** open -> cut -> observe 7 -> submit -> approve against an expected 10: one line, variance -3, one chunk. */
-async function approvedSession(): Promise<string> {
+/** open -> cut -> observe 7 -> submit against an expected 10: one line, variance -3. Returns its approval. */
+async function submittedSession(): Promise<{ readonly id: string; readonly approve: () => Promise<unknown> }> {
   await seedHistory(PRODUCT_A_ACTIVE, '10');
   const id = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'test')).id;
   await counts.takeCut(as(COUNTER), STORE_A_X, id);
@@ -94,8 +97,29 @@ async function approvedSession(): Promise<string> {
   const acks = lines.items
     .filter((l) => l.acknowledgementRequired)
     .map((l) => ({ productId: l.productId, lineVersion: l.lineVersion, note: null }));
-  await counts.approve(as(APPROVER), STORE_A_X, id, acks);
+  return { id, approve: () => counts.approve(as(APPROVER), STORE_A_X, id, acks) };
+}
+
+/** The submitted session, approved: one chunk. */
+async function approvedSession(): Promise<string> {
+  const { id, approve } = await submittedSession();
+  await approve();
   return id;
+}
+
+/** Resolves once this many transactions wait for an advisory lock, or for a row another transaction holds. */
+async function lockWaiters(n: number, on: 'advisory' | 'row' = 'advisory'): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const r = await admin.query<{ n: number }>(
+      `SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE NOT l.granted AND a.datname = current_database() AND l.locktype = ANY($1::text[])`,
+      [on === 'advisory' ? ['advisory'] : ['transactionid', 'tuple']],
+    );
+    if (r.rows[0]!.n === n) return;
+    if (Date.now() > deadline) throw new Error(`expected ${n} ${on} lock waiters, saw ${r.rows[0]!.n}`);
+    await new Promise((done) => setTimeout(done, 20));
+  }
 }
 
 async function chunk(sessionId: string): Promise<{ id: string; status: string; external_id: string; stamp: string; kind: string }> {
@@ -373,7 +397,7 @@ describe('activation and the legacy route (AC1)', () => {
     if (skipped()) return;
     await admin.query(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
     expect((await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true })).enabled).toBe(false);
-    const legacy = new StockCountService(env!.app as unknown as Pool);
+    const legacy = new StockCountService(env!.app as unknown as Pool, null);
     const input = { tenantId: TENANT_A, storeId: STORE_A_X, tenantProductRef: PRODUCT_A_ACTIVE, countedQuantity: '1', stockingUnit: 'each', userId: COUNTER } as never;
     expect(await code(legacy.recordStockCount(input))).toBe('ok');
     await admin.query(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
@@ -407,6 +431,67 @@ describe('activation and the legacy route (AC1)', () => {
     role = 'store_manager';
     const read = await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true });
     expect(read).toMatchObject({ enabled: true, readinessMet: null, unmetReadiness: null, changedAt: null });
+  });
+});
+
+describe('approval and the tenant settings take their locks in one order (RTV-63)', () => {
+  const owner = { tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true };
+
+  /** Runs `during` while another transaction holds the lock that `take` took, so what needs it queues behind. */
+  async function whileHeld(take: (holder: PoolClient) => Promise<unknown>, during: () => Promise<void>): Promise<void> {
+    const holder = await admin.connect();
+    try {
+      await holder.query('BEGIN');
+      await take(holder);
+      await during();
+      await holder.query('COMMIT');
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+    }
+  }
+
+  it('an approval and switching tracked selling on at the same moment both finish', async () => {
+    if (skipped()) return;
+    const { id, approve } = await submittedSession();
+    const tracked = new TrackedSellingSettingService(
+      env!.app as unknown as Pool,
+      { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository,
+      { unmet: async () => [] } as unknown as TrackedSellingPreconditions,
+    );
+    const outcomes: Array<Promise<string>> = [];
+    try {
+      await whileHeld((holder) => lockPostingFeedSequence(holder, TENANT_A), async () => {
+        // The switch gets the feed first and then wants the settings lock; the approval must not hold that one by then.
+        outcomes.push(code(tracked.setSetting(owner, true)));
+        await lockWaiters(1);
+        outcomes.push(code(approve()));
+        await lockWaiters(2);
+      });
+      expect(await Promise.all(outcomes)).toEqual(['ok', 'ok']);
+      expect((await tracked.getSetting(owner)).enabled).toBe(true);
+      await chunk(id);
+    } finally {
+      await Promise.all(outcomes);
+      await admin.query(`UPDATE tenant_inventory_settings SET tracked_selling_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
+    }
+  });
+
+  it('switching Count Sessions off waits for an approval already under way, then is refused', async () => {
+    if (skipped()) return;
+    const { id, approve } = await submittedSession();
+    const outcomes: Array<Promise<string>> = [];
+    await whileHeld(
+      (holder) => holder.query(`SELECT 1 FROM count_sessions WHERE id = $1 FOR UPDATE`, [id]),
+      async () => {
+        outcomes.push(code(approve()));
+        await lockWaiters(1, 'row'); // past the enabled check, at the session's row
+        outcomes.push(code(setting.setSetting(owner, false)));
+        await lockWaiters(1);
+      },
+    );
+    expect(await Promise.all(outcomes)).toEqual(['ok', 'count_sessions_open']);
+    await chunk(id);
   });
 });
 

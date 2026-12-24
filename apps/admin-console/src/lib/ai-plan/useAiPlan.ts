@@ -43,10 +43,12 @@ export interface AiPlanRead {
 export function useAiPlan({
   tenantId,
   view,
-}: Readonly<{ tenantId: string; view: AiPlanView }>): AiPlanRead {
+  enabled = true,
+}: Readonly<{ tenantId: string; view: AiPlanView; enabled?: boolean }>): AiPlanRead {
   const query = useQuery<AiPlanResult>({
     queryKey: aiPlanKeys.tenant(tenantId, view),
     queryFn: () => fetchAiPlan(tenantId, view),
+    enabled,
     retry: false,
   });
   return { result: query.data, isLoading: query.isLoading, refetch: () => query.refetch() };

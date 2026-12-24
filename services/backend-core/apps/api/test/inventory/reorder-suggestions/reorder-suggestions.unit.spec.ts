@@ -18,6 +18,7 @@ import {
   toReorderSuggestion,
   type ReorderRow,
 } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.service";
+import type { StockTrust } from "../../../src/inventory/stock-trust/stock-trust";
 
 const TENANT = "0a000000-0000-7000-8000-000000000001";
 const STORE = "0a000000-0000-7000-8000-00000000a5a1";
@@ -49,11 +50,14 @@ const ROW: ReorderRow = {
   cover_key: "50000000000000000000000000000000000000000",
 };
 
+const TRUSTED: StockTrust = { state: "trusted", reason: null, salesLowerStock: true, lastCountedAt: "2026-12-14T09:00:00.000Z" };
+const NOT_TRUSTED: StockTrust = { state: "not_trusted", reason: "never_counted", salesLowerStock: false, lastCountedAt: null };
+
 const BINDING: ReorderCursorBinding = { tenantId: TENANT, storeId: null, targetCoverDays: 14 };
 
 describe("RT-1840 toReorderSuggestion", () => {
   it("maps hand example 1 as the statement rendered it", () => {
-    expect(toReorderSuggestion(ROW)).toEqual({
+    expect(toReorderSuggestion(ROW, TRUSTED)).toEqual({
       storeId: STORE,
       storeName: "Store X",
       storeStatus: "active",
@@ -73,18 +77,29 @@ describe("RT-1840 toReorderSuggestion", () => {
       askedButUnavailable: { events: 0, quantityRequested: 0 },
       velocityMayUnderstate: false,
       suggestedQuantity: "14.0000",
+      trust: TRUSTED,
+    });
+  });
+
+  it("a figure that is not trusted keeps what was recorded, without cover or suggestion (RTV-61)", () => {
+    expect(toReorderSuggestion(ROW, NOT_TRUSTED)).toEqual({
+      ...toReorderSuggestion(ROW, TRUSTED),
+      coverState: "unknown",
+      daysOfCover: null,
+      suggestedQuantity: null,
+      trust: NOT_TRUSTED,
     });
   });
 
   it("an unknown on-hand reads null, never a zero; an unknown state never suggests", () => {
-    const item = toReorderSuggestion({ ...ROW, on_hand_known: false, sellable: "0.0000", cover_state: "unknown", suggested: "3.0000" });
+    const item = toReorderSuggestion({ ...ROW, on_hand_known: false, sellable: "0.0000", cover_state: "unknown", suggested: "3.0000" }, TRUSTED);
     expect(item).toEqual(expect.objectContaining({ sellableOnHand: null, coverState: "unknown", suggestedQuantity: null, daysOfCover: null }));
   });
 
   it("reports a short history, an inactive store and no cover outside ok", () => {
-    const item = toReorderSuggestion({ ...ROW, store_active: false, covered_days: 10, cover_state: "no_recent_sales", days_of_cover: "9.9" });
+    const item = toReorderSuggestion({ ...ROW, store_active: false, covered_days: 10, cover_state: "no_recent_sales", days_of_cover: "9.9" }, TRUSTED);
     expect(item).toEqual(expect.objectContaining({ storeStatus: "inactive", shortHistory: true, coveredDays: 10, daysOfCover: null }));
-    expect(toReorderSuggestion({ ...ROW, covered_days: REORDER_WINDOW_DAYS }).shortHistory).toBe(false);
+    expect(toReorderSuggestion({ ...ROW, covered_days: REORDER_WINDOW_DAYS }, TRUSTED).shortHistory).toBe(false);
   });
 });
 

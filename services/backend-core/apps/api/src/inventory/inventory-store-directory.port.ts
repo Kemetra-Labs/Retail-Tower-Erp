@@ -33,7 +33,7 @@ export interface DirectoryStoreProfile {
 export interface DirectoryStoreZone {
   readonly name: string;
   readonly timezone: string;
-  /** When the zone last changed; null = not since the column exists (0167). */
+  /** When the zone last changed; null = not since the column exists (0169). */
   readonly timezoneChangedAt: Date | null;
 }
 

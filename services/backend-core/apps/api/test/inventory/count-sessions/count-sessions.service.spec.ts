@@ -937,6 +937,7 @@ describe('the barrier at submit: open sale-quarantine items (RTV-33)', () => {
       env!.app as unknown as Pool,
       { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository,
       {
+        ...inventoryOpenQuarantine,
         devicesWithOpenItems: async (client, tenantId, storeId) => {
           const seen = await inventoryOpenQuarantine.devicesWithOpenItems(client, tenantId, storeId);
           await quarantine('racing');

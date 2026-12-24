@@ -13,6 +13,23 @@ info:
     `store_timezone_mismatch` and the optional `timezones`. The site's zone comes
     from the Connector heartbeat (`connector-health.yaml` 1.6.0-draft), so a
     Connector that does not report it keeps counts off. No operation is added.
+    **1.34.0-draft (RTV-28, additive operations and behaviour change;
+    [GATED: contract, migration]).** A write-off needs a second person unless
+    the tenant's limit lets it pass. The limit starts at zero, so for a tenant
+    that never chose one `createStockMovement` refuses every `outbound` and
+    every negative `adjustment`, and `recordStockCount` refuses every count
+    that lowers stock, with the new 409 `adjustment_approval_required`. Its
+    `details` name the cause, the limit and the way on. New operations:
+    `createWriteOffRequest`, `listWriteOffRequests`, `getWriteOffRequest`,
+    `approveWriteOffRequest`, `rejectWriteOffRequest`,
+    `cancelWriteOffRequest`, `getWriteOffLimit` and `setWriteOffLimit`. The
+    person who recorded a request never approves it, in any role. Only the
+    tenant's owner changes the limit; Retail Tower staff can neither approve
+    nor change it. A count that lowers stock is also refused with 409
+    `count_position_ambiguous` while some of the product's stock is not
+    sellable or not in the primary location. These schemas are the first of
+    this contract that carry a price, because the limit is an amount: the
+    current selling price of what is written off, never a cost.
     **1.33.0-draft (RTV-40, behaviour change; [GATED: contract]).** A count also
     settles the difference a product had since before sale effects were switched
     on, so it is sent to ERPNext even when it agrees with Retail Tower.
@@ -255,7 +272,8 @@ info:
 
     Quantity: every quantity is an exact-decimal STRING (`numeric(p,s)` at
     rest); no float appears on the wire. There is NO money / tender / payment
-    field anywhere (out of scope — 010). Timestamps are RFC 3339 / `date-time`
+    field (out of scope — 010), except the selling price and value in the
+    write-off schemas (RTV-28). Timestamps are RFC 3339 / `date-time`
     in UTC.
 
     Response bodies are explicit `toBody()` wire projections — the
@@ -621,6 +639,11 @@ paths:
         1.27.0, RTV-29). A product tracked by batch needs `trackingIdentityId`,
         a product tracked by serial number is refused, and held stock of a
         batch leaves only through the hold's status (since 1.29.0, RTV-35).
+        Taking stock out needs a second person unless the tenant's write-off
+        limit lets it pass: otherwise 409 `adjustment_approval_required`, and
+        the goods are sent with `createWriteOffRequest` (since 1.34.0, RTV-28).
+        Held stock always needs one when a platform admin with no membership as
+        owner or tenant_admin takes it out.
         A movement MAY carry `saleId` / `saleLineId` /
         `terminalEventRef` as provenance only (FR-032/025). Negative resulting
         on-hand is allowed and flagged, never rejected (FR-024). The `storeId`
@@ -859,7 +882,11 @@ paths:
         counts through Count Sessions, so there is one count writer. A tracked
         product (batch or serial) is refused with 409
         `count_tracked_product_refused` and nothing is recorded (since 1.29.0,
-        RTV-35).
+        RTV-35). A count that lowers stock is a write-off: it needs a second
+        person unless the tenant's write-off limit lets it pass (409
+        `adjustment_approval_required`), and it is refused with 409
+        `count_position_ambiguous` while some of the stock is not sellable or
+        not in the primary location (since 1.34.0, RTV-28).
       security:
         - cookieAuth: []
       parameters:
@@ -3120,6 +3147,310 @@ paths:
         "409": { $ref: "#/components/responses/ShipmentTransfersSettingConflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
+  /api/inventory/v1/stores/{storeId}/write-off-requests:
+    post:
+      operationId: createWriteOffRequest
+      tags: [inventory]
+      summary: Record goods that left the stock, or send them for approval.
+      description: >
+        RTV-28. One request holds 1 to 100 lines that leave the stock together.
+        When the tenant's limit lets it pass, the request is `recorded` and its
+        movements are written at once. Otherwise it is `pending`: stock does not
+        change until a second person approves it. At a limit of zero every request
+        waits. Above zero it waits when the value of any line is unknown, or when
+        its value plus what the same person wrote off without approval in this
+        store in the last 24 hours is above the limit. With no limit (`none`) only
+        a line from `quality_hold` or `recall_hold` waits, unless an owner or
+        tenant_admin of the tenant records it. Each
+        line follows the rules of `createStockMovement` for its product, unit,
+        location and batch. Two lines for the same stock, or a time in the
+        future or more than 365 days ago, are a 400. A loss that is not later
+        than an approved Count Session's last count of the product is refused with
+        409 `adjustment_superseded`: that count already took it off. When the goods
+        were still there at the count, send a later `occurredAt`. A product the
+        count skipped or refused is not affected, except a refusal
+        `count_up_without_valuation_history`: that count found no shortage. A `counted_shortage` is accepted
+        only when a Count Session cannot correct it. Owner, tenant_admin or store_manager of the
+        store; Retail Tower staff may record and read, never approve.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StoreIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWriteOffRequestCommand"
+      responses:
+        "201":
+          description: The request, `recorded` or `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffRequest"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "409": { $ref: "#/components/responses/WriteOffRequestConflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
+  /api/inventory/v1/write-off-requests:
+    get:
+      operationId: listWriteOffRequests
+      tags: [inventory]
+      summary: List write-off requests of the stores the caller reaches.
+      description: >
+        RTV-28. One state at a time (`pending` by default), in keyset pages.
+        Waiting and expired requests come oldest first, decided ones newest
+        first. Each item carries everything needed to decide. The numbers beside
+        the items count every waiting request of the caller's stores, also a
+        blocked one, whatever the `state`, `canApprove` or page; `storeId` narrows
+        them. An owner or tenant_admin sees every store of their membership, also
+        the ones that are not the active store. An expired request is shown to
+        the person who recorded it and to owners and tenant admins.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, expired, recorded, approved, rejected, cancelled]
+            default: pending
+        - name: canApprove
+          in: query
+          required: false
+          description: Only the waiting requests that the caller may approve. A blocked one is still listed.
+          schema: { type: boolean, default: false }
+        - name: storeId
+          in: query
+          required: false
+          description: Only this store. A store outside the caller's scope is a non-disclosing 404.
+          schema: { type: string, format: uuid }
+        - name: cursor
+          in: query
+          required: false
+          description: >
+            Opaque keyset cursor from a prior page's `nextCursor`, bound to the
+            tenant and the filters. Anything else is a 400.
+          schema: { type: string, minLength: 1, maxLength: 1024 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: A page of requests with the waiting numbers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffRequestList"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
+  /api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}:
+    get:
+      operationId: getWriteOffRequest
+      tags: [inventory]
+      summary: Read one write-off request.
+      description: >
+        RTV-28. An expired request is a non-disclosing 404 for anybody but the
+        person who recorded it, an owner or a tenant admin.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StoreIdPath"
+        - $ref: "#/components/parameters/WriteOffRequestIdPath"
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffRequest"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
+  /api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/approve:
+    post:
+      operationId: approveWriteOffRequest
+      tags: [inventory]
+      summary: Approve a waiting request and take the goods out of stock.
+      description: >
+        RTV-28. Writes a movement for every line, or none. The approver has their
+        own active membership as owner, tenant_admin or store_manager with access
+        to the store, and is not the person who recorded it (403
+        `write_off_approval_forbidden`, `details.cause`). For damaged, expired or
+        held goods one of the two must be an owner or tenant_admin, by their role
+        now. Refused with 409 `adjustment_superseded` when stock of a line was
+        counted, is being counted or was moved after the request: the goods must
+        be recorded again. Refused with 409 `adjustment_overlap_unconfirmed` when
+        another write-off, move or count of the same goods may already include the
+        loss and its id is not in `confirmedOverlapIds`. Ids that are no overlap
+        are ignored. The movements carry the recorder as `createdBy`.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StoreIdPath"
+        - $ref: "#/components/parameters/WriteOffRequestIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveWriteOffRequestCommand"
+      responses:
+        "200":
+          description: The approved request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffRequest"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "409": { $ref: "#/components/responses/WriteOffRequestConflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
+  /api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/reject:
+    post:
+      operationId: rejectWriteOffRequest
+      tags: [inventory]
+      summary: Reject a waiting request; stock does not change.
+      description: >
+        RTV-28. The same people who could approve it, with a reason.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StoreIdPath"
+        - $ref: "#/components/parameters/WriteOffRequestIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectWriteOffRequestCommand"
+      responses:
+        "200":
+          description: The rejected request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffRequest"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "409": { $ref: "#/components/responses/WriteOffRequestConflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
+  /api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/cancel:
+    post:
+      operationId: cancelWriteOffRequest
+      tags: [inventory]
+      summary: Take back a waiting or expired request; stock does not change.
+      description: >
+        RTV-28. The person who recorded it, at any time before a decision. An
+        owner or tenant_admin may also close an expired one. Anybody else gets the
+        403 `write_off_cancel_forbidden`.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StoreIdPath"
+        - $ref: "#/components/parameters/WriteOffRequestIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelWriteOffRequestCommand"
+      responses:
+        "200":
+          description: The cancelled request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffRequest"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "409": { $ref: "#/components/responses/WriteOffRequestConflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
+  /api/inventory/v1/settings/write-off-limit:
+    get:
+      operationId: getWriteOffLimit
+      tags: [inventory]
+      summary: Read the tenant's write-off limit.
+      description: >
+        RTV-28. Owner, tenant_admin or store_manager. A tenant that never chose
+        reads `limit` `0.0000` with `isDefault` true: every write-off needs
+        approval.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: The limit in effect.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffLimitSetting"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+    put:
+      operationId: setWriteOffLimit
+      tags: [inventory]
+      summary: Change the tenant's write-off limit.
+      description: >
+        RTV-28. The tenant's owner only, by their own membership: anybody else,
+        Retail Tower staff included, gets the 403 `write_off_limit_owner_only`.
+        `none` turns the check off and must be sent as a mode of its own; a
+        missing amount is a 400. Every change is audited with its reason. It is a
+        whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetWriteOffLimitCommand"
+      responses:
+        "200":
+          description: The limit after the command.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffLimitSetting"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
 components:
   securitySchemes:
     cookieAuth:
@@ -3191,6 +3522,12 @@ components:
       in: path
       required: true
       description: A Count Session of the path store; resolved inside the caller's tenant and store scope only.
+      schema: { type: string, format: uuid }
+    WriteOffRequestIdPath:
+      name: requestId
+      in: path
+      required: true
+      description: A write-off request of the path store; resolved inside the caller's tenant and store scope only.
       schema: { type: string, format: uuid }
     CountCursor:
       name: cursor
@@ -4888,7 +5225,421 @@ components:
       description: >
         Exact-decimal quantity as a STRING (`numeric(p,s)` at rest); no float on
         the wire. May be negative on a derived on-hand (allow-and-flag, FR-024).
-        There is NO money / currency / tender field anywhere in this contract.
+        The only money in this contract is in the write-off schemas (RTV-28).
+    CreateWriteOffRequestCommand:
+      type: object
+      additionalProperties: false
+      required: [lines]
+      description: RTV-28. The tenant, the store and the person never come from the body.
+      properties:
+        note: { type: [string, "null"], maxLength: 500 }
+        replacesRequestId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            An expired request that this one sends again, by its recorder or by an
+            owner or tenant_admin. It is closed in the same step. One that is not
+            expired is a 409 `write_off_request_not_expired`.
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "#/components/schemas/CreateWriteOffRequestLine" }
+    CreateWriteOffRequestLine:
+      type: object
+      additionalProperties: false
+      required: [tenantProductRef, quantity, stockingUnit, reason, occurredAt]
+      properties:
+        kind:
+          allOf:
+            - $ref: "#/components/schemas/WriteOffLineKind"
+          default: event
+        tenantProductRef:
+          type: [string, "null"]
+          format: uuid
+          description: Null for goods with no product; their value is unknown.
+        quantity:
+          allOf:
+            - $ref: "#/components/schemas/PositiveDecimalQuantity"
+          description: How much leaves the stock, as a positive number.
+        stockingUnit: { $ref: "#/components/schemas/StockingUnit" }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        occurredAt:
+          type: string
+          format: date-time
+          description: >
+            When the goods were lost; if that is not known, the last time they were
+            known to be there. Never in the future or more than 365 days ago.
+        stockLocationId:
+          type: string
+          format: uuid
+          description: Omitted means the store's primary location.
+        inventoryStatus:
+          allOf:
+            - $ref: "#/components/schemas/InventoryStatus"
+          description: Omitted means `sellable`.
+        trackingIdentityId:
+          type: [string, "null"]
+          format: uuid
+          description: The batch, required exactly when the product is tracked by batch.
+    WriteOffLineKind:
+      type: string
+      enum: [event, counted_shortage]
+      description: >
+        `event`: something known happened (broken, expired, stolen, used).
+        `counted_shortage`: the goods were found missing by counting. A late till
+        sale may explain it, and nothing here checks for one.
+    ApproveWriteOffRequestCommand:
+      type: object
+      additionalProperties: false
+      properties:
+        confirmedOverlapIds:
+          type: array
+          maxItems: 1000
+          default: []
+          description: The `overlaps[].id` that the approver was shown and accepts.
+          items: { type: string, format: uuid }
+    RejectWriteOffRequestCommand:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    CancelWriteOffRequestCommand:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: [string, "null"], minLength: 1, maxLength: 500 }
+    WriteOffRequestState:
+      type: string
+      enum: [pending, expired, recorded, approved, rejected, cancelled]
+      description: >
+        `recorded`: written at once, no approval needed. `expired`: it waited 30
+        days; it can only be closed or sent again.
+    WriteOffApprovalCause:
+      type: string
+      enum: [always, unknown_value, over_limit, held_stock]
+      description: >
+        `always`: the limit is zero. `unknown_value`: the value of a line is not
+        known. `over_limit`: this and the last 24 hours are above the limit.
+        `held_stock`: goods on hold recorded by somebody who is not an owner or
+        tenant_admin.
+    WriteOffUnknownValueCause:
+      type: string
+      enum: [no_product, no_price, zero_price, currency, unit]
+      description: >
+        Why a line has no value. `unit`: the stocking unit does not mean one
+        piece, so the price cannot be applied. `currency`: the price is not in
+        EGP.
+    WriteOffLimitValue:
+      type: object
+      additionalProperties: false
+      required: [mode, limitAmount]
+      properties:
+        mode: { type: string, enum: [limit, none] }
+        limitAmount:
+          type: [string, "null"]
+          pattern: '^[0-9]{1,15}\.[0-9]{4}$'
+          description: In EGP; null exactly when `mode` is `none`.
+    WriteOffRequestLine:
+      type: object
+      additionalProperties: false
+      required:
+        - lineNo
+        - kind
+        - tenantProductRef
+        - productName
+        - stockLocationId
+        - inventoryStatus
+        - trackingIdentityId
+        - trackingCode
+        - quantity
+        - stockingUnit
+        - reason
+        - occurredAt
+        - unitPrice
+        - currencyCode
+        - lineValue
+        - unknownValueCause
+      properties:
+        lineNo: { type: integer, minimum: 1, maximum: 100 }
+        kind: { $ref: "#/components/schemas/WriteOffLineKind" }
+        tenantProductRef: { type: [string, "null"], format: uuid }
+        productName: { type: [string, "null"] }
+        stockLocationId: { type: string, format: uuid }
+        inventoryStatus: { $ref: "#/components/schemas/InventoryStatus" }
+        trackingIdentityId: { type: [string, "null"], format: uuid }
+        trackingCode: { type: [string, "null"] }
+        quantity: { $ref: "#/components/schemas/PositiveDecimalQuantity" }
+        stockingUnit: { $ref: "#/components/schemas/StockingUnit" }
+        reason: { type: string }
+        occurredAt: { type: string, format: date-time }
+        unitPrice:
+          type: [string, "null"]
+          pattern: '^[0-9]+\.[0-9]{4}$'
+          description: The store's selling price when the request was recorded. Never a cost.
+        currencyCode: { type: [string, "null"], pattern: "^[A-Z]{3}$" }
+        lineValue:
+          type: [string, "null"]
+          pattern: '^[0-9]+\.[0-9]{8}$'
+          description: Quantity times price, not rounded; null when it is unknown.
+        unknownValueCause:
+          oneOf:
+            - $ref: "#/components/schemas/WriteOffUnknownValueCause"
+            - type: "null"
+    WriteOffBlock:
+      type: object
+      additionalProperties: false
+      required: [lineNo, cause]
+      description: Why a waiting request cannot be approved any more.
+      properties:
+        lineNo: { type: integer, minimum: 1, maximum: 100 }
+        cause:
+          type: string
+          enum: [counted, count_in_progress, moved]
+    WriteOffOverlap:
+      type: object
+      additionalProperties: false
+      required: [lineNo, id, kind, committed, quantity, at]
+      description: >
+        Another write-off, move or count of the same goods that may already include
+        this loss, since the earlier of the line's `occurredAt` and 24 hours before
+        the request.
+      properties:
+        lineNo: { type: integer, minimum: 1, maximum: 100 }
+        id:
+          type: string
+          format: uuid
+          description: Stays the same when a waiting write-off is approved.
+        kind: { type: string, enum: [write_off, move, count] }
+        committed:
+          type: boolean
+          description: False while the other request still waits; it then needs no confirmation.
+        quantity:
+          type: [string, "null"]
+          pattern: '^[0-9]+\.[0-9]{4}$'
+          description: How much it took away; null for a count.
+        at: { type: string, format: date-time }
+    WriteOffRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - storeId
+        - state
+        - note
+        - createdBy
+        - createdAt
+        - expiresAt
+        - approvalCause
+        - limit
+        - lines
+        - totalValue
+        - replacesRequestId
+        - decidedBy
+        - decidedAt
+        - decisionReason
+        - blocks
+        - overlaps
+        - confirmedOverlapIds
+        - callerMayApprove
+        - callerRefusal
+        - someoneElseCanApprove
+      properties:
+        id: { type: string, format: uuid }
+        storeId: { type: string, format: uuid }
+        state: { $ref: "#/components/schemas/WriteOffRequestState" }
+        note: { type: [string, "null"] }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+          description: Null once it is decided or recorded.
+        approvalCause:
+          description: Why it had to wait; null when it was recorded at once.
+          oneOf:
+            - $ref: "#/components/schemas/WriteOffApprovalCause"
+            - type: "null"
+        limit:
+          allOf:
+            - $ref: "#/components/schemas/WriteOffLimitValue"
+          description: The limit when it was recorded.
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "#/components/schemas/WriteOffRequestLine" }
+        totalValue:
+          type: [string, "null"]
+          pattern: '^[0-9]+\.[0-9]{8}$'
+          description: Null when the value of any line is unknown.
+        replacesRequestId: { type: [string, "null"], format: uuid }
+        decidedBy: { type: [string, "null"], format: uuid }
+        decidedAt: { type: [string, "null"], format: date-time }
+        decisionReason: { type: [string, "null"] }
+        blocks:
+          type: array
+          items: { $ref: "#/components/schemas/WriteOffBlock" }
+        overlaps:
+          type: array
+          items: { $ref: "#/components/schemas/WriteOffOverlap" }
+        confirmedOverlapIds:
+          type: array
+          items: { type: string, format: uuid }
+        callerMayApprove:
+          type: boolean
+          description: By role and store. A blocked request still says true.
+        callerRefusal:
+          oneOf:
+            - $ref: "#/components/schemas/WriteOffApproverRefusal"
+            - type: "null"
+        someoneElseCanApprove:
+          type: boolean
+          description: Whether anybody but the recorder could approve it now.
+    WriteOffApproverRefusal:
+      type: string
+      enum: [own_request, not_an_approver, needs_owner_or_admin]
+    WriteOffRequestList:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor, waitingCount, blockedCount, oldestWaitingAt, ownExpiredCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/WriteOffRequest" }
+        nextCursor: { type: [string, "null"] }
+        waitingCount:
+          type: integer
+          minimum: 0
+          description: Every waiting request, blocked ones included, expired ones not.
+        blockedCount: { type: integer, minimum: 0 }
+        oldestWaitingAt: { type: [string, "null"], format: date-time }
+        ownExpiredCount:
+          type: integer
+          minimum: 0
+          description: The caller's own expired requests that nobody closed yet.
+    WriteOffLimitSetting:
+      type: object
+      additionalProperties: false
+      required: [mode, limitAmount, isDefault, reason, changedAt, changedBy]
+      properties:
+        mode: { type: string, enum: [limit, none] }
+        limitAmount:
+          type: [string, "null"]
+          pattern: '^[0-9]{1,15}\.[0-9]{4}$'
+          description: In EGP; null exactly when `mode` is `none`.
+        isDefault:
+          type: boolean
+          description: True when the tenant never chose a limit.
+        reason: { type: [string, "null"] }
+        changedAt: { type: [string, "null"], format: date-time }
+        changedBy: { type: [string, "null"], format: uuid }
+    SetWriteOffLimitCommand:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [mode, limitAmount, reason]
+          properties:
+            mode: { type: string, enum: [limit] }
+            limitAmount:
+              type: string
+              pattern: '^[0-9]{1,15}(\.[0-9]{1,4})?$'
+              description: In EGP. Zero means every write-off needs approval.
+            reason: { type: string, minLength: 1, maxLength: 500 }
+        - type: object
+          additionalProperties: false
+          required: [mode, reason]
+          properties:
+            mode: { type: string, enum: [none] }
+            reason: { type: string, minLength: 1, maxLength: 500 }
+    WriteOffApprovalRequiredError:
+      type: object
+      required: [error]
+      description: >
+        The canonical error envelope (`Error`) of a manual movement 409. `details`
+        is present for `adjustment_approval_required` only.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: Stable machine-readable error code. }
+            message: { type: string, description: Human-readable summary. No sensitive data. }
+            request_id: { type: string, format: uuid, description: Server-side correlation id. }
+            details: { $ref: "#/components/schemas/WriteOffApprovalDetails" }
+    WriteOffApprovalDetails:
+      type: object
+      required: [cause, limit, route, someoneElseCanApprove]
+      properties:
+        cause: { $ref: "#/components/schemas/WriteOffApprovalCause" }
+        limit: { $ref: "#/components/schemas/WriteOffLimitValue" }
+        route:
+          type: string
+          enum: [write_off_request, count_session]
+          description: Where to record it instead.
+        someoneElseCanApprove: { type: boolean }
+        shortage:
+          allOf:
+            - $ref: "#/components/schemas/PositiveDecimalQuantity"
+          description: How much the count would have taken off. Counts only.
+    StockCountPositionDetails:
+      type: object
+      required: [positions]
+      description: Where the product's stock is, for a count that cannot say which of it is missing.
+      properties:
+        positions:
+          type: array
+          items:
+            type: object
+            required: [stockLocationId, inventoryStatus, quantity]
+            properties:
+              stockLocationId: { type: string, format: uuid }
+              inventoryStatus: { $ref: "#/components/schemas/InventoryStatus" }
+              quantity: { $ref: "#/components/schemas/DecimalQuantity" }
+    StockCountConflictError:
+      type: object
+      required: [error]
+      description: >
+        The canonical error envelope (`Error`) of an immediate count 409. `details`
+        is present for `adjustment_approval_required` and `count_position_ambiguous`.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: Stable machine-readable error code. }
+            message: { type: string, description: Human-readable summary. No sensitive data. }
+            request_id: { type: string, format: uuid, description: Server-side correlation id. }
+            details:
+              anyOf:
+                - $ref: "#/components/schemas/WriteOffApprovalDetails"
+                - $ref: "#/components/schemas/StockCountPositionDetails"
+    WriteOffRequestConflictError:
+      type: object
+      required: [error]
+      description: >
+        The canonical error envelope (`Error`) of a write-off request 409, with the
+        optional `details`.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: Stable machine-readable error code. }
+            message: { type: string, description: Human-readable summary. No sensitive data. }
+            request_id: { type: string, format: uuid, description: Server-side correlation id. }
+            details:
+              type: object
+              properties:
+                state: { $ref: "#/components/schemas/WriteOffRequestState" }
+                lineNo: { type: integer, minimum: 1, maximum: 100 }
+                blocks:
+                  type: array
+                  items: { $ref: "#/components/schemas/WriteOffBlock" }
+                overlapIds:
+                  type: array
+                  items: { type: string, format: uuid }
     Error:
       type: object
       required: [error]
@@ -5839,21 +6590,41 @@ components:
         number; `tracking_identity_held`, the batch is on hold or was
         recalled, and the movement is in another status than `quality_hold` or
         `recall_hold` and does not match what the batch has there (once a
-        recall is released, stock may be added again). Nothing is written.
+        recall is released, stock may be added again). `adjustment_approval_required`
+        (RTV-28): the write-off needs a second person; `details` say why and
+        what to do. Nothing is written.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: "#/components/schemas/WriteOffApprovalRequiredError"
     RecordStockCountConflict:
       description: >
         409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030);
         `count_sessions_active`, the tenant counts through Count Sessions; or
         `count_tracked_product_refused`, the product is tracked by batch or
-        serial number (RTV-35). Nothing is written.
+        serial number (RTV-35); `count_position_ambiguous`, the count lowers
+        stock and some of it is not sellable or not in the primary location; or
+        `adjustment_approval_required`, the count lowers stock and needs a
+        second person, with `details` (RTV-28). Nothing is written.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: "#/components/schemas/StockCountConflictError"
+    WriteOffRequestConflict:
+      description: >
+        409. RTV-28. `write_off_request_not_pending`: it was already decided or has
+        expired (`details.state`). `write_off_request_not_expired`: only an expired
+        request can be sent again. `adjustment_superseded`: stock of a line was
+        counted or moved after the request, or a Count Session counted it after the
+        loss (`details.blocks`).
+        `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed.
+        `counted_shortage_needs_count_session`: a Count Session can correct this
+        shortage (`details.lineNo`). The batch refusals of `createStockMovement`,
+        and an `Idempotency-Key` used for another body. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/WriteOffRequestConflictError"
     PositionEventConflict:
       description: >
         409 — RT-435. `idempotency_key_conflict`: the `Idempotency-Key` was

@@ -103,10 +103,9 @@ const CreateReceiptSchema = z
     businessDate: z.string().date(),
     supplierDeliveryNote: z.string().max(140).optional(),
     note: Note.optional(),
+    purchaseOrderId: Uuid.optional(),
     lines: z
-      .array(
-        GoodsLineSchema,
-      )
+      .array(GoodsLineSchema.extend({ orderLineRef: Uuid.optional(), acceptedExtraQuantity: PositiveDecimal.optional() }).strict())
       .min(1)
       .max(200),
   })

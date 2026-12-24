@@ -10,18 +10,16 @@
  * opt-out write is a later item), and no price, token cost or credit balance is
  * ever shown.
  *
- * Unreleased: the Backend-Core runtime (RT-664) does not exist yet, so the panel
- * follows the console's earlier gated-nav precedent (the dev-only placeholders
- * `AppShell` used to list): it is on in development builds and off in a
- * production build until the runtime ships. `enabled` lets a test, or the release that turns it on, force it.
+ * Development builds only. The released home of the plan, with the owner's switches, is
+ * Organization > Features (RTV-69, `src/next/org/AiPlan.tsx`). `enabled` lets a test force it.
  */
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
 import { useT } from "@/i18n";
+import { type AiPlanView, aiPlanViewFor } from "@/lib/ai-plan/aiAccess";
+import { useAiPlan } from "@/lib/ai-plan/useAiPlan";
 import { FullView, MinimalView } from "./AiPlanParts";
 import { AiPlanReadState } from "./AiPlanReadState";
-import { type AiPlanView, aiPlanViewFor } from "./aiAccess";
-import { useAiPlan } from "./useAiPlan";
 import "./ai-plan.css";
 
 function AiPlanBody({

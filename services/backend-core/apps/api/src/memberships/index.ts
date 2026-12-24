@@ -7,3 +7,5 @@
 export { listSpecificAccessMembersOfStore } from "./store-members";
 export { wasTenantMemberAt } from "./membership-at";
 export { attributableMembersAt } from "./attributable-members";
+// RTV-28: who could decide on something in a store, by their own active membership.
+export { storeDeciders, tenantDeciders, type StoreDecider } from "./store-deciders";

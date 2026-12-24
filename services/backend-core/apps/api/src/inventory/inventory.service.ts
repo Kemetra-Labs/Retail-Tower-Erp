@@ -67,9 +67,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { runWithTenantContext, INVENTORY_STATUSES } from '@data-pulse-2/db';
-import { newId } from '@data-pulse-2/shared';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
+import { SELL_PATH_PRICING_PORT, type SellPathPricingPort } from '../catalog';
 import { PG_POOL } from '../database';
 import { MembershipRepository } from '../context';
 import { formatQuantity, parseQuantity } from '../common/quantity/decimal-quantity';
@@ -88,16 +88,16 @@ import {
   type TrackingIdentityCursor,
 } from './tracking-identity.cursor';
 
-import { asNotPosted, toMovementBody, toTrackingIdentityBody } from './inventory.mappers';
+import { toMovementBody, toTrackingIdentityBody } from './inventory.mappers';
 import {
   DEFAULT_INVENTORY_STATUS,
   MANUAL_MOVEMENT_TYPES,
-  MOVEMENT_COLUMNS,
   MOVEMENT_COLUMNS_WITH_INTEGRATION,
   MOVEMENT_POSITION_JOIN,
   MOVEMENT_SCOPE_PREDICATES,
   type BackfillRestockInboundInput,
   type CreateStockMovementInput,
+  type EffectPosition,
   type MovementRow,
   type OnHandBody,
   type RecordStockCountInput,
@@ -108,31 +108,30 @@ import {
   type TrackingIdentityRow,
   type TrackingIdentityListBody,
 } from './inventory.types';
-import {
-  AUDIT_TARGET_TYPE_MOVEMENT,
-  assertReferencesInTenant,
-  assertUnitMatchesEstablished,
-  emitMovementCreated,
-  flagIfNegativeOnHand,
-  insertMovementRow,
-  recordNotPosted,
-  resolvePosition,
-} from './inventory-write.helpers';
-import { assertMovementTracking } from './tracked-product.guard';
+import { assertReferencesInTenant, assertUnitMatchesEstablished, resolvePosition } from './inventory-write.helpers';
+import { writeManualMovement } from './manual-movement.writer';
+import { assertMovementHold, lockTrackedStock } from './tracked-product.guard';
 import { InventoryBackfill } from './inventory-backfill';
 import { takesStockOutOfHold } from './position-events/position-event.rules';
 import { assertMaySensitiveMove } from './position-events/sensitive-move.guard';
 import { StockCountService } from './stock-count.service';
+import {
+  readWriteOffLimit,
+  recentUnapprovedTotal,
+  recordWriteOff,
+  refuseWithoutApproval,
+  valueLines,
+  type ValuedLine,
+} from './write-off-approvals/write-off-evidence';
+import { approvalNeeded, isSenior, type WriteOffLimit } from './write-off-approvals/write-off-limit.rules';
+import { lockRecorder, lockStock, lockTenantSetting } from './write-off-approvals/write-off-locks';
 
 // RT-1221 PR 1: the declarations below moved to inventory.types.ts /
 // inventory.mappers.ts; the names that were public here stay importable from
 // this module.
-export { toMovementBody, toTrackingIdentityBody } from './inventory.mappers';
-export { MOVEMENT_COLUMNS } from './inventory.types';
 export type {
   BackfillRestockInboundInput,
   CreateStockMovementInput,
-  MovementRow,
   OnHandBody,
   RecordStockCountInput,
   StockCountResultBody,
@@ -150,8 +149,6 @@ export {
   isUnitExclusionViolation,
 } from './inventory-write.helpers';
 
-const AUDIT_ACTION_MOVEMENT_CREATE = 'inventory.movement.create';
-
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
@@ -162,8 +159,12 @@ export class InventoryService {
   private readonly backfill: InventoryBackfill;
   private readonly memberships: MembershipRepository;
 
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {
-    this.counts = new StockCountService(pool);
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    // Nest always provides it. Without it no price is known, so a write-off above a limit of 0 still needs approval.
+    @Inject(SELL_PATH_PRICING_PORT) private readonly pricing: SellPathPricingPort | null = null,
+  ) {
+    this.counts = new StockCountService(pool, pricing);
     this.backfill = new InventoryBackfill(pool);
     this.memberships = new MembershipRepository(pool);
   }
@@ -427,14 +428,15 @@ export class InventoryService {
    *     product already has movements (FR-022) — first movement / ad-hoc
    *     null-product establishes its own unit, no prior to compare against.
    * On-hand MAY go negative — never rejected (allow-and-flag, FR-024).
+   *
+   * RTV-28: a movement that lowers stock needs a second person unless the tenant's write-off limit lets it pass; it is
+   * then refused with 409 `adjustment_approval_required`, and one that passes leaves a `write_off_records` row.
    */
   async createStockMovement(input: CreateStockMovementInput): Promise<StockMovementBody> {
     const { reason, stockingUnit } = this.validateManualMovementInput(input);
 
     const tenantProductRef = input.tenantProductRef ?? null;
     const trackingIdentityId = input.trackingIdentityId ?? null;
-    const movementId = newId();
-    const auditId = newId();
 
     return await runWithTenantContext(
       this.pool,
@@ -463,106 +465,93 @@ export class InventoryService {
           inventoryStatus: input.inventoryStatus ?? null,
         });
 
-        // ---- Batch (RTV-35) ----------------------------------------------
-        await assertMovementTracking(client, {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          tenantProductRef,
-          trackingIdentityId,
-          quantity: input.quantity,
-          position,
-        });
+        // ---- Locks, then the checks that depend on them (RTV-28) ---------
+        const { tenantId, storeId, userId } = input;
+        const lowersStock = parseQuantity(input.quantity) < 0n;
+        if (lowersStock) {
+          await lockTenantSetting(client, tenantId, 'shared');
+          await lockRecorder(client, { tenantId, storeId, userId });
+        }
+        const stock = { tenantProductRef, trackingIdentityId };
+        await lockTrackedStock(client, tenantId, [stock]);
+        if (lowersStock) await lockStock(client, storeId, [tenantProductRef]);
+        await assertMovementHold(client, { ...stock, storeId, quantity: input.quantity, position });
 
         // ---- Held stock (RTV-29) -----------------------------------------
         // Stock on hold leaves only for the roles that may move it out of its
         // status (RT-435 D2); refused before anything is written.
         if (takesStockOutOfHold(position.inventoryStatus, input.quantity)) {
           await assertMaySensitiveMove(client, this.memberships, {
-            tenantId: input.tenantId,
-            userId: input.userId,
+            tenantId,
+            userId,
             isPlatformAdmin: input.isPlatformAdmin === true,
           });
         }
 
-        // ---- Append-only INSERT ------------------------------------------
-        // tenant_id / store_id / created_by are the server-resolved values
-        // (principal + path), never the body. occurred_at defaults to now()
-        // when omitted; received_at defaults in the schema (security clock).
-        const inserted = await insertMovementRow(
+        // ---- Second person (RTV-28) --------------------------------------
+        const passed = lowersStock
+          ? await this.assertPassesWithoutApproval(client, input, { tenantProductRef, stockingUnit, position })
+          : null;
+
+        const movement = await writeManualMovement(
           client,
-          // RT-425: a manual movement is its own governed `adjustment` Business
-          // Event (RT-289 G2-1, decision 838), identified by the movement id.
-          `INSERT INTO stock_movements
-             (id, tenant_id, store_id, movement_type, quantity, stocking_unit,
-              tenant_product_ref, reason, occurred_at, sale_id, sale_line_id,
-              terminal_event_ref, created_by, event_type, event_ref_id,
-              stock_location_id, inventory_status, tracking_identity_id)
-           VALUES
-             ($1, $2, $3, $4, $5::numeric(19,4), $6, $7, $8,
-              COALESCE($9::timestamptz, now()), $10, $11, $12, $13, 'adjustment', $1,
-              $14, $15, $16)
-           RETURNING ${MOVEMENT_COLUMNS}`,
-          [
-            movementId,
-            input.tenantId,
-            input.storeId,
-            input.movementType,
-            input.quantity,
+          {
+            tenantId,
+            storeId,
+            userId,
+            movementType: input.movementType,
+            quantity: input.quantity,
             stockingUnit,
             tenantProductRef,
             reason,
-            input.occurredAt ?? null,
-            input.saleId ?? null,
-            input.saleLineId ?? null,
-            input.terminalEventRef ?? null,
-            input.userId,
-            position.stockLocationId,
-            position.inventoryStatus,
+            occurredAt: input.occurredAt ?? null,
+            saleId: input.saleId ?? null,
+            saleLineId: input.saleLineId ?? null,
+            terminalEventRef: input.terminalEventRef ?? null,
+            position,
             trackingIdentityId,
-          ],
-          { storeId: input.storeId, tenantProductRef, suppliedUnit: stockingUnit },
+          },
+          { actorUserId: userId },
         );
-        const row = inserted.rows[0];
-        if (!row) {
-          throw new Error('InventoryService.createStockMovement: INSERT returned no row');
+        if (passed !== null) {
+          await recordWriteOff(client, {
+            movementId: movement.id,
+            tenantId,
+            storeId,
+            recordedBy: userId,
+            ...passed,
+            // An outbound or a negative adjustment always has a reason (RTV-23).
+            source: { kind: 'manual', reason: reason! },
+          });
         }
-        await recordNotPosted(client, input.tenantId, [row.id]);
-
-        // ---- Audit event in the SAME transaction (FR-013, SC-007) --------
-        // Atomic with the movement INSERT: a failure on either rolls both back.
-        await client.query(
-          `INSERT INTO audit_events
-             (id, actor_user_id, tenant_id, action, target_type, target_id, metadata)
-           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
-          [
-            auditId,
-            input.userId,
-            input.tenantId,
-            AUDIT_ACTION_MOVEMENT_CREATE,
-            AUDIT_TARGET_TYPE_MOVEMENT,
-            row.id,
-            '{}',
-          ],
-        );
-
-        // Outbox emit IN-TRANSACTION with the movement + audit (issue #465 B).
-        await emitMovementCreated(client, {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          movementIds: [row.id],
-          movementType: row.movement_type,
-          tenantProductRef,
-        });
-
-        // ---- Negative-balance signal (FR-024) ----------------------------
-        // An outbound that drove on-hand below zero is flagged, never rejected.
-        if (input.movementType === 'outbound') {
-          await flagIfNegativeOnHand(client, input.storeId, tenantProductRef);
-        }
-
-        return toMovementBody(asNotPosted(row));
+        return movement;
       },
     );
+  }
+
+  /** The limit and the value a manual write-off passed with, or 409 `adjustment_approval_required`. */
+  private async assertPassesWithoutApproval(
+    client: PoolClient,
+    input: CreateStockMovementInput,
+    line: { readonly tenantProductRef: string | null; readonly stockingUnit: string; readonly position: EffectPosition },
+  ): Promise<{ readonly limit: WriteOffLimit; readonly valued: ValuedLine }> {
+    const who = { tenantId: input.tenantId, storeId: input.storeId, userId: input.userId };
+    const status = line.position.inventoryStatus;
+    const limit = await readWriteOffLimit(client, input.tenantId);
+    const [valued] = await valueLines(client, this.pricing, who, [
+      { tenantProductRef: line.tenantProductRef, stockingUnit: line.stockingUnit, quantity: input.quantity },
+    ]);
+    const cause = approvalNeeded({
+      limit,
+      lines: [{ value: valued!.value, status }],
+      recentTotal: await recentUnapprovedTotal(client, who),
+      // By membership: `assertMaySensitiveMove` also lets a platform admin through, who counts for nobody here.
+      recorderIsSenior: isSenior(await this.memberships.findRoleCodeForUserInTenant(input.userId, input.tenantId, client)),
+    });
+    if (cause !== null) {
+      return await refuseWithoutApproval(client, { ...who, cause, limit, statuses: [status], route: 'write_off_request' });
+    }
+    return { limit, valued: valued! };
   }
 
   /**

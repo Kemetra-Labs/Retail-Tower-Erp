@@ -13,6 +13,7 @@
 import type { PoolClient } from "pg";
 
 import type { InventorySalesHistory, StoreDateWindow, WindowUnitsSoldRow } from "../inventory";
+import { saleLinesSince } from "./sale-lines-since";
 
 interface Row {
   readonly store_id: string;
@@ -37,6 +38,7 @@ const UNITS_SOLD_SQL = `
        AND s.business_date BETWEEN w.date_from AND w.date_to
       JOIN sale_lines l ON l.sale_id = s.id AND l.tenant_id = s.tenant_id
      WHERE l.tenant_product_ref IS NOT NULL
+       AND ($5::uuid IS NULL OR l.tenant_product_ref = $5::uuid)
        AND NOT EXISTS (SELECT 1 FROM sale_voids v WHERE v.tenant_id = $1::uuid AND v.sale_id = s.id)
      GROUP BY s.store_id, l.tenant_product_ref, l.unit
   ),
@@ -50,6 +52,7 @@ const UNITS_SOLD_SQL = `
       JOIN sale_return_lines rl ON rl.return_id = r.id AND rl.tenant_id = r.tenant_id
       JOIN sale_lines l ON l.id = rl.sale_line_id AND l.tenant_id = r.tenant_id
      WHERE l.tenant_product_ref IS NOT NULL
+       AND ($5::uuid IS NULL OR l.tenant_product_ref = $5::uuid)
        AND NOT EXISTS (SELECT 1 FROM sale_voids v WHERE v.tenant_id = $1::uuid AND v.sale_id = r.sale_id)
      GROUP BY r.store_id, l.tenant_product_ref, l.unit
   )
@@ -66,10 +69,12 @@ const UNITS_SOLD_SQL = `
    ORDER BY 1, 2, 3`;
 
 export const inventorySalesHistory: InventorySalesHistory = {
+  saleLinesSince,
   async unitsSoldInWindows(
     client: PoolClient,
     tenantId: string,
     windows: readonly StoreDateWindow[],
+    productId?: string,
   ): Promise<readonly WindowUnitsSoldRow[]> {
     if (windows.length === 0) return [];
     const r = await client.query<Row>(UNITS_SOLD_SQL, [
@@ -77,6 +82,7 @@ export const inventorySalesHistory: InventorySalesHistory = {
       windows.map((w) => w.storeId),
       windows.map((w) => w.from),
       windows.map((w) => w.to),
+      productId ?? null,
     ]);
     return r.rows.map((row) => ({
       storeId: row.store_id,

@@ -8,12 +8,14 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { runWithTenantContext } from '@data-pulse-2/db';
 import { newId } from '@data-pulse-2/shared';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
+import type { SellPathPricingPort } from '../catalog';
 import { formatQuantity, parseQuantity } from '../common/quantity/decimal-quantity';
 import { asNotPosted, toMovementBody } from './inventory.mappers';
 import {
   MOVEMENT_COLUMNS,
+  type EffectPosition,
   type RecordStockCountInput,
   type StockCountResultBody,
   type StockMovementBody,
@@ -26,13 +28,27 @@ import {
   recordNotPosted,
   resolvePosition,
 } from './inventory-write.helpers';
+import { writeAudit } from './position-events/position-event.writer';
 import { assertCountableProduct } from './tracked-product.guard';
+import {
+  readWriteOffLimit,
+  recentUnapprovedTotal,
+  recordWriteOff,
+  refuseWithoutApproval,
+  valueLines,
+  type ValuedLine,
+} from './write-off-approvals/write-off-evidence';
+import { approvalNeeded, type WriteOffLimit } from './write-off-approvals/write-off-limit.rules';
+import { lockRecorder, lockStock, lockTenantSetting } from './write-off-approvals/write-off-locks';
 
 const AUDIT_ACTION_COUNT_RECORD = 'inventory.count.record';
 const AUDIT_TARGET_TYPE_COUNT = 'stock_count';
 
 export class StockCountService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly pricing: SellPathPricingPort | null,
+  ) {}
 
   /**
    * Record a physical stock count and append a `count_correction` movement for
@@ -61,7 +77,6 @@ export class StockCountService {
     }
 
     const stockCountId = newId();
-    const auditId = newId();
 
     return await runWithTenantContext(
       this.pool,
@@ -71,10 +86,7 @@ export class StockCountService {
         // so there is exactly one count writer. Before activation (the default) it works as it always did.
         // The SHARED settings advisory lock conflicts with the exclusive one `setCountSessionsSetting` holds, so a
         // legacy count that read OFF cannot commit after an activation commits: one writer, never two.
-        await client.query(
-          `SELECT pg_advisory_xact_lock_shared(hashtextextended('tenant_inventory_settings:' || $1::text, 0))`,
-          [input.tenantId],
-        );
+        await lockTenantSetting(client, input.tenantId, 'shared');
         const active = await client.query<{ on: boolean }>(
           `SELECT count_sessions_enabled AS on FROM tenant_inventory_settings WHERE tenant_id = $1`,
           [input.tenantId],
@@ -89,6 +101,7 @@ export class StockCountService {
           storeIds: [input.storeId],
           tenantProductRef: input.tenantProductRef,
         });
+        await lockRecorder(client, input);
         // RTV-35: one correction for the whole product cannot say which batch differs.
         await assertCountableProduct(client, input.tenantId, input.tenantProductRef);
         // ---- Established-unit check (FR-022) ------------------------------
@@ -100,6 +113,8 @@ export class StockCountService {
         );
 
         // ---- Derived on-hand at count time (signed SUM) -------------------
+        // RTV-28: after the stock lock, so a write-off of the same product is either in this sum or waits.
+        await lockStock(client, input.storeId, [input.tenantProductRef]);
         const onHandRow = await client.query<{ quantity: string }>(
           `SELECT COALESCE(SUM(quantity), 0)::numeric(19,4)::text AS quantity
              FROM stock_movements
@@ -110,6 +125,15 @@ export class StockCountService {
         // Check the calculated variance before attempting a numeric(19,4) insert.
         const variance = counted - derivedOnHand;
         const varianceStr = formatQuantity(variance, 'variance');
+
+        // ---- A count that lowers stock is a write-off (RTV-28) ------------
+        // RT-432 (RT-290 G4-6): the immediate count corrects the store's
+        // primary location, sellable; Gate 6 (RT-292) scopes counts by position.
+        const position = variance === 0n ? null : await resolvePosition(client, input.storeId);
+        const passed =
+          position !== null && variance < 0n
+            ? await this.assertMayLower(client, input, { stockingUnit, variance: varianceStr, position })
+            : null;
 
         // ---- Record the count (provenance for the correction) -------------
         await client.query(
@@ -133,10 +157,7 @@ export class StockCountService {
 
         // ---- Append the count_correction ONLY for a non-zero variance ----
         let correctionMovement: StockMovementBody | null = null;
-        if (variance !== 0n) {
-          // RT-432 (RT-290 G4-6): the immediate count corrects the store's
-          // primary location, sellable; Gate 6 (RT-292) scopes counts by position.
-          const position = await resolvePosition(client, input.storeId);
+        if (position !== null) {
           const corr = await insertMovementRow(
             client,
             `INSERT INTO stock_movements
@@ -172,24 +193,28 @@ export class StockCountService {
           // RT-425: the correction is the `count` Business Event's effect
           // (the recorded count) and starts `not_posted`, in this transaction.
           await recordNotPosted(client, input.tenantId, [row.id]);
+          if (passed !== null) {
+            await recordWriteOff(client, {
+              movementId: row.id,
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              recordedBy: input.userId,
+              ...passed,
+              source: { kind: 'count', stockCountId },
+            });
+          }
           correctionMovement = toMovementBody(asNotPosted(row));
         }
 
         // ---- Audit the count in the SAME transaction ----------------------
-        await client.query(
-          `INSERT INTO audit_events
-             (id, actor_user_id, tenant_id, action, target_type, target_id, metadata)
-           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
-          [
-            auditId,
-            input.userId,
-            input.tenantId,
-            AUDIT_ACTION_COUNT_RECORD,
-            AUDIT_TARGET_TYPE_COUNT,
-            stockCountId,
-            JSON.stringify({ variance: varianceStr, hasCorrection: variance !== 0n }),
-          ],
-        );
+        await writeAudit(client, {
+          tenantId: input.tenantId,
+          userId: input.userId,
+          action: AUDIT_ACTION_COUNT_RECORD,
+          targetType: AUDIT_TARGET_TYPE_COUNT,
+          targetId: stockCountId,
+          metadata: { variance: varianceStr, hasCorrection: variance !== 0n },
+        });
 
         // Emit the movement event ONLY when a correction movement was appended
         // (a zero-variance count records the count + audits it but writes NO
@@ -213,5 +238,65 @@ export class StockCountService {
         };
       },
     );
+  }
+
+  /**
+   * A count that lowers stock (RTV-28). It posts one correction to the primary location as `sellable`, so while any
+   * other position of the product holds stock it could empty that position's books under the wrong name: refused at any
+   * size, whatever the limit. Otherwise the shortage follows the write-off limit like a manual write-off.
+   */
+  private async assertMayLower(
+    client: PoolClient,
+    input: RecordStockCountInput,
+    count: { readonly stockingUnit: string; readonly variance: string; readonly position: EffectPosition },
+  ): Promise<{ readonly limit: WriteOffLimit; readonly valued: ValuedLine }> {
+    const { tenantId, storeId, userId, tenantProductRef } = input;
+    const { position } = count;
+    // A movement from before 0044 names no position and counts as primary, sellable (G4-5).
+    const positions = await client.query<{ stockLocationId: string; inventoryStatus: string; quantity: string }>(
+      `SELECT COALESCE(stock_location_id, $3)::text AS "stockLocationId",
+              COALESCE(inventory_status, $4) AS "inventoryStatus",
+              SUM(quantity)::numeric(19,4)::text AS quantity
+         FROM stock_movements
+        WHERE store_id = $1 AND tenant_product_ref = $2
+        GROUP BY 1, 2 HAVING SUM(quantity) <> 0
+        ORDER BY 1, 2`,
+      [storeId, tenantProductRef, position.stockLocationId, position.inventoryStatus],
+    );
+    const elsewhere = positions.rows.some(
+      (p) => p.stockLocationId !== position.stockLocationId || p.inventoryStatus !== position.inventoryStatus,
+    );
+    if (elsewhere) {
+      throw new ConflictException({
+        code: 'count_position_ambiguous',
+        message:
+          'Some of this product is in another location or status, so this count cannot say which stock is missing. Send the shortage as a write-off request that names it.',
+        details: { positions: positions.rows },
+      });
+    }
+    const limit = await readWriteOffLimit(client, tenantId);
+    const [valued] = await valueLines(client, this.pricing, input, [
+      { tenantProductRef, stockingUnit: count.stockingUnit, quantity: count.variance },
+    ]);
+    const cause = approvalNeeded({
+      limit,
+      lines: [{ value: valued!.value, status: position.inventoryStatus }],
+      recentTotal: await recentUnapprovedTotal(client, input),
+      recorderIsSenior: false, // only matters for held stock, and this position is sellable
+    });
+    if (cause !== null) {
+      await refuseWithoutApproval(client, {
+        tenantId,
+        storeId,
+        userId,
+        cause,
+        limit,
+        statuses: [position.inventoryStatus],
+        // Count Sessions are off here (`count_sessions_active` is refused first), so a request is the open route.
+        route: 'write_off_request',
+        shortage: count.variance.replace(/^-/, ''),
+      });
+    }
+    return { limit, valued: valued! };
   }
 }
