@@ -20,6 +20,7 @@ import type {
   SaleVoidCashExceptionRequest,
   SaleVoidCashExceptionResponse,
 } from '../../shared/sale-void/types.js';
+import { CASH_VOID_EXCEPTIONS_MAX } from '../../shared/shift-cashup/void-cash-limits.js';
 import {
   GateRefused,
   SALE_VOID_CASH_EXCEPTION_ACTION_KIND,
@@ -56,8 +57,12 @@ export function createCashException(deps: SaleVoidPayoutDeps, ctx: PayoutContext
       if (held !== null) return new GateRefused(held);
     }
     if (entry.cashMinor === 0) return new GateRefused('payout_no_cash');
-    if (ctx.shiftNow(entry.scope) === null) return new GateRefused('payout_no_open_shift');
-    return null;
+    const shift = ctx.shiftNow(entry.scope);
+    if (shift === null) return new GateRefused('payout_no_open_shift');
+    // RTV-101: past the close's limit, before any approval is spent.
+    return deps.payouts.countShiftExceptions(shift.shiftId) >= CASH_VOID_EXCEPTIONS_MAX
+      ? new GateRefused('payout_shift_limit')
+      : null;
   }
 
   /** Spend the approval and read what it proved; refuses a self-approval or another requester. */

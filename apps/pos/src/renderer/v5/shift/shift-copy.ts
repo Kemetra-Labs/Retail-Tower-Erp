@@ -186,6 +186,8 @@ const STATUS_COPY = {
   queueWaiting: 'بانتظار إعادة المحاولة',
   queueBlocked: 'متوقفة',
   queueEnvelope: 'بانتظار مسار المدير',
+  // RTV-101 (PROPOSED copy): a close held until the server takes its void cash lists.
+  queueServer: 'إغلاقات بانتظار تأكيد تحديث الخادم',
   strandedHeading: 'خارج إقران هذا الجهاز',
   strandedFacts: 'وقائع غير مرسلة',
   strandedShifts: 'ورديات مفتوحة',

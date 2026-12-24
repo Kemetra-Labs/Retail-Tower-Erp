@@ -1,0 +1,122 @@
+/**
+ * RTV-101 — one shift close can name at most 500 void payouts and 50 cash exceptions
+ * (`pos-shifts.openapi.yaml`). The till refuses to START a payout, or to record an exception, past
+ * them, so it never records a close that cannot be sent. A payout already started always finishes.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Database as SqlJsDatabase } from 'sql.js';
+
+import {
+  CASH_VOID_EXCEPTIONS_MAX,
+  CASH_VOID_PAYOUTS_MAX,
+} from '../../../shared/shift-cashup/void-cash-limits.js';
+import {
+  freshSalesSyncDb,
+  handleFor,
+  initSalesSyncSql,
+} from '../../sales-sync/__tests__/__helpers__/sales-sync-fixture.js';
+import {
+  createSaleVoidPayoutRepository,
+  type SaleVoidPayoutRepository,
+} from '../sale-void-payout-repository.js';
+import { APPROVAL_B } from './__helpers__/sale-void-fixture.js';
+import { createHarness, type PayoutHarness } from './__helpers__/sale-void-payout-harness.js';
+import {
+  SHIFT_A,
+  journalVoid,
+  newClaim,
+  newException,
+  openShift,
+  seedApproval,
+} from './__helpers__/sale-void-payout-fixture.js';
+
+let db: SqlJsDatabase;
+
+beforeAll(async () => {
+  await initSalesSyncSql();
+});
+
+beforeEach(() => {
+  db = freshSalesSyncDb();
+});
+
+afterEach(() => {
+  db.close();
+});
+
+/** A payout service whose shift already holds `counts` claims and exceptions. */
+function withCounts(counts: { claims?: number; exceptions?: number }): PayoutHarness {
+  return createHarness(db, undefined, undefined, (deps) => ({
+    ...deps,
+    payouts: Object.assign(Object.create(deps.payouts) as SaleVoidPayoutRepository, {
+      countShiftClaims: () => counts.claims ?? 0,
+      countShiftExceptions: () => counts.exceptions ?? 0,
+    }),
+  }));
+}
+
+const LIMIT = { kind: 'refused', reason: 'payout_shift_limit' };
+const start = { void_id: 'v1', action: 'start' } as const;
+const manual = { void_id: 'v1', action: 'manual' } as const;
+const exception = { void_id: 'v1', approval_id: APPROVAL_B };
+
+describe('the shift limit of void cash', () => {
+  it('refuses to start a payout at the limit: no claim, no kick', async () => {
+    journalVoid(db, 'confirmed');
+    openShift(db);
+    const h = withCounts({ claims: CASH_VOID_PAYOUTS_MAX });
+    expect(await h.service.payOut(start)).toEqual(LIMIT);
+    expect(h.kicks).toBe(0);
+    expect(h.payouts.readClaim('v1')).toBeNull();
+  });
+
+  it('starts the last payout below the limit', async () => {
+    journalVoid(db, 'confirmed');
+    openShift(db);
+    const h = withCounts({ claims: CASH_VOID_PAYOUTS_MAX - 1 });
+    expect(await h.service.payOut(start)).toEqual({ kind: 'paid_out' });
+  });
+
+  it('lets a payout already started finish at the limit', async () => {
+    journalVoid(db, 'confirmed');
+    openShift(db);
+    const before = withCounts({});
+    before.state.kick = () => Promise.resolve('failed');
+    await before.service.payOut(start);
+    const h = withCounts({ claims: CASH_VOID_PAYOUTS_MAX });
+    h.state.now = '2026-06-07T13:01:00.000Z';
+    expect(await h.service.payOut(manual)).toEqual({ kind: 'paid_out' });
+  });
+
+  it('refuses an exception at the limit and spends no approval', async () => {
+    journalVoid(db, 'refused');
+    openShift(db);
+    const h = withCounts({ exceptions: CASH_VOID_EXCEPTIONS_MAX });
+    expect(await h.service.recordCashException(exception)).toEqual(LIMIT);
+    expect(h.consumed).toEqual([]);
+    expect(h.record()).toBeNull();
+  });
+
+  it('records the last exception below the limit', async () => {
+    journalVoid(db, 'refused');
+    openShift(db);
+    const h = withCounts({ exceptions: CASH_VOID_EXCEPTIONS_MAX - 1 });
+    expect(await h.service.recordCashException(exception)).toMatchObject({
+      kind: 'exception_recorded',
+    });
+  });
+
+  it('counts the claims and the exceptions of that shift only', () => {
+    const payouts = createSaleVoidPayoutRepository(handleFor(db));
+    openShift(db);
+    journalVoid(db, 'refused', 1);
+    seedApproval(db);
+    payouts.insertFrom(() => newException());
+    journalVoid(db, 'confirmed', 2);
+    payouts.startClaim(newClaim({ voidId: 'v2', saleId: 'sale-2' }));
+    expect(payouts.countShiftClaims(SHIFT_A)).toBe(1);
+    expect(payouts.countShiftExceptions(SHIFT_A)).toBe(1);
+    expect(payouts.countShiftClaims('another-shift')).toBe(0);
+    expect(payouts.countShiftExceptions('another-shift')).toBe(0);
+  });
+});

@@ -27,8 +27,10 @@ import {
   registerShiftSync,
   startShiftSync,
 } from '../shift-cashup/compose-shift-cashup.js';
+import { createVoidCashAccepted } from '../shift-cashup/shift-void-cash-hold.js';
 import type { TerminalStatusMonitor } from '../terminal-status/terminal-status-monitor.js';
 import type { UpdateService } from '../update/update-service.js';
+import type { DeviceHeartbeatRef } from './device-heartbeat.js';
 import { resolveApiBaseUrl } from './env.js';
 import { registerVariancePolicy } from './variance-policy.js';
 
@@ -72,6 +74,8 @@ export interface ShiftDeps {
    * counts toward its bound only while this reads `online`.
    */
   connectionMonitor: Pick<TerminalStatusMonitor, 'snapshot'>;
+  /** RTV-101: the device heartbeat, whose replies say what Backend-Core accepts. */
+  heartbeatRef: DeviceHeartbeatRef;
 }
 
 /**
@@ -99,7 +103,14 @@ export function registerShift(deps: ShiftDeps): void {
     updateService,
     shiftSyncDrainNowRef,
     connectionMonitor,
+    heartbeatRef,
   } = deps;
+
+  // RTV-101: a close that names its void cash waits until Backend-Core is known to take it.
+  const voidCashAccepted = createVoidCashAccepted({
+    db,
+    lastRevision: () => heartbeatRef.current?.lastRevision() ?? null,
+  });
 
   // ── RT-17 slice 3 — shift cash-up sync (flag-gated, default off) ──
   //
@@ -129,6 +140,13 @@ export function registerShift(deps: ShiftDeps): void {
         resolveTerminalId: createCurrentTerminalResolver(() => pairingStore.getStatus()),
         logger: mainLogger,
         isBackendOnline: () => connectionMonitor.snapshot().connection === 'online',
+        voidCashAccepted,
+        // No reply yet in this run (the boot beat failed): ask now, not at the next 15 minutes.
+        // The heartbeat keeps its own 61 s floor between requests.
+        onVoidCashHeld: () => {
+          const heartbeat = heartbeatRef.current;
+          if (heartbeat?.lastRevision() === null) heartbeat.requestBeat();
+        },
         onDrainNow: (drainNow) => {
           shiftSyncDrainNowRef.current = drainNow;
         },
@@ -182,6 +200,7 @@ export function registerShift(deps: ShiftDeps): void {
     currentTerminalId: () => pairingStore.getCurrentTerminalId(),
     safeStorage,
     now: () => new Date().toISOString(),
+    voidCashAccepted,
     logger: mainLogger,
     ...(variancePolicy === undefined
       ? {}

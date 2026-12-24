@@ -124,6 +124,8 @@ const REFUSALS: Readonly<Record<SaleVoidRefusalReason | ManagerApprovalRefusalRe
     'قد يكون الدرج قد فُتح، فلا تُعاد المحاولة. يؤكد المدير الصرف يدويًا.',
   payout_drawer_in_progress: 'فتح الدرج قيد التنفيذ. انتظر ثوانٍ ثم حاول.',
   another_payout_in_progress: 'عملية صرف أخرى جارية على هذه الطرفية. انتظر حتى تنتهي.',
+  // RTV-101 (PROPOSED copy).
+  payout_shift_limit: 'بلغت الوردية الحد الأقصى لصرف نقد الإلغاءات. أغلقها وافتح وردية جديدة.',
   payout_in_progress: 'صرف النقد قيد التنفيذ.',
   // The approval itself: never says which part failed (RT-114 C3), but names
   // the four-eyes rule so the cashier knows another manager is needed.

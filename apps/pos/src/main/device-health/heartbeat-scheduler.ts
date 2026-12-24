@@ -98,6 +98,11 @@ export interface HeartbeatScheduler {
   stop(): void;
   /** The last readable `HeartbeatAck` and when it arrived (terminal clock, ms); null when none. */
   lastAck(): LastHeartbeatAck | null;
+  /**
+   * RTV-101: the revision of the last readable reply of this app run, kept through failures and a
+   * 400 (unlike {@link lastAck}); null before the first.
+   */
+  lastRevision(): number | null;
 }
 
 interface LastHeartbeatAck {
@@ -196,6 +201,7 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
   let authRefused = false;
   let lastAttemptAt: number | null = null;
   let ack: LastHeartbeatAck | null = null;
+  let lastRevision: number | null = null;
   let reportedQueueKey: string | null = null;
   let intervalTimer: Timer | undefined;
   let deferTimer: Timer | undefined;
@@ -225,6 +231,7 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
     if (outcome.kind === 'acked') {
       const before = ack;
       ack = { posContractRevision: outcome.posContractRevision, receivedAt: now() };
+      lastRevision = outcome.posContractRevision;
       authRefused = false;
       const sentKey = sent === null ? null : keyOf(sent);
       if (sentKey !== null) reportedQueueKey = sentKey;
@@ -341,5 +348,6 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
       clearInterval(pollTimer);
     },
     lastAck: () => ack,
+    lastRevision: () => lastRevision,
   };
 }

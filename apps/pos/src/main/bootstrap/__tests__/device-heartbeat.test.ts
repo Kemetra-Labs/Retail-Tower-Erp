@@ -64,6 +64,7 @@ function wire(
     db: handleFor(db),
     pairingStore: { getCurrentTerminalId: () => TERMINAL.terminal_id },
     pairedWorkersLatch: { register: (name, start) => starters.push([name, start]) },
+    heartbeatRef: { current: null },
     workerRegistry: { register: (name, stop) => stops.push([name, stop]) },
     mainLogger: logger as unknown as Logger,
     backendFetch: (input, init) => {
@@ -90,6 +91,7 @@ function wire(
   const bodies = (): Record<string, unknown>[] =>
     sent.map((s) => JSON.parse(s.init?.body as string) as Record<string, unknown>);
   return {
+    heartbeatRef: deps.heartbeatRef,
     db,
     starters,
     stops,
@@ -113,6 +115,16 @@ describe('RT-1312 — registerDeviceHeartbeat', () => {
     expect(w.starters.map(([name]) => name)).toEqual(['device heartbeat']);
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(w.sent).toHaveLength(0);
+  });
+
+  it('RTV-101: hands the running heartbeat to the shift sync once it starts', async () => {
+    const w = wire({ revision: 6 });
+    expect(w.heartbeatRef.current).toBeNull();
+    w.start();
+    expect(w.heartbeatRef.current?.lastRevision()).toBeNull();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.heartbeatRef.current?.lastRevision()).toBe(6);
+    for (const [, stop] of w.stops) stop();
   });
 
   it('beats at start with every known field and no sale_queue yet', async () => {

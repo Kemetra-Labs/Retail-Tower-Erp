@@ -1182,7 +1182,7 @@ export namespace CatalogReadDown {
             };
             /**
              * Get ordered sellable-stream changes after a cursor.
-             * @description Return ordered, idempotent, gap-detectable `upsert` / `remove_from_sellable` changes after the supplied opaque `since` cursor, for the device principal's `(tenant_id, store_id)`, with an advanced cursor reaching the current resolved state. The stream unions the store's own events with tenant-wide events server-side (R9) — the per-tenant sequence is sparse per store and that is correct; completeness is server-guaranteed, NOT consumer-verified by contiguity (FR-022). Re-requesting the same `since` cursor yields the same logical change set (idempotent replay, FR-021). A cursor older than the retained change-log horizon → `snapshot_required` (FR-023). A cursor presented under a foreign scope → non-disclosing refusal (FR-024). For a tenant on `pricing` authority, from the RTV-20 A2 runtime: `X-Pos-Pricing-Capable: 1` is required, and an `upsert` of an active product without a current price carries `unpriced_row` instead of `row` (see the 1.3.0-draft note).
+             * @description Return ordered, idempotent, gap-detectable `upsert` / `remove_from_sellable` changes after the supplied opaque `since` cursor, for the device principal's `(tenant_id, store_id)`, with an advanced cursor reaching the current resolved state. The stream unions the store's own events with tenant-wide events server-side (R9) — the per-tenant sequence is sparse per store and that is correct; completeness is server-guaranteed, NOT consumer-verified by contiguity (FR-022). Re-requesting the same `since` cursor yields the same logical change set (idempotent replay, FR-021). A cursor older than the retained change-log horizon → `snapshot_required` (FR-023). A cursor presented under a foreign scope → non-disclosing refusal (FR-024). For a tenant on `pricing` authority, `X-Pos-Pricing-Capable: 1` is required, and an `upsert` of an active product without a current price carries `unpriced_row` instead of `row` (see the 1.3.0-draft note).
              */
             get: operations["posGetCatalogDeltas"];
             put?: never;
@@ -1202,7 +1202,7 @@ export namespace CatalogReadDown {
             };
             /**
              * Get the full resolved sellable store catalogue at a server cursor.
-             * @description Return the full Resolved Sellable Store Catalogue (Tenant ⊕ Store Override, sellable-filtered) for the authenticated device principal's `(tenant_id, store_id)` at a server-issued opaque cursor. Cursor-paginated via `next_page_token`; every page reflects the SAME consistent cursor point (FR-012). Unpriced / missing-currency / non-representable products are absent (R5) and recorded to the unpriced-issue signal + backlog (R6). The resolved row is an explicit `toBody()` projection — never a raw DB entity (§IV). Scope is taken from the device principal ONLY; a supplied `branch_id` mismatching the token scope is refused non-disclosingly (FR-002/003/004); an unresolved store context returns `store_context_required` (FR-005). For a tenant on `pricing` authority, from the RTV-20 A2 runtime: `X-Pos-Pricing-Capable: 1` is required and `unpriced_items` lists the active products without a current price (see the 1.3.0-draft note).
+             * @description Return the full Resolved Sellable Store Catalogue (Tenant ⊕ Store Override, sellable-filtered) for the authenticated device principal's `(tenant_id, store_id)` at a server-issued opaque cursor. Cursor-paginated via `next_page_token`; every page reflects the SAME consistent cursor point (FR-012). For a tenant on `legacy`, unpriced / missing-currency / non-representable products are absent (R5) and recorded to the unpriced-issue signal + backlog (R6). The resolved row is an explicit `toBody()` projection — never a raw DB entity (§IV). Scope is taken from the device principal ONLY; a supplied `branch_id` mismatching the token scope is refused non-disclosingly (FR-002/003/004); an unresolved store context returns `store_context_required` (FR-005). For a tenant on `pricing` authority, `X-Pos-Pricing-Capable: 1` is required and `unpriced_items` lists the active products without a current price (see the 1.3.0-draft note).
              */
             get: operations["posGetCatalogSnapshot"];
             put?: never;
@@ -1338,7 +1338,7 @@ export namespace CatalogReadDown {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `pos_upgrade_required` (409, RTV-20, spec 044 §7.3) — the tenant is on `pricing` authority and the request has no `X-Pos-Pricing-Capable: 1`. The till keeps its last promoted catalogue and retries only at its normal interval: the read succeeds again after an upgrade, or once the tenant is back on `legacy`. Never sent for a tenant on `legacy`, and not before the RTV-20 A2 runtime. */
+            /** @description `pos_upgrade_required` (409, RTV-20, spec 044 §7.3) — the tenant is on `pricing` authority and the request has no `X-Pos-Pricing-Capable: 1`. The till keeps its last promoted catalogue and retries only at its normal interval: the read succeeds again after an upgrade, or once the tenant is back on `legacy`. Never sent for a tenant on `legacy`, except on a later page of a snapshot walk that began under `pricing`. */
             PosUpgradeRequired: {
                 headers: {
                     [name: string]: unknown;
@@ -8863,6 +8863,21 @@ export namespace PosShifts {
              *        returns, else 422 `cash_refunds_total_mismatch`.
              *     A settled execution recorded with this shift's `shiftRef` for a return the close does not claim is not counted and does not block the close (a read-side flag, RT-18). Every execution of one return carries the same `shiftRef` (`recordRefundExecution`), so a return is never split across two closes. ORDERING (normative for the POS, F-5): executions and closes travel on different POS outboxes, so the POS MUST NOT send a shift's close until every refund execution it recorded with that shift's `shiftId` has been acknowledged (201 or a replay). With that rule, both 422s are deterministic, like every other 422 here: they mean the close and the executions disagree, and the POS dead-letters the close for repair instead of retrying it. A replay of a close recorded before F-3 is never re-checked. CUTOVER (RT-1545 Option B, RT-1624): no legacy or pre-allocation exemption. A claimed non-zero `recordReturn` return with no settled execution in this shift (paid out before the POS reported executions, or sent without `allocationRef`) is 422 `refund_ref_unsettled`. The server enforces this rule only while the deployment flag `POS_SHIFT_REFUND_CROSSCHECK_ENABLED` is on (off by default); it is turned on only after the POS F-5 close ordering (RT-1623) is on every till. While it is off, neither 422 is answered.
              *
+             *     **Void cash** (RTV-101). `cashRefundsTotal` also holds the cash the till handed back for voided sales. A till that can names it in two lists, both sent (empty when there is none) or both absent; one without the other is 400 `validation_error`. Absent means the till is too old to say, never that there was none. Every line is recorded as sent, whatever it says, and shown to a manager (`shift-closes.openapi.yaml`). 1. `cashVoidPayouts`: the server accepted the void, then the cash was
+             *        paid. A payout holds when its `voidRef` is a void of the caller's
+             *        tenant and store, of a sale this device made, in the shift's
+             *        currency, that no other shift's close has claimed, and its `amount`
+             *        is the sale's cash tenders. For a sale the till sent without
+             *        tenders the server cannot know the cash, so an `amount` up to the
+             *        sale's `posTotal` holds and is shown for a check. A payout that
+             *        holds claims its void, whether the flag below is on or off: a void
+             *        is paid out by at most one shift. One that does not hold claims
+             *        nothing.
+             *     2. `cashVoidExceptions`: a manager attested that cash left without a
+             *        confirmed void. Never refused for its content, claims nothing, and
+             *        always shown for a check.
+             *     With `POS_SHIFT_REFUND_CROSSCHECK_ENABLED` on, a payout that does not hold is 422 `void_payout_invalid` (one answer for every cause, naming none), and rule 2 of the refund cross-check adds every line of both lists to its sum. With it off, neither is answered. A close without the lists is checked as before.
+             *
              *     **Forced close.** `closeKind: forced` closes a shift the cashier could not close (a stuck shift) and requires `forcedReason`. Forced close is manager-envelope only: it is accepted on the `operatorAuthorization` path only, and a forced close sent with the `device` scheme is the generic 403 `refused`. This close is for the terminal that holds the drawer's cash-up. A stuck shift opened on ANOTHER terminal is 404 `shift_not_found` here, as for any shift outside this device; a manager clears it with `forceCloseShift` (RT-742), which records no cash-up.
              *
              *     **Variance approval.** `varianceApprovedByUserId` is the manager who approved the variance on the terminal. The POS asks for a manager PIN according to the shift variance policy frozen on the shift's open (RT-384, AD-CASH-001 K-2): under a frozen `limit`, when `|variance| > limitAmount`; under `none`, the System default, never. A shift opened before the upgrade applies no limit. The server records the approver and re-checks that user's manager role for the persisted `approverCheck`, but never refuses the close because of that role or of the policy. It must name a user of the caller's tenant, else 400 `validation_error`.
@@ -9008,6 +9023,46 @@ export namespace PosShifts {
                 /** @enum {string} */
                 mode: "none" | "limit";
             };
+            /** @description Cash a manager attested left the drawer without an accepted void (RTV-101). Everything here is the till's statement: it is recorded as sent and never refused for what it says. */
+            CashVoidException: {
+                amount: components["schemas"]["PositiveDecimalAmount"];
+                /**
+                 * Format: uuid
+                 * @description The till's id of the manager approval.
+                 */
+                approvalId: string;
+                /**
+                 * Format: uuid
+                 * @description The `users.id` of the manager who approved it.
+                 */
+                approvedByUserId: string;
+                /**
+                 * Format: date-time
+                 * @description When the cash was handed over, on the POS clock (RFC 3339).
+                 */
+                paidAt: string;
+                /**
+                 * @description Why there was no confirmed void to pay against. `void_refused`: the server refused it. `void_unconfirmed`: its answer had not arrived. `payout_window_closed`: it was accepted, but too late to pay on the usual path. `none`: the till recorded no reason.
+                 * @enum {string}
+                 */
+                reason: "void_refused" | "void_unconfirmed" | "payout_window_closed" | "none";
+                /**
+                 * Format: uuid
+                 * @description The `users.id` of the cashier who asked for it.
+                 */
+                requestedByUserId: string;
+                /** @description The `externalId` the till sent for the sale in `captureSale`, not its local sale id. The sale may not have reached the server yet. */
+                saleExternalId: string;
+            };
+            /** @description Cash paid from the drawer for a void the server accepted (RTV-101). */
+            CashVoidPayout: {
+                amount: components["schemas"]["PositiveDecimalAmount"];
+                /**
+                 * Format: uuid
+                 * @description The server's void id, as the void's answer returned it. Case insensitive.
+                 */
+                voidRef: string;
+            };
             /**
              * @description The `ShiftClosed` fact: the POS cash-up, recorded verbatim. All amounts are in the shift's currency.
              *
@@ -9018,6 +9073,10 @@ export namespace PosShifts {
                 cashRefundReturnRefs: string[];
                 cashRefundsTotal: components["schemas"]["NonNegativeDecimalAmount"];
                 cashSalesTotal: components["schemas"]["NonNegativeDecimalAmount"];
+                /** @description OPTIONAL (RTV-101, 1.8.0-draft). The cash a manager attested left this drawer during the shift for a sale whose void the server had not accepted; may be empty. Sent together with `cashVoidPayouts` or not at all. */
+                cashVoidExceptions?: components["schemas"]["CashVoidException"][];
+                /** @description OPTIONAL (RTV-101, 1.8.0-draft). The voids the server accepted whose cash was then paid from this drawer during the shift, at most one entry for a `voidRef` (else 400); may be empty. Sent together with `cashVoidExceptions` or not at all, and only once a heartbeat reply carried `pos_contract_revision` 6 or more. See `closeShift`, Void cash. */
+                cashVoidPayouts?: components["schemas"]["CashVoidPayout"][];
                 /**
                  * Format: date-time
                  * @description When the shift was closed, on the POS clock (RFC 3339). The attribution time on the device path.
@@ -9324,7 +9383,7 @@ export namespace PosShifts {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description 422 on `closeShift`. `error.code` is one of: `shift_cashup_inconsistent` (the arithmetic invariant does not hold, or `openingFloat` is not the float recorded at open); `currency_mismatch` (a `cashRefundReturnRefs` return was refunded in a currency other than the shift's); `refund_ref_invalid` (a `cashRefundReturnRefs` entry is not a cash-refunded return of the caller's tenant and store, or is already claimed by another shift's close; the same answer for each case); from the F-3 runtime (RT-490, R-9) `refund_ref_unsettled` (a claimed non-zero `recordReturn` return is not fully settled by cash refund executions in this shift) and `cash_refunds_total_mismatch` (`cashRefundsTotal` is not the sum of the claimed returns' settled cash executions in this shift plus the claimed credit-sale returns' cash refund tenders). Order: `shift_cashup_inconsistent`, then `refund_ref_invalid` / `currency_mismatch`, then `refund_ref_unsettled`, then `cash_refunds_total_mismatch`. Deterministic; nothing is recorded. */
+            /** @description 422 on `closeShift`. `error.code` is one of: `shift_cashup_inconsistent` (the arithmetic invariant does not hold, or `openingFloat` is not the float recorded at open); `currency_mismatch` (a `cashRefundReturnRefs` return was refunded in a currency other than the shift's); `refund_ref_invalid` (a `cashRefundReturnRefs` entry is not a cash-refunded return of the caller's tenant and store, or is already claimed by another shift's close; the same answer for each case); from the F-3 runtime (RT-490, R-9) `refund_ref_unsettled` (a claimed non-zero `recordReturn` return is not fully settled by cash refund executions in this shift), `void_payout_invalid` (RTV-101: a `cashVoidPayouts` entry does not hold; the same answer for each cause) and `cash_refunds_total_mismatch` (`cashRefundsTotal` is not the sum of the claimed returns' settled cash executions in this shift plus the claimed credit-sale returns' cash refund tenders and the void cash the close names). Order: `shift_cashup_inconsistent`, then `refund_ref_invalid` / `currency_mismatch`, then `refund_ref_unsettled`, then `void_payout_invalid`, then `cash_refunds_total_mismatch`. Deterministic; nothing is recorded. */
             CloseShiftUnprocessable: {
                 headers: {
                     [name: string]: unknown;

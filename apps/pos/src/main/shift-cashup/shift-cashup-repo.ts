@@ -182,6 +182,8 @@ export type ShiftSyncDeadLetterReason =
   // RT-1623 (RT-490 R-9): the close disagrees with its shift's settled refund executions.
   | 'refund_ref_unsettled'
   | 'cash_refunds_total_mismatch'
+  // RTV-101: a void payout line the server cannot match to a void it accepted.
+  | 'void_payout_invalid'
   | 'validation_error'
   | 'rejected';
 

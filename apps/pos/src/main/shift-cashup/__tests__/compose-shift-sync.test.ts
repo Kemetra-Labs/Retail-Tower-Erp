@@ -195,6 +195,7 @@ describe('startShiftSync — scheduling, sources and RT-215', () => {
       },
       resolveTerminalId: () => Promise.resolve(SCOPE.terminalId),
       logger: { warn },
+      voidCashAccepted: () => true,
       ...overrides,
     });
   }

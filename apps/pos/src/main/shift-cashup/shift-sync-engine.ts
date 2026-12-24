@@ -24,6 +24,10 @@
  *      (`isBackendOnline`), so time offline never uses it up. Past the bound
  *      the close is sent anyway and `onCloseHoldExpired` is reported once per
  *      close in this process (see `CLOSE_HOLD_BOUND_MS`);
+ *      RTV-101: before that, a `close` head that names its void cash is not sent
+ *      until Backend-Core is known to take those fields (`shift-void-cash-hold.ts`):
+ *      the tick stops (`close_awaiting_server`) with no state change and no time
+ *      bound, and the refund hold's clock does not run meanwhile;
  *   4. an `envelope` head (a manager's forced close, RT-554, or a repair) is
  *      never sent with the device bearer: it goes through the client's
  *      `sendEnvelope` (the current manager / admin's envelope), and without
@@ -71,6 +75,7 @@ import type {
   NextShiftFact,
   QueuedShiftFact,
   ShiftCashupRepo,
+  ShiftScope,
   ShiftSyncDeadLetterReason,
 } from './shift-cashup-repo.js';
 import type {
@@ -79,6 +84,7 @@ import type {
   ShiftSyncResult,
   ShiftSyncSend,
 } from './shift-sync-client.js';
+import { carriesVoidCash, type VoidCashAccepted } from './shift-void-cash-hold.js';
 import type { ShiftFactKind } from './shift-wire.js';
 
 /**
@@ -165,6 +171,13 @@ export interface ShiftSyncEngineDeps {
   isBackendOnline?: () => boolean;
   /** RT-1623: a close went out with its hold expired (once per close in this process). */
   onCloseHoldExpired?: (info: CloseHoldExpiredInfo) => void;
+  /**
+   * RTV-101: Backend-Core is known to take a close that names its void cash. Absent: such a
+   * close is never held (production always wires it).
+   */
+  voidCashAccepted?: VoidCashAccepted;
+  /** RTV-101: called on every tick that holds a close for `voidCashAccepted`. */
+  onVoidCashHeld?: () => void;
   /** RT-198: true once the worker is stopping (app shutdown); default never. */
   isStopped?: () => boolean;
 }
@@ -175,6 +188,8 @@ export type ShiftDrainStop =
   | { kind: 'envelope_pending'; seq: number }
   /** RT-1623: a close waiting for its shift's refund executions to be acknowledged. */
   | { kind: 'close_held'; seq: number }
+  /** RTV-101: a close waiting until Backend-Core is known to take its void cash lists. */
+  | { kind: 'close_awaiting_server'; seq: number }
   | { kind: 'held'; reason: ShiftSyncNotSentReason }
   | { kind: 'unpaired' }
   | { kind: 'stopped' }
@@ -396,6 +411,14 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
     return false;
   }
 
+  /** RTV-101: `fact` is a close naming its void cash and Backend-Core is not known to take it. */
+  function awaitsServer(fact: QueuedShiftFact, scope: ShiftScope): boolean {
+    if (fact.factKind !== 'close' || deps.voidCashAccepted === undefined) return false;
+    if (!carriesVoidCash(fact.requestBody) || deps.voidCashAccepted(scope)) return false;
+    notify(() => deps.onVoidCashHeld?.());
+    return true;
+  }
+
   /** Drain the current terminal's facts until a stop. */
   async function drainFacts(progress: { sent: number }): Promise<ShiftDrainStop> {
     if (isStopped()) return STOPPED;
@@ -407,6 +430,9 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
       const now = deps.now();
       const next = repo.nextFact({ scope, now });
       if (next.kind !== 'due') return next;
+      if (awaitsServer(next.fact, scope)) {
+        return { kind: 'close_awaiting_server', seq: next.fact.seq };
+      }
       if (closeHeld(next.fact, now)) return { kind: 'close_held', seq: next.fact.seq };
       const stop = await sendOne({ terminalId, fact: next.fact, progress });
       if (stop !== null) return stop;

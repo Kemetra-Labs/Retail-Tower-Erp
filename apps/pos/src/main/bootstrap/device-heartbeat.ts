@@ -10,7 +10,10 @@ import {
   readSchemaHead,
   updaterFacts,
 } from '../device-health/heartbeat-facts.js';
-import { createHeartbeatScheduler } from '../device-health/heartbeat-scheduler.js';
+import {
+  createHeartbeatScheduler,
+  type HeartbeatScheduler,
+} from '../device-health/heartbeat-scheduler.js';
 import { RELEASE_APP_VERSION } from '../observability/build-identity.js';
 import type { PairingStore } from '../pairing/store.js';
 import { SALE_DISCOUNT_CAPTURE_SUPPORTED } from '../sales-sync/discount-hold.js';
@@ -21,6 +24,14 @@ import { bindQuarantineUploadStore } from '../quarantine-upload/quarantine-uploa
 import type { BrandingDeps } from './branding.js';
 import { resolveApiBaseUrl } from './env.js';
 import { startSaleQuarantineUpload } from './sale-quarantine-upload.js';
+
+/**
+ * RTV-101: the running heartbeat, for the shift sync (`bootstrap/shift.ts`), which holds a close
+ * until a reply shows that Backend-Core takes it. Null until the terminal is paired.
+ */
+export interface DeviceHeartbeatRef {
+  current: Pick<HeartbeatScheduler, 'lastRevision' | 'requestBeat'> | null;
+}
 
 /**
  * What `registerDeviceHeartbeat` closes over from the composition root: the read-down deps the
@@ -40,6 +51,8 @@ export interface DeviceHeartbeatDeps extends Pick<
   pairingStore: Pick<PairingStore, 'getCurrentTerminalId'>;
   /** The updater: its state at beat time, and a beat on every state change. */
   updateService: Pick<UpdateService, 'getStatus' | 'onStatusChange'>;
+  /** RTV-101: assigned once the heartbeat starts. */
+  heartbeatRef: DeviceHeartbeatRef;
   /** The launch environment (the update channel); defaults to `process.env`. */
   env?: NodeJS.ProcessEnv;
 }
@@ -112,6 +125,7 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
       logger: mainLogger,
     });
     scheduler.start();
+    deps.heartbeatRef.current = scheduler;
     const unsubscribe = updateService.onStatusChange(() => {
       scheduler.requestBeat();
     });
