@@ -7,12 +7,14 @@
 import { formatDateTime, useT } from "@/i18n";
 import type { TransferOnTheWay } from "@/lib/books-cutover-queries";
 import { useProductNames } from "@/lib/useProductNames";
+import { goodsKey } from "./openingWait";
 
 export type StoreNames = ReadonlyMap<string, string>;
 
 export interface GoodsConfirm {
+  /** `goodsKey` of each confirmed Transfer. */
   confirmed: ReadonlySet<string>;
-  onChange: (transferId: string, counted: boolean) => void;
+  onChange: (goods: string, counted: boolean) => void;
 }
 
 function Goods({
@@ -60,7 +62,7 @@ export function GoodsOnTheWay({
 }>) {
   const t = useT();
   const products = [...new Set(transfers.flatMap((x) => x.lines.map((l) => l.productId)))];
-  const { nameOf } = useProductNames(tenantId, products, {});
+  const { nameOf, unreadCount } = useProductNames(tenantId, products, {});
   if (transfers.length === 0) return null;
   return (
     <section
@@ -70,6 +72,7 @@ export function GoodsOnTheWay({
     >
       <h4 id="books-cutover-goods-title">{t("booksCutover.goods.title")}</h4>
       <p>{t("booksCutover.goods.body")}</p>
+      {unreadCount > 0 ? <p>{t("booksCutover.goods.unnamed")}</p> : null}
       <ul className="books-cutover__transfers">
         {transfers.map((x) => {
           const id = `books-cutover-transfer-${x.transferId}`;
@@ -83,8 +86,8 @@ export function GoodsOnTheWay({
                   <input
                     type="checkbox"
                     aria-describedby={id}
-                    checked={confirm.confirmed.has(x.transferId)}
-                    onChange={(e) => confirm.onChange(x.transferId, e.target.checked)}
+                    checked={confirm.confirmed.has(goodsKey(x))}
+                    onChange={(e) => confirm.onChange(goodsKey(x), e.target.checked)}
                   />
                   <span>{t("booksCutover.goods.confirm")}</span>
                 </label>

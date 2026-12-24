@@ -91,7 +91,8 @@ export function postingHealthModel(model: ReportModel): PostingHealthModel {
       verdict: verdictOf(row),
     };
   });
-  const completed = rows.filter((r) => r.state === "complete");
+  // A day of sales from before the books start is never posted, so it is not a day that is not.
+  const completed = rows.filter((r) => r.state === "complete" && r.verdict !== "beforeBooksStart");
   return {
     rows,
     completedDays: completed.length,

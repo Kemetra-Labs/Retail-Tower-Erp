@@ -184,7 +184,9 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
   const query = useBooksCutoverQuery(tenantId);
   const storeNames = useStoreNames(tenantId);
   // The outcome lives above the read's states, so it survives a re-read.
-  const [outcome, setOutcome] = useState<SettledSubmit | undefined>();
+  const [settled, setSettled] = useState<
+    { outcome: SettledSubmit; batchId: string | null | undefined } | undefined
+  >();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const read = query.data;
   const retry = (): void => void query.refetch();
@@ -194,8 +196,13 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
   if (read?.kind === "ok") lastOk.current = read.cutover;
   const cutover = read?.kind === "ok" || read?.kind === "error" ? lastOk.current : undefined;
 
+  // Once another batch is in, what stopped the earlier try no longer matters.
+  const outdated =
+    settled?.outcome.kind === "preconditionsUnmet" && settled.batchId !== cutover?.latestBatchId;
+  const outcome = outdated ? undefined : settled?.outcome;
+
   function settle(result: SettledSubmit): void {
-    setOutcome(result);
+    setSettled({ outcome: result, batchId: cutover?.latestBatchId });
     // The form may give way to the status: the heading owns focus (UX-11.8).
     requestAnimationFrame(() => headingRef.current?.focus());
   }

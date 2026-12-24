@@ -79,7 +79,8 @@ describe("one verdict per day, from the served counts", () => {
       ["2026-10-22", "noSales"],
       ["2026-10-23", "running"],
     ]);
-    expect(model.completedDays).toBe(7);
+    // The day of sales from before the books start is left out.
+    expect(model.completedDays).toBe(6);
     expect(model.fullyPostedDays).toBe(1);
     expect(model.daysWithFailures).toBe(1);
     expect(model.partial).toBe(true);

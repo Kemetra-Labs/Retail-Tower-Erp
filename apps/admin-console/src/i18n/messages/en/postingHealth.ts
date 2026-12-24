@@ -26,7 +26,7 @@ export const postingHealth: MessagesOf<typeof ar> = {
   // --- Table ---------------------------------------------------------------
   "postingHealth.table.caption": "Posting by day",
   "postingHealth.table.hint":
-    "Received sales posted, stuck, permanently rejected, and with no posting row — for each business day. “Unknown” never means “not posted”.",
+    "Received sales posted, stuck, permanently rejected, and with no posting row — for each business day. “Unknown” never means “not posted”. Sales from before the books start are never posted, and their day is left out of the completed days.",
   "postingHealth.summary.days": "Completed days fully posted: {fully} of {total}.",
   "postingHealth.summary.failures": "Completed days with failed postings: {days}.",
   "postingHealth.col.day": "Day",

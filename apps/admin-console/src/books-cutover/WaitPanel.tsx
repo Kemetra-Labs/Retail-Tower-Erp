@@ -15,8 +15,10 @@ import { todayIso } from "./booksCutoverLogic";
 import { recoveryOf } from "./openingRecovery";
 import { daysSinceStart, waitOf } from "./openingWait";
 
-function Facts({ wait }: Readonly<{ wait: BooksOpeningWait }>) {
+function Facts({ wait, unsent }: Readonly<{ wait: BooksOpeningWait; unsent: boolean }>) {
   const t = useT();
+  // The server counts both kinds as closed; only the first is in the opening balances.
+  const older = wait.closedCount - wait.returnsOfOlderSalesCount;
   const days = daysSinceStart(wait.startDate, todayIso());
   return (
     <ul className="books-cutover__facts" data-testid="books-cutover-wait-facts">
@@ -28,11 +30,10 @@ function Facts({ wait }: Readonly<{ wait: BooksOpeningWait }>) {
         <>
           <li>{t("booksCutover.wait.since", { at: formatDateTime(wait.since) })}</li>
           <li>{t("booksCutover.wait.waiting", { count: wait.waitingCount })}</li>
+          {unsent && wait.waitingCount > 0 ? <li>{t("booksCutover.wait.olderNotSent")}</li> : null}
         </>
       ) : null}
-      {wait.closedCount > 0 ? (
-        <li>{t("booksCutover.wait.closed", { count: wait.closedCount })}</li>
-      ) : null}
+      {older > 0 ? <li>{t("booksCutover.wait.closed", { count: older })}</li> : null}
       {wait.returnsOfOlderSalesCount > 0 ? (
         <li>{t("booksCutover.wait.returns", { count: wait.returnsOfOlderSalesCount })}</li>
       ) : null}
@@ -118,7 +119,7 @@ export function WaitPanel({
         {t(wait.waiting ? "booksCutover.wait.title" : "booksCutover.wait.titleOver")}
       </h3>
       <p>{t(wait.waiting ? "booksCutover.wait.body" : "booksCutover.wait.bodyOver")}</p>
-      <Facts wait={wait} />
+      <Facts wait={wait} unsent={cutover.status === "not_started"} />
       {wait.unmet.length > 0 ? (
         <>
           <h4>{t("booksCutover.unmet.title")}</h4>

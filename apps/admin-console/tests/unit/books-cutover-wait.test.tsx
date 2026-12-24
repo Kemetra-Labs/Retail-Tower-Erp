@@ -194,8 +194,11 @@ describe("the wait", () => {
     expect(text).toMatch(/Books start date: 2026-05-01 \(\d+ days ago\)/);
     expect(text).toContain("Waiting since");
     expect(text).toContain("7 documents are waiting.");
-    expect(text).toContain("12 documents from before the start are never sent");
-    expect(text).toContain("1 of them is a return or void");
+    // The closed count holds both; the return is not in the opening balances.
+    expect(text).toContain("11 documents from before the start are never sent");
+    expect(text).toContain("1 return or void made after the start");
+    expect(text).toContain("is not in the opening balances");
+    expect(text).toContain("they are closed when the opening is sent");
   });
 
   test("over: what was closed stays, nothing is said to wait", async () => {
@@ -328,6 +331,27 @@ describe("sending with a start date", () => {
     });
   });
 
+  test("goods that changed since are confirmed again", async () => {
+    renderPage(first({ transfersOnTheWay: [transfer(T1)] }));
+    await fill();
+    const box = () => screen.getByRole("checkbox") as HTMLInputElement;
+    fireEvent.click(box());
+    expect(box().checked).toBe(true);
+    const lines = [{ productId: PRODUCT, unit: "Nos", quantity: "1" }];
+    getCutover.mockResolvedValue({
+      status: 200,
+      data: first({ transfersOnTheWay: [{ ...transfer(T1), lines }] }),
+    });
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(screen.getByText("1", { selector: "bdi" })).toBeTruthy());
+    expect(box().checked).toBe(false);
+    send();
+    expect(screen.getByTestId("books-cutover-blockers").textContent).toContain(
+      "Confirm all the goods",
+    );
+    expect(submitBatch).not.toHaveBeenCalled();
+  });
+
   test("without goods on the way the field is left out", async () => {
     renderPage(first({}));
     await fill();
@@ -362,6 +386,14 @@ describe("sending with a start date", () => {
     expect(details.textContent).toContain("2024-03-01, 2024-04-01");
     const row = within(screen.getByTestId("books-cutover-short")).getAllByRole("row")[1];
     await waitFor(() => expect(row?.textContent).toBe("DowntownTea94"));
+    // Another session's opening went in: the old refusal goes.
+    getCutover.mockResolvedValue({
+      status: 200,
+      data: { ...first({}), status: "posting", latestBatchId: BATCH },
+    });
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(screen.queryByTestId("books-cutover-unmet-details")).toBeNull());
+    expect(screen.queryByText(/conditions are not met/)).toBeNull();
   });
 
   test("details of another shape are not trusted", () => {

@@ -165,7 +165,7 @@ interface Draft {
   /** Sections whose chosen file is still being read, or could not be read. */
   reading: Partial<Record<Section, boolean>>;
   zeroConfirmed: boolean;
-  /** Transfers whose goods the owner says are in the receiving store's opening stock (RTV-92). */
+  /** `goodsKey` of the Transfers whose goods the owner says are in the receiving store's opening stock (RTV-92). */
   counted: ReadonlySet<string>;
   accountantName: string;
   signedOn: string;
@@ -482,11 +482,11 @@ export function CutoverForm({
         storeNames={storeNames}
         confirm={{
           confirmed: draft.counted,
-          onChange: (id, counted) =>
+          onChange: (goods, counted) =>
             setDraft((d) => {
               const next = new Set(d.counted);
-              if (counted) next.add(id);
-              else next.delete(id);
+              if (counted) next.add(goods);
+              else next.delete(goods);
               return { ...d, counted: next };
             }),
         }}

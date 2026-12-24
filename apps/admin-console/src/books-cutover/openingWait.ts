@@ -12,6 +12,7 @@ import type {
   BooksOpeningWait,
   OpeningPreconditionDetails,
   OpeningUnmetCode,
+  TransferOnTheWay,
 } from "@/lib/books-cutover-queries";
 
 /** `wait` is required in the generated type, but an older server omits it. */
@@ -57,12 +58,23 @@ export function daysSinceStart(startDate: string, today: string): number {
   return Number.isFinite(days) ? Math.max(0, Math.round(days)) : 0;
 }
 
-/** The Transfers the owner confirmed, of those the server lists now. */
+/**
+ * What the owner confirms of a Transfer: its goods and where they go, not only its id. The start
+ * date can still move and part of the goods can arrive, so the same Transfer can come back changed.
+ */
+export function goodsKey(x: TransferOnTheWay): string {
+  const lines = x.lines.map((l) => `${l.productId}|${l.unit}|${l.quantity}`).sort();
+  return [x.transferId, x.destinationStoreId, ...lines].join("\n");
+}
+
+/** The Transfers confirmed as the server lists them now. */
 export function countedOf(
   wait: BooksOpeningWait | null,
   confirmed: ReadonlySet<string>,
 ): readonly string[] {
-  return (wait?.transfersOnTheWay ?? []).map((t) => t.transferId).filter((id) => confirmed.has(id));
+  return (wait?.transfersOnTheWay ?? [])
+    .filter((x) => confirmed.has(goodsKey(x)))
+    .map((x) => x.transferId);
 }
 
 /** `error.details` of `opening_preconditions_unmet`; undefined when it is not the contract's shape. */
