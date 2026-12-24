@@ -137,6 +137,19 @@ describe("RTV-89 the most parts of a batch", () => {
   });
 });
 
+describe("RTV-89 the most journal lines of a batch", () => {
+  it("counts the balancing row ERPNext gets when the lines do not balance", () => {
+    const now = new Date("2026-12-04T10:00:00Z");
+    const lines = (n: number, side: (i: number) => { debit: string; credit: string }) =>
+      Array.from({ length: n }, (_, i) => ({ accountRef: `Account ${i} - RT`, ...side(i) }));
+    const debit = () => ({ debit: "1", credit: "0" });
+    const both = (i: number) => (i % 2 === 0 ? debit() : { debit: "0", credit: "1" });
+    expect(() => checkBatchRules({ ...batch(), journalLines: lines(99, debit) }, now)).not.toThrow();
+    expect(() => checkBatchRules({ ...batch(), journalLines: lines(100, both) }, now)).not.toThrow();
+    expect(() => checkBatchRules({ ...batch(), journalLines: lines(100, debit) }, now)).toThrow("101 rows");
+  });
+});
+
 describe("RT-1702 the deployment gate", () => {
   it("admits only listed tenants, and nobody while the switch is off", () => {
     expect([...admittedTenants({ RT_BOOKS_CUTOVER_TENANT_ALLOWLIST: T })]).toEqual([]);

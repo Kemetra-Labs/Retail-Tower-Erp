@@ -6,10 +6,12 @@
 import type { SubmitBooksCutoverBody } from "./books-cutover.query";
 
 /**
- * A store's lines go to ERPNext in Stock Reconciliations of at most this many rows. ERPNext submits a larger one in a
- * background job, so the Connector's check right after it finds nothing (RTV-89). The posting feed itself allows 500.
+ * The most rows of one Stock Reconciliation or Journal Entry. ERPNext submits a larger one in a background job, so the
+ * Connector could not check it right after (RTV-89).
  */
-export const PART_LINES = 100;
+const MAX_ROWS = 100;
+/** A store's lines go to ERPNext in parts of at most this many. The posting feed itself allows 500. */
+export const PART_LINES = MAX_ROWS;
 /** The most stock parts of one batch (the CHECK of migration 0158 and the feed's `stockParts`). */
 const MAX_PARTS = 2000;
 
@@ -107,6 +109,12 @@ function checkJournal(body: SubmitBooksCutoverBody): void {
     const debit = scaled(j.debit, AMOUNT_SCALE) > 0n;
     const credit = scaled(j.credit, AMOUNT_SCALE) > 0n;
     if (debit === credit) throw new OpeningBatchInvalidError("A journal line needs exactly one of debit and credit.");
+  }
+  // RTV-89: the lines post as one Journal Entry, with one row more on Temporary Opening when they do not balance.
+  const net = body.journalLines.reduce((n, j) => n + scaled(j.debit, AMOUNT_SCALE) - scaled(j.credit, AMOUNT_SCALE), 0n);
+  const rows = body.journalLines.length + (net === 0n ? 0 : 1);
+  if (rows > MAX_ROWS) {
+    throw new OpeningBatchInvalidError(`The journal needs ${rows} rows in ERPNext; it posts at most ${MAX_ROWS} at once.`);
   }
 }
 
