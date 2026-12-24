@@ -42,6 +42,7 @@ export class ConsoleSalesChangeService {
   ) {}
 
   async change(input: SalesChangeInput): Promise<ConsoleSalesChange> {
+    // One snapshot: what arrives after `asOf` is in none of the reads below.
     return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
       const scope = await callerStoreScope(client, this.memberships, input);
       if (!inStoreScope(scope, input.storeId)) throw new StoreNotInScopeError();
@@ -68,7 +69,7 @@ export class ConsoleSalesChangeService {
         lines,
         products: await productsWithCategories(client, tenantId, productRefsOf(lines)),
       });
-    });
+    }, { oneSnapshot: true });
   }
 
   private async readClock(client: PoolClient): Promise<Date> {

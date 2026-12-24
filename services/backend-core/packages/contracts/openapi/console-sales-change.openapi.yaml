@@ -59,7 +59,7 @@ info:
       - `no_sales_in_a_period` — N0 = 0 or N1 = 0; `split` is null.
       - `too_few_receipts` — N0 < 30 or N1 < 30; `split` is null.
       - `no_notable_change` — `change`, `receiptsPart` and `basketPart` are
-        each under 5% of S0 in size.
+        each under 5% of S0 in size, or all three are zero.
       - `explained` — otherwise.
 
 

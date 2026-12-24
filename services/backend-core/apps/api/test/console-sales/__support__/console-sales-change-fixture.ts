@@ -139,6 +139,13 @@ async function seedEdgeStore(admin: Pool, zone: string): Promise<void> {
   }
   await seedBatch(admin, zone, { ...edge, daysAgo: 1, price: "5.00", name: "usd", currency: "USD" });
   await seedBatch(admin, zone, { ...edge, daysAgo: 8, price: "6.00", name: "usd", currency: "USD" });
+  // A USD line on the EGP sale of day 1: capture does not tie a line's currency to its sale's.
+  await admin.query(
+    `INSERT INTO sale_lines
+       (id, sale_id, tenant_id, store_id, line_name, unit_price, currency_code, quantity, line_amount, unit, tenant_product_ref)
+     VALUES (gen_random_uuid(), $1, $2, $3, 'usd-line', 100, 'USD', 1, 100, 'unit', $4)`,
+    [refundable[1]!, TENANT_A, STORE_R, MILK],
+  );
   const refunds: ReadonlyArray<[string, number, string, string]> = [
     [refundable[1]!, 7, "00:30", "0.50"],
     [refundable[2]!, 8, "23:30", "0.25"],
