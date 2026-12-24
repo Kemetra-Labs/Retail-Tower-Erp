@@ -5,7 +5,7 @@
  * recorded behind «فلاتر إضافية». Apply, a ghost Clear. A date is read in the
  * selected store's zone, else UTC, and the bar says which: in the note and, since
  * RT-1299, in each date field's own label. The bar never offers
- * a zero-variance view: "exception" is non-zero variance only, set in the query.
+ * a view of the closes that need no look: `needs_review` is set in the query.
  */
 import { FilterBar, type FilterChip, FilterField, isolate, ltr } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";

@@ -68,11 +68,11 @@ describe("shiftAttention (OD-009-2)", () => {
     expect(view.query.closed_from).toBe("2026-10-09T21:00:00.000Z");
   });
 
-  test("asks the server for unapproved closes with any non-zero variance, in the active store", () => {
+  test("asks the server for unapproved closes that need a look, in the active store", () => {
     const { query } = shiftAttention({ storeId: STORE, timeZone: "Africa/Cairo", nowMs: NOW });
     expect(query).toEqual({
       approval: "not_approved",
-      min_abs_variance: "0.0001",
+      needs_review: true,
       store_id: STORE,
       closed_from: "2026-10-09T21:00:00.000Z",
     });
@@ -99,7 +99,7 @@ describe("shiftAttention (OD-009-2)", () => {
     expect(view.filters).toMatchObject({
       storeId: STORE,
       approval: "not_approved",
-      minVariance: "0.0001",
+      minVariance: "",
       toDate: "",
     });
   });

@@ -13,7 +13,6 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { isValidZone } from "@/i18n/format";
 import type { ShiftCloseListQuery } from "@/lib/shift-close-queries";
 import {
-  MIN_NONZERO_VARIANCE,
   type ShiftCloseFilters,
   buildListQuery,
   filtersToSearch,
@@ -79,7 +78,7 @@ export interface ShiftAttention {
 }
 
 /**
- * Unapproved closes with any non-zero variance, closed in the last
+ * Closes that need a look (a variance, or void cash to check) with no recorded approver, closed in the last
  * `ATTENTION_DAYS` days. The query is the destination's own `buildListQuery`
  * without its page size, so the server's default page (50) is read (§6.3).
  */
@@ -89,7 +88,7 @@ export function shiftAttention({ storeId, timeZone, nowMs }: ShiftAttentionInput
     fromDate: daysBefore(todayInZone(timeZone, nowMs), ATTENTION_DAYS - 1),
     toDate: "",
     closeKind: "",
-    minVariance: MIN_NONZERO_VARIANCE,
+    minVariance: "",
     currency: "",
     approval: "not_approved",
   };

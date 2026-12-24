@@ -7,10 +7,10 @@ import { ListState } from "@/components/ListState";
 import { DateTime, Money, type T, useT } from "@/i18n";
 import type { ShiftCloseSummary } from "@/lib/shift-close-queries";
 /**
- * RT-18 — Shift closes with a cash variance (read-only). One row per recorded
- * close, newest first, keyset paged. "Exception" is non-zero variance only: the
- * query always carries the `min_abs_variance` floor, and the view never filters
- * loaded rows. Variance is the API's counted − expected, shown signed with a text
+ * RT-18 — Shift closes that need a look (read-only): a cash variance, or void cash
+ * to check (RTV-101), which hides behind a zero variance. One row per recorded
+ * close, newest first, keyset paged. The server picks them (`needs_review`); the
+ * view never filters loaded rows. Variance is the API's counted − expected, shown signed with a text
  * label and no colour for direction (UX-13). An approver is attribution only: it
  * never changes the variance shown. Times are in each row's store zone (UTC,
  * labelled, when the zone is unknown).
@@ -24,6 +24,7 @@ import { ShiftCloseFilterBar } from "./ShiftCloseFilterBar";
 import { KindPill } from "./ShiftKindPill";
 import { FormulaStrip, VarianceMark, useBandFacts } from "./ShiftListParts";
 import { ShiftScopePrompt } from "./ShiftScopePrompt";
+import { VoidCashMark } from "./VoidCashSection";
 import { ShiftAskMount } from "./ask/ShiftAskMount";
 import {
   type ShiftCloseFilters,
@@ -76,11 +77,14 @@ function shiftColumns(t: T, directory: StoreDirectory): DataTableColumn<ShiftClo
       key: "variance",
       header: t("shift.list.col.variance"),
       cell: (s) => (
-        <span className="shift-variance shift-variance--marked">
-          <VarianceMark direction={varianceDirection(s)} />
-          <Money signed value={s.variance} currency={s.currencyCode} />
-          <small className="shift-variance__label">{t(varianceDirectionKey(s))}</small>
-        </span>
+        <div className="shift-variance-cell">
+          <span className="shift-variance shift-variance--marked">
+            <VarianceMark direction={varianceDirection(s)} />
+            <Money signed value={s.variance} currency={s.currencyCode} />
+            <small className="shift-variance__label">{t(varianceDirectionKey(s))}</small>
+          </span>
+          <VoidCashMark close={s} />
+        </div>
       ),
     },
     {

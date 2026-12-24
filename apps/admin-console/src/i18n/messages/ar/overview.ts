@@ -33,7 +33,7 @@ export const overview = {
   "overview.stock.more": "بعض المتاجر لم تُعرض هنا. افتح فروقات المخزون لعرضها كلها.",
   "overview.stock.openAll": "عرض الفروقات كاملة",
 
-  "overview.shift.label": "فروقات إقفال الورديات بلا معتمِد مسجَّل (آخر 7 أيام)",
+  "overview.shift.label": "إقفالات ورديات تحتاج مراجعة بلا معتمِد مسجَّل (آخر 7 أيام)",
   "overview.shift.noun": "الإقفالات",
   "overview.shift.open": "مراجعة الإقفالات",
 

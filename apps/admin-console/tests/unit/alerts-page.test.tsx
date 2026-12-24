@@ -112,7 +112,7 @@ async function findRow(label: string): Promise<HTMLElement> {
   return row(label);
 }
 
-const SHIFT = "Shift-close variances with no recorded approver (last 7 days)";
+const SHIFT = "Shift closes that need a look, with no recorded approver (last 7 days)";
 const UNKNOWN = "Unknown items pending review";
 const stockLabel = (store: string) => `Stock discrepancies · ${store}`;
 
@@ -150,7 +150,7 @@ describe("AlertsPage", () => {
     const shift = await findRow(SHIFT);
     await within(shift).findByText("Closes: 2");
     expect(within(shift).getByRole("link", { name: "Review closes" }).getAttribute("href")).toBe(
-      "/shift-closes?from=2026-10-09&min=0.0001&approval=not_approved",
+      "/shift-closes?from=2026-10-09&approval=not_approved",
     );
     const unknown = await findRow(UNKNOWN);
     await within(unknown).findByText("Items: 1");

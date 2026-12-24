@@ -100,12 +100,12 @@ describe("ShiftCloseList (RT-18)", () => {
     expect(listStores).not.toHaveBeenCalled();
   });
 
-  test("exception means non-zero variance: the first request carries the floor, never a client filter", async () => {
+  test("the first request asks the server for the closes that need a look, never a client filter", async () => {
     renderList();
     await tableReady();
     expect(consoleListShiftCloses).toHaveBeenCalledTimes(1);
     const query = consoleListShiftCloses.mock.calls[0][0];
-    expect(query).toMatchObject({ min_abs_variance: "0.0001", page_size: 25 });
+    expect(query).toMatchObject({ needs_review: true, page_size: 25 });
     expect(query.cursor).toBeUndefined();
     expect(query.store_id).toBeUndefined();
   });
@@ -197,7 +197,7 @@ describe("ShiftCloseList (RT-18)", () => {
     expect(consoleListShiftCloses.mock.calls[1][0]).toMatchObject({
       cursor: "c2",
       close_kind: "forced",
-      min_abs_variance: "0.0001",
+      needs_review: true,
     });
     // The last page has no cursor: no more Load more.
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
@@ -293,7 +293,7 @@ describe("ShiftCloseList (RT-18)", () => {
   test("dataset-empty and filtered-empty are different states", async () => {
     consoleListShiftCloses.mockResolvedValue(page([]));
     renderList();
-    expect(await screen.findByText("No shift closes with a cash variance.")).toBeDefined();
+    expect(await screen.findByText("No shift closes need a look.")).toBeDefined();
   });
 
   test("filtered-empty says the filters matched nothing", async () => {
@@ -302,7 +302,7 @@ describe("ShiftCloseList (RT-18)", () => {
     expect(await screen.findByText("No shift closes match these filters.")).toBeDefined();
   });
 
-  test("Apply sends the filters on a fresh first page and keeps the floor", async () => {
+  test("Apply sends the filters on a fresh first page and still asks for what needs a look", async () => {
     renderList();
     await tableReady();
     fireEvent.change(screen.getByLabelText("Close kind"), { target: { value: "forced" } });
@@ -320,7 +320,7 @@ describe("ShiftCloseList (RT-18)", () => {
       close_kind: "forced",
       approval: "not_approved",
       currency_code: "USD",
-      min_abs_variance: "0.0001",
+      needs_review: true,
     });
     expect(query.cursor).toBeUndefined();
     expect(screen.getByTestId("location").textContent).toContain("kind=forced");
@@ -423,10 +423,10 @@ describe("ShiftCloseList (RT-18)", () => {
     expect(band.textContent).not.toMatch(/loaded|total/i);
   });
 
-  test("RT-1015: a zero minimum is the default floor, so the band does not state it", async () => {
+  test("RT-1015: a zero minimum is the default, so the band does not state it", async () => {
     renderList("/shift-closes?from=2026-10-01&min=0");
     await tableReady();
-    expect(consoleListShiftCloses.mock.calls[0][0]).toMatchObject({ min_abs_variance: "0.0001" });
+    expect(consoleListShiftCloses.mock.calls[0][0]).toMatchObject({ needs_review: true });
     const band = bandFacts();
     expect(within(band).queryByText("Minimum absolute variance")).toBeNull();
     expect(within(band).getByText("Period")).toBeDefined();
@@ -494,7 +494,9 @@ describe("ShiftCloseList (RT-18)", () => {
   test("RT-1015: the variance formula is stated in words and as one labelled formula", async () => {
     renderList();
     await tableReady();
-    expect(screen.getByText("Only closes with a non-zero variance are listed.")).toBeDefined();
+    expect(
+      screen.getByText("Only closes with a non-zero variance or void cash to check are listed."),
+    ).toBeDefined();
     expect(
       screen.getByRole("img", { name: "Variance = counted cash − expected cash" }),
     ).toBeDefined();
@@ -522,6 +524,31 @@ describe("ShiftCloseList (RT-18)", () => {
     for (const mark of marks) expect(mark.getAttribute("aria-hidden")).toBe("true");
     // No inline size or colour: the mark never encodes a magnitude.
     for (const mark of marks) expect(mark.getAttribute("style")).toBeNull();
+  });
+
+  test("RTV-101: a close with void cash to check says so, even with no variance", async () => {
+    consoleListShiftCloses.mockResolvedValue(
+      page([
+        summary({
+          shiftId: SHIFT_1,
+          variance: "0.0000",
+          voidCashReported: true,
+          voidCashToCheck: true,
+        }),
+        summary({ shiftId: SHIFT_2, voidCashReported: true, voidCashToCheck: false }),
+        // An API older than 1.4.0-draft sends neither field.
+        summary({ shiftId: SHIFT_3 }),
+      ]),
+    );
+    renderList();
+    await tableReady();
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText("No variance")).toBeDefined();
+    expect(rows.map((r) => within(r).queryByText("Void cash to check") !== null)).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
   test("RT-1015: a forced close is a pill with its word; every result state is in one panel", async () => {

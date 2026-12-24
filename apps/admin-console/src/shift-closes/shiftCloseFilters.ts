@@ -1,20 +1,14 @@
 /**
  * RT-18 filters: parsed from and written to the URL, validated, and turned into
- * the list request. "Exception" means non-zero variance, asked of the server by
- * a floor on `min_abs_variance` and never applied to loaded rows.
+ * the list request. A close is listed when it needs a look: a non-zero variance or
+ * void cash to check (RTV-101). The server applies it (`needs_review`), never the
+ * page, so cursor pages and the empty state stay truthful.
  */
 import type { MessageKey } from "@/i18n";
 import type { ApprovalFilter, CloseKind, ShiftCloseListQuery } from "@/lib/shift-close-queries";
 import { dayAfter, isCalendarDate, zonedDayStartIso } from "./shiftCloseDates";
 
 export const PAGE_SIZE = 25;
-
-/**
- * `min_abs_variance` is inclusive over `numeric(19,4)`, so this floor excludes
- * exactly the zero-variance closes. Cursor pages and the dataset-empty state
- * stay truthful because the server, not the page, applies it.
- */
-export const MIN_NONZERO_VARIANCE = "0.0001";
 
 export interface ShiftCloseFilters {
   storeId: string;
@@ -114,7 +108,7 @@ export interface ListRequest {
  */
 export function buildListQuery({ filters, timeZone }: ListRequest): ShiftCloseListQuery {
   return {
-    min_abs_variance: minAbsVariance(filters),
+    ...reviewFilter(filters),
     page_size: PAGE_SIZE,
     ...attributeFilters(filters),
     ...dateBounds({ filters, timeZone }),
@@ -123,16 +117,20 @@ export function buildListQuery({ filters, timeZone }: ListRequest): ShiftCloseLi
 
 /**
  * The minimum a person asked for, or undefined when the field is blank or zero
- * (the default floor is not a choice, so nothing states it as one).
+ * (the default is not a choice, so nothing states it as one).
  */
 export function chosenMinVariance(filters: ShiftCloseFilters): string | undefined {
   const typed = filters.minVariance;
   return typed === "" || ZERO_AMOUNT.test(typed) ? undefined : typed;
 }
 
-/** A blank or zero minimum is raised to the non-zero floor. */
-function minAbsVariance(filters: ShiftCloseFilters): string {
-  return chosenMinVariance(filters) ?? MIN_NONZERO_VARIANCE;
+/**
+ * A minimum the person chose replaces `needs_review`: the two combine with AND, and
+ * the minimum alone already says "variance of at least this".
+ */
+function reviewFilter(filters: ShiftCloseFilters): ShiftCloseListQuery {
+  const minimum = chosenMinVariance(filters);
+  return minimum === undefined ? { needs_review: true } : { min_abs_variance: minimum };
 }
 
 function attributeFilters(filters: ShiftCloseFilters): ShiftCloseListQuery {

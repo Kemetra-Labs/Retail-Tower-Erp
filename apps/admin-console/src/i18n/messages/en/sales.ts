@@ -203,5 +203,5 @@ export const sales: MessagesOf<typeof ar> = {
   "sales.erpFailure.evidence": "{field}: {state}",
 
   // --- Related -----------------------------------------------------------------
-  "sales.related.shiftCloses": "Shift-close exceptions (non-zero variance) that day",
+  "sales.related.shiftCloses": "Shift closes that need a look that day",
 };
