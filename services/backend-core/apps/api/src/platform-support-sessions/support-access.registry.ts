@@ -68,6 +68,7 @@ const VIEW: Handlers = {
   ConsoleSalesController: ["get", "list"],
   ConsoleSalesSummaryController: ["summary"],
   ConsoleSystemStatusController: ["systemStatus"],
+  ConsoleUnusualResultsController: ["list"],
   CountSessionsController: [
     "getCountSelfApprovalSetting",
     "getCountSession",
@@ -149,6 +150,7 @@ const VIEW: Handlers = {
   UnknownItemsController: ["tenantAdminInspectUnknownItem", "tenantAdminListUnknownItems"],
   VouchersAdminController: ["get", "list"],
   WriteOffApprovalsController: ["getWriteOffLimit", "getWriteOffRequest", "listWriteOffRequests"],
+  WriteOffBatchesController: ["listWriteOffBatches"],
 };
 
 const REPAIR_TILLS: Handlers = {

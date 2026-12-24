@@ -56,7 +56,7 @@ import { SessionOnlyAdminGuard } from "../auth/session-only-admin.guard";
 import { ConsoleRateLimit } from "../console-rate-limit/console-rate-limit.decorator";
 import { TenantContextGuard } from "../context/tenant-context.guard";
 import type { ResolvedContext, TenantContextRequest } from "../context/types";
-import { Idempotent } from "../idempotency/idempotent.decorator";
+import { Idempotent, NO_SECOND_RUN } from "../idempotency/idempotent.decorator";
 import {
   ContractValidationPipe,
   VoucherIdParamSchema,
@@ -86,7 +86,7 @@ export class VouchersAdminController {
   // The body carries the one-time codes: never cached.
   @Header("Cache-Control", "no-store")
   @Roles("owner", "tenant_admin", { denyAs: 403 })
-  @Idempotent("required", { replay: "forbid", replayMarkerFields: ["batch_id"] })
+  @Idempotent("required", { ...NO_SECOND_RUN, replay: "forbid", replayMarkerFields: ["batch_id"] })
   @ConsoleRateLimit("write")
   async issue(
     @Req() request: TenantContextRequest,

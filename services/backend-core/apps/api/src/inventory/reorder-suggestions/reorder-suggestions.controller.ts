@@ -88,6 +88,8 @@ export class ConsoleReorderSuggestionsController {
         context: ctx,
         storeId: query.store_id ?? null,
         targetCoverDays: query.target_cover_days ?? REORDER_TARGET_DEFAULT,
+        leadTimeDays: query.lead_time_days ?? 0,
+        demandChangePercent: query.demand_change_percent ?? 0,
         limit: query.limit ?? REORDER_LIMIT_DEFAULT,
         cursor: query.cursor ?? null,
       })

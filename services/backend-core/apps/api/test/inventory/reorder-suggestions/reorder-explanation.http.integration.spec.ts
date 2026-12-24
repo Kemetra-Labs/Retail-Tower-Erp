@@ -1357,7 +1357,7 @@ describe("RTV-54 figures", () => {
     const list = await get(SES_OWNER_ALL, `${LIST}?limit=100&store_id=${STORE_A_X}`);
     const row = (list.body as { rows: Array<Record<string, unknown>> }).rows.find((r) => r["productId"] === p)!;
     const body = (await expectTrusted(p)) as unknown as Record<string, unknown>;
-    const shared = Object.keys(row).filter((k) => !["suggestedQuantity", "shortHistory"].includes(k));
+    const shared = Object.keys(row).filter((k) => !["suggestedQuantity", "shortHistory", "onOrder", "reorderLevel"].includes(k));
     expect(shared).toHaveLength(18);
     for (const key of shared) expect([key, body[key]]).toEqual([key, row[key]]);
     expect(body["daysOfCover"]).toBe("6.0");

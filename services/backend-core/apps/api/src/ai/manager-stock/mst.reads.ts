@@ -198,6 +198,8 @@ async function readReorderPage(reads: ReorderRead, rc: ReadCtx): Promise<Console
       context: rc.context,
       storeId: rc.request.storeIds[0] ?? null,
       targetCoverDays: REORDER_TARGET_DEFAULT,
+      leadTimeDays: 0,
+      demandChangePercent: 0,
       limit: REORDER_LIMIT_MAX,
       cursor: null,
     }),

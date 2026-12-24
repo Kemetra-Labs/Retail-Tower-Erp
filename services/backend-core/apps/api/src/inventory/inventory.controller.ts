@@ -54,7 +54,7 @@ import { DashboardAuthGuard } from '../auth/dashboard-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { Idempotent } from '../idempotency/idempotent.decorator';
+import { Idempotent, NO_SECOND_RUN } from '../idempotency/idempotent.decorator';
 import { resolveStoreScope } from '../context/store-scope';
 import { TenantContextGuard } from '../context/tenant-context.guard';
 import type { ResolvedContext, TenantContextRequest } from '../context/types';
@@ -225,7 +225,7 @@ export class InventoryController {
   @UseGuards(RolesGuard)
   @Roles(...INVENTORY_WRITE_ROLES)
   @HttpCode(HttpStatus.CREATED)
-  @Idempotent('required')
+  @Idempotent('required', NO_SECOND_RUN)
   async createStockMovement(
     @Req() request: TenantContextRequest,
     @Param('storeId', new ZodValidationPipe(UuidSchema)) storeId: string,
@@ -287,7 +287,7 @@ export class InventoryController {
   @UseGuards(RolesGuard)
   @Roles(...INVENTORY_WRITE_ROLES)
   @HttpCode(HttpStatus.CREATED)
-  @Idempotent('required')
+  @Idempotent('required', NO_SECOND_RUN)
   async recordStockCount(
     @Req() request: TenantContextRequest,
     @Param('storeId', new ZodValidationPipe(UuidSchema)) storeId: string,
