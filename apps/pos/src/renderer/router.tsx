@@ -13,6 +13,7 @@ import {
   PairingRoute,
   usePairingPushRelay,
 } from './routes/pairing/PairingRecoveryListener';
+import { HelpRoute } from './help/HelpRoute';
 import { PairedScreen } from './routes/paired/PairedScreen';
 import { DashboardRoute } from './routes/app/DashboardRoute';
 import { AppIndexRedirect } from './routes/app/AppIndexRedirect';
@@ -333,6 +334,9 @@ export function AppRouter(props: Readonly<AppRouterProps>): JSX.Element {
             // every allow list and every flag are untouched (FR-45/FR-47).
             { index: true, element: <AppIndexRedirect /> },
             { path: 'dashboard', element: <DashboardRoute /> },
+            // RTV-94 — approved help texts, for any signed-in role. Leaves for
+            // /app while there is none for the role.
+            { path: 'help', element: <HelpRoute /> },
             ...SALES_AND_SECONDARY_ROUTES,
             // PR #434 FIX 1 — gate BOTH to manager/admin (owner decision). The
             // role-visibility-matrix marks the Audit surface ⛔ cashier, and a

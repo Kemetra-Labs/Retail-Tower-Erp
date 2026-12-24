@@ -1,0 +1,115 @@
+/* RTV-94 — the help link in the nav footer and the /app/help screen, in v5 tokens. */
+.v5-help-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  margin-block-start: var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  font-size: var(--v5-text-meta);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+}
+
+.v5-help-link[aria-current='page'] {
+  background: var(--color-primary-soft);
+}
+
+.v5-help-link:focus-visible,
+.v5-help__search:focus-visible,
+.v5-help__topic:focus-visible {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.v5-help__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.v5-help__search {
+  flex: 1;
+  min-inline-size: 16rem;
+  min-block-size: 44px;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.v5-help__locales {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.v5-help__locales [aria-pressed='true'] {
+  background: var(--color-primary-soft);
+}
+
+.v5-help__columns {
+  display: grid;
+  grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.v5-help__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v5-help__topic {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: start;
+}
+
+.v5-help__topic[aria-current='true'] {
+  background: var(--color-primary-soft);
+  font-weight: var(--font-weight-semibold);
+}
+
+.v5-help__reading {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.v5-help__article {
+  max-inline-size: 70ch;
+  line-height: 1.6;
+}
+
+.v5-help__article h2 {
+  margin-block: 0 var(--space-2);
+  font-size: var(--type-screen-title);
+  font-weight: var(--font-weight-bold);
+}
+
+.v5-help__article ol {
+  padding-inline-start: var(--space-5);
+  list-style: decimal;
+}
+
+.v5-help__note {
+  color: var(--color-text-muted);
+}
+
+.v5-help__gate {
+  margin-inline-start: var(--space-2);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
