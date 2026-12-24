@@ -1,5 +1,5 @@
 /**
- * 0175_approval_request_kinds (RTV-46): the kind and barred approver of a request, three new tables with a SELECT and an
+ * 0183_approval_request_kinds (RTV-46): the kind and barred approver of a request, three new tables with a SELECT and an
  * INSERT policy each, and the trigger that keeps other kinds out of the write-off records.
  */
 import { countColumns, countPolicies, countTables, countTriggers, type MigrationEntry } from "../migration-probes";
@@ -7,7 +7,7 @@ import { countColumns, countPolicies, countTables, countTriggers, type Migration
 const TABLES = ["supplier_return_requests", "supplier_return_request_lines", "transfer_short_close_requests"];
 
 export const MIGRATION: MigrationEntry = {
-  id: "0175_approval_request_kinds",
+  id: "0183_approval_request_kinds",
   probe: {
     measure: async (db) => [
       await countTables(db, TABLES),

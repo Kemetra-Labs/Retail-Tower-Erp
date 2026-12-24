@@ -4,7 +4,7 @@
   write-offs. The person who asked never approves, nor does whoever dispatched the
   transfer, nor Retail Tower staff. New operations `consoleRequestSupplierReturn`
   (`console-purchasing.openapi.yaml` 1.4.0-draft) and `requestTransferShortClose`
-  (`inventory/inventory.yaml` 1.42.0-draft); migration `0175_approval_request_kinds`.
+  (`inventory/inventory.yaml` 1.43.0-draft); migration `0183_approval_request_kinds`.
 - A write-off approval can now ask for confirmation after a return to a supplier of the
   same goods. The Admin Console release with RTV-46 names that case; deploy it right
   after the API.

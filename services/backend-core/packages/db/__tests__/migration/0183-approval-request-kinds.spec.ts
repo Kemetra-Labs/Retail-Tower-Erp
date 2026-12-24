@@ -1,5 +1,5 @@
 /**
- * RTV-46: `0175_approval_request_kinds` on a real PostgreSQL 16, applied on top of every earlier migration with a waiting
+ * RTV-46: `0183_approval_request_kinds` on a real PostgreSQL 16, applied on top of every earlier migration with a waiting
  * write-off already present (the UPGRADE path).
  *
  *   - an earlier request is a write-off; an older API that names no kind writes one;
@@ -21,9 +21,9 @@ import { startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-cont
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
 const SQL_DIR = resolve(__dirname, "..", "..", "..", "..", "docs", "operations", "sql");
-const UP_NAME = "0175_approval_request_kinds.sql";
+const UP_NAME = "0183_approval_request_kinds.sql";
 const upSql = readFileSync(resolve(DRIZZLE_DIR, UP_NAME), "utf8");
-const downSql = readFileSync(resolve(DRIZZLE_DIR, "0175_approval_request_kinds.down.sql"), "utf8");
+const downSql = readFileSync(resolve(DRIZZLE_DIR, "0183_approval_request_kinds.down.sql"), "utf8");
 
 const id = (n: string): string => `01750000-0000-7000-8000-0000000${n}`;
 const TENANT_A = id("0a001");
@@ -83,7 +83,7 @@ async function insert(c: Q, table: string, row: Row): Promise<void> {
 }
 
 const own = { tenant_id: TENANT_A, store_id: STORE_A };
-/** As an API image from before 0175 writes it: no kind. */
+/** As an API image from before 0183 writes it: no kind. */
 const oldRequest = (c: Q, o: Row = {}): Promise<void> =>
   insert(c, "write_off_requests", {
     id: OLD_REQUEST, ...own, state: "pending", created_by: RECORDER, approval_cause: "always", limit_mode: "limit",
@@ -191,7 +191,7 @@ afterAll(async () => {
   if (env !== null) await stopPgEnv(env);
 });
 
-describe("0175 the kind of a request", () => {
+describe("0183 the kind of a request", () => {
   it("an earlier request, and one that names no kind, is a write-off", async () => {
     if (skip()) return;
     await superTx(async (c) => {
@@ -240,7 +240,7 @@ describe("0175 the kind of a request", () => {
   });
 });
 
-describe("0175 lines, overlaps and records", () => {
+describe("0183 lines, overlaps and records", () => {
   it("holds up to 200 lines of the new kinds; only an event may have no product", async () => {
     if (skip()) return;
     await superTx(async (c) => {
@@ -285,7 +285,7 @@ describe("0175 lines, overlaps and records", () => {
   });
 });
 
-describe("0175 what a request asks for", () => {
+describe("0183 what a request asks for", () => {
   it("a return names one receipt of the tenant, and each receipt line once", async () => {
     if (skip()) return;
     await superTx(async (c) => {
@@ -322,7 +322,7 @@ describe("0175 what a request asks for", () => {
   });
 });
 
-describe("0175 isolation and grants", () => {
+describe("0183 isolation and grants", () => {
   it("FORCE RLS with SELECT and INSERT on all three", async () => {
     if (skip()) return;
     for (const t of TABLES) {
@@ -392,7 +392,7 @@ describe("0175 isolation and grants", () => {
   });
 });
 
-describe("0175 down", () => {
+describe("0183 down", () => {
   const OWNED = {
     role: OWNER_ROLE,
     tables: [
@@ -406,7 +406,7 @@ describe("0175 down", () => {
     if (skip()) return;
     await fixture((c) => request(c));
     await asMigrationOwner(guard(), OWNED, async () => {
-      expect(await runFile(downSql, OWNER_ROLE)).toMatch(/0175 down refused: 1 row/);
+      expect(await runFile(downSql, OWNER_ROLE)).toMatch(/0183 down refused: 1 row/);
       expect(await applied()).toBe(true);
     });
     await fixture((c) => c.query(`DELETE FROM write_off_requests WHERE id = $1`, [REQUEST]));

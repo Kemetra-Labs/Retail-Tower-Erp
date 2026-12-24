@@ -1,4 +1,4 @@
--- Down of 0175_approval_request_kinds (RTV-46). Refused while a request of a new kind, or an overlap with one, is stored:
+-- Down of 0183_approval_request_kinds (RTV-46). Refused while a request of a new kind, or an overlap with one, is stored:
 -- 0167 cannot hold it. Safe to run twice.
 
 BEGIN;
@@ -28,7 +28,7 @@ BEGIN
   PERFORM set_config('app.is_platform_admin', '', true);
   PERFORM set_config('app.current_tenant', '', true);
   IF n > 0 THEN
-    RAISE EXCEPTION '0175 down refused: % row(s) of supplier return or short close requests are stored', n
+    RAISE EXCEPTION '0183 down refused: % row(s) of supplier return or short close requests are stored', n
       USING HINT = 'Requests and their evidence are kept.';
   END IF;
 END

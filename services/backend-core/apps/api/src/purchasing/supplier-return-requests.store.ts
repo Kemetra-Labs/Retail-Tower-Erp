@@ -1,5 +1,5 @@
 /**
- * RTV-46: the SQL of the returns that were asked for (migration 0175), on the caller's client and tenant context. RLS scopes
+ * RTV-46: the SQL of the returns that were asked for (migration 0183), on the caller's client and tenant context. RLS scopes
  * every statement to the caller's tenant. The request itself, with its state, belongs to inventory.
  */
 import type { PoolClient } from 'pg';
