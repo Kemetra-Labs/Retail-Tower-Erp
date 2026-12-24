@@ -327,9 +327,9 @@ components:
           type: integer
           minimum: 0
           description: >
-            Tills not revoked or retired, in use in the 14 days before `to`
-            (before the store's date at `asOf` when `to` is later), and not
-            heard from since `to` ended (or for an hour, when it has not). They
+            Tills not revoked or retired, in use since `from` or in the 14 days
+            before `to` (before the store's date at `asOf` when `to` is later),
+            whichever goes back further, and not heard from since `to` ended (or for an hour, when it has not). They
             may hold unsent closes.
     ConsoleCashDifferences:
       type: object

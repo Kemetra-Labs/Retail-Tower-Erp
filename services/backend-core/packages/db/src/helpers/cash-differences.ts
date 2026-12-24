@@ -19,7 +19,7 @@ export const CASH_DIFFERENCE_LIMITS = {
 
 /** A till silent for less than this is not called silent: activity is stamped only every few minutes. */
 const SILENT_TOLERANCE = "1 hour";
-/** A till is counted only if it was in use in this many days before the end of the period. */
+/** A till is counted only if it was in use in the period, or in this many days before its end when that is longer. */
 const TILL_RECENT_DAYS = 14;
 
 interface CurrencyDifferences {
@@ -114,7 +114,7 @@ const CASH_DIFFERENCES_SQL = `
                  'shortTotal', sum(-c.variance)::numeric(38,4)::text)
           FROM shift_closes c
          WHERE c.tenant_id = $1::uuid AND c.store_id = st.id AND c.currency_code = $5 AND c.variance < 0
-           AND c.closed_at >= st.at - make_interval(days => $9::int + 1)
+           AND c.closed_at >= now() - make_interval(days => $9::int + 1)
            AND (c.closed_at AT TIME ZONE st.timezone)::date BETWEEN st.today - ($9::int - 1) AND st.today
         HAVING count(*) >= $7::int AND sum(-c.variance) >= $8::numeric),
       'uncountedForcedCloses', (
@@ -132,7 +132,7 @@ const CASH_DIFFERENCES_SQL = `
            AND d.revoked_at IS NULL AND d.retired_at IS NULL
            AND d.last_seen_at < LEAST(($4::date + 1)::timestamp AT TIME ZONE st.timezone,
                                       st.at - interval '${SILENT_TOLERANCE}')
-           AND d.last_seen_at >= (LEAST($4::date, st.today) - ${TILL_RECENT_DAYS})::timestamp AT TIME ZONE st.timezone)
+           AND d.last_seen_at >= LEAST($3::date, LEAST($4::date, st.today) - ${TILL_RECENT_DAYS})::timestamp AT TIME ZONE st.timezone)
     ) ORDER BY st.name, st.id)
       FROM st), '[]'::jsonb) AS stores
     FROM clk`;

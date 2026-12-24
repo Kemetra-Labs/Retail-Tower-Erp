@@ -167,6 +167,8 @@ async function seed(env: PgTestEnv): Promise<void> {
   // The window is today and the 6 days before it: the 7-day-old close is outside.
   await seedShorts(env, THREE, [[0, "100"], [3, "60"], [6, "40"], [7, "500"]]);
   await seedShorts(env, TWO, [[0, "250"], [1, "250"]]);
+  // A short in another currency is not a third one.
+  await seedClose(env, { storeId: TWO, at: "now()", variance: "-300", currency: "USD" });
   await seedShorts(env, UNDER, [[0, "100"], [1, "60"], [2, "39.9999"]]);
 }
 
@@ -232,6 +234,8 @@ describe("RTV-144 cash differences", () => {
   it("counts not-counted force closes, shifts still open by `to` and silent tills", async () => {
     if (http.skip()) return;
     expect(await one(MAIN)).toMatchObject({ uncountedForcedCloses: 1, openShifts: 1, silentTills: 1 });
+    // A long period also counts the till last heard early in it.
+    expect(await one(MAIN, { from: "2026-07-20", to: "2026-09-12" })).toMatchObject({ silentTills: 2 });
     // `to` today: only the till quiet for two hours is silent, not the live one.
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date());
     expect(await one(MAIN, { from: today, to: today })).toMatchObject({ openShifts: 2, silentTills: 1 });
