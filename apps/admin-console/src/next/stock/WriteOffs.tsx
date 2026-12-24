@@ -21,13 +21,15 @@ import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Mono } from "../panel/Mono";
 import { usePanelDraft } from "../panel/draft";
+import { PANEL_PARAM } from "../panel/param";
 import { useOpenCreated } from "../panel/useOpenCreated";
-import { type PanelFocus, usePanel } from "../panel/usePanel";
+import { type PanelFocus, pushedPanelState, usePanel } from "../panel/usePanel";
 import { fmtQty } from "../quantity";
 import { Panel } from "../today/parts";
 import { Button, ConfirmDialog } from "../ui";
 import { useStoreNames } from "./Transfers";
 import { WriteOffCreateSheet, WriteOffFrozenSheet } from "./WriteOffCreateSheet";
+import { useSelection } from "./WriteOffsApprove";
 import type { StockCopy } from "./copy";
 import { LoadMore, Loading } from "./parts";
 import { ProductName, ReadFailed, RequestPill, ValueText, Who } from "./writeOffParts";
@@ -50,16 +52,20 @@ interface RowProps {
   storeName: string;
   me: string;
   names: ReadonlyMap<string, string>;
+  /** Every product of the row is on screen. */
+  all: boolean;
+  onShowAll: () => void;
+  box: React.ReactNode;
 }
 
-function Row({ c, row, storeName, me, names }: Readonly<RowProps>) {
-  const [all, setAll] = useState(false);
+function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<RowProps>) {
   const lines = all ? row.lines : row.lines.slice(0, SHOWN_LINES);
   const reasons = [...new Set(row.lines.map((l) => l.reason))];
   const lost = row.lines.map((l) => l.occurredAt).sort()[0];
   const unknown = [...new Set(row.lines.flatMap((l) => l.unknownValueCause ?? []))];
   return (
     <li className="d-wo-row">
+      {box}
       <p className="d-wo-rowhead">
         <Link className="d-count-rowlink" to={requestPath(row.storeId, row.id)}>
           <bdi>{storeName}</bdi> · <DateTime value={row.createdAt} />
@@ -76,7 +82,7 @@ function Row({ c, row, storeName, me, names }: Readonly<RowProps>) {
         ))}
       </ul>
       {row.lines.length > lines.length ? (
-        <Button size="sm" variant="text" onClick={() => setAll(true)}>
+        <Button size="sm" variant="text" onClick={onShowAll}>
           {c.moreProducts(row.lines.length - lines.length)}
         </Button>
       ) : null}
@@ -331,11 +337,39 @@ function Header({
   );
 }
 
+/** Nothing loaded to show: said as empty only when the last read succeeded. */
+function EmptyList({
+  c,
+  list,
+  title,
+  onClear,
+}: Readonly<{
+  c: WriteOffsCopy;
+  list: ReturnType<typeof useWriteOffList>;
+  title: string;
+  onClear?: () => void;
+}>) {
+  if (list.inlineError) {
+    return (
+      <div className="d-stock-pad">
+        <ReadFailed c={c} error={list.inlineError} retry={list.retry} />
+      </div>
+    );
+  }
+  return (
+    <div className="d-empty">
+      <h3>{title}</h3>
+      {onClear ? <Button onClick={onClear}>{c.clear}</Button> : null}
+    </div>
+  );
+}
+
 function ListBody({
   s,
   c,
   list,
   filtered,
+  offered,
   me,
   onClear,
 }: Readonly<{
@@ -343,50 +377,89 @@ function ListBody({
   c: WriteOffsCopy;
   list: ReturnType<typeof useWriteOffList>;
   filtered: boolean;
+  /** The waiting list: rows may be ticked. */
+  offered: boolean;
   me: string;
   onClear: () => void;
 }>) {
   const scope = useOverviewSession();
   const stores = useStoreNames(scope.tenantId);
   const names = usePeopleNames(list.rows.map((r) => r.createdBy));
-  if (list.isLoading) return <Loading c={s} height={160} />;
-  if (list.error) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const inFull = (row: WriteOffRequest) => row.lines.length <= SHOWN_LINES || expanded.has(row.id);
+  const selection = useSelection({
+    c,
+    tenantId: scope.tenantId,
+    userId: me,
+    rows: list.rows,
+    offered,
+    stores,
+    shownInFull: inFull,
+  });
+  function body() {
+    if (list.isLoading) return <Loading c={s} height={160} />;
+    if (list.error) {
+      return (
+        <div className="d-stock-pad">
+          <ReadFailed c={c} error={list.error} retry={list.retry} />
+        </div>
+      );
+    }
+    if (list.rows.length === 0 && !list.hasMore) {
+      const empty = filtered ? c.emptyFiltered : c.emptyWaiting;
+      return <EmptyList c={c} list={list} title={empty} onClear={filtered ? onClear : undefined} />;
+    }
     return (
-      <div className="d-stock-pad">
-        <ReadFailed c={c} error={list.error} retry={list.retry} />
-      </div>
+      <>
+        {selection.tools}
+        <ul className="d-wo-list" aria-label={c.caption}>
+          {list.rows.map((row) => (
+            <Row
+              key={row.id}
+              c={c}
+              row={row}
+              storeName={stores.get(row.storeId) ?? c.nameUnknown}
+              me={me}
+              names={names}
+              all={inFull(row)}
+              onShowAll={() => setExpanded((x) => new Set([...x, row.id]))}
+              box={selection.boxOf?.(row, inFull(row))}
+            />
+          ))}
+        </ul>
+        {selection.bar}
+        {list.inlineError ? (
+          <div className="d-stock-pad">
+            <ReadFailed c={c} error={list.inlineError} retry={list.retry} />
+          </div>
+        ) : null}
+        <LoadMore c={s} list={list} label={c.loadMore} />
+      </>
     );
   }
-  if (list.rows.length === 0 && !list.hasMore) {
-    return (
-      <div className="d-empty">
-        <h3>{filtered ? c.emptyFiltered : c.emptyWaiting}</h3>
-        {filtered ? <Button onClick={onClear}>{c.clear}</Button> : null}
-      </div>
-    );
-  }
+  // One place for the run's results, so a filter change does not move or hide them.
   return (
     <>
-      <ul className="d-wo-list" aria-label={c.caption}>
-        {list.rows.map((row) => (
-          <Row
-            key={row.id}
-            c={c}
-            row={row}
-            storeName={stores.get(row.storeId) ?? c.nameUnknown}
-            me={me}
-            names={names}
-          />
-        ))}
-      </ul>
-      {list.inlineError ? (
-        <div className="d-stock-pad">
-          <ReadFailed c={c} error={list.inlineError} retry={list.retry} />
-        </div>
-      ) : null}
-      <LoadMore c={s} list={list} label={c.loadMore} />
+      {selection.results}
+      {body()}
     </>
   );
+}
+
+/** Opens the form blank: a closed one can leave what it copied in the address (a pasted link). */
+function useOpenBlank(open: (value: string) => boolean): () => void {
+  const [params, setParams] = useSearchParams();
+  return () => {
+    if (!params.has("copy") && !params.has("replaces")) {
+      open(NEW_PANEL);
+      return;
+    }
+    const next = new URLSearchParams(params);
+    next.delete("copy");
+    next.delete("replaces");
+    next.set(PANEL_PARAM, NEW_PANEL);
+    setParams(next, { state: pushedPanelState });
+  };
 }
 
 export function WriteOffs({ s }: Readonly<{ s: StockCopy }>): React.JSX.Element {
@@ -402,6 +475,7 @@ export function WriteOffs({ s }: Readonly<{ s: StockCopy }>): React.JSX.Element 
   const panel = usePanel(FOCUS, shows);
   const draft = usePanelDraft(panel, shows);
   const openCreated = useOpenCreated(NEW_PANEL);
+  const openBlank = useOpenBlank(panel.open);
   return (
     <>
       {canDecide ? null : <p className="d-muted">{c.staff}</p>}
@@ -417,7 +491,7 @@ export function WriteOffs({ s }: Readonly<{ s: StockCopy }>): React.JSX.Element 
         id={LIST_H}
         title={c.tab}
         aside={
-          <Button id={OPENER} onClick={() => panel.open(NEW_PANEL)}>
+          <Button id={OPENER} onClick={openBlank}>
             {c.record}
           </Button>
         }
@@ -429,6 +503,7 @@ export function WriteOffs({ s }: Readonly<{ s: StockCopy }>): React.JSX.Element 
           c={c}
           list={list}
           filtered={state !== "pending" || mine}
+          offered={state === "pending"}
           me={me}
           onClear={() => change("pending", false)}
         />

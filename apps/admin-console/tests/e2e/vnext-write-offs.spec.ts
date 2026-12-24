@@ -14,6 +14,7 @@ const SHOTS = process.env.WRITE_OFFS_SHOTS_DIR;
 const INV = "/api/inventory/v1";
 const R1 = "0190f000-0000-7000-8000-00000000e001";
 const R_NEW = "0190f000-0000-7000-8000-00000000e0ff";
+const R2 = "0190f000-0000-7000-8000-00000000e002";
 const P1 = "0190f000-0000-7000-8000-0000000009b1";
 const LOC = "0190f000-0000-7000-8000-0000000007d1";
 const ME = "0190f000-0000-7000-8000-0000000000a1";
@@ -100,9 +101,11 @@ function writeOff(id: string, over: Record<string, unknown> = {}) {
 
 type Call = { path: string; body: string | null; key: string | null };
 
-async function mockWriteOffs(page: Page, first: Record<string, unknown> = {}): Promise<Call[]> {
+async function mockWriteOffs(page: Page, more: Record<string, unknown>[] = []): Promise<Call[]> {
   const calls: Call[] = [];
-  const rows = new Map<string, Record<string, unknown>>([[R1, writeOff(R1, first)]]);
+  const rows = new Map<string, Record<string, unknown>>(
+    [writeOff(R1), ...more].map((row) => [String(row.id), row]),
+  );
   page.on("request", (r) => {
     if (r.url().includes("/write-off-requests") && r.method() === "POST") {
       calls.push({
@@ -261,6 +264,43 @@ test.describe("VNext Stock: write-offs", () => {
     // The sheet's entry became the request: Back returns to the list, not the sheet.
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`${LIST}$`));
+  });
+
+  test("approve several at 390: a tick for the same loss, one keyed POST each, the results", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = writeOffsCopyFor(appLocale);
+    const same = {
+      lineNo: 1,
+      id: R1,
+      kind: "write_off",
+      committed: false,
+      quantity: "2.5000",
+      at: "2026-12-20T09:00:00Z",
+    };
+    const calls = await mockWriteOffs(page, [writeOff(R2, { overlaps: [same] })]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(LIST);
+    await page.getByRole("button", { name: c.selectAll(2) }).click();
+    const go = page.getByRole("button", { name: c.approveSelected(2) });
+    await expect(go).toBeInViewport({ ratio: 1 });
+    await shot(page, `several-selected-390-${appLocale}`);
+    await go.click();
+    const ask = page.getByRole("alertdialog");
+    await expect(ask.getByRole("button", { name: c.approve })).toBeDisabled();
+    await shot(page, `several-confirm-390-${appLocale}`);
+    await ask.getByLabel(c.tick).check();
+    await ask.getByRole("button", { name: c.approve }).dblclick();
+    await expect(page.getByText(c.summary(2, 2))).toBeVisible();
+    await expect(page.getByRole("heading", { name: c.resultsTitle })).toBeFocused();
+    expect(calls.map((call) => call.path.split("/").slice(-2)[0])).toEqual([R1, R2]);
+    expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({ confirmedOverlapIds: [R1] });
+    expect(new Set(calls.map((call) => call.key)).size).toBe(2);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await smallTargets(page), "results targets").toEqual([]);
+    await expectNoAxeViolations(page, `write-offs results ${appLocale}`);
+    await shot(page, `several-results-390-${appLocale}`, true);
   });
 
   test("no sideways scroll and 44px targets at 390", async ({ page, appLocale }) => {

@@ -339,3 +339,57 @@ export function onePersonWay(
 /** Whole days from `from` to `to`, never below zero. */
 export const daysBetween = (from: number, to: number): number =>
   Math.max(0, Math.floor((to - from) / 86_400_000));
+
+// --- Approve several ------------------------------------------------------------------
+
+/** Why a row on screen cannot be ticked; null when it can. */
+export type NotTickable = "refused" | "blocked" | "deleted" | "partial";
+
+export function notTickable(
+  request: WriteOffRequest,
+  shownInFull: boolean,
+  storeDeleted: boolean,
+): NotTickable | null {
+  if (!request.callerMayApprove) return "refused";
+  if (request.blocks.length > 0) return "blocked";
+  if (storeDeleted) return "deleted";
+  return shownInFull ? null : "partial";
+}
+
+/**
+ * Per request, the selected requests before it that may be the same loss (RTV-30 amendment 1).
+ * Each needs its own tick: once the earlier one is approved, the server asks for its id.
+ */
+export function mutualOverlaps(
+  selected: readonly WriteOffRequest[],
+): ReadonlyMap<string, readonly string[]> {
+  const before = new Set<string>();
+  const found = new Map<string, readonly string[]>();
+  for (const request of selected) {
+    const ids = request.overlaps.filter((o) => !o.committed && before.has(o.id)).map((o) => o.id);
+    if (ids.length > 0) found.set(request.id, [...new Set(ids)]);
+    before.add(request.id);
+  }
+  return found;
+}
+
+/** The overlap ids a request's approval must be ticked for, in one approval of several. */
+export function idsToTick(
+  request: WriteOffRequest,
+  mutual: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  const committed = committedOverlaps(request).map((o) => o.id);
+  return [...new Set([...committed, ...(mutual.get(request.id) ?? [])])].sort();
+}
+
+/** The requests' total value, or how many of them have none. Exact: no floating point. */
+export function totalOf(requests: readonly WriteOffRequest[]): { value?: string; unknown: number } {
+  const unknown = requests.filter((r) => r.totalValue === null).length;
+  if (unknown > 0) return { unknown };
+  const sum = requests.reduce((a, r) => {
+    const [whole = "0", fraction = ""] = (r.totalValue ?? "0").split(".");
+    return a + BigInt(`${whole}${fraction.padEnd(4, "0").slice(0, 4)}`);
+  }, 0n);
+  const digits = String(sum).padStart(5, "0");
+  return { value: `${digits.slice(0, -4)}.${digits.slice(-4)}`, unknown: 0 };
+}

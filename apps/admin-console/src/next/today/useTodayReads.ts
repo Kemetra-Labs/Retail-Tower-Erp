@@ -15,6 +15,7 @@ import {
   useSystemStatus,
   useUnknownFound,
   useVarianceFound,
+  useWriteOffsFound,
 } from "@/attention/todayPanels";
 import { useGlanceSummary, useRecentSales } from "@/attention/useGlancePanels";
 import {
@@ -25,6 +26,7 @@ import {
   useStockPanel,
 } from "@/attention/useOverviewPanels";
 import { OVERVIEW_KEY, type PanelState } from "@/attention/usePanelQuery";
+import { useActiveContextValue } from "@/context/ActiveContextProvider";
 /**
  * RT-1721 the Today page's reads, composed from the shared attention reads (D2) and the Today
  * readers. One session key (tenant, store, role), one refresh clock: reads run on load, scope
@@ -33,6 +35,7 @@ import { OVERVIEW_KEY, type PanelState } from "@/attention/usePanelQuery";
  */
 import type { SalesSummary } from "@/lib/sales-summary-queries";
 import { type StatusState, statusView as systemView } from "@/lib/systemStatusLogic";
+import { isApproverRole } from "@/stock-core/writeOffLogic";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useStoreAccess } from "../useStoreAccess";
@@ -46,6 +49,7 @@ import {
   readinessAudience,
 } from "./queue";
 import { systemReadings } from "./system";
+import { writeOffReadings } from "./writeOffs";
 
 /** A panel state as a queue reading, through `map` for a ready answer. */
 function readingOf<T>(
@@ -175,7 +179,11 @@ export function useTodayReads(): TodayReads {
   const qc = useQueryClient();
   const session = useOverviewSession();
   const access = useStoreAccess();
-  const ctx = useMemo<Ctx>(() => ({ role: session.role, access }), [session.role, access]);
+  const canDecide = isApproverRole(useActiveContextValue().context?.active_role_code);
+  const ctx = useMemo<Ctx>(
+    () => ({ role: session.role, access, canDecide }),
+    [session.role, access, canDecide],
+  );
 
   const [clock, setClock] = useState(() => ({ value: Date.now(), tick: 0 }));
   useEffect(() => {
@@ -198,6 +206,7 @@ export function useTodayReads(): TodayReads {
   const devices = useDeviceHealth(session, canReadDevices(session.role));
   const recent = useRecentSales(session, nowMs);
   const system = useSystemStatus(session);
+  const writeOffs = useWriteOffsFound(session);
   const recheck = () => void qc.refetchQueries({ queryKey: systemStatusKey(session) });
   // The readiness read is not made for a role the row is left out for (RT-1733, D4).
   const counts = useReadinessPanel(session, readinessAudience(ctx));
@@ -205,6 +214,7 @@ export function useTodayReads(): TodayReads {
   const readings: Readings = {
     ...systemReadings(system, recheck),
     tills: readingOf(devices, (d) => foundMap(tillsFound(d))),
+    ...writeOffReadings(writeOffs, nowMs),
     posting: canSeeSystemDetail(session.role)
       ? readingOf(summary, postingFound)
       : { status: "hidden" },
@@ -221,6 +231,7 @@ export function useTodayReads(): TodayReads {
   };
   const found: Partial<Record<SourceId, Found>> = {};
   if (quarantine.status === "ready") found.quarantine = quarantine.data;
+  if (writeOffs.status === "ready") found.writeoffs = writeOffs.data;
   if (variance.state.status === "ready") found.variance = variance.state.data;
   if (unknown.status === "ready") found.unknown = unknown.data;
   if (low.status === "ready") found.low = low.data;

@@ -133,6 +133,37 @@ interface Words {
   discardHeldBody: string;
   heldBanner: (store: string) => string;
   cannotCopy: string;
+  batchCopied: string;
+  tooOld: string;
+  selectRow: (store: string, products: string) => string;
+  notTickable: Record<"refused" | "blocked" | "deleted" | "partial", string>;
+  selectAll: (n: number) => string;
+  clearSelection: string;
+  approveSelected: (n: number) => string;
+  severalTitle: (n: number) => string;
+  severalBody: string;
+  total: string;
+  unknownCount: (n: number) => string;
+  mayRepeat: string;
+  resultsTitle: string;
+  outcome: Record<
+    | "approved"
+    | "already"
+    | "blocked"
+    | "overlap"
+    | "notAllowed"
+    | "notFound"
+    | "notKnown"
+    | "refused",
+    string
+  >;
+  notSent: string;
+  sending: string;
+  stopAfter: string;
+  paused: (seconds: number) => string;
+  resume: string;
+  summary: (approved: number, of: number) => string;
+  closeResults: string;
   otherStore: (store: string) => string;
   locationGone: string;
   countLink: string;
@@ -323,6 +354,41 @@ const en: Words = {
     "First check Waiting for approval and Taken off without approval. If it is there, it was saved.",
   heldBanner: (store) => `A write-off for ${store} was sent and we do not know if it was saved.`,
   cannotCopy: "This request has goods with no product, which this form cannot record.",
+  batchCopied: "The batch from the earlier request, not in this list",
+  tooOld: "This was sent too long ago to send again. Check the list, then discard it.",
+  selectRow: (store, products) => `Select ${store}: ${products}`,
+  notTickable: {
+    refused: "You cannot approve this one.",
+    blocked: "Cannot be approved.",
+    deleted: "This store was deleted.",
+    partial: "Show all its products to select it.",
+  },
+  selectAll: (n) => `Select all shown (${n})`,
+  clearSelection: "Clear selection",
+  approveSelected: (n) => `Approve selected (${n})`,
+  severalTitle: (n) => (n === 1 ? "Approve 1 request?" : `Approve ${n} requests?`),
+  severalBody: "Each takes its stock off as soon as it is approved.",
+  total: "Total value at selling price",
+  unknownCount: (n) => `${n} with unknown value`,
+  mayRepeat: "May be the same loss as another selected request",
+  resultsTitle: "Approval results",
+  outcome: {
+    approved: "Approved",
+    already: "No longer waiting",
+    blocked: "Cannot be approved",
+    overlap: "Something new to check",
+    notAllowed: "You cannot approve it",
+    notFound: "Not available",
+    notKnown: "Not known",
+    refused: "Not approved",
+  },
+  notSent: "Not sent",
+  sending: "Sending…",
+  stopAfter: "Stop after this one",
+  paused: (s) => `Too many requests. Continue in ${s} seconds.`,
+  resume: "Continue",
+  summary: (approved, of) => `${approved} of ${of} approved.`,
+  closeResults: "Close results",
   otherStore: (store) => `Switch to ${store} to record this again.`,
   locationGone: "This location is no longer used. Choose another.",
   countLink: "Open counts",
@@ -527,6 +593,41 @@ const ar: Words = {
   discardHeldBody: "راجع أولًا «بانتظار الموافقة» و«خُصمت دون موافقة». إن وجدته هناك فقد حُفظ.",
   heldBanner: (store) => `أُرسل طلب شطب لمتجر ${store} ولا نعرف هل حُفظ.`,
   cannotCopy: "في هذا الطلب بضاعة بلا منتج، ولا يمكن تسجيلها من هذا النموذج.",
+  batchCopied: "تشغيلة الطلب السابق، وليست في هذه القائمة",
+  tooOld: "مضى وقت طويل على الإرسال فلا يمكن إعادته. راجع القائمة ثم تجاهله.",
+  selectRow: (store, products) => `تحديد ${store}: ${products}`,
+  notTickable: {
+    refused: "لا يمكنك الموافقة على هذا الطلب.",
+    blocked: "لا يمكن الموافقة عليه.",
+    deleted: "حُذف هذا المتجر.",
+    partial: "اعرض كل منتجاته لتحديده.",
+  },
+  selectAll: (n) => `تحديد كل المعروض (${n})`,
+  clearSelection: "إلغاء التحديد",
+  approveSelected: (n) => `الموافقة على المحدد (${n})`,
+  severalTitle: (n) => `الموافقة على ${arRequests(n, "طلبين")}؟`,
+  severalBody: "يُخصم مخزون كل طلب فور الموافقة عليه.",
+  total: "إجمالي القيمة بسعر البيع",
+  unknownCount: (n) => `طلبات قيمتها غير معروفة: ${n}`,
+  mayRepeat: "قد يكون الفقد نفسه في طلب محدد آخر",
+  resultsTitle: "نتائج الموافقة",
+  outcome: {
+    approved: "تمت الموافقة",
+    already: "لم يعد بانتظار الموافقة",
+    blocked: "لا يمكن الموافقة عليه",
+    overlap: "يوجد جديد يلزم مراجعته",
+    notAllowed: "لا يمكنك الموافقة عليه",
+    notFound: "غير متاح",
+    notKnown: "غير معروف",
+    refused: "لم تتم الموافقة",
+  },
+  notSent: "لم يُرسل",
+  sending: "جارٍ الإرسال…",
+  stopAfter: "التوقف بعد هذا الطلب",
+  paused: (s) => `طلبات كثيرة. تابع بعد ${arSeconds(s)}.`,
+  resume: "متابعة",
+  summary: (approved, of) => `تمت الموافقة على ${approved} من ${of}.`,
+  closeResults: "إغلاق النتائج",
   otherStore: (store) => `انتقل إلى متجر ${store} لتسجيله من جديد.`,
   locationGone: "لم يعد هذا الموقع مستخدمًا. اختر موقعًا آخر.",
   countLink: "فتح الجرد",

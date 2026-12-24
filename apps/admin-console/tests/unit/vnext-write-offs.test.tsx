@@ -455,3 +455,42 @@ test("Arabic: the list reads in Arabic", async () => {
   expect(await screen.findByRole("list", { name: "طلبات الشطب" })).toBeTruthy();
   expect(screen.getByText("بانتظار الموافقة: طلب واحد")).toBeTruthy();
 });
+
+describe("what stays on screen after an answer", () => {
+  const approve = async () => {
+    mount(DETAIL);
+    await click("Approve");
+    fireEvent.click(inConfirm().getByRole("button", { name: "Approve" }));
+  };
+
+  test("a saved approval stays shown when the re-read then fails", async () => {
+    api.approveWriteOffRequest.mockImplementation(async () => {
+      api.getWriteOffRequest.mockResolvedValue(refused(500, "internal"));
+      return ok(writeOff({ state: "approved", decidedBy: ME, callerMayApprove: false }));
+    });
+    await approve();
+    await waitFor(() => expect(heading().textContent).toBe("Approved and taken off stock."));
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  test("a re-read that withholds the request takes it off the screen", async () => {
+    api.approveWriteOffRequest.mockImplementation(async () => {
+      api.getWriteOffRequest.mockResolvedValue(refused(404, "not_found"));
+      return refused(404, "not_found");
+    });
+    await approve();
+    await waitFor(() => expect(screen.queryByText("Broken bottles")).toBeNull());
+  });
+
+  test.each([
+    [404, false],
+    [500, true],
+  ])("a location read answering %s offers a retry: %s", async (status, offered) => {
+    stock.listStockLocations.mockResolvedValue(refused(status, "x"));
+    mount(DETAIL);
+    await screen.findByText("Broken bottles");
+    await waitFor(() => expect(stock.listStockLocations).toHaveBeenCalled());
+    await new Promise((done) => setTimeout(done, 30));
+    expect(screen.queryByRole("button", { name: "Read again" }) !== null).toBe(offered);
+  });
+});
