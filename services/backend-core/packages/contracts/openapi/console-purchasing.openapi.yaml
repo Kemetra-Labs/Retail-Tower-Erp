@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Purchasing API
-  version: "1.1.0-draft"
+  version: "1.2.0-draft"
   description: >
     Jira RT-1690 (W10 I-10a, Epic RT-1653, `[GATED: OpenAPI]`), contract-first.
     The cost side of the tenant books, as decided by the owner on RT-1686
@@ -29,8 +29,8 @@ info:
 
       * Suppliers: the tenant owner and `tenant_admin` create and edit; a
         `store_manager` reads (to pick a supplier when receiving).
-      * Goods receipts and returns to a supplier: the tenant owner,
-        `tenant_admin`, and a `store_manager` only in its store scope.
+      * Purchase orders, goods receipts and returns to a supplier: the
+        tenant owner, `tenant_admin`, and a `store_manager` only in its store scope.
       * Supplier invoices and supplier payments: the tenant owner and
         `tenant_admin` only. There is no accountant role yet (W10 A-1,
         RT-1654); when it exists it is added here additively.
@@ -116,8 +116,9 @@ info:
     corrected by a return to the supplier or (later) a cancellation event.
 
 
-    **Posture.** `1.1.0-draft`. The runtime is W10 I-10b (RT-1691), served
-    in slices; every operation is served. The Console
+    **Posture.** `1.2.0-draft`. The runtime is W10 I-10b (RT-1691), served
+    in slices; every operation is served except those marked
+    `x-runtime-status: contract-only` (RTV-59). The Console
     pages are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c
     (RT-1692). No generated client or consumer PIN changes. Landed cost
     (plan section 7.2) is not modelled.
@@ -237,14 +238,85 @@ info:
         `balance.availableAmount`, and is `0` when that is null. `payment` is
         `paid` only when nothing is owed, and never for a cancelled invoice.
 
+
+    **Version 1.2 (RTV-59, `[GATED: OpenAPI]`): purchase orders.** Additive.
+    Every operation, field and code named here is CONTRACT ONLY until the
+    Backend-Core part of RTV-59 serves it: until then the operations are 404
+    and the order fields of a receipt are refused as unknown keys (400).
+
+
+      * **What an order is.** What a store asked a supplier for, at the cost
+        agreed. It moves no stock, creates no debt and never changes a stock
+        figure or a balance; the goods receipt does that when the goods
+        arrive. There is no draft and no edit: cancel and order again, or
+        close what is left.
+      * **Who owns it.** ERPNext's own Purchase Order is the ERP document.
+        Retail Tower records the order because receipts do not reach ERPNext
+        while purchase posting is off, so ERPNext could not say what is still
+        on the way. In this version no order is sent to ERPNext
+        (`erpPosting: not_sent`), and one recorded now is never sent later.
+        A screen that shows orders says so.
+        Fields and states map one to one to the ERPNext document; the mapping
+        is on RTV-59.
+      * **Switch.** Off for every tenant until the owner or a `tenant_admin`
+        switches it on (`consoleSetPurchaseOrdersSetting`). While off, every
+        order operation is 404, and a receipt that names an order is 422
+        `purchase_orders_off`. Switching off is refused while an order of a
+        store that is not deleted is open or partly received. An identical
+        retry of a request that was already accepted still answers with its
+        recorded response, also after the switch-off. It is separate from the purchase posting switch.
+      * **Status** is worked out by the server: `open` (nothing received),
+        `partly_received`, `received` (every line in full), `closed` (nothing
+        more is expected), `cancelled` (only while nothing was received).
+        Closing and cancelling cannot be undone. Both, and
+        reading one order, still work when the supplier is inactive or the
+        store is suspended or deleted. Listing,
+        ordering and receiving follow the goods receipt's rule: a suspended
+        store works, a deleted one is 404.
+      * **Quantities** of an order line and `acceptedExtraQuantity` follow the
+        four decimal places of a receipt's quantity; more is 400.
+      * **On the way.** A line's `onTheWayQuantity` is what was ordered less
+        what was received on it, and `0` once the order is received, closed or
+        cancelled. `consoleListPurchaseOrders` with `view=on_the_way` is the
+        read of everything still to come to a store.
+      * **Receiving against an order.** A goods receipt may name one order
+        (`purchaseOrderId`), and then its lines name the order's lines
+        (`orderLineRef`). Products that were not ordered may be on the same
+        receipt. The first of these that applies is the answer:
+          1. 400: on a receipt that names an order, a product or an order line
+             appears twice, or no line names an order line; or a line names an
+             order line or an accepted extra without what it belongs to; or
+             any other fault in the body alone.
+          2. 422 `purchase_orders_off`.
+          3. 404: the order is unknown or of another store, or an order line
+             is not on that order.
+          4. 422 `order_not_open`: the order is received, closed or cancelled.
+          5. 422 `order_mismatch`: the order is of another supplier, a line's
+             product or unit is not the order line's, or the receipt is dated
+             before the order.
+          6. 400: an ordered product has no `orderLineRef`, or a unit is not
+             the product's stocking unit.
+          7. 422 `receipt_exceeds_order`.
+        The other refusals of a receipt are unchanged and may come before or
+        between these.
+      * **More than was ordered.** A receipt line always holds what really
+        arrived; the order line counts only what was still left on it
+        (`orderCountedQuantity`), possibly `0`. When a line brings more than
+        is left it is 422 `receipt_exceeds_order`, with every line whose extra
+        is not covered in `error.details`, unless the line's `acceptedExtraQuantity` covers the
+        difference. A client asks the person first, because the usual cause is
+        one delivery recorded twice.
+      * **Afterwards.** A return to the supplier does not reopen the order. A
+        `direct` supplier invoice cannot name an order in this version.
+
 servers:
   - url: https://api.example.com
 
 tags:
   - name: console-purchasing
     description: >
-      Suppliers, goods received, supplier invoices, supplier payments and
-      returns to a supplier (W10, RT-1686).
+      Suppliers, purchase orders (RTV-59), goods received, supplier invoices,
+      supplier payments and returns to a supplier (W10, RT-1686).
 
 security:
   - cookieAuth: []
@@ -392,7 +464,7 @@ paths:
         Owner or `tenant_admin`. Optimistic concurrency: `version` must equal
         the supplier's current version, else 409 `version_conflict`. Writes a
         Supplier mirror intent. An inactive supplier cannot be chosen on a new
-        receipt, invoice, payment or return (422 `supplier_inactive`); its
+        order (RTV-59), receipt, invoice, payment or return (422 `supplier_inactive`); its
         history stays.
       parameters:
         - $ref: "#/components/parameters/SupplierId"
@@ -539,6 +611,342 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "425":
           $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/stores/{storeId}/purchase-orders:
+    get:
+      summary: List a store's purchase orders, last recorded first.
+      operationId: consoleListPurchaseOrders
+      x-runtime-status: contract-only
+      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin`, or a `store_manager` in its store scope. Ordered
+        by `recordedAt`, then `orderId`, both descending. With
+        `view=on_the_way`, only orders that still expect goods.
+      parameters:
+        - $ref: "#/components/parameters/StoreId"
+        - name: supplierId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Only this supplier's orders.
+        - name: view
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [on_the_way, finished]
+          description: >
+            `on_the_way`: `open` and `partly_received`. `finished`: `received`,
+            `closed` and `cancelled`. Omit for all.
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of purchase orders.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseOrderPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Record an order placed with a supplier for a store.
+      operationId: consoleCreatePurchaseOrder
+      x-runtime-status: contract-only
+      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
+      x-audit-action: purchasing.purchase_order.recorded
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin`, or a `store_manager` in its store scope. Records
+        the order only: no stock movement, no debt and nothing sent to ERPNext or
+        to the supplier. 404 for an unknown supplier or product; 422
+        `supplier_inactive` for an inactive supplier; 400 for a product named
+        twice, a unit other than the product's stocking unit, or a batch- or
+        serial-tracked product. `item_not_mapped` is never returned: a product
+        without an ERPNext Item can be ordered.
+      parameters:
+        - $ref: "#/components/parameters/StoreId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePurchaseOrderRequest"
+      responses:
+        "200":
+          description: >-
+            Idempotent replay of a recorded order (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseOrder"
+        "201":
+          description: Recorded.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseOrder"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/purchase-orders/{orderId}:
+    get:
+      summary: Read one purchase order with what was received and what is on the way.
+      operationId: consoleGetPurchaseOrder
+      x-runtime-status: contract-only
+      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin`, or a `store_manager` in the order's store scope.
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: The purchase order.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseOrder"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/purchase-orders/{orderId}/cancel:
+    post:
+      summary: Cancel an order nothing was received on.
+      operationId: consoleCancelPurchaseOrder
+      x-runtime-status: contract-only
+      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
+      x-audit-action: purchasing.purchase_order.cancelled
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin`, or a `store_manager` in the order's store scope.
+        422 `order_not_open` when it is received, closed or already cancelled;
+        422 `order_has_receipts` when it is partly received (close it instead).
+        No body.
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: >-
+            The order after the change, or an idempotent replay of it
+            (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseOrder"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/purchase-orders/{orderId}/close:
+    post:
+      summary: Say that nothing more is expected on an order.
+      operationId: consoleClosePurchaseOrder
+      x-runtime-status: contract-only
+      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
+      x-audit-action: purchasing.purchase_order.closed
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin`, or a `store_manager` in the order's store scope.
+        For an open or partly received order; what was received stays as it is.
+        422 `order_not_open` when it is received, cancelled or already closed.
+        No body.
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: >-
+            The order after the change, or an idempotent replay of it
+            (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseOrder"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/settings/purchase-orders:
+    get:
+      summary: Read the tenant's purchase orders switch.
+      operationId: consoleGetPurchaseOrdersSetting
+      x-runtime-status: contract-only
+      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin` or `store_manager`; for a `store_manager`,
+        `changedAt` and `changedBy` are null. Served whether the switch is on or
+        off.
+      responses:
+        "200":
+          description: The switch.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseOrdersSetting"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    put:
+      summary: Switch purchase orders on or off for the tenant.
+      operationId: consoleSetPurchaseOrdersSetting
+      x-runtime-status: contract-only
+      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
+      x-audit-action: purchasing.purchase_orders_setting.updated
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner or `tenant_admin`. Switching off is 409 `purchase_orders_open`
+        while an order of a store that is not deleted is open or partly
+        received. Setting the current value
+        again writes nothing and is not audited. A whole-value PUT, naturally
+        idempotent, so it carries no `Idempotency-Key`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPurchaseOrdersSettingRequest"
+      responses:
+        "200":
+          description: The switch after the command.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseOrdersSetting"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1119,6 +1527,14 @@ components:
         type: string
         format: uuid
       description: The server-issued `SupplierInvoice.invoiceId`.
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The server-issued `PurchaseOrder.orderId`.
     PageToken:
       name: pageToken
       in: query
@@ -1340,6 +1756,37 @@ components:
         unitCost:
           $ref: "#/components/schemas/NonNegativeAmount"
           description: Cost per stocking unit excluding VAT. Zero only for free goods.
+    ReceiveGoodsLine:
+      type: object
+      additionalProperties: false
+      description: >
+        A `CreateGoodsReceiptLine` that may also name a purchase order line
+        (RTV-59). A `direct` supplier invoice line cannot.
+      required: [tenantProductRef, quantity, stockingUnit, unitCost]
+      properties:
+        tenantProductRef:
+          type: string
+          format: uuid
+          description: The Tenant Catalog product received.
+        quantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+        stockingUnit:
+          $ref: "#/components/schemas/StockingUnit"
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: Cost per stocking unit excluding VAT. Zero only for free goods.
+        orderLineRef:
+          type: string
+          format: uuid
+          description: >
+            RTV-59. The line of `purchaseOrderId` these goods were ordered on.
+            Required for a product that is on the order.
+        acceptedExtraQuantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+          description: >
+            RTV-59. How much more than what is left on the order line the
+            person confirmed. Only with `orderLineRef` (400). Omit when
+            nothing extra was confirmed.
     CreateGoodsReceiptRequest:
       type: object
       additionalProperties: false
@@ -1350,6 +1797,10 @@ components:
           format: uuid
         businessDate:
           $ref: "#/components/schemas/BusinessDate"
+        purchaseOrderId:
+          type: string
+          format: uuid
+          description: RTV-59. The purchase order these goods arrived on, when there is one.
         supplierDeliveryNote:
           type: string
           maxLength: 140
@@ -1361,7 +1812,7 @@ components:
           minItems: 1
           maxItems: 200
           items:
-            $ref: "#/components/schemas/CreateGoodsReceiptLine"
+            $ref: "#/components/schemas/ReceiveGoodsLine"
     GoodsReceiptLine:
       type: object
       additionalProperties: false
@@ -1390,6 +1841,14 @@ components:
           type: string
           pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
           description: What returns to the supplier have taken back from this line so far.
+        orderLineRef:
+          type: string
+          format: uuid
+          description: RTV-59. The purchase order line; absent without one.
+        orderCountedQuantity:
+          type: string
+          pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
+          description: RTV-59. How much of `quantity` counted towards the order line; present with `orderLineRef`.
     GoodsReceipt:
       type: object
       additionalProperties: false
@@ -1414,6 +1873,10 @@ components:
           description: Server clock of the record.
         supplierDeliveryNote:
           type: [string, "null"]
+        purchaseOrderId:
+          type: string
+          format: uuid
+          description: RTV-59. The purchase order the goods arrived on; absent without one.
         note:
           type: [string, "null"]
         currencyCode:
@@ -1445,6 +1908,192 @@ components:
         nextPageToken:
           type: string
 
+    # --- purchase orders (RTV-59) -------------------------------------------
+    PurchaseOrderStatus:
+      type: string
+      enum: [open, partly_received, received, closed, cancelled]
+      description: >
+        Worked out by the server. ERPNext equivalent: `open` is a submitted
+        order with 0% received, `partly_received` between 0% and 100%,
+        `received` 100% received, `closed` status Closed, `cancelled` a
+        cancelled document.
+    CreatePurchaseOrderLine:
+      type: object
+      additionalProperties: false
+      required: [tenantProductRef, quantity, stockingUnit, unitCost]
+      properties:
+        tenantProductRef:
+          type: string
+          format: uuid
+          description: The Tenant Catalog product ordered. Each product at most once per order.
+        quantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+        stockingUnit:
+          $ref: "#/components/schemas/StockingUnit"
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: The agreed cost per stocking unit excluding VAT. The stock cost is the receipt's, not this one.
+    CreatePurchaseOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [supplierId, orderDate, lines]
+      properties:
+        supplierId:
+          type: string
+          format: uuid
+        orderDate:
+          type: string
+          format: date
+          description: When the order was placed, in the store's time zone. Not in the future (400).
+        expectedDate:
+          type: string
+          format: date
+          description: When the goods should arrive, when known. Not before `orderDate` (400).
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CreatePurchaseOrderLine"
+    PurchaseOrderLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, tenantProductRef, productName, quantity, stockingUnit, unitCost, lineCost, receivedQuantity, onTheWayQuantity]
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+          description: Stable line id; a goods receipt line names it as `orderLineRef`.
+        tenantProductRef:
+          type: string
+          format: uuid
+        productName:
+          type: string
+          description: The product name frozen at the order.
+        quantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+        stockingUnit:
+          $ref: "#/components/schemas/StockingUnit"
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        lineCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: "`quantity` × `unitCost`, rounded to the currency's precision."
+        receivedQuantity:
+          type: string
+          pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
+          description: What receipts have counted towards this line, never above `quantity`.
+        onTheWayQuantity:
+          type: string
+          pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
+          description: >
+            `quantity` less `receivedQuantity` while the order is `open` or
+            `partly_received`; otherwise zero.
+    PurchaseOrder:
+      type: object
+      additionalProperties: false
+      required: [orderId, storeId, supplierId, supplierName, orderDate, expectedDate, recordedAt, currencyCode, status, lines, totalCost, endedAt, erpPosting]
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+          description: The store the goods come to.
+        supplierId:
+          type: string
+          format: uuid
+        supplierName:
+          type: string
+          description: The supplier's name frozen at the order.
+        orderDate:
+          type: string
+          format: date
+        expectedDate:
+          type: [string, "null"]
+          format: date
+        recordedAt:
+          type: string
+          format: date-time
+          description: Server clock of the record.
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        status:
+          $ref: "#/components/schemas/PurchaseOrderStatus"
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/PurchaseOrderLine"
+        totalCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: The sum of the line costs, excluding VAT, as agreed. Not a debt.
+        endedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When it was closed or cancelled; null otherwise.
+        erpPosting:
+          type: string
+          enum: [not_sent]
+          description: >
+            Whether the order is in ERPNext. Always `not_sent` in this
+            version. A client treats a value it does not know as "sent, state
+            unknown"; later versions add values.
+    PurchaseOrderPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PurchaseOrder"
+        nextPageToken:
+          type: string
+    PurchaseOrdersSetting:
+      type: object
+      additionalProperties: false
+      required: [enabled, changedAt, changedBy]
+      properties:
+        enabled:
+          type: boolean
+          description: False for every tenant until switched on.
+        changedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Null while never changed, and for a `store_manager`.
+        changedBy:
+          type: [string, "null"]
+          format: uuid
+          description: Null while never changed, and for a `store_manager`.
+    SetPurchaseOrdersSettingRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+    ReceiptOverOrderLine:
+      type: object
+      additionalProperties: false
+      required: [orderLineRef, leftQuantity, extraQuantity]
+      description: >
+        RTV-59. One item of the `error.details` list of a
+        `receipt_exceeds_order` refusal: a receipt line that brings more than
+        is left on its order line and whose extra is not covered, as read under
+        the order's lock. The list holds every such line.
+      properties:
+        orderLineRef:
+          type: string
+          format: uuid
+        leftQuantity:
+          type: string
+          pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
+          description: What is still left on the order line.
+        extraQuantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+          description: How much more the receipt line brings; the `acceptedExtraQuantity` that would cover it.
     # --- supplier invoices --------------------------------------------------
     InvoicePaymentState:
       type: string
@@ -2112,7 +2761,9 @@ components:
                 generic 401 refusal). RTV-42 adds:
                 balance_unavailable | invoice_updating |
                 invoice_blocked_by_return | credit_not_available |
-                posting_off.
+                posting_off. RTV-59 adds: purchase_orders_off |
+                purchase_orders_open | order_not_open | order_has_receipts |
+                order_mismatch | receipt_exceeds_order.
             message:
               type: string
               description: Human-readable summary. No sensitive data, no cause enumeration.
@@ -2122,7 +2773,8 @@ components:
               description: Server-side correlation id; the cause is recorded server-side.
             details:
               description: >
-                For a refused supplier payment, `PaymentRefusalDetails`. For a
+                For a refused supplier payment, `PaymentRefusalDetails`. For
+                `receipt_exceeds_order`, a list of `ReceiptOverOrderLine`. For a
                 `validation_error`, the list of validation issues, for
                 developers.
               anyOf:
@@ -2182,7 +2834,9 @@ components:
         `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer`
         payment or none on a `cash` one, allocations that repeat an invoice,
         credits that repeat a return, amounts that do not add up to `amount`, a return that names a receipt line twice,
-        a `pageSize` outside its bounds or a foreign `pageToken`. Also the
+        a `pageSize` outside its bounds or a foreign `pageToken`. RTV-59: an
+        order date in the future, an expected date before it, a product twice
+        on an order, and the order rules of a receipt. Also the
         `IdempotencyInterceptor`'s `idempotency_key_required` /
         `idempotency_key_malformed`. Nothing is written.
       content:
@@ -2210,8 +2864,8 @@ components:
       description: >
         not_found (404), non-disclosing and identical for: a caller without
         the operation's role; a `store_manager` outside its store scope; a
-        session platform admin; an unknown supplier, store, receipt, invoice
-        or product ref, or one of another tenant. Decided before any read or
+        session platform admin; an unknown supplier, store, order,
+        order line, receipt, invoice or product ref, or one of another tenant. Decided before any read or
         write.
       content:
         application/json:
@@ -2220,8 +2874,9 @@ components:
     Conflict:
       description: >
         409: `idempotency_key_conflict` (the same `Idempotency-Key` with a
-        different body), `supplier_name_taken`, `version_conflict` or
-        `duplicate_supplier_invoice`. Nothing is written.
+        different body), `supplier_name_taken`, `version_conflict`,
+        `duplicate_supplier_invoice` or `purchase_orders_open` (RTV-59).
+        Nothing is written.
       content:
         application/json:
           schema:
@@ -2243,7 +2898,9 @@ components:
         `invoice_blocked_by_return`, `credit_not_available` and `posting_off`,
         with `error.details` where it helps the person; an invoice still on
         its way to ERPNext is then `invoice_updating`, no longer
-        `invoice_not_payable`.
+        `invoice_not_payable`. RTV-59 adds: `purchase_orders_off`,
+        `order_not_open`, `order_has_receipts`, `order_mismatch` and
+        `receipt_exceeds_order` (with `error.details`).
       content:
         application/json:
           schema:
