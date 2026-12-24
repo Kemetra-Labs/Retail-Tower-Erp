@@ -73,13 +73,13 @@ class TestBooksReadinessOnBench(unittest.TestCase):
 					"company": company,
 					"is_group": 0,
 					"root_type": root_type,
-					"account_type": ["in", ["", None]],
+					"account_type": ["not in", ["Receivable", "Payable", "Stock"]],
 				},
 			)
 
 		center = frappe.db.get_value("Company", company, "cost_center")
 		lines = [
-			{"account": account("Equity"), "credit_in_account_currency": 100},
+			{"account": account("Income"), "credit_in_account_currency": 100, "cost_center": center},
 			{"account": account("Expense"), "debit_in_account_currency": 100, "cost_center": center},
 		]
 		doc = self._insert("Journal Entry", company=company, posting_date=date.today(), accounts=lines)
@@ -165,7 +165,7 @@ class TestBooksReadinessOnBench(unittest.TestCase):
 		frappe.clear_cache()
 		ours = self._books().fiscal_years
 		self.assertEqual([y[0].year for y in ours if y[0].year > 2050], [2055, 2054, 2051])
-		theirs = {(y[1], y[2]) for y in get_fiscal_years(company=COMPANY)}
+		theirs = {(y.year_start_date, y.year_end_date) for y in get_fiscal_years(company=COMPANY)}
 		self.assertEqual(set(ours), theirs)
 		self.assertEqual(ours[0], (date(2055, 1, 1), date(2055, 12, 31)))
 
@@ -188,5 +188,5 @@ class TestBooksReadinessOnBench(unittest.TestCase):
 		source.currency()
 		with mock.patch.object(frappe_glue, "_BOOKS_QUERY_LIMIT_S", 0.2):
 			with self.assertRaises(frappe.db.OperationalError):
-				source._limited("select benchmark(2000000000, md5('x'))")
+				source._limited("select sleep(3)")
 		self.assertFalse(source.books().has_history)
