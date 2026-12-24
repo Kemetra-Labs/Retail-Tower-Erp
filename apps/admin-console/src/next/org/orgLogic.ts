@@ -8,6 +8,7 @@ import type { AuditFilters } from "@/lib/auditQueryKeys";
 const ORG_VIEWS = [
   "overview",
   "cash-policy",
+  "write-offs",
   "offline-prices",
   "tax",
   "features",

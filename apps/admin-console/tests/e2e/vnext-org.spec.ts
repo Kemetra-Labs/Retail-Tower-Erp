@@ -2,6 +2,7 @@ import { deflateSync } from "node:zlib";
 import { aiPlanCopyFor } from "../../src/next/org/aiPlanCopy";
 import { orgCopyFor } from "../../src/next/org/copy";
 import { orgWriteCopyFor } from "../../src/next/org/writeCopy";
+import { writeOffLimitCopyFor } from "../../src/next/org/writeOffLimitCopy";
 import { expectNoAxeViolations } from "./axe";
 import { mockRealisticApi, offlineTenant } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
@@ -190,6 +191,15 @@ const VAT = {
   },
   apply: { status: "applied", appliedAt: "2026-11-20T10:05:00Z", failureCode: null },
 };
+/* RTV-30: a shop that chose an amount. */
+const LIMIT = {
+  mode: "limit",
+  limitAmount: "750.0000",
+  isDefault: false,
+  reason: "Small breakages",
+  changedAt: "2026-12-01T08:00:00Z",
+  changedBy: ACTOR,
+};
 /* RTV-69: a running AI plan with the four Asks, one of them switched off by the owner. */
 const askOf = (id: string, optedOut = false) => ({
   featureId: `ai.manager_${id}.ask_explain`,
@@ -223,6 +233,7 @@ const AI_PLAN = {
 };
 const SETTINGS: Array<[RegExp, unknown]> = [
   [/\/api\/v1\/tenants\/t1\/ai\/entitlements$/, AI_PLAN],
+  [/\/api\/inventory\/v1\/settings\/write-off-limit$/, LIMIT],
   [/\/api\/v1\/tenants\/t1\/cash-variance-policy$/, POLICY],
   [
     /\/api\/v1\/tenants\/t1\/cash-variance-policy\/revisions(\?.*)?$/,
@@ -314,6 +325,7 @@ const SETTING_VIEWS = [
   "/next/org/brand",
   // Appended: the screenshot test indexes the views above.
   "/next/org/offline-prices",
+  "/next/org/write-offs",
 ] as const;
 
 test.describe("VNext Organization (owner)", () => {
@@ -363,6 +375,7 @@ test.describe("VNext Organization (owner)", () => {
         "/api/v1/tenants/t1/cash-variance-policy/revisions",
       ],
       "/next/org/tax": ["/api/v1/tenants/t1/vat-setting"],
+      "/next/org/write-offs": ["/api/inventory/v1/settings/write-off-limit"],
       "/next/org/features": [
         "/api/inventory/v1/settings/count-self-approval",
         "/api/inventory/v1/settings/count-sessions",
@@ -426,6 +439,40 @@ test.describe("VNext Organization (owner)", () => {
         if (w === 390) expect(await smallTargets(page), `${path} targets at 390`).toEqual([]);
       }
     }
+  });
+
+  test("change the write-off rule (RTV-30): at 390, reason required, one PUT", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = writeOffLimitCopyFor(appLocale);
+    await mockOrg(page);
+    const sent: unknown[] = [];
+    await page.route(/\/api\/inventory\/v1\/settings\/write-off-limit$/, (r) => {
+      if (r.request().method() !== "PUT") return r.fallback();
+      sent.push(r.request().postDataJSON());
+      return r.fulfill(json({ ...LIMIT, mode: "none", limitAmount: null, reason: "Own stock" }));
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/org/write-offs");
+    const opener = page.locator("#d-org-writeoff-change");
+    await expect(opener).toBeEnabled();
+    await opener.click();
+    const sheet = page.getByRole("dialog", { name: c.change });
+    await sheet.getByRole("radio", { name: c.none }).check();
+    await sheet.getByRole("button", { name: c.review }).click();
+    await expect(sheet.getByText(c.errors.reasonRequired)).toBeVisible();
+    await sheet.getByRole("textbox", { name: c.reason }).fill("Own stock");
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeViolations(page, `write-off rule sheet ${appLocale}`);
+    await sheet.getByRole("button", { name: c.review }).click();
+    const confirm = page.getByRole("alertdialog", { name: c.confirmTitle });
+    await expect(confirm).toContainText(c.none);
+    await confirm.getByRole("button", { name: c.confirm }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expect(sent).toEqual([{ mode: "none", reason: "Own stock" }]);
   });
 
   test("change the default (O3): sheet and confirm at 390, axe clean, one publish, Escape", async ({
