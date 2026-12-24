@@ -82,6 +82,24 @@ export async function cutoverPartStates(client: Queryable, batchId: string): Pro
   }));
 }
 
+/** The frozen body of an `opening_stock` part, as the submit wrote it. */
+export interface OpeningStockBody {
+  readonly batchRef: string;
+  readonly partRef: string;
+  readonly partIndex: number;
+  readonly partCount: number;
+  readonly storeId: string;
+  readonly warehouseRef: string;
+  readonly currencyCode: string;
+  readonly lines: ReadonlyArray<{
+    readonly lineRef: string;
+    readonly erpnextItemRef: string;
+    readonly quantity: string;
+    readonly unit: string;
+    readonly valuationRate: string;
+  }>;
+}
+
 /** storeId -> the pending sale and reversal rows of that store from the cutover date on (held until it is posted). */
 export async function cutoverHeldSales(client: Queryable, cutoverDate: string): Promise<Map<string, number>> {
   const r = await client.query<{ store_id: string; n: string }>(
