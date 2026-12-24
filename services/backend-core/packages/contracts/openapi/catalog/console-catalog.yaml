@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Catalog — Console Catalog API
-  version: "1.2.0-draft"
+  version: "1.3.0-draft"
   description: >
     Jira RT-729 (CAT-R1 of the RT-281 decomposition, comment 12887 §1): the
     console view of the Backend-Core Tenant Catalog that
@@ -19,7 +19,9 @@ info:
     under **Writes (RT-738)** below, are the separately approved slices
     (CAT-W1 / CAT-W2). The POS read-down (`catalog/read-down.yaml`) and the
     tracking-profile surface are not changed. Three brand operations,
-    described under **Brands (RT-1334)** below, came in `1.2.0-draft`.
+    described under **Brands (RT-1334)** below, came in `1.2.0-draft`. One
+    price operation, described under **Default price (RTV-124)** below, came
+    in `1.3.0-draft`.
 
 
     **Posture.** Implemented. The three reads came in `1.0.0-draft` (RT-729,
@@ -29,13 +31,16 @@ info:
     them. Every operation ships unchanged on the wire, so none carries
     `x-runtime-status: contract-only`. The brand operations and fields came
     in `1.2.0-draft` (RT-1334, `[GATED]`, owner-authorized 2026-11-11; see
-    **Brands**) with their runtime, so none of them carries it either.
+    **Brands**) with their runtime, so none of them carries it either. The
+    price operation came in `1.3.0-draft` (RTV-124, `[GATED]`,
+    owner-authorized 2026-12-24) with its runtime too.
 
 
     **Authority.** The Backend-Core Tenant Catalog is the retail product
     authority and the Store Override is the store authority for price,
     availability and tax deviations. The reads read them; the interim
-    writes (RT-738, **Writes**) change them directly, never a price. No
+    writes (RT-738, **Writes**) change them directly, never a price. The one
+    price write is **Default price (RTV-124)**. No
     operation calls ERPNext, Frappe or the connector or exposes an ERP
     mapping.
 
@@ -157,8 +162,9 @@ info:
          (owner / tenant_admin only, O-4) tax category override.
       10. `consoleRetireStoreOverride`    — retire a store's override.
 
-    Out of scope of every write: price (no write sets or clears a default
-    price or an override price, O-2), the tracking profile (it stays on
+    Out of scope of these seven writes: price (no write sets or clears a default
+    price or an override price, O-2; the default price has its own operation,
+    see **Default price (RTV-124)**), the tracking profile (it stays on
     `catalog/tracking-profile.yaml`), moving an identifier to another
     product (decision 317; retire it and add it again), un-retiring a
     product, categories, and any ERPNext or connector call.
@@ -265,6 +271,35 @@ info:
     old and new name); a product's brand change is part of
     `catalog.product.create` / `catalog.product.update` (`brandId`).
 
+
+    **Default price (RTV-124; `1.3.0-draft`, additive).** One interim write,
+    for a tenant whose pricing authority is still `legacy` (0132):
+
+      14. `consoleSetProductDefaultPrice` — set a product's default price.
+
+    It changes O-2 for the default price only: an override's price is still
+    never written, and a price is never cleared. The default price applies in
+    every store without its own price, so the write needs `owner` /
+    `tenant_admin` with access to EVERY store of the tenant; a caller limited
+    to some stores gets the same `WriteNotFound` 404 as a wrong role. Write
+    auth, order of checks and the `stale_write` rule are those above.
+
+    The amount is above zero, exact at the currency's minor unit and never
+    rounded. The currency is the product's own when it has a price, else the
+    one currency of the tenant's live prices (default and store prices of
+    live products); it is never a second currency, and a tenant with no live
+    price gets its first one at setup, not here.
+
+    During and after the tenant's move to the Pricing module the database
+    refuses a legacy price change, and this write answers 409
+    `pricing_authority_not_legacy`; prices are then set through Pricing. The
+    operation is removed with the legacy price columns.
+
+    Audited as `catalog.product.price.set` with the old and new price. No
+    `price_history` row is written: the later Pricing import (spec 044 §4.5)
+    refuses a tenant that has one. Setting the price a product already has
+    writes nothing and leaves `updatedAt` as it is.
+
 servers:
   - url: https://api.example.com
 
@@ -273,8 +308,8 @@ tags:
     description: >
       Console-facing read of the Tenant Catalog (RT-729 / CAT-R1), for
       Admin-Console RF-3 and the unknown-item link product picker, its
-      interim audited writes (RT-738 / CAT-W1 + CAT-W2), and its brands
-      (RT-1334).
+      interim audited writes (RT-738 / CAT-W1 + CAT-W2), its brands
+      (RT-1334) and its interim default price write (RTV-124).
 
 security:
   - cookieAuth: []
@@ -686,6 +721,61 @@ paths:
           $ref: "#/components/responses/WriteNotFound"
         "409":
           $ref: "#/components/responses/ProductWriteConflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/catalog/products/{productId}/default-price:
+    put:
+      summary: Set a product's default price (interim, legacy pricing only).
+      operationId: consoleSetProductDefaultPrice
+      x-audit-action: catalog.product.price.set
+      tags: [console-catalog]
+      description: >
+        RTV-124. Interim (pre Pricing cutover). Sets the default price of one
+        product of the session's tenant: the price in every store without its
+        own price, which keeps it. The POS read-down picks the change up with
+        no other step. Roles `owner` / `tenant_admin` with access to every
+        store; a caller limited to some stores is the 404. A retired product
+        is 409 `product_retired`; an `expectedUpdatedAt` that is not the
+        product's current `updatedAt` is 409 `stale_write`; a tenant not on
+        `legacy` pricing is 409 `pricing_authority_not_legacy`. A zero amount,
+        or one the currency's minor unit or the POS cannot hold exactly, is
+        422 `price_not_allowed`; a currency that is not the product's own, or
+        for a first price not the one currency of the tenant's live prices,
+        is 422 `currency_not_allowed`. The price it already has writes
+        nothing. Audited as `catalog.product.price.set`.
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetProductDefaultPriceRequest"
+      responses:
+        "200":
+          description: Set. The body is the product's detail after the change.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsoleCatalogProductDetail"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/WriteNotFound"
+        "409":
+          $ref: "#/components/responses/ProductPriceConflict"
+        "422":
+          $ref: "#/components/responses/ProductPriceRefused"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1491,6 +1581,17 @@ components:
         isActive:
           type: boolean
 
+    SetProductDefaultPriceRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, price]
+      description: RTV-124. The new default price and the product `updatedAt` last read.
+      properties:
+        expectedUpdatedAt:
+          $ref: "#/components/schemas/ExpectedUpdatedAt"
+        price:
+          $ref: "#/components/schemas/Money"
+
     BrandName:
       type: string
       minLength: 1
@@ -1758,7 +1859,8 @@ components:
     WriteNotFound:
       description: >
         not_found (404), non-disclosing: identical for a role outside the
-        write's list, a product of another tenant, an absent product, a
+        write's list, on the default price write (RTV-124) a caller without
+        access to every store, a product of another tenant, an absent product, a
         `storeId` outside the caller's store scope, of another tenant or
         soft-deleted, an identifier that is not active on the product, and
         an override that is not active. Nothing is written.
@@ -1780,6 +1882,28 @@ components:
         it cannot be edited or retired again); `stale_write`
         (`expectedUpdatedAt` is not the product's current `updatedAt`;
         reload and retry). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ProductPriceConflict:
+      description: >
+        RTV-124. 409, `error.code` one of: `product_retired` (the product is
+        retired); `stale_write` (`expectedUpdatedAt` is not the product's
+        current `updatedAt`; reload and retry); `pricing_authority_not_legacy`
+        (the tenant is moving or has moved to the Pricing module, where its
+        prices are now set). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ProductPriceRefused:
+      description: >
+        RTV-124. 422, `error.code` one of: `price_not_allowed` (the amount is
+        zero, has more fraction digits than the currency's minor unit, or is
+        larger than the POS can hold exactly); `currency_not_allowed` (not the
+        product's own currency, or for a first price not the one currency of
+        the tenant's live prices, or there is none). Nothing is written.
       content:
         application/json:
           schema:

@@ -142,7 +142,8 @@ export interface BrandRow {
   readonly updated_at: Date;
 }
 
-function money(amount: string | null, currencyCode: string | null): Money | null {
+/** Stored amount and currency as the contract's `Money`; null without a price. */
+export function money(amount: string | null, currencyCode: string | null): Money | null {
   if (amount === null || currencyCode === null) return null;
   return { amount: storedAmount(amount, currencyCode), currencyCode };
 }
