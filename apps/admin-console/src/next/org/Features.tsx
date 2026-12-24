@@ -10,6 +10,7 @@ import {
   type ShipmentTransfersSetting,
   getShipmentTransfersSetting,
 } from "@/lib/inventory-queries";
+import { type PurchaseOrdersSetting, getPurchaseOrdersSetting } from "@/lib/purchase-order-queries";
 import {
   preconditionKey,
   showPreconditionWarning,
@@ -53,7 +54,12 @@ import {
   useLastRead,
 } from "./parts";
 import { type SettingsCopy, useSettingsCopy } from "./settingsCopy";
-import { useCountSwitch, useTrackedSwitch, useTransfersSwitch } from "./useFeatureSwitches";
+import {
+  useCountSwitch,
+  useOrdersSettingSwitch,
+  useTrackedSwitch,
+  useTransfersSwitch,
+} from "./useFeatureSwitches";
 import { useOrgWriteCopy } from "./writeCopy";
 
 /**
@@ -81,6 +87,7 @@ const SECTION: Readonly<Record<FeatureId, string>> = {
   transfers: "d-org-f-transfers",
   counts: "d-org-f-counts",
   "self-approval": "d-org-f-self",
+  "purchase-orders": "d-org-f-orders",
 };
 
 const FOCUS: PanelFocus = Object.fromEntries(
@@ -97,6 +104,8 @@ function allowedSwitches(access: FeatureAccess): Set<string> {
   if (canManageTransfersSwitch(access.role)) ids.push("transfers");
   if (canManageTransfersSwitch(access.role) && !access.limited) ids.push("counts");
   if (access.owner) ids.push("self-approval");
+  // RTV-59: the server answers 404 to a change without all-store access.
+  if (canManageTransfersSwitch(access.role) && !access.limited) ids.push("purchase-orders");
   return new Set(ids.map(featurePanel));
 }
 
@@ -135,7 +144,8 @@ function StateAndChange({
   on: boolean;
   onKey: MessageKey;
   offKey: MessageKey;
-  changedAt: string | null;
+  /** Undefined when this person is not told the last change. */
+  changedAt: string | null | undefined;
   changedBy: string | null;
 }>) {
   const t = useT();
@@ -145,7 +155,9 @@ function StateAndChange({
       <Line label={s.state}>
         <Pill kind={on ? "ok" : "unknown"}>{t(on ? onKey : offKey)}</Pill>
       </Line>
-      <Line label={s.lastChange}>{changedAt ? <DateTime value={changedAt} /> : s.never}</Line>
+      {changedAt === undefined ? null : (
+        <Line label={s.lastChange}>{changedAt ? <DateTime value={changedAt} /> : s.never}</Line>
+      )}
       {changedBy ? (
         <Line label={s.by}>
           <Person id={changedBy} names={names} />
@@ -480,6 +492,59 @@ function SelfApproval({ s, access, host }: RowProps) {
   );
 }
 
+/** RTV-59 purchase orders: on or off, changed by owner and tenant admin with all-store access. */
+function PurchaseOrders({ s, access, host }: RowProps) {
+  const t = useT();
+  const sw = useOrdersSettingSwitch(access.tenantId);
+  const read = useInventoryRead<PurchaseOrdersSetting>({
+    queryKey: sw.queryKey,
+    scope: scopeOf(access),
+    load: getPurchaseOrdersSetting,
+  });
+  const issue = inventoryIssue(read);
+  const setting = typeof read.data?.enabled === "boolean" ? read.data : undefined;
+  const canChange = host.allowed.has(featurePanel("purchase-orders"));
+  return (
+    <SettingsPanel id="d-org-f-orders" title={t("purchaseOrders.switch.title")}>
+      <p className="d-muted">{t("purchaseOrders.plain.notSent")}</p>
+      {issue ? (
+        <ReadLine
+          s={s}
+          section={t("purchaseOrders.switch.title")}
+          issue={issue}
+          onRetry={read.retry}
+        />
+      ) : null}
+      {setting ? (
+        <>
+          <StateAndChange
+            s={s}
+            on={setting.enabled}
+            onKey="purchaseOrders.switch.on"
+            offKey="purchaseOrders.switch.off"
+            changedAt={canChange ? setting.changedAt : undefined}
+            changedBy={setting.changedBy}
+          />
+          {canChange ? null : <p className="d-muted">{t("purchaseOrders.switch.readOnly")}</p>}
+          <SwitchControl
+            host={host}
+            panel={featurePanel("purchase-orders")}
+            openerId="d-org-f-orders-switch"
+            title={t("purchaseOrders.switch.title")}
+            enabled={setting.enabled}
+            readFailed={issue !== null}
+            reread={read.retry}
+            label={(on) => t(on ? "purchaseOrders.switch.turnOn" : "purchaseOrders.switch.turnOff")}
+            body={(on) => t(on ? "purchaseOrders.switch.onBody" : "purchaseOrders.switch.offBody")}
+            unmet={null}
+            sw={sw}
+          />
+        </>
+      ) : null}
+    </SettingsPanel>
+  );
+}
+
 export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
   const s = useSettingsCopy();
   const { host, toast } = useSwitchHost(FOCUS, allowedSwitches(access), access.tenantName);
@@ -490,6 +555,7 @@ export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
         <Transfers s={s} access={access} host={host} />
         <Counts s={s} access={access} host={host} />
         {access.owner ? <SelfApproval s={s} access={access} host={host} /> : null}
+        <PurchaseOrders s={s} access={access} host={host} />
       </div>
       {toast}
     </div>

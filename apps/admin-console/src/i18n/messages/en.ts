@@ -37,6 +37,7 @@ import { posPilot } from "./en/posPilot";
 import { postingHealth } from "./en/postingHealth";
 import { postingRepair } from "./en/postingRepair";
 import { productRecon } from "./en/productRecon";
+import { purchaseOrders } from "./en/purchaseOrders";
 import { purchasing } from "./en/purchasing";
 import { redistribution } from "./en/redistribution";
 import { reorder } from "./en/reorder";
@@ -88,6 +89,7 @@ export const EN_MODULES = {
   inventory,
   counts,
   transfers,
+  purchaseOrders,
   purchasing,
   redistribution,
   aiPlan,
@@ -145,6 +147,7 @@ export const en: MessagesOf<typeof ar> = {
   ...inventory,
   ...counts,
   ...transfers,
+  ...purchaseOrders,
   ...purchasing,
   ...redistribution,
   ...aiPlan,

@@ -227,7 +227,8 @@ export function usePanel(
       if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
       target?.focus({ preventScroll: true });
     }
-    if (!panel) closing.current = false;
+    // The Back asked for has landed, on the page or on the panel this one was opened from.
+    closing.current = false;
     was.current = panel;
   }, [panel]);
   return {
