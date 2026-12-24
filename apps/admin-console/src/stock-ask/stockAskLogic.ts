@@ -78,6 +78,15 @@ const LIST_CHIPS: readonly StockChip[] = [
 export const stockChipsFor = (page: StockAskPage): readonly StockChip[] =>
   page.productId === null ? LIST_CHIPS : PRODUCT_CHIPS;
 
+/** RTV-78: what is worth asking after each answer; none needs a scope the answered question did not. */
+export const STOCK_NEXT: Readonly<Partial<Record<StockTemplateId, readonly StockTemplateId[]>>> = {
+  "ST-01": ["ST-05"],
+  "ST-02": ["ST-04", "ST-03", "ST-05"],
+  "ST-03": ["ST-02", "ST-04"],
+  "ST-04": ["ST-02", "ST-05"],
+  "ST-05": ["ST-04", "ST-02"],
+};
+
 // --- The scope and the request ----------------------------------------------------
 
 export interface StockScope {

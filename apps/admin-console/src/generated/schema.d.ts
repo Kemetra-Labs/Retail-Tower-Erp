@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 0c3fcaae4fe6c4cf1ef66495d640dcf515a85783
+// Source: Kemetra-Labs/Retail-Tower-Erp @ d6260998383e6acf714989c54f481c0501f3a17c
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -1407,7 +1407,7 @@ export namespace StoresSchema {
             put?: never;
             /**
              * Delete the store, after the impact preview and a re-authentication. Owner, or a platform admin.
-             * @description RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same effect as `softDeleteStore`, with the guards, the typed reason, the preview fingerprint, the re-authentication grant and the audit row. The evaluation order, the four guards and the audit metadata are in the contract description.
+             * @description RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same effect as `softDeleteStore`, with the guards, the typed reason, the preview fingerprint, the re-authentication grant and the audit row. The evaluation order, the guards and the audit metadata are in the contract description.
              *
              *     **Owner, or a platform admin (RT-1462).** The request needs a `reauthToken` from `consoleReauthenticate` (purpose `store_deletion`, this store, 5 minutes, single use, bound to this session). `reason` is required, 1 to 200 characters, no PII; it is recorded in the `store.deleted` audit event and never logged. The 409 `error.details.blockers` lists every guard that holds. Irreversible (D7a): nothing restores the store.
              *     **Idempotency.** `Idempotency-Key` is REQUIRED. A same-key retry replays the stored 200 with `Idempotent-Replayed: true`, before the grant, the fingerprint and the cap are looked at. A new key after a successful delete is 404.
@@ -1430,7 +1430,7 @@ export namespace StoresSchema {
                  * @description In the order the 409 reports them.
                  * @enum {string}
                  */
-                code: "store_has_open_shift" | "store_has_unretired_device" | "store_device_queue_unsynced" | "store_has_open_count_session";
+                code: "store_has_open_shift" | "store_has_unretired_device" | "store_device_queue_unsynced" | "store_has_open_count_session" | "store_has_open_transfer";
                 count: number;
             };
             /** @description The till's unsent sales as of its last stored heartbeat (RT-1312), in the `pos-device-health` counters: `pending`, `dead_letter` and `held_previous_pairing`. */
@@ -1526,12 +1526,12 @@ export namespace StoresSchema {
             /** @description Canonical error envelope, with the optional `details`. */
             StoreDeletionError: {
                 error: {
-                    /** @description Stable machine-readable error code. This contract adds `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, `preview_stale`, `reauth_required`, `store_deletion_owner_only` and `force_action_rate_limited`. */
+                    /** @description Stable machine-readable error code. This contract adds `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, `store_has_open_transfer`, `preview_stale`, `reauth_required`, `store_deletion_owner_only` and `force_action_rate_limited`. */
                     code: string;
                     message: string;
                     /** Format: uuid */
                     request_id?: string;
-                    /** @description Present on the four guard codes (`blockers`); absent otherwise. */
+                    /** @description Present on the guard codes (`blockers`); absent otherwise. */
                     details?: {
                         blockers?: components["schemas"]["StoreDeletionBlocker"][];
                     };
@@ -1636,7 +1636,7 @@ export namespace StoresSchema {
             };
         };
         responses: {
-            /** @description 409 on `softDeleteStore` (from the RT-1439 runtime) and `consoleDeleteStore`. `error.code` is one of, in evaluation order: `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused with a different body, answered at the idempotency step, before every guard, so it wins on a blocked store too), then `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced` and `store_has_open_count_session` (each with `error.details.blockers` listing every guard that holds; `softDeleteStore` answers these only), then, on `consoleDeleteStore` only, `preview_stale` (the previewed state changed: read the preview again). Deterministic; nothing is deleted and no grant is consumed. */
+            /** @description 409 on `softDeleteStore` (from the RT-1439 runtime) and `consoleDeleteStore`. `error.code` is one of, in evaluation order: `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused with a different body, answered at the idempotency step, before every guard, so it wins on a blocked store too), then `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session` and `store_has_open_transfer` (each with `error.details.blockers` listing every guard that holds), then, on `consoleDeleteStore` only, `preview_stale` (the previewed state changed: read the preview again). Deterministic; nothing is deleted and no grant is consumed. */
             StoreDeletionConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -12465,6 +12465,28 @@ export namespace InventorySchema {
             patch?: never;
             trace?: never;
         };
+        "/api/inventory/v1/stores/{storeId}/products/{productId}/write-off-batches": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List the batches of a product that a write-off at this store can name.
+             * @description RTV-71. Every batch of the product that a movement of this store carries, with the store's non-zero balances per location and status (negative ones included; none at all when the batch is used up here). Batches with stock come first, then by `expiryDate` (earliest first, none last), then `code`. A serial or untracked product answers an empty list, because a write-off does not name a serial.
+             *     The figures are what was recorded: a batch that is physically on the shelf can be missing or show too little. A write-off is not limited to this list or to these balances.
+             *     A browser session only (no API token). Owner, tenant_admin or store_manager; any other role is a 403. The store must be one the caller may record a write-off at (a store_manager's is narrowed to the active store); any other store, and a product outside the tenant, is a non-disclosing 404. Keyset-paged: `cursor` is the opaque `nextCursor` of the previous page for the same store and product; anything else is a 400. Stock can change between pages, so a batch can appear twice or be missed: merge pages by `trackingIdentityId`, and read again from the first page to be sure.
+             */
+            get: operations["listWriteOffBatches"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
         "/api/inventory/v1/on-hand/{storeId}/{productId}": {
             parameters: {
                 query?: never;
@@ -14285,6 +14307,29 @@ export namespace InventorySchema {
                 /** @description Opaque cursor for the next page; null when exhausted. */
                 nextCursor: string | null;
             };
+            /** @description RTV-71. The store's balance of one batch in one location and status; never zero. */
+            WriteOffBatchPosition: {
+                /** Format: uuid */
+                stockLocationId: string;
+                inventoryStatus: components["schemas"]["InventoryStatus"];
+                /** @description Signed `numeric(19,4)`, in the product's stocking unit. */
+                quantity: string;
+            };
+            /** @description RTV-71. What it takes to name a batch on a write-off, and no more. */
+            WriteOffBatch: {
+                /** Format: uuid */
+                trackingIdentityId: string;
+                code: string;
+                /** Format: date */
+                expiryDate: string | null;
+                positions: components["schemas"]["WriteOffBatchPosition"][];
+            };
+            WriteOffBatchList: {
+                /** @description Bounded by the `limit` query parameter (max 200). */
+                items: components["schemas"]["WriteOffBatch"][];
+                /** @description Opaque cursor for the next page; null when exhausted. */
+                nextCursor: string | null;
+            };
             /**
              * @description RT-1512 — the Gate 5 lifecycle (802). `approved` means approved AND reserved (806). Dispatched and In Transit are one stored state, `in_transit`, entered by the dispatch event. `received` means nothing is left in transit; `closed` and `cancelled` are terminal.
              * @enum {string}
@@ -15711,6 +15756,40 @@ export namespace InventorySchema {
                     };
                     content: {
                         "application/json": components["schemas"]["TrackingIdentityList"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        listWriteOffBatches: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Store the request is scoped to; access is authorized server-side. */
+                    storeId: components["parameters"]["StoreIdPath"];
+                    /** @description Tenant Catalog product; resolved inside the caller's tenant only. */
+                    productId: components["parameters"]["ProductIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The store's batches of the product. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffBatchList"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];

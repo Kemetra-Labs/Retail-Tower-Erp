@@ -2,6 +2,8 @@
 import { StockAskMount, type StockAskMountProps } from "@/stock-ask/StockAskMount";
 import { useAskStoreNames } from "./useAskStoreNames";
 
-export function StockAsk({ page }: Readonly<Pick<StockAskMountProps, "page">>): React.JSX.Element {
-  return <StockAskMount page={page} useStoreNames={useAskStoreNames} />;
+export function StockAsk(
+  props: Readonly<Omit<StockAskMountProps, "useStoreNames">>,
+): React.JSX.Element {
+  return <StockAskMount {...props} useStoreNames={useAskStoreNames} />;
 }

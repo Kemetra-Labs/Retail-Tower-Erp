@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@/lib/compare";
 import { useRateLimit } from "@/lib/useRateLimit";
 import type { WriteOffRequest } from "@/lib/write-off-queries";
 import type { KeyedWrite, WriteOffAnswer, useWriteOffDecisions } from "@/stock-core/useWriteOffs";
@@ -35,7 +36,7 @@ function ApproveDialog({
   onDone: () => void;
 }>) {
   const committed = committedOverlaps(request);
-  const ids = [...new Set(committed.map((o) => o.id))].sort();
+  const ids = [...new Set(committed.map((o) => o.id))].sort(compareCodeUnits);
   // The tick is for the list that was on screen: a new list needs a new one.
   const [ticked, setTicked] = useState("");
   const checked = ticked === ids.join(",") && ids.length > 0;

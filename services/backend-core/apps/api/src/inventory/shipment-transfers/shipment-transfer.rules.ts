@@ -21,6 +21,14 @@ export const TRANSFER_STATES = [
 ] as const;
 export type TransferState = (typeof TRANSFER_STATES)[number];
 
+/** Not finished: goods may still leave the source, or are on the way. Refuses the switch-off and a store deletion. */
+export const OPEN_TRANSFER_STATES = [
+  'draft',
+  'approved',
+  'in_transit',
+  'partially_received',
+] as const satisfies readonly TransferState[];
+
 export type TransferCommand = 'approve' | 'cancel' | 'dispatch' | 'receive' | 'close';
 
 /** An ERP Stock Entry carries at most this many rows (the contract's 100-line limit). */

@@ -240,6 +240,7 @@ describe("StoreDeletionDialog", () => {
             { code: "store_has_unretired_device", count: 1 },
             { code: "store_device_queue_unsynced", count: 1 },
             { code: "store_has_open_count_session", count: 2 },
+            { code: "store_has_open_transfer", count: 3 },
           ],
         }),
       );
@@ -261,6 +262,10 @@ describe("StoreDeletionDialog", () => {
       expect(screen.getAllByRole("link", { name: "Open the terminal till-A" })).toHaveLength(2);
       expect(href("Open the terminal till-A")).toBe(`/next/network/devices/${DEV_A}`);
       expect(href("Open count session 1")).toBe(`/inventory/stores/${STORE}/counts/${COUNT}`);
+      expect(
+        screen.getByText(/The store has 3 stock transfers that are not finished/),
+      ).toBeTruthy();
+      expect(href("Open the store's stock transfers")).toBe(`/inventory/transfers?store=${STORE}`);
 
       expect(screen.queryByRole("button", { name: /Confirm deleting/ })).toBeNull();
       expect(screen.queryByLabelText("Your current password")).toBeNull();
@@ -272,6 +277,7 @@ describe("StoreDeletionDialog", () => {
       ["store_has_unretired_device", /1 terminal that is not retired/],
       ["store_device_queue_unsynced", /1 terminal has sales that are not sent yet/],
       ["store_has_open_count_session", /1 open count session/],
+      ["store_has_open_transfer", /1 stock transfer that is not finished/],
     ])(
       "a 409 %s after the confirm shows that blocker, reads the preview again and offers no commit",
       async (code, text) => {

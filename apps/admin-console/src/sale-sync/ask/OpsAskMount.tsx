@@ -18,7 +18,7 @@ import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { OpsAskPanel } from "./OpsAskPanel";
 import { MANAGER_OPS_FEATURE_ID, type OpsPage, opsAskRoleOf, opsScopeKey } from "./opsAskLogic";
 
-/** `enabled` overrides the server's availability answer (tests only); when given, nothing is read. */
+/** `enabled`: the server's availability answer, from a caller that has read it; then nothing is read. */
 export function OpsAskMount({
   page,
   enabled,

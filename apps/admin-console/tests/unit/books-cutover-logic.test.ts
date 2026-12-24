@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 /**
  * RT-1704: the pure helpers behind the books cutover page — the CSV reader,
@@ -12,6 +12,7 @@ import {
   classifyRead,
   classifySubmit,
   keepsKey,
+  readText,
   sha256Hex,
 } from "@/books-cutover/booksCutoverLogic";
 import {
@@ -302,6 +303,24 @@ describe("classifiers", () => {
     expect(keepsKey({ kind: "inProgress" })).toBe(true);
     expect(keepsKey({ kind: "rateLimited" })).toBe(true);
     expect(keepsKey({ kind: "changed" })).toBe(false);
+  });
+});
+
+describe("a file that cannot be read", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("rejects with an Error even when the reader reports none", async () => {
+    vi.stubGlobal(
+      "FileReader",
+      class {
+        error = null;
+        onerror: (() => void) | null = null;
+        readAsText(): void {
+          this.onerror?.();
+        }
+      },
+    );
+    await expect(readText(new Blob(["x"]))).rejects.toThrow("file read failed");
   });
 });
 

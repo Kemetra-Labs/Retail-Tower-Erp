@@ -153,8 +153,9 @@ test("S1: owner → item → confirmed write-off → closed", async ({ page: p, 
   for (const path of api) {
     expect(path).not.toMatch(/\/repair$/);
     // system-status: the classic sidebar status read when the kept item page mounts (RT-1750).
+    // ai/entitlements: whether the VNext bar shows its Ask button (RTV-78).
     expect(path).toMatch(
-      /^\/api\/v1\/(stores|context|devices|system-status|catalog\/sale-sync-ops)(\/|$)/,
+      /^\/api\/v1\/((stores|context|devices|system-status|catalog\/sale-sync-ops)(\/|$)|tenants\/[^/]+\/ai\/entitlements$)/,
     );
   }
 });

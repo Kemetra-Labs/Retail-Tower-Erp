@@ -6,10 +6,9 @@ export const aiManagerOps: MessagesOf<typeof ar> = {
   "aiManagerOps.title": "Ask about sync and posting",
   "aiManagerOps.sub":
     "Read only. Answers from the current sync state as the server reads it, no guessing.",
-  "aiManagerOps.sync.note":
-    "The question covers the store chosen in the filter at the top of the page.",
+  "aiManagerOps.sync.note": "The question covers the store selected at the top of the page.",
   "aiManagerOps.sync.noteAll":
-    "The question covers every store available to you, as in the filter at the top of the page.",
+    "The question covers every store available to you. No store is selected at the top of the page.",
   "aiManagerOps.sale.note": "The question covers this sale and its store only.",
   "aiManagerOps.chips.legend": "Suggested questions",
   "aiManagerOps.question.label": "Or type your question",
@@ -31,7 +30,6 @@ export const aiManagerOps: MessagesOf<typeof ar> = {
   "aiManagerOps.chip.OPS06": "Why might a state be unknown?",
 
   // --- Answer -------------------------------------------------------------------------
-  "aiManagerOps.table.region": "Answer table",
   "aiManagerOps.table.caption": "The values of the answer, each with a source",
   "aiManagerOps.cite.open": "Open source {n}",
   "aiManagerOps.figure.seeSource": "See the source",

@@ -14,13 +14,13 @@ import "./briefing.css";
 import { BusyButton } from "@/components/BusyButton";
 import { AskBoundary } from "@/components/ai-answer/AnswerLists";
 import { Retry } from "@/components/ai-answer/OutcomeParts";
-import { useAiFeaturesAvailable } from "@/components/ai-answer/useAiFeatureAvailable";
 import { useTenantBound } from "@/components/ai-answer/useTenantBound";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { type MessageKey, useT } from "@/i18n";
 import { useAskScope } from "@/shift-closes/ask/useAskScope";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
+import { useAskAreas } from "../askAreas";
 import {
   type BriefingScope,
   LINES,
@@ -255,9 +255,7 @@ export function Briefing(): React.JSX.Element | null {
   const t = useT();
   const { context } = useActiveContextValue();
   const tenantId = context?.active_tenant?.id ?? null;
-  const forRole = LINES.filter((line) => line.roleOf(context) !== null);
-  const features = useAiFeaturesAvailable(tenantId, forRole.length > 0, "briefing-availability");
-  const on = forRole.filter((line) => features.includes(line.featureId)).map((line) => line.id);
+  const on = useAskAreas();
   if (tenantId === null || on.length === 0) return null;
   return (
     <details className="ams-disclosure">

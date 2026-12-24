@@ -150,6 +150,7 @@ const VIEW: Handlers = {
   UnknownItemsController: ["tenantAdminInspectUnknownItem", "tenantAdminListUnknownItems"],
   VouchersAdminController: ["get", "list"],
   WriteOffApprovalsController: ["getWriteOffLimit", "getWriteOffRequest", "listWriteOffRequests"],
+  WriteOffBatchesController: ["listWriteOffBatches"],
 };
 
 const REPAIR_TILLS: Handlers = {
@@ -177,6 +178,7 @@ const REPAIR_CONNECTION: Handlers = {
 const NEVER: Handlers = {
   ShopSupportAccessController: ["approve", "closeReview", "decline", "markNoticeSeen", "stop"],
   AiEntitlementsController: ["optOut"],
+  AnswerFeedbackController: ["rate"],
   BooksCutoverController: ["submit"],
   CashVariancePolicyConsoleController: ["storePublish", "tenantPublish"],
   CashierSuspensionsController: ["reactivate", "suspend"],

@@ -68,7 +68,7 @@ export function extractResetToken(params: URLSearchParams): string {
 export function validateResetEmail(raw: string): MessageKey | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0) return "auth.forgotPassword.errors.emailRequired";
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
+  return /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(trimmed)
     ? null
     : "auth.forgotPassword.errors.invalidEmail";
 }

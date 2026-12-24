@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.37.0-draft"
+  version: "1.39.0-draft"
   description: >
+    **1.39.0-draft (RTV-71, additive; [GATED: contract]).** New operation
+    `listWriteOffBatches`: the batches one store has a history of, for one
+    product, with that store's balances. Whoever may record a write-off there
+    can name the batch, a store manager included. `listTrackingIdentities`, the
+    tenant-wide list, stays owner / tenant_admin.
+
     **1.37.0-draft (RTV-70, additive; [GATED: contract]).** `CountSession` gains
     the optional `postingRefusal`: ERPNext's side refused an approved count
     because the site's time zone changed after the approval, and the shop has to
@@ -830,6 +836,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TrackingIdentityList"
+        "400": { $ref: "#/components/responses/ValidationFailure" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "5XX": { $ref: "#/components/responses/SystemFailure" }
+
+  /api/inventory/v1/stores/{storeId}/products/{productId}/write-off-batches:
+    get:
+      operationId: listWriteOffBatches
+      tags: [inventory]
+      summary: List the batches of a product that a write-off at this store can name.
+      description: >
+        RTV-71. Every batch of the product that a movement of this store carries,
+        with the store's non-zero balances per location and status (negative
+        ones included; none at all when the batch is used up here). Batches with
+        stock come first, then by `expiryDate` (earliest first, none last), then
+        `code`. A serial or untracked product answers an empty list, because a
+        write-off does not name a serial.
+
+        The figures are what was recorded: a batch that is physically on the
+        shelf can be missing or show too little. A write-off is not limited to
+        this list or to these balances.
+
+        A browser session only (no API token). Owner, tenant_admin or
+        store_manager; any other role is a 403. The store must be one the caller
+        may record a write-off at (a store_manager's is narrowed to the active
+        store); any other store, and a product outside the tenant, is a
+        non-disclosing 404. Keyset-paged: `cursor` is the opaque `nextCursor` of
+        the previous page for the same store and product; anything else is a
+        400. Stock can change between pages, so a batch can appear twice or be
+        missed: merge pages by `trackingIdentityId`, and read again from the
+        first page to be sure.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StoreIdPath"
+        - $ref: "#/components/parameters/ProductIdPath"
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, minLength: 1, maxLength: 1024 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: The store's batches of the product.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteOffBatchList"
         "400": { $ref: "#/components/responses/ValidationFailure" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -4851,6 +4910,45 @@ components:
           description: Bounded by the `limit` query parameter (max 200).
           items:
             $ref: "#/components/schemas/TrackingIdentity"
+        nextCursor:
+          type: [string, "null"]
+          description: Opaque cursor for the next page; null when exhausted.
+    WriteOffBatchPosition:
+      type: object
+      required: [stockLocationId, inventoryStatus, quantity]
+      additionalProperties: false
+      description: RTV-71. The store's balance of one batch in one location and status; never zero.
+      properties:
+        stockLocationId: { type: string, format: uuid }
+        inventoryStatus: { $ref: "#/components/schemas/InventoryStatus" }
+        quantity:
+          type: string
+          pattern: '^-?\d{1,15}\.\d{4}$'
+          description: Signed `numeric(19,4)`, in the product's stocking unit.
+    WriteOffBatch:
+      type: object
+      required: [trackingIdentityId, code, expiryDate, positions]
+      additionalProperties: false
+      description: RTV-71. What it takes to name a batch on a write-off, and no more.
+      properties:
+        trackingIdentityId: { type: string, format: uuid }
+        code: { type: string, minLength: 1, maxLength: 128 }
+        expiryDate: { type: [string, "null"], format: date }
+        positions:
+          type: array
+          items:
+            $ref: "#/components/schemas/WriteOffBatchPosition"
+    WriteOffBatchList:
+      type: object
+      required: [items, nextCursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          description: Bounded by the `limit` query parameter (max 200).
+          items:
+            $ref: "#/components/schemas/WriteOffBatch"
         nextCursor:
           type: [string, "null"]
           description: Opaque cursor for the next page; null when exhausted.

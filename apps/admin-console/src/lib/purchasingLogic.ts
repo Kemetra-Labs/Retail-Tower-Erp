@@ -16,6 +16,7 @@ import type {
   ReturnReason,
   SupplierFields,
 } from "@/lib/purchasing-queries";
+import { trimTrailingZeros } from "@/lib/quantity";
 
 type Role = string | null | undefined;
 
@@ -426,7 +427,7 @@ export const isPositive = (amount: string | null | undefined): boolean =>
 function decimalOf(total: bigint): string {
   const s = total.toString().padStart(SCALE + 1, "0");
   const int = s.slice(0, -SCALE);
-  const frac = s.slice(-SCALE).replace(/0+$/, "").padEnd(2, "0");
+  const frac = trimTrailingZeros(s.slice(-SCALE)).padEnd(2, "0");
   return `${int}.${frac}`;
 }
 

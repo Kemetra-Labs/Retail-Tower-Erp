@@ -368,7 +368,9 @@ test.describe("VNext Organization (owner)", () => {
     await mockOrg(page);
     await page.goto("/next/org");
     await page.waitForLoadState("networkidle");
-    expect(settingsReads).toEqual([]);
+    // The bar's own read on every screen: which Asks are available (RTV-78).
+    const bar = "/api/v1/tenants/t1/ai/entitlements";
+    expect(settingsReads).toEqual([bar]);
     const expected: Record<string, string[]> = {
       "/next/org/cash-policy": [
         "/api/v1/tenants/t1/cash-variance-policy",
@@ -391,12 +393,8 @@ test.describe("VNext Organization (owner)", () => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: c.title })).toBeVisible();
       await page.waitForLoadState("networkidle");
-      // Overview reads none of these (asserted above), so every settings read here is this view's.
-      const own = settingsReads.filter((r) => reads.includes(r));
-      const others = settingsReads.filter((r) => !reads.includes(r));
-      expect(others, `${path} reads no other view's settings`).toEqual([]);
-      expect([...new Set(own)].sort(), path).toEqual([...reads].sort());
-      expect(own.length, `${path} reads once`).toBe(reads.length);
+      // Each of the view's reads once, the bar's read once, and no other view's settings.
+      expect([...settingsReads].sort(), path).toEqual([bar, ...reads].sort());
     }
   });
 

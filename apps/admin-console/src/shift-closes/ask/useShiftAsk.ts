@@ -27,6 +27,8 @@ export function useShiftAsk(): {
   state: ShiftAskState;
   ask: (request: ManagerShiftExplainRequest) => void;
   retry: () => void;
+  /** The typed question of the last request, or undefined when it was a chip. */
+  sentQuestion: string | undefined;
 } {
   const bound = useTenantBound();
   const { isPending, data, mutate, variables } = useMutation({
@@ -38,5 +40,10 @@ export function useShiftAsk(): {
     : data
       ? { status: "done", outcome: data }
       : { status: "idle" };
-  return { state, ask: mutate, retry: () => variables !== undefined && mutate(variables) };
+  return {
+    state,
+    ask: mutate,
+    retry: () => variables !== undefined && mutate(variables),
+    sentQuestion: variables?.question,
+  };
 }
