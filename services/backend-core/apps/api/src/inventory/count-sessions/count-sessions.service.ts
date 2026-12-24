@@ -26,7 +26,6 @@ import { newId } from '@data-pulse-2/shared';
 import type { Pool, PoolClient } from 'pg';
 
 import { PG_POOL } from '../../database';
-import { InvalidCursorError } from '../../common/cursor/opaque-cursor';
 import { MembershipRepository } from '../../context/membership.repository';
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
 import {
@@ -40,6 +39,7 @@ import { writeAudit } from '../position-events/position-event.writer';
 import { INVENTORY_COUNT_SALES, type InventoryCountSales } from '../count-sales.port';
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from '../inventory-store-directory.port';
 import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from '../count-open-quarantine.port';
+import { toHttp } from './count-session.http-error';
 import { switchDifferencesOf } from './count-repair';
 import { assertCutAfterAnchor, assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
 import { assertSameLocalTime } from './count-timezone';
@@ -54,7 +54,6 @@ import {
   type CountCursorBinding,
 } from './count-session.cursor';
 import {
-  CountRuleError,
   SKIPPED_REFUSAL,
   approvalOutcome,
   checkAcknowledgements,
@@ -120,15 +119,6 @@ function audit(
     targetId: sessionId,
     metadata,
   });
-}
-
-/** Map a pure-rule refusal to the HTTP error of the existing envelope. */
-function toHttp(err: unknown): unknown {
-  if (err instanceof InvalidCursorError)
-    return new BadRequestException({ code: 'validation_error', message: err.message });
-  if (!(err instanceof CountRuleError)) return err;
-  if (err.code === 'validation_error') return new BadRequestException(err.message);
-  return new ConflictException({ code: err.code, message: err.message });
 }
 
 @Injectable()

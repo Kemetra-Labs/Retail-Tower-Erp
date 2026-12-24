@@ -43,6 +43,7 @@ const row = (over: Partial<ReorderSuggestion> = {}): ReorderSuggestion => ({
   askedButUnavailable: { events: 0, quantityRequested: 0 },
   velocityMayUnderstate: false,
   suggestedQuantity: "9.0000",
+  trust: { state: "trusted", reason: null, salesLowerStock: true, lastCountedAt: null },
   ...over,
 });
 const fine = row({ sellableOnHand: "40.0000", daysOfCover: "20.0", suggestedQuantity: "0.0000" });

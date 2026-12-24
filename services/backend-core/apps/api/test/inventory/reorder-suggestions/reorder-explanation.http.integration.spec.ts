@@ -1246,7 +1246,8 @@ describe("RTV-54 trust — written by the real count services", () => {
 
   beforeEach(async () => {
     await switchWriteOffCheckOff(env!.admin, TENANT_A);
-    await reportSiteZone(env!.admin, TENANT_A, ACTOR, "UTC");
+    // RTV-44: a cut needs the ERPNext site on the time zone of this fixture's store.
+    await reportSiteZone(env!.admin, TENANT_A, ACTOR, "Africa/Cairo");
     await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
     // The submit needs every till of the store drained with its clock known, and an import, after the last count.
     await sql(`UPDATE devices SET expires_at = now() WHERE store_id = $1 AND id <> $2`, [STORE_A_X, TILL]);

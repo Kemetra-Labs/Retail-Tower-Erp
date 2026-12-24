@@ -293,7 +293,7 @@ export const counts = {
   "counts.zone.unreported":
     "المنطقة الزمنية في ERPNext غير معروفة: لم يُبلّغ بها الموصّل خلال آخر 15 دقيقة. تأكد من أن الموصّل يعمل وأنه محدّث، ثم أعد المحاولة.",
   "counts.zone.unrecognised":
-    "المنطقة الزمنية في ERPNext غير معروفة الاسم. اختر اسمًا بصيغة «منطقة/مدينة» مثل Africa/Cairo من إعدادات النظام في ERPNext.",
+    "المنطقة الزمنية في ERPNext غير معروفة الاسم. اختر اسمًا بصيغة «منطقة/مدينة» من إعدادات النظام في ERPNext.",
   "counts.zone.fixStore":
     "اضبط المنطقة الزمنية للمتجر من إعدادات المتجر. يمكن الجرد بعد 26 ساعة من التغيير.",
   "counts.zone.fixEither":
@@ -343,7 +343,7 @@ export const counts = {
   "counts.boundary.erp_timezone_unreported":
     "لم يُبلّغ الموصّل بالمنطقة الزمنية في ERPNext خلال آخر 15 دقيقة. تأكد من أنه يعمل وأنه محدّث.",
   "counts.boundary.erp_timezone_unrecognised":
-    "المنطقة الزمنية في ERPNext غير معروفة الاسم. اختر اسمًا بصيغة «منطقة/مدينة» مثل Africa/Cairo من إعدادات النظام في ERPNext.",
+    "المنطقة الزمنية في ERPNext غير معروفة الاسم. اختر اسمًا بصيغة «منطقة/مدينة» من إعدادات النظام في ERPNext.",
   "counts.boundary.store_timezone_mismatch":
     "المتجر وERPNext على منطقتين زمنيتين مختلفتين، فيترك الجرد مخزونًا خاطئًا في ERPNext. يمكن الجرد بعد 26 ساعة من تصحيح ذلك.",
   "counts.activation.link.timezone": "افتح المنطقة الزمنية للمتجر",

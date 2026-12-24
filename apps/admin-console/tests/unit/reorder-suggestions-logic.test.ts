@@ -39,6 +39,7 @@ function row(over: Partial<ReorderSuggestion> = {}): ReorderSuggestion {
     askedButUnavailable: { events: 0, quantityRequested: 0 },
     velocityMayUnderstate: false,
     suggestedQuantity: "14.0000",
+    trust: { state: "trusted", reason: null, salesLowerStock: true, lastCountedAt: null },
     ...over,
   };
 }
@@ -143,6 +144,7 @@ describe("page shape", () => {
     window: { from: "2026-11-17", to: "2026-12-14" },
     completeness: "received_only",
     gaps: ["terminals_may_hold_unsent_sales"],
+    salesLowerStock: true,
   };
 
   test("every row carries its page's facts; the cursor is kept", () => {
