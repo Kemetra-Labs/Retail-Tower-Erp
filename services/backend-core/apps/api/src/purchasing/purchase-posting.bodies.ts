@@ -193,6 +193,3 @@ export function purchasePostingSource(
       return returnSource(client, sourceRefId);
   }
 }
-
-/** The purchasing side's implementation of the catalog's inverted port. */
-export const purchaseFeedAdapter: PurchaseFeedPort = { postingSource: purchasePostingSource };

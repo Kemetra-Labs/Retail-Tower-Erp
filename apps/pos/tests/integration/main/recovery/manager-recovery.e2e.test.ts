@@ -51,6 +51,10 @@ import {
 } from '../../../../src/main/recovery/manager-recovery.js';
 import { createUncertainCardSales } from '../../../../src/main/payments/uncertain-card-sales.js';
 import { createUncertainSaleCloser } from '../../../../src/main/payments/uncertain-sale-closer.js';
+import {
+  CLOSED_AT,
+  serviceHarness,
+} from '../../../../src/main/shift-cashup/__tests__/__helpers__/shift-cashup-service-fixture.js';
 import type { AuditEvent } from '../../../../src/shared/audit/event-shape.js';
 import type { ManagerActionKind } from '../../../../src/shared/operator/manager-action-kinds.js';
 
@@ -215,7 +219,7 @@ async function enrolManagers(db: ReturnType<typeof handleFor>): Promise<void> {
 }
 
 /** The cashier's sale: a frozen cart, a started attempt, 5,000 in cash. */
-async function seedStuckSale(): Promise<void> {
+async function seedStuckSale(cart = 'cart-stuck'): Promise<void> {
   cashierScope = {
     role: 'cashier',
     operator_id: CASHIER_OP,
@@ -226,13 +230,13 @@ async function seedStuckSale(): Promise<void> {
     display_name: 'Cashier',
   };
   const asCashier = stack.build(() => cashierScope);
-  insertCart('cart-stuck', 'frozen_handed_off');
+  insertCart(cart, 'frozen_handed_off');
   const started = await asCashier.start({
-    envelope_handoff_action_id: 'h-cart-stuck',
-    envelope_cart_id: 'cart-stuck',
+    envelope_handoff_action_id: `h-${cart}`,
+    envelope_cart_id: cart,
     envelope_subtotal_minor: TOTAL,
     envelope_version: 'v1',
-    idempotency_key: 'k-start',
+    idempotency_key: `k-start-${cart}`,
   });
   if (started.kind !== 'ok') throw new Error('start refused');
   attemptId = started.payment_attempt_id;
@@ -240,7 +244,7 @@ async function seedStuckSale(): Promise<void> {
     payment_attempt_id: attemptId,
     tender_type: 'cash',
     amount_applied_minor: PAID,
-    idempotency_key: 'k-pay',
+    idempotency_key: `k-pay-${cart}`,
   });
   if (paid.kind !== 'ok') throw new Error('apply refused');
 }
@@ -560,6 +564,34 @@ describe('recovery.cancelAttempt', () => {
       payload: { cash_returned_confirmed: true, card_void_confirmed_on_terminal: false },
     });
     expect(endRecoverySession).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * RTV-100: a shift does not close, or open, over cash an unfinished payment
+ * holds. A manager must always be able to clear it, shift open or not.
+ */
+describe('recovery is the way out for a shift held by the payment’s cash (RTV-100)', () => {
+  const FLOAT = 50_000;
+  const heldByCash = expect.objectContaining({ reason: 'drawer_activity_pending' }) as Error;
+
+  it('no open shift: the open is refused until the manager cancels the payment', async () => {
+    const { service } = serviceHarness(raw);
+    expect(() => service.openShift({ openingFloatMinor: FLOAT })).toThrow(heldByCash);
+    await expect(runAttempt('cancel', { extra: RETURNED })).resolves.toEqual({ kind: 'cancelled' });
+    expect(service.openShift({ openingFloatMinor: FLOAT }).shiftId).toEqual(expect.any(String));
+  });
+
+  it('open shift: the close is refused until the manager cancels, then balances', async () => {
+    const { service, state } = serviceHarness(raw);
+    await runAttempt('cancel', { extra: RETURNED });
+    service.openShift({ openingFloatMinor: FLOAT });
+    await seedStuckSale('cart-second');
+    current = manager({ recovery_of: attemptId });
+    state.clock = CLOSED_AT;
+    expect(() => service.closeShift({ countedCashMinor: FLOAT + PAID })).toThrow(heldByCash);
+    await expect(runAttempt('cancel', { extra: RETURNED })).resolves.toEqual({ kind: 'cancelled' });
+    expect(service.closeShift({ countedCashMinor: FLOAT })).toMatchObject({ varianceMinor: 0 });
   });
 });
 
@@ -1453,6 +1485,18 @@ describe('closing a set-aside sale with an unrecorded card charge', () => {
     expect(recovery.listHeld()).toMatchObject({ set_aside: [], held: [] });
     // The manager signed in to work, not to recover: their session goes on.
     expect(endRecoverySession).not.toHaveBeenCalled();
+  });
+
+  it('its cash holds the shift until a manager closes it (RTV-100)', async () => {
+    const { service, state } = serviceHarness(raw);
+    const float = 50_000;
+    const held = expect.objectContaining({ reason: 'drawer_activity_pending' }) as Error;
+    expect(() => service.openShift({ openingFloatMinor: float })).toThrow(held);
+    const extra = VOIDED;
+    await expect(runAttempt('cancel', { extra })).resolves.toEqual({ kind: 'cancelled' });
+    service.openShift({ openingFloatMinor: float });
+    state.clock = CLOSED_AT;
+    expect(service.closeShift({ countedCashMinor: float })).toMatchObject({ varianceMinor: 0 });
   });
 
   it('a failure part-way closes nothing and spends no approval', async () => {

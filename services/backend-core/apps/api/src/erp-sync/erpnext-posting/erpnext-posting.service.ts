@@ -63,7 +63,7 @@ import {
   type PurchaseFeedPort,
   type PurchasePostingKind,
 } from "./purchase-posting.port";
-import { sanitizeRejectionMessage } from "./rejection-message";
+import { sanitizeRejectionMessage } from "../../common/rejection-message";
 import { isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
 
 /**
@@ -600,6 +600,7 @@ export class ErpnextPostingService {
               externalId: row.external_id,
               payloadHash: row.payload_hash,
               sequence: row.sequence,
+              currentResolutionVersion: row.current_resolution_version,
             }),
           );
           continue;

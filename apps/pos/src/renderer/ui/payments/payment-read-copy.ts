@@ -123,7 +123,7 @@ export function confirmRefusalCopy(reason: RefusalReason | null, stillDue: boole
   // RT-1331: V-A refused the redeem. Say which voucher problem it was; a retry cannot help.
   const voucherCopy = settleVoucherRefusalCopy(reason);
   if (voucherCopy !== null) return voucherCopy;
-  // RT-998: a retry cannot help until a shift is open, so it is not the retry line.
+  // RT-998: a retry cannot help, so it is not the retry line. RTV-100: the line says to cancel.
   if (reason === 'shift_not_open') return SHIFT_COPY.settleNeedsShift;
   if (reason !== null && SESSION_REFUSALS.has(reason)) return CONFIRM_NOT_ALLOWED_COPY;
   return CONFIRM_RETRY_COPY;

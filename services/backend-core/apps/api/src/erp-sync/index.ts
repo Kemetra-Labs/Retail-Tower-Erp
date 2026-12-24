@@ -23,6 +23,8 @@ export {
   type PurchasePostingKind,
   type PurchasePostingRow,
   type PurchasePostingSource,
+  type PurchaseResend,
+  type RefusedPurchasePosting,
 } from "./erpnext-posting/purchase-posting.port";
 /**
  * RT-1702 (W10 RT-1684 slice II): the books cutover tables and their opening posting rows, for the Console module

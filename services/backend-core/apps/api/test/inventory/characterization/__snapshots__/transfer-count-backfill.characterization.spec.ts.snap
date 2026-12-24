@@ -543,6 +543,15 @@ exports[`RT-1221 characterization — count a count with variance records the co
     },
     {
       "params": [
+        "STORE_A_X",
+        "PRODUCT_A_ACTIVE",
+        "LOC(STORE_A_X:primary)",
+        "sellable",
+      ],
+      "text": "SELECT COALESCE(stock_location_id, $3)::text AS "stockLocationId", COALESCE(inventory_status, $4) AS "inventoryStatus", SUM(quantity)::numeric(19,4)::text AS quantity FROM stock_movements WHERE store_id = $1 AND tenant_product_ref = $2 GROUP BY 1, 2 HAVING SUM(quantity) <> 0 ORDER BY 1, 2",
+    },
+    {
+      "params": [
         "<id1>",
         "TENANT_A",
         "STORE_A_X",
@@ -745,6 +754,21 @@ exports[`RT-1221 characterization — count a zero-variance count records the co
         "PRODUCT_A_ACTIVE",
       ],
       "text": "SELECT COALESCE(SUM(quantity), 0)::numeric(19,4)::text AS quantity FROM stock_movements WHERE store_id = $1 AND tenant_product_ref = $2",
+    },
+    {
+      "params": [
+        "STORE_A_X",
+      ],
+      "text": "SELECT id, is_active FROM stock_locations WHERE store_id = $1 AND kind = 'primary'",
+    },
+    {
+      "params": [
+        "STORE_A_X",
+        "PRODUCT_A_ACTIVE",
+        "LOC(STORE_A_X:primary)",
+        "sellable",
+      ],
+      "text": "SELECT COALESCE(stock_location_id, $3)::text AS "stockLocationId", COALESCE(inventory_status, $4) AS "inventoryStatus", SUM(quantity)::numeric(19,4)::text AS quantity FROM stock_movements WHERE store_id = $1 AND tenant_product_ref = $2 GROUP BY 1, 2 HAVING SUM(quantity) <> 0 ORDER BY 1, 2",
     },
     {
       "params": [
