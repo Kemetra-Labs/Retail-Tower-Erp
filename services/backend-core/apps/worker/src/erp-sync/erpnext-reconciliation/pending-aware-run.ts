@@ -79,6 +79,7 @@ function toLine(
     snapshotStale: isStale(ctx.report.readAt, p.latestErpConfirmedAt),
     // No count can settle a batch or serial product, so it is not marked; `switch_difference` still shows the amount.
     unsettledSinceSwitch: p.hasSwitchDifference && !p.tracked,
+    expectedAfterCount: p.expectedAfterCount,
   };
   const mismatchClass = classifyPendingAware(line);
   return {

@@ -973,13 +973,13 @@ describe('stock that already differed when sale effects were switched on (RTV-40
     expect(await reconcile('6')).toEqual(MATCH);
   });
 
-  it('an earlier sale that the count document absorbs: wrong only until ERPNext books the sale', async () => {
+  it('an earlier sale that the count document absorbs: explained until ERPNext books the sale', async () => {
     if (skipped()) return;
     await bothHold('10');
     await anchor(7);
     const earlier = await sale();
     await answer(await counted('6'), 'adjusted');
-    expect((await reconcile('6'))!.reasons).toEqual(['erp_book_differs']);
+    expect((await reconcile('6'))!.reasons).toEqual(['pending_covered_by_count']); // RTV-41 says why
     await booked(earlier);
     expect(await reconcile('6')).toEqual(MATCH);
   });
@@ -1130,6 +1130,190 @@ describe('stock that already differed when sale effects were switched on (RTV-40
     await reconcile('7');
     const row = (await inTenant((c) => compareAnchorsToBin(c))).find((x) => x.tenantProductRef === P)!;
     expect([Number(row.expectedQuantity), Number(row.difference)]).toEqual([7, 0]);
+  });
+});
+
+describe('a count already took in a movement ERPNext has yet to book (RTV-41)', () => {
+  const COVERED = { cls: 'quantity_divergence', reasons: ['pending_covered_by_count'], difference: 0 };
+  const rejected = async (quantity: string, at = HOUR_AGO()) =>
+    movement({ quantity, eventType: 'sale', state: 'rejected', intent: await workItem('permanently_rejected'), at, receivedAt: new Date() });
+  /** 10 on both sides, one sale of 2 that ERPNext rejected, then a count of 7 that ERPNext took. */
+  const countedOverRejectedSale = async () => {
+    await bothHold('10');
+    await anchor(10);
+    const id = await rejected('-2');
+    await answer(await counted('7'), 'adjusted');
+    return id;
+  };
+  /** Submit a count, read its line, and cancel it so the next one can count the product. */
+  const erpChangeOfLine = async (quantity: string) => {
+    const id = await submitted({ [P]: quantity });
+    const [l] = await linesOf(id);
+    await counts.cancel(as(COUNTER), STORE_A_X, id, 'look only');
+    return l!.erpChange;
+  };
+
+  it('says so instead of a fault, and the difference goes when the sale is booked', async () => {
+    if (skipped()) return;
+    const sold = await countedOverRejectedSale();
+    expect(await book()).toEqual({ retail: 7, erpExpected: 9, pendingErp: -2, pendingRetail: 0 });
+    expect(await reconcile('7')).toEqual(COVERED);
+    await booked(sold);
+    expect(await reconcile('7')).toEqual(MATCH);
+  });
+
+  it('gives the approver of the next count no divergence flag and nothing to send', async () => {
+    if (skipped()) return;
+    await countedOverRejectedSale();
+    await reconcile('7');
+    const id = await submitted({ [P]: '7' });
+    const [l] = await linesOf(id);
+    expect(l!.flags).not.toContain('divergence');
+    expect(l!.erpChange).toBeNull();
+    await approve(id);
+    expect(await sent(id)).toEqual([]);
+  });
+
+  it('any other quantity, even by one, stays a fault', async () => {
+    if (skipped()) return;
+    await countedOverRejectedSale();
+    expect(await reconcile('8')).toEqual({ ...COVERED, reasons: ['erp_book_differs'] });
+  });
+
+  it('adds up several movements, also one with no work item yet, and each only once over two counts', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await rejected('-1');
+    await movement({ quantity: '-1', eventType: 'sale', state: null, receivedAt: new Date() });
+    await answer(await counted('7'), 'adjusted');
+    await answer(await counted('6'), 'adjusted');
+    expect(await reconcile('6')).toEqual(COVERED);
+  });
+
+  it('a "no change" answer wrote no document, so it covers nothing', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await rejected('-2');
+    await answer(await counted('7'), 'verified_noop'); // ERPNext already held 7
+    expect((await reconcile('7'))!.reasons).toEqual(['erp_book_differs']);
+  });
+
+  it('a sale after the cut is not covered', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await answer(await counted('7'), 'adjusted');
+    await rejected('-1', new Date());
+    expect(await reconcile('6')).toEqual({ ...COVERED, reasons: ['erp_book_differs'] });
+  });
+
+  it('when the two sides hold different quantities, a count can still be sent to put ERPNext right', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await rejected('-1');
+    await answer(await counted('8'), 'adjusted');
+    await movement({ quantity: '1', eventType: 'sale_void', state: 'pending', intent: await workItem('pending'), at: new Date(), receivedAt: new Date() });
+    expect(await reconcile('8')).toEqual(COVERED); // Retail Tower holds 9, ERPNext 8
+    expect((await linesOf(await submitted({ [P]: '9' })))[0]!.flags).toContain('divergence');
+  });
+
+  it('lists the product name, on hand (not the position), ERPNext and the difference', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await beforeSwitch('-2');
+    await anchor(10);
+    await reconcile('10');
+    const service = new ErpnextReconciliationService(env!.app as unknown as Pool, memberships);
+    const context = { userId: COUNTER, tenantId: TENANT_A, storeId: null, storeAccess: { kind: 'all' }, isPlatformAdmin: true, source: 'session' } as never;
+    const run = (await admin.query(`SELECT run_id FROM erpnext_reconciliation_result WHERE source_ref_id = $1`, [P])).rows[0].run_id as string;
+    await admin.query(
+      `INSERT INTO erpnext_reconciliation_result (id, run_id, tenant_id, mismatch_class, source_ref_id, result_state, detail)
+       VALUES (gen_random_uuid(), $1, $2, 'erpnext_only', NULL, 'open', '{"erpnext_item_ref":"LOOSE","erpnext_bin":"3.000000"}'),
+              (gen_random_uuid(), $1, $2, 'uom_mismatch', $3, 'open', '{"dp2_on_hand":"2.0000","erpnext_bin":"24.000000"}'),
+              (gen_random_uuid(), $1, $2, 'negative_balance_flagged', NULL, 'open',
+               '{"dp2_on_hand":"-2.0000","erpnext_bin":"3.000000","operational_unit":"ea","erpnext_stock_uom":"Box"}')`,
+      [run, TENANT_A, OTHER],
+    );
+    const { items } = await service.listResults({ tenantId: TENANT_A, runId: run, limit: 50, context } as never);
+    const name = async (id: string) => (await admin.query(`SELECT name FROM tenant_products WHERE id = $1`, [id])).rows[0].name as string;
+    const of = (cls: string) => items.find((i) => i.mismatchClass === cls)!;
+    expect(of('quantity_divergence')).toMatchObject({
+      product: { id: P, name: await name(P) }, retailQuantity: '8.0000', erpnextQuantity: '10', differenceQuantity: '2.0000',
+    });
+    expect(of('erpnext_only')).toMatchObject({ product: null, retailQuantity: null, erpnextQuantity: '3.000000', differenceQuantity: null });
+    // Different units are not subtracted; a retired product keeps its name.
+    expect(of('uom_mismatch')).toMatchObject({ product: { id: OTHER, name: await name(OTHER) }, differenceQuantity: null });
+    expect(of('negative_balance_flagged')).toMatchObject({ retailQuantity: '-2.0000', differenceQuantity: null });
+  });
+
+  it('tells the approver what approving changes in ERPNext: the difference from before the switch', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(7);
+    const id = await submitted({ [P]: '10' });
+    expect((await linesOf(id))[0]).toMatchObject({
+      varianceQuantity: '0.0000', flags: [], erpChange: { quantity: '3.0000', reasons: ['switch_difference'] },
+    });
+    await approve(id);
+    expect((await linesOf(id))[0]!.erpChange).toBeNull();
+  });
+
+  it.each(['negative_balance_flagged', 'quantity_divergence'])(
+    'the amount is not known while the last run found another ERPNext book (%s)',
+    async (mismatch) => {
+      if (skipped()) return;
+      await bothHold('10');
+      await anchor(10);
+      const run = await reconciled({ readAt: new Date() });
+      await admin.query(
+        `INSERT INTO erpnext_reconciliation_result (id, run_id, tenant_id, mismatch_class, source_ref_id, result_state, detail)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, 'open', '{"reasons":["erp_book_differs"]}')`,
+        [run, TENANT_A, mismatch, P],
+      );
+      expect(await erpChangeOfLine('12')).toEqual({ quantity: null, reasons: ['variance', 'open_divergence'] });
+    },
+  );
+
+  it('the amount is not known when the last run found no ERPNext entry', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await reconciled({ readAt: new Date(), mismatch: 'dp2_only' });
+    expect(await erpChangeOfLine('12')).toEqual({ quantity: null, reasons: ['variance', 'open_divergence'] });
+    expect(await erpChangeOfLine('10')).toBeNull(); // doubt alone sends nothing
+  });
+
+  it('covers a purchase receipt that never reached ERPNext the same way as a sale', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await movement({ quantity: '3', eventType: 'purchase_receipt', state: 'rejected', intent: await workItem('permanently_rejected'), receivedAt: new Date() });
+    await answer(await counted('12'), 'adjusted');
+    expect(await reconcile('12')).toEqual(COVERED);
+  });
+
+  it('a variance, a hand write-off, both cancelling out, and nothing at all', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    expect(await erpChangeOfLine('12')).toEqual({ quantity: '2.0000', reasons: ['variance'] });
+    expect(await erpChangeOfLine('10')).toBeNull();
+    await byHand('-2');
+    expect(await erpChangeOfLine('8')).toEqual({ quantity: '-2.0000', reasons: ['hand_movements'] });
+    expect(await erpChangeOfLine('10')).toEqual({ quantity: '0.0000', reasons: ['variance', 'hand_movements'] });
+  });
+
+  it('the amount is not known in a store without an anchor: ERPNext may hold another figure', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    expect(await erpChangeOfLine('7')).toEqual({ quantity: null, reasons: ['variance'] });
+    await byHand('-2');
+    expect(await erpChangeOfLine('8')).toEqual({ quantity: null, reasons: ['hand_movements'] });
+    await reconciled({ readAt: new Date(), mismatch: 'quantity_divergence' });
+    expect(await erpChangeOfLine('8')).toEqual({ quantity: null, reasons: ['hand_movements', 'open_divergence'] });
   });
 });
 

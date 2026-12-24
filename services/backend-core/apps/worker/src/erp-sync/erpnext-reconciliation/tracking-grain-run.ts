@@ -197,6 +197,7 @@ function identityLine(
     uomMismatch: p.operationalUnit !== null && binUom !== null && p.operationalUnit !== binUom,
     snapshotStale: isStale(readAt, p.latestErpConfirmedAt),
     unsettledSinceSwitch: false, // a batch identity has its own anchor
+    expectedAfterCount: null, // a Count Session cannot count a batch or serial product
   });
   return {
     mismatchClass,
