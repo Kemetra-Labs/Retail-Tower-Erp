@@ -1,7 +1,7 @@
--- Domain-role grants for the morning summary email (RTV-83, migration 0174).
+-- Domain-role grants for the morning summary email (RTV-83, migration 0180).
 -- See docs/operations/database-roles.md.
 --
--- Run AFTER `migrate up` has applied 0174 and BEFORE the API or worker image that needs it is
+-- Run AFTER `migrate up` has applied 0180 and BEFORE the API or worker image that needs it is
 -- rolled, as the migration owner. This file holds NO credential. Give psql the connection through
 -- libpq environment variables (see deploy/grants.env.example) and pass the DATABASE_URL role name:
 --   psql -X -v domain_role=<role> -f docs/operations/sql/morning-briefing-domain-grants.sql

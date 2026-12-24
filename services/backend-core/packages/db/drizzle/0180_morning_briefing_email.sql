@@ -1,4 +1,4 @@
--- 0174_morning_briefing_email.sql
+-- 0180_morning_briefing_email.sql
 --
 -- RTV-83 (AI-native path, step 13): who chose to get the morning summary by email, and what was
 -- sent. [GATED: migration] Additive and reversible. Applying it to a lab or live database is NOT
@@ -15,7 +15,7 @@
 --
 -- Grants: none here. docs/operations/sql/morning-briefing-domain-grants.sql (run by every release).
 --
--- Rollback: 0174_morning_briefing_email.down.sql drops both tables; every choice is lost.
+-- Rollback: 0180_morning_briefing_email.down.sql drops both tables; every choice is lost.
 
 BEGIN;
 

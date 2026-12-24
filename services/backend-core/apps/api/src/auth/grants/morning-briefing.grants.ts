@@ -1,5 +1,5 @@
 /**
- * RTV-83 (0174): the morning summary email. The API reads and writes a member's own choice; the worker
+ * RTV-83 (0180): the morning summary email. The API reads and writes a member's own choice; the worker
  * reads it and claims each day's delivery. Never DELETE or TRUNCATE. The auth lookup role has
  * BYPASSRLS, so any grant would expose every tenant's rows.
  */
