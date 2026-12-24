@@ -393,6 +393,15 @@ describe('products without a price in the catalogue', () => {
     expect(unpriced()).toEqual([FUTURE]);
   });
 
+  it('do not hide that hardly any price could be read', () => {
+    run();
+    const unreadable = catalogueRow(PRICED, 'ten');
+    const more = ['x', 'y', 'z'].map((id) => catalogueRow(id, null));
+    run({ sourceSnapshotId: 'bad', rows: [unreadable], unpricedRows: more });
+    expect(held()).toMatchObject({ source_snapshot_id: 'snap', last_outcome: 'failed' });
+    expect(all('SELECT product_id FROM products')).toEqual([{ product_id: PRICED }]);
+  });
+
   it('roll back with the authority when the promote fails', () => {
     run();
     db.run(`CREATE TRIGGER stop BEFORE UPDATE ON catalogue_sync_state

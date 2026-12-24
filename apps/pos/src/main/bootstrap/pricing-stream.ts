@@ -17,7 +17,9 @@ import { resolveApiBaseUrl } from './env.js';
  *
  * Keep it `false` until a scan takes its price from the price list, with the offline modes, the
  * banners and the `never_applied` refusal (spec 043 §6.3, §7.3). Today every scan still sells the
- * catalogue price, which under `pricing` is only a compatibility field.
+ * catalogue price, which under `pricing` is only a compatibility field. That scan must follow the
+ * authority of the catalogue the till holds, never this constant: a build switched off again after a
+ * cutover still holds a `pricing` catalogue, and must then refuse to sell rather than sell its prices.
  *
  * Before it becomes `true` there must also be a support step for a trusted clock that a wrong server
  * time pushed far ahead: until real time catches up, such a till would refuse every check.

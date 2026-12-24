@@ -21,6 +21,7 @@ import {
   parseManifest,
   parsePage,
   serverMsOf,
+  type PricingManifest,
   type PricingPage,
   type PricingPair,
   type PricingTarget,
@@ -76,6 +77,16 @@ const isHeld = (applied: AppliedState | null, target: PricingTarget): boolean =>
   applied !== null &&
   comparePairs(applied.pair, target.pair) === 0 &&
   applied.contentHash === target.contentHash;
+
+/**
+ * The manifest, or null when the answer does not count. Under `pricing` the tag is what vouches for the
+ * list (`authority-switch.ts`): behind a proxy that strips it, the till would apply every list and
+ * never switch.
+ */
+function usableManifest(body: unknown, etag: string | null): PricingManifest | null {
+  const manifest = parseManifest(body);
+  return manifest?.authority === 'pricing' && etag === null ? null : manifest;
+}
 
 /** Why a page cannot belong to the target list, or null. `entries` counts it and all pages before. */
 function pageFault(page: PricingPage, target: PricingTarget, entries: number): ApplyFailure | null {
@@ -190,7 +201,7 @@ export class PricingStreamDriver {
       return this.countCheck(store, this.trustedAt(serverMs, monoAtStartMs));
     }
 
-    const manifest = parseManifest(answer.body);
+    const manifest = usableManifest(answer.body, answer.etag);
     if (manifest === null) return this.unavailable('manifest', 200);
     const checkedAtMs = this.trustedAt(manifest.serverMs, monoAtStartMs);
     this.pollMs = manifest.freshness.pollIntervalSeconds * 1_000;

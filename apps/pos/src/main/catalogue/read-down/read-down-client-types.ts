@@ -59,7 +59,7 @@ export interface ReadDownFetchDeviceUnauthorized {
  * RTV-20 — 409 `pos_upgrade_required`: the tenant is on `pricing` and this build did not say that it
  * can follow. The catalogue stays, and only the normal interval asks again.
  */
-export interface ReadDownFetchUpgradeRequired {
+interface ReadDownFetchUpgradeRequired {
   kind: 'upgrade_required';
 }
 

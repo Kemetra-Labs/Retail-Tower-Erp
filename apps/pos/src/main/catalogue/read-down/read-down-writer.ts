@@ -152,19 +152,18 @@ const PROMOTED_TABLES = [
   ['product_barcodes', BARCODE_COLUMNS],
 ] as const;
 
-/** Map + validate every row; mapping and validation rejections count alike (FR-9). */
-function mapAll(input: ReadDownRunInput): { records: MappedRecord[]; total: number } {
-  const results: MapResult[] = [
-    ...input.rows.map((row) => mapSellableRow(row)),
-    ...(input.unpricedRows ?? []).map((row) => mapUnpricedRow(row)),
-  ];
+/** The usable records of some mapped rows; mapping and validation rejections count alike (FR-9). */
+function usable(results: readonly MapResult[]): MappedRecord[] {
   const records: MappedRecord[] = [];
   for (const mapped of results) {
     const validated = mapped.ok ? validateRecord(mapped.value) : mapped;
     if (validated.ok) records.push(validated.value);
   }
-  return { records, total: results.length };
+  return records;
 }
+
+const isMostlyRejected = (rejected: number, total: number): boolean =>
+  total > 0 && rejected / total > ABORT_THRESHOLD_REJECTED_FRACTION;
 
 export function createReadDownWriter(deps: CreateReadDownWriterDeps): ReadDownWriter {
   const { db, syncStateRepo } = deps;
@@ -301,11 +300,18 @@ export function createReadDownWriter(deps: CreateReadDownWriterDeps): ReadDownWr
       }
 
       // Step 2: map + validate; count mapping AND validation rejections uniformly.
-      const { records: validRecords, total } = mapAll(input);
+      const unpricedRows = input.unpricedRows ?? [];
+      const priced = usable(input.rows.map((row) => mapSellableRow(row)));
+      const validRecords = [...priced, ...usable(unpricedRows.map((row) => mapUnpricedRow(row)))];
+      const total = input.rows.length + unpricedRows.length;
       const rejected = total - validRecords.length;
 
-      // Step 3: abort-threshold (only meaningful when there were rows at all).
-      if (total > 0 && rejected / total > ABORT_THRESHOLD_REJECTED_FRACTION) {
+      // Step 3: abort-threshold (only meaningful when there were rows at all). The priced rows also
+      // count alone (RTV-20): good rows without a price must not hide that no price could be read.
+      if (
+        isMostlyRejected(rejected, total) ||
+        isMostlyRejected(input.rows.length - priced.length, input.rows.length)
+      ) {
         recordFailure(input);
         return {
           outcome: 'failed',

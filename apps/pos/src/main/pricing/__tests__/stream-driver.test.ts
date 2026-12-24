@@ -258,6 +258,21 @@ describe('a check', () => {
   });
 });
 
+describe('a manifest without a usable tag', () => {
+  it('is no answer under `pricing`: the till could apply the list but never switch to it', async () => {
+    server.tamper = (_path, body) => Response.json(body);
+    expect(await tick()).toBe('unavailable');
+    expect(server.count('snapshot')).toBe(0);
+    expect(state()).toMatchObject({ authority: null, applied_revision: null });
+  });
+
+  it('is fine under `legacy`, which never uses the tag', async () => {
+    server.authority = 'legacy';
+    server.tamper = (_path, body) => Response.json(body);
+    expect(await tick()).toBe('current');
+  });
+});
+
 describe('under the old prices (`legacy`)', () => {
   it('keeps the authority and the settings, downloads nothing and sends no tag', async () => {
     server.authority = 'legacy';
