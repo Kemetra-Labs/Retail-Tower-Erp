@@ -23,6 +23,7 @@ import { MembershipsModule } from "../../src/memberships/memberships.module";
 import { PricingStoreLifecycleModule } from "../../src/pricing/pricing-store-lifecycle.module";
 import { InventoryPurchaseDatesModule } from "../../src/purchasing/inventory-purchase-dates.module";
 import { PurchaseFeedPortModule } from "../../src/purchasing/purchase-feed-port.module";
+import { SupplierReturnRequestsModule } from "../../src/purchasing/supplier-return-requests.module";
 import { InventoryOpenQuarantineModule } from "../../src/sales/inventory-open-quarantine.module";
 import { InventorySalesHistoryModule } from "../../src/sales/inventory-sales-history.module";
 import { ProductSaleLinesPortModule } from "../../src/sales/product-sale-lines-port.module";
@@ -50,6 +51,7 @@ import { STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A } from "../catalog/__support_
     InventoryPurchaseDatesModule,
     TransferErpPortModule,
     PurchaseFeedPortModule,
+    SupplierReturnRequestsModule,
     ProductSaleLinesPortModule,
     TenantVatSourceModule,
     PricingStoreLifecycleModule,
