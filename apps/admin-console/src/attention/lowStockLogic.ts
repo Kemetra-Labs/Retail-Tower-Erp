@@ -21,11 +21,6 @@ export function toneOf(item: Pick<LowStockItem, "band">): LowStockTone {
   return item.band === "critical" ? "critical" : "low";
 }
 
-/** "12.5000" -> "12.5", "3.0000" -> "3"; a string that is not a decimal is returned as is. */
-export function trimQuantity(value: string): string {
-  return /^-?\d+\.\d+$/.test(value) ? value.replace(/\.?0+$/, "") : value;
-}
-
 /** The bar's fill as a CSS percentage, straight from the contract ratio ("0.0000".."0.9999"). */
 export function fillPercent(levelRatio: string): number {
   const n = Number(levelRatio);

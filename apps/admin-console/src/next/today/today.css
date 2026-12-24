@@ -506,6 +506,8 @@
     align-items: center;
     min-block-size: var(--d-size-touch);
     min-inline-size: var(--d-size-touch);
+    /* Without its own fill the browser's grey shows, too light for this text on dark (RTV-67). */
+    background: var(--d-sunk);
     color: var(--d-ink-2);
     font-size: var(--d-t-sm);
     font-weight: 600;
@@ -672,4 +674,8 @@
 [data-ui="vnext"] .d-today-refresh[aria-disabled="true"] {
   opacity: 0.6;
   cursor: default;
+}
+/* RTV-67: the morning summary slot takes no room when it renders nothing. */
+[data-ui="vnext"] .d-today-body > .d-sales-ask:empty {
+  display: none;
 }

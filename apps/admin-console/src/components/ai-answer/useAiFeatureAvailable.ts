@@ -16,37 +16,49 @@ interface FeatureRow {
   availability?: unknown;
 }
 
-/** Whether the entitlements view says the feature is `available`. Anything else is no. */
-function isAiFeatureAvailable(view: unknown, featureId: string): boolean {
+/** The features the entitlements view says are `available`. Anything else is no. */
+function availableFeatures(view: unknown): string[] {
   const features = (view as { features?: unknown } | null | undefined)?.features;
-  if (!Array.isArray(features)) return false;
-  return features.some(
-    (f: FeatureRow | null) => f?.featureId === featureId && f?.availability === "available",
+  if (!Array.isArray(features)) return [];
+  return features.flatMap((f: FeatureRow | null) =>
+    f?.availability === "available" && typeof f.featureId === "string" ? [f.featureId] : [],
   );
 }
 
+const NONE: readonly string[] = [];
+
 /**
- * Under the `ai-entitlements` tenant prefix of the AI plan read, so one invalidation of a tenant's
- * entitlements reaches every panel. `keyName` names this panel's query under that prefix.
+ * Every AI feature the server says is available for the tenant, in one read. Under the
+ * `ai-entitlements` tenant prefix of the AI plan read, so one invalidation of a tenant's entitlements
+ * reaches every panel. `keyName` names this reader's query under that prefix.
  */
+export function useAiFeaturesAvailable(
+  tenantId: string | null,
+  ask: boolean,
+  keyName: string,
+): readonly string[] {
+  const query = useQuery<readonly string[]>({
+    queryKey: ["ai-entitlements", tenantId ?? "", keyName] as const,
+    queryFn: async () => {
+      try {
+        const res = await consoleGetTenantAiEntitlements(tenantId ?? "");
+        return res.status === 200 ? availableFeatures(res.data) : NONE;
+      } catch {
+        return NONE;
+      }
+    },
+    enabled: ask && tenantId !== null,
+    retry: false,
+  });
+  return query.data ?? NONE;
+}
+
+/** Whether one feature is available: what a panel of one Ask needs. */
 export function useAiFeatureAvailable(
   tenantId: string | null,
   ask: boolean,
   featureId: string,
   keyName: string,
 ): boolean {
-  const query = useQuery<boolean>({
-    queryKey: ["ai-entitlements", tenantId ?? "", keyName] as const,
-    queryFn: async () => {
-      try {
-        const res = await consoleGetTenantAiEntitlements(tenantId ?? "");
-        return res.status === 200 && isAiFeatureAvailable(res.data, featureId);
-      } catch {
-        return false;
-      }
-    },
-    enabled: ask && tenantId !== null,
-    retry: false,
-  });
-  return query.data === true;
+  return useAiFeaturesAvailable(tenantId, ask, keyName).includes(featureId);
 }

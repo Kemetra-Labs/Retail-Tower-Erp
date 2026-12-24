@@ -125,6 +125,7 @@ const adapter = (allowed: string[]): VNextAdapter => ({
   banners: null,
   renderSurface: (s) => s,
   salesAsk: null,
+  stockAsk: (page) => <p data-testid="stock-ask">{JSON.stringify(page)}</p>,
 });
 
 function mount(path: string, allowed: string[] = ["/inventory"], client = createQueryClient()) {
@@ -478,5 +479,46 @@ describe("one product at one store (S-B2)", () => {
     expect(await screen.findByText("Olive oil 1L")).toBeTruthy();
     expect(screen.getByRole("link", { name: /الواجهة الكلاسيكية/ })).toBeTruthy();
     expect(screen.getByText(/بتوقيتك/)).toBeTruthy();
+  });
+});
+
+describe("RTV-64: the stock Ask slot", () => {
+  const asked = () => {
+    const slot = screen.queryByTestId("stock-ask");
+    return slot === null ? null : JSON.parse(slot.textContent ?? "");
+  };
+  test("gets the store and the product the page shows", async () => {
+    const cases: Array<[string, { storeId: string | null; productId: string | null }]> = [
+      ["/next/stock/low", { storeId: null, productId: null }],
+      ["/next/stock/reorder", { storeId: null, productId: null }],
+      ["/next/stock/onhand", { storeId: null, productId: null }],
+      [`/next/stock/onhand/${STORE}`, { storeId: STORE, productId: null }],
+      [`/next/stock/onhand/${STORE}/${P1}`, { storeId: STORE, productId: P1 }],
+    ];
+    for (const [path, page] of cases) {
+      mount(path);
+      expect(asked()).toEqual(page);
+      expect(screen.getByRole("region", { name: "Ask about stock" })).toBeTruthy();
+      cleanup();
+    }
+  });
+  test("is not shown on other views, for a store out of scope or a broken address", () => {
+    for (const path of [
+      "/next/stock/counts",
+      "/next/stock/transfers",
+      `/next/stock/low/${STORE}`,
+      `/next/stock/onhand/${LOC}`,
+      "/next/stock/onhand/nope",
+      `/next/stock/onhand/${STORE}/nope`,
+    ]) {
+      mount(path);
+      expect(asked()).toBeNull();
+      cleanup();
+    }
+  });
+  test("is not shown to a role that cannot open the view", () => {
+    role = "store_staff";
+    mount("/next/stock/reorder");
+    expect(asked()).toBeNull();
   });
 });

@@ -3,7 +3,6 @@ import {
   canReadLowStock,
   fillPercent,
   toneOf,
-  trimQuantity,
   viewOf,
 } from "@/attention/lowStockLogic";
 import type { OverviewSession } from "@/attention/useOverviewPanels";
@@ -17,6 +16,7 @@ import { DateTime, useT } from "@/i18n";
 import { formatNumber } from "@/i18n/format";
 import { consoleListLowStock } from "@/lib/low-stock-queries";
 import type { LowStockItem, LowStockList } from "@/lib/low-stock-queries";
+import { trimQuantity } from "@/lib/quantity";
 import { isTrusted, rowReasonKey } from "@/lib/stockWhyLogic";
 import { useId } from "react";
 import { PanelError, PanelSkeleton } from "./PanelParts";

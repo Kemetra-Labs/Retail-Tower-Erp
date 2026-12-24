@@ -1,4 +1,4 @@
-import { trimQuantity } from "@/attention/lowStockLogic";
+import { trimQuantity } from "@/lib/quantity";
 
 /**
  * RT-1803: a served quantity, shown without padding zeros. Backend-Core sends exact decimal strings

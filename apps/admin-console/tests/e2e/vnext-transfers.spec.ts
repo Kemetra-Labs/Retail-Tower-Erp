@@ -1,6 +1,8 @@
+import { tFor } from "../../src/i18n/react";
 import { expectNoAxeViolations } from "./axe";
 import { STORE, mockRealisticApi, store } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
+import { sideways, smallTargets } from "./vnext-write-checks";
 
 /**
  * RT-1755 (W3a): Stock > Transfers in the real built shell (owner preview), against a stateful
@@ -395,6 +397,107 @@ test.describe("VNext Stock: transfers (owner)", () => {
         await page.waitForLoadState("networkidle");
         await expectNoAxeViolations(page, `transfers ${path} ${theme} ${appLocale}`);
       }
+    });
+  }
+});
+
+/** One Reorder row for the second store: trusted, 14 kg suggested (RTV-65). */
+async function mockSuggestion(page: Page): Promise<void> {
+  const window = { from: "2026-11-12", to: "2026-12-09" };
+  const row = {
+    storeId: OTHER,
+    storeName: "Alexandria Corniche",
+    storeStatus: "active",
+    productId: P1,
+    productName: "Olive oil 1L",
+    stockingUnit: "kg",
+    sellableOnHand: "10.0000",
+    inboundInTransit: "4.0000",
+    unitsSold: "56.0000",
+    unitMismatchLines: 0,
+    window,
+    coveredDays: 28,
+    shortHistory: false,
+    velocityPerDay: "2.0000",
+    trust: {
+      state: "trusted",
+      reason: null,
+      salesLowerStock: true,
+      lastCountedAt: "2026-12-01T08:00:00Z",
+    },
+    coverState: "ok",
+    daysOfCover: "5.0",
+    askedButUnavailable: { events: 0, quantityRequested: 0 },
+    velocityMayUnderstate: false,
+    suggestedQuantity: "14.0000",
+  };
+  await page.route(/\/api\/v1\/inventory\/reorder-suggestions(\?|$)/, (r) =>
+    r.fulfill(
+      json({
+        rows: [row],
+        nextCursor: null,
+        asOf: "2026-12-10T08:30:00Z",
+        targetCoverDays: 14,
+        window,
+        completeness: "received_only",
+        gaps: ["terminals_may_hold_unsent_sales"],
+        salesLowerStock: true,
+      }),
+    ),
+  );
+}
+
+test.describe("VNext Stock: a Reorder suggestion to a draft transfer (RTV-65)", () => {
+  test.use({ deviceScaleFactor: SHOTS ? 2 : 1 });
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`by keyboard: filled in, the person picks the source, one draft, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      const t = tFor(appLocale);
+      const calls = await mockTransfers(page);
+      await mockSuggestion(page);
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto("/next/stock/reorder");
+      const link = page.getByRole("button", {
+        name: t("reorder.draft.openFor", {
+          product: "Olive oil 1L",
+          store: "Alexandria Corniche",
+        }),
+      });
+      await expect(link).toBeVisible();
+      if (SHOTS) {
+        await link.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${SHOTS}/draft-row-${w}-${appLocale}.png` });
+      }
+      if (w === 390) expect(await smallTargets(page), "row targets at 390").toEqual([]);
+      await link.focus();
+      await page.keyboard.press("Enter");
+      const sheet = page.getByRole("dialog");
+      await expect(sheet.getByText(t("transfers.create.proposal.title"))).toBeVisible();
+      const selects = sheet.locator(".d-prod-editfields select");
+      await expect(selects.nth(1)).toHaveValue(OTHER);
+      await expect(selects.nth(0)).toHaveValue("");
+      await expect(sheet.locator("input[inputmode=decimal]")).toHaveValue("14");
+      expect(await sideways(page), `at ${w}px`).toBeLessThanOrEqual(0);
+      if (w === 390) expect(await smallTargets(page), "sheet targets at 390").toEqual([]);
+      await expectNoAxeViolations(page, `draft from reorder ${w} ${appLocale}`);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/draft-sheet-${w}-${appLocale}.png` });
+      expect(calls).toHaveLength(0);
+      await selects.nth(0).selectOption(STORE);
+      await expect(sheet.locator(".d-transfer-figures")).toBeVisible();
+      await page.locator(".d-prod-drawer__f .d-btn--primary").click();
+      await expect(page).toHaveURL(new RegExp(`${LIST}/${T_NEW}$`));
+      // One create and nothing after it: the page never approves or dispatches.
+      expect(calls.map((x) => new URL(x.url).pathname)).toEqual([`${INV}/shipment-transfers`]);
+      expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
+        sourceStoreId: STORE,
+        destinationStoreId: OTHER,
+        lines: [{ tenantProductRef: P1, quantity: "14", stockingUnit: "kg" }],
+      });
     });
   }
 });

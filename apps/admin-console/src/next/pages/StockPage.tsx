@@ -12,6 +12,7 @@ import { NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
+import { AskSlot } from "../sales/AskSlot";
 import { CountRoutes } from "../stock/CountRoutes";
 import { Counts } from "../stock/Counts";
 import { DifferenceStore } from "../stock/DifferenceStore";
@@ -289,6 +290,26 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   return view === "diff" ? <DiffView {...p} /> : <CountsView {...p} />;
 }
 
+/**
+ * RTV-64: what the stock Ask panel is asked about, or null where it is not shown. A store page names
+ * its store and a product page its product; a page that is not one of the caller's stores has no panel.
+ */
+function askPageOf(
+  view: View,
+  item: string | undefined,
+  sub: string | undefined,
+  stores: ScopeStores,
+): { storeId: string | null; productId: string | null } | null {
+  if (item === undefined) {
+    return view === "low" || view === "reorder" || view === "onhand"
+      ? { storeId: null, productId: null }
+      : null;
+  }
+  if (view !== "onhand" || !stores.rows.some((row) => row.id === item)) return null;
+  if (sub === undefined) return { storeId: item, productId: null };
+  return isStoreId(sub) ? { storeId: item, productId: sub } : null;
+}
+
 function useAccess(allowed: ReadonlySet<string>) {
   const role = useOverviewSession().role;
   const storeAccess = useStoreAccess();
@@ -354,6 +375,7 @@ export default function StockPage(): React.JSX.Element {
 
   const refresh = () =>
     void qc.invalidateQueries({ predicate: (q) => isFetchingStock(q.queryKey) });
+  const askPage = access[view] ? askPageOf(view, item, sub, stores) : null;
   const links = classicLinks(c, allowed, bills);
 
   return (
@@ -379,6 +401,7 @@ export default function StockPage(): React.JSX.Element {
       <Tabs c={c} view={view} access={access} links={links} />
       <div className="d-today-body">
         <StaleBanners c={c} state={rs} refresh={refresh} />
+        <AskSlot slot={askPage && adapter.stockAsk?.(askPage)} label={c.askSlotLabel} />
         <div className="d-stack">
           <ViewBody
             c={c}

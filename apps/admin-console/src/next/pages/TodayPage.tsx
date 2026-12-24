@@ -7,6 +7,7 @@ import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
 import { Ic } from "../icons";
+import { AskSlot } from "../sales/AskSlot";
 import { PostingSplit } from "../today/PostingSplit";
 import { Pulse } from "../today/Pulse";
 import { Queue } from "../today/Queue";
@@ -418,6 +419,7 @@ export default function TodayPage(): React.JSX.Element {
           openMore={openForScope?.more ?? false}
         />
         <p className="d-caveat">{c.caveat}</p>
+        <AskSlot slot={adapter.briefing} label={c.briefingLabel} />
         <Layout panel={panel} queue={queue} side={side} lower={lower} single={single} />
       </div>
     </>

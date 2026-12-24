@@ -2,13 +2,14 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: fbe480939f086dc4380e4bbd529acd4204a84ff2
+commit: db697a4dabda71abdecb23d51251b0018351c81a
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-catalog-explain.openapi.yaml 6400c98cfcc93365ce2c71c968d576f686ad8963
 file: ai-manager-ops-explain.openapi.yaml 5a6f308b05a88e1ce661295fcc7c61380b15f999
 file: ai-manager-sales-explain.openapi.yaml 3617ed462e7497ea4f86a067070aa6e412505c50
 file: ai-manager-shift-explain.openapi.yaml 7f5a8c237cd1421245e3b9277e6f9cb509eb26cd
+file: ai-manager-stock-explain.openapi.yaml 49466b5c71a1cc4171ff60646d41702ce4543696
 file: audit.openapi.yaml 15c45bee36a54b3cbfb302ddc23b097ae4ac66bf
 file: auth.openapi.yaml 251e47b60becf178d51e39b2350e7e6a9e1509f3
 file: cash-variance-policy.openapi.yaml 0af127c7d43cb5bc87306dae6367960a428cacfb
