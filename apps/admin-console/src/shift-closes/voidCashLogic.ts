@@ -51,6 +51,13 @@ const findingKey = keyFrom<Finding>(
   "shift.voidCash.finding.unknown",
 );
 
+/** A payout names a void, not a sale: the server says that void is missing here, and nothing of the sale. */
+function findingKeyOf(kind: string, code: string): MessageKey {
+  return kind === "payout" && code === "void_missing"
+    ? "shift.voidCash.finding.payoutVoidMissing"
+    : findingKey(code);
+}
+
 type Outcome = NonNullable<ShiftVoidCashLine["outcome"]>;
 
 /** What the outcome recorded with the close adds; null when it adds nothing. */
@@ -74,9 +81,12 @@ function outcomeKeys(outcome: string | null): MessageKey[] {
  * report is worded, so an empty cell is never read as "checked".
  */
 export function voidFindingKeys(
-  line: Pick<ShiftVoidCashLine, "outcome" | "findings">,
+  line: Pick<ShiftVoidCashLine, "kind" | "outcome" | "findings">,
 ): MessageKey[] {
-  const keys = new Set([...outcomeKeys(line.outcome), ...line.findings.map(findingKey)]);
+  const keys = new Set([
+    ...outcomeKeys(line.outcome),
+    ...line.findings.map((code) => findingKeyOf(line.kind, code)),
+  ]);
   return keys.size > 0 ? [...keys] : ["shift.voidCash.finding.none"];
 }
 

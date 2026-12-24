@@ -6,6 +6,7 @@ import {
   chosenMinVariance,
   filtersFromSearch,
   filtersToSearch,
+  notApprovedKey,
   validateFilters,
 } from "@/shift-closes/shiftCloseFilters";
 import {
@@ -255,6 +256,11 @@ describe("chosenMinVariance (RT-1015 band fact)", () => {
       });
     }
   });
+});
+
+test("RTV-101: the not-approved filter names void cash only while it is listed", () => {
+  expect(notApprovedKey(NONE)).toBe("shift.filter.approvalNotApprovedOrVoid");
+  expect(notApprovedKey({ ...NONE, minVariance: "25" })).toBe("shift.filter.approvalNotApproved");
 });
 
 describe("buildListQuery", () => {

@@ -440,7 +440,20 @@ describe("ShiftCloseDetail (RT-18)", () => {
         voidCashToCheck: false,
         voidCashLines: [],
       });
-      expect(section.textContent).toContain("No cash was handed back for voided sales");
+      expect(section.textContent).toContain("reported no cash handed back for voided sales");
+    });
+
+    test("a payout whose void the server does not find shows the void's id as a void's, with no link", async () => {
+      const section = await show({
+        voidCashReported: true,
+        voidCashToCheck: true,
+        voidCashLines: [
+          { ...payout, saleId: null, outcome: "unresolved", findings: ["void_missing"] },
+        ],
+      });
+      expect(within(section).getAllByRole("cell")[1].textContent).toBe(`Void ${VOID}`);
+      expect(within(section).queryByRole("link")).toBeNull();
+      expect(headerStatus("Void cash").textContent).toContain("Void cash to check");
     });
 
     test("the approver and the requester are named", async () => {
@@ -478,7 +491,7 @@ describe("ShiftCloseDetail (RT-18)", () => {
             .map((c) => c.textContent),
         );
       expect(cells[0]).toEqual([
-        "Confirmed void",
+        "Paid against a void",
         SALE,
         "50.00 EGP",
         "",

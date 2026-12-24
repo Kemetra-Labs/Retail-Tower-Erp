@@ -6,11 +6,13 @@ import { describe, expect, test } from "vitest";
 /** RTV-101: every code the server sends has its own words; a wrong pairing misleads a manager. */
 type Line = Parameters<typeof voidFindingKeys>[0];
 const line = (outcome: string | null, ...findings: string[]) =>
-  voidFindingKeys({ outcome, findings } as unknown as Line).map((key) => en[key]);
+  wordsOf("exception", outcome, findings);
+const wordsOf = (kind: string, outcome: string | null, findings: string[]) =>
+  voidFindingKeys({ kind, outcome, findings } as unknown as Line).map((key) => en[key]);
 
 describe("the words for each code", () => {
   test.each([
-    ["payout", "Confirmed void"],
+    ["payout", "Paid against a void"],
     ["exception", "Manager approval, not confirmed"],
     ["later_kind", "Unknown kind"],
   ])("kind %s", (code, words) => expect(en[voidKindKey(code)]).toBe(words));
@@ -57,6 +59,13 @@ describe("what a line says", () => {
     expect(line("unresolved", "other_terminal")).toEqual([
       REFUSED,
       "The sale is from another POS terminal",
+    ]);
+  });
+
+  test("a payout's missing void is said of the void, not of a sale the server did not find", () => {
+    expect(wordsOf("payout", "unresolved", ["void_missing"])).toEqual([
+      REFUSED,
+      "The server has no such void in this store",
     ]);
   });
 

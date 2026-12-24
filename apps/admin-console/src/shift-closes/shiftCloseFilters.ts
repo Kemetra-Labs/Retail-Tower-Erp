@@ -137,6 +137,16 @@ export function chosenMinVariance(filters: ShiftCloseFilters): string | undefine
 }
 
 /**
+ * "Not approved" in the words of what is listed: without a chosen minimum the server
+ * also keeps a close with void cash to check, whose approver approved only the variance.
+ */
+export function notApprovedKey(filters: ShiftCloseFilters): MessageKey {
+  return chosenMinVariance(filters) === undefined
+    ? "shift.filter.approvalNotApprovedOrVoid"
+    : "shift.filter.approvalNotApproved";
+}
+
+/**
  * A minimum the person chose replaces `needs_review`: the two combine with AND, and
  * the minimum alone already says "variance of at least this".
  */

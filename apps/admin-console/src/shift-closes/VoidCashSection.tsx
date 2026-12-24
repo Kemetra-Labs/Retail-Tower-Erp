@@ -21,9 +21,14 @@ export function VoidCashMark({
   return <span className="badge badge--warning">{t("shift.voidCash.toCheck")}</span>;
 }
 
-/** The sale, linked when the server holds it; else the id the till sent. */
+/** The sale, linked when the server holds it; else the id the till sent, a void's id named as one. */
 function SaleCell({ line }: Readonly<{ line: ShiftVoidCashLine }>): React.JSX.Element {
-  const id = <bdi dir="ltr">{line.saleExternalId ?? line.saleId ?? line.voidRef}</bdi>;
+  const t = useT();
+  const saleId = line.saleExternalId ?? line.saleId;
+  if (saleId === null) {
+    return <>{t.rich("shift.voidCash.voidId", { id: <bdi dir="ltr">{line.voidRef}</bdi> })}</>;
+  }
+  const id = <bdi dir="ltr">{saleId}</bdi>;
   if (!line.saleId) return id;
   return (
     <Link to={`/sales/${line.saleId}`} className="shift-sale-link">

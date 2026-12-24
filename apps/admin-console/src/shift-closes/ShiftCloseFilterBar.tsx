@@ -14,6 +14,7 @@ import {
   type FilterErrors,
   type ShiftCloseFilters,
   filtersFromSearch,
+  notApprovedKey,
   validateFilters,
 } from "./shiftCloseFilters";
 import type { StoreInfo } from "./useShiftCloses";
@@ -156,7 +157,7 @@ function ValueFields({ draft, set, errors }: Readonly<FieldsProps>): React.JSX.E
         >
           <option value="">{t("shift.filter.approvalAny")}</option>
           <option value="approved">{t("shift.filter.approvalApproved")}</option>
-          <option value="not_approved">{t("shift.filter.approvalNotApproved")}</option>
+          <option value="not_approved">{t(notApprovedKey(draft))}</option>
         </select>
       </Field>
     </>
@@ -212,7 +213,7 @@ function useChips(
   if (applied.approval) {
     chips.push({
       key: "approval",
-      label: `${t("shift.filter.approval")}: ${isolate(t(applied.approval === "approved" ? "shift.filter.approvalApproved" : "shift.filter.approvalNotApproved"))}`,
+      label: `${t("shift.filter.approval")}: ${isolate(t(applied.approval === "approved" ? "shift.filter.approvalApproved" : notApprovedKey(applied)))}`,
       onRemove: remove({ approval: "" }),
     });
   }

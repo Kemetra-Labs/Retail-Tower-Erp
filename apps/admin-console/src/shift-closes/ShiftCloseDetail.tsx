@@ -366,8 +366,12 @@ function Loaded({ detail, storeName, timeZone }: Readonly<LoadedProps>): React.J
         >
           <HeaderStatus label={t("shift.field.kind")}>
             <KindPill close={detail} />
-            <VoidCashMark close={detail} />
           </HeaderStatus>
+          {detail.voidCashToCheck === true ? (
+            <HeaderStatus label={t("shift.voidCash.title")}>
+              <VoidCashMark close={detail} />
+            </HeaderStatus>
+          ) : null}
         </PageHeader>
         <ShiftTimeBar detail={detail} timeZone={timeZone} />
         <DetailGrid>
