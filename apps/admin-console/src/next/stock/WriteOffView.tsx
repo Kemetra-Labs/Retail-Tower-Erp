@@ -217,7 +217,9 @@ function Lines({ c, request }: Readonly<{ c: WriteOffsCopy; request: WriteOffReq
     if (!found) return locations.data ? c.nameUnknown : undefined;
     return found.kind === "primary" ? c.primaryLocation : found.name;
   };
-  const failed = locations.error ?? locations.inlineError;
+  // A deleted store, or another one than the active store, answers "not found": nothing to retry.
+  const failure = locations.error ?? locations.inlineError;
+  const failed = failure && !isHiddenSection(failure.kind) ? failure : undefined;
   return (
     <>
       {failed ? <ReadFailed c={c} error={failed} retry={locations.retry} /> : null}

@@ -28,3 +28,20 @@ test("an older completion leaves a newer attempt in the slot", async () => {
   await first;
   expect(store.held.get("slot")).toBe(newer);
 });
+
+test("a wait keeps an earlier unanswered send unanswered, under a new key too", async () => {
+  const store = storeOf(createQueryClient());
+  await sendKeyed(
+    store,
+    "slot",
+    () => Promise.reject(new Error("offline")),
+    () => "a",
+  );
+  await sendKeyed(
+    store,
+    "slot",
+    () => Promise.resolve({ status: 429, retryAfter: 300 } as never),
+    () => "b",
+  );
+  expect(store.held.get("slot")?.unknown).toBe(true);
+});

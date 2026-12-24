@@ -481,4 +481,16 @@ describe("what stays on screen after an answer", () => {
     await approve();
     await waitFor(() => expect(screen.queryByText("Broken bottles")).toBeNull());
   });
+
+  test.each([
+    [404, false],
+    [500, true],
+  ])("a location read answering %s offers a retry: %s", async (status, offered) => {
+    stock.listStockLocations.mockResolvedValue(refused(status, "x"));
+    mount(DETAIL);
+    await screen.findByText("Broken bottles");
+    await waitFor(() => expect(stock.listStockLocations).toHaveBeenCalled());
+    await new Promise((done) => setTimeout(done, 30));
+    expect(screen.queryByRole("button", { name: "Read again" }) !== null).toBe(offered);
+  });
 });

@@ -70,7 +70,7 @@ function FoundBatches({
   });
   const batches = batchesOf(read.data ?? [], line.productId, storeId);
   // A copied request can name a batch that is no longer found: it must not be chosen unseen.
-  const unlisted = read.isSuccess && Boolean(line.identityId && !batches.has(line.identityId));
+  const unlisted = !read.isLoading && Boolean(line.identityId && !batches.has(line.identityId));
   return (
     <fieldset className="d-count-results" disabled={disabled}>
       <legend>{c.batch}</legend>

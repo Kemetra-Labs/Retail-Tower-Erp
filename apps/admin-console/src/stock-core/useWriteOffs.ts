@@ -208,7 +208,7 @@ export async function sendKeyed<B>(
   const attempt = reuseOrNewKey(before?.attempt, JSON.stringify(body));
   const sameKey = attempt.key === before?.attempt.key;
   const resend = Boolean(before?.unknown) && sameKey;
-  const since = before && sameKey ? before.since : Date.now();
+  const since = before && resend ? before.since : Date.now();
   // Held as unknown before it leaves: closing the sheet must not lose it.
   hold(store, slot, { attempt, body, unknown: true, since });
   let res: Raw;
@@ -223,7 +223,9 @@ export async function sendKeyed<B>(
   if (owns && (found.kind === "done" || found.kind === "refused")) hold(store, slot, null);
   // A 429 was not looked at; a 425 means this key is already being worked on.
   if (owns && found.kind === "wait") {
-    hold(store, slot, { attempt, body, since, unknown: resend || res.status === 425 });
+    // An earlier unanswered send stays unanswered, even under an older key.
+    const unknown = Boolean(before?.unknown) || res.status === 425;
+    hold(store, slot, { attempt, body, since, unknown });
   }
   if (res.status === 425) await new Promise((done) => setTimeout(done, BUSY_MS));
   return found;
