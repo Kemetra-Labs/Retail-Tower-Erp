@@ -29,7 +29,8 @@ const PayloadSchema = z
     p: z.string().uuid(),
     r: z.union([z.literal(0), z.literal(1)]),
     e: z.union([z.literal('infinity'), z.string().refine(isCalendarDate)]),
-    c: z.string().min(1).max(128),
+    // The database counts characters and this counts UTF-16 units: a 128-character code can be 256 of them.
+    c: z.string().min(1).max(256),
     i: z.string().uuid(),
   })
   .strict();

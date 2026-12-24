@@ -861,8 +861,9 @@ paths:
         store); any other store, and a product outside the tenant, is a
         non-disclosing 404. Keyset-paged: `cursor` is the opaque `nextCursor` of
         the previous page for the same store and product; anything else is a
-        400. Stock can change between pages, so a batch can move to another
-        page: merge pages by `trackingIdentityId`.
+        400. Stock can change between pages, so a batch can appear twice or be
+        missed: merge pages by `trackingIdentityId`, and read again from the
+        first page to be sure.
       security:
         - cookieAuth: []
       parameters:

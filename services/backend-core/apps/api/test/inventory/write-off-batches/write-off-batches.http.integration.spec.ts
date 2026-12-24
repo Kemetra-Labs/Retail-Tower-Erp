@@ -10,6 +10,7 @@ import request from 'supertest';
 
 import { SAFETY_REASON_CODE_INPUTS } from '../../../src/inventory/safety/safety.common';
 import { seedConsoleMember } from '../../_helpers/console-members';
+import { PRODUCT_B_ACTIVE } from '../../catalog/__support__/isolation-harness';
 import { allContracts, contractDocument } from '../../_helpers/openapi-contract';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
@@ -155,6 +156,22 @@ describe('what a store manager sees', () => {
     expect(Object.keys(body).sort()).toEqual(['items', 'nextCursor']);
   });
 
+  it('gives each status of a batch its own balance, and ranks by any stock at all', async () => {
+    const product = await t.product({ mode: 'batch' });
+    const mixed = await identity(product, 'MIXED', '2029-01-01');
+    await move(product, mixed, '3', 'damaged');
+    await move(product, mixed, '-1');
+    await move(product, mixed, '2', 'expired');
+    await move(product, mixed, '-2', 'expired');
+    const short = await identity(product, 'SHORT', '2027-01-01');
+    await move(product, short, '-1');
+
+    expect(shown((await page(MANAGER, product)).items)).toEqual([
+      ['MIXED', ['damaged:3.0000', 'sellable:-1.0000']],
+      ['SHORT', ['sellable:-1.0000']],
+    ]);
+  });
+
   it("shows only the path store's balances and batches", async () => {
     const product = await t.product({ mode: 'batch' });
     const both = await identity(product, 'BOTH');
@@ -216,6 +233,7 @@ describe('who may read which store', () => {
 
   it('answers 404 for a product that is not in the tenant', async () => {
     await t.read(MANAGER, path(randomUUID())).expect(404);
+    await t.read(MANAGER, path(PRODUCT_B_ACTIVE)).expect(404);
   });
 
   it('narrows a manager to the active store, but not an owner', async () => {
@@ -245,7 +263,7 @@ describe('who may read which store', () => {
 });
 
 describe('pages', () => {
-  it('walks every batch once, across the stocked and empty groups and both kinds of expiry', async () => {
+  it('walks every batch once, across the stocked and empty groups, tied and missing expiry dates', async () => {
     const product = await t.product({ mode: 'batch' });
     const rows: ReadonlyArray<readonly [string, string | null, string]> = [
       ['B', '2030-01-01', '1'],
@@ -258,8 +276,9 @@ describe('pages', () => {
 
     const seen: string[] = [];
     let cursor: string | null = null;
+    // One at a time: every sort key, a tied expiry and a missing expiry included, is carried by a cursor once.
     do {
-      const body: Page = await page(MANAGER, product, STORE_A_X, `?limit=2${cursor ? `&cursor=${cursor}` : ''}`);
+      const body: Page = await page(MANAGER, product, STORE_A_X, `?limit=1${cursor ? `&cursor=${cursor}` : ''}`);
       seen.push(...body.items.map((b) => b.code));
       cursor = body.nextCursor;
     } while (cursor);
