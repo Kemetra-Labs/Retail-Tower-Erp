@@ -73,6 +73,7 @@ function describeRequest(
       userId: principal.userId,
       method: request.method ?? "GET",
       route: routeTemplate(execCtx),
+      handler: () => handlerKey(execCtx),
       requestId: assignRequestId(request, execCtx.switchToHttp().getResponse()),
     },
   };
