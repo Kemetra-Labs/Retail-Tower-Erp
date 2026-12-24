@@ -53,13 +53,14 @@ env:
 
 # Per-workflow prefix so the product workflows never cancel each other on one ref.
 #  - pull_request: a new push cancels the older run of the same PR.
-#  - push to main (RTV-16): one run at a time for this workflow, oldest first, so main leaves job slots
-#    for PRs. `queue: max` keeps up to 100 waiting runs and cancels none, so every main commit is still
-#    tested (RT-579); without it a newer push would replace the waiting one. A stuck run blocks the runs
+#  - push to main (RTV-16): one run at a time for this workflow, so main leaves job slots for PRs.
+#    `queue: max` lets up to 100 runs wait, so every main commit is still tested (RT-579); without it a
+#    newer push would replace the waiting one. Runs normally start in arrival order, but GitHub does not
+#    promise it, and it cancels a run that arrives when 100 already wait. A stuck run blocks the runs
 #    behind it: cancel that one run.
 #  - schedule and workflow_dispatch (RT-1471): a group per event and SHA, apart from the push queue.
-# One expression, because GitHub rejects `queue: max` next to `cancel-in-progress: true`, and `queue`
-# takes no expression of its own.
+# One expression, because GitHub rejects `queue: max` next to `cancel-in-progress: true`, and zizmor's
+# schema (workflow-lint.yml) rejects an expression on `queue` alone.
 concurrency: >-
   ${{ fromJSON(format(github.event_name == 'pull_request'
   && '{{"group":"pos-{0}","cancel-in-progress":true}}'

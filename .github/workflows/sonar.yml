@@ -74,12 +74,15 @@ jobs:
           set -euo pipefail
           oldest="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
           for product in pos admin-console backend-core erpnext-connector; do
-            row="$(gh run list --repo "$REPO" --workflow "$product.yml" --branch main --event schedule \
-              --limit 1 --json databaseId,headSha,status,createdAt \
-              --jq '.[0] // empty | "\(.databaseId) \(.headSha) \(.status) \(.createdAt)"')" || {
+            row=""
+            for try in 1 2 3; do
+              row="$(gh run list --repo "$REPO" --workflow "$product.yml" --branch main --event schedule \
+                --limit 1 --json databaseId,headSha,status,createdAt \
+                --jq '.[0] // empty | "\(.databaseId) \(.headSha) \(.status) \(.createdAt)"')" && break
               # One product's API error must not fail the other three.
-              echo "::error::gh run list failed for $product.yml"; continue
-            }
+              [ "$try" -lt 3 ] || { echo "::error::gh run list failed for $product.yml"; continue 2; }
+              sleep 5
+            done
             read -r run_id sha status created <<<"$row"
             if [ -z "$run_id" ] || [[ "$created" < "$oldest" ]]; then
               echo "::error::$product.yml has no nightly run in the last 24 hours (newest: ${created:-none})"

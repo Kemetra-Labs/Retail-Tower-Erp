@@ -257,6 +257,15 @@ class SonarConfigTests(unittest.TestCase):
         want = sorted(k for p in SONAR_PRODUCTS for k in (p, f"{p}-sha"))
         self.assertEqual(sorted(self.wf["jobs"]["find"]["outputs"]), want)
 
+    def test_each_artifact_is_the_one_its_workflow_uploads(self):
+        for entry in self.scan["strategy"]["matrix"]["include"]:
+            with self.subTest(entry["product"]):
+                self.assertEqual(entry["workflow"], f"{entry['product']}.yml")
+                jobs = yaml.safe_load((SONAR.parent / entry["workflow"]).read_text(encoding="utf-8"))["jobs"]
+                uploads = [s["with"]["name"] for j in jobs.values() for s in j.get("steps", [])
+                           if s.get("uses", "").startswith("actions/upload-artifact@")]
+                self.assertEqual(uploads.count(entry["artifact"]), 1)
+
     def test_no_scan_step_can_be_skipped(self):
         for step in self.scan["steps"]:
             with self.subTest(step=step.get("name")):
@@ -293,17 +302,24 @@ while [ $# -gt 0 ]; do
   case "$1" in --workflow) wf="$2" ;; --jq) filter="$2" ;; esac
   shift
 done
+# `<workflow>.fail` holds how many calls fail before one succeeds.
+left="$(cat "$FAKE_DIR/$wf.fail" 2>/dev/null || echo 0)"
+if [ "$left" -gt 0 ]; then echo $((left - 1)) > "$FAKE_DIR/$wf.fail"; exit 1; fi
 [ -f "$FAKE_DIR/$wf.json" ] || exit 1
 jq -r "$filter" "$FAKE_DIR/$wf.json"
 """, encoding="utf-8")
         fake.chmod(0o755)
+        sleep = pathlib.Path(cls.tmp, "sleep")  # the retry pause
+        sleep.write_text("#!/bin/bash\n", encoding="utf-8")
+        sleep.chmod(0o755)
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def _run(self, **changed):
-        """All four products have a good run 1 hour old, except those in `changed` (None = API error)."""
+    def _run(self, failures=0, **changed):
+        """All four products have a good run 1 hour old, except those in `changed` (None = API error). The
+        first `failures` calls for each product fail."""
         with tempfile.TemporaryDirectory() as d:
             for n, product in enumerate(SONAR_PRODUCTS):
                 runs = changed.get(product.replace("-", "_"), [{}])
@@ -312,6 +328,7 @@ jq -r "$filter" "$FAKE_DIR/$wf.json"
                 rows = [{"databaseId": 100 + n, "headSha": str(n) * 40, "status": "completed",
                          "createdAt": _hours_ago(1), **r} for r in runs]
                 pathlib.Path(d, f"{product}.yml.json").write_text(json.dumps(rows), encoding="utf-8")
+                pathlib.Path(d, f"{product}.yml.fail").write_text(str(failures), encoding="utf-8")
             out = pathlib.Path(d, "out.txt")
             out.write_text("", encoding="utf-8")
             env = {"PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_OUTPUT": str(out),
@@ -327,6 +344,12 @@ jq -r "$filter" "$FAKE_DIR/$wf.json"
             want[product], want[f"{product}-sha"] = str(100 + n), str(n) * 40
         self.assertEqual(got, want)
         self.assertNotIn("::error::", log)
+
+    def test_a_passing_api_error_is_retried(self):
+        got, log = self._run(failures=2)
+        self.assertEqual(len(got), 2 * len(SONAR_PRODUCTS))
+        self.assertNotIn("::error::", log)
+        self.assertEqual(self._run(failures=3)[0], {})
 
     def test_a_product_without_a_usable_nightly_gets_no_output_and_the_others_still_do(self):
         for label, runs in (("no run at all", []), ("still running", [{"status": "in_progress"}]),
