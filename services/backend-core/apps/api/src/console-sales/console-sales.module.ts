@@ -5,7 +5,8 @@
  * Admin-Console spec 009 P-6, and RT-1053: the sales by store
  * (`console-sales-by-store.openapi.yaml`) for the «Sales by store» report,
  * and RT-1837: the per-cashier exception summary
- * (`console-cashier-exceptions.openapi.yaml`). Read only.
+ * (`console-cashier-exceptions.openapi.yaml`), and RTV-82: the unusual results
+ * (`console-unusual-results.openapi.yaml`). Read only.
  *
  * Imports:
  *   - `AuthModule`    — `PG_POOL` + the session/token repositories the
@@ -27,6 +28,8 @@ import { ConsoleSalesByStoreService } from "./console-sales-by-store.service";
 import { ConsoleSalesSummaryController } from "./console-sales-summary.controller";
 import { ConsoleSalesSummaryService } from "./console-sales-summary.service";
 import { ConsoleSalesController } from "./console-sales.controller";
+import { ConsoleUnusualResultsController } from "./console-unusual-results.controller";
+import { ConsoleUnusualResultsService } from "./console-unusual-results.service";
 import { SCAN_LIMIT_DEFAULT } from "./console-sales.query";
 import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sales.service";
 
@@ -37,12 +40,14 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
     ConsoleSalesSummaryController,
     ConsoleSalesByStoreController,
     ConsoleCashierExceptionsController,
+    ConsoleUnusualResultsController,
   ],
   providers: [
     ConsoleSalesReadService,
     ConsoleCashierExceptionsService,
     ConsoleSalesSummaryService,
     ConsoleSalesByStoreService,
+    ConsoleUnusualResultsService,
     { provide: CONSOLE_SALES_SCAN_LIMIT, useValue: SCAN_LIMIT_DEFAULT },
   ],
   // RT-1539: Manager Sales Ask/Explain reads both aggregates in-process (through `index.ts`).

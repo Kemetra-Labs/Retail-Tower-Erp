@@ -20,6 +20,16 @@ export {
 } from "./helpers/erp-provisioning-sweep";
 export * from "./middleware/tenant-context";
 export { listAllTenantIds } from "./helpers/all-tenant-ids";
+export {
+  isTenantStore,
+  readStoreDays,
+  UNUSUAL_MIN_WEEKS,
+  UNUSUAL_WEEKS,
+  type CurrencyDay,
+  type StoreDay,
+  type UnusualFinding,
+  type UnusualKind,
+} from "./helpers/unusual-sales";
 export { assertPricingAuthoritySupported, BUILD_SUPPORTS_PRICING_AUTHORITY } from "./helpers/pricing-startup-guard";
 export { runWithSystemPrivilege, type SystemContext, type SystemPrivilege } from "./middleware/system-privilege";
 export { ERP_PROVISIONING_ALLOWED_TRANSITIONS, erpProvisioningTransitionAllowed } from "./helpers/erp-provisioning-transitions";
