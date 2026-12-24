@@ -180,12 +180,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ steps.run.outputs.sha }} # the commit the coverage was measured on, not the tip
           fetch-depth: 0
           persist-credentials: false
 
       - name: Self-test the coverage path rewriter
         run: python3 -m unittest discover -s .github/scripts -p 'test_sonar_coverage_prep.py' -v
+
+      # Scan the commit the coverage was measured on, not the tip. Only its files are read: the scripts
+      # this job runs are the workflow commit's own, copied first. A commit outside main's history fails.
+      - name: Switch to the commit the nightly run tested
+        env:
+          HEAD_SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          set -euo pipefail
+          cp -R .github/scripts "$RUNNER_TEMP/sonar-scripts"
+          if ! git merge-base --is-ancestor "$HEAD_SHA" HEAD; then
+            echo "::error::$HEAD_SHA is not in the history of main"; exit 1
+          fi
+          git checkout --quiet --detach "$HEAD_SHA"
 
       - name: Download the coverage artifact
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -211,7 +223,7 @@ jobs:
           args=()
           [ -n "$LCOV_PREFIX" ] && args+=(--prefix "$LCOV_PREFIX")
           [ -n "$SOURCE_SUBDIR" ] && args+=(--source-subdir "$SOURCE_SUBDIR")
-          python3 .github/scripts/sonar_coverage_prep.py "$KIND" "$INCOMING/$REPORT" \
+          python3 "$RUNNER_TEMP/sonar-scripts/sonar_coverage_prep.py" "$KIND" "$INCOMING/$REPORT" \
             "$BASE_DIR/.sonar-coverage/$REPORT" --base "$BASE_DIR" "${args[@]}" | tee "$RUNNER_TEMP/prep.txt"
           { echo "### $PRODUCT coverage import"; echo; echo "\`$(cat "$RUNNER_TEMP/prep.txt")\`"; } >> "$GITHUB_STEP_SUMMARY"
 

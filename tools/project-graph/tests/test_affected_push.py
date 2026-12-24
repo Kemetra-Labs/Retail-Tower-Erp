@@ -233,6 +233,7 @@ class CliFirstParentTests(unittest.TestCase):
 
 SONAR = REPO_ROOT / ".github/workflows/sonar.yml"
 FIND_STEP = "Find each product's newest nightly run"
+SWITCH_STEP = "Switch to the commit the nightly run tested"
 SONAR_PRODUCTS = ["pos", "admin-console", "backend-core", "erpnext-connector"]
 
 
@@ -274,11 +275,53 @@ class SonarConfigTests(unittest.TestCase):
 
     def test_the_scan_reads_the_commit_and_run_that_find_chose(self):
         steps = {s["name"]: s for s in self.scan["steps"]}
-        self.assertEqual(steps["Checkout"]["with"]["ref"], "${{ steps.run.outputs.sha }}")
+        self.assertEqual(steps[SWITCH_STEP]["env"], {"HEAD_SHA": "${{ steps.run.outputs.sha }}"})
         self.assertEqual(steps["Download the coverage artifact"]["with"]["run-id"],
                          "${{ steps.run.outputs.run_id }}")
         self.assertIn("-Dsonar.scm.revision=${{ steps.run.outputs.sha }}",
                       steps["SonarQube Cloud scan"]["with"]["args"])
+
+    def test_the_job_runs_no_script_from_the_commit_it_scans(self):
+        steps = self.scan["steps"]
+        self.assertNotIn("ref", [s for s in steps if s["name"] == "Checkout"][0]["with"])
+        names = [s["name"] for s in steps]
+        for step in steps[names.index(SWITCH_STEP) + 1:]:
+            with self.subTest(step["name"]):
+                self.assertNotIn(".github/scripts", step.get("run", ""))
+                self.assertFalse(step.get("uses", "").startswith(("./", "$/")))
+
+    @unittest.skipUnless(BASH and shutil.which("git"), "bash and git are required")
+    def test_the_switch_takes_a_main_commit_and_refuses_any_other(self):
+        script = [s for s in self.scan["steps"] if s["name"] == SWITCH_STEP][0]["run"]
+        with tempfile.TemporaryDirectory() as d:
+            repo, temp = pathlib.Path(d, "repo"), pathlib.Path(d, "temp")
+            (repo / ".github/scripts").mkdir(parents=True)
+            temp.mkdir()
+            tool = repo / ".github/scripts/tool.py"
+
+            def git(*args):
+                ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+                return subprocess.run(["git", *ident, *args], cwd=repo, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            def commit(text):
+                tool.write_text(text, encoding="utf-8")
+                git("add", ".github/scripts/tool.py")
+                git("commit", "-q", "-m", text)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q", "-b", "main")
+            nightly = commit("nightly")
+            git("checkout", "-q", "-b", "other")
+            foreign = commit("foreign")
+            git("checkout", "-q", "main")
+            tip = commit("tip")
+            for sha, code, at in ((foreign, 1, tip), (nightly, 0, nightly)):
+                shutil.rmtree(temp / "sonar-scripts", ignore_errors=True)
+                env = {**os.environ, "HEAD_SHA": sha, "RUNNER_TEMP": str(temp)}
+                proc = subprocess.run([BASH, "-c", script], cwd=repo, env=env, capture_output=True, text=True)
+                self.assertEqual((proc.returncode, git("rev-parse", "HEAD")), (code, at), proc.stderr)
+            self.assertEqual((temp / "sonar-scripts/tool.py").read_text(encoding="utf-8"), "tip")
 
     def test_only_the_presence_check_and_the_scanner_read_the_token(self):
         self.assertNotIn("secrets", json.dumps(self.wf["jobs"]["find"]))
