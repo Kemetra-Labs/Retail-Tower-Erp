@@ -54,6 +54,7 @@ export const audit = {
   "audit.action.supportSessionEnded": "انتهت جلسة دعم",
   "audit.action.crossTenantAccessed": "وصول دعم المنصة",
   "audit.action.crossTenantRefused": "رُفض وصول دعم المنصة",
+  "audit.action.productPriceSet": "تغيّر سعر صنف",
 
   "audit.table.caption": "أحداث التدقيق",
   "audit.table.requestShort": "المرجع",

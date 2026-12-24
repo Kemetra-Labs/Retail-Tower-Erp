@@ -313,6 +313,31 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.write.error.rateLimited": "Too many requests. Wait a moment, then try again.",
   "catalog.write.error.server": "Something went wrong and nothing was saved. Try again.",
 
+  // --- The default price (RTV-124, interim: an organization on the current pricing) ---------
+  "catalog.price.start": "Change price",
+  "catalog.price.sub": "This is the price in every store. A store with its own price keeps it.",
+  "catalog.price.current": "Current price",
+  "catalog.price.field": "New price ({currency})",
+  "catalog.price.review": "Review change",
+  "catalog.price.confirm.title": "Change this price?",
+  "catalog.price.confirm.from": "From",
+  "catalog.price.confirm.to": "To",
+  "catalog.price.confirm.tills":
+    "Tills get the new price within about an hour, or as soon as their catalog is refreshed. A till that is offline gets it after it reconnects.",
+  "catalog.price.confirm.record": "The audit log records the change with your name and the time.",
+  "catalog.price.confirm.action": "Change price",
+  "catalog.price.saved": "Price changed",
+  "catalog.price.error.required": "Enter the new price.",
+  "catalog.price.error.format": "Enter the price as a number, for example 120.50.",
+  "catalog.price.error.positive": "The price must be above zero.",
+  "catalog.price.error.precision": "Use at most two decimal places.",
+  "catalog.price.error.refused":
+    "This price cannot be used. It is zero, too large, or has more decimal places than the currency.",
+  "catalog.price.error.currency":
+    "Nothing was saved. A first price can be set here only when your organization already has other prices, all in this currency.",
+  "catalog.price.error.movedToPricing":
+    "Nothing was saved. Your organization is moving or has moved to the new pricing, so prices are not changed here.",
+
   "catalog.retire.section": "Retire this item",
   "catalog.retire.sub":
     "Retiring takes the item out of sale. It cannot be undone from the console.",

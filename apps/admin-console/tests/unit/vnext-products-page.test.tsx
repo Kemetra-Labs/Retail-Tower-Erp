@@ -54,6 +54,7 @@ const detailRead = vi.fn();
 const categoriesRead = vi.fn();
 const updateWrite = vi.fn();
 const retireWrite = vi.fn();
+const priceWrite = vi.fn();
 const upsertWrite = vi.fn();
 const overrideRetireWrite = vi.fn();
 const addCodeWrite = vi.fn();
@@ -62,6 +63,7 @@ vi.mock("@/lib/catalog-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/catalog-queries")>()),
   consoleUpdateCatalogProduct: (...a: unknown[]) => updateWrite(...a),
   consoleRetireCatalogProduct: (...a: unknown[]) => retireWrite(...a),
+  consoleSetProductDefaultPrice: (...a: unknown[]) => priceWrite(...a),
   consoleUpsertStoreOverride: (...a: unknown[]) => upsertWrite(...a),
   consoleRetireStoreOverride: (...a: unknown[]) => overrideRetireWrite(...a),
   consoleAddProductIdentifier: (...a: unknown[]) => addCodeWrite(...a),
@@ -248,6 +250,7 @@ beforeEach(() => {
   trackingRead.mockReset().mockResolvedValue(profile(false));
   updateWrite.mockReset();
   retireWrite.mockReset();
+  priceWrite.mockReset();
   upsertWrite.mockReset();
   overrideRetireWrite.mockReset();
   addCodeWrite.mockReset();
@@ -1197,6 +1200,181 @@ describe("S3a AC7 the form: focus, Esc and unsaved changes", () => {
     fireEvent.click(screen.getByTestId("history-back"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+// RTV-124 the default price on the product page.
+
+async function openPrice() {
+  mount(`/next/products/product/${P1}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Change price" }));
+  return screen.findByRole("dialog", { name: /Change price/ });
+}
+const priceBox = (sheet: HTMLElement) => within(sheet).getByRole("textbox", { name: /New price/ });
+const review = (sheet: HTMLElement, typed: string) => {
+  fireEvent.change(priceBox(sheet), { target: { value: typed } });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Review change" }));
+};
+/** Type, review, and send from the question that states old and new. */
+async function sendPrice(sheet: HTMLElement, typed: string) {
+  review(sheet, typed);
+  const ask = await screen.findByRole("alertdialog", { name: "Change this price?" });
+  fireEvent.click(within(ask).getByRole("button", { name: "Change price" }));
+}
+
+describe("RTV-124 the default price", () => {
+  for (const [r, a, offered] of [
+    ["owner", "all", true],
+    ["tenant_admin", "all", true],
+    ["tenant_admin", "specific", false],
+    ["store_manager", "specific", false],
+  ] as const) {
+    test(`${r}, ${a} stores: ${offered ? "offered" : "not offered, not even by a link"}`, async () => {
+      role = r;
+      access = a;
+      mount(`/next/products/product/${P1}?panel=price`);
+      await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
+      expect(screen.queryByRole("dialog") !== null).toBe(offered);
+      expect(document.getElementById("d-prod-price-open") !== null).toBe(offered);
+    });
+  }
+  test("a retired product: no control", async () => {
+    detailRead.mockResolvedValue(detail({}, { status: "retired" }));
+    mount(`/next/products/product/${P1}?panel=price`);
+    await screen.findByText(/This product is retired/);
+    expect(screen.queryByRole("button", { name: "Change price" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  test("asks with old and new, then sends one exact amount; the page shows the server's answer", async () => {
+    priceWrite.mockResolvedValue(
+      detail({}, { defaultPrice: money("135.2500"), updatedAt: "2026-12-08T10:00:00Z" }),
+    );
+    const sheet = await openPrice();
+    await waitFor(() => expect(document.activeElement).toBe(priceBox(sheet)));
+    expect(within(sheet).getByText("120.50 EGP")).toBeTruthy();
+    review(sheet, " ١٣٥٫٢٥ ");
+    const ask = await screen.findByRole("alertdialog", { name: "Change this price?" });
+    expect(priceWrite).not.toHaveBeenCalled();
+    expect(within(ask).getByText("120.50 EGP")).toBeTruthy();
+    expect(within(ask).getByText("135.25 EGP")).toBeTruthy();
+    expect(within(ask).getByText(/A store with its own price keeps it/)).toBeTruthy();
+    expect(within(ask).getByText(/Tills get the new price within about an hour/)).toBeTruthy();
+    const yes = within(ask).getByRole("button", { name: "Change price" });
+    fireEvent.click(yes);
+    fireEvent.click(yes);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(priceWrite.mock.calls).toEqual([
+      [P1, { expectedUpdatedAt: "2026-12-06T10:00:00Z", price: money("135.25") }],
+    ]);
+    expect(screen.getByText("135.25 EGP")).toBeTruthy();
+    expect(screen.getAllByText("Price changed").length).toBeGreaterThan(0);
+    expect(detailRead).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change price" })),
+    );
+  });
+  test("a first price is asked for in EGP", async () => {
+    detailRead.mockResolvedValue(detail({}, { defaultPrice: null }));
+    priceWrite.mockResolvedValue(detail());
+    const sheet = await openPrice();
+    expect(within(sheet).getByText("No price")).toBeTruthy();
+    await sendPrice(sheet, "5");
+    await waitFor(() => expect(priceWrite).toHaveBeenCalledTimes(1));
+    expect(priceWrite.mock.calls[0]?.[1].price).toEqual(money("5"));
+  });
+  test("Cancel in the question sends nothing and keeps what was typed", async () => {
+    const sheet = await openPrice();
+    review(sheet, "99");
+    const ask = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(priceBox(sheet)).toHaveProperty("value", "99");
+    expect(priceWrite).not.toHaveBeenCalled();
+  });
+  test("a price that cannot be sent: the field says so and takes focus, nothing is asked", async () => {
+    const sheet = await openPrice();
+    review(sheet, "12.345");
+    expect(within(sheet).getByText("Use at most two decimal places.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(priceBox(sheet)));
+    review(sheet, "120.5");
+    expect(within(sheet).getByText("There are no changes to save.")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(priceWrite).not.toHaveBeenCalled();
+  });
+  test("a refused price returns to the field, which takes focus", async () => {
+    priceWrite.mockResolvedValue(failed(422, "price_not_allowed"));
+    const sheet = await openPrice();
+    await sendPrice(sheet, "900000000000000");
+    expect(await within(sheet).findByText(/This price cannot be used/)).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(priceBox(sheet)));
+  });
+  for (const [status, code, text] of [
+    [409, "pricing_authority_not_legacy", /moved to the new pricing/],
+    [422, "currency_not_allowed", /already has other prices/],
+    [404, undefined, /no longer available to you/],
+    [500, undefined, /nothing was saved/],
+  ] as const) {
+    test(`${status} ${code ?? ""}: a line with the request id, what was typed stays, no retry`, async () => {
+      priceWrite.mockResolvedValue(failed(status, code, "req-77"));
+      const sheet = await openPrice();
+      await sendPrice(sheet, "99");
+      const line = await within(sheet).findByRole("alert");
+      expect(line.textContent).toMatch(text);
+      expect(line.textContent).toContain("req-77");
+      expect(priceBox(sheet)).toHaveProperty("value", "99");
+      await waitFor(() => expect(document.activeElement).toBe(priceBox(sheet)));
+      expect(priceWrite).toHaveBeenCalledTimes(1);
+    });
+  }
+  test("a request that never completed says nothing was saved", async () => {
+    priceWrite.mockRejectedValue(new Error("offline"));
+    const sheet = await openPrice();
+    await sendPrice(sheet, "99");
+    expect((await within(sheet).findByRole("alert")).textContent).toMatch(/nothing was saved/);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+  test("stale: Reload shows the price it has now, keeps what was typed, and asks again", async () => {
+    priceWrite.mockResolvedValue(failed(409, "stale_write"));
+    const sheet = await openPrice();
+    await sendPrice(sheet, "99");
+    await within(sheet).findByText(/changed since you opened it/);
+    detailRead.mockResolvedValue(
+      detail({}, { defaultPrice: money("110.00"), updatedAt: "2026-12-07T10:00:00Z" }),
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Reload" }));
+    expect(await within(sheet).findByText(/The latest version is loaded/)).toBeTruthy();
+    expect(within(sheet).getByText("110.00 EGP")).toBeTruthy();
+    expect(priceBox(sheet)).toHaveProperty("value", "99");
+    priceWrite.mockResolvedValue(detail({}, { defaultPrice: money("99.00") }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Review change" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(within(ask).getByText("110.00 EGP")).toBeTruthy();
+    fireEvent.click(within(ask).getByRole("button", { name: "Change price" }));
+    await waitFor(() => expect(priceWrite).toHaveBeenCalledTimes(2));
+    expect(priceWrite.mock.calls[1]?.[1].expectedUpdatedAt).toBe("2026-12-07T10:00:00Z");
+  });
+  test("found retired: the sheet stays, says so and locks", async () => {
+    priceWrite.mockResolvedValue(failed(409, "product_retired"));
+    const sheet = await openPrice();
+    await sendPrice(sheet, "99");
+    expect(await within(sheet).findByText(/can no longer be changed/)).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "Review change" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByRole("button", { name: "Close" })),
+    );
+  });
+  test("Esc with a typed price asks before dropping it", async () => {
+    const sheet = await openPrice();
+    fireEvent.change(priceBox(sheet), { target: { value: "99" } });
+    fireEvent.keyDown(document, { key: "Escape" });
+    const ask = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(priceWrite).not.toHaveBeenCalled();
   });
 });
 

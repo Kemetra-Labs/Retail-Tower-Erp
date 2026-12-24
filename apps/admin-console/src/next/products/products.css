@@ -532,6 +532,14 @@
 [data-ui="vnext"] .d-prod-levelremove p {
   margin: 0;
 }
+/* RTV-124: the price question, old and new set apart from what the change does. */
+[data-ui="vnext"] .d-prod-priceask {
+  display: grid;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-prod-priceask > * {
+  margin: 0;
+}
 /* RTV-56: the Ask slot above the list takes no room when the panel renders nothing. */
 [data-ui="vnext"] .d-today-body > .d-sales-ask:empty {
   display: none;

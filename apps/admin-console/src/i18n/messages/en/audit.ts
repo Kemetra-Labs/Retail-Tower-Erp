@@ -42,6 +42,7 @@ export const audit: MessagesOf<typeof ar> = {
   "audit.action.supportSessionEnded": "Support session ended",
   "audit.action.crossTenantAccessed": "Platform support access",
   "audit.action.crossTenantRefused": "Platform support access refused",
+  "audit.action.productPriceSet": "Product price changed",
 
   "audit.table.caption": "Audit events",
   "audit.table.requestShort": "Req",
