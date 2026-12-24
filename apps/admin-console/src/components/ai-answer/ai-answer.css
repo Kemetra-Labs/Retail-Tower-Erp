@@ -248,3 +248,10 @@
 .ams-disclosure > .ams {
   margin-block-start: var(--space-3);
 }
+
+/* RTV-67: the new Console resets the text of every button (`[data-ui="vnext"] :where(button)`), which
+   left the Ask button's label dark on its dark fill. Inside a panel the button's own role wins. */
+.ams :is(.btn-primary, .btn-secondary) {
+  color: var(--btn-fg);
+  font: var(--btn-weight) var(--text-body) / var(--leading-tight) var(--font-sans);
+}
