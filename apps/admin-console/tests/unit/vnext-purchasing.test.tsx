@@ -55,6 +55,15 @@ const api = vi.hoisted(() => ({
   createSupplierReturn: vi.fn(),
 }));
 vi.mock("@/lib/purchasing-queries", () => api);
+// RTV-59: purchase orders are off here, so every case below is the screen as it was before them.
+vi.mock("@/lib/purchase-order-queries", () => ({
+  getPurchaseOrdersSetting: async () => ({ status: 200, data: { enabled: false } }),
+  listPurchaseOrders: vi.fn(),
+  getPurchaseOrder: vi.fn(),
+  createPurchaseOrder: vi.fn(),
+  closePurchaseOrder: vi.fn(),
+  cancelPurchaseOrder: vi.fn(),
+}));
 const catalog = { list: vi.fn() };
 vi.mock("@/lib/catalog-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/catalog-queries")>()),

@@ -198,6 +198,8 @@ export interface GoodsLineDraft {
   quantity: string;
   unit: string;
   unitCost: string;
+  /** RTV-59 the purchase order line these goods were ordered on (receipts only). */
+  orderLineRef?: string;
 }
 
 export interface LineErrors {
@@ -225,6 +227,7 @@ function buildGoodsLines(lines: readonly GoodsLineDraft[]): {
       quantity: normalizeDigits(line.quantity),
       stockingUnit: line.unit.trim(),
       unitCost: normalizeDigits(line.unitCost),
+      ...(line.orderLineRef ? { orderLineRef: line.orderLineRef } : {}),
     };
   });
   return { body, errors };
@@ -236,6 +239,8 @@ export interface ReceiptDraft {
   supplierDeliveryNote: string;
   note: string;
   lines: readonly GoodsLineDraft[];
+  /** RTV-59 the purchase order received against, when there is one. */
+  order?: { orderId: string; orderDate: string };
 }
 
 export type ReceiptField = "supplierId" | "businessDate" | "supplierDeliveryNote" | "lines";
@@ -245,6 +250,31 @@ export interface BuiltWithLines<T, K extends string> {
   body?: T;
   errors: Errors<K>;
   lineErrors: Record<string, LineErrors>;
+}
+
+/** A receipt on an order is not dated before it, and names at least one of its lines. */
+function checkAgainstOrder(
+  draft: ReceiptDraft,
+  order: { orderDate: string },
+  errors: Errors<ReceiptField>,
+): void {
+  if (!errors.businessDate && draft.businessDate < order.orderDate) {
+    errors.businessDate = "purchaseOrders.errors.receiptBeforeOrder";
+  }
+  if (draft.lines.length > 0 && !draft.lines.some((l) => l.orderLineRef)) {
+    errors.lines = "purchaseOrders.errors.noOrderedLine";
+  }
+}
+
+/** A goods document's check: its own field errors, its lines, and the body when both are clean. */
+export function builtWithLines<T, K extends string>(
+  errors: Errors<K>,
+  drafts: readonly GoodsLineDraft[],
+  body: (lines: CreateGoodsLine[]) => T,
+): BuiltWithLines<T, K> {
+  const lines = buildGoodsLines(drafts);
+  const ok = Object.keys(errors).length === 0 && Object.keys(lines.errors).length === 0;
+  return { ok, errors, lineErrors: lines.errors, body: ok ? body(lines.body) : undefined };
 }
 
 export function buildReceipt(
@@ -258,24 +288,17 @@ export function buildReceipt(
     errors.supplierDeliveryNote = "purchasing.errors.tooLong";
   }
   if (draft.lines.length === 0) errors.lines = "purchasing.errors.noLines";
-  const lines = buildGoodsLines(draft.lines);
-  const ok = Object.keys(errors).length === 0 && Object.keys(lines.errors).length === 0;
-  return {
-    ok,
-    errors,
-    lineErrors: lines.errors,
-    body: ok
-      ? {
-          supplierId: draft.supplierId,
-          businessDate: draft.businessDate,
-          ...(optional(draft.supplierDeliveryNote)
-            ? { supplierDeliveryNote: draft.supplierDeliveryNote.trim() }
-            : {}),
-          ...(optional(draft.note) ? { note: draft.note.trim() } : {}),
-          lines: lines.body,
-        }
-      : undefined,
-  };
+  if (draft.order) checkAgainstOrder(draft, draft.order, errors);
+  return builtWithLines(errors, draft.lines, (lines) => ({
+    supplierId: draft.supplierId,
+    businessDate: draft.businessDate,
+    ...(draft.order ? { purchaseOrderId: draft.order.orderId } : {}),
+    ...(optional(draft.supplierDeliveryNote)
+      ? { supplierDeliveryNote: draft.supplierDeliveryNote.trim() }
+      : {}),
+    ...(optional(draft.note) ? { note: draft.note.trim() } : {}),
+    lines,
+  }));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -596,6 +619,12 @@ const CODE_KEY: Record<string, MessageKey> = {
   invoice_blocked_by_return: "purchasing.errors.invoice_blocked_by_return",
   credit_not_available: "purchasing.errors.credit_not_available",
   posting_off: "purchasing.errors.posting_off",
+  purchase_orders_off: "purchaseOrders.errors.off",
+  purchase_orders_open: "purchaseOrders.errors.openOrders",
+  order_not_open: "purchaseOrders.errors.notOpen",
+  order_has_receipts: "purchaseOrders.errors.hasReceipts",
+  order_mismatch: "purchaseOrders.errors.mismatch",
+  receipt_exceeds_order: "purchaseOrders.errors.exceeds",
 };
 
 export function classifyWrite(

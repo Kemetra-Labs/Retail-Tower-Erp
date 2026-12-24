@@ -10,12 +10,31 @@ import type { PillKind } from "../ui";
  * Books (RT-1746).
  */
 
-export const PURCHASING_SECTIONS = ["receipts", "returns", "suppliers"] as const;
+export const PURCHASING_SECTIONS = ["orders", "receipts", "returns", "suppliers"] as const;
 export type PurchasingSection = (typeof PURCHASING_SECTIONS)[number];
 
 export const RECEIPT_NEW_PANEL = "receipt-new";
 export const RETURN_NEW_PANEL = "return-new";
 export const SUPPLIER_NEW_PANEL = "supplier-new";
+
+/** RTV-59: a new order, one order, and receiving against it (the id is part of the value). */
+export const ORDER_NEW_PANEL = "order-new";
+const ORDER_PREFIX = "order:";
+const ORDER_RECEIVE_PREFIX = "order-receive:";
+export const orderPanel = (orderId: string): string => `${ORDER_PREFIX}${orderId}`;
+export const orderReceivePanel = (orderId: string): string => `${ORDER_RECEIVE_PREFIX}${orderId}`;
+
+/** The order an order panel value names, and whether it is the receive; null for other values. */
+export function orderPanelOf(value: string | null): { orderId: string; receive: boolean } | null {
+  for (const prefix of [ORDER_PREFIX, ORDER_RECEIVE_PREFIX]) {
+    const orderId = value?.startsWith(prefix) ? value.slice(prefix.length) : "";
+    if (orderId) return { orderId, receive: prefix === ORDER_RECEIVE_PREFIX };
+  }
+  return null;
+}
+
+export const isOrderPanel = (value: string): boolean =>
+  value === ORDER_NEW_PANEL || orderPanelOf(value) !== null;
 const SUPPLIER_EDIT_PREFIX = "supplier-edit:";
 
 /** RT-1760: the edit panel of one supplier (the id is part of the value: its own draft and focus). */

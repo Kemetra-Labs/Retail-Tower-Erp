@@ -40,6 +40,18 @@ interface ListResult<T> {
   error?: unknown;
 }
 
+export function readFailureOf(res: { status: number; error?: unknown }): ReadFailure {
+  const requestId = requestIdOf(res.error);
+  if (res.status === 401) return new ReadFailure({ kind: "session", requestId });
+  if (res.status === 404) return new ReadFailure({ kind: "notAvailable", requestId });
+  return new ReadFailure({ kind: "generic", requestId });
+}
+
+export const readErrorOf = (error: unknown): ReadError | undefined => {
+  if (!error) return undefined;
+  return error instanceof ReadFailure ? error.detail : { kind: "generic" };
+};
+
 export interface PagedList<T> {
   rows: T[];
   hasMore: boolean;
@@ -62,22 +74,13 @@ export function usePagedList<T>(
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
       const res = await fetchPage(pageParam);
-      if (res.status >= 400 || !res.data) {
-        const requestId = requestIdOf(res.error);
-        if (res.status === 401) throw new ReadFailure({ kind: "session", requestId });
-        if (res.status === 404) throw new ReadFailure({ kind: "notAvailable", requestId });
-        throw new ReadFailure({ kind: "generic", requestId });
-      }
+      if (res.status >= 400 || !res.data) throw readFailureOf(res);
       return res.data;
     },
     getNextPageParam: (last: PurchasingPage<T>) => last.nextPageToken || undefined,
   });
   const rows = (query.data?.pages ?? []).flatMap((p) => p.items);
-  const error = query.error
-    ? query.error instanceof ReadFailure
-      ? query.error.detail
-      : { kind: "generic" as const }
-    : undefined;
+  const error = readErrorOf(query.error);
   return {
     rows,
     hasMore: Boolean(query.hasNextPage),
