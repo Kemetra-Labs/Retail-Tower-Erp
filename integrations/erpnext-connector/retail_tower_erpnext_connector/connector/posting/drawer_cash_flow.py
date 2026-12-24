@@ -184,7 +184,9 @@ def build_entry(
 		"voucher_type": VOUCHER_TYPE,
 		"company": company.name,
 		"posting_date": work_item.business_date,
-		"user_remark": remark,
+		# `remark` is on the form and in the ledger; ERPNext hides `user_remark`. The flag keeps ERPNext from rewriting it.
+		"custom_remark": 1,
+		"remark": remark,
 		"rt_source_system": work_item.source_system,
 		"rt_external_id": work_item.external_id,
 		"accounts": [

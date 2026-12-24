@@ -182,10 +182,8 @@ class TestPosting:
 			"retail-tower",
 			f"drawer_cash:movement:{MOVEMENT}",
 		)
-		assert MOVEMENT in doc["user_remark"] and SHIFT in doc["user_remark"]
-		assert (
-			"Till time 2026-12-24T22:30:00.000Z." in doc["user_remark"] and "wrong" not in doc["user_remark"]
-		)
+		assert MOVEMENT in doc["remark"] and SHIFT in doc["remark"]
+		assert "Till time 2026-12-24T22:30:00.000Z." in doc["remark"] and "wrong" not in doc["remark"]
 		assert [r["cost_center"] for r in doc["accounts"]] == ["Main - RT", "Branch - RT"]
 		assert store.recorded[key_for(c.PostingWorkItem.from_wire(wire))].name == _JE
 
@@ -276,7 +274,7 @@ class TestPosting:
 		port, wire = _Port(), movement_wire()
 		wire["drawerCash"] |= {"occurredAt": "2020-01-01T08:00:00Z", "dateCorrected": True}
 		assert _run(port, wire)[0] == "posted"
-		remark = port.submitted[0]["user_remark"]
+		remark = port.submitted[0]["remark"]
 		assert (
 			"2020-01-01T08:00:00Z" in remark and "clock was wrong" in remark and "dated 2026-12-24" in remark
 		)
@@ -284,6 +282,16 @@ class TestPosting:
 	def test_a_fact_sent_again_echoes_its_version(self):
 		_, client = _run(_Port(), {**movement_wire(), "resolutionVersion": 2})
 		assert client.last["resolutionVersion"] == 2
+
+	def test_a_second_refusal_is_not_a_replay_of_the_first(self):
+		keys = set()
+		for version in (1, 2):
+			port = _Port()
+			port.rows = []
+			outcome, client = _run(port, {**movement_wire(), "resolutionVersion": version})
+			assert outcome == "permanently_rejected"
+			keys.add(client.acks[-1][2])
+		assert len(keys) == 2
 
 	def test_cash_falls_back_to_the_cost_centre_of_the_row(self):
 		port = _Port()

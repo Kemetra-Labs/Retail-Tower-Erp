@@ -228,6 +228,20 @@ class TestDrawerCashOnBench(unittest.TestCase):
 					self.assertEqual(doc.owner, "rt-drawer-cash-writer@retail-tower.invalid")
 					self.assertTrue(all(row.cost_center for row in doc.accounts))
 
+	def test_the_entry_and_the_ledger_show_the_till_time_and_a_corrected_date(self):
+		wire = self._wire(reason="petty_expense")
+		wire["drawerCash"] |= {"occurredAt": "2020-01-01T08:00:00.000Z", "dateCorrected": True}
+		outcome, ack = self._post(wire)
+		self.assertEqual(outcome, "posted", ack)
+		name = ack["documentRef"]["name"]
+		ledger = frappe.get_all("GL Entry", filters={"voucher_no": name}, pluck="remarks")
+		self.assertEqual(len(ledger), 2)
+		for text in (frappe.db.get_value("Journal Entry", name, "remark"), *ledger):
+			self.assertIn("Till time 2020-01-01T08:00:00.000Z", text)
+			self.assertIn(f"dated {DAY}", text)
+			self.assertIn(wire["drawerCash"]["movementRef"], text)
+		self.assertFalse(frappe.get_meta("Journal Entry").get_field("remark").hidden)
+
 	def test_a_whole_shift_moves_cash_by_the_count_less_the_float(self):
 		"""Float 200; sales 100 and 100; refund 30; 40 to the safe; 15 put in: expected 345, counted 338.25."""
 		self._sale("100")
