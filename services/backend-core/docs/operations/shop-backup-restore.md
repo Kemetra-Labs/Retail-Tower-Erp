@@ -163,7 +163,7 @@ Once, before the shop opens. **Each step that wipes, deploys or costs money need
    - `env` in the Datadog agent of each server;
    - the alerts: `node deploy/datadog/apply.mjs --env pilot`.
 10. Switch the lab tools off: no `RT_LAB_FIXTURES` on the server, and no load tests. The database keeps the name `rtlab`, because the deploy documents name it, so the check of the database's name in the lab tools no longer protects anything.
-11. Start the api and the worker. Then make the company, its store and its owner: the database is empty. `packages/db/src/cli/bootstrap-pilot.ts` makes the company, the store and a store manager; it runs as the migration owner. **It makes no owner or tenant admin, and step 13 needs one.** How the shop's owner gets their account must be settled before this day.
+11. Start the api and the worker. Then make the company, its store and its owner: the database is empty. `packages/db/src/cli/bootstrap-pilot.ts` makes the company, the store and a store manager; it runs as the migration owner. **It makes no owner or tenant admin, and step 13 needs one.** The invitation of a shop's first owner by platform staff is RTV-58: check before this day that it is live.
 12. New ERPNext site: [README](../../../../integrations/erpnext-connector/deploy/shop/README.md#a-new-server-or-a-new-site), from step 2.
 13. One new Connector registration for `pilot`, and its credential, as the last step of that README says. Backend-Core refuses a `staging` one from now on.
 14. Take both backups, and do both drills again: now they prove the shop's copies. The ERPNext backup works only after step 13, because a new site has no encryption key before its first saved password.
