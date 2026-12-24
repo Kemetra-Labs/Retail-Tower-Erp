@@ -5241,8 +5241,8 @@ components:
             - type: "null"
           description: >
             Signed change of ERPNext's stock; may be zero. Null when it cannot be
-            known: after `open_divergence`, and for `hand_movements` of a store
-            without an Inventory Anchor.
+            known: with `open_divergence`, and in every case for a store without
+            an Inventory Anchor.
         reasons:
           type: array
           minItems: 1
@@ -5255,7 +5255,8 @@ components:
             stock moved by hand that ERPNext never learned (RTV-32).
             `switch_difference`: a difference from before sale effects were
             switched on (RTV-40). `open_divergence`: the latest reconciliation
-            found ERPNext's stock wrong.
+            found ERPNext's stock different from what Retail Tower expects, or no
+            ERPNext stock entry for the product.
     CountVarianceLineList:
       type: object
       additionalProperties: false

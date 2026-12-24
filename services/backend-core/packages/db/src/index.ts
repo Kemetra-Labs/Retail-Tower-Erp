@@ -123,6 +123,7 @@ export {
   hasHeldErpStock,
   latestAnchorActivatedAt,
   NO_BOOK_FAULT,
+  doubtfulBookReadAt,
   openDivergenceReadAt,
   settledByCountSince,
   unansweredCountWorkItems,

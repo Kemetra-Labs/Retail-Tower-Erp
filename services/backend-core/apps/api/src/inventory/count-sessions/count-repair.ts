@@ -7,6 +7,7 @@
  * Sales, voids, returns, purchases and shipment transfers have their own ERPNext posting and are never settled here.
  */
 import {
+  doubtfulBookReadAt,
   IS_SHIPMENT_LEG,
   latestAnchorActivatedAt,
   notInAnchor,
@@ -30,11 +31,13 @@ export interface OwedToErp {
   readonly openDivergence: boolean;
   /** RTV-40: the product already differed when sale effects were switched on, and no count has settled that; null otherwise. */
   readonly switchDifference: SwitchDifference | null;
-  /** The store has an Inventory Anchor, so what ERPNext holds of the hand movements is known (RTV-41). */
+  /** The store has an Inventory Anchor: without one, what ERPNext holds cannot be told from Retail Tower's figures (RTV-41). */
   readonly anchored: boolean;
+  /** RTV-41: the latest reconciliation leaves open what ERPNext holds, also where no count is owed for it. */
+  readonly bookDoubted: boolean;
 }
 
-export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null, anchored: false };
+export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null, anchored: false, bookDoubted: false };
 
 /** True when ERPNext is known to miss something, so the line is sent even if it agrees with Retail Tower (G6-2). */
 export const isOwed = (o: OwedToErp): boolean => o.handEffectIds.length > 0 || o.openDivergence || o.switchDifference !== null;
@@ -50,21 +53,20 @@ export interface CountErpChange {
 
 /**
  * RTV-41: null when the line sends nothing (the same two conditions the emission skips on). `erpIncrease` is the figure the
- * refusal is judged with. It is unknown after an open divergence, and for hand movements of a store without an anchor, whose
- * movements may already be inside ERPNext's opening stock.
+ * refusal is judged with. It is unknown in a store without an anchor (ERPNext may hold another figure than Retail Tower),
+ * and while the latest reconciliation leaves open what ERPNext holds.
  */
 export function erpChangeOf(change: { varianceQuantity: string; erpIncrease: string }, owed: OwedToErp): CountErpChange | null {
   const varies = parseQuantity(change.varianceQuantity, 'varianceQuantity') !== 0n;
   if (!varies && !isOwed(owed)) return null;
-  const hand = owed.handEffectIds.length > 0;
+  const doubted = owed.openDivergence || owed.bookDoubted;
   const reasons: CountErpChangeReason[] = [
     ...(varies ? (['variance'] as const) : []),
-    ...(hand ? (['hand_movements'] as const) : []),
+    ...(owed.handEffectIds.length > 0 ? (['hand_movements'] as const) : []),
     ...(owed.switchDifference !== null ? (['switch_difference'] as const) : []),
-    ...(owed.openDivergence ? (['open_divergence'] as const) : []),
+    ...(doubted ? (['open_divergence'] as const) : []),
   ];
-  const unknown = owed.openDivergence || (hand && !owed.anchored);
-  return { quantity: unknown ? null : change.erpIncrease, reasons };
+  return { quantity: doubted || !owed.anchored ? null : change.erpIncrease, reasons };
 }
 
 export type SwitchDifferences = ReadonlyMap<string, SwitchDifference>;
@@ -101,14 +103,15 @@ export async function readOwedToErp(
   return {
     handEffectIds: row?.ids ?? [],
     handQuantity: row?.quantity ?? '0',
-    openDivergence: await hasOpenDivergence(client, session.store_id, productId),
+    openDivergence: await stillOpen(client, session.store_id, productId, openDivergenceReadAt),
+    bookDoubted: await stillOpen(client, session.store_id, productId, doubtfulBookReadAt),
     switchDifference,
     anchored: anchorActivatedAt !== null,
   };
 }
 
-/** The latest reconciliation found ERPNext wrong, and no count that ERPNext answered since its stock was read put it right. */
-async function hasOpenDivergence(client: PoolClient, storeId: string, productId: string): Promise<boolean> {
-  const readAt = await openDivergenceReadAt(client, storeId, productId);
+/** What the latest reconciliation found still stands: no count that ERPNext answered since its stock was read put it right. */
+async function stillOpen(client: PoolClient, storeId: string, productId: string, readAtOf: typeof openDivergenceReadAt): Promise<boolean> {
+  const readAt = await readAtOf(client, storeId, productId);
   return readAt !== null && !(await settledByCountSince(client, storeId, productId, readAt));
 }

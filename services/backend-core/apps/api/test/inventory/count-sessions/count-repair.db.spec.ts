@@ -1253,6 +1253,40 @@ describe('a count already took in a movement ERPNext has yet to book (RTV-41)', 
     expect((await linesOf(id))[0]!.erpChange).toBeNull();
   });
 
+  it.each(['negative_balance_flagged', 'quantity_divergence'])(
+    'the amount is not known while the last run found another ERPNext book (%s)',
+    async (mismatch) => {
+      if (skipped()) return;
+      await bothHold('10');
+      await anchor(10);
+      const run = await reconciled({ readAt: new Date() });
+      await admin.query(
+        `INSERT INTO erpnext_reconciliation_result (id, run_id, tenant_id, mismatch_class, source_ref_id, result_state, detail)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, 'open', '{"reasons":["erp_book_differs"]}')`,
+        [run, TENANT_A, mismatch, P],
+      );
+      expect(await erpChangeOfLine('12')).toEqual({ quantity: null, reasons: ['variance', 'open_divergence'] });
+    },
+  );
+
+  it('the amount is not known when the last run found no ERPNext entry', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await reconciled({ readAt: new Date(), mismatch: 'dp2_only' });
+    expect(await erpChangeOfLine('12')).toEqual({ quantity: null, reasons: ['variance', 'open_divergence'] });
+    expect(await erpChangeOfLine('10')).toBeNull(); // doubt alone sends nothing
+  });
+
+  it('covers a purchase receipt that never reached ERPNext the same way as a sale', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await movement({ quantity: '3', eventType: 'purchase_receipt', state: 'rejected', intent: await workItem('permanently_rejected'), receivedAt: new Date() });
+    await answer(await counted('12'), 'adjusted');
+    expect(await reconcile('12')).toEqual(COVERED);
+  });
+
   it('a variance, a hand write-off, both cancelling out, and nothing at all', async () => {
     if (skipped()) return;
     await bothHold('10');
@@ -1264,9 +1298,10 @@ describe('a count already took in a movement ERPNext has yet to book (RTV-41)', 
     expect(await erpChangeOfLine('10')).toEqual({ quantity: '0.0000', reasons: ['variance', 'hand_movements'] });
   });
 
-  it('the amount is not known after an open divergence, or for hand movements of a store without an anchor', async () => {
+  it('the amount is not known in a store without an anchor: ERPNext may hold another figure', async () => {
     if (skipped()) return;
     await bothHold('10');
+    expect(await erpChangeOfLine('7')).toEqual({ quantity: null, reasons: ['variance'] });
     await byHand('-2');
     expect(await erpChangeOfLine('8')).toEqual({ quantity: null, reasons: ['hand_movements'] });
     await reconciled({ readAt: new Date(), mismatch: 'quantity_divergence' });
