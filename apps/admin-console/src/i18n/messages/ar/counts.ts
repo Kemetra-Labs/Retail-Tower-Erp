@@ -259,7 +259,7 @@ export const counts = {
   "counts.cut.refusedSales.ask":
     "إذا كان الجهاز قد أتمّ المزامنة، فيجب أولًا تسجيل البيع الذي تعذّر إرساله أو إغلاقه. اطلب ذلك من المالك أو مدير المؤسسة.",
   "counts.cut.warehouse.import_not_past_cut": "لا يوجد بعد استيراد مخزون مكتمل يغطي آخر عدّ",
-  "counts.error.ownerOnly": "صاحب المؤسسة وحده يقرأ هذا الإعداد أو يغيّره.",
+  "counts.error.ownerOnly": "صاحب المؤسسة وحده يغيّر هذا الإعداد.",
 
   "counts.selfSetting.title": "الاعتماد الذاتي للمتجر الصغير",
   "counts.selfSetting.sub":

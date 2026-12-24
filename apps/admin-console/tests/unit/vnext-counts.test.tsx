@@ -1050,7 +1050,7 @@ describe("variance review, recount and approve (RT-1754)", () => {
 
   test.each([
     ["count_approver_conflict", /Whoever took part in counting or submitting cannot approve/],
-    ["count_self_approval_owner_only", /Only the tenant owner/],
+    ["count_self_approval_owner_only", /Only the owner of the business can change/],
   ])("a self-approval refusal (%s) shows the classic message with its code", async (code, text) => {
     count.approveCountSession.mockResolvedValue({
       status: 403,

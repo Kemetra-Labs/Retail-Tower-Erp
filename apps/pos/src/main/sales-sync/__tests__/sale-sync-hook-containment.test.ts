@@ -60,14 +60,14 @@ const PAYLOAD: CaptureSalePayload = {
 };
 
 describe('client hooks', () => {
-  it('onSaleRefUnavailable throwing: still ok', async () => {
+  it('onSaleRefUnavailable throwing: still transient (RTV-103), never a rejection', async () => {
     const c = createSaleSyncClient({
       baseUrl: 'https://example.invalid',
       fetch: () => Promise.resolve(new Response('{}', { status: 201 })),
       getOperatorToken: () => 'envelope',
       onSaleRefUnavailable: boom,
     });
-    await expect(c.postSale(PAYLOAD)).resolves.toEqual({ kind: 'ok', saleRef: null });
+    await expect(c.postSale(PAYLOAD)).resolves.toEqual({ kind: 'transient' });
   });
 
   it('onDeviceTerminalChanged throwing: still no_connection, no request', async () => {
