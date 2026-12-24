@@ -57,6 +57,9 @@ export const HeartbeatReportSchema = z
       })
       .strict()
       .optional(),
+    // RTV-44: the ERPNext site's zone. Whether PostgreSQL knows the name is judged when a count needs it,
+    // so an odd name never costs the Connector its heartbeat.
+    siteTimezone: z.string().min(1).max(64).optional(),
   })
   // `.strict()` rejects unknown keys (incl. smuggled identity fields, §XII).
   // `.default({})` coerces a truly bodyless POST (`undefined`) to an empty,

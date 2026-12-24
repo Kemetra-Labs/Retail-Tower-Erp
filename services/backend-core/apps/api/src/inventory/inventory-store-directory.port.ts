@@ -29,6 +29,14 @@ export interface DirectoryStoreProfile {
   readonly createdAt: string;
 }
 
+/** RTV-44: what a stock count needs to know about its store's time zone. */
+export interface DirectoryStoreZone {
+  readonly name: string;
+  readonly timezone: string;
+  /** When the zone last changed; null = not since the column exists (0167). */
+  readonly timezoneChangedAt: Date | null;
+}
+
 export interface InventoryStoreDirectory {
   /**
    * Every live store of `tenantId`, plus the stores in `named` that are the tenant's but not live (`live: false`).
@@ -50,6 +58,11 @@ export interface InventoryStoreDirectory {
     tenantId: string,
     storeIds: readonly string[] | null,
   ): Promise<readonly DirectoryStoreProfile[]>;
+  /**
+   * RTV-44: the zone of one stock-holding store, its row locked `FOR SHARE` until the caller's transaction ends, so a
+   * zone change waits. Null when the tenant has no such store. Runs on the caller's client (RLS).
+   */
+  lockStoreZone(client: PoolClient, tenantId: string, storeId: string): Promise<DirectoryStoreZone | null>;
 }
 
 export const INVENTORY_STORE_DIRECTORY = Symbol('INVENTORY_STORE_DIRECTORY');

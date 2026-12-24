@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Connector Health and Connection-Status API
-  version: "1.5.0-draft"
+  version: "1.6.0-draft"
   description: >
     Spec 020 connector health / connection-status contract. Two principals, two
     schemes, one shared read-model (`connector_health`, keyed to the 018
@@ -94,6 +94,14 @@ info:
     tenants only (RT-1684 comment 19798): Backend-Core emits an opening kind only for
     such a tenant whose Connector reports both (RT-1702). An unknown kind is still a
     validation failure. No new field, endpoint or status.
+
+    **1.6.0-draft (RTV-44, additive; [GATED: contract]).** The heartbeat carries
+    `siteTimezone`, the time zone of the ERPNext site, and the operator read adds it with
+    `reportedAt`, the DP2 server clock of the last report. Backend-Core allows a stock count
+    only while that zone and the store's keep the same local time. Optional: a beat without it
+    is accepted and keeps the last value, which is not relied on once it is 15 minutes old.
+    The body is strict, so a Connector must not send the field to an earlier Backend-Core:
+    deploy Backend-Core first. No new endpoint, no existing field or status changes.
 
 servers:
   - url: https://api.example.com
@@ -300,6 +308,14 @@ components:
             (its own `WORK_ITEM_KINDS`). Self-report; stored verbatim.
         backDatedRole:
           $ref: "#/components/schemas/HeartbeatBackDatedRole"
+        siteTimezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >
+            RTV-44. The time zone of the ERPNext site (`System Settings`), for example
+            `Africa/Cairo`. Self-report; stored as sent. A name that is not known is
+            accepted here and keeps stock counts off.
 
     HeartbeatBackDatedRole:
       type: object
@@ -335,6 +351,19 @@ components:
           type: string
           format: date-time
           description: DP2 server clock when the status last arrived. Freshness is judged by this alone (§X).
+
+    ConnectorHealthSiteTimezone:
+      type: object
+      additionalProperties: false
+      required: [name, reportedAt]
+      properties:
+        name:
+          type: string
+          description: The time zone as the Connector reported it.
+        reportedAt:
+          type: string
+          format: date-time
+          description: DP2 server clock when it last arrived. Freshness is judged by this alone (§X).
 
     # -----------------------------------------------------------------------
     # HeartbeatAck — DP2 -> connector response. Minimal; server clock.
@@ -442,6 +471,13 @@ components:
           description: >
             RT-1427. The last reported back-dated stock role readiness; null
             until reported (no evidence).
+        siteTimezone:
+          oneOf:
+            - $ref: "#/components/schemas/ConnectorHealthSiteTimezone"
+            - type: "null"
+          description: >
+            RTV-44. The last reported time zone of the ERPNext site; null until
+            reported.
 
     ConnectorHealthList:
       type: object

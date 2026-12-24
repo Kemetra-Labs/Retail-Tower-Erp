@@ -36,9 +36,11 @@ import {
   type ReadinessEvidence,
   type StoreEvidence,
   type ReadinessSubject,
+  type ReadinessTimezones,
   type UnmetReadiness,
 } from './count-readiness';
 import { unfinishedCountSessionIds } from './count-session-unfinished';
+import { readSiteZone, zonesMatching } from './count-timezone';
 
 const AUDIT_ACTION = 'inventory.count_sessions.update';
 const AUDIT_TARGET_TYPE = 'tenant_inventory_settings';
@@ -49,7 +51,13 @@ export interface CountSessionsSettingBody {
   readonly changedAt: string | null;
   readonly changedBy: string | null;
   readonly readinessMet: boolean | null;
-  readonly unmetReadiness: Array<{ code: string; storeId: string | null; message: string; subject?: ReadinessSubject }> | null;
+  readonly unmetReadiness: Array<{
+    code: string;
+    storeId: string | null;
+    message: string;
+    subject?: ReadinessSubject;
+    timezones?: ReadinessTimezones;
+  }> | null;
 }
 
 /** RT-1730: `allStores` is the caller's all-store authority. */
@@ -76,6 +84,7 @@ function unmetBody(unmet: readonly UnmetReadiness[]): NonNullable<CountSessionsS
     storeId: u.storeId,
     message: u.message,
     ...(u.subject !== undefined ? { subject: u.subject } : {}), // additionalProperties: false allows no null key
+    ...(u.timezones !== undefined ? { timezones: u.timezones } : {}),
   }));
 }
 
@@ -108,15 +117,22 @@ async function gatherReadinessEvidence(
 ): Promise<ReadinessEvidence> {
   // RT-1446 (option C): readiness covers every stock-holding store, suspended ones included, because a Count Session
   // can open on a suspended store (count-sessions.service.ts) and it still holds stock and can drain offline sales.
-  const storeIds = await directory.stockHoldingStoreIds(client, tenantId);
+  const stores = await directory.stockHoldingStoreProfiles(client, tenantId, null);
+  const zone = await readSiteZone(client, tenantId);
+  const matching =
+    zone.site.status === 'known'
+      ? await zonesMatching(client, stores.map((s) => s.timezone), zone.site.name, zone.now)
+      : null;
   const evidence: StoreEvidence[] = [];
-  for (const storeId of storeIds) {
+  for (const { id: storeId, timezone } of stores) {
     const inputs = await readBarrierInputs(client, storeId);
     evidence.push({
       storeId,
       hasStockWarehouse: inputs.warehouses.length > 0,
       devices: inputs.devices,
       warehouses: inputs.warehouses,
+      timezone,
+      sameTimeAsSite: matching === null ? null : matching.has(timezone),
     });
   }
   // RT-1427: the Connector reports the work-item kinds it accepts and the ERP back-dated role itself.
@@ -141,6 +157,7 @@ async function gatherReadinessEvidence(
       backDatedRoleStatus: h?.back_dated_role_status ?? null,
       backDatedRoleReportedAt: h?.back_dated_role_reported_at ?? null,
     },
+    site: zone.site,
   };
 }
 

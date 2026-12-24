@@ -27,6 +27,7 @@ import {
   TENANT_A,
   seedCatalogIsolationFixture,
 } from '../../catalog/__support__/isolation-harness';
+import { inventoryStoreDirectory, reportSiteZone } from './__support__/seed-site-zone';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 
@@ -214,6 +215,7 @@ beforeAll(async () => {
   if (env === null) return;
   admin = new Pool({ connectionString: env.adminUri });
   await seedCatalogIsolationFixture(env);
+  await reportSiteZone(env.admin, TENANT_A, ACTOR_A, 'UTC');
   await admin.query(
     `INSERT INTO users (id, email, password_hash) VALUES ($1, 'cd-counter@fixture.invalid', NULL), ($2, 'cd-approver@fixture.invalid', NULL)
      ON CONFLICT DO NOTHING`,
@@ -245,7 +247,7 @@ beforeAll(async () => {
     [TILL, TENANT_A],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unknown as MembershipRepository;
-  service = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales);
+  service = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales, inventoryStoreDirectory);
   posting = new ErpnextPostingService(env.app as unknown as Pool);
 }, 240_000);
 
@@ -632,6 +634,7 @@ describe('what arrives after submit', () => {
         },
       },
       inventoryCountSales,
+      inventoryStoreDirectory,
     );
     await racing.submit(as(COUNTER), STORE_A_X, id);
     expect((await lineOf(id)).refusal?.code).toBe('count_line_movement_unclear');

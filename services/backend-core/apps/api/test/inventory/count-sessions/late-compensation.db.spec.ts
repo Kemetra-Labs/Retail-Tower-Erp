@@ -40,6 +40,7 @@ import {
   TENANT_B,
   seedCatalogIsolationFixture,
 } from '../../catalog/__support__/isolation-harness';
+import { inventoryStoreDirectory, reportSiteZone } from './__support__/seed-site-zone';
 
 const COUNTER = ACTOR_A;
 const APPROVER = '0a000000-0000-7000-8000-00000000c0a1';
@@ -334,6 +335,7 @@ beforeAll(async () => {
   if (env === null) return;
   admin = new Pool({ connectionString: env.adminUri });
   await seedCatalogIsolationFixture(env);
+  await reportSiteZone(env.admin, TENANT_A, ACTOR_A, 'UTC');
   await admin.query(
     `INSERT INTO users (id, email, password_hash) VALUES ($1, 'lc-counter@fixture.invalid', NULL), ($2, 'lc-approver@fixture.invalid', NULL)
      ON CONFLICT DO NOTHING`,
@@ -388,7 +390,7 @@ beforeAll(async () => {
     [TENANT_A, COUNTER],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
-  counts = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales);
+  counts = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales, inventoryStoreDirectory);
   compensation = new CountLateCompensationService(env.app as unknown as Pool, memberships);
   posting = new ErpnextPostingService(env.app as unknown as Pool);
 }, 240_000);

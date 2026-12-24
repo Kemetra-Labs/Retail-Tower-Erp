@@ -38,8 +38,10 @@ import {
 import { MOVEMENT_COLUMNS } from '../inventory.types';
 import { writeAudit } from '../position-events/position-event.writer';
 import { INVENTORY_COUNT_SALES, type InventoryCountSales } from '../count-sales.port';
+import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from '../inventory-store-directory.port';
 import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from '../count-open-quarantine.port';
 import { assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
+import { assertSameLocalTime } from './count-timezone';
 import { compensationBody } from './late-compensation.service';
 import { listCompensations } from './late-compensation.store';
 import { sessionOutcome } from './count-emission';
@@ -135,6 +137,7 @@ export class CountSessionsService {
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
     @Inject(INVENTORY_OPEN_QUARANTINE) private readonly quarantine: InventoryOpenQuarantine,
     @Inject(INVENTORY_COUNT_SALES) private readonly sales: InventoryCountSales,
+    @Inject(INVENTORY_STORE_DIRECTORY) private readonly directory: InventoryStoreDirectory,
   ) {}
 
   private async tx<T>(caller: CountCaller, fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -461,6 +464,7 @@ export class CountSessionsService {
     return this.tx(caller, async (client) => {
       const session = await this.lockedSession(client, storeId, sessionId);
       nextState(session.state, 'cut');
+      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, null);
       // RTV-37: the cut is taken at once; the tills and the ERP import are proven at submit. The snapshot taken
       // in the same statement decides what the cut counts (RT-1634): a movement is expected-at-cut only when
       // its writer had committed by then. `received_at` is the writer's transaction START, so a writer that
@@ -588,6 +592,7 @@ export class CountSessionsService {
     return this.command(caller, storeId, sessionId, async (client, session) => {
       nextState(session.state, 'approve');
       assertSubmittedUnderPresentRules(session);
+      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, session.cut_at);
       const inScope = new Set(session.scope_product_ids);
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {
         throw new BadRequestException('An acknowledged product is outside the session scope.');

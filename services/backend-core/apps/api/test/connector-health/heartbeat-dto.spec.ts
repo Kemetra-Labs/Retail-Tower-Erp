@@ -46,6 +46,16 @@ describe("HeartbeatReportSchema count activation evidence (RT-1427)", () => {
     }
   });
 
+  it("takes the site's time zone as text of 1 to 64 characters, and does without it (RTV-44)", () => {
+    expect(HeartbeatReportSchema.parse({ siteTimezone: "Africa/Cairo" }).siteTimezone).toBe("Africa/Cairo");
+    expect(HeartbeatReportSchema.parse({}).siteTimezone).toBeUndefined();
+    // An odd name must not cost the Connector its heartbeat; the count judges it.
+    expect(HeartbeatReportSchema.safeParse({ siteTimezone: "Cairo Time" }).success).toBe(true);
+    for (const siteTimezone of ["", "x".repeat(65), null, 2]) {
+      expect(HeartbeatReportSchema.safeParse({ siteTimezone }).success).toBe(false);
+    }
+  });
+
   it("rejects duplicate work-item kinds (contract uniqueItems)", () => {
     expect(
       HeartbeatReportSchema.safeParse({ acceptedWorkItemKinds: ["reversal", "reversal"] }).success,

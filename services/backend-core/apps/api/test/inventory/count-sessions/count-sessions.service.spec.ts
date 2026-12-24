@@ -45,6 +45,7 @@ import {
   ACTOR_B,
   seedCatalogIsolationFixture,
 } from '../../catalog/__support__/isolation-harness';
+import { inventoryStoreDirectory, reportSiteZone } from './__support__/seed-site-zone';
 
 const COUNTER = ACTOR_A;
 const APPROVER = '0a000000-0000-7000-8000-00000000c0a1';
@@ -147,6 +148,7 @@ beforeAll(async () => {
   if (env === null) return;
   admin = new Pool({ connectionString: env.adminUri });
   await seedCatalogIsolationFixture(env);
+  await reportSiteZone(env.admin, TENANT_A, ACTOR_A, 'UTC');
   await admin.query(
     `INSERT INTO users (id, email, password_hash) VALUES ($1, 'cs-counter@fixture.invalid', NULL), ($2, 'cs-approver@fixture.invalid', NULL), ($3, 'cs-b@fixture.invalid', NULL)
      ON CONFLICT DO NOTHING`,
@@ -176,7 +178,7 @@ beforeAll(async () => {
     [STORE_A_X],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
-  service = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales);
+  service = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales, inventoryStoreDirectory);
 }, 240_000);
 
 afterAll(async () => {
@@ -943,6 +945,7 @@ describe('the barrier at submit: open sale-quarantine items (RTV-33)', () => {
         },
       },
       inventoryCountSales,
+      inventoryStoreDirectory,
     );
     expect(await blockedDevices(await counted(), racing)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
   });

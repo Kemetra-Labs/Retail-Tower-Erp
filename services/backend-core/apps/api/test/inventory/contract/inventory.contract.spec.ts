@@ -1552,7 +1552,7 @@ describe("inventory/inventory.yaml — RT-1419 Count Session", () => {
 
 describe("inventory/inventory.yaml — RT-1420 Count Session runtime", () => {
   it("keeps the 1.16.0 note (version moved on in RT-1423, RT-1424 and RT-1444), a wording-only note citing the owner delegation", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.16.0-draft (RT-1420, additive;");
     expect(description).toContain("`count_cut_barrier_not_met`");
@@ -1566,10 +1566,10 @@ describe("inventory/inventory.yaml — RT-1420 Count Session runtime", () => {
     for (const reason of ["no_heartbeat", "stale_heartbeat", "queue_unknown", "queue_pending", "import_not_past_cut"]) {
       expect(text).toContain(reason);
     }
-    const cut = inventoryDoc.paths?.["/api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/cut"]?.["post"] as
+    const submit = inventoryDoc.paths?.["/api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/submit"]?.["post"] as
       | { responses?: Record<string, unknown> }
       | undefined;
-    expect(JSON.stringify(cut?.responses?.["409"])).toContain("CountCutConflict");
+    expect(JSON.stringify(submit?.responses?.["409"])).toContain("CountCutConflict");
   });
 
   it("exposes the owner-only approval exception as a get and a put, with the typed 403", () => {
@@ -1587,7 +1587,7 @@ describe("inventory/inventory.yaml — RT-1423 Count Session activation (1.17.0-
   const schema = (n: string) => (inventoryDoc.components?.schemas?.[n] ?? {}) as Record<string, any>;
 
   it("keeps the 1.17.0 note (version moved on in RT-1424 and RT-1444), the activation note citing the owner authorization", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.17.0-draft (RT-1423, additive;");
     expect(description).toContain("`count_sessions_readiness_unmet`");
@@ -1619,6 +1619,9 @@ describe("inventory/inventory.yaml — RT-1423 Count Session activation (1.17.0-
       "connector_not_seen",
       "connector_version_unlisted",
       "erp_back_dated_role_unverified",
+      "erp_timezone_unreported",
+      "erp_timezone_unrecognised",
+      "store_timezone_mismatch",
     ]);
   });
 });
@@ -1629,7 +1632,7 @@ describe("inventory/inventory.yaml — RT-1424 governed late-count compensation 
     "/api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/late-event-findings/{findingId}/compensation";
 
   it("keeps the 1.18.0 note (version moved on in RT-1444); the note cites the owner delegation and the oasdiff acknowledgement", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.18.0-draft (RT-1424, additive;");
     expect(description).toContain("`erp_absorbed`");
@@ -1731,7 +1734,7 @@ describe("inventory/inventory.yaml — RT-1512 shipment transfer (1.21.0-draft; 
   const U = (n: number) => `0198b000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
   it("keeps the 1.21.0 note (version moved on in RT-1517), citing the planning record, the owner rulings and the runtime issue", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.21.0-draft (RT-1512, additive, contract-only;");
     expect(description).toContain("RT-291 comments 17800 and 17801");
@@ -1872,7 +1875,7 @@ describe("inventory/inventory.yaml — RT-1517 shipment-Transfer activation swit
   const PATH = "/api/inventory/v1/settings/shipment-transfers";
 
   it("keeps the 1.22.0 note (version moved on in RT-1576), citing the owner decision and the legacy 409", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.22.0-draft (RT-1517, additive;");
     expect(description).toContain("`shipment_transfers_readiness_unmet`");
@@ -1929,7 +1932,7 @@ describe("inventory/inventory.yaml — RT-1576 OnHand.availability (1.23.0-draft
   const schema = (n: string) => (inventoryDoc.components?.schemas?.[n] ?? {}) as Record<string, any>;
 
   it("keeps the 1.23.0 note (version moved on in RT-1550), citing RT-1511 and RT-1576", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.23.0-draft (RT-1576, additive;");
     expect(description).toContain("RT-1511");
@@ -1957,7 +1960,7 @@ describe("inventory/inventory.yaml — RT-1576 OnHand.availability (1.23.0-draft
 // RT-1550 (Inventory Gate 5) — the legacy instant transfer is removed (1.24.0-draft)
 describe("inventory/inventory.yaml — RT-1550 removes createStockTransfer (1.24.0-draft)", () => {
   it("keeps the 1.24.0-draft note citing RT-1550 and the one writable workflow (976); version moved on in RT-1842 and RTV-23", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.24.0-draft (RT-1550, breaking;");
     expect(description).toContain("(976)");
@@ -1987,7 +1990,7 @@ describe("inventory/inventory.yaml — RT-1842 emits expiring_lot (1.25.0-draft)
   const schema = (name: string): Schema => (inventoryDoc.components?.schemas?.[name] ?? {}) as Schema;
 
   it("keeps the 1.25.0-draft note citing RT-1842, RT-50 B1 and the fixed 30-day window; version moved on in RTV-23", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.25.0-draft (RT-1842, additive;");
     expect(description).toContain("RT-50 B1 decided 2026-12-15");
@@ -2011,7 +2014,7 @@ describe("inventory/inventory.yaml — RTV-23 requires a reason on a manual outb
   const flat = (text: string | undefined): string => (text ?? "").replace(/\s+/g, " ");
 
   it("keeps the 1.26.0-draft note citing RTV-23; version moved on in RTV-29", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.26.0-draft (RTV-23, behaviour change;");
   });
 
@@ -2040,7 +2043,7 @@ describe("inventory/inventory.yaml — RTV-29 limits taking stock out of a hold 
       | undefined;
 
   it("keeps the 1.27.0-draft note citing RTV-29; version moved on in RTV-33", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.27.0-draft (RTV-29, behaviour change;");
   });
 
@@ -2058,7 +2061,7 @@ describe("inventory/inventory.yaml — RTV-33 blocks the Count Cut on an open qu
   const flat = (text: unknown): string => String(text).replace(/\s+/g, " ");
 
   it("keeps the 1.28.0-draft note citing RTV-33; version moved on in RTV-35", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.28.0-draft (RTV-33, behaviour change;");
   });
 
@@ -2082,7 +2085,7 @@ describe("inventory/inventory.yaml — RTV-35 tracked products on manual movemen
     flat((inventoryDoc.components?.responses?.[name] as { description?: string } | undefined)?.description);
 
   it("keeps the 1.29.0-draft note citing RTV-35; version moved on in RTV-37", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.29.0-draft (RTV-35, additive field and behaviour change;");
   });
 
@@ -2112,7 +2115,7 @@ describe("inventory/inventory.yaml — RTV-37 adds the refusal count_line_moveme
   const flat = (text: unknown): string => String(text).replace(/\s+/g, " ");
 
   it("keeps the 1.30.0-draft note citing RTV-37", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.30.0-draft (RTV-37, one new response value;");
   });
 
@@ -2141,7 +2144,7 @@ describe("inventory/inventory.yaml — RTV-37 moves the barrier from the cut to 
     ]?.post;
 
   it("bumps to 1.31.0-draft with a note citing RTV-37", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.31.0-draft (RTV-37, behaviour change;");
   });
 
@@ -2159,7 +2162,7 @@ describe("inventory/inventory.yaml — RTV-32 lets a count repair ERPNext (1.32.
   const text = (): string => flat(JSON.stringify(inventoryDoc).replace(/\\n/g, " "));
 
   it("bumps to 1.32.0-draft with a note citing RTV-32", () => {
-    expect(inventoryDoc.info?.version).toBe("1.32.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.35.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.32.0-draft (RTV-32, behaviour change;");
   });
 
@@ -2167,5 +2170,41 @@ describe("inventory/inventory.yaml — RTV-32 lets a count repair ERPNext (1.32.
     expect(text()).toContain("A line with no variance is sent to ERPNext too when ERPNext is known to miss something");
     expect(text()).toContain("An answered product is free also while its session is in `needs_attention`");
     expect(text()).toContain("any finding once a later session that is not cancelled covers the product");
+  });
+});
+
+// RTV-44: a count needs the store and the ERPNext site on the same local time (1.35.0-draft)
+describe("inventory/inventory.yaml — RTV-44 counts only with matching time zones (1.35.0-draft)", () => {
+  type Schema = { required?: string[]; properties?: Record<string, Record<string, unknown>> };
+  const schema = (name: string): Schema => (inventoryDoc.components?.schemas?.[name] ?? {}) as Schema;
+  const conflictOf = (action: string): string | undefined =>
+    (
+      inventoryDoc.paths?.[`/api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/${action}`]?.["post"] as
+        | { responses?: Record<string, { $ref?: string }> }
+        | undefined
+    )?.responses?.["409"]?.$ref;
+
+  it("notes the change", () => {
+    expect((inventoryDoc.info?.description ?? "").replace(/\s+/g, " ")).toContain("**1.35.0-draft (RTV-44, behaviour change;");
+  });
+
+  it("declares the refusal with its details on the cut and the approval", () => {
+    expect(conflictOf("cut")).toBe("#/components/responses/CountTimezoneConflict");
+    expect(conflictOf("approve")).toBe("#/components/responses/CountTimezoneConflict");
+    expect(JSON.stringify(schema("CountTimezoneConflictError"))).toContain("#/components/schemas/CountTimezoneDetails");
+    const details = schema("CountTimezoneDetails");
+    expect(details.required).toEqual(["reason", "storeTimezone", "siteTimezone", "retryAt"]);
+    expect(details.properties?.["reason"]?.["enum"]).toEqual([
+      "site_zone_unreported", "site_zone_unrecognised", "zones_differ", "zone_changed", "clock_change_hour",
+    ]);
+  });
+
+  it("adds the readiness codes and the zones, which stay optional", () => {
+    const boundary = schema("CountSessionsReadinessBoundary");
+    expect(boundary.properties?.["code"]?.["enum"]).toEqual(
+      expect.arrayContaining(["erp_timezone_unreported", "erp_timezone_unrecognised", "store_timezone_mismatch"]),
+    );
+    expect(boundary.required).toEqual(["code", "storeId", "message"]);
+    expect(schema("CountSessionsReadinessTimezones").required).toEqual(["store", "erpnextSite"]);
   });
 });

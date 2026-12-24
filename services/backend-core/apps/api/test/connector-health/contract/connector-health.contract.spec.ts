@@ -271,6 +271,16 @@ describe("connector-health.yaml — heartbeat body is strict + identity-free (§
     expect(read?.properties).toHaveProperty("reportedAt");
   });
 
+  it("carries the ERPNext site's time zone, optional on the beat and on the read (RTV-44)", () => {
+    const report = doc.components?.schemas?.["HeartbeatReport"];
+    expect(report?.properties?.["siteTimezone"]).toMatchObject({ type: "string", minLength: 1, maxLength: 64 });
+    expect(report?.required ?? []).not.toContain("siteTimezone");
+    const view = doc.components?.schemas?.["ConnectorHealthView"];
+    expect(view?.properties).toHaveProperty("siteTimezone");
+    expect(view?.required ?? []).not.toContain("siteTimezone");
+    expect(doc.components?.schemas?.["ConnectorHealthSiteTimezone"]?.required).toEqual(["name", "reportedAt"]);
+  });
+
   it("bounds the heartbeat backlogIndicator to a non-negative int4", () => {
     const field = schemaProps("HeartbeatReport")["backlogIndicator"] as {
       type: string;

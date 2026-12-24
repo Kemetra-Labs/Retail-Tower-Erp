@@ -38,6 +38,7 @@ export interface HeartbeatFields {
   readonly backDatedRole?:
     | { readonly status: string; readonly checkedAt: string }
     | undefined;
+  readonly siteTimezone?: string | undefined;
 }
 
 /** Guard-attached connector identity (018 ConnectorAuthGuard `request.connector`). */
@@ -62,6 +63,8 @@ interface JoinDbRow {
   back_dated_role_status: string | null;
   back_dated_role_checked_at: Date | null;
   back_dated_role_reported_at: Date | null;
+  site_timezone: string | null;
+  site_timezone_reported_at: Date | null;
 }
 
 const JOIN_SELECT = `
@@ -78,7 +81,9 @@ const JOIN_SELECT = `
          h.accepted_work_item_kinds     AS accepted_work_item_kinds,
          h.back_dated_role_status       AS back_dated_role_status,
          h.back_dated_role_checked_at   AS back_dated_role_checked_at,
-         h.back_dated_role_reported_at  AS back_dated_role_reported_at
+         h.back_dated_role_reported_at  AS back_dated_role_reported_at,
+         h.site_timezone                AS site_timezone,
+         h.site_timezone_reported_at    AS site_timezone_reported_at
     FROM connector_registration r
     LEFT JOIN connector_health h
       ON h.connector_registration_id = r.id
@@ -100,6 +105,8 @@ function toJoin(row: JoinDbRow): ConnectorHealthJoinRow {
     backDatedRoleStatus: row.back_dated_role_status,
     backDatedRoleCheckedAt: row.back_dated_role_checked_at,
     backDatedRoleReportedAt: row.back_dated_role_reported_at,
+    siteTimezone: row.site_timezone,
+    siteTimezoneReportedAt: row.site_timezone_reported_at,
   };
 }
 
@@ -112,6 +119,7 @@ function hasReportedFields(fields: HeartbeatFields): boolean {
     fields.sourceClockAt,
     fields.acceptedWorkItemKinds,
     fields.backDatedRole,
+    fields.siteTimezone,
   ].some((value) => value !== null && value !== undefined);
 }
 
@@ -190,6 +198,8 @@ export class ConnectorHealthService {
         // RT-1427: the evidence columns are last-write-wins like the rest: a beat
         // that omits them stores NULL, so stale evidence never outlives the
         // Connector that stopped reporting it. The role stamp is the SERVER clock.
+        // RTV-44: the site zone is the exception. A beat without it keeps the last value and its stamps (it goes
+        // stale by `site_timezone_reported_at`), so a different value that comes later is still seen as a change.
         const role = fields.backDatedRole;
         const res = await client.query<{ last_seen_at: Date }>(
           `INSERT INTO connector_health
@@ -197,11 +207,14 @@ export class ConnectorHealthService {
               connector_version, backlog_indicator, erpnext_reachable,
               source_clock_at, reported_fields_at, updated_at,
               accepted_work_item_kinds, back_dated_role_status,
-              back_dated_role_checked_at, back_dated_role_reported_at)
+              back_dated_role_checked_at, back_dated_role_reported_at,
+              site_timezone, site_timezone_reported_at, site_timezone_since)
            VALUES ($1, $2, $3, now(), $4, $5, $6, $7,
                    CASE WHEN $8 THEN now() ELSE NULL END, now(),
                    $9::text[], $10::text, $11::timestamptz,
-                   CASE WHEN $10::text IS NULL THEN NULL ELSE now() END)
+                   CASE WHEN $10::text IS NULL THEN NULL ELSE now() END,
+                   $12::text, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END,
+                   CASE WHEN $12::text IS NULL THEN NULL ELSE now() END)
            ON CONFLICT (connector_registration_id) DO UPDATE SET
              last_seen_at       = now(),
              connector_version  = EXCLUDED.connector_version,
@@ -214,7 +227,13 @@ export class ConnectorHealthService {
              accepted_work_item_kinds    = EXCLUDED.accepted_work_item_kinds,
              back_dated_role_status      = EXCLUDED.back_dated_role_status,
              back_dated_role_checked_at  = EXCLUDED.back_dated_role_checked_at,
-             back_dated_role_reported_at = EXCLUDED.back_dated_role_reported_at
+             back_dated_role_reported_at = EXCLUDED.back_dated_role_reported_at,
+             site_timezone               = COALESCE(EXCLUDED.site_timezone, connector_health.site_timezone),
+             site_timezone_reported_at   = COALESCE(EXCLUDED.site_timezone_reported_at,
+                                                    connector_health.site_timezone_reported_at),
+             site_timezone_since         = CASE WHEN COALESCE(EXCLUDED.site_timezone, connector_health.site_timezone)
+                                                     IS NOT DISTINCT FROM connector_health.site_timezone
+                                                THEN connector_health.site_timezone_since ELSE now() END
            RETURNING last_seen_at`,
           [
             newId(),
@@ -230,6 +249,7 @@ export class ConnectorHealthService {
               : null,
             role?.status ?? null,
             role?.checkedAt ?? null,
+            fields.siteTimezone ?? null,
           ],
         );
         const row = res.rows[0];
