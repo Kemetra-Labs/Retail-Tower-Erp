@@ -562,21 +562,31 @@ describe('approval policy (AC5)', () => {
   });
 });
 
-describe('RT-1470: a session platform admin decides as an owner on the owner-only exception', () => {
-  it('admits a platform admin whatever the membership role; the same caller without the flag is refused', async () => {
+// RT-1470 let a session platform admin decide as the owner here. The owner of the product narrowed that for this one
+// setting on 2026-12-23 (RTV-47): staff see it, only the merchant's own owner changes it.
+describe('RTV-47: a session platform admin reads the exception and does not change it', () => {
+  const platformAdmin: CountCaller = { ...as(COUNTER), isPlatformAdmin: true };
+  const audits = async () =>
+    (await admin.query(`SELECT count(*)::int AS n FROM audit_events WHERE action = 'inventory.count_self_approval.update'`)).rows[0].n;
+
+  it.each(['store_manager', 'tenant_admin', null])('with the membership role %s', async (membership) => {
     if (skipped()) return;
-    role = 'store_manager';
+    role = 'owner';
+    await service.setSelfApprovalException(as(COUNTER), true, 'one person runs this shop');
+    const before = await audits();
+    role = membership as unknown as string;
+    expect(await code(service.setSelfApprovalException(platformAdmin, false, null))).toBe('count_self_approval_owner_only');
+    expect(await code(service.setSelfApprovalException(platformAdmin, true, 'platform support'))).toBe('count_self_approval_owner_only');
+    expect(await service.getSelfApprovalException(platformAdmin)).toMatchObject({ enabled: true, reason: 'one person runs this shop' });
     expect(await code(service.getSelfApprovalException(as(COUNTER)))).toBe('count_self_approval_owner_only');
-    const platformAdmin: CountCaller = { ...as(COUNTER), isPlatformAdmin: true };
-    expect(await service.setSelfApprovalException(platformAdmin, true, 'platform support')).toMatchObject({
-      enabled: true,
-      reason: 'platform support',
-      changedBy: COUNTER,
-    });
-    expect((await service.getSelfApprovalException(platformAdmin)).enabled).toBe(true);
-    // No membership at all is the same: the flag alone decides.
-    role = null as unknown as string;
-    expect((await service.getSelfApprovalException(platformAdmin)).enabled).toBe(true);
+    expect(await audits()).toBe(before);
+  });
+
+  it('who is also the active owner of the tenant changes it as the owner', async () => {
+    if (skipped()) return;
+    role = 'owner';
+    expect(await service.setSelfApprovalException(platformAdmin, true, 'my own shop')).toMatchObject({ enabled: true, reason: 'my own shop' });
+    expect((await service.setSelfApprovalException(platformAdmin, false, null)).enabled).toBe(false);
   });
 });
 

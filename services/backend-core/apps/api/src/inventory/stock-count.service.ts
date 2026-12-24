@@ -126,14 +126,14 @@ export class StockCountService {
         const variance = counted - derivedOnHand;
         const varianceStr = formatQuantity(variance, 'variance');
 
-        // ---- A count that lowers stock is a write-off (RTV-28) ------------
         // RT-432 (RT-290 G4-6): the immediate count corrects the store's
         // primary location, sellable; Gate 6 (RT-292) scopes counts by position.
-        const position = variance === 0n ? null : await resolvePosition(client, input.storeId);
+        const position = await resolvePosition(client, input.storeId);
+        await assertOnePosition(client, input, position);
+
+        // ---- A count that lowers stock is a write-off (RTV-28) ------------
         const passed =
-          position !== null && variance < 0n
-            ? await this.assertMayLower(client, input, { stockingUnit, variance: varianceStr, position })
-            : null;
+          variance < 0n ? await this.assertMayLower(client, input, { stockingUnit, variance: varianceStr, position }) : null;
 
         // ---- Record the count (provenance for the correction) -------------
         await client.query(
@@ -157,7 +157,7 @@ export class StockCountService {
 
         // ---- Append the count_correction ONLY for a non-zero variance ----
         let correctionMovement: StockMovementBody | null = null;
-        if (position !== null) {
+        if (variance !== 0n) {
           const corr = await insertMovementRow(
             client,
             `INSERT INTO stock_movements
@@ -241,9 +241,7 @@ export class StockCountService {
   }
 
   /**
-   * A count that lowers stock (RTV-28). It posts one correction to the primary location as `sellable`, so while any
-   * other position of the product holds stock it could empty that position's books under the wrong name: refused at any
-   * size, whatever the limit. Otherwise the shortage follows the write-off limit like a manual write-off.
+   * A count that lowers stock (RTV-28): the shortage follows the write-off limit like a manual write-off.
    */
   private async assertMayLower(
     client: PoolClient,
@@ -252,28 +250,6 @@ export class StockCountService {
   ): Promise<{ readonly limit: WriteOffLimit; readonly valued: ValuedLine }> {
     const { tenantId, storeId, userId, tenantProductRef } = input;
     const { position } = count;
-    // A movement from before 0044 names no position and counts as primary, sellable (G4-5).
-    const positions = await client.query<{ stockLocationId: string; inventoryStatus: string; quantity: string }>(
-      `SELECT COALESCE(stock_location_id, $3)::text AS "stockLocationId",
-              COALESCE(inventory_status, $4) AS "inventoryStatus",
-              SUM(quantity)::numeric(19,4)::text AS quantity
-         FROM stock_movements
-        WHERE store_id = $1 AND tenant_product_ref = $2
-        GROUP BY 1, 2 HAVING SUM(quantity) <> 0
-        ORDER BY 1, 2`,
-      [storeId, tenantProductRef, position.stockLocationId, position.inventoryStatus],
-    );
-    const elsewhere = positions.rows.some(
-      (p) => p.stockLocationId !== position.stockLocationId || p.inventoryStatus !== position.inventoryStatus,
-    );
-    if (elsewhere) {
-      throw new ConflictException({
-        code: 'count_position_ambiguous',
-        message:
-          'Some of this product is in another location or status, so this count cannot say which stock is missing. Send the shortage as a write-off request that names it.',
-        details: { positions: positions.rows },
-      });
-    }
     const limit = await readWriteOffLimit(client, tenantId);
     const [valued] = await valueLines(client, this.pricing, input, [
       { tenantProductRef, stockingUnit: count.stockingUnit, quantity: count.variance },
@@ -299,4 +275,33 @@ export class StockCountService {
     }
     return { limit, valued: valued! };
   }
+}
+
+/**
+ * The count is compared with the product's stock in every position and corrected in the primary location as `sellable`,
+ * so while any other position holds stock it cannot say which stock was counted. It is refused at any size, whether it
+ * lowers stock (RTV-28), matches it or raises it (RTV-60).
+ */
+async function assertOnePosition(client: PoolClient, input: RecordStockCountInput, position: EffectPosition): Promise<void> {
+  // A movement from before 0044 names no position and counts as primary, sellable (G4-5).
+  const positions = await client.query<{ stockLocationId: string; inventoryStatus: string; quantity: string }>(
+    `SELECT COALESCE(stock_location_id, $3)::text AS "stockLocationId",
+            COALESCE(inventory_status, $4) AS "inventoryStatus",
+            SUM(quantity)::numeric(19,4)::text AS quantity
+       FROM stock_movements
+      WHERE store_id = $1 AND tenant_product_ref = $2
+      GROUP BY 1, 2 HAVING SUM(quantity) <> 0
+      ORDER BY 1, 2`,
+    [input.storeId, input.tenantProductRef, position.stockLocationId, position.inventoryStatus],
+  );
+  const elsewhere = positions.rows.some(
+    (p) => p.stockLocationId !== position.stockLocationId || p.inventoryStatus !== position.inventoryStatus,
+  );
+  if (!elsewhere) return;
+  throw new ConflictException({
+    code: 'count_position_ambiguous',
+    message:
+      'Some of this product is in another location or status, so this count cannot say which stock was counted. Record a shortage as a write-off request, or stock that was found as an adjustment, naming its location and status.',
+    details: { positions: positions.rows },
+  });
 }

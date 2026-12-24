@@ -14,7 +14,10 @@ type CatalogWriteRefusalCode =
   | "brand_unavailable"
   | "brand_name_conflict"
   | "override_empty"
-  | "tax_override_forbidden";
+  | "tax_override_forbidden"
+  | "pricing_authority_not_legacy"
+  | "price_not_allowed"
+  | "currency_not_allowed";
 
 const REFUSAL_STATUS: Readonly<Record<CatalogWriteRefusalCode, 403 | 409 | 422>> = {
   stale_write: 409,
@@ -26,6 +29,9 @@ const REFUSAL_STATUS: Readonly<Record<CatalogWriteRefusalCode, 403 | 409 | 422>>
   brand_name_conflict: 409,
   override_empty: 422,
   tax_override_forbidden: 403,
+  pricing_authority_not_legacy: 409,
+  price_not_allowed: 422,
+  currency_not_allowed: 422,
 };
 
 /** A write the contract refuses with a 403 / 409 / 422 and its code. Nothing is written. */

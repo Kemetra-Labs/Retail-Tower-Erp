@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 174c0e6ae887fcdba70eba78a5b55f617f592d13
+// Source: Kemetra-Labs/Retail-Tower-Erp @ c2acce2b6d878970a2269ec1d2e4aff1b5c83cef
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -12518,7 +12518,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Record a physical count; append a correction movement for any variance.
-             * @description Record a physical stock count for a product at the path-scoped store. Any variance from the derived on-hand is appended as a `count_correction` movement (signed variance) linked to the count; the movement history is NEVER rewritten (FR-021/SC-005). After the count, the derived on-hand equals the counted quantity. A zero-variance count is deterministic (no correction, or an explicit zero-variance record). The `storeId` is the PATH-scoped selection target, authorized server-side; it is never taken from the body (§XII). Idempotent via the `Idempotency-Key` header. RT-1423 (RT-292 G6-7): this legacy route is unchanged while the tenant has NOT activated Count Sessions (the default). Once the tenant has (`setCountSessionsSetting`), it answers the typed 409 `count_sessions_active` and writes nothing: the tenant counts through Count Sessions, so there is one count writer. A tracked product (batch or serial) is refused with 409 `count_tracked_product_refused` and nothing is recorded (since 1.29.0, RTV-35). A count that lowers stock is a write-off: it needs a second person unless the tenant's write-off limit lets it pass (409 `adjustment_approval_required`), and it is refused with 409 `count_position_ambiguous` while some of the stock is not sellable or not in the primary location (since 1.34.0, RTV-28).
+             * @description Record a physical stock count for a product at the path-scoped store. Any variance from the derived on-hand is appended as a `count_correction` movement (signed variance) linked to the count; the movement history is NEVER rewritten (FR-021/SC-005). After the count, the derived on-hand equals the counted quantity. A zero-variance count is deterministic (no correction, or an explicit zero-variance record). The `storeId` is the PATH-scoped selection target, authorized server-side; it is never taken from the body (§XII). Idempotent via the `Idempotency-Key` header. RT-1423 (RT-292 G6-7): this legacy route is unchanged while the tenant has NOT activated Count Sessions (the default). Once the tenant has (`setCountSessionsSetting`), it answers the typed 409 `count_sessions_active` and writes nothing: the tenant counts through Count Sessions, so there is one count writer. A tracked product (batch or serial) is refused with 409 `count_tracked_product_refused` and nothing is recorded (since 1.29.0, RTV-35). A count that lowers stock is a write-off: it needs a second person unless the tenant's write-off limit lets it pass (409 `adjustment_approval_required`; since 1.34.0, RTV-28). Any count, whether it lowers, matches or raises stock, is refused with 409 `count_position_ambiguous` while some of the product's stock is not sellable or not in the primary location, because it cannot say which stock was counted (since 1.41.0, RTV-60).
              */
             post: operations["recordStockCount"];
             delete?: never;
@@ -13194,7 +13194,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Approve a submitted Count Session under the approval policy.
-             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`; RTV-40: the difference from before sale effects were switched on, which carries no flag); the answer settles those movements too. The approval is refused with 409 `count_timezone_not_ready` when the store and the ERPNext site did not keep the same local time around the cut, or either zone changed since 26 hours before it (RTV-44): nothing is written, the session stays `submitted`, and a new count is needed. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decision 833; G6-2, G6-10). Moves a `submitted` session to `approved`. Approval policy: by default the approver differs from every counter and from the submitter; if the approver is one of them the approval is refused with 409 `count_approver_conflict`, unless the tenant owner has enabled the audited small-merchant exception, in which case the approval succeeds, `approval.policy` is `small_merchant_exception` and `approval.selfApproved` is true (the session is marked in review, audit and Health). There is no variance threshold and no Retail Tower or platform-admin override in V1. Every flagged line (`divergence`, `stale_snapshot`, `pending`) must be listed in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged` and nothing is written. Each acknowledgement names the `lineVersion` the reviewer saw (`CountVarianceLine.lineVersion`); if the line changed since (a recount) the approval is refused with 409 `count_line_version_stale` and nothing is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag cannot post and cannot be acknowledged into posting; a count-up line with no stock or valuation history is refused per line (`CountVarianceLine.refusal.code` `count_up_without_valuation_history`, with a visible Health finding) while the rest proceeds; Retail never supplies a valuation rate. Approval writes the Retail corrections as append-only `count_correction` effects at the explicit position. A line is sent to ERPNext when it has a variance, or when ERPNext is known to miss something for the product (RTV-32: stock changed by hand, or an open `quantity_divergence`; RTV-40: the difference from before sale effects were switched on, which carries no flag; RTV-43: a late event of an earlier count that nothing has settled); the answer settles those movements too. The approval is refused with 409 `count_timezone_not_ready` when the store and the ERPNext site did not keep the same local time around the cut, or either zone changed since 26 hours before it (RTV-44): nothing is written, the session stays `submitted`, and a new count is needed. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["approveCountSession"];
             delete?: never;
@@ -13272,12 +13272,12 @@ export namespace InventorySchema {
             };
             /**
              * Read the tenant's small-merchant Count Session approval exception.
-             * @description RT-1420 (RT-292 G6-10). Whether the tenant owner has enabled the audited exception that lets a counter or the submitter approve their own Count Session (`approveCountSession` then answers `approval.policy` `small_merchant_exception` and `selfApproved: true`). Off for every tenant until the owner turns it on; `reason`, `changedAt` and `changedBy` are null while it was never enabled. Owner only: any other role, tenant_admin and store_manager included, is the typed 403 `count_self_approval_owner_only`. There is no Retail Tower or platform-admin override in V1.
+             * @description RT-1420 (RT-292 G6-10). Whether the tenant owner has enabled the audited exception that lets a counter or the submitter approve their own Count Session (`approveCountSession` then answers `approval.policy` `small_merchant_exception` and `selfApproved: true`). Off for every tenant until the owner turns it on; `reason`, `changedAt` and `changedBy` are null while it was never enabled. The owner reads it, and so does a platform admin, so that support can see how the shop is set up; any other role, tenant_admin and store_manager included, is the typed 403 `count_self_approval_owner_only`. Only the owner changes it (`setCountSelfApprovalSetting`).
              */
             get: operations["getCountSelfApprovalSetting"];
             /**
              * Enable or disable the small-merchant Count Session approval exception.
-             * @description RT-1420 (RT-292 G6-10). Owner only (typed 403 `count_self_approval_owner_only` for any other role). Enabling needs a `reason` of 1 to 500 characters (400 otherwise); disabling clears it. Every change is audited with the actor, the time, the value and the reason. It is a whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`. The activation of Count Sessions themselves is not this setting.
+             * @description RT-1420 (RT-292 G6-10). Only by the caller's own active `owner` membership in the tenant. Any other role, and a platform admin who is not an owner of the tenant, gets the typed 403 `count_self_approval_owner_only` (since 1.41.0, RTV-47). Enabling needs a `reason` of 1 to 500 characters (400 otherwise); disabling clears it. Every change is audited with the actor, the time, the value and the reason. It is a whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`. The activation of Count Sessions themselves is not this setting.
              */
             put: operations["setCountSelfApprovalSetting"];
             post?: never;
@@ -14964,7 +14964,7 @@ export namespace InventorySchema {
             /** @description A line that cannot post; the rest of the session proceeds (G6-2). The refusal is visible as a Health finding. */
             CountLineRefusal: {
                 /**
-                 * @description `count_up_without_valuation_history`: the count would raise ERPNext's stock (counted above expected, or stock added by hand that ERPNext does not have, RTV-32, or stock Retail Tower already had when sale effects were switched on, RTV-40) for an item with no stock or valuation history; Retail never supplies a valuation rate. A count below expected is never refused for this: Retail Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. If it is skipped again (a receipt, transfer, void or return stays after the cut for the whole session), start a new session for it, after any sale of it that waits to be processed or resolved. The line does not hold the session.
+                 * @description `count_up_without_valuation_history`: the count would raise ERPNext's stock (counted above expected, or stock added by hand that ERPNext does not have, RTV-32, or stock Retail Tower already had when sale effects were switched on, RTV-40) for an item with no stock or valuation history; Retail never supplies a valuation rate. A count below expected is never refused for this: Retail Tower is corrected, and ERPNext refuses its side of the line. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. If it is skipped again (a receipt, transfer, void or return stays after the cut for the whole session, or the clock of a till is wrong), check the clocks of the tills and start a new session for it, after any sale of it that waits to be processed or resolved. The line does not hold the session.
                  * @enum {string}
                  */
                 code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch" | "count_line_movement_unclear";
@@ -14999,15 +14999,24 @@ export namespace InventorySchema {
                 /** @description Null until the approval acknowledges the line. */
                 acknowledgement: components["schemas"]["CountLineAcknowledgement"] | null;
                 refusal: components["schemas"]["CountLineRefusal"] | null;
+                /** @description RTV-43 (since 1.40.0): why ERPNext did not take the line, or why it is not certain that it did (code `reconciliation_required` or `retry_budget_exhausted`); null when it did, when it has not answered yet, and when the line was not sent. The count stands in Retail Tower. Correct the cause in ERPNext, then count the product again. */
+                erpRefusal?: components["schemas"]["CountLineErpRefusal"] | null;
                 /** @description RTV-41 — what approving this line is expected to change in ERPNext's stock, from what Retail Tower knows. Sales, returns, purchases and transfers that ERPNext has not booked yet are not counted in it, and ERPNext can still refuse the line. Null when nothing is sent, and after approval. */
                 erpChange: components["schemas"]["CountLineErpChange"] | null;
                 observations: components["schemas"]["CountLineObservation"][];
             };
+            /** @description RTV-43 - the refusal of the line by the Connector, or of the whole document when it was given up on before its lines had a result. */
+            CountLineErpRefusal: {
+                /** @description The Connector's reason, for example `uom_mismatch`, or the rejection category of the document, for example `closed_period`. Show an unknown value as it is. */
+                code: string;
+                /** @description The Connector's message, with credentials removed. */
+                message: string;
+            };
             CountLineErpChange: {
-                /** @description Signed change of ERPNext's stock; may be zero. Null when it cannot be known: with `open_divergence`, and in every case for a store without an Inventory Anchor. */
+                /** @description Signed change of ERPNext's stock; may be zero. Null when it cannot be known: with `late_event` or `open_divergence`, and in every case for a store without an Inventory Anchor. */
                 quantity: components["schemas"]["DecimalQuantity"] | null;
-                /** @description `variance`: the count differs from Retail Tower. `hand_movements`: stock moved by hand that ERPNext never learned (RTV-32). `switch_difference`: a difference from before sale effects were switched on (RTV-40). `open_divergence`: the latest reconciliation found ERPNext's stock different from what Retail Tower expects, or no ERPNext stock entry for the product. */
-                reasons: ("variance" | "hand_movements" | "switch_difference" | "open_divergence")[];
+                /** @description `variance`: the count differs from Retail Tower. `hand_movements`: stock moved by hand that ERPNext never learned (RTV-32). `switch_difference`: a difference from before sale effects were switched on (RTV-40). `late_event` (since 1.40.0): a late event of an earlier count is not settled yet (RTV-43). `open_divergence`: the latest reconciliation found ERPNext's stock different from what Retail Tower expects, or no ERPNext stock entry for the product. */
+                reasons: ("variance" | "hand_movements" | "switch_difference" | "late_event" | "open_divergence")[];
             };
             CountVarianceLineList: {
                 items: components["schemas"]["CountVarianceLine"][];
@@ -15040,7 +15049,7 @@ export namespace InventorySchema {
                 externalId: string;
                 /**
                  * Format: uuid
-                 * @description The Retail effect of the event; null for an ERP-origin event.
+                 * @description The stock movement of the event; null for a late sale that was processed without one (RTV-43), which cannot be compensated. The finding's `quantity` is then the quantity sold, in the unit of the sale.
                  */
                 effectId: string | null;
             };
@@ -15071,6 +15080,11 @@ export namespace InventorySchema {
                 detectedInState: components["schemas"]["CountSessionState"];
                 /** @description RT-1424 - the compensation that resolved the finding; null until it is resolved. */
                 compensation?: components["schemas"]["CountLateEventCompensation"] | null;
+                /**
+                 * Format: uuid
+                 * @description RTV-43 (since 1.40.0): the first later count that knew the event and that ERPNext took, so both systems are right again. Null until then, unless `compensation` is set: count the product again.
+                 */
+                settledBySessionId?: string | null;
             };
             ResolveCountLateEventCommand: {
                 reason: string;
@@ -15378,7 +15392,7 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["WriteOffApprovalRequiredError"];
                 };
             };
-            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030); `count_sessions_active`, the tenant counts through Count Sessions; or `count_tracked_product_refused`, the product is tracked by batch or serial number (RTV-35); `count_position_ambiguous`, the count lowers stock and some of it is not sellable or not in the primary location; or `adjustment_approval_required`, the count lowers stock and needs a second person, with `details` (RTV-28). Nothing is written. */
+            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030); `count_sessions_active`, the tenant counts through Count Sessions; or `count_tracked_product_refused`, the product is tracked by batch or serial number (RTV-35); `count_position_ambiguous`, some of the product's stock is not sellable or not in the primary location (RTV-28, for every count since RTV-60); or `adjustment_approval_required`, the count lowers stock and needs a second person, with `details` (RTV-28). Nothing is written. */
             RecordStockCountConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -15502,7 +15516,7 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 403 `count_self_approval_owner_only` — RT-1420. Only the tenant owner reads or changes the Count Session approval exception. */
+            /** @description 403 `count_self_approval_owner_only` — RT-1420. Only the tenant's owner changes the Count Session approval exception; the owner and a platform admin read it (RTV-47). */
             CountSelfApprovalOwnerOnly: {
                 headers: {
                     [name: string]: unknown;
@@ -15512,7 +15526,7 @@ export namespace InventorySchema {
                      * @example {
                      *       "error": {
                      *         "code": "count_self_approval_owner_only",
-                     *         "message": "Only the tenant owner can read or change the approval exception."
+                     *         "message": "Only the owner of the business can change the approval exception."
                      *       }
                      *     }
                      */
@@ -18095,6 +18109,26 @@ export namespace ConsoleCatalogSchema {
             patch?: never;
             trace?: never;
         };
+        "/api/v1/catalog/products/{productId}/default-price": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            /**
+             * Set a product's default price (interim, legacy pricing only).
+             * @description RTV-124. Interim (pre Pricing cutover). Sets the default price of one product of the session's tenant: the price in every store without its own price, which keeps it. The POS read-down picks the change up with no other step. Roles `owner` / `tenant_admin` with access to every store; a caller limited to some stores is the 404. A retired product is 409 `product_retired`; an `expectedUpdatedAt` that is not the product's current `updatedAt` is 409 `stale_write`; a change that would otherwise be made, in a tenant not on `legacy` pricing, is 409 `pricing_authority_not_legacy`. A zero amount, or one the currency's minor unit or the POS cannot hold exactly, is 422 `price_not_allowed`; a currency that is not the product's own, or for a first price not the one currency of the tenant's live prices, is 422 `currency_not_allowed`. The price it already has writes nothing. Audited as `catalog.product.price.set`.
+             */
+            put: operations["consoleSetProductDefaultPrice"];
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
         "/api/v1/catalog/products/{productId}/identifiers": {
             parameters: {
                 query?: never;
@@ -18374,6 +18408,11 @@ export namespace ConsoleCatalogSchema {
                 taxCategory?: components["schemas"]["TaxCategoryValue"];
                 isActive?: boolean;
             } | unknown | unknown | unknown | unknown | unknown | unknown;
+            /** @description RTV-124. The new default price and the product `updatedAt` last read. */
+            SetProductDefaultPriceRequest: {
+                expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+                price: components["schemas"]["Money"];
+            };
             /** @description RT-1334. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
             BrandName: string;
             /** @description RT-1334. A new active brand. */
@@ -18513,7 +18552,7 @@ export namespace ConsoleCatalogSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_found (404), non-disclosing: identical for a role outside the write's list, a product of another tenant, an absent product, a `storeId` outside the caller's store scope, of another tenant or soft-deleted, an identifier that is not active on the product, and an override that is not active. Nothing is written. */
+            /** @description not_found (404), non-disclosing: identical for a role outside the write's list, on the default price write (RTV-124) a caller without access to every store, a product of another tenant, an absent product, a `storeId` outside the caller's store scope, of another tenant or soft-deleted, an identifier that is not active on the product, and an override that is not active. Nothing is written. */
             WriteNotFound: {
                 headers: {
                     [name: string]: unknown;
@@ -18533,6 +18572,24 @@ export namespace ConsoleCatalogSchema {
             };
             /** @description 409, `error.code` one of: `product_retired` (the product is retired; it cannot be edited or retired again); `stale_write` (`expectedUpdatedAt` is not the product's current `updatedAt`; reload and retry). Nothing is written. */
             ProductWriteConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RTV-124. 409, `error.code` one of: `product_retired` (the product is retired); `stale_write` (`expectedUpdatedAt` is not the product's current `updatedAt`; reload and retry); `pricing_authority_not_legacy` (the tenant is moving or has moved to the Pricing module, where its prices are now set). Nothing is written. */
+            ProductPriceConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RTV-124. 422, `error.code` one of: `price_not_allowed` (the amount is zero, has more fraction digits than the currency's minor unit, or is larger than the POS can hold exactly); `currency_not_allowed` (not the product's own currency, or for a first price not the one currency of the tenant's live prices, or there is none). Nothing is written. */
+            ProductPriceRefused: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18952,6 +19009,42 @@ export namespace ConsoleCatalogSchema {
                 403: components["responses"]["OriginRejected"];
                 404: components["responses"]["WriteNotFound"];
                 409: components["responses"]["ProductWriteConflict"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleSetProductDefaultPrice: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The product id (`tenant_products.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetProductDefaultPriceRequest"];
+                };
+            };
+            responses: {
+                /** @description Set. The body is the product's detail after the change. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConsoleCatalogProductDetail"];
+                    };
+                };
+                400: components["responses"]["WriteValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["WriteNotFound"];
+                409: components["responses"]["ProductPriceConflict"];
+                422: components["responses"]["ProductPriceRefused"];
                 429: components["responses"]["TooManyRequests"];
                 500: components["responses"]["SystemFailure"];
             };

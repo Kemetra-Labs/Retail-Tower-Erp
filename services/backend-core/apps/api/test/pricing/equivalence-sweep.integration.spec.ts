@@ -16,6 +16,7 @@
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { Pool } from "pg";
 
+import { setDefaultPriceIn } from "../../src/catalog/console-catalog/console-catalog.price";
 import { runSweepCli, sweepFromEnv, sweepPoolConfig } from "../../src/cli/pricing-equivalence-sweep";
 import { runFromEnv } from "../../src/cli/pricing-legacy-import";
 import type { ParsedArgs } from "../../src/cli/pricing-legacy-import/cli";
@@ -269,7 +270,15 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
   });
 
   maybe("a legacy change above the watermark is import_lag until the next delta import", async () => {
-    await admin().query(`UPDATE tenant_products SET default_price = 6.00 WHERE id = $1`, [P.b]);
+    // RTV-124: through the console's own price write, so the import below also proves it left price_history empty.
+    const { rows } = await admin().query<{ at: Date }>(`SELECT updated_at AS at FROM tenant_products WHERE id = $1`, [P.b]);
+    await runWithTenantContext(env!.app, { tenantId: T, isPlatformAdmin: false }, (client) =>
+      setDefaultPriceIn(
+        client,
+        { tenantId: T, actorUserId: ACTOR, requestId: null },
+        { productId: P.b, expectedUpdatedAt: rows[0]!.at.getTime(), price: { amount: "6.00", currencyCode: "EGP" } },
+      ),
+    );
     const r = report(await sweep(later(2)));
     expect(r.counts).toMatchObject({ import_lag: 3, blocked_exception: 3, unexplained: 0 });
     expect(r.samples.filter((s) => s.cls === "import_lag").map((s) => s.store).sort()).toEqual(["book", S_CAIRO, S_LONDON].sort());

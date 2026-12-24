@@ -76,6 +76,14 @@ export interface PaymentState {
    * on reset.
    */
   confirmReadPending: ConfirmReadPending | null;
+  /**
+   * RTV-84 — card charges main has not recorded, one per cart. Keyed by cart, and
+   * the one field `reset()` keeps: main re-attaches the same cart to its cashier at
+   * the next sign-in, under a new attempt, and the charge on the machine still
+   * stands. Read only through the mounted envelope's cart, so no other sale or
+   * operator sees it. Renderer memory only.
+   */
+  unrecordedCardCharges: readonly UnrecordedCardCharge[];
 }
 
 export interface ConfirmReadPending {
@@ -99,6 +107,13 @@ export interface CardSafety {
   readonly voidRequired: boolean;
 }
 
+/** RTV-84 — a card charged on the standalone machine for a cart, not recorded here. */
+export interface UnrecordedCardCharge {
+  readonly cartId: string;
+  /** What the machine was told to charge; only this amount may be recorded for it. */
+  readonly amountMinor: number;
+}
+
 export interface PaymentStore extends PaymentState {
   /** Freeze and store the envelope. Idempotent: re-mounting with a new envelope replaces the old one. */
   mount(envelope: PaymentIntentEnvelope): void;
@@ -119,6 +134,11 @@ export interface PaymentStore extends PaymentState {
   recordCardApplied(tenderLineId: string): void;
   /** RT-256 — a cancel reversed a card line of the mounted handoff (M-P13). */
   markCardVoidRequired(): void;
+  /**
+   * RTV-84 — a card apply was refused or its answer was lost. Stands, for its own
+   * cart only, until main shows a card line there or a cancel asks for the void.
+   */
+  markCardChargeUnrecorded(charge: UnrecordedCardCharge): void;
   /** RT-298 — the cancel key for `attemptId`: minted once, then reused by every retry. */
   cancelKeyFor(attemptId: string): string;
   /** RT-340 — record or clear the pending confirm read-back. */
@@ -153,6 +173,26 @@ function cardSafetyFor(current: CardSafety | null, handoffId: string): CardSafet
     : { handoffId, appliedCardLineIds: [], cardApplyAttempted: false, voidRequired: false };
 }
 
+type UnrecordedCharges = readonly UnrecordedCardCharge[];
+
+/** The charges without this sale's own: it is recorded, or its cancel took over (M-P13). */
+function withoutThisSale(s: PaymentState): UnrecordedCharges {
+  return s.unrecordedCardCharges.filter((c) => c.cartId !== s.envelope?.cart_id);
+}
+
+/** RTV-84 — main's own view shows the card line, so the charge is recorded after all. */
+function chargesAfterRead(s: PaymentState, view: PaymentAttemptRendererView): UnrecordedCharges {
+  const recorded = view.tender_lines.some(
+    (l) => l.tender_type === 'external_card_terminal' && l.state === 'applied',
+  );
+  return recorded ? withoutThisSale(s) : s.unrecordedCardCharges;
+}
+
+/** RTV-84 — the card charge that may stand for the mounted sale with nothing recorded here. */
+export function unrecordedCardCharge(s: PaymentState): UnrecordedCardCharge | null {
+  return s.unrecordedCardCharges.find((c) => c.cartId === s.envelope?.cart_id) ?? null;
+}
+
 const INITIAL: PaymentState = {
   envelope: null,
   paymentSlice: null,
@@ -161,6 +201,7 @@ const INITIAL: PaymentState = {
   cancelRecovery: null,
   tenderSentAttemptId: null,
   confirmReadPending: null,
+  unrecordedCardCharges: [],
 };
 
 export const usePaymentStore = create<PaymentStore>((set, get) => ({
@@ -186,7 +227,11 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
     });
   },
   applyAttemptSnapshot: (view) => {
-    set((s) => ({ paymentSlice: view, attemptHandoffId: s.envelope?.handoff_action_id ?? null }));
+    set((s) => ({
+      paymentSlice: view,
+      attemptHandoffId: s.envelope?.handoff_action_id ?? null,
+      unrecordedCardCharges: chargesAfterRead(s, view),
+    }));
   },
   clearAttempt: () => {
     set({
@@ -203,7 +248,8 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
     set({ tenderSentAttemptId: attemptId });
   },
   reset: () => {
-    set({ ...INITIAL });
+    // RTV-84: the machine's charge outlives the session, so its record does too.
+    set((s) => ({ ...INITIAL, unrecordedCardCharges: s.unrecordedCardCharges }));
   },
   recordCardApplyAttempted: () => {
     set((s) => {
@@ -219,8 +265,13 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
       const handoffId = s.envelope?.handoff_action_id;
       if (handoffId === undefined) return {};
       const record = cardSafetyFor(s.cardSafety, handoffId);
-      if (record.appliedCardLineIds.includes(tenderLineId)) return { cardSafety: record };
+      // Main confirmed this apply, so no charge is left unrecorded (RTV-84).
+      const unrecordedCardCharges = withoutThisSale(s);
+      if (record.appliedCardLineIds.includes(tenderLineId)) {
+        return { cardSafety: record, unrecordedCardCharges };
+      }
       return {
+        unrecordedCardCharges,
         cardSafety: { ...record, appliedCardLineIds: [...record.appliedCardLineIds, tenderLineId] },
       };
     });
@@ -229,8 +280,19 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
     set((s) => {
       const handoffId = s.envelope?.handoff_action_id;
       if (handoffId === undefined) return {};
-      return { cardSafety: { ...cardSafetyFor(s.cardSafety, handoffId), voidRequired: true } };
+      return {
+        cardSafety: { ...cardSafetyFor(s.cardSafety, handoffId), voidRequired: true },
+        unrecordedCardCharges: withoutThisSale(s),
+      };
     });
+  },
+  markCardChargeUnrecorded: (charge) => {
+    set((s) => ({
+      unrecordedCardCharges: [
+        ...s.unrecordedCardCharges.filter((c) => c.cartId !== charge.cartId),
+        charge,
+      ],
+    }));
   },
   cancelKeyFor: (attemptId) => {
     const s = get();
