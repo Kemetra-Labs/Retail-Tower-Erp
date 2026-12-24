@@ -237,9 +237,9 @@ export const OPENING_SUPERSEDED_CATEGORY = "superseded";
 
 /**
  * After a replacement batch is written (the caller holds the tenant's feed sequence lock):
- *   - the replaced batch's parts that are still open (its held ledger) are closed as `permanently_rejected` /
- *     `superseded`, so no pending row lingers that the feed will never offer (posting freshness counts every pending
- *     row);
+ *   - every part of the replaced batch that never posted is closed (RTV-92, `closed_reason`): one that was still open is
+ *     refused as `superseded`, so no pending row lingers that the feed will never offer (posting freshness counts every
+ *     pending row); one that ERPNext refused keeps its own reason and leaves the failure lists;
  *   - the replacement can move the cutover date or drop a store's stock, so any row the old batch held may now be
  *     offered: the tenant's pending sales and reversals, and every other pending row of a store the old batch held
  *     (RTV-89: its counts, transfers and purchases), are re-headed past the Connector's cursor.
@@ -247,10 +247,17 @@ export const OPENING_SUPERSEDED_CATEGORY = "superseded";
 export async function settleReplacedBatch(client: Queryable, replacedBatchId: string): Promise<void> {
   await client.query(
     `UPDATE erpnext_posting_status
-        SET status = 'permanently_rejected', rejection_category = $2, rejection_message = NULL, updated_at = now()
+        SET status = 'permanently_rejected', rejection_category = $2, rejection_message = NULL,
+            closed_reason = 'superseded', updated_at = now()
       WHERE status IN ('pending', 'failed_transient')
         AND id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1)`,
     [replacedBatchId, OPENING_SUPERSEDED_CATEGORY],
+  );
+  await client.query(
+    `UPDATE erpnext_posting_status SET closed_reason = 'superseded'
+      WHERE status = 'permanently_rejected' AND closed_reason IS NULL
+        AND id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1)`,
+    [replacedBatchId],
   );
   await client.query(
     `UPDATE erpnext_posting_status SET sequence = DEFAULT

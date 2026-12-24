@@ -72,7 +72,7 @@ export interface SalesKpis {
     readonly failedRetryable: number;
     readonly failedNeedsRepair: number;
   };
-  readonly erpPosting: { readonly posted: number; readonly pending: number; readonly failed: number; readonly unknown: number };
+  readonly erpPosting: { readonly posted: number; readonly pending: number; readonly failed: number; readonly unknown: number; readonly beforeBooksStart: number };
   readonly shiftCloses: {
     readonly count: number;
     readonly normal: number;
@@ -157,13 +157,19 @@ class MoneyAcc {
   }
 }
 
+/** The count a sale row adds to; `k3` marks a posting row closed as history (RTV-92). */
+function erpKeyOf(row: SummaryFactRow): keyof SalesKpis["erpPosting"] {
+  const state = erpPostingStateOf(row.k2, row.k3 === "closed");
+  return state === "before_books_start" ? "beforeBooksStart" : state;
+}
+
 class KpiAcc {
   readonly receivedSales = new MoneyAcc();
   readonly voids = new MoneyAcc();
   readonly returns = new MoneyAcc();
   readonly legacyRefunds = new MoneyAcc();
   readonly sync = { captured: 0, synced: 0, failedRetryable: 0, failedNeedsRepair: 0 };
-  readonly erp = { posted: 0, pending: 0, failed: 0, unknown: 0 };
+  readonly erp = { posted: 0, pending: 0, failed: 0, unknown: 0, beforeBooksStart: 0 };
   readonly closes = { count: 0, normal: 0, forced: 0, withVariance: 0, approvalMissing: { yes: 0, no: 0, unknown: 0 } };
 
   add(row: SummaryFactRow): void {
@@ -171,7 +177,7 @@ class KpiAcc {
       case "sale":
         this.receivedSales.add(currencyOf(row), row.n, amountOf(row));
         this.sync[syncKeyOf(row.k1)] += row.n;
-        this.erp[erpPostingStateOf(row.k2)] += row.n;
+        this.erp[erpKeyOf(row)] += row.n;
         return;
       case "void":
         this.voids.add(currencyOf(row), row.n, amountOf(row));

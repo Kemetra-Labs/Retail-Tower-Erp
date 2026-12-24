@@ -461,14 +461,14 @@ describe("a failed batch and its replacement (tenant B)", () => {
     );
     expect(audit.rows.map((r) => r.metadata.replaces_batch_id)).toEqual([null, first]);
     // The replaced batch's held ledger is closed, so no pending row lingers that the feed will never offer.
-    const closed = await admin.query<{ kind: string; status: string; rejection_category: string | null }>(
-      `SELECT s.kind, s.status, s.rejection_category FROM books_cutover_parts p
+    const closed = await admin.query<{ kind: string; status: string; rejection_category: string | null; closed_reason: string | null }>(
+      `SELECT s.kind, s.status, s.rejection_category, s.closed_reason FROM books_cutover_parts p
          JOIN erpnext_posting_status s ON s.id = p.posting_status_id WHERE p.batch_id = $1 ORDER BY s.kind`,
       [first],
     );
     expect(closed.rows).toEqual([
-      { kind: "opening_ledger", status: "permanently_rejected", rejection_category: "superseded" },
-      { kind: "opening_stock", status: "permanently_rejected", rejection_category: "validation" },
+      { kind: "opening_ledger", status: "permanently_rejected", rejection_category: "superseded", closed_reason: "superseded" },
+      { kind: "opening_stock", status: "permanently_rejected", rejection_category: "validation", closed_reason: "superseded" },
     ]);
     // The 0158 chain indexes: a second replacement of the same batch, or a second first batch, cannot be written.
     for (const replaces of [first, null]) {

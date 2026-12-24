@@ -80,6 +80,9 @@ const POS_ONLY_FIELDS = ["visibility", "receiptFacts", "reprint"] as const;
 const CONSOLE_ONLY_ITEM_FIELDS = ["storeRef", "syncStatusVersion"] as const;
 const CONSOLE_ONLY_DETAIL_FIELDS = ["storeTimezone", "erpPostingFailure"] as const;
 
+/** RTV-92 (1.6.0-draft): the console-only ErpPostingState. Tills refuse a value they do not know, so theirs stays as it was. */
+const CONSOLE_ONLY_ERP_STATE = "before_books_start";
+
 let doc: OpenApiDocument;
 let historyDoc: OpenApiDocument;
 let api: ContractReader;
@@ -102,6 +105,13 @@ function validator(name: SchemaName): ValidateFunction {
   const v = ajv.getSchema(`${CONTRACT_ID}#/components/schemas/${name}`);
   if (!v) throw new Error(`ajv cannot resolve ${name}`);
   return v;
+}
+
+/** The console shape without the console-only ErpPostingState, to compare with the POS shape. */
+function sharedShape(node: Parameters<ContractReader["shape"]>[0]): unknown {
+  return JSON.parse(JSON.stringify(api.shape(node)), (_key, value: unknown) =>
+    Array.isArray(value) ? value.filter((v) => v !== CONSOLE_ONLY_ERP_STATE) : value,
+  );
 }
 
 function without<T extends object>(value: T, key: keyof T): Omit<T, typeof key> {
@@ -241,9 +251,9 @@ const LEGACY_DETAIL = {
 // 1. Document + operations
 // ===========================================================================
 describe("console-sales — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.5.0-draft (RT-1837; RT-1571 was 1.4.0-draft, RT-1343 1.3.0-draft, RT-1061 1.2.0-draft, RT-620 1.1.0-draft)", () => {
+  it("is an OpenAPI 3.1 document at version 1.6.0-draft (RTV-92; RT-1837 was 1.5.0-draft, RT-1571 was 1.4.0-draft, RT-1343 1.3.0-draft, RT-1061 1.2.0-draft, RT-620 1.1.0-draft)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.5.0-draft");
+    expect(doc.info?.version).toBe("1.6.0-draft");
     const info = String(doc.info?.description).replace(/\s+/g, " ");
     expect(info).toContain("1.2.0-draft (RT-1061: RT-973 slice 1 + RT-977 slice 1, additive");
     expect(info).toContain("`ConsoleSaleItem.syncStatusVersion`");
@@ -404,7 +414,7 @@ describe("console-sales — list filters and paging", () => {
     });
     expect(api.shape(api.param(LIST_PATH, "erp_posting_state").schema)).toEqual({
       type: "string",
-      enum: ["posted", "pending", "failed", "unknown"],
+      enum: ["posted", "pending", "failed", "unknown", "before_books_start"],
     });
     expect(api.param(LIST_PATH, "voided").schema).toEqual({ type: "boolean" });
   });
@@ -464,7 +474,13 @@ describe("console-sales — list filters and paging", () => {
 // ===========================================================================
 describe("console-sales — shared vocabulary with the POS sale history", () => {
   it.each(SHARED_SCHEMAS)("%s is identical to sale-history.yaml", (name) => {
-    expect(api.shape(api.schema(name))).toEqual(pos.shape(pos.schema(name)));
+    expect(sharedShape(api.schema(name))).toEqual(pos.shape(pos.schema(name)));
+  });
+
+  it("RTV-92: before_books_start is an ErpPostingState of the console only", () => {
+    const states = pos.schema("ErpPostingState")["enum"] as string[];
+    expect(states).not.toContain(CONSOLE_ONLY_ERP_STATE);
+    expect(api.schema("ErpPostingState")["enum"]).toEqual([...states, CONSOLE_ONLY_ERP_STATE]);
   });
 
   it("ConsoleSaleItem is the SaleHistoryItem plus storeRef and syncStatusVersion (RT-1061)", () => {
@@ -474,7 +490,7 @@ describe("console-sales — shared vocabulary with the POS sale history", () => 
       [...Object.keys(history.properties ?? {}), ...CONSOLE_ONLY_ITEM_FIELDS].sort(),
     );
     for (const [key, value] of Object.entries(history.properties ?? {})) {
-      expect({ key, shape: api.shape(item.properties![key]) }).toEqual({ key, shape: pos.shape(value) });
+      expect({ key, shape: sharedShape(item.properties![key]) }).toEqual({ key, shape: pos.shape(value) });
     }
     expect(item.properties!["storeRef"]).toMatchObject({ type: "string", format: "uuid" });
   });
@@ -500,7 +516,7 @@ describe("console-sales — shared vocabulary with the POS sale history", () => 
     const kept = Object.keys(history.properties ?? {}).filter((k) => !POS_ONLY_FIELDS.includes(k as never));
     expect(Object.keys(detail.properties ?? {}).sort()).toEqual([...kept, ...CONSOLE_ONLY_DETAIL_FIELDS].sort());
     for (const key of kept.filter((k) => k !== "summary")) {
-      expect({ key, shape: api.shape(detail.properties![key]) }).toEqual({
+      expect({ key, shape: sharedShape(detail.properties![key]) }).toEqual({
         key,
         shape: pos.shape(history.properties![key]),
       });

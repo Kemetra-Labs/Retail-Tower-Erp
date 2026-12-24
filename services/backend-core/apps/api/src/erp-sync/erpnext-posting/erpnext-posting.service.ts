@@ -754,9 +754,10 @@ export class ErpnextPostingService {
           current_resolution_version: number | null;
           reconciliation_document_ref: string | null;
           kind: string;
+          closed_reason: string | null;
         }>(
           `SELECT status, document_ref, rejection_category, retry_count, updated_at,
-                  current_resolution_version, reconciliation_document_ref, kind
+                  current_resolution_version, reconciliation_document_ref, kind, closed_reason
              FROM erpnext_posting_status
             WHERE id = $1
             FOR UPDATE`,
@@ -764,6 +765,9 @@ export class ErpnextPostingService {
         );
         const row = cur.rows[0];
         if (!row) throw new AckNotFoundError();
+
+        // --- RTV-92: closed as history, or a part of a replaced opening, while the Connector still held it. ---
+        if (row.closed_reason !== null) return this.closedAck(client, input, row);
 
         // --- RT-333: an attempt from a superseded resolution version (an
         // operator re-resolved the intent meanwhile) never changes the row. ---
@@ -806,6 +810,27 @@ export class ErpnextPostingService {
         return { replayed: false, outcome: recorded };
       },
     );
+  }
+
+  /**
+   * RTV-92: a late answer about a closed row never opens it and never changes why it was refused. A document the answer
+   * names is kept as evidence, because ERPNext then holds something the opening balances already contain. The Connector
+   * gets the recorded refusal. An answer naming another document than the kept one is a contradiction (O-3), as for a
+   * `reconciliation_required` row.
+   */
+  private async closedAck(client: PoolClient, input: AckOutcomeInput, row: TerminalRow): Promise<AckOutcomeResult> {
+    const outcome = this.project(input.workItemRef, row);
+    const named = input.outcome === "posted" || input.outcome === "reconciliation_required" ? input.documentRef : undefined;
+    if (!named) return { replayed: true, outcome };
+    if (row.reconciliation_document_ref !== null) {
+      if (!sameDocument(row.reconciliation_document_ref, named)) throw new AckConflictError();
+      return { replayed: true, outcome };
+    }
+    await client.query(`UPDATE erpnext_posting_status SET reconciliation_document_ref = $2 WHERE id = $1`, [
+      input.workItemRef,
+      serializeDocRef(named),
+    ]);
+    return { replayed: false, outcome };
   }
 
   /**

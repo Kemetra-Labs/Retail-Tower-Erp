@@ -64,7 +64,7 @@ export const SALE_SELECT_SQL = `
     LEFT JOIN users u ON u.id = s.created_by`;
 
 /** A `SALE_SELECT_SQL` row before {@link withSalePostingStates} adds its posting state. */
-export type WithoutSalePosting<R> = Omit<R, "erp_status" | "erp_document_ref">;
+export type WithoutSalePosting<R> = Omit<R, "erp_status" | "erp_document_ref" | "erp_closed">;
 
 /**
  * RT-1463: each sale row with the status and document reference of its `sale_post` posting, read through the ERP
@@ -77,11 +77,11 @@ export async function withSalePostingStates<R extends { readonly sale_id: string
   erp: SaleErpPort,
   tenantId: string,
   rows: ReadonlyArray<R>,
-): Promise<Array<R & { erp_status: string | null; erp_document_ref: string | null }>> {
+): Promise<Array<R & { erp_status: string | null; erp_document_ref: string | null; erp_closed: boolean }>> {
   const states = await erp.postingStatesBySource(client, tenantId, "sale_post", rows.map((r) => r.sale_id));
   return rows.map((r) => {
     const state = states.get(r.sale_id);
-    return { ...r, erp_status: state?.status ?? null, erp_document_ref: state?.documentRef ?? null };
+    return { ...r, erp_status: state?.status ?? null, erp_document_ref: state?.documentRef ?? null, erp_closed: state?.closed ?? false };
   });
 }
 
@@ -230,10 +230,15 @@ async function loadVoid(
   tenantId: string,
   child: ReadonlyArray<string>,
 ): Promise<DetailVoidRow | null> {
-  type VoidRead = Omit<DetailVoidRow, "reversal_status" | "reversal_document_ref"> & { void_id: string };
+  type VoidRead = Omit<DetailVoidRow, "reversal_status" | "reversal_document_ref" | "reversal_closed"> & { void_id: string };
   const found = (await client.query<VoidRead>(VOID_SQL, [...child])).rows[0];
   if (found === undefined) return null;
   const { void_id: voidId, ...voidRow } = found;
   const state = (await erp.postingStatesBySource(client, tenantId, "reversal", [voidId])).get(voidId);
-  return { ...voidRow, reversal_status: state?.status ?? null, reversal_document_ref: state?.documentRef ?? null };
+  return {
+    ...voidRow,
+    reversal_status: state?.status ?? null,
+    reversal_document_ref: state?.documentRef ?? null,
+    reversal_closed: state?.closed ?? false,
+  };
 }

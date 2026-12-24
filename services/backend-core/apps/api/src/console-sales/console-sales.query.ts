@@ -94,7 +94,7 @@ export const ConsoleSaleListQuerySchema = z
       .transform((v) => v === "true")
       .optional(),
     return_state: z.enum(["none", "partial", "full"]).optional(),
-    erp_posting_state: z.enum(["posted", "pending", "failed", "unknown"]).optional(),
+    erp_posting_state: z.enum(["posted", "pending", "failed", "unknown", "before_books_start"]).optional(),
     // RT-1837 (1.5.0-draft): the drill-down of the cashier exception summary; a filter, never an authorization input.
     operator_user_id: UuidSchema.optional(),
     cursor: CursorTokenSchema.optional(),

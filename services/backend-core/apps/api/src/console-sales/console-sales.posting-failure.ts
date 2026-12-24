@@ -32,6 +32,7 @@
  * Handling of `reason` (RT-410, D3): returned exactly as stored (sanitised on
  * write); never logged, never in audit metadata, never a metric label.
  */
+import { postingFailedSql } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
 import type { SaleHistoryDetail } from "../sales/history/sale-history.projections";
@@ -79,7 +80,7 @@ export const POSTING_FAILURE_SQL = `
          p.reconciliation_document_ref, p.rejection_message
     FROM erpnext_posting_status p
    WHERE p.tenant_id = $1::uuid AND p.store_id = $2::uuid
-     AND p.status = 'permanently_rejected'
+     AND ${postingFailedSql("p")}
      AND (
            (p.kind = 'sale_post' AND p.source_ref_id = $3::uuid)
         OR (p.kind = 'reversal' AND p.source_ref_id = (

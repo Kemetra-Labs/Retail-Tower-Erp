@@ -305,6 +305,15 @@ describe("RT-1034 sync-failure alert (PostgreSQL)", () => {
     expect(row.rows[0]).toEqual({ status: "failed", last_error_class: "RecipientNotAuthorized" });
   });
 
+  it("RTV-92: a posting closed as history alerts nobody", async () => {
+    if (SKIP()) return;
+    const saleId = await seedPosting(TENANT_A, STORE_A1, "permanently_rejected");
+    await admin().query(`UPDATE erpnext_posting_status SET closed_reason = 'before_books_start' WHERE sale_id = $1`, [saleId]);
+    const { processor, adapter } = makeProcessor(env!.app);
+    expect(await sweep(processor)).toMatchObject({ fired: 0, delivered: 0 });
+    expect(adapter.sent).toHaveLength(0);
+  });
+
   it("reads both failure conditions and nothing else (posted and pending rows alert nobody)", async () => {
     if (SKIP()) return;
     await seedPosting(TENANT_A, STORE_A1, "posted");
