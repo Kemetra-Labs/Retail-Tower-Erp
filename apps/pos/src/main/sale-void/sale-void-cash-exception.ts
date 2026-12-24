@@ -59,8 +59,10 @@ export function createCashException(deps: SaleVoidPayoutDeps, ctx: PayoutContext
     if (entry.cashMinor === 0) return new GateRefused('payout_no_cash');
     const shift = ctx.shiftNow(entry.scope);
     if (shift === null) return new GateRefused('payout_no_open_shift');
-    // RTV-101: past the close's limit, before any approval is spent.
-    return deps.payouts.countShiftExceptions(shift.shiftId) >= CASH_VOID_EXCEPTIONS_MAX
+    // RTV-101: past the close's limit, before any approval is spent. A started payout may only be
+    // able to end as an exception, so each unsettled one keeps a place for its own.
+    const reserved = claim === null ? deps.payouts.countOpenClaims(entry.scope) : 0;
+    return deps.payouts.countShiftExceptions(shift.shiftId) + reserved >= CASH_VOID_EXCEPTIONS_MAX
       ? new GateRefused('payout_shift_limit')
       : null;
   }

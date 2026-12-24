@@ -8,7 +8,9 @@
  * bound, until this till knows its Backend-Core takes them. It knows from either:
  *
  *   • the last revision a heartbeat reply carried in this app run. A failing heartbeat never lowers
- *     it; a reply with a lower revision (a rolled-back Backend-Core) closes the gate again;
+ *     it. A rolled-back Backend-Core closes the gate only from its next readable reply, and a close
+ *     sent before that is refused for good: Backend-Core must not go below that revision once
+ *     tills with this build are in use (`docs/architecture/current.md`);
  *   • with no reply in this run yet, an earlier close of this terminal that carried the fields and
  *     was accepted: the outbox is append-only, so this survives a restart without a new table.
  *

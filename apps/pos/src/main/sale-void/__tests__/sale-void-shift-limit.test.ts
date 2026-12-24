@@ -45,12 +45,17 @@ afterEach(() => {
 });
 
 /** A payout service whose shift already holds `counts` claims and exceptions. */
-function withCounts(counts: { claims?: number; exceptions?: number }): PayoutHarness {
+function withCounts(counts: {
+  claims?: number;
+  exceptions?: number;
+  open?: number;
+}): PayoutHarness {
   return createHarness(db, undefined, undefined, (deps) => ({
     ...deps,
     payouts: Object.assign(Object.create(deps.payouts) as SaleVoidPayoutRepository, {
       countShiftClaims: () => counts.claims ?? 0,
       countShiftExceptions: () => counts.exceptions ?? 0,
+      ...(counts.open === undefined ? {} : { countOpenClaims: () => counts.open }),
     }),
   }));
 }
@@ -86,6 +91,35 @@ describe('the shift limit of void cash', () => {
     const h = withCounts({ claims: CASH_VOID_PAYOUTS_MAX });
     h.state.now = '2026-06-07T13:01:00.000Z';
     expect(await h.service.payOut(manual)).toEqual({ kind: 'paid_out' });
+  });
+
+  it.each([
+    { exceptions: CASH_VOID_EXCEPTIONS_MAX },
+    { exceptions: CASH_VOID_EXCEPTIONS_MAX - 1, open: 1 },
+  ])('refuses to start a payout with no place left for its exception: %o', async (counts) => {
+    journalVoid(db, 'confirmed');
+    openShift(db);
+    const h = withCounts(counts);
+    expect(await h.service.payOut(start)).toEqual(LIMIT);
+    expect(h.kicks).toBe(0);
+  });
+
+  it('keeps the place of an unsettled payout from another void, and gives it to that payout', async () => {
+    journalVoid(db, 'confirmed');
+    openShift(db);
+    const before = withCounts({});
+    before.state.kick = () => Promise.resolve('failed');
+    await before.service.payOut(start);
+    const h = withCounts({ exceptions: CASH_VOID_EXCEPTIONS_MAX - 1 });
+    // The next day: neither the drawer nor `manual` can settle it any more, a manager still can.
+    h.state.now = '2026-06-08T13:01:00.000Z';
+    journalVoid(db, 'refused', 2);
+    expect(await h.service.recordCashException({ ...exception, void_id: 'v2' })).toEqual(LIMIT);
+    expect(await h.service.payOut(manual)).toEqual({ kind: 'refused', reason: 'payout_wrong_day' });
+    expect(await h.service.recordCashException(exception)).toMatchObject({
+      kind: 'exception_recorded',
+    });
+    expect(h.payouts.countOpenClaims(newClaim().scope)).toBe(0);
   });
 
   it('refuses an exception at the limit and spends no approval', async () => {

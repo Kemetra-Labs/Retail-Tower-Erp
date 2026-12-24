@@ -172,10 +172,10 @@ export interface ShiftSyncEngineDeps {
   /** RT-1623: a close went out with its hold expired (once per close in this process). */
   onCloseHoldExpired?: (info: CloseHoldExpiredInfo) => void;
   /**
-   * RTV-101: Backend-Core is known to take a close that names its void cash. Absent: such a
-   * close is never held (production always wires it).
+   * RTV-101: Backend-Core is known to take a close that names its void cash. Required: without
+   * it such a close would reach an older Backend-Core and be dead-lettered.
    */
-  voidCashAccepted?: VoidCashAccepted;
+  voidCashAccepted: VoidCashAccepted;
   /** RTV-101: called on every tick that holds a close for `voidCashAccepted`. */
   onVoidCashHeld?: () => void;
   /** RT-198: true once the worker is stopping (app shutdown); default never. */
@@ -413,7 +413,7 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
 
   /** RTV-101: `fact` is a close naming its void cash and Backend-Core is not known to take it. */
   function awaitsServer(fact: QueuedShiftFact, scope: ShiftScope): boolean {
-    if (fact.factKind !== 'close' || deps.voidCashAccepted === undefined) return false;
+    if (fact.factKind !== 'close') return false;
     if (!carriesVoidCash(fact.requestBody) || deps.voidCashAccepted(scope)) return false;
     notify(() => deps.onVoidCashHeld?.());
     return true;

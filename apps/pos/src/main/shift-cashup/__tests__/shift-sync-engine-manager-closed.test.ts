@@ -91,6 +91,7 @@ function engineWith(
     branchId: SCOPE.branchId,
     resolveTerminalId: () => extra.terminalId ?? SCOPE.terminalId,
     now: () => NOW,
+    voidCashAccepted: () => true,
     ...(extra.onManagerClosed === undefined ? {} : { onManagerClosed: extra.onManagerClosed }),
   });
 }

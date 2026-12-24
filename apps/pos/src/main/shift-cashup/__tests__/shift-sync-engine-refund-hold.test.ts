@@ -130,6 +130,7 @@ function engineWith(
     branchId: SCOPE.branchId,
     resolveTerminalId: () => SCOPE.terminalId,
     now: extra.now ?? (() => NOW),
+    voidCashAccepted: () => true,
     unacknowledgedRefundExecutions:
       extra.unacknowledged ?? ((shiftId) => executions.countUnacknowledgedForShift(shiftId)),
     ...(extra.online === undefined ? {} : { isBackendOnline: extra.online }),

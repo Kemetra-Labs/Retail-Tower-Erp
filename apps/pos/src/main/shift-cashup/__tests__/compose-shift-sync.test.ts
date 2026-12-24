@@ -36,7 +36,14 @@ import {
 import { createShiftCashupRepo, type ShiftCashupRepo } from '../shift-cashup-repo.js';
 import { SHIFT_SYNC_REQUEST_TIMEOUT_MS } from '../shift-sync-client.js';
 import { cashierSession, storedBody } from './__helpers__/shift-cashup-service-fixture.js';
-import { NOW, OPEN, PAY_IN, SCOPE, stateOf } from './__helpers__/shift-sync-fixture.js';
+import {
+  NOW,
+  OPEN,
+  PAY_IN,
+  SCOPE,
+  recordWholeShift,
+  stateOf,
+} from './__helpers__/shift-sync-fixture.js';
 
 const TOKEN = 'device-token-secret';
 const BASE_URL = 'https://backend.example';
@@ -216,6 +223,37 @@ describe('startShiftSync — scheduling, sources and RT-215', () => {
     });
     expect(observe).toHaveBeenCalledWith('sale_sync', 201);
     expect(stateOf({ db, seq: 1 })['sync_status']).toBe('synced');
+  });
+
+  it('RTV-101: holds a close until Backend-Core is known to take its void cash, then sends it', async () => {
+    recordWholeShift({ repo });
+    let accepted = false;
+    const onVoidCashHeld = vi.fn();
+    start({ voidCashAccepted: () => accepted, onVoidCashHeld });
+    await vi.advanceTimersByTimeAsync(SHIFT_SYNC_INTERVAL_MS);
+    const closes = () => fetch.mock.calls.filter(([url]) => (url as string).endsWith('/close'));
+    expect(stateOf({ db, seq: 2 })['sync_status']).toBe('synced');
+    expect(closes()).toHaveLength(0);
+    expect(onVoidCashHeld).toHaveBeenCalledTimes(1);
+    accepted = true;
+    await vi.advanceTimersByTimeAsync(SHIFT_SYNC_INTERVAL_MS);
+    expect(closes()).toHaveLength(1);
+  });
+
+  it('RTV-101: the composed service counts a held close apart in its status', async () => {
+    recordWholeShift({ repo });
+    const service = composeShiftCashupService({
+      db: handleFor(db),
+      isEnabled: () => true,
+      getSession: () => cashierSession(),
+      isSessionLocked: () => false,
+      pairedScope: () => Promise.resolve(SCOPE),
+      pairingEpoch: () => 'epoch-1',
+      managerPins: { verify: () => Promise.resolve({ kind: 'invalid' }), list: () => [] },
+      now: () => NOW,
+      voidCashAccepted: () => false,
+    });
+    expect(await service.readStatus()).toMatchObject({ queue: { serverPending: 1 } });
   });
 
   it('keeps draining on later ticks', async () => {

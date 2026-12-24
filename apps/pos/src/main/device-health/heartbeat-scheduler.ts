@@ -37,7 +37,8 @@
  *     reply accepts the credential again; the 15-minute beat still runs.
  *   - 5xx, an unreadable reply, a timeout or a network fault: an unsent count
  *     change stays unsent, so the next poll asks again (still 61 s apart).
- * Nothing here touches a sale, the sync, a shift or a sign-in, and nothing throws.
+ * Nothing here touches a sale, the sync, a shift or a sign-in, and nothing throws. The shift sync
+ * only reads `lastRevision()` to know whether a close may be sent yet (RTV-101).
  * The log line carries the outcome and the HTTP status only.
  */
 import type { HeartbeatClient, HeartbeatOutcome } from './heartbeat-client.js';
