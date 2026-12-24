@@ -45,14 +45,17 @@ class AckSender:
 	def _unless_unposted(self, message: str) -> str | None:
 		"""The outcome sent in place of "nothing was posted", or ``None`` when no document of this item exists.
 
-		A Draft is not a posted document. Every port rolls a failed submit back, so what is found here is committed."""
+		Every port rolls a failed submit back, so what is found here is committed."""
 		try:
-			found = next(((dt, name) for dt, name, status in self._find_documents() if status != 0), None)
+			found = list(self._find_documents())
 		except Exception:
 			return self.transient()  # unknown: never a guess
-		if found is None:
+		if not found:
 			return None
-		ref = ErpnextDocumentRef(doctype=found[0], name=found[1])
+		posted = next(((doctype, name) for doctype, name, docstatus in found if docstatus != 0), None)
+		if posted is None:
+			return self.transient()  # only a Draft: ERPNext may still be submitting it
+		ref = ErpnextDocumentRef(doctype=posted[0], name=posted[1])
 		return self.reconcile(ref, f"{ref.name} exists from an earlier attempt; this attempt: {message}")
 
 	def _deliver(self, ack: OutcomeAckRequest, outcome: str, key: str) -> str:

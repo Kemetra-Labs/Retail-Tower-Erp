@@ -15,7 +15,7 @@ from decimal import Decimal
 
 import pytest
 
-from retail_tower_erpnext_connector.connector.auth_circuit import AuthRefused
+from retail_tower_erpnext_connector.connector.auth_circuit import AuthCircuitOpen, AuthRefused
 from retail_tower_erpnext_connector.connector.posting import count_flow as cf
 from retail_tower_erpnext_connector.connector.posting import opening_posting as op
 from retail_tower_erpnext_connector.connector.posting import purchase_flow as pf
@@ -60,6 +60,8 @@ class _BackendCore:
 		what = self.script.pop(0) if self.script else None
 		if what == _NO_CONNECTION:
 			raise ConnectionError("connection reset by peer")
+		if isinstance(what, Exception):
+			raise what
 		if isinstance(what, int):
 			return _Response(what)
 		answer = self._store(json)
@@ -78,16 +80,35 @@ class _BackendCore:
 		return _Response(201)
 
 
-class _Receipts(receipt._Port):
+class _ByKey:
+	"""An ERP fake that, like the site, returns what it posted only for the provenance key it was posted under."""
+
+	posted_key: tuple[str, str] | None = None
+
+	def _remember(self, payload) -> None:
+		self.posted_key = (payload["rt_source_system"], payload["rt_external_id"])
+
+	def existing_documents(self, *args):
+		return super().existing_documents(*args) if args[-2:] == self.posted_key else []
+
+
+class _Receipts(_ByKey, receipt._Port):
 	def submit(self, payload):
 		name = super().submit(payload)
+		self._remember(payload)
 		self.docs = [receipt._existing()]
 		return name
 
 
-class _Invoices(invoice._InvoicePort):
+class _Invoices(_ByKey, invoice._InvoicePort):
+	def existing_documents(self, doctype, *key):
+		if doctype == pf.PURCHASE_RECEIPT:
+			return list(self.receipts)  # the receipts this invoice bills, posted under their own keys
+		return super().existing_documents(doctype, *key)
+
 	def submit_checked(self, payload, check, settle_to=None):
 		name = super().submit_checked(payload, check, settle_to)
+		self._remember(payload)
 		self.invoices = [invoice._doc(name, 1)]
 		return name
 
@@ -99,20 +120,34 @@ class _Payments(payment._PaymentPort):
 		return name
 
 
-class _Transfers(transfer._Port):
+class _Transfers(_ByKey, transfer._Port):
 	def __init__(self) -> None:
 		super().__init__()
 		self.ledger = transfer._dispatch_ledger()
 
+	def _document(self, name):
+		return transfer._existing(name=name)
+
 	def submit(self, payload):
 		name = super().submit(payload)
-		self.docs = [transfer._existing(name=name)]
+		self._remember(payload)
+		self.docs = [self._document(name)]
 		return name
 
 
-class _Counts(count._Port):
+class _TransferReceipts(_Transfers):
+	def __init__(self) -> None:
+		super().__init__()
+		self.ledger = transfer._receive_ledger()
+
+	def _document(self, name):
+		return dataclasses.replace(transfer.TestReceiveIdempotencyAndVerification()._doc(), name=name)
+
+
+class _Counts(_ByKey, count._Port):
 	def submit(self, payload):
 		name = super().submit(payload)
+		self._remember(payload)
 		self.docs = [count._doc(name=name)]
 		return name
 
@@ -145,6 +180,10 @@ def _transfer_item():
 	return tf.PostingWorkItem.from_wire(transfer._dispatch())
 
 
+def _transfer_receipt_item():
+	return tf.PostingWorkItem.from_wire(transfer._receive())
+
+
 def _opening_ledger_port():
 	port = opening._posted_stock()
 	port.submitted.clear()
@@ -158,6 +197,7 @@ _KINDS = {
 	"supplier_payment": (_purchase, _Payments, payment._item, 1),
 	"purchase_return": (_purchase, purchase_return._ReturnPort, lambda: purchase_return._item(True), 2),
 	"transfer_dispatch": (_transfer, _Transfers, _transfer_item, 1),
+	"transfer_receive": (_transfer, _TransferReceipts, _transfer_receipt_item, 1),
 	"inventory_count": (_count, _Counts, count._item, 1),
 	"opening_stock": (_opening, opening._Port, lambda: opening._item(opening.stock_wire()), 1),
 	"opening_ledger": (_opening, _opening_ledger_port, lambda: opening._item(opening.ledger_wire()), 3),
@@ -248,6 +288,7 @@ _BEFORE_THE_LOOKUP = {
 	"purchase_return": "ensure_supplier",
 	"supplier_payment": "ensure_supplier",
 	"transfer_dispatch": "company",
+	"transfer_receive": "company",
 	"inventory_count": "company",
 	"opening_stock": "writer_ready",
 	"opening_ledger": "company_currency",
@@ -303,6 +344,29 @@ def test_a_refusal_after_the_document_was_posted_names_the_document():
 	assert core.sent == ["reconciliation_required"]
 	assert core.document == {"doctype": pf.PURCHASE_RECEIPT, "name": receipt._DOC}
 	assert "supplier_conflict" in core.reason["message"]
+
+
+@pytest.mark.parametrize("kind", ["purchase_receipt", "transfer_dispatch", "inventory_count"])
+@pytest.mark.parametrize(
+	"docstatus, answer",
+	[(0, "failed_transient"), (1, "reconciliation_required"), (2, "reconciliation_required")],
+)
+def test_what_the_lookup_finds_decides_the_answer(kind, docstatus, answer):
+	"""A Draft may still be submitted by ERPNext, so it is "offer it again"; a cancelled document did exist."""
+
+	def change(port):
+		port.docs = [dataclasses.replace(port.docs[0], docstatus=docstatus)]
+		setattr(port, _BEFORE_THE_LOOKUP[kind], _failing(RuntimeError("boom")))
+
+	core, _ = _lost_then_next_run(kind, change)
+	assert core.sent == [answer]
+
+
+@_every_kind
+def test_an_open_auth_circuit_is_not_pressed_with_a_repeat(kind):
+	core = _BackendCore(AuthCircuitOpen(60.0))
+	_run_until_settled(kind, core, runs=1)
+	assert core.sent == ["posted", "failed_transient"]
 
 
 @pytest.mark.parametrize("kind", ["transfer_dispatch", "inventory_count"])
