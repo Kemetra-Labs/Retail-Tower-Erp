@@ -2,7 +2,7 @@
  * RT-1816 (W8 L-1) — the shared language core (`src/ai/language/lexicon.ts`) is the Manager Sales
  * normalizer and lexicon primitives moved verbatim. Proven here against a frozen copy of the
  * functions as they were on main before the move (`legacy`, below), over the matcher fixtures (every
- * gold question of msx, mox, mcx and msh and the Sales descriptor examples) and their spelling
+ * gold question of msx, mox, mcx, msh and mst and the Sales descriptor examples) and their spelling
  * variants: bidi controls, zero-width marks, tashkeel, tatweel, hamza alefs, alef maqsura, ta marbuta,
  * Arabic-Indic and Persian digits, case and punctuation. Synthetic text only.
  */
@@ -12,6 +12,7 @@ import { MCX_CASES } from "../eval/manager-catalog/mcx.cases";
 import { MOX_CASES } from "../eval/manager-ops/mox.cases";
 import { MSX_CASES } from "../eval/manager-sales/msx.cases";
 import { MSH_CASES } from "../eval/manager-shift/msh.cases";
+import { MST_CASES } from "../eval/manager-stock/mst.cases";
 
 // ---------------------------------------------------------------------------
 // Frozen copy of main before RT-1816 (manager-sales/msx.text.ts and msx.matcher.ts). Do not edit:
@@ -94,6 +95,7 @@ const FIXTURES = [
   ...MOX_CASES.flatMap((c) => questionOf(c.body)),
   ...MCX_CASES.flatMap((c) => questionOf(c.body)),
   ...MSH_CASES.flatMap((c) => questionOf(c.body)),
+  ...MST_CASES.flatMap((c) => questionOf(c.body)),
   ...MSX_DESCRIPTOR.examples.map((e) => e.text),
 ];
 

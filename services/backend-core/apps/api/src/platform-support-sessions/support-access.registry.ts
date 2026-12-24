@@ -220,6 +220,7 @@ const NEVER: Handlers = {
   ManagerOpsController: ["explain"],
   ManagerSalesController: ["explain"],
   ManagerShiftController: ["explain"],
+  ManagerStockController: ["explain"],
   MembershipsController: ["revoke", "update"],
   OffersConsoleController: [
     "archive",
