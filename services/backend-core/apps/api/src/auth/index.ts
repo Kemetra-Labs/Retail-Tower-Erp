@@ -23,3 +23,6 @@ export { CompositePosAuthGuard, type CompositeGate } from "./composite-pos-auth.
 // RT-1844: the per-device POS write limit, for capture routes outside sales.
 export { PosWriteRateLimitBucket } from "./pos-write-rate-limit.decorator";
 export { PosWriteRateLimitGuard } from "./pos-write-rate-limit.guard";
+// RTV-42: the Connector's guards, for a new connector feed: its machine bearer, then its registration's environment.
+export { ConnectorAuthGuard } from "./connector-auth.guard";
+export { ConnectorEnvironmentGuard } from "./connector-environment.guard";

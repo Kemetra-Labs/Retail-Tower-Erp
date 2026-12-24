@@ -8,14 +8,16 @@
  * writes nothing.
  *
  * The receipt must be of the store and posted (or, while purchase posting is still off for the tenant, recorded
- * without an intent). Goods leave at the receipt line's cost; the debit note goes against the invoice that billed the
- * receipt, when there is one.
+ * without an intent); once posting is switched off again, a posted receipt is 422 `posting_off`. Goods leave at the receipt line's cost; the debit note goes against the invoice that billed the
+ * receipt, when there is one. ERPNext gets the return only after every payment of that invoice recorded before it has its
+ * final outcome (RTV-42), so a return never lowers an invoice under a payment that is still on its way.
  */
 import { Injectable } from '@nestjs/common';
 import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
+import { addPostingWaits } from '../erp-sync';
 import {
   PurchasingBase,
   badToken,
@@ -30,7 +32,9 @@ import {
 } from './purchasing.base';
 import { CURRENCY_SCALE, QUANTITY_SCALE, COST_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
 import { returnBody } from './purchasing.projection';
-import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, postingEnabled, type ReceiptLineRow, type ReceiptRow } from './purchasing.store';
+import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type ReceiptLineRow, type ReceiptRow } from './purchasing.store';
+import { paymentIntentsOfInvoice } from './supplier-balance.store';
+import { lockInvoices } from './supplier-invoices.store';
 import {
   freezeReturnWarehouse,
   insertReturn,
@@ -107,7 +111,7 @@ export class SupplierReturnService extends PurchasingBase {
   async createReturn(caller: PurchasingCaller, storeId: string, input: CreateReturnInput): Promise<Body> {
     const store = storeId.toLowerCase();
     const requested = scaledLines(input);
-    return this.run(caller, async (client) => {
+    return this.recordDocument(caller, async (client, on) => {
       const timezone = await this.liveStore(client, caller, store);
       const [receipt] = await lockReceipts(client, [input.receiptId.toLowerCase()]);
       if (receipt === undefined || receipt.store_id !== store) throw notFound();
@@ -115,7 +119,11 @@ export class SupplierReturnService extends PurchasingBase {
       if (supplier === null) throw notFound();
       if (!supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
       if (await isFutureBusinessDate(client, timezone, input.businessDate)) throw invalid('businessDate must not be in the future.');
-      const on = await postingEnabled(client, caller.tenantId);
+      if (receipt.posting_status_id !== null && !on) {
+        throw unprocessable('posting_off', 'The receipt is in ERPNext and purchase posting is switched off, so ERPNext would never hear of this return.');
+      }
+      // A payment of the invoice and a return against it are recorded one after the other (RTV-42).
+      if (receipt.invoice_id !== null) await lockInvoices(client, [receipt.invoice_id]);
       const states = await this.postingStates(client, [receipt.posting_status_id]);
       const state = receipt.posting_status_id === null ? undefined : states.get(receipt.posting_status_id);
       if (!isSettled(receipt.posting_status_id, state, on)) throw unprocessable('receipt_not_posted', 'The receipt is not posted yet.');
@@ -184,7 +192,10 @@ export class SupplierReturnService extends PurchasingBase {
     if (on) {
       if (receipt.erpnext_warehouse_ref === null) throw unprocessable('item_not_mapped', 'The returned receipt has no frozen ERPNext references.');
       await freezeReturnWarehouse(client, returnId, receipt.erpnext_warehouse_ref);
-      await this.emitPosting(client, caller.tenantId, { kind: 'purchase_return', id: returnId, storeId: receipt.store_id }, movementIds);
+      const intentId = await this.emitPosting(client, caller.tenantId, { kind: 'purchase_return', id: returnId, storeId: receipt.store_id }, movementIds);
+      if (receipt.invoice_id !== null) {
+        await addPostingWaits(client, caller.tenantId, intentId, await paymentIntentsOfInvoice(client, receipt.invoice_id));
+      }
     }
     await this.audit(client, caller, {
       action: 'purchasing.supplier_return.recorded',

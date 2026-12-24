@@ -35,6 +35,10 @@ vi.mock("@/context/ActiveContextProvider", () => ({
   }),
 }));
 vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
+// RTV-20 B6: the store page's offline prices section has its own tests; here it reads "not available".
+vi.mock("@/lib/pricing-offline-settings-queries", () => ({
+  getStoreOfflineSettings: async () => ({ status: 404, data: undefined, error: undefined }),
+}));
 
 const listStores = vi.fn();
 const readStore = vi.fn();

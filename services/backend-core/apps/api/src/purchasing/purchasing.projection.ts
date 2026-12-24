@@ -4,9 +4,9 @@
  */
 import type { PurchasePostingRow } from '../erp-sync';
 import type { ReceiptLineRow, ReceiptRow, SupplierRow } from './purchasing.store';
-import type { AllocationRow, InvoiceLineRow, InvoiceRow, PaymentRow } from './supplier-invoices.store';
+import type { InvoiceBalanceRow } from './supplier-balance.store';
+import type { AllocationRow, CreditRow, InvoiceLineRow, InvoiceRow, PaymentRow } from './supplier-invoices.store';
 import type { ReturnLineRow, ReturnRow } from './supplier-returns.store';
-import { COST_SCALE, fromScaled, toScaled } from './purchasing.money';
 
 type Body = Record<string, unknown>;
 
@@ -40,6 +40,23 @@ function erpDocumentOf(ref: string, fallbackDoctype: string): Body {
     // A bare document name.
   }
   return { doctype: fallbackDoctype, name: ref };
+}
+
+/** Contract `PostingState.status` of a stored posting status. */
+function postingStatusOf(status: string): string {
+  switch (status) {
+    case 'posted':
+    case 'verified_noop':
+      return 'posted';
+    case 'failed_transient':
+      return 'failed';
+    case 'permanently_rejected':
+      return 'rejected';
+    case 'not_enabled':
+      return 'not_enabled';
+    default:
+      return 'pending';
+  }
 }
 
 /** Contract `PostingState`. A document without an intent is `not_enabled` (posting was off when it was recorded). */
@@ -94,23 +111,33 @@ export function receiptBody(row: ReceiptRow, lines: readonly ReceiptLineRow[], p
   };
 }
 
-/** Contract `InvoicePaymentState`, from the paid amount against the supplier's total. */
-function paymentState(paid: bigint, total: bigint): 'unpaid' | 'partly_paid' | 'paid' {
-  if (paid >= total) return 'paid';
-  return paid > 0n ? 'partly_paid' : 'unpaid';
+/** Contract `ReturnReference` (`postingStatus` as `PostingState.status`). */
+export function returnReferenceBody(ref: InvoiceBalanceRow['blocking'][number]): Body {
+  return { returnId: ref.returnId, storeId: ref.storeId, businessDate: ref.businessDate, postingStatus: postingStatusOf(ref.postingStatus) };
 }
 
-/** A stored NUMERIC(19,6) amount as a scale-6 BigInt (the column scale, so never null). */
-const scaled = (amount: string): bigint => toScaled(amount, COST_SCALE)!;
+/** The contract's ceiling of returns named on an invoice or a refusal. */
+export const MAX_BLOCKING_RETURNS = 200;
 
-/** Contract `SupplierInvoice`. */
+/** Contract `InvoiceBalance`. */
+function balanceBody(row: InvoiceBalanceRow): Body {
+  return {
+    state: row.state,
+    owedAmount: row.owed,
+    availableAmount: row.available,
+    creditAmount: row.credit,
+    paidNotInErpnextAmount: row.not_in_erpnext,
+    blockingReturns: row.blocking.slice(0, MAX_BLOCKING_RETURNS).map(returnReferenceBody),
+  };
+}
+
+/** Contract `SupplierInvoice`. `paidAmount`, `outstandingAmount` and `payment` follow the balance (RTV-42). */
 export function invoiceBody(
   row: InvoiceRow,
   lines: readonly InvoiceLineRow[],
+  balance: InvoiceBalanceRow,
   posting: PurchasePostingRow | undefined,
 ): Body {
-  const paid = scaled(row.paid_amount);
-  const total = scaled(row.supplier_total);
   return {
     invoiceId: row.id,
     basis: row.basis,
@@ -138,16 +165,22 @@ export function invoiceBody(
       unitCost: l.unit_cost,
       lineCost: l.line_cost,
     })),
-    paidAmount: row.paid_amount,
-    outstandingAmount: fromScaled(total > paid ? total - paid : 0n, COST_SCALE),
-    payment: paymentState(paid, total),
+    paidAmount: balance.paid,
+    outstandingAmount: balance.available ?? '0.000000',
+    payment: balance.payment,
+    balance: balanceBody(balance),
     note: row.note,
     posting: postingStateBody(posting, 'Purchase Invoice'),
   };
 }
 
 /** Contract `SupplierPayment`. */
-export function paymentBody(row: PaymentRow, allocations: readonly AllocationRow[], posting: PurchasePostingRow | undefined): Body {
+export function paymentBody(
+  row: PaymentRow,
+  allocations: readonly AllocationRow[],
+  credits: readonly CreditRow[],
+  posting: PurchasePostingRow | undefined,
+): Body {
   return {
     paymentId: row.id,
     supplierId: row.supplier_id,
@@ -160,6 +193,7 @@ export function paymentBody(row: PaymentRow, allocations: readonly AllocationRow
     amount: row.amount,
     reference: row.reference,
     allocations: allocations.map((a) => ({ invoiceId: a.invoice_id, amount: a.amount })),
+    ...(credits.length === 0 ? {} : { credits: credits.map((c) => ({ returnId: c.return_id, amount: c.amount })) }),
     note: row.note,
     posting: postingStateBody(posting, 'Payment Entry'),
   };

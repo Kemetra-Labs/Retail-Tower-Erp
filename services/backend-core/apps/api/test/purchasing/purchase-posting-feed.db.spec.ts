@@ -8,8 +8,8 @@
  *     the feed as their purchase kind, with the body rebuilt from the frozen rows under its one body key and the
  *     stored `payloadHash`; a `posted` ack confirms the receipt's stock effect and settles the document;
  *   - a frozen row that drifted from the stored hash is never offered: the row is re-offered under the retry budget;
- *   - the switch fails closed: no Connector evidence, the purchase kinds not reported, or documents recorded while off
- *     each block switching on; switching off is refused while a purchase posting is open; only owner or tenant_admin.
+ *   - the switch fails closed: no Connector evidence, the purchase kinds not reported, no recent supplier balance reading
+ *     (RTV-42) or documents recorded while off each block switching on; switching off is refused while a purchase posting is open; only owner or tenant_admin.
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
@@ -140,6 +140,24 @@ async function connectorEvidence(kinds: string[] | null): Promise<void> {
   );
 }
 
+/** A recent supplier balance reading (RTV-42); with `open`, ERPNext still wants that much on the document. */
+async function readBalances(open?: { externalId: string; amount: string }): Promise<void> {
+  const r = await admin.query<{ id: string }>(
+    `INSERT INTO erpnext_supplier_balance_requests
+       (id, tenant_id, status, currency_code, max_rows, expires_at, reported_at, observed_at, report_hash, applied, is_current)
+     VALUES (gen_random_uuid(), $1, 'completed', 'EGP', 10000, now() + interval '5 minutes', now(), now(), repeat('a', 64), true, true)
+     RETURNING id::text AS id`,
+    [TENANT_A],
+  );
+  if (open === undefined) return;
+  await admin.query(
+    `INSERT INTO erpnext_supplier_balance_documents
+       (tenant_id, request_id, document_name, source_system, document_kind, document_id, cancelled, outstanding_amount)
+     VALUES ($1, $2, 'DOC-1', 'retail-tower', 'supplier_invoice', split_part($3, ':', 2)::uuid, false, $4)`,
+    [TENANT_A, r.rows[0]!.id, open.externalId, open.amount],
+  );
+}
+
 /** Pull the whole pending feed and keep the purchase items. */
 async function pullPurchases(): Promise<FeedWorkItem[]> {
   const page = await feed().pullPostings<FeedWorkItem>({
@@ -179,6 +197,9 @@ afterEach(async () => {
   if (skipped()) return;
   role = 'owner';
   for (const sql of [
+    `DELETE FROM erpnext_supplier_balance_documents`,
+    `DELETE FROM erpnext_supplier_balance_requests`,
+    `DELETE FROM erpnext_posting_waits`,
     `DELETE FROM supplier_return_lines`,
     `DELETE FROM supplier_returns`,
     `DELETE FROM supplier_payment_allocations`,
@@ -293,6 +314,7 @@ describe('purchase documents on the posting feed', () => {
     expect(invoiceBody['againstReceipts']).toEqual([`goods_receipt:${receiptId}`]);
     expect(purchasePayloadHash(invoiceBody)).toBe(invoiceItem!.payloadHash);
     await ackPosted(invoiceItem!, 'Purchase Invoice');
+    await readBalances({ externalId: `supplier_invoice:${invoiceId}`, amount: '10.50' });
 
     await payments().createPayment(callerA(), {
       supplierId,
@@ -307,13 +329,17 @@ describe('purchase documents on the posting feed', () => {
       reason: 'damaged',
       lines: [{ receiptLineRef: lineRef, quantity: '1' }],
     });
-    const items = await pullPurchases();
+    // RTV-42: the return waits until the payment of its invoice has its outcome.
+    const [paymentItem, ...held] = await pullPurchases();
+    expect(held).toHaveLength(0);
+    await ackPosted(paymentItem!, 'Payment Entry');
+    const items = [paymentItem!, ...(await pullPurchases())];
     expect(items.map((i) => i.kind)).toEqual(['supplier_payment', 'purchase_return']);
     const payBody = (items[0] as unknown as Record<string, Record<string, unknown>>)[
       'supplierPayment'
     ]!;
     expect(payBody['allocations']).toEqual([
-      { invoiceExternalId: `supplier_invoice:${invoiceId}`, amount: '4.000000' },
+      { invoiceExternalId: `supplier_invoice:${invoiceId}`, amount: '4.00' },
     ]);
     const retBody = (items[1] as unknown as Record<string, Record<string, unknown>>)[
       'purchaseReturn'
@@ -377,7 +403,9 @@ describe('the purchase posting switch (fails closed)', () => {
       'connector_not_seen',
       'connector_version_unlisted',
       'erp_back_dated_role_unverified',
+      'supplier_balance_not_read',
     ]);
+    await readBalances();
     await connectorEvidence(ALL_KINDS);
     expect(await errorOf(activation().setEnabled(callerA(), true))).toEqual({
       status: 409,
@@ -399,6 +427,7 @@ describe('the purchase posting switch (fails closed)', () => {
 
   it('refuses to switch on over documents recorded while off', async () => {
     if (skipped()) return;
+    await readBalances();
     await connectorEvidence([...ALL_KINDS, ...PURCHASE_KINDS]);
     await postedReceipt();
     expect(await errorOf(activation().setEnabled(callerA(), true))).toEqual({

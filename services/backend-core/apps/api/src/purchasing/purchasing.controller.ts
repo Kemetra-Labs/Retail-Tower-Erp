@@ -14,6 +14,9 @@
  *   GET   /supplier-invoices/{invoiceId}         consoleGetSupplierInvoice     owner, tenant_admin             cheapRead
  *   GET   /supplier-payments                     consoleListSupplierPayments   owner, tenant_admin             cheapRead
  *   POST  /supplier-payments                     consoleCreateSupplierPayment  owner, tenant_admin             write
+ *   GET   /suppliers/{supplierId}/balance        consoleGetSupplierBalance             owner, tenant_admin     cheapRead
+ *   GET   /supplier-balance-reading              consoleGetSupplierBalanceReading      owner, tenant_admin     cheapRead
+ *   POST  /supplier-balance-reading              consoleRequestSupplierBalanceReading  owner, tenant_admin     write
  *   GET   /stores/{storeId}/supplier-returns     consoleListSupplierReturns    + store scope                   cheapRead
  *   POST  /stores/{storeId}/supplier-returns     consoleCreateSupplierReturn   + store scope                   write
  *
@@ -41,6 +44,7 @@ import { Roles, RolesGuard, SessionOnlyAdminGuard } from '../auth';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ConsoleRateLimit } from '../console-rate-limit';
 import { TenantContextGuard, type TenantContextRequest } from '../context';
+import type { SupplierBalanceReadingState } from '../erp-sync';
 import { Idempotent } from '../idempotency';
 import {
   BASE,
@@ -55,6 +59,7 @@ import {
   sessionCaller,
 } from './purchasing.http';
 import { PurchasingService } from './purchasing.service';
+import { SupplierBalanceService } from './supplier-balance.service';
 import { SupplierInvoiceService } from './supplier-invoices.service';
 import { SupplierPaymentService } from './supplier-payments.service';
 import { SupplierReturnService } from './supplier-returns.service';
@@ -159,6 +164,11 @@ const CreatePaymentSchema = z
       .array(z.object({ invoiceId: Uuid, amount: PositiveDecimal }).strict())
       .min(1)
       .max(50),
+    credits: z
+      .array(z.object({ returnId: Uuid, amount: PositiveDecimal }).strict())
+      .min(1)
+      .max(50)
+      .optional(),
     note: Note.optional(),
   })
   .strict();
@@ -191,6 +201,7 @@ export class PurchasingController {
     private readonly invoices: SupplierInvoiceService,
     private readonly payments: SupplierPaymentService,
     private readonly returns: SupplierReturnService,
+    private readonly balances: SupplierBalanceService,
   ) {}
 
   @Get(`${BASE}/suppliers`)
@@ -354,6 +365,35 @@ export class PurchasingController {
     @Body(new ZodValidationPipe(CreatePaymentSchema)) body: z.infer<typeof CreatePaymentSchema>,
   ): Promise<Record<string, unknown>> {
     return this.payments.createPayment(sessionCaller(request), body);
+  }
+
+  @Get(`${BASE}/suppliers/:supplierId/balance`)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin')
+  @ConsoleRateLimit('cheapRead')
+  async consoleGetSupplierBalance(
+    @Req() request: TenantContextRequest,
+    @IdParam('supplierId') supplierId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.balances.getBalance(sessionCaller(request), supplierId);
+  }
+
+  @Get(`${BASE}/supplier-balance-reading`)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin')
+  @ConsoleRateLimit('cheapRead')
+  async consoleGetSupplierBalanceReading(@Req() request: TenantContextRequest): Promise<SupplierBalanceReadingState> {
+    return this.balances.getReading(sessionCaller(request));
+  }
+
+  @Post(`${BASE}/supplier-balance-reading`)
+  @HttpCode(HttpStatus.ACCEPTED)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin')
+  @ConsoleRateLimit('write')
+  @Idempotent('required')
+  async consoleRequestSupplierBalanceReading(@Req() request: TenantContextRequest): Promise<SupplierBalanceReadingState> {
+    return this.balances.requestReading(sessionCaller(request));
   }
 
   @Get(`${BASE}/stores/:storeId/supplier-returns`)

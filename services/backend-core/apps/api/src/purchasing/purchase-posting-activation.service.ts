@@ -11,6 +11,8 @@
  *   - the Connector has a recent heartbeat, reports that it accepts all four purchase kinds (posting-feed.yaml
  *     1.19.0-draft: Backend-Core must not emit them before that), and a fresh verified back-dated stock role (a receipt
  *     is posted on its own business date);
+ *   - there is a supplier balance reading at most 15 minutes old (RTV-42): it proves that the Connector release that reads
+ *     balances is running, without which no invoice could be paid once posting is on;
  *   - no purchase document was recorded while posting was off. Those documents have no intent and no frozen ERP
  *     references, and nothing back-fills them in this version, so switching on over them would leave ERPNext without
  *     documents its later invoices, payments and returns refer to.
@@ -24,7 +26,7 @@
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 
-import { countOpenPurchasePostings } from '../erp-sync';
+import { countOpenPurchasePostings, supplierBalanceReadingState } from '../erp-sync';
 import { latestConnectorEvidence } from '../connector-health';
 import { PurchasingBase, type PurchasingCaller } from './purchasing.base';
 import { lockPurchasingSettings } from './purchasing.store';
@@ -43,6 +45,7 @@ type PurchaseReadinessCode =
   | 'connector_not_seen'
   | 'connector_version_unlisted'
   | 'erp_back_dated_role_unverified'
+  | 'supplier_balance_not_read'
   | 'documents_recorded_unposted';
 
 interface UnmetPurchaseReadiness {
@@ -54,6 +57,8 @@ export interface PurchaseReadinessEvidence {
   readonly now: Date;
   /** Purchase documents recorded while posting was off (no posting intent). */
   readonly unpostedDocuments: number;
+  /** Whether there is a recent supplier balance reading. */
+  readonly supplierBalanceRead: boolean;
   readonly connector: {
     readonly lastSeenAt: Date | null;
     readonly acceptedKinds: readonly string[] | null;
@@ -94,6 +99,11 @@ const BOUNDARIES: readonly (readonly [
     ({ connector: c, now }) =>
       c.backDatedRoleStatus === 'verified' && isFresh(c.backDatedRoleReportedAt, now),
     'The Connector has not reported a fresh verification of the ERP back-dated stock role.',
+  ],
+  [
+    'supplier_balance_not_read',
+    (e) => e.supplierBalanceRead,
+    'There is no recent reading of supplier balances from ERPNext.',
   ],
   [
     'documents_recorded_unposted',
@@ -161,6 +171,7 @@ export class PurchasePostingActivationService extends PurchasingBase {
     return {
       now,
       unpostedDocuments: await countUnpostedDocuments(client),
+      supplierBalanceRead: (await supplierBalanceReadingState(client)).usable,
       connector: await latestConnectorEvidence(client, tenantId),
     };
   }

@@ -10,7 +10,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { runWithTenantContext } from '@data-pulse-2/db';
+import { lockPostingFeedSequence, runWithTenantContext } from '@data-pulse-2/db';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
@@ -44,7 +44,7 @@ import {
   supplierPaymentExternalId,
   supplierReturnExternalId,
 } from './purchasing.posting';
-import { linkPostingIntent } from './purchasing.store';
+import { linkPostingIntent, postingEnabled } from './purchasing.store';
 
 export type Body = Record<string, unknown>;
 
@@ -75,7 +75,8 @@ export interface PricedLine {
 export const notFound = (): Error => new NotFoundException('Not Found');
 export const invalid = (message: string): Error => new BadRequestException({ code: 'validation_error', message });
 export const conflict = (code: string, message: string): Error => new ConflictException({ code, message });
-export const unprocessable = (code: string, message: string): Error => new UnprocessableEntityException({ code, message });
+export const unprocessable = (code: string, message: string, details?: Body): Error =>
+  new UnprocessableEntityException({ code, message, ...(details === undefined ? {} : { details }) });
 export const badToken = (): Error => invalid('pageToken is not a continuation token of this list.');
 
 export const DEFAULT_PAGE_SIZE = 50;
@@ -221,6 +222,19 @@ export abstract class PurchasingBase {
     return runWithTenantContext(this.pool, { tenantId: caller.tenantId, isPlatformAdmin: false }, work);
   }
 
+  /**
+   * The transaction that records a document. `on` says whether purchase posting is on for the tenant; its lock keeps it
+   * so until the commit. When it is on the document gets a place on the posting feed, so the tenant's feed sequence
+   * lock is taken before any row lock (RT-456): places are committed in order and the Connector's cursor skips none.
+   */
+  protected recordDocument<T>(caller: PurchasingCaller, work: (client: PoolClient, on: boolean) => Promise<T>): Promise<T> {
+    return this.run(caller, async (client) => {
+      const on = await postingEnabled(client, caller.tenantId);
+      if (on) await lockPostingFeedSequence(client, caller.tenantId);
+      return work(client, on);
+    });
+  }
+
   /** The caller's role and store scope; a non-member is the non-disclosing 404. */
   protected async access(client: PoolClient, caller: PurchasingCaller): Promise<{ role: string; scope: StoreScope }> {
     const role = await findCallerRoleCode(this.memberships, client, { tenantId: caller.tenantId, context: caller.context });
@@ -295,14 +309,15 @@ export abstract class PurchasingBase {
   /**
    * Write a document's posting intent over its frozen body, read back from its rows once its ERP references are
    * frozen (so the intent's `payloadHash` is exactly what the posting feed offers), link the document to it and,
-   * when the document moved stock, its effects. 422 `item_not_mapped` when a frozen reference is missing.
+   * when the document moved stock, its effects. Returns the intent. 422 `item_not_mapped` when a frozen reference is
+   * missing.
    */
   protected async emitPosting(
     client: PoolClient,
     tenantId: string,
     doc: { readonly kind: PurchasePostingKind; readonly id: string; readonly storeId: string | null },
     movementIds: readonly string[] = [],
-  ): Promise<void> {
+  ): Promise<string> {
     const source = await purchasePostingSource(client, doc.kind, doc.id);
     if (source === null) throw unprocessable('item_not_mapped', 'The document has no frozen ERPNext references.');
     const intent = await insertPurchasePosting(client, {
@@ -316,6 +331,7 @@ export abstract class PurchasingBase {
     });
     await linkPostingIntent(client, doc.kind, doc.id, intent.id);
     if (movementIds.length > 0) await linkPurchaseEffects(client, intent.id, movementIds);
+    return intent.id;
   }
 
   /** The posting states of the given intents (null ids skipped). */

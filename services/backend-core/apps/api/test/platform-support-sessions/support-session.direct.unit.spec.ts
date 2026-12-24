@@ -57,6 +57,7 @@ const request = (method = "POST"): GateRequest => ({
   authSessionId: "04140000-0000-4000-8000-00000000f002",
   userId: "04140000-0000-4000-8000-00000000f003",
   method,
+  handler: () => "StoresController.list",
   route: "/api/v1/stores",
   requestId: "rid-1",
 });

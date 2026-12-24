@@ -24,6 +24,7 @@ export function Overview({
   const label = viewLabelsOf(c);
   const body: Partial<Record<OrgView, string>> = {
     "cash-policy": c.cardCash,
+    "offline-prices": c.cardOffline,
     tax: c.cardTax,
     features: c.cardFeatures,
     brand: c.cardBrand,

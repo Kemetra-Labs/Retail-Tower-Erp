@@ -14,6 +14,8 @@ type Queryable = Pick<PoolClient, "query">;
 export type PurchasePostingKind = "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return";
 
 const PURCHASE_KINDS_SQL = "('purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return')";
+/** The final outcomes: the row never changes to another one (a dead-letter may only become `reconciliation_required`). */
+const TERMINAL_SQL = "('posted', 'verified_noop', 'permanently_rejected')";
 
 /** productId -> the confirmed, active ERPNext Item reference. A product with none is absent. */
 export async function purchaseItemRefs(client: Queryable, productIds: readonly string[]): Promise<Map<string, string>> {
@@ -47,6 +49,43 @@ export async function insertPurchasePosting(
 ): Promise<{ readonly id: string; readonly fresh: boolean }> {
   return insertPostingIntentOnce(client, PURCHASE_KINDS_SQL, "PurchasePosting", input);
 }
+
+/**
+ * RTV-42: hold `intentId` on the posting feed until each of `waitsFor` has its final outcome (a return to a supplier
+ * waits for the payments of its invoice, so ERPNext always gets them in that order). One that has it is left out. The
+ * caller holds the tenant's feed sequence lock, so no outcome is recorded in between.
+ */
+export async function addPostingWaits(client: Queryable, tenantId: string, intentId: string, waitsFor: readonly string[]): Promise<void> {
+  if (waitsFor.length === 0) return;
+  await client.query(
+    `INSERT INTO erpnext_posting_waits (tenant_id, intent_id, waits_for_id)
+     SELECT $1, $2, s.id FROM erpnext_posting_status s
+      WHERE s.id = ANY($3::uuid[]) AND s.status NOT IN ${TERMINAL_SQL}`,
+    [tenantId, intentId, waitsFor],
+  );
+}
+
+/**
+ * RTV-42: `settledId` has its final outcome, so the postings that waited for it get a new feed sequence, past the
+ * Connector's cursor. In the outcome's own transaction, under the feed sequence lock. One that still waits for another
+ * posting stays held by the feed query and is moved again later.
+ */
+export async function releasePostingWaits(client: Queryable, settledId: string): Promise<void> {
+  await client.query(
+    `UPDATE erpnext_posting_status SET sequence = DEFAULT
+      WHERE status = 'pending' AND id IN (SELECT intent_id FROM erpnext_posting_waits WHERE waits_for_id = $1)`,
+    [settledId],
+  );
+}
+
+/**
+ * RTV-42: the outcome of each purchase posting row, for a query of the purchasing module (the RT-1463 fragment port):
+ * `id`, `status`, `rejection_category`, `terminal`, and `settled_at`, when the final outcome was recorded here.
+ */
+export const purchasePostingOutcomesRelationSql = (alias: string): string =>
+  `(SELECT id, status, rejection_category, status IN ${TERMINAL_SQL} AS terminal,
+           COALESCE(posted_at, updated_at) AS settled_at
+      FROM erpnext_posting_status WHERE kind IN ${PURCHASE_KINDS_SQL}) ${alias}`;
 
 /** The posting state of a purchase posting row, as the Console reports it. */
 export interface PurchasePostingRow {
@@ -108,7 +147,7 @@ export const isPurchasePostingKind = (kind: string): kind is PurchasePostingKind
 export async function countOpenPurchasePostings(client: Queryable): Promise<number> {
   const r = await client.query<{ n: string }>(
     `SELECT count(*)::text AS n FROM erpnext_posting_status
-      WHERE kind IN ${PURCHASE_KINDS_SQL} AND status NOT IN ('posted', 'verified_noop', 'permanently_rejected')`,
+      WHERE kind IN ${PURCHASE_KINDS_SQL} AND status NOT IN ${TERMINAL_SQL}`,
   );
   return Number(r.rows[0]?.n ?? "0");
 }

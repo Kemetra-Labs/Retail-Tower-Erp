@@ -64,7 +64,7 @@ function record(ticketRef: string | null): SupportSessionRecord {
   return { id: SUPPORT_ID, ticketRef, tenantId: TENANT_ID } as unknown as SupportSessionRecord;
 }
 
-const ACCESS = { method: "POST", route: "/api/v1/stores", requestId: () => "rid-1" };
+const ACCESS = { method: "POST", route: "/api/v1/stores", handler: () => "StoresController.list", requestId: () => "rid-1" };
 
 describe("TenantContextGuard admits every platform admin through SupportSessionGate.admit (RT-1468)", () => {
   afterEach(() => jest.restoreAllMocks());
@@ -84,6 +84,7 @@ describe("TenantContextGuard admits every platform admin through SupportSessionG
       userId: USER_ID,
       method: "POST",
       route: "/api/v1/stores",
+      handler: ACCESS.handler,
       requestId: "rid-1",
     });
     // Membership no longer decides a platform admin's admission.

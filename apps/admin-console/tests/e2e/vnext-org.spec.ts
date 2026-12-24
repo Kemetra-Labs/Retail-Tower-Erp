@@ -2,7 +2,7 @@ import { deflateSync } from "node:zlib";
 import { orgCopyFor } from "../../src/next/org/copy";
 import { orgWriteCopyFor } from "../../src/next/org/writeCopy";
 import { expectNoAxeViolations } from "./axe";
-import { mockRealisticApi } from "./compact-shell-data";
+import { mockRealisticApi, offlineTenant } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
 import { sideways, smallTargets } from "./vnext-write-checks";
 
@@ -197,6 +197,7 @@ const SETTINGS: Array<[RegExp, unknown]> = [
   ],
   [/\/api\/v1\/tenants\/t1\/vat-setting$/, VAT],
   [/\/api\/v1\/tenants\/t1\/logo$/, LOGO],
+  [/\/api\/v1\/tenants\/t1\/pricing-offline-settings$/, offlineTenant],
   [
     /\/api\/inventory\/v1\/settings\/tracked-selling$/,
     {
@@ -278,6 +279,8 @@ const SETTING_VIEWS = [
   "/next/org/tax",
   "/next/org/features",
   "/next/org/brand",
+  // Appended: the screenshot test indexes the views above.
+  "/next/org/offline-prices",
 ] as const;
 
 test.describe("VNext Organization (owner)", () => {
@@ -334,6 +337,7 @@ test.describe("VNext Organization (owner)", () => {
         "/api/inventory/v1/settings/tracked-selling",
       ],
       "/next/org/brand": ["/api/v1/tenants/t1/logo"],
+      "/next/org/offline-prices": ["/api/v1/tenants/t1/pricing-offline-settings"],
     };
     for (const [path, reads] of Object.entries(expected)) {
       settingsReads = [];

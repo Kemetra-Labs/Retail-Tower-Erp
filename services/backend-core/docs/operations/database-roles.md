@@ -695,6 +695,23 @@ A script without the marker, such as the owner-gated
   down migration of 0154 refuses while any supplier, purchase posting row or
   purchase stock movement exists.
 
+- **Migration `0165_supplier_balance` (RTV-42).** Run
+  [`sql/supplier-balance-domain-grants.sql`](sql/supplier-balance-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT`, `INSERT`,
+  `UPDATE` and `DELETE` on `erpnext_supplier_balance_requests` (closed requests
+  are deleted after a week), `SELECT`, `INSERT` and `DELETE` on
+  `erpnext_supplier_balance_documents` and `erpnext_supplier_balance_totals`
+  (each reading replaces the last one whole), and `SELECT` and `INSERT` on
+  `erpnext_posting_waits` and `supplier_payment_credits`. Never grant
+  `TRUNCATE`. Without the grants the API refuses to boot
+  (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no privilege on
+  these tables (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0165 creates five empty tables
+  and one index on `supplier_returns` under `lock_timeout` 5s; it needs no
+  maintenance window. Its down migration refuses while a payment used supplier
+  credit or a posting still waits for another one.
+
 - **Migrations `0158_books_cutover` and `0159_opening_posting_unique_idx` (RT-1702).** Run
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

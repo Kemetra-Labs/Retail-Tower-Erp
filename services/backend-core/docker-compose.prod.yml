@@ -171,6 +171,7 @@ services:
       PUBLIC_AUTH_LIMITER_TIMEOUT_MS: ${PUBLIC_AUTH_LIMITER_TIMEOUT_MS:-}
       CONSOLE_RATE_LIMIT_MODE: ${CONSOLE_RATE_LIMIT_MODE:-}
       CONSOLE_RATE_LIMIT_TIMEOUT_MS: ${CONSOLE_RATE_LIMIT_TIMEOUT_MS:-}
+      SUPPORT_ACCESS_MODE: ${SUPPORT_ACCESS_MODE:-}
       PREAUTH_RATE_LIMIT_MODE: ${PREAUTH_RATE_LIMIT_MODE:-}
       PREAUTH_RATE_LIMIT_LIMIT: ${PREAUTH_RATE_LIMIT_LIMIT:-}
       PREAUTH_RATE_LIMIT_WINDOW_MS: ${PREAUTH_RATE_LIMIT_WINDOW_MS:-}
@@ -404,7 +405,7 @@ configs:
         - openmetrics_endpoint: http://api:9464/metrics
           namespace: dp2
           metrics:
-            - "^(http|auth|tenant|validation|suspicious|cross_tenant|idempotency|db|redis|queue|worker|outbox|sale|erpnext|shift|unknown_item|catalog|settlement)_.*"
+            - "^(http|auth|tenant|validation|suspicious|cross_tenant|idempotency|db|redis|queue|worker|outbox|sale|erpnext|shift|unknown_item|catalog|settlement|support_access)_.*"
           tags:
             - service:backend-api
         - openmetrics_endpoint: http://worker:9091/metrics

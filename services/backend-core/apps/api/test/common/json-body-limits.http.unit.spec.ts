@@ -42,6 +42,10 @@ import {
   StockImportReportSchema,
   type StockImportReport,
 } from "../../src/erp-sync/erpnext-stock-import/dto/stock-import.dto";
+import {
+  SupplierBalanceReportSchema,
+  type SupplierBalanceReport,
+} from "../../src/erp-sync/erpnext-supplier-balance/dto/supplier-balance.dto";
 import { GlobalExceptionFilter } from "../../src/common/exception.filter";
 import {
   BIN_VIEW_SNAPSHOT_JSON_LIMIT_BYTES,
@@ -50,8 +54,10 @@ import {
   isQuarantineUploadJson,
   QUARANTINE_UPLOAD_JSON_LIMIT_BYTES,
   isStockImportReportJson,
+  isSupplierBalanceReportJson,
   registerJsonBodyParsers,
   STOCK_IMPORT_REPORT_JSON_LIMIT_BYTES,
+  SUPPLIER_BALANCE_REPORT_JSON_LIMIT_BYTES,
   type SnapshotBodyGate,
   type SnapshotCallerAuthorizer,
 } from "../../src/common/json-body-limits";
@@ -91,6 +97,15 @@ class ProbeController {
     @Body(new ZodValidationPipe(StockImportReportSchema)) body: StockImportReport,
   ): { rows: number } {
     return { rows: body.rows.length };
+  }
+
+  @Post("api/connector/v1/erpnext/supplier-balance-requests/:requestRef/report")
+  @HttpCode(200)
+  supplierBalance(
+    @Param("requestRef") _requestRef: string,
+    @Body(new ZodValidationPipe(SupplierBalanceReportSchema)) body: SupplierBalanceReport,
+  ): { documents: number } {
+    return { documents: body.outcome === "completed" ? body.openDocuments.length : 0 };
   }
 
   @Post("api/v1/rt-1284-probe/echo")
@@ -172,6 +187,26 @@ function maximalArabicStockImportReport(): string {
     refusal: null,
   };
   return pythonStyleJson(body).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+const SUPPLIER_BALANCE_PATH = `/api/connector/v1/erpnext/supplier-balance-requests/${REQUEST_REF}/report`;
+
+/** RTV-42: a report of the contract's 10,000 rows with 140-character Arabic document names, sent as UTF-8. */
+function maximalSupplierBalanceReport(): string {
+  const hex = (i: number) => i.toString(16).padStart(12, "0");
+  return JSON.stringify({
+    outcome: "completed",
+    currencyCode: "EGP",
+    readAt: "2026-12-23T12:00:00.123456+02:00",
+    openDocuments: Array.from({ length: 10_000 }, (_, i) => ({
+      sourceSystem: "retail-tower",
+      externalId: `supplier_invoice:0190f0f0-0000-7000-8000-${hex(i)}`,
+      documentName: `PINV-${i}-`.padEnd(140, "\u0645"),
+      outstandingAmount: `-${"9".repeat(18)}.${"9".repeat(9)}`,
+    })),
+    cancelledDocuments: [],
+    suppliers: [],
+  });
 }
 
 /** JSON with Python `json.dumps` default separators (", " and ": "). */
@@ -310,6 +345,53 @@ describe("RT-1288 stockImportReportRows body limit", () => {
     expect(isStockImportReportJson(req("POST", SNAPSHOT_PATH, "application/json"))).toBe(false);
     expect(isStockImportReportJson(req("POST", "/api/pos/v1/quarantined-sales", "application/json"))).toBe(false);
     expect(isStockImportReportJson(req("POST", STOCK_IMPORT_PATH, "text/plain"))).toBe(false);
+  });
+});
+
+describe("RTV-42 supplierBalanceSubmitReport body limit", () => {
+  let app: NestExpressApplication;
+  let gate: SnapshotBodyGate;
+  let maximal: string;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ controllers: [ProbeController] }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
+    gate = registerJsonBodyParsers(app, admitAll, admitAll);
+    app.useGlobalFilters(new GlobalExceptionFilter());
+    await app.init();
+    maximal = maximalSupplierBalanceReport();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const post = (path: string, body: string) =>
+    request(app.getHttpServer()).post(path).set("Content-Type", "application/json").send(body);
+
+  it("the limit is 8 MiB and accepts 10,000 rows with long Arabic names", async () => {
+    expect(SUPPLIER_BALANCE_REPORT_JSON_LIMIT_BYTES).toBe(8_388_608);
+    expect(Buffer.byteLength(maximal)).toBeGreaterThan(STOCK_IMPORT_REPORT_JSON_LIMIT_BYTES);
+    const res = await post(SUPPLIER_BALANCE_PATH, padTo(maximal, SUPPLIER_BALANCE_REPORT_JSON_LIMIT_BYTES));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ documents: 10_000 });
+  });
+
+  it("refuses 8 MiB + 1 byte with 413 and releases its slot; another route still refuses the report", async () => {
+    const res = await post(SUPPLIER_BALANCE_PATH, padTo(maximal, SUPPLIER_BALANCE_REPORT_JSON_LIMIT_BYTES + 1));
+    expect(res.status).toBe(413);
+    expect(res.body.error.code).toBe("payload_too_large");
+    await waitFor(() => gate.inFlight() === 0);
+    expect((await post(OTHER_PATH, maximal)).status).toBe(413);
+  });
+
+  it("matches only POST application/json on the report path", () => {
+    const req = (method: string, path: string, contentType: string) =>
+      ({ method, path, headers: { "content-type": contentType } }) as Parameters<typeof isSupplierBalanceReportJson>[0];
+    expect(isSupplierBalanceReportJson(req("POST", SUPPLIER_BALANCE_PATH, "application/json"))).toBe(true);
+    expect(isSupplierBalanceReportJson(req("GET", SUPPLIER_BALANCE_PATH, "application/json"))).toBe(false);
+    expect(isSupplierBalanceReportJson(req("POST", STOCK_IMPORT_PATH, "application/json"))).toBe(false);
+    expect(isSupplierBalanceReportJson(req("POST", SUPPLIER_BALANCE_PATH, "text/plain"))).toBe(false);
   });
 });
 

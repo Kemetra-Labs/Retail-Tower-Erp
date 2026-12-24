@@ -1,6 +1,7 @@
 import type { MessageKey } from "@/i18n";
 import type { Rf2ErrorRender } from "@/lib/rf2-queries";
 import type { StoreListResult } from "@/lib/useStoreList";
+import { STORE_CLEAR_PANEL, STORE_SET_PANEL } from "../offline-prices/logic";
 import type { WriteNotice } from "../panel/WriteNotice";
 
 /**
@@ -22,6 +23,8 @@ export const OPENERS = {
   [STORE_NEW]: { opener: "d-net-new", fallback: "d-net-stores-h" },
   [STORE_EDIT]: { opener: "d-net-edit", fallback: "d-net-s1" },
   [STORE_ZONE]: { opener: "d-net-zone", fallback: "d-net-s2" },
+  [STORE_SET_PANEL]: { opener: "d-net-offline", fallback: "d-net-s6-h" },
+  [STORE_CLEAR_PANEL]: { opener: "d-net-offline-clear", fallback: "d-net-s6-h" },
 } as const;
 
 /** A store write that threw before any HTTP status (offline, aborted): classic `STORE_REQUEST_FAILED`. */

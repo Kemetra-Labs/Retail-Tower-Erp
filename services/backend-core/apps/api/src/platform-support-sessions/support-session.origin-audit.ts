@@ -17,7 +17,7 @@
 import type { ExecutionContext, ForbiddenException } from "@nestjs/common";
 import type { Pool } from "pg";
 
-import { coveredTarget, routeTemplate } from "./support-session.coverage";
+import { coveredTarget, handlerKey, routeTemplate } from "./support-session.coverage";
 import { SupportSessionGate, type GateRequest } from "./support-session.gate";
 import { withSupportSessionCtx } from "./support-session.lifecycle";
 
@@ -48,6 +48,7 @@ export async function auditSupportSessionOriginRefusal(
     userId: input.userId,
     method: input.method,
     route: routeTemplate(input.execCtx),
+    handler: () => handlerKey(input.execCtx),
     requestId: input.requestId,
   };
   if (!(await gate.tenantRowExists(tenantId))) {
