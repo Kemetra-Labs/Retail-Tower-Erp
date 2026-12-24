@@ -30,6 +30,11 @@ const SALES = 50_000;
 const PRODUCTS = 1_000;
 /** A whole walk (every page) of the scope must stay under this, cold or warm. */
 const WALK_BOUND_MS = 20_000;
+/**
+ * RTV-61: a walk with every product counted, against a walk of the same data with none counted (measured: 1.7). A
+ * ratio, because the 100,000 sale movements this needs make the list's own stock read slower too, and by the runner's speed.
+ */
+const COUNTED_WALK_RATIO = 4;
 const ACTOR = "0a000000-0000-7000-8000-000001840e02";
 const DEVICE = "0a000000-0000-7000-8000-000001840de2";
 
@@ -187,18 +192,11 @@ describe("RT-1840 consoleListReorderSuggestions at scale (50,000 sales)", () => 
   }, 300_000);
 
   it("RTV-61: and when every product was counted before those sales, so each line is checked against its movement", async () => {
-    // Counted 6 days ago: every sale since is also looked at as one its till may have finished late (7 days).
+    // More on hand than was sold. Counted 6 days ago: every sale since is also looked at as one its till may have finished late (7 days).
     if (dockerSkipped) return;
     const admin = env!.admin;
-    await admin.query(`UPDATE stock_movements SET occurred_at = now() - interval '95 days', received_at = now() - interval '95 days' WHERE reason = 'rt1840 perf'`);
-    await admin.query(
-      `INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
-                                 counted_at, created_at, created_by)
-       SELECT gen_random_uuid(), m.tenant_id, m.store_id, m.tenant_product_ref, sum(m.quantity), sum(m.quantity), 'ea',
-              now() - interval '6 days', now() - interval '6 days', $1
-         FROM stock_movements m WHERE m.reason = 'rt1840 perf' GROUP BY m.tenant_id, m.store_id, m.tenant_product_ref`,
-      [ACTOR],
-    );
+    await admin.query(`UPDATE stock_movements SET occurred_at = now() - interval '95 days', received_at = now() - interval '95 days',
+                              quantity = quantity + 1000 WHERE reason = 'rt1840 perf'`);
     await admin.query(
       `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at,
                                     received_at, created_by, event_type, event_ref_id, sale_line_id, stock_location_id, inventory_status)
@@ -209,14 +207,22 @@ describe("RT-1840 consoleListReorderSuggestions at scale (50,000 sales)", () => 
          JOIN stock_locations k ON k.store_id = l.store_id AND k.kind = 'primary'`,
       [ACTOR],
     );
-    // More on hand than was sold, and the count saw it.
-    await admin.query(`UPDATE stock_movements SET quantity = quantity + 1000 WHERE reason = 'rt1840 perf'`);
-    await admin.query(`UPDATE stock_counts SET derived_on_hand_at_count = derived_on_hand_at_count + 2000`);
+    await admin.query("ANALYZE");
+    const uncounted = await walkList("RTV-61 before any count");
+    expect(uncounted.rows.every((r) => r.trust.state === "not_trusted")).toBe(true);
+    await admin.query(
+      `INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
+                                 counted_at, created_at, created_by)
+       SELECT gen_random_uuid(), m.tenant_id, m.store_id, m.tenant_product_ref, sum(m.quantity), sum(m.quantity), 'ea',
+              now() - interval '6 days', now() - interval '6 days', $1
+         FROM stock_movements m WHERE m.reason = 'rt1840 perf' GROUP BY m.tenant_id, m.store_id, m.tenant_product_ref`,
+      [ACTOR],
+    );
     await admin.query("ANALYZE");
     const { walks, rows } = await walkList("RTV-61");
     // The voids and returns of the seed wrote no movement, so some products stay not trusted.
     expect(rows.filter((r) => r.trust.state === "trusted").length).toBeGreaterThan(PRODUCTS / 2);
-    for (const ms of walks) expect(ms).toBeLessThan(WALK_BOUND_MS);
+    expect(Math.min(...walks)).toBeLessThan(COUNTED_WALK_RATIO * Math.min(...uncounted.walks));
   }, 300_000);
 });
 
