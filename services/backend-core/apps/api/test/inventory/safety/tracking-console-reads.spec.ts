@@ -60,6 +60,7 @@ import {
   TENANT_B,
   seedCatalogIsolationFixture,
 } from '../../catalog/__support__/isolation-harness';
+import { NO_PRICING } from '../__support__/write-off-limit';
 
 // `1081` mnemonic, hex-safe.
 const PRODUCT_T = '0a000000-0000-7000-8000-000010810a01';
@@ -200,6 +201,7 @@ beforeAll(async () => {
       SafetyFindingsService,
       SafetyHistoryService,
       InventoryService,
+      NO_PRICING,
       TrackingIdentityReadsService,
       TrackingProfileService,
       RolesGuard,

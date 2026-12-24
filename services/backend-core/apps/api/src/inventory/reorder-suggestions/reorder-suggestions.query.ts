@@ -1,7 +1,8 @@
 /**
- * RT-1840 — request schema of `consoleListReorderSuggestions` (`inventory/reorder-suggestions.yaml`).
+ * RT-1840 — request schemas of `inventory/reorder-suggestions.yaml`: `consoleListReorderSuggestions`, and RTV-54's
+ * `consoleGetReorderExplanation` (a required `store_id` and nothing else, plus the `productId` of the path).
  *
- * Four optional keys: `store_id` (a UUID), `target_cover_days` (an integer 1..90, default 14), `limit` (an integer
+ * The list has four optional keys: `store_id` (a UUID), `target_cover_days` (an integer 1..90, default 14), `limit` (an integer
  * 1..100, default 50) and `cursor` (an opaque continuation token). `.strict()` makes any other key a 400; a repeated key
  * arrives as an array and is a 400. Every refusal here is a 400 `validation_error`, raised by the pipe after the guards
  * and before any read. Whether a well-formed `cursor` was issued for this query is the service's check (also a 400).
@@ -22,13 +23,15 @@ const boundedInteger = (name: string, max: number) =>
     .transform(Number)
     .pipe(z.number().int().min(1).max(max));
 
+const uuidParameter = (name: string) =>
+  z
+    .string()
+    .uuid(`${name} must be a valid UUID`)
+    .transform((id) => id.toLowerCase());
+
 export const ConsoleReorderSuggestionsQuerySchema = z
   .object({
-    store_id: z
-      .string()
-      .uuid("store_id must be a valid UUID")
-      .transform((id) => id.toLowerCase())
-      .optional(),
+    store_id: uuidParameter("store_id").optional(),
     target_cover_days: boundedInteger("target_cover_days", REORDER_TARGET_MAX).optional(),
     limit: boundedInteger("limit", REORDER_LIMIT_MAX).optional(),
     cursor: z
@@ -41,3 +44,9 @@ export const ConsoleReorderSuggestionsQuerySchema = z
   .strict();
 
 export type ConsoleReorderSuggestionsQuery = z.infer<typeof ConsoleReorderSuggestionsQuerySchema>;
+
+export const ExplainedProductIdSchema = uuidParameter("productId");
+
+export const ConsoleReorderExplanationQuerySchema = z.object({ store_id: uuidParameter("store_id") }).strict();
+
+export type ConsoleReorderExplanationQuery = z.infer<typeof ConsoleReorderExplanationQuerySchema>;

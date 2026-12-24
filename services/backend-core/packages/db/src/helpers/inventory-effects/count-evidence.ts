@@ -9,6 +9,11 @@
  */
 import type { PoolClient } from "pg";
 
+import { countSettled, earlierMovementOpen } from "./settled-by-count";
+
+/** A reconciliation result `res` that shows only the old difference from the switch (RTV-40), not a fault in ERPNext's book. */
+export const ONLY_SWITCH_DIFFERENCE = `COALESCE(res.detail->'reasons' = '["not_settled_since_switch"]'::jsonb, false)`;
+
 export interface UnansweredCountWorkItem {
   readonly intentId: string;
   readonly sessionId: string;
@@ -34,11 +39,40 @@ export async function unansweredCountWorkItems(
   return r.rows.map((row) => ({ intentId: row.id, sessionId: row.count_session_id }));
 }
 
-/** True when at least one of the work items belongs to the store. */
-export async function anyWorkItemOfStore(client: PoolClient, intentIds: readonly string[], storeId: string): Promise<boolean> {
-  if (intentIds.length === 0) return false;
-  const r = await client.query(`SELECT 1 FROM erpnext_posting_status WHERE id = ANY($1::uuid[]) AND store_id = $2 LIMIT 1`, [intentIds, storeId]);
-  return r.rows.length > 0;
+/** True when a count of the product that ERPNext answered at or after `since` (database text) settled it. */
+export async function settledByCountSince(client: PoolClient, storeId: string, productId: string, since: string): Promise<boolean> {
+  const r = await client.query<{ settled: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM count_posting_lines cl
+         JOIN erpnext_posting_status p ON p.id = cl.intent_id
+         JOIN count_sessions s ON s.id = p.count_session_id
+        WHERE p.store_id = $1 AND cl.tenant_product_ref = $2 AND cl.resulted_at >= $3::timestamptz
+          AND ${countSettled("$4::timestamptz")}) AS settled`,
+    [storeId, productId, since, await latestAnchorActivatedAt(client, storeId)],
+  );
+  return r.rows[0]?.settled === true;
+}
+
+/** True when `earlierMovementOpen` holds for a product of a count. */
+export async function hasEarlierMovementOpen(client: PoolClient, sessionId: string, productId: string): Promise<boolean> {
+  const r = await client.query<{ open: boolean }>(
+    `SELECT ${earlierMovementOpen("$2", "a.activated_at")} AS open
+       FROM count_sessions s
+       LEFT JOIN LATERAL (SELECT activated_at FROM inventory_anchors WHERE store_id = s.store_id ORDER BY generation DESC LIMIT 1) a ON true
+      WHERE s.id = $1`,
+    [sessionId, productId],
+  );
+  return r.rows[0]?.open === true;
+}
+
+/** The count was cut before the store's latest Inventory Anchor: what it expected and what the anchor holds do not fit together. */
+export async function wasCutBeforeAnchor(client: PoolClient, sessionId: string): Promise<boolean> {
+  const r = await client.query<{ before: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM count_sessions s JOIN inventory_anchors a ON a.store_id = s.store_id
+                     WHERE s.id = $1 AND s.cut_at < a.activated_at) AS before`,
+    [sessionId],
+  );
+  return r.rows[0]?.before === true;
 }
 
 /** When the store's latest Inventory Anchor was activated, or null when it has none. */
@@ -57,7 +91,7 @@ const LATEST_STOCK_RUN = `(SELECT id FROM erpnext_reconciliation_run
 
 /**
  * When ERPNext's stock was read for the store's latest completed stock run, if that run has an open `quantity_divergence`
- * for the product; null otherwise.
+ * for the product that is a fault in ERPNext's book (not only the old difference from the switch, RTV-40); null otherwise.
  */
 export async function openDivergenceReadAt(client: PoolClient, storeId: string, productId: string): Promise<string | null> {
   const r = await client.query<{ at: string }>(
@@ -66,6 +100,7 @@ export async function openDivergenceReadAt(client: PoolClient, storeId: string, 
        JOIN erpnext_reconciliation_run run ON run.id = res.run_id
       WHERE res.run_id = ${LATEST_STOCK_RUN}
         AND res.source_ref_id = $2 AND res.result_state = 'open' AND res.mismatch_class = 'quantity_divergence'
+        AND NOT ${ONLY_SWITCH_DIFFERENCE}
       LIMIT 1`,
     [storeId, productId],
   );

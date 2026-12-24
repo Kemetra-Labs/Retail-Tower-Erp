@@ -613,7 +613,7 @@ describe("reconciliation.yaml — RT-177 description-only edits (D3)", () => {
 
 describe("erpnext-reconciliation/reconciliation.yaml — RT-453 tracking grain (1.7.0-draft)", () => {
   it("is the 1.7.0 draft, with an additive version note citing the authorization", () => {
-    expect(doc.info?.version).toBe("1.7.0-draft");
+    expect(doc.info?.version).toBe("1.8.0-draft");
     const description = String((doc.info as { description?: string } | undefined)?.description).replace(/\s+/g, " ");
     expect(description).toContain("1.7.0-draft (RT-453, RT-50 G7-12, additive;");
     expect(description).toContain("RT-453 comment 16685");

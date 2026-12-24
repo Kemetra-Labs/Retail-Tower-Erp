@@ -41,6 +41,7 @@ import { LoggingInterceptor } from "../../../src/common/logging.interceptor";
 import { RequestIdInterceptor } from "../../../src/common/request-id.interceptor";
 import { ZodValidationPipe } from "../../../src/common/zod-validation.pipe";
 import { ContextModule } from "../../../src/context/context.module";
+import { switchWriteOffCheckOff } from "../__support__/write-off-limit";
 import { InventoryModule } from "../../../src/inventory/inventory.module";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { TransferErpPortModule } from "../../../src/erp-sync/erpnext-posting/transfer-erp-port.module";
@@ -139,6 +140,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seed(env.admin);
+  await switchWriteOffCheckOff(env.admin, TENANT);
 
   // One connection: every request reuses it after a transaction-local
   // set_config has reset app.current_tenant to '' (the production failure).

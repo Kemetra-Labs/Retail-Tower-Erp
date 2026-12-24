@@ -2,6 +2,7 @@
  * The submit of a Count Session — Jira RTV-37: everything up to the last count must be known, and what is known then is
  * stored (`submit_snapshot`, and the lines whose order is not certain). Runs in the submit transaction, session locked.
  */
+import { wasCutBeforeAnchor } from '@data-pulse-2/db';
 import { ConflictException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 
@@ -69,5 +70,17 @@ export function assertSubmittedUnderPresentRules(session: SessionRow): void {
   throw new ConflictException({
     code: 'count_session_not_in_state',
     message: 'This session was submitted under the earlier counting rules. Request a recount, then submit it again.',
+  });
+}
+
+/**
+ * RTV-40: sale effects were switched on, or the store was added to them, after this count's cut. What the count expected
+ * and what the store starts from in ERPNext do not fit together, so its result would be read as a difference for ever.
+ */
+export async function assertCutAfterAnchor(client: PoolClient, session: SessionRow): Promise<void> {
+  if (!(await wasCutBeforeAnchor(client, session.id))) return;
+  throw new ConflictException({
+    code: 'count_session_not_in_state',
+    message: 'Stock posting to ERPNext was switched on for this store after the count began. Cancel this count and start a new one.',
   });
 }

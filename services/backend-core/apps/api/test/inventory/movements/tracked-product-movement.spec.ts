@@ -34,6 +34,7 @@ import {
 import { lockProductProfiles } from '../../../src/catalog';
 import { InventoryService } from '../../../src/inventory/inventory.service';
 import type { CreateStockMovementInput } from '../../../src/inventory/inventory.types';
+import { switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 const ACTOR = '35353535-0000-4000-8000-000000000001';
 const BATCH_PRODUCT = '35353535-0000-4000-8000-000000000011';
@@ -94,6 +95,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedCatalogIsolationFixture(env);
+  await switchWriteOffCheckOff(env.admin, TENANT_A);
   await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rtv35@fixture.invalid')`, [ACTOR]);
   await env.admin.query(
     `INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by, tracking_mode) VALUES
@@ -170,6 +172,17 @@ async function expectRefused(
   expect(await writtenRows()).toEqual(before);
 }
 
+/** Until another connection waits for a lock that `tx` holds. */
+async function waitUntilBlocked(tx: PoolClient): Promise<void> {
+  const { processID } = tx as unknown as { processID: number };
+  for (let i = 0; i < 200; i++) {
+    const waiting = await env!.admin.query(`SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, [processID]);
+    if (waiting.rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('the attempt never waited for the lock');
+}
+
 /**
  * Start `attempt` while another transaction holds uncommitted `work`, check that
  * it waits, commit, and expect the refusal that the committed work calls for.
@@ -183,17 +196,11 @@ async function whileUncommitted(
   try {
     await tx.query('BEGIN');
     await work(tx);
-    let settled = false;
-    const outcome = attempt()
-      .then(
-        () => 'recorded',
-        (err: unknown) => (err as { response?: { code?: string } }).response?.code,
-      )
-      .finally(() => {
-        settled = true;
-      });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(settled).toBe(false);
+    const outcome = attempt().then(
+      () => 'recorded',
+      (err: unknown) => (err as { response?: { code?: string } }).response?.code,
+    );
+    await waitUntilBlocked(tx);
     await tx.query('COMMIT');
     expect(await outcome).toBe(code);
   } finally {
@@ -358,6 +365,9 @@ describe('createStockMovement — a batch on hold or recalled (RTV-35)', () => {
     const batch = await batchWith('quality active', 'damaged', '1.0000');
     const both = await Promise.allSettled([adjust(batch, 'damaged', '-1.0000'), adjust(batch, 'damaged', '-1.0000')]);
     expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const refused = both.find((r) => r.status === 'rejected');
+    expect(refused?.reason).toBeInstanceOf(ConflictException);
+    expect((refused?.reason as ConflictException).getResponse()).toMatchObject({ code: 'tracking_identity_held' });
   });
 
   it("still applies the RTV-29 role rule in the hold's own status", async () => {
@@ -367,8 +377,10 @@ describe('createStockMovement — a batch on hold or recalled (RTV-35)', () => {
     await expect(service.createStockMovement(held)).rejects.toMatchObject({
       response: { code: 'sensitive_move_forbidden' },
     });
-    const m = await service.createStockMovement({ ...held, isPlatformAdmin: true });
-    expect(m).toMatchObject({ inventoryStatus: 'quality_hold', trackingIdentityId: batch });
+    // Past the role rule, a platform admin's own say is still not enough for held stock (RTV-28).
+    await expect(service.createStockMovement({ ...held, isPlatformAdmin: true })).rejects.toMatchObject({
+      response: { code: 'adjustment_approval_required' },
+    });
   });
 
   it('sees a hold that is being placed at the same moment', async () => {

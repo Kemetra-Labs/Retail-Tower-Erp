@@ -44,18 +44,25 @@
  *     scope, of another tenant, soft-deleted or absent, are one
  *     non-disclosing 404; a bearer is 401;
  *   - 400 on a malformed, repeated or unknown query key, after the guards;
+ *   - trust (RTV-61): per pair, not per product, and without any effect on the
+ *     band, the order or the counts;
  *   - every body validates against the contract schemas.
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
 import "reflect-metadata";
 
-import type { INestApplication } from "@nestjs/common";
+import { Module, type INestApplication } from "@nestjs/common";
 import Ajv, { type ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
 import request from "supertest";
 
+import { InventoryErpStockGapsModule } from "../../../src/erp-sync/inventory-erp-stock-gaps.module";
 import { ConsoleLowStockModule } from "../../../src/inventory/low-stock/low-stock.module";
+import { StockTrustService } from "../../../src/inventory/stock-trust/stock-trust.service";
+import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
+import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
+import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
 import { allContracts, contractDocument } from "../../_helpers/openapi-contract";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../_helpers/postgres-container";
 import { STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A, TENANT_B } from "../../catalog/__support__/isolation-harness";
@@ -119,6 +126,7 @@ interface Item {
   thresholdSource: "tenant" | "store";
   band: "critical" | "low";
   levelRatio: string;
+  trust: { state: string; reason: string | null; salesLowerStock: boolean; lastCountedAt: string | null };
 }
 interface LowStockList {
   asOf: string;
@@ -132,6 +140,7 @@ interface LowStockList {
   negativeOnHandCount: number;
   truncated: boolean;
   items: Item[];
+  salesLowerStock: boolean;
 }
 
 /** The owner's full list, in contract order: [product, store, band, ratio, source, sellable]. */
@@ -282,6 +291,17 @@ async function seedLowStock(): Promise<void> {
   expect(live.rows.map((r) => r.id)).toEqual([STORE_A_X, STORE_A_Y, S_Z]);
 }
 
+@Module({
+  imports: [
+    ConsoleLowStockModule,
+    InventorySalesHistoryModule,
+    InventoryOpenQuarantineModule,
+    InventoryErpStockGapsModule,
+    InventoryPurchaseDatesModule,
+  ],
+})
+class LowStockHarness {}
+
 beforeAll(async () => {
   ajv.addSchema(contractDocument(allContracts(), CONTRACT_ID) as object, CONTRACT_ID);
   const compiled = (name: string): ValidateFunction => {
@@ -307,7 +327,7 @@ beforeAll(async () => {
     throw new Error(`Container start failed: ${msg}`);
   }
   await seedLowStock();
-  app = await bootScopedApp(env, ConsoleLowStockModule, undefined, { authLookupPool: env.admin });
+  app = await bootScopedApp(env, LowStockHarness, undefined, { authLookupPool: env.admin });
 }, 240_000);
 
 afterAll(async () => {
@@ -430,6 +450,99 @@ describe("RT-1069 consoleListLowStock — severity, ordering, counts", () => {
     const body = ok(await get(SES_OWNER_ALL));
     expect(Date.parse(body.asOf)).toBeGreaterThanOrEqual(before - 5_000);
     expect(Date.parse(body.asOf)).toBeLessThanOrEqual(Date.now() + 5_000);
+  });
+});
+
+/** An immediate count of `productId` at `storeId`, now, of exactly what is recorded. */
+async function count(storeId: StoreId, productId: ProductId): Promise<string> {
+  const r = await env!.admin.query<{ id: string }>(
+    `INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
+                               counted_at, created_at, created_by)
+     SELECT gen_random_uuid(), $1, $2::uuid, $3::uuid, sum(m.quantity), sum(m.quantity), 'ea', now(), now(), $4
+       FROM stock_movements m WHERE m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
+     RETURNING id::text`,
+    [TENANT_A, storeId, productId, ACTOR],
+  );
+  return r.rows[0]!.id;
+}
+
+describe("RTV-61 consoleListLowStock — trust", () => {
+  const TRUSTED_PAIRS = [`${P1}@${STORE_A_Y}`, `${P2}@${STORE_A_X}`];
+
+  it("says of each pair whether its figure can be trusted; bands, order and counts stay", async () => {
+    if (skip()) return;
+    const before = ok(await get(SES_OWNER_ALL));
+    expect(before.salesLowerStock).toBe(false);
+    for (const item of before.items) {
+      expect(item.trust).toEqual({ state: "not_trusted", reason: "never_counted", salesLowerStock: false, lastCountedAt: null });
+    }
+    const counts = [await count(STORE_A_Y, P1), await count(STORE_A_X, P2)];
+    try {
+      const after = ok(await get(SES_OWNER_ALL));
+      const trusted = after.items.filter((i) => i.trust.state === "trusted").map((i) => `${i.productId}@${i.storeId}`);
+      expect(trusted.sort()).toEqual([...TRUSTED_PAIRS].sort());
+      expect({ ...after, asOf: "", items: after.items.map((i) => ({ ...i, trust: null })) }).toEqual({
+        ...before,
+        asOf: "",
+        items: before.items.map((i) => ({ ...i, trust: null })),
+      });
+    } finally {
+      await env!.admin.query(`DELETE FROM stock_counts WHERE id = ANY($1::uuid[])`, [counts]);
+    }
+  });
+
+  it("reads the figures and their trust from one moment", async () => {
+    if (skip()) return;
+    const real = StockTrustService.prototype.withTrust;
+    const counts: string[] = [];
+    const spy = jest.spyOn(StockTrustService.prototype, "withTrust").mockImplementationOnce(async function (this: StockTrustService, ...args) {
+      counts.push(await count(STORE_A_Y, P1));
+      return await real.apply(this, args);
+    });
+    try {
+      const during = ok(await get(SES_OWNER_ALL));
+      expect(counts).toHaveLength(1);
+      expect(during.items.every((i) => i.trust.reason === "never_counted")).toBe(true);
+    } finally {
+      spy.mockRestore();
+      await env!.admin.query(`DELETE FROM stock_counts WHERE id = ANY($1::uuid[])`, [counts]);
+    }
+  });
+
+  it("asks about each pair on its own store's calendar", async () => {
+    if (skip()) return;
+    const real = StockTrustService.prototype.withTrust;
+    const zones = new Map<string, string>();
+    const spy = jest.spyOn(StockTrustService.prototype, "withTrust").mockImplementationOnce(async function (this: StockTrustService, client, tenantId, items, pairOf) {
+      for (const pair of items.map(pairOf)) zones.set(pair.storeId, pair.timezone);
+      return await real.call(this, client, tenantId, items, pairOf) as never;
+    });
+    await env!.admin.query(`UPDATE stores SET timezone = 'Asia/Tokyo' WHERE id = $1`, [STORE_A_Y]);
+    try {
+      ok(await get(SES_OWNER_ALL));
+      const stores = await env!.admin.query<{ id: string; timezone: string }>(`SELECT id, timezone FROM stores WHERE id = ANY($1::uuid[])`, [[...zones.keys()]]);
+      expect(zones.get(STORE_A_Y)).toBe("Asia/Tokyo");
+      expect(zones).toEqual(new Map(stores.rows.map((r) => [r.id, r.timezone])));
+      expect(new Set(zones.values()).size).toBeGreaterThan(1);
+    } finally {
+      spy.mockRestore();
+      await env!.admin.query(`UPDATE stores SET timezone = 'UTC' WHERE id = $1`, [STORE_A_Y]);
+    }
+  });
+
+  it("says that sales lower stock, without an item too", async () => {
+    if (skip()) return;
+    await env!.admin.query(
+      `INSERT INTO tenant_inventory_settings (tenant_id, sale_effects_activated_at, sale_effects_activated_by, updated_by)
+       VALUES ($1, now(), $2, $2)`,
+      [TENANT_A, ACTOR],
+    );
+    try {
+      expect(ok(await get(SES_ADMIN_EMPTY))).toEqual(expect.objectContaining({ items: [], salesLowerStock: true }));
+      expect(ok(await get(SES_OWNER_ALL)).items[0]!.trust.salesLowerStock).toBe(true);
+    } finally {
+      await env!.admin.query(`DELETE FROM tenant_inventory_settings WHERE tenant_id = $1`, [TENANT_A]);
+    }
   });
 });
 

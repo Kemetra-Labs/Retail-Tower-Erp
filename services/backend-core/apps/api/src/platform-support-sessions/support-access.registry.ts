@@ -61,7 +61,7 @@ const VIEW: Handlers = {
   ConsoleForceActionsController: ["getForceClosePreview", "getOpenShiftsSummary", "listOpenShifts"],
   ConsoleLowStockController: ["list"],
   ConsolePeopleController: ["listPeopleNames"],
-  ConsoleReorderSuggestionsController: ["list"],
+  ConsoleReorderSuggestionsController: ["explain", "list"],
   ConsoleSalesByStoreController: ["byStore"],
   ConsoleSalesController: ["get", "list"],
   ConsoleSalesSummaryController: ["summary"],
@@ -102,6 +102,11 @@ const VIEW: Handlers = {
   PriceChangeSetsController: ["get", "list", "preview"],
   PriceInquiryController: ["explain", "price", "timeline"],
   PriceStructureController: ["getBook", "listBooks", "listZoneStores", "storeMemberships"],
+  PurchaseOrderController: [
+    "consoleGetPurchaseOrder",
+    "consoleGetPurchaseOrdersSetting",
+    "consoleListPurchaseOrders",
+  ],
   PurchasingController: [
     "consoleGetGoodsReceipt",
     "consoleGetSupplier",
@@ -141,6 +146,7 @@ const VIEW: Handlers = {
   TrackingResolutionController: ["listTrackingResolutionQueue"],
   UnknownItemsController: ["tenantAdminInspectUnknownItem", "tenantAdminListUnknownItems"],
   VouchersAdminController: ["get", "list"],
+  WriteOffApprovalsController: ["getWriteOffLimit", "getWriteOffRequest", "listWriteOffRequests"],
 };
 
 const REPAIR_TILLS: Handlers = {
@@ -248,6 +254,12 @@ const NEVER: Handlers = {
     "validate",
   ],
   PriceStructureController: ["createBook", "createZone", "retireZone"],
+  PurchaseOrderController: [
+    "consoleCancelPurchaseOrder",
+    "consoleClosePurchaseOrder",
+    "consoleCreatePurchaseOrder",
+    "consoleSetPurchaseOrdersSetting",
+  ],
   PurchasingController: [
     "consoleCreateGoodsReceipt",
     "consoleCreateSupplier",
@@ -289,6 +301,13 @@ const NEVER: Handlers = {
   TrackingResolutionController: ["bindTrackingResolution"],
   UnknownItemsController: ["tenantAdminBulkDismissUnknownItems", "tenantAdminDismissUnknownItem"],
   VouchersAdminController: ["cancel", "issue"],
+  WriteOffApprovalsController: [
+    "approveWriteOffRequest",
+    "cancelWriteOffRequest",
+    "createWriteOffRequest",
+    "rejectWriteOffRequest",
+    "setWriteOffLimit",
+  ],
 };
 
 const BY_CLASS: Readonly<Record<SupportAccessClass, Handlers>> = {

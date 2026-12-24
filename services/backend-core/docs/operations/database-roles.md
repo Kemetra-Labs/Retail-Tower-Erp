@@ -718,6 +718,19 @@ A script without the marker, such as the owner-gated
   maintenance window. Its down migration refuses while a payment used supplier
   credit or a posting still waits for another one.
 
+- **Migration `0168_purchase_orders` (RTV-59).** Run
+  [`sql/purchase-orders-domain-grants.sql`](sql/purchase-orders-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT`, `INSERT` and
+  `UPDATE` on `purchase_orders` and `purchase_order_lines`. Never grant `DELETE`
+  or `TRUNCATE`. Without the grants the API refuses to boot
+  (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no privilege on
+  these tables (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0168 creates two empty tables
+  and adds columns to `tenant_purchasing_settings`, `goods_receipts` and
+  `goods_receipt_lines` under `lock_timeout` 5s; it needs no maintenance window.
+  Its down migration refuses while a purchase order exists.
+
 - **Migrations `0158_books_cutover` and `0159_opening_posting_unique_idx` (RT-1702).** Run
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
@@ -1181,6 +1194,27 @@ A script without the marker, such as the owner-gated
   `pricing_revisions`, with no backfill, and needs no maintenance window. Its
   down migration refuses while any setting, device state, clock incident or
   critical Change Set is stored. No runtime reads or writes them until RTV-20 B3.
+
+- **Migration `0167_write_off_approvals` (RTV-28).** Run
+  [`sql/write-off-approvals-domain-grants.sql`](sql/write-off-approvals-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `write_off_requests`, `write_off_request_lines`, `write_off_request_overlaps`,
+  `write_off_records` and `stock_counts`, plus column-level `UPDATE` on the
+  decision of a request (`state`, `decided_by`, `decided_at`,
+  `decision_reason`). 0167 triggers refuse any other change, `DELETE` and
+  `TRUNCATE` for every role. No `DELETE` policy on any of them: never grant
+  `DELETE` or `TRUNCATE`, nor a wider `UPDATE`. Without the grants the API
+  refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no
+  privilege on them (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0167 creates four new,
+  empty tables, adds the limit columns to `tenant_inventory_settings` and
+  `writer_xid` to `stock_counts`, with no backfill. Its foreign keys lock
+  `stock_movements`, `stores` and `tenant_products` against writes until it
+  commits, so run it at low traffic; `lock_timeout` is 2s, and after a timeout
+  nothing has changed and it can be run again. Its down migration refuses while a request, a record or a chosen limit
+  is stored. **Once the runtime that reads it is deployed, every tenant starts
+  with a limit of zero: every manual write-off needs a second person.**
 
 - **Migration `0123_price_change_set_items_lines` (RT-1151, RT-282 PR-05).** Run
   [`sql/price-change-set-content-domain-grants.sql`](sql/price-change-set-content-domain-grants.sql)

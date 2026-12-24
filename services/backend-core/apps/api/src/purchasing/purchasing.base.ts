@@ -75,7 +75,7 @@ export interface PricedLine {
 export const notFound = (): Error => new NotFoundException('Not Found');
 export const invalid = (message: string): Error => new BadRequestException({ code: 'validation_error', message });
 export const conflict = (code: string, message: string): Error => new ConflictException({ code, message });
-export const unprocessable = (code: string, message: string, details?: Body): Error =>
+export const unprocessable = (code: string, message: string, details?: Body | readonly Body[]): Error =>
   new UnprocessableEntityException({ code, message, ...(details === undefined ? {} : { details }) });
 export const badToken = (): Error => invalid('pageToken is not a continuation token of this list.');
 
