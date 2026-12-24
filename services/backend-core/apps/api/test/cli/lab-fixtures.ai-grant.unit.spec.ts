@@ -135,7 +135,7 @@ describe("runCli ai-grant: the grant", () => {
   });
 
   it("leaves a preview trial that is in force for another day as it is", async () => {
-    const effective: EffectiveGrant = { version: 3, state: "trial", ...AI_GRANT_PLAN, effectiveUntil: new Date(NOW.getTime() + 5 * DAY) };
+    const effective: EffectiveGrant = { version: 3, state: "trial", ...AI_GRANT_PLAN, effectiveUntil: new Date(NOW.getTime() + 5 * DAY), overrideCount: 0 };
     const s = setup({ deps: { current: jest.fn(async () => ({ headVersion: 3, effective })) } });
     expect(await runCli(ARGS, s.cli)).toBe(AI_GRANT_EXIT.ok);
     expect(s.deps.publish).not.toHaveBeenCalled();
@@ -157,7 +157,7 @@ describe("runCli ai-grant: the grant", () => {
 });
 
 describe("grantInForce", () => {
-  const base: EffectiveGrant = { version: 1, state: "trial", ...AI_GRANT_PLAN, effectiveUntil: new Date(NOW.getTime() + 2 * DAY) };
+  const base: EffectiveGrant = { version: 1, state: "trial", ...AI_GRANT_PLAN, effectiveUntil: new Date(NOW.getTime() + 2 * DAY), overrideCount: 0 };
   it.each<[string, EffectiveGrant | null, boolean]>([
     ["no revision", null, false],
     ["a preview trial for two more days", base, true],

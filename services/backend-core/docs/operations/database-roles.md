@@ -645,6 +645,12 @@ A script without the marker, such as the owner-gated
   `lab-fixtures ai-grant` command writes such a revision through the domain
   role, so it needs that grants file applied on the lab database.
 
+- **Migration `0166_ai_preview_catalog_v2` (RTV-62).** Needs no grant and no superuser step, as 0150: it only
+  inserts the catalogue version `ai_preview@2` (four Asks, one meter each). It grants no tenant anything. Its down
+  refuses (23503) once any entitlement revision named `ai_preview@2`, a revoked one included. The `ai-plan`
+  operator command writes such revisions through the domain role, so it needs the AI entitlement grants file above.
+  Runbook: [`ai-switch-on.md`](ai-switch-on.md).
+
 - **Migration `0151_lost_demand_events` (RT-1695).** Run
   [`sql/lost-demand-events-domain-grants.sql`](sql/lost-demand-events-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
