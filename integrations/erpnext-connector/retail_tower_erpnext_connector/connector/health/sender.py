@@ -123,8 +123,11 @@ def _site_timezone() -> str | None:
 	Backend-Core allows a stock count only while that zone and the store's keep the same time. A value it cannot
 	send is left out, so the beat still goes out and counts stay off. Never raises."""
 	try:
-		zone = str(frappe.utils.get_system_timezone() or "").strip()
-	except Exception:
+		zone = str(frappe.utils.get_system_timezone() or "")
+	except Exception as exc:
+		frappe.logger(_LOGGER).warning(
+			{"event": "connector.heartbeat.site_timezone_unreadable", "error_class": type(exc).__name__}
+		)
 		return None
 	return zone if 1 <= len(zone) <= 64 else None
 

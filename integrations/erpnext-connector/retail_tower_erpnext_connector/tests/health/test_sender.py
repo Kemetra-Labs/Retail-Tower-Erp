@@ -260,7 +260,7 @@ class TestBackDatedRole:
 		assert requests.calls[0]["json"]["backDatedRole"]["status"] == "unknown"
 		assert requests.calls[0]["json"]["erpnextReachable"] is True
 
-	def test_it_reports_the_time_zone_the_posting_clock_uses(self, load):
+	def test_it_reports_the_sites_time_zone(self, load):
 		requests = _Requests()
 		load(_Frappe(zone="Africa/Cairo"), requests).run_heartbeat()
 		assert requests.calls[0]["json"]["siteTimezone"] == "Africa/Cairo"
@@ -272,6 +272,11 @@ class TestBackDatedRole:
 		assert len(requests.calls) == 1
 		assert "siteTimezone" not in requests.calls[0]["json"]
 		assert requests.calls[0]["json"]["erpnextReachable"] is True
+
+	def test_an_unreadable_zone_is_logged(self, load):
+		fake = _Frappe(zone=RuntimeError("settings unreadable"))
+		load(fake, _Requests()).run_heartbeat()
+		assert ("warning", "connector.heartbeat.site_timezone_unreadable") in _levels(fake)
 
 	def test_a_failing_holder_lookup_is_unknown(self, load):
 		fake, requests = _Frappe(role="Stock Backdater"), _Requests()
