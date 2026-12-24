@@ -279,7 +279,9 @@ manufactured locally from a connection failure. `refused` always carries a close
 
 For sale-sync specifically: `transient` and `no_connection` back off and retry, and `permanent`
 dead-letters rather than spinning. Idempotent replays are `ok`: Backend-Core answers a same-key
-retry with 201 and a provenance replay with 200, both carrying the identical `Sale`. A capture 409
+retry with 201 and a provenance replay with 200, both carrying the identical `Sale`. A 200/201
+without a valid `saleRef` proves nothing (a proxy can answer it), so it is `transient`, as is a 408
+(RTV-103). The shift outbox applies the same rule to the fact's `shiftId`. A capture 409
 is never success (RT-190). Backend-Core sends it only as `idempotency_key_conflict`, meaning the
 key or provenance was already used for a **different** payload. So `divergent` dead-letters the
 sale with reason `payload_divergence` (`sale_sync_state.last_error_category`) and never retries
