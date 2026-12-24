@@ -1168,7 +1168,7 @@ components:
           type: [string, "null"]
           description: >
             `erpnextQuantity` minus `retailQuantity`; null when either is unknown
-            or the units differ (`uom_mismatch`). A difference is not by itself a
+            or the units differ, whatever the class. A difference is not by itself a
             fault: read it with `mismatchClass`.
     ReconciliationResultProduct:
       type: object

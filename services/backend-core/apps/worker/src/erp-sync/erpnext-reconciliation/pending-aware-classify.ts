@@ -81,10 +81,15 @@ const bookDiffers = (line: PendingAwareLine, binQty: string): boolean =>
 
 /**
  * A book that differs from the expected one by exactly what a count already took in is not a new fault. Any other amount,
- * however close, is.
+ * however close, is. A negative line is classed before the mapping, unit and snapshot checks, so they are asked again:
+ * numbers that cannot be compared never explain each other.
  */
 const bookReason = (line: PendingAwareLine, binQty: string): PendingAwareReason =>
-  line.expectedAfterCount !== null && canonicalDecimal(line.expectedAfterCount) === canonicalDecimal(binQty)
+  line.hasConfirmedMap &&
+  !line.uomMismatch &&
+  !line.snapshotStale &&
+  line.expectedAfterCount !== null &&
+  canonicalDecimal(line.expectedAfterCount) === canonicalDecimal(binQty)
     ? "pending_covered_by_count"
     : "erp_book_differs";
 

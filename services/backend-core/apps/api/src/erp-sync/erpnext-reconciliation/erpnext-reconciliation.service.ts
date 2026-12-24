@@ -589,11 +589,14 @@ export class ErpnextReconciliationService {
 
         const rows = await client.query<ResultDbRow>(
           // RTV-41: a pending-aware line stores the position in `dp2_on_hand`, so on hand is `legacy_on_hand` there.
-          // Quantities in different units are not subtracted. A retired product keeps its name.
+          // Quantities in different units are not subtracted, whatever the class (a negative line is classed before
+          // the unit check). A retired product keeps its name.
           `SELECT r.id, r.run_id, r.mismatch_class, r.source_ref_id, r.result_state, r.detail,
                   tp.id AS product_id, tp.name AS product_name,
                   q.retail::text AS retail_quantity, q.erp::text AS erpnext_quantity,
-                  CASE WHEN r.mismatch_class <> 'uom_mismatch' THEN (q.erp - q.retail)::text END AS difference_quantity
+                  CASE WHEN r.mismatch_class <> 'uom_mismatch'
+                        AND COALESCE(r.detail->>'operational_unit' = r.detail->>'erpnext_stock_uom', true)
+                       THEN (q.erp - q.retail)::text END AS difference_quantity
              FROM erpnext_reconciliation_result r
             CROSS JOIN LATERAL (SELECT COALESCE(r.detail->>'legacy_on_hand', r.detail->>'dp2_on_hand')::numeric AS retail,
                                        (r.detail->>'erpnext_bin')::numeric AS erp) q

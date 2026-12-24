@@ -152,4 +152,12 @@ describe("reasonsOf — RTV-41, a count already took in what ERPNext has yet to 
     expect(reasons(covered({ snapshotStale: true }))).toEqual([]);
     expect(reasons(covered({ binQty: undefined }))).toEqual([]);
   });
+
+  it("never says a count covers a negative line whose numbers cannot be compared", () => {
+    const negative = { operationalPosition: "-1", expectedErpBook: "1", expectedAfterCount: "-1", binQty: "-1" };
+    expect(reasons(covered(negative))).toEqual(["pending_covered_by_count"]);
+    for (const unsure of [{ uomMismatch: true }, { snapshotStale: true }, { hasConfirmedMap: false }]) {
+      expect(reasons(covered({ ...negative, ...unsure }))).toEqual(["erp_book_differs"]);
+    }
+  });
 });

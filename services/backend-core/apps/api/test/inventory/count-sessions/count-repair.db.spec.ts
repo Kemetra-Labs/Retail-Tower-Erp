@@ -1230,7 +1230,9 @@ describe('a count already took in a movement ERPNext has yet to book (RTV-41)', 
     await admin.query(
       `INSERT INTO erpnext_reconciliation_result (id, run_id, tenant_id, mismatch_class, source_ref_id, result_state, detail)
        VALUES (gen_random_uuid(), $1, $2, 'erpnext_only', NULL, 'open', '{"erpnext_item_ref":"LOOSE","erpnext_bin":"3.000000"}'),
-              (gen_random_uuid(), $1, $2, 'uom_mismatch', $3, 'open', '{"dp2_on_hand":"2.0000","erpnext_bin":"24.000000"}')`,
+              (gen_random_uuid(), $1, $2, 'uom_mismatch', $3, 'open', '{"dp2_on_hand":"2.0000","erpnext_bin":"24.000000"}'),
+              (gen_random_uuid(), $1, $2, 'negative_balance_flagged', NULL, 'open',
+               '{"dp2_on_hand":"-2.0000","erpnext_bin":"3.000000","operational_unit":"ea","erpnext_stock_uom":"Box"}')`,
       [run, TENANT_A, OTHER],
     );
     const { items } = await service.listResults({ tenantId: TENANT_A, runId: run, limit: 50, context } as never);
@@ -1242,6 +1244,7 @@ describe('a count already took in a movement ERPNext has yet to book (RTV-41)', 
     expect(of('erpnext_only')).toMatchObject({ product: null, retailQuantity: null, erpnextQuantity: '3.000000', differenceQuantity: null });
     // Different units are not subtracted; a retired product keeps its name.
     expect(of('uom_mismatch')).toMatchObject({ product: { id: OTHER, name: await name(OTHER) }, differenceQuantity: null });
+    expect(of('negative_balance_flagged')).toMatchObject({ retailQuantity: '-2.0000', differenceQuantity: null });
   });
 
   it('tells the approver what approving changes in ERPNext: the difference from before the switch', async () => {
