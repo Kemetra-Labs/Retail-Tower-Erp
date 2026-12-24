@@ -49,7 +49,7 @@ export interface PriceReading {
 
 interface PriceListDeps {
   readonly db: DatabaseHandle;
-  readonly clock: Pick<TrustedClock, 'read' | 'refused'>;
+  readonly clock: Pick<TrustedClock, 'read' | 'refused' | 'elapsedSince'>;
   /** `PRICING_STREAM_READY`: whether this build keeps the list current. */
   readonly ready: boolean;
   readonly checks: Pick<PriceChecks, 'now' | 'soon'>;
@@ -214,7 +214,7 @@ export class PriceList {
     const { lowerMs, upperMs } = this.deps.clock.read();
     return {
       till_at: new Date(lowerMs ?? upperMs).toISOString(),
-      server_at: new Date(refused.serverMs).toISOString(),
+      server_at: new Date(refused.serverMs + this.deps.clock.elapsedSince(refused)).toISOString(),
     };
   }
 

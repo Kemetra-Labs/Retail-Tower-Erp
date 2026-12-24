@@ -244,6 +244,27 @@ describe('the clock repair', () => {
     },
   );
 
+  it('allows for the time the two answers spent on the way', async () => {
+    onCheck = () => {
+      const startedAt = mono;
+      // Read by the server as the request began, and three seconds on the way back.
+      mono += 3_000;
+      clock.observe(NOW + 500, startedAt);
+    };
+    expect(await repair()).toEqual({ kind: 'ok' });
+  });
+
+  it('does nothing when the till cannot save its clock', async () => {
+    vi.spyOn(clock, 'read').mockReturnValue({
+      state: 'unverified',
+      lowerMs: null,
+      upperMs: NOW + 3 * DAY,
+      untrustedEpisode: null,
+    });
+    expect(await repair()).toEqual({ kind: 'refused', reason: 'failed' });
+    expect(audits()).toEqual([]);
+  });
+
   it('works for a device whose own clock is wrong too, but not on the side of the trusted time', async () => {
     wall = NOW - 400 * DAY;
     onCheck = () => {

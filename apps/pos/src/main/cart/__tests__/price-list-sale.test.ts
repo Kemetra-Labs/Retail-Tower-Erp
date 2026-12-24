@@ -129,7 +129,11 @@ function open(): void {
   const handle = handleFor(db);
   prices = new PriceList({
     db: handle,
-    clock: { read: () => ((looks += 1), clock), refused: () => refusedTime },
+    clock: {
+      read: () => ((looks += 1), clock),
+      refused: () => refusedTime,
+      elapsedSince: () => 90_000,
+    },
     get ready() {
       return ready;
     },
@@ -508,7 +512,8 @@ describe('what the cashier is told about the list', () => {
     refusedTime = { serverMs: NOW, monoAtStartMs: 0, monoAtReceiptMs: 0, wallAtReceiptMs: NOW };
     expect(prices.status(T)?.clock_repair).toEqual({
       till_at: new Date(clock.lowerMs ?? clock.upperMs).toISOString(),
-      server_at: new Date(NOW).toISOString(),
+      // The answer came a minute and a half ago.
+      server_at: new Date(NOW + 90_000).toISOString(),
     });
     ready = false;
     expect(prices.status(T)?.clock_repair).toBeNull();

@@ -117,7 +117,9 @@ export function createClockRepair(
     // No refused answer left: either the server agrees again, or the till slept and has not heard from it yet.
     if (reading === null) return refused(state === 'anchored' ? 'not_needed' : 'not_confirmed');
     if (!agree(before, reading)) return refused('not_confirmed');
-    if (floorMs !== null && wallBacksFloor(floorMs, reading)) return refused('server_doubtful');
+    // The clock's own store refused a write just now, so there is nothing to compare with or to save to.
+    if (floorMs === null) return refused('failed');
+    if (wallBacksFloor(floorMs, reading)) return refused('server_doubtful');
 
     const payload = { floor_ms: floorMs, server_ms: reading.serverMs };
     const repaired = deps.clock.acceptRefused(reading, (save) => {
