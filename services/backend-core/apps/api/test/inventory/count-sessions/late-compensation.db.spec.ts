@@ -22,6 +22,8 @@ import { Pool } from 'pg';
 
 import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
+import { ReconciliationRunProcessor } from '../../../../worker/src/erp-sync/erpnext-reconciliation/reconciliation-run.processor';
+import { ReportBackedBinView } from '../../../../worker/src/erp-sync/erpnext-reconciliation/report-backed-bin-view';
 import { decideTransition } from '../../../src/inventory/effect-integration/integration-state-machine';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { COMPENSATION_ROLES } from '../../../src/inventory/count-sessions/late-compensation.rules';
@@ -718,7 +720,7 @@ describe('the state is terminal and reachable by nothing else (AC5)', () => {
 });
 
 describe('a new sale that a slow till stamps before the cut, after approval (RTV-57)', () => {
-  it('is no finding, moves no stock here, and reconciliation expects less in ERPNext than the count left there', async () => {
+  it('is no finding and moves no stock here; reconciliation shows ERPNext too high and the next count corrects it', async () => {
     if (!env) return;
     await seedHistory(PRODUCT_A_ACTIVE, '10');
     const sessionId = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'test')).id;
@@ -769,6 +771,33 @@ describe('a new sale that a slow till stamps before the cut, after approval (RTV
       expect((await counts.listLateEventFindings(as(COUNTER), STORE_A_X, sessionId, null, 50)).items).toHaveLength(0);
       expect((await counts.getSession(as(COUNTER), STORE_A_X, sessionId)).state).toBe('confirmed');
       expect(await book()).toEqual({ operational: 5, expected: 5, pendingErp: 0, pendingRetail: 0 });
+
+      // ERPNext holds 7. Reconciliation sees it, and the next count of 5 is sent although Retail Tower agrees (RTV-32).
+      const run = await admin.query(
+        `INSERT INTO erpnext_reconciliation_run (id, tenant_id, store_id, kind, trigger, status, actor_user_id, summary)
+         VALUES (gen_random_uuid(), $1, $2, 'stock', 'on_demand', 'running', $3, $4::jsonb) RETURNING id`,
+        [TENANT_A, STORE_A_X, COUNTER, JSON.stringify({ bin_view_report: { runRef: 'r', erpnextWarehouseRef: WAREHOUSE, readAt: new Date().toISOString(), recordedAt: new Date().toISOString(), complete: true, entries: [{ erpnextItemRef: ITEM, tenant_product_ref: PRODUCT_A_ACTIVE, quantity: '7', stockUom: 'each' }] } })],
+      );
+      const app = env.app as never;
+      await new ReconciliationRunProcessor(app, new ReportBackedBinView(app)).process({ runId: run.rows[0].id as string, tenantId: TENANT_A });
+      expect(
+        (await admin.query(`SELECT mismatch_class FROM erpnext_reconciliation_result WHERE run_id = $1 AND source_ref_id = $2`, [run.rows[0].id, PRODUCT_A_ACTIVE])).rows,
+      ).toEqual([{ mismatch_class: 'quantity_divergence' }]);
+      // The till is out of use, so the next submit does not wait for its report.
+      await admin.query(`UPDATE devices SET revoked_at = now() WHERE id = $1`, [till]);
+      const next = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'recount')).id;
+      await counts.takeCut(as(COUNTER), STORE_A_X, next);
+      await counts.recordObservations(as(COUNTER), STORE_A_X, next, [
+        { productId: PRODUCT_A_ACTIVE, locationId: primaryLocation, inventoryStatus: 'sellable', countedQuantity: '5', stockingUnit: 'each' },
+      ]);
+      await counts.submit(as(COUNTER), STORE_A_X, next);
+      const again = (await counts.listVarianceLines(as(COUNTER), STORE_A_X, next, null, null, 50)).items[0]!;
+      await counts.approve(as(APPROVER), STORE_A_X, next, [{ productId: PRODUCT_A_ACTIVE, lineVersion: again.lineVersion, note: null }]);
+      const sent = await admin.query(
+        `SELECT l.counted_quantity::float AS q FROM count_posting_lines l JOIN erpnext_posting_status s ON s.id = l.intent_id WHERE s.count_session_id = $1`,
+        [next],
+      );
+      expect(sent.rows).toEqual([{ q: 5 }]);
     } finally {
       await admin.query(`DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE store_id = $1)`, [STORE_A_X]);
       await admin.query(`DELETE FROM sales WHERE device_id = $1`, [till]);
