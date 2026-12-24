@@ -78,18 +78,22 @@ export class ShortCloseRequestsService {
           who,
           { transfer, lines, reason },
         );
-        if (state === 'pending' && !inScope(access.scope, transfer.destination_store_id)) {
-          throw new ForbiddenException({
-            code: 'short_close_needs_destination',
-            message: 'This short close needs a second person, and only somebody with access to the destination store can ask for it.',
-          });
-        }
+        if (state === 'pending') assertMayAskFromHere(access, transfer);
         return await this.reads.body(client, caller, transfer.destination_store_id, requestId);
       });
     } catch (err) {
       throw toHttp(err);
     }
   }
+}
+
+/** A short close that has to wait is asked for only by somebody with access to the store where the goods were due. */
+export function assertMayAskFromHere(access: Access, transfer: TransferRow): void {
+  if (inScope(access.scope, transfer.destination_store_id)) return;
+  throw new ForbiddenException({
+    code: 'short_close_needs_destination',
+    message: 'This short close needs a second person, and only somebody with access to the destination store can ask for it.',
+  });
 }
 
 /**

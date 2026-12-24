@@ -2415,7 +2415,9 @@ paths:
         Since 1.45.0 (RTV-46) a short close also holds the tenant's write-off
         limit, as `requestTransferShortClose` does: one that would have to wait
         for a second person is refused with 409 `adjustment_approval_required`
-        (`details.route` `short_close_request`) and nothing is written. Retail
+        (`details.route` `short_close_request`) and nothing is written; a caller
+        who does not reach the destination store gets the 403
+        `short_close_needs_destination` instead. Retail
         Tower staff can never close short alone.
         Idempotent via the `Idempotency-Key` header.
       security:

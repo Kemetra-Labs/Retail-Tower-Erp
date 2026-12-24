@@ -64,7 +64,7 @@ import {
   type TransferCaller,
 } from './shipment-transfer.access';
 import type { RequestActor } from '../write-off-approvals/approval-request';
-import { recordShortClose } from '../write-off-approvals/short-close-requests.service';
+import { assertMayAskFromHere, recordShortClose } from '../write-off-approvals/short-close-requests.service';
 import { refuseWithoutApproval } from '../write-off-approvals/write-off-evidence';
 import { lockRecorder } from '../write-off-approvals/write-off-locks';
 import { writeTransferClose } from './shipment-transfer.close';
@@ -606,8 +606,11 @@ export class ShipmentTransfersService {
         await lockRecorder(client, who);
       }
       const t = visibleOr404(await this.lockedTransfer(client, transferId), access);
-      // Read after the last wait: a role that was taken away meanwhile no longer counts.
-      if (who !== null) access = await this.access(client, caller);
+      // Read after the last wait: a role or a store access that was taken away meanwhile no longer counts.
+      if (who !== null) {
+        access = await this.access(client, caller);
+        visibleOr404(t, access);
+      }
       applyCommand(t.state, 'close');
       const lines = await this.lockedLines(client, t.id);
       const plan = planClose(lines.map(toQuantities), shortCloseReason);
@@ -616,7 +619,7 @@ export class ShipmentTransfersService {
         if (!TENANT_WIDE_ROLES.has(access.role)) {
           throw new TransferRuleError('forbidden', 'A short-close needs the discrepancy approval capability (owner or tenant_admin).');
         }
-        await this.closeShortUnderLimit(client, who!, { transfer: t, lines, reason: shortCloseReason! });
+        await this.closeShortUnderLimit(client, access, who!, { transfer: t, lines, reason: shortCloseReason! });
       } else {
         // Closing a fully received Transfer: also a store_manager of the destination store.
         this.requireStore(access, t.destination_store_id, t.source_store_id);
@@ -629,11 +632,14 @@ export class ShipmentTransfersService {
   /** RTV-46: closed at once when the limit lets one person do it, else 409 and nothing is kept. */
   private async closeShortUnderLimit(
     client: PoolClient,
+    access: Access,
     who: RequestActor,
     close: Parameters<typeof recordShortClose>[3],
   ): Promise<void> {
     const { state, cause, limit } = await recordShortClose(client, { memberships: this.memberships, pricing: this.pricing }, who, close);
     if (state === 'recorded') return;
+    // Sending it for approval would be refused to them too, so say that rather than where to send it.
+    assertMayAskFromHere(access, close.transfer);
     await refuseWithoutApproval(client, {
       ...who,
       kind: 'transfer_short_close',
