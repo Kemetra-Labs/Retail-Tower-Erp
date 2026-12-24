@@ -2,7 +2,7 @@
  * snapshot-report.dto.ts — Zod body schema for `binViewReportSnapshot`.
  *
  * Mirrors the 019 contract `BinViewSnapshotReport` (strict wire projection,
- * stock-view.yaml 1.4.0-draft; the `window` rules were introduced in 1.2, the
+ * stock-view.yaml 1.6.0-draft; the `window` rules were introduced in 1.2, the
  * entry `tracking` evidence in 1.4):
  *   - `entries`: 0..`BIN_VIEW_WINDOW_MAX_ITEMS` (the request's
  *     `itemWindow.maxItems`, 500) BinEntry (empty is a valid, non-failing report);
@@ -18,6 +18,9 @@
  *     `{batchRef {doctype:"Batch", name}, quantity, expiryDate (date|null), disabled}`,
  *     a Batch at most once. Evidence only: it is recorded with the entry and
  *     moves nothing. Absent = an older Connector, tracking UNKNOWN.
+ *
+ *   - `unitMap` (v1.6, RTV-108, optional): the Connector's unit list. One per
+ *     read attempt, so it is refused on a window after 0.
  *
  * v1.2 body rules enforced here (400 `validation_error`, deterministic, no record):
  *   - `window.windowSeq` ≥ the request's `itemWindow.maxWindows`
@@ -36,6 +39,7 @@
 import { z } from "zod";
 
 import { boundedArray } from "../../../common/bounded-array";
+import { UnitMapSchema } from "../../unit-map.dto";
 
 /**
  * Per-window entry cap advertised on every `BinViewRequest` as
@@ -140,6 +144,7 @@ export const SnapshotReportBodySchema = z
     entries: boundedArray(BIN_VIEW_WINDOW_MAX_ITEMS, z.array(BinEntrySchema)),
     window: BinViewReportWindowSchema.optional(),
     readAt: z.string().datetime({ offset: true }),
+    unitMap: UnitMapSchema.optional(),
   })
   .strict()
   .superRefine((body, ctx) => {
@@ -150,6 +155,13 @@ export const SnapshotReportBodySchema = z
         code: z.ZodIssueCode.custom,
         path: ["window", "windowSeq"],
         message: `window.windowSeq must be less than the request's maxWindows (${BIN_VIEW_MAX_WINDOWS})`,
+      });
+    }
+    if (body.unitMap !== undefined && w.windowSeq > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["unitMap"],
+        message: "unitMap is sent on window 0 only",
       });
     }
     const emptyAllowed = w.windowSeq === 0 && w.isFinal;

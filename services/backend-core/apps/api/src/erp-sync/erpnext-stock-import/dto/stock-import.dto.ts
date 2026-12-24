@@ -1,5 +1,5 @@
 /**
- * Zod schemas for `erpnext-connector/stock-import.yaml` 1.0.0-draft (RT-1286;
+ * Zod schemas for `erpnext-connector/stock-import.yaml` 1.2.0-draft (RT-1286;
  * runtime RT-1288).
  *
  *   - `StockImportPullQuerySchema`: `stockImportPullRequests` query (`since`,
@@ -15,6 +15,8 @@
  * `validation_error` with nothing recorded.
  */
 import { z } from "zod";
+
+import { UnitMapSchema } from "../../unit-map.dto";
 
 /** Rows a report may carry at most (the contract's `maxRows` ceiling). */
 const STOCK_IMPORT_MAX_ROWS = 100;
@@ -82,6 +84,8 @@ export const StockImportReportSchema = z
     exhausted: z.boolean(),
     readAt: DateTimeSchema,
     refusal: RefusalSchema.nullable().optional(),
+    // 1.2.0-draft (RTV-108): the Connector's unit list; absent = an older Connector.
+    unitMap: UnitMapSchema.optional(),
   })
   .strict()
   .superRefine((body, ctx) => {

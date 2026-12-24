@@ -103,6 +103,7 @@ describe("ErpnextBinViewService.pullRequests — 019 bin-view feed", () => {
     );
     expect(req.itemWindow.windowSeq).toBe(0);
     expect(req.itemWindow.maxItems).toBe(500);
+    expect(req.acceptsUnitMap).toBe(true); // v1.6: without it the Connector sends no unit list
     expect(typeof req.itemCursor).toBe("string");
   });
 

@@ -47,7 +47,7 @@
  * covers the run whose report was already complete when the map was retired.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { emit, OUTBOX_EVENT_TYPES, runWithTenantContext } from "@data-pulse-2/db";
+import { emit, OUTBOX_EVENT_TYPES, runWithTenantContext, unitMapOf, type UnitMap } from "@data-pulse-2/db";
 import { deterministicId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
@@ -134,6 +134,8 @@ export interface BinViewRequest {
   readonly erpnextWarehouseRef: string;
   readonly runRef: string;
   readonly itemWindow: BinViewItemWindow;
+  /** v1.6: this Backend-Core takes `unitMap` on the report. */
+  readonly acceptsUnitMap: true;
   readonly itemCursor: string;
 }
 
@@ -198,6 +200,8 @@ export interface SnapshotReportBody {
   readonly entries: readonly BinEntryInput[];
   readonly window?: BinViewReportWindowInput | undefined;
   readonly readAt: string;
+  /** v1.6 (RTV-108), window 0 only: absent = an older Connector. */
+  readonly unitMap?: ReadonlyArray<{ readonly retailUnit: string; readonly erpnextUom: string }> | undefined;
 }
 
 export interface ReportSnapshotInput {
@@ -269,6 +273,8 @@ interface StoredBinViewReport {
   readonly windows: readonly StoredWindow[];
   readonly entries: readonly StoredEntry[];
   readonly supersededAttemptRefs: readonly string[];
+  /** RTV-108: the attempt's unit list, from its window 0. The key is written only when it was reported. */
+  readonly unitMap?: UnitMap;
 }
 
 /**
@@ -340,6 +346,7 @@ function normalizeStored(raw: RawStoredBinViewReport): StoredBinViewReport {
     windows,
     entries,
     supersededAttemptRefs: raw.supersededAttemptRefs ?? [],
+    ...(raw.unitMap === undefined ? {} : { unitMap: raw.unitMap }),
   };
 }
 
@@ -386,6 +393,13 @@ function trackingKey(tracking: BinEntryTrackingInput): string {
     tracking.hasExpiryDate,
     batches,
   ]);
+}
+
+/** Order-insensitive identity of a unit list; a missing list and an empty one are distinct content. */
+function unitMapKey(unitMap: UnitMap | undefined): string {
+  return unitMap === undefined
+    ? ""
+    : JSON.stringify(Object.entries(unitMap).sort(([a], [b]) => compareCodeUnits(a, b)));
 }
 
 @Injectable()
@@ -449,6 +463,7 @@ export class ErpnextBinViewService {
               fromItemRef: null,
               toItemRef: null,
             },
+            acceptsUnitMap: true,
             // Opaque advanced cursor after this request item — the run id.
             itemCursor: row.run_id,
           };
@@ -668,6 +683,7 @@ interface IncomingWindow {
   readonly windowed: boolean;
   readonly readAt: string;
   readonly entries: readonly IncomingEntry[];
+  readonly unitMap: UnitMap | undefined;
 }
 
 /** Where the window lands: the attempt it extends (null = a fresh attempt). */
@@ -704,6 +720,7 @@ function incomingWindow(body: SnapshotReportBody): IncomingWindow {
       stockUom: e.stockUom,
       ...(e.tracking === undefined ? {} : { tracking: e.tracking }),
     })),
+    unitMap: unitMapOf(body.unitMap),
   };
 }
 
@@ -745,6 +762,8 @@ function recordedWindowReplay(
   const same =
     existing.readAt === incoming.readAt &&
     storedWindow.isFinal === incoming.isFinal &&
+    // Window 0 carries the attempt's list; a later window carries none (400 at the DTO).
+    (windowSeq > 0 || unitMapKey(existing.unitMap) === unitMapKey(incoming.unitMap)) &&
     a.length === b.length &&
     a.every((v, i) => v === b[i]);
   if (!same) throw new BinViewConflictError();
@@ -814,6 +833,7 @@ function buildStored(input: BuildInput): {
   };
   const windows = [...(plan.base?.windows ?? []), thisWindow];
   const entries = [...(plan.base?.entries ?? []), ...resolved];
+  const unitMap = plan.base === null ? incoming.unitMap : plan.base.unitMap;
   const stored: StoredBinViewReport = {
     requestRef,
     runRef: run.run_id,
@@ -827,6 +847,7 @@ function buildStored(input: BuildInput): {
     windows,
     entries,
     supersededAttemptRefs: plan.supersededAttemptRefs,
+    ...(unitMap === undefined ? {} : { unitMap }),
   };
   return { stored, thisWindow };
 }

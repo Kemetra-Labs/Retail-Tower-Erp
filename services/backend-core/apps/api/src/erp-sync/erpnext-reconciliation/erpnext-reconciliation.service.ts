@@ -33,6 +33,7 @@ import {
   runWithTenantContext,
   STOCK_RECONCILIATION_RUN_COLUMNS,
   type StockReconciliationRunRow,
+  unitsMatchSql,
 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 
@@ -589,17 +590,19 @@ export class ErpnextReconciliationService {
 
         const rows = await client.query<ResultDbRow>(
           // RTV-41: a pending-aware line stores the position in `dp2_on_hand`, so on hand is `legacy_on_hand` there.
-          // Quantities in different units are not subtracted, whatever the class (a negative line is classed before
+          // Quantities whose units do not match (`unitsMatch`) are not subtracted, whatever the class (a negative line is classed before
           // the unit check). A retired product keeps its name.
           `SELECT r.id, r.run_id, r.mismatch_class, r.source_ref_id, r.result_state, r.detail,
                   tp.id AS product_id, tp.name AS product_name,
                   q.retail::text AS retail_quantity, q.erp::text AS erpnext_quantity,
                   CASE WHEN r.mismatch_class <> 'uom_mismatch'
-                        AND COALESCE(r.detail->>'operational_unit' = r.detail->>'erpnext_stock_uom', true)
+                        AND COALESCE(${unitsMatchSql("(r.detail->>'operational_unit')", "(r.detail->>'erpnext_stock_uom')", "report.unit_map")}, true)
                        THEN (q.erp - q.retail)::text END AS difference_quantity
              FROM erpnext_reconciliation_result r
             CROSS JOIN LATERAL (SELECT COALESCE(r.detail->>'legacy_on_hand', r.detail->>'dp2_on_hand')::numeric AS retail,
                                        (r.detail->>'erpnext_bin')::numeric AS erp) q
+            CROSS JOIN (SELECT summary->'bin_view_report'->'unitMap' AS unit_map
+                          FROM erpnext_reconciliation_run WHERE id = $1) report
              LEFT JOIN ${tenantProductsRelationSql("tp")} ON tp.id = r.source_ref_id AND tp.tenant_id = r.tenant_id
             WHERE r.run_id = $1
               AND ($2::uuid IS NULL OR r.id > $2::uuid)

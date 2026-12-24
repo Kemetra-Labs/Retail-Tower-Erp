@@ -84,7 +84,7 @@ function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
     },
     countRows: [ledger({ postingTime: '10:00:00.000001', actualQty: '-1.000000' })],
     lateRows: [ledger()],
-    bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'each' },
+    bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'each', unitMap: null },
     position: { operationalPosition: '5', expectedErpBook: '5', operationalUnit: 'each', erpStockUom: 'each' },
     ...over,
   };
@@ -236,17 +236,23 @@ describe('late-compensation rules (RT-1424)', () => {
     it.each([
       ['no position', { position: null }],
       ['no Bin snapshot', { bin: null }],
-      ['a Bin read before the late event was confirmed', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:11:00Z'), uom: 'each' } }],
-      ['a Bin read before the ledger rows were created', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:04:00Z'), uom: 'each' } }],
-      ['a Bin in another unit', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'box' } }],
-      ['unrelated divergence: the Bin is 9', { bin: { quantity: '9', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'each' } }],
+      ['a Bin read before the late event was confirmed', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:11:00Z'), uom: 'each', unitMap: null } }],
+      ['a Bin read before the ledger rows were created', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:04:00Z'), uom: 'each', unitMap: null } }],
+      ['a Bin in another unit', { bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'box', unitMap: null } }],
+      ['unrelated divergence: the Bin is 9', { bin: { quantity: '9', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'each', unitMap: null } }],
       ['unrelated divergence: Retail operational is 4', { position: { operationalPosition: '4', expectedErpBook: '5', operationalUnit: 'each', erpStockUom: 'each' } }],
       ['a second uncompensated late event of the same product (operational 3, expected 3, Bin 7)', { position: { operationalPosition: '3', expectedErpBook: '3', operationalUnit: 'each', erpStockUom: 'each' } }],
       ['a pending term already inside expected (expected 4, operational 5)', { position: { operationalPosition: '5', expectedErpBook: '4', operationalUnit: 'each', erpStockUom: 'each' } }],
+      ["a Bin unit the connector's list pairs with another unit", { bin: { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'Nos', unitMap: { box: 'Nos' } } }],
     ])('refuses %s', (_name, over) => {
       const r = refused(base(over as Partial<CompensationEvidence>));
       expect(r.condition).toBe('D');
       expect(r.code).toBe('compensation_book_inconsistent');
+    });
+
+    it("RTV-108: accepts a Bin unit the connector's list pairs with the operational unit", () => {
+      const bin = { quantity: '7', readAt: new Date('2026-11-16T10:30:00Z'), uom: 'Nos', unitMap: { each: 'Nos' } };
+      expect(evaluateCompensation(base({ bin })).ok).toBe(true);
     });
   });
 

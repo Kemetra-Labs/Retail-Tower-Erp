@@ -4,7 +4,7 @@
  * statement runs on the caller's client under the tenant context (RLS); nothing here touches ERP, the posting feed,
  * an intent or a work item.
  */
-import { LATEST_BIN_CTES, readPendingAwarePositions, type PendingAwarePosition } from '@data-pulse-2/db';
+import { LATEST_BIN_CTES, readPendingAwarePositions, type PendingAwarePosition, type UnitMap } from '@data-pulse-2/db';
 import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
@@ -246,8 +246,8 @@ export async function loadEvidence(
     }
   }
 
-  const bin = await client.query<{ quantity: string; read_at: Date; uom: string | null }>(
-    `WITH ${LATEST_BIN_CTES} SELECT quantity::text AS quantity, read_at, uom FROM bin WHERE store_id = $1 AND product = $2`,
+  const bin = await client.query<{ quantity: string; read_at: Date; uom: string | null; unit_map: UnitMap | null }>(
+    `WITH ${LATEST_BIN_CTES} SELECT quantity::text AS quantity, read_at, uom, unit_map FROM bin WHERE store_id = $1 AND product = $2`,
     [session.store_id, finding.tenant_product_ref],
   );
   const book = await readBook(client, session.store_id);
@@ -291,7 +291,14 @@ export async function loadEvidence(
       : null,
     countRows,
     lateRows,
-    bin: bin.rows[0] ? { quantity: bin.rows[0].quantity, readAt: bin.rows[0].read_at, uom: bin.rows[0].uom } : null,
+    bin: bin.rows[0]
+      ? {
+          quantity: bin.rows[0].quantity,
+          readAt: bin.rows[0].read_at,
+          uom: bin.rows[0].uom,
+          unitMap: bin.rows[0].unit_map,
+        }
+      : null,
     position: position
       ? {
           operationalPosition: position.operationalPosition,
