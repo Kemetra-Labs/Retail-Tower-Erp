@@ -40,6 +40,7 @@ import {
   SES_OWNER_ALL,
 } from "../../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import { DASHBOARD_TOKEN, SES_MANAGER, SES_MANAGER_ACTIVE, SES_STAFF } from "../../console-sales/__support__/console-sales-fixture";
+import { switchWriteOffCheckOff } from "../__support__/write-off-limit";
 
 const CONTRACT_ID = "reorder-suggestions";
 const LIST = "/api/v1/inventory/reorder-suggestions";
@@ -1217,7 +1218,7 @@ describe("RTV-54 trust — written by the real count services", () => {
       inventoryCountSales,
     );
   const immediate = (p: string, countedQuantity: string) =>
-    new StockCountService(env!.app).recordStockCount({
+    new StockCountService(env!.app, null).recordStockCount({
       tenantId: TENANT_A,
       storeId: STORE_A_X,
       userId: ACTOR,
@@ -1243,6 +1244,8 @@ describe("RTV-54 trust — written by the real count services", () => {
 
   beforeEach(async () => {
     await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
+    // A count that lowers stock is refused until the tenant has a write-off limit (RTV-28).
+    await switchWriteOffCheckOff({ query: sql }, TENANT_A);
     // The submit needs every till of the store drained with its clock known, and an import, after the last count.
     await sql(`UPDATE devices SET expires_at = now() WHERE store_id = $1 AND id <> $2`, [STORE_A_X, TILL]);
     await tillReport({ device_seq_floor: 5, device_seq_last_issued: 5 }, "-1 hour");
