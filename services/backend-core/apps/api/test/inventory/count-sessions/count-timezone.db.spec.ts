@@ -334,8 +334,12 @@ describe('changing the zone of a store after a count was cut', () => {
     bootstrapStore: async () => undefined,
     blocksZoneChange: async () => false,
   };
+  const everyStore = {
+    findActiveMembership: async () => ({ membershipId: 'm', storeAccessKind: 'all' }),
+    canAccessStore: async () => true,
+  } as unknown as MembershipRepository;
   const stores = (): StoresService =>
-    new StoresService(env!.app as unknown as Pool, new StoresRepository(), {} as MembershipRepository, noPricing);
+    new StoresService(env!.app as unknown as Pool, new StoresRepository(), everyStore, noPricing);
   const change = (store = STORE_A_X) => stores().update(ctx, store, {}, { timezone: to, expectedCurrentTimezone: ZONE });
   const preview = (zone = to) => stores().previewTimezoneChange(ctx, STORE_A_X, zone);
   const zoneOf = async (store = STORE_A_X): Promise<string> =>

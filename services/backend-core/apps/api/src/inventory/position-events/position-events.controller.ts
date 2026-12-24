@@ -10,7 +10,8 @@
  * Auth (960, 961; D2): the cookieAuth operator surface. `RolesGuard` admits
  * owner, tenant_admin and store_manager to the moves and the policy read
  * (denyAs 403: the active tenant is the caller's own, so nothing is
- * disclosed); the policy write is owner / tenant_admin. The path store is
+ * disclosed); the policy write is owner / tenant_admin with all-store access
+ * (RTV-99, `CountActivationAccessGuard`: it changes every store). The path store is
  * authorized object-level exactly as the other store-scoped inventory routes
  * (`authorizeInventoryStore`): a store_manager moves stock only in its store
  * scope, and a store outside it is a non-disclosing 404. A status move OUT of
@@ -48,6 +49,7 @@ import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { TenantContextGuard } from '../../context/tenant-context.guard';
 import type { ResolvedContext, TenantContextRequest } from '../../context/types';
 import { Idempotent } from '../../idempotency/idempotent.decorator';
+import { CountActivationAccessGuard } from '../count-sessions/count-activation-access.guard';
 import { authorizeInventoryStore } from '../inventory.controller';
 import {
   InventoryPositionEventsService,
@@ -175,6 +177,7 @@ export class InventoryPositionEventsController {
   /** Set the tenant's return landing policy (Q6, 849). */
   @Put('api/inventory/v1/settings/return-landing')
   @Roles('owner', 'tenant_admin', { denyAs: 403 })
+  @UseGuards(CountActivationAccessGuard)
   async setReturnLandingPolicy(
     @Req() request: TenantContextRequest,
     @Body(new ZodValidationPipe(SetReturnLandingSchema)) body: SetReturnLandingDto,

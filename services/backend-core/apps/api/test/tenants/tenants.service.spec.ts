@@ -152,6 +152,10 @@ class FakeTenantsRepository {
 
 class FakeMembershipRepository {
   isPlatformAdminResult = false;
+  storeAccessKind: "all" | "specific" = "all";
+  async findActiveMembership(): Promise<{ membershipId: string; storeAccessKind: "all" | "specific" }> {
+    return { membershipId: "m", storeAccessKind: this.storeAccessKind };
+  }
   roleByTenant = new Map<string, string | null>();
 
   async isPlatformAdmin(_userId: string): Promise<boolean> {
@@ -414,6 +418,30 @@ describe("TenantsService.update", () => {
     const out = await service.update(SESSION_PRINCIPAL, TENANT_ID, { name: "New" }, REQUEST_ID);
     expect(out.name).toBe("New");
     expect(repo.updateCalls[0]?.next).toEqual({ name: "New" });
+  });
+
+  it("non-admin path: a rename needs access to every store (403, nothing written)", async () => {
+    memberships.storeAccessKind = "specific";
+    const err = await service
+      .update(SESSION_PRINCIPAL, TENANT_ID, { name: "New" }, REQUEST_ID)
+      .catch((e: unknown) => e);
+    expect((err as { getStatus?: () => number }).getStatus?.()).toBe(403);
+    expect(repo.updateCalls).toHaveLength(0);
+  });
+
+  it.each([
+    ["an all-store member's token not bound to a store", "all", TENANT_TOKEN, null],
+    ["a limited member's token", "specific", TENANT_TOKEN, 403],
+    ["a token bound to one store", "all", { ...TENANT_TOKEN, storeId: "0a000000-0000-7000-8000-0000000000e1" }, 403],
+  ] as [string, "all" | "specific", Principal, number | null][])("rename by %s", async (_who, kind, principal, status) => {
+    memberships.storeAccessKind = kind;
+    repo.updateResult = tenant({ name: "New" });
+    const err = await service.update(principal, TENANT_ID, { name: "New" }, REQUEST_ID).then(
+      () => null,
+      (e: { getStatus: () => number }) => e.getStatus(),
+    );
+    expect(err).toBe(status);
+    expect(repo.updateCalls).toHaveLength(status === null ? 1 : 0);
   });
 
   it("non-admin path: a status change is refused with 403 and nothing is written", async () => {
