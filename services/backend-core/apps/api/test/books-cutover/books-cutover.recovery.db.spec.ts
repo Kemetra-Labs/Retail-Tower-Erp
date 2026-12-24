@@ -32,7 +32,7 @@ import { startPgEnvOrSkip } from "../_helpers/device-module-app";
 import { workItemValidator } from "../_helpers/posting-feed-validator";
 import { stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { askErpnext, lookInErpnext } from "./__support__/look-in-erpnext";
-import { seedReadyTenant, type ReadyTenant } from "./__support__/ready-tenant";
+import { erpReader, seedReadyTenant, type ReadyTenant } from "./__support__/ready-tenant";
 
 type Stock = SubmitBooksCutoverBody["stock"];
 type OpeningItem = FeedWorkItem & {
@@ -80,7 +80,7 @@ beforeEach(async () => {
   );
 });
 
-const service = (): BooksCutoverService => new BooksCutoverService(env!.app);
+const service = (): BooksCutoverService => new BooksCutoverService(env!.app, erpReader());
 const feed = (): ErpnextPostingService => new ErpnextPostingService(env!.app);
 const line = (product: number, quantity: string): Stock[number]["lines"][number] => ({
   productId: products[product]!,

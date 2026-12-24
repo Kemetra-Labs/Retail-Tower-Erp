@@ -23,6 +23,9 @@ export interface BatchSubmittedAudit {
   readonly payableCount: number;
   readonly journalLineCount: number;
   readonly accountantFileSha256: string;
+  /** RTV-92: postings from before the books start that this batch closed for good. */
+  readonly closedPostingCount: number;
+  readonly countedTransferIds: readonly string[];
 }
 
 export async function insertBatchSubmittedAudit(client: PoolClient, a: BatchSubmittedAudit): Promise<void> {
@@ -46,7 +49,35 @@ export async function insertBatchSubmittedAudit(client: PoolClient, a: BatchSubm
       payable_count: a.payableCount,
       journal_line_count: a.journalLineCount,
       accountant_file_sha256: a.accountantFileSha256,
+      closed_posting_count: a.closedPostingCount,
+      counted_transfer_ids: a.countedTransferIds,
     },
+  });
+}
+
+/**
+ * RTV-92: `books_cutover.parts_offered_again`, one row per press that offered something. `documentRefs`: the documents the
+ * Connector had named for these parts, which the new offer clears from the posting rows.
+ */
+export interface PartsOfferedAgainAudit {
+  readonly tenantId: string;
+  readonly actorUserId: string;
+  readonly requestId: string | null;
+  readonly batchId: string;
+  readonly partCount: number;
+  readonly documentRefs: readonly { readonly doctype: string; readonly name: string }[];
+}
+
+export async function insertPartsOfferedAgainAudit(client: PoolClient, a: PartsOfferedAgainAudit): Promise<void> {
+  await insertAuditRowInTransaction(client, {
+    tenantId: a.tenantId,
+    actorUserId: a.actorUserId,
+    storeId: null,
+    action: "books_cutover.parts_offered_again",
+    targetType: "books_cutover_batch",
+    targetId: a.batchId,
+    requestId: a.requestId,
+    metadata: { part_count: a.partCount, document_refs: a.documentRefs },
   });
 }
 

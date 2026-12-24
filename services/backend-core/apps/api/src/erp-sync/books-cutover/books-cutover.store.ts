@@ -7,8 +7,10 @@
  * The posting feed's holds that read these tables are in `POSTING_FEED_PAGE_SQL`; the release after an opening part
  * posts is `releaseAfterOpeningPosted` below.
  */
+import { readBooksWait, releaseWaitingPostings } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
+import { parseDocRef, type StoredDocumentRef } from "../erpnext-posting/document-ref";
 import { insertPostingIntentOnce } from "../erpnext-posting/posting-intent-insert";
 import { salesRelationSql } from "../../sales";
 
@@ -63,6 +65,8 @@ export interface CutoverPartState {
   readonly status: string;
   readonly rejectionCategory: string | null;
   readonly rejectionMessage: string | null;
+  /** The document the Connector named when it asked for a reconciliation. */
+  readonly documentToCheck: StoredDocumentRef | null;
   readonly updatedAt: Date;
 }
 
@@ -81,10 +85,12 @@ export async function cutoverPartStates(client: Queryable, batchId: string): Pro
     status: string;
     rejection_category: string | null;
     rejection_message: string | null;
+    reconciliation_document_ref: string | null;
   }>(
     `WITH ledger AS (SELECT id, body FROM books_cutover_parts WHERE batch_id = $1 AND kind = 'opening_ledger')
      SELECT p.id::text AS id, s.id::text AS work_item_ref, s.external_id, s.updated_at, p.kind,
-            p.store_id::text AS store_id, s.status, s.rejection_category, s.rejection_message
+            p.store_id::text AS store_id, s.status, s.rejection_category, s.rejection_message,
+            s.reconciliation_document_ref
        FROM books_cutover_parts p
        JOIN erpnext_posting_status s ON s.id = p.posting_status_id
       WHERE p.id IN (SELECT id FROM ledger
@@ -102,6 +108,7 @@ export async function cutoverPartStates(client: Queryable, batchId: string): Pro
     status: x.status,
     rejectionCategory: x.rejection_category,
     rejectionMessage: x.rejection_message,
+    documentToCheck: parseDocRef(x.reconciliation_document_ref),
     updatedAt: x.updated_at,
   }));
 }
@@ -115,6 +122,8 @@ export interface OpeningStockBody {
   readonly storeId: string;
   readonly warehouseRef: string;
   readonly currencyCode: string;
+  /** RTV-92: only for a tenant with a books start date; the Connector then checks for empty books before it writes. */
+  readonly requireEmptyBooks?: true;
   readonly lines: ReadonlyArray<{
     readonly lineRef: string;
     readonly erpnextItemRef: string;
@@ -242,9 +251,11 @@ const OPENING_SUPERSEDED_CATEGORY = "superseded";
  *     pending row); one that ERPNext refused keeps its own reason and leaves the failure lists;
  *   - the replacement can move the cutover date or drop a store's stock, so any row the old batch held may now be
  *     offered: the tenant's pending sales and reversals, and every other pending row of a store the old batch held
- *     (RTV-89: its counts, transfers and purchases), are re-headed past the Connector's cursor.
+ *     (RTV-89: its counts, transfers and purchases), are re-headed past the Connector's cursor. Not for a tenant with a
+ *     books start date (RTV-92): its rows wait for the ledger, which puts them back in the order they had, and one
+ *     statement over all of them would shuffle that order.
  */
-export async function settleReplacedBatch(client: Queryable, replacedBatchId: string): Promise<void> {
+export async function settleReplacedBatch(client: Queryable, tenantId: string, replacedBatchId: string): Promise<void> {
   await client.query(
     `UPDATE erpnext_posting_status
         SET status = 'permanently_rejected', rejection_category = $2, rejection_message = NULL,
@@ -259,6 +270,7 @@ export async function settleReplacedBatch(client: Queryable, replacedBatchId: st
         AND id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1)`,
     [replacedBatchId],
   );
+  if ((await readBooksWait(client, tenantId)) !== null) return;
   await client.query(
     `UPDATE erpnext_posting_status SET sequence = DEFAULT
       WHERE status = 'pending'
@@ -303,12 +315,40 @@ export async function openingPartSource(client: Queryable, postingStatusId: stri
 }
 
 /**
+ * Offer refused parts of the live batch to the Connector again, with a new retry budget. Their bodies were frozen at the
+ * submit, so nothing is resolved again. The caller holds the tenant's feed sequence lock and has checked the parts.
+ */
+export async function offerOpeningPartsAgain(client: Queryable, workItemRefs: readonly string[]): Promise<void> {
+  await client.query(
+    `UPDATE erpnext_posting_status
+        SET status = 'pending', sequence = DEFAULT, rejection_message = NULL, reconciliation_document_ref = NULL,
+            retry_count = 0, updated_at = now()
+      WHERE id = ANY($1::uuid[]) AND status NOT IN ${DONE_SQL} AND closed_reason IS NULL`,
+    [workItemRefs],
+  );
+}
+
+/**
  * After an `opening_stock` part posts (in the ack's transaction, under the tenant's feed sequence lock): once every
  * part of that store in the batch is done, re-head the store's held pending rows; once every stock part of the batch
  * is done, re-head its `opening_ledger` row. Re-heading draws a fresh `sequence`, past the Connector's cursor, so the
- * rows the feed held are offered, in their order, on the next pull.
+ * rows the feed held are offered on the next pull.
+ *
+ * RTV-92: a tenant with a books start date waits as a whole. Its stores are not released one by one; when the
+ * `opening_ledger` posts, everything that waited is put back in the order it had. Without a start date the ledger releases
+ * nothing.
  */
-export async function releaseAfterOpeningPosted(client: Queryable, postingStatusId: string): Promise<void> {
+export async function releaseAfterOpeningPosted(
+  client: Queryable,
+  tenantId: string,
+  postingStatusId: string,
+  kind: OpeningPostingKind,
+): Promise<void> {
+  const wait = await readBooksWait(client, tenantId);
+  if (kind === "opening_ledger") {
+    if (wait !== null && !wait.waiting) await releaseWaitingPostings(client);
+    return;
+  }
   const r = await client.query<{ batch_id: string; store_id: string; store_open: boolean; batch_open: boolean }>(
     `SELECT p.batch_id::text AS batch_id, p.store_id::text AS store_id,
             EXISTS (SELECT 1 FROM books_cutover_parts o JOIN erpnext_posting_status os ON os.id = o.posting_status_id
@@ -323,7 +363,7 @@ export async function releaseAfterOpeningPosted(client: Queryable, postingStatus
   );
   const part = r.rows[0];
   if (!part) return;
-  if (!part.store_open) {
+  if (wait === null && !part.store_open) {
     await client.query(
       `UPDATE erpnext_posting_status SET sequence = DEFAULT
         WHERE status = 'pending' AND store_id = $1 AND kind NOT IN ${OPENING_KINDS_SQL}`,

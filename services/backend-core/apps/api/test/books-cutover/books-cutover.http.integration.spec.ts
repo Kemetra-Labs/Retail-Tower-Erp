@@ -10,6 +10,8 @@
  *     owner and another tenant's path are 404; no session is 401;
  *   - the submit needs an `Idempotency-Key`, refuses an unknown body key, and with no ready Connector answers
  *     `422 opening_connector_not_ready` and writes nothing;
+ *   - RTV-92: offering refused parts again has the submit's edge, and a tenant with a books start date gets the unmet
+ *     conditions and the wait in their contract shapes;
  *   - every 2xx and error body validates against `console-books-cutover.openapi.yaml`.
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
@@ -23,7 +25,7 @@ import { idempotencyProviders } from "../_helpers/idempotency-providers";
 import { scopedHttpHarness } from "../_helpers/scoped-http-harness";
 import { TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
 import { SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
-import { SES_ADMIN_ALL, SES_OWNER_B, SES_STAFF, seedPolicyFixture } from "../cash-variance-policy/__support__/policy-fixture";
+import { SES_ADMIN_ALL, SES_OWNER_B, SES_STAFF, seedPolicyFixture, USER_OWNER_ALL } from "../cash-variance-policy/__support__/policy-fixture";
 
 const ENABLED = "RT_BOOKS_CUTOVER_ENABLED";
 const ALLOWLIST = "RT_BOOKS_CUTOVER_TENANT_ALLOWLIST";
@@ -141,5 +143,80 @@ describe("submit", () => {
     if (skip()) return;
     expectError(await submit(TENANT_A, SES_OWNER_ALL, batch()), 422, "opening_connector_not_ready");
     expect(await batchCount()).toBe(0);
+  });
+});
+
+describe("offering refused parts again (RTV-92)", () => {
+  const again = (session: string | null, body: object, key: string | null = nextKey(), tenantId = TENANT_A): request.Test => {
+    const req = h.post(`${read(tenantId)}/parts/offer-again`, session, body);
+    return key === null ? req : req.set("Idempotency-Key", key);
+  };
+  const body = { expectedBatchId: TENANT_A };
+
+  it("is for the owner alone, with a key and a strict body, behind the same gate", async () => {
+    if (skip()) return;
+    expect((await again(null, body)).status).toBe(401);
+    expectError(await again(SES_ADMIN_ALL, body), 403, "owner_required");
+    expectError(await again(SES_STAFF, body), 404, "not_found");
+    expect((await again(SES_OWNER_ALL, body, null)).status).toBe(400);
+    expectError(await again(SES_OWNER_ALL, { ...body, tenantId: TENANT_B }), 400, "validation_error");
+    expectError(await again(SES_OWNER_ALL, {}), 400, "validation_error");
+    admit([TENANT_A, TENANT_B]);
+    expectError(await again(SES_OWNER_ALL, body, nextKey(), TENANT_B), 404, "not_found");
+    admit([]);
+    expectError(await again(SES_OWNER_ALL, body), 404, "not_found");
+  });
+
+  it("without a batch, or with another one, is 409 and conforms", async () => {
+    if (skip()) return;
+    const res = await again(SES_OWNER_ALL, body);
+    expectError(res, 409, "books_cutover_changed_concurrently");
+    h.conforms("OfferAgainConflictError", res.body);
+  });
+});
+
+/** Last: the start date and the batch stay for the rest of the file. */
+describe("a tenant with a books start date (RTV-92)", () => {
+  it("gets everything unmet in one 409, the wait in the read, and a 200 with the parts offered again", async () => {
+    if (skip()) return;
+    const a = h.env().admin;
+    await a.query(`INSERT INTO books_start_dates (id, tenant_id, start_date, recorded_by_user_id) VALUES (gen_random_uuid(), $1, '2026-05-01', $2)`, [
+      TENANT_A,
+      USER_OWNER_ALL,
+    ]);
+    const refused = await submit(TENANT_A, SES_OWNER_ALL, batch({ countedTransfers: [TENANT_B] }));
+    expectError(refused, 409, "opening_preconditions_unmet");
+    h.conforms("BooksCutoverConflictError", refused.body);
+    const { unmet } = (refused.body as { error: { details: { unmet: string[] } } }).error.details;
+    expect(unmet).toEqual(expect.arrayContaining(["opening_kinds_not_accepted", "erp_history_unknown", "transfers_on_the_way"]));
+    const res = await h.get(read(TENANT_A), SES_ADMIN_ALL).expect(200);
+    h.conforms("BooksCutover", res.body);
+    expect(res.body).toMatchObject({ status: "not_started", wait: { waiting: true, startDate: "2026-05-01" } });
+
+    const batchId = "0a000000-0000-7000-8000-0000009200b1";
+    await a.query(
+      `INSERT INTO books_cutover_batches (id, tenant_id, cutover_date, currency_code, stock_part_count, receivable_count, payable_count,
+                                          journal_line_count, accountant_name, accountant_signed_on, accountant_file_sha256, submitted_by_user_id)
+       VALUES ($1, $2, '2026-05-01', 'EGP', 0, 0, 0, 2, 'X', '2026-05-01', repeat('d', 64), $3)`,
+      [batchId, TENANT_A, USER_OWNER_ALL],
+    );
+    await a.query(
+      `WITH row AS (
+         INSERT INTO erpnext_posting_status (id, tenant_id, kind, source_ref_id, source_system, external_id, payload_hash, status, rejection_category, rejection_message)
+         VALUES (gen_random_uuid(), $1, 'opening_ledger', $2::uuid, 'retail-tower', 'opening_ledger:' || $2::text, repeat('d', 64), 'permanently_rejected', 'validation', 'books_not_empty: JV-1')
+         RETURNING id)
+       INSERT INTO books_cutover_parts (id, tenant_id, batch_id, kind, posting_status_id, part_index, body, payload_hash)
+       SELECT gen_random_uuid(), $1, $2::uuid, 'opening_ledger', row.id, NULL, '{}', repeat('d', 64) FROM row`,
+      [TENANT_A, batchId],
+    );
+    const failed = await h.get(read(TENANT_A), SES_OWNER_ALL).expect(200);
+    h.conforms("BooksCutover", failed.body);
+    expect(failed.body).toMatchObject({ status: "failed", failureCode: "books_not_empty" });
+    const key = nextKey();
+    const offer = (): request.Test => h.post(`${read(TENANT_A)}/parts/offer-again`, SES_OWNER_ALL, { expectedBatchId: batchId }).set("Idempotency-Key", key);
+    const offered = await offer().expect(200);
+    h.conforms("BooksCutover", offered.body);
+    expect(offered.body).toMatchObject({ status: "submitted", failureCode: null });
+    expect((await offer().expect(200)).headers["idempotent-replayed"]).toBe("true");
   });
 });

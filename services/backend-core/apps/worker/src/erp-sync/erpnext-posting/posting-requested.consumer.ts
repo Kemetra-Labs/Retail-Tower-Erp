@@ -55,6 +55,10 @@
  * creation verdict is `permanently_rejected`. A re-delivery inserts nothing
  * and links nothing; a refund has no effects.
  *
+ * Books start date (RTV-92): once a tenant with a start date has submitted its
+ * opening, a fresh row dated before the start is closed at once
+ * (`closeBooksHistory`): nothing is frozen and no failure is counted.
+ *
  * Restricted tenants (RT-1353): while `tenant_access_entitlements` says
  * `restricted` no row is created and the typed retryable
  * `TenantAccessRestrictedError` is thrown, so the outbox event is retried, not
@@ -68,6 +72,7 @@
  */
 import { z } from "zod";
 import {
+  closeBooksHistory,
   linkEffectsToPostingIntent,
   lockPostingFeedSequence,
   readTenantAccessState,
@@ -255,6 +260,7 @@ export class PostingRequestedConsumer
         // same transaction, so a later retire / re-point of a map can neither
         // strand nor retarget it. A re-delivery no-op inserted nothing.
         const intentId = inserted.rows[0]?.id;
+        let closed = false;
         if (intentId !== undefined) {
           // RT-427: the event's effects now have their intent (same transaction).
           await linkEffectsToPostingIntent(client, {
@@ -264,8 +270,11 @@ export class PostingRequestedConsumer
             postingStatusId: intentId,
             verdict,
           });
+          // RTV-92: a sale from before the books started (uploaded late, or processed after the opening was submitted) and
+          // a return of one are history: closed in this same transaction, never offered and no failure.
+          closed = (await closeBooksHistory(client, tenantId, [intentId])).length > 0;
         }
-        if (intentId !== undefined && verdict.status === "pending") {
+        if (intentId !== undefined && !closed && verdict.status === "pending") {
           await this.freezeResolution(client, {
             tenantId,
             intentId,
@@ -281,6 +290,7 @@ export class PostingRequestedConsumer
         // not double-count. A SIGNAL: never alters the insert outcome.
         if (
           (inserted.rowCount ?? 0) > 0 &&
+          !closed &&
           verdict.status === "permanently_rejected"
         ) {
           recordErpnextPostingReconciliation();

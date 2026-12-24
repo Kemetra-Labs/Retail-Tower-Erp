@@ -53,6 +53,7 @@ import {
   TENANT_B,
 } from "../catalog/__support__/isolation-harness";
 import { lookInErpnext } from "./__support__/look-in-erpnext";
+import { erpReader } from "./__support__/ready-tenant";
 import { SALE_A_Y, SALES_SOURCE_SYSTEM } from "../catalog/sales/__support__/seed-sales";
 
 const id = (n: string): string => `0a000000-0000-7000-8000-0000170200${n}`;
@@ -71,7 +72,7 @@ const onContract = workItemValidator();
 let env: PgTestEnv | null = null;
 let admin: Pool;
 const skipped = (): boolean => env === null;
-const service = (): BooksCutoverService => new BooksCutoverService(env!.app);
+const service = (): BooksCutoverService => new BooksCutoverService(env!.app, erpReader());
 const feed = (): ErpnextPostingService => new ErpnextPostingService(env!.app);
 
 function batch(over: Partial<SubmitBooksCutoverBody> = {}): SubmitBooksCutoverBody {
@@ -217,6 +218,7 @@ describe("before any batch", () => {
       preCutoverSalesCount: 0,
       stores: [],
       recovery: null,
+      wait: null,
     });
     expect(await offeredIds()).toEqual(expect.arrayContaining([POST_A_PENDING, POST_A_REVERSAL, POST_OLD, POST_A_Y]));
   });
@@ -312,6 +314,8 @@ describe("a balanced submit", () => {
       payable_count: 1,
       journal_line_count: 1,
       accountant_file_sha256: "b".repeat(64),
+      closed_posting_count: 0,
+      counted_transfer_ids: [],
     });
   });
 

@@ -29,7 +29,7 @@ const DAY = "2027-06-01";
 
 describe("judgeErpBooks", () => {
   const judge = (history: Books["history"], fresh: boolean, date: string | null, fiscalYears = [Y2027, Y2029]): BooksStartErpFacts =>
-    judgeErpBooks({ history, fresh, fiscalYears }, date);
+    judgeErpBooks({ history, fresh, fiscalYears, immutableLedger: null, emptyBooksCheck: null }, date === null ? [] : [date]);
 
   it.each([
     ["present", true, "present"],
@@ -56,7 +56,20 @@ describe("judgeErpBooks", () => {
   it("no years is missing, a year that ends before it starts covers nothing, and no report is unknown", () => {
     expect(judge("none", true, DAY, []).fiscalYear).toBe("missing");
     expect(judge("none", true, DAY, [{ startDate: "2027-12-31", endDate: "2027-01-01" }]).fiscalYear).toBe("missing");
-    expect(judgeErpBooks(null, DAY)).toEqual({ history: "unknown", fiscalYear: "unknown" });
+    expect(judgeErpBooks(null, [DAY])).toMatchObject({ history: "unknown", fiscalYear: "unknown" });
+  });
+
+  it("RTV-92: names every day without a year, and a Connector that did not say it can check empty books can not", () => {
+    const report = { history: "none", fresh: true, fiscalYears: [Y2027], immutableLedger: null, emptyBooksCheck: null } as const;
+    expect(judgeErpBooks(report, ["2025-03-01", DAY, "2028-01-01"])).toEqual({
+      history: "none",
+      fiscalYear: "missing",
+      uncoveredDays: ["2025-03-01", "2028-01-01"],
+      immutableLedger: null,
+      emptyBooksCheck: false,
+    });
+    expect(judgeErpBooks({ ...report, immutableLedger: true, emptyBooksCheck: true }, [DAY])).toMatchObject({ immutableLedger: true, emptyBooksCheck: true });
+    expect(judgeErpBooks(null, [DAY]).emptyBooksCheck).toBeNull();
   });
 });
 
@@ -80,13 +93,13 @@ beforeEach(async () => {
 const inTenant = <T>(work: (c: PoolClient) => Promise<T>, tenantId = t.tenantId): Promise<T> =>
   runWithTenantContext(env!.app, { tenantId, isPlatformAdmin: false }, work);
 const facts = (date: string | null = DAY, tenantId = t.tenantId): Promise<BooksStartErpFacts> =>
-  inTenant((c) => ERP_BOOKS_READER.read(c, tenantId, date), tenantId);
+  inTenant((c) => ERP_BOOKS_READER.read(c, tenantId, date === null ? [] : [date]), tenantId);
 const feed = (): ErpnextSupplierBalanceService => new ErpnextSupplierBalanceService(env!.app);
 
 async function open(): Promise<string> {
   await inTenant((c) => requestSupplierBalanceReading(c, t.tenantId, "EGP"));
   const [wanted] = await feed().pull(t.tenantId);
-  expect(wanted).toMatchObject({ includeBooks: true });
+  expect(wanted).toMatchObject({ includeBooks: true, includeBooksChecks: true });
   return wanted!.requestRef;
 }
 const withBooks = (books?: Books): { books?: Books } => (books === undefined ? {} : { books });
@@ -110,32 +123,41 @@ const age = (interval: string): Promise<unknown> =>
   );
 
 const CLEAN: Books = { history: "none", fiscalYears: [Y2027] };
+const CHECKS = { immutableLedger: false, emptyBooksCheck: true };
 
 describe("the answer on the supplier balance report", () => {
   it("counts from the request, for 15 minutes; a problem in it holds after that", async () => {
     if (skipped()) return;
-    expect(await facts()).toEqual({ history: "unknown", fiscalYear: "unknown" });
+    expect(await facts()).toMatchObject({ history: "unknown", fiscalYear: "unknown" });
     await complete(await open(), CLEAN);
-    expect(await facts()).toEqual({ history: "none", fiscalYear: "exists" });
-    expect(await facts("2028-01-01")).toEqual({ history: "none", fiscalYear: "missing" });
+    expect(await facts()).toMatchObject({ history: "none", fiscalYear: "exists" });
+    expect(await facts("2028-01-01")).toMatchObject({ history: "none", fiscalYear: "missing" });
     await age("14 minutes 50 seconds");
-    expect(await facts()).toEqual({ history: "none", fiscalYear: "exists" });
+    expect(await facts()).toMatchObject({ history: "none", fiscalYear: "exists" });
     await age("11 seconds");
-    expect(await facts()).toEqual({ history: "unknown", fiscalYear: "unknown" });
-    expect(await facts("2028-01-01")).toEqual({ history: "unknown", fiscalYear: "missing" });
+    expect(await facts()).toMatchObject({ history: "unknown", fiscalYear: "unknown" });
+    expect(await facts("2028-01-01")).toMatchObject({ history: "unknown", fiscalYear: "missing" });
     await complete(await open(), { history: "present", fiscalYears: [] });
     await age("2 days");
-    expect(await facts()).toEqual({ history: "present", fiscalYear: "missing" });
+    expect(await facts()).toMatchObject({ history: "present", fiscalYear: "missing" });
+  });
+
+  it("RTV-92: carries the two checks of a newer Connector, and none of an older one", async () => {
+    if (skipped()) return;
+    await complete(await open(), CLEAN);
+    expect(await facts()).toMatchObject({ immutableLedger: null, emptyBooksCheck: false });
+    await complete(await open(), { ...CLEAN, ...CHECKS });
+    expect(await facts()).toMatchObject(CHECKS);
   });
 
   it("comes with a failed report too, and is not another tenant's", async () => {
     if (skipped()) return;
     expect((await fail(await open(), CLEAN)).view.applied).toBe(false);
-    expect(await facts()).toEqual({ history: "none", fiscalYear: "exists" });
+    expect(await facts()).toMatchObject({ history: "none", fiscalYear: "exists" });
     const other = await seedReadyTenant(admin);
-    expect(await facts(DAY, other.tenantId)).toEqual({ history: "unknown", fiscalYear: "unknown" });
+    expect(await facts(DAY, other.tenantId)).toMatchObject({ history: "unknown", fiscalYear: "unknown" });
     // Even asked for by name, another tenant's answer is not there.
-    expect(await inTenant((c) => ERP_BOOKS_READER.read(c, t.tenantId, DAY), other.tenantId)).toEqual({ history: "unknown", fiscalYear: "unknown" });
+    expect(await inTenant((c) => ERP_BOOKS_READER.read(c, t.tenantId, [DAY]), other.tenantId)).toMatchObject({ history: "unknown", fiscalYear: "unknown" });
   });
 
   it("is kept when a later report has none, and when an older request is answered late", async () => {
@@ -178,7 +200,7 @@ describe("the start date with the shipped reader", () => {
   it("a first date needs a recent good answer; a move only that no problem is known", async () => {
     if (skipped()) return;
     expect(await refused(set(startDay(7)))).toEqual(["erp_history_unknown", "fiscal_year_unknown"]);
-    await complete(await open(), { history: "none", fiscalYears: [covering] });
+    await complete(await open(), { history: "none", fiscalYears: [covering], ...CHECKS });
     const first = await set(startDay(7));
     await age("1 hour");
     const moved = await set(startDay(8), first.recordId);

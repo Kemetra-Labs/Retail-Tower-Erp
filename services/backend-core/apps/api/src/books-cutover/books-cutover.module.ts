@@ -1,6 +1,6 @@
 /**
  * BooksCutoverModule — RT-1702 (W10 RT-1684 slice II): the tenant's books cutover and opening balance batch
- * (`console-books-cutover.openapi.yaml` 1.4.0-draft) on the 0158 schema, which the catalog owns with the posting feed.
+ * (`console-books-cutover.openapi.yaml` 1.5.0-draft) on the 0158 schema, which the catalog owns with the posting feed.
  * Lab and synthetic tenants only (`BooksCutoverGateGuard`, owner decision RT-1684 comment 19798).
  *
  * Imports:

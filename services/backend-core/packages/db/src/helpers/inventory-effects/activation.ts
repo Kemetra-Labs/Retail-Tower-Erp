@@ -17,6 +17,9 @@
  *      `pending` / `failed_transient` and no `erpnext.posting.requested`
  *      intent undelivered — so no sale processed before activation can reach
  *      ERPNext after the snapshot without an effect;
+ *      A tenant with a books start date (RTV-92) must also have finished its
+ *      opening balances, with nothing of the whole tenant still waiting for
+ *      ERPNext and no open Transfer from before the start;
  *   3. writes, per store, the next-generation Inventory Anchor from that
  *      snapshot: one line per Bin item that maps to exactly one confirmed
  *      Retail product, the Bin quantity exactly as reported. Its coverage
@@ -34,6 +37,7 @@ import { randomUUID } from "node:crypto";
 
 import type { PoolClient } from "pg";
 
+import { readBooksWait } from "../books-opening";
 import { INVENTORY_SETTINGS_LOCK_NAMESPACE } from "./sale-effects";
 import { SINCE_ANCHOR, switchDifferenceCtes } from "./settled-by-count";
 import { unitsMatchSql } from "./unit-map";
@@ -46,7 +50,9 @@ export type ActivationRefusalCode =
   | "snapshot_remapped"
   | "snapshot_stale"
   | "postings_in_flight"
-  | "posting_intents_undelivered";
+  | "posting_intents_undelivered"
+  | "books_opening_unfinished"
+  | "transfers_across_start_open";
 
 export interface ActivationRefusal {
   readonly code: ActivationRefusalCode;
@@ -168,6 +174,28 @@ function preconditionRefusal(stores: readonly StoreFactsRow[]): ActivationOutcom
 }
 
 /**
+ * RTV-92: a tenant with a books start date switches sale effects on only after its opening has posted and its whole queue
+ * is empty: a row without a store, such as a supplier payment, counts here, unlike in the store preconditions. A Transfer
+ * dispatched before the start must be finished too: a count taken before its goods arrive would leave ERPNext short.
+ */
+async function booksOpeningRefusal(client: Pick<PoolClient, "query">, tenantId: string): Promise<ActivationRefusalCode | null> {
+  const wait = await readBooksWait(client, tenantId);
+  if (wait === null) return null;
+  if (wait.waiting) return "books_opening_unfinished";
+  const r = await client.query<{ in_flight: boolean; across: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM erpnext_posting_status
+                     WHERE tenant_id = $1::uuid AND status IN ('pending', 'failed_transient')) AS in_flight,
+            EXISTS (SELECT 1 FROM shipment_transfers t
+                      JOIN transfer_postings d ON d.transfer_id = t.id AND d.receipt_id IS NULL
+                     WHERE t.tenant_id = $1::uuid AND t.state IN ('in_transit', 'partially_received')
+                       AND d.business_date < $2::date) AS across`,
+    [tenantId, wait.startDate],
+  );
+  if (r.rows[0]!.in_flight) return "postings_in_flight";
+  return r.rows[0]!.across ? "transfers_across_start_open" : null;
+}
+
+/**
  * Take the tenant settings key EXCLUSIVE (waits for every in-flight effect
  * writer, which holds it SHARED) and read whether sale effects are ON.
  */
@@ -193,6 +221,8 @@ export async function activateSaleEffects(
   input: ActivateSaleEffectsInput,
 ): Promise<ActivationOutcome> {
   if (await lockSettingsAndReadActive(client, input.tenantId)) return refused("already_active");
+  const opening = await booksOpeningRefusal(client, input.tenantId);
+  if (opening !== null) return refused(opening);
 
   const stores = (await client.query<StoreFactsRow>(STORE_FACTS_SQL)).rows;
   const refusal = preconditionRefusal(stores);
@@ -219,7 +249,7 @@ export async function activateSaleEffects(
 }
 
 export type StoreAnchorRefusalCode =
-  | Exclude<ActivationRefusalCode, "already_active" | "no_stores">
+  | Exclude<ActivationRefusalCode, "already_active" | "no_stores" | "books_opening_unfinished" | "transfers_across_start_open">
   | "not_active"
   | "store_not_found"
   | "already_anchored"

@@ -50,7 +50,7 @@ export interface LineRow {
   readonly dispatch_movement_id: string | null;
 }
 
-export type LegIntegrationState = 'not_posted' | 'pending' | 'confirmed' | 'rejected' | 'reconciliation_required';
+export type LegIntegrationState = 'not_posted' | 'pending' | 'confirmed' | 'rejected' | 'reconciliation_required' | 'erp_neutral';
 
 export const TRANSFER_COLUMNS = `id, tenant_id, source_store_id, destination_store_id, state, reason, created_by, created_at,
   approved_by, approved_at, reservation_expires_at, reservation_released_at, dispatched_by, dispatched_at, dispatch_note,
@@ -89,7 +89,8 @@ export async function loadLineRows(client: PoolClient, transferIds: readonly str
 /**
  * The ERP posting state of a leg, from the integration state of its effects (G2-3). One intent represents every
  * effect of a leg, so they move together; the aggregate is still defined for a mixed set. An empty set, or effects
- * with no intent yet, is `not_posted` (a receipt waits for its dispatch to be confirmed).
+ * with no intent yet, is `not_posted` (a receipt waits for its dispatch to be confirmed). `erp_neutral` is a leg of a
+ * transfer from before the books started (RTV-92): ERPNext never gets it.
  */
 export function aggregateLegState(states: readonly string[]): LegIntegrationState {
   if (states.length === 0) return 'not_posted';
@@ -97,6 +98,7 @@ export function aggregateLegState(states: readonly string[]): LegIntegrationStat
   if (states.includes('reconciliation_required')) return 'reconciliation_required';
   if (states.includes('pending')) return 'pending';
   if (states.every((s) => s === 'confirmed')) return 'confirmed';
+  if (states.every((s) => s === 'erp_neutral')) return 'erp_neutral';
   return 'not_posted';
 }
 

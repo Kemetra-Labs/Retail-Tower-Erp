@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.45.0-draft"
+  version: "1.47.0-draft"
   description: >
+    **1.47.0-draft (RTV-92, additive; [GATED: contract]).**
+    `ShipmentLegIntegrationState` gains `erp_neutral`: a leg of a Transfer
+    dispatched before the day the business's books start in ERPNext. The opening
+    balances already hold its goods, so it never gets an ERP document. No leg has
+    it until recording a books start date is switched on.
+
     **1.45.0-draft (RTV-121, additive and behaviour change; [GATED: contract]).**
     A batch's expiry here and in ERPNext can differ, and the difference is now
     shown. New
@@ -5116,13 +5122,14 @@ components:
         left in transit; `closed` and `cancelled` are terminal.
     ShipmentLegIntegrationState:
       type: string
-      enum: [not_posted, pending, confirmed, rejected, reconciliation_required]
+      enum: [not_posted, pending, confirmed, rejected, reconciliation_required, erp_neutral]
       description: >
         RT-1512 — the ERP posting state of one Transfer leg (the dispatch, or
         one receipt), as the `StockMovement.integrationState` of its effects
         (G2-3). `not_posted` until its work item exists (a receipt waits for
-        its dispatch to be `confirmed`); ERP confirmation never moves the
-        Transfer lifecycle (DC-3). Shown so the Console and the delayed-transfer
+        its dispatch to be `confirmed`); `erp_neutral` (RTV-92) for a Transfer
+        dispatched before the books start: the ERP never gets it. ERP
+        confirmation never moves the Transfer lifecycle (DC-3). Shown so the Console and the delayed-transfer
         alert can see a stuck leg (owner decision 2026-11-19).
     ShipmentReceiptDisposition:
       type: string

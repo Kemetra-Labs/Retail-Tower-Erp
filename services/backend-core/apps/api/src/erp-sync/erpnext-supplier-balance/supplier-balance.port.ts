@@ -123,6 +123,10 @@ export async function requestSupplierBalanceReading(client: Queryable, tenantId:
 export interface ErpBooksReport {
   readonly history: "none" | "present";
   readonly fiscalYears: readonly { readonly startDate: string; readonly endDate: string }[];
+  /** RTV-92: ERPNext keeps the entries of a cancelled document live. Null when the Connector did not say. */
+  readonly immutableLedger: boolean | null;
+  /** RTV-92: the Connector can check that the books are empty just before it posts. Null, as an older one: it cannot. */
+  readonly emptyBooksCheck: boolean | null;
   /** Asked for at most 15 minutes ago, judged when this is read and not when the transaction began. */
   readonly fresh: boolean;
 }
@@ -131,6 +135,7 @@ export interface ErpBooksReport {
 export async function latestErpBooksReport(client: Queryable, tenantId: string): Promise<ErpBooksReport | null> {
   const r = await client.query<ErpBooksReport>(
     `SELECT books_history AS history, books_fiscal_years AS "fiscalYears",
+            books_immutable_ledger AS "immutableLedger", books_empty_check AS "emptyBooksCheck",
             requested_at >= clock_timestamp() - make_interval(secs => $2) AS fresh
        FROM erpnext_supplier_balance_requests
       WHERE tenant_id = $1 AND books_history IS NOT NULL

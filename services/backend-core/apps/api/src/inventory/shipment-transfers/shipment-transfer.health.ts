@@ -11,7 +11,8 @@
  *   - `workItems`: each `transfer_dispatch` / `transfer_receive` work item (one `posting_status_id`) whose leg effects are
  *     `pending`, `rejected` or `reconciliation_required`, with the whole seconds since it entered that state (the effect's
  *     `updated_at`, set by every transition). A confirmed posting is not listed, so its alert clears. The work item is
- *     found through the inventory effect, so this module reads no catalog table.
+ *     found through the inventory effect, so this module reads no catalog table. While the tenant waits for its opening
+ *     balances (RTV-92) a `pending` leg waits on purpose, for days, so it is not listed.
  *   - `unreleasedReceiptAgesSeconds`: each receipt of a Transfer whose `transfer_in` effects are still `not_posted` although
  *     the Transfer's dispatch is already confirmed. The release of waiting receipts runs in the dispatch ack's transaction
  *     (and a receipt recorded after it is released at once), so such a receipt means a release failed and it has no work
@@ -19,6 +20,7 @@
  *
  * Ages are `now()` on the database clock, never the API clock.
  */
+import { booksWaitSql } from '@data-pulse-2/db';
 import type { QueryResult, QueryResultRow } from 'pg';
 
 /** The caller's query function (a status check passes its deadline-guarded one). */
@@ -51,6 +53,7 @@ const WORK_ITEMS_SQL = `
     JOIN stock_movements sm ON sm.id = iei.effect_id AND sm.tenant_id = iei.tenant_id
    WHERE iei.state IN ('pending', 'rejected', 'reconciliation_required')
      AND sm.movement_type IN ('transfer_out', 'transfer_in')
+     AND NOT (iei.state = 'pending' AND ${booksWaitSql('iei.tenant_id')})
      AND EXISTS (SELECT 1 FROM shipment_transfers st WHERE st.tenant_id = sm.tenant_id AND st.id = sm.transfer_group_id)
    GROUP BY iei.posting_status_id, iei.state
 `;

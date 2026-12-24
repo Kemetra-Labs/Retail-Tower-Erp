@@ -14,7 +14,7 @@
  * outside it is the contract's non-disclosing 404.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { postingFailedSql, runWithTenantContext } from "@data-pulse-2/db";
+import { postingFailedSql, readBooksWait, runWithTenantContext } from "@data-pulse-2/db";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
@@ -71,6 +71,8 @@ export interface SyncOpsSummaryBody {
   readonly asOf: string;
   /** RT-565: posting freshness facts for the same scope (no verdict, D5). */
   readonly postingFreshness: PostingFreshness;
+  /** RTV-92: since when every posting of the tenant waits for its opening balances; null when none does. */
+  readonly booksOpeningWaitSince: string | null;
 }
 
 /** The session context of a read; its store scope bounds the rows (RT-192). */
@@ -196,6 +198,8 @@ export class ErpnextSyncOpsReadModelService {
         // --- posting freshness (RT-565): one statement, its own asOf (D6) ---
         const freshness = await readPostingFreshness(client, freshnessStores(storeId, scoped));
 
+        const wait = await readBooksWait(client, input.tenantId);
+
         // --- reconciliation health: open mismatch count + latest run (017) --
         // Store-scoped via a JOIN to the run (the result table has no store_id;
         // results are store-scoped through their run) — so a store-filtered
@@ -288,7 +292,7 @@ export class ErpnextSyncOpsReadModelService {
           },
         ];
 
-        return { domains, ...freshness };
+        return { domains, ...freshness, booksOpeningWaitSince: wait?.waiting ? wait.since.toISOString() : null };
       },
     );
   }

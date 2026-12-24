@@ -14,6 +14,7 @@
  * (`releaseReceiptLegs`). Creating the row only then gives it a sequence past the Connector's cursor, so a held leg can
  * never be skipped. The caller holds the tenant's feed sequence lock (the same order as `ackOutcome`).
  */
+import { closeBooksHistory } from '@data-pulse-2/db';
 import type { PoolClient } from 'pg';
 
 import type { TransferErpPort } from './transfer-erp.port';
@@ -350,6 +351,9 @@ async function emitReceiptLegIfReleasable(
     leg.id,
     rl.rows.map((l) => l.movement_id),
   );
+  // RTV-92: the Connector may have confirmed a dispatch from before the books started after the opening was submitted.
+  // The opening already holds these goods, so the receipt is history whatever day they arrived.
+  await closeBooksHistory(client, tenantId, [leg.id]);
   return leg.id;
 }
 

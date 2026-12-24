@@ -19,7 +19,7 @@
  *   - One person may create, approve and dispatch: each step is audited with its actor (owner decision 2026-11-19).
  */
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { lockPostingFeedSequence, runWithTenantContext, type InventoryStatus } from '@data-pulse-2/db';
+import { lockPostingFeedSequence, runWithTenantContext, settleReceiptsOfClosedDispatches, type InventoryStatus } from '@data-pulse-2/db';
 import { newId } from '@data-pulse-2/shared';
 import type { Pool, PoolClient } from 'pg';
 
@@ -538,6 +538,8 @@ export class ShipmentTransfersService {
         );
         // The ERP leg: written only once the dispatch is CONFIRMED (here, or later in the dispatch's ack).
         const released = await this.releaseIfDispatchConfirmed(client, caller.tenantId, t.id);
+        // RTV-92: a dispatch from before the books started is closed, so this receipt never gets a leg.
+        await settleReceiptsOfClosedDispatches(client, caller.tenantId, t.id);
         await this.audit(client, caller, 'receive', t, {
           receiptId, receiptSeq: seq, lineCount: plan.length, resultingState: nextState, legsReleased: released,
           dispositions: input.lines.map((l) => l.disposition),

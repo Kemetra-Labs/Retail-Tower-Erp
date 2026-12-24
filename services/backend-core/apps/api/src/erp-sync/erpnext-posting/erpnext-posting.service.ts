@@ -22,7 +22,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
-import { lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db";
+import { booksWaitSql, lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db";
 import {
   applyCountLineResults,
   CountAckLinesError,
@@ -32,6 +32,7 @@ import {
 } from "../../inventory/count-sessions/count-posting-ack";
 import { applyPostingSignalToEffects } from "../../inventory/effect-integration/effect-integration.transitions";
 import { isTrackedSellingEnabled, releaseTransferReceiptLegs } from "../../inventory";
+import { parseDocRef } from "./document-ref";
 import { transferErpAdapter } from "./transfer-erp.adapter";
 import { recordErpnextPostingReconciliation } from "../../observability/metrics/api.metrics";
 import {
@@ -109,6 +110,8 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
              SELECT b.id, b.cutover_date FROM books_cutover_batches b
               WHERE b.tenant_id = $5::uuid
                 AND NOT EXISTS (SELECT 1 FROM books_cutover_batches n WHERE n.replaces_batch_id = b.id)
+           ), bw AS (
+             SELECT ${booksWaitSql("$5::uuid")} AS on_
            )
            SELECT id, kind, sale_id, source_ref_id, source_system, external_id,
                   payload_hash, sequence::text AS sequence,
@@ -136,6 +139,7 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                          AND (tr.erp_hold_cause IS NOT NULL OR NOT (SELECT on_ FROM ts)))
                         OR (erpnext_posting_status.kind = 'sale_post'
                             AND tr.tracking_mode IS NULL AND tsl.tracking_class IS NOT NULL)))
+              AND (erpnext_posting_status.kind IN ('opening_stock', 'opening_ledger') OR NOT (SELECT on_ FROM bw))
               AND NOT EXISTS (
                 SELECT 1 FROM cb JOIN ${salesRelationSql("cs")} ON cs.id = erpnext_posting_status.sale_id
                  WHERE cs.business_date < cb.cutover_date)
@@ -275,22 +279,6 @@ export class AckValidationError extends Error {
 /** A posted document_ref is stored as canonical JSON text in the TEXT column. */
 function serializeDocRef(doc: AckDocumentRef): string {
   return JSON.stringify({ doctype: doc.doctype, name: doc.name });
-}
-
-/** Parse a stored document_ref back to the structured wire shape (null-safe). */
-function parseDocRef(stored: string | null): AckDocumentRef | null {
-  if (stored === null) return null;
-  try {
-    const v = JSON.parse(stored) as Partial<AckDocumentRef>;
-    if (typeof v.doctype === "string" && typeof v.name === "string") {
-      return { doctype: v.doctype, name: v.name };
-    }
-  } catch {
-    // Legacy / non-JSON stored value (e.g. a bare fixture string) — wrap it so
-    // the echo still surfaces a structured ref rather than throwing.
-    return { doctype: "Sales Invoice", name: stored };
-  }
-  return { doctype: "Sales Invoice", name: stored };
 }
 
 export interface PullPostingsInput {
@@ -798,9 +786,10 @@ export class ErpnextPostingService {
           await releaseTransferReceiptLegs(transferErpAdapter, client, input.tenantId, input.workItemRef);
         }
         // RT-1702: a posted opening stock part releases its store's held rows and, once the batch's stock is all
-        // posted, its ledger, in this same transaction under the feed sequence lock.
-        if (row.kind === "opening_stock" && recorded.outcome === "posted") {
-          await releaseAfterOpeningPosted(client, input.workItemRef);
+        // posted, its ledger; RTV-92: with a books start date, the ledger releases the whole tenant. In this same
+        // transaction under the feed sequence lock.
+        if (isOpeningPostingKind(row.kind) && recorded.outcome === "posted") {
+          await releaseAfterOpeningPosted(client, input.tenantId, input.workItemRef, row.kind);
         }
         // RTV-42: a payment's final outcome, whatever it is, releases the returns that waited for it, in this same
         // transaction under the feed sequence lock.

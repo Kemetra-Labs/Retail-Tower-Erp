@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Supplier Balance Feed
-  version: "1.2.0-draft"
+  version: "1.3.0-draft"
   description: >
     Jira RTV-42 (`[GATED: OpenAPI]`, design version 3, approved 2026-12-23),
     contract-first. The Backend-Core ↔ ERPNext-Connector boundary by which
@@ -113,8 +113,17 @@ info:
     after the last change to any part of the batch.
 
 
+    **Two more facts about the books (`1.3.0-draft`, RTV-92, RTV-31 slice
+    2b-2).** A request with `includeBooksChecks: true` also asks for
+    `books.immutableLedger` and `books.emptyBooksCheck`. The Connector sends
+    them ONLY when asked, because an older Backend-Core refuses an unknown
+    field. A Connector that does not know them leaves them out, and then
+    Backend-Core accepts neither a first books start date nor the opening
+    balances of a business that has one.
+
+
     **Posture.** Served by Backend-Core and read by the Connector since
-    RTV-42; `1.1.0-draft` and `1.2.0-draft` are optional on both sides. The Connector may ship
+    RTV-42; `1.1.0-draft` to `1.3.0-draft` are optional on both sides. The Connector may ship
     first: a 404 on the pull means Backend-Core does not serve the feed yet,
     and the Connector waits for its next tick. Loaded by
     `apps/api/test/erpnext-connector/contract/supplier-balance-feed.contract.spec.ts`
@@ -358,6 +367,11 @@ components:
         includeBooks:
           type: boolean
           description: Whether the report should also carry `books`. Absent means no.
+        includeBooksChecks:
+          type: boolean
+          description: >
+            RTV-92. Whether `books` should also carry `immutableLedger` and
+            `emptyBooksCheck`. Absent means no.
         openingSourceSystem:
           allOf:
             - $ref: "#/components/schemas/SourceSystem"
@@ -519,6 +533,18 @@ components:
             newest. Empty means there is none.
           items:
             $ref: "#/components/schemas/FiscalYear"
+        immutableLedger:
+          type: boolean
+          description: >
+            RTV-92. Whether the site uses ERPNext's immutable ledger: then a
+            cancelled document keeps live entries for good, so books that are
+            not empty can never be emptied.
+        emptyBooksCheck:
+          type: boolean
+          description: >
+            RTV-92. `true`: this Connector accepts `requireEmptyBooks` in an
+            opening body (`posting-feed.yaml` 1.23.0-draft) and then checks
+            that the books are empty just before it writes.
     FiscalYear:
       type: object
       additionalProperties: false

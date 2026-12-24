@@ -53,6 +53,7 @@ import { tenantProductsRelationSql } from "../../catalog";
 import { binViewReportDefaults } from "../erpnext-bin-view/erpnext-bin-view.service";
 import {
   isOpeningPostingKind,
+  offerOpeningPartsAgain,
   openingPartReplaced,
   type OpeningPostingKind,
 } from "../books-cutover/books-cutover.store";
@@ -384,13 +385,7 @@ export class ErpnextReconciliationService {
     if (row.closed_reason !== null || (await openingPartReplaced(client, input.workItemRef))) {
       return this.recordRepair(client, input, "still_failing", null, false);
     }
-    await client.query(
-      `UPDATE erpnext_posting_status
-          SET status = 'pending', sequence = DEFAULT, rejection_message = NULL, reconciliation_document_ref = NULL,
-              retry_count = $2, updated_at = now()
-        WHERE id = $1`,
-      [input.workItemRef, REPAIR_RESET_RETRY_COUNT],
-    );
+    await offerOpeningPartsAgain(client, [input.workItemRef]);
     const named = row.reconciliation_document_ref;
     return this.recordRepair(client, input, "eligible_again", null, false, named === null ? {} : { reconciliation_document_ref: named });
   }

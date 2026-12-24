@@ -1,10 +1,10 @@
 /**
- * BooksCutoverController — RT-1702: `console-books-cutover.openapi.yaml` 1.4.0-draft on the HUMAN `cookieAuth` session
+ * BooksCutoverController — RT-1702: `console-books-cutover.openapi.yaml` 1.5.0-draft on the HUMAN `cookieAuth` session
  * (`SessionOnlyAdminGuard`). The deployment gate (`BooksCutoverGateGuard`, lab and synthetic tenants only) runs before
  * the role, so a tenant it does not admit gets the non-disclosing 404 whatever its role. `{tenant_id}` must be the
  * session's own tenant (any other is the 404). The owner and the tenant admin read; only the owner (or a session
- * platform admin) submits (`BooksCutoverOwnerGuard`). The submit is `@Idempotent("required")` and writes its own
- * `books_cutover.batch_submitted` audit row in the service transaction; the read is `@Auditable`.
+ * platform admin) submits, or offers refused parts again (`BooksCutoverOwnerGuard`). Both writes are
+ * `@Idempotent("required")` and write their own audit row in the service transaction; the read is `@Auditable`.
  */
 import {
   BadRequestException,
@@ -22,7 +22,12 @@ import {
 
 import { BooksCutoverOwnerGuard } from "./books-cutover-owner.guard";
 import { BooksCutoverGateGuard } from "./books-cutover.gate";
-import { SubmitBooksCutoverSchema, type SubmitBooksCutoverBody } from "./books-cutover.query";
+import {
+  OfferPartsAgainSchema,
+  SubmitBooksCutoverSchema,
+  type OfferPartsAgainBody,
+  type SubmitBooksCutoverBody,
+} from "./books-cutover.query";
 import { OpeningBatchInvalidError } from "./books-cutover.rules";
 import { sessionTenant } from "./session-tenant";
 import { BooksCutoverRefusedError, BooksCutoverService, type BooksCutoverBody } from "./books-cutover.service";
@@ -47,6 +52,7 @@ const REFUSAL_MESSAGES: Readonly<Record<BooksCutoverRefusedError["code"], string
   opening_product_unmapped: "A product has no ERPNext Item yet.",
   opening_store_unmapped: "A store has no ERPNext warehouse yet.",
   books_start_mismatch: "The opening balances must use the books start date recorded for this tenant.",
+  opening_preconditions_unmet: "The opening balances cannot be accepted until their conditions are met.",
   opening_connector_not_ready: "The ERPNext connector does not accept opening balances yet.",
 };
 
@@ -76,21 +82,36 @@ export class BooksCutoverController {
     @Body(new ZodValidationPipe(SubmitBooksCutoverSchema)) body: SubmitBooksCutoverBody,
   ): Promise<BooksCutoverBody> {
     const id = sessionTenant(request, tenantId);
-    const actorUserId = request.context?.userId ?? null;
-    if (actorUserId === null) throw new UnauthorizedException("Unauthorized");
-    return mapErrors(() => this.service.submit({ tenantId: id, actorUserId, requestId: request.requestId ?? null, body }));
+    return this.service.submit({ tenantId: id, ...actorOf(request), body }).catch(refuse);
+  }
+
+  /** RTV-92: offer every refused part of the latest batch again. */
+  @Post(`${CUTOVER}/parts/offer-again`)
+  @HttpCode(200)
+  @UseGuards(RolesGuard, BooksCutoverOwnerGuard)
+  @Roles("owner", "tenant_admin")
+  @Idempotent("required")
+  offerAgain(
+    @Req() request: TenantContextRequest,
+    @Param("tenant_id") tenantId: string,
+    @Body(new ZodValidationPipe(OfferPartsAgainSchema)) body: OfferPartsAgainBody,
+  ): Promise<BooksCutoverBody> {
+    const id = sessionTenant(request, tenantId);
+    return this.service.offerAgain({ tenantId: id, ...actorOf(request), ...body }).catch(refuse);
   }
 }
 
-/** Maps the service's refusals to the contract's 4xx; anything else propagates (500). */
-async function mapErrors<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (err) {
-    if (err instanceof OpeningBatchInvalidError) throw new BadRequestException({ code: "validation_error", message: err.message });
-    if (err instanceof BooksCutoverRefusedError) {
-      throw new HttpException({ code: err.code, message: REFUSAL_MESSAGES[err.code], ...(err.details && { details: err.details }) }, err.status);
-    }
-    throw err;
+function actorOf(request: TenantContextRequest): { readonly actorUserId: string; readonly requestId: string | null } {
+  const actorUserId = request.context?.userId ?? null;
+  if (actorUserId === null) throw new UnauthorizedException("Unauthorized");
+  return { actorUserId, requestId: request.requestId ?? null };
+}
+
+/** The service's refusals as the contract's 4xx; anything else propagates (500). */
+function refuse(err: unknown): never {
+  if (err instanceof OpeningBatchInvalidError) throw new BadRequestException({ code: "validation_error", message: err.message });
+  if (err instanceof BooksCutoverRefusedError) {
+    throw new HttpException({ code: err.code, message: REFUSAL_MESSAGES[err.code], ...(err.details && { details: err.details }) }, err.status);
   }
+  throw err;
 }

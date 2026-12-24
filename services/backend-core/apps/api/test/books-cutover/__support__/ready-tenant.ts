@@ -11,7 +11,13 @@ import type { Pool } from "pg";
 
 import type { BooksStartErpFacts, BooksStartErpReader } from "../../../src/books-cutover/books-start.settings";
 
-export const READY_FACTS: BooksStartErpFacts = { history: "none", fiscalYear: "exists" };
+export const READY_FACTS: BooksStartErpFacts = {
+  history: "none",
+  fiscalYear: "exists",
+  uncoveredDays: [],
+  immutableLedger: false,
+  emptyBooksCheck: true,
+};
 
 const READY_KINDS = [
   "sale_post",

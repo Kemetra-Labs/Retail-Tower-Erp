@@ -835,3 +835,100 @@ describe("PostingRequestedConsumer.handle — RT-330 a reversal follows its sale
     expect(res.rows.map((r) => r.item)).toEqual(frozen);
   });
 });
+
+/**
+ * RTV-92: a sale from before the books start that arrives after the opening was submitted. Its own tenant: a start date
+ * changes every row of a tenant.
+ */
+describe("PostingRequestedConsumer.handle — documents from before the books start (RTV-92)", () => {
+  const T = "01900000-0000-7000-8000-0000000b0001";
+  const S = "01900000-0000-7000-8000-0000000b0002";
+  const P = "01900000-0000-7000-8000-0000000b0003";
+  const BATCH = "01900000-0000-7000-8000-0000000b0004";
+  let n = 0;
+  const next = (): string => `01900000-0000-7000-8000-0000000b1${String((n += 1)).padStart(3, "0")}`;
+
+  beforeAll(async () => {
+    if (skip) return;
+    const a = guard().admin;
+    await a.query(`INSERT INTO tenants (id, slug, name) VALUES ($1, 'prc-books', 'Books')`, [T]);
+    await a.query(`INSERT INTO stores (id, tenant_id, code, name) VALUES ($1, $2, 'b1', 'B1')`, [S, T]);
+    await a.query(
+      `INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by) VALUES ($1, $2, 'Widget', 'standard', $3, $3)`,
+      [P, T, ACTOR],
+    );
+    await a.query(
+      `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
+       VALUES (gen_random_uuid(), $1, $2, 'ERP-ITEM-B', 'confirmed', 'manual', $3, now())`,
+      [T, P, ACTOR],
+    );
+    await a.query(
+      `INSERT INTO erpnext_warehouse_map (id, tenant_id, store_id, purpose, erpnext_warehouse_ref, set_by, version)
+       VALUES (gen_random_uuid(), $1, $2, 'stock', 'ERP-WH-B', $3, 1)`,
+      [T, S, ACTOR],
+    );
+    await a.query(`INSERT INTO books_start_dates (id, tenant_id, start_date, recorded_by_user_id) VALUES (gen_random_uuid(), $1, '2026-05-01', $2)`, [T, ACTOR]);
+  });
+
+  /** Handles the sale of `day`, or its void on `voidDay`. Returns the row and how many resolutions were frozen for it. */
+  async function handled(day: string, product: string | null, voidDay?: string) {
+    const a = guard().admin;
+    const [saleId, voidId] = [next(), next()];
+    await a.query(
+      `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date, source_system, external_id, payload_hash, created_by)
+       VALUES ($1::uuid, $2, $3, 'USD', 5, now(), $4, 'pos-prc', $1::text, $5, $6)`,
+      [saleId, T, S, day, PAYLOAD_HASH, ACTOR],
+    );
+    await a.query(
+      `INSERT INTO sale_lines (id, sale_id, tenant_id, store_id, line_name, unit_price, currency_code, quantity, line_amount, tax_amount, unit, tenant_product_ref)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'Widget', 5, 'USD', 1, 5, 0, 'ea', $4)`,
+      [saleId, T, S, product],
+    );
+    if (voidDay !== undefined) {
+      await a.query(
+        `INSERT INTO sale_voids (id, sale_id, tenant_id, store_id, business_date, source_system, external_id, payload_hash, created_by)
+         VALUES ($1::uuid, $2, $3, $4, $5, 'pos-prc', $1::text, $6, $7)`,
+        [voidId, saleId, T, S, voidDay, PAYLOAD_HASH, ACTOR],
+      );
+    }
+    const source = voidDay === undefined ? saleId : voidId;
+    const kind = voidDay === undefined ? "sale_post" : "reversal";
+    if (kind === "reversal") {
+      // A return waits for its sale's row, so the sale comes first.
+      const sale = envelope({ sale_id: saleId, store_id: S, kind: "sale_post", source_ref_id: saleId }, next(), T);
+      await new PostingRequestedConsumer(guard().app).handle(sale);
+    }
+    const event = envelope({ sale_id: saleId, store_id: S, kind, source_ref_id: source }, next(), T);
+    await new PostingRequestedConsumer(guard().app).handle(event);
+    await new PostingRequestedConsumer(guard().app).handle(event);
+    const r = await a.query<{ status: string; category: string | null; closed: string | null; frozen: number }>(
+      `SELECT p.status, p.rejection_category AS category, p.closed_reason AS closed,
+              (SELECT count(*)::int FROM erpnext_posting_resolution x WHERE x.intent_id = p.id) AS frozen
+         FROM erpnext_posting_status p WHERE p.source_ref_id = $1`,
+      [source],
+    );
+    expect(r.rowCount).toBe(1);
+    return r.rows[0]!;
+  }
+
+  it("waits like any other while no opening was submitted", async () => {
+    if (skip) return;
+    expect(await handled("2026-04-30", P)).toEqual({ status: "pending", category: null, closed: null, frozen: 1 });
+  });
+
+  it("is closed at once after the submit, with nothing frozen; one from the start on is not", async () => {
+    if (skip) return;
+    await guard().admin.query(
+      `INSERT INTO books_cutover_batches (id, tenant_id, cutover_date, currency_code, stock_part_count, receivable_count, payable_count,
+                                          journal_line_count, accountant_name, accountant_signed_on, accountant_file_sha256, submitted_by_user_id)
+       VALUES ($1, $2, '2026-05-01', 'EGP', 0, 0, 0, 2, 'X', '2026-05-01', $3, $4)`,
+      [BATCH, T, PAYLOAD_HASH, ACTOR],
+    );
+    const closed = (reason: string) => ({ status: "permanently_rejected", category: reason, closed: reason, frozen: 0 });
+    expect(await handled("2026-04-30", P)).toEqual(closed("before_books_start"));
+    expect(await handled("2026-04-30", P, "2026-04-30")).toEqual(closed("before_books_start"));
+    expect(await handled("2026-04-30", P, "2026-05-02")).toEqual(closed("return_of_older_sale"));
+    expect(await handled("2026-04-30", null)).toEqual({ ...closed("before_books_start"), category: "unmapped_item" });
+    expect(await handled("2026-05-01", P)).toMatchObject({ status: "pending", closed: null });
+  });
+});

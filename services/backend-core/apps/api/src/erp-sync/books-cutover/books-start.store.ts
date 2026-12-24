@@ -5,6 +5,8 @@
  */
 import type { PoolClient } from "pg";
 
+import { parseDocRef } from "../erpnext-posting/document-ref";
+
 type Queryable = Pick<PoolClient, "query">;
 
 /** The head of the tenant's (linear) chain of start dates. */
@@ -57,4 +59,50 @@ export async function mayHaveErpDocument(client: Queryable, tenantId: string): P
     [tenantId],
   );
   return r.rows[0]?.found === true;
+}
+
+/** RTV-92: a document ERPNext holds although its Retail Tower document is from before the books started. */
+export interface DocumentBeforeStart {
+  readonly doctype: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly storeId: string | null;
+}
+
+/** RTV-92: what waits for the opening, and what was closed as history. */
+export interface BookHistoryFigures {
+  readonly waitingCount: number;
+  readonly closedCount: number;
+  readonly returnsOfOlderSalesCount: number;
+  readonly documentsBeforeStartCount: number;
+  /** The first `limit` of them. */
+  readonly documentsBeforeStart: readonly DocumentBeforeStart[];
+}
+
+const CLOSED_AS_HISTORY = `tenant_id = $1 AND closed_reason IN ('before_books_start', 'return_of_older_sale')`;
+
+export async function bookHistoryFigures(client: Queryable, tenantId: string, limit: number): Promise<BookHistoryFigures> {
+  const counts = await client.query<{ waiting: number; closed: number; returns: number; documents: number }>(
+    `SELECT (SELECT count(*)::int FROM erpnext_posting_status
+              WHERE tenant_id = $1 AND status = 'pending' AND kind NOT IN ('opening_stock', 'opening_ledger')) AS waiting,
+            count(*)::int AS closed,
+            count(*) FILTER (WHERE closed_reason = 'return_of_older_sale')::int AS returns,
+            count(reconciliation_document_ref)::int AS documents
+       FROM erpnext_posting_status WHERE ${CLOSED_AS_HISTORY}`,
+    [tenantId],
+  );
+  const listed = await client.query<{ ref: string; kind: string; store_id: string | null }>(
+    `SELECT reconciliation_document_ref AS ref, kind, store_id::text AS store_id
+       FROM erpnext_posting_status WHERE ${CLOSED_AS_HISTORY} AND reconciliation_document_ref IS NOT NULL
+      ORDER BY sequence LIMIT $2`,
+    [tenantId, limit],
+  );
+  const c = counts.rows[0]!;
+  return {
+    waitingCount: c.waiting,
+    closedCount: c.closed,
+    returnsOfOlderSalesCount: c.returns,
+    documentsBeforeStartCount: c.documents,
+    documentsBeforeStart: listed.rows.map((x) => ({ ...parseDocRef(x.ref)!, kind: x.kind, storeId: x.store_id })),
+  };
 }
