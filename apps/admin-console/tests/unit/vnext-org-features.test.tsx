@@ -21,12 +21,13 @@ const S1 = "0190f000-0000-7000-8000-0000000007a1";
 const ACTOR = "0190f000-0000-7000-8000-0000000007b1";
 const REQUEST_ID = "0190f000-0000-7000-8000-0000000007e1";
 
-let role = "owner";
+let role: string | null = "owner";
+let platformAdmin = false;
 let storeId: string | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
-      user: { id: "me", is_platform_admin: false },
+      user: { id: "me", is_platform_admin: platformAdmin },
       active_tenant: { id: "t1", name: "Nile Demo Retail" },
       active_store: storeId ? { id: storeId, name: "Maadi" } : null,
       active_role_code: role,
@@ -182,6 +183,7 @@ beforeEach(() => {
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
   role = "owner";
+  platformAdmin = false;
   allowed = ["/settings", "/audit", "/stores"];
   limited = false;
   storeId = null;
@@ -427,6 +429,24 @@ describe("Organization feature switches (O5)", () => {
     expect(await screen.findByRole("button", { name: "Switch on stock transfers" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: /self-approval/ })).toBeNull();
+  });
+
+  test("RTV-47: a platform admin reads self-approval and gets no switch, unless they own the shop", async () => {
+    platformAdmin = true;
+    role = null;
+    api.getCountSelfApprovalSetting.mockResolvedValue(
+      ok({ enabled: true, reason: "One-person shop", changedAt: null, changedBy: ACTOR }),
+    );
+    mount("/next/org/features?panel=feature:self-approval");
+    expect(await screen.findByText("One-person shop")).toBeTruthy();
+    expect(screen.getByText("Only the owner of the business can change this.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Switch on stock transfers" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /self-approval/ })).toBeNull();
+    cleanup();
+    role = "owner";
+    mount("/next/org/features");
+    expect(await screen.findByRole("button", { name: "Stop allowing self-approval" })).toBeTruthy();
   });
 
   test("a store manager is offered no switch", async () => {

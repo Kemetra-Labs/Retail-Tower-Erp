@@ -786,25 +786,26 @@ export class CountSessionsService {
 
   // ---- G6-10 exception (owner only) ---------------------------------------------------
 
-  /** The tenant owner's audited small-merchant exception; any other role is the typed 403. */
+  /** The tenant owner's audited small-merchant exception. The owner and a platform admin read it; others get the typed 403. */
   getSelfApprovalException(caller: CountCaller): Promise<SelfApprovalBody> {
     return this.ownerOnly(
       caller,
+      'read',
       async (client) => await readSelfApproval(client, caller.tenantId),
     );
   }
 
   /**
-   * Enable or disable the exception. Owner only (a tenant_admin, a platform
-   * admin and Retail Tower staff cannot), with a recorded reason when enabling;
-   * audited. Repeating the current value writes nothing.
+   * Enable or disable the exception. Only by the caller's OWN active `owner`
+   * membership (a tenant_admin and Retail Tower staff cannot: RTV-47, owner
+   * decision 2026-12-23), with a recorded reason when enabling; audited. Repeating the current value writes nothing.
    */
   setSelfApprovalException(
     caller: CountCaller,
     enabled: boolean,
     reason: string | null,
   ): Promise<SelfApprovalBody> {
-    return this.ownerOnly(caller, async (client) => {
+    return this.ownerOnly(caller, 'change', async (client) => {
       const text = reason?.trim() ?? '';
       if (enabled && (text.length === 0 || text.length > 500)) {
         throw new BadRequestException(
@@ -838,6 +839,7 @@ export class CountSessionsService {
 
   private async ownerOnly<T>(
     caller: CountCaller,
+    action: 'read' | 'change',
     fn: (client: PoolClient) => Promise<T>,
   ): Promise<T> {
     try {
@@ -845,14 +847,14 @@ export class CountSessionsService {
         this.pool,
         { tenantId: caller.tenantId, isPlatformAdmin: false },
         async (client) => {
-          // RT-1470: a session platform admin decides as an owner, member or not.
-          const role = caller.isPlatformAdmin
+          // RT-1470 let a session platform admin act as an owner here; RTV-47 keeps that for reading only.
+          const role = caller.isPlatformAdmin && action === 'read'
             ? PLATFORM_ADMIN_EFFECTIVE_ROLE
             : await this.memberships.findRoleCodeForUserInTenant(caller.userId, caller.tenantId, client);
           if (role !== 'owner') {
             throw new ForbiddenException({
               code: 'count_self_approval_owner_only',
-              message: 'Only the tenant owner can read or change the approval exception.',
+              message: 'Only the owner of the business can change the approval exception.',
             });
           }
           return await fn(client);

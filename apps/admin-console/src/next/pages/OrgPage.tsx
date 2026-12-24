@@ -147,6 +147,7 @@ function ViewBody({
             tenantName,
             role,
             owner: role === "owner",
+            ownerMember: context?.active_role_code === "owner",
             limited: adapter.scope.limited,
             activeStoreId: storeId,
           }}

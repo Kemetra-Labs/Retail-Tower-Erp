@@ -70,13 +70,16 @@ import { useOrgWriteCopy } from "./writeCopy";
  * unmet conditions by code in words. RT-1793 (O5): each row's switch opens its confirm Sheet
  * (`?panel=feature:<id>`, `FeatureSheet`) for the roles the server accepts: owner and tenant admin,
  * the count switch only with all-store access (the server's RT-1730 rule), and self-approval for the
- * owner only.
+ * tenant's own owner only: a platform admin reads it (RTV-47).
  */
 interface FeatureAccess {
   tenantId: string;
   tenantName: string;
   role: string | null;
+  /** Sees what an owner sees; a platform admin does too (`roleCodeOf`). */
   owner: boolean;
+  /** Is an owner of this tenant by their own membership. */
+  ownerMember: boolean;
   limited: boolean;
   activeStoreId: string | null;
 }
@@ -103,7 +106,7 @@ function allowedSwitches(access: FeatureAccess): Set<string> {
   if (trackedSellingViewFor(access.role) === "manage") ids.push("tracked-selling");
   if (canManageTransfersSwitch(access.role)) ids.push("transfers");
   if (canManageTransfersSwitch(access.role) && !access.limited) ids.push("counts");
-  if (access.owner) ids.push("self-approval");
+  if (access.ownerMember) ids.push("self-approval");
   // RTV-59: the server answers 404 to a change without all-store access.
   if (canManageTransfersSwitch(access.role) && !access.limited) ids.push("purchase-orders");
   return new Set(ids.map(featurePanel));
