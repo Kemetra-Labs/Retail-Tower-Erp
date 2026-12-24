@@ -9,6 +9,7 @@ import { RecoveryPanel } from '../../v5/checkout/RecoveryPanel.js';
 import '../../v5/checkout/checkout.css';
 import { PrimarySlotContext } from './CheckoutActionBar.js';
 import { FitGuard } from '../../v5/foundation/FitGuard.js';
+import { Notice } from '../../v5/foundation/Notice.js';
 import {
   CANCEL_UNKNOWN_COPY,
   LEDGER_TEST_IDS,
@@ -23,6 +24,7 @@ import { SettledStage } from './SettledStage.js';
 import { TenderEntryStage } from './TenderEntryStage.js';
 import { handleCancel, requestCancel } from './surface-cancel.js';
 import {
+  handleCardNotConfirmed,
   handleConfirm,
   handleLineApplied,
   rereadAttempt,
@@ -120,12 +122,19 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
   // (Slice-1 mode) there is no bar, so they render in the surface as before.
   // RT-243 W1-C: they are the V5 RecoveryPanel; the copy is unchanged.
   const notices = (
-    <RecoveryPanel
-      refusal={ctx.bridgeRefusalCopy}
-      refusalIsUnknownOutcome={ctx.bridgeRefusalCopy === CANCEL_UNKNOWN_COPY}
-      reversalPending={ctx.reversalPending}
-      testIds={RECOVERY_TEST_IDS}
-    />
+    <>
+      {view.cardUnrecordedNotice !== null && (
+        <Notice tone="danger" testId="payment-surface-card-unrecorded">
+          {view.cardUnrecordedNotice}
+        </Notice>
+      )}
+      <RecoveryPanel
+        refusal={ctx.bridgeRefusalCopy}
+        refusalIsUnknownOutcome={ctx.bridgeRefusalCopy === CANCEL_UNKNOWN_COPY}
+        reversalPending={ctx.reversalPending}
+        testIds={RECOVERY_TEST_IDS}
+      />
+    </>
   );
 
   const actionBar = bridge === null ? undefined : actionBarFor(ctx, view, cancelOpen, notices);
@@ -196,6 +205,10 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
             onDraftChange={ctx.setCashDraftMinor}
             onLineApplied={() => {
               void handleLineApplied(ctx);
+            }}
+            unrecordedMinor={ctx.unrecordedCharge?.amountMinor ?? null}
+            onCardNotConfirmed={(amountMinor) => {
+              void handleCardNotConfirmed(ctx, amountMinor);
             }}
             onOpenShift={props.onOpenShift}
           />

@@ -10,12 +10,12 @@
 import { formatNumber, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n";
 import type { ComponentType } from "react";
+import { DataTableScroll, useCaptionId } from "../DataTableScroll";
 import { type GenericBlock, type Reffed, figuresByRef } from "./answerRefs";
 
 /** The message keys of the shared chrome; each panel keeps its own catalogue. */
 export interface AnswerBlocksCopy {
   citeOpen: MessageKey;
-  tableRegion: MessageKey;
   tableCaption: MessageKey;
   seeSource: MessageKey;
 }
@@ -106,6 +106,7 @@ function Table<C extends Reffed>({
   props: AnswerBlocksProps<C>;
 }>): React.JSX.Element {
   const t = useT();
+  const captionId = useCaptionId();
   const { numbers, onOpen, copy, Figure, Label } = props;
   const cellOf = (cell: C, c: number, row: readonly C[]) => (
     <>
@@ -114,10 +115,11 @@ function Table<C extends Reffed>({
     </>
   );
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be keyboard-focusable
-    <section className="ams-table-wrap" aria-label={t(copy.tableRegion)} tabIndex={0}>
+    <DataTableScroll captionId={captionId}>
       <table className="ams-table">
-        <caption className="sr-only">{t(copy.tableCaption)}</caption>
+        <caption id={captionId} className="sr-only">
+          {t(copy.tableCaption)}
+        </caption>
         <thead>
           <tr>
             {block.columns.map((column, i) => (
@@ -147,7 +149,7 @@ function Table<C extends Reffed>({
           ))}
         </tbody>
       </table>
-    </section>
+    </DataTableScroll>
   );
 }
 

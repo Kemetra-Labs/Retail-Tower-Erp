@@ -5,6 +5,7 @@
  * they are UUIDs (a malformed element would fail the whole call with a 400) and
  * split into batches of at most `MAX_PEOPLE_IDS`.
  */
+import { compareCodeUnits } from "@/lib/compare";
 import { UUID_PATTERN_LOWERCASE } from "./backend-envelope";
 
 export const MAX_PEOPLE_IDS = 200;
@@ -15,7 +16,7 @@ export function normalizePeopleIds(ids: readonly (string | null | undefined)[]):
     const id = raw?.trim().toLowerCase();
     if (id && UUID_PATTERN_LOWERCASE.test(id)) seen.add(id);
   }
-  return [...seen].sort();
+  return [...seen].sort(compareCodeUnits);
 }
 
 export function chunkPeopleIds(ids: readonly string[], size = MAX_PEOPLE_IDS): string[][] {
