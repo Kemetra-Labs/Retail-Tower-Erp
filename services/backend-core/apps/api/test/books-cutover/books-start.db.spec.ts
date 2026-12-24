@@ -1,5 +1,5 @@
 /**
- * RTV-81 (RTV-31 slice 2a) — the books start date against real Postgres (every migration incl. 0175, the NOBYPASSRLS
+ * RTV-81 (RTV-31 slice 2a) — the books start date against real Postgres (every migration incl. 0179, the NOBYPASSRLS
  * `app_test` pool). Each test has its own tenant that meets every condition; the ERPNext facts are injected, because no
  * Connector reports them yet.
  *

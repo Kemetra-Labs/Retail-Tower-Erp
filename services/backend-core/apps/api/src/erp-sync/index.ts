@@ -37,7 +37,7 @@ export {
   settleReplacedBatch,
   type CutoverPartState,
 } from "./books-cutover/books-cutover.store";
-/** RTV-81: the day the tenant's books start (migration 0175), for the same Console module. */
+/** RTV-81: the day the tenant's books start (migration 0179), for the same Console module. */
 export { insertBooksStart, latestBooksStart, mayHaveErpDocument, type BooksStartRow } from "./books-cutover/books-start.store";
 /** RTV-42: the tenant's latest supplier balances read from ERPNext, as query relations, and the state of that reading. */
 export {

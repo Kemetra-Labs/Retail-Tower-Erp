@@ -1,4 +1,4 @@
--- 0175_books_start_dates — Jira RTV-81 (RTV-31 slice 2a, `[GATED: migration]`). The one day a tenant's books start in
+-- 0179_books_start_dates — Jira RTV-81 (RTV-31 slice 2a, `[GATED: migration]`). The one day a tenant's books start in
 -- ERPNext, recorded BEFORE the opening balances. Lab and synthetic tenants only (owner decision of 2026-12-04, RT-1684
 -- comment 19798), and recording is switched off in the code. Contract console-books-cutover.openapi.yaml 1.2.0-draft.
 --
@@ -9,7 +9,7 @@
 -- Locking: creates one empty table; no existing table is changed or scanned (the foreign key to `tenants` takes a brief
 -- SHARE ROW EXCLUSIVE lock there, under lock_timeout).
 -- Re-runnable: every CREATE is IF NOT EXISTS and every policy is dropped IF EXISTS first.
--- Rollback: 0175_books_start_dates.down.sql. It refuses while any start date exists.
+-- Rollback: 0179_books_start_dates.down.sql. It refuses while any start date exists.
 
 BEGIN;
 

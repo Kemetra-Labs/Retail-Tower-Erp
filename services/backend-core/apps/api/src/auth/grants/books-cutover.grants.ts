@@ -1,5 +1,5 @@
 /**
- * RT-1702 (0158), RTV-81 (0175): the books cutover batches, their frozen parts and the books start dates. Append-only: a batch is never edited or deleted (a
+ * RT-1702 (0158), RTV-81 (0179): the books cutover batches, their frozen parts and the books start dates. Append-only: a batch is never edited or deleted (a
  * failed batch is replaced by a new one, a moved start date is a new row), so the domain role holds SELECT and INSERT only. The opening posting rows ride
  * on `erpnext_posting_status`'s existing grants. The auth lookup role has BYPASSRLS, so any grant would expose every
  * tenant's opening balances.
