@@ -4,4 +4,7 @@
  * module cycle (RT-1454).
  */
 export { WORKER_FACTORY, type EmailJobHandler, type JobLike, type WorkerFactory, type WorkerLike } from "./email.worker";
+export { EMAIL_ADAPTER, type EmailAdapter } from "./email.adapter";
+export { EMAIL_CONFIG, type EmailConfig } from "./email.config";
+export { escapeHtml } from "./templates";
 export { EMAIL_JOB_NAMES } from "./job-names";

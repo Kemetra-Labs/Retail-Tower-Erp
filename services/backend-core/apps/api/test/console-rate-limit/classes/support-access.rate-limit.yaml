@@ -2,10 +2,15 @@
 # packages/contracts/openapi/support-access.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
 
 approveSupportAccess: write
+closeEmergencySupportAccessReview: write
 declineSupportAccess: write
 endSupportAccess: incidentControl
 listOwnSupportAccess: cheapRead
 listShopSupportAccess: cheapRead
+listSupportAccessNotices: cheapRead
+markSupportAccessNoticeSeen: write
+reportEmergencySupportAccess: write
 requestSupportAccess: write
+startEmergencySupportAccess: incidentControl
 stopSupportAccess: incidentControl
 withdrawSupportAccess: write

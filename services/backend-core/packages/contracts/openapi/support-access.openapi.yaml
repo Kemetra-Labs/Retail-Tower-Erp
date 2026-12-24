@@ -1,16 +1,18 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Support Access API
-  version: "1.1.0-draft"
+  version: "1.2.0-draft"
   description: >
     Jira RTV-58 (design RTV-50, owner decisions 2026-12-23). Support staff ask a
     shop's owner for access to that shop; the owner approves it for a limited
-    time, declines it, or stops it. Eight operations:
+    time, declines it, or stops it. Operations:
 
       - staff (`/platform/support-access`): request, list their own, withdraw,
         end;
       - shop (`/support-access`, the session's active tenant): list, approve,
-        decline, stop.
+        decline, stop;
+      - emergency entry and notices: start and report by staff;
+        close the review, list notices and mark one seen by the shop.
 
 
     **Posture.** `[GATED]` contract. A server without the grants table or
@@ -30,8 +32,9 @@ info:
 
     **States.** `requested` → `active` (approved) or `ended` (declined or
     withdrawn); `active` → `ended` (stopped by the owner or ended by staff).
-    `lapsed` (nobody answered in time) and `expired` (the
-    approved time is over) are computed from the clock: no row or audit event
+    An `emergency` starts `active`, without a request or an approval.
+    `lapsed` (nobody answered in time) and `expired` (the approved time, or an
+    emergency's hour, is over) are computed from the clock: no row or audit event
     is written for them. Every transition is atomic with its audit row, and of
     two crossing transitions one gets the 409.
 
@@ -43,10 +46,9 @@ info:
     grants at that moment it logs a warning instead, and the grant stays open.
 
 
-    **Kinds.** `view` and `repair` can be requested. `emergency` is a reserved
-    value that a later version adds operations for. A client shows a kind it
-    does not support without its details, but always offers `stop` on an active
-    grant.
+    **Kinds.** `view` and `repair` can be requested. `emergency` is started by staff
+    without a request. A client shows a kind it does not support without its
+    details, but always offers `stop` on an active grant.
 
 
     **Repair (1.1.0).** A `repair` grant is the owner's second yes, for one
@@ -57,6 +59,27 @@ info:
     one audit row each. A repair can also be stopped or ended alone; the `view`
     grant then stays. It never allows a change to money, prices, stock or
     people.
+
+
+    **Emergency (1.2.0).** An `emergency` grant covers what a `view` grant covers
+    and the `tills` repairs, never `sync` or `connection`, and no repair can be
+    asked for under it. It has no decision and no `request_expires_at`. The
+    owner can stop it like any other grant; for 24 hours after that, or after an owner
+    closed the review of one, nobody can enter this shop in an emergency, because its
+    owner can be reached. Once it is over it needs a review
+    until an active owner closes it.
+
+
+    **Notices (1.2.0).** An emergency entry, and the suspension of a tenant, is
+    told to every active owner and tenant admin of the tenant who is not a staff
+    account: by email, repeated until the mail service accepts it, and by a
+    notice here until that person marks it seen. When there is no such person
+    the last owner found and the store managers get the email only. Nobody can
+    withdraw or change a notice. For an emergency the notices are written together
+    with the entry; for a suspension writing them is best effort and never blocks
+    the suspension. A suspended tenant's notices can be read once
+    it is active again. A `view` or `repair` request is emailed to the owners
+    and has no notice here, because the list shows it.
 
 
     **Audit.** Rows carry `tenant_id` = the shop, `actor_user_id` = the person
@@ -226,6 +249,89 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /api/v1/platform/support-access/emergency:
+    post:
+      summary: Enter a shop in an emergency, without its owner's approval.
+      operationId: startEmergencySupportAccess
+      tags: [platform-support-access]
+      description: >
+        Only when selling has stopped and no owner can be reached. The server cannot
+        check either; the owner reads both texts and closes the review. Creates an
+        `emergency` grant that is `active` at once, for one hour, never renewed. The
+        grant, one notice per recipient and the audit row are written together or not at
+        all. A caller has at most one active `emergency` grant per tenant; a `view` grant
+        does not prevent it. After a lost response, read `listOwnSupportAccess` before
+        trying again. Writes `platform.support_access.emergency_started`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartEmergencySupportAccessRequest"
+      responses:
+        "201":
+          description: Entered; the grant is active and the notices are queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/TenantNotFound"
+        "409":
+          $ref: "#/components/responses/EmergencyRefused"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/EmergencyUnavailable"
+
+  /api/v1/platform/support-access/{grant_id}/report:
+    post:
+      summary: Say what was done during an emergency entry.
+      operationId: reportEmergencySupportAccess
+      tags: [platform-support-access]
+      description: >
+        The caller's own `emergency` grant, once, after it ended or expired. The report
+        cannot be changed. Writes `platform.support_access.reported`.
+      parameters:
+        - $ref: "#/components/parameters/GrantId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportEmergencySupportAccessRequest"
+      responses:
+        "200":
+          description: Recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/GrantNotFound"
+        "409":
+          $ref: "#/components/responses/NotReportable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
   /api/v1/support-access:
     get:
       summary: List support access to this shop.
@@ -373,6 +479,106 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /api/v1/support-access/{grant_id}/close-review:
+    post:
+      summary: Close the review of an emergency entry.
+      operationId: closeEmergencySupportAccessReview
+      tags: [shop-support-access]
+      description: >
+        An owner confirms having read an `emergency` grant that ended or expired, once.
+        It does not wait for the staff report: without one the owner can still close it.
+        Staff can never close a review.
+        Writes `platform.support_access.review_closed`.
+      parameters:
+        - $ref: "#/components/parameters/GrantId"
+      responses:
+        "200":
+          description: Closed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopSupportAccessGrant"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopOwnerRequired"
+        "404":
+          $ref: "#/components/responses/GrantNotFound"
+        "409":
+          $ref: "#/components/responses/NotReviewable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/support-access/notices:
+    get:
+      summary: List the caller's own unseen notices.
+      operationId: listSupportAccessNotices
+      tags: [shop-support-access]
+      description: >
+        The notices for the caller about the active tenant that the caller has not
+        marked seen, oldest first, at most 100. Readable by an active `owner` or
+        `tenant_admin`. A client keeps showing one until the caller opens it, whatever
+        happened to its email.
+      responses:
+        "200":
+          description: The unseen notices.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportAccessNoticeList"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopReaderRequired"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/v1/support-access/notices/{notice_id}/seen:
+    post:
+      summary: Mark one's own notice as seen.
+      operationId: markSupportAccessNoticeSeen
+      tags: [shop-support-access]
+      description: >
+        For the caller only; another person's notice stays. Marking it again changes
+        nothing and keeps the first time. Writes no audit row.
+      parameters:
+        - $ref: "#/components/parameters/NoticeId"
+      responses:
+        "200":
+          description: Seen.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportAccessNotice"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ShopReaderRequired"
+        "404":
+          $ref: "#/components/responses/NoticeNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
 components:
   securitySchemes:
     cookieAuth:
@@ -384,6 +590,11 @@ components:
         bearer token, POS device token or operator envelope is rejected (401).
 
   parameters:
+    NoticeId:
+      in: path
+      name: notice_id
+      required: true
+      schema: { type: string, format: uuid }
     GrantId:
       in: path
       name: grant_id
@@ -414,7 +625,7 @@ components:
     SupportAccessKind:
       type: string
       enum: [view, repair, emergency]
-      description: This version issues `view` and `repair` (see **Kinds**).
+      description: See **Kinds**.
 
     SupportRepairGroup:
       type: string
@@ -479,6 +690,166 @@ components:
           $ref: "#/components/schemas/SupportAccessReason"
         ticket_ref:
           $ref: "#/components/schemas/TicketRef"
+
+    ContactAttempt:
+      type: object
+      additionalProperties: false
+      required: [at, note]
+      description: One attempt to reach the shop's owner before entering.
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When it was tried; not later than now, and at most 7 days ago.
+        note:
+          type: string
+          minLength: 5
+          maxLength: 200
+          description: How, and what happened. Trimmed before the length check. The shop reads it.
+
+    StartEmergencySupportAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, reason, contact_attempts]
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        reason:
+          allOf:
+            - $ref: "#/components/schemas/SupportAccessReason"
+          description: What stopped selling.
+        contact_attempts:
+          type: array
+          minItems: 2
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/ContactAttempt"
+        ticket_ref:
+          $ref: "#/components/schemas/TicketRef"
+
+    EmergencyReport:
+      type: string
+      minLength: 10
+      maxLength: 2000
+      description: >
+        What staff did, in plain words. Trimmed before the length check. The shop
+        reads it; do not put customer data in it.
+
+    ReportEmergencySupportAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [report]
+      properties:
+        report:
+          $ref: "#/components/schemas/EmergencyReport"
+
+    StaffEmergencyDetails:
+      type: object
+      additionalProperties: false
+      required: [contact_attempts, report, reported_at, needs_review, reviewed_at, notice_overdue]
+      properties:
+        contact_attempts:
+          type: array
+          items: { $ref: "#/components/schemas/ContactAttempt" }
+        report:
+          oneOf:
+            - $ref: "#/components/schemas/EmergencyReport"
+            - type: "null"
+        reported_at:
+          type: [string, "null"]
+          format: date-time
+        needs_review:
+          type: boolean
+          description: The access is over and no owner has closed the review.
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
+        notice_overdue:
+          type: boolean
+          description: At least one notice email is still not accepted 15 minutes after the entry. A recipient whose account was deleted no longer counts.
+
+    ShopEmergencyDetails:
+      type: object
+      additionalProperties: false
+      required: [contact_attempts, report, reported_at, needs_review, reviewed_at, reviewed_by_name, till_actions, till_actions_truncated]
+      properties:
+        contact_attempts:
+          type: array
+          items: { $ref: "#/components/schemas/ContactAttempt" }
+        report:
+          oneOf:
+            - $ref: "#/components/schemas/EmergencyReport"
+            - type: "null"
+        reported_at:
+          type: [string, "null"]
+          format: date-time
+        needs_review:
+          type: boolean
+          description: The access is over and no owner has closed the review.
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
+        reviewed_by_name:
+          type: [string, "null"]
+          description: Display name of the owner who closed the review, under the same rule as `decided_by_name`.
+        till_actions:
+          type: array
+          maxItems: 50
+          description: >
+            The newest till changes this staff member made in the shop during the entry,
+            newest first. A pairing code cancelled because its till was revoked is not listed
+            apart from the revoke.
+          items:
+            type: object
+            additionalProperties: false
+            required: [action, at, target_id]
+            properties:
+              action:
+                type: string
+                enum: [till_revoked, till_retired, pairing_code_cancelled]
+              at:
+                type: string
+                format: date-time
+              target_id:
+                type: string
+                format: uuid
+        till_actions_truncated:
+          type: boolean
+          description: There were more than the 50 till changes listed.
+
+    SupportAccessNotice:
+      type: object
+      additionalProperties: false
+      required: [id, subject, grant_id, created_at, seen_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        subject:
+          type: string
+          enum: [emergency, suspension]
+        grant_id:
+          type: [string, "null"]
+          format: uuid
+          description: The `emergency` grant; null for a suspension.
+        created_at:
+          type: string
+          format: date-time
+        seen_at:
+          type: [string, "null"]
+          format: date-time
+
+    SupportAccessNoticeList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/SupportAccessNotice"
 
     ApproveSupportAccessRequest:
       type: object
@@ -547,6 +918,10 @@ components:
           type: [string, "null"]
           format: uuid
           description: The `view` grant a `repair` depends on; null for every other kind.
+        emergency:
+          allOf:
+            - $ref: "#/components/schemas/StaffEmergencyDetails"
+          description: Present exactly when `kind` is `emergency`.
         status:
           $ref: "#/components/schemas/SupportAccessStatus"
         reason:
@@ -613,6 +988,10 @@ components:
           type: [string, "null"]
           format: uuid
           description: The `view` grant a `repair` depends on; null for every other kind.
+        emergency:
+          allOf:
+            - $ref: "#/components/schemas/ShopEmergencyDetails"
+          description: Present exactly when `kind` is `emergency`.
         status:
           $ref: "#/components/schemas/SupportAccessStatus"
         reason:
@@ -677,7 +1056,10 @@ components:
       required: [actor_kind, outcome, grant_id, kind]
       description: >
         Allowlisted `metadata` of `platform.support_access.requested`,
-        `platform.support_access.approved` and `platform.support_access.ended`.
+        `platform.support_access.approved`, `platform.support_access.ended`,
+        `platform.support_access.emergency_started`, `platform.support_access.reported`
+        and `platform.support_access.review_closed`. The texts of an emergency entry
+        (reason, contact attempts, report) are never copied into it.
         `duration_hours`, on `approved` rows only, is what the owner chose; a
         repair can end sooner with its `view` grant. `end_reason` is on `ended`
         rows only, and `repair_group` on the rows of a `repair` only. A `tenant_suspended` end names the staff member who
@@ -797,6 +1179,52 @@ components:
         `view` grant for this tenant. `tenant_not_active` (409): the tenant is not active,
         so no owner can answer. `staff_name_required` (409): the caller's account
         has no display name, or one containing `@`; set it first.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    EmergencyRefused:
+      description: >
+        `support_access_already_open` (409): the caller already has an active
+        `emergency` grant for this tenant. `support_nobody_to_notify` (409): the
+        tenant has nobody who could be told. `support_owner_reachable` (409): an owner
+        stopped, or closed the review of, an emergency entry into this tenant, by any staff
+        member, in the last 24 hours;
+        ask for access instead. `tenant_not_active` (409).
+        `staff_name_required` (409). Nothing was written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    EmergencyUnavailable:
+      description: >
+        `support_access_unavailable` (503): this feature is not available on the
+        server. `support_notices_unavailable` (503): notices are not being sent
+        at the moment, so nobody may enter. Nothing was written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotReportable:
+      description: >
+        `support_access_not_reportable` (409): not an `emergency` grant, still
+        active, or already reported.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotReviewable:
+      description: >
+        `support_access_not_reviewable` (409): not an `emergency` grant, still
+        active, or its review is already closed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NoticeNotFound:
+      description: >
+        `not_found` (404), non-disclosing: no such notice, another person's or
+        another shop's, or the caller has no active membership of an active tenant.
       content:
         application/json:
           schema:

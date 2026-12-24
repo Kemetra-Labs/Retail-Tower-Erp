@@ -1,6 +1,7 @@
 /**
  * Shop side of `support-access.openapi.yaml` (RTV-58): the owner approves,
- * declines or stops support access to the active tenant. Human cookie session
+ * declines or stops support access to the active tenant, closes the review of an
+ * emergency entry and reads the notices. Human cookie session
  * only. There is no `RolesGuard` on purpose: it lets a platform admin through,
  * and the service refuses staff and requires a real membership instead.
  */
@@ -22,18 +23,23 @@ import { SessionOnlyAdminGuard } from "../auth";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ConsoleRateLimit } from "../console-rate-limit";
 import { TenantContextGuard, type TenantContextRequest } from "../context";
+import type { GrantPage, ShopGrantBody } from "./support-access.bodies";
 import {
   ApproveSupportAccessSchema,
   ListShopSupportAccessSchema,
   type ApproveSupportAccessInput,
   type ListShopSupportAccessQuery,
 } from "./support-access.dto";
-import { SupportAccessService, type GrantPage, type ShopGrantBody } from "./support-access.service";
+import { SupportAccessService } from "./support-access.service";
+import { SupportEmergencyService, type NoticeBody } from "./support-emergency.service";
 
 @Controller("api/v1/support-access")
 @UseGuards(SessionOnlyAdminGuard, TenantContextGuard)
 export class ShopSupportAccessController {
-  constructor(private readonly service: SupportAccessService) {}
+  constructor(
+    private readonly service: SupportAccessService,
+    private readonly emergency: SupportEmergencyService,
+  ) {}
 
   @Get()
   async list(
@@ -71,5 +77,28 @@ export class ShopSupportAccessController {
     @Param("grant_id", ParseUUIDPipe) id: string,
   ): Promise<ShopGrantBody> {
     return await this.service.stop(request.context, id, request.requestId ?? null);
+  }
+
+  @Post(":grant_id/close-review")
+  @HttpCode(HttpStatus.OK)
+  async closeReview(
+    @Req() request: TenantContextRequest,
+    @Param("grant_id", ParseUUIDPipe) id: string,
+  ): Promise<ShopGrantBody> {
+    return await this.emergency.closeReview(request.context, id, request.requestId ?? null);
+  }
+
+  @Get("notices")
+  async listNotices(@Req() request: TenantContextRequest): Promise<{ readonly items: readonly NoticeBody[] }> {
+    return await this.emergency.listNotices(request.context);
+  }
+
+  @Post("notices/:notice_id/seen")
+  @HttpCode(HttpStatus.OK)
+  async markNoticeSeen(
+    @Req() request: TenantContextRequest,
+    @Param("notice_id", ParseUUIDPipe) id: string,
+  ): Promise<NoticeBody> {
+    return await this.emergency.markSeen(request.context, id);
   }
 }

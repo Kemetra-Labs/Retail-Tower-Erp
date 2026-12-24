@@ -14,19 +14,20 @@ import { TICKET_REF_PATTERN } from "./dto";
 export const SUPPORT_ACCESS_STATUSES = ["requested", "lapsed", "active", "expired", "ended"] as const;
 export type SupportAccessStatus = (typeof SUPPORT_ACCESS_STATUSES)[number];
 
-const REASON_MIN = 10;
-const REASON_MAX = 500;
+/** Trimmed text of `min` to `max` characters that Postgres can store. */
+const boundedText = (min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .refine((value) => codePointLength(value) >= min, `must be at least ${min} characters`)
+    .superRefine(maxCodePoints(max))
+    .superRefine(wellFormedText)
+    .refine(hasNoNul, NO_NUL_MESSAGE);
 
 const RequestShape = z
   .object({
     tenant_id: z.string().uuid(),
-    reason: z
-      .string()
-      .trim()
-      .refine((value) => codePointLength(value) >= REASON_MIN, `must be at least ${REASON_MIN} characters`)
-      .superRefine(maxCodePoints(REASON_MAX))
-      .superRefine(wellFormedText)
-      .refine(hasNoNul, NO_NUL_MESSAGE),
+    reason: boundedText(10, 500),
     ticket_ref: z.string().regex(TICKET_REF_PATTERN).optional(),
   })
   .strict();
@@ -36,6 +37,27 @@ export const RequestSupportAccessSchema = z.discriminatedUnion("kind", [
   RequestShape.extend({ kind: z.literal("repair"), repair_group: z.enum(["tills", "sync", "connection"]) }),
 ]);
 export type RequestSupportAccessInput = z.infer<typeof RequestSupportAccessSchema>;
+
+const CONTACT_ATTEMPT_MAX_AGE_MS = 7 * 24 * 3_600_000;
+const ContactAttemptShape = z
+  .object({
+    at: z
+      .string()
+      .datetime({ offset: true })
+      .refine((value) => {
+        const age = Date.now() - Date.parse(value);
+        return age >= 0 && age <= CONTACT_ATTEMPT_MAX_AGE_MS;
+      }, "must be in the last 7 days")
+      .transform((value) => new Date(value).toISOString()),
+    note: boundedText(5, 200),
+  })
+  .strict();
+
+export const StartEmergencySchema = RequestShape.extend({ contact_attempts: z.array(ContactAttemptShape).min(2).max(10) });
+export type StartEmergencyInput = z.infer<typeof StartEmergencySchema>;
+
+export const ReportEmergencySchema = z.object({ report: boundedText(10, 2000) }).strict();
+export type ReportEmergencyInput = z.infer<typeof ReportEmergencySchema>;
 
 export const ApproveSupportAccessSchema = z
   .object({ duration_hours: z.union([z.literal(1), z.literal(4), z.literal(24)]) })

@@ -1,28 +1,32 @@
 /**
- * Support access grants (RTV-58, migrations 0170 and 0171): the SQL and the audit rows.
+ * Support access grants (RTV-58, migrations 0170 to 0172): the SQL and the audit rows.
  *
  * Plain functions over one `PoolClient`, so a change and its audit row share a
  * transaction. The caller authorises the actor and opens the right context:
  * platform for staff, the tenant's own (never platform) for the shop. The
  * table's guard trigger sets every time and refuses a transition out of order.
  */
-import { and, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { alias } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
 
-import type { SupportAccessEndReason, SupportAccessKind, SupportRepairGroup } from "@data-pulse-2/db";
+import type { SupportAccessEndReason, SupportAccessKind, SupportContactAttempt, SupportRepairGroup } from "@data-pulse-2/db";
 import { supportAccessGrants, tenants } from "@data-pulse-2/db/schema";
 import { newId } from "@data-pulse-2/shared";
 
+import { bestEffort, type Failure } from "./best-effort";
 import type { SupportAccessCursor, SupportAccessStatus } from "./support-access.dto";
 import { insertSupportAuditRow } from "./support-session.store";
 
-const viewGrants = alias(supportAccessGrants, "view_grants");
+const repairGrants = alias(supportAccessGrants, "repair_grants");
 
 const SUPPORT_ACCESS_REQUESTED = "platform.support_access.requested";
 const SUPPORT_ACCESS_APPROVED = "platform.support_access.approved";
 const SUPPORT_ACCESS_ENDED = "platform.support_access.ended";
+const SUPPORT_ACCESS_EMERGENCY_STARTED = "platform.support_access.emergency_started";
+const SUPPORT_ACCESS_REPORTED = "platform.support_access.reported";
+const SUPPORT_ACCESS_REVIEW_CLOSED = "platform.support_access.review_closed";
 
 export interface SupportAccessRecord {
   readonly id: string;
@@ -34,7 +38,7 @@ export interface SupportAccessRecord {
   readonly reason: string;
   readonly ticket_ref: string | null;
   readonly requested_at: Date;
-  readonly request_expires_at: Date;
+  readonly request_expires_at: Date | null;
   readonly starts_at: Date | null;
   readonly expires_at: Date | null;
   readonly ended_at: Date | null;
@@ -43,6 +47,12 @@ export interface SupportAccessRecord {
   /** `requested_at` with microseconds, for the cursor. */
   readonly requested_at_key: string;
   readonly decided_by_user_id: string | null;
+  /** The rest is set only on an `emergency`. */
+  readonly contact_attempts: readonly SupportContactAttempt[] | null;
+  readonly staff_report: string | null;
+  readonly reported_at: Date | null;
+  readonly reviewed_at: Date | null;
+  readonly reviewed_by_user_id: string | null;
 }
 
 const STATUS = `CASE WHEN g.ended_at IS NOT NULL THEN 'ended'
@@ -54,12 +64,12 @@ const SELECT_GRANT = `SELECT g.id, g.tenant_id, g.staff_user_id, g.kind, g.repai
        g.requested_at, g.request_expires_at, g.starts_at, g.expires_at, g.ended_at, g.end_reason,
        ${STATUS} AS status,
        to_char(g.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS requested_at_key,
-       g.decided_by_user_id
+       g.decided_by_user_id, g.contact_attempts, g.staff_report, g.reported_at, g.reviewed_at, g.reviewed_by_user_id
   FROM support_access_grants g`;
 
 /**
  * Whether this role may use the table (its grant script is run by hand).
- * `outdated`: 0170 is applied and 0171 is not.
+ * `outdated`: 0170 is applied and 0172 is not.
  */
 export async function supportAccessTable(
   client: PoolClient,
@@ -67,7 +77,7 @@ export async function supportAccessTable(
   const { rows } = await client.query<{ present: boolean; current: boolean; permitted: boolean }>(
     `SELECT t.oid IS NOT NULL AS present,
             EXISTS (SELECT 1 FROM pg_attribute a
-                     WHERE a.attrelid = t.oid AND a.attname = 'repair_group' AND NOT a.attisdropped) AS current,
+                     WHERE a.attrelid = t.oid AND a.attname = 'contact_attempts' AND NOT a.attisdropped) AS current,
             COALESCE(has_table_privilege(t.oid, 'SELECT') AND has_table_privilege(t.oid, 'INSERT')
                      AND has_table_privilege(t.oid, 'UPDATE'), false) AS permitted
        FROM (SELECT to_regclass('public.support_access_grants')::oid AS oid) t`,
@@ -178,6 +188,52 @@ export async function insertGrant(
   return readGrant(client, id);
 }
 
+/** Whether an owner stopped or reviewed an emergency entry into this tenant, by anyone, in the last 24 hours. */
+export async function ownerAnsweredEmergencyLately(client: PoolClient, tenantId: string): Promise<boolean> {
+  const { rows } = await client.query(
+    `SELECT 1 FROM support_access_grants
+      WHERE tenant_id = $1 AND kind = 'emergency'
+        AND (end_reason = 'stopped_by_owner' AND ended_at > clock_timestamp() - interval '24 hours'
+             OR reviewed_at > clock_timestamp() - interval '24 hours')
+      LIMIT 1`,
+    [tenantId],
+  );
+  return rows.length > 0;
+}
+
+/** Enter without a decision; the table sets the hour. The caller writes the notices in the same transaction. */
+export async function insertEmergency(
+  client: PoolClient,
+  input: {
+    readonly tenantId: string;
+    readonly staffUserId: string;
+    readonly reason: string;
+    readonly ticketRef: string | null;
+    readonly contactAttempts: readonly SupportContactAttempt[];
+  },
+): Promise<SupportAccessRecord> {
+  const id = newId();
+  await client.query(
+    `INSERT INTO support_access_grants (id, tenant_id, staff_user_id, kind, reason, ticket_ref, contact_attempts)
+     VALUES ($1, $2, $3, 'emergency', $4, $5, $6::jsonb)`,
+    [id, input.tenantId, input.staffUserId, input.reason, input.ticketRef, JSON.stringify(input.contactAttempts)],
+  );
+  return readGrant(client, id);
+}
+
+export async function reportEmergency(client: PoolClient, id: string, report: string): Promise<SupportAccessRecord> {
+  await client.query(`UPDATE support_access_grants SET staff_report = $2, reported_at = now() WHERE id = $1`, [id, report]);
+  return readGrant(client, id);
+}
+
+export async function closeEmergencyReview(client: PoolClient, id: string, ownerUserId: string): Promise<SupportAccessRecord> {
+  await client.query(
+    `UPDATE support_access_grants SET reviewed_at = now(), reviewed_by_user_id = $2 WHERE id = $1`,
+    [id, ownerUserId],
+  );
+  return readGrant(client, id);
+}
+
 export async function approveGrant(
   client: PoolClient,
   id: string,
@@ -224,7 +280,7 @@ export async function endGrant(
 /**
  * Whether this staff member may view this tenant now, or do this group of
  * repairs in it: an active grant of an active tenant, and for a repair its view
- * grant too. For a transaction of its own: it gives up quickly rather than hold
+ * grant too. An emergency entry covers `view` and `tills` by itself. For a transaction of its own: it gives up quickly rather than hold
  * a pool client while the table is locked.
  */
 export async function hasActiveGrant(
@@ -234,31 +290,30 @@ export async function hasActiveGrant(
   access: "view" | SupportRepairGroup,
 ): Promise<boolean> {
   await client.query("SELECT set_config('lock_timeout', '250ms', true), set_config('statement_timeout', '1s', true)");
-  const live = (grant: typeof supportAccessGrants | typeof viewGrants): SQL | undefined =>
+  const live = (grant: typeof supportAccessGrants | typeof repairGrants): SQL | undefined =>
     and(
       eq(grant.tenantId, tenantId),
       eq(grant.staffUserId, staffUserId),
       isNull(grant.endedAt),
       gt(grant.expiresAt, sql`clock_timestamp()`),
     );
-  const views = drizzle(client)
-    .select({ id: viewGrants.id })
-    .from(viewGrants)
-    .innerJoin(tenants, eq(tenants.id, viewGrants.tenantId))
-    .where(and(eq(viewGrants.kind, "view"), live(viewGrants), eq(tenants.status, "active"), isNull(tenants.deletedAt)))
+  const entries = drizzle(client)
+    .select({ id: supportAccessGrants.id })
+    .from(supportAccessGrants)
+    .innerJoin(tenants, eq(tenants.id, supportAccessGrants.tenantId))
     .$dynamic();
+  const entry = and(live(supportAccessGrants), eq(tenants.status, "active"), isNull(tenants.deletedAt));
+  const isEmergency = eq(supportAccessGrants.kind, "emergency");
+  const isView = eq(supportAccessGrants.kind, "view");
   const rows =
     access === "view"
-      ? await views.limit(1)
-      : await views
-          .innerJoin(
-            supportAccessGrants,
-            and(
-              eq(supportAccessGrants.parentGrantId, viewGrants.id),
-              eq(supportAccessGrants.repairGroup, access),
-              live(supportAccessGrants),
-            ),
+      ? await entries.where(and(entry, or(isView, isEmergency))).limit(1)
+      : await entries
+          .leftJoin(
+            repairGrants,
+            and(eq(repairGrants.parentGrantId, supportAccessGrants.id), eq(repairGrants.repairGroup, access), live(repairGrants)),
           )
+          .where(and(entry, or(and(isView, isNotNull(repairGrants.id)), access === "tills" ? isEmergency : undefined)))
           .limit(1);
   return rows.length > 0;
 }
@@ -311,6 +366,18 @@ export function recordApproved(
   return record(client, SUPPORT_ACCESS_APPROVED, grant, actor, { duration_hours: hours });
 }
 
+export function recordEmergencyStarted(client: PoolClient, grant: AuditedGrant, actor: SupportAccessActor): Promise<void> {
+  return record(client, SUPPORT_ACCESS_EMERGENCY_STARTED, grant, actor);
+}
+
+export function recordReported(client: PoolClient, grant: AuditedGrant, actor: SupportAccessActor): Promise<void> {
+  return record(client, SUPPORT_ACCESS_REPORTED, grant, actor);
+}
+
+export function recordReviewClosed(client: PoolClient, grant: AuditedGrant, actor: SupportAccessActor): Promise<void> {
+  return record(client, SUPPORT_ACCESS_REVIEW_CLOSED, grant, actor);
+}
+
 /** One row per grant ended, in the given order. */
 export async function recordEnded(
   client: PoolClient,
@@ -322,9 +389,6 @@ export async function recordEnded(
   }
 }
 
-/** Why open grants were left as they are: a missing table permission, or the SQLSTATE of the failure. */
-type LeftOpen = string;
-
 /**
  * End every open grant of a tenant that stops being, or is about to become,
  * active. Runs in the caller's transaction, under a platform context, after it
@@ -335,7 +399,7 @@ export async function endGrantsOfTenant(
   client: PoolClient,
   tenantId: string,
   by: { readonly actorUserId: string; readonly requestId: string | null },
-): Promise<LeftOpen | null> {
+): Promise<Failure | null> {
   const table = await supportAccessTable(client);
   if (table !== "usable") return table === "absent" ? null : table;
   const endOpen = async (kind: SupportAccessKind): Promise<AuditedGrant[]> =>
@@ -349,28 +413,17 @@ export async function endGrantsOfTenant(
       )
     ).rows;
   // A view before its repairs, the order a stop locks them in.
-  const ended = [...(await endOpen("view")), ...(await endOpen("repair"))];
+  const ended = [...(await endOpen("view")), ...(await endOpen("repair")), ...(await endOpen("emergency"))];
   const actor: SupportAccessActor = { kind: "platform_admin", userId: by.actorUserId, requestId: by.requestId };
   await recordEnded(client, ended, actor);
   return null;
 }
 
 /** `endGrantsOfTenant` that never fails the caller: a suspension or deletion must not depend on it. */
-export async function tryEndGrantsOfTenant(
+export function tryEndGrantsOfTenant(
   client: PoolClient,
   tenantId: string,
   by: { readonly actorUserId: string; readonly requestId: string | null },
-): Promise<LeftOpen | null> {
-  await client.query("SAVEPOINT support_access_close");
-  try {
-    // A stuck grant row must not hold the suspension up.
-    await client.query("SET LOCAL lock_timeout = '2s'");
-    const left = await endGrantsOfTenant(client, tenantId, by);
-    await client.query("SET LOCAL lock_timeout TO DEFAULT");
-    await client.query("RELEASE SAVEPOINT support_access_close");
-    return left;
-  } catch (err) {
-    await client.query("ROLLBACK TO SAVEPOINT support_access_close");
-    return (err as { code?: string } | null)?.code ?? "unknown";
-  }
+): Promise<Failure | null> {
+  return bestEffort(client, () => endGrantsOfTenant(client, tenantId, by));
 }

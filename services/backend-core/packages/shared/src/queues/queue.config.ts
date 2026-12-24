@@ -160,6 +160,8 @@ export const QUEUE_NAMES = deepFreeze({
   catalogImportRetention: "catalog-import-retention",
   // RT-1034: the sync-failure email alert sweep (Automation V1 PoC).
   syncFailureAlertSweep: "sync-failure-alert-sweep",
+  // RTV-58: the support access notice emails.
+  supportNoticeSweep: "support-notice-sweep",
 } as const);
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

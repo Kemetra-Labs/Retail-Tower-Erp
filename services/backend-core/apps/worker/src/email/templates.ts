@@ -61,7 +61,7 @@ export function renderPasswordResetEmail(
 }
 
 /** Minimal HTML escaping for text and attribute values we interpolate. */
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
