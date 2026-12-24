@@ -91,15 +91,22 @@ const REQUEST_COLUMNS = `r.id::text AS id, r.store_id::text AS "storeId", ${STAT
   r.decision_reason AS "decisionReason"`;
 
 /**
+ * Line `c` of a Count Session took no shortage off the book: it was skipped or refused. One refusal is different: a line
+ * is refused for `count_up_without_valuation_history` only when the shelf held as much as the book, or more (RTV-32), so
+ * the count did see the product and there was no shortage to take off.
+ */
+const LINE_UNCORRECTED_SQL = `(c.refusal_code IS NOT NULL AND c.refusal_code <> 'count_up_without_valuation_history')`;
+
+/**
  * A Count Session already saw the loss of line `l` of request `r`: it was cut or approved after the request, or the loss is
  * not later than its last count (the shelf is counted some time after the cut, RTV-37). True as well when the count found
- * no difference. A product that was skipped or refused was not corrected, so its loss still has to be taken off.
+ * no difference. A line left uncorrected (`LINE_UNCORRECTED_SQL`) still has its loss to be taken off.
  */
 const COUNTED_IN_SESSION_SQL = `EXISTS (
     SELECT 1 FROM count_sessions s
       LEFT JOIN count_session_lines c ON c.session_id = s.id AND c.tenant_product_ref = l.tenant_product_ref
      WHERE s.tenant_id = r.tenant_id AND s.store_id = r.store_id AND l.tenant_product_ref = ANY(s.scope_product_ids)
-       AND s.state <> 'cancelled' AND c.refusal_code IS NULL
+       AND s.state <> 'cancelled' AND NOT ${LINE_UNCORRECTED_SQL}
        AND ((s.cut_snapshot IS NOT NULL AND pg_visible_in_snapshot(r.writer_xid, s.cut_snapshot))
          OR s.approved_at >= r.created_at
          OR (s.approved_at IS NOT NULL AND l.occurred_at <= (
@@ -436,13 +443,13 @@ export async function storeConfirmedOverlaps(
 
 /**
  * Whether the latest approved count of the product left it uncorrected, so its shortage has no other way out than a
- * request: the line was refused (`refusal_code`).
+ * request (`LINE_UNCORRECTED_SQL`).
  */
 export async function lastCountLeftUncorrected(client: PoolClient, storeId: string, productId: string): Promise<boolean> {
   const r = await client.query<{ uncorrected: boolean }>(
-    `SELECT l.refusal_code IS NOT NULL AS uncorrected
+    `SELECT ${LINE_UNCORRECTED_SQL} AS uncorrected
        FROM count_sessions s
-       JOIN count_session_lines l ON l.session_id = s.id AND l.tenant_product_ref = $2
+       JOIN count_session_lines c ON c.session_id = s.id AND c.tenant_product_ref = $2
       WHERE s.store_id = $1 AND s.approved_at IS NOT NULL AND s.state <> 'cancelled'
       ORDER BY s.approved_at DESC, s.id DESC LIMIT 1`,
     [storeId, productId],

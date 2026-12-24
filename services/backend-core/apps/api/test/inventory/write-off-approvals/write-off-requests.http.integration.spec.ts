@@ -455,6 +455,8 @@ describe('what happened after the request', () => {
 
   it.each([
     ['during the count blocks it, also when the count found no difference', false, null, [{ lineNo: 1, cause: 'counted' }]],
+    ['during the count blocks it, also when only ERPNext could not take the line', false, 'count_up_without_valuation_history', [{ lineNo: 1, cause: 'counted' }]],
+    ['before the count blocks it, also when only ERPNext could not take the line', true, 'count_up_without_valuation_history', [{ lineNo: 1, cause: 'counted' }]],
     ['during the count leaves it alone when the product was skipped', false, 'count_line_movement_unclear', []],
     ['before the count leaves it alone when the product was skipped', true, 'count_line_movement_unclear', []],
   ])('a Count Session approved after a request that was recorded %s', async (_name, cutLater, refusal, blocks) => {
@@ -649,6 +651,10 @@ describe('a shortage found by counting', () => {
       );
     };
     await approvedCount(5, 'count_line_unmapped');
+    expect((await t.create(MANAGER, [shortage(product)])).status).toBe(201);
+    await approvedCount(3, 'count_up_without_valuation_history');
+    expect((await t.create(MANAGER, [shortage(product)])).status).toBe(409);
+    await approvedCount(2, 'count_line_unmapped');
     expect((await t.create(MANAGER, [shortage(product)])).status).toBe(201);
     await approvedCount(1, null);
     expect((await t.create(MANAGER, [shortage(product)])).status).toBe(409);

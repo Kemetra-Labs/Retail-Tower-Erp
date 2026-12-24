@@ -3140,7 +3140,8 @@ paths:
         than an approved Count Session's last count of the product is refused with
         409 `adjustment_superseded`: that count already took it off. When the goods
         were still there at the count, send a later `occurredAt`. A product the
-        count skipped or refused is not affected. A `counted_shortage` is accepted
+        count skipped or refused is not affected, except a refusal
+        `count_up_without_valuation_history`: that count found no shortage. A `counted_shortage` is accepted
         only when a Count Session cannot correct it. Owner, tenant_admin or store_manager of the
         store; Retail Tower staff may record and read, never approve.
       security:
