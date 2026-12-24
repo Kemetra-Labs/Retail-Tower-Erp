@@ -92,8 +92,21 @@ describe("blocker to resolve target (D3), every code", () => {
     "connector_not_seen",
     "connector_version_unlisted",
     "erp_back_dated_role_unverified",
+    "erp_timezone_unreported",
   ] as const)("%s links to the ERP connection status as evidence only", (code) => {
     expect(resolveOf(b(code))).toEqual({ kind: "connector", to: "/erp-connection" });
+  });
+  test("a store on another time zone links to its own time zone panel, where Stores opens (RTV-44)", () => {
+    const to = "/next/network/stores/s1?panel=store-timezone";
+    expect(resolveOf(b("store_timezone_mismatch", { storeId: "s1" }))).toEqual({
+      kind: "timezone",
+      to,
+    });
+    expect(allowedLink(to, new Set(["/stores"]))).toBe(to);
+    expect(allowedLink(to, new Set())).toBeNull();
+  });
+  test("an unknown ERPNext zone name is fixed in ERPNext: no link", () => {
+    expect(resolveOf(b("erp_timezone_unrecognised"))).toEqual({ kind: "none" });
   });
   test("no live store has no link", () => {
     expect(resolveOf(b("no_live_store"))).toEqual({ kind: "none" });
@@ -113,7 +126,7 @@ describe("blocker to resolve target (D3), every code", () => {
     }
   });
   test("an unknown future code has no link", () => {
-    expect(resolveOf({ code: "future_code" as never, subject: undefined })).toEqual({
+    expect(resolveOf({ code: "future_code" as never, storeId: null, subject: undefined })).toEqual({
       kind: "none",
     });
   });

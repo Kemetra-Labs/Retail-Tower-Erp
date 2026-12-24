@@ -1,3 +1,4 @@
+import { translate } from "@/i18n";
 import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
 import { resetRateLimit } from "@/lib/rate-limit";
@@ -581,6 +582,69 @@ describe("cut, submit and cancel (RT-1753)", () => {
     await waitFor(() => expect(count.takeCountCut).toHaveBeenCalledTimes(1));
     expect(count.takeCountCut.mock.calls[0].slice(0, 2)).toEqual([STORE, SESSION]);
   });
+
+  const UTC_ZONES = { storeTimezone: "UTC", siteTimezone: "Africa/Cairo", retryAt: null };
+  test.each([
+    [
+      "en",
+      { ...UTC_ZONES, reason: "zones_differ" },
+      ["Store: UTC. ERPNext: Africa/Cairo.", "Set the store's time zone", "cancel it"],
+    ],
+    [
+      "ar",
+      { ...UTC_ZONES, reason: "zones_differ" },
+      ["المتجر: UTC. ERPNext: Africa/Cairo.", "اضبط المنطقة الزمنية للمتجر", "فألغه"],
+    ],
+    [
+      "en",
+      { ...UTC_ZONES, storeTimezone: "Asia/Dubai", reason: "zones_differ" },
+      ["Correct the one that is wrong"],
+    ],
+    [
+      "en",
+      {
+        reason: "zone_changed",
+        storeTimezone: "Africa/Cairo",
+        siteTimezone: "Africa/Cairo",
+        retryAt: "2026-12-25T10:00:00.000Z",
+      },
+      [
+        "less than 26 hours before the count, or after it",
+        "Counting is possible again after Dec 25, 2026, 12:00",
+      ],
+    ],
+    [
+      "en",
+      { ...UTC_ZONES, siteTimezone: null, reason: "site_zone_unreported" },
+      ["Check that the Connector runs"],
+    ],
+    [
+      "en",
+      { ...UTC_ZONES, siteTimezone: "Cairo Time", reason: "site_zone_unrecognised" },
+      ["ERPNext: Cairo Time.", "Choose an Area/City name"],
+    ],
+    [
+      "en",
+      { ...UTC_ZONES, storeTimezone: "Africa/Cairo", reason: "clock_change_hour" },
+      ["this hour occurs twice"],
+    ],
+  ] as const)(
+    "a cut the time zones refuse says why and what to do (RTV-44): %s %o",
+    async (locale, details, texts) => {
+      setLocale(locale);
+      count.takeCountCut.mockResolvedValue({
+        status: 409,
+        error: { error: { code: "count_timezone_not_ready", message: "server words", details } },
+      });
+      mount(SESSION_PATH);
+      const name = translate(locale, "counts.cut.action");
+      fireEvent.click(await screen.findByRole("button", { name }));
+      fireEvent.click(within(alertDialog()).getByRole("button", { name }));
+      const hint = await screen.findByTestId("count-timezone");
+      for (const text of texts) expect(hint.textContent).toContain(text);
+      expect(screen.getByTestId("count-outcome").textContent).not.toContain("server words");
+    },
+  );
 
   test("after a cut, focus moves to the count form that just appeared, not past it", async () => {
     count.takeCountCut.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));

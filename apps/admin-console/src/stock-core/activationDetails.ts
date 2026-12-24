@@ -47,6 +47,21 @@ export function subjectLinkOf(subject: unknown): { to: string; labelKey: Message
   return null;
 }
 
+/** RTV-44: where a store's time zone is changed. */
+export function storeTimezoneLink(storeId: string): string {
+  return `/next/network/stores/${encodeURIComponent(storeId)}?panel=store-timezone`;
+}
+
+/** The one screen that clears a boundary: by its subject, or the store's own time zone. */
+export function boundaryLinkOf(
+  b: Pick<CountSessionsReadinessBoundary, "code" | "storeId" | "subject">,
+): { to: string; labelKey: MessageKey } | null {
+  if (b.code === "store_timezone_mismatch" && b.storeId !== null) {
+    return { to: storeTimezoneLink(b.storeId), labelKey: "counts.activation.link.timezone" };
+  }
+  return subjectLinkOf(b.subject);
+}
+
 /** A stable identity of a boundary's subject, so sibling rows for one store keep their own keys. */
 export function subjectKey(subject: unknown): string {
   if (typeof subject !== "object" || subject === null) return "";

@@ -23,7 +23,7 @@ import { Pool, type PoolClient } from 'pg';
 import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { FeedWorkItem } from '../../../src/erp-sync/erpnext-posting/posting-work-item.projection';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
-import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
+import { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { CountSessionsSettingService } from '../../../src/inventory/count-sessions/count-sessions-setting.service';
 import type { TrackedSellingPreconditions } from '../../../src/inventory/tracked-selling/tracked-selling-preconditions';
@@ -40,6 +40,7 @@ import {
   TENANT_A,
   seedCatalogIsolationFixture,
 } from '../../catalog/__support__/isolation-harness';
+import { inventoryStoreDirectory, reportSiteZone } from './__support__/seed-site-zone';
 
 const COUNTER = ACTOR_A;
 const APPROVER = '0a000000-0000-7000-8000-00000000c0a1';
@@ -159,6 +160,7 @@ beforeAll(async () => {
   if (env === null) return;
   admin = new Pool({ connectionString: env.adminUri });
   await seedCatalogIsolationFixture(env);
+  await reportSiteZone(env.admin, TENANT_A, ACTOR_A, 'UTC');
   await admin.query(
     `INSERT INTO users (id, email, password_hash) VALUES ($1, 'ce-counter@fixture.invalid', NULL), ($2, 'ce-approver@fixture.invalid', NULL)
      ON CONFLICT DO NOTHING`,
@@ -185,9 +187,10 @@ beforeAll(async () => {
     [STORE_A_X],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
-  counts = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales);
+  counts = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales, inventoryStoreDirectory);
   setting = new CountSessionsSettingService(env.app as unknown as Pool, memberships, {
     liveAndNamedStores,
+    lockStoreZone,
     stockHoldingStoreIds,
     stockHoldingStoreProfiles,
   });

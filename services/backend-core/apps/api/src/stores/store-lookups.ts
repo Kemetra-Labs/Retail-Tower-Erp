@@ -147,3 +147,19 @@ export async function stockHoldingStoreProfiles(
   );
   return r.rows;
 }
+
+/** RTV-44: a stock count's view of its store's zone; the row stays locked `FOR SHARE`, so a zone change waits. */
+export async function lockStoreZone(
+  client: Queryable,
+  tenantId: string,
+  storeId: string,
+): Promise<{ readonly name: string; readonly timezone: string; readonly timezoneChangedAt: Date | null } | null> {
+  const r = await client.query<{ name: string; timezone: string; timezoneChangedAt: Date | null }>(
+    `SELECT name, timezone, timezone_changed_at AS "timezoneChangedAt"
+       FROM stores
+      WHERE tenant_id = $1::uuid AND id = $2::uuid AND ${STOCK_HOLDING_STORE_SQL}
+        FOR SHARE`,
+    [tenantId, storeId],
+  );
+  return r.rows[0] ?? null;
+}

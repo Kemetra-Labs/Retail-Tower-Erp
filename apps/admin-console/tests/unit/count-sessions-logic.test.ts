@@ -398,6 +398,30 @@ describe("activation refusals (RT-1423)", () => {
     }
   });
 
+  test("a time zone refusal carries its details only when they are well formed (RTV-44)", () => {
+    const refusal = (details: unknown) =>
+      classifyCountResult({
+        status: 409,
+        error: { error: { code: "count_timezone_not_ready", message: "x", details } },
+      });
+    const details = {
+      reason: "zones_differ",
+      storeTimezone: "UTC",
+      siteTimezone: "Africa/Cairo",
+      retryAt: null,
+    };
+    expect(refusal(details)).toMatchObject({
+      messageKey: "counts.error.timezoneNotReady",
+      zones: details,
+    });
+    for (const bad of [undefined, null, {}, { reason: 3, storeTimezone: "UTC" }]) {
+      expect(refusal(bad)).toMatchObject({
+        messageKey: "counts.error.timezoneNotReady",
+        zones: undefined,
+      });
+    }
+  });
+
   test("the open refusal and the legacy-writer refusal have their own messages", () => {
     expect(classifyCountResult({ status: 409, error: body("count_sessions_open") })).toMatchObject({
       messageKey: "counts.error.sessionsOpen",
@@ -416,6 +440,9 @@ describe("activation refusals (RT-1423)", () => {
     ["connector_not_seen", "counts.boundary.connector_not_seen"],
     ["connector_version_unlisted", "counts.boundary.connector_version_unlisted"],
     ["erp_back_dated_role_unverified", "counts.boundary.erp_back_dated_role_unverified"],
+    ["erp_timezone_unreported", "counts.boundary.erp_timezone_unreported"],
+    ["erp_timezone_unrecognised", "counts.boundary.erp_timezone_unrecognised"],
+    ["store_timezone_mismatch", "counts.boundary.store_timezone_mismatch"],
     ["a_future_boundary", "counts.value.unknown"],
   ])("boundary %s reads as %s", (code, key) => {
     expect(boundaryKey(code)).toBe(key);

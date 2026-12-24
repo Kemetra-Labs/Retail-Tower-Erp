@@ -18,6 +18,7 @@ import type {
   CountSession,
   CountSessionState,
   CountSessionsReadinessBoundary,
+  CountTimezoneDetails,
   CountVarianceFlag,
   CountVarianceLine,
   InventoryStatus,
@@ -260,6 +261,7 @@ const CONFLICT_KEYS: Record<string, MessageKey> = {
   count_tracked_product_refused: "counts.error.trackedRefused",
   count_scope_in_use: "counts.error.scopeInUse",
   count_cut_barrier_not_met: "counts.error.cutBlocked",
+  count_timezone_not_ready: "counts.error.timezoneNotReady",
   count_approver_conflict: "counts.error.approverConflict",
   count_flagged_line_not_acknowledged: "counts.error.notAcknowledged",
   count_line_version_stale: "counts.error.lineStale",
@@ -277,6 +279,9 @@ const BOUNDARY_KEYS: Record<string, MessageKey> = {
   connector_not_seen: "counts.boundary.connector_not_seen",
   connector_version_unlisted: "counts.boundary.connector_version_unlisted",
   erp_back_dated_role_unverified: "counts.boundary.erp_back_dated_role_unverified",
+  erp_timezone_unreported: "counts.boundary.erp_timezone_unreported",
+  erp_timezone_unrecognised: "counts.boundary.erp_timezone_unrecognised",
+  store_timezone_mismatch: "counts.boundary.store_timezone_mismatch",
 };
 
 /** The catalog message of one activation readiness boundary (the server's words are never shown). */
@@ -323,6 +328,17 @@ function barrierDetailsOf(error: unknown): CountCutBarrierDetails | undefined {
   return { devices: details.devices, warehouses: details.warehouses };
 }
 
+/** Why the time zones refuse a cut or an approval (409 `count_timezone_not_ready`), only when well formed. */
+function timezoneDetailsOf(error: unknown): CountTimezoneDetails | undefined {
+  const details = (error as { error?: { details?: Partial<CountTimezoneDetails> } } | undefined)
+    ?.error?.details;
+  if (typeof details?.reason !== "string" || typeof details.storeTimezone !== "string") {
+    return undefined;
+  }
+  const { reason, storeTimezone, siteTimezone = null, retryAt = null } = details;
+  return { reason, storeTimezone, siteTimezone, retryAt };
+}
+
 export type CountOutcome<D = unknown> =
   | { kind: "ok"; data: D | undefined }
   /** The request got no response: whether it was applied is unknown. */
@@ -336,6 +352,8 @@ export type CountOutcome<D = unknown> =
       code?: string;
       /** The submit blockers (devices and warehouses), when the server named them. */
       blockers?: CountCutBarrierDetails;
+      /** Why the time zones refuse it, when the server named the reason (RTV-44). */
+      zones?: CountTimezoneDetails;
       /** The activation boundaries that do not hold, when the server named them. */
       unmet?: CountSessionsReadinessBoundary[];
       requestId?: string;
@@ -372,6 +390,7 @@ export function classifyCountResult<D>(result: {
     messageKey,
     code,
     blockers: code === "count_cut_barrier_not_met" ? barrierDetailsOf(result.error) : undefined,
+    zones: code === "count_timezone_not_ready" ? timezoneDetailsOf(result.error) : undefined,
     unmet: code === "count_sessions_readiness_unmet" ? unmetOf(result.error) : undefined,
     requestId: errorRequestIdOf(result.error),
     retryAfter: result.retryAfter,

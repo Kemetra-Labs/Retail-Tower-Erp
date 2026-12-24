@@ -32,6 +32,7 @@ export interface ConnectorHealthViewBody {
     checkedAt: string | null;
     reportedAt: string;
   } | null;
+  siteTimezone: { name: string; reportedAt: string } | null;
 }
 
 /** The joined registration + health shape the read query produces (camelCase). */
@@ -51,6 +52,8 @@ export interface ConnectorHealthJoinRow {
   backDatedRoleStatus: string | null;
   backDatedRoleCheckedAt: Date | null;
   backDatedRoleReportedAt: Date | null;
+  siteTimezone: string | null;
+  siteTimezoneReportedAt: Date | null;
 }
 
 /**
@@ -87,6 +90,10 @@ export function toConnectorHealthView(
               : null,
             reportedAt: row.backDatedRoleReportedAt.toISOString(),
           }
+        : null,
+    siteTimezone:
+      row.siteTimezone !== null && row.siteTimezoneReportedAt !== null
+        ? { name: row.siteTimezone, reportedAt: row.siteTimezoneReportedAt.toISOString() }
         : null,
   };
 }

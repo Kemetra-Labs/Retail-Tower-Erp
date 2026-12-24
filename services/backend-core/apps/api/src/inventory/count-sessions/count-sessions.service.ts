@@ -26,7 +26,6 @@ import { newId } from '@data-pulse-2/shared';
 import type { Pool, PoolClient } from 'pg';
 
 import { PG_POOL } from '../../database';
-import { InvalidCursorError } from '../../common/cursor/opaque-cursor';
 import { MembershipRepository } from '../../context/membership.repository';
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
 import {
@@ -38,9 +37,12 @@ import {
 import { MOVEMENT_COLUMNS } from '../inventory.types';
 import { writeAudit } from '../position-events/position-event.writer';
 import { INVENTORY_COUNT_SALES, type InventoryCountSales } from '../count-sales.port';
+import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from '../inventory-store-directory.port';
 import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from '../count-open-quarantine.port';
+import { toHttp } from './count-session.http-error';
 import { switchDifferencesOf } from './count-repair';
 import { assertCutAfterAnchor, assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
+import { assertSameLocalTime } from './count-timezone';
 import { compensationBody } from './late-compensation.service';
 import { listCompensations } from './late-compensation.store';
 import { sessionOutcome } from './count-emission';
@@ -52,7 +54,6 @@ import {
   type CountCursorBinding,
 } from './count-session.cursor';
 import {
-  CountRuleError,
   SKIPPED_REFUSAL,
   approvalOutcome,
   checkAcknowledgements,
@@ -120,15 +121,6 @@ function audit(
   });
 }
 
-/** Map a pure-rule refusal to the HTTP error of the existing envelope. */
-function toHttp(err: unknown): unknown {
-  if (err instanceof InvalidCursorError)
-    return new BadRequestException({ code: 'validation_error', message: err.message });
-  if (!(err instanceof CountRuleError)) return err;
-  if (err.code === 'validation_error') return new BadRequestException(err.message);
-  return new ConflictException({ code: err.code, message: err.message });
-}
-
 @Injectable()
 export class CountSessionsService {
   constructor(
@@ -136,6 +128,7 @@ export class CountSessionsService {
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
     @Inject(INVENTORY_OPEN_QUARANTINE) private readonly quarantine: InventoryOpenQuarantine,
     @Inject(INVENTORY_COUNT_SALES) private readonly sales: InventoryCountSales,
+    @Inject(INVENTORY_STORE_DIRECTORY) private readonly directory: InventoryStoreDirectory,
   ) {}
 
   /**
@@ -480,6 +473,7 @@ export class CountSessionsService {
       ).rows[0]!;
       const requested = cutRow.t;
       const snapshot = cutRow.snap;
+      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, { at: requested, taken: false });
       const effects = await client.query<{ n: string; last_id: string | null }>(
         `SELECT count(*)::text AS n, max(id::text) AS last_id FROM stock_movements
           WHERE store_id = $1 AND pg_visible_in_snapshot(writer_xid, $2::pg_snapshot)`,
@@ -596,6 +590,7 @@ export class CountSessionsService {
     return this.command(caller, storeId, sessionId, async (client, session) => {
       nextState(session.state, 'approve');
       assertSubmittedUnderPresentRules(session);
+      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, { at: session.cut_at!, taken: true });
       await assertCutAfterAnchor(client, session);
       const inScope = new Set(session.scope_product_ids);
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {

@@ -175,7 +175,11 @@ export class StoresRepository {
     const set: Record<string, unknown> = { updatedAt: sql`now()` };
     if (next.name !== undefined) set["name"] = next.name;
     if (next.isActive !== undefined) set["isActive"] = next.isActive;
-    if (next.timezone !== undefined) set["timezone"] = next.timezone;
+    if (next.timezone !== undefined) {
+      set["timezone"] = next.timezone;
+      // RTV-44: a stock count waits after a zone change. The same value again is not a change.
+      set["timezoneChangedAt"] = sql`CASE WHEN ${stores.timezone} = ${next.timezone} THEN ${stores.timezoneChangedAt} ELSE clock_timestamp() END`;
+    }
     const rows = await db
       .update(stores)
       .set(set)

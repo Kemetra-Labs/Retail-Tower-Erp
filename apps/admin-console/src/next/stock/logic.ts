@@ -1,5 +1,5 @@
 import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries";
-import { subjectLinkOf } from "@/stock-core/activationDetails";
+import { storeTimezoneLink, subjectLinkOf } from "@/stock-core/activationDetails";
 
 /**
  * RT-1733 pure rules of the Stock workspace's Counts view (RT-1724 sections 6 and 7, D4 revised).
@@ -57,7 +57,7 @@ export function parseCountsSetting(
   return { enabled: d.enabled, changedAt, unmet: d.unmetReadiness };
 }
 
-type ResolveKind = "device" | "mappings" | "connector" | "none";
+type ResolveKind = "device" | "mappings" | "connector" | "timezone" | "none";
 export interface Resolve {
   kind: ResolveKind;
   /** Where it clears; absent for `none`. */
@@ -70,10 +70,13 @@ const CONNECTOR_CODES: readonly string[] = [
   "connector_not_seen",
   "connector_version_unlisted",
   "erp_back_dated_role_unverified",
+  "erp_timezone_unreported",
 ];
 
 /** The one screen that clears a blocker (design 6.1, D3): by `subject` where the server gave one, else by code. */
-export function resolveOf(b: Pick<CountSessionsReadinessBoundary, "code" | "subject">): Resolve {
+export function resolveOf(
+  b: Pick<CountSessionsReadinessBoundary, "code" | "storeId" | "subject">,
+): Resolve {
   if (b.code === "store_barrier_unprovable") {
     const link = subjectLinkOf(b.subject);
     if (!link) return { kind: "none" };
@@ -82,6 +85,9 @@ export function resolveOf(b: Pick<CountSessionsReadinessBoundary, "code" | "subj
       : { kind: "device", to: link.to };
   }
   if (b.code === "store_warehouse_unmapped") return { kind: "mappings", to: BOOKS_LINKS };
+  if (b.code === "store_timezone_mismatch" && b.storeId !== null) {
+    return { kind: "timezone", to: storeTimezoneLink(b.storeId) };
+  }
   if (CONNECTOR_CODES.includes(b.code)) return { kind: "connector", to: "/erp-connection" };
   return { kind: "none" };
 }

@@ -30,6 +30,7 @@ export type RequestCountRecountCommand = Schemas["RequestCountRecountCommand"];
 export type ApproveCountSessionCommand = Schemas["ApproveCountSessionCommand"];
 export type InventoryStatus = Schemas["InventoryStatus"];
 export type CountCutBarrierDetails = Schemas["CountCutBarrierDetails"];
+export type CountTimezoneDetails = Schemas["CountTimezoneDetails"];
 export type CountSelfApprovalSetting = Schemas["CountSelfApprovalSetting"];
 export type SetCountSelfApprovalCommand = Schemas["SetCountSelfApprovalCommand"];
 export type CountSessionsSetting = Schemas["CountSessionsSetting"];
