@@ -65,7 +65,7 @@ export {
   type TenantAvailabilityLimits,
   type TenantAvailabilitySnapshot,
 } from "./availability/tenant-availability.snapshot";
-export { readOpenTransferQuantities } from "./shipment-transfers/open-transfer-quantities";
+export { countOpenTransfersOfStore, readOpenTransferQuantities } from "./shipment-transfers/open-transfer-quantities";
 export { createDraftTransfer } from "./shipment-transfers/shipment-transfer.draft";
 /**
  * RT-1597: the tenant's live stores, as an inverted port (Stores imports inventory, so inventory cannot import Stores).
