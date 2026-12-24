@@ -103,6 +103,8 @@ export interface ShiftCashupRefused {
 
 export interface ShiftOpenRequest {
   openingFloatMinor: number;
+  /** RTV-100: the float does not include the cash of an unfinished payment. */
+  heldCashExcluded?: boolean;
 }
 
 export type ShiftOpenResponse =
@@ -181,6 +183,8 @@ export interface ShiftStatusView {
     unfinalizedSales: number;
     /** RTV-100: unfinished payments that already hold cash. */
     heldPayments: number;
+    /** RTV-100: that cash, net of the change given. */
+    heldCashMinor: number;
   };
   /**
    * Refusals of the open shift that answer a probe of the blind count (10941
@@ -253,4 +257,5 @@ export const NO_DRAWER_ACTIVITY: ShiftStatusView['pendingDrawerActivity'] = Obje
   voidPayouts: 0,
   unfinalizedSales: 0,
   heldPayments: 0,
+  heldCashMinor: 0,
 });

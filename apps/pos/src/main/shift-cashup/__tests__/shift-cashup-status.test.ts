@@ -71,6 +71,7 @@ const NO_DRAWER_ACTIVITY = {
   voidPayouts: 0,
   unfinalizedSales: 0,
   heldPayments: 0,
+  heldCashMinor: 0,
 };
 const NO_PROBES = { payOut: 0, varianceClose: 0, approverFailure: 0 };
 const REF_A = '0192f5a2-3b4c-7d8e-9f01-0000000000a1';
@@ -107,6 +108,7 @@ describe('readStatus — the current terminal', () => {
       voidPayouts: 0,
       unfinalizedSales: 2,
       heldPayments: 0,
+      heldCashMinor: 0,
     });
   });
 
