@@ -22,6 +22,7 @@ const PROBE = "rtv58_notice_probe";
 const SHOP = randomUUID();
 const OTHER = randomUUID();
 const STAFF = randomUUID();
+const STAFF_2 = randomUUID();
 const OWNER = randomUUID();
 const ADMIN = randomUUID();
 const GONE = randomUUID();
@@ -87,11 +88,12 @@ beforeAll(async () => {
   repo = new PgSupportNoticeRepository(pool);
   for (const [id, email, name] of [
     [STAFF, "staff@rt.test", "Sam"],
+    [STAFF_2, "staff2@rt.test", "Rana"],
     [OWNER, "owner@shop.test", "Olive"],
     [ADMIN, "admin@shop.test", null],
     [GONE, "gone@shop.test", null],
   ]) {
-    await admin(`INSERT INTO users (id, email, display_name, is_platform_admin) VALUES ($1, $2, $3, $4)`, [id, email, name, id === STAFF]);
+    await admin(`INSERT INTO users (id, email, display_name, is_platform_admin) VALUES ($1, $2, $3, $4)`, [id, email, name, id === STAFF || id === STAFF_2]);
   }
   await admin(`UPDATE users SET deleted_at = now() WHERE id = $1`, [GONE]);
   await admin(`INSERT INTO tenants (id, slug, name) VALUES ($1, 'rtv58-n', 'Nile Shop'), ($2, 'rtv58-o', 'Other')`, [SHOP, OTHER]);
@@ -127,7 +129,7 @@ it("claims the oldest notice with what the email needs, counts the attempt, and 
   expect(await repo.claimNext(OTHER)).toBeNull();
   expect(await repo.claimNext(SHOP)).toEqual({
     kind: "due",
-    notice: { id, subject: "emergency", to: "owner@shop.test", shopName: "Nile Shop", staffName: "Sam", repair: false, canAct: true },
+    notice: { id, subject: "emergency", to: "owner@shop.test", shopName: "Nile Shop", staffName: "Sam", repair: false, canAct: true, recovery: null },
   });
   expect(await row(id)).toEqual({ state: "pending", attempts: 1, sent: false });
   await repo.markSent(SHOP, id);
@@ -191,12 +193,70 @@ it("a failing notice does not hold up a newer one", async () => {
   expect(await row(old)).toMatchObject({ state: "pending", attempts: 1 });
 });
 
-it("leaves a subject it has no words for to a newer worker", async () => {
-  await admin(`ALTER TABLE support_access_notices DROP CONSTRAINT support_access_notices_subject_type_check, DROP CONSTRAINT support_access_notices_subject_check`);
-  const id = await notice("suspension");
-  await fixture(`UPDATE support_access_notices SET subject_type = 'later' WHERE id = $1`, [id]);
-  expect(await repo.claimNext(SHOP)).toBeNull();
-  expect(await row(id)).toMatchObject({ state: "pending", attempts: 0 });
+describe("an owner recovery", () => {
+  let recovery: string;
+  const told = async (stage: string, to = OWNER): Promise<string> => {
+    const id = randomUUID();
+    await fixture(
+      `INSERT INTO support_access_notices (id, tenant_id, subject_type, subject_id, recovery_id, recipient_user_id, recipient_kind)
+       VALUES ($1, $2, $3, $4, $4, $5, 'member')`,
+      [id, SHOP, stage, recovery, to],
+    );
+    return id;
+  };
+  beforeEach(async () => {
+    await fixture(`DELETE FROM support_owner_recoveries`);
+    recovery = randomUUID();
+    await asPlatform(
+      `INSERT INTO support_owner_recoveries (id, tenant_id, lost_owner_user_id, new_owner_email, reason, proof_number_on_file,
+         proof_called_back, proof_documents, told_owner_ids, wait_hours, started_by_user_id)
+       VALUES ($1, $2, $3, 'new@shop.test', 'Phone and mailbox lost', true, true, '{tax_card}', ARRAY[$3::uuid], 72, $4)`,
+      [recovery, SHOP, OWNER, STAFF],
+    );
+  });
+
+  it("waits while this role may not read the recovery, and holds up nothing else", async () => {
+    const id = await told("recovery_started");
+    await admin(`REVOKE SELECT ON support_owner_recoveries FROM ${PROBE}`);
+    await notice("suspension", ADMIN);
+    expect(await repo.claimNext(SHOP)).toMatchObject({ notice: { subject: "suspension" } });
+    expect(await repo.claimNext(SHOP)).toBeNull();
+    await admin(`GRANT SELECT ON support_owner_recoveries TO ${PROBE}`);
+    expect(await repo.claimNext(SHOP)).toMatchObject({
+      notice: { id, subject: "recovery_started", to: "owner@shop.test", staffName: "Sam", recovery: { waitHours: 72, toldAsOwner: true } },
+    });
+    expect((await admin(`SELECT first_attempt_at IS NOT NULL AS tried FROM support_access_notices WHERE id = $1`, [id])).rows).toEqual([{ tried: true }]);
+  });
+
+  it("an admin is not told that signing in stops it", async () => {
+    await admin(`GRANT SELECT ON support_owner_recoveries TO ${PROBE}`);
+    await told("recovery_started", ADMIN);
+    expect(await repo.claimNext(SHOP)).toMatchObject({ notice: { recovery: { toldAsOwner: false } } });
+  });
+
+  it.each([
+    ["recovery_started", "completed_at = now()", "skipped", null],
+    ["recovery_completed", "completed_at = now()", "due", "Rana"],
+    ["recovery_completed", "completed_at = now(), accepted_at = now(), new_owner_email = NULL", "skipped", null],
+    ["recovery_accepted", "completed_at = now(), accepted_at = now(), new_owner_email = NULL", "due", null],
+    ["recovery_started", "ended_at = now(), end_reason = 'lapsed', new_owner_email = NULL", "skipped", null],
+  ])("%s, once %s: %s", async (stage, state, outcome, staffName) => {
+    await admin(`GRANT SELECT ON support_owner_recoveries TO ${PROBE}`);
+    await told(stage);
+    if (state.startsWith("completed")) {
+      const invited = randomUUID();
+      await fixture(
+        `INSERT INTO invitations (id, tenant_id, email, role_id, store_access_kind, invited_by_user_id, token_hash, expires_at)
+         SELECT $1, $2, 'new@shop.test', id, 'all', $3, sha256(random()::text::bytea), now() + interval '7 days'
+           FROM roles WHERE tenant_id = $2 AND code = 'owner'`,
+        [invited, SHOP, STAFF],
+      );
+      await fixture(`UPDATE support_owner_recoveries SET completed_by_user_id = $2, invitation_id = $3, ${state} WHERE id = $1`, [recovery, STAFF_2, invited]);
+    } else {
+      await fixture(`UPDATE support_owner_recoveries SET ${state} WHERE id = $1`, [recovery]);
+    }
+    expect(await repo.claimNext(SHOP)).toMatchObject(outcome === "due" ? { kind: outcome, notice: { staffName } } : { kind: outcome });
+  });
 });
 
 it("two workers never claim the same notice", async () => {
@@ -245,4 +305,32 @@ it("reaches a suspended tenant, and never shows an email address as the staff na
     await admin(`UPDATE tenants SET status = 'active' WHERE id = $1`, [SHOP]);
     await admin(`UPDATE users SET display_name = 'Sam' WHERE id = $1`, [STAFF]);
   }
+});
+
+it("still sends the other notices on a database without 0175", async () => {
+  await admin(`ALTER TABLE support_access_notices RENAME COLUMN recovery_id TO not_there`);
+  await admin(`ALTER TABLE support_owner_recoveries RENAME TO recoveries_not_there`);
+  try {
+    const id = randomUUID();
+    await fixture(
+      `INSERT INTO support_access_notices (id, tenant_id, subject_type, subject_id, recipient_user_id, recipient_kind)
+       VALUES ($1, $2, 'suspension', $1, $3, 'member')`,
+      [id, SHOP, OWNER],
+    );
+    // The guard of 0175 would read the missing column.
+    await admin(`ALTER TABLE support_access_notices DISABLE TRIGGER USER`);
+    expect(await repo.claimNext(SHOP)).toMatchObject({ notice: { id } });
+  } finally {
+    await admin(`ALTER TABLE support_access_notices ENABLE TRIGGER USER`);
+    await admin(`ALTER TABLE recoveries_not_there RENAME TO support_owner_recoveries`);
+    await admin(`ALTER TABLE support_access_notices RENAME COLUMN not_there TO recovery_id`);
+  }
+});
+
+it("leaves a subject it has no words for to a newer worker", async () => {
+  await admin(`ALTER TABLE support_access_notices DROP CONSTRAINT support_access_notices_subject_type_check, DROP CONSTRAINT support_access_notices_subject_check`);
+  const id = await notice("suspension");
+  await fixture(`UPDATE support_access_notices SET subject_type = 'later' WHERE id = $1`, [id]);
+  expect(await repo.claimNext(SHOP)).toBeNull();
+  expect(await row(id)).toMatchObject({ state: "pending", attempts: 0 });
 });

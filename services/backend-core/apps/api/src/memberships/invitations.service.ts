@@ -33,6 +33,7 @@ import type { ResolvedContext } from "../context/types";
 import { roles, users, type InvitationRow } from "@data-pulse-2/db/schema";
 import type { MembershipDetail } from "../context/membership.repository";
 import type { InvitationCreateDto } from "./invitation.dto";
+import { FirstOwnerAcceptGate } from "./first-owner.accept-gate";
 import { InvitationsRepository } from "./invitations.repository";
 import {
   auditRefusal,
@@ -88,7 +89,7 @@ function txCtx(ctx: ResolvedContext): TenantContext {
 }
 
 const PLATFORM_ADMIN_CODE = "platform_admin";
-const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 /** Uniform error thrown for every invalid-token case — no enumeration detail. */
 const INVALID_INVITATION_ERROR = "Invalid or expired invitation token";
@@ -128,6 +129,9 @@ export class InvitationsService {
     // the pre-existing constructions keep working; both fail closed (503)
     // without it.
     @Optional() private readonly hierarchy?: MembershipHierarchy,
+    // RTV-58: the stricter accept rules of an owner invitation sent by staff. Optional
+    // only so the pre-existing constructions keep working.
+    @Optional() private readonly firstOwner?: FirstOwnerAcceptGate,
   ) {
     this.tx = tx ?? runWithTenantContext;
   }
@@ -329,7 +333,7 @@ export class InvitationsService {
 
     // Step 3: single mutation transaction under the invitation's tenant
     try {
-      return await this.tx(this.pool, grantTxCtx(invitation), async (client) => {
+      return await this.grantTx(invitation, async (client) => {
         await this.assertGrantAllowed(client, invitation);
         return this.grantMembership(client, invitation, user);
       });
@@ -390,9 +394,7 @@ export class InvitationsService {
     // again, first, under the inviter's lock; that one is authoritative. An
     // inviter demoted between the two leaves a provider identity with no
     // local user, which a later acceptance adopts (as for any partial failure).
-    const early = await this.tx(this.pool, grantTxCtx(invitation), (client) =>
-      this.acceptRefusal(client, invitation),
-    );
+    const early = await this.grantTx(invitation, (client) => this.acceptRefusal(client, invitation));
     if (early) return this.refuseAccept(invitation, early);
 
     const email = invitation.email;
@@ -400,9 +402,8 @@ export class InvitationsService {
     const subject = await this.provisionExternalIdentity(external, email, name, password);
 
     const userId = newId();
-    const membership = await this.tx(
-      this.pool,
-      grantTxCtx(invitation),
+    const membership = await this.grantTx(
+      invitation,
       async (client) => {
         await this.assertGrantAllowed(client, invitation);
         try {
@@ -557,6 +558,9 @@ export class InvitationsService {
       throw err;
     }
 
+    // RTV-58: an invitation in place of a lost owner closes its recovery.
+    await this.firstOwner?.accepted(client, invitation, user.id);
+
     // insert store_access rows when kind is 'specific'
     const storeIds: string[] = Array.isArray(invitation.invitedStoreIds)
       ? invitation.invitedStoreIds
@@ -638,13 +642,32 @@ export class InvitationsService {
   }
 
   /**
-   * The authoritative accept-time check: the first statement of the grant
-   * transaction, before anything is written. A refusal is thrown, so the
-   * transaction rolls back and the caller passes it to `refuseAccept`.
+   * The authoritative accept-time check, before anything is written. A refusal
+   * is thrown, so the transaction rolls back and the caller passes it to
+   * `refuseAccept`.
    */
   private async assertGrantAllowed(client: PoolClient, invitation: InvitationRow): Promise<void> {
     const refusal = await this.acceptRefusal(client, invitation);
     if (refusal) throw refusal;
+  }
+
+  /**
+   * The transaction of an acceptance. RTV-58: it first checks an owner invitation sent by staff, which
+   * locks the tenant; one that may no longer be used is the same opaque 400. After the
+   * rollback a refusal that ends a lost owner's recovery is recorded.
+   */
+  private async grantTx<T>(invitation: InvitationRow, work: (client: PoolClient) => Promise<T>): Promise<T> {
+    let refused = false;
+    try {
+      return await this.tx(this.pool, grantTxCtx(invitation), async (client) => {
+        refused = (await this.firstOwner?.refuses(client, invitation)) ?? false;
+        if (refused) throw new BadRequestException(INVALID_INVITATION_ERROR);
+        return work(client);
+      });
+    } catch (err: unknown) {
+      if (refused) await this.firstOwner?.refused((record) => this.tx(this.pool, grantTxCtx(invitation), record), invitation);
+      throw err;
+    }
   }
 
   /**

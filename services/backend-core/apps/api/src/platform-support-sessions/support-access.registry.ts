@@ -33,7 +33,9 @@ const PLATFORM: Handlers = {
   PlatformSupportAccessController: ["end", "list", "report", "request", "startEmergency", "withdraw"],
   PlatformSupportSessionsController: ["current", "end", "open", "renew"],
   // Running the platform.
+  FirstOwnerInvitationController: ["cancel", "create", "read"],
   OutboxAdminController: ["get", "list"],
+  OwnerRecoveryController: ["cancel", "complete", "list", "start"],
   PilotReleaseActivationController: ["activate", "list"],
   PilotTenantsController: ["add", "list", "remove"],
   PlatformAuditController: ["listPlatformAuditEvents"],
@@ -49,6 +51,7 @@ const PLATFORM: Handlers = {
  * that applies the classes must decide what those reads do for staff.
  */
 const VIEW: Handlers = {
+  ShopOwnerRecoveryController: ["list"],
   ShopSupportAccessController: ["list", "listNotices"],
   AiEntitlementsController: ["read"],
   AuditController: ["listAuditEvents"],
@@ -174,6 +177,7 @@ const REPAIR_CONNECTION: Handlers = {
 };
 
 const NEVER: Handlers = {
+  ShopOwnerRecoveryController: ["cancel"],
   ShopSupportAccessController: ["approve", "closeReview", "decline", "markNoticeSeen", "stop"],
   AiEntitlementsController: ["optOut"],
   BooksCutoverController: ["submit"],

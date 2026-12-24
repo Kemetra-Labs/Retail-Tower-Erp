@@ -36,9 +36,14 @@ export abstract class SupportAccessCallers {
     return principal.userId;
   }
 
+  /** Throws the 503 when a table, or this role's permission on it, is missing. */
+  protected async requireAvailable(client: PoolClient): Promise<void> {
+    if ((await supportAccessTable(client)) !== "usable") throw unavailable();
+  }
+
   protected asStaff<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     return withSupportSessionCtx(this.pool, async (client) => {
-      await requireAvailable(client);
+      await this.requireAvailable(client);
       return work(client);
     });
   }
@@ -66,15 +71,10 @@ export abstract class SupportAccessCallers {
       const role = await this.memberships.findRoleCodeForUserInTenant(caller.userId, caller.tenantId, client);
       if (role === null) throw notFound();
       if (!roles.includes(role)) throw forbidden(`This needs the shop's ${roles.join(" or ")}`);
-      await requireAvailable(client);
+      await this.requireAvailable(client);
       return work(client, caller);
     });
   }
-}
-
-async function requireAvailable(client: PoolClient): Promise<void> {
-  if ((await supportAccessTable(client)) === "usable") return;
-  throw unavailable();
 }
 
 /** A table, or this role's permission on it, is missing. */

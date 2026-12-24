@@ -413,7 +413,8 @@
         "permissions",
         "role_permissions",
         "roles",
-        "store_access"
+        "store_access",
+        "support_owner_invitations"
       ]
     },
     "offers": {
@@ -437,7 +438,8 @@
       "tables": [
         "platform_support_sessions",
         "support_access_grants",
-        "support_access_notices"
+        "support_access_notices",
+        "support_owner_recoveries"
       ]
     },
     "pos-cashier-admissions": {

@@ -139,7 +139,7 @@ function fakeClient(): { client: PoolClient; inserted: () => unknown[][] } {
 }
 
 function metadataOf(params: unknown[]): Record<string, unknown> {
-  return JSON.parse(String(params[6])) as Record<string, unknown>;
+  return JSON.parse(String(params[8])) as Record<string, unknown>;
 }
 
 describe("audit rows", () => {
