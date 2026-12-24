@@ -106,18 +106,34 @@ describe("RT-1702 the 400 rules", () => {
 });
 
 describe("RT-1702 the store parts", () => {
-  it("cuts each store into parts of 500 lines, in store order", () => {
+  it("cuts each store into parts of 100 lines (ERPNext submits more in the background), in store order", () => {
     const lines = (n: number) => Array.from({ length: n }, (_, i) => i);
     const parts = planStockParts([
       { storeId: S1, lines: lines(PART_LINES * 2 + 1) },
       { storeId: S2, lines: lines(3) },
     ]);
     expect(parts.map((p) => [p.storeId, p.lines.length])).toEqual([
-      [S1, 500],
-      [S1, 500],
+      [S1, 100],
+      [S1, 100],
       [S1, 1],
       [S2, 3],
     ]);
+  });
+});
+
+describe("RTV-89 the most parts of a batch", () => {
+  it("refuses stock that needs more than 2000 parts", () => {
+    const line = batch().stock[0]!.lines[0]!;
+    const stores = (n: number, lines: number) =>
+      Array.from({ length: n }, (_, s) => ({
+        storeId: `store-${s}`,
+        lines: Array.from({ length: lines }, (_, l) => ({ ...line, productId: `product-${l}` })),
+      }));
+    const now = new Date("2026-12-04T10:00:00Z");
+    expect(() => checkBatchRules({ ...batch(), stock: stores(20, 10_000) }, now)).not.toThrow();
+    expect(() => checkBatchRules({ ...batch(), stock: [...stores(20, 10_000), { storeId: "one-more", lines: [line] }] }, now)).toThrow(
+      "2001 parts",
+    );
   });
 });
 

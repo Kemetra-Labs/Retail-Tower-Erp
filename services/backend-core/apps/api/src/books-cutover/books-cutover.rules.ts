@@ -5,8 +5,13 @@
  */
 import type { SubmitBooksCutoverBody } from "./books-cutover.query";
 
-/** A store's lines go to ERPNext in Stock Reconciliations of at most this many rows (the posting-feed part size). */
-export const PART_LINES = 500;
+/**
+ * A store's lines go to ERPNext in Stock Reconciliations of at most this many rows. ERPNext submits a larger one in a
+ * background job, so the Connector's check right after it finds nothing (RTV-89). The posting feed itself allows 500.
+ */
+export const PART_LINES = 100;
+/** The most stock parts of one batch (the CHECK of migration 0158 and the feed's `stockParts`). */
+const MAX_PARTS = 2000;
 
 /** A rule the body broke; the controller answers 400 `validation_error` with `message`. */
 export class OpeningBatchInvalidError extends Error {
@@ -82,6 +87,13 @@ function checkStock(body: SubmitBooksCutoverBody): void {
   }
 }
 
+function checkPartCount(body: SubmitBooksCutoverBody): void {
+  const parts = body.stock.reduce((n, s) => n + Math.ceil(s.lines.length / PART_LINES), 0);
+  if (parts > MAX_PARTS) {
+    throw new OpeningBatchInvalidError(`The stock needs ${parts} parts of ${PART_LINES} lines; a batch takes ${MAX_PARTS}.`);
+  }
+}
+
 function checkInvoices(body: SubmitBooksCutoverBody): void {
   for (const row of [...body.receivables, ...body.payables]) {
     if (row.postingDate > body.cutoverDate) {
@@ -105,6 +117,7 @@ export function checkBatchRules(body: SubmitBooksCutoverBody, now: Date): void {
     body.stock.length === 0 && body.receivables.length === 0 && body.payables.length === 0 && body.journalLines.length === 0;
   if (empty) throw new OpeningBatchInvalidError("The batch has nothing in it.");
   checkStock(body);
+  checkPartCount(body);
   checkInvoices(body);
   checkJournal(body);
 }

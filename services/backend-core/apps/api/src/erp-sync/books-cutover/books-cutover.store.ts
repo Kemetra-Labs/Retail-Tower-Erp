@@ -182,8 +182,9 @@ export const OPENING_SUPERSEDED_CATEGORY = "superseded";
  *   - the replaced batch's parts that are still open (its held ledger) are closed as `permanently_rejected` /
  *     `superseded`, so no pending row lingers that the feed will never offer (posting freshness counts every pending
  *     row);
- *   - the replacement can move the cutover date, so a sale the old date held may now be offered: the tenant's pending
- *     sale and reversal rows are re-headed past the Connector's cursor.
+ *   - the replacement can move the cutover date or drop a store's stock, so any row the old batch held may now be
+ *     offered: the tenant's pending sales and reversals, and every other pending row of a store the old batch held
+ *     (RTV-89: its counts, transfers and purchases), are re-headed past the Connector's cursor.
  */
 export async function settleReplacedBatch(client: Queryable, replacedBatchId: string): Promise<void> {
   await client.query(
@@ -195,7 +196,11 @@ export async function settleReplacedBatch(client: Queryable, replacedBatchId: st
   );
   await client.query(
     `UPDATE erpnext_posting_status SET sequence = DEFAULT
-      WHERE status = 'pending' AND kind IN ('sale_post', 'reversal')`,
+      WHERE status = 'pending'
+        AND (kind IN ('sale_post', 'reversal')
+             OR (kind NOT IN ${OPENING_KINDS_SQL}
+                 AND store_id IN (SELECT store_id FROM books_cutover_parts WHERE batch_id = $1 AND store_id IS NOT NULL)))`,
+    [replacedBatchId],
   );
 }
 

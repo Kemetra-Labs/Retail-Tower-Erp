@@ -507,4 +507,43 @@ describe("a failed batch and its replacement (tenant B)", () => {
     );
     expect(after.rows).toEqual([{ status: "permanently_rejected", rejection_category: "validation" }]);
   });
+
+  it("a replacement without a store's stock puts every waiting row of that store past the Connector's cursor", async () => {
+    if (skipped()) return;
+    const held = "0b000000-0000-7000-8000-0000170200e9";
+    await admin.query(
+      `INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id,
+                                           payload_hash, status)
+       VALUES ($1, $2, $3, 'purchase_receipt', $1, 'retail-tower', 'purchase_receipt:rtv31', $4, 'pending')`,
+      [held, TENANT_B, STORE_B_X, "c".repeat(64)],
+    );
+    const pageB = (since: string | null) =>
+      runWithTenantContext(env!.app, { tenantId: TENANT_B, isPlatformAdmin: false }, async (client) => {
+        const r = await client.query<{ id: string; sequence: string }>(POSTING_FEED_PAGE_SQL, [since, 500, false, false, TENANT_B]);
+        return r.rows;
+      });
+    const page = await pageB(null);
+    expect(page.map((r) => r.id)).not.toContain(held);
+    // The Connector's cursor passes the held row: another row of the page was offered after it.
+    const last = await admin.query<{ s: string }>(`SELECT max(sequence)::text AS s FROM erpnext_posting_status`);
+    const [stock] = await offeredB();
+    await feed().ackOutcome({
+      tenantId: TENANT_B,
+      workItemRef: stock!.workItemRef,
+      outcome: "permanently_rejected",
+      reason: { category: "validation", message: "opening_stock_not_first: the item has movements" },
+    });
+    const live = (await service().read(TENANT_B)).latestBatchId;
+    await submitB(
+      bBatch({
+        expectedBatchId: live,
+        stock: [],
+        journalLines: [
+          { accountRef: "Cash - B", debit: "10", credit: "0" },
+          { accountRef: "Capital Stock - B", debit: "0", credit: "10" },
+        ],
+      }),
+    );
+    expect((await pageB(last.rows[0]!.s)).map((r) => r.id)).toContain(held);
+  });
 });

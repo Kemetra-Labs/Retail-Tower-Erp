@@ -244,6 +244,16 @@ class TestOpeningStock:
 		assert outcome == "permanently_rejected" and not port.submitted
 		assert _rejected_code(client) == code
 
+	def test_a_second_refusal_after_a_new_offer_is_not_a_repeat_of_the_first(self) -> None:
+		port = _Port()
+		port.history.add(ITEM)
+		first, again, repaired = (
+			_run(port, _item(stock_wire(), lambda w, c=cursor: w.update(itemCursor=c)))[1].acks[-1]
+			for cursor in ("7", "7", "9")
+		)
+		assert first == again  # the same offer sent twice is a repeat
+		assert first[1] == repaired[1] and first[2] != repaired[2]
+
 	def test_the_provenance_key_must_match_the_part(self) -> None:
 		port = _Port()
 		item = _item(stock_wire(), lambda w: w.update(externalId="opening_stock:other"))
@@ -355,6 +365,30 @@ class TestOpeningLedger:
 			of.JOURNAL_ENTRY,
 		]
 		assert port.to_balance == 0
+
+	def test_a_passing_error_halfway_saves_what_exists_before_it_answers(self) -> None:
+		port = _posted_stock()
+		saved = port.commits
+		submit = port.submit
+
+		def busy_at_the_payable(payload):
+			if payload["doctype"] == of.PURCHASE_INVOICE:
+				raise of.OpeningTransient("lock wait timeout")
+			return submit(payload)
+
+		port.submit = busy_at_the_payable  # type: ignore[method-assign]
+		outcome, _, _ = _run(port, _item(ledger_wire()))
+		assert outcome == "failed_transient"
+		assert [p["doctype"] for p in port.submitted[1:]] == [of.SALES_INVOICE]
+		assert port.commits == saved + 1  # nothing is left for a later item's commit to save unreported
+		port.submit = submit  # type: ignore[method-assign]
+		assert _run(port, _item(ledger_wire()))[0] == "posted"
+		assert len(port.submitted) == 4 and port.to_balance == 0
+
+	def test_a_passing_error_before_any_document_saves_nothing(self) -> None:
+		port = _Port()
+		assert _run(port, _item(ledger_wire()))[0] == "failed_transient"
+		assert port.commits == 0
 
 	def test_the_zero_check_refuses_before_anything_is_submitted(self) -> None:
 		port = _posted_stock()
