@@ -43,6 +43,17 @@ function makePool(client: PoolClient) {
 // TC-U1 through TC-U8 — input validation (throws before pool.connect())
 // ---------------------------------------------------------------------------
 
+describe("runWithTenantContext — the transaction it begins", () => {
+  it.each([
+    ["the default", undefined, "BEGIN"],
+    ["oneSnapshot", { oneSnapshot: true }, "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY"],
+  ])("%s", async (_name, options, begin) => {
+    const { client, query } = makeClient();
+    await runWithTenantContext(makePool(client), { tenantId: TENANT_A, isPlatformAdmin: false }, async () => undefined, options);
+    expect(query.mock.calls[0]).toEqual([begin]);
+  });
+});
+
 describe("runWithTenantContext — input validation", () => {
   const { client } = makeClient();
   const pool = makePool(client);

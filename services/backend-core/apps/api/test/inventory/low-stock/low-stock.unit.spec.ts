@@ -7,11 +7,13 @@
  * Postgres in `low-stock.http.integration.spec.ts`.
  */
 import { levelRatioOf, toLowStockItem, type LowStockItemRow } from "../../../src/inventory/low-stock/low-stock.service";
+import type { StockTrust } from "../../../src/inventory/stock-trust/stock-trust";
 
 const ROW: LowStockItemRow = {
   store_id: "0a000000-0000-7000-8000-00000000a5a1",
   store_name: "Store X",
   store_active: true,
+  store_timezone: "UTC",
   product_id: "0a000000-0000-7000-8000-000010690001",
   product_name: "Water",
   stocking_unit: null,
@@ -22,6 +24,7 @@ const ROW: LowStockItemRow = {
   critical: false,
   ratio_digits: 5000,
 };
+const TRUST: StockTrust = { state: "not_trusted", reason: "never_counted", salesLowerStock: false, lastCountedAt: null };
 
 describe("RT-1069 levelRatioOf", () => {
   it.each([
@@ -41,7 +44,7 @@ describe("RT-1069 levelRatioOf", () => {
 
 describe("RT-1069 toLowStockItem", () => {
   it("maps a low pair of an active store, quantities passed through as given", () => {
-    expect(toLowStockItem(ROW)).toEqual({
+    expect(toLowStockItem(ROW, TRUST)).toEqual({
       storeId: ROW.store_id,
       storeName: "Store X",
       storeStatus: "active",
@@ -54,11 +57,12 @@ describe("RT-1069 toLowStockItem", () => {
       thresholdSource: "tenant",
       band: "low",
       levelRatio: "0.5000",
+      trust: TRUST,
     });
   });
 
   it("maps a critical pair of an inactive store", () => {
-    const item = toLowStockItem({ ...ROW, store_active: false, critical: true, critical_level: "6.0000", threshold_source: "store" });
+    const item = toLowStockItem({ ...ROW, store_active: false, critical: true, critical_level: "6.0000", threshold_source: "store" }, TRUST);
     expect(item).toEqual(expect.objectContaining({ storeStatus: "inactive", band: "critical", criticalLevel: "6.0000", thresholdSource: "store" }));
   });
 });

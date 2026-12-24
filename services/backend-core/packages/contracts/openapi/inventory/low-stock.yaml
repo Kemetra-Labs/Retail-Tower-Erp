@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Console Low-Stock Read API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     Jira RT-1055 (Planning; decision record
     `docs/planning/rt-1055-low-stock-severity-read.md`, decisions LS-1 to
@@ -19,12 +19,15 @@ info:
     ratio itself (UX-13.5: every figure has a defined metric contract).
 
 
-    **Posture.** `1.0.0-draft`. `[GATED]` contract, decisions selected under
+    **Posture.** `1.1.0-draft`. `[GATED]` contract, decisions selected under
     the owner delegation of 2026-11-02 (captain session; recommended
     options; the owner may revisit). The runtime serves this path since
     RT-1069, over the thresholds of `product_stock_levels` (RT-1066,
     migration 0078) and the stock ledger (the operation's `contract-only`
     marker was removed there).
+    `1.1.0-draft` (Jira RTV-61, additive): every item carries `trust`, and
+    the list says whether sales lower stock. Bands, order and counts are
+    unchanged. No migration.
 
 
     **Thresholds (LS-1).** Retail Tower operational data, never ERPNext
@@ -84,6 +87,20 @@ info:
     `productId` ascending. The wire ratio is the exact quotient truncated
     toward zero to four fractional digits (a low item never reads
     `"1.0000"`); the order uses the exact quotient.
+
+
+    **Trust (RTV-61).** `trust` says whether the pair's recorded figure can
+    be relied on, by the one rule of `inventory/reorder-suggestions.yaml`
+    ("Trust"): the product was counted at the store, and nothing the server
+    knows of contradicts the figure since. For the same pair and moment it
+    equals that of `consoleListReorderSuggestions` and
+    `consoleGetReorderExplanation`. It changes no band, order or count here:
+    those are the recorded figures', and a client says next to an item that
+    its figure is not reliable. A pair that is not low by its recorded
+    figure is not listed even when that figure is not trusted: while
+    `salesLowerStock` is false, or a product was never counted, a short item
+    may be missing from this list. A client treats a `reason` it does not
+    know as not trusted; a later version may add one.
 
 
     **Scope and paging (LS-4).** Auth is the `cookieAuth` session only,
@@ -269,6 +286,7 @@ components:
         - thresholdSource
         - band
         - levelRatio
+        - trust
       properties:
         storeId:
           type: string
@@ -318,6 +336,45 @@ components:
             Only `critical` is shown in red (DESIGN.md §12.4).
         levelRatio:
           $ref: "#/components/schemas/LevelRatio"
+        trust:
+          $ref: "#/components/schemas/StockTrust"
+
+    StockTrust:
+      type: object
+      additionalProperties: false
+      required: [state, reason, salesLowerStock, lastCountedAt]
+      description: Whether the recorded stock of the pair can be trusted, and why not.
+      properties:
+        state:
+          type: string
+          enum: [trusted, not_trusted]
+        reason:
+          type: [string, "null"]
+          enum:
+            - tracked_product
+            - last_count_not_applied
+            - count_waiting_for_approval
+            - never_counted
+            - sales_do_not_lower_stock
+            - sales_not_in_stock
+            - sale_held_back
+            - sales_waiting_on_till
+            - erp_movement_not_in_stock
+            - count_unclear
+            - stock_below_zero
+            - null
+          description: The first reason that applies; null exactly when `state` is `trusted`.
+        salesLowerStock:
+          type: boolean
+          description: >
+            True when the tenant has activated sale inventory effects. False:
+            the shop's sales do not lower its recorded stock.
+        lastCountedAt:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            When the goods were first counted in the last count that was
+            applied to the figure; null when never counted.
 
     ConsoleLowStockList:
       type: object
@@ -334,6 +391,7 @@ components:
         - negativeOnHandCount
         - truncated
         - items
+        - salesLowerStock
       properties:
         asOf:
           type: string
@@ -386,6 +444,11 @@ components:
             exact level ratio ascending, then `storeId`, then `productId`.
           items:
             $ref: "#/components/schemas/LowStockItem"
+        salesLowerStock:
+          type: boolean
+          description: >
+            `StockTrust.salesLowerStock` of the tenant, for a list without an
+            item too.
 
     Error:
       type: object
