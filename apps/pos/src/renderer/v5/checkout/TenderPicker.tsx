@@ -38,6 +38,8 @@ export interface TenderPickerProps {
   voucherEnabled?: boolean;
   /** RT-700: whether the card tile is rendered. Fail-closed default (pilot rule). */
   cardEnabled?: boolean;
+  /** RTV-84: a card charge is unresolved, so every other method is closed. */
+  cardOnly?: boolean;
   /** RT-761: lets the owner swallow a held or doubled Enter/Space on a tile right after arrival. */
   onTileKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
 }
@@ -66,15 +68,16 @@ const CARD: Tile = {
   icon: 'card',
 };
 
-function voucherTile(enabled: boolean): Tile {
-  return {
-    kind: 'internal_voucher',
-    testId: 'tender-voucher',
-    label: 'قسيمة',
-    detail: enabled ? 'قسيمة داخلية' : 'غير متاحة حاليًا',
-    icon: 'voucher',
-  };
-}
+/** The reason a closed tile shows as text, never by fading alone (RT-103). */
+const UNAVAILABLE_DETAIL = 'غير متاحة حاليًا';
+
+const VOUCHER: Tile = {
+  kind: 'internal_voucher',
+  testId: 'tender-voucher',
+  label: 'قسيمة',
+  detail: 'قسيمة داخلية',
+  icon: 'voucher',
+};
 
 export function TenderPicker({
   envelope,
@@ -82,14 +85,13 @@ export function TenderPicker({
   selectedTender = null,
   voucherEnabled = false,
   cardEnabled = false,
+  cardOnly = false,
   onTileKeyDown,
 }: Readonly<TenderPickerProps>): JSX.Element | null {
   // Route guard: no envelope, nothing to pay.
   if (envelope === null) return null;
 
-  const tiles: readonly Tile[] = cardEnabled
-    ? [CASH, CARD, voucherTile(voucherEnabled)]
-    : [CASH, voucherTile(voucherEnabled)];
+  const tiles: readonly Tile[] = cardEnabled ? [CASH, CARD, VOUCHER] : [CASH, VOUCHER];
 
   return (
     <section
@@ -103,7 +105,10 @@ export function TenderPicker({
       <div className="v5-tender-picker__tiles" role="radiogroup" aria-label="طريقة الدفع">
         {tiles.map((tile) => {
           const selected = selectedTender === tile.kind;
-          const unavailable = tile.kind === 'internal_voucher' && !voucherEnabled;
+          const closedForCard = cardOnly && tile.kind !== 'external_card_terminal';
+          const unavailable =
+            closedForCard || (tile.kind === 'internal_voucher' && !voucherEnabled);
+          const detail = unavailable ? UNAVAILABLE_DETAIL : tile.detail;
           return (
             <button
               key={tile.kind}
@@ -112,7 +117,7 @@ export function TenderPicker({
               className="v5-tender-tile"
               data-testid={tile.testId}
               aria-checked={selected ? 'true' : 'false'}
-              aria-label={unavailable ? `${tile.label} — ${tile.detail}` : tile.label}
+              aria-label={unavailable ? `${tile.label} — ${detail}` : tile.label}
               disabled={unavailable}
               aria-disabled={unavailable ? 'true' : undefined}
               onKeyDown={onTileKeyDown}
@@ -131,7 +136,7 @@ export function TenderPicker({
                 )}
               </span>
               <span className="v5-tender-tile__label">{tile.label}</span>
-              <small className="v5-tender-tile__detail">{tile.detail}</small>
+              <small className="v5-tender-tile__detail">{detail}</small>
             </button>
           );
         })}

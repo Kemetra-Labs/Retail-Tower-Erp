@@ -1,7 +1,7 @@
 entryId: cashier.payment.result-unknown
 entryVersion: 1
 status: draft
-contentSha256: "f93553986c531a55ee4be4607d41cad5e022bbb59dfb622b494c58ecc51d87de"
+contentSha256: "f4fa9677a99003c79826c0f791642fe28060ad2f359f4cbb7a7a74f674409716"
 class: critical
 surface: pos
 audience: [cashier]
@@ -32,7 +32,10 @@ locales:
     steps:
       - "توقف واقرأ الرسالة. لا تكرر الدفع ولا تبدأ بيعًا جديدًا للعميل نفسه."
       - "إذا دفع العميل ببطاقة، فانظر على جهاز البطاقات هل خُصم المبلغ قبل أي خصم جديد."
-      - "إذا ظهرت «تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.»، فلا تمرّر البطاقة ولا تأخذ النقد مرة ثانية. في الدفع بالبطاقة اضغط «تأكيد معالجة جهاز البطاقات» مرة أخرى فقط. في الدفع نقدًا لا تضغط التأكيد مرة أخرى، واترك الشاشة كما هي واطلب المدير."
+      - "إذا ظهرت «لم يُسجَّل مبلغ البطاقة هنا.»، فلا تمرّر البطاقة مرة ثانية ولا تأخذ المبلغ بطريقة أخرى. إذا وافق جهاز البطاقات فاضغط «تأكيد معالجة جهاز البطاقات» مرة أخرى فقط. إذا رفض فاضغط «إلغاء»، ثم اختر طريقة أخرى. إذا بقيت الرسالة، فاطلب المدير."
+      - "إذا ظهرت «لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر.»، فألغِ العملية على جهاز البطاقات، ثم اضغط «إلغاء»، ثم ابدأ الدفع من جديد."
+      - "إذا ظهرت «تعذّر التأكد من تسجيل مبلغ البطاقة. لا تكرر الخصم على الجهاز.»، فاضغط «إعادة المحاولة» للتحقق."
+      - "إذا ظهرت «تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.» في الدفع نقدًا، فلا تأخذ النقد مرة ثانية ولا تضغط التأكيد مرة أخرى. اترك الشاشة كما هي واطلب المدير."
       - "إذا ظهرت «تم تسجيل المبلغ، لكن تعذّر تحديث حالة الدفع. لا تكرر الدفع.»، فاضغط «إعادة المحاولة»."
       - "إذا ظهرت «تعذّر إتمام عملية الدفع. يرجى المحاولة مرة أخرى.»، فاضغط «تأكيد الدفع» مرة أخرى."
       - "إذا ظهرت «تعذّر التأكد من إلغاء عملية الدفع. لا تسجّل أي مبلغ.»، فاضغط «إلغاء» مرة أخرى للتحقق."
@@ -44,7 +47,10 @@ locales:
     steps:
       - "Stop and read the message. Do not repeat the payment, and do not start a new sale for the same customer."
       - "If the customer paid by card, look on the card machine to see whether the amount was charged before any new charge."
-      - "If it says «تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.» (the payment could not be recorded), do not run the card or take the cash again. For a card, only press «تأكيد معالجة جهاز البطاقات» (Confirm the card machine processed it) again. For cash, do not confirm again: leave the screen as it is and call the manager."
+      - "If it says «لم يُسجَّل مبلغ البطاقة هنا.» (the card amount is not recorded here), do not run the card again or take the amount another way. If the card machine accepted the payment, only press «تأكيد معالجة جهاز البطاقات» (Confirm the card machine processed it) again. If it declined, press «إلغاء» (Cancel), then choose another method. If the message stays, call the manager."
+      - "If it says «لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر.» (an earlier card charge is not recorded, and the amount owed has changed), cancel the charge on the card machine, press «إلغاء» (Cancel), then start the payment again."
+      - "If it says «تعذّر التأكد من تسجيل مبلغ البطاقة. لا تكرر الخصم على الجهاز.» (the till cannot tell whether the card amount was recorded; do not charge again), press «إعادة المحاولة» (Try again) to check."
+      - "If it says «تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.» (the payment could not be recorded) for a cash payment, do not take the cash again and do not confirm again: leave the screen as it is and call the manager."
       - "If it says «تم تسجيل المبلغ، لكن تعذّر تحديث حالة الدفع. لا تكرر الدفع.» (the amount is recorded, but the payment status could not be updated), press «إعادة المحاولة» (Try again)."
       - "If it says «تعذّر إتمام عملية الدفع. يرجى المحاولة مرة أخرى.» (the payment could not be completed), press «تأكيد الدفع» (Confirm payment) again."
       - "If it says «تعذّر التأكد من إلغاء عملية الدفع. لا تسجّل أي مبلغ.» (the cancellation could not be confirmed, record no amount), press «إلغاء» (Cancel) again to check."
