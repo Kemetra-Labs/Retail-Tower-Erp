@@ -71,6 +71,136 @@
     }
   },
   {
+    "key": "p1-disk-space",
+    "name": "Disk almost full: {{host.name}} (lab)",
+    "type": "query alert",
+    "query": "avg(last_15m):max:system.disk.in_use{env:staging,!device:/dev/loop*} by {host} > 0.85",
+    "message": "{{#is_alert}}A disk on {{host.name}} is {{value}} full (1 = full). A full disk stops the database, and with it selling online. Free space or grow the disk today.{{/is_alert}}\n{{#is_warning}}Early warning: A disk on {{host.name}} is {{value}} full (1 = full). A full disk stops the database, and with it selling online. Free space or grow the disk today.{{/is_warning}}\n{{#is_no_data}}{{host.name}} reports no disk use. Check its Datadog agent.{{/is_no_data}}\n{{#is_recovery}}Back to normal.{{/is_recovery}}\n\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RTV-128).\n__ALERT_RECIPIENTS__",
+    "tags": [
+      "env:staging",
+      "rt:rtv-128",
+      "priority:p1",
+      "managed-by:deploy-datadog"
+    ],
+    "priority": 1,
+    "options": {
+      "thresholds": {
+        "critical": 0.85,
+        "warning": 0.75
+      },
+      "notify_no_data": true,
+      "no_data_timeframe": 30,
+      "require_full_window": false,
+      "renotify_interval": 240,
+      "notify_audit": false,
+      "include_tags": false
+    }
+  },
+  {
+    "key": "p1-backup-postgres-late",
+    "name": "PostgreSQL backup late or unknown (lab)",
+    "type": "query alert",
+    "query": "min(last_15m):max:rt.backup.age_seconds{env:staging,service:backup-postgres} > 93600",
+    "message": "{{#is_alert}}The newest good PostgreSQL backup off the server is older than 26 hours. Last night's backup failed: read `journalctl -u 'rt-pg-backup@*'` on the database server.{{/is_alert}}\n{{#is_no_data}}The age of the PostgreSQL backup is not reported, so it is not known whether a backup exists. Read `journalctl -u rt-pg-backup-check` on the database server.{{/is_no_data}}\n{{#is_recovery}}Back to normal.{{/is_recovery}}\n\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RTV-128).\n__ALERT_RECIPIENTS__",
+    "tags": [
+      "env:staging",
+      "service:backup-postgres",
+      "rt:rtv-128",
+      "priority:p1",
+      "managed-by:deploy-datadog"
+    ],
+    "priority": 1,
+    "options": {
+      "thresholds": {
+        "critical": 93600
+      },
+      "notify_no_data": true,
+      "no_data_timeframe": 30,
+      "require_full_window": false,
+      "renotify_interval": 240,
+      "notify_audit": false,
+      "include_tags": false
+    }
+  },
+  {
+    "key": "p1-backup-postgres-changes-waiting",
+    "name": "PostgreSQL changes not copied off the server (lab)",
+    "type": "query alert",
+    "query": "min(last_15m):max:rt.backup.wal_waiting_seconds{env:staging,service:backup-postgres} > 900",
+    "message": "{{#is_alert}}Database changes have waited more than 15 minutes for their copy off the server. If the server were lost now, the sales since then would be lost with it, and the waiting files fill the disk. Read the PostgreSQL log and `pgbackrest check`.{{/is_alert}}\n{{#is_no_data}}It is not reported whether database changes reach the off-server store. Read `journalctl -u rt-pg-backup-check` on the database server.{{/is_no_data}}\n{{#is_recovery}}Back to normal.{{/is_recovery}}\n\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RTV-128).\n__ALERT_RECIPIENTS__",
+    "tags": [
+      "env:staging",
+      "service:backup-postgres",
+      "rt:rtv-128",
+      "priority:p1",
+      "managed-by:deploy-datadog"
+    ],
+    "priority": 1,
+    "options": {
+      "thresholds": {
+        "critical": 900
+      },
+      "notify_no_data": true,
+      "no_data_timeframe": 30,
+      "require_full_window": false,
+      "renotify_interval": 240,
+      "notify_audit": false,
+      "include_tags": false
+    }
+  },
+  {
+    "key": "p1-backup-erpnext-late",
+    "name": "ERPNext backup late or unknown (lab)",
+    "type": "query alert",
+    "query": "min(last_15m):max:rt.backup.age_seconds{env:staging,service:backup-erpnext} > 10800",
+    "message": "{{#is_alert}}The newest ERPNext backup off the server is older than 3 hours; one is made every hour. Read `journalctl -u rt-erp-backup` on the ERPNext server.{{/is_alert}}\n{{#is_no_data}}The age of the ERPNext backup is not reported, so it is not known whether a backup exists. Read `journalctl -u rt-erp-backup-check` on the ERPNext server.{{/is_no_data}}\n{{#is_recovery}}Back to normal.{{/is_recovery}}\n\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RTV-128).\n__ALERT_RECIPIENTS__",
+    "tags": [
+      "env:staging",
+      "service:backup-erpnext",
+      "rt:rtv-128",
+      "priority:p1",
+      "managed-by:deploy-datadog"
+    ],
+    "priority": 1,
+    "options": {
+      "thresholds": {
+        "critical": 10800
+      },
+      "notify_no_data": true,
+      "no_data_timeframe": 30,
+      "require_full_window": false,
+      "renotify_interval": 240,
+      "notify_audit": false,
+      "include_tags": false
+    }
+  },
+  {
+    "key": "p1-connector-stale",
+    "name": "Connector silent: sales do not reach ERPNext (lab)",
+    "type": "query alert",
+    "query": "sum(last_15m):default_zero(sum:dp2.http_request_count.count{env:staging,service:backend-api,route:/api/connector/v1/erpnext/health/heartbeat,status_class:2xx}.as_count()) < 1",
+    "message": "{{#is_alert}}Backend-Core has accepted no Connector heartbeat for 15 minutes; it expects one every minute. Selling goes on, but no invoice is made in ERPNext. Check the ERPNext server, then the Connector's credential (docs/runbooks/connector-credential-cutover.md of the Connector).{{/is_alert}}\n{{#is_no_data}}No heartbeat count at all: the api is down or not scraped.{{/is_no_data}}\n{{#is_recovery}}Back to normal.{{/is_recovery}}\n\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RTV-128).\n__ALERT_RECIPIENTS__",
+    "tags": [
+      "env:staging",
+      "service:backend-api",
+      "rt:rtv-128",
+      "priority:p1",
+      "managed-by:deploy-datadog"
+    ],
+    "priority": 1,
+    "options": {
+      "thresholds": {
+        "critical": 1
+      },
+      "notify_no_data": true,
+      "no_data_timeframe": 60,
+      "require_full_window": false,
+      "renotify_interval": 240,
+      "notify_audit": false,
+      "include_tags": false
+    }
+  },
+  {
     "key": "p2-api-5xx-rate",
     "name": "backend-api 5xx rate high (lab)",
     "type": "query alert",
