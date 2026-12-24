@@ -35,6 +35,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 
 import { INVENTORY_SETTINGS_LOCK_NAMESPACE } from "./sale-effects";
+import { SINCE_ANCHOR, switchDifferenceCtes } from "./settled-by-count";
 
 export type ActivationRefusalCode =
   | "already_active"
@@ -406,6 +407,7 @@ export interface AnchorComparisonRow {
   readonly effectsSinceAnchor: string;
   /** Of those, the ones ERPNext has not confirmed yet (listed, not subtracted). */
   readonly unconfirmedEffects: string;
+  /** Anchor plus effects; on hand once a count settled the product (RTV-40). */
   readonly expectedQuantity: string;
   /** The latest complete Bin snapshot's quantity; null when it has no entry. */
   readonly latestBinQuantity: string | null;
@@ -415,15 +417,6 @@ export interface AnchorComparisonRow {
   /** The effects' unit differs from the ERP stock UOM (M-6: a finding, not a divergence). */
   readonly uomMismatch: boolean;
 }
-
-/**
- * The movements an anchor does not cover. Sale, void and return effects exist
- * only once the flag is ON, so they are all counted: a writer that began before
- * activation and waited on the settings lock writes them with a
- * transaction-start received_at EARLIER than activated_at. The watermark only
- * selects the other movements. Expects `mv` (stock_movements) and `anchor`.
- */
-export const SINCE_ANCHOR = `(mv.event_type IN ('sale', 'sale_void', 'sale_return') OR mv.received_at >= anchor.activated_at)`;
 
 /**
  * `snap`: each store's latest complete Bin snapshot; `unique_map`: Items that
@@ -480,6 +473,7 @@ moves AS (
    WHERE mv.tenant_product_ref IS NOT NULL
    GROUP BY anchor.store_id, mv.tenant_product_ref
 ),
+${switchDifferenceCtes("NULL::uuid[]")},
 keys AS (
   SELECT anchor.store_id, l.tenant_product_ref AS product FROM anchor
     JOIN inventory_anchor_lines l ON l.anchor_id = anchor.id
@@ -490,10 +484,10 @@ SELECT k.store_id, k.product AS tenant_product_ref, anchor.generation,
        COALESCE(l.quantity, 0)::text AS anchor_quantity,
        COALESCE(moves.total, 0)::text AS effects_since_anchor,
        COALESCE(moves.unconfirmed, 0)::text AS unconfirmed_effects,
-       (COALESCE(l.quantity, 0) + COALESCE(moves.total, 0))::text AS expected_quantity,
+       (COALESCE(l.quantity, 0) + COALESCE(moves.total, 0) + COALESCE(by_count.difference, 0))::text AS expected_quantity,
        bin.quantity::text AS latest_bin_quantity,
        bin.recorded_at AS latest_snapshot_recorded_at,
-       (bin.quantity - COALESCE(l.quantity, 0) - COALESCE(moves.total, 0))::text AS difference,
+       (bin.quantity - COALESCE(l.quantity, 0) - COALESCE(moves.total, 0) - COALESCE(by_count.difference, 0))::text AS difference,
        COALESCE(moves.unit IS NOT NULL AND COALESCE(bin.uom, l.erp_stock_uom) IS NOT NULL
                 AND moves.unit <> COALESCE(bin.uom, l.erp_stock_uom), false) AS uom_mismatch
   FROM keys k
@@ -501,6 +495,9 @@ SELECT k.store_id, k.product AS tenant_product_ref, anchor.generation,
   LEFT JOIN inventory_anchor_lines l ON l.anchor_id = anchor.id AND l.tenant_product_ref = k.product
   LEFT JOIN moves ON moves.store_id = k.store_id AND moves.product = k.product
   LEFT JOIN bin ON bin.store_id = k.store_id AND bin.product = k.product
+  -- RTV-40: once a count settled the product, on hand is what ERPNext is expected to hold.
+  LEFT JOIN (SELECT d.* FROM differs d JOIN settled USING (store_id, product)) by_count
+         ON by_count.store_id = k.store_id AND by_count.product = k.product
  ORDER BY k.store_id, k.product`;
 
 interface ComparisonDbRow {

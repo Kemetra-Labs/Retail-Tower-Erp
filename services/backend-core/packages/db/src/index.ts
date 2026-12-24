@@ -69,7 +69,6 @@ export {
   anchorStoreAfterActivation,
   compareAnchorsToBin,
   LATEST_BIN_CTES,
-  SINCE_ANCHOR,
   type ActivateSaleEffectsInput,
   type AnchorStoreInput,
   type ActivationOutcome,
@@ -113,15 +112,21 @@ export {
   buildCutoverEquivalenceReport,
   isStorePendingAware,
   readPendingAwarePositions,
+  readSwitchDifferences,
   type CutoverEquivalenceRow,
   type PendingAwarePosition,
+  type SwitchDifference,
 } from "./helpers/inventory-effects/pending-aware";
+export { IS_SHIPMENT_LEG, notInAnchor, SINCE_ANCHOR, visibleIn } from "./helpers/inventory-effects/settled-by-count";
 export {
-  anyWorkItemOfStore,
+  hasEarlierMovementOpen,
   hasHeldErpStock,
   latestAnchorActivatedAt,
+  ONLY_SWITCH_DIFFERENCE,
   openDivergenceReadAt,
+  settledByCountSince,
   unansweredCountWorkItems,
+  wasCutBeforeAnchor,
   type UnansweredCountWorkItem,
 } from "./helpers/inventory-effects/count-evidence";
 export {

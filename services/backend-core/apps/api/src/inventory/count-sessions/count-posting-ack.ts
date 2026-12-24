@@ -22,6 +22,7 @@
  *     chunk is dead-lettered or reconciled, or any line is rejected or refused. No ERP document is ever
  *     cancelled or edited to hide a mismatch.
  */
+import { hasEarlierMovementOpen } from '@data-pulse-2/db';
 import type { PoolClient } from 'pg';
 
 import {
@@ -32,7 +33,6 @@ import {
   type LineResult,
   type SessionOutcome,
 } from './count-emission';
-import { hasEarlierMovementOpen } from './count-repair';
 import { SKIPPED_REFUSAL } from './count-session.rules';
 
 export interface AckLine {

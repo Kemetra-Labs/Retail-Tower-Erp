@@ -8,7 +8,8 @@
  *   expected_erp_book = operational_position − pending ERP − pending Retail
  *
  * where operational_position is the store's latest Inventory Anchor plus every
- * effect it does not cover (RT-427, `SINCE_ANCHOR`), and the terms sum the
+ * effect it does not cover (RT-427, `SINCE_ANCHOR`), or on hand once a stock
+ * count has settled the product (RTV-40), and the terms sum the
  * effects since the anchor by integration state:
  *   - pending ERP: an ERP intent exists that ERPNext has not booked as-is —
  *     `pending`, `rejected`, and `reconciliation_required` (its ERP document
@@ -30,7 +31,8 @@
  */
 import type { PoolClient } from "pg";
 
-import { LATEST_BIN_CTES, SINCE_ANCHOR } from "./activation";
+import { LATEST_BIN_CTES } from "./activation";
+import { SINCE_ANCHOR, switchDifferenceCtes } from "./settled-by-count";
 
 export interface PendingAwarePosition {
   readonly storeId: string;
@@ -38,24 +40,30 @@ export interface PendingAwarePosition {
   readonly anchorGeneration: number;
   /** The anchor's Bin quantity (0 when the product had no Bin entry). */
   readonly anchorQuantity: string;
-  /** Anchor quantity plus every effect it does not cover. */
+  /** Anchor quantity plus every effect it does not cover; on hand once a count settled the product. */
   readonly operationalPosition: string;
   readonly pendingErp: string;
   readonly pendingRetail: string;
   readonly expectedErpBook: string;
-  /** The latest erp_confirmed_at of a confirmed effect since the anchor (929 input). */
+  /** The latest erp_confirmed_at of a confirmed effect since the anchor, or the later settling count answer (929 input). */
   readonly latestErpConfirmedAt: string | null;
-  /** The effects' stocking unit; null without an effect since the anchor. */
+  /** The effects' stocking unit: since the anchor, else of any movement; null without one. */
   readonly operationalUnit: string | null;
   /** The anchor line's ERP stock UOM; null without an anchor line. */
   readonly erpStockUom: string | null;
   /** The legacy 017 operational side: the raw SUM of every movement of the store. */
   readonly legacyOnHand: string;
+  /** RTV-40: on hand minus the position, a difference from before the switch that no count has settled. Exact text. */
+  readonly switchDifference: string;
+  readonly hasSwitchDifference: boolean;
+  /** Batch or serial: a Count Session cannot count it, so no count can settle it. */
+  readonly tracked: boolean;
 }
 
 /**
  * CTE bodies (no WITH): `anchor` (latest generation per store of an activated
- * tenant, optionally one store $1), `moves`, `keys`, `legacy` and `positions`.
+ * tenant, optionally one store $1), `moves`, the switch difference
+ * (`switchDifferenceCtes`), `keys` and `positions`. $2 narrows to a list of products.
  */
 const POSITIONS_CTES = `
 anchor AS (
@@ -79,42 +87,51 @@ moves AS (
     FROM anchor
     JOIN stock_movements mv ON mv.store_id = anchor.store_id AND ${SINCE_ANCHOR}
     LEFT JOIN inventory_effect_integration i ON i.effect_id = mv.id
-   WHERE mv.tenant_product_ref IS NOT NULL
+   WHERE mv.tenant_product_ref IS NOT NULL AND ($2::uuid[] IS NULL OR mv.tenant_product_ref = ANY($2::uuid[]))
    GROUP BY anchor.store_id, mv.tenant_product_ref
 ),
+${switchDifferenceCtes("$2::uuid[]")},
 keys AS (
   SELECT anchor.store_id, l.tenant_product_ref AS product FROM anchor
     JOIN inventory_anchor_lines l ON l.anchor_id = anchor.id
+   WHERE $2::uuid[] IS NULL OR l.tenant_product_ref = ANY($2::uuid[])
   UNION SELECT store_id, product FROM moves
-),
-legacy AS (
-  SELECT sm.store_id, sm.tenant_product_ref AS product, sum(sm.quantity) AS on_hand
-    FROM anchor JOIN stock_movements sm ON sm.store_id = anchor.store_id
-   WHERE sm.tenant_product_ref IS NOT NULL
-   GROUP BY sm.store_id, sm.tenant_product_ref
+  -- Moved only before the switch, and ERPNext held nothing then: it still has stock no one compares. Not batch or
+  -- serial: no count could clear that line.
+  UNION SELECT d.store_id, d.product FROM differs d JOIN tenant_products t ON t.id = d.product AND t.tracking_mode = 'none'
 ),
 positions AS (
   SELECT k.store_id, k.product, anchor.generation,
          COALESCE(l.quantity, 0) AS anchor_quantity,
-         COALESCE(l.quantity, 0) + COALESCE(m.total, 0) AS position,
+         COALESCE(l.quantity, 0) + COALESCE(m.total, 0) + COALESCE(by_count.difference, 0) AS position,
          COALESCE(m.pending_erp, 0) AS pending_erp,
          COALESCE(m.pending_retail, 0) AS pending_retail,
-         COALESCE(l.quantity, 0) + COALESCE(m.total, 0)
+         COALESCE(l.quantity, 0) + COALESCE(m.total, 0) + COALESCE(by_count.difference, 0)
            - COALESCE(m.pending_erp, 0) - COALESCE(m.pending_retail, 0) AS expected,
-         m.latest_confirmed_at, m.unit, l.erp_stock_uom,
-         COALESCE(lg.on_hand, 0) AS legacy_on_hand
+         GREATEST(m.latest_confirmed_at, by_count.settled_at) AS latest_confirmed_at,
+         COALESCE(m.unit, lg.unit) AS unit, l.erp_stock_uom,
+         COALESCE(lg.on_hand, 0) AS legacy_on_hand,
+         CASE WHEN by_count.product IS NULL THEN COALESCE(d.difference, 0) ELSE 0 END AS switch_difference,
+         tp.tracking_mode <> 'none' AS tracked,
+         l.id IS NOT NULL OR m.product IS NOT NULL AS since_anchor
     FROM keys k
     JOIN anchor ON anchor.store_id = k.store_id
+    JOIN tenant_products tp ON tp.id = k.product
     LEFT JOIN inventory_anchor_lines l ON l.anchor_id = anchor.id AND l.tenant_product_ref = k.product
     LEFT JOIN moves m ON m.store_id = k.store_id AND m.product = k.product
     LEFT JOIN legacy lg ON lg.store_id = k.store_id AND lg.product = k.product
+    LEFT JOIN differs d ON d.store_id = k.store_id AND d.product = k.product
+    LEFT JOIN (SELECT x.store_id, x.product, x.difference, settled.settled_at
+                 FROM differs x JOIN settled USING (store_id, product)) by_count
+           ON by_count.store_id = k.store_id AND by_count.product = k.product
 )`;
 
 const POSITION_COLUMNS = `
   p.store_id, p.product AS tenant_product_ref, p.generation,
   p.anchor_quantity::text, p.position::text AS operational_position,
   p.pending_erp::text, p.pending_retail::text, p.expected::text AS expected_erp_book,
-  p.latest_confirmed_at, p.unit, p.erp_stock_uom, p.legacy_on_hand::text`;
+  p.latest_confirmed_at, p.unit, p.erp_stock_uom, p.legacy_on_hand::text,
+  p.switch_difference::text, p.switch_difference <> 0 AS has_switch_difference, p.tracked`;
 
 interface PositionDbRow {
   store_id: string;
@@ -129,6 +146,9 @@ interface PositionDbRow {
   unit: string | null;
   erp_stock_uom: string | null;
   legacy_on_hand: string;
+  switch_difference: string;
+  has_switch_difference: boolean;
+  tracked: boolean;
 }
 
 /** The position terms a product-grain and an identity-grain (RT-453) position share. */
@@ -177,6 +197,9 @@ function toPosition(row: PositionDbRow): PendingAwarePosition {
     anchorGeneration: row.generation,
     ...positionTerms(row),
     legacyOnHand: row.legacy_on_hand,
+    switchDifference: row.switch_difference,
+    hasSwitchDifference: row.has_switch_difference,
+    tracked: row.tracked,
   };
 }
 
@@ -188,7 +211,7 @@ function toPosition(row: PositionDbRow): PendingAwarePosition {
 export async function isStorePendingAware(client: Pick<PoolClient, "query">, storeId: string): Promise<boolean> {
   const r = await client.query<{ aware: boolean }>(
     `WITH ${POSITIONS_CTES} SELECT EXISTS (SELECT 1 FROM anchor) AS aware`,
-    [storeId],
+    [storeId, null],
   );
   return r.rows[0]!.aware;
 }
@@ -205,9 +228,33 @@ export async function readPendingAwarePositions(
   const r = await client.query<PositionDbRow>(
     `WITH ${POSITIONS_CTES}
      SELECT ${POSITION_COLUMNS} FROM positions p ORDER BY p.store_id, p.product`,
-    [storeId],
+    [storeId, null],
   );
   return r.rows.map(toPosition);
+}
+
+/** What a count settles beside its variance: the old difference from the switch of one product (RTV-40). */
+export interface SwitchDifference {
+  /** On hand minus what the anchor and the movements since give, rounded to a stock quantity (4 decimals). */
+  readonly quantity: string;
+}
+
+/**
+ * The unsettled switch differences of the listed products of one store, by product. Only products a Count Session can
+ * count (not batch or serial) and that differ, even by less than a stock quantity can hold, have an entry.
+ */
+export async function readSwitchDifferences(
+  client: Pick<PoolClient, "query">,
+  storeId: string,
+  productIds: readonly string[],
+): Promise<ReadonlyMap<string, SwitchDifference>> {
+  const r = await client.query<{ product: string; quantity: string }>(
+    `WITH ${POSITIONS_CTES}
+     SELECT p.product, round(p.switch_difference, 4)::text AS quantity
+       FROM positions p WHERE p.switch_difference <> 0 AND NOT p.tracked`,
+    [storeId, productIds],
+  );
+  return new Map(r.rows.map((row) => [row.product, { quantity: row.quantity }]));
 }
 
 export interface CutoverEquivalenceRow extends PendingAwarePosition {
@@ -252,8 +299,9 @@ export async function buildCutoverEquivalenceReport(
             COALESCE(b.read_at < p.latest_confirmed_at, false) AS snapshot_stale
        FROM positions p
        LEFT JOIN bin b ON b.store_id = p.store_id AND b.product = p.product
+      WHERE p.since_anchor -- a product moved only before the switch has no ERPNext side to compare (RTV-40)
       ORDER BY p.store_id, p.product`,
-    [null],
+    [null, null],
   );
   return r.rows.map((row) => ({
     ...toPosition(row),
