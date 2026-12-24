@@ -112,3 +112,5 @@ export {
   establishedUnitsOfStore,
   linkPurchaseEffects,
 } from "./purchase-movements";
+/** RTV-81: the stock switches, their lock and the site time zone check, for the books start date (`books-cutover`). */
+export { lockInventorySettingsExclusive, stockEffectSwitches, zonesMatchErpSite } from "./books-start-readiness";

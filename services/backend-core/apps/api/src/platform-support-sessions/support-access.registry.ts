@@ -53,6 +53,7 @@ const VIEW: Handlers = {
   AiEntitlementsController: ["read"],
   AuditController: ["listAuditEvents"],
   BooksCutoverController: ["read"],
+  BooksStartController: ["read"],
   CashVariancePolicyConsoleController: ["storeRead", "storeRevisions", "tenantRead", "tenantRevisions"],
   CashierSuspensionsController: ["list"],
   CatalogImportController: ["errorReport", "get", "preview", "rows", "template"],
@@ -177,6 +178,7 @@ const NEVER: Handlers = {
   ShopSupportAccessController: ["approve", "closeReview", "decline", "markNoticeSeen", "stop"],
   AiEntitlementsController: ["optOut"],
   BooksCutoverController: ["submit"],
+  BooksStartController: ["set"],
   CashVariancePolicyConsoleController: ["storePublish", "tenantPublish"],
   CashierSuspensionsController: ["reactivate", "suspend"],
   CatalogImportController: [

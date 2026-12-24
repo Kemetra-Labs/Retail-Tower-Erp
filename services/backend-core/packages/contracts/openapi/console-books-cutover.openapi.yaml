@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core — Books cutover (opening balances) API
-  version: "1.1.0-draft"
+  version: "1.2.0-draft"
   description: >
     Jira RT-1701 (W10 RT-1684 slice I-a). How a tenant's previous books
     enter ERPNext on one cutover date: counted opening stock per store,
@@ -20,8 +20,9 @@ info:
     Console screen is RT-1704. RT-1702 also adds the required `unit` of an
     opening stock line (the Connector checks it against the Item's stock
     UOM through its UOM map, as for a goods receipt; Retail Tower keeps no
-    product unit of its own) and the `422 opening_connector_not_ready`. No
-    generated client or consumer PIN pins this file. Every operation is the
+    product unit of its own) and the `422 opening_connector_not_ready`. The
+    Admin Console generates a client from this file at its own pinned
+    commit. Every operation is the
     non-disclosing `404` while the deployment switch
     (`RT_BOOKS_CUTOVER_ENABLED=true`, off by default) is off or the tenant
     is not a lab or synthetic tenant. A lab or synthetic tenant is one the
@@ -31,8 +32,22 @@ info:
     the owner's separate decision.
 
 
-    **Surfaces.** `consoleGetBooksCutover` and
-    `consoleSubmitBooksCutoverBatch`. They accept the human `cookieAuth`
+    **The books start date (`1.2.0-draft`, RTV-81, RTV-31 slice 2a).** One
+    day per tenant on which its books start in ERPNext, recorded BEFORE the
+    opening balances: `consoleGetBooksStart` and `consoleSetBooksStart`. It is
+    always a future day when recorded (no day that has already begun
+    anywhere on Earth), it can be moved until that day begins, and then it is
+    fixed. While a tenant has one, its opening batch must use it. Recording
+    is switched off in the code in this version, the lab included
+    (`recordingEnabled: false`, and `consoleSetBooksStart` is the
+    non-disclosing `404`): the ERPNext facts it needs are not reported yet
+    and no posting honours the date yet. A tenant with no start date is
+    unchanged.
+
+
+    **Surfaces.** `consoleGetBooksCutover`,
+    `consoleSubmitBooksCutoverBatch`, `consoleGetBooksStart` and
+    `consoleSetBooksStart`. They accept the human `cookieAuth`
     session only (`SessionOnlyAdminGuard` → `TenantContextGuard` →
     `RolesGuard`): a bearer-only request, `dashboard_api` included, is
     `401`. The tenant comes from the session; a `{tenant_id}` that is not
@@ -41,8 +56,8 @@ info:
     `Origin` check (`403 origin_rejected`). No POS surface.
 
 
-    **Who.** Reading is `owner` and `tenant_admin`. Submitting a batch is
-    `owner` ONLY: a `tenant_admin` gets `403 owner_required`.
+    **Who.** Reading is `owner` and `tenant_admin`. Submitting a batch and
+    recording or moving the start date are `owner` ONLY: a `tenant_admin` gets `403 owner_required`.
 
 
     **The cutover rule (plan section 4).** All opening documents post on
@@ -78,6 +93,9 @@ info:
     `books_cutover.batch_submitted`, in the same transaction, with the
     actor, the tenant, the batch id, the cutover date, the counts and the
     accountant file digest. No amounts or party names in the audit row.
+    Recording or moving the start date writes one `books_start.recorded` row
+    the same way, with the record, the record it replaces, and the old and
+    the new date.
 
 
     **Error envelope.** The canonical `{ error: { code, message, request_id }
@@ -149,7 +167,10 @@ paths:
         (5) under a lock on the tenant's cutover, `expectedBatchId` (`409
         books_cutover_changed_concurrently`) and a batch already submitted,
         posting or posted (`409 books_cutover_already_posted`; one live
-        batch per tenant, RT-1703 review); (6) the parties, the Connector,
+        batch per tenant, RT-1703 review), then, only when the tenant has a
+        books start date, a `cutoverDate` that is not that date (`409
+        books_start_mismatch`) or an opening invoice dated on or after it
+        (`400 validation_error`); (6) the parties, the Connector,
         the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its
         work items and its audit row; answer `201` with the updated read,
         status `submitted`. A batch that ended `failed` before any document
@@ -195,6 +216,104 @@ paths:
         "500":
           $ref: "#/components/responses/SystemFailure"
 
+  /api/v1/tenants/{tenant_id}/books-start:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: Read the tenant's books start date and what still blocks one.
+      operationId: consoleGetBooksStart
+      tags: [books-cutover-console]
+      security:
+        - cookieAuth: []
+      description: >
+        RTV-81. The recorded start date (its `recordId` is the concurrency
+        token), whether it is fixed, and every unmet condition that does not
+        depend on the date. Roles `owner` / `tenant_admin`. It asks the
+        Connector for nothing: for a fresh supplier balance reading call
+        `consoleRequestSupplierBalanceReading` (`console-purchasing.openapi.yaml`).
+      responses:
+        "200":
+          description: The tenant's books start.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BooksStart"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    put:
+      summary: Record or move the books start date (owner only).
+      operationId: consoleSetBooksStart
+      x-audit-action: books_start.recorded
+      x-idempotency: required
+      tags: [books-cutover-console]
+      security:
+        - cookieAuth: []
+      description: >
+        RTV-81. Records the tenant's first start date, or replaces it by
+        another day while the recorded day has not begun. Nothing is posted.
+        Role `owner` only.
+
+
+        Order of checks, each stopping the call: (1) session, `Origin`,
+        deployment switch, recording switched off, tenant and role (`401` /
+        `403 origin_rejected` / `404`); (2) a `tenant_admin` (`403
+        owner_required`); (3) the `Idempotency-Key`; (4) the body (`400
+        validation_error`); (5) under the tenant's settings locks,
+        `expectedRecordId` (`409 books_start_conflict`); (6) the date already
+        recorded: `200`, nothing written; (7) the recorded day has begun
+        (`409 books_start_fixed`); (8) the new day is not in the future (`422
+        books_start_not_future`); (9) the conditions (`409
+        books_start_preconditions_unmet`, listed in `error.details`; a move
+        is stopped only by those with `blocksMove`); (10) in one transaction:
+        write the record and its audit row; answer `200` with the updated
+        read.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetBooksStartRequest"
+      responses:
+        "200":
+          description: >
+            Recorded, moved or unchanged. A same-key retry replays this `200`
+            with `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BooksStart"
+        "400":
+          $ref: "#/components/responses/BooksStartValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WriteForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/BooksStartConflict"
+        "422":
+          $ref: "#/components/responses/BooksStartNotFuture"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
 components:
   securitySchemes:
     cookieAuth:
@@ -210,7 +329,7 @@ components:
     IdempotentReplayed:
       description: >
         Present and `true` on a same-`Idempotency-Key` replay, which carries
-        the stored status (`201`). Absent on a first-time publish.
+        the stored status (`201`, or `200` for `consoleSetBooksStart`). Absent on a first-time publish.
       schema:
         type: boolean
     RetryAfterInProgress:
@@ -495,6 +614,147 @@ components:
         accountant:
           $ref: "#/components/schemas/AccountantSignOffInput"
 
+    BooksStartUnmetCode:
+      type: string
+      enum:
+        - opening_batch_exists
+        - erp_document_exists
+        - erp_history_exists
+        - erp_history_unknown
+        - sale_effects_on
+        - tracked_selling_on
+        - no_stores
+        - store_unmapped
+        - store_time_zone_differs
+        - opening_kinds_not_accepted
+        - connector_not_seen
+        - connector_version_unlisted
+        - erp_back_dated_role_unverified
+        - supplier_balance_not_read
+        - documents_dated_from_start
+        - fiscal_year_missing
+        - fiscal_year_unknown
+      description: >
+        `opening_batch_exists` an opening batch was already submitted, a
+        failed one included; `erp_document_exists` ERPNext holds, or may
+        hold, a document Retail Tower sent; `erp_history_exists` /
+        `erp_history_unknown` the ERPNext Company has live entries, or that
+        was not reported; `sale_effects_on` / `tracked_selling_on` sales
+        already change stock; `no_stores` no store holds stock;
+        `store_unmapped` a stock-holding store has no ERPNext warehouse;
+        `store_time_zone_differs` a store and the ERPNext site do not keep
+        the same local time, or the site's zone was not reported lately;
+        `opening_kinds_not_accepted` the Connector does not accept
+        `opening_stock` and `opening_ledger`; `connector_not_seen`,
+        `connector_version_unlisted`, `erp_back_dated_role_unverified` and
+        `supplier_balance_not_read` the Connector is not ready for purchase
+        posting; `documents_dated_from_start` a sale, return or void is
+        already dated on or after the start (on a move: the earlier of the
+        old and the new date); `fiscal_year_missing` / `fiscal_year_unknown`
+        ERPNext has no fiscal year for the date, or that was not reported.
+        The last three depend on the date, so only `consoleSetBooksStart`
+        reports them.
+
+    BooksStartUnmet:
+      type: object
+      additionalProperties: false
+      required: [code, blocksMove]
+      properties:
+        code:
+          $ref: "#/components/schemas/BooksStartUnmetCode"
+        blocksMove:
+          type: boolean
+          description: >
+            Whether it also stops moving a recorded date. A move stays
+            possible while the Connector is down.
+
+    BooksStart:
+      type: object
+      additionalProperties: false
+      required: [tenantId, recordId, startDate, recordedAt, recordedByUserId, recordingEnabled, fixed, unmet]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        recordId:
+          type: [string, "null"]
+          format: uuid
+          description: The concurrency token for the next write; `null` when no date is recorded.
+        startDate:
+          type: [string, "null"]
+          format: date
+          description: The first day of the books in ERPNext; `null` when no date is recorded.
+        recordedAt:
+          type: [string, "null"]
+          format: date-time
+        recordedByUserId:
+          type: [string, "null"]
+          format: uuid
+        recordingEnabled:
+          type: boolean
+          description: Whether this version can record a date at all; `false` in `1.2.0-draft`.
+        fixed:
+          type: boolean
+          description: The recorded day has begun somewhere on Earth, so the date can no longer change.
+        unmet:
+          type: array
+          maxItems: 17
+          description: Every unmet condition that does not depend on the date; empty when all hold.
+          items:
+            $ref: "#/components/schemas/BooksStartUnmet"
+
+    SetBooksStartRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedRecordId, startDate]
+      description: The tenant comes from the path and the session, never the body.
+      properties:
+        expectedRecordId:
+          type: [string, "null"]
+          format: uuid
+          description: The read's `recordId` (`null` when no date is recorded).
+        startDate:
+          type: string
+          format: date
+          description: The first day of the books in ERPNext; a future day.
+
+    BooksStartUnmetDetails:
+      type: object
+      additionalProperties: false
+      required: [unmet, documentsFromStart]
+      description: Only the conditions that stopped this call.
+      properties:
+        unmet:
+          type: array
+          minItems: 1
+          maxItems: 17
+          items:
+            $ref: "#/components/schemas/BooksStartUnmet"
+        documentsFromStart:
+          type: integer
+          minimum: 0
+          description: How many sales, returns and voids `documents_dated_from_start` counts.
+
+    BooksStartConflictError:
+      type: object
+      required: [error]
+      description: The canonical envelope; `details` only with `books_start_preconditions_unmet`.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [books_start_conflict, books_start_fixed, books_start_preconditions_unmet, idempotency_key_conflict]
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+            details:
+              $ref: "#/components/schemas/BooksStartUnmetDetails"
+
     Error:
       type: object
       required: [error]
@@ -543,10 +803,38 @@ components:
         a duplicate store or product, a journal line with both or neither of
         `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`,
         a `cutoverDate` in the future, an invoice `postingDate` after
-        `cutoverDate`, a `partyId` that is not a customer (receivables) or
+        `cutoverDate` (on or after it when the tenant has a books start date), a `partyId` that is not a customer (receivables) or
         supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s
         `idempotency_key_required` / `idempotency_key_malformed`. Nothing is
         written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BooksStartValidationFailure:
+      description: >
+        400: `validation_error` (a malformed path id or body, an unknown key),
+        or the `IdempotencyInterceptor`'s `idempotency_key_required` /
+        `idempotency_key_malformed`. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BooksStartConflict:
+      description: >
+        409, `error.code` one of: `books_start_conflict` (`expectedRecordId`
+        is not the current record; reload and retry); `books_start_fixed` (the
+        recorded day has begun); `books_start_preconditions_unmet`
+        (`error.details` lists them); `idempotency_key_conflict`. Nothing is
+        written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/BooksStartConflictError"
+    BooksStartNotFuture:
+      description: >
+        422 `books_start_not_future`: the day has already begun somewhere on
+        Earth. Nothing is written.
       content:
         application/json:
           schema:
@@ -563,7 +851,8 @@ components:
       description: >
         403, `error.code` one of: `origin_rejected` (RT-430: a missing or
         disallowed `Origin`); `owner_required` (the caller is a
-        `tenant_admin`; only an `owner` may submit opening balances). Nothing
+        `tenant_admin`; only an `owner` may submit opening balances or set
+        the books start date). Nothing
         is written.
       content:
         application/json:
@@ -583,7 +872,8 @@ components:
         (`expectedBatchId` is not the latest batch; reload and retry);
         `books_cutover_already_posted` (a batch of this tenant is submitted,
         posting or posted; corrections are an adjusting Journal Entry in ERPNext, not a
-        new batch); `idempotency_key_conflict` (the same `Idempotency-Key`
+        new batch); `books_start_mismatch` (the tenant has a books start date
+        and `cutoverDate` is another day); `idempotency_key_conflict` (the same `Idempotency-Key`
         with a different body). Nothing is written.
       content:
         application/json:
