@@ -7,6 +7,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 
 import { CountSessionsService } from '../../../src/inventory/count-sessions/count-sessions.service';
+import { reportSiteZone } from '../count-sessions/__support__/seed-site-zone';
 import { lockStock } from '../../../src/inventory/write-off-approvals/write-off-locks';
 import {
   ADMIN, MANAGER, MANAGER_2, MANAGER_Y, OWNER, OWNER_2, OWNER_B, PLATFORM, STAFF, STORE_A_X, STORE_A_Y, TENANT_A,
@@ -432,6 +433,8 @@ describe('what happened after the request', () => {
     const counts = harness!.app.get(CountSessionsService, { strict: false });
     const [counter, approver] = [OWNER, OWNER_2].map((who) => ({ tenantId: TENANT_A, userId: who.userId }));
     const { id } = await counts.createSession(counter!, STORE_A_X, [product], null);
+    // RTV-44: a cut needs the ERPNext site on the time zone of this fixture's store.
+    await reportSiteZone(t.db, TENANT_A, OWNER.userId, 'UTC');
     await counts.takeCut(counter!, STORE_A_X, id);
     // No difference: the session writes no count and no correction.
     await counts.recordObservations(counter!, STORE_A_X, id, [
