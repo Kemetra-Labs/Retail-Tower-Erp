@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 2c4916c57f4e30ea7701622681da604f0344e87f
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 12cacaf67e25d47c32e9a2ed9920876e1bda0f4f
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -22,6 +22,7 @@
 // - services/backend-core/packages/contracts/openapi/console-sales.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-sales-summary.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-sales-by-store.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/cash-variance-policy.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-telemetry.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/erpnext-item-map.yaml
@@ -1001,7 +1002,10 @@ export namespace TenantsSchema {
             delete: operations["softDeleteTenant"];
             options?: never;
             head?: never;
-            /** Update tenant fields (name, status). Tenant-admin or platform-admin. */
+            /**
+             * Update tenant fields (name, status). Tenant-admin or platform-admin.
+             * @description A tenant member renames the tenant only with access to every store (RTV-104); otherwise 403.
+             */
             patch: operations["updateTenant"];
             trace?: never;
         };
@@ -1249,7 +1253,7 @@ export namespace TenantsSchema {
                         "application/json": components["schemas"]["Tenant"];
                     };
                 };
-                /** @description `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description The caller's membership does not cover every store (RTV-104). Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1342,7 +1346,7 @@ export namespace StoresSchema {
             head?: never;
             /**
              * Update store fields. Tenant-admin or owner only.
-             * @description A time zone change (decision 214, RT-401 option A) is applied only when `expected_current_timezone` still matches, the caller asserts `timezone_impact_reviewed`, and no server-known shift at the store is open. All checks and the write run in one transaction with the store row locked; a successful change writes one `store.timezone.changed` audit event in that transaction. Business dates already persisted on sales, returns and shifts are never rewritten (decision 215). Setting `timezone` to its current value is a no-op for the zone and is not blocked by an open shift. From the RTV-20 B6 runtime, a zone change is also refused while the tenant's pricing authority is not `legacy`; the current zone stays a no-op.
+             * @description The caller must have access to the store, as for `readStore` (RTV-98); otherwise 404. A time zone change (decision 214, RT-401 option A) is applied only when `expected_current_timezone` still matches, the caller asserts `timezone_impact_reviewed`, and no server-known shift at the store is open. All checks and the write run in one transaction with the store row locked; a successful change writes one `store.timezone.changed` audit event in that transaction. Business dates already persisted on sales, returns and shifts are never rewritten (decision 215). Setting `timezone` to its current value is a no-op for the zone and is not blocked by an open shift. From the RTV-20 B6 runtime, a zone change is also refused while the tenant's pricing authority is not `legacy`; the current zone stays a no-op.
              */
             patch: operations["updateStore"];
             trace?: never;
@@ -1358,7 +1362,7 @@ export namespace StoresSchema {
             };
             /**
              * Preview the impact of changing the store's time zone. Read-only.
-             * @description Impact review for decision 214. Writes nothing. Tenant-admin or owner only; a wrong role, another tenant's store, or an unknown store is a non-disclosing 404. The blockers reported here are re-checked when the change is applied, so a preview is advisory, not a reservation.
+             * @description Impact review for decision 214. Writes nothing. Tenant-admin or owner only; a wrong role, another tenant's store, a store outside the caller's store access (RTV-98), or an unknown store is a non-disclosing 404. The blockers reported here are re-checked when the change is applied, so a preview is advisory, not a reservation.
              */
             get: operations["previewStoreTimezoneChange"];
             put?: never;
@@ -1757,7 +1761,7 @@ export namespace StoresSchema {
                     };
                     content?: never;
                 };
-                /** @description Insufficient role. Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description Insufficient role, or the caller's membership does not cover every store, or the token is bound to one store (RTV-104). Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2310,7 +2314,7 @@ export namespace MembershipsSchema {
                     };
                     content?: never;
                 };
-                /** @description `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description The role hierarchy refuses the change: among others, a caller limited to specific stores manages only a member whose every store is one of theirs, or their own membership (RTV-105). Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2351,7 +2355,7 @@ export namespace MembershipsSchema {
                         "application/json": components["schemas"]["Membership"];
                     };
                 };
-                /** @description `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description The role hierarchy refuses the change: among others, a caller limited to specific stores manages only a member whose every store is one of theirs (RTV-105). Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8683,6 +8687,8 @@ export namespace ConsoleSalesByStoreSchema {
                  * @description Server time after the read's snapshot: every figure covers the facts received and committed by then, and no fact still queued on a terminal.
                  */
                 asOf: string;
+                /** @description True when this deployment serves `consoleGetSalesChange` (`console-sales-change.openapi.yaml`, RTV-145). Absent means false. */
+                salesChangeAvailable?: boolean;
                 /**
                  * @description Always `received_only`: the figures exclude everything still queued on a terminal, so they are never presented as complete.
                  * @constant
@@ -8815,6 +8821,272 @@ export namespace ConsoleSalesByStoreSchema {
                     };
                     content: {
                         "application/json": components["schemas"]["ConsoleSalesByStore"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
+export namespace ConsoleSalesChangeSchema {
+    export interface paths {
+        "/api/v1/sales-change": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Why one store's received sales changed against the period before.
+             * @description One store, the last 7 or 28 full store-local days against the 7 or 28 before. See the API description for every rule.
+             */
+            get: operations["consoleGetSalesChange"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /**
+             * Format: date
+             * @description A store business date, `YYYY-MM-DD` in the store's timezone.
+             */
+            BusinessDate: string;
+            /** @description ISO-4217 alphabetic currency code. */
+            CurrencyCode: string;
+            Count: number;
+            /** @description Exact non-negative decimal with four fractional digits. */
+            DecimalTotal: string;
+            /** @description Exact signed decimal with four fractional digits. Never `"-0.0000"`. */
+            SignedDecimal: string;
+            /** @description Exact non-negative quantity with six fractional digits. */
+            Quantity: string;
+            DateRange: {
+                from: components["schemas"]["BusinessDate"];
+                to: components["schemas"]["BusinessDate"];
+            };
+            /** @description A count and its money in one currency. */
+            Facts: {
+                count: components["schemas"]["Count"];
+                total: components["schemas"]["DecimalTotal"];
+            };
+            /** @description Received sales of one period, voided sales left out. */
+            PeriodFacts: {
+                count: components["schemas"]["Count"];
+                total: components["schemas"]["DecimalTotal"];
+                /** @description total / count, rounded half-even; null when count is 0. */
+                averageSale: string | null;
+            };
+            /** @description The same fact in both periods. */
+            BothPeriods: {
+                current: components["schemas"]["Facts"];
+                previous: components["schemas"]["Facts"];
+            };
+            /** @description How much of `change` each part explains; the two add up to `change`. */
+            Split: {
+                receiptsPart: components["schemas"]["SignedDecimal"];
+                basketPart: components["schemas"]["SignedDecimal"];
+            };
+            /** @description One date of `period` beside the same weekday of `previous`. */
+            DayPair: {
+                date: components["schemas"]["BusinessDate"];
+                previousDate: components["schemas"]["BusinessDate"];
+                current: components["schemas"]["Facts"];
+                previous: components["schemas"]["Facts"];
+                change: components["schemas"]["SignedDecimal"];
+            };
+            /** @description Line amounts in both periods. */
+            AmountChange: {
+                currentAmount: components["schemas"]["DecimalTotal"];
+                previousAmount: components["schemas"]["DecimalTotal"];
+                change: components["schemas"]["SignedDecimal"];
+            };
+            /** @description Quantity and average price, for a product sold in one unit in both periods. */
+            Quantities: {
+                unit: string;
+                currentQuantity: components["schemas"]["Quantity"];
+                previousQuantity: components["schemas"]["Quantity"];
+                currentAveragePrice: string | null;
+                previousAveragePrice: string | null;
+            };
+            ProductChange: {
+                /** Format: uuid */
+                productRef: string;
+                /** @description The product's name at `asOf`; the line's name when the product is not in the catalog. */
+                name: string;
+                currentAmount: components["schemas"]["DecimalTotal"];
+                previousAmount: components["schemas"]["DecimalTotal"];
+                change: components["schemas"]["SignedDecimal"];
+                quantities: components["schemas"]["Quantities"] | null;
+            };
+            CategoryChange: {
+                /** Format: uuid */
+                categoryRef: string | null;
+                name: string | null;
+                currentAmount: components["schemas"]["DecimalTotal"];
+                previousAmount: components["schemas"]["DecimalTotal"];
+                change: components["schemas"]["SignedDecimal"];
+            };
+            Products: {
+                fell: components["schemas"]["ProductChange"][];
+                rose: components["schemas"]["ProductChange"][];
+                otherProducts: components["schemas"]["AmountChange"];
+                withoutProduct: components["schemas"]["AmountChange"];
+                notInLines: components["schemas"]["SignedDecimal"];
+            };
+            Categories: {
+                fell: components["schemas"]["CategoryChange"][];
+                rose: components["schemas"]["CategoryChange"][];
+            };
+            /** @description The change in one currency. */
+            CurrencyChange: {
+                currencyCode: components["schemas"]["CurrencyCode"];
+                current: components["schemas"]["PeriodFacts"];
+                previous: components["schemas"]["PeriodFacts"];
+                change: components["schemas"]["SignedDecimal"];
+                /** @description change / previous total; null when the previous total is 0. */
+                changeRatio: string | null;
+                /** @enum {string} */
+                verdict: "explained" | "no_notable_change" | "too_few_receipts" | "no_sales_in_a_period";
+                split: components["schemas"]["Split"] | null;
+                voided: components["schemas"]["BothPeriods"];
+                returns: components["schemas"]["BothPeriods"];
+                legacyRefunds: components["schemas"]["BothPeriods"];
+                days: components["schemas"]["DayPair"][];
+                products: components["schemas"]["Products"];
+                categories: components["schemas"]["Categories"];
+            };
+            ConsoleSalesChange: {
+                /** Format: uuid */
+                storeRef: string;
+                storeName: string;
+                storeTimezone: string;
+                /** @enum {integer} */
+                periodDays: 7 | 28;
+                /** Format: date-time */
+                asOf: string;
+                /** @constant */
+                completeness: "received_only";
+                period: components["schemas"]["DateRange"];
+                previous: components["schemas"]["DateRange"];
+                comparable: boolean;
+                tillNotHeardFrom: boolean;
+                /** @description Each currency with a sale, return or refund in either period, by code. */
+                currencies: components["schemas"]["CurrencyChange"][];
+            };
+            /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id; the cause is recorded server-side.
+                     */
+                    request_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description validation_error (400): a missing or malformed `store_id`, a `period_days` outside `7` and `28`, a query key given more than once or an unknown query key. Checked after the guards and before any figure is read. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated (401): a missing or invalid session cookie, or a non-cookie credential without a valid session cookie. Non-disclosing. Owned by 028 (G10). */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found (404), non-disclosing and the same body for each: the deployment has not switched this read on; a role outside `owner` / `tenant_admin` / `store_manager`; a `store_id` outside the caller's store scope or not a store of the tenant. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description system_failure (500): unexpected server error; the cause is recorded server-side under `request_id`. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message (no budget, class or window); its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`. A 429 is not a 401: it never means the session ended. The console limit is server-configured and may not be enforced, so a client must handle a 429 but must not expect one. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: never;
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200: the body carries the tenant's commercial figures, so no shared or browser cache keeps them. */
+            CacheControlNoStore: "no-store";
+            /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleGetSalesChange: {
+            parameters: {
+                query: {
+                    /** @description A store of the caller's scope. */
+                    store_id: string;
+                    /** @description The length of each period in days. */
+                    period_days?: "7" | "28";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The change of the store's sales. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConsoleSalesChange"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];
@@ -12587,7 +12859,7 @@ export namespace InventorySchema {
             get: operations["getReturnLandingPolicy"];
             /**
              * Set the tenant's return landing policy.
-             * @description RT-435 (RT-290 Q6): set where the tenant's return effects land. Owner or tenant_admin. Setting the current value again is a no-op change and answers the same body; the change is audited.
+             * @description RT-435 (RT-290 Q6): set where the tenant's return effects land. Owner or tenant_admin with access to every store (RTV-99); otherwise 403. Setting the current value again is a no-op change and answers the same body; the change is audited.
              */
             put: operations["setReturnLandingPolicy"];
             post?: never;
@@ -12611,7 +12883,7 @@ export namespace InventorySchema {
             get: operations["getSafetyTtlSetting"];
             /**
              * Set the tenant's Safety TTL.
-             * @description RT-449 (H8): set the Safety TTL to 60–900 seconds, or null to return to the default of 900. It is configurable downwards only: no value above the 15-minute default is accepted (400). Owner or tenant_admin. Setting the current value again writes nothing and answers the same body; a change is audited. A change does not step the Inventory Safety Revision: every feed answer carries the effective value.
+             * @description RT-449 (H8): set the Safety TTL to 60–900 seconds, or null to return to the default of 900. It is configurable downwards only: no value above the 15-minute default is accepted (400). Owner or tenant_admin with access to every store (RTV-99); otherwise 403. Setting the current value again writes nothing and answers the same body; a change is audited. A change does not step the Inventory Safety Revision: every feed answer carries the effective value.
              */
             put: operations["setSafetyTtlSetting"];
             post?: never;
@@ -13351,7 +13623,7 @@ export namespace InventorySchema {
             get: operations["getShipmentTransfersSetting"];
             /**
              * Switch shipment Transfers on or off for the tenant.
-             * @description RT-1517 (RT-291 Gate 5). Switching on (`{"enabled": true}` while the switch is off) evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `shipment_transfers_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. Switching off (`{"enabled": false}` while the switch is on) is refused with 409 `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in transit or partially received). Setting the current value again is a 200 that writes nothing, records no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin; any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+             * @description RT-1517 (RT-291 Gate 5). Switching on (`{"enabled": true}` while the switch is off) evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `shipment_transfers_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. Switching off (`{"enabled": false}` while the switch is on) is refused with 409 `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in transit or partially received). Setting the current value again is a 200 that writes nothing, records no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin with access to every store (RTV-99); anyone else is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
              */
             put: operations["setShipmentTransfersSetting"];
             post?: never;
@@ -27547,6 +27819,15 @@ export namespace AiManagerSalesExplainSchema {
                 /** @constant */
                 family: "answer";
                 code: components["schemas"]["AnswerRefusalCode"];
+                followUp?: components["schemas"]["FollowUp"];
+            };
+            /** @description 1.1.0 (RTV-114). Present only on `unsupported_question`, and only when the whole question names one period and nothing else ("and yesterday?"). The caller may ask its earlier question again after moving its own controls to that period. The server did not answer for it: every parameter still comes from the request. It never carries the text, a store, an id or a figure. */
+            FollowUp: {
+                /**
+                 * @description The period named, relative to the store's own business date. It holds no date: the caller resolves it.
+                 * @enum {string}
+                 */
+                period: "today" | "yesterday" | "day_before_yesterday" | "this_week" | "last_week" | "this_month" | "last_month";
             };
             /** @description A gateway outcome with no answer: the existing RT-641 reason family, used verbatim. Nothing is charged (a reservation, if taken, is released). A store outside the caller's scope is NOT here: it is the non-disclosing 404. */
             ManagerSalesUnavailable: {
@@ -27927,6 +28208,15 @@ export namespace AiManagerShiftExplainSchema {
                 /** @constant */
                 family: "answer";
                 code: components["schemas"]["AnswerRefusalCode"];
+                followUp?: components["schemas"]["FollowUp"];
+            };
+            /** @description 1.1.0 (RTV-114). Present only on `unsupported_question`, and only when the whole question names one period and nothing else ("and yesterday?"). The caller may ask its earlier question again after moving its own controls to that period. The server did not answer for it: every parameter still comes from the request. It never carries the text, a store, an id or a figure. */
+            FollowUp: {
+                /**
+                 * @description The period named, relative to the store's own business date. It holds no date: the caller resolves it.
+                 * @enum {string}
+                 */
+                period: "today" | "yesterday" | "day_before_yesterday" | "this_week" | "last_week" | "this_month" | "last_month";
             };
             /** @description A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged. */
             ManagerShiftUnavailable: {
@@ -34847,6 +35137,6 @@ export namespace PricingOfflineSettingsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths & PricingOfflineSettingsSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components & PricingOfflineSettingsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations & PricingOfflineSettingsSchema.operations;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths & PricingOfflineSettingsSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components & PricingOfflineSettingsSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations & PricingOfflineSettingsSchema.operations;
