@@ -1,7 +1,7 @@
 /**
  * RT-1696 (RT-1643 amendment, AI-WS05C S04) — the pinned versions and closed vocabularies of the
  * Manager Shift & Cash Ask/Explain deterministic Tier-0 feature (contract
- * `ai-manager-shift-explain.openapi.yaml` 1.0.0-draft). Explain-only: every shift and cash action
+ * `ai-manager-shift-explain.openapi.yaml` 1.1.0-draft). Explain-only: every shift and cash action
  * stays a human Console or POS flow. Every set here mirrors a contract enum; a spec cross-checks
  * them. A sibling of Manager Sales, Ops and Catalog, never additive to their routes.
  */

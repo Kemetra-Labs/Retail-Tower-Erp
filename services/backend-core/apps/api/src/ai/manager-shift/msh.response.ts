@@ -10,7 +10,7 @@
  *   any other fallback                          -> a server fault (500)
  */
 import type { AiGatewayResult } from "../gateway/ai-gateway.types";
-import { mapTier0Result, type Tier0Body, type Tier0Mapped } from "../tier0/answer";
+import { mapTier0Result, withFollowUp, type Tier0Body, type Tier0Mapped } from "../tier0/answer";
 import { MSH_REFUSAL_CODES, MSH_UNAVAILABLE_CODES, type MshRefusalCode, type MshUnavailableCode } from "./msh.constants";
 import type { MshRecordedOutcome } from "./msh.outcomes";
 import type { ManagerShiftAnswer } from "./msh.output";
@@ -20,7 +20,8 @@ export type ShiftMapped = Tier0Mapped<ManagerShiftAnswer, MshRefusalCode, MshUna
 
 const CODES = { refusals: MSH_REFUSAL_CODES, unavailable: MSH_UNAVAILABLE_CODES };
 
-export function mapShiftResult(result: AiGatewayResult<ManagerShiftAnswer>, recorded: MshRecordedOutcome | null): ShiftMapped {
+/** `question` is the typed one, if any: a refused bare follow-up names its period (RTV-114). */
+export function mapShiftResult(result: AiGatewayResult<ManagerShiftAnswer>, recorded: MshRecordedOutcome | null, question?: string): ShiftMapped {
   if (recorded === "not_found" && result.kind === "fallback" && result.reason === "evidence_unavailable") return { kind: "not_found" };
-  return mapTier0Result(result, CODES);
+  return withFollowUp(mapTier0Result(result, CODES), question);
 }

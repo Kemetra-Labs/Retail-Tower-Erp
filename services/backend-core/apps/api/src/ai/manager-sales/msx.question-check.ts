@@ -32,6 +32,7 @@
  * untrusted: it is only tested here, never echoed or logged.
  */
 import { compile, hits, normalizeText } from "../language/lexicon";
+import { PERIOD_WORDS } from "../language/period-words";
 
 type Window = { readonly from: string; readonly to: string };
 
@@ -51,35 +52,15 @@ export interface QuestionCheckInput {
   readonly scope: { readonly storeCount: number; readonly stores: readonly { readonly ref: string; readonly name: string }[] } | undefined;
 }
 
-const TODAY = compile(["today", "todays", "اليوم", "هاليوم", "لليوم", "واليوم", "~النهارده", "~انهارده", "~هذا اليوم", "@enaharda", "@ennaharda", "@el naharda", "@elnaharda", "@naharda", "@el youm da"]);
-const YESTERDAY = compile(["yesterday", "yesterdays", "امس", "بالامس", "والامس", "~مبارح", "~البارحه", "@embare7", "@mbare7", "@emberra7"]);
+const TODAY = compile(PERIOD_WORDS.today);
+const YESTERDAY = compile(PERIOD_WORDS.yesterday);
 /** Matched first and removed from the text, so that it never also counts as "yesterday". */
-const DAY_BEFORE_YESTERDAY_PHRASES = [
-  "the day before yesterday", "day before yesterday", "اول امبارح", "اول مبارح", "اول امس", "اول البارحه", "قبل امس", "قبل امبارح",
-  // RT-1847: Arabizi, cut from the plain text before the Arabizi form is built (the gate then sees the rest).
-  "awel embare7", "awel mbare7", "awel emberra7", "awel embar7",
-].map(normalizeText);
+const DAY_BEFORE_YESTERDAY_PHRASES = PERIOD_WORDS.day_before_yesterday.map(normalizeText);
 const DAY_BEFORE_YESTERDAY = compile(DAY_BEFORE_YESTERDAY_PHRASES.map((p) => `~${p}`));
-const THIS_WEEK = compile([
-  "this week", "this weeks", "current week", "week to date",
-  "هالاسبوع", "~هذا الاسبوع", "~الاسبوع ده", "~الاسبوع دا", "~الاسبوع هذا", "~الاسبوع الحالي",
-  "@el esbo3 da", "@el esbo3 dah", "@el osbo3 da", "@elesbo3 da",
-]);
-const LAST_WEEK = compile([
-  "last week", "last weeks", "past week", "previous week",
-  "~الاسبوع الماضي", "~الاسبوع اللي فات", "~الاسبوع الي فات", "~الاسبوع السابق", "~الاسبوع اللي راح", "~الاسبوع الفائت", "~الاسبوع المنصرم",
-  "@el esbo3 elly fat", "@el esbo3 elli fat", "@el esbo3 el fat", "@el osbo3 elly fat",
-]);
-const THIS_MONTH = compile([
-  "this month", "this months", "current month", "month to date",
-  "هالشهر", "~هذا الشهر", "~الشهر ده", "~الشهر دا", "~الشهر هذا", "~الشهر الحالي",
-  "@el shahr da", "@el shahr dah",
-]);
-const LAST_MONTH = compile([
-  "last month", "last months", "past month", "previous month",
-  "~الشهر الماضي", "~الشهر اللي فات", "~الشهر الي فات", "~الشهر السابق", "~الشهر اللي راح", "~الشهر الفائت", "~الشهر المنصرم",
-  "@el shahr elly fat", "@el shahr elli fat", "@el shahr el fat",
-]);
+const THIS_WEEK = compile(PERIOD_WORDS.this_week);
+const LAST_WEEK = compile(PERIOD_WORDS.last_week);
+const THIS_MONTH = compile(PERIOD_WORDS.this_month);
+const LAST_MONTH = compile(PERIOD_WORDS.last_month);
 const YEAR = compile([
   "this year", "this years", "last year", "last years", "past year", "year to date",
   "هالسنه", "~هذه السنه", "~السنه دي", "~السنه اللي فاتت", "~السنه الماضيه", "~هذا العام", "~العام الماضي", "~العام اللي فات",

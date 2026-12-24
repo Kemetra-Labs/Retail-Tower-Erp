@@ -69,7 +69,7 @@ describe("msx-eval/4 replay report", () => {
     expect(report).toContain("Code SHA: fixture");
     expect(report).toContain(`sha256 ${datasetHash()}`);
     expect(report).toContain("ai-manager-sales-explain.openapi.yaml");
-    expect(report).toContain("1.0.0-draft");
+    expect(report).toContain("1.1.0-draft");
     const parsed = JSON.parse(json) as { dataset: { version: string; sha256: string }; run: { codeSha: string } };
     expect(parsed.dataset).toMatchObject({ version: "msx-eval/4", sha256: datasetHash() });
     expect(parsed.run.codeSha).toBe("fixture");

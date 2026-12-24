@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Manager Sales Ask/Explain API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     Jira RT-1538 (W8 P-05, `[GATED: OpenAPI]`), contract-first. The HTTP
     boundary of the first W8 Manager Sales Ask/Explain experience (AI-WS05C
@@ -524,6 +524,34 @@ components:
           const: answer
         code:
           $ref: "#/components/schemas/AnswerRefusalCode"
+        followUp:
+          $ref: "#/components/schemas/FollowUp"
+
+    FollowUp:
+      type: object
+      additionalProperties: false
+      required: [period]
+      description: >
+        1.1.0 (RTV-114). Present only on `unsupported_question`, and only when
+        the whole question names one period and nothing else ("and
+        yesterday?"). The caller may ask its earlier question again after
+        moving its own controls to that period. The server did not answer for
+        it: every parameter still comes from the request. It never carries the
+        text, a store, an id or a figure.
+      properties:
+        period:
+          type: string
+          enum:
+            - today
+            - yesterday
+            - day_before_yesterday
+            - this_week
+            - last_week
+            - this_month
+            - last_month
+          description: >
+            The period named, relative to the store's own business date. It
+            holds no date: the caller resolves it.
 
     ManagerSalesUnavailable:
       type: object
