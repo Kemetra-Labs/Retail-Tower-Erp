@@ -411,15 +411,14 @@ class TestDrawerCashOnBench(unittest.TestCase):
 		self.assertIn("cost centre", str(caught.exception))
 
 	def test_a_failure_that_decides_nothing_about_the_fact_is_offered_again(self):
-		"""A lost connection, or a right the site lost, must never refuse a fact for good."""
+		"""A killed query, or a right the site lost, must never refuse a fact for good."""
 		from erpnext.accounts.doctype.journal_entry.journal_entry import JournalEntry
 		from erpnext.utilities.naming import NamingSeriesNotSetError
 		from pymysql.err import DataError
 
-		lost = [frappe.db.OperationalError(code, "x") for code in (1053, 1290, 1317, 1927, 1969, 2006, 2013)]
+		lost = [frappe.db.OperationalError(code, "x") for code in (1290, 1317, 1969)]
 		errors = [
 			*lost,
-			frappe.db.InterfaceError(0, ""),
 			DataError(1406, "x"),
 			frappe.PermissionError("x"),
 			frappe.DocumentLockedError("x"),
@@ -440,6 +439,27 @@ class TestDrawerCashOnBench(unittest.TestCase):
 				self.assertEqual(self._post(wire)[0], "posted")
 		with mock.patch.object(JournalEntry, "on_submit", side_effect=frappe.ValidationError("no")):
 			self._refused(self._wire(reason="other"), "validation", "erpnext_refused")
+
+	def test_a_lost_connection_or_the_time_limit_ends_the_run_without_an_answer(self):
+		from erpnext.accounts.doctype.journal_entry.journal_entry import JournalEntry
+		from rq.timeouts import JobTimeoutException
+
+		from retail_tower_erpnext_connector.connector.posting.drawer_cash_flow import DrawerCashUnanswered
+
+		lost = [frappe.db.OperationalError(code, "x") for code in (1053, 1927, 2006, 2013)]
+		wire = self._wire(reason="other")
+		for error in (*lost, frappe.db.InterfaceError(0, ""), JobTimeoutException("x")):
+			for target, name in ((JournalEntry, "on_submit"), (frappe, "get_all")):
+				with self.subTest(error=repr(error), at=name):
+					with (
+						mock.patch.object(target, name, side_effect=error),
+						mock.patch.object(_Client, "ack_outcome") as ack,
+					):
+						with self.assertRaises(DrawerCashUnanswered):
+							self._post(wire)
+					ack.assert_not_called()
+					self.assertEqual(self._entries(wire), [])
+		self.assertEqual(self._post(wire)[0], "posted")
 
 	def test_a_company_whose_default_cost_centre_is_a_group(self):
 		group = frappe.db.get_value("Cost Center", {"company": self.company, "is_group": 1})

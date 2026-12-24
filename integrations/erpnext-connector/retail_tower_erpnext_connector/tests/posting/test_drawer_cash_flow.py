@@ -26,6 +26,10 @@ _JE = "ACC-JV-2026-00007"
 _CASH, _SAFE, _PETTY, _OTHER, _OVER = "Cash - RT", "Safe - RT", "Petty - RT", "Other - RT", "Over - RT"
 
 
+class _TimeLimit(Exception):
+	"""Stands for RQ's, which is a plain Exception too."""
+
+
 class _Port:
 	def __init__(self) -> None:
 		self.ready = self.writer = True
@@ -50,6 +54,7 @@ class _Port:
 		self.effect: dict[str, Decimal] | None = None
 		self.effect_error: Exception | None = None
 		self.commit_error: Exception | None = None
+		self.undo_error: Exception | None = None
 		self.logged: list[str] = []
 		self.commits = self.undone = 0
 
@@ -87,6 +92,8 @@ class _Port:
 
 	def undo(self):
 		self.undone += 1
+		if self.undo_error is not None:
+			raise self.undo_error
 
 	def ledger_effect(self, name):
 		if self.effect_error is not None:
@@ -105,6 +112,9 @@ class _Port:
 		if self.commit_error is not None:
 			raise self.commit_error
 		self.commits += 1
+
+	def ends_the_run(self, exc):
+		return isinstance(exc, _TimeLimit)
 
 	def log_undecided(self, message):
 		self.logged.append(message)
@@ -209,11 +219,29 @@ class TestPosting:
 		port.entries, port.commit_error = entries, f.DrawerCashTransient("gone away")
 		self._unanswered(port, _Store())
 
-	def _unanswered(self, port, store):
+	@pytest.mark.parametrize("ledger", [True, False])
+	def test_an_entry_that_cannot_be_taken_back_ends_the_run_without_an_answer(self, ledger):
+		port, store = _Port(), _Store()
+		port.undo_error = f.DrawerCashTransient("gone away")
+		if ledger:
+			port.effect_error = f.DrawerCashTransient("gone away")
+		else:
+			store.record_posted = lambda key, ref: (_ for _ in ()).throw(RuntimeError("gone away"))
+		self._unanswered(port, store)
+
+	@pytest.mark.parametrize("error", [_TimeLimit(), f.DrawerCashUnanswered("gone away")])
+	@pytest.mark.parametrize("where, undone", [("lookup", 0), ("submit", 0), ("effect", 1)])
+	def test_a_time_limit_or_a_lost_connection_ends_the_run_without_an_answer(self, where, undone, error):
+		port = _Port()
+		setattr(port, f"{where}_error", error)
+		self._unanswered(port, _Store(), type(error))
+		assert port.undone == undone
+
+	def _unanswered(self, port, store, error=f.DrawerCashUnanswered):
 		client = _Client()
 		client.ack_outcome = lambda *a, **kw: pytest.fail("an answer was sent")
 		item = c.PostingWorkItem.from_wire(movement_wire())
-		with pytest.raises(f.DrawerCashUnanswered):
+		with pytest.raises(error):
 			f.post_drawer_cash_work_item(item, client=client, store=store, port=port)
 
 	@pytest.mark.parametrize(
@@ -352,6 +380,11 @@ class TestReplay:
 		outcome, client = self._again(_entry())
 		assert outcome == "posted" and client.last["documentRef"]["name"] == _JE
 
+	def test_an_entry_is_found_also_while_the_index_is_absent(self):
+		port = _Port()
+		port.ready = False
+		assert self._again(_entry(), port=port)[0] == "posted"
+
 	def test_settings_changed_since_do_not_disturb_an_entry_that_posted(self):
 		port = _Port()
 		port.rows, port.writer = [], False
@@ -408,6 +441,7 @@ class TestReplay:
 		port = _Port()
 		port.submit_error = f.DrawerCashDuplicateProvenance("dup")
 		assert _run(port)[0] == "failed_transient"
+		assert "dup" in port.logged[0]
 
 
 def test_only_its_own_kind():

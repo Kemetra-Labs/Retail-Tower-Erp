@@ -3636,8 +3636,11 @@ components:
           format: date-time
           description: >
             When the movement happened, or when the shift was closed for a
-            variance. Evidence only: the document's date is `businessDate`, the
-            store's local date of this moment.
+            variance, by the till's clock. Evidence only: the document's date is
+            `businessDate`, the store's local date of this moment. When that
+            date is before the tenant's books start (a till clock that was set
+            back), `businessDate` is the day the shift opened, or the day the
+            fact was received when that is earlier.
       if:
         properties:
           fact:

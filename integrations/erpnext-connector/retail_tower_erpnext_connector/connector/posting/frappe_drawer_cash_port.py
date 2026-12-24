@@ -30,6 +30,7 @@ from .drawer_cash_flow import (
 	DrawerCashDuplicateProvenance,
 	DrawerCashRefused,
 	DrawerCashTransient,
+	DrawerCashUnanswered,
 	EntryRow,
 	ExistingEntry,
 )
@@ -37,6 +38,8 @@ from .frappe_exceptions import _dup_provenance_exceptions, _transient_exceptions
 from .index_guard import DRAWER_CASH_INDEXES
 
 _SAVEPOINT = "rt_drawer_cash_submit"
+# MariaDB: server shutdown, connection killed, server has gone away, lost connection.
+_CONNECTION_GONE = ((1053,), (1927,), (2006,), (2013,))
 # ERPNext raises these two as plain validation errors, so only the text tells them from another refusal.
 _CLOSED_MARKERS = (
 	"books have been closed",
@@ -81,25 +84,32 @@ def _is_closed_period(exc: BaseException) -> bool:
 	return any(marker in str(exc).lower() for marker in _CLOSED_MARKERS)
 
 
-def _transient(exc: BaseException) -> DrawerCashTransient:
-	"""Backend-Core gives up after a few offers and the ack carries no reason, so the reason is logged here."""
-	text = f"{type(exc).__name__}: {exc}"
-	frappe.logger("retail_tower.posting").error("drawer cash fact not decided: %s", text)
-	return DrawerCashTransient(text)
+def _ends_the_run(exc: BaseException) -> bool:
+	"""The job's own time limit, which strikes once, or a connection that is gone: Frappe opens no new one in a job."""
+	from rq.timeouts import BaseTimeoutException
+
+	if isinstance(exc, (BaseTimeoutException, frappe.db.InterfaceError)):
+		return True
+	return isinstance(exc, frappe.db.OperationalError) and exc.args[:1] in _CONNECTION_GONE
+
+
+def _undecided(exc: BaseException) -> DrawerCashTransient | DrawerCashUnanswered:
+	kind = DrawerCashUnanswered if _ends_the_run(exc) else DrawerCashTransient
+	return kind(f"{type(exc).__name__}: {exc}")
 
 
 def _undecided_as_transient(method):
 	"""Only ``submit`` gives ERPNext a document to refuse, and it types that itself. Any other failure, also one of
-	Frappe's validation errors from a read, is the site's and raises ``DrawerCashTransient``."""
+	Frappe's validation errors from a read, is the site's and raises ``DrawerCashTransient``, or ``DrawerCashUnanswered`` when it ends the run."""
 
 	@functools.wraps(method)
 	def wrapper(self, *args, **kwargs):
 		try:
 			return method(self, *args, **kwargs)
-		except DrawerCashTransient, DrawerCashRefused, DrawerCashDuplicateProvenance:
+		except DrawerCashTransient, DrawerCashUnanswered, DrawerCashRefused, DrawerCashDuplicateProvenance:
 			raise
 		except Exception as exc:
-			raise _transient(exc) from exc
+			raise _undecided(exc) from exc
 
 	return wrapper
 
@@ -235,7 +245,7 @@ class FrappeDrawerCashPort:
 			try:
 				frappe.db.rollback()  # a deadlock victim loses the savepoint with its transaction
 			except Exception as exc:  # the connection is gone, and the transaction with it
-				raise _transient(exc) from exc
+				raise DrawerCashUnanswered(f"{type(exc).__name__}: {exc}") from exc
 
 	def _typed(self, exc: BaseException) -> BaseException:
 		if not isinstance(exc, Exception):
@@ -243,13 +253,16 @@ class FrappeDrawerCashPort:
 		if isinstance(exc, _dup_provenance_exceptions()):
 			return DrawerCashDuplicateProvenance(f"{type(exc).__name__}: {exc}")
 		if not _refuses_the_fact(exc):
-			return _transient(exc)
+			return _undecided(exc)
 		code = "closed_period" if _is_closed_period(exc) else "erpnext_refused"
 		return DrawerCashRefused(code, f"{type(exc).__name__}: {exc}")
 
 	@_undecided_as_transient
 	def commit(self) -> None:
 		frappe.db.commit()
+
+	def ends_the_run(self, exc: Exception) -> bool:
+		return _ends_the_run(exc)
 
 	def log_undecided(self, message: str) -> None:
 		frappe.logger("retail_tower.posting").error("drawer cash fact not decided: %s", message)

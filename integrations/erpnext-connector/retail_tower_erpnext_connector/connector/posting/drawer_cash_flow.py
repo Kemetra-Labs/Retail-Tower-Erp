@@ -18,9 +18,10 @@ guarantees (design version 3, 2026-12-24):
   - after the write the ledger must show exactly the two rows of the entry. A mismatch on a persisted entry is
     ``reconciliation_required``, never a false ``posted``;
   - whatever goes wrong between the write and its commit, the entry is taken back first. "Try later" therefore always
-    means that this run left nothing behind, and a last refusal by Backend-Core never hides an entry;
-  - when the Posting Log or the commit fails, what the site holds is not known. The leg says nothing and the error ends
-    the run (as in the sale legs): the item stays pending, and the next offer finds the entry or posts it.
+    means that this run left nothing behind;
+  - when the Posting Log, the commit or the taking back fails, when the connection to the database is lost, and at the
+    job's own time limit, the leg says nothing and the error ends the run (as in the sale legs): the item stays pending,
+    and the next offer finds the entry or posts it.
 """
 
 from __future__ import annotations
@@ -114,6 +115,10 @@ class DrawerCashPort(Protocol):
 	def ledger_effect(self, name: str) -> dict[str, Decimal]: ...
 
 	def commit(self) -> None: ...
+
+	def ends_the_run(self, exc: Exception) -> bool:
+		"""True for a lost connection and for the job's time limit: no later item could do better."""
+		...
 
 	def log_undecided(self, message: str) -> None: ...
 
@@ -237,11 +242,13 @@ def post_drawer_cash_work_item(
 			raise DrawerCashUnanswered(
 				f"{acker.created.name} exists, but could not be checked: {exc}"
 			) from exc
+		# Backend-Core gives up after a few offers and the ack carries no reason, so the reason is logged here.
+		port.log_undecided(str(exc))
 		return acker.transient()
 	except DrawerCashRefused as exc:
 		return acker.rejected(_ACK_CATEGORY.get(exc.code, "validation"), f"{exc.code}: {exc.message}")
 	except Exception as exc:
-		if acker.answering:
+		if acker.answering or port.ends_the_run(exc):
 			raise
 		# Terminal-outcome invariant (as the other legs): an unclassified failure never escapes to abort the page.
 		message = f"{type(exc).__name__}: {exc}"
@@ -261,14 +268,17 @@ def _post(work_item: PostingWorkItem, acker: _Acker, store: IdempotencyStore, po
 	if existing:
 		return _settle(work_item, acker, store, port, existing)
 	payload = _plan(work_item, body, port)
+	if not port.indexes_ready():
+		raise DrawerCashTransient("the unique provenance index is absent")
 	if not port.writer_ready():
 		raise DrawerCashTransient("the site does not hold the drawer cash write identity")
 	try:
 		name = port.submit(payload)
-	except DrawerCashDuplicateProvenance:
+	except DrawerCashDuplicateProvenance as exc:
 		existing = _lookup(work_item, port)
 		if not existing:
-			raise DrawerCashTransient("the key is taken, but its entry is not visible yet") from None
+			# Another run holds the key, or the duplicate is the entry's own name (a naming series that is behind).
+			raise DrawerCashTransient(f"a duplicate without an entry of this key: {exc}") from None
 		return _settle(work_item, acker, store, port, existing)
 	ref = ErpnextDocumentRef(doctype=JOURNAL_ENTRY, name=name)
 	acker.created = ref
@@ -277,23 +287,30 @@ def _post(work_item: PostingWorkItem, acker: _Acker, store: IdempotencyStore, po
 		if problem:
 			raise DrawerCashRefused("ledger_mismatch", problem)
 		_log(store, work_item, ref)
-	except Exception:
+	except BaseException:
 		# Not committed yet, and a later item's commit would keep it: an entry that is not answered never stays.
 		acker.created = None
-		port.undo()
+		_undo(port)
 		raise
 	return acker.posted(ref)
+
+
+def _undo(port: DrawerCashPort) -> None:
+	try:
+		port.undo()
+	except Exception as exc:
+		raise DrawerCashUnanswered(f"the entry could not be taken back: {type(exc).__name__}: {exc}") from exc
 
 
 def _lookup(work_item: PostingWorkItem, port: DrawerCashPort) -> list[ExistingEntry]:
 	"""The entries that carry this key. While that is unknown the item is never refused."""
 	try:
-		if not port.indexes_ready():
-			raise DrawerCashTransient("the unique provenance index is absent")
 		return port.existing_entries(work_item.source_system, work_item.external_id)
-	except DrawerCashTransient:
+	except DrawerCashTransient, DrawerCashUnanswered:
 		raise
 	except Exception as exc:
+		if port.ends_the_run(exc):
+			raise
 		raise DrawerCashTransient(f"existing entries could not be read: {type(exc).__name__}") from exc
 
 
