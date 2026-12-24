@@ -13,7 +13,8 @@
  *   - carried pairs and product names, lost demand: the catalog port (`availableStoreProducts`,
  *     `lostProductDemandInWindows`);
  *   - on-hand and the sale-effects activation: inventory's own `stock_movements` and `tenant_inventory_settings`;
- *   - inbound in transit: `readOpenTransferQuantities` (RT-1597), reused as is.
+ *   - inbound in transit: `readOpenTransferQuantities` (RT-1597), reused as is;
+ *   - on order (RTV-86): `INVENTORY_ON_ORDER` (inverted port, purchasing implements it).
  * Every quantity crosses JavaScript as a decimal string; all arithmetic (velocity, cover, the suggestion) is done by
  * ONE statement in SQL `numeric` (`REORDER_SQL`), never with JavaScript numbers.
  *
@@ -33,8 +34,10 @@
  *     any other unit is counted in `unitMismatchLines`, never summed. velocityPerDay = unitsSold / coveredDays.
  *   - coverState: `unknown` (no movement, or a negative sellable on-hand), else `no_recent_sales` (velocity <= 0),
  *     else `ok` with daysOfCover = onHand / velocity.
- *   - suggestedQuantity = max(0, ceil(velocity × target) − onHand − inbound); null when `unknown`, 0 when
- *     `no_recent_sales`. askedButUnavailable is shown beside it and never added to the velocity.
+ *   - suggestedQuantity (RTV-86) = max(0, need − onHand − inbound − onOrder), where need is the larger of
+ *     ceil(velocity × (target + lead time) × (1 + demand change)) and the product's reorder level; null when `unknown`.
+ *     Only the quantity uses the lead time and the demand change: velocity and days of cover are the recorded pace.
+ *     askedButUnavailable is shown beside it and never added to the velocity.
  *   - Trust (RTV-61): every listed row carries `StockTrust`; one that is not trusted is `unknown` with no days of cover and no
  *     suggestion, exactly as its explanation says. It keeps the place its recorded figures give it, so an item that looks
  *     short stays near the top. The page is judged after it is cut: the rule reads 100 pairs at most.
@@ -58,6 +61,7 @@ import {
   type StoreDateWindow,
   type WindowUnitsSoldRow,
 } from "../inventory-sales-history.port";
+import { INVENTORY_ON_ORDER, type InventoryOnOrder } from "../inventory-purchase-dates.port";
 import { INVENTORY_STORE_DIRECTORY, type DirectoryStoreProfile, type InventoryStoreDirectory } from "../inventory-store-directory.port";
 import { readOpenTransferQuantities } from "../shipment-transfers/open-transfer-quantities";
 import { readSalesLowerStock, type StockTrust } from "../stock-trust/stock-trust";
@@ -80,6 +84,8 @@ export interface ReorderSuggestion {
   readonly stockingUnit: string | null;
   readonly sellableOnHand: string | null;
   readonly inboundInTransit: string;
+  readonly onOrder: string;
+  readonly reorderLevel: string | null;
   readonly unitsSold: string;
   readonly unitMismatchLines: number;
   readonly window: { readonly from: string; readonly to: string };
@@ -100,6 +106,8 @@ export interface ConsoleReorderSuggestionList {
   readonly nextCursor: string | null;
   readonly asOf: string;
   readonly targetCoverDays: number;
+  readonly leadTimeDays: number;
+  readonly demandChangePercent: number;
   readonly window: { readonly from: string; readonly to: string };
   readonly completeness: "received_only";
   readonly gaps: readonly ["terminals_may_hold_unsent_sales"];
@@ -122,8 +130,14 @@ interface ReorderScope {
   readonly storeId: string | null;
 }
 
-export interface ReorderInput extends ReorderScope {
+/** What the suggested quantity aims for. */
+interface ReorderTarget {
   readonly targetCoverDays: number;
+  readonly leadTimeDays: number;
+  readonly demandChangePercent: number;
+}
+
+export interface ReorderInput extends ReorderScope, ReorderTarget {
   readonly limit: number;
   readonly cursor: string | null;
 }
@@ -139,6 +153,8 @@ export interface ReorderRow {
   readonly on_hand_known: boolean;
   readonly sellable: string;
   readonly inbound: string;
+  readonly on_order: string;
+  readonly reorder_level: string | null;
   readonly units_sold: string;
   readonly mismatch_lines: number;
   readonly window_from: string;
@@ -219,16 +235,17 @@ const POSITIVE_ON_HAND_SQL = `
 /**
  * The one computing statement. $1 tenant; $2..$6 JSON record sets (stores with their windows, evaluated pairs, sales
  * facts, lost demand, inbound); $7 target cover days; $8..$11 the cursor position (all null on the first page); $12 the
- * page size + 1. Every quantity is `numeric`: the JSON strings are read by `numeric`'s own input function.
+ * page size + 1; $13 the on-order record set; $14 lead time days; $15 demand change percent. Every quantity is `numeric`: the JSON strings are read by `numeric`'s own input function.
  *
  *   - on-hand (as low-stock LS-3): the `sellable` share of the pair's movements (no status = `sellable`), its stocking
  *     unit the unit of those movements (one per pair, the 0016 guard);
  *   - unitsSold: sold − returned in that unit only; other units are counted in `mismatch_lines`;
  *   - velocity = unitsSold / coveredDays (0 when no day is covered); the wire value is rounded to 4 digits, every
  *     decision uses the exact quotient, written as `unitsSold × k / coveredDays` so no rounded value is reused;
- *   - suggestion = max(0, ceil(unitsSold × target / coveredDays) − onHand − inbound): the ceiling of an exact quotient
- *     (unitsSold has 6 decimals and coveredDays <= 28, so a non-integer quotient is at least 1/28,000,000 away from the
- *     next integer, far above `numeric` division's precision);
+ *   - suggestion = max(0, GREATEST(ceil(unitsSold × (target + lead) × (100 + change) / (coveredDays × 100)), level)
+ *     − onHand − inbound − onOrder): the ceiling of an exact quotient (unitsSold has 6 decimals and coveredDays <= 28,
+ *     so a non-integer quotient is at least 1/2,800,000,000 away from the next integer, far above `numeric` division's
+ *     precision). `GREATEST` ignores a null level;
  *   - cover key = div(onHand × coveredDays × 10^40, unitsSold), the exact days of cover truncated far below any
  *     difference two real values can have, so ties are only true ties.
  */
@@ -238,7 +255,7 @@ const REORDER_SQL = `
       AS s(store_id uuid, store_name text, store_active boolean, covered_from date, window_to date, covered_days int)
   ),
   pr AS (
-    SELECT * FROM jsonb_to_recordset($3::jsonb) AS p(store_id uuid, product_id uuid, product_name text)
+    SELECT * FROM jsonb_to_recordset($3::jsonb) AS p(store_id uuid, product_id uuid, product_name text, reorder_level numeric)
   ),
   sf AS (
     SELECT * FROM jsonb_to_recordset($4::jsonb)
@@ -250,8 +267,11 @@ const REORDER_SQL = `
   ib AS (
     SELECT * FROM jsonb_to_recordset($6::jsonb) AS i(store_id uuid, product_id uuid, unit text, quantity numeric)
   ),
+  oo AS (
+    SELECT * FROM jsonb_to_recordset($13::jsonb) AS o(store_id uuid, product_id uuid, unit text, quantity numeric)
+  ),
   oh AS MATERIALIZED (
-    SELECT pr.store_id, pr.product_id, pr.product_name, st.store_name, st.store_active,
+    SELECT pr.store_id, pr.product_id, pr.product_name, pr.reorder_level, st.store_name, st.store_active,
            st.covered_from, st.window_to, st.covered_days, m.movement_count, m.sellable, m.stocking_unit
       FROM pr
       JOIN st ON st.store_id = pr.store_id
@@ -278,8 +298,15 @@ const REORDER_SQL = `
       JOIN ib i ON i.store_id = oh.store_id AND i.product_id = oh.product_id AND i.unit = oh.stocking_unit
      GROUP BY oh.store_id, oh.product_id
   ),
+  ooa AS (
+    SELECT oh.store_id, oh.product_id, sum(o.quantity) AS quantity
+      FROM oh
+      JOIN oo o ON o.store_id = oh.store_id AND o.product_id = oh.product_id AND o.unit = oh.stocking_unit
+     GROUP BY oh.store_id, oh.product_id
+  ),
   fx AS (
     SELECT oh.*,
+           COALESCE(p.quantity, 0)::numeric(19,4) AS on_order,
            COALESCE(a.units_sold, 0) AS units_sold,
            COALESCE(a.mismatch_lines, 0)::int AS mismatch_lines,
            COALESCE(i.quantity, 0)::numeric(19,4) AS inbound,
@@ -288,6 +315,7 @@ const REORDER_SQL = `
       FROM oh
       LEFT JOIN sfa a ON a.store_id = oh.store_id AND a.product_id = oh.product_id
       LEFT JOIN iba i ON i.store_id = oh.store_id AND i.product_id = oh.product_id
+      LEFT JOIN ooa p ON p.store_id = oh.store_id AND p.product_id = oh.product_id
       LEFT JOIN ld d ON d.store_id = oh.store_id AND d.product_id = oh.product_id
   ),
   cs AS (
@@ -309,6 +337,8 @@ const REORDER_SQL = `
          (rk.movement_count > 0) AS on_hand_known,
          rk.sellable::text AS sellable,
          rk.inbound::text AS inbound,
+         rk.on_order::text AS on_order,
+         rk.reorder_level::numeric(19,4)::text AS reorder_level,
          round(rk.units_sold, 4)::text AS units_sold,
          rk.mismatch_lines,
          rk.covered_from::text AS window_from,
@@ -323,8 +353,13 @@ const REORDER_SQL = `
          ((rk.movement_count > 0 AND rk.sellable <= 0) OR rk.asked_events > 0) AS may_understate,
          CASE rk.cover_state
               WHEN 'unknown' THEN NULL
-              WHEN 'no_recent_sales' THEN round(0::numeric, 4)::text
-              ELSE round(GREATEST(0, ceil(rk.units_sold * $7::int / rk.covered_days) - rk.sellable - rk.inbound), 4)::text
+              ELSE round(GREATEST(0,
+                     GREATEST(
+                       CASE WHEN rk.cover_state = 'ok'
+                            THEN ceil(rk.units_sold * ($7::int + $14::int) * (100 + $15::int) / (rk.covered_days * 100))
+                            ELSE 0 END,
+                       rk.reorder_level)
+                     - rk.sellable - rk.inbound - rk.on_order), 4)::text
          END AS suggested,
          rk.state_rank,
          rk.cover_key::text AS cover_key
@@ -351,6 +386,8 @@ export function toReorderSuggestion(row: ReorderRow, trust: StockTrust): Reorder
     stockingUnit: row.stocking_unit,
     sellableOnHand: row.on_hand_known ? row.sellable : null,
     inboundInTransit: row.inbound,
+    onOrder: row.on_order,
+    reorderLevel: row.reorder_level,
     unitsSold: row.units_sold,
     unitMismatchLines: row.mismatch_lines,
     window: { from: row.window_from, to: row.window_to },
@@ -394,6 +431,7 @@ export class ConsoleReorderSuggestionsService {
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
     @Inject(INVENTORY_STORE_DIRECTORY) private readonly stores: InventoryStoreDirectory,
     @Inject(INVENTORY_SALES_HISTORY) private readonly sales: InventorySalesHistory,
+    @Inject(INVENTORY_ON_ORDER) private readonly orders: InventoryOnOrder,
     private readonly trust: StockTrustService,
   ) {}
 
@@ -425,6 +463,8 @@ export class ConsoleReorderSuggestionsService {
         nextCursor: rows.length > input.limit && last !== undefined ? encodeReorderCursor(binding, keysetOf(last)) : null,
         asOf: (asOf.rows[0]?.as_of ?? new Date()).toISOString(),
         targetCoverDays: input.targetCoverDays,
+        leadTimeDays: input.leadTimeDays,
+        demandChangePercent: input.demandChangePercent,
         window: span,
         completeness: "received_only",
         gaps: ["terminals_may_hold_unsent_sales"],
@@ -447,7 +487,7 @@ export class ConsoleReorderSuggestionsService {
     if (profile === undefined || pairs.length === 0) throw new ReorderNotFoundError();
     const windows = await this.windows(client, input.tenantId, [profile]);
     const sold = await this.sales.unitsSoldInWindows(client, input.tenantId, coveredWindows(windows), input.productId);
-    const page = { tenantId: input.tenantId, targetCoverDays: REORDER_TARGET_DEFAULT, limit: 1 };
+    const page = { tenantId: input.tenantId, targetCoverDays: REORDER_TARGET_DEFAULT, leadTimeDays: 0, demandChangePercent: 0, limit: 1 };
     const [row] = await this.figures(client, page, [profile], windows, sold, pairs, null);
     if (row === undefined) throw new Error("reorder-suggestions: the figures statement returned no row for a carried pair");
     return { row, sold, timezone: profile.timezone };
@@ -496,7 +536,7 @@ export class ConsoleReorderSuggestionsService {
   /** The computing statement over `pairs`, whose sales in the covered windows are `sold`. */
   private async figures(
     client: PoolClient,
-    input: Pick<ReorderInput, "tenantId" | "targetCoverDays" | "limit">,
+    input: Pick<ReorderInput, "tenantId" | "limit"> & ReorderTarget,
     profiles: readonly DirectoryStoreProfile[],
     windows: readonly StoreWindowRow[],
     sold: readonly WindowUnitsSoldRow[],
@@ -505,6 +545,7 @@ export class ConsoleReorderSuggestionsService {
   ): Promise<ReorderRow[]> {
     const demand = await lostProductDemandInWindows(client, input.tenantId, coveredWindows(windows));
     const inbound = await readOpenTransferQuantities(client, { storeIds: profiles.map((p) => p.id) });
+    const ordered = await this.orders.openOrderQuantities(client, input.tenantId, profiles.map((p) => p.id));
     const byId = new Map(profiles.map((p) => [p.id, p]));
     const storeFacts = windows.map((w) => ({
       store_id: w.store_id,
@@ -517,7 +558,9 @@ export class ConsoleReorderSuggestionsService {
     const r = await client.query<ReorderRow>(REORDER_SQL, [
       input.tenantId,
       JSON.stringify(storeFacts),
-      JSON.stringify(pairs.map((p) => ({ store_id: p.storeId, product_id: p.productId, product_name: p.productName }))),
+      JSON.stringify(
+        pairs.map((p) => ({ store_id: p.storeId, product_id: p.productId, product_name: p.productName, reorder_level: p.reorderLevel })),
+      ),
       JSON.stringify(
         sold.map((f) => ({
           store_id: f.storeId,
@@ -539,6 +582,11 @@ export class ConsoleReorderSuggestionsService {
       after?.storeId ?? null,
       after?.productId ?? null,
       input.limit + 1,
+      JSON.stringify(
+        ordered.map((o) => ({ store_id: o.storeId, product_id: o.productId, unit: o.stockingUnit, quantity: o.quantity })),
+      ),
+      input.leadTimeDays,
+      input.demandChangePercent,
     ]);
     return r.rows;
   }
