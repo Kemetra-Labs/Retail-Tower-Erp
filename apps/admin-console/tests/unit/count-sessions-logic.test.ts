@@ -44,6 +44,7 @@ function line(productId: string, overrides: Partial<CountVarianceLine> = {}): Co
     acknowledgementRequired: false,
     acknowledgement: null,
     refusal: null,
+    erpChange: null,
     observations: [],
     ...overrides,
   };
