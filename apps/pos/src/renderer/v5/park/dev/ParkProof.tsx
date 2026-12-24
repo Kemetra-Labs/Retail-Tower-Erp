@@ -9,6 +9,7 @@ import type {
   CartResumeResponse,
   ParkedSaleView,
 } from '../../../../shared/cart/park-types';
+import { NO_DRAWER_ACTIVITY } from '../../../../shared/shift-cashup/types';
 import type { ShiftCashupBridgeAPI } from '../../../../shared/shift-cashup/types';
 import { AppRouter } from '../../../router';
 import { ScanGuardHost } from '../../../scan/ScanGuardHost';
@@ -258,7 +259,7 @@ function shiftBridge(): ShiftCashupBridgeAPI {
     managerClosed: false,
     queue: { pending: 0, waiting: 0, blocked: 0, envelopePending: 0 },
     stranded: { unsyncedFacts: 0, openShifts: 0 },
-    pendingDrawerActivity: { refundPayouts: 0, voidPayouts: 0, unfinalizedSales: 0 },
+    pendingDrawerActivity: NO_DRAWER_ACTIVITY,
     probeRefusals: { payOut: 0, varianceClose: 0, approverFailure: 0 },
   };
   return {

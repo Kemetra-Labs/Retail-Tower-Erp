@@ -130,6 +130,8 @@ const EMAIL: Record<Uuid, string> = {
 /** `dashboard_api` tokens bound to SUBJECT and its store: a token reaches only the store it is bound to (RTV-52). */
 const OWNER_TOKEN: Secret = generateRawToken();
 const REVOKED_TOKEN: Secret = generateRawToken();
+/** OWNER's token bound to SUBJECT only: the company's name needs a caller that is not bound to one store (RTV-104). */
+const OWNER_TENANT_TOKEN: Secret = generateRawToken();
 /** Never inserted: the invalid-token baseline. */
 const INVALID_TOKEN: Secret = generateRawToken();
 
@@ -186,8 +188,9 @@ async function seed(e: PgTestEnv): Promise<void> {
   await a.query(
     `INSERT INTO auth_tokens (id, token_hash, tenant_id, user_id, store_id, scope, expires_at) VALUES
        (gen_random_uuid(), $1, $3, $4, $6, 'dashboard_api', now() + interval '1 day'),
-       (gen_random_uuid(), $2, $3, $5, $6, 'dashboard_api', now() + interval '1 day')`,
-    [hashToken(OWNER_TOKEN), hashToken(REVOKED_TOKEN), SUBJECT, OWNER, REVOKED, SUBJECT_STORE],
+       (gen_random_uuid(), $2, $3, $5, $6, 'dashboard_api', now() + interval '1 day'),
+       (gen_random_uuid(), $7, $3, $4, NULL, 'dashboard_api', now() + interval '1 day')`,
+    [hashToken(OWNER_TOKEN), hashToken(REVOKED_TOKEN), SUBJECT, OWNER, REVOKED, SUBJECT_STORE, hashToken(OWNER_TENANT_TOKEN)],
   );
 }
 
@@ -346,6 +349,8 @@ const ROUTES = {
 
 const sessionCall = (route: Route): Call => (cookie, rid) => asSession(route.call(http()), cookie, rid);
 const tokenCall = (route: Route): Call => (token, rid) => asToken(route.call(http()), token, rid);
+/** The live OWNER token that `route` admits while the tenant is active. */
+const ownerTokenFor = (route: Route): Secret => (route === ROUTES.tenantWrite ? OWNER_TENANT_TOKEN : OWNER_TOKEN);
 
 // ---------------------------------------------------------------------------
 // Assertions
@@ -410,14 +415,14 @@ function tokenCases(): RefusalCase[] {
     ...viaContextGuard.map((route) => ({
       label: `token — ${route.label}`,
       call: tokenCall(route),
-      refused: OWNER_TOKEN,
+      refused: ownerTokenFor(route),
       baseline: INVALID_TOKEN,
       status: 401 as const,
     })),
     ...viaPath.map((route) => ({
       label: `token — ${route.label}`,
       call: tokenCall(route),
-      refused: OWNER_TOKEN,
+      refused: ownerTokenFor(route),
       baseline: REVOKED_TOKEN,
       status: 404 as const,
     })),
@@ -442,7 +447,7 @@ async function expectMemberAdmitted(): Promise<void> {
       label: `session — ${route.label}`,
       status: 200,
     });
-    const viaToken = await tokenCall(route)(OWNER_TOKEN, randomUUID());
+    const viaToken = await tokenCall(route)(ownerTokenFor(route), randomUUID());
     expect({ label: `token — ${route.label}`, status: viaToken.status }).toEqual({
       label: `token — ${route.label}`,
       status: 200,
@@ -460,6 +465,12 @@ describe("RT-669 — an active tenant is unaffected", () => {
   it("every family works for the member's session and dashboard_api token; /context/me lists the tenant", async () => {
     if (skip()) return;
     await expectMemberAdmitted();
+  });
+
+  it("a token bound to one store does not rename the company (RTV-104): 403", async () => {
+    if (skip()) return;
+    const res = await tokenCall(ROUTES.tenantWrite)(OWNER_TOKEN, randomUUID());
+    expect(res.status).toBe(403);
   });
 
   it("the member can switch into the tenant; sign-in lists it", async () => {

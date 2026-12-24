@@ -44,7 +44,9 @@ import type { MembershipUpdateDto } from "./dto";
 import {
   auditRefusal,
   MembershipChangeRefusedError,
+  type MembershipActor,
   MembershipHierarchy,
+  type MembershipTarget,
   membershipRevokeRefusal,
   membershipUpdateRefusal,
 } from "./membership-hierarchy";
@@ -95,7 +97,7 @@ export class MembershipsService {
       if (!existing) throw new NotFoundException("Not Found");
 
       const actor = await this.hierarchy.actorFor(client, ctx);
-      const reason = membershipRevokeRefusal(actor, existing, activeOwners);
+      const reason = membershipRevokeRefusal(actor, await this.targetOf(client, actor, existing, tenantId), activeOwners);
       if (reason) {
         throw new MembershipChangeRefusedError({
           operation: "membership.revoke",
@@ -159,19 +161,15 @@ export class MembershipsService {
       // Step 5b: role hierarchy on the post-change grant
       const actor = await this.hierarchy.actorFor(client, ctx);
       const nextKind = dto.store_access_kind ?? existing.storeAccessKind;
-      // The stores the grant would hold: read only when a store-scoped actor
-      // leaves a 'specific' grant's stores unchanged (the store-scope rule).
-      const nextStoreIds =
-        storeIds ??
-        (actor.storeAccess?.kind === "specific" && nextKind === "specific"
-          ? await this.hierarchy.grantedStoreIds(client, existing.id, tenantId)
-          : undefined);
+      const target = await this.targetOf(client, actor, existing, tenantId);
+      // The stores the grant would hold; unchanged ones are the target's.
+      const nextStoreIds = storeIds ?? (nextKind === "specific" ? target.storeIds : undefined);
       const next = {
         roleCode: dto.role_code ?? existing.roleCode,
         storeAccessKind: nextKind,
         ...(nextStoreIds ? { storeIds: nextStoreIds } : {}),
       };
-      const reason = membershipUpdateRefusal(actor, existing, next, activeOwners);
+      const reason = membershipUpdateRefusal(actor, target, next, activeOwners);
       if (reason) {
         throw new MembershipChangeRefusedError({
           operation: "membership.update",
@@ -201,6 +199,17 @@ export class MembershipsService {
       });
       return detail;
     });
+  }
+
+  /** The member as the hierarchy sees it; its stores are read only for a store-scoped actor. */
+  private async targetOf(
+    client: PoolClient,
+    actor: MembershipActor,
+    existing: MembershipTarget & { readonly id: string },
+    tenantId: string,
+  ): Promise<MembershipTarget> {
+    if (actor.storeAccess?.kind !== "specific" || existing.storeAccessKind !== "specific") return existing;
+    return { ...existing, storeIds: await this.hierarchy.grantedStoreIds(client, existing.id, tenantId) };
   }
 
   /**

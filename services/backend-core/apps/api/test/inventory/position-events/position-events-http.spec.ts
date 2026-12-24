@@ -221,7 +221,7 @@ describe('RT-435 return landing policy — roles', () => {
     expect(fake.last).toEqual({ op: 'getPolicy', input: { tenantId: TENANT } });
   });
 
-  it('a store_manager may not set it (403); a tenant_admin may', async () => {
+  it('a store_manager may not set it (403), nor a tenant_admin without all-store access; one with it may', async () => {
     await request(app.getHttpServer())
       .put('/api/inventory/v1/settings/return-landing')
       .send({ returnLandingStatus: 'return_inspection' })
@@ -229,6 +229,13 @@ describe('RT-435 return landing policy — roles', () => {
     expect(fake.last).toBeNull();
 
     memberships.role = 'tenant_admin';
+    await request(app.getHttpServer())
+      .put('/api/inventory/v1/settings/return-landing')
+      .send({ returnLandingStatus: 'return_inspection' })
+      .expect(403);
+    expect(fake.last).toBeNull();
+
+    contextGuard.context = { ...managerOfX(), storeAccess: { kind: 'all' } };
     await request(app.getHttpServer())
       .put('/api/inventory/v1/settings/return-landing')
       .send({ returnLandingStatus: 'return_inspection' })
@@ -241,6 +248,7 @@ describe('RT-435 return landing policy — roles', () => {
 
   it('refuses a status other than sellable / return_inspection, and unknown keys', async () => {
     memberships.role = 'owner';
+    contextGuard.context = { ...managerOfX(), storeAccess: { kind: 'all' } };
     for (const body of [{ returnLandingStatus: 'damaged' }, { returnLandingStatus: 'sellable', tenantId: TENANT }]) {
       await request(app.getHttpServer()).put('/api/inventory/v1/settings/return-landing').send(body).expect(400);
     }

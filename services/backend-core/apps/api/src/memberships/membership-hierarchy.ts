@@ -54,6 +54,7 @@ export type MembershipRefusalReason =
   | "self_change"
   | "owner_requires_all_stores"
   | "store_access_beyond_actor"
+  | "member_beyond_actor"
   | "last_owner";
 
 export type MembershipOperation =
@@ -68,6 +69,7 @@ const REFUSAL_MESSAGES: Readonly<Record<MembershipRefusalReason, string>> = {
   self_change: "You cannot change your own role or store access.",
   owner_requires_all_stores: "An owner membership must have access to all stores.",
   store_access_beyond_actor: "You can only grant access to stores you have access to.",
+  member_beyond_actor: "You can only manage members whose stores you have access to.",
   last_owner: "A tenant must keep at least one active owner.",
 };
 
@@ -88,6 +90,9 @@ export interface MembershipActor {
 export interface MembershipTarget {
   readonly userId: string;
   readonly roleCode: string;
+  /** What the member holds today (the store-scope rule); `storeIds` is read for a store-scoped actor only. */
+  readonly storeAccessKind: string;
+  readonly storeIds?: readonly string[];
 }
 
 /** The grant a change would leave behind (effective role and store-access kind). */
@@ -106,11 +111,25 @@ export interface MembershipGrant {
  * access. Owners (always `'all'`, D5a), all-store actors and platform admins
  * are not limited. A `'specific'` grant with unknown stores is refused.
  */
-function storeScopeRefusal(actor: MembershipActor, grant: MembershipGrant): MembershipRefusalReason | null {
-  if (actor.isPlatformAdmin || actor.storeAccess?.kind !== "specific") return null;
-  if (grant.storeAccessKind !== "specific" || grant.storeIds === undefined) return "store_access_beyond_actor";
+function beyondActorStores(actor: MembershipActor, access: Omit<MembershipGrant, "roleCode">): boolean {
+  if (actor.isPlatformAdmin || actor.storeAccess?.kind !== "specific") return false;
+  if (access.storeAccessKind !== "specific" || access.storeIds === undefined) return true;
   const held = new Set(actor.storeAccess.storeIds);
-  return grant.storeIds.every((id) => held.has(id)) ? null : "store_access_beyond_actor";
+  return !access.storeIds.every((id) => held.has(id));
+}
+
+/**
+ * RTV-105: the same reach for the member being changed or revoked. A limited
+ * actor manages only a member whose every store is one of its own; a member
+ * with no live store is nobody's own, so an all-store actor manages it.
+ */
+function memberBeyondActor(actor: MembershipActor, target: MembershipTarget): boolean {
+  const limited = !actor.isPlatformAdmin && actor.storeAccess?.kind === "specific";
+  return beyondActorStores(actor, target) || (limited && target.storeIds?.length === 0);
+}
+
+function storeScopeRefusal(actor: MembershipActor, grant: MembershipGrant): MembershipRefusalReason | null {
+  return beyondActorStores(actor, grant) ? "store_access_beyond_actor" : null;
 }
 
 /** D2: may this actor manage memberships at all, and owner memberships in particular? */
@@ -136,6 +155,7 @@ export function membershipUpdateRefusal(
   const byActor = actorRefusal(actor, touchesOwner);
   if (byActor) return byActor;
   if (isSelf(actor, target)) return "self_change";
+  if (memberBeyondActor(actor, target)) return "member_beyond_actor";
   if (next.roleCode === OWNER_ROLE_CODE && next.storeAccessKind !== "all") return "owner_requires_all_stores";
   const byScope = storeScopeRefusal(actor, next);
   if (byScope) return byScope;
@@ -151,8 +171,11 @@ export function membershipRevokeRefusal(
   activeOwnerCount: number,
 ): MembershipRefusalReason | null {
   const isOwner = target.roleCode === OWNER_ROLE_CODE;
-  const byActor = isSelf(actor, target) ? null : actorRefusal(actor, isOwner);
-  if (byActor) return byActor;
+  if (!isSelf(actor, target)) {
+    const byActor = actorRefusal(actor, isOwner);
+    if (byActor) return byActor;
+    if (memberBeyondActor(actor, target)) return "member_beyond_actor";
+  }
   if (isOwner && activeOwnerCount <= 1) return "last_owner";
   return null;
 }
