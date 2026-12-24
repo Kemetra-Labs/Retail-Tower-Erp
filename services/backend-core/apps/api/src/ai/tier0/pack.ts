@@ -58,6 +58,18 @@ export function readFact<U extends string, E extends string>(
   return { value, unit: unit as U, ...(typeof e === "string" && e in enums ? { enum: e as E } : {}) };
 }
 
+/** The three uses of a pack's facts, for its units and state vocabularies: as an item, looked up by ref (the FIRST item of a ref wins), as a label. */
+export function tier0Facts<U extends string, E extends string>(units: readonly U[], enums: Readonly<Record<E, readonly string[]>>) {
+  return {
+    itemOf: (ref: string, { value, unit, enum: vocabulary }: Tier0Fact<U, E>): EvidenceItem => ({ ref, fields: { value, unit, enum: vocabulary ?? null } }),
+    indexOf(pack: EvidencePack): (ref: string) => Tier0Fact<U, E> | undefined {
+      const fieldsAt = firstFieldsByRef(pack);
+      return (ref) => readFact(fieldsAt(ref), units, enums);
+    },
+    labelOf: (e: E, value: unknown): string => stateLabelIn(enums, e, value),
+  };
+}
+
 /** The display label of a state value: `<enum>.<value>`, or `unknown_state` for a value the enum does not hold. */
 export function stateLabelIn<E extends string>(enums: Readonly<Record<E, readonly string[]>>, e: E, value: unknown): string {
   return typeof value === "string" && enums[e].includes(value) ? `${e}.${value}` : "unknown_state";

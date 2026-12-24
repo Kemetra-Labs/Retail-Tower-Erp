@@ -21,6 +21,7 @@ function line(overrides: Partial<PendingAwareLine> = {}): PendingAwareLine {
     uomMismatch: false,
     snapshotStale: false,
     unsettledSinceSwitch: false,
+    expectedAfterCount: null,
     ...overrides,
   };
 }
@@ -128,5 +129,35 @@ describe("a switch difference no count has settled (RTV-40)", () => {
     const wrong = line({ binQty: "9" });
     expect(reasonsOf(wrong, classifyPendingAware(wrong))).toEqual(["erp_book_differs"]);
     expect(reasonsOf(line(), "match")).toEqual([]);
+  });
+});
+
+describe("reasonsOf — RTV-41, a count already took in what ERPNext has yet to book", () => {
+  /** A rejected sale of 2 inside a count of 7: expected 9, ERPNext 7. */
+  const covered = (overrides: Partial<PendingAwareLine> = {}) =>
+    line({ operationalPosition: "7", pendingErp: "-2", expectedErpBook: "9", binQty: "7.000000", expectedAfterCount: "7.0000", ...overrides });
+  const reasons = (l: PendingAwareLine) => reasonsOf(l, classifyPendingAware(l));
+
+  it("explains a book that differs by exactly the covered amount, and keeps the class", () => {
+    expect(classifyPendingAware(covered())).toBe("quantity_divergence");
+    expect(reasons(covered())).toEqual(["pending_covered_by_count"]);
+  });
+
+  it("any other amount stays a fault", () => {
+    expect(reasons(covered({ binQty: "6.9999" }))).toEqual(["erp_book_differs"]);
+    expect(reasons(covered({ expectedAfterCount: null }))).toEqual(["erp_book_differs"]);
+  });
+
+  it("gives no book reason without a comparable ERPNext figure", () => {
+    expect(reasons(covered({ snapshotStale: true }))).toEqual([]);
+    expect(reasons(covered({ binQty: undefined }))).toEqual([]);
+  });
+
+  it("never says a count covers a negative line whose numbers cannot be compared", () => {
+    const negative = { operationalPosition: "-1", expectedErpBook: "1", expectedAfterCount: "-1", binQty: "-1" };
+    expect(reasons(covered(negative))).toEqual(["pending_covered_by_count"]);
+    for (const unsure of [{ uomMismatch: true }, { snapshotStale: true }, { hasConfirmedMap: false }]) {
+      expect(reasons(covered({ ...negative, ...unsure }))).toEqual(["erp_book_differs"]);
+    }
   });
 });

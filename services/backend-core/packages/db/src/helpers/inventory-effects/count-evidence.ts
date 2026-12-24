@@ -11,8 +11,13 @@ import type { PoolClient } from "pg";
 
 import { countSettled, earlierMovementOpen } from "./settled-by-count";
 
-/** A reconciliation result `res` that shows only the old difference from the switch (RTV-40), not a fault in ERPNext's book. */
-export const ONLY_SWITCH_DIFFERENCE = `COALESCE(res.detail->'reasons' = '["not_settled_since_switch"]'::jsonb, false)`;
+/**
+ * A reconciliation result `res` that shows no fault in ERPNext's book for a count to put right: only the old difference from
+ * the switch (RTV-40), or movements a count already took in while both sides hold the same quantity (RTV-41).
+ */
+export const NO_BOOK_FAULT = `COALESCE(res.detail->'reasons' = '["not_settled_since_switch"]'::jsonb
+  OR (res.detail->'reasons' = '["pending_covered_by_count"]'::jsonb
+      AND (res.detail->>'erpnext_bin')::numeric = (res.detail->>'legacy_on_hand')::numeric), false)`;
 
 export interface UnansweredCountWorkItem {
   readonly intentId: string;
@@ -113,7 +118,7 @@ const LATEST_STOCK_RUN = `(SELECT id FROM erpnext_reconciliation_run
 
 /**
  * When ERPNext's stock was read for the store's latest completed stock run, if that run has an open `quantity_divergence`
- * for the product that is a fault in ERPNext's book (not only the old difference from the switch, RTV-40); null otherwise.
+ * for the product that is a fault in ERPNext's book (`NO_BOOK_FAULT`); null otherwise.
  */
 export async function openDivergenceReadAt(client: PoolClient, storeId: string, productId: string): Promise<string | null> {
   const r = await client.query<{ at: string }>(
@@ -122,7 +127,26 @@ export async function openDivergenceReadAt(client: PoolClient, storeId: string, 
        JOIN erpnext_reconciliation_run run ON run.id = res.run_id
       WHERE res.run_id = ${LATEST_STOCK_RUN}
         AND res.source_ref_id = $2 AND res.result_state = 'open' AND res.mismatch_class = 'quantity_divergence'
-        AND NOT ${ONLY_SWITCH_DIFFERENCE}
+        AND NOT ${NO_BOOK_FAULT}
+      LIMIT 1`,
+    [storeId, productId],
+  );
+  return r.rows[0]?.at ?? null;
+}
+
+/**
+ * When ERPNext's stock was read for the store's latest completed stock run, if that run leaves open what ERPNext holds of
+ * the product: its book is not the expected one, under any class (a negative balance, say), or it reported no entry at all.
+ * Null otherwise. It never decides what a count sends (`openDivergenceReadAt` does), only whether the change can be told.
+ */
+export async function doubtfulBookReadAt(client: PoolClient, storeId: string, productId: string): Promise<string | null> {
+  const r = await client.query<{ at: string }>(
+    `SELECT COALESCE((run.summary->'bin_view_report'->>'readAt')::timestamptz, run.started_at)::text AS at
+       FROM erpnext_reconciliation_result res
+       JOIN erpnext_reconciliation_run run ON run.id = res.run_id
+      WHERE res.run_id = ${LATEST_STOCK_RUN}
+        AND res.source_ref_id = $2 AND res.result_state = 'open'
+        AND (res.mismatch_class = 'dp2_only' OR COALESCE(res.detail->'reasons' ? 'erp_book_differs', false))
       LIMIT 1`,
     [storeId, productId],
   );

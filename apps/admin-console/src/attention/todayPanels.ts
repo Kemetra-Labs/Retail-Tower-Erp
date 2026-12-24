@@ -186,8 +186,9 @@ export interface RunoutFound extends Found {
 }
 
 /**
- * The server could not measure this item: no stock level, or no usable sales (a store with no
- * covered day yet, or sales in another unit). Never read as fine, unless it is already short.
+ * The server could not measure this item: no stock level, a stock figure it does not trust (RTV-61),
+ * or no usable sales (a store with no covered day yet, or sales in another unit). Never read as
+ * fine, unless it is already short.
  */
 const isUnjudged = (r: ReorderSuggestion): boolean =>
   r.coverState === "unknown" || (!isShort(r) && (r.coveredDays === 0 || r.unitMismatchLines > 0));
@@ -196,11 +197,22 @@ const isShort = (r: ReorderSuggestion): boolean =>
   r.coverState === "ok" && r.daysOfCover !== null && Number(r.daysOfCover) < RUNOUT_DAYS;
 
 /**
+ * The list has moved on from the short items. After them come those that last longer, those that
+ * did not sell, and those with no stock record or one below zero, whatever their trust.
+ */
+const isPastShort = (r: ReorderSuggestion): boolean =>
+  r.coverState === "unknown"
+    ? r.sellableOnHand === null || Number(r.sellableOnHand) < 0
+    : !isShort(r);
+
+/**
  * The items that will run out within `RUNOUT_DAYS`, by the server's own figures: its cover is
  * shorter, and at that target it still suggests a reorder (so incoming stock does not cover it).
- * The order is by cover, so a page that reaches a row past the limit has listed every short item
- * (cover is served to one decimal, so 6.95 reads as 7.0 and is left out). What it leaves out can only be unmeasured: the page's own note says those
- * are not judged, because past 100 items a row for them would never go away.
+ * The order is by the recorded cover, so a page that reaches a row past the limit has listed every
+ * short item (cover is served to one decimal, so 6.95 reads as 7.0 and is left out). A row whose
+ * figure is not trusted keeps its place but not its cover, so it proves nothing about the page.
+ * What the page leaves out can only be unmeasured: its own note says those are not judged, because
+ * past 100 items a row for them would never go away.
  */
 export function runoutFoundOf(data: unknown): RunoutFound | undefined {
   const list = data as { rows?: unknown; nextCursor?: unknown } | undefined;
@@ -211,7 +223,7 @@ export function runoutFoundOf(data: unknown): RunoutFound | undefined {
     (r) => isShort(r) && r.suggestedQuantity !== null && !isZeroQuantity(r.suggestedQuantity),
   );
   // Any row counts here, an inactive store's too: the order is over all of them.
-  const cut = more && (list.rows as ReorderSuggestion[]).every(isShort);
+  const cut = more && !(list.rows as ReorderSuggestion[]).some(isPastShort);
   const unjudged = rows.some(isUnjudged);
   const open = cut || (hits.length === 0 && unjudged);
   return {

@@ -21,7 +21,7 @@ import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-qua
 import { callerStoreScope, inStoreScope, isSessionPlatformAdminContext, MembershipRepository, scopeStoreIds, type ResolvedContext } from '../../context';
 import { PG_POOL } from '../../database';
 import { storeDeciders, tenantDeciders } from '../../memberships';
-import { assertReferencesInTenant, assertUnitMatchesEstablished, resolvePosition } from '../inventory-write.helpers';
+import { assertReferencesInTenant, assertUnitMatchesEstablished, CrossUnitError, resolvePosition } from '../inventory-write.helpers';
 import { writeManualMovement } from '../manual-movement.writer';
 import { writeAudit } from '../position-events/position-event.writer';
 import { assertMovementHold, lockTrackedStock } from '../tracked-product.guard';
@@ -42,6 +42,7 @@ import {
   decideRequest,
   findRequest,
   insertRequest,
+  isStillLive,
   lastCountLeftUncorrected,
   linesAlreadyCounted,
   listRequests,
@@ -127,6 +128,7 @@ export class WriteOffRequestsService {
       const who = { tenantId: caller.tenantId, storeId: input.storeId, userId: caller.userId };
       const lines = await resolveLines(client, input);
       assertOneLinePerStock(lines);
+      assertOneUnitPerProduct(lines);
 
       await lockTenantSetting(client, caller.tenantId, 'shared');
       await lockLiveStore(client, input.storeId);
@@ -228,6 +230,7 @@ export class WriteOffRequestsService {
 
       // Read after the last wait: a role or a store access that was taken away meanwhile no longer counts.
       await assertMayDecide(client, at, request, lines);
+      if (!(await isStillLive(client, requestId))) throw notWaiting({ ...request, state: 'expired' });
       assertNoneSuperseded(await requestBlocks(client, [requestId]));
       const overlaps = await confirmedOverlaps(client, requestId, confirmed);
       await assertHolds(client, storeId, lines);
@@ -468,6 +471,17 @@ async function resolveLines(client: PoolClient, input: CreateRequestInput): Prom
     });
   }
   return lines;
+}
+
+/** A product has one unit at a store. Without a movement yet, the first line of the request sets it for the others. */
+function assertOneUnitPerProduct(lines: readonly ResolvedLine[]): void {
+  const units = new Map<string, string>();
+  for (const { tenantProductRef, stockingUnit } of lines) {
+    if (tenantProductRef === null) continue;
+    const first = units.get(tenantProductRef);
+    if (first !== undefined && first !== stockingUnit) throw new CrossUnitError(first, stockingUnit);
+    units.set(tenantProductRef, stockingUnit);
+  }
 }
 
 /** The recorder adds up two lines for the same stock, so an approver never sees one loss twice. */

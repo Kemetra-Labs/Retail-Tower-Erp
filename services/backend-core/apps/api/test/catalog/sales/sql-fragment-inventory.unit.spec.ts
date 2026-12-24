@@ -61,6 +61,7 @@ const INVENTORY = [
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: saleResponsibilityHoldSql",
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: salesRelationSql",
   "apps/api/src/erp-sync/erpnext-product-reconciliation/erpnext-product-reconciliation.service.ts :: tenantProductsRelationSql",
+  "apps/api/src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service.ts :: tenantProductsRelationSql",
   "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: firstResponsibilityPayerRefSql",
   "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingJoin",
   "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingSelect",

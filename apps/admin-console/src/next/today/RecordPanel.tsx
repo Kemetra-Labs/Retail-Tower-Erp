@@ -10,13 +10,16 @@ import {
   readResult,
   usePanelQuery,
 } from "@/attention/usePanelQuery";
-import type { Locale } from "@/i18n";
+import { type Locale, useT } from "@/i18n";
+import type { LowStockItem } from "@/lib/low-stock-queries";
 import { coverToSearch, isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
+import { isTrusted } from "@/lib/stockWhyLogic";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { DEVICES_PATH, devicesOf } from "../network/logic";
+import { StockWhyPanel, WhyButton, type WhyTarget } from "../stock/StockWhyPanel";
 import { Note, trapTab } from "../ui";
 import { rowLinkId } from "./Queue";
 import { type RowCopy, type TodayCopy, rowCopyOf } from "./copy";
@@ -102,9 +105,17 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 type Line = { key: string; a: React.ReactNode; b?: React.ReactNode; c?: React.ReactNode };
 
+/** RTV-61: said beside a stock figure the server does not trust; "Why?" gives the reason. */
+function NotReliable({ row }: Readonly<{ row: Readonly<Record<string, unknown>> }>) {
+  const t = useT();
+  if (isTrusted(row.trust as LowStockItem["trust"])) return null;
+  return <span className="d-muted">{t("stockWhy.notReliable")} </span>;
+}
+
 function recordLines(
   id: SourceId,
   p: Pick<PanelProps, "c" | "locale" | "found" | "openShifts" | "name" | "storeIds">,
+  onWhy: (target: WhyTarget) => void,
 ): Line[] {
   const { c, locale, found, openShifts, name, storeIds } = p;
   const sample = found?.sample ?? [];
@@ -113,6 +124,17 @@ function recordLines(
     a: str(r.productName),
     b: str(r.storeName) || name(str(r.storeId)),
   });
+  const whyButton = (r: Readonly<Record<string, unknown>>) => (
+    <WhyButton
+      target={{
+        storeId: str(r.storeId),
+        storeName: str(r.storeName) || name(str(r.storeId)),
+        productId: str(r.productId),
+        productName: str(r.productName),
+      }}
+      onOpen={onWhy}
+    />
+  );
   switch (id) {
     case "stale":
       return openShifts.status !== "ready"
@@ -162,14 +184,23 @@ function recordLines(
     case "runout":
       return sample.map((r, i) => ({
         ...itemLine(r, i),
-        c: isZeroQuantity(str(r.sellableOnHand)) ? c.noneLeft : c.daysLeft(str(r.daysOfCover)),
+        c: (
+          <span>
+            {isZeroQuantity(str(r.sellableOnHand)) ? c.noneLeft : c.daysLeft(str(r.daysOfCover))}{" "}
+            {whyButton(r)}
+          </span>
+        ),
       }));
     case "low":
       return sample.map((r, i) => ({
         ...itemLine(r, i),
         c: (
-          <span className="d-num">
-            {trimQuantity(str(r.sellableOnHand))} / {trimQuantity(str(r.reorderLevel))}
+          <span>
+            <span className="d-num">
+              {trimQuantity(str(r.sellableOnHand))} / {trimQuantity(str(r.reorderLevel))}
+            </span>{" "}
+            <NotReliable row={r} />
+            {whyButton(r)}
           </span>
         ),
       }));
@@ -397,7 +428,8 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
   close.delete("sel");
   const closeTo = { search: close.toString() ? `?${close.toString()}` : "" };
   const posting = usePostingRecords(p.session, storeIds, p.loadedAt, id === "posting");
-  const lines = recordLines(id, p);
+  const [why, setWhy] = useState<WhyTarget | null>(null);
+  const lines = recordLines(id, p, setWhy);
   const countText =
     row.n === undefined
       ? c.noFigure
@@ -471,6 +503,7 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
           </div>
         ) : null}
       </div>
+      {why ? <StockWhyPanel target={why} onClose={() => setWhy(null)} /> : null}
     </aside>
   );
 }

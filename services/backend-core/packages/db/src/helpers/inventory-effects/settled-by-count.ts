@@ -39,12 +39,20 @@ const STILL_OPEN_WHEN_REFUSED = `'external', 'erp_neutral', 'erp_absorbed'`;
 export const REFUSED_IS_CLOSED = `${STILL_OPEN_WHEN_REFUSED}, 'rejected'`;
 
 /**
+ * ERPNext books the movement `mv` (with its effect `ei`) from a document of its own. A purchase that is `not_posted` was
+ * recorded while posting was off: it never posts.
+ */
+export const POSTS_ITSELF = `(mv.event_type IN ('sale', 'sale_void', 'sale_return')
+          OR (mv.event_type IN ('purchase_receipt', 'purchase_return') AND ei.state <> 'not_posted')
+          OR ${IS_SHIPMENT_LEG})`;
+
+/**
  * ERPNext still had to book an earlier movement of `product` that the count `s` (count_sessions) included. ERPNext makes no
  * document for a "no change" answer, so nothing absorbs that movement: it lowers or raises the stock later, and that answer
  * settled nothing. A movement that reached Retail Tower after the submit is not in the count and does not matter.
  *
  * Every movement with its own posting counts, with or without a work item (a sale gets its work item after it is stored),
- * unless ERPNext had booked it at approval. A purchase that is `not_posted` was recorded while posting was off: it never posts.
+ * unless ERPNext had booked it at approval.
  *
  * Everything it reads is fixed once the count is approved (the snapshot, the cut, the approval, and whether ERPNext had
  * booked the movement by then), so it gives the same result at the answer and at any time after it (RTV-40). The one
@@ -55,9 +63,7 @@ export const earlierMovementOpen = (product: string, anchorActivatedAt: string, 
     FROM stock_movements mv
     LEFT JOIN inventory_effect_integration ei ON ei.effect_id = mv.id
    WHERE mv.tenant_id = s.tenant_id AND mv.store_id = s.store_id AND mv.tenant_product_ref = ${product}
-     AND (mv.event_type IN ('sale', 'sale_void', 'sale_return')
-          OR (mv.event_type IN ('purchase_receipt', 'purchase_return') AND ei.state <> 'not_posted')
-          OR ${IS_SHIPMENT_LEG})
+     AND ${POSTS_ITSELF}
      AND mv.occurred_at <= s.cut_at
      AND ${visibleIn("COALESCE(s.submit_snapshot, s.cut_snapshot)", "s.cut_at")}
      AND COALESCE(ei.state, 'not_posted') NOT IN (${closed})

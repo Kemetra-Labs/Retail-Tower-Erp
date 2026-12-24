@@ -6,7 +6,7 @@
  * `CountLateEventFinding`, `CountObservation`).
  */
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { hasHeldErpStock, ONLY_SWITCH_DIFFERENCE, type SwitchDifference } from '@data-pulse-2/db';
+import { hasHeldErpStock, NO_BOOK_FAULT, type SwitchDifference } from '@data-pulse-2/db';
 import type { PoolClient } from 'pg';
 
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
@@ -14,7 +14,7 @@ import type { InventoryCountSales } from '../count-sales.port';
 import { judgeProduct, productsWithLateUnrecordedSales } from './count-judgement';
 import type { ErpRefusal } from './count-erp-refusal';
 import type { CountJudgement, CountWindow } from './count-order';
-import { NOTHING_OWED, readOwedToErp, type OwedToErp, type SwitchDifferences } from './count-repair';
+import { erpChangeOf, NOTHING_OWED, readOwedToErp, type CountErpChange, type OwedToErp, type SwitchDifferences } from './count-repair';
 import {
   COUNT_VARIANCE_FLAGS,
   SKIPPED_REFUSAL,
@@ -130,6 +130,8 @@ export interface VarianceLineBody {
   readonly refusal: { readonly code: CountRefusalCode; readonly message: string } | null;
   /** RTV-43: why ERPNext refused the line, or the whole document that carried it (set by the service). */
   readonly erpRefusal: ErpRefusal | null;
+  /** RTV-41: what approving the line changes in ERPNext; null when nothing is sent, and after approval. */
+  readonly erpChange: CountErpChange | null;
   readonly observations: Array<{
     locationId: string;
     inventoryStatus: string;
@@ -362,8 +364,8 @@ async function externalFlags(
   productId: string,
 ): Promise<Set<CountVarianceFlag>> {
   const flags = new Set<CountVarianceFlag>();
-  const recon = await client.query<{ mismatch_class: string; only_switch: boolean }>(
-    `SELECT res.mismatch_class, ${ONLY_SWITCH_DIFFERENCE} AS only_switch
+  const recon = await client.query<{ mismatch_class: string; no_book_fault: boolean }>(
+    `SELECT res.mismatch_class, ${NO_BOOK_FAULT} AS no_book_fault
        FROM erpnext_reconciliation_result res
       WHERE res.source_ref_id = $2 AND res.result_state = 'open'
         AND res.run_id = (SELECT r.id FROM erpnext_reconciliation_run r
@@ -371,9 +373,9 @@ async function externalFlags(
                            ORDER BY r.finished_at DESC NULLS LAST, r.id DESC LIMIT 1)`,
     [storeId, productId],
   );
-  for (const { mismatch_class: c, only_switch: onlySwitch } of recon.rows) {
+  for (const { mismatch_class: c, no_book_fault: noBookFault } of recon.rows) {
     // The old difference from the switch is on most lines of a first count; as a flag it would hide a real fault (RTV-40).
-    if (c === 'quantity_divergence' && !onlySwitch) flags.add('divergence');
+    if (c === 'quantity_divergence' && !noBookFault) flags.add('divergence');
     if (c === 'erp_snapshot_stale') flags.add('stale_snapshot');
     if (c === 'expected_pending_erp' || c === 'expected_pending_retail') flags.add('pending');
     if (c === 'unmapped_item') flags.add('unmapped');
@@ -446,7 +448,7 @@ function withIncluded(frozen: readonly PositionQuantity[], judged: CountJudgemen
   return [...byPosition.values()];
 }
 
-/** What ERPNext still misses for the line's product, and whether the line may post. */
+/** What ERPNext still misses for the line's product, whether the line may post, and what posting it changes there. */
 async function judgeRefusal(
   client: PoolClient,
   session: SessionRow,
@@ -457,11 +459,11 @@ async function judgeRefusal(
     movementUnclear: boolean;
     switchDifference: SwitchDifference | null;
   },
-): Promise<{ owed: OwedToErp; refusalCode: CountRefusalCode | null }> {
+): Promise<{ owed: OwedToErp; refusalCode: CountRefusalCode | null; erpChange: CountErpChange | null }> {
   const { approved_at: approvedAt, cut_at: cutAt, store_id: storeId } = session;
   const productId = row.tenant_product_ref;
   // Once approved, the stored verdict stands: the hand movements it was judged with are linked to the work item by then.
-  if (approvedAt !== null) return { owed: NOTHING_OWED, refusalCode: row.refusal_code };
+  if (approvedAt !== null) return { owed: NOTHING_OWED, refusalCode: row.refusal_code, erpChange: null };
   const owed = cutAt
     ? await readOwedToErp(client, { ...session, cut_at: cutAt }, productId, line.switchDifference)
     : NOTHING_OWED;
@@ -478,7 +480,7 @@ async function judgeRefusal(
     hasValuationHistory: !raisesErpStock(change) || (await hasValuationHistory(client, storeId, productId)),
     movementUnclear: line.movementUnclear,
   });
-  return { owed, refusalCode };
+  return { owed, refusalCode, erpChange: cutAt && refusalCode === null ? erpChangeOf(change, owed) : null };
 }
 
 export async function buildLine(
@@ -509,7 +511,7 @@ export async function buildLine(
   const ordered = COUNT_VARIANCE_FLAGS.filter((f) => flags.has(f));
   // Once approved, the stored verdict stands: a till's clock report changes, the approved line does not.
   const movementUnclear = row.refusal_code === SKIPPED_REFUSAL || (session.approved_at === null && judged.unclear);
-  const { owed, refusalCode } = await judgeRefusal(client, session, row, {
+  const { owed, refusalCode, erpChange } = await judgeRefusal(client, session, row, {
     flags: ordered,
     varianceQuantity: q.varianceQuantity,
     movementUnclear,
@@ -545,6 +547,7 @@ export async function buildLine(
         : null,
       refusal: refusalCode ? { code: refusalCode, message: REFUSAL_MESSAGES[refusalCode] } : null,
       erpRefusal: null,
+      erpChange,
       observations: observed.map((o) => ({
         locationId: o.locationId,
         inventoryStatus: o.inventoryStatus,

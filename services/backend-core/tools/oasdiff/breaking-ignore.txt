@@ -9,3 +9,4 @@
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
+RTV-43 (Count Session, RT-1420) consumer:admin intentional ([GATED: contract]; no released Console reads `erpChange` yet, and its screens for RTV-43 will name the value): in API GET /api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/variance-lines added the new `late_event` enum value to the `items/items/erpChange/oneOf[#/components/schemas/CountLineErpChange]/reasons/items/` response property for the response status `200` [response-property-enum-value-added].

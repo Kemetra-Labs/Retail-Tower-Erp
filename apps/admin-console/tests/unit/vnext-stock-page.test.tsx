@@ -112,6 +112,7 @@ const lowList = (over: Record<string, unknown> = {}) => ({
     limit: 50,
     evaluatedCount: 40,
     belowReorderCount: 87,
+    salesLowerStock: true,
     criticalCount: 5,
     unknownOnHandCount: 3,
     negativeOnHandCount: 2,
@@ -130,6 +131,12 @@ const lowList = (over: Record<string, unknown> = {}) => ({
         thresholdSource: "store",
         band: "critical",
         levelRatio: "0.2000",
+        trust: {
+          state: "trusted",
+          reason: null,
+          salesLowerStock: true,
+          lastCountedAt: "2026-12-01T08:00:00Z",
+        },
       },
     ],
     ...over,
@@ -222,6 +229,56 @@ describe("Low stock: honest figures (AC2)", () => {
     expect(screen.getByText("3")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
   });
+  test("a figure that is not trusted says so beside it; every row can say why (RTV-61)", async () => {
+    const OFF = "Sales in this business do not lower recorded stock.";
+    const item = lowList().data.items[0];
+    const trust = {
+      state: "not_trusted",
+      reason: "never_counted",
+      salesLowerStock: false,
+      lastCountedAt: null,
+    };
+    lowRead.mockResolvedValue(
+      lowList({
+        salesLowerStock: false,
+        items: [item, { ...item, productId: "p2", productName: "Rice 5kg", trust }],
+      }),
+    );
+    mount("/next/stock/low");
+    const rowOf = async (name: string) => (await screen.findByText(name)).closest("tr");
+    expect((await rowOf("Rice 5kg"))?.textContent).toContain("Not reliable yet");
+    expect((await rowOf("Rice 5kg"))?.textContent).toContain("never been counted");
+    expect((await rowOf("Olive oil 1L"))?.textContent).not.toContain("Not reliable");
+    expect(screen.getAllByRole("button", { name: /^Why\?/ })).toHaveLength(2);
+    expect(screen.getByText(OFF)).toBeTruthy();
+    cleanup();
+    lowRead.mockResolvedValue(lowList());
+    mount("/next/stock/low");
+    await screen.findByText("Olive oil 1L");
+    expect(screen.queryByText(OFF)).toBeNull();
+  });
+
+  test("with sales off, an empty list says an item may be missing from it", async () => {
+    const MISSING = /an item that is really low can be missing here/;
+    const empty = { items: [], belowReorderCount: 0, criticalCount: 0, truncated: false };
+    lowRead.mockResolvedValue(
+      lowList({
+        ...empty,
+        salesLowerStock: false,
+        unknownOnHandCount: 0,
+        negativeOnHandCount: 0,
+      }),
+    );
+    mount("/next/stock/low");
+    expect(await screen.findByText("No item is below its reorder level")).toBeTruthy();
+    expect(screen.getByText(MISSING)).toBeTruthy();
+    cleanup();
+    lowRead.mockResolvedValue(lowList({ ...empty, salesLowerStock: false, evaluatedCount: 0 }));
+    mount("/next/stock/low");
+    await screen.findByText("No reorder level is set for any item");
+    expect(screen.queryByText(MISSING)).toBeNull();
+  });
+
   test("no level configured never reads as nothing is low", async () => {
     lowRead.mockResolvedValue(
       lowList({

@@ -162,7 +162,7 @@ function readerParams(reader: RequestReader): unknown[] {
 
 export interface ListQuery {
   readonly state: RequestState;
-  /** Only requests the caller may approve, by role: a blocked one is still listed. */
+  /** Only waiting requests the caller may approve, by role: a blocked one is still listed. */
   readonly canApprove: boolean;
   readonly after: { readonly createdAtKey: string; readonly id: string } | null;
   readonly limit: number;
@@ -176,7 +176,7 @@ export async function listRequests(client: PoolClient, reader: RequestReader, qu
     `SELECT ${REQUEST_COLUMNS}
        FROM write_off_requests r
       WHERE ${VISIBLE_SQL} AND ${STATE_SQL} = $5
-        AND (NOT $6::boolean OR ($7::boolean AND r.state = 'pending' AND r.created_by <> $2::uuid
+        AND (NOT $6::boolean OR ($7::boolean AND r.state = 'pending' AND ${LIVE_SQL} AND r.created_by <> $2::uuid
              AND ($4::boolean OR r.created_by = ANY($8::uuid[])
                   OR NOT EXISTS (SELECT 1 FROM write_off_request_lines l WHERE l.request_id = r.id
                                   AND l.inventory_status IN ('damaged', 'expired', 'quality_hold', 'recall_hold')))))
@@ -425,6 +425,15 @@ export async function decideRequest(
     `UPDATE write_off_requests SET state = $2, decided_by = $3, decided_at = now(), decision_reason = $4 WHERE id = $1`,
     [requestId, decision.state, decision.decidedBy, decision.reason],
   );
+}
+
+/** Whether the request can still be approved at this moment. `now()` stands still in a transaction that waited for a lock. */
+export async function isStillLive(client: PoolClient, requestId: string): Promise<boolean> {
+  const r = await client.query<{ live: boolean }>(
+    `SELECT created_at > clock_timestamp() - interval '${REQUEST_LIFETIME_DAYS} days' AS live FROM write_off_requests WHERE id = $1`,
+    [requestId],
+  );
+  return r.rows[0]?.live === true;
 }
 
 export async function storeConfirmedOverlaps(
