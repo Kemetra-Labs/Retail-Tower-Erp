@@ -64,7 +64,9 @@ export function isSamePrice(a: CatalogMoney | null, b: CatalogMoney): boolean {
 export type PriceWriteRender =
   | Exclude<ProductWriteRender, { kind: "field" }>
   /** The price itself was refused: it returns to the field. */
-  | { kind: "price"; messageKey: MessageKey };
+  | { kind: "price"; messageKey: MessageKey }
+  /** A server or gateway failure: the price may or may not have been written. */
+  | { kind: "unsure"; requestId?: string };
 
 /** The price write has codes of its own; every other failure reads as the product writes' do. */
 export function mapPriceWriteError(failure: ProductWriteFailure): PriceWriteRender {
@@ -75,9 +77,12 @@ export function mapPriceWriteError(failure: ProductWriteFailure): PriceWriteRend
     messageKey,
     requestId,
   });
-  if (status === 400 || code === "price_not_allowed") {
+  if (status >= 500) return { kind: "unsure", requestId };
+  if (code === "price_not_allowed") {
     return { kind: "price", messageKey: "catalog.price.error.refused" };
   }
+  // The amount was checked before it was sent, so a 400 is about the request, not the price.
+  if (status === 400) return banner("catalog.price.error.rejected");
   if (code === "currency_not_allowed") return banner("catalog.price.error.currency");
   if (code === "pricing_authority_not_legacy") return banner("catalog.price.error.movedToPricing");
   const render = mapProductWriteError(failure);

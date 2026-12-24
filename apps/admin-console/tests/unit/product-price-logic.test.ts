@@ -71,18 +71,22 @@ describe("the typed price", () => {
 
 describe("a refused write", () => {
   test("the price itself returns to the field", () => {
-    const render = { kind: "price", messageKey: "catalog.price.error.refused" };
-    expect(failure(422, "price_not_allowed")).toEqual(render);
-    expect(failure(400, "validation_error")).toEqual(render);
+    expect(failure(422, "price_not_allowed")).toEqual({
+      kind: "price",
+      messageKey: "catalog.price.error.refused",
+    });
   });
   test.each([
     [422, "currency_not_allowed", "catalog.price.error.currency"],
     [409, "pricing_authority_not_legacy", "catalog.price.error.movedToPricing"],
     [422, "something_new", "catalog.write.error.conflict"],
     [404, "not_found", "catalog.write.error.notFound"],
-    [500, undefined, "catalog.write.error.server"],
+    [400, "validation_error", "catalog.price.error.rejected"],
   ])("%s %s is a line with the request id", (status, code, messageKey) => {
     expect(failure(status, code)).toMatchObject({ kind: "banner", messageKey, requestId: "r1" });
+  });
+  test.each([500, 502, 504])("%s: the price may have been written", (status) => {
+    expect(failure(status)).toEqual({ kind: "unsure", requestId: "r1" });
   });
   test("stale and retired keep their own states", () => {
     expect(failure(409, "stale_write").kind).toBe("stale");

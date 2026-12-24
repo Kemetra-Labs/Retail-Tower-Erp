@@ -10,7 +10,7 @@ import { type MessageKey, useT } from "@/i18n";
 import type { CatalogMoney, CatalogProductDetail } from "@/lib/catalog-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useEffect, useId, useRef, useState } from "react";
-import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
+import { type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
 import { useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
 import { ConfirmDialog, Field, TextInput } from "../ui";
@@ -102,8 +102,9 @@ function useFocusAfterFailure(formId: string, ready: boolean): () => void {
 /**
  * RTV-124 the default price sheet, for an organization still on the current pricing. One typed
  * price, then a confirm that states old and new. It sends `expectedUpdatedAt`; a stale write keeps
- * what was typed and offers Reload, which shows the price the product has now. The server decides
- * whether prices are still changed here (`pricing_authority_not_legacy` says they are not).
+ * what was typed and offers Reload, which shows the price the product has now. When the answer is
+ * lost the price may have changed, so the product is read again and the sheet says what is saved.
+ * The server decides whether prices are still changed here (`pricing_authority_not_legacy` says they are not).
  */
 export function PriceSheet({
   c,
@@ -130,16 +131,17 @@ export function PriceSheet({
   const sending = useRef(false);
   const focusInvalid = useFocusFirstInvalid(formId);
   const reloader = useReloadWrite(reload, "catalog.edit.reloaded", setNotice, setLocked);
-  const busy = setPrice.isPending;
+  // A write and the read after a lost answer hold the sheet: nothing closes or changes meanwhile.
+  const [working, setWorking] = useState(false);
   const dirty = typed.trim() !== "";
-  const focusAfterFailure = useFocusAfterFailure(formId, !busy && !confirming);
+  const focusAfterFailure = useFocusAfterFailure(formId, !working && !confirming);
   form.sync({ seen, typed }, dirty);
 
   const current = seen.summary.defaultPrice;
   const currency = priceCurrencyOf(seen);
   const next: CatalogMoney = { amount: priceAmountOf(typed), currencyCode: currency };
 
-  function refused(render: PriceWriteRender): void {
+  function refused(render: Exclude<PriceWriteRender, { kind: "unsure" }>): void {
     if (render.kind === "price") {
       setError(render.messageKey);
       return;
@@ -150,7 +152,7 @@ export function PriceSheet({
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>): void {
     e.preventDefault();
-    if (busy || locked || waiting) return;
+    if (working || locked || waiting || reloader.reloading) return;
     setNotice(undefined);
     const problem = priceProblem(typed, currency);
     setError(problem);
@@ -160,32 +162,46 @@ export function PriceSheet({
     } else setConfirming(true);
   }
 
+  /** The answer was lost: read the product again, and say what the price is now. */
+  async function checkAgain(requestId: string | undefined): Promise<void> {
+    const fresh = await reload();
+    if (fresh) {
+      setSeen(fresh);
+      setLocked(fresh.summary.status === "retired");
+    }
+    const messageKey = fresh ? "catalog.price.error.unsure" : "catalog.price.error.unsureNotRead";
+    setNotice({ kind: "render", render: { kind: "banner", messageKey, requestId } });
+  }
+
+  async function send(): Promise<boolean> {
+    const body = { expectedUpdatedAt: seen.summary.updatedAt, price: next };
+    const result = await setPrice.mutateAsync(body).catch(() => null);
+    if (result?.ok) {
+      form.settle();
+      onSaved();
+      return true;
+    }
+    if (result === null) await checkAgain(undefined);
+    else if (result.render.kind === "unsure") await checkAgain(result.render.requestId);
+    else refused(result.render);
+    return false;
+  }
+
   async function confirm(): Promise<void> {
     if (sending.current || waiting) return;
     sending.current = true;
-    await form.track(
-      async () => {
-        const result = await setPrice.mutateAsync({
-          expectedUpdatedAt: seen.summary.updatedAt,
-          price: next,
-        });
-        if (result.ok) {
-          form.settle();
-          onSaved();
-          return true;
-        }
-        setConfirming(false);
-        focusAfterFailure();
-        refused(result.render);
-        return false;
-      },
-      () => {
-        setConfirming(false);
-        focusAfterFailure();
-        setNotice(SERVER_FAILURE);
-      },
+    setWorking(true);
+    // `send` handles a lost answer itself; this is the read after it failing in an unforeseen way.
+    await form.track(send, () =>
+      setNotice({
+        kind: "render",
+        render: { kind: "banner", messageKey: "catalog.price.error.unsureNotRead" },
+      }),
     );
     sending.current = false;
+    setWorking(false);
+    setConfirming(false);
+    focusAfterFailure();
   }
 
   return (
@@ -194,14 +210,14 @@ export function PriceSheet({
         c={c}
         form={form}
         dirty={dirty}
-        busy={busy}
+        busy={working}
         onClose={onClose}
         title={t("catalog.price.start")}
         productName={seen.summary.name}
         initialFocus="input"
         formId={formId}
         submitLabel={t("catalog.price.review")}
-        submitDisabled={locked || waiting}
+        submitDisabled={locked || waiting || reloader.reloading}
       >
         <p className="d-muted">{t("catalog.price.sub")}</p>
         {notice ? (
@@ -230,7 +246,7 @@ export function PriceSheet({
                 aria-required={ids.required || undefined}
                 invalid={ids.invalid}
                 value={typed}
-                disabled={locked || busy}
+                disabled={locked || working}
                 dir="ltr"
                 inputMode="decimal"
                 autoComplete="off"
@@ -252,7 +268,7 @@ export function PriceSheet({
           name={seen.summary.name}
           from={current}
           to={next}
-          busy={busy}
+          busy={working}
           waiting={waiting}
           onConfirm={() => void confirm()}
           onCancel={() => {

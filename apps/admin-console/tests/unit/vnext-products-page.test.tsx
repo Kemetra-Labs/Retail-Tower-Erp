@@ -1313,7 +1313,7 @@ describe("RTV-124 the default price", () => {
     [409, "pricing_authority_not_legacy", /moved to the new pricing/],
     [422, "currency_not_allowed", /already has other prices/],
     [404, undefined, /no longer available to you/],
-    [500, undefined, /nothing was saved/],
+    [400, "validation_error", /did not accept this request/],
   ] as const) {
     test(`${status} ${code ?? ""}: a line with the request id, what was typed stays, no retry`, async () => {
       priceWrite.mockResolvedValue(failed(status, code, "req-77"));
@@ -1327,12 +1327,58 @@ describe("RTV-124 the default price", () => {
       expect(priceWrite).toHaveBeenCalledTimes(1);
     });
   }
-  test("a request that never completed says nothing was saved", async () => {
+  const lost = [
+    ["no answer at all", () => priceWrite.mockRejectedValue(new Error("offline"))],
+    ["a gateway error", () => priceWrite.mockResolvedValue(failed(504))],
+  ] as const;
+  for (const [what, lose] of lost) {
+    test(`${what}: the price may have changed, so it is read again and shown`, async () => {
+      lose();
+      const sheet = await openPrice();
+      detailRead.mockResolvedValue(
+        detail({}, { defaultPrice: money("99.00"), updatedAt: "2026-12-08T10:00:00Z" }),
+      );
+      await sendPrice(sheet, "99");
+      const line = await within(sheet).findByRole("alert");
+      expect(line.textContent).toMatch(/could not confirm whether the price changed/);
+      expect(line.textContent).not.toMatch(/nothing was saved/);
+      expect(within(sheet).getByText("99.00 EGP")).toBeTruthy();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(detailRead).toHaveBeenCalledTimes(2);
+      expect(priceWrite).toHaveBeenCalledTimes(1);
+      // It did change: asking for the same price again sends nothing.
+      fireEvent.click(within(sheet).getByRole("button", { name: "Review change" }));
+      expect(await within(sheet).findByText("There are no changes to save.")).toBeTruthy();
+      expect(priceWrite).toHaveBeenCalledTimes(1);
+    });
+  }
+  test("no answer, and the read after it fails too: says to check before trying again", async () => {
     priceWrite.mockRejectedValue(new Error("offline"));
     const sheet = await openPrice();
+    detailRead.mockResolvedValue(failed(500));
     await sendPrice(sheet, "99");
-    expect((await within(sheet).findByRole("alert")).textContent).toMatch(/nothing was saved/);
+    const line = await within(sheet).findByRole("alert");
+    expect(line.textContent).toMatch(/check the current price before you try again/);
+    expect(priceBox(sheet)).toHaveProperty("value", "99");
+  });
+  test("nothing can be reviewed while Reload is still reading", async () => {
+    priceWrite.mockResolvedValue(failed(409, "stale_write"));
+    const sheet = await openPrice();
+    await sendPrice(sheet, "99");
+    await within(sheet).findByText(/changed since you opened it/);
+    let answer: (v: unknown) => void = () => {};
+    detailRead.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Reload" }));
+    const reviewButton = within(sheet).getByRole("button", { name: "Review change" });
+    await waitFor(() => expect(reviewButton).toHaveProperty("disabled", true));
+    fireEvent.submit((reviewButton as HTMLButtonElement).form as HTMLFormElement);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    answer(detail({}, { defaultPrice: money("110.00") }));
+    await waitFor(() => expect(reviewButton).toHaveProperty("disabled", false));
   });
   test("stale: Reload shows the price it has now, keeps what was typed, and asks again", async () => {
     priceWrite.mockResolvedValue(failed(409, "stale_write"));

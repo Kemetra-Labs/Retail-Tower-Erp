@@ -323,7 +323,7 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.price.confirm.from": "From",
   "catalog.price.confirm.to": "To",
   "catalog.price.confirm.tills":
-    "Tills get the new price within about an hour, or as soon as their catalog is refreshed. A till that is offline gets it after it reconnects.",
+    "Tills get the new price within about an hour, or as soon as their catalog is refreshed. A till that is offline gets it after it reconnects. Sales made offline, and items already in an open sale, keep the old price.",
   "catalog.price.confirm.record": "The audit log records the change with your name and the time.",
   "catalog.price.confirm.action": "Change price",
   "catalog.price.saved": "Price changed",
@@ -333,6 +333,12 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.price.error.precision": "Use at most two decimal places.",
   "catalog.price.error.refused":
     "This price cannot be used. It is zero, too large, or has more decimal places than the currency.",
+  "catalog.price.error.rejected":
+    "The server did not accept this request, and nothing was saved. Reload the page, then try again.",
+  "catalog.price.error.unsure":
+    "We could not confirm whether the price changed. The current price shown here is the one saved now.",
+  "catalog.price.error.unsureNotRead":
+    "We could not confirm whether the price changed. Reload the page and check the current price before you try again.",
   "catalog.price.error.currency":
     "Nothing was saved. A first price can be set here only when your organization already has other prices, all in this currency.",
   "catalog.price.error.movedToPricing":

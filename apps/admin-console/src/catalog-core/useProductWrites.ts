@@ -70,8 +70,8 @@ function settle(
   if (result.ok) {
     qc.setQueryData(catalogProductKey(tenantId, productId), result.detail);
     markListsStale(qc, tenantId);
-  } else if (result.render.kind === "retired" || result.render.kind === "stale") {
-    // The item moved under the user. Mark it stale without reading it now: the
+  } else if (["retired", "stale", "unsure"].includes(result.render.kind)) {
+    // The item moved under the user, or may have changed (a price whose answer was lost). Mark it stale without reading it now: the
     // form on screen keeps what was typed, and the next view of it re-reads.
     void qc.invalidateQueries({
       queryKey: catalogProductKey(tenantId, productId),
@@ -96,6 +96,8 @@ export function useSetProductPrice(tenantId: string | null, productId: string) {
     mutationFn: async (body: CatalogDefaultPriceSet): Promise<WriteResult<PriceWriteRender>> =>
       resultOf("update", await consoleSetProductDefaultPrice(productId, body), mapPriceWriteError),
     onSuccess: (result) => settle(qc, tenantId, productId, result),
+    // The answer was lost, so the price may have been written.
+    onError: () => settle(qc, tenantId, productId, { ok: false, render: { kind: "unsure" } }),
   });
 }
 
