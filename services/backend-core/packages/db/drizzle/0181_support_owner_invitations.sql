@@ -1,4 +1,4 @@
--- 0174_support_owner_invitations.sql
+-- 0181_support_owner_invitations.sql
 --
 -- First-owner invitations (RTV-58). [GATED] migration: additive and reversible.
 -- Contract: packages/contracts/openapi/first-owner-invitation.openapi.yaml.
@@ -29,7 +29,7 @@
 -- Grants: none here. docs/operations/sql/support-access-domain-grants.sql is run
 -- by hand once per approved environment. The API boots without it.
 --
--- Rollback: 0174_support_owner_invitations.down.sql drops the table and DISCARDS
+-- Rollback: 0181_support_owner_invitations.down.sql drops the table and DISCARDS
 -- every row.
 
 BEGIN;

@@ -1,5 +1,5 @@
 /**
- * RTV-58: `0174_support_owner_invitations` on a real PostgreSQL 16 (Testcontainers), as the NOBYPASSRLS app role unless
+ * RTV-58: `0181_support_owner_invitations` on a real PostgreSQL 16 (Testcontainers), as the NOBYPASSRLS app role unless
  * said otherwise: only a platform context marks an invitation, for its own tenant, with the server's time; a row is never
  * changed or deleted; a tenant sees none; down revokes the pending ones, and up, down and up again run as a NOSUPERUSER owner.
  *
@@ -20,7 +20,7 @@ import {
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const ID = "0174_support_owner_invitations";
+const ID = "0181_support_owner_invitations";
 const UP = resolve(DRIZZLE_DIR, `${ID}.sql`);
 const DOWN = resolve(DRIZZLE_DIR, `${ID}.down.sql`);
 const DENIED = "42501";
@@ -74,7 +74,7 @@ beforeAll(async () => {
   const started = await startPgEnvOrSkip(startPgEnv, process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1");
   if (started.env === null) {
     // eslint-disable-next-line no-console
-    console.warn(`\n[0174-support-owner-invitations.spec] Docker NOT AVAILABLE - skipping: ${started.skipReason}\n`);
+    console.warn(`\n[0181-support-owner-invitations.spec] Docker NOT AVAILABLE - skipping: ${started.skipReason}\n`);
     return;
   }
   env = started.env;
@@ -93,7 +93,7 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-describe("0174: first-owner invitation marks", () => {
+describe("0181: first-owner invitation marks", () => {
   it("a platform context marks an invitation, with the server's time", async () => {
     if (skip()) return;
     const id = await invitation();

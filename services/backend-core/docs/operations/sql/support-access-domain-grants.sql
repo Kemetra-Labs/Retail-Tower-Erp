@@ -1,10 +1,10 @@
--- Domain-role grants for support access (RTV-58, migrations 0170, 0172, 0174 and 0175).
+-- Domain-role grants for support access (RTV-58, migrations 0170, 0172, 0181 and 0182).
 -- See docs/operations/database-roles.md.
 --
 -- OWNER-GATED: running this on any lab or live database needs the owner's
 -- approval for that environment. It is NOT part of the routine deploy step 2.
 --
--- Run per approved environment, AFTER `migrate up` has applied 0175, as the
+-- Run per approved environment, AFTER `migrate up` has applied 0182, as the
 -- migration owner (or any role allowed to grant on these tables). An environment
 -- that ran it for an earlier one runs it again; that is safe. This file holds
 -- NO credential. Give psql the connection through libpq environment variables
@@ -16,7 +16,7 @@
 -- grants. The script stops on the first error and exits non-zero, also when the
 -- verification below fails.
 --
--- Run it only after every API instance runs the version that knows 0174: an older one
+-- Run it only after every API instance runs the version that knows 0181: an older one
 -- accepts a first-owner invitation under the ordinary rules. To pause the feature
 -- later, revoke INSERT on support_owner_invitations and never SELECT: without SELECT
 -- an invitation already sent would be accepted under the ordinary rules.

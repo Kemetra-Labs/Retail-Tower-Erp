@@ -1,7 +1,7 @@
 /**
  * `support_owner_recoveries` — platform staff giving a tenant a new owner after the old one lost
  * access (RTV-58). The CHECKs, the guard triggers and the RLS policies live in
- * `drizzle/0175_support_owner_recoveries.sql`.
+ * `drizzle/0182_support_owner_recoveries.sql`.
  *
  *   - A platform context starts, completes, accepts and ends it; the tenant's own context may only
  *     cancel. One is open per tenant. A closed row is frozen; rows are never deleted.

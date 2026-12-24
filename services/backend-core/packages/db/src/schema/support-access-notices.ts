@@ -1,7 +1,7 @@
 /**
  * `support_access_notices` — one row per person to tell about a support request, an
  * emergency entry, a tenant suspension or an owner recovery (RTV-58). The CHECKs, the guard triggers and
- * the RLS policies live in `drizzle/0172_support_access_emergency.sql` and 0175.
+ * the RLS policies live in `drizzle/0172_support_access_emergency.sql` and 0182.
  *
  *   - A platform context inserts it `pending`; the tenant's own context records the
  *     attempts, `sent` or `skipped`, and `seen_at`. Rows are never deleted.

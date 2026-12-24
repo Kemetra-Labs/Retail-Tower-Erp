@@ -1,4 +1,4 @@
--- 0175_support_owner_recoveries.sql
+-- 0182_support_owner_recoveries.sql
 --
 -- Restoring a lost owner (RTV-58). [GATED] migration: additive and reversible.
 -- Contract: packages/contracts/openapi/owner-recovery.openapi.yaml.
@@ -42,7 +42,7 @@
 -- Grants: none here. docs/operations/sql/support-access-domain-grants.sql is run
 -- by hand once per approved environment. The API boots without it.
 --
--- Rollback: 0175_support_owner_recoveries.down.sql.
+-- Rollback: 0182_support_owner_recoveries.down.sql.
 
 BEGIN;
 

@@ -1,5 +1,5 @@
 /**
- * Owner recoveries (RTV-58, migration 0175): the SQL, the notices and the audit rows.
+ * Owner recoveries (RTV-58, migration 0182): the SQL, the notices and the audit rows.
  *
  * Plain functions over one `PoolClient`. The caller authorises the actor and opens the right context:
  * platform for staff and for the acceptance, the tenant's own for the shop, which may only cancel.

@@ -1,7 +1,7 @@
 /**
  * `support_owner_invitations` — marks an `invitations` row that platform staff sent to a
  * tenant's first owner, or to the new owner after a recovery (RTV-58). The guard triggers and the RLS policy live in
- * `drizzle/0174_support_owner_invitations.sql` and 0175: a platform context inserts, and rows are
+ * `drizzle/0181_support_owner_invitations.sql` and 0182: a platform context inserts, and rows are
  * never changed or deleted. The address, the token and the state stay on `invitations`.
  */
 import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";

@@ -1,12 +1,12 @@
 /**
- * RTV-58: `0175_support_owner_recoveries` on a real PostgreSQL 16 (Testcontainers), as the NOBYPASSRLS app role unless
+ * RTV-58: `0182_support_owner_recoveries` on a real PostgreSQL 16 (Testcontainers), as the NOBYPASSRLS app role unless
  * said otherwise:
  *   - staff start a recovery, waiting, with server time, for an active non-staff owner of an active tenant and with enough
  *     proof; one is open per tenant;
  *   - it is completed after its wait only, once, with this tenant's lost-owner invitation; accepted only after that;
  *   - each side ends it with its own reasons; a closed row is frozen and holds no address; nothing is ever deleted;
  *   - notices: one per person and subject, matching the recovery, and a first attempt time that retries never move;
- *   - down removes the recoveries and restores 0172 and 0174; up and down as a NOSUPERUSER owner.
+ *   - down removes the recoveries and restores 0172 and 0181; up and down as a NOSUPERUSER owner.
  *
  * Docker policy: missing Docker is a HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1 (CI MUST NOT set it).
  */
@@ -25,7 +25,7 @@ import {
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const ID = "0175_support_owner_recoveries";
+const ID = "0182_support_owner_recoveries";
 const UP = resolve(DRIZZLE_DIR, `${ID}.sql`);
 const DOWN = resolve(DRIZZLE_DIR, `${ID}.down.sql`);
 const DENIED = "42501";
@@ -168,7 +168,7 @@ beforeAll(async () => {
   const started = await startPgEnvOrSkip(startPgEnv, process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1");
   if (started.env === null) {
     // eslint-disable-next-line no-console
-    console.warn(`\n[0175-support-owner-recoveries.spec] Docker NOT AVAILABLE - skipping: ${started.skipReason}\n`);
+    console.warn(`\n[0182-support-owner-recoveries.spec] Docker NOT AVAILABLE - skipping: ${started.skipReason}\n`);
     return;
   }
   env = started.env;
@@ -215,7 +215,7 @@ beforeEach(async () => {
   await pastTheGuard("DELETE FROM support_owner_recoveries");
 });
 
-describe("0175: starting", () => {
+describe("0182: starting", () => {
   it("starts waiting, with the server's time, and one at a time per tenant", async () => {
     if (skip()) return;
     const row = await start();
@@ -257,7 +257,7 @@ describe("0175: starting", () => {
   });
 });
 
-describe("0175: completing and accepting", () => {
+describe("0182: completing and accepting", () => {
   it("waits, completes once, sends again, and is accepted without keeping the address", async () => {
     if (skip()) return;
     const row = await start();
@@ -380,7 +380,7 @@ describe("0175: completing and accepting", () => {
   });
 });
 
-describe("0175: ending", () => {
+describe("0182: ending", () => {
   it("the shop's owner or admin cancels, also after it was completed; nobody else does it for them", async () => {
     if (skip()) return;
     const row = await ready();
@@ -424,7 +424,7 @@ describe("0175: ending", () => {
   });
 });
 
-describe("0175: notices", () => {
+describe("0182: notices", () => {
   it("one per person and stage, for a recovery of the same tenant", async () => {
     if (skip()) return;
     const row = await ready();
@@ -455,7 +455,7 @@ describe("0175: notices", () => {
   });
 });
 
-describe("0175: rollback", () => {
+describe("0182: rollback", () => {
   it("revokes pending lost-owner invitations, keeps the rest, and runs up again as a NOSUPERUSER owner", async () => {
     if (skip()) return;
     const row = await ready();

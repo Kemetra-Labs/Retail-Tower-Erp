@@ -9,7 +9,7 @@ import type { Principal } from "../auth";
 import type { MembershipRepository } from "../context";
 import { isStaffAddress, markOwnerInvitation, tenantStatus, type OwnerInvitationKind } from "./first-owner.store";
 import type { InvitationsRepository } from "./invitations.repository";
-import { INVITATION_TTL_MS } from "./invitations.service";
+import { INVITATION_TTL_MS, platformTenantCtx } from "./invitations.service";
 
 export async function requireStaff(memberships: MembershipRepository, principal: Principal | undefined): Promise<string> {
   if (principal?.kind !== "session") throw new UnauthorizedException("Unauthorized");
@@ -26,7 +26,7 @@ export function inTenantAsStaff<T>(
   requireReady: (client: PoolClient) => Promise<void>,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  return runWithTenantContext(pool, { tenantId, isPlatformAdmin: true }, async (client) => {
+  return runWithTenantContext(pool, platformTenantCtx(tenantId), async (client) => {
     await requireReady(client);
     return work(client);
   });

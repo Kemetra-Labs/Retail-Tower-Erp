@@ -1,6 +1,6 @@
 /**
  * `first-owner-invitation.openapi.yaml` (RTV-58): platform staff invite the first owner of a
- * shop that never had a member. Without migration 0174 or its hand-run grants: 503.
+ * shop that never had a member. Without migration 0181 or its hand-run grants: 503.
  */
 import { Inject, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";

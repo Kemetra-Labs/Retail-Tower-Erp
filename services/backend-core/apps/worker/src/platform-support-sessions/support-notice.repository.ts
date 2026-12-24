@@ -1,5 +1,5 @@
 /**
- * RTV-58 — Postgres side of the support notice sweep (migrations 0172 and 0175).
+ * RTV-58 — Postgres side of the support notice sweep (migrations 0172 and 0182).
  *
  * Every statement on a tenant runs in its own transaction under that tenant's context, never as
  * platform admin: the table's guard lets only that context record progress. A suspended tenant is
@@ -14,7 +14,7 @@
  * person who would answer it is no longer an owner, its stage of an owner recovery is over, or the
  * recipient's account was deleted.
  *
- * It also runs on a database still at 0172: it names nothing that 0175 added unless that is there.
+ * It also runs on a database still at 0172: it names nothing that 0182 added unless that is there.
  * An owner recovery's notices stay pending while this role may not read its table.
  *
  * Other modules' data comes through their worker ports, on this transaction's client.

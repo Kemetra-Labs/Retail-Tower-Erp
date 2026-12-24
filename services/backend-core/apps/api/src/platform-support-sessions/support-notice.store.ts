@@ -32,7 +32,7 @@ export async function insertNotices(
   recipients: readonly SupportNoticeRecipient[],
 ): Promise<void> {
   if (recipients.length === 0) return;
-  // Named only when needed, so the other notices still work on a database without 0175.
+  // Named only when needed, so the other notices still work on a database without 0182.
   const column = about.recoveryId === undefined ? "" : "recovery_id, ";
   await client.query(
     `INSERT INTO support_access_notices

@@ -1,6 +1,6 @@
--- 0174_support_owner_invitations.down.sql
+-- 0181_support_owner_invitations.down.sql
 --
--- Rollback for 0174_support_owner_invitations.sql (RTV-58). Drops the table (its
+-- Rollback for 0181_support_owner_invitations.sql (RTV-58). Drops the table (its
 -- triggers, policy and index go with it), then its guard function. Nothing older
 -- was altered.
 --

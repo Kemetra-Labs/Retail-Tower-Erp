@@ -1,5 +1,5 @@
 /**
- * Owner invitations by staff (RTV-58, migration 0174): the SQL, for a shop's first owner and a lost one. Plain functions over one
+ * Owner invitations by staff (RTV-58, migration 0181): the SQL, for a shop's first owner and a lost one. Plain functions over one
  * `PoolClient` in a platform context. Everything that changes or accepts one locks the tenant
  * first, then the invitation.
  */

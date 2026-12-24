@@ -307,7 +307,7 @@ it("reaches a suspended tenant, and never shows an email address as the staff na
   }
 });
 
-it("still sends the other notices on a database without 0175", async () => {
+it("still sends the other notices on a database without 0182", async () => {
   await admin(`ALTER TABLE support_access_notices RENAME COLUMN recovery_id TO not_there`);
   await admin(`ALTER TABLE support_owner_recoveries RENAME TO recoveries_not_there`);
   try {
@@ -317,7 +317,7 @@ it("still sends the other notices on a database without 0175", async () => {
        VALUES ($1, $2, 'suspension', $1, $3, 'member')`,
       [id, SHOP, OWNER],
     );
-    // The guard of 0175 would read the missing column.
+    // The guard of 0182 would read the missing column.
     await admin(`ALTER TABLE support_access_notices DISABLE TRIGGER USER`);
     expect(await repo.claimNext(SHOP)).toMatchObject({ notice: { id } });
   } finally {

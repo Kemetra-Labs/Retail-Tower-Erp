@@ -1,8 +1,8 @@
--- 0175_support_owner_recoveries.down.sql
+-- 0182_support_owner_recoveries.down.sql
 --
--- Rollback for 0175_support_owner_recoveries.sql (RTV-58): drops the recoveries and
+-- Rollback for 0182_support_owner_recoveries.sql (RTV-58): drops the recoveries and
 -- restores the notices' CHECKs, unique rule and guard function of 0172 and the kind
--- of 0174.
+-- of 0181.
 --
 -- A pending lost-owner invitation would then be accepted under the ordinary rules,
 -- so every pending one is revoked first.

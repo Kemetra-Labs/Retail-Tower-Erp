@@ -1,10 +1,10 @@
-/** 0175_support_owner_recoveries (RTV-58): the table, its 3 policies and the 2 notice columns. */
+/** 0182_support_owner_recoveries (RTV-58): the table, its 3 policies and the 2 notice columns. */
 import { countColumns, countPolicies, countTables, type MigrationEntry } from "../migration-probes";
 
 const TABLES = ["support_owner_recoveries"];
 
 export const MIGRATION: MigrationEntry = {
-  id: "0175_support_owner_recoveries",
+  id: "0182_support_owner_recoveries",
   probe: {
     measure: async (db) => [
       await countTables(db, TABLES),
