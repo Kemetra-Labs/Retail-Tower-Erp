@@ -338,6 +338,9 @@ describe("save", () => {
     const audits = await logoAudits(h.env().admin, TENANT_A, REPLACED);
     expect(audits.at(-1)?.metadata).toEqual({ from_version: version1, to_version: version2 });
     expect(await storedCounts(h.env().admin, TENANT_A)).toEqual({ logos: 1, renditions: 9 });
+    // RTV-113: a store-limited caller cannot remove a stored logo either.
+    expectNotFound(await remove(SES_ADMIN_SPEC, 2));
+    expect(await storedCounts(h.env().admin, TENANT_A)).toEqual({ logos: 1, renditions: 9 });
   });
 
   it("the POS sees the new logo with a new ETag; the old ETag gets a 200", async () => {
