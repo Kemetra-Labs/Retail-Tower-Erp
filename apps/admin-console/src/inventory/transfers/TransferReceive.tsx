@@ -265,7 +265,7 @@ export function ReceiveForm({
         error={errors.note}
         onChange={(note) => edit({ ...draft, note })}
       />
-      <WriteNotice outcome={write.outcome} />
+      <WriteNotice outcome={write.outcome} sameRequest={write.holds(operatorInput)} />
       <SubmitRow
         label={t("transfers.receive.submit")}
         sameRequest={write.holds(operatorInput)}

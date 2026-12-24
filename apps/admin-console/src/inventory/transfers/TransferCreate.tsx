@@ -265,7 +265,7 @@ export function TransferCreateDrawer({
           <InlineError message={errors.reason ? t(errors.reason) : undefined} />
         </div>
         <p className="inventory__note">{t("transfers.create.effect")}</p>
-        <WriteNotice outcome={write.outcome} />
+        <WriteNotice outcome={write.outcome} sameRequest={write.holds(operatorInput)} creating />
         <SubmitRow
           label={t("transfers.create.submit")}
           sameRequest={write.holds(operatorInput)}

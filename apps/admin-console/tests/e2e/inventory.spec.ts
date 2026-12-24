@@ -259,7 +259,10 @@ test("S3: owner records a Sellable → Damaged move; the on-hand is re-read", as
   expect(seen.methods.filter((m) => m !== "GET")).toEqual([]);
 });
 
-test("S4: a backend refusal is shown as the server sent it", async ({ page: p, t }) => {
+test("S4: a known refusal reads in the console's language, with its code", async ({
+  page: p,
+  t,
+}) => {
   await mockBase(p, "store_manager");
   await p.route(STATUS_MOVES, (r) =>
     r.fulfill(
@@ -282,7 +285,8 @@ test("S4: a backend refusal is shown as the server sent it", async ({ page: p, t
   await p.getByLabel(t("inventory.move.quantity"), { exact: false }).fill("1");
   await p.getByRole("button", { name: t("inventory.move.submit") }).click();
   const box = p.getByTestId("move-rejection");
-  await expect(box).toContainText("This product is tracked; tracked moves are not supported yet.");
+  await expect(box).toContainText(t("inventory.move.refusal.tracked"));
+  await expect(box).not.toContainText("tracked moves are not supported yet");
   await expect(box).toContainText("tracking_identity_required");
   await expect(p.getByText(t("inventory.move.recorded"))).toHaveCount(0);
 });
