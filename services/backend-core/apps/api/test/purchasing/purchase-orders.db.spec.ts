@@ -532,8 +532,8 @@ describe('RTV-59 receiving against an order', () => {
       recordedAt: recordedAt.rows[0]!.at,
       supplierDeliveryNote: null,
       currencyCode: receipt['currencyCode'] as string,
-      warehouseRef: 'RTV59-Stores',
-      lines: [{ lineRef: lineRef(receipt), erpnextItemRef: 'RTV59-ITEM', quantity: '12.0000', unit: 'each', unitCost: '2.500000' }],
+      warehouseRef: { doctype: 'Warehouse', name: 'RTV59-Stores' },
+      lines: [{ lineRef: lineRef(receipt), erpnextItemRef: { doctype: 'Item', name: 'RTV59-ITEM' }, quantity: '12.0000', unit: 'each', unitCost: '2.5000' }],
     });
     const intents = await admin.query(`SELECT payload_hash FROM erpnext_posting_status WHERE kind = 'purchase_receipt'`);
     expect(intents.rows).toEqual([{ payload_hash: purchasePayloadHash(body) }]);

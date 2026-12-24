@@ -28,6 +28,7 @@ import {
   DEFAULT_PAGE_SIZE,
   PurchasingBase,
   badToken,
+  checkPostedCosts,
   conflict,
   goodsLineFields,
   invalid,
@@ -282,6 +283,7 @@ export class PurchasingService extends PurchasingBase {
     const claim = orderClaimOf(input.purchaseOrderId, input.lines);
 
     return this.recordDocument(caller, async (client, on) => {
+      checkPostedCosts(on, priced);
       const timezone = await this.liveStore(client, caller, store);
       const supplier = await loadSupplier(client, input.supplierId);
       if (supplier === null) throw notFound();
