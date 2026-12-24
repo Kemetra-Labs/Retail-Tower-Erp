@@ -263,9 +263,10 @@ export async function insertSupportAuditRow(
   client: PoolClient,
   row: {
     readonly tenantId: string | null;
-    readonly actorUserId: string;
+    readonly actorUserId: string | null;
     readonly actorLabel?: null;
     readonly action: string;
+    readonly target?: { readonly type: string; readonly id: string };
     readonly requestId: string | null;
     readonly metadata: Readonly<Record<string, unknown>>;
   },
@@ -273,13 +274,15 @@ export async function insertSupportAuditRow(
   await client.query(
     `INSERT INTO audit_events
        (id, actor_user_id, actor_label, tenant_id, store_id, action, target_type, target_id, request_id, metadata)
-     VALUES ($1, $2, $3, $4, NULL, $5, NULL, NULL, $6, $7::jsonb)`,
+     VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8, $9::jsonb)`,
     [
       newId(),
       row.actorUserId,
       row.actorLabel === null ? null : SUPPORT_ACTOR_LABEL,
       row.tenantId,
       row.action,
+      row.target?.type ?? null,
+      row.target?.id ?? null,
       row.requestId,
       JSON.stringify(row.metadata),
     ],

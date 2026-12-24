@@ -262,7 +262,7 @@ export function Transfers({ s, locale }: Readonly<{ s: StockCopy; locale: Locale
         ) : null}
       </div>
       <p className="d-muted d-count-notes">
-        {t(canWrite ? "transfers.note.writes" : "transfers.note.readOnly")}{" "}
+        {t(canWrite ? "transfers.note.writesAll" : "transfers.note.readOnly")}{" "}
         {t("transfers.note.inTransit")}
       </p>
       <List s={s} names={names} locale={locale} />

@@ -6,7 +6,7 @@
 import type { PoolClient } from 'pg';
 
 import { formatQuantity } from '../../common/quantity/decimal-quantity';
-import { inTransitOf, type TransferState } from './shipment-transfer.rules';
+import { inTransitOf, type LineQuantities, type TransferState } from './shipment-transfer.rules';
 
 export interface TransferRow {
   readonly id: string;
@@ -154,15 +154,20 @@ export interface TransferBody {
   readonly updatedAt: string;
 }
 
-function lineBody(l: LineRow): TransferLineBody {
-  const inTransit = inTransitOf({
+/** The quantities the rules read. */
+export function toQuantities(l: LineRow): LineQuantities {
+  return {
     id: l.id,
     lineSeq: l.line_seq,
     quantity: l.quantity,
     dispatchedQuantity: l.dispatched_quantity,
     receivedQuantity: l.received_quantity,
     shortClosedQuantity: l.short_closed_quantity,
-  });
+  };
+}
+
+function lineBody(l: LineRow): TransferLineBody {
+  const inTransit = inTransitOf(toQuantities(l));
   return {
     id: l.id,
     lineSeq: l.line_seq,

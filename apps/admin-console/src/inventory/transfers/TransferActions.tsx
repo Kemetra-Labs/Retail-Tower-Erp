@@ -32,6 +32,9 @@ import { NoteField } from "./TransferNoteField";
 import { ReceiveForm } from "./TransferReceive";
 import { SubmitRow, WriteNotice } from "./TransferWriteParts";
 
+/** What the drawer says was done; a short-close that waits has changed nothing yet (RTV-46). */
+export type TransferNotice = TransferAction | "shortCloseWaiting";
+
 interface FormProps<C> {
   write: TransferWrite<C>;
   onRecorded: () => void;
@@ -199,10 +202,10 @@ function ActionForm({
   scope: InventoryScope;
   transfer: ShipmentTransfer;
   writes: TransferActionWrites;
-  onRecorded: () => void;
+  onRecorded: (waiting?: boolean) => void;
   onClose: () => void;
 }>): React.JSX.Element {
-  const props = { onRecorded, onClose };
+  const props = { onRecorded: () => onRecorded(), onClose };
   if (action === "approve") return <ApproveForm write={writes.approve} {...props} />;
   if (action === "dispatch") return <DispatchForm write={writes.dispatch} {...props} />;
   if (action === "receive") {
@@ -210,7 +213,14 @@ function ActionForm({
   }
   if (action === "close") return <CloseForm write={writes.close} {...props} />;
   if (action === "shortClose") {
-    return <ShortCloseForm transfer={transfer} write={writes.close} {...props} />;
+    return (
+      <ShortCloseForm
+        transfer={transfer}
+        write={writes.shortClose}
+        onRecorded={onRecorded}
+        onClose={onClose}
+      />
+    );
   }
   return <CancelForm write={writes.cancel} {...props} />;
 }
@@ -224,7 +234,7 @@ export function TransferActions({
   scope: InventoryScope;
   transfer: ShipmentTransfer;
   writes: TransferActionWrites;
-  onRecorded: (action: TransferAction) => void;
+  onRecorded: (notice: TransferNotice) => void;
 }>): React.JSX.Element | null {
   const t = useT();
   const [open, setOpen] = useState<TransferAction | null>(null);
@@ -258,9 +268,9 @@ export function TransferActions({
           transfer={transfer}
           writes={writes}
           onClose={close}
-          onRecorded={() => {
+          onRecorded={(waiting) => {
             close();
-            onRecorded(open);
+            onRecorded(waiting ? "shortCloseWaiting" : open);
           }}
         />
       ) : null}

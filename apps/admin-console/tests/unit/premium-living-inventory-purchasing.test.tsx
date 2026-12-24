@@ -32,7 +32,7 @@ vi.mock("@/lib/purchasing-queries", () => ({
   listSupplierPayments: (...a: unknown[]) => purchasing.listSupplierPayments(...a),
   createSupplierPayment: vi.fn(),
   listSupplierReturns: (...a: unknown[]) => purchasing.listSupplierReturns(...a),
-  createSupplierReturn: vi.fn(),
+  requestSupplierReturn: vi.fn(),
 }));
 const consoleGetCatalogProduct = vi.fn();
 vi.mock("@/lib/catalog-queries", async (importOriginal) => {

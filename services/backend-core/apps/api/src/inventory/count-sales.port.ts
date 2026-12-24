@@ -32,13 +32,13 @@ export interface CountSaleLine {
 
 /** A line of a sale that was processed for good: if it has no stock movement now, it never gets one. */
 export interface ProcessedSaleLine extends CountSaleLine {
-  /** The quantity sold, exact decimal text at the scale of a stock quantity, rounded away from zero; in the sale's own unit. */
+  /** The quantity sold, exact decimal text as the sale stored it (up to 6 decimals); in the sale's own unit. */
   readonly quantity: string;
   /** TILL clock: ERPNext posts the sale at this time. */
   readonly occurredAt: Date;
   readonly sourceSystem: string;
   readonly externalId: string;
-  /** Voids and returns of the line, same text form and unit as `quantity`, rounded toward zero. */
+  /** Voids and returns of the line, same text form and unit as `quantity`. */
   readonly takenBack: ReadonlyArray<{ readonly at: Date; readonly quantity: string }>;
 }
 

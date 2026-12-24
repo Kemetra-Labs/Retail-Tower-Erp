@@ -13,7 +13,7 @@ const createSupplierInvoice = vi.fn();
 const listSupplierPayments = vi.fn();
 const createSupplierPayment = vi.fn();
 const listSupplierReturns = vi.fn();
-const createSupplierReturn = vi.fn();
+const requestSupplierReturn = vi.fn();
 vi.mock("@/lib/purchasing-queries", () => ({
   listSuppliers: (...a: unknown[]) => listSuppliers(...a),
   createSupplier: (...a: unknown[]) => createSupplier(...a),
@@ -25,7 +25,7 @@ vi.mock("@/lib/purchasing-queries", () => ({
   listSupplierPayments: (...a: unknown[]) => listSupplierPayments(...a),
   createSupplierPayment: (...a: unknown[]) => createSupplierPayment(...a),
   listSupplierReturns: (...a: unknown[]) => listSupplierReturns(...a),
-  createSupplierReturn: (...a: unknown[]) => createSupplierReturn(...a),
+  requestSupplierReturn: (...a: unknown[]) => requestSupplierReturn(...a),
 }));
 const activeContext = vi.fn();
 vi.mock("@/context/ActiveContextProvider", () => ({

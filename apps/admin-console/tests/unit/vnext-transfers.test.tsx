@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page as catalogPage, product } from "./catalog-fixtures";
+import { R1, writeOff } from "./write-off-fixtures";
 
 /**
  * RT-1755 (W3a) Stock > Transfers in VNext: the tenant's Transfers with a state filter, one
@@ -63,6 +64,7 @@ const api = vi.hoisted(() => ({
   dispatchShipmentTransfer: vi.fn(),
   recordShipmentTransferReceipt: vi.fn(),
   closeShipmentTransfer: vi.fn(),
+  requestTransferShortClose: vi.fn(),
 }));
 vi.mock("@/lib/inventory-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/inventory-queries")>()),
@@ -825,6 +827,10 @@ const inTransit = (over: Record<string, unknown> = {}) =>
   });
 
 /** Opens the record page on `state` and the action's sheet from its button. */
+/** What asking for a short-close answers: the request, recorded at once or waiting (RTV-46). */
+const shortCloseRequest = (state: string) =>
+  writeOff({ kind: "transfer_short_close", storeId: ALEX, state });
+
 async function openAction(row: ReturnType<typeof transfer>, button: string) {
   api.getShipmentTransfer.mockResolvedValue(ok(row));
   const router = mount(RECORD);
@@ -1118,7 +1124,7 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
   });
 
   test("short-close (owner) lists what is written off, needs a reason, and asks first", async () => {
-    api.closeShipmentTransfer.mockResolvedValue(ok(inTransit({ state: "closed" })));
+    api.requestTransferShortClose.mockResolvedValue(ok(shortCloseRequest("recorded")));
     const { sheet } = await openAction(inTransit(), "Short-close");
     const remaining = await within(sheet).findByTestId("transfer-short-close-line");
     expect(remaining.textContent).toContain("Olive oil: 6 kg");
@@ -1133,14 +1139,78 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     const ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("written off");
     fireEvent.click(within(ask).getByRole("button", { name: "Confirm short-close" }));
-    await waitFor(() => expect(api.closeShipmentTransfer).toHaveBeenCalledTimes(1));
-    expect(api.closeShipmentTransfer.mock.calls[0][1]).toEqual({
-      shortCloseReason: "lost on the road",
-    });
+    await waitFor(() => expect(api.requestTransferShortClose).toHaveBeenCalledTimes(1));
+    expect(api.requestTransferShortClose.mock.calls[0][1]).toEqual({ reason: "lost on the road" });
+    expect(api.closeShipmentTransfer).not.toHaveBeenCalled();
+    // Recorded at once: the sheet closes here, on the transfer.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe(RECORD);
   });
 
-  test("a store manager can receive but is not offered short-close", async () => {
+  test("a short-close that waits opens its request, and is not called recorded", async () => {
+    api.requestTransferShortClose.mockResolvedValue(ok(shortCloseRequest("pending"), 201));
+    const { sheet } = await openAction(inTransit(), "Short-close");
+    expect(within(sheet).getByText(/may ask for a second person/)).toBeTruthy();
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for the short-close/), {
+      target: { value: "lost on the road" },
+    });
+    submitIn(sheet, "Confirm short-close");
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("nothing changes until a second person approves");
+    fireEvent.click(within(ask).getByRole("button", { name: "Confirm short-close" }));
+    await waitFor(() => expect(where()).toBe(`/next/stock/writeoffs/${ALEX}/${R1}`));
+  });
+
+  test("a waiting short-close without the destination store is not blamed on the role", async () => {
+    api.requestTransferShortClose.mockResolvedValue({
+      status: 403,
+      error: { error: { code: "short_close_needs_destination", message: "server words" } },
+    });
+    const { sheet } = await openAction(inTransit(), "Short-close");
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for the short-close/), {
+      target: { value: "lost" },
+    });
+    submitIn(sheet, "Confirm short-close");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm short-close",
+      }),
+    );
+    expect(await within(dialog()).findByText(/access to the destination store/)).toBeTruthy();
+    expect(within(dialog()).queryByText(/Your role does not allow/)).toBeNull();
+  });
+
+  test("one already waiting is said, and the sheet stays", async () => {
+    api.requestTransferShortClose.mockResolvedValue({
+      status: 409,
+      error: { error: { code: "short_close_already_requested", message: "server words" } },
+    });
+    const { sheet } = await openAction(inTransit(), "Short-close");
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for the short-close/), {
+      target: { value: "lost" },
+    });
+    submitIn(sheet, "Confirm short-close");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm short-close",
+      }),
+    );
+    expect(await within(dialog()).findByText(/is already waiting\. Find it under/)).toBeTruthy();
+  });
+
+  test("a store manager of the destination may ask for a short-close", async () => {
     role = "store_manager";
+    allowed = navigatorNav("store_manager", { storeAccess: "specific" }).flatMap((g) =>
+      g.entries.map((e) => e.to),
+    );
+    api.getShipmentTransfer.mockResolvedValue(ok(inTransit()));
+    mount(RECORD);
+    expect(await screen.findByRole("button", { name: "Short-close" })).toBeTruthy();
+  });
+
+  test("a store manager of the source only can receive but is not offered short-close", async () => {
+    role = "store_manager";
+    mine = [{ id: CAIRO, name: "Cairo Festival" }];
     allowed = navigatorNav("store_manager", { storeAccess: "specific" }).flatMap((g) =>
       g.entries.map((e) => e.to),
     );

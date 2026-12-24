@@ -221,7 +221,8 @@ const COUNTED_PAIRS = `
  * $1 tenant, $2 `COUNTED_PAIRS`. Without a cut snapshot the received time decides what the count had seen. The count's own
  * corrections are not judged. `purchases` and `erp_rows`: the documents of the movements it had not seen and no submit
  * settled, whose dates are to be checked against `count_day`. `unjudged_sales`: the sales neither the count nor its submit
- * knew, unless stamped so long after the count that they cannot have been paid before it.
+ * knew, unless stamped so long after the count that they cannot have been paid before it. `counted_gone`: a supplier return
+ * approved after this count, by somebody who confirmed that the count may already have missed the goods (RTV-46).
  */
 const UNCLEAR_SQL = `
   WITH judged AS (
@@ -235,7 +236,11 @@ const UNCLEAR_SQL = `
                          WHERE c.tenant_id = m.tenant_id AND c.session_id = p."sessionId" AND c.late_effect_id = m.id) AS seen,
            EXISTS (SELECT 1 FROM count_late_event_findings l
                     WHERE l.tenant_id = m.tenant_id AND l.session_id = p."sessionId" AND l.effect_id = m.id) AS found_late,
-           COALESCE(pg_visible_in_snapshot(m.writer_xid, p."submitSnapshot"::pg_snapshot), false) AS judged_at_submit
+           COALESCE(pg_visible_in_snapshot(m.writer_xid, p."submitSnapshot"::pg_snapshot), false) AS judged_at_submit,
+           m.event_type = 'purchase_return'
+             AND EXISTS (SELECT 1 FROM write_off_request_overlaps o
+                          WHERE o.request_id = m.event_ref_id AND o.kind = 'count'
+                            AND o.overlap_id IN (p."sessionId", p."stockCountId")) AS counted_gone
       FROM ${COUNTED_PAIRS}
       JOIN stock_movements m
         ON m.tenant_id = $1::uuid AND m.store_id = p."storeId" AND m.tenant_product_ref = p."productId"
@@ -251,7 +256,7 @@ const UNCLEAR_SQL = `
   )
   SELECT p.n,
          COALESCE(bool_or(CASE WHEN f.seen THEN f.happened_at > f."countedFrom"
-                               ELSE f.found_late OR (f.open AND f.before_counted AND NOT f.unjudged_sale) END), false)
+                               ELSE f.found_late OR f.counted_gone OR (f.open AND f.before_counted AND NOT f.unjudged_sale) END), false)
            AS unclear,
          COALESCE(array_agg(f.event_ref_id::text)
                     FILTER (WHERE f.open AND f.event_type IN ('purchase_receipt', 'purchase_return')), '{}') AS purchases,

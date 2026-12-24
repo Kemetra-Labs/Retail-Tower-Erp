@@ -757,6 +757,8 @@ describe('a late sale, and a later count of the product', () => {
     return { sessionId, resolve: () => compensation.resolve(as(APPROVER), STORE_A_X, sessionId, finding.id, 'reason') };
   }
   const refusalOf = (p: Promise<unknown>) => p.then(() => null, (e: { getResponse(): unknown }) => e.getResponse());
+  /** What refuses it once no later count does: a till sale is never compensated (RTV-57). */
+  const TILL_SALE = { code: 'compensation_link_invalid', message: expect.stringContaining('till') };
   const LATER = { code: 'compensation_link_invalid', message: expect.stringContaining('later count') };
 
   it('compensating the old session is refused while a later count covers the product, and judged as before once that is cancelled', async () => {
@@ -765,18 +767,17 @@ describe('a late sale, and a later count of the product', () => {
     const later = (await counts.createSession(as(COUNTER), STORE_A_X, [P], null)).id;
     expect(await refusalOf(s.resolve())).toMatchObject(LATER);
     await counts.cancel(as(COUNTER), STORE_A_X, later, 'mistake');
-    // No ledger evidence is seeded here, so the original conditions refuse it: the point is that they are reached.
-    expect(await refusalOf(s.resolve())).not.toMatchObject(LATER);
+    expect(await refusalOf(s.resolve())).toMatchObject(TILL_SALE);
   });
 
-  it('a later count that was approved without the product settles nothing, so the old session can still be compensated', async () => {
+  it('a later count that was approved without the product settles nothing, so it is not what refuses the old session', async () => {
     if (skipped()) return;
     const s = await lateSale();
     const later = await submitted({ [P]: '6' });
     expect(await refusalOf(s.resolve())).toMatchObject(LATER);
     await admin.query(`UPDATE count_sessions SET state = 'needs_attention', approved_at = now(), approved_by = $2, approval_policy = 'strict_separation', self_approved = false WHERE id = $1`, [later, APPROVER]);
     await admin.query(`UPDATE count_session_lines SET refusal_code = 'count_line_movement_unclear' WHERE session_id = $1`, [later]);
-    expect(await refusalOf(s.resolve())).not.toMatchObject(LATER);
+    expect(await refusalOf(s.resolve())).toMatchObject(TILL_SALE);
   });
 
   it('a session opened at the same moment is seen: the compensation waits for it', async () => {
@@ -834,6 +835,16 @@ describe('a late sale, and a later count of the product', () => {
     await answer(next, 'adjusted');
     expect(await settledBy(sessionId)).toEqual([next]);
     expect(await sent(await counted('6'))).toEqual([]);
+  });
+
+  it.each([['before', true], ['after', false]])('RTV-43: a later count with no snapshot at all knows a movement that arrived %s its cut: %s', async (_when, known) => {
+    if (skipped()) return;
+    const { sessionId } = await lateSale();
+    const next = await counted('6');
+    await answer(next, 'adjusted');
+    await admin.query(`UPDATE count_sessions SET submit_snapshot = NULL, cut_snapshot = NULL WHERE id = $1`, [next]);
+    if (!known) await admin.query(`UPDATE stock_movements SET received_at = now() + interval '1 minute' WHERE event_type = 'sale'`);
+    expect(await settledBy(sessionId)).toEqual([known ? next : null]);
   });
 
   it('RTV-43: the approver sees the open late event as the reason, with no amount: ERPNext is not known to be right', async () => {

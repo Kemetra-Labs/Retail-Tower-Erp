@@ -36,6 +36,7 @@ const notice = (id: string, over: Partial<DueNotice> = {}): DueNotice => ({
   staffName: "Sam",
   repair: false,
   canAct: true,
+  recovery: null,
   ...over,
 });
 const due = (id: string): ClaimedNotice => ({ kind: "due", notice: notice(id) });
@@ -207,6 +208,18 @@ describe("RTV-58 support notice email", () => {
     const other = renderSupportNoticeEmail(notice("1", { canAct: false })).textBody;
     expect(other).not.toContain("Console");
     expect(other).toContain("If you are not the shop's owner");
+  });
+
+  it.each([
+    ["recovery_started", true, ["started adding a new owner to Nile Shop", "at least 72 hours", "Any visit to it by you stops this"], "72 ساعة"],
+    ["recovery_started", false, ["cancel it in the Retail Tower Console"], "ألغِ"],
+    ["recovery_completed", true, ["Sam from Retail Tower support invited a new owner to Nile Shop", "Any visit to it by you stops this"], "دعوة"],
+    ["recovery_accepted", false, ["A new owner joined Nile Shop", "contact Retail Tower support"], "انضم"],
+  ] as const)("an owner recovery (%s, told as owner: %s) says what happens and how to stop it", (subject, toldAsOwner, english, arabic) => {
+    const mail = renderSupportNoticeEmail(notice("1", { subject, recovery: { waitHours: 72, toldAsOwner } }));
+    for (const text of english) expect(mail.textBody).toContain(text);
+    expect(mail.textBody).toContain(arabic);
+    expect(mail.textBody).not.toMatch(/suspended|@/);
   });
 
   it("works without a staff name, and carries no link", () => {

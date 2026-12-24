@@ -19,6 +19,7 @@ import { TransferErpPortModule } from '../../../src/erp-sync/erpnext-posting/tra
 import { IDEMPOTENCY_KEY_STORE, IdempotencyInterceptor } from '../../../src/idempotency/idempotency.interceptor';
 import { INFLIGHT_REDIS, InProgressMarker } from '../../../src/idempotency/in-progress-marker';
 import { InventoryModule } from '../../../src/inventory/inventory.module';
+import { SupplierReturnRequestsModule } from '../../../src/purchasing/supplier-return-requests.module';
 import { InventoryOpenQuarantineModule } from '../../../src/sales/inventory-open-quarantine.module';
 import { InventoryStoreDirectoryModule } from '../../../src/stores/inventory-store-directory.module';
 import { seedConsoleMember } from '../../_helpers/console-members';
@@ -30,7 +31,7 @@ import { seedCatalogIsolationFixture, STORE_A_X, STORE_A_Y, TENANT_A, TENANT_B }
 
 export { STORE_A_X, STORE_A_Y, TENANT_A };
 
-@Module({ imports: [InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule] })
+@Module({ imports: [InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule, SupplierReturnRequestsModule] })
 class WriteOffHttpModule {}
 
 class FakeRedis {
@@ -144,11 +145,11 @@ const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
 
 /** Every answer of the new operations is checked against the contract, so a spec that passes also proves the shape. */
-function conforms(success: string, conflict = 'WriteOffRequestConflictError'): (res: request.Response) => void {
+export function conforms(success: string, conflict = 'WriteOffRequestConflictError', contract = 'inventory'): (res: request.Response) => void {
   return (res) => {
-    if (!ajv.getSchema('inventory')) ajv.addSchema(contractDocument(allContracts(), 'inventory') as object, 'inventory');
+    if (!ajv.getSchema(contract)) ajv.addSchema(contractDocument(allContracts(), contract) as object, contract);
     const name = res.status < 300 ? success : res.status === 409 ? conflict : 'Error';
-    const validate = ajv.getSchema(`inventory#/components/schemas/${name}`);
+    const validate = ajv.getSchema(`${contract}#/components/schemas/${name}`);
     if (!validate) throw new Error(`ajv cannot resolve ${name}`);
     if (!validate(res.body)) throw new Error(`${name}: ${JSON.stringify(validate.errors)} in ${JSON.stringify(res.body)}`);
   };
@@ -173,7 +174,7 @@ export function tools({ env, app }: Harness) {
     db: env.admin,
     send,
     read,
-    /** Close every open request, forget the limit and the old write-offs, and switch Count Sessions off. */
+    /** Close every open request, forget the limit and what was recorded before, and switch Count Sessions off. */
     async reset(): Promise<void> {
       await env.admin.query(`DELETE FROM tenant_inventory_settings WHERE tenant_id = $1`, [TENANT_A]);
       await env.admin.query(
@@ -181,7 +182,38 @@ export function tools({ env, app }: Harness) {
           WHERE tenant_id = $1 AND state = 'pending'`,
         [TENANT_A],
       );
-      await withoutGuards(env, `UPDATE write_off_records SET created_at = created_at - interval '3 days' WHERE tenant_id = $1`, [TENANT_A]);
+      for (const table of ['write_off_records', 'write_off_requests']) {
+        await withoutGuards(env, `UPDATE ${table} SET created_at = created_at - interval '3 days' WHERE tenant_id = $1`, [TENANT_A]);
+      }
+    },
+    async setRole(who: Person, roleCode: string): Promise<void> {
+      await env.admin.query(
+        `UPDATE memberships SET role_id = (SELECT id FROM roles WHERE tenant_id = $1 AND code = $3) WHERE tenant_id = $1 AND user_id = $2`,
+        [TENANT_A, who.userId, roleCode],
+      );
+    },
+    async setRevoked(who: Person, revoked: boolean): Promise<void> {
+      await env.admin.query(
+        `UPDATE memberships SET revoked_at = CASE WHEN $3 THEN now() END WHERE tenant_id = $1 AND user_id = $2`,
+        [TENANT_A, who.userId, revoked],
+      );
+    },
+    /** Take the role from somebody while their request waits for the rows that `lock` holds; what the request answered. */
+    async demotedWhileWaiting(who: Person, lock: (tx: PoolClient) => Promise<unknown>, ask: () => PromiseLike<request.Response>): Promise<request.Response> {
+      const tx = await env.admin.connect();
+      try {
+        await tx.query('BEGIN');
+        await lock(tx);
+        const answer = ask().then((res) => res);
+        await waitForLock(env.admin, tx);
+        await this.setRole(who, 'store_staff');
+        await tx.query('COMMIT');
+        return await answer;
+      } finally {
+        await tx.query('ROLLBACK');
+        tx.release();
+        await this.setRole(who, 'store_manager');
+      }
     },
     async product(options: { price?: string | null; mode?: 'none' | 'batch' | 'serial'; stock?: string; unit?: string } = {}): Promise<string> {
       const { price = '10.00', mode = 'none', stock = '100', unit = 'ea' } = options;
@@ -238,10 +270,12 @@ export function tools({ env, app }: Harness) {
     },
     create: (who: Person, lines: LineBody[], more: object = {}, storeId = STORE_A_X, key?: string) =>
       send('post', who, requestsOf(storeId), { lines, ...more }, key).expect(conforms('WriteOffRequest')),
-    approve: (who: Person, id: string, confirmedOverlapIds: string[] = [], key?: string) =>
-      send('post', who, `${requestsOf(STORE_A_X)}/${id}/approve`, { confirmedOverlapIds }, key).expect(conforms('WriteOffRequest')),
-    reject: (who: Person, id: string, reason = 'not ours') => send('post', who, `${requestsOf(STORE_A_X)}/${id}/reject`, { reason }).expect(conforms('WriteOffRequest')),
-    cancel: (who: Person, id: string) => send('post', who, `${requestsOf(STORE_A_X)}/${id}/cancel`, {}).expect(conforms('WriteOffRequest')),
+    approve: (who: Person, id: string, confirmedOverlapIds: string[] = [], key?: string, storeId = STORE_A_X) =>
+      send('post', who, `${requestsOf(storeId)}/${id}/approve`, { confirmedOverlapIds }, key).expect(conforms('WriteOffRequest')),
+    reject: (who: Person, id: string, reason = 'not ours', storeId = STORE_A_X) =>
+      send('post', who, `${requestsOf(storeId)}/${id}/reject`, { reason }).expect(conforms('WriteOffRequest')),
+    cancel: (who: Person, id: string, storeId = STORE_A_X) =>
+      send('post', who, `${requestsOf(storeId)}/${id}/cancel`, {}).expect(conforms('WriteOffRequest')),
     get: (who: Person, id: string, storeId = STORE_A_X) => read(who, `${requestsOf(storeId)}/${id}`).expect(conforms('WriteOffRequest')),
     list: (who: Person, query = '') => read(who, `/api/inventory/v1/write-off-requests${query}`).expect(conforms('WriteOffRequestList')),
     getLimit: (who: Person) => read(who, LIMIT).expect(conforms('WriteOffLimitSetting')),

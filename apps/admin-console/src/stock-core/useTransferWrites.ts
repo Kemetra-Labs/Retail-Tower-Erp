@@ -17,6 +17,7 @@ import {
   type CreateShipmentTransferCommand,
   type DispatchShipmentTransferCommand,
   type RecordShipmentTransferReceiptCommand,
+  type RequestTransferShortCloseCommand,
   type ShipmentTransfer,
   approveShipmentTransfer,
   cancelShipmentTransfer,
@@ -24,7 +25,9 @@ import {
   createShipmentTransfer,
   dispatchShipmentTransfer,
   recordShipmentTransferReceipt,
+  requestTransferShortClose,
 } from "@/lib/inventory-queries";
+import type { WriteOffRequest } from "@/lib/write-off-queries";
 import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -35,18 +38,19 @@ import {
   holdFor,
   isKeyConflict,
 } from "./transferWriteLogic";
+import { invalidateAfterWrite } from "./useWriteOffs";
 
-interface TransferWriteResult {
+interface TransferWriteResult<R> {
   outcome: WriteOutcome;
-  /** The Transfer the server returned, on a recorded write. */
-  transfer?: ShipmentTransfer;
+  /** What the server returned, on a recorded write: the Transfer, or the short-close request. */
+  saved?: R;
 }
 
-export interface TransferWrite<C> {
+export interface TransferWrite<C, R = ShipmentTransfer> {
   outcome: WriteOutcome | null;
   pending: boolean;
   /** `input` is what the operator chose (the key follows it); `build` makes the body. */
-  submit: (input: unknown, build: () => C) => Promise<TransferWriteResult>;
+  submit: (input: unknown, build: () => C) => Promise<TransferWriteResult<R>>;
   /** Whether `input` is the request whose key is held: only then is a resend "the same request". */
   holds: (input: unknown) => boolean;
   /** On an edit: a refusal no longer describes the input, so it is cleared. "No answer" stays. */
@@ -62,32 +66,32 @@ interface Attempt<C> {
 }
 
 /** One POST under the held key. A request that gets no answer is "failed", never success. */
-async function attempt<C>(
+async function attempt<C, R>(
   held: React.MutableRefObject<HeldWrite<C> | null>,
   send: Send<C>,
   { input, build }: Attempt<C>,
-): Promise<TransferWriteResult> {
+): Promise<TransferWriteResult<R>> {
   held.current = holdFor(held.current, input, build);
   const { key, command } = held.current;
   try {
     const res = await withTimeout((signal) => send(command, key, signal), WRITE_TIMEOUT_MS);
-    return { outcome: classifyWrite(res), transfer: res.data as ShipmentTransfer };
+    return { outcome: classifyWrite(res), saved: res.data as R };
   } catch {
     return { outcome: { kind: "failed" } };
   }
 }
 
-function useTransferWrite<C>(send: Send<C>): TransferWrite<C> {
+function useTransferWrite<C, R = ShipmentTransfer>(send: Send<C>): TransferWrite<C, R> {
   const qc = useQueryClient();
   const held = useRef<HeldWrite<C> | null>(null);
   const mutation = useMutation({
-    mutationFn: (request: Attempt<C>) => attempt(held, send, request),
+    mutationFn: (request: Attempt<C>) => attempt<C, R>(held, send, request),
     onSuccess: ({ outcome }) => {
       // A recorded write and a key conflict both end the held key; the reads follow the server.
       if (outcome.kind === "recorded" || isKeyConflict(outcome)) held.current = null;
       if (outcome.kind === "recorded") {
-        void qc.invalidateQueries({ queryKey: ["transfers"] });
-        void qc.invalidateQueries({ queryKey: ["inventory"] });
+        // Also the waiting requests: goods that arrive stop a short-close request (RTV-46).
+        invalidateAfterWrite(qc);
       }
     },
   });
@@ -116,8 +120,10 @@ export interface TransferActionWrites {
   dispatch: TransferWrite<DispatchShipmentTransferCommand>;
   /** RT-1515 PR 3: record a receipt. */
   receive: TransferWrite<RecordShipmentTransferReceiptCommand>;
-  /** RT-1515 PR 3: close a received Transfer, or short-close with a reason (one held key per input). */
+  /** RT-1515 PR 3: close a received Transfer. */
   close: TransferWrite<CloseShipmentTransferCommand>;
+  /** RTV-46: ask to write off what never arrives; recorded at once, or waiting for approval. */
+  shortClose: TransferWrite<RequestTransferShortCloseCommand, WriteOffRequest>;
   /** Any of the writes is awaiting its answer: the drawer must not close on it. */
   pending: boolean;
 }
@@ -139,13 +145,9 @@ export function useTransferActionWrites(transferId: string): TransferActionWrite
   const close = useTransferWrite<CloseShipmentTransferCommand>((c, k, s) =>
     closeShipmentTransfer(transferId, c, k, s),
   );
-  return {
-    approve,
-    cancel,
-    dispatch,
-    receive,
-    close,
-    pending:
-      approve.pending || cancel.pending || dispatch.pending || receive.pending || close.pending,
-  };
+  const shortClose = useTransferWrite<RequestTransferShortCloseCommand, WriteOffRequest>(
+    (c, k, s) => requestTransferShortClose(transferId, c, k, s),
+  );
+  const writes = { approve, cancel, dispatch, receive, close, shortClose };
+  return { ...writes, pending: Object.values(writes).some((w) => w.pending) };
 }

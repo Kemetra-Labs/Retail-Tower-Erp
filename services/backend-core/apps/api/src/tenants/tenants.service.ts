@@ -66,7 +66,13 @@ import {
 } from "@data-pulse-2/db";
 import type { Principal } from "../auth/auth.guard";
 import { PG_POOL } from "../database";
-import { endGrantsOfTenant, tryEndGrantsOfTenant, tryNotifySuspension } from "../platform-support-sessions";
+import {
+  endGrantsOfTenant,
+  endOwnerRecoveryOfTenant,
+  tryEndGrantsOfTenant,
+  tryEndOwnerRecoveryOfTenant,
+  tryNotifySuspension,
+} from "../platform-support-sessions";
 import { endAdmissionsForTenant } from "../pos-cashier-admissions";
 import {
   MembershipRepository,
@@ -304,6 +310,7 @@ export class TenantsService {
         // RTV-58: access left open by a suspension ends before the tenant is active again.
         if (before.status !== "active" && next.status === "active") {
           this.warnSupportAccessLeftOpen(await endGrantsOfTenant(client, tenantId, by), requestId);
+          this.warnSupportAccessLeftOpen(await endOwnerRecoveryOfTenant(client, tenantId, by), requestId);
         }
         const row = await this.tenants.update(client, tenantId, next);
         if (!row) throw notFound();
@@ -350,18 +357,19 @@ export class TenantsService {
     );
   }
 
-  /** RTV-58: end the tenant's open support access. Never blocks the suspension or deletion. */
+  /** RTV-58: end the tenant's open support access and owner recovery. Never blocks the suspension or deletion. */
   private async closeSupportAccess(
     client: PoolClient,
     tenantId: string,
     by: { readonly actorUserId: string; readonly requestId: string | null },
   ): Promise<void> {
     this.warnSupportAccessLeftOpen(await tryEndGrantsOfTenant(client, tenantId, by), by.requestId);
+    this.warnSupportAccessLeftOpen(await tryEndOwnerRecoveryOfTenant(client, tenantId, by), by.requestId);
   }
 
   private warnSupportAccessLeftOpen(reason: string | null, requestId: string | null): void {
     if (reason === null) return;
-    this.logger.warn(`A tenant's open support access was not ended (${reason}); request ${requestId ?? "unknown"}`);
+    this.logger.warn(`A tenant's open support access or owner recovery was not ended (${reason}); request ${requestId ?? "unknown"}`);
   }
 
   // ===== LIST MEMBERS ===============================================

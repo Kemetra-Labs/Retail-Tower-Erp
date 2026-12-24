@@ -199,6 +199,8 @@ import {
 import { SyncFailureAlertScheduler } from "./sync-failure-alert/sync-failure-alert.scheduler";
 import { SUPPORT_NOTICE_PROVIDERS } from "./platform-support-sessions/support-notice.providers";
 import { SupportNoticeWorker } from "./platform-support-sessions/support-notice.worker";
+import { MORNING_BRIEFING_PROVIDERS } from "./morning-briefing/morning-briefing.providers";
+import { MorningBriefingWorker } from "./morning-briefing/morning-briefing.worker";
 import { SyncFailureAlertWorker } from "./sync-failure-alert/sync-failure-alert.worker";
 
 /**
@@ -928,6 +930,8 @@ export class SyncFailureAlertRoleVerifier implements OnModuleInit {
     // A repeatable job (every minute, OFF unless SUPPORT_NOTICES_ENABLED=true): emails the
     // pending support access notices and leaves a sign of life the API reads.
     ...SUPPORT_NOTICE_PROVIDERS,
+    // RTV-83: the morning summary email (off unless MORNING_BRIEFING_EMAIL_ENABLED=true).
+    ...MORNING_BRIEFING_PROVIDERS,
 
     // ── Outbox drainer pipeline (T581) ────────────────────────────────
     //
@@ -998,6 +1002,7 @@ export class SyncFailureAlertRoleVerifier implements OnModuleInit {
     ProvisioningSweepWorker,
     ProvisioningSweepProcessor,
     SupportNoticeWorker,
+    MorningBriefingWorker,
     OUTBOX_DRAINER,
     OutboxDrainerRunner,
     WorkerDbPoolGaugeRegistrar,

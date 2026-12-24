@@ -11,6 +11,8 @@ export type { AuthedRequest, Principal } from "./auth.guard";
 export { DashboardAuthGuard } from "./dashboard-auth.guard";
 export { Roles } from "./roles.decorator";
 export { RolesGuard } from "./roles.guard";
+// RTV-58: whether an owner used the Console since then.
+export { SessionRepository } from "./session.repository";
 export { SessionOnlyAdminGuard } from "./session-only-admin.guard";
 // RTV-58: the names support access shows to the other side, and whether an account is still there.
 export { liveUserIds, userDisplayNames } from "./user-display-names";

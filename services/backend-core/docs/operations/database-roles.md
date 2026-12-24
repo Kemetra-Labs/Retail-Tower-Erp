@@ -1226,6 +1226,22 @@ never run by step 2.
   is stored. **Once the runtime that reads it is deployed, every tenant starts
   with a limit of zero: every manual write-off needs a second person.**
 
+- **Migration `0183_approval_request_kinds` (RTV-46).** Run
+  [`sql/approval-request-kinds-domain-grants.sql`](sql/approval-request-kinds-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `supplier_return_requests`, `supplier_return_request_lines` and
+  `transfer_short_close_requests`. 0183 triggers refuse `UPDATE`, `DELETE` and
+  `TRUNCATE` for every role: never grant them. Without the grants the API
+  refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no
+  privilege on them (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0183 creates three new,
+  empty tables and widens the checks of the 0167 tables, with no backfill;
+  `lock_timeout` is 2s, and after a timeout nothing has changed and it can be
+  run again. Its down migration refuses while a request of a new kind is stored.
+  An API image older than 0183 cannot approve a request of a new kind: its
+  transaction fails and nothing changes.
+
 - **Migration `0123_price_change_set_items_lines` (RT-1151, RT-282 PR-05).** Run
   [`sql/price-change-set-content-domain-grants.sql`](sql/price-change-set-content-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

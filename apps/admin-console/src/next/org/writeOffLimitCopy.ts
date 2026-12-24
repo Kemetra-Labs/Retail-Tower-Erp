@@ -54,11 +54,12 @@ const en: Own = {
   every: "Every write-off needs approval",
   above: "Approval above an amount",
   none: "No approval needed",
-  everyHint: "A second person approves every write-off before stock changes.",
+  everyHint:
+    "A second person approves every write-off, return to a supplier and transfer closed short, before anything changes.",
   amountHint: (currency) =>
-    `In ${currency}, at the store's selling price. The amount also counts what the same person wrote off without approval in that store in the last 24 hours. Goods with no known value always need approval.`,
+    `In ${currency}, at the store's selling price. The amount also counts what the same person wrote off, returned to a supplier or closed short without approval in that store in the last 24 hours. Goods with no known value always need approval.`,
   noneHint:
-    "Stock changes at once. Goods on quality or recall hold still wait unless an owner or admin records them.",
+    "One person alone can write goods off, return them to a supplier or close a transfer short. Goods on quality or recall hold, and a transfer closed short, still wait unless an owner or admin records them.",
   amount: "Amount",
   reason: "Reason",
   reasonHint: (max) => `Up to ${max} characters. It is kept in the audit log; no personal data.`,
@@ -73,7 +74,7 @@ const en: Own = {
   confirm: "Change the rule",
   from: "Now",
   to: "New",
-  waitingKept: "Write-offs already waiting for approval keep waiting.",
+  waitingKept: "Requests already waiting for approval keep waiting.",
   sameChoice: "This is already the saved rule. Nothing would be saved.",
   changedMeanwhile: "The rule changed while this was open. Check the rule shown now.",
   rereadFailed: "The current rule could not be read, so nothing was sent.",
@@ -101,11 +102,12 @@ const ar: Own = {
   every: "كل عملية شطب تحتاج موافقة",
   above: "الموافقة فوق مبلغ محدد",
   none: "لا حاجة إلى موافقة",
-  everyHint: "يوافق شخص ثانٍ على كل عملية شطب قبل أن يتغيّر المخزون.",
+  everyHint:
+    "يوافق شخص ثانٍ على كل شطب، وكل إرجاع إلى مورّد، وكل إغلاق لتحويل مع كمية ناقصة، قبل أن يتغيّر شيء.",
   amountHint: (currency) =>
-    `بعملة ${currency} وبسعر البيع في المتجر. ويُحتسب معه ما شطبه الشخص نفسه دون موافقة في المتجر نفسه خلال آخر 24 ساعة. البضاعة التي لا تُعرف قيمتها تحتاج موافقة دائمًا.`,
+    `بعملة ${currency} وبسعر البيع في المتجر. ويُحتسب معه ما شطبه الشخص نفسه أو أرجعه إلى مورّد أو أغلقه كنقص في تحويل دون موافقة في المتجر نفسه خلال آخر 24 ساعة. البضاعة التي لا تُعرف قيمتها تحتاج موافقة دائمًا.`,
   noneHint:
-    "يتغيّر المخزون فورًا. البضاعة المحجوزة للجودة أو للاستدعاء تظل تنتظر الموافقة ما لم يسجّلها المالك أو مدير المؤسسة.",
+    "يستطيع شخص واحد وحده شطب البضاعة أو إرجاعها إلى مورّد أو إغلاق تحويل مع كمية ناقصة. تظل البضاعة المحجوزة للجودة أو للاستدعاء، وكذلك إغلاق تحويل مع كمية ناقصة، بانتظار الموافقة ما لم يسجّلها المالك أو مدير المؤسسة.",
   amount: "المبلغ",
   reason: "السبب",
   reasonHint: (max) => `حتى ${max} حرف. يُحفظ في سجل التدقيق؛ لا تكتب بيانات شخصية.`,
@@ -120,7 +122,7 @@ const ar: Own = {
   confirm: "تغيير القاعدة",
   from: "الآن",
   to: "الجديد",
-  waitingKept: "طلبات الشطب المنتظرة للموافقة تظل منتظرة.",
+  waitingKept: "الطلبات المنتظرة للموافقة تظل منتظرة.",
   sameChoice: "هذه هي القاعدة المحفوظة بالفعل. لن يُحفظ شيء.",
   changedMeanwhile: "تغيّرت القاعدة أثناء فتح هذا النموذج. راجع القاعدة المعروضة الآن.",
   rereadFailed: "تعذّرت قراءة القاعدة الحالية، لذلك لم يُرسل شيء.",

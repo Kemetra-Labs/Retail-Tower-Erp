@@ -8,7 +8,7 @@
  *   receipts    list (per store), create (per store)
  *   invoices    list, create (`receipts` or `direct` basis)
  *   payments    list, create
- *   returns     list (per store), create (per store)
+ *   returns     list (per store), ask for one (per store): recorded at once or waiting (RTV-46)
  *   balances    one supplier's, how old the ERPNext reading is, ask for a new one (RTV-42)
  *
  * Every write takes an Idempotency-Key and replays under it. Same `{ status, data?, error?,
@@ -31,7 +31,8 @@ export type CreateSupplierInvoiceRequest = Schemas["CreateSupplierInvoiceRequest
 export type SupplierPayment = Schemas["SupplierPayment"];
 export type CreateSupplierPaymentRequest = Schemas["CreateSupplierPaymentRequest"];
 export type SupplierReturn = Schemas["SupplierReturn"];
-export type CreateSupplierReturnRequest = Schemas["CreateSupplierReturnRequest"];
+export type RequestSupplierReturnRequest = Schemas["RequestSupplierReturnRequest"];
+export type SupplierReturnRequestResult = Schemas["SupplierReturnRequestResult"];
 export type ReturnReason = SupplierReturn["reason"];
 export type PostingStatus = Schemas["PostingState"]["status"];
 export type PaymentMethod = SupplierPayment["method"];
@@ -55,6 +56,7 @@ const RECEIPTS = "/api/v1/purchasing/stores/{storeId}/goods-receipts" as const;
 const INVOICES = "/api/v1/purchasing/supplier-invoices" as const;
 const PAYMENTS = "/api/v1/purchasing/supplier-payments" as const;
 const RETURNS = "/api/v1/purchasing/stores/{storeId}/supplier-returns" as const;
+const RETURN_REQUESTS = "/api/v1/purchasing/stores/{storeId}/supplier-return-requests" as const;
 
 const keyed = (idempotencyKey: string) => ({ "Idempotency-Key": idempotencyKey });
 
@@ -142,13 +144,14 @@ export async function listSupplierReturns(storeId: string, query: { pageToken?: 
   return resultOf(await apiClient.GET(RETURNS, { params: { path: { storeId }, query } }));
 }
 
-export async function createSupplierReturn(
+/** Records the return when the shop's write-off rule lets it pass, else sends it for approval. */
+export async function requestSupplierReturn(
   storeId: string,
-  body: CreateSupplierReturnRequest,
+  body: RequestSupplierReturnRequest,
   idempotencyKey: string,
 ) {
   return resultOf(
-    await apiClient.POST(RETURNS, {
+    await apiClient.POST(RETURN_REQUESTS, {
       params: { path: { storeId }, header: keyed(idempotencyKey) },
       body,
     }),

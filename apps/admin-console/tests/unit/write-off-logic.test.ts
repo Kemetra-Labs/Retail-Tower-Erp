@@ -9,16 +9,30 @@ import {
   draftFrom,
   listStateOf,
   localInput,
+  notTickable,
   onePersonWay,
   validateDraft,
 } from "@/stock-core/writeOffLogic";
 import { describe, expect, test } from "vitest";
-import { CAIRO, ME, OIL, SAMI, requestLine, writeOff } from "./write-off-fixtures";
+import {
+  CAIRO,
+  ME,
+  OIL,
+  SAMI,
+  requestLine,
+  returnRequest,
+  shortCloseRequest,
+  writeOff,
+} from "./write-off-fixtures";
 
 /** RTV-30 the pure rules of the write-off screens. */
 const NOW = new Date("2026-12-24T12:00:00").getTime();
 const UNITS = new Map([[OIL, "kg"]]);
 const request = (over: Record<string, unknown> = {}) => writeOff(over) as WriteOffRequest;
+const supplierReturn = (over: Record<string, unknown> = {}) =>
+  returnRequest(over) as WriteOffRequest;
+const shortClose = (over: Record<string, unknown> = {}) =>
+  shortCloseRequest(over) as WriteOffRequest;
 
 function line(over: Partial<WriteOffLineDraft> = {}): WriteOffLineDraft {
   return {
@@ -164,7 +178,7 @@ describe("what a request lets this person do", () => {
 
   test("a waiting request: the server's answer decides approve and reject", () => {
     expect(can({})).toMatchObject({ approve: true, reject: true, cancel: null });
-    expect(can({ callerMayApprove: false, createdBy: ME })).toMatchObject({
+    expect(can({ callerMayApprove: false, callerMayReject: false, createdBy: ME })).toMatchObject({
       approve: false,
       reject: false,
       cancel: "cancel",
@@ -199,6 +213,36 @@ describe("what a request lets this person do", () => {
     });
   });
 
+  test("RTV-46: whoever dispatched a transfer may reject its short close, not approve it", () => {
+    const over = { callerMayApprove: false, callerRefusal: "dispatched_transfer" };
+    expect(actionsOf(shortClose(over), caller, false)).toMatchObject({
+      approve: false,
+      reject: true,
+    });
+  });
+
+  test("RTV-46: a deleted store stops a return, not the closing of a transfer to it", () => {
+    expect(actionsOf(supplierReturn(), caller, true).approve).toBe(false);
+    expect(actionsOf(shortClose(), caller, true).approve).toBe(true);
+    expect(notTickable(supplierReturn(), true, true)).toBe("deleted");
+    expect(notTickable(shortClose(), true, true)).toBeNull();
+  });
+
+  test("RTV-46: a return and a short close are never copied into the write-off form", () => {
+    for (const state of ["expired", "rejected", "cancelled"]) {
+      for (const old of [
+        supplierReturn({ state, createdBy: ME }),
+        shortClose({ state, createdBy: ME }),
+      ]) {
+        expect(actionsOf(old, caller, false)).toMatchObject({
+          sendAgain: false,
+          recordAgain: false,
+        });
+        expect(draftFrom(old, null).lines).toEqual([]);
+      }
+    }
+  });
+
   test("the way out of a one-person shop", () => {
     const way = (over: Record<string, unknown>, role = "store_manager") =>
       onePersonWay(request(over), role);
@@ -210,6 +254,9 @@ describe("what a request lets this person do", () => {
     // An owner's own held goods follow the shop's limit like any other.
     const heldLine = requestLine({ inventoryStatus: "quality_hold" });
     expect(way({ lines: [heldLine] }, "owner")).toBe("noLimit");
+    // No limit lets a store manager close short alone; an owner's own follows the limit.
+    expect(onePersonWay(shortClose(), "store_manager")).toBe("person");
+    expect(onePersonWay(shortClose(), "owner")).toBe("noLimit");
   });
 });
 

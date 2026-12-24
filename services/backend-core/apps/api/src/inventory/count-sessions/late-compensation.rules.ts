@@ -7,7 +7,8 @@
  * INSERT; the post-write invariants of condition I roll the whole transaction back).
  *
  *   A  causal link         immutable references agree: finding, late event, count correction, same tenant / store /
- *                          product / position; the late event was learned after the cut and stamped at or before it
+ *                          product / position; the late event was learned after the cut and stamped at or before it;
+ *                          never a till sale (RTV-57): its stamp is the till's own clock, which nothing here can prove
  *   B  independent proof   the Connector read the count's ledger row and the late event's ledger row back
  *                          (`erp_stock_import_rows`); Backend-Core's own state is never evidence
  *   C  ERP absorption      the late event is ERP book (`confirmed` or `external`) and its ledger posting stamp is
@@ -264,6 +265,11 @@ function checkLink(e: CompensationEvidence): Step<{ late: Late; countEffectId: s
   }
   if (late === null || session.cutAt === null) return bad('The late event or the Count Cut is missing.');
   if (!referencesAgree(e, late)) return bad('The finding and the late event do not carry the same references.');
+  // RTV-57: a slow till can stamp a new sale before the cut. The shelf and this book are then right, only ERPNext is not,
+  // and everything B to I asks for holds all the same. Giving the quantity back would make this book wrong too.
+  if (late.eventType === 'sale') {
+    return bad('This is a till sale, and the time on it comes from the till, so it cannot be corrected here. Count the product again.');
+  }
   const learnedAfterCut = late.notInCutSnapshot ?? late.receivedAt.getTime() > session.cutAt.getTime();
   if (!learnedAfterCut || finding.erpStamp.getTime() > session.cutAt.getTime()) {
     return bad('The late event must be learned after the cut and stamped at or before it.');

@@ -7,7 +7,7 @@
  */
 import type { PoolClient } from "pg";
 
-import { countSettled, REFUSED_IS_CLOSED } from "./settled-by-count";
+import { countSettled, REFUSED_IS_CLOSED, visibleIn } from "./settled-by-count";
 
 /**
  * `f` a finding: the count `s` knew its event at submit.
@@ -16,34 +16,45 @@ import { countSettled, REFUSED_IS_CLOSED } from "./settled-by-count";
  * product (RTV-37), so a line that was sent knew the sale only if it was processed by the cut.
  */
 const KNOWN_AT_SUBMIT = `CASE WHEN f.effect_id IS NOT NULL
-  THEN EXISTS (SELECT 1 FROM stock_movements late
-                WHERE late.id = f.effect_id
-                  AND pg_visible_in_snapshot(late.writer_xid, COALESCE(s.submit_snapshot, s.cut_snapshot)))
+  THEN EXISTS (SELECT 1 FROM stock_movements mv
+                WHERE mv.id = f.effect_id AND ${visibleIn("COALESCE(s.submit_snapshot, s.cut_snapshot)", "s.cut_at")})
   ELSE EXISTS (SELECT 1 FROM sale_lines sl JOIN sales sold ON sold.id = sl.sale_id
                 WHERE sl.id = f.sale_line_id AND sold.processed_at <= s.cut_at AND sold.occurred_at <= s.cut_at)
   END`;
 
 /**
- * A sale, void or return of the product that the count `s` knew, that has no movement here, and that ERPNext had not booked
- * when it answered the line `cl`. `earlierMovementOpen` cannot see it. After a "no change" answer ERPNext still books it.
- * One that ERPNext refused for good books nothing. A sale gets its work item shortly after it is processed, so a missing one
- * counts as open; not for a sale from before the finding's own count, which may be older than posting itself.
+ * A sale or void of the product, or a return of it, that the count `s` knew, that has no movement here, and that ERPNext
+ * had not booked when it answered the line `cl`. `earlierMovementOpen` cannot see it. After a "no change" answer ERPNext
+ * still books it. One that ERPNext refused for good books nothing. A sale gets its work item shortly after it is processed,
+ * and a void or return after its sale's own, so a missing one counts as open. Not for one from before the finding's own
+ * count, which may be older than posting itself, nor for a void or return of a sale from then that has no work item: it
+ * never gets one. A return that posts only once its refund is paid out counts from then on.
+ *
+ * Known limit: a work item that the outbox gave up creating keeps the finding open for "no change" answers. A count that
+ * ERPNext answers with a document settles it, and so does creating the work item.
  */
 const UNRECORDED_SALE_OPEN = `EXISTS (
   SELECT 1
     FROM sale_lines ol
     JOIN sales os ON os.id = ol.sale_id
     CROSS JOIN LATERAL (
-      SELECT os.id AS ref, os.occurred_at AS happened_at
-      UNION ALL SELECT v.id, v.voided_at FROM sale_voids v WHERE v.sale_id = os.id
-      UNION ALL SELECT r.id, r.returned_at FROM sale_returns r WHERE r.sale_id = os.id) ev
+      SELECT os.id AS ref, os.occurred_at AS happened_at, os.occurred_at AS posts_from
+      UNION ALL SELECT v.id, v.voided_at, v.voided_at FROM sale_voids v WHERE v.sale_id = os.id
+      UNION ALL SELECT r.id, r.returned_at,
+                       CASE WHEN r.posting_deferred THEN (SELECT e.recorded_at FROM refund_executions e WHERE e.return_id = r.id AND e.settles_return)
+                            ELSE r.returned_at END
+                  FROM sale_returns r JOIN sale_return_lines rl ON rl.return_id = r.id
+                 WHERE r.sale_id = os.id AND rl.sale_line_id = ol.id) ev
+    JOIN count_sessions found ON found.id = f.session_id
     LEFT JOIN erpnext_posting_status op ON op.tenant_id = f.tenant_id AND op.source_ref_id = ev.ref
    WHERE ol.tenant_id = f.tenant_id AND ol.store_id = f.store_id AND ol.tenant_product_ref = f.tenant_product_ref AND ol.quantity <> 0
      AND os.processed_at <= s.cut_at AND ev.happened_at <= s.cut_at
      AND (op.status IN ('pending', 'failed_transient')
           OR (op.status = 'posted' AND op.posted_at > cl.resulted_at)
-          OR (op.id IS NULL AND ev.ref = os.id
-              AND os.processed_at > (SELECT found.cut_at FROM count_sessions found WHERE found.id = f.session_id)))
+          OR (op.id IS NULL AND ev.posts_from IS NOT NULL
+              AND (os.processed_at > found.cut_at
+                   OR (ev.ref <> os.id AND ev.posts_from > found.cut_at
+                       AND EXISTS (SELECT 1 FROM erpnext_posting_status sp WHERE sp.tenant_id = f.tenant_id AND sp.source_ref_id = os.id)))))
      AND NOT EXISTS (SELECT 1 FROM stock_movements mv
                       WHERE mv.tenant_id = f.tenant_id AND mv.event_type IN ('sale', 'sale_void', 'sale_return') AND mv.event_ref_id = ev.ref AND mv.tenant_product_ref = f.tenant_product_ref))`;
 

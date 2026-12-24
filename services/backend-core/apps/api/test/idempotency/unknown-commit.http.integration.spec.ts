@@ -17,7 +17,7 @@ import type request from 'supertest';
 
 import { TransferErpPortModule } from '../../src/erp-sync/erpnext-posting/transfer-erp-port.module';
 import { InventoryModule } from '../../src/inventory/inventory.module';
-import { PurchasingModule } from '../../src/purchasing/purchasing.module';
+import { SupplierReturnRequestsModule } from '../../src/purchasing/supplier-return-requests.module';
 import { InventoryOpenQuarantineModule } from '../../src/sales/inventory-open-quarantine.module';
 import { InventoryStoreDirectoryModule } from '../../src/stores/inventory-store-directory.module';
 import { VouchersAdminModule } from '../../src/vouchers-admin/vouchers-admin.module';
@@ -34,7 +34,7 @@ const TODAY = new Date().toISOString().slice(0, 10);
 @Module({
   imports: [
     InventoryModule,
-    PurchasingModule,
+    SupplierReturnRequestsModule,
     VouchersAdminModule,
     TransferErpPortModule,
     InventoryStoreDirectoryModule,
@@ -178,6 +178,20 @@ const CASES: readonly Case[] = [
       return {
         path: `${PURCHASING}/stores/${STORE_A_X}/supplier-returns`,
         body: { receiptId, businessDate: TODAY, reason: 'damaged', note: 'broken', lines: [{ receiptLineRef: lines[0]!.lineRef, quantity: '1' }] },
+      };
+    },
+  },
+  {
+    name: 'a supplier return that may need approval',
+    table: 'write_off_requests',
+    request: async () => {
+      const { receiptId, lines } = await receipt();
+      return {
+        path: `${PURCHASING}/stores/${STORE_A_X}/supplier-return-requests`,
+        body: {
+          receiptId, businessDate: TODAY, reason: 'damaged', note: 'broken', goodsLeft: false,
+          lines: [{ receiptLineRef: lines[0]!.lineRef, quantity: '1' }],
+        },
       };
     },
   },

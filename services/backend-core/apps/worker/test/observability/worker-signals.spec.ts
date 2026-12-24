@@ -217,6 +217,7 @@ describe("T465 — bounded enums: queue, job_name, and error_class are documente
       "catalog-import-retention",
       "sync-failure-alert-sweep",
       "support-notice-sweep",
+      "morning-briefing-sweep",
     ];
     expect([...WORKER_QUEUE_NAMES].sort()).toEqual([...expected].sort());
   });

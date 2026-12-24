@@ -233,7 +233,7 @@ exports[`RT-1221 characterization — count a count below on-hand appends a nega
         "STORE_A_X",
         "ACTOR_A",
       ],
-      "text": "SELECT COALESCE(SUM(line_value), 0)::text AS total FROM write_off_records WHERE tenant_id = $1 AND store_id = $2 AND recorded_by = $3 AND approved_by IS NULL AND created_at > now() - interval '24 hours'",
+      "text": "SELECT COALESCE(SUM(line_value), 0)::text AS total FROM (SELECT line_value FROM write_off_records WHERE tenant_id = $1 AND store_id = $2 AND recorded_by = $3 AND approved_by IS NULL AND created_at > now() - interval '24 hours' UNION ALL SELECT l.line_value FROM write_off_requests r JOIN write_off_request_lines l ON l.request_id = r.id WHERE r.tenant_id = $1 AND r.store_id = $2 AND r.created_by = $3 AND r.state = 'recorded' AND r.kind <> 'write_off' AND r.created_at > now() - interval '24 hours') recent",
     },
     {
       "params": [

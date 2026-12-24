@@ -16,6 +16,7 @@ const BASE = `/api/v1/purchasing/stores/${STORE}`;
 const SUPPLIER = "0190f000-0000-7000-8000-00000000d001";
 const PRODUCT = "0190f000-0000-7000-8000-0000000009b1";
 const R1 = "0190f000-0000-7000-8000-00000000f001";
+const REQUEST = "0190f000-0000-7000-8000-00000000e0ff";
 const json = (body: unknown, status = 200) => ({
   status,
   contentType: "application/json",
@@ -140,37 +141,39 @@ async function mockPurchasing(page: Page): Promise<Call[]> {
     }
     return r.fulfill(json({ items: receipts }));
   });
+  // RTV-46: the form asks for a return; the shop's rule lets this one be recorded at once.
+  await page.route(new RegExp(`${BASE}/supplier-return-requests$`), (r) => {
+    const body = JSON.parse(r.request().postData() ?? "{}");
+    const made = {
+      returnId: "0190f000-0000-7000-8000-00000000f1ff",
+      storeId: STORE,
+      receiptId: body.receiptId,
+      supplierId: SUPPLIER,
+      supplierName: "Nile Foods",
+      businessDate: body.businessDate,
+      recordedAt: "2026-12-10T10:00:00Z",
+      reason: body.reason,
+      currencyCode: "EGP",
+      lines: [
+        {
+          lineRef: "x1",
+          receiptLineRef: `${R1}-l1`,
+          tenantProductRef: PRODUCT,
+          productName: "Olive oil 1L",
+          quantity: body.lines[0].quantity,
+          stockingUnit: "bottle",
+          unitCost: "55.5",
+          lineCost: "111.000000",
+        },
+      ],
+      totalCost: "111.000000",
+      posting: { status: "pending" },
+    };
+    returns.unshift(made);
+    const { returnId } = made;
+    return r.fulfill(json({ requestId: REQUEST, state: "recorded", returnId }, 201));
+  });
   await page.route(new RegExp(`${BASE}/supplier-returns(\\?.*)?$`), (r) => {
-    if (r.request().method() === "POST") {
-      const body = JSON.parse(r.request().postData() ?? "{}");
-      const made = {
-        returnId: "0190f000-0000-7000-8000-00000000f1ff",
-        storeId: STORE,
-        receiptId: body.receiptId,
-        supplierId: SUPPLIER,
-        supplierName: "Nile Foods",
-        businessDate: body.businessDate,
-        recordedAt: "2026-12-10T10:00:00Z",
-        reason: body.reason,
-        currencyCode: "EGP",
-        lines: [
-          {
-            lineRef: "x1",
-            receiptLineRef: `${R1}-l1`,
-            tenantProductRef: PRODUCT,
-            productName: "Olive oil 1L",
-            quantity: body.lines[0].quantity,
-            stockingUnit: "bottle",
-            unitCost: "55.5",
-            lineCost: "111.000000",
-          },
-        ],
-        totalCost: "111.000000",
-        posting: { status: "pending" },
-      };
-      returns.unshift(made);
-      return r.fulfill(json(made, 201));
-    }
     return r.fulfill(json({ items: returns }));
   });
   return calls;
@@ -297,6 +300,7 @@ test.describe("VNext Stock: purchasing (owner)", () => {
     await selects.nth(0).selectOption(R1);
     await selects.nth(1).selectOption("damaged");
     await sheet.getByTestId("return-line").locator("input").fill("2");
+    await sheet.locator("input[type=checkbox]").check();
     await sheet.locator("button[type=submit]").click();
     const ask = page.getByRole("alertdialog");
     await expect(ask.getByTestId("purchasing-confirm")).toContainText("111.00 EGP");
@@ -305,6 +309,7 @@ test.describe("VNext Stock: purchasing (owner)", () => {
     expect(JSON.parse(calls[0].body ?? "{}")).toMatchObject({
       receiptId: R1,
       reason: "damaged",
+      goodsLeft: true,
       lines: [{ receiptLineRef: `${R1}-l1`, quantity: "2" }],
     });
   });

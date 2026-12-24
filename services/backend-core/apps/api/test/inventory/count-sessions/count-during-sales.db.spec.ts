@@ -131,7 +131,7 @@ async function reversal(kind: 'void' | 'return', minutesAgo = 20): Promise<void>
   await takeBack(await sale({ occurred: 24 * 60, recorded: false }), kind, minutesAgo, 2);
 }
 
-async function takeBack(saleId: string, kind: 'void' | 'return', minutesAgo: number, returned: number): Promise<void> {
+async function takeBack(saleId: string, kind: 'void' | 'return', minutesAgo: number, returned: number, product = P): Promise<string> {
   const id = nextId();
   if (kind === 'void') {
     await admin.query(
@@ -139,7 +139,7 @@ async function takeBack(saleId: string, kind: 'void' | 'return', minutesAgo: num
        VALUES ($1, $2, $3, $4, $5, 'pos', $6, repeat('0', 64), $7)`,
       [id, saleId, TENANT_A, STORE_A_X, ago(minutesAgo), id, COUNTER],
     );
-    return;
+    return id;
   }
   await admin.query(
     `INSERT INTO sale_returns (id, sale_id, tenant_id, store_id, return_seq, returned_at, business_date, currency_code, return_total,
@@ -149,8 +149,26 @@ async function takeBack(saleId: string, kind: 'void' | 'return', minutesAgo: num
   );
   await admin.query(
     `INSERT INTO sale_return_lines (id, return_id, sale_line_id, tenant_id, store_id, quantity, line_amount, returned_quantity_after)
-     SELECT $1, $2, id, $3, $4, $6, 0, $6 FROM sale_lines WHERE sale_id = $5`,
-    [nextId(), id, TENANT_A, STORE_A_X, saleId, returned],
+     SELECT $1, $2, id, $3, $4, $6, 0, $6 FROM sale_lines WHERE sale_id = $5 AND tenant_product_ref = $7`,
+    [nextId(), id, TENANT_A, STORE_A_X, saleId, returned, product],
+  );
+  return id;
+}
+
+/** The refund of a deferred return is paid out in full: ERPNext gets the return from then on. */
+async function payOut(returnId: string, minutesAgo: number): Promise<void> {
+  await admin.query(
+    `INSERT INTO sale_return_tenders (return_id, tenant_id, store_id, ordinal, method, amount, allocation_ref)
+     VALUES ($1, $2, $3, 0, 'cash', 1, gen_random_uuid())`,
+    [returnId, TENANT_A, STORE_A_X],
+  );
+  await admin.query(
+    `INSERT INTO refund_executions (execution_ref, return_id, allocation_id, sale_id, tenant_id, store_id, allocation_ref, amount, outcome,
+                                    evidence_method, paid_at, shift_ref, source_system, external_id, payload_hash, created_by, settles_return, recorded_at)
+     SELECT gen_random_uuid(), r.id, a.id, r.sale_id, r.tenant_id, r.store_id, a.allocation_ref, 1, 'settled',
+            'drawer', $2, gen_random_uuid(), 'pos', gen_random_uuid()::text, repeat('0', 64), r.created_by, true, $2
+       FROM sale_returns r JOIN sale_return_tenders a ON a.return_id = r.id WHERE r.id = $1`,
+    [returnId, ago(minutesAgo)],
   );
 }
 
@@ -210,7 +228,9 @@ async function clean(): Promise<void> {
     await admin.query(`DELETE FROM ${t}`);
   }
   await admin.query(`DELETE FROM stock_movements WHERE store_id = $1`, [STORE_A_X]);
-  for (const t of ['sale_return_lines', 'sale_returns', 'sale_voids']) await admin.query(`DELETE FROM ${t} WHERE store_id = $1`, [STORE_A_X]);
+  for (const t of ['refund_executions', 'sale_return_tenders', 'sale_return_lines', 'sale_returns', 'sale_voids']) {
+    await admin.query(`DELETE FROM ${t} WHERE store_id = $1`, [STORE_A_X]);
+  }
   await admin.query(`DELETE FROM sale_lines WHERE store_id = $1`, [STORE_A_X]);
   await admin.query(`DELETE FROM sales WHERE store_id = $1`, [STORE_A_X]);
 }
@@ -702,6 +722,15 @@ describe('a late sale, and what puts it right (RTV-43)', () => {
     );
   }
 
+  /** The own ERPNext work item of a void or return. */
+  async function reversalPosting(reversalId: string, saleId: string, status: 'pending' | 'posted'): Promise<void> {
+    await admin.query(
+      `INSERT INTO erpnext_posting_status (tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash, status, document_ref, posted_at)
+       VALUES ($1, $2, $3::uuid, 'reversal', $4::uuid, 'pos', $4::uuid::text, repeat('0', 64), $5, $6, $7)`,
+      [TENANT_A, STORE_A_X, saleId, reversalId, status, status === 'posted' ? '{"doctype":"Sales Invoice","name":"SINV-2"}' : null, status === 'posted' ? ago(1) : null],
+    );
+  }
+
   const settledBy = async (id: string) => (await findings(id)).map((f) => f.settledBySessionId);
 
   it('a processed late sale with no stock movement is recorded once, by its sale line', async () => {
@@ -796,6 +825,91 @@ describe('a late sale, and what puts it right (RTV-43)', () => {
     expect(await settledBy(id)).toEqual([next]);
   });
 
+  it.each([
+    ['waits', 'pending', false],
+    ['was booked before the answer', 'posted', true],
+    ['has no work item yet', null, false],
+  ] as const)('"no change" while the void of the late sale %s', async (_name, status, settled) => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    const saleId = await sale({ ...LATE, recorded: false });
+    await salePosting(saleId, 'posted', ago(1));
+    const voided = await takeBack(saleId, 'void', 1, 0);
+    if (status !== null) await reversalPosting(voided, saleId, status);
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([settled ? next : null]);
+  });
+
+  it.each([
+    ['from before the approved count', true, CUT + 5],
+    ['of a sale that never got a work item itself', false, 5],
+  ] as const)('"no change": a void without a work item %s holds nothing open', async (_name, salePosted, minutesAgo) => {
+    if (skipped()) return;
+    const old = await sale({ occurred: 24 * 60, recorded: false });
+    if (salePosted) await salePosting(old, 'posted', ago(23 * 60));
+    await takeBack(old, 'void', CUT + 5, 0);
+    const id = await approvedCount();
+    if (minutesAgo < CUT) await admin.query(`UPDATE sale_voids SET voided_at = $2 WHERE sale_id = $1`, [old, ago(minutesAgo)]);
+    await answer(id, 'adjusted');
+    await salePosting(await sale({ ...LATE, recorded: false }), 'posted', ago(1));
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([next]);
+  });
+
+  it.each([
+    ['whose refund is not paid out yet holds nothing open: ERPNext gets it only then', true, true],
+    ['without a work item yet settles nothing', false, false],
+  ] as const)('"no change": a return %s', async (_name, deferred, settled) => {
+    if (skipped()) return;
+    const old = await sale({ occurred: 24 * 60, recorded: false });
+    await salePosting(old, 'posted', ago(23 * 60));
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await salePosting(await sale({ ...LATE, recorded: false }), 'posted', ago(1));
+    const returned = await takeBack(old, 'return', 5, 1);
+    await admin.query(`UPDATE sale_returns SET posting_deferred = $2 WHERE id = $1`, [returned, deferred]);
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([settled ? next : null]);
+    // Paid out after all: ERPNext will book it, after its answer.
+    await reversalPosting(returned, old, 'pending');
+    expect(await settledBy(id)).toEqual([null]);
+  });
+
+  it('"no change": a return from before the approved count whose refund was paid out after it settles nothing', async () => {
+    if (skipped()) return;
+    const old = await sale({ occurred: 24 * 60, recorded: false });
+    await salePosting(old, 'posted', ago(23 * 60));
+    const returned = await takeBack(old, 'return', CUT + 5, 1);
+    await admin.query(`UPDATE sale_returns SET posting_deferred = true WHERE id = $1`, [returned]);
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await salePosting(await sale({ ...LATE, recorded: false }), 'posted', ago(1));
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([next]);
+    await payOut(returned, 1);
+    expect(await settledBy(id)).toEqual([null]);
+    // Paid out before the approved count instead: it had its chance to be booked by then.
+    await admin.query(`UPDATE refund_executions SET recorded_at = $2 WHERE return_id = $1`, [returned, ago(CUT + 2)]);
+    expect(await settledBy(id)).toEqual([next]);
+  });
+
+  it('"no change" while a return of another product on the same sale waits settles the finding', async () => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    const saleId = await sale({ ...LATE, recorded: false });
+    await salePosting(saleId, 'posted', ago(1));
+    await admin.query(
+      `INSERT INTO sale_lines (id, tenant_id, store_id, sale_id, tenant_product_ref, line_name, quantity, unit, unit_price, line_amount, currency_code)
+       VALUES ($1, $2, $3, $4, $5, 'x', 1, 'each', 0, 0, 'EGP')`,
+      [nextId(), TENANT_A, STORE_A_X, saleId, OTHER],
+    );
+    await reversalPosting(await takeBack(saleId, 'return', 1, 1, OTHER), saleId, 'pending');
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([next]);
+  });
+
   it('counts made before the sale arrived settle nothing', async () => {
     if (skipped()) return;
     const id = await approvedCount();
@@ -839,6 +953,17 @@ describe('a late sale, and what puts it right (RTV-43)', () => {
     if (skipped()) return;
     const id = await approvedCount();
     await takeBack(await sale({ ...LATE, recorded: false }), kind, minutesAgo, 1);
+    expect((await findings(id)).map((f) => f.quantity)).toEqual(expected);
+  });
+
+  it.each([
+    [0.333333, 0.333333, []],
+    [1.000005, 1, ['0.0001']],
+    [2.5, 0.500001, ['2.0000']],
+  ])('a late sale of %d with %d returned before the count: only what is left is rounded', async (sold, returned, expected) => {
+    if (skipped()) return;
+    const id = await approvedCount();
+    await takeBack(await sale({ ...LATE, recorded: false, lineQuantity: sold }), 'return', 15, returned);
     expect((await findings(id)).map((f) => f.quantity)).toEqual(expected);
   });
 

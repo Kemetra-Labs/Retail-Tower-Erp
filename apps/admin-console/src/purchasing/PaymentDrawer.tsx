@@ -51,11 +51,13 @@ import { useStoreChoice } from "./documentParts";
 import { METHOD_KEY } from "./paymentMethod";
 import { useBalanceReading, useSupplierBalance } from "./useBalanceReading";
 import {
+  ANSWER_LIMIT_MS,
   type PagedList,
   purchasingKeys,
   useFormErrors,
   usePagedList,
   usePurchasingWrite,
+  useRefreshWhile,
   useUnclearWrite,
 } from "./usePurchasing";
 
@@ -262,14 +264,10 @@ function usePayment(scope: PurchasingOutlet, fields: PaymentFields, onDone: () =
   // The payments list is where the person sees whether an unclear payment was recorded.
   const qc = useQueryClient();
   const isUnclear = Boolean(unclear) && !write.pending;
-  useEffect(() => {
-    if (!isUnclear) return;
-    const refreshList = () =>
-      void qc.invalidateQueries({ queryKey: purchasingKeys.list(scope.tenantId, "payments") });
-    refreshList();
-    const timer = setInterval(refreshList, LIST_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [isUnclear, qc, scope.tenantId]);
+  useRefreshWhile(
+    isUnclear,
+    () => void qc.invalidateQueries({ queryKey: purchasingKeys.list(scope.tenantId, "payments") }),
+  );
 
   // A payment refused for an old balance: say when a newer one is here. It is never sent by itself.
   const refusal = refusalDetailsOf(write.refusalDetails);
@@ -288,6 +286,7 @@ function usePayment(scope: PurchasingOutlet, fields: PaymentFields, onDone: () =
     arrived,
     amount: unclear?.amount ?? buildPayment(draft).amount,
     isUnclear,
+    tooOld: write.banner?.messageKey === "purchasing.errors.tooOld",
     locked: Boolean(unclear) || write.pending || done,
     mustConfirm,
     leaves,
@@ -299,10 +298,6 @@ function usePayment(scope: PurchasingOutlet, fields: PaymentFields, onDone: () =
 
 /** One payment at a time, per person and organization, may be waiting for a clear answer. */
 const slotOf = (scope: PurchasingOutlet): string => `payment:${scope.userId ?? ""}`;
-
-/** A form waits this long for an answer; while the answer is unclear the list is read this often. */
-const ANSWER_LIMIT_MS = 60_000;
-const LIST_REFRESH_MS = 30_000;
 
 type PaymentFields = Required<PaymentDraft>;
 
@@ -317,7 +312,7 @@ function AnswerNotice({
       <Banner
         variant="info"
         title={t("purchasing.unclear.title")}
-        message={t("purchasing.unclear.body")}
+        message={t(pay.tooOld ? "purchasing.errors.tooOld" : "purchasing.unclear.body")}
         action={
           <button
             type="button"
@@ -386,7 +381,7 @@ export function PaymentDrawer({
   return (
     <WriteDrawer
       title={t("purchasing.payments.addTitle")}
-      write={pay.arrived ? { pending: write.pending } : write}
+      write={pay.arrived || pay.tooOld ? { pending: write.pending } : write}
       submitLabel={t("purchasing.payments.submit")}
       onSubmit={(e) => {
         e.preventDefault();

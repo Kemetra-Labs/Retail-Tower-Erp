@@ -233,26 +233,32 @@ export function buildDispatchCommand(note: string): DispatchShipmentTransferComm
 
 export type TransferAction = "approve" | "cancel" | "dispatch" | "receive" | "close" | "shortClose";
 
-/** A short-close writes a loss off, so it is the discrepancy approval: owner or tenant_admin only. */
-const SHORT_CLOSE_ROLES = ["owner", "tenant_admin"] as const;
-
-export function canShortClose(role: string | null | undefined): boolean {
-  return (SHORT_CLOSE_ROLES as readonly string[]).includes(role ?? "");
+/**
+ * Who may ask to write off what never arrives (RTV-46): an owner or tenant_admin, and a store
+ * manager of the destination, whose request always waits for one of them.
+ */
+export function canShortClose(role: string | null | undefined, atDestination = false): boolean {
+  return role === "owner" || role === "tenant_admin" || (role === "store_manager" && atDestination);
 }
 
 /**
  * The actions a Transfer in `state` offers a role: approve only a draft, cancel a
  * draft or approved Transfer, dispatch only an approved one; receive while goods
  * are on the road (in transit or partially received), with a short-close of what
- * never arrives for owner and tenant_admin only; close a fully received
- * Transfer; nothing after that. A navigation convenience; the API decides.
+ * never arrives (`canShortClose`); close a fully received Transfer; nothing
+ * after that. A navigation convenience; the API decides.
  */
-export function actionsFor(state: string, role: string | null | undefined): TransferAction[] {
+export function actionsFor(
+  state: string,
+  role: string | null | undefined,
+  /** The caller reaches the destination store. */
+  atDestination = false,
+): TransferAction[] {
   if (!canWriteTransfers(role)) return [];
   if (state === "draft") return ["approve", "cancel"];
   if (state === "approved") return ["dispatch", "cancel"];
   if (state === "in_transit" || state === "partially_received") {
-    return canShortClose(role) ? ["receive", "shortClose"] : ["receive"];
+    return canShortClose(role, atDestination) ? ["receive", "shortClose"] : ["receive"];
   }
   if (state === "received") return ["close"];
   return [];
@@ -307,6 +313,8 @@ const CODE_KEYS: Record<string, MessageKey> = {
   idempotency_key_conflict: "transfers.write.error.keyConflict",
   over_receipt_requires_approval: "transfers.write.error.overReceipt",
   short_close_reason_required: "transfers.write.error.shortCloseReason",
+  short_close_needs_destination: "transfers.write.error.shortCloseStore",
+  short_close_already_requested: "transfers.write.error.shortCloseWaiting",
 };
 
 const STATUS_CODES: Record<number, string> = {

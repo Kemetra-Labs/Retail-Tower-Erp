@@ -43,6 +43,7 @@ import { ZodValidationPipe } from "../../../src/common/zod-validation.pipe";
 import { ContextModule } from "../../../src/context/context.module";
 import { switchWriteOffCheckOff } from "../__support__/write-off-limit";
 import { InventoryModule } from "../../../src/inventory/inventory.module";
+import { SupplierReturnRequestsModule } from "../../../src/purchasing/supplier-return-requests.module";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { TransferErpPortModule } from "../../../src/erp-sync/erpnext-posting/transfer-erp-port.module";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
@@ -149,7 +150,7 @@ beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({
     // RT-1600: the redistribution proposals read the store directory port, which only the composition root provides.
     // Pricing bundle B: InventoryModule's sell-path surfaces likewise need the pricing port binding.
-    imports: [AuthModule, ContextModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule, PricingSellPathModule],
+    imports: [AuthModule, ContextModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule, SupplierReturnRequestsModule, PricingSellPathModule],
   })
     .overrideProvider(PG_POOL)
     .useValue(singleConnectionPool)

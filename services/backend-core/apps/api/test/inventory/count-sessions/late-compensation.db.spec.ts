@@ -9,9 +9,10 @@
  *      cross-tenant and cross-store attempts fail; authorization (reason) and audit are one transaction;
  *   3. the compensation is exactly the negated late event quantity, checked against the ledger quantity the
  *      Connector read; a partial, stale or unrelated divergence refuses;
- *   4. the worked example (Retail 5, ERP 7) resolves to 7 / 7 with no ERP posting and no pending term, for a late
- *      POS sale and for a late ERP-origin receipt; a pending late event and a stale Bin refuse;
- *   5. an invariant failure after the write rolls everything back; no posting signal can move `erp_absorbed`.
+ *   4. the worked example (Retail 14, ERP 12) resolves to 12 / 12 with no ERP posting and no pending term, for a late
+ *      ERP-origin receipt and for a late return; a pending late event and a stale Bin refuse;
+ *   5. an invariant failure after the write rolls everything back; no posting signal can move `erp_absorbed`;
+ *   6. a till sale is never compensated: its time is the till's own (RTV-57). The next count settles it.
  *
  * Docker policy: hard failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
@@ -88,7 +89,7 @@ interface Options {
   readonly counted?: string;
   /** The late event's signed quantity. */
   readonly lateQty?: string;
-  readonly lateKind?: 'pos_sale' | 'erp_receipt';
+  readonly lateKind?: 'pos_sale' | 'pos_return' | 'purchase_return' | 'erp_receipt';
   readonly lateState?: 'confirmed' | 'pending';
   readonly lateLedger?: { readonly qty: string; readonly time: string; readonly date?: string } | 'omit' | 'cancelled';
   readonly countLedger?: 'omit' | 'cancelled';
@@ -197,9 +198,10 @@ async function seedSalePosting(): Promise<string> {
 
 /** open -> cut -> observe -> submit -> approve -> chunk acked posted -> a late event -> its finding. */
 async function scenario(o: Options = {}): Promise<Scenario> {
-  const counted = o.counted ?? '7';
-  const lateQty = o.lateQty ?? '-2';
-  const lateKind = o.lateKind ?? 'pos_sale';
+  const lateKind = o.lateKind ?? 'erp_receipt';
+  const takesOff = lateKind === 'pos_sale' || lateKind === 'purchase_return';
+  const counted = o.counted ?? (takesOff ? '7' : '12');
+  const lateQty = o.lateQty ?? (takesOff ? '-2' : '2');
   await seedHistory(PRODUCT_A_ACTIVE, '10');
   const sessionId = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'test')).id;
   await counts.takeCut(as(COUNTER), STORE_A_X, sessionId);
@@ -228,13 +230,16 @@ async function scenario(o: Options = {}): Promise<Scenario> {
   // The late pre-cut event: stamped before the cut, learned after it.
   const lateId = nextId();
   const before = new Date(cut.getTime() - 60_000).toISOString();
-  if (lateKind === 'pos_sale') {
+  if (lateKind !== 'erp_receipt') {
     await admin.query(
       `INSERT INTO stock_movements
          (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at, created_by,
           origin, event_type, event_ref_id, source_system, external_id, stock_location_id, inventory_status)
-       VALUES ($1, $2, $3, 'outbound', $4::numeric(19,4), 'each', $5, $6, $7, 'retail', 'sale', $8, 'pos', 'late-sale-1', $9, 'sellable')`,
-      [lateId, TENANT_A, STORE_A_X, lateQty, PRODUCT_A_ACTIVE, before, COUNTER, nextId(), primaryLocation],
+       VALUES ($1, $2, $3, $10, $4::numeric(19,4), 'each', $5, $6, $7, 'retail', $11, $8, 'pos', 'late-sale-1', $9, 'sellable')`,
+      [
+        lateId, TENANT_A, STORE_A_X, lateQty, PRODUCT_A_ACTIVE, before, COUNTER, nextId(), primaryLocation,
+        takesOff ? 'outbound' : 'inbound', { pos_sale: 'sale', pos_return: 'sale_return', purchase_return: 'purchase_return' }[lateKind],
+      ],
     );
     const state = o.lateState ?? 'confirmed';
     const intent = await seedSalePosting();
@@ -274,8 +279,8 @@ async function scenario(o: Options = {}): Promise<Scenario> {
     const cancelled = ledger === 'cancelled';
     const l = cancelled ? { qty: lateQty, time: '09:59:00' } : ledger;
     await seedLedgerRow({
-      voucherType: lateKind === 'pos_sale' ? 'Sales Invoice' : 'Purchase Receipt',
-      voucherNo: lateKind === 'pos_sale' ? 'SINV-2026-00042' : 'MAT-PRE-1',
+      voucherType: lateKind === 'erp_receipt' ? 'Purchase Receipt' : 'Sales Invoice',
+      voucherNo: lateKind === 'erp_receipt' ? 'MAT-PRE-1' : 'SINV-2026-00042',
       qty: l.qty,
       date: 'date' in l && l.date ? l.date : '2026-11-16',
       time: l.time,
@@ -292,7 +297,7 @@ async function scenario(o: Options = {}): Promise<Scenario> {
   return { sessionId, findingId: findings.items[0]!.id, lateId, countEffectId, cut };
 }
 
-const resolve = (s: Scenario, reason = 'Verified in ERPNext: the count already holds the late sale.', caller = as(APPROVER), storeId = STORE_A_X) =>
+const resolve = (s: Scenario, reason = 'Verified in ERPNext: the count already holds the late receipt.', caller = as(APPROVER), storeId = STORE_A_X) =>
   compensation.resolve(caller, storeId, s.sessionId, s.findingId, reason);
 
 async function snapshot(): Promise<Record<string, number>> {
@@ -420,11 +425,11 @@ beforeEach(async () => {
   await admin.query(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
 });
 
-describe('the worked example: Retail 5, ERP 7 resolves to 7 / 7 (AC4)', () => {
-  it('a late POS sale already absorbed by the count: +2, erp_absorbed with the count document, no ERP posting', async () => {
+describe('the worked example: Retail 14, ERP 12 resolves to 12 / 12 (AC4)', () => {
+  it('a late receipt already absorbed by the count: -2, erp_absorbed with the count document, no ERP posting', async () => {
     if (skipped()) return;
     const s = await scenario();
-    expect(await book()).toMatchObject({ operational: 5, expected: 5 });
+    expect(await book()).toMatchObject({ operational: 14, expected: 14 });
     const before = await snapshot();
     const r = await resolve(s);
     expect(r).toMatchObject({
@@ -435,7 +440,7 @@ describe('the worked example: Retail 5, ERP 7 resolves to 7 / 7 (AC4)', () => {
       integrationState: 'erp_absorbed',
       absorbingDocument: DOC,
     });
-    expect(Number(r.quantity)).toBe(2);
+    expect(Number(r.quantity)).toBe(-2);
     const after = await snapshot();
     // ONE new effect, ONE integration row, ONE compensation, ONE audit; no ERP posting row, no outbox event for ERP.
     expect(after['movements']).toBe(before['movements']! + 1);
@@ -459,10 +464,10 @@ describe('the worked example: Retail 5, ERP 7 resolves to 7 / 7 (AC4)', () => {
       erp_confirmed_at: null,
       created_by: APPROVER,
     });
-    expect(Number(eff.q)).toBe(2);
+    expect(Number(eff.q)).toBe(-2);
     expect(JSON.parse(eff.erp_document_ref)).toEqual(DOC);
-    // 7 / 7: operational 7, no pending term, expected 7 = the Bin 7 (class match).
-    expect(await book()).toEqual({ operational: 7, expected: 7, pendingErp: 0, pendingRetail: 0 });
+    // 12 / 12: operational 12, no pending term, expected 12 = the Bin 12 (class match).
+    expect(await book()).toEqual({ operational: 12, expected: 12, pendingErp: 0, pendingRetail: 0 });
     const audit = (await admin.query(`SELECT metadata FROM audit_events WHERE action = 'inventory.count_session.late_compensation'`)).rows[0].metadata;
     expect(audit).toMatchObject({ findingId: s.findingId, lateEffectId: s.lateId, reason: expect.stringContaining('Verified'), erpDocumentCreated: false });
   });
@@ -479,15 +484,23 @@ describe('the worked example: Retail 5, ERP 7 resolves to 7 / 7 (AC4)', () => {
     await snapshotOf('{bin_view_report,entries,0,stockUom}', 'Nos');
     await expect(resolve(s)).rejects.toThrow();
     await snapshotOf('{bin_view_report,unitMap}', { each: 'Nos' });
-    expect(Number((await resolve(s)).quantity)).toBe(2);
+    expect(Number((await resolve(s)).quantity)).toBe(-2);
   });
 
-  it('a late ERP-origin receipt (external) absorbed by the count: -2, the ledger row linked by effect id', async () => {
+  it('a late return whose own document ERPNext posted before the count: -2, the ledger rows found by that document', async () => {
     if (skipped()) return;
-    const s = await scenario({ counted: '12', lateQty: '2', lateKind: 'erp_receipt', lateLedger: { qty: '2', time: '09:59:00' } });
+    const s = await scenario({ lateKind: 'pos_return' });
     const r = await resolve(s);
     expect(Number(r.quantity)).toBe(-2);
     expect(await book()).toMatchObject({ operational: 12, expected: 12 });
+  });
+
+  it('a late event that took stock off (a purchase return): +2, to 7 / 7', async () => {
+    if (skipped()) return;
+    const s = await scenario({ lateKind: 'purchase_return' });
+    expect(await book()).toMatchObject({ operational: 5, expected: 5 });
+    expect(Number((await resolve(s)).quantity)).toBe(2);
+    expect(await book()).toEqual({ operational: 7, expected: 7, pendingErp: 0, pendingRetail: 0 });
   });
 
   it('the finding shows its compensation in the list; no original effect was updated', async () => {
@@ -546,7 +559,7 @@ describe('every one of A to I refuses and writes nothing (AC1)', () => {
   it('B: a ledger row imported before migration 0118 has no posting stamp', async () => {
     if (skipped()) return;
     const s = await scenario();
-    await admin.query(`UPDATE erp_stock_import_rows SET posting_date = NULL, posting_time = NULL WHERE voucher_type = 'Sales Invoice'`);
+    await admin.query(`UPDATE erp_stock_import_rows SET posting_date = NULL, posting_time = NULL WHERE voucher_type = 'Purchase Receipt'`);
     await expectRefused(s, 'compensation_erp_evidence_missing');
   });
 
@@ -559,7 +572,7 @@ describe('every one of A to I refuses and writes nothing (AC1)', () => {
 
   it('B: an ERP-origin late row imported for another warehouse than the count is not evidence', async () => {
     if (skipped()) return;
-    const s = await scenario({ counted: '12', lateQty: '2', lateKind: 'erp_receipt', lateLedger: { qty: '2', time: '09:59:00' }, lateWarehouse: 'Other - CE' });
+    const s = await scenario({ lateWarehouse: 'Other - CE' });
     await expectRefused(s, 'compensation_erp_evidence_missing');
   });
 
@@ -578,22 +591,22 @@ describe('every one of A to I refuses and writes nothing (AC1)', () => {
 
   it('C: a late event still pending in ERP (compensating would misstate expected ERP book)', async () => {
     if (skipped()) return;
-    await expectRefused(await scenario({ lateState: 'pending' }), 'compensation_erp_order_unproven');
+    await expectRefused(await scenario({ lateKind: 'pos_return', lateState: 'pending' }), 'compensation_erp_order_unproven');
   });
 
   it('C: the late ledger posting is not earlier than the count posting', async () => {
     if (skipped()) return;
-    await expectRefused(await scenario({ lateLedger: { qty: '-2', time: '10:00:05' } }), 'compensation_erp_order_unproven');
+    await expectRefused(await scenario({ lateLedger: { qty: '2', time: '10:00:05' } }), 'compensation_erp_order_unproven');
   });
 
-  it('D: unrelated divergence: the Bin is 9, not the 7 the compensation implies', async () => {
+  it('D: unrelated divergence: the Bin is 14, not the 12 the compensation implies', async () => {
     if (skipped()) return;
-    await expectRefused(await scenario({ bin: { quantity: '9', readOffsetMs: 300_000 } }), 'compensation_book_inconsistent');
+    await expectRefused(await scenario({ bin: { quantity: '14', readOffsetMs: 300_000 } }), 'compensation_book_inconsistent');
   });
 
   it('D: a stale Bin, read before the late event and the count were confirmed', async () => {
     if (skipped()) return;
-    await expectRefused(await scenario({ bin: { quantity: '7', readOffsetMs: -3_600_000 } }), 'compensation_book_inconsistent');
+    await expectRefused(await scenario({ bin: { quantity: '12', readOffsetMs: -3_600_000 } }), 'compensation_book_inconsistent');
   });
 
   it('D: no Bin snapshot at all', async () => {
@@ -622,7 +635,16 @@ describe('every one of A to I refuses and writes nothing (AC1)', () => {
 
   it('H: a ledger quantity that is only a part of the late event', async () => {
     if (skipped()) return;
-    await expectRefused(await scenario({ lateLedger: { qty: '-1', time: '09:59:00' } }), 'compensation_quantity_mismatch');
+    await expectRefused(await scenario({ lateLedger: { qty: '1', time: '09:59:00' } }), 'compensation_quantity_mismatch');
+  });
+
+  it.each([
+    ['B: not read back', 'omit', 'compensation_erp_evidence_missing'],
+    ['B: cancelled after it was read', 'cancelled', 'compensation_erp_evidence_missing'],
+    ['H: only a part of the event', { qty: '1', time: '09:59:00' }, 'compensation_quantity_mismatch'],
+  ] as const)('the ledger row found by the late event\'s own document: %s', async (_name, lateLedger, expected) => {
+    if (skipped()) return;
+    await expectRefused(await scenario({ lateKind: 'pos_return', lateLedger }), expected);
   });
 
   it('I: an invariant that fails after the write rolls the whole transaction back', async () => {
@@ -665,7 +687,7 @@ describe('deduplication and isolation (AC2)', () => {
     expect(after['compensating']).toBe(1);
     expect(after['absorbed']).toBe(1);
     expect(after['audits']).toBe(before['audits']! + 1);
-    expect(await book()).toMatchObject({ operational: 7 });
+    expect(await book()).toMatchObject({ operational: 12 });
   });
 
   it('G: the database refuses a second compensation row of the same late event, whatever the key', async () => {
@@ -732,8 +754,71 @@ describe('the state is terminal and reachable by nothing else (AC5)', () => {
   });
 });
 
-describe('a new sale that a slow till stamps before the cut, after approval (RTV-57)', () => {
-  it('is no finding, moves no stock here, and reconciliation expects less in ERPNext than the count left there', async () => {
+describe('a till sale is never compensated (RTV-57)', () => {
+  /** The next count of the product, which ERPNext answers. */
+  async function countAgain(quantity: string): Promise<string> {
+    const id = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'again')).id;
+    await counts.takeCut(as(COUNTER), STORE_A_X, id);
+    await counts.recordObservations(as(COUNTER), STORE_A_X, id, [
+      { productId: PRODUCT_A_ACTIVE, locationId: primaryLocation, inventoryStatus: 'sellable', countedQuantity: quantity, stockingUnit: 'each' },
+    ]);
+    await admin.query(`UPDATE device_health SET last_seen_at = now() + interval '2 minutes', source_clock_at = now() + interval '2 minutes'`);
+    await counts.submit(as(COUNTER), STORE_A_X, id);
+    const line = (await counts.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]!;
+    expect(line.refusal).toBeNull();
+    await counts.approve(as(APPROVER), STORE_A_X, id, line.acknowledgementRequired ? [{ productId: PRODUCT_A_ACTIVE, lineVersion: line.lineVersion, note: null }] : []);
+    const chunk = await admin.query(
+      `SELECT p.id, l.counted_quantity::float8 AS q FROM erpnext_posting_status p JOIN count_posting_lines l ON l.intent_id = p.id WHERE p.count_session_id = $1`,
+      [id],
+    );
+    expect(chunk.rows.map((r) => r.q)).toEqual([Number(quantity)]);
+    await posting.ackOutcome({
+      tenantId: TENANT_A,
+      workItemRef: chunk.rows[0].id,
+      outcome: 'posted',
+      documentRef: { ...DOC, name: 'MAT-RECO-2026-00018' },
+      lines: [{ lineSeq: 1, result: 'adjusted', verifiedQtyAfter: `${quantity}.0000`, refusal: null }],
+    } as never);
+    return id;
+  }
+
+  const findings = async (id: string) => (await counts.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50)).items;
+
+  it('a truly late sale, with every proof of A to I: refused, and the next count puts both systems right', async () => {
+    if (skipped()) return;
+    const s = await scenario({ lateKind: 'pos_sale' });
+    expect(await book()).toMatchObject({ operational: 5, expected: 5 });
+    await expectRefused(s, 'compensation_link_invalid');
+    await expect(resolve(s)).rejects.toMatchObject({ response: { condition: 'A', message: expect.stringContaining('Count the product again') } });
+    const next = await countAgain('7');
+    expect((await findings(s.sessionId)).map((f) => f.settledBySessionId)).toEqual([next]);
+    expect(await book()).toMatchObject({ operational: 7, expected: 7 });
+  });
+
+  it('G: a compensation of a till sale from before this rule is still returned on a replay', async () => {
+    if (skipped()) return;
+    const s = await scenario({ lateKind: 'pos_sale' });
+    const effect = nextId();
+    const id = nextId();
+    await admin.query(
+      `INSERT INTO stock_movements
+         (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at, created_by, origin,
+          event_type, event_ref_id, stock_location_id, inventory_status)
+       VALUES ($1, $2, $3, 'adjustment', 2, 'each', $4, now(), $5, 'retail', 'adjustment', $1, $6, 'sellable')`,
+      [effect, TENANT_A, STORE_A_X, PRODUCT_A_ACTIVE, APPROVER, primaryLocation],
+    );
+    await admin.query(
+      `INSERT INTO count_late_compensations (id, tenant_id, store_id, session_id, tenant_product_ref, late_effect_id, count_effect_id,
+                                             compensation_effect_id, quantity, absorbing_document_ref, reason, approved_by, idempotency_key, evidence)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 2, $9, 'before RTV-57', $10, repeat('a', 64), '{}')`,
+      [id, TENANT_A, STORE_A_X, s.sessionId, PRODUCT_A_ACTIVE, s.lateId, s.countEffectId, effect, JSON.stringify(DOC), APPROVER],
+    );
+    const before = await snapshot();
+    expect(await resolve(s)).toMatchObject({ id, compensationEffectId: effect, reason: 'before RTV-57' });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('a new sale a slow till stamps before the cut: no finding; once the clock is right again it is one, and only a count settles it', async () => {
     if (!env) return;
     await seedHistory(PRODUCT_A_ACTIVE, '10');
     const sessionId = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'test')).id;
@@ -758,7 +843,9 @@ describe('a new sale that a slow till stamps before the cut, after approval (RTV
     await admin.query(`INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('57', 32), 'hex'))`, [till, TENANT_A, STORE_A_X]);
     try {
       await admin.query(
-        `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at) VALUES ($1, $2, now(), now() - interval '45 minutes')`,
+        `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+                                    void_queue_pending, void_queue_held, return_queue_pending, return_queue_held, device_seq_floor, device_seq_last_issued)
+         VALUES ($1, $2, now(), now() - interval '45 minutes', 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
         [till, TENANT_A],
       );
       const saleId = nextId();
@@ -783,6 +870,24 @@ describe('a new sale that a slow till stamps before the cut, after approval (RTV
       );
       expect((await counts.listLateEventFindings(as(COUNTER), STORE_A_X, sessionId, null, 50)).items).toHaveLength(0);
       expect((await counts.getSession(as(COUNTER), STORE_A_X, sessionId)).state).toBe('confirmed');
+      expect(await book()).toEqual({ operational: 5, expected: 5, pendingErp: 0, pendingRetail: 0 });
+
+      // The till's clock is set right: its latest report no longer explains the stamp, so the sale reads as a late one.
+      // Everything A to I ask for is there. Giving the 2 back would make Retail Tower 7 with 5 on the shelf.
+      await admin.query(`UPDATE device_health SET last_seen_at = now(), source_clock_at = now() WHERE device_id = $1`, [till]);
+      await seedLedgerRow({ voucherType: DOC.doctype, voucherNo: DOC.name, qty: '-1', ...countStamp });
+      await seedLedgerRow({ voucherType: 'Sales Invoice', voucherNo: 'SINV-2026-00042', qty: '-2', date: countStamp.date, time: '09:59:00' });
+      await seedBin('7', 300_000);
+      const [finding] = await findings(sessionId);
+      expect(finding).toMatchObject({ linkedEvent: { effectId: effect }, settledBySessionId: null });
+      const before = await snapshot();
+      expect(await code(compensation.resolve(as(APPROVER), STORE_A_X, sessionId, finding!.id, 'reason'))).toBe('compensation_link_invalid');
+      expect(await snapshot()).toEqual(before);
+      expect(await book()).toMatchObject({ operational: 5 });
+
+      // The shelf holds 5, as Retail Tower says. ERPNext is told so all the same, because it holds 7.
+      const next = await countAgain('5');
+      expect((await findings(sessionId)).map((f) => f.settledBySessionId)).toEqual([next]);
       expect(await book()).toEqual({ operational: 5, expected: 5, pendingErp: 0, pendingRetail: 0 });
     } finally {
       await admin.query(`DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE store_id = $1)`, [STORE_A_X]);

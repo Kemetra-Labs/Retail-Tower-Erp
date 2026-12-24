@@ -17,6 +17,8 @@ import {
   writeOffLimitOf,
   writeOffValue,
   type ApprovalCause,
+  type ApprovalSubject,
+  type ApproverRefusal,
   type WriteOffLimit,
   type WriteOffValue,
 } from './write-off-limit.rules';
@@ -64,33 +66,43 @@ export async function valueLines(
   });
 }
 
-/** What this person wrote off at the store without approval in the last 24 hours, by the server's clock. */
+/**
+ * What this person wrote off, returned to a supplier or closed short at the store without approval in the last 24 hours, by
+ * the server's clock.
+ */
 export async function recentUnapprovedTotal(
   client: PoolClient,
   who: { readonly tenantId: string; readonly storeId: string; readonly userId: string },
 ): Promise<bigint> {
   const r = await client.query<{ total: string }>(
     `SELECT COALESCE(SUM(line_value), 0)::text AS total
-       FROM write_off_records
-      WHERE tenant_id = $1 AND store_id = $2 AND recorded_by = $3 AND approved_by IS NULL
-        AND created_at > now() - interval '24 hours'`,
+       FROM (SELECT line_value FROM write_off_records
+              WHERE tenant_id = $1 AND store_id = $2 AND recorded_by = $3 AND approved_by IS NULL
+                AND created_at > now() - interval '24 hours'
+             UNION ALL
+             SELECT l.line_value FROM write_off_requests r JOIN write_off_request_lines l ON l.request_id = r.id
+              WHERE r.tenant_id = $1 AND r.store_id = $2 AND r.created_by = $3 AND r.state = 'recorded'
+                AND r.kind <> 'write_off' AND r.created_at > now() - interval '24 hours') recent`,
     [who.tenantId, who.storeId, who.userId],
   );
   return valueOf(r.rows[0]?.total ?? '0');
 }
 
-/** True when somebody else could approve this now, by the same rule the approval uses. */
-export function someoneElseCanApprove(
-  deciders: readonly StoreDecider[],
-  recorderId: string,
-  statuses: readonly InventoryStatus[],
-): boolean {
-  const recorderRole = roleOf(deciders, recorderId);
-  return deciders.some(
-    (d) =>
-      d.reachesStore &&
-      approverRefusal({ recorderId, recorderRole, approverId: d.userId, approverRole: d.roleCode, statuses }) === null,
-  );
+/** Why `approverId` may not approve the request at this store, or null. */
+export function refusalFor(subject: ApprovalSubject, approverId: string, deciders: readonly StoreDecider[]): ApproverRefusal | null {
+  return approverRefusal(subject, {
+    recorderRole: roleOf(deciders, subject.recorderId),
+    approverId,
+    approverRole: roleOf(
+      deciders.filter((d) => d.reachesStore),
+      approverId,
+    ),
+  });
+}
+
+/** True when somebody could approve this now, by the same rule the approval uses. */
+export function someoneElseCanApprove(subject: ApprovalSubject, deciders: readonly StoreDecider[]): boolean {
+  return deciders.some((d) => refusalFor(subject, d.userId, deciders) === null);
 }
 
 export function roleOf(deciders: ReadonlyArray<Pick<StoreDecider, 'userId' | 'roleCode'>>, userId: string): string | null {
@@ -116,7 +128,10 @@ export async function refuseWithoutApproval(
 ): Promise<never> {
   const storeId = input.storeId.toLowerCase();
   const deciders = (await storeDeciders(client, input.tenantId, [storeId])).get(storeId) ?? [];
-  const canBeApproved = someoneElseCanApprove(deciders, input.userId, input.statuses);
+  const canBeApproved = someoneElseCanApprove(
+    { kind: 'write_off', recorderId: input.userId, barredApproverId: null, statuses: input.statuses },
+    deciders,
+  );
   const next =
     input.route === 'count_session'
       ? 'Count it in a Count Session.'

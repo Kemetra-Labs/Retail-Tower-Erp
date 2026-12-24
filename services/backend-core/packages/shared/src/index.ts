@@ -13,5 +13,6 @@ export * from "./observability/release-version";
 export * from "./ids/uuid";
 export * from "./queues/queue.config";
 export * from "./support-notices";
+export * from "./morning-briefing";
 export * from "./idempotency";
 export * from "./outbox/consumer";

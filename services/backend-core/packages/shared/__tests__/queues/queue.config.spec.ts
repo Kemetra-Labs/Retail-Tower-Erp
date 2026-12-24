@@ -193,6 +193,7 @@ describe("QUEUE_NAMES (RT-125)", () => {
       catalogImportRetention: "catalog-import-retention",
       syncFailureAlertSweep: "sync-failure-alert-sweep",
       supportNoticeSweep: "support-notice-sweep",
+      morningBriefingSweep: "morning-briefing-sweep",
     });
   });
 

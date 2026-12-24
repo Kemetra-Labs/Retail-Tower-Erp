@@ -488,10 +488,10 @@ export function TransferCreateSheet({
   async function send(build: () => CreateShipmentTransferCommand): Promise<void> {
     await form.track(
       async () => {
-        const { outcome, transfer } = await write.submit(input, build);
-        if (outcome.kind !== "recorded" || !transfer) return false;
+        const { outcome, saved } = await write.submit(input, build);
+        if (outcome.kind !== "recorded" || !saved) return false;
         form.settle();
-        onCreated(transfer.id);
+        onCreated(saved.id);
         return true;
       },
       () => undefined,

@@ -542,6 +542,7 @@ export class InventoryService {
       { tenantProductRef: line.tenantProductRef, stockingUnit: line.stockingUnit, quantity: input.quantity },
     ]);
     const cause = approvalNeeded({
+      kind: 'write_off',
       limit,
       lines: [{ value: valued!.value, status }],
       recentTotal: await recentUnapprovedTotal(client, who),

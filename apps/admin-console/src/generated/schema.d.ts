@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ c2acce2b6d878970a2269ec1d2e4aff1b5c83cef
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 2c4916c57f4e30ea7701622681da604f0344e87f
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -5463,7 +5463,7 @@ export namespace ConnectorAdminSchema {
             put?: never;
             /**
              * Rotate a connector credential (atomic immediate-revoke).
-             * @description In ONE atomic operation: revoke the instance's currently-active credential and issue a new one for the SAME registration; the new raw secret is in the `201` body ONCE. At most one active (unrevoked) credential per registration. If issuing the new credential fails, the previous one stays active (no lockout). Requires an `Idempotency-Key`.
+             * @description In ONE atomic operation: revoke the instance's currently-active credential and issue a new one for the SAME registration; the new raw secret is in the `201` body ONCE. At most one active (unrevoked) credential per registration, beside a replacement the Connector asked for itself and has not presented yet (RTV-119, `credential-renewal.yaml`); this operation revokes both. If issuing the new credential fails, the previous one stays active (no lockout). Requires an `Idempotency-Key`.
              *
              *     Non-replayable (RT-82 K3): the raw secret is never stored for idempotent replay. A retry with the SAME `Idempotency-Key` for the same instance does not rotate again and does not return the secret; it is answered `409 idempotency_key_conflict`. A client that lost the `201` body rotates again with a NEW key, which revokes the lost credential. The key is scoped to the instance `{id}` (RT-82 K1), so the same key on a different instance is an independent rotation.
              */
@@ -5485,7 +5485,7 @@ export namespace ConnectorAdminSchema {
             put?: never;
             /**
              * Revoke one connector credential.
-             * @description Revokes the addressed credential (sets its revoked timestamp). The connector instance stays registered and active. Idempotent: revoking an already-revoked credential is a no-op success. Requires an `Idempotency-Key`. Cross-tenant / out-of-scope ids are non-disclosing `404`s.
+             * @description Revokes the addressed credential (sets its revoked timestamp). The connector instance stays registered and active. Idempotent: revoking an already-revoked credential is a no-op success. Revoking the current credential also revokes a replacement the Connector asked for itself (RTV-119). Requires an `Idempotency-Key`. Cross-tenant / out-of-scope ids are non-disclosing `404`s.
              */
             post: operations["tenantAdminRevokeConnectorCredential"];
             delete?: never;
@@ -6074,13 +6074,18 @@ export namespace ConnectorHealthSchema {
                  */
                 reportedAt: string;
             };
-            /** @description Minimal heartbeat acknowledgement. Carries the DP2 server-clock stamp at which the heartbeat was recorded. No identity echo beyond what the connector already knows; no secret. */
+            /** @description Minimal heartbeat acknowledgement. Carries the DP2 server-clock stamp at which the heartbeat was recorded. No identity echo beyond what the connector already knows; no secret. `credentialRenewalDue` is present only when true. */
             HeartbeatAck: {
                 /**
                  * Format: date-time
                  * @description DP2 server-clock time the heartbeat was recorded (the §X clock).
                  */
                 acknowledgedAt: string;
+                /**
+                 * @description RTV-119. Present only when the credential of this heartbeat should be renewed now with `connectorRenewCredential` (`credential-renewal.yaml`).
+                 * @constant
+                 */
+                credentialRenewalDue?: true;
             };
             /** @description One connector instance's current connection status. Identity comes from the 018 registration; `liveness` is DERIVED AT READ against the DP2 server clock and the staleness threshold. Self-reported fields are the most recent values stored by a heartbeat (null until the first beat). NO health-row id, NO tenant_id, NO secret / token / token hash (§IV). */
             ConnectorHealthView: {
@@ -13040,6 +13045,26 @@ export namespace InventorySchema {
             patch?: never;
             trace?: never;
         };
+        "/api/inventory/v1/shipment-transfers/{transferId}/short-close-requests": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Close a Transfer short, or send that for approval.
+             * @description RTV-46. What is still in transit is a loss, valued at the selling price of the destination store and measured against the tenant's write-off limit. When the limit lets it pass and the caller is an owner or tenant_admin of the tenant, the Transfer is closed at once, as `closeShipmentTransfer` does, and the request is `recorded`. Otherwise it is `pending`, it belongs to the destination store, and the Transfer does not change until a second person approves it with `approveWriteOffRequest`. Goods can still be received meanwhile; the request can then no longer be approved. An owner or tenant_admin who reaches either store may ask, and a store_manager of the destination; one who does not reach the destination gets a 403 `short_close_needs_destination` when it has to wait. Retail Tower staff may ask, never approve or close alone.
+             */
+            post: operations["requestTransferShortClose"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
         "/api/inventory/v1/stores/{storeId}/count-sessions": {
             parameters: {
                 query?: never;
@@ -13255,7 +13280,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Compensate a late event that an ERP count already absorbed (explicit, authorized).
-             * @description RT-1424 (RT-292 G6-5; Confluence "Inventory Gate 6", conditions A to I). The only way a compensating effect without an ERP intent is made. Never automatic: not a worker, an import, a posting outcome or a schedule. When every condition holds it appends ONE `count_correction` effect at the late event's position whose quantity is the late event's signed quantity negated, compensating the count's correction at that position, with integration state `erp_absorbed` naming the absorbing ERP document. No ERP intent, work item or document is created or changed, and no original effect is updated. Conditions: A immutable causal link (finding, late event, count correction; same tenant, store, product and position; learned after the cut and stamped at or before it: a finding stamped between the cut and the last count, RTV-37, is refused, and so is any finding once a later session that is not cancelled covers the product, RTV-32: that count settles the difference; a session approved with the product refused does not count); B the Connector read the count's and the late event's ledger rows back (Backend-Core state is never evidence); C the late event is ERP book (`confirmed` or `external`) and its ledger posting is earlier than the count's; D the projected expected ERP book equals the Bin read after both were confirmed (any other divergence refuses, deliberately: a second uncompensated late event or a pending effect on the same product also refuses, and the resolution is an authorized recount or the governed ERP break-glass path); E owner or tenant_admin, a mandatory `reason`, one audit event in the same transaction; F the absorbing document is named and shown with the finding; G one compensation per late event (a replay or a concurrent retry returns the existing record and writes nothing; a database UNIQUE key backs it); H the quantity is exact against the ledger quantity read; I the post-write invariants hold or everything rolls back. A refusal is a typed 409 (`compensation_link_invalid`, `compensation_erp_evidence_missing`, `compensation_erp_order_unproven`, `compensation_not_explainable`, `compensation_quantity_mismatch`, `compensation_book_inconsistent`, `compensation_already_exists`, `compensation_invariant_failed`) with the failed condition letter; nothing is written and the Health finding stays. A store_manager is refused (403). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1424 (RT-292 G6-5; Confluence "Inventory Gate 6", conditions A to I). The only way a compensating effect without an ERP intent is made. Never automatic: not a worker, an import, a posting outcome or a schedule. When every condition holds it appends ONE `count_correction` effect at the late event's position whose quantity is the late event's signed quantity negated, compensating the count's correction at that position, with integration state `erp_absorbed` naming the absorbing ERP document. No ERP intent, work item or document is created or changed, and no original effect is updated. Conditions: A immutable causal link (finding, late event, count correction; same tenant, store, product and position; learned after the cut and stamped at or before it: a finding stamped between the cut and the last count, RTV-37, is refused, so is the finding of a till sale (RTV-57: its stamp is the till's own clock), and so is any finding once a later session that is not cancelled covers the product, RTV-32: that count settles the difference; a session approved with the product refused does not count); B the Connector read the count's and the late event's ledger rows back (Backend-Core state is never evidence); C the late event is ERP book (`confirmed` or `external`) and its ledger posting is earlier than the count's; D the projected expected ERP book equals the Bin read after both were confirmed (any other divergence refuses, deliberately: a second uncompensated late event or a pending effect on the same product also refuses, and the resolution is an authorized recount or the governed ERP break-glass path); E owner or tenant_admin, a mandatory `reason`, one audit event in the same transaction; F the absorbing document is named and shown with the finding; G one compensation per late event (a replay or a concurrent retry returns the existing record and writes nothing; a database UNIQUE key backs it); H the quantity is exact against the ledger quantity read; I the post-write invariants hold or everything rolls back. A refusal is a typed 409 (`compensation_link_invalid`, `compensation_erp_evidence_missing`, `compensation_erp_order_unproven`, `compensation_not_explainable`, `compensation_quantity_mismatch`, `compensation_book_inconsistent`, `compensation_already_exists`, `compensation_invariant_failed`) with the failed condition letter; nothing is written and the Health finding stays. A store_manager is refused (403). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["resolveCountLateEvent"];
             delete?: never;
@@ -13365,7 +13390,7 @@ export namespace InventorySchema {
             };
             /**
              * List write-off requests of the stores the caller reaches.
-             * @description RTV-28. One state at a time (`pending` by default), in keyset pages. Waiting and expired requests come oldest first, decided ones newest first. Each item carries everything needed to decide. The numbers beside the items count every waiting request of the caller's stores, also a blocked one, whatever the `state`, `canApprove` or page; `storeId` narrows them. An owner or tenant_admin sees every store of their membership, also the ones that are not the active store. An expired request is shown to the person who recorded it and to owners and tenant admins.
+             * @description RTV-28. Every `kind` of request (RTV-46). One state at a time (`pending` by default), in keyset pages. Waiting and expired requests come oldest first, decided ones newest first. Each item carries everything needed to decide. The numbers beside the items count every waiting request of the caller's stores, also a blocked one, whatever the `state`, `canApprove` or page; `storeId` narrows them. An owner or tenant_admin sees every store of their membership, also the ones that are not the active store. An expired request is shown to the person who recorded it and to owners and tenant admins.
              */
             get: operations["listWriteOffRequests"];
             put?: never;
@@ -13408,6 +13433,7 @@ export namespace InventorySchema {
             /**
              * Approve a waiting request and take the goods out of stock.
              * @description RTV-28. Writes a movement for every line, or none. The approver has their own active membership as owner, tenant_admin or store_manager with access to the store, and is not the person who recorded it (403 `write_off_approval_forbidden`, `details.cause`). For damaged, expired or held goods one of the two must be an owner or tenant_admin, by their role now. Refused with 409 `adjustment_superseded` when stock of a line was counted, is being counted or was moved after the request: the goods must be recorded again. Refused with 409 `adjustment_overlap_unconfirmed` when another write-off, move or count of the same goods may already include the loss and its id is not in `confirmedOverlapIds`. Ids that are no overlap are ignored. The movements carry the recorder as `createdBy`.
+             *     RTV-46. A `supplier_return` is recorded as a supplier return with the id of the request. A count in progress still blocks it, but a finished count or a move is only an overlap to confirm. When it is no longer possible: 409 `return_no_longer_possible`. A `transfer_short_close` closes the Transfer. One of the two is an owner or tenant_admin, and whoever dispatched the Transfer never approves it. When goods arrived meanwhile, or the Transfer was closed: 409 `transfer_changed`.
              */
             post: operations["approveWriteOffRequest"];
             delete?: never;
@@ -13427,7 +13453,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Reject a waiting request; stock does not change.
-             * @description RTV-28. The same people who could approve it, with a reason.
+             * @description RTV-28. The same people who could approve it, with a reason, and whoever dispatched the Transfer of a short close (`callerMayReject`).
              */
             post: operations["rejectWriteOffRequest"];
             delete?: never;
@@ -14594,6 +14620,66 @@ export namespace InventorySchema {
              * @enum {string}
              */
             WriteOffLineKind: "event" | "counted_shortage";
+            /**
+             * @description RTV-46. What approving it does: take goods out of stock, return them to their supplier, or close a Transfer short.
+             * @enum {string}
+             */
+            WriteOffRequestKind: "write_off" | "supplier_return" | "transfer_short_close";
+            /**
+             * @description The kinds of `WriteOffLineKind` for a write-off. The lines of a `supplier_return` hold one product each. Those of a `short_close` have the numbers of the Transfer's lines, and name the primary location of the destination store, where the goods were due.
+             * @enum {string}
+             */
+            WriteOffRequestLineKind: "event" | "counted_shortage" | "supplier_return" | "short_close";
+            RequestTransferShortCloseCommand: {
+                reason: string;
+            };
+            WriteOffRequestSupplierReturn: {
+                /** Format: uuid */
+                receiptId: string;
+                /** Format: uuid */
+                supplierId: string;
+                supplierName: string;
+                /**
+                 * Format: uuid
+                 * @description The supplier invoice that bills the receipt, if there is one.
+                 */
+                invoiceId: string | null;
+                /**
+                 * Format: date
+                 * @description The date that was asked for. A return approved before the goods left is dated on the day of the approval.
+                 */
+                businessDate: string;
+                /** @enum {string} */
+                reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
+                /** @description The supplier already had the goods when the return was asked for. */
+                goodsLeft: boolean;
+                currencyCode: string;
+                /** @description What the goods cost, excluding VAT; the supplier owes this for them. */
+                totalCost: string;
+                /**
+                 * Format: uuid
+                 * @description The supplier return, once it is recorded.
+                 */
+                returnId: string | null;
+            };
+            WriteOffRequestShortClose: {
+                /** Format: uuid */
+                transferId: string;
+                /** Format: uuid */
+                sourceStoreId: string;
+                /** Format: uuid */
+                destinationStoreId: string;
+                reason: string;
+                /**
+                 * Format: uuid
+                 * @description This person never approves the request.
+                 */
+                dispatchedBy: string;
+                /** Format: date-time */
+                dispatchedAt: string;
+                /** @description Everybody who received a part of the Transfer. */
+                receivedBy: string[];
+            };
             ApproveWriteOffRequestCommand: {
                 /**
                  * @description The `overlaps[].id` that the approver was shown and accepts.
@@ -14613,10 +14699,10 @@ export namespace InventorySchema {
              */
             WriteOffRequestState: "pending" | "expired" | "recorded" | "approved" | "rejected" | "cancelled";
             /**
-             * @description `always`: the limit is zero. `unknown_value`: the value of a line is not known. `over_limit`: this and the last 24 hours are above the limit. `held_stock`: goods on hold recorded by somebody who is not an owner or tenant_admin.
+             * @description `always`: the limit is zero. `unknown_value`: the value of a line is not known. `over_limit`: this and the last 24 hours are above the limit. `held_stock`: goods on hold recorded by somebody who is not an owner or tenant_admin. `needs_owner_or_admin`: a Transfer closed short by somebody who is not.
              * @enum {string}
              */
-            WriteOffApprovalCause: "always" | "unknown_value" | "over_limit" | "held_stock";
+            WriteOffApprovalCause: "always" | "unknown_value" | "over_limit" | "held_stock" | "needs_owner_or_admin";
             /**
              * @description Why a line has no value. `unit`: the stocking unit does not mean one piece, so the price cannot be applied. `currency`: the price is not in EGP.
              * @enum {string}
@@ -14630,7 +14716,7 @@ export namespace InventorySchema {
             };
             WriteOffRequestLine: {
                 lineNo: number;
-                kind: components["schemas"]["WriteOffLineKind"];
+                kind: components["schemas"]["WriteOffRequestLineKind"];
                 /** Format: uuid */
                 tenantProductRef: string | null;
                 productName: string | null;
@@ -14652,22 +14738,23 @@ export namespace InventorySchema {
                 lineValue: string | null;
                 unknownValueCause: components["schemas"]["WriteOffUnknownValueCause"] | null;
             };
-            /** @description Why a waiting request cannot be approved any more. */
+            /** @description Why a waiting request cannot be approved, or not yet. */
             WriteOffBlock: {
-                lineNo: number;
+                /** @description Null when the whole request is blocked. */
+                lineNo: number | null;
                 /** @enum {string} */
-                cause: "counted" | "count_in_progress" | "moved";
+                cause: "counted" | "count_in_progress" | "moved" | "transfer_changed" | "return_no_longer_possible";
             };
-            /** @description Another write-off, move or count of the same goods that may already include this loss, since the earlier of the line's `occurredAt` and 24 hours before the request. */
+            /** @description Another write-off, supplier return, move or count of the same goods that may already include this loss, since the earlier of the line's `occurredAt` and 24 hours before the request. For a supplier return, a move or a count since its goods left, or since the request when they had not. */
             WriteOffOverlap: {
                 lineNo: number;
                 /**
                  * Format: uuid
-                 * @description Stays the same when a waiting write-off is approved.
+                 * @description Stays the same when a waiting request is approved.
                  */
                 id: string;
                 /** @enum {string} */
-                kind: "write_off" | "move" | "count";
+                kind: "write_off" | "move" | "count" | "supplier_return";
                 /** @description False while the other request still waits; it then needs no confirmation. */
                 committed: boolean;
                 /** @description How much it took away; null for a count. */
@@ -14678,7 +14765,11 @@ export namespace InventorySchema {
             WriteOffRequest: {
                 /** Format: uuid */
                 id: string;
-                /** Format: uuid */
+                kind: components["schemas"]["WriteOffRequestKind"];
+                /**
+                 * Format: uuid
+                 * @description The store that decides; for a short close the destination.
+                 */
                 storeId: string;
                 state: components["schemas"]["WriteOffRequestState"];
                 note: string | null;
@@ -14711,11 +14802,20 @@ export namespace InventorySchema {
                 /** @description By role and store. A blocked request still says true. */
                 callerMayApprove: boolean;
                 callerRefusal: components["schemas"]["WriteOffApproverRefusal"] | null;
+                /** @description Whoever may approve it, and whoever dispatched the Transfer. */
+                callerMayReject: boolean;
                 /** @description Whether anybody but the recorder could approve it now. */
                 someoneElseCanApprove: boolean;
+                /** @description Set exactly for the kind `supplier_return`. */
+                supplierReturn: components["schemas"]["WriteOffRequestSupplierReturn"] | null;
+                /** @description Set exactly for the kind `transfer_short_close`. */
+                shortClose: components["schemas"]["WriteOffRequestShortClose"] | null;
             };
-            /** @enum {string} */
-            WriteOffApproverRefusal: "own_request" | "not_an_approver" | "needs_owner_or_admin";
+            /**
+             * @description `dispatched_transfer`: the caller dispatched the Transfer, and nothing else is in the way; they may still reject the request.
+             * @enum {string}
+             */
+            WriteOffApproverRefusal: "own_request" | "not_an_approver" | "needs_owner_or_admin" | "dispatched_transfer";
             WriteOffRequestList: {
                 items: components["schemas"]["WriteOffRequest"][];
                 nextCursor: string | null;
@@ -14817,6 +14917,10 @@ export namespace InventorySchema {
                     details?: {
                         state?: components["schemas"]["WriteOffRequestState"];
                         lineNo?: number;
+                        /** Format: uuid */
+                        requestId?: string;
+                        /** @enum {string} */
+                        cause?: "supplier_inactive" | "posting_off" | "receipt_not_posted" | "return_exceeds_received";
                         blocks?: components["schemas"]["WriteOffBlock"][];
                         overlapIds?: string[];
                     };
@@ -15402,7 +15506,7 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["StockCountConflictError"];
                 };
             };
-            /** @description 409. RTV-28. `write_off_request_not_pending`: it was already decided or has expired (`details.state`). `write_off_request_not_expired`: only an expired request can be sent again. `adjustment_superseded`: stock of a line was counted or moved after the request, or a Count Session counted it after the loss (`details.blocks`). `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed. `counted_shortage_needs_count_session`: a Count Session can correct this shortage (`details.lineNo`). The batch refusals of `createStockMovement`, and an `Idempotency-Key` used for another body. Nothing is written. */
+            /** @description 409. RTV-28. `write_off_request_not_pending`: it was already decided or has expired (`details.state`). `write_off_request_not_expired`: only an expired request can be sent again. `adjustment_superseded`: stock of a line was counted or moved after the request, or a Count Session counted it after the loss (`details.blocks`). `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed. `counted_shortage_needs_count_session`: a Count Session can correct this shortage (`details.lineNo`). The batch refusals of `createStockMovement`, and an `Idempotency-Key` used for another body. Nothing is written. RTV-46. `transfer_changed`: goods arrived after the request, or the Transfer was closed. `return_no_longer_possible` (`details.cause`). `short_close_already_requested`: another request for the Transfer waits (`details.requestId`). `shipment_transfer_not_in_state`: nothing is on its way. */
             WriteOffRequestConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -16908,6 +17012,43 @@ export namespace InventorySchema {
                 "5XX": components["responses"]["SystemFailure"];
             };
         };
+        requestTransferShortClose: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Replay-safety key for write operations (FR-030). A replay with the same key + same body returns the prior result with no second movement; a replay with the same key + different body is a 409 conflict. Resolved by the reused 001/005 idempotency interceptor (the manual-movement dedup contract). */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description A shipment Transfer; resolved inside the caller's tenant and store scope only. */
+                    transferId: components["parameters"]["TransferIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RequestTransferShortCloseCommand"];
+                };
+            };
+            responses: {
+                /** @description The request, `recorded` or `pending`. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffRequest"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["ForbiddenOrOriginRejected"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                409: components["responses"]["WriteOffRequestConflict"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
         listCountSessions: {
             parameters: {
                 query?: {
@@ -17456,7 +17597,7 @@ export namespace InventorySchema {
                 content: {
                     /**
                      * @example {
-                     *       "reason": "Late sale of 2 was already absorbed by the ERP count; verified in ERPNext."
+                     *       "reason": "Late receipt of 2 was already absorbed by the ERP count; verified in ERPNext."
                      *     }
                      */
                     "application/json": components["schemas"]["ResolveCountLateEventCommand"];
@@ -30390,6 +30531,26 @@ export namespace PurchasingSchema {
             patch?: never;
             trace?: never;
         };
+        "/api/v1/purchasing/stores/{storeId}/supplier-return-requests": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Return received goods to their supplier, or send that for approval.
+             * @description RTV-46. Owner, `tenant_admin`, or a `store_manager` in its store scope. The goods are valued at the store's selling price against the tenant's write-off limit. When the limit lets it pass the return is recorded at once, exactly as `consoleCreateSupplierReturn` does. Otherwise nothing changes until a second person approves the request, in the list of write-off requests (`inventory.yaml` `listWriteOffRequests`, `approveWriteOffRequest`). Then everything is checked again, and the return is recorded with the id of the request, by the person who asked. It is dated on the day of the approval, or on `businessDate` when `goodsLeft` is true. What other waiting requests want to return of the same receipt line counts as returned (422 `return_exceeds_received`). Nothing is written for a 4xx.
+             */
+            post: operations["consoleRequestSupplierReturn"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
     }
     export type webhooks = Record<string, never>;
     export interface components {
@@ -30429,6 +30590,11 @@ export namespace PurchasingSchema {
                 reason?: "validation" | "closed_period" | "unmapped_item" | "unmapped_account" | "other";
                 /** Format: date-time */
                 updatedAt?: string;
+                /**
+                 * Format: uuid
+                 * @description RTV-79. The `workItemRef` of `repairPosting`, on a `rejected` receipt, invoice or return whose state allows sending it again (Version 1.3).
+                 */
+                resendRef?: string;
             };
             /** @description The editable details of a supplier. */
             SupplierFields: {
@@ -30990,6 +31156,34 @@ export namespace PurchasingSchema {
                 reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
                 note?: components["schemas"]["Note"];
                 lines: components["schemas"]["CreateSupplierReturnLine"][];
+            };
+            RequestSupplierReturnRequest: {
+                /**
+                 * Format: uuid
+                 * @description The posted goods receipt of this store the goods came in on.
+                 */
+                receiptId: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /** @enum {string} */
+                reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
+                /** @description True when the supplier already has the goods. Otherwise keep them aside until the return is approved. */
+                goodsLeft: boolean;
+                note?: components["schemas"]["Note"];
+                lines: components["schemas"]["CreateSupplierReturnLine"][];
+            };
+            SupplierReturnRequestResult: {
+                /**
+                 * Format: uuid
+                 * @description The request in the list of write-off requests.
+                 */
+                requestId: string;
+                /** @enum {string} */
+                state: "recorded" | "pending";
+                /**
+                 * Format: uuid
+                 * @description Null while it waits for a second person.
+                 */
+                returnId: string | null;
             };
             SupplierReturnLine: {
                 /** Format: uuid */
@@ -32083,6 +32277,57 @@ export namespace PurchasingSchema {
                 500: components["responses"]["SystemFailure"];
             };
         };
+        consoleRequestSupplierReturn: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description The store, authorized server-side against the caller's store scope. */
+                    storeId: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RequestSupplierReturnRequest"];
+                };
+            };
+            responses: {
+                /** @description Idempotent replay of an accepted request (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierReturnRequestResult"];
+                    };
+                };
+                /** @description Recorded, or waiting for a second person. */
+                201: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierReturnRequestResult"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
     }
     type WithRequired<T, K extends keyof T> = T & {
         [P in K]-?: T[P];
@@ -32507,9 +32752,38 @@ export namespace BooksCutoverSchema {
              * Submit the opening balance batch (owner only).
              * @description Records the batch and queues its ERP posting: one `opening_stock` work item per store part, then one `opening_ledger` work item. Role `owner` only.
              *
-             *     Order of checks, each stopping the call: (1) session, `Origin`, deployment switch, tenant and role (`401` / `403 origin_rejected` / `404`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`); (5) under a lock on the tenant's cutover, `expectedBatchId` (`409 books_cutover_changed_concurrently`) and a batch already submitted, posting or posted (`409 books_cutover_already_posted`; one live batch per tenant, RT-1703 review); (6) the parties, the Connector, the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its work items and its audit row; answer `201` with the updated read, status `submitted`. A batch that ended `failed` before any document posted may be replaced by a new batch naming it in `expectedBatchId`, once none of its stock parts is still waiting for the Connector.
+             *     Order of checks, each stopping the call: (1) session, `Origin`, deployment switch, tenant and role (`401` / `403 origin_rejected` / `404`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`); (5) under a lock on the tenant's cutover, `expectedBatchId` (`409 books_cutover_changed_concurrently`) and a batch already submitted, posting or posted (`409 books_cutover_already_posted`; one live batch per tenant, RT-1703 review), then, only when the tenant has a books start date, a `cutoverDate` that is not that date (`409 books_start_mismatch`) or an opening invoice dated on or after it (`400 validation_error`); (6) the parties, the Connector, the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its work items and its audit row; answer `201` with the updated read, status `submitted`. A batch that ended `failed` before any document posted may be replaced by a new batch naming it in `expectedBatchId`, once none of its stock parts is still waiting for the Connector.
              */
             post: operations["consoleSubmitBooksCutoverBatch"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/tenants/{tenant_id}/books-start": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            /**
+             * Read the tenant's books start date and what still blocks one.
+             * @description RTV-81. The recorded start date (its `recordId` is the concurrency token), whether it is fixed, and every unmet condition that does not depend on the date. Roles `owner` / `tenant_admin`. It asks the Connector for nothing: for a fresh supplier balance reading call `consoleRequestSupplierBalanceReading` (`console-purchasing.openapi.yaml`).
+             */
+            get: operations["consoleGetBooksStart"];
+            /**
+             * Record or move the books start date (owner only).
+             * @description RTV-81. Records the tenant's first start date, or replaces it by another day while the recorded day has not begun. Nothing is posted. Role `owner` only.
+             *
+             *     Order of checks, each stopping the call: (1) session, `Origin`, deployment switch, recording switched off and role (`401` / `403 origin_rejected` / `404`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key`; (4) the body (`400 validation_error`), then a `{tenant_id}` that is not the session's tenant (`404`); (5) under the tenant's settings locks, `expectedRecordId` (`409 books_start_conflict`); (6) the date already recorded: `200`, nothing written; (7) the recorded day has begun (`409 books_start_fixed`); (8) the new day is not in the future (`422 books_start_not_future`); (9) the conditions (`409 books_start_preconditions_unmet`, listed in `error.details`; a move is stopped only by those with `blocksMove`); (10) in one transaction: write the record and its audit row; answer `200` with the updated read.
+             */
+            put: operations["consoleSetBooksStart"];
+            post?: never;
             delete?: never;
             options?: never;
             head?: never;
@@ -32642,6 +32916,70 @@ export namespace BooksCutoverSchema {
                 journalLines: components["schemas"]["OpeningJournalLineInput"][];
                 accountant: components["schemas"]["AccountantSignOffInput"];
             };
+            /**
+             * @description `opening_batch_exists` an opening batch was already submitted, a failed one included; `erp_document_exists` ERPNext holds, or may hold, a document Retail Tower sent; `erp_history_exists` / `erp_history_unknown` the ERPNext Company has live entries, or that was not reported; `sale_effects_on` / `tracked_selling_on` sales already change stock; `no_stores` no store holds stock; `store_unmapped` a stock-holding store has no ERPNext warehouse; `store_time_zone_differs` a store and the ERPNext site do not keep the same local time, or the site's zone was not reported lately; `opening_kinds_not_accepted` the Connector does not accept `opening_stock` and `opening_ledger`; `connector_not_seen`, `connector_version_unlisted`, `erp_back_dated_role_unverified` and `supplier_balance_not_read` the Connector is not ready for purchase posting; `documents_dated_from_start` a sale, return or void is already dated on or after the start (on a move: the earlier of the old and the new date); `fiscal_year_missing` / `fiscal_year_unknown` ERPNext has no fiscal year for the date, or that was not reported. The last three depend on the date, so only `consoleSetBooksStart` reports them.
+             * @enum {string}
+             */
+            BooksStartUnmetCode: "opening_batch_exists" | "erp_document_exists" | "erp_history_exists" | "erp_history_unknown" | "sale_effects_on" | "tracked_selling_on" | "no_stores" | "store_unmapped" | "store_time_zone_differs" | "opening_kinds_not_accepted" | "connector_not_seen" | "connector_version_unlisted" | "erp_back_dated_role_unverified" | "supplier_balance_not_read" | "documents_dated_from_start" | "fiscal_year_missing" | "fiscal_year_unknown";
+            BooksStartUnmet: {
+                code: components["schemas"]["BooksStartUnmetCode"];
+                /** @description Whether it also stops moving a recorded date. A move stays possible while the Connector is down. */
+                blocksMove: boolean;
+            };
+            BooksStart: {
+                /** Format: uuid */
+                tenantId: string;
+                /**
+                 * Format: uuid
+                 * @description The concurrency token for the next write; `null` when no date is recorded.
+                 */
+                recordId: string | null;
+                /**
+                 * Format: date
+                 * @description The first day of the books in ERPNext; `null` when no date is recorded.
+                 */
+                startDate: string | null;
+                /** Format: date-time */
+                recordedAt: string | null;
+                /** Format: uuid */
+                recordedByUserId: string | null;
+                /** @description Whether this version can record a date at all; `false` in `1.2.0-draft`. */
+                recordingEnabled: boolean;
+                /** @description The recorded day has begun somewhere on Earth, so the date can no longer change. */
+                fixed: boolean;
+                /** @description Every unmet condition that does not depend on the date; empty when all hold. */
+                unmet: components["schemas"]["BooksStartUnmet"][];
+            };
+            /** @description The tenant comes from the path and the session, never the body. */
+            SetBooksStartRequest: {
+                /**
+                 * Format: uuid
+                 * @description The read's `recordId` (`null` when no date is recorded).
+                 */
+                expectedRecordId: string | null;
+                /**
+                 * Format: date
+                 * @description The first day of the books in ERPNext; a future day.
+                 */
+                startDate: string;
+            };
+            /** @description Only the conditions that stopped this call. */
+            BooksStartUnmetDetails: {
+                unmet: components["schemas"]["BooksStartUnmet"][];
+                /** @description How many sales, returns and voids `documents_dated_from_start` counts. */
+                documentsFromStart: number;
+            };
+            /** @description The canonical envelope; `details` only with `books_start_preconditions_unmet`. */
+            BooksStartConflictError: {
+                error: {
+                    /** @enum {string} */
+                    code: "books_start_conflict" | "books_start_fixed" | "books_start_preconditions_unmet" | "idempotency_key_conflict";
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                    details?: components["schemas"]["BooksStartUnmetDetails"];
+                };
+            };
             /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing. */
             Error: {
                 error: {
@@ -32673,8 +33011,35 @@ export namespace BooksCutoverSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 400: `validation_error` (a malformed path id or body, an unknown key, a duplicate store or product, a journal line with both or neither of `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`, a `cutoverDate` in the future, an invoice `postingDate` after `cutoverDate`, a `partyId` that is not a customer (receivables) or supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            /** @description 400: `validation_error` (a malformed path id or body, an unknown key, a duplicate store or product, a journal line with both or neither of `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`, a `cutoverDate` in the future, an invoice `postingDate` after `cutoverDate` (on or after it when the tenant has a books start date), a `partyId` that is not a customer (receivables) or supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
             WriteValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 400: `validation_error` (a malformed path id or body, an unknown key), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            BooksStartValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409, `error.code` one of: `books_start_conflict` (`expectedRecordId` is not the current record; reload and retry); `books_start_fixed` (the recorded day has begun); `books_start_preconditions_unmet` (`error.details` lists them); `idempotency_key_conflict`. Nothing is written. */
+            BooksStartConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BooksStartConflictError"];
+                };
+            };
+            /** @description 422 `books_start_not_future`: the day has already begun somewhere on Earth. Nothing is written. */
+            BooksStartNotFuture: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32691,7 +33056,7 @@ export namespace BooksCutoverSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 403, `error.code` one of: `origin_rejected` (RT-430: a missing or disallowed `Origin`); `owner_required` (the caller is a `tenant_admin`; only an `owner` may submit opening balances). Nothing is written. */
+            /** @description 403, `error.code` one of: `origin_rejected` (RT-430: a missing or disallowed `Origin`); `owner_required` (the caller is a `tenant_admin`; only an `owner` may submit opening balances or set the books start date). Nothing is written. */
             WriteForbidden: {
                 headers: {
                     [name: string]: unknown;
@@ -32709,7 +33074,7 @@ export namespace BooksCutoverSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409, `error.code` one of: `books_cutover_changed_concurrently` (`expectedBatchId` is not the latest batch; reload and retry); `books_cutover_already_posted` (a batch of this tenant is submitted, posting or posted; corrections are an adjusting Journal Entry in ERPNext, not a new batch); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
+            /** @description 409, `error.code` one of: `books_cutover_changed_concurrently` (`expectedBatchId` is not the latest batch; reload and retry); `books_cutover_already_posted` (a batch of this tenant is submitted, posting or posted; corrections are an adjusting Journal Entry in ERPNext, not a new batch); `books_start_mismatch` (the tenant has a books start date and `cutoverDate` is another day); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
             Conflict: {
                 headers: {
                     [name: string]: unknown;
@@ -32769,7 +33134,7 @@ export namespace BooksCutoverSchema {
         };
         requestBodies: never;
         headers: {
-            /** @description Present and `true` on a same-`Idempotency-Key` replay, which carries the stored status (`201`). Absent on a first-time publish. */
+            /** @description Present and `true` on a same-`Idempotency-Key` replay, which carries the stored status (`201`, or `200` for `consoleSetBooksStart`). Absent on a first-time publish. */
             IdempotentReplayed: boolean;
             /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
             RetryAfterInProgress: number;
@@ -32843,6 +33208,74 @@ export namespace BooksCutoverSchema {
                 404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
                 422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetBooksStart: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The tenant's books start. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BooksStart"];
+                    };
+                };
+                400: components["responses"]["ReadValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleSetBooksStart: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED on every publish: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetBooksStartRequest"];
+                };
+            };
+            responses: {
+                /** @description Recorded, moved or unchanged. A same-key retry replays this `200` with `Idempotent-Replayed: true`. */
+                200: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BooksStart"];
+                    };
+                };
+                400: components["responses"]["BooksStartValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["WriteForbidden"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["BooksStartConflict"];
+                422: components["responses"]["BooksStartNotFuture"];
                 425: components["responses"]["IdempotencyInProgress"];
                 429: components["responses"]["TooManyRequests"];
                 500: components["responses"]["SystemFailure"];
