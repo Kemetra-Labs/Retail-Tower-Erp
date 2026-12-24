@@ -30,6 +30,7 @@ import { ForbiddenException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
 import { reportSupportAccess } from "./support-access.mode";
+import { hasActiveGrant } from "./support-access.store";
 import { withSupportSessionCtx } from "./support-session.lifecycle";
 import {
   findLiveSupportSession,
@@ -97,7 +98,9 @@ export class SupportSessionGate {
       return { live, reason };
     });
     if (verdict.reason !== undefined) throw supportSessionRefusal(verdict.reason);
-    reportSupportAccess(request);
+    reportSupportAccess(request, (access) =>
+      this.withPlatformCtx((client) => hasActiveGrant(client, tenantId, request.userId, access)),
+    );
     return verdict.live;
   }
 

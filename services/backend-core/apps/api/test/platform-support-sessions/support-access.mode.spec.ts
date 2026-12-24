@@ -8,6 +8,7 @@ jest.mock("../../src/platform-support-sessions/support-session.lifecycle", () =>
     work({ query: jest.fn(async () => ({ rows: tenantRows })) }),
   ),
 }));
+jest.mock("../../src/platform-support-sessions/support-access.store", () => ({ hasActiveGrant: jest.fn() }));
 jest.mock("../../src/platform-support-sessions/support-session.store", () => ({
   ...jest.requireActual("../../src/platform-support-sessions/support-session.store"),
   findLiveSupportSession: jest.fn(async () => null),
@@ -23,6 +24,7 @@ import type { Pool } from "pg";
 
 import * as metrics from "../../src/observability/metrics/support-access.metrics";
 import { PlatformSupportSessionsModule } from "../../src/platform-support-sessions/platform-support-sessions.module";
+import { hasActiveGrant } from "../../src/platform-support-sessions/support-access.store";
 import { readSupportAccessMode } from "../../src/platform-support-sessions/support-access.mode";
 import { SupportSessionGate, type GateRequest } from "../../src/platform-support-sessions/support-session.gate";
 import {
@@ -44,6 +46,9 @@ const request = (handler: string): GateRequest => ({
 const admit = (handler = "TenantsController.listMembers"): Promise<unknown> =>
   new SupportSessionGate({} as Pool).admit(TENANT, request(handler));
 
+/** Let the detached grant lookup and its count finish. */
+const settled = (): Promise<void> => new Promise((done) => setImmediate(done));
+
 describe("SUPPORT_ACCESS_MODE", () => {
   const savedEnv = process.env;
   let record: jest.SpyInstance;
@@ -54,6 +59,7 @@ describe("SUPPORT_ACCESS_MODE", () => {
     tenantRows = [{ "?column?": 1 }];
     (findLiveSupportSession as jest.Mock).mockResolvedValue(null);
     (recordCrossTenantAccess as jest.Mock).mockResolvedValue(undefined);
+    (hasActiveGrant as jest.Mock).mockReset().mockResolvedValue(false);
     record = jest.spyOn(metrics, "recordSupportAccessRequest").mockImplementation(() => undefined);
   });
   afterEach(() => {
@@ -74,17 +80,61 @@ describe("SUPPORT_ACCESS_MODE", () => {
   it.each([undefined, "off", "enforce"])("%p counts nothing and admits", async (value) => {
     if (value !== undefined) process.env["SUPPORT_ACCESS_MODE"] = value;
     await expect(admit()).resolves.toBeNull();
+    await settled();
     expect(record).not.toHaveBeenCalled();
+    expect(hasActiveGrant).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["TenantsController.listMembers", "view"],
+    ["held", async () => true],
+    ["none", async () => false],
+    ["unknown", async () => Promise.reject(new Error("no such table"))],
+  ])("report counts a view as %s and still admits", async (grant, lookup) => {
+    process.env["SUPPORT_ACCESS_MODE"] = "report";
+    (hasActiveGrant as jest.Mock).mockImplementation(lookup);
+    await expect(admit()).resolves.toBeNull();
+    await settled();
+    expect(record.mock.calls).toEqual([[{ class: "view", route: "/api/v1/things/:id", grant }]]);
+  });
+
+  it.each([
+    ["DevicesController.revoke", "repair:tills", "tills"],
+    ["SaleSyncOpsController.repair", "repair:sync", "sync"],
+    ["ConnectorRegistrationController.rotate", "repair:connection", "connection"],
+    ["TenantsController.listMembers", "view", "view"],
+  ])("report looks up the grant %s needs", async (handler, supportClass, access) => {
+    process.env["SUPPORT_ACCESS_MODE"] = "report";
+    (hasActiveGrant as jest.Mock).mockResolvedValue(true);
+    await admit(handler);
+    await settled();
+    expect((hasActiveGrant as jest.Mock).mock.calls[0]!.slice(1)).toEqual([TENANT, request("").userId, access]);
+    expect(record.mock.calls).toEqual([[{ class: supportClass, route: "/api/v1/things/:id", grant: "held" }]]);
+  });
+
+  it("report never waits for the grant lookup", async () => {
+    process.env["SUPPORT_ACCESS_MODE"] = "report";
+    const release: Array<(held: boolean) => void> = [];
+    (hasActiveGrant as jest.Mock).mockImplementation(() => new Promise((done) => release.push(done)));
+    for (let i = 0; i < 4; i += 1) await expect(admit()).resolves.toBeNull();
+    // Two lookups at once; the others are counted without one.
+    expect(hasActiveGrant).toHaveBeenCalledTimes(2);
+    expect(record.mock.calls.map(([attrs]) => attrs.grant)).toEqual(["unknown", "unknown"]);
+    release.forEach((done) => done(true));
+    await settled();
+    await admit();
+    expect(hasActiveGrant).toHaveBeenCalledTimes(3);
+    release.at(-1)!(true);
+    await settled();
+  });
+
+  it.each([
     ["NoSuchController.anything", "never"],
     ["ContextController.me", "platform"],
   ])("report counts %s as %s and still admits", async (handler, supportClass) => {
     process.env["SUPPORT_ACCESS_MODE"] = "report";
     await expect(admit(handler)).resolves.toBeNull();
-    expect(record.mock.calls).toEqual([[{ class: supportClass, route: "/api/v1/things/:id" }]]);
+    expect(record.mock.calls).toEqual([[{ class: supportClass, route: "/api/v1/things/:id", grant: "not_checked" }]]);
+    expect(hasActiveGrant).not.toHaveBeenCalled();
   });
 
   it("report never refuses: a failing counter still admits", async () => {
@@ -93,6 +143,7 @@ describe("SUPPORT_ACCESS_MODE", () => {
       throw new Error("exporter down");
     });
     await expect(admit()).resolves.toBeNull();
+    await settled();
   });
 
   it("report never refuses: a handler that can't be named still admits", async () => {

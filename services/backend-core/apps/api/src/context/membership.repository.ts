@@ -473,6 +473,19 @@ export class MembershipRepository {
   }
 
   /**
+   * RTV-58: the tenant's status, or `null` when it is missing or soft-deleted. The share lock makes a
+   * suspension wait for the caller's transaction, and the caller for a suspension already under way.
+   */
+  async lockTenantStatus(tenantId: string, client: PoolClient): Promise<string | null> {
+    const rows = await drizzle(client)
+      .select({ status: tenants.status })
+      .from(tenants)
+      .where(and(eq(tenants.id, tenantId), isNull(tenants.deletedAt)))
+      .for("share");
+    return rows[0]?.status ?? null;
+  }
+
+  /**
    * Store decoration for the active-store slot of `ContextResponse`.
    * Returns `null` for missing or soft-deleted stores. Same rationale
    * as `findTenantSummary` — the controller already validated access
