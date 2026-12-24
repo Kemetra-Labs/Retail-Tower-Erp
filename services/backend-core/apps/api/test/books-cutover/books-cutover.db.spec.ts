@@ -37,6 +37,7 @@ import { MembershipRepository } from "../../src/context/membership.repository";
 import type { FeedWorkItem } from "../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import { canonicalJson } from "../../src/common/hashing/canonical-json";
 import { startPgEnvOrSkip } from "../_helpers/device-module-app";
+import { workItemValidator } from "../_helpers/posting-feed-validator";
 import { stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { POST_A_PENDING, POST_A_REVERSAL, seedPostingStatusFixture } from "../catalog/erpnext-posting/__support__/seed-posting-status";
 import {
@@ -65,6 +66,7 @@ const CUTOVER = "2026-05-01";
 const OPENING = ["opening_stock", "opening_ledger"];
 const ALL_KINDS = ["sale_post", "reversal", "inventory_count", "transfer_dispatch", "transfer_receive", ...OPENING];
 
+const onContract = workItemValidator();
 let env: PgTestEnv | null = null;
 let admin: Pool;
 const skipped = (): boolean => env === null;
@@ -126,7 +128,13 @@ async function offeredIds(): Promise<string[]> {
 
 async function openingItems(): Promise<FeedWorkItem[]> {
   const page = await feed().pullPostings<FeedWorkItem>({ tenantId: TENANT_A, since: null, limit: 500 });
-  return page.items.filter((i) => OPENING.includes(i.kind));
+  const items = page.items.filter((i) => OPENING.includes(i.kind));
+  // What the Connector reads, not only what was frozen: an item outside the contract is refused there, every time.
+  for (const item of items) {
+    onContract(item);
+    expect(onContract.errors ?? []).toEqual([]);
+  }
+  return items;
 }
 
 async function ackPosted(workItemRef: string, doctype: string): Promise<void> {
