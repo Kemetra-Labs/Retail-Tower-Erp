@@ -322,7 +322,10 @@ export function createShiftCashupBridge(deps: ShiftCashupBridgeDeps): ShiftCashu
     open: (req) =>
       attempt('open', async () => {
         await refreshBeforeOpen();
-        const opened = service.openShift({ openingFloatMinor: req.openingFloatMinor });
+        const opened = service.openShift({
+          openingFloatMinor: req.openingFloatMinor,
+          ...(req.heldCashExcluded === undefined ? {} : { heldCashExcluded: req.heldCashExcluded }),
+        });
         return { kind: 'opened' as const, ...opened };
       }),
     payIn: (req) => move('payIn', 'pay_in', req),

@@ -120,6 +120,7 @@ function pending(): {
   voidPayouts: number;
   unfinalizedSales: number;
   heldPayments: number;
+  heldCashMinor: number;
 } {
   return createShiftCashupSources(handleFor(db)).pendingDrawerActivity(SCOPE);
 }
@@ -508,6 +509,7 @@ describe('the rest of the drawer hold is unchanged', () => {
       voidPayouts: 0,
       unfinalizedSales: 0,
       heldPayments: 0,
+      heldCashMinor: 0,
     });
     expect(openRefusal(SHIFT_2_OPENED)).toBe('drawer_activity_pending');
   });
@@ -521,6 +523,7 @@ describe('the rest of the drawer hold is unchanged', () => {
       voidPayouts: 0,
       unfinalizedSales: 1,
       heldPayments: 0,
+      heldCashMinor: 0,
     });
     expect(openRefusal(SHIFT_2_OPENED)).toBe('drawer_activity_pending');
   });

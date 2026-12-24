@@ -56,9 +56,10 @@
  *                       live cash. The cash is in the drawer, but no sale carries
  *                       it until the payment settles, so a close over it would
  *                       show a false surplus and the next shift a false shortage.
- *                       Completing or cancelling the payment clears it; neither a
- *                       cancel nor a manager's recovery cancel needs an open
- *                       shift, so the till can't stay locked. A card alone is not
+ *                       Completing or cancelling the payment clears it. With no
+ *                       shift open, the cashier opens one by confirming that the
+ *                       float leaves this cash out (`heldCashMinor`, net of
+ *                       change), or cancels the payment. A card alone is not
  *                       drawer cash. `force_failed` and `failed` are left out on
  *                       purpose: they are final, so they could never be cleared.
  *                       No current build force-fails an attempt that holds tender
@@ -102,6 +103,8 @@ export interface PendingDrawerActivity {
   unfinalizedSales: number;
   /** RTV-100: payments not finished yet that already hold cash of a customer. */
   heldPayments: number;
+  /** RTV-100: that cash, net of the change given, in minor units. */
+  heldCashMinor: number;
 }
 
 export interface ShiftCashupSources {
@@ -136,6 +139,9 @@ interface PrepareGet<Row> {
 /** A `COUNT(*)` always yields its one row. */
 interface PrepareCount {
   get(...params: unknown[]): { n: number };
+}
+interface PrepareHeld {
+  get(...params: unknown[]): { n: number; cashMinor: number };
 }
 
 /**
@@ -225,11 +231,12 @@ const STRANDED_SETTLEMENTS_SQL = `
   SELECT COUNT(*) AS n FROM payment_attempts a WHERE ${STRANDED_SETTLEMENT_FILTER}`;
 
 const HELD_PAYMENTS_SQL = `
-  SELECT COUNT(*) AS n FROM payment_attempts a
+  SELECT COUNT(DISTINCT a.payment_attempt_id) AS n,
+         COALESCE(SUM(l.amount_applied_minor - COALESCE(l.change_due_minor, 0)), 0) AS cashMinor
+  FROM payment_attempts a
+  JOIN payment_tender_lines l ON l.payment_attempt_id = a.payment_attempt_id
   WHERE a.tenant_id = ? AND a.branch_id = ? AND a.terminal_id = ? AND a.state = 'started'
-    AND EXISTS (SELECT 1 FROM payment_tender_lines l
-      WHERE l.payment_attempt_id = a.payment_attempt_id
-        AND l.tender_type = 'cash' AND l.state IN ${LIVE_TENDER_STATES})`;
+    AND l.tender_type = 'cash' AND l.state IN ${LIVE_TENDER_STATES}`;
 
 function scopeParams(scope: ShiftScope): string[] {
   return [scope.tenantId, scope.branchId, scope.terminalId];
@@ -271,14 +278,18 @@ export function createShiftCashupSources(db: DatabaseHandle): ShiftCashupSources
     refundsIn: (query) => read<CashupRefund>(REFUNDS_SQL, query),
     voidsIn: (query) => read<CashupVoidPayout>(VOIDS_SQL, query),
     lastClosedAt,
-    pendingDrawerActivity: (scope, now) => ({
-      refundPayouts: count(PENDING_PAYOUTS_SQL, scopeParams(scope)),
-      voidPayouts: pendingVoidPayouts(scope, now),
-      unfinalizedSales:
-        count(UNFINALIZED_SALES_SQL, [scope.terminalId]) +
-        count(STRANDED_SETTLEMENTS_SQL, scopeParams(scope)),
-      heldPayments: count(HELD_PAYMENTS_SQL, scopeParams(scope)),
-    }),
+    pendingDrawerActivity: (scope, now) => {
+      const held = (db.prepare(HELD_PAYMENTS_SQL) as PrepareHeld).get(...scopeParams(scope));
+      return {
+        refundPayouts: count(PENDING_PAYOUTS_SQL, scopeParams(scope)),
+        voidPayouts: pendingVoidPayouts(scope, now),
+        unfinalizedSales:
+          count(UNFINALIZED_SALES_SQL, [scope.terminalId]) +
+          count(STRANDED_SETTLEMENTS_SQL, scopeParams(scope)),
+        heldPayments: held.n,
+        heldCashMinor: held.cashMinor,
+      };
+    },
     parkedSales: (scope) => count(PARKED_SALES_SQL, scopeParams(scope)),
   };
 }

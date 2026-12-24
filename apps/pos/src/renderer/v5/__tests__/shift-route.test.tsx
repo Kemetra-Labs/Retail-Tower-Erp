@@ -760,3 +760,53 @@ describe('V5ShiftRoute — a committed outcome survives a failed refresh', () =>
     expect(screen.queryByText(SHIFT_COPY.refreshFailed)).not.toBeInTheDocument();
   });
 });
+
+describe('V5ShiftRoute — cash of an unfinished payment (RTV-100)', () => {
+  const HELD = {
+    refundPayouts: 0,
+    voidPayouts: 0,
+    unfinalizedSales: 0,
+    heldPayments: 1,
+    heldCashMinor: 5_000,
+  };
+
+  it('opens only once the cashier confirms the float leaves the held cash out', async () => {
+    signIn('cashier');
+    enableShiftFlag();
+    const bridge = fakeShiftBridge(statusView({ pendingDrawerActivity: HELD }));
+    renderRoute(bridge);
+    await screen.findByLabelText(FLOAT_FIELD);
+    expect(screen.getByTestId('shift-held-cash')).toHaveTextContent('50.00 EGP');
+    type(FLOAT_FIELD, '100');
+    expect(screen.getByRole('button', { name: SHIFT_COPY.openCommit })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: SHIFT_COPY.heldExcluded }));
+    press(SHIFT_COPY.openCommit);
+    await waitFor(() => {
+      expect(bridge.open).toHaveBeenCalledWith({
+        openingFloatMinor: 10_000,
+        heldCashExcluded: true,
+      });
+    });
+  });
+
+  it('warns on the open shift that the payment must be finished before the close', async () => {
+    signIn('cashier');
+    enableShiftFlag();
+    renderRoute(
+      fakeShiftBridge(statusView({ openShift: openShiftView(), pendingDrawerActivity: HELD })),
+    );
+    expect(await screen.findByTestId('shift-held-cash')).toHaveTextContent(
+      SHIFT_COPY.heldBeforeClose,
+    );
+  });
+
+  it.each([null, openShiftView()])('says nothing when no cash is held (%#)', async (openShift) => {
+    signIn('cashier');
+    enableShiftFlag();
+    renderRoute(fakeShiftBridge(statusView({ openShift })));
+    if (openShift === null) await screen.findByLabelText(FLOAT_FIELD);
+    else await screen.findByTestId('shift-summary');
+    expect(screen.queryByTestId('shift-held-cash')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+});

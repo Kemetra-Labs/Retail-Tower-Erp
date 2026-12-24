@@ -235,6 +235,25 @@
   gap: var(--space-2);
 }
 
+/* RTV-100: the float confirmation while an unfinished payment holds cash */
+.v5-shift-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 44px;
+}
+
+.v5-shift-confirm > input {
+  inline-size: 24px;
+  block-size: 24px;
+  accent-color: var(--color-primary);
+}
+
+.v5-shift-confirm > input:focus-visible {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
 /* the open shift's figures: the label on the start, the amount on the end */
 .v5-shift-ledger {
   display: grid;

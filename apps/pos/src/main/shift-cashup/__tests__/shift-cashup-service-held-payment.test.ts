@@ -24,6 +24,7 @@ import {
   MANAGER,
   cashLine,
   managerSession,
+  seedRefund,
   seedShiftSale,
   serviceHarness,
   type ServiceHarness,
@@ -34,6 +35,7 @@ const FLOAT = 10_000;
 const PART_CASH = 5_000;
 const REST = 10_000;
 const ATTEMPT = 'pa-1';
+const RETURN_REF = '0192f5a2-3b4c-7d8e-9f01-0000000000a1';
 /** `seedShiftSale` stores `handoff-<sale id>`: the sale this payment becomes. */
 const SALE = 'sale-1';
 
@@ -176,7 +178,7 @@ describe('RTV-100: a payment holding cash', () => {
     expect(service.closeShift({ countedCashMinor: FLOAT }).varianceMinor).toBe(0);
   });
 
-  it('with no open shift: the open waits, and a cancel is the way out', () => {
+  it('with no open shift: a plain open waits; a cancel is one way out', () => {
     const { service } = harness;
     const pay = payments();
     pay.start();
@@ -184,6 +186,58 @@ describe('RTV-100: a payment holding cash', () => {
     expect(() => service.openShift({ openingFloatMinor: FLOAT + PART_CASH })).toThrow(HELD);
     pay.cancel();
     expect(service.openShift({ openingFloatMinor: FLOAT }).shiftId).toEqual(expect.any(String));
+  });
+
+  it('a float that leaves the held cash out opens; the finished sale then balances', () => {
+    const { service, state } = harness;
+    const pay = payments();
+    pay.start();
+    pay.apply('cash', PART_CASH);
+    expect(() => service.openShift({ openingFloatMinor: FLOAT, heldCashExcluded: false })).toThrow(
+      HELD,
+    );
+    service.openShift({ openingFloatMinor: FLOAT, heldCashExcluded: true });
+    // Only the open has a way past the held cash.
+    expect(() => service.closeShift({ countedCashMinor: FLOAT })).toThrow(HELD);
+    pay.apply('cash', REST);
+    pay.settle();
+    seedShiftSale(db, {
+      saleId: SALE,
+      finalizedAt: '2026-10-05T16:30:00.000Z',
+      lines: [cashLine(PART_CASH), cashLine(REST)],
+    });
+    state.clock = '2026-10-05T23:00:00.000Z';
+    const drawer = FLOAT + PART_CASH + REST;
+    expect(service.closeShift({ countedCashMinor: drawer }).varianceMinor).toBe(0);
+  });
+
+  it('a float that leaves the held cash out still balances when the payment is cancelled', () => {
+    const { service, state } = harness;
+    const pay = payments();
+    pay.start();
+    pay.apply('cash', PART_CASH);
+    service.openShift({ openingFloatMinor: FLOAT, heldCashExcluded: true });
+    pay.cancel();
+    state.clock = '2026-10-05T23:00:00.000Z';
+    expect(service.closeShift({ countedCashMinor: FLOAT }).varianceMinor).toBe(0);
+  });
+
+  it('the confirmation skips only the held cash, not a refund payout in flight', () => {
+    seedRefund(db, { returnId: 'r-1', returnRef: RETURN_REF, amountMinor: 700, paidAt: null });
+    expect(() =>
+      harness.service.openShift({ openingFloatMinor: FLOAT, heldCashExcluded: true }),
+    ).toThrow(HELD);
+  });
+
+  it('counts the held cash over every line, net of the change of the last one', () => {
+    const pay = payments();
+    pay.start();
+    pay.apply('cash', PART_CASH);
+    pay.apply('cash', REST + 700);
+    expect(createShiftCashupSources(handleFor(db)).pendingDrawerActivity(SCOPE)).toMatchObject({
+      heldPayments: 1,
+      heldCashMinor: PART_CASH + REST,
+    });
   });
 
   it.each<{ label: string; run: (pay: ReturnType<typeof payments>) => void }>([
