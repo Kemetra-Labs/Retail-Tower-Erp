@@ -17,7 +17,8 @@
  *     under spec 005 closeout).
  *
  *   * Asserts presence of the three Slice 4 operationIds
- *     (`posValidateVoucher`, `posRedeemVoucher`, `posReverseVoucher`)
+ *     (`posValidateVoucher`, `posRedeemVoucher`, `posReverseVoucher`) and of
+ *     `posReleaseVoucher` (RTV-141),
  *     and uniqueness against the existing top-level contracts (the
  *     stop condition is "the YAML edits any existing operationId").
  *
@@ -49,15 +50,17 @@ import { loadOpenApiContracts } from "../../src/openapi/loader";
 
 const NEW_CONTRACT_ID = "vouchers";
 
-const SLICE_4_OPERATION_IDS = [
+const VOUCHER_OPERATION_IDS = [
   "posValidateVoucher",
   "posRedeemVoucher",
   "posReverseVoucher",
+  "posReleaseVoucher",
 ] as const;
 
 const POS_VALIDATE_PATH = "/api/pos/v1/vouchers/validate";
 const POS_REDEEM_PATH = "/api/pos/v1/vouchers/redeem";
 const POS_REVERSE_PATH = "/api/pos/v1/vouchers/reverse";
+const POS_RELEASE_PATH = "/api/pos/v1/vouchers/release";
 
 /**
  * Resolve the pos-payments contract directory from this spec file's
@@ -226,7 +229,7 @@ describe("pos-payments/vouchers.yaml — loadability", () => {
 // 2. Operation presence + uniqueness vs. existing top-level contracts
 // ===========================================================================
 describe("pos-payments/vouchers.yaml — Slice 4 operationIds", () => {
-  it.each(SLICE_4_OPERATION_IDS)(
+  it.each(VOUCHER_OPERATION_IDS)(
     "declares the %s operationId",
     (expected) => {
       const ids = newContractOperations()
@@ -251,19 +254,24 @@ describe("pos-payments/vouchers.yaml — Slice 4 operationIds", () => {
     expect(op?.operationId).toBe("posReverseVoucher");
   });
 
-  it("declares only the three Slice 4 operationIds (no smuggled-in operations)", () => {
+  it("posReleaseVoucher is mounted at POST /api/pos/v1/vouchers/release (RTV-141)", () => {
+    const op = vouchersDoc.paths?.[POS_RELEASE_PATH]?.["post"];
+    expect(op?.operationId).toBe("posReleaseVoucher");
+  });
+
+  it("declares only the known operationIds (no smuggled-in operations)", () => {
     const declared = newContractOperations()
       .map(({ op }) => op.operationId)
       .filter((id): id is string => typeof id === "string")
       .sort();
-    expect(declared).toEqual([...SLICE_4_OPERATION_IDS].sort());
+    expect(declared).toEqual([...VOUCHER_OPERATION_IDS].sort());
   });
 
   it("does not collide with any operationId in the existing top-level contracts", () => {
     // Stop condition: this YAML must not edit or shadow any existing
     // operationId across `packages/contracts/openapi/*.yaml`.
     const collisions: string[] = [];
-    for (const id of SLICE_4_OPERATION_IDS) {
+    for (const id of VOUCHER_OPERATION_IDS) {
       if (topLevelOperationIds.has(id)) {
         collisions.push(id);
       }
@@ -271,7 +279,7 @@ describe("pos-payments/vouchers.yaml — Slice 4 operationIds", () => {
     expect(collisions).toEqual([]);
   });
 
-  it.each(SLICE_4_OPERATION_IDS)(
+  it.each(VOUCHER_OPERATION_IDS)(
     "%s uses device security only (RT-1110; the RT-224 option B credential)",
     (operationId) => {
       const found = newContractOperations().find(
@@ -287,7 +295,7 @@ describe("pos-payments/vouchers.yaml — Slice 4 operationIds", () => {
 // 3. Idempotency-Key alignment (consistent with createInvitation + posCaptureItem)
 // ===========================================================================
 describe("pos-payments/vouchers.yaml — Idempotency-Key header convention", () => {
-  it.each(SLICE_4_OPERATION_IDS)(
+  it.each(VOUCHER_OPERATION_IDS)(
     "%s declares a required Idempotency-Key header parameter",
     (operationId) => {
       const found = newContractOperations().find(
@@ -305,7 +313,7 @@ describe("pos-payments/vouchers.yaml — Idempotency-Key header convention", () 
     },
   );
 
-  it.each(SLICE_4_OPERATION_IDS)(
+  it.each(VOUCHER_OPERATION_IDS)(
     "%s does NOT declare an Idempotency-Token header (drift guard)",
     (operationId) => {
       // The existing IdempotencyInterceptor uses `Idempotency-Key`
@@ -322,7 +330,7 @@ describe("pos-payments/vouchers.yaml — Idempotency-Key header convention", () 
     },
   );
 
-  it.each(SLICE_4_OPERATION_IDS)(
+  it.each(VOUCHER_OPERATION_IDS)(
     "%s declares x-idempotency: required (matches createInvitation / posCaptureItem)",
     (operationId) => {
       const found = newContractOperations().find(
@@ -335,7 +343,7 @@ describe("pos-payments/vouchers.yaml — Idempotency-Key header convention", () 
     },
   );
 
-  it.each(SLICE_4_OPERATION_IDS)(
+  it.each(VOUCHER_OPERATION_IDS)(
     "%s declares Idempotency-Key with the shared pattern (16–128 visible ASCII)",
     (operationId) => {
       const found = newContractOperations().find(
@@ -364,6 +372,9 @@ describe("pos-payments/vouchers.yaml — schema closedness", () => {
     "PosRedeemVoucherResponse",
     "PosReverseVoucherRequest",
     "PosReverseVoucherResponse",
+    "PosReleaseVoucherRequest",
+    "PosReleaseVoucherNeverUsed",
+    "PosReleaseVoucherReversed",
     "Error",
   ])(
     "%s closes with additionalProperties: false (defence-in-depth response shape)",
@@ -378,6 +389,8 @@ describe("pos-payments/vouchers.yaml — schema closedness", () => {
     ["PosValidateVoucherResponse", "validated"],
     ["PosRedeemVoucherResponse", "redeemed"],
     ["PosReverseVoucherResponse", "reversed"],
+    ["PosReleaseVoucherNeverUsed", "never_used"],
+    ["PosReleaseVoucherReversed", "reversed"],
   ])("%s.kind is the closed enum {%s}", (schemaName, kind) => {
     const schema = vouchersDoc.components?.schemas?.[schemaName];
     const props = schema?.["properties"] as
@@ -529,7 +542,7 @@ describe("pos-payments/vouchers.yaml — idempotent replay flags", () => {
     expect(keys).toEqual(["redemption_id"]);
   });
 
-  it.each([POS_REDEEM_PATH, POS_REVERSE_PATH])(
+  it.each([POS_REDEEM_PATH, POS_REVERSE_PATH, POS_RELEASE_PATH])(
     "%s declares 200, 400, 401, 404, 409, 425 response envelopes",
     (path) => {
       const op = vouchersDoc.paths?.[path]?.["post"];
@@ -571,6 +584,8 @@ describe("pos-payments/vouchers.yaml — sensitive-field minimisation", () => {
       "PosValidateVoucherResponse",
       "PosRedeemVoucherResponse",
       "PosReverseVoucherResponse",
+      "PosReleaseVoucherNeverUsed",
+      "PosReleaseVoucherReversed",
     ];
     for (const schemaName of responseSchemas) {
       const schema = vouchersDoc.components?.schemas?.[schemaName];
@@ -616,8 +631,8 @@ describe("pos-payments/vouchers.yaml — RT-1110 amendment", () => {
   const props = (name: string): Record<string, Record<string, unknown>> =>
     (schemas()[name]?.["properties"] ?? {}) as Record<string, Record<string, unknown>>;
 
-  it("serves all three operations since RT-1112: no contract-only marker is left", () => {
-    for (const path of [POS_VALIDATE_PATH, POS_REDEEM_PATH, POS_REVERSE_PATH]) {
+  it("serves every operation: no contract-only marker is left (RT-1112, RTV-141)", () => {
+    for (const path of [POS_VALIDATE_PATH, POS_REDEEM_PATH, POS_REVERSE_PATH, POS_RELEASE_PATH]) {
       const op = postOp(path) as OperationObject & { "x-runtime-note"?: unknown };
       expect(op["x-runtime-status"]).toBeUndefined();
       expect(op["x-runtime-note"]).toBeUndefined();
@@ -659,10 +674,11 @@ describe("pos-payments/vouchers.yaml — RT-1110 amendment", () => {
     }
   });
 
-  it("is version 1.2.0-draft with a version note naming RT-1343", () => {
+  it("is version 1.3.0-draft, with version notes naming RT-1343 and RTV-141", () => {
     const doc = vouchersDoc as unknown as { info?: { version?: string; description?: string } };
-    expect(doc.info?.version).toBe("1.2.0-draft");
+    expect(doc.info?.version).toBe("1.3.0-draft");
     expect(doc.info?.description).toContain("**Version 1.2.0-draft (RT-1343");
+    expect(doc.info?.description).toContain("**Version 1.3.0-draft (RTV-141)");
   });
 
   it.each(["PosValidateVoucherRequest", "PosRedeemVoucherRequest"])(
@@ -687,10 +703,11 @@ describe("pos-payments/vouchers.yaml — RT-1110 amendment", () => {
       expect(r?.description).toEqual(expect.stringContaining('`error.code = "refused"`'));
     }
     expect(postOp(POS_REVERSE_PATH).responses?.["403"]).toBeUndefined();
+    expect(postOp(POS_RELEASE_PATH).responses?.["403"]).toBeUndefined();
   });
 
   it("states a missing, invalid or revoked device token as the generic 401 on every operation", () => {
-    for (const path of [POS_VALIDATE_PATH, POS_REDEEM_PATH, POS_REVERSE_PATH]) {
+    for (const path of [POS_VALIDATE_PATH, POS_REDEEM_PATH, POS_REVERSE_PATH, POS_RELEASE_PATH]) {
       const r = postOp(path).responses?.["401"] as { description?: string } | undefined;
       expect(r?.description).toEqual(expect.stringContaining("device token"));
     }
@@ -779,5 +796,43 @@ describe("pos-payments/vouchers.yaml — RT-1110 amendment", () => {
     const info = (vouchersDoc as unknown as { info?: { description?: string } }).info?.description ?? "";
     expect(info).toContain("The claim is checked before the voucher code is looked up");
     expect(postOp(POS_REDEEM_PATH).description ?? "").not.toContain("row lock");
+  });
+});
+
+describe("pos-payments/vouchers.yaml — posReleaseVoucher (RTV-141)", () => {
+  const release = (): OperationObject => {
+    const op = vouchersDoc.paths?.[POS_RELEASE_PATH]?.["post"];
+    if (!op) throw new Error("posReleaseVoucher not declared");
+    return op;
+  };
+  const schema = (name: string): Record<string, unknown> => vouchersDoc.components?.schemas?.[name] ?? {};
+
+  it("names the token and its payment attempt, and carries no cashier claim or redemption id", () => {
+    expect(Object.keys(schema("PosReleaseVoucherRequest")["properties"] ?? {})).toEqual(["redemption_intent_token", "payment_attempt_id"]);
+    expect(schema("PosReleaseVoucherRequest")["required"]).toEqual(["redemption_intent_token", "payment_attempt_id"]);
+  });
+
+  it("answers a union on kind, and only the reversed member carries a redemption", () => {
+    expect(schema("PosReleaseVoucherResponse")).toMatchObject({
+      oneOf: [
+        { $ref: "#/components/schemas/PosReleaseVoucherNeverUsed" },
+        { $ref: "#/components/schemas/PosReleaseVoucherReversed" },
+      ],
+      discriminator: { propertyName: "kind" },
+    });
+    expect(schema("PosReleaseVoucherNeverUsed")["required"]).toEqual(["kind", "already_resolved"]);
+    expect(schema("PosReleaseVoucherReversed")["required"]).toEqual(["kind", "redemption_id", "reversed_at", "already_resolved"]);
+  });
+
+  it("tells the terminal the three rules it must follow", () => {
+    const description = release().description ?? "";
+    expect(description).toContain("Only a 200 settles the question");
+    expect(description).toContain("never redeems that token again");
+    expect(description).toContain("continues with a new key");
+  });
+
+  it("has no failed-lookup limit: the token is random, not a typed code", () => {
+    expect(release().responses?.["429"]).toBeUndefined();
+    expect(release().description ?? "").not.toContain("`RATE_LIMITED`");
   });
 });

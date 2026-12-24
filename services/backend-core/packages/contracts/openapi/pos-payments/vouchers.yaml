@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Payments — Voucher Authority (Contract V-A)
-  version: "1.2.0-draft"
+  version: "1.3.0-draft"
   description: >
     POS-Pulse 006-payments-tender Slice 4 voucher contract surface
-    (Contract V-A — Backend-authoritative). Defines three POS-authenticated
+    (Contract V-A — Backend-authoritative). Defines four POS-authenticated
     operations that let a paired POS terminal redeem a tenant-issued internal
     voucher as a tender line on an in-flight PaymentAttempt:
 
@@ -30,6 +30,10 @@ info:
          Idempotent: a second reverse of the same `redemption_id` returns 200
          with `already_reversed: true`. The voucher is restored atomically to
          `active` with its full value.
+      4. `posReleaseVoucher`   — POS makes sure that an intent token does not
+         use its voucher, when it never learned what became of its
+         `posRedeemVoucher`. It names the token, not a `redemption_id`, and
+         needs no cashier. Added in 1.3.0-draft; see below.
 
     **Redemption consumes the whole voucher (RT-1098 decision 1A, owner
     2026-11-03).** A voucher has one value and is used once. A successful
@@ -53,7 +57,7 @@ info:
     yet; it will need its own contract when it is specified.
 
     Authentication boundary (RT-1110; owner decisions RT-1098 c16394 and
-    c16402): all three operations are authenticated with the `device` scheme
+    c16402): all four operations are authenticated with the `device` scheme
     only, the paired terminal's opaque token presented as
     `Authorization: Bearer <device_token>`. It is the same credential as
     `captureSale` (`pos-sales/sales.yaml`, RT-224 option B). The previous
@@ -77,9 +81,9 @@ info:
     `posReverseVoucher` takes no `operatorUserId`: the reverse is attributed
     to the operator recorded when the redemption was made, so the POS's
     deferred reverse resolver still works after the cashier's admission has
-    ended.
+    ended. `posReleaseVoucher` takes none either, for the same reason.
 
-    Idempotency: all three operations REQUIRE the `Idempotency-Key` header
+    Idempotency: all four operations REQUIRE the `Idempotency-Key` header
     following the existing `IdempotencyInterceptor` convention (header
     name + shape mirror `memberships.openapi.yaml#createInvitation` and
     `catalog/unknown-items.yaml#posCaptureItem`). `Idempotency-Token` is
@@ -118,6 +122,14 @@ info:
     closed error sets of `posValidateVoucher` and `posRedeemVoucher`
     (it was already answered with the 429). Descriptions only: no schema
     changes.
+
+    **Version 1.3.0-draft (RTV-141).** Adds `posReleaseVoucher`. A terminal
+    whose redeem answer is lost for good has no `redemption_id` to reverse, and
+    one whose cashier signed out cannot ask `posRedeemVoucher` again. A release
+    names the intent token instead. An intent can now be closed without a
+    redemption: `posRedeemVoucher` answers a released token
+    `intent_token_not_found`, as it does any used one. The other three
+    operations are unchanged.
 
 servers:
   - url: https://api.example.com
@@ -563,6 +575,139 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/pos/v1/vouchers/release:
+    post:
+      summary: Make sure an intent token does not use its voucher, now or later.
+      operationId: posReleaseVoucher
+      x-idempotency: required
+      tags: [pos-payments-vouchers]
+      security:
+        - device: []
+      description: >
+        For a terminal that wants its voucher back and does not know whether
+        its `posRedeemVoucher` was carried out (RTV-141). The request names the
+        `redemption_intent_token` and the `payment_attempt_id`, which the
+        terminal stored before it asked for the redeem. A terminal that has the
+        `redemption_id` uses `posReverseVoucher`.
+
+        The answer is one of two, and both are final. `never_used`: this token
+        never redeemed its voucher, and it is now closed, so a redeem that
+        arrives later is refused with `intent_token_not_found`. The voucher
+        itself is not changed. `reversed`: this token had redeemed its voucher
+        and that redemption is reversed, exactly as `posReverseVoucher` does
+        it; the reversal restored the voucher to `active` with its full value.
+        An expired token is released like any other.
+
+        It acts on the one token it names. Another token of the same payment
+        attempt, and a later redemption of the same voucher by another payment,
+        are not touched.
+
+        **Only a 200 settles the question.** Every other answer leaves it open:
+        a 404 also covers a token of another store, which may have been used
+        there. After a terminal has sent a release it never redeems that token
+        again and never completes a payment with it, even if a stored answer to
+        an earlier redeem still says `redeemed`.
+
+        **Any key is safe.** The operation gives the same final state however
+        often it runs and under whatever `Idempotency-Key`. A terminal that
+        keeps getting 425, or never got an answer, continues with a new key.
+
+        The request carries no `operatorUserId`. The audit event records the
+        releasing `device_id`, and names the operator who validated the voucher
+        (`never_used`) or redeemed it (`reversed`). Any terminal of the token's
+        store may release it.
+
+        **Failure-response error codes** (closed set):
+        `intent_token_not_found`, `intent_token_payment_attempt_mismatch`,
+        `redemption_consumed_by_sale`, `validation_failure`,
+        `store_context_required`, `idempotency_key_required`,
+        `idempotency_key_malformed`, `idempotency_key_conflict`.
+
+        **A redemption a sale pays with is not released.** The operation
+        refuses with `redemption_consumed_by_sale` (409) and changes nothing,
+        as `posReverseVoucher` does. Only the sale's full void gives that
+        voucher back; a release after the void answers `reversed`.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+            pattern: "^[\\x21-\\x7E]{16,128}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PosReleaseVoucherRequest"
+      responses:
+        "200":
+          description: >
+            The voucher is not used by this token and cannot be. `kind` says
+            whether it ever was.
+          headers:
+            Idempotent-Replayed:
+              schema:
+                type: string
+                enum: ["true"]
+              description: >
+                Present with value "true" when this response is an
+                idempotent replay of an earlier successful release.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PosReleaseVoucherResponse"
+        "400":
+          description: >
+            Bad request, or the token belongs to another payment attempt
+            (`error.code = "intent_token_payment_attempt_mismatch"`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: >
+            Missing, invalid or revoked device token. The generic 401: no
+            factor is disclosed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: >
+            No such intent token in this store. `error.code =
+            "intent_token_not_found"`. An unknown token, another tenant's and
+            another store's share this non-disclosing response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >
+            Idempotency-Key reuse with a different logical payload
+            (`error.code = "idempotency_key_conflict"`), or a sale pays with
+            the voucher (`error.code = "redemption_consumed_by_sale"`): void
+            the sale instead.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "425":
+          description: >
+            Too Early. The original release with this Idempotency-Key is still
+            being processed, or its answer was never stored. Retry after
+            `Retry-After` seconds; if it stays 425, use a new key.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
 components:
   securitySchemes:
     # RT-1110: the `device` scheme replaces `operator-identity` (a provider JWT
@@ -585,7 +730,8 @@ components:
         re-checks the cashier's membership and store access live; a refused
         claim from a valid device is the generic 403 `refused`. On
         `posReverseVoucher` no `operatorUserId` is sent: the reversal is
-        attributed to the operator recorded at redeem time.
+        attributed to the operator recorded at redeem time. On
+        `posReleaseVoucher` none is sent either.
 
   schemas:
 
@@ -824,6 +970,85 @@ components:
             call against the same `redemption_id` (whether by the same
             attempt or a different attempt under the same tenant).
             Lets POS resolve `reversal_pending` lines deterministically.
+
+    PosReleaseVoucherRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - redemption_intent_token
+        - payment_attempt_id
+      properties:
+        redemption_intent_token:
+          type: string
+          minLength: 32
+          maxLength: 256
+          description: >
+            The token `posValidateVoucher` issued for the payment line. It may
+            have expired or been used.
+        payment_attempt_id:
+          type: string
+          format: uuid
+          description: >
+            Must match the `payment_attempt_id` the token was issued against.
+            Mismatch returns `intent_token_payment_attempt_mismatch`.
+
+    PosReleaseVoucherResponse:
+      description: The answer to a release, a tagged union on `kind`.
+      oneOf:
+        - $ref: "#/components/schemas/PosReleaseVoucherNeverUsed"
+        - $ref: "#/components/schemas/PosReleaseVoucherReversed"
+      discriminator:
+        propertyName: kind
+        mapping:
+          never_used: "#/components/schemas/PosReleaseVoucherNeverUsed"
+          reversed: "#/components/schemas/PosReleaseVoucherReversed"
+
+    PosReleaseVoucherNeverUsed:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - already_resolved
+      description: The token never redeemed its voucher, and it is closed.
+      properties:
+        kind:
+          type: string
+          enum: [never_used]
+        already_resolved:
+          type: boolean
+          description: >
+            `false` when this call closed the token; `true` when an earlier
+            release had, and on an idempotent replay.
+
+    PosReleaseVoucherReversed:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - redemption_id
+        - reversed_at
+        - already_resolved
+      description: The token had redeemed its voucher, and that is reversed.
+      properties:
+        kind:
+          type: string
+          enum: [reversed]
+        redemption_id:
+          type: string
+          format: uuid
+          description: The redemption this token made.
+        reversed_at:
+          type: string
+          format: date-time
+          description: >
+            UTC timestamp of the reversal. When it was reversed before this
+            call, the timestamp of that first reversal.
+        already_resolved:
+          type: boolean
+          description: >
+            `false` when this call reversed the redemption; `true` when an
+            earlier release, a `posReverseVoucher` or the void of its sale had,
+            and on an idempotent replay.
 
     Error:
       type: object

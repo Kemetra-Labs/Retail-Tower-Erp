@@ -34,6 +34,10 @@
  *     to the redeem-time cashier; twice keeps the original timestamp; another
  *     store is `redemption_branch_mismatch`; another tenant 404; an expired
  *     voucher is restored and still answers `voucher_expired` (decision 2);
+ *   - release (RTV-141): a used token whose answer is lost is reversed, a
+ *     never-used one is closed so a late redeem is refused, both with no cashier;
+ *     every order of a release and a redeem, also across the intent's expiry; a
+ *     sale's voucher, another payment's and another token's are left alone;
  *   - rate limit: 10 failed lookups per device, then 429 with Retry-After; a
  *     found code gives its hit back; a refused claim spends nothing (decision 3);
  *   - secrecy: no code or token in logs or audit rows, no forfeited amount in
@@ -66,7 +70,7 @@ import { RequestIdInterceptor } from "../../src/common/request-id.interceptor";
 import { loadOpenApiContracts } from "../../src/openapi/loader";
 import { hashVoucherCode } from "../../src/vouchers-admin/voucher-code";
 import { VouchersPosModule } from "../../src/vouchers-pos/vouchers-pos.module";
-import { INTENT_TTL_SECONDS } from "../../src/vouchers-pos/vouchers-pos.queries";
+import { CONSUME_INTENT_SQL, INTENT_TTL_SECONDS } from "../../src/vouchers-pos/vouchers-pos.queries";
 import { linkClerkUsers } from "../_helpers/identity-links";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
@@ -195,6 +199,8 @@ const validateBody = (code: string, extra: Partial<ValidateBody> = {}): Validate
 const validate = (bearer: string | null, body: ValidateBody, idemKey?: string | null) => post("validate", bearer, body, idemKey);
 const redeem = (bearer: string | null, body: object, idemKey?: string | null) => post("redeem", bearer, body, idemKey);
 const reverse = (bearer: string | null, body: object, idemKey?: string | null) => post("reverse", bearer, body, idemKey);
+const release = (bearer: string | null, v: Validated, idemKey?: string | null) =>
+  post("release", bearer, { redemption_intent_token: v.token, payment_attempt_id: v.attempt }, idemKey);
 
 interface Validated {
   token: string;
@@ -406,11 +412,12 @@ beforeEach(async () => {
 // ---------------------------------------------------------------------------
 
 describe("credentials (RT-1110)", () => {
-  it("is the generic 401 for no, an unknown or a revoked device token, on all three operations", async () => {
+  it("is the generic 401 for no, an unknown or a revoked device token, on every operation", async () => {
     if (skip()) return;
     const v = await seedVoucher();
     for (const bearer of [null, "not-a-device-token", TOKEN_REVOKED]) {
       expect((await validate(bearer, validateBody(v.typed))).status).toBe(401);
+      expect((await release(bearer, { token: "x".repeat(43), attempt: randomUUID() })).status).toBe(401);
       expect((await redeem(bearer, { operatorUserId: CASHIER, redemption_intent_token: "x".repeat(43), payment_attempt_id: randomUUID() })).status).toBe(401);
       expect((await reverse(bearer, { redemption_id: randomUUID() })).status).toBe(401);
     }
@@ -447,11 +454,12 @@ describe("credentials (RT-1110)", () => {
     }
   });
 
-  it("requires the Idempotency-Key on all three operations", async () => {
+  it("requires the Idempotency-Key", async () => {
     if (skip()) return;
     const v = await seedVoucher();
     expectError(await validate(TOKEN, validateBody(v.typed), null), 400, "idempotency_key_required");
     expectError(await reverse(TOKEN, { redemption_id: randomUUID() }, null), 400, "idempotency_key_required");
+    expectError(await release(TOKEN, { token: "x".repeat(43), attempt: randomUUID() }, null), 400, "idempotency_key_required");
   });
 });
 
@@ -882,6 +890,347 @@ describe("posReverseVoucher", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Release (RTV-141)
+// ---------------------------------------------------------------------------
+
+/** Every row a release may touch, read as the superuser. */
+async function tokenState(v: Validated) {
+  const r = await E().admin.query<{ voucher: string; closed: boolean; redemptions: number; open: number }>(
+    `SELECT v.status AS voucher, i.consumed_at IS NOT NULL AS closed,
+            (SELECT count(*)::int FROM voucher_redemptions r WHERE r.intent_id = i.id) AS redemptions,
+            (SELECT count(*)::int FROM voucher_redemptions r WHERE r.intent_id = i.id AND r.reversed_at IS NULL) AS open
+       FROM voucher_redemption_intents i JOIN vouchers v ON v.id = i.voucher_id
+      WHERE i.token_hash = $1`,
+    [hashToken(v.token)],
+  );
+  return r.rows[0];
+}
+
+async function auditsOf(voucherId: string, action: string) {
+  return (await auditRows(action)).filter((a) => a.target_id === voucherId);
+}
+
+async function releaseOk(v: Validated, bearer = TOKEN, idemKey?: string): Promise<Record<string, unknown>> {
+  const res = await release(bearer, v, idemKey);
+  expect([res.status, res.body]).toEqual([200, expect.anything()]);
+  conforms("PosReleaseVoucherResponse", res.body);
+  return res.body as Record<string, unknown>;
+}
+
+const redeemBody = (v: Validated) => ({ operatorUserId: CASHIER, redemption_intent_token: v.token, payment_attempt_id: v.attempt });
+
+/** Wait until `n` sessions of this database wait for a lock (a queue in a known order, not a sleep). */
+async function lockWaiters(n: number): Promise<void> {
+  for (let i = 0; i < 400; i += 1) {
+    const r = await E().admin.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (r.rows[0]!.n >= n) return;
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  throw new Error(`never saw ${n} sessions waiting for a lock`);
+}
+
+/** Run `during` while another session holds the voucher's row lock, then commit that session. */
+async function whileVoucherLocked(voucherId: string, during: (holder: { query: PgTestEnv["admin"]["query"] }) => Promise<void>): Promise<void> {
+  const holder = await E().admin.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query(`SELECT id FROM vouchers WHERE id = $1 FOR UPDATE`, [voucherId]);
+    await during(holder as unknown as { query: PgTestEnv["admin"]["query"] });
+    await holder.query("COMMIT");
+  } catch (err) {
+    await holder.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    holder.release();
+  }
+}
+
+describe("posReleaseVoucher (RTV-141)", () => {
+  it("gives back a voucher whose redeem answer is lost for good, with no cashier signed in, from another till of the store", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    const k = key();
+    const redeemed = await redeem(TOKEN, redeemBody(intent), k);
+    expect(redeemed.status).toBe(200);
+    // The stored answer is gone, and the cashier signed out: a redeem no longer helps.
+    await E().admin.query(`DELETE FROM idempotency_keys WHERE key LIKE $1`, [`%${k}`]);
+    expectError(await redeem(TOKEN, redeemBody(intent), k), 404, "intent_token_not_found");
+    await E().admin.query(`DELETE FROM cashier_admissions`);
+
+    const body = await releaseOk(intent, TOKEN_2);
+    expect(body).toEqual({
+      kind: "reversed",
+      redemption_id: (redeemed.body as { redemption_id: string }).redemption_id,
+      reversed_at: expect.any(String),
+      already_resolved: false,
+    });
+    expect(await tokenState(intent)).toEqual({ voucher: "active", closed: true, redemptions: 1, open: 0 });
+    const audits = await auditsOf(v.id, "voucher.reversed");
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actor_user_id: CASHIER, store_id: STORE, metadata: { reversed_by_device_id: DEVICE_2 } });
+    expect(await auditsOf(v.id, "voucher.intent_released")).toHaveLength(0);
+  });
+
+  it("closes a token that was never redeemed, with no cashier signed in: a late redeem is refused and the voucher stays usable", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    await E().admin.query(`DELETE FROM cashier_admissions`);
+    expect(await releaseOk(intent, TOKEN_2)).toEqual({ kind: "never_used", already_resolved: false });
+    expect(await tokenState(intent)).toEqual({ voucher: "active", closed: true, redemptions: 0, open: 0 });
+    const audits = await auditsOf(v.id, "voucher.intent_released");
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actor_user_id: CASHIER, store_id: STORE });
+    expect(Object.keys(audits[0]!.metadata).sort()).toEqual(
+      ["applied_amount_minor", "intent_id", "payment_attempt_id", "released_by_device_id", "voucher_id"],
+    );
+    expect(audits[0]!.metadata).toMatchObject({ released_by_device_id: DEVICE_2, payment_attempt_id: intent.attempt });
+
+    await admission(DEVICE, CASHIER);
+    expectError(await redeem(TOKEN, redeemBody(intent)), 404, "intent_token_not_found");
+    expect(await tokenState(intent)).toMatchObject({ voucher: "active", redemptions: 0 });
+    // The customer can still spend it.
+    await redeemOk(await validateOk(v.typed));
+  });
+
+  it("repeated under the same key, a new key and from another till: the same final state and one audit row", async () => {
+    if (skip()) return;
+    const [used, unused] = [await seedVoucher(), await seedVoucher()];
+    const usedToken = await validateOk(used.typed);
+    await redeemOk(usedToken);
+    const unusedToken = await validateOk(unused.typed);
+    for (const [voucher, intent, action] of [
+      [used, usedToken, "voucher.reversed"],
+      [unused, unusedToken, "voucher.intent_released"],
+    ] as const) {
+      const k = key();
+      const first = await releaseOk(intent, TOKEN, k);
+      const again = { ...first, already_resolved: true };
+      const replay = await release(TOKEN, intent, k);
+      expect(replay.headers["idempotent-replayed"]).toBe("true");
+      conforms("PosReleaseVoucherResponse", replay.body);
+      expect(replay.body).toEqual(again);
+      expect(await releaseOk(intent)).toEqual(again);
+      expect(await releaseOk(intent, TOKEN_2)).toEqual(again);
+      expect(await auditsOf(voucher.id, action)).toHaveLength(1);
+      expect(await voucherStatus(voucher.id)).toBe("active");
+    }
+  });
+
+  it("two releases at the same moment both answer never_used, and only one of them closed the token", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    let both: Promise<Array<Record<string, unknown>>> | undefined;
+    await whileVoucherLocked(v.id, async () => {
+      both = Promise.all([releaseOk(intent), releaseOk(intent, TOKEN_2)]);
+      both.catch(() => undefined);
+      await lockWaiters(2);
+    });
+    const bodies = await both!;
+    expect(bodies.map((b) => b["kind"])).toEqual(["never_used", "never_used"]);
+    expect(bodies.map((b) => b["already_resolved"]).sort()).toEqual([false, true]);
+    expect(await auditsOf(v.id, "voucher.intent_released")).toHaveLength(1);
+  });
+
+  it("a redeem that waits behind a release is refused: never_used stays true", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    let answers: Promise<[Record<string, unknown>, request.Response]> | undefined;
+    await whileVoucherLocked(v.id, async () => {
+      const released = releaseOk(intent);
+      released.catch(() => undefined);
+      await lockWaiters(1);
+      const redeemed = redeem(TOKEN, redeemBody(intent)).then((res) => res);
+      answers = Promise.all([released, redeemed]);
+      answers.catch(() => undefined);
+      await lockWaiters(2);
+    });
+    const [released, redeemed] = await answers!;
+    expect(released).toEqual({ kind: "never_used", already_resolved: false });
+    expectError(redeemed, 404, "intent_token_not_found");
+    expect(await tokenState(intent)).toEqual({ voucher: "active", closed: true, redemptions: 0, open: 0 });
+  });
+
+  it("a release that waits behind a redeem reverses it", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    let answers: Promise<[request.Response, Record<string, unknown>]> | undefined;
+    await whileVoucherLocked(v.id, async () => {
+      const redeemed = redeem(TOKEN, redeemBody(intent)).then((res) => res);
+      await lockWaiters(1);
+      const released = releaseOk(intent);
+      answers = Promise.all([redeemed, released]);
+      answers.catch(() => undefined);
+      await lockWaiters(2);
+    });
+    const [redeemed, released] = await answers!;
+    expect(redeemed.status).toBe(200);
+    expect(released).toMatchObject({ kind: "reversed", redemption_id: (redeemed.body as { redemption_id: string }).redemption_id, already_resolved: false });
+    expect(await tokenState(intent)).toEqual({ voucher: "active", closed: true, redemptions: 1, open: 0 });
+  });
+
+  it("reverses a redeem that began AFTER the release did but took the voucher first (reversed_at is never before redeemed_at)", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    let released: Promise<Record<string, unknown>> | undefined;
+    await whileVoucherLocked(v.id, async (holder) => {
+      released = releaseOk(intent);
+      released.catch(() => undefined);
+      await lockWaiters(1);
+      // The holder is now the later redeem: its times are after the waiting release's now().
+      await holder.query(
+        `UPDATE voucher_redemption_intents SET consumed_at = clock_timestamp() WHERE token_hash = $1`,
+        [hashToken(intent.token)],
+      );
+      await holder.query(`UPDATE vouchers SET status = 'redeemed' WHERE id = $1`, [v.id]);
+      await holder.query(
+        `INSERT INTO voucher_redemptions
+           (tenant_id, store_id, voucher_id, intent_id, payment_attempt_id, applied_amount_minor, forfeited_amount_minor,
+            operator_user_id, device_id, redeemed_at)
+         SELECT tenant_id, store_id, voucher_id, id, payment_attempt_id, applied_amount_minor, forfeited_amount_minor,
+                operator_user_id, device_id, clock_timestamp()
+           FROM voucher_redemption_intents WHERE token_hash = $1`,
+        [hashToken(intent.token)],
+      );
+    });
+    expect(await released!).toMatchObject({ kind: "reversed", already_resolved: false });
+    expect(await tokenState(intent)).toEqual({ voucher: "active", closed: true, redemptions: 1, open: 0 });
+  });
+
+  it("closes an expired token too, so a redeem that began before the expiry cannot use it afterwards", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    const hash = hashToken(intent.token);
+    await E().admin.query(
+      `UPDATE voucher_redemption_intents SET created_at = now() - interval '1 minute', expires_at = clock_timestamp() + interval '1 second'
+        WHERE token_hash = $1`,
+      [hash],
+    );
+    const late = await E().admin.connect();
+    try {
+      // The redeem's transaction starts while the token is live ...
+      await late.query("BEGIN");
+      const row = await late.query<{ id: string; live: boolean }>(
+        `SELECT id, expires_at >= now() AS live FROM voucher_redemption_intents WHERE token_hash = $1`,
+        [hash],
+      );
+      expect(row.rows[0]!.live).toBe(true);
+      await new Promise((done) => setTimeout(done, 1_200));
+      // ... the release runs after the expiry ...
+      expect(await releaseOk(intent)).toEqual({ kind: "never_used", already_resolved: false });
+      // ... and the redeem's own statement, still inside its transaction, finds nothing to use.
+      const consumed = await late.query(CONSUME_INTENT_SQL, [TENANT, row.rows[0]!.id]);
+      expect(consumed.rowCount).toBe(0);
+    } finally {
+      await late.query("ROLLBACK").catch(() => undefined);
+      late.release();
+    }
+    const at = await E().admin.query<{ inside: boolean }>(
+      `SELECT consumed_at = expires_at AS inside FROM voucher_redemption_intents WHERE token_hash = $1`,
+      [hash],
+    );
+    expect(at.rows[0]!.inside).toBe(true);
+  });
+
+  it("never releases a voucher a sale pays with, also when the capture is running; after the void it answers reversed", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    const redemptionId = await redeemOk(intent);
+    const capture = await E().admin.connect();
+    let pending: Promise<request.Response> | undefined;
+    try {
+      // What a capture does: lock the redemption, then write its sale and tender.
+      await capture.query("BEGIN");
+      await capture.query(`SELECT id FROM voucher_redemptions WHERE id = $1 FOR NO KEY UPDATE`, [redemptionId]);
+      await seedSaleVoucherTender(capture, redemptionId);
+      pending = release(TOKEN, intent).then((res) => res);
+      await lockWaiters(1);
+      await capture.query("COMMIT");
+    } finally {
+      capture.release();
+    }
+    expectError(await pending, 409, "redemption_consumed_by_sale");
+    const k = key();
+    expectError(await release(TOKEN_2, intent, k), 409, "redemption_consumed_by_sale");
+    expect(await tokenState(intent)).toEqual({ voucher: "redeemed", closed: true, redemptions: 1, open: 1 });
+    expect(await auditsOf(v.id, "voucher.reversed")).toHaveLength(0);
+    // What the sale's void does (void-voucher-tender.spec.ts). A refusal is not stored: the same key now succeeds.
+    await E().admin.query(`UPDATE voucher_redemptions SET reversed_at = now(), reversed_by_device_id = $2 WHERE id = $1`, [redemptionId, DEVICE]);
+    await E().admin.query(`UPDATE vouchers SET status = 'active' WHERE id = $1`, [v.id]);
+    expect(await releaseOk(intent, TOKEN_2, k)).toMatchObject({ kind: "reversed", redemption_id: redemptionId, already_resolved: true });
+  });
+
+  it("acts on its own token only: the payment's other voucher and a later payment's redemption stay used", async () => {
+    if (skip()) return;
+    const [one, two] = [await seedVoucher(), await seedVoucher()];
+    const attempt = randomUUID();
+    const first = await validateOk(one.typed, TOKEN, { payment_attempt_id: attempt });
+    const second = await validateOk(two.typed, TOKEN, { payment_attempt_id: attempt });
+    await redeemOk(first);
+    await redeemOk(second);
+    expect(await releaseOk(first)).toMatchObject({ kind: "reversed" });
+    expect(await voucherStatus(one.id)).toBe("active");
+    expect(await tokenState(second)).toMatchObject({ voucher: "redeemed", open: 1 });
+
+    // Voucher one now pays another payment; releasing its first token again changes nothing.
+    const later = await validateOk(one.typed);
+    await redeemOk(later);
+    expect(await releaseOk(first)).toMatchObject({ kind: "reversed", already_resolved: true });
+    expect(await tokenState(later)).toMatchObject({ voucher: "redeemed", open: 1 });
+  });
+
+  it("leaves a voucher that was cancelled after validate cancelled", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    await E().admin.query(`UPDATE vouchers SET status = 'cancelled', cancelled_at = now(), cancelled_by_user_id = $2 WHERE id = $1`, [v.id, ISSUER]);
+    expect(await releaseOk(intent)).toEqual({ kind: "never_used", already_resolved: false });
+    expect(await voucherStatus(v.id)).toBe("cancelled");
+  });
+
+  it("answers an unknown, another store's and another tenant's token with the identical 404, a wrong attempt with 400, and changes nothing", async () => {
+    if (skip()) return;
+    const v = await seedVoucher();
+    const intent = await validateOk(v.typed);
+    await redeemOk(intent);
+    const before = await tokenState(intent);
+    const refusals = [
+      await release(TOKEN, { token: "u".repeat(43), attempt: intent.attempt }),
+      await release(TOKEN_S2, intent),
+      await release(TOKEN_B, intent),
+    ];
+    const strip = (b: { error: object }) => ({ ...b.error, request_id: undefined });
+    for (const res of refusals) {
+      expectError(res, 404, "intent_token_not_found");
+      expect(strip(res.body)).toEqual(strip(refusals[0]!.body));
+    }
+    expectError(await release(TOKEN, { ...intent, attempt: randomUUID() }), 400, "intent_token_payment_attempt_mismatch");
+    // Strict body: a release carries no cashier claim, tenant or store.
+    expectError(await post("release", TOKEN, redeemBody(intent)), 400, "validation_failure");
+    expect(await tokenState(intent)).toEqual(before);
+  });
+
+  it("does not spend the failed-lookup budget the till's cashier needs for typed codes", async () => {
+    if (skip()) return;
+    const bucket = `rl:posVoucherLookupFailure:${DEVICE_2}`;
+    const before = rlRedis.count(bucket);
+    for (let i = 0; i < 12; i += 1) {
+      expectError(await release(TOKEN_2, { token: "u".repeat(43), attempt: randomUUID() }), 404, "intent_token_not_found");
+    }
+    expect(rlRedis.count(bucket)).toBe(before);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Failed-lookup rate limit (decision 3)
 // ---------------------------------------------------------------------------
 
@@ -928,13 +1277,24 @@ describe("secrecy (RT-810 section 6, RT-922 section 7)", () => {
     const attempt = (await E().admin.query(`SELECT payment_attempt_id::text AS p FROM voucher_redemption_intents WHERE token_hash = $1`, [hashToken(token)])).rows[0].p;
     const redemptionId = await redeemOk({ token, attempt });
     await reverse(TOKEN, { redemption_id: redemptionId });
+    // A release of a used and of a never-used token of the same voucher (RTV-141).
+    const releaseKey = key();
+    await releaseOk({ token, attempt }, TOKEN, releaseKey);
+    const unused = await validateOk(v.typed);
+    await releaseOk(unused);
 
     const audits = await E().admin.query<{ action: string; metadata: Record<string, unknown> }>(
       `SELECT action, metadata FROM audit_events WHERE target_id = $1 ORDER BY occurred_at`,
       [v.id],
     );
-    expect(audits.rows.map((a) => a.action)).toEqual(["voucher.validated", "voucher.redeemed", "voucher.reversed"]);
-    const allowed = ["voucher_id", "intent_id", "redemption_id", "payment_attempt_id", "applied_amount_minor", "device_id", "reversed_by_device_id"];
+    expect(audits.rows.map((a) => a.action)).toEqual([
+      "voucher.validated",
+      "voucher.redeemed",
+      "voucher.reversed",
+      "voucher.validated",
+      "voucher.intent_released",
+    ]);
+    const allowed = ["released_by_device_id", "voucher_id", "intent_id", "redemption_id", "payment_attempt_id", "applied_amount_minor", "device_id", "reversed_by_device_id"];
     for (const a of audits.rows) {
       for (const field of Object.keys(a.metadata)) expect(allowed).toContain(field);
     }
@@ -945,7 +1305,7 @@ describe("secrecy (RT-810 section 6, RT-922 section 7)", () => {
     for (const [where, text] of Object.entries(haystacks)) {
       expect({ where, code: text.includes(v.code) }).toEqual({ where, code: false });
       expect({ where, typed: text.toUpperCase().includes(v.typed.toUpperCase()) }).toEqual({ where, typed: false });
-      expect({ where, token: text.includes(token) }).toEqual({ where, token: false });
+      expect({ where, token: text.includes(token) || text.includes(unused.token) }).toEqual({ where, token: false });
       expect({ where, forfeited: text.includes("forfeited") }).toEqual({ where, forfeited: false });
     }
     // Idempotency storage: never the code (only the body hash). The validate 200
@@ -960,5 +1320,8 @@ describe("secrecy (RT-810 section 6, RT-922 section 7)", () => {
       expect(String(row.b).toUpperCase()).not.toContain(v.code);
       expect(row.short).toBe(true);
     }
+    const releases = await E().admin.query<{ b: string }>(`SELECT response_body::text AS b FROM idempotency_keys WHERE key LIKE $1`, [`%${releaseKey}`]);
+    expect(releases.rows).toHaveLength(1);
+    expect(releases.rows[0]!.b).not.toContain(token);
   });
 });

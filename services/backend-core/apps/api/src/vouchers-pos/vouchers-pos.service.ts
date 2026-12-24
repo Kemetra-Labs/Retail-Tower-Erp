@@ -1,6 +1,6 @@
 /**
  * VouchersPosService — RT-1112 (RT-1098 slice R-3): the V-A runtime
- * (`pos-payments/vouchers.yaml`): validate, redeem and reverse.
+ * (`pos-payments/vouchers.yaml`): validate, redeem, reverse and release (RTV-141).
  *
  * Scope (tenant, store, device) comes only from the authenticated device; the
  * cashier only from the guard's verified claim. Every statement runs under the
@@ -43,6 +43,18 @@
  *   voucher to `active` (an expired voucher too: decision 2, RT-1112 c16636) →
  *   audit `voucher.reversed`, attributed to the redeem-time cashier.
  *
+ * release (one transaction, RTV-141): "make sure this token does not use its
+ * voucher", for a till that never learned what became of its redeem.
+ *   look up the intent by `hashToken(token)` → 404 `intent_token_not_found` when
+ *   unknown or of another store → 400 `intent_token_payment_attempt_mismatch` →
+ *   lock the voucher (the same lock order), so a redeem of this token has either
+ *   committed or not begun its writes → it has a redemption: reverse it
+ *   (`reverseRedemptionInTx`, with all its refusals) → it has none: close the
+ *   intent (audit `voucher.intent_released`), so a late redeem is the 404.
+ *   Hence "consumed with no redemption" means "released".
+ *   No failed-lookup limit, as on reverse: the token is 32 random bytes, not a
+ *   typed code, and a till's retries must not use up the budget of its cashier.
+ *
  * Secrecy: the code and the token are never logged or audited, and this
  * service stores only their hashes. One accepted exception: the validate 200
  * (token and `forfeited_amount_minor`) is kept by the idempotency layer for its
@@ -62,6 +74,8 @@ import { hashVoucherCode } from "../vouchers-admin/voucher-code";
 import type {
   RedeemVoucherBody,
   RedeemVoucherDto,
+  ReleaseVoucherBody,
+  ReleaseVoucherDto,
   ReverseVoucherBody,
   ReverseVoucherDto,
   ValidateVoucherBody,
@@ -70,10 +84,12 @@ import type {
 import { VoucherRefusal } from "./vouchers-pos.errors";
 import {
   insertVoucherPosAudit,
+  VOUCHER_INTENT_RELEASED_ACTION,
   VOUCHER_REDEEMED_ACTION,
   VOUCHER_VALIDATED_ACTION,
 } from "./vouchers-pos-audit";
 import {
+  CLOSE_INTENT_SQL,
   CONSUME_INTENT_SQL,
   INSERT_INTENT_SQL,
   INSERT_REDEMPTION_SQL,
@@ -81,6 +97,7 @@ import {
   INTENT_CONSUMED_SQL,
   LOCK_VOUCHER_SQL,
   REDEEM_VOUCHER_SQL,
+  REDEMPTION_BY_INTENT_SQL,
   VALIDATE_LOOKUP_SQL,
   VOUCHER_STATE_SQL,
 } from "./vouchers-pos.queries";
@@ -183,10 +200,7 @@ export class VouchersPosService {
   async redeem(caller: CashierCaller, body: RedeemVoucherDto): Promise<RedeemVoucherBody> {
     const hit = await this.lookups.take(caller.deviceId);
     return runWithTenantContext(this.pool, tenantScope(caller.tenantId), async (client) => {
-      const found = await client.query<IntentRow>(INTENT_BY_TOKEN_SQL, [caller.tenantId, hashToken(body.redemption_intent_token)]);
-      const intent = found.rows[0];
-      // Another store's intent is the same 404: an intent is bound to its store.
-      if (!intent || intent.store_id !== caller.storeId) throw new VoucherRefusal("intent_token_not_found");
+      const intent = await intentOfToken(client, caller, body.redemption_intent_token);
       await this.lookups.giveBack(hit);
       if (intent.payment_attempt_id !== body.payment_attempt_id) {
         throw new VoucherRefusal("intent_token_payment_attempt_mismatch");
@@ -264,10 +278,68 @@ export class VouchersPosService {
       return reversed(done.redemptionId, done.reversedAt, done.alreadyReversed);
     });
   }
+
+  release(caller: DeviceCaller, body: ReleaseVoucherDto): Promise<ReleaseVoucherBody> {
+    return runWithTenantContext(this.pool, tenantScope(caller.tenantId), async (client) => {
+      const intent = await intentOfToken(client, caller, body.redemption_intent_token);
+      if (intent.payment_attempt_id !== body.payment_attempt_id) {
+        throw new VoucherRefusal("intent_token_payment_attempt_mismatch");
+      }
+
+      await client.query(LOCK_VOUCHER_SQL, [caller.tenantId, intent.voucher_id]);
+      // Its own statement: it sees a redeem that committed while we waited above.
+      const used = await client.query<{ id: string }>(REDEMPTION_BY_INTENT_SQL, [caller.tenantId, intent.id]);
+      const redemption = used.rows[0];
+      if (redemption) {
+        const done = await reverseRedemptionInTx(client, {
+          tenantId: caller.tenantId,
+          storeId: caller.storeId,
+          deviceId: caller.deviceId,
+          requestId: caller.requestId,
+          redemptionId: redemption.id,
+        });
+        return {
+          kind: "reversed",
+          redemption_id: done.redemptionId,
+          reversed_at: done.reversedAt.toISOString(),
+          already_resolved: done.alreadyReversed,
+        };
+      }
+
+      const closed = await client.query<{ operator_user_id: string }>(CLOSE_INTENT_SQL, [caller.tenantId, intent.id]);
+      const validatedBy = closed.rows[0]?.operator_user_id;
+      // Closed already, and no redemption: an earlier release did it.
+      if (validatedBy === undefined) return { kind: "never_used", already_resolved: true };
+      await insertVoucherPosAudit(client, {
+        tenantId: caller.tenantId,
+        storeId: caller.storeId,
+        actorUserId: validatedBy,
+        requestId: caller.requestId,
+        action: VOUCHER_INTENT_RELEASED_ACTION,
+        voucherId: intent.voucher_id,
+        metadata: {
+          voucher_id: intent.voucher_id,
+          intent_id: intent.id,
+          payment_attempt_id: intent.payment_attempt_id,
+          applied_amount_minor: Number(intent.applied_amount_minor),
+          released_by_device_id: caller.deviceId,
+        },
+      });
+      return { kind: "never_used", already_resolved: false };
+    });
+  }
 }
 
 /** The RLS context of a device request: its tenant, never a platform admin. */
 const tenantScope = (tenantId: string) => ({ tenantId, isPlatformAdmin: false });
+
+/** The intent a token names. Another store's is the same 404: an intent is bound to its store. */
+async function intentOfToken(client: PoolClient, caller: DeviceCaller, token: string): Promise<IntentRow> {
+  const found = await client.query<IntentRow>(INTENT_BY_TOKEN_SQL, [caller.tenantId, hashToken(token)]);
+  const intent = found.rows[0];
+  if (!intent || intent.store_id !== caller.storeId) throw new VoucherRefusal("intent_token_not_found");
+  return intent;
+}
 
 async function voucherState(client: PoolClient, caller: DeviceCaller, voucherId: string): Promise<VoucherStateRow> {
   const r = await client.query<VoucherStateRow>(VOUCHER_STATE_SQL, [caller.tenantId, voucherId, caller.storeId]);

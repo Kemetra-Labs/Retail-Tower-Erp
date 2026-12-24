@@ -856,7 +856,7 @@ never run by step 2.
   `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
   `voucher_redemption_intents` and `voucher_redemptions`, plus column-level
   `UPDATE` only: `voucher_redemption_intents (consumed_at)` (redeem consumes
-  the intent) and `voucher_redemptions (reversed_at, reversed_by_device_id)`
+  the intent; a release closes it) and `voucher_redemptions (reversed_at, reversed_by_device_id)`
   (reverse). The boot check reads the columns from `domainRequiredColumns`. No
   `DELETE` policy on either table: never grant `DELETE` or `TRUNCATE`, nor a
   wider `UPDATE`. Without the grants the API refuses to boot

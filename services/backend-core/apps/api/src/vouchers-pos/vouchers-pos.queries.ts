@@ -6,7 +6,8 @@
  *
  *   - Every timestamp comes from the database clock. An intent expires at
  *     `now() + INTENT_TTL` (below the 0092 five-minute CHECK); `consumed_at`,
- *     `redeemed_at` and `reversed_at` are `now()`.
+ *     `redeemed_at` and `reversed_at` are `now()`, kept inside the 0092 CHECKs
+ *     where a release may have started earlier or after the expiry (RTV-141).
  *   - Voucher expiry is `expires_at IS NOT NULL AND expires_at <= clock_timestamp()`:
  *     the wall clock at the statement, not the transaction start, so a redeem
  *     that waited on the voucher row lock past expiry sees it expired. The
@@ -88,6 +89,26 @@ export const CONSUME_INTENT_SQL = `
    WHERE tenant_id = $1 AND id = $2 AND consumed_at IS NULL AND expires_at >= now()
   RETURNING id`;
 
+/**
+ * `$1` tenant, `$2` intent: whether its token was ever used (RTV-141; an intent
+ * has at most one redemption). Read under the voucher lock, as its own statement.
+ */
+export const REDEMPTION_BY_INTENT_SQL = `
+  SELECT id FROM voucher_redemptions WHERE tenant_id = $1 AND intent_id = $2`;
+
+/**
+ * `$1` tenant, `$2` intent: close a never-used intent, so its token can no longer
+ * be redeemed (RTV-141). It closes an EXPIRED intent too: redeem compares the
+ * expiry with the start of its own transaction, so a redeem that began before
+ * the expiry and waited for the voucher lock could still use an open one. The
+ * value stays inside the 0092 `consumed_window` CHECK, whatever the clock did.
+ */
+export const CLOSE_INTENT_SQL = `
+  UPDATE voucher_redemption_intents
+     SET consumed_at = GREATEST(created_at, LEAST(now(), expires_at))
+   WHERE tenant_id = $1 AND id = $2 AND consumed_at IS NULL
+  RETURNING operator_user_id`;
+
 /** `$1` tenant, `$2` voucher: the redeem itself, guarded by status and the wall-clock expiry. */
 export const REDEEM_VOUCHER_SQL = `
   UPDATE vouchers
@@ -139,10 +160,15 @@ export const REDEMPTION_CONSUMED_BY_SALE_SQL = `
      WHERE t.tenant_id = $1 AND t.redemption_id = $2 AND t.sale_id IS DISTINCT FROM $3::uuid
   ) AS consumed`;
 
-/** `$1` tenant, `$2` redemption, `$3` reversing device: reverse once. */
+/**
+ * `$1` tenant, `$2` redemption, `$3` reversing device: reverse once. `now()` is
+ * the start of this transaction. A release (RTV-141) can start before the redeem
+ * it then waits for, so the time is never set before `redeemed_at` (the 0092
+ * `reversed_after_redeemed` CHECK would refuse it).
+ */
 export const REVERSE_REDEMPTION_SQL = `
   UPDATE voucher_redemptions
-     SET reversed_at = now(), reversed_by_device_id = $3
+     SET reversed_at = GREATEST(now(), redeemed_at), reversed_by_device_id = $3
    WHERE tenant_id = $1 AND id = $2 AND reversed_at IS NULL
   RETURNING reversed_at`;
 
