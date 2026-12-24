@@ -41,7 +41,6 @@ export const aiManagerStock: MessagesOf<typeof ar> = {
   "aiManagerStock.unavailable.generic": "This feature isn't available right now.",
   "aiManagerStock.unavailable.genericOwner":
     "This feature isn't available to your organization right now.",
-  "aiManagerStock.table.region": "Answer table",
   "aiManagerStock.table.caption": "The values of the answer, each with a source",
   "aiManagerStock.cite.open": "Open source {n}",
   "aiManagerStock.figure.seeSource": "See the source",

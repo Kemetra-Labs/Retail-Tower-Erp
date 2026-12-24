@@ -17,6 +17,7 @@
  * No React, no fetch.
  */
 import type { OnHand, ShipmentTransferLine } from "@/lib/inventory-queries";
+import { trimTrailingZeros } from "@/lib/quantity";
 import type { ProductStockLevels } from "@/lib/stock-level-queries";
 
 export type ApproveStockNote =
@@ -41,7 +42,7 @@ function fromScaled(n: bigint): string {
   const neg = n < 0n;
   const abs = (neg ? -n : n).toString().padStart(SCALE + 1, "0");
   const int = abs.slice(0, -SCALE);
-  const frac = abs.slice(-SCALE).replace(/0+$/, "");
+  const frac = trimTrailingZeros(abs.slice(-SCALE));
   return `${neg ? "-" : ""}${int}${frac ? `.${frac}` : ""}`;
 }
 

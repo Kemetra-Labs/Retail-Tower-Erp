@@ -21,6 +21,10 @@ describe("password-reset-flow pure logic (RT-1497)", () => {
     expect(validateResetEmail("not-an-email")).toBe("auth.forgotPassword.errors.invalidEmail");
     expect(validateResetEmail("user@domain")).toBe("auth.forgotPassword.errors.invalidEmail");
     expect(validateResetEmail("  ops@store.eg  ")).toBeNull();
+    for (const ok of ["a@b.c", "a@..c", "a@b.c."]) expect(validateResetEmail(ok)).toBeNull();
+    for (const bad of ["a@.c", "a@b.", "a@b@c.d"]) {
+      expect(validateResetEmail(bad)).toBe("auth.forgotPassword.errors.invalidEmail");
+    }
   });
 
   test("validateResetPasswordForm enforces required fields and exact match without trimming", () => {

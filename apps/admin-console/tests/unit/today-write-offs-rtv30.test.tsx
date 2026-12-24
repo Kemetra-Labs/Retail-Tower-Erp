@@ -2,11 +2,13 @@ import { useWriteOffsFound } from "@/attention/todayPanels";
 import type { OverviewSession } from "@/attention/useOverviewPanels";
 import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
+import { Queue } from "@/next/today/Queue";
 import { todayCopyFor } from "@/next/today/copy";
 import { type Ctx, type Readings, SOURCES, buildQueue } from "@/next/today/queue";
 import { writeOffReadings } from "@/next/today/writeOffs";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { CAIRO, listOf, writeOff } from "./write-off-fixtures";
 
@@ -128,5 +130,36 @@ describe("the rows", () => {
     expect(theirs.tiers).toEqual([]);
     expect(theirs.others.map((r) => r.def.id)).toEqual(["writeoffs"]);
     expect(buildQueue(ctx({ canDecide: true }), allOf(readings)).others).toEqual([]);
+  });
+});
+
+describe("the queue from the keyboard", () => {
+  test("the arrows move between the rows and stop at both ends", async () => {
+    answer(listOf([writeOff()], { waitingCount: 3, ownExpiredCount: 1 }));
+    const model = buildQueue(ctx(), allOf(writeOffReadings(await read(), NOW)));
+    render(
+      <MemoryRouter>
+        <Queue c={todayCopyFor("en")} model={model} selected={null} staleMinutes={null} />
+      </MemoryRouter>,
+    );
+    const [first, last] = Array.from(document.querySelectorAll<HTMLElement>("a.t"));
+    if (!first || !last) throw new Error("two rows expected");
+    const press = (on: HTMLElement, key: string) => {
+      on.focus();
+      return fireEvent.keyDown(on, { key });
+    };
+
+    press(first, "ArrowDown");
+    expect(document.activeElement).toBe(last);
+    press(last, "ArrowDown");
+    expect(document.activeElement).toBe(last);
+    press(last, "ArrowUp");
+    expect(document.activeElement).toBe(first);
+    press(first, "ArrowUp");
+    expect(document.activeElement).toBe(first);
+    // An arrow is taken from the page; any other key is left alone.
+    expect(press(first, "ArrowDown")).toBe(false);
+    expect(press(first, "a")).toBe(true);
+    expect(screen.getAllByRole("link")).toHaveLength(2);
   });
 });

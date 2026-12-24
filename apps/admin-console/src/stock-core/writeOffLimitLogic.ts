@@ -5,6 +5,7 @@
  * Amounts are decimal strings and are never turned into numbers.
  */
 import { normalizeDigits } from "@/lib/purchasingLogic";
+import { trimTrailingZeros } from "@/lib/quantity";
 import type {
   SetWriteOffLimitCommand,
   WriteOffLimitSetting,
@@ -28,7 +29,7 @@ const AMOUNT = /^[0-9]{1,15}(\.[0-9]{1,4})?$/;
 export function canonicalAmount(raw: string): string {
   const [int, frac = ""] = raw.split(".");
   const whole = int.replace(/^0+(?=\d)/, "");
-  const part = frac.replace(/0+$/, "");
+  const part = trimTrailingZeros(frac);
   return part === "" ? whole : `${whole}.${part}`;
 }
 

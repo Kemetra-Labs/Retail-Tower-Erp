@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { Skeleton } from "../ui";
@@ -58,6 +57,7 @@ function SelectLink({
       to={{ search: search ? `?${search}` : "" }}
       aria-current={selected ? "true" : undefined}
       replace
+      onKeyDown={moveFocus}
     >
       {children}
     </Link>
@@ -198,10 +198,11 @@ function tierSummary(c: TodayCopy, model: QueueModel): React.ReactNode {
   );
 }
 
-function moveFocus(e: React.KeyboardEvent<HTMLElement>, root: HTMLElement | null): void {
+function moveFocus(e: React.KeyboardEvent<HTMLElement>): void {
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-  const links = Array.from(root?.querySelectorAll<HTMLElement>("a.t") ?? []);
-  const i = links.indexOf(document.activeElement as HTMLElement);
+  const rows = e.currentTarget.closest("[data-queue-rows]");
+  const links = Array.from(rows?.querySelectorAll<HTMLElement>("a.t") ?? []);
+  const i = links.indexOf(e.currentTarget);
   if (i < 0) return;
   e.preventDefault();
   links[e.key === "ArrowDown" ? Math.min(links.length - 1, i + 1) : Math.max(0, i - 1)]?.focus();
@@ -213,7 +214,6 @@ export function Queue({
   selected,
   staleMinutes,
 }: Readonly<QueueProps>): React.JSX.Element {
-  const ref = useRef<HTMLDivElement>(null);
   let first = true;
   return (
     <Panel id="d-today-needs" title={c.needs} aside={tierSummary(c, model)}>
@@ -234,7 +234,7 @@ export function Queue({
           </div>
         </div>
       ) : (
-        <div ref={ref} onKeyDown={(e) => moveFocus(e, ref.current)}>
+        <div data-queue-rows="">
           <div className="d-today-queue">
             {model.tiers.map((g) => (
               <div key={g.tier} className="d-today-group">
