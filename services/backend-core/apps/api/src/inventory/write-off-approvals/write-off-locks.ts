@@ -33,7 +33,7 @@ export async function lockRecorder(
   ]);
 }
 
-/** The stock of these products at the store, for write-offs, lowering counts and position moves. */
+/** The stock of these products at the store, for write-offs, lowering counts, Count Session approvals and position moves. */
 export async function lockStock(
   client: PoolClient,
   storeId: string,

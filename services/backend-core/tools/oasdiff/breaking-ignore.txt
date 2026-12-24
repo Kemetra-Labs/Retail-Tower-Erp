@@ -6,6 +6,7 @@
 # under review. Once that PR merges, its lines are stale: tools/oasdiff/check.sh
 # fails any later change that still carries one, so delete them in the next PR
 # (RT-1458). This file holds no entries on `main` between breaking changes.
+RTV-43 (Count Session, RT-1420) consumer:admin intentional ([GATED: contract]; the Console shows only the amount of `erpChange`, not its reasons, and is repinned in the same PR): in API GET /api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/variance-lines added the new `late_event` enum value to the `items/items/erpChange/oneOf[#/components/schemas/CountLineErpChange]/reasons/items/` response property for the response status `200` [response-property-enum-value-added].
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'

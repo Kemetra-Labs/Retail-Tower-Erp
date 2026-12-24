@@ -39,12 +39,11 @@ import { writeAudit } from '../position-events/position-event.writer';
 import { INVENTORY_COUNT_SALES, type InventoryCountSales } from '../count-sales.port';
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from '../inventory-store-directory.port';
 import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from '../count-open-quarantine.port';
+import { lockStock } from '../write-off-approvals/write-off-locks';
 import { toHttp } from './count-session.http-error';
 import { switchDifferencesOf } from './count-repair';
 import { assertCutAfterAnchor, assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
 import { assertSameLocalTime } from './count-timezone';
-import { compensationBody } from './late-compensation.service';
-import { listCompensations } from './late-compensation.store';
 import { sessionOutcome } from './count-emission';
 import { emitCountChunks } from './count-emission.store';
 import { isAnyProductHeld } from './count-session-unfinished';
@@ -61,16 +60,16 @@ import {
   positionCorrections,
   type CountSessionState,
 } from './count-session.rules';
+import { erpRefusalsOf } from './count-erp-refusal';
+import { findingsAfter, scanLastCountsOf, scanLateEvents } from './count-late-findings';
 import {
   assertCountSessionsEnabled,
   buildLine,
   counterIds,
-  findingBody,
   keepSkips,
   loadLines,
   loadReviewLines,
   loadSession,
-  scanLateEvents,
   scopeConflict,
   sessionBody,
   type BuiltLine,
@@ -345,6 +344,7 @@ export class CountSessionsService {
         (l) => !after || l.tenant_product_ref > after.a,
       );
       const differences = await switchDifferencesOf(client, session, all.map((l) => l.tenant_product_ref));
+      const erpRefusals = await erpRefusalsOf(client, sessionId);
       const items: VarianceLineBody[] = [];
       let nextCursor: string | null = null;
       for (const row of all) {
@@ -355,7 +355,7 @@ export class CountSessionsService {
           nextCursor = encodeCountCursor(binding, { a: items[items.length - 1]!.productId, b: '' });
           break;
         }
-        items.push(built.body);
+        items.push({ ...built.body, erpRefusal: erpRefusals.get(built.body.productId) ?? null });
       }
       return { items, nextCursor };
     });
@@ -372,27 +372,11 @@ export class CountSessionsService {
     return this.tx(caller, async (client) => {
       await this.lockedAndScanned(client, storeId, sessionId);
       const after = cursor ? decodeCountCursor(cursor, binding) : null;
-      const rows = await client.query(
-        `SELECT id, session_id, tenant_product_ref, assessment, quantity::text AS quantity, event_type, event_reference,
-                source_system, external_id, effect_id, oversell_risk, erp_stamp, detected_at, detected_at::text AS detected_text,
-                detected_in_state
-           FROM count_late_event_findings
-          WHERE session_id = $1 AND ($2::timestamptz IS NULL OR (detected_at, id) > ($2::timestamptz, $3::uuid))
-          ORDER BY detected_at, id LIMIT $4`,
-        [sessionId, after?.a ?? null, after?.b || null, limit + 1],
-      );
-      const page = rows.rows.slice(0, limit);
-      const last = page[page.length - 1];
-      const byLateEffect = new Map((await listCompensations(client, sessionId)).map((c) => [c.late_effect_id, c]));
+      const { rows, items } = await findingsAfter(client, sessionId, after, limit);
+      const last = rows[limit - 1];
       return {
-        items: page.map((r) => {
-          const c = byLateEffect.get(r.effect_id);
-          return { ...findingBody(r), compensation: c ? compensationBody(c, r.id) : null };
-        }),
-        nextCursor:
-          rows.rows.length > limit && last
-            ? encodeCountCursor(binding, { a: last.detected_text, b: last.id })
-            : null,
+        items,
+        nextCursor: rows.length > limit && last ? encodeCountCursor(binding, { a: last.detected_text, b: last.id }) : null,
       };
     });
   }
@@ -536,6 +520,7 @@ export class CountSessionsService {
         [sessionId],
       );
       const skippedLines = await storeSubmission(client, this.sales, { ...session, cut_at: session.cut_at! }, lines, caller.userId);
+      await scanLastCountsOf(client, this.sales, session);
       await audit(client, caller, 'submit', sessionId, { storeId, lines: lines.length, skippedLines });
       return await this.bodyOf(client, storeId, sessionId);
     });
@@ -596,6 +581,8 @@ export class CountSessionsService {
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {
         throw new BadRequestException('An acknowledged product is outside the session scope.');
       }
+      // RTV-43: a hand decrease of these products commits before the lines are judged, or waits and then sees this count.
+      await lockStock(client, storeId, session.scope_product_ids);
       const lines = await loadReviewLines(client, this.sales, session);
       const differences = await switchDifferencesOf(client, session, lines.map((l) => l.tenant_product_ref));
       const built: BuiltLine[] = [];
