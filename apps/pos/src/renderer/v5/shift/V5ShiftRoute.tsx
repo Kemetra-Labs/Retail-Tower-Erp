@@ -7,6 +7,7 @@ import type {
   ShiftCashupBridgeAPI,
   ShiftCashupRefusal,
   ShiftOpenShiftView,
+  ShiftStatusView,
 } from '../../../shared/shift-cashup/types';
 import { CashMovementDialog, type MovementKind } from './CashMovementDialog';
 import { CloseShiftPanel, type ShiftClosed } from './CloseShiftPanel';
@@ -87,6 +88,7 @@ function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): J
     return <StatusUnavailable outcome={outcome} reason={state.reason} onRetry={reload} />;
   }
   const open = state.status.openShift;
+  const held = state.status.pendingDrawerActivity;
   const notice = outcome !== null && <ShiftOutcome outcome={outcome} />;
   if (open === null) {
     // G-2 Closed: the outcome and the opening form share one narrow column,
@@ -101,6 +103,7 @@ function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): J
         )}
         <OpenShiftPanel
           bridge={bridge}
+          held={held}
           onOpened={() => {
             done({ kind: 'opened' });
           }}
@@ -111,6 +114,11 @@ function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): J
   return (
     <>
       {notice}
+      {held.heldPayments > 0 && (
+        <Notice tone="warning" testId="shift-held-cash">
+          {SHIFT_COPY.heldBeforeClose}
+        </Notice>
+      )}
       <OpenShift
         bridge={bridge}
         open={open}
@@ -208,13 +216,17 @@ function ShiftOutcome({ outcome }: Readonly<{ outcome: Outcome }>): JSX.Element 
 function OpenShiftPanel(
   props: Readonly<{
     bridge: ShiftCashupBridgeAPI;
+    /** RTV-100: the cash of an unfinished payment, which the float must leave out. */
+    held: Pick<ShiftStatusView['pendingDrawerActivity'], 'heldPayments' | 'heldCashMinor'>;
     onOpened: () => void;
   }>,
 ): JSX.Element {
   const [value, setValue] = useState('');
+  const [heldCashExcluded, setHeldCashExcluded] = useState(false);
   const [error, setError] = useState<FieldError | null>(null);
   const { busy, run } = useSingleFlight();
   const fieldRef = useRef<HTMLInputElement>(null);
+  const isHeld = props.held.heldPayments > 0;
 
   /** The amount itself is wrong: say so under the field and give it focus back. */
   const rejectAmount = (next: FieldError): void => {
@@ -236,7 +248,12 @@ function OpenShiftPanel(
     }
     setError(null);
     run(async () => {
-      const answer = await callShift(() => props.bridge.open({ openingFloatMinor }));
+      const answer = await callShift(() =>
+        props.bridge.open({
+          openingFloatMinor,
+          ...(isHeld ? { heldCashExcluded } : {}),
+        }),
+      );
       if (answer.kind === 'opened') props.onOpened();
       else if (answer.reason === 'amount_out_of_range') rejectAmount(refusalEntry(answer.reason));
       else setError(refusalEntry(answer.reason));
@@ -245,6 +262,25 @@ function OpenShiftPanel(
 
   return (
     <ShiftCard heading={SHIFT_COPY.openHeading}>
+      {isHeld && (
+        <>
+          <Notice tone="warning" testId="shift-held-cash">
+            {SHIFT_COPY.heldBeforeOpen}{' '}
+            <ShiftMoney minor={props.held.heldCashMinor} currencyCode="EGP" />.{' '}
+            {SHIFT_COPY.heldOpenHint}
+          </Notice>
+          <label className="v5-shift-confirm">
+            <input
+              type="checkbox"
+              checked={heldCashExcluded}
+              onChange={(event) => {
+                setHeldCashExcluded(event.target.checked);
+              }}
+            />
+            <span>{SHIFT_COPY.heldExcluded}</span>
+          </label>
+        </>
+      )}
       <ShiftAmountField
         label={SHIFT_COPY.floatLabel}
         value={value}
@@ -258,7 +294,8 @@ function OpenShiftPanel(
         <button
           type="button"
           className="v5-shift-btn v5-shift-btn--primary v5-btn v5-btn--primary v5-btn--commit"
-          disabled={busy}
+          // RTV-100: held cash needs the cashier's confirmation before the float is taken.
+          disabled={busy || (isHeld && !heldCashExcluded)}
           onClick={submit}
         >
           {SHIFT_COPY.openCommit}

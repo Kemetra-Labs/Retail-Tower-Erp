@@ -211,7 +211,6 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
               void handleCardNotConfirmed(ctx, amountMinor);
             }}
             onOpenShift={props.onOpenShift}
-            cashHeld={view.hasAppliedCash}
           />
 
           {/* RT-243 F1 — recorded money stays in view whether or not an entry

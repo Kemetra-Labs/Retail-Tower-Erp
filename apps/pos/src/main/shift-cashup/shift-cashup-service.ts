@@ -53,6 +53,12 @@
  * the opening float already reflects it. A pay-in only adds cash and is not
  * held. The status shows the counts (`pendingDrawerActivity`).
  *
+ * RTV-100 — one way through for an open: settling cash needs an open shift, so
+ * a payment that holds cash would leave a till with no shift stuck. The open
+ * goes ahead when the cashier confirms that the float leaves that cash out
+ * (`heldCashExcluded`). The cash then enters the new shift with its sale, or
+ * leaves the drawer on a cancel. Nothing else skips the check.
+ *
  *   openShift           the float, in the terminal's capture currency.
  *   recordCashMovement  a pay-in or pay-out on the open shift. Carried item
  *                       (a): a pay-out above the expected drawer cash right
@@ -266,6 +272,8 @@ export interface ShiftCashupManager {
 
 export interface OpenShiftInput {
   openingFloatMinor: number;
+  /** RTV-100: the float does not include the cash of an unfinished payment. */
+  heldCashExcluded?: boolean;
 }
 
 export interface OpenedShift {
@@ -630,14 +638,17 @@ function requireClockFrom(input: { now: string; floor: string | null; gapMs: 0 |
 /**
  * Review P2-2: no drawer cash in flight on the terminal, else `drawer_activity_pending`. A void payout
  * claim counts only while its own shift is open (c18183), so a stale one never blocks an open.
+ * RTV-100: an open whose float excludes the cash of unfinished payments does not wait for them.
  */
 function requireDrawerSettled(input: {
   sources: ShiftCashupSources;
   scope: ShiftScope;
   now: string;
+  heldCashExcluded?: boolean;
 }): void {
   const pending = input.sources.pendingDrawerActivity(input.scope, input.now);
-  const { refundPayouts, voidPayouts, unfinalizedSales, heldPayments } = pending;
+  const { refundPayouts, voidPayouts, unfinalizedSales } = pending;
+  const heldPayments = input.heldCashExcluded === true ? 0 : pending.heldPayments;
   if (refundPayouts + voidPayouts + unfinalizedSales + heldPayments > 0) {
     refuse('drawer_activity_pending');
   }
@@ -951,7 +962,13 @@ export function createShiftCashupService(deps: ShiftCashupServiceDeps): ShiftCas
       });
       const now = deps.now();
       requireClockFrom({ now, floor: deps.sources.lastClosedAt(scope), gapMs: 1 });
-      requireDrawerSettled({ sources: deps.sources, scope, now });
+      const { heldCashExcluded } = input;
+      requireDrawerSettled({
+        sources: deps.sources,
+        scope,
+        now,
+        ...(heldCashExcluded === undefined ? {} : { heldCashExcluded }),
+      });
       const opened = { shiftId: deps.newId(), openedAt: now };
       // RT-388 (K-2): the policy is frozen with the open; a later change applies from the next.
       const frozenPolicy = deps.resolvePolicy({ scope, shiftCurrencyCode: deps.currencyCode });
