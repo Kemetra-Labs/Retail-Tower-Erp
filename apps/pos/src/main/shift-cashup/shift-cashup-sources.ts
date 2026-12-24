@@ -52,22 +52,25 @@
  *                       and is not a sale yet, so the close is held; an
  *                       unattributable strand holds it until it is resolved
  *                       by hand;
- *   • heldPayments / heldCashMinor (RTV-100) — the terminal's `started` attempt
- *                       holding `applied` cash (tendered minus change): the money
- *                       is in the drawer and no sale or payout carries it yet.
- *                       Card and voucher lines hold no drawer cash. A
- *                       `force_failed` attempt is not counted: no shipped path
- *                       creates one holding cash (RT-441, RT-1232) and no
- *                       screen can release it, so it would hold the till for
- *                       good. A `failed` attempt is not counted for the same
- *                       reason: only a voucher redeem at confirm fails one with
- *                       cash on it, and wiring vouchers needs a release step
- *                       first.
+ *   • heldPayments      RTV-100: `started` payment attempts of the terminal with
+ *                       live cash. The cash is in the drawer, but no sale carries
+ *                       it until the payment settles, so a close over it would
+ *                       show a false surplus and the next shift a false shortage.
+ *                       Completing or cancelling the payment clears it; neither a
+ *                       cancel nor a manager's recovery cancel needs an open
+ *                       shift, so the till can't stay locked. A card alone is not
+ *                       drawer cash. `force_failed` and `failed` are left out on
+ *                       purpose: they are final, so they could never be cleared.
+ *                       No current build force-fails an attempt that holds tender
+ *                       (RT-441, RT-1232). A voucher the server refuses can leave
+ *                       cash on a `failed` attempt: RTV-102 must fix that before
+ *                       vouchers go on.
  *
  * Instants are compared as instants (`julianday`), never as strings.
  */
 import type { DatabaseHandle } from '../db/client.js';
 import { UNFINALIZED_SETTLEMENT_FILTER } from '../sales/finalize-listener.js';
+import { LIVE_TENDER_STATES } from '../payments/repositories/payment-attempts.repository.js';
 import { STRANDED_SETTLEMENT_FILTER } from '../payments/settled-audit-reconciler.js';
 import { withinKickLease } from '../returns/returns-drawer.js';
 import type { CashupRefund, CashupSale, CashupVoidPayout } from './shift-cashup-calculator.js';
@@ -97,9 +100,8 @@ export interface PendingDrawerActivity {
    */
   voidPayouts: number;
   unfinalizedSales: number;
-  /** RTV-100: unfinished payments holding cash, and that cash in minor units. */
+  /** RTV-100: payments not finished yet that already hold cash of a customer. */
   heldPayments: number;
-  heldCashMinor: number;
 }
 
 export interface ShiftCashupSources {
@@ -130,9 +132,6 @@ interface PrepareAll<Row> {
 }
 interface PrepareGet<Row> {
   get(...params: unknown[]): Row | undefined;
-}
-interface PrepareHeld {
-  get(...params: unknown[]): { n: number; cashMinor: number };
 }
 /** A `COUNT(*)` always yields its one row. */
 interface PrepareCount {
@@ -225,15 +224,12 @@ const UNFINALIZED_SALES_SQL = `
 const STRANDED_SETTLEMENTS_SQL = `
   SELECT COUNT(*) AS n FROM payment_attempts a WHERE ${STRANDED_SETTLEMENT_FILTER}`;
 
-/** RTV-100: cash applied to payments that are not finished yet. */
 const HELD_PAYMENTS_SQL = `
-  SELECT COUNT(DISTINCT a.payment_attempt_id) AS n,
-         COALESCE(SUM(l.amount_applied_minor - COALESCE(l.change_due_minor, 0)), 0) AS cashMinor
-  FROM payment_attempts a
-  JOIN payment_tender_lines l ON l.payment_attempt_id = a.payment_attempt_id
+  SELECT COUNT(*) AS n FROM payment_attempts a
   WHERE a.tenant_id = ? AND a.branch_id = ? AND a.terminal_id = ? AND a.state = 'started'
-    AND l.tender_type = 'cash' AND l.state = 'applied'
-    AND l.amount_applied_minor > COALESCE(l.change_due_minor, 0)`;
+    AND EXISTS (SELECT 1 FROM payment_tender_lines l
+      WHERE l.payment_attempt_id = a.payment_attempt_id
+        AND l.tender_type = 'cash' AND l.state IN ${LIVE_TENDER_STATES})`;
 
 function scopeParams(scope: ShiftScope): string[] {
   return [scope.tenantId, scope.branchId, scope.terminalId];
@@ -242,10 +238,6 @@ function scopeParams(scope: ShiftScope): string[] {
 export function createShiftCashupSources(db: DatabaseHandle): ShiftCashupSources {
   function count(sql: string, params: readonly unknown[]): number {
     return (db.prepare(sql) as PrepareCount).get(...params).n;
-  }
-
-  function heldPayments(scope: ShiftScope): { n: number; cashMinor: number } {
-    return (db.prepare(HELD_PAYMENTS_SQL) as PrepareHeld).get(...scopeParams(scope));
   }
 
   function lastClosedAt(scope: ShiftScope): string | null {
@@ -279,18 +271,14 @@ export function createShiftCashupSources(db: DatabaseHandle): ShiftCashupSources
     refundsIn: (query) => read<CashupRefund>(REFUNDS_SQL, query),
     voidsIn: (query) => read<CashupVoidPayout>(VOIDS_SQL, query),
     lastClosedAt,
-    pendingDrawerActivity: (scope, now) => {
-      const held = heldPayments(scope);
-      return {
-        refundPayouts: count(PENDING_PAYOUTS_SQL, scopeParams(scope)),
-        voidPayouts: pendingVoidPayouts(scope, now),
-        unfinalizedSales:
-          count(UNFINALIZED_SALES_SQL, [scope.terminalId]) +
-          count(STRANDED_SETTLEMENTS_SQL, scopeParams(scope)),
-        heldPayments: held.n,
-        heldCashMinor: held.cashMinor,
-      };
-    },
+    pendingDrawerActivity: (scope, now) => ({
+      refundPayouts: count(PENDING_PAYOUTS_SQL, scopeParams(scope)),
+      voidPayouts: pendingVoidPayouts(scope, now),
+      unfinalizedSales:
+        count(UNFINALIZED_SALES_SQL, [scope.terminalId]) +
+        count(STRANDED_SETTLEMENTS_SQL, scopeParams(scope)),
+      heldPayments: count(HELD_PAYMENTS_SQL, scopeParams(scope)),
+    }),
     parkedSales: (scope) => count(PARKED_SALES_SQL, scopeParams(scope)),
   };
 }

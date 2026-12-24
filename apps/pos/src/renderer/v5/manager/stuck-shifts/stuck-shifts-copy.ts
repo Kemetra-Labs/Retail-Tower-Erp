@@ -44,12 +44,9 @@ export const STUCK_SHIFTS_COPY = Object.freeze({
    * amount and promises nothing about what is (not) shown.
    */
   countHint: 'عُدّ النقد في الدرج وأدخل ما عددته.',
-  /**
-   * `close_blocked`: parked sales, drawer cash in flight, or (RTV-100) an
-   * unfinished payment holding cash, on this terminal.
-   */
+  /** `close_blocked`: parked sales or drawer cash in flight on this terminal. */
   closeBlocked:
-    'لا يمكن إغلاق الوردية الآن: توجد مبيعات معلّقة أو دفعة لم تكتمل أو حركة نقدية جارية على هذا الجهاز. أنهِها ثم أعد المحاولة.',
+    'لا يمكن إغلاق الوردية الآن: توجد مبيعات معلّقة أو حركة نقدية جارية على هذا الجهاز. أنهِها ثم أعد المحاولة.',
   /**
    * `delivery: queued` and `closed_here_unsent`: closed on this terminal, not at
    * the server yet. It promises nothing about when (a stuck earlier fact can hold it).

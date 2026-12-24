@@ -9,6 +9,7 @@ import type {
   CartResumeResponse,
   ParkedSaleView,
 } from '../../../../shared/cart/park-types';
+import { NO_DRAWER_ACTIVITY } from '../../../../shared/shift-cashup/types';
 import type { ShiftCashupBridgeAPI } from '../../../../shared/shift-cashup/types';
 import { AppRouter } from '../../../router';
 import { ScanGuardHost } from '../../../scan/ScanGuardHost';
@@ -21,7 +22,6 @@ import {
   pairingBridge,
   readOneFrameProofParams,
 } from '../../frame/dev/OneFrameProof';
-import { NO_DRAWER_ACTIVITY } from '../../shift/dev/no-drawer-activity';
 
 /**
  * RT-445 — DEV-ONLY park / resume harness (`#/dev/park-proof`), the same

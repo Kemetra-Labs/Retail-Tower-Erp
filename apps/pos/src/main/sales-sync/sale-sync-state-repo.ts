@@ -23,12 +23,11 @@
  * RT-15 S1 (migration 0038): `server_sale_ref` holds the Backend-Core `saleRef`
  * (UUID) from a 200/201 capture answer. It is written only by `markSynced` and
  * FIRST WRITE WINS: once stored it is never cleared and never replaced. A later
- * write with no reference (a malformed body, a transient/dead-letter
- * transition) keeps it, and so does a later DIFFERENT reference —
+ * write with no reference (a transient/dead-letter transition) keeps it, and so does a later DIFFERENT reference —
  * Backend-Core's saleRef is stable per sale, so a different value is an anomaly;
  * `markSynced` reports it (`saleRefMismatch`) for the caller to log. NULL means
- * "not known" — every pre-S1 row, and any sale whose capture answer carried no
- * usable reference.
+ * "not known" — every pre-S1 row, and any sale synced before RTV-103 on an
+ * answer with no usable reference (such an answer no longer syncs a sale).
  *
  * RT-190: a dead-lettered row records WHY in `last_error_category` (free TEXT
  * since 0034 — no migration): `permanent` (a 4xx or a sale the POS refused to

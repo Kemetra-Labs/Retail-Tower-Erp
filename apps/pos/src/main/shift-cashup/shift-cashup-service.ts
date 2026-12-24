@@ -43,21 +43,15 @@
  * round 2): the next open is at least 1 ms after the close.
  *
  * Review P2-2 — drawer activity in flight: while the terminal has a refund
- * payout started but not completed, or a settled payment the finalize
- * listener has not turned into a sale yet, the drawer holds (or lacks) cash
+ * payout started but not completed, a settled payment the finalize
+ * listener has not turned into a sale yet, or an unfinished payment that
+ * already took cash (RTV-100), the drawer holds (or lacks) cash
  * the cash-up cannot read. The close is refused (`drawer_activity_pending`),
  * and so is every pay-out: its guard compares against that same under-read
  * expected cash. So is an open (Codex round 2): activity started before the
  * open and completed after it would land in the new shift's window although
  * the opening float already reflects it. A pay-in only adds cash and is not
- * held. The status shows both counts (`pendingDrawerActivity`).
- *
- * RTV-100 — so does cash applied to a payment that is not finished: the close,
- * the pay-out and the approver check are refused `held_payment_cash` until it
- * is completed or cancelled. So is an open, with one way through: settling cash
- * needs an open shift, so an open may go ahead when the cashier confirms the
- * opening float does not include the held cash (`heldCashExcluded`). That cash
- * then enters the new shift with its sale, or leaves the drawer on a cancel.
+ * held. The status shows the counts (`pendingDrawerActivity`).
  *
  *   openShift           the float, in the terminal's capture currency.
  *   recordCashMovement  a pay-in or pay-out on the open shift. Carried item
@@ -229,8 +223,6 @@ export type ShiftCashupRefusalReason =
   | 'variance_approval_required'
   | 'clock_regressed'
   | 'drawer_activity_pending'
-  // RTV-100: an unfinished payment holds cash in the drawer.
-  | 'held_payment_cash'
   // RT-440 (spec 024 K4, OP-2): parked sales block the cash session's close.
   | 'parked_sales_present'
   | 'approver_invalid'
@@ -274,8 +266,6 @@ export interface ShiftCashupManager {
 
 export interface OpenShiftInput {
   openingFloatMinor: number;
-  /** RTV-100: the float does not include the cash of an unfinished payment. */
-  heldCashExcluded?: boolean;
 }
 
 export interface OpenedShift {
@@ -640,18 +630,15 @@ function requireClockFrom(input: { now: string; floor: string | null; gapMs: 0 |
 /**
  * Review P2-2: no drawer cash in flight on the terminal, else `drawer_activity_pending`. A void payout
  * claim counts only while its own shift is open (c18183), so a stale one never blocks an open.
- * RTV-100: nor cash held by an unfinished payment, else `held_payment_cash`, unless an open's float
- * excludes it.
  */
 function requireDrawerSettled(input: {
   sources: ShiftCashupSources;
   scope: ShiftScope;
   now: string;
-  heldCashExcluded?: boolean;
 }): void {
   const pending = input.sources.pendingDrawerActivity(input.scope, input.now);
-  if (pending.heldPayments > 0 && input.heldCashExcluded !== true) refuse('held_payment_cash');
-  if (pending.refundPayouts + pending.voidPayouts + pending.unfinalizedSales > 0) {
+  const { refundPayouts, voidPayouts, unfinalizedSales, heldPayments } = pending;
+  if (refundPayouts + voidPayouts + unfinalizedSales + heldPayments > 0) {
     refuse('drawer_activity_pending');
   }
 }
@@ -964,13 +951,7 @@ export function createShiftCashupService(deps: ShiftCashupServiceDeps): ShiftCas
       });
       const now = deps.now();
       requireClockFrom({ now, floor: deps.sources.lastClosedAt(scope), gapMs: 1 });
-      const { heldCashExcluded } = input;
-      requireDrawerSettled({
-        sources: deps.sources,
-        scope,
-        now,
-        ...(heldCashExcluded === undefined ? {} : { heldCashExcluded }),
-      });
+      requireDrawerSettled({ sources: deps.sources, scope, now });
       const opened = { shiftId: deps.newId(), openedAt: now };
       // RT-388 (K-2): the policy is frozen with the open; a later change applies from the next.
       const frozenPolicy = deps.resolvePolicy({ scope, shiftCurrencyCode: deps.currencyCode });

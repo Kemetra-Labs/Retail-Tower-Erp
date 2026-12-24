@@ -40,7 +40,6 @@ export function statusView(overrides: Partial<ShiftStatusView> = {}): ShiftStatu
       voidPayouts: 0,
       unfinalizedSales: 0,
       heldPayments: 0,
-      heldCashMinor: 0,
     },
     probeRefusals: { payOut: 0, varianceClose: 0, approverFailure: 0 },
     ...overrides,

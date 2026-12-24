@@ -84,7 +84,6 @@ const CATEGORY_OF_REASON: Readonly<Record<ShiftCashupRefusalReason, RefusalCateg
   variance_approval_required: 'invalid_input',
   clock_regressed: 'invalid_input',
   drawer_activity_pending: 'close_blocked',
-  held_payment_cash: 'close_blocked',
   parked_sales_present: 'close_blocked',
   approver_invalid: 'invalid_input',
   approver_locked: 'invalid_input',

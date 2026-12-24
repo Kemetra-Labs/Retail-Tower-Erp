@@ -11,7 +11,7 @@
 import {
   REJECTION_MESSAGE_MAX,
   sanitizeRejectionMessage,
-} from "../../../../src/erp-sync/erpnext-posting/rejection-message";
+} from "../../../../src/common/rejection-message";
 
 describe("sanitizeRejectionMessage — plain text passes through", () => {
   it.each([

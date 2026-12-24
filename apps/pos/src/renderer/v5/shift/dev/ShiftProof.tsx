@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 
 import type { Role } from '../../../../shared/operator/role';
+import { NO_DRAWER_ACTIVITY } from '../../../../shared/shift-cashup/types';
 import type {
   ShiftCashupBridgeAPI,
   ShiftCloseResponse,
@@ -15,7 +16,6 @@ import {
   pairingBridge,
   readOneFrameProofParams,
 } from '../../frame/dev/OneFrameProof';
-import { NO_DRAWER_ACTIVITY } from './no-drawer-activity';
 
 /**
  * RT-658 — DEV-ONLY shift harness (`#/dev/shift-proof`), the same contract as

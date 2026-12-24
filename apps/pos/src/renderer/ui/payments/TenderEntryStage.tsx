@@ -37,6 +37,8 @@ export interface TenderEntryStageProps {
   /** RTV-84 — main refused a card apply of this amount, or its answer was lost: read main. */
   readonly onCardNotConfirmed: (amountMinor: number) => void;
   readonly onOpenShift: (() => void) | undefined;
+  /** RTV-100: this payment already holds cash, so no shift can open over it. */
+  readonly cashHeld: boolean;
 }
 
 function TenderEntry(
@@ -61,6 +63,7 @@ function TenderEntry(
           // RT-339: main holds tender this screen has not seen; read it.
           onNothingOwed={onLineApplied}
           onOpenShift={props.onOpenShift}
+          cashHeld={props.cashHeld}
         />
       )}
       {selectedTender === 'external_card_terminal' && props.cardEnabled && (

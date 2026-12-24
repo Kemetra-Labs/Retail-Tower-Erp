@@ -60,8 +60,6 @@ export const SHIFT_CASHUP_REFUSALS = [
   'shift_not_open',
   'clock_regressed',
   'drawer_activity_pending',
-  // RTV-100: an unfinished payment holds cash; complete or cancel it first.
-  'held_payment_cash',
   // RT-440 (spec 024 K4, OP-2): parked sales exist on this terminal; resume
   // or cancel them first. `parkedCount` says how many (nothing else).
   'parked_sales_present',
@@ -105,8 +103,6 @@ export interface ShiftCashupRefused {
 
 export interface ShiftOpenRequest {
   openingFloatMinor: number;
-  /** RTV-100: the float does not include the cash of an unfinished payment. */
-  heldCashExcluded?: boolean;
 }
 
 export type ShiftOpenResponse =
@@ -178,16 +174,13 @@ export interface ShiftStatusView {
   queue: { pending: number; waiting: number; blocked: number; envelopePending: number };
   /** Unsettled facts and open shifts outside the current pairing. */
   stranded: { unsyncedFacts: number; openShifts: number };
-  /**
-   * Drawer cash in flight; while non-zero, an open, a pay-out and the close are held.
-   * RTV-100: `heldPayments` / `heldCashMinor` are unfinished payments holding cash.
-   */
+  /** Drawer cash in flight; while non-zero, an open, a pay-out and the close are held. */
   pendingDrawerActivity: {
     refundPayouts: number;
     voidPayouts: number;
     unfinalizedSales: number;
+    /** RTV-100: unfinished payments that already hold cash. */
     heldPayments: number;
-    heldCashMinor: number;
   };
   /**
    * Refusals of the open shift that answer a probe of the blind count (10941
@@ -253,3 +246,11 @@ export interface ShiftCashupBridgeAPI {
   revokeManagerPin(req: ShiftManagerPinRevokeRequest): Promise<ShiftManagerPinRevokeResponse>;
   abandonCount(req: ShiftAbandonCountRequest): Promise<ShiftAbandonCountResponse>;
 }
+
+/** No drawer cash in flight: every count of `pendingDrawerActivity` at zero. */
+export const NO_DRAWER_ACTIVITY: ShiftStatusView['pendingDrawerActivity'] = Object.freeze({
+  refundPayouts: 0,
+  voidPayouts: 0,
+  unfinalizedSales: 0,
+  heldPayments: 0,
+});

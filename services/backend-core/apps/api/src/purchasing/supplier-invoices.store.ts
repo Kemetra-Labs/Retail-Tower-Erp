@@ -166,9 +166,19 @@ export async function markReceiptsBilled(client: Q, invoiceId: string, receiptId
   await client.query(`UPDATE goods_receipts SET invoice_id = $1 WHERE id = ANY($2::uuid[]) AND invoice_id IS NULL`, [invoiceId, receiptIds]);
 }
 
-/** Freeze the warehouse of a `direct` invoice (written once, just before its posting intent). */
+/** Freeze the warehouse of a `direct` invoice (just before its posting intent, and when it is sent again, RTV-79). */
 export async function freezeInvoiceWarehouse(client: Q, invoiceId: string, warehouseRef: string): Promise<void> {
   await client.query(`UPDATE supplier_invoices SET erpnext_warehouse_ref = $2 WHERE id = $1`, [invoiceId, warehouseRef]);
+}
+
+/** RTV-79: freeze the ERPNext Items of a refused `direct` invoice again, from the current mapping. */
+export async function refreezeInvoiceItems(client: Q, invoiceId: string, itemRefs: ReadonlyMap<string, string>): Promise<void> {
+  await client.query(
+    `UPDATE supplier_invoice_lines AS l SET erpnext_item_ref = m.item_ref
+       FROM unnest($2::uuid[], $3::text[]) AS m(product_id, item_ref)
+      WHERE l.invoice_id = $1 AND l.tenant_product_ref = m.product_id`,
+    [invoiceId, [...itemRefs.keys()], [...itemRefs.values()]],
+  );
 }
 
 export async function loadInvoice(client: Q, id: string): Promise<InvoiceRow | null> {

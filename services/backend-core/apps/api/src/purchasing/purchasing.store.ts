@@ -257,7 +257,7 @@ export async function insertReceiptLines(
   }
 }
 
-/** Freeze a receipt's ERP references (written once, just before its posting intent is written over them). */
+/** Freeze a receipt's ERP references: just before its posting intent is written, and when it is sent again (RTV-79). */
 export async function freezeReceiptRefs(
   client: Q,
   receiptId: string,
