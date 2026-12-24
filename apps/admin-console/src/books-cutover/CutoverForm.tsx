@@ -14,8 +14,9 @@ import { FormField } from "@/components/FormField";
 import { GatedButton } from "@/components/GatedButton";
 import { type MessageKey, formatMoney, useT } from "@/i18n";
 import type { SubmitBooksCutoverBody } from "@/lib/books-cutover-queries";
+import { readText } from "@/lib/read-file";
 import { useCallback, useMemo, useState } from "react";
-import { NAME_MAX, readText, sha256Hex, todayIso } from "./booksCutoverLogic";
+import { NAME_MAX, sha256Hex, todayIso } from "./booksCutoverLogic";
 import {
   type BatchTotals,
   INVOICE_COLUMNS,

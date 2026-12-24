@@ -1,3 +1,4 @@
+import { eInvoice, eInvoiceLine } from "../unit/einvoice-fixtures";
 import { expectNoAxeViolations } from "./axe";
 import { STORE, mockRealisticApi, store } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
@@ -214,6 +215,77 @@ test.describe("VNext Stock: purchasing (owner)", () => {
     expect(JSON.parse(calls[0].body ?? "{}").lines).toEqual([
       { tenantProductRef: PRODUCT, quantity: "3", stockingUnit: "bottle", unitCost: "10" },
     ]);
+  });
+
+  test("RTV-115: an e-invoice fills in the receipt, and its open items stay in view", async ({
+    page,
+    appLocale,
+  }) => {
+    const calls = await mockPurchasing(page);
+    // The search also answers names: this product does not hold the second item's code.
+    await page.route(`**/api/v1/catalog/products/${PRODUCT}`, (r) =>
+      r.fulfill(json({ summary: {}, identifiers: [], storeOverrides: [] })),
+    );
+    const uploads: string[] = [];
+    page.on("request", (r) => {
+      if (r.postData()?.includes("invoiceLines")) uploads.push(r.url());
+    });
+    await page.goto(RECEIPTS);
+    await page.locator("#d-receipt-new").click();
+    const sheet = page.getByRole("dialog");
+    await sheet.locator("input[type=file]").setInputFiles({
+      name: "invoice.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify(
+          eInvoice({
+            extraDiscountAmount: 5,
+            invoiceLines: [
+              eInvoiceLine({ itemType: "EGS", itemCode: "OIL-1" }),
+              eInvoiceLine({ description: "شاي 250 جم", unitType: "CT", quantity: 2 }),
+            ],
+          }),
+        ),
+      ),
+    });
+    await expect(sheet.getByTestId("invoice-filled")).toContainText("INV-77");
+    await expect(sheet.getByTestId("receipt-line")).toHaveCount(1);
+    const open = sheet.getByTestId("invoice-open-line");
+    await expect(open).toHaveCount(1);
+    await open.locator("button[aria-expanded]").click();
+    await expectNoAxeViolations(page, `receipt from an e-invoice ${appLocale}`);
+    for (const [w, h] of [
+      [1440, 1400],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      const cramped = await sheet.evaluate((el, narrow) => {
+        const wide = [el, ...el.querySelectorAll<HTMLElement>("section, li")].some(
+          (x) => x.scrollWidth - x.clientWidth > 1,
+        );
+        const small = [...el.querySelectorAll<HTMLElement>("section button, section input")]
+          .filter((x) => x.offsetParent !== null)
+          .filter((x) => x.getBoundingClientRect().height < 44);
+        return { wide, small: narrow ? small.map((x) => x.textContent) : [] };
+      }, w === 390);
+      expect(cramped, `at ${w}px`).toEqual({ wide: false, small: [] });
+      if (SHOTS) {
+        await sheet.locator("section").first().scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${SHOTS}/einvoice-${appLocale}-${w}.png` });
+      }
+    }
+    await sheet.getByTestId("receipt-line").locator("input").nth(1).fill("bottle");
+    await sheet.locator("select").first().selectOption(SUPPLIER);
+    await sheet.locator("button[type=submit]").click();
+    await page.getByRole("alertdialog").locator(".d-btn--primary").click();
+    await expect(page).toHaveURL(new RegExp(`${RECEIPTS}$`));
+    expect(JSON.parse(calls[0].body ?? "{}")).toMatchObject({
+      supplierDeliveryNote: "INV-77",
+      lines: [
+        { tenantProductRef: PRODUCT, quantity: "10", stockingUnit: "bottle", unitCost: "55.5" },
+      ],
+    });
+    expect(uploads).toEqual([]);
   });
 
   test("a return against a receipt, confirmed with its costs", async ({ page }) => {
