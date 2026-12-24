@@ -694,6 +694,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "CashierExceptions",
     path: "services/backend-core/packages/contracts/openapi/console-cashier-exceptions.openapi.yaml",
   },
+  // Cash differences (RTV-144): the one Console read `consoleGetCashDifferences`, wrapped in
+  // src/lib/cash-differences-queries.ts for the VNext Insights view. Read only; no YAML authored here.
+  {
+    name: "CashDifferences",
+    path: "services/backend-core/packages/contracts/openapi/console-cash-differences.openapi.yaml",
+  },
   // Offline price settings (`pricing.offline`, RTV-20 B6; routes in src/pricing/offline-settings):
   // the tenant value and each store's override. Source added at the existing pin (no re-pin).
   {
