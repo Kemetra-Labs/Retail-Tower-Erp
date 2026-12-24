@@ -196,6 +196,7 @@ interface Harness {
   logger: Record<'info' | 'warn' | 'error', ReturnType<typeof vi.fn>>;
   backendFetch: ReturnType<typeof vi.fn>;
   readSendableDeviceToken: ReturnType<typeof vi.fn>;
+  registerWorker: ReturnType<typeof vi.fn>;
 }
 
 /** Composition-root dependencies as recording fakes, with a live session on terminal-1. */
@@ -207,6 +208,7 @@ function makeHarness(): Harness {
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const backendFetch = vi.fn();
   const readSendableDeviceToken = vi.fn(() => Promise.resolve('device-token-sentinel'));
+  const registerWorker = vi.fn();
   const deps = {
     guardedIpcMain: { marker: 'guarded-ipc-main' },
     db: { marker: 'db' },
@@ -222,6 +224,7 @@ function makeHarness(): Harness {
     readSendableDeviceToken,
     operatorSignOutHandler: { signOut },
     recoveryRef: { current: null },
+    workerRegistry: { register: registerWorker },
   } as unknown as PaymentsDeps;
   return {
     deps,
@@ -232,10 +235,13 @@ function makeHarness(): Harness {
     logger,
     backendFetch,
     readSendableDeviceToken,
+    registerWorker,
   };
 }
 
 let resolverStart: ReturnType<typeof vi.fn>;
+const resolverKick = vi.fn();
+const resolverStop = vi.fn();
 
 beforeEach(() => {
   m.order.length = 0;
@@ -246,10 +252,14 @@ beforeEach(() => {
       return { marker: name };
     });
   }
-  resolverStart = vi.fn(() => Promise.resolve());
+  resolverStart = vi.fn(() => {
+    m.order.push('resolver.start');
+    return Promise.resolve();
+  });
+  resolverStop.mockReset();
   f.createDeferredReversalResolver.mockImplementation(() => {
     m.order.push('createDeferredReversalResolver');
-    return { start: resolverStart };
+    return { start: resolverStart, kick: resolverKick, stop: resolverStop };
   });
   vi.stubEnv(CARD_FLAG, undefined);
 });
@@ -283,6 +293,7 @@ describe('registerCart', () => {
     expect(core).toEqual({
       paymentsAttemptsRepo: { marker: 'bindPaymentAttemptsRepository' },
       paymentsLinesRepo: { marker: 'bindPaymentTenderLinesRepository' },
+      paymentsOutboxRepo: { marker: 'bindPaymentActionOutboxRepository' },
       paymentAttemptFsm: { marker: 'createPaymentAttemptFsm' },
       tenderLineFsm: { marker: 'createTenderLineFsm' },
       paymentsIdempotency: { marker: 'createIdempotencyHelper' },
@@ -439,7 +450,7 @@ describe('registerPayments', () => {
     expect(at('registerPaymentsHandlers')).toBeGreaterThan(-1);
     expect(at('registerPaymentsHandlers')).toBeLessThan(at('createManagerRecovery'));
     expect(at('createManagerRecovery')).toBeLessThan(at('registerRecoveryHandlers'));
-    expect(at('registerRecoveryHandlers')).toBeLessThan(at('createDeferredReversalResolver'));
+    expect(at('registerRecoveryHandlers')).toBeLessThan(at('resolver.start'));
     expect(resolverStart).toHaveBeenCalledTimes(1);
     expect(f.registerCartHandlers).not.toHaveBeenCalled();
   });
@@ -490,6 +501,7 @@ describe('registerPayments', () => {
         idempotency: core.paymentsIdempotency,
         auditEmitter: core.paymentAuditEmitter,
         cashShiftGate: { marker: 'bindCashShiftGate' },
+        releaseVouchers: resolverKick,
       });
     }
     expect(arg(f.createPaymentsStartHandler)).toMatchObject({
@@ -601,6 +613,7 @@ describe('registerPayments', () => {
       expect(arg(factory)).toMatchObject({
         getCurrentSession: recoverySession,
         cashShiftGate: { marker: 'bindCashShiftGate' },
+        releaseVouchers: resolverKick,
         auditEmitter: core.paymentAuditEmitter,
       });
     }
@@ -634,6 +647,24 @@ describe('registerPayments, deferred voucher-reversal resolver', () => {
     expect(h.logger.info).toHaveBeenCalledWith({ a: 1 }, 'i');
     expect(h.logger.warn).toHaveBeenCalledWith({ a: 2 }, 'w');
     expect(h.logger.error).toHaveBeenCalledWith({ a: 3 }, 'e');
+  });
+
+  it('RTV-102: stops the resolver with the other workers, before the database closes', () => {
+    const { h } = setup();
+    expect(h.registerWorker).toHaveBeenCalledWith(
+      'voucher reversal resolver',
+      expect.any(Function),
+    );
+    expect(resolverStop).not.toHaveBeenCalled();
+    (h.registerWorker.mock.calls[0]?.[1] as Fn)();
+    expect(resolverStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('RTV-102: vouchers stay off, so nothing can ask the authority to redeem', () => {
+    setup();
+    for (const factory of [f.createDeferredReversalResolver, f.createPaymentsConfirmHandler]) {
+      expect(arg(factory).voucherRedeemer).toBeUndefined();
+    }
   });
 
   it('reverses vouchers against the Backend-Core base URL with the per-line idempotency key', async () => {

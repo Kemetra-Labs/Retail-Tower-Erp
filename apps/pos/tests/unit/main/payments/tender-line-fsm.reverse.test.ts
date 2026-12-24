@@ -297,6 +297,25 @@ describe('T264 — TenderLine FSM markReversalPending + confirmReversed (Wave 4)
     });
   }
 
+  // RTV-102: whoever takes a used voucher off the payment, it is given back by the resolver.
+  it('reverse moves a redeemed voucher to reversal_pending, never straight to reversed', () => {
+    const { fsm, attempts, lines, outbox } = buildFsm();
+    seedApplied(attempts, lines, outbox);
+    const result = fsm.reverse({
+      tender_line_id: 'tl-v',
+      payment_attempt_id: 'pa-1',
+      reversed_at: '2026-05-25T09:50:00.000Z',
+      attribution_operator_id: 'op-abc',
+      action_id: 'reverse-tl-v',
+    });
+    expect(result).toMatchObject({ kind: 'ok', state: 'reversal_pending' });
+    expect(lines.findByLineId('tl-v')).toMatchObject({
+      state: 'reversal_pending',
+      reversal_pending_since: '2026-05-25T09:50:00.000Z',
+      reversed_at: null,
+    });
+  });
+
   it('markReversalPending transitions an applied voucher line to reversal_pending', () => {
     const { fsm, attempts, lines, outbox } = buildFsm();
     seedApplied(attempts, lines, outbox);
@@ -330,7 +349,7 @@ describe('T264 — TenderLine FSM markReversalPending + confirmReversed (Wave 4)
     if (result.kind === 'refused') expect(result.reason).toBe('line_not_applied');
   });
 
-  it('markReversalPending refuses line_not_applied when the line is already reversed', () => {
+  it('markReversalPending refuses line_not_applied when the line is already reversal_pending', () => {
     const { fsm, attempts, lines, outbox } = buildFsm();
     seedApplied(attempts, lines, outbox);
     fsm.reverse({
@@ -402,6 +421,13 @@ describe('T264 — TenderLine FSM markReversalPending + confirmReversed (Wave 4)
       attribution_operator_id: 'op-abc',
       action_id: 'reverse-tl-v',
     });
+    const confirm = {
+      tender_line_id: 'tl-v',
+      payment_attempt_id: 'pa-1',
+      reversed_at: '2026-05-25T09:55:00.000Z',
+      attribution_operator_id: 'op-abc',
+    };
+    expect(fsm.confirmReversed({ ...confirm, action_id: 'confirm-first' }).kind).toBe('ok');
     const result = fsm.confirmReversed({
       tender_line_id: 'tl-v',
       payment_attempt_id: 'pa-1',

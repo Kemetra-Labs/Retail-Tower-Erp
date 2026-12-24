@@ -22,6 +22,7 @@ const MIGRATIONS = [
   '0012_create_payment_attempts.sql',
   '0013_payment_attempts_partial_unique_started.sql',
   '0014_create_payment_tender_lines.sql',
+  '0083_tender_line_voucher_redeem_operator.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;
@@ -368,5 +369,28 @@ describe('T112 — payment_tender_lines repository', () => {
     const repo = bindPaymentTenderLinesRepository(handle);
     repo.insert(baseLine());
     expect(repo.findReversalPendingLines()).toEqual([]);
+  });
+
+  // RTV-102: the mark says which cashier the request was sent as; the answer is stored under that body.
+  it('markVoucherRedeemSent marks an applied voucher once, and nothing else', () => {
+    const repo = bindPaymentTenderLinesRepository(makeSqlJsHandle(db));
+    seedAttempt();
+    const voucher = { tender_type: 'internal_voucher', amount_applied_minor: 100 } as const;
+    repo.insert(baseLine({ ...voucher, tender_line_id: 'v1' }));
+    repo.insert(
+      baseLine({
+        ...voucher,
+        tender_line_id: 'v2',
+        apply_order: 2,
+        state: 'reversal_pending',
+        reversal_pending_since: '2026-05-22T10:30:00.000Z',
+      }),
+    );
+    for (const operator_user_id of ['user-1', 'user-2']) {
+      repo.markVoucherRedeemSent({ tender_line_id: 'v1', operator_user_id });
+      repo.markVoucherRedeemSent({ tender_line_id: 'v2', operator_user_id });
+    }
+    expect(repo.findByLineId('v1')?.voucher_redeem_operator_user_id).toBe('user-1');
+    expect(repo.findByLineId('v2')?.voucher_redeem_operator_user_id).toBeNull();
   });
 });

@@ -43,7 +43,7 @@ The renderer reaches the main process EXCLUSIVELY through the typed preload brid
 |:--|:--|:--|:--|:--|
 | `validate` | `VouchersValidateRequest` | `VouchersValidateResponse` | cashier / manager / admin | `src/main/payments/handlers/vouchers-validate.ts` (delegates to `apply-voucher-line.ts` helper which calls V-A) |
 
-**Deliberately absent from the renderer-facing surface:** `vouchers.redeem` and `vouchers.reverse`. These are server-side flows invoked inside `payments.confirm` (redeem) and `tender.reverse` (reverse). Per FR-017 + AD-3, the renderer cannot unilaterally redeem or reverse a voucher — the only renderer-reachable voucher operation is `validate` (which lands the voucher line in `applied` state).
+**Deliberately absent from the renderer-facing surface:** `vouchers.redeem` and `vouchers.reverse`. The main process calls them: redeem from `payments.confirm`, and reverse from the deferred-reversal resolver after a cancel or a `tender.reverse` (which may first repeat an unanswered redeem, RTV-102). Per FR-017 + AD-3, the renderer cannot unilaterally redeem or reverse a voucher — the only renderer-reachable voucher operation is `validate` (which lands the voucher line in `applied` state).
 
 ### Refusal envelope (closed-set)
 
@@ -76,8 +76,9 @@ All other transitions refused as `attempt_terminal`. The FSM enforces this in Ty
 | From | To | Method | Notes |
 |:--|:--|:--|:--|
 | (none) | `applied` | `apply()` | per-tender-type validation; voucher branch threads V-A outcome |
-| `applied` | `reversed` | `reverse()` | synchronous; cash + external_card_terminal complete locally |
-| `applied` | `reversal_pending` | `markReversalPending()` | voucher path only — fired when V-A `vouchers.reverse` returns `authority_unreachable` |
+| `applied` | `reversed` | `reverse()`, cancel | synchronous; cash, external_card_terminal and a voucher V-A was never asked to redeem |
+| `applied` | `reversal_pending` | `reverse()`, cancel | a voucher that may have been used (RTV-102) |
+| `applied` | `reversed` | `confirmReversed()` | a voucher V-A refused to redeem (RTV-102) |
 | `applied` | `refused` | `apply()` failure-path | V-A refused branch |
 | `reversal_pending` | `reversed` | `confirmReversed()` | driven by the deferred-reversal resolver after V-A becomes reachable |
 
@@ -91,17 +92,15 @@ Per Constitution §P5: every state-mutating action carries an `idempotency_key` 
 
 The outbox is **append-only** (migration `0016_payment_action_outbox_append_only_trigger.sql` enforces via a BEFORE-UPDATE / BEFORE-DELETE trigger that RAISES). This is the audit-trail load-bearing surface — a row once written cannot be rewritten or deleted.
 
-### CR-3 defence-in-depth (Wave 4)
+### Several vouchers, one not redeemed (RTV-102, replaces CR-3)
 
-Multi-voucher partial-redemption rollback is the most complex transition path in the FSM. If `redeemVoucher` succeeds for line A and returns `authority_unreachable` for line B mid-sweep:
+If `redeemVoucher` succeeds for line A and is refused or unanswered for line B:
 
-1. Compensating-reverse: V-A `vouchers.reverse` is called for line A.
-2. If V-A reverse succeeds → line A transitions to `reversed`.
-3. If V-A reverse ALSO returns `authority_unreachable` → line A transitions to `reversal_pending`; the deferred-reversal resolver picks it up later.
-4. Line B (never redeemed) stays `applied` with no V-A side effect.
-5. The attempt itself transitions to `failed` with `failure_reason: 'dependency_unavailable'`.
+1. Line A stays `applied` with its redemption id. It is not redeemed twice.
+2. Line B goes to `reversed` when V-A refused it, or stays `applied` and marked as asked for when no answer came.
+3. The attempt stays `started`. Confirming again asks only for line B; a cancel sends every voucher that may have been used to `reversal_pending`, and the resolver gives it back.
 
-This is the only path in the FSM that can leave a `reversal_pending` line on a `failed` attempt — the resolver's purpose is to eventually close it. The integration test `tests/integration/payments/voucher-end-to-end.test.ts` "resolver hand-off" covers the eventual close.
+A payment is never failed because of a voucher, so its cash is never left on an ended payment. Covered by `tests/integration/payments/voucher-payment-safe.test.ts`; the design is `docs/design/vnext/33-voucher-payment-safe.md`.
 
 ---
 
@@ -129,9 +128,9 @@ The voucher intent token (`voucher_redemption_intent_token`) is the most sensiti
 | 2. `tender.apply` → `vouchers.validate` (V-A) | V-A returns `{ kind: 'validated', redemption_intent_token: '...' }` | `src/main/payments/voucher-authority-client/validate.ts` |
 | 3. FSM `apply(voucher_outcome)` | Token persisted in `payment_tender_lines.voucher_redemption_intent_token` (main-side database column only) | `src/main/payments/fsm/tender-line-fsm.ts` apply branch |
 | 4. `tender.apply` response | Response shape: `{ kind: 'ok', tender_line_id: string, applied_at: string }` — **no token field** | `src/shared/bridge-api.ts` `TenderApplyResponse` |
-| 5. `payments.confirm` → `vouchers.redeem` (V-A) | Handler reads token from lines repo, passes to `redeemVoucher`, V-A returns `redemption_id` | `src/main/payments/handlers/payments-confirm.ts` voucher branch |
+| 5. `payments.confirm` → `vouchers.redeem` (V-A) | The redeemer reads the token from the lines repo, passes it to `redeemVoucher`, V-A returns `redemption_id` | `src/main/payments/voucher-redeemer.ts` |
 | 6. Settled | `voucher_authority_redemption_id` (opaque) MAY appear in audit payload + repo. Token NEVER returned in `payments.confirm` response or `payment.settled` audit. | `src/main/payments/audit-emitter.ts` `emitPaymentSettled` |
-| 7. Compensating reverse (CR-3) | `redemption_id` (opaque) is passed to `reverseVoucher`. Token is never re-used. | `src/main/payments/voucher-authority-client/reverse.ts` |
+| 7. Giving a voucher back | `redemption_id` (opaque) is passed to `reverseVoucher`. The token is sent again only to repeat the same redeem, with the same key, when its answer was lost (RTV-102). | `src/main/payments/deferred-reversal-resolver.ts` |
 
 ### §A4-B reviewer decisions (closed)
 

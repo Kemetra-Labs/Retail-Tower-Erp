@@ -44,6 +44,7 @@ interface LiveLine {
   tender_type: PaymentTenderLineRow['tender_type'];
   state: PaymentTenderLineRow['state'];
   amount_applied_minor: number;
+  voucher_authority_redemption_id: string | null;
 }
 
 type Get<T> = { get(...params: unknown[]): T | undefined };
@@ -89,7 +90,8 @@ export function createRecoveryReads(db: DatabaseHandle) {
   const liveLines = (row: Pick<StuckRow, 'payment_attempt_id'>): LiveLine[] =>
     (
       db.prepare(
-        `SELECT tender_type, state, amount_applied_minor FROM payment_tender_lines
+        `SELECT tender_type, state, amount_applied_minor, voucher_authority_redemption_id
+           FROM payment_tender_lines
           WHERE payment_attempt_id = ? AND state IN ${LIVE}`,
       ) as All<LiveLine>
     ).all(row.payment_attempt_id);
@@ -128,11 +130,14 @@ export function createRecoveryReads(db: DatabaseHandle) {
       ) as All<HeldRow>
     ).all(at.terminal_id, at.session.id, ...(cart_id === undefined ? [] : [cart_id]));
 
-  /** What is on an open payment, an unrecorded card charge (RTV-116) apart from recorded money. */
+  /**
+   * What is on an open payment, an unrecorded card charge (RTV-116) apart from recorded money. A
+   * voucher on its way back (RTV-102) pays nothing.
+   */
   function tenderFacts(row: StuckRow) {
     const lines = liveLines(row);
     const held = heldCardLine(lines);
-    const recorded = lines.filter((l) => l !== held);
+    const recorded = lines.filter((l) => l.state === 'applied');
     const sum = (type: LiveLine['tender_type']): number =>
       recorded.reduce((n, l) => (l.tender_type === type ? n + l.amount_applied_minor : n), 0);
     return {

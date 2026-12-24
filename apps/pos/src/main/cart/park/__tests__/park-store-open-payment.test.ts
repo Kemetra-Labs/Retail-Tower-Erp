@@ -75,12 +75,12 @@ function attempt(state: string): void {
   });
 }
 
-function line(state: string): void {
+function line(state: string, tender_type = 'cash'): void {
   insert('payment_tender_lines', {
     tender_line_id: 'tl-1',
     payment_attempt_id: 'pa-1',
     state,
-    tender_type: 'cash',
+    tender_type,
     apply_order: 1,
   });
 }
@@ -125,6 +125,14 @@ describe('hasOpenPayment / sessionInCheckout (RT-836)', () => {
           expect(store().hasOpenPayment(CART)).toBe(false);
         },
       );
+
+      // RTV-102: the server may be away for days; the shop's parked sales do not wait for it.
+      it('is clear while a voucher is on its way back', () => {
+        cart('frozen_handed_off');
+        attempt(attemptState);
+        line('reversal_pending', 'internal_voucher');
+        expect(store().hasOpenPayment(CART)).toBe(false);
+      });
 
       // Money still moving (a pending reversal, a voucher mid-apply) blocks even after the attempt ended.
       it.each(['applying', 'reversal_pending'])('still refuses while a line is %s', (lineState) => {
