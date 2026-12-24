@@ -52,6 +52,8 @@ interface PricingStreamDriverDeps {
   readonly readDeviceToken: () => Promise<string | null>;
   readonly clock: Pick<TrustedClock, 'observe' | 'read'>;
   readonly monotonicMs: () => number;
+  /** Called after a tick whose manifest answer was usable, with the next tick already planned. */
+  readonly onManifestRead: () => void;
   readonly logger: {
     info(payload: Record<string, unknown>, message: string): void;
     warn(payload: Record<string, unknown>, message: string): void;
@@ -92,6 +94,7 @@ export class PricingStreamDriver {
   private running: Promise<void> | null = null;
   private again = false;
   private failures = 0;
+  private manifestRead = false;
   private pollMs = DEFAULT_FRESHNESS.pollIntervalSeconds * 1_000;
 
   constructor(private readonly deps: PricingStreamDriverDeps) {}
@@ -120,6 +123,7 @@ export class PricingStreamDriver {
   }
 
   private async runAndSchedule(): Promise<void> {
+    this.manifestRead = false;
     const result = await this.runTickOnce();
     if (this.stopped) return;
     const failed = result === 'failed' || result === 'unavailable';
@@ -128,6 +132,16 @@ export class PricingStreamDriver {
       ? RETRY_DELAYS_MS[Math.min(this.failures, RETRY_DELAYS_MS.length) - 1]
       : this.pollMs;
     this.timer = setTimeout(() => void this.requestTick(), this.again ? 0 : delayMs);
+    this.announce();
+  }
+
+  private announce(): void {
+    if (!this.manifestRead) return;
+    try {
+      this.deps.onManifestRead();
+    } catch (err) {
+      this.deps.logger.warn({ error: (err as Error).name }, 'pricing_stream:announce_failed');
+    }
   }
 
   /** Never rejects. */
@@ -172,6 +186,7 @@ export class PricingStreamDriver {
     if (answer.kind === 'not_modified') {
       const serverMs = serverMsOf(answer.serverTime);
       if (serverMs === null) return this.unavailable('manifest', 304);
+      this.manifestRead = true;
       return this.countCheck(store, this.trustedAt(serverMs, monoAtStartMs));
     }
 
@@ -185,6 +200,7 @@ export class PricingStreamDriver {
     // no tag is sent, so every check brings the whole manifest and a switch is never missed.
     const etag = held && manifest.authority === 'pricing' ? answer.etag : null;
     store.saveManifest(manifest, etag);
+    this.manifestRead = true;
     if (held) return this.countCheck(store, checkedAtMs);
     if (target === null || manifest.authority === 'legacy') return 'current';
 

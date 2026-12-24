@@ -37,10 +37,23 @@
 
 import type { DatabaseHandle } from '../../db/client.js';
 import type { CatalogueSyncStateRepo, CatalogueSyncOutcome } from '../catalogue-sync-state-repo.js';
-import { mapSellableRow, type MappedRecord, type SellableCatalogRow } from './map-sellable-row.js';
+import { forgetPriceListTag, isPriceListReady } from '../../pricing/authority-switch.js';
+import {
+  mapSellableRow,
+  mapUnpricedRow,
+  type MappedRecord,
+  type MapResult,
+  type SellableCatalogRow,
+  type UnpricedCatalogRow,
+} from './map-sellable-row.js';
 import { validateRecord } from './validate-record.js';
 import { createDeltaApplier, type ApplyDeltasInput } from './read-down-delta-writer.js';
-import { BARCODE_COLUMNS, PRODUCT_COLUMNS, prepareRecordInsert } from './record-insert.js';
+import {
+  BARCODE_COLUMNS,
+  PRODUCT_COLUMNS,
+  UNPRICED_COLUMNS,
+  prepareRecordInsert,
+} from './record-insert.js';
 
 /**
  * FR-9 / R-RISK-4 abort-threshold (the rejected FRACTION above which a run is
@@ -58,12 +71,14 @@ export const ABORT_THRESHOLD_REJECTED_FRACTION = 0.5;
 /**
  * `delta-rejected` (RT-1487): a delta op failed mapping/validation, so the whole
  * delta apply was refused and the driver re-baselines with a full snapshot.
+ * `price-list-pending` (RTV-20): a `pricing` snapshot waits for the till's price list.
  */
 export type ReadDownFailureCategory =
   | 'no-store-scope'
   | 'threshold-exceeded'
   | 'db-error'
-  | 'delta-rejected';
+  | 'delta-rejected'
+  | 'price-list-pending';
 
 export interface ReadDownRunInput {
   /** Injected device-principal tenant scope (P17). */
@@ -76,6 +91,10 @@ export interface ReadDownRunInput {
   now: string;
   /** The fetched snapshot rows. */
   rows: SellableCatalogRow[];
+  /** RTV-20: the fetched products without a current price. */
+  unpricedRows?: UnpricedCatalogRow[] | undefined;
+  /** RTV-20: the authority the snapshot was served under, when known. */
+  pricingAuthority?: 'legacy' | 'pricing' | undefined;
 }
 
 export interface ReadDownRunResult {
@@ -126,14 +145,50 @@ interface PrepareRun {
   run(...params: unknown[]): unknown;
 }
 
+/** Each live table with its columns; its staging table has the same ones. */
+const PROMOTED_TABLES = [
+  ['products', PRODUCT_COLUMNS],
+  ['products_unpriced', UNPRICED_COLUMNS],
+  ['product_barcodes', BARCODE_COLUMNS],
+] as const;
+
+/** Map + validate every row; mapping and validation rejections count alike (FR-9). */
+function mapAll(input: ReadDownRunInput): { records: MappedRecord[]; total: number } {
+  const results: MapResult[] = [
+    ...input.rows.map((row) => mapSellableRow(row)),
+    ...(input.unpricedRows ?? []).map((row) => mapUnpricedRow(row)),
+  ];
+  const records: MappedRecord[] = [];
+  for (const mapped of results) {
+    const validated = mapped.ok ? validateRecord(mapped.value) : mapped;
+    if (validated.ok) records.push(validated.value);
+  }
+  return { records, total: results.length };
+}
+
 export function createReadDownWriter(deps: CreateReadDownWriterDeps): ReadDownWriter {
   const { db, syncStateRepo } = deps;
 
   function clearStaging(tenantId: string): void {
-    (db.prepare('DELETE FROM products_staging WHERE tenant_id = ?') as PrepareRun).run(tenantId);
-    (db.prepare('DELETE FROM product_barcodes_staging WHERE tenant_id = ?') as PrepareRun).run(
-      tenantId,
-    );
+    for (const [table] of PROMOTED_TABLES) {
+      (db.prepare(`DELETE FROM ${table}_staging WHERE tenant_id = ?`) as PrepareRun).run(tenantId);
+    }
+  }
+
+  /**
+   * RTV-20 (spec 043 §5.2): a till that sells this Store's catalogue prices keeps them until its price
+   * list is there, so it never has products without a price to sell them at. A till with no
+   * catalogue of this Store has nothing to keep. `run()` never awaits, so the answer holds to its end.
+   */
+  function mustWaitForPriceList(input: ReadDownRunInput): boolean {
+    if (input.pricingAuthority !== 'pricing') return false;
+    if (syncStateRepo.read(input.tenantId)?.pricing_authority === 'pricing') return false;
+    const held = (
+      db.prepare('SELECT 1 FROM products WHERE tenant_id = ? AND branch_id = ? LIMIT 1') as {
+        get(...params: unknown[]): unknown;
+      }
+    ).get(input.tenantId, input.branchId);
+    return held !== undefined && !isPriceListReady(db);
   }
 
   /**
@@ -157,7 +212,7 @@ export function createReadDownWriter(deps: CreateReadDownWriterDeps): ReadDownWr
    * prepared ONCE (not per row) — a side win.
    */
   function stageAll(tenantId: string, branchId: string, recs: MappedRecord[]): void {
-    const insert = prepareRecordInsert(db, 'products_staging', 'product_barcodes_staging');
+    const insert = prepareRecordInsert(db, '_staging');
     const stageTx = db.transaction(() => {
       for (const rec of recs) {
         insert(tenantId, branchId, rec);
@@ -170,32 +225,24 @@ export function createReadDownWriter(deps: CreateReadDownWriterDeps): ReadDownWr
     input: ReadDownRunInput,
     outcome: 'succeeded' | 'skipped_with_rejections',
   ): void {
-    const { tenantId, branchId, sourceSnapshotId, now } = input;
+    const { tenantId, branchId, sourceSnapshotId, now, pricingAuthority } = input;
     // Single transaction: DELETE live (tenant-scoped) + INSERT…SELECT from
     // staging + write freshness — all atomic. A throw rolls back the whole thing.
     const tx = db.transaction(() => {
-      (db.prepare('DELETE FROM products WHERE tenant_id = ?') as PrepareRun).run(tenantId);
-      (db.prepare('DELETE FROM product_barcodes WHERE tenant_id = ?') as PrepareRun).run(tenantId);
-      (
-        db.prepare(`
-          INSERT INTO products (${PRODUCT_COLUMNS.join(', ')})
-          SELECT ${PRODUCT_COLUMNS.join(', ')} FROM products_staging WHERE tenant_id = ?
-        `) as PrepareRun
-      ).run(tenantId);
-      (
-        db.prepare(`
-          INSERT INTO product_barcodes (${BARCODE_COLUMNS.join(', ')})
-          SELECT ${BARCODE_COLUMNS.join(', ')} FROM product_barcodes_staging WHERE tenant_id = ?
-        `) as PrepareRun
-      ).run(tenantId);
+      for (const [table, columns] of PROMOTED_TABLES) {
+        const list = columns.join(', ');
+        (db.prepare(`DELETE FROM ${table} WHERE tenant_id = ?`) as PrepareRun).run(tenantId);
+        (
+          db.prepare(
+            `INSERT INTO ${table} (${list}) SELECT ${list} FROM ${table}_staging WHERE tenant_id = ?`,
+          ) as PrepareRun
+        ).run(tenantId);
+      }
       // Clear staging INSIDE the same tx (atomic with the commit) so a successful
       // run leaves staging empty without any post-commit clear that could throw
       // and flip a committed promote to `failed`. The start-of-run clear already
       // guards leakage (data-model invariant 2); this keeps staging tidy too.
-      (db.prepare('DELETE FROM products_staging WHERE tenant_id = ?') as PrepareRun).run(tenantId);
-      (db.prepare('DELETE FROM product_barcodes_staging WHERE tenant_id = ?') as PrepareRun).run(
-        tenantId,
-      );
+      clearStaging(tenantId);
       // Freshness written INSIDE the tx (SC-10). `outcome` records whether the
       // promote was clean or dropped some rejected rows (FR-9), so the freshness
       // surface (FR-16) can tell them apart.
@@ -205,7 +252,9 @@ export function createReadDownWriter(deps: CreateReadDownWriterDeps): ReadDownWr
         lastSuccessAt: now,
         sourceSnapshotId,
         outcome,
+        pricingAuthority,
       });
+      if (pricingAuthority === 'legacy') forgetPriceListTag(db);
     });
     tx();
   }
@@ -241,25 +290,21 @@ export function createReadDownWriter(deps: CreateReadDownWriterDeps): ReadDownWr
       // Step 1: clear staging at the START (no prior-run leakage).
       clearStaging(input.tenantId);
 
-      // Step 2: map + validate; count mapping AND validation rejections uniformly.
-      const validRecords: MappedRecord[] = [];
-      let rejected = 0;
-      for (const row of input.rows) {
-        const mapped = mapSellableRow(row);
-        if (!mapped.ok) {
-          rejected += 1;
-          continue;
-        }
-        const validated = validateRecord(mapped.value);
-        if (!validated.ok) {
-          rejected += 1;
-          continue;
-        }
-        validRecords.push(validated.value);
+      if (mustWaitForPriceList(input)) {
+        recordFailure(input);
+        return {
+          outcome: 'failed',
+          productsWritten: 0,
+          recordsRejected: 0,
+          failureCategory: 'price-list-pending',
+        };
       }
 
+      // Step 2: map + validate; count mapping AND validation rejections uniformly.
+      const { records: validRecords, total } = mapAll(input);
+      const rejected = total - validRecords.length;
+
       // Step 3: abort-threshold (only meaningful when there were rows at all).
-      const total = input.rows.length;
       if (total > 0 && rejected / total > ABORT_THRESHOLD_REJECTED_FRACTION) {
         recordFailure(input);
         return {

@@ -38,6 +38,8 @@ let pauses: number;
 let onPause: () => void;
 const logger = { info: vi.fn(), warn: vi.fn() };
 
+const onManifestRead = vi.fn();
+
 function pair(pairedAt: number): void {
   db.run('DELETE FROM terminal_assignment');
   db.run(
@@ -76,6 +78,7 @@ function start(): void {
     readDeviceToken: () => Promise.resolve(token),
     clock,
     monotonicMs: () => nowMs - startedAt,
+    onManifestRead,
     logger,
   });
 }
@@ -653,4 +656,45 @@ it('a step of a long write does not run after the stop', async () => {
   expect(await tick()).toBe('skipped');
   expect(rows('SELECT COUNT(*) AS n FROM pricing_segments')).toEqual([{ n: 2_000 }]);
   expect(acks()).toEqual([]);
+});
+
+describe('telling that a manifest was read', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    onManifestRead.mockReset();
+  });
+
+  it('happens after an applied list and after a 304, with the next tick already planned', async () => {
+    onManifestRead.mockImplementation(() => {
+      expect(vi.getTimerCount()).toBe(1);
+    });
+    await driver.requestTick();
+    await driver.requestTick();
+    expect(onManifestRead).toHaveBeenCalledTimes(2);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('does not happen when Backend-Core gave no manifest, nor after an earlier good tick', async () => {
+    await driver.requestTick();
+    onManifestRead.mockReset();
+    server.tamper = () => new Response(null, { status: 503 });
+    await driver.requestTick();
+    expect(onManifestRead).not.toHaveBeenCalled();
+  });
+
+  it('does not happen once the driver is stopped', async () => {
+    const running = driver.requestTick();
+    driver.stop();
+    await running;
+    expect(onManifestRead).not.toHaveBeenCalled();
+  });
+
+  it('cannot stop the stream when it throws', async () => {
+    onManifestRead.mockImplementation(() => {
+      throw new Error('busy');
+    });
+    await driver.requestTick();
+    expect(logger.warn).toHaveBeenCalledWith({ error: 'Error' }, 'pricing_stream:announce_failed');
+    expect(vi.getTimerCount()).toBe(1);
+  });
 });

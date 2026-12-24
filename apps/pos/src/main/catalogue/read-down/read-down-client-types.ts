@@ -15,7 +15,7 @@
  * surfaced on a failure (P7/NFR-3) — only the discriminator.
  */
 
-import type { SellableCatalogRow } from './map-sellable-row.js';
+import type { SellableCatalogRow, UnpricedCatalogRow } from './map-sellable-row.js';
 
 /** A reachable backend returned a usable snapshot. */
 export interface ReadDownFetchOk {
@@ -24,10 +24,13 @@ export interface ReadDownFetchOk {
   sourceSnapshotId: string | null;
   /** The sellable catalogue rows for the device-principal's (tenant, store). */
   rows: SellableCatalogRow[];
+  /** RTV-20: active products without a current price; only under `pricing`. */
+  unpricedRows?: UnpricedCatalogRow[];
   /**
    * RT-1485 (pricing bundle B): the pricing authority the snapshot was served under, when the
-   * server emitted a known value. Diagnostics only — never a sellability input. Absent when the
-   * server predates the field or sent an unknown value (which must not poison the snapshot).
+   * server emitted a known value. RTV-20: it becomes the till's own authority when the snapshot is
+   * promoted. Never a sellability input for one row. Absent when the server predates the field or
+   * sent an unknown value (which must not poison the snapshot).
    */
   pricingAuthority?: 'legacy' | 'pricing';
 }
@@ -52,19 +55,30 @@ export interface ReadDownFetchDeviceUnauthorized {
   kind: 'device_unauthorized';
 }
 
+/**
+ * RTV-20 — 409 `pos_upgrade_required`: the tenant is on `pricing` and this build did not say that it
+ * can follow. The catalogue stays, and only the normal interval asks again.
+ */
+export interface ReadDownFetchUpgradeRequired {
+  kind: 'upgrade_required';
+}
+
 export type ReadDownFetchResult =
   | ReadDownFetchOk
   | ReadDownFetchNoConnection
   | ReadDownFetchFailed
+  | ReadDownFetchUpgradeRequired
   | ReadDownFetchDeviceUnauthorized;
 
 /**
  * RT-1487 — one ordered change from `posGetCatalogDeltas` (decisions 424–431).
  * `upsert` carries the full sellable row; `remove_from_sellable` is the explicit
  * tombstone (the product leaves the sellable stream: retired or unpriced).
+ * RTV-20: `upsert_unpriced` is an `upsert` that carried `unpriced_row`.
  */
 export type ReadDownDeltaOp =
   | { op: 'upsert'; productId: string; row: SellableCatalogRow }
+  | { op: 'upsert_unpriced'; productId: string; row: UnpricedCatalogRow }
   | { op: 'remove_from_sellable'; productId: string };
 
 /**
@@ -78,6 +92,7 @@ export type ReadDownDeltaResult =
   | { kind: 'snapshot_required' }
   | ReadDownFetchNoConnection
   | ReadDownFetchFailed
+  | ReadDownFetchUpgradeRequired
   | ReadDownFetchDeviceUnauthorized;
 
 export interface ReadDownClient {

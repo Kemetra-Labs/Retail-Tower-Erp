@@ -47,6 +47,12 @@ export interface SellableCatalogRow {
   tracking?: { mode: string; expiry_required: boolean };
 }
 
+/**
+ * RTV-20: an active product without a current price (`UnpricedCatalogRow`). The till keeps it so that
+ * a future price can start offline.
+ */
+export type UnpricedCatalogRow = Omit<SellableCatalogRow, 'price'>;
+
 /** The Tracking Profile modes the till understands (catalog/read-down.yaml `SellableRowTracking`). */
 export type TrackingMode = 'none' | 'batch' | 'serial';
 const TRACKING_MODES: ReadonlySet<unknown> = new Set<TrackingMode>(['none', 'batch', 'serial']);
@@ -68,7 +74,8 @@ export interface MappedProduct {
   name_ar: string;
   name_en: string | null;
   aliases_json: string | null;
-  price_minor: number;
+  /** RTV-20: `null` only for an `UnpricedCatalogRow`; such a record never enters `products`. */
+  price_minor: number | null;
   tax_category: string;
   unit_pack_label: string | null;
   active: 0 | 1;
@@ -174,7 +181,14 @@ export function mapSellableRow(row: SellableCatalogRow): MapResult {
       reason: `money_not_representable: amount=${JSON.stringify(row.price.amount)} currency=${row.price.currency_code}`,
     };
   }
+  return mapRow(row, priceMinor);
+}
 
+export function mapUnpricedRow(row: UnpricedCatalogRow): MapResult {
+  return mapRow(row, null);
+}
+
+function mapRow(row: UnpricedCatalogRow, priceMinor: number | null): MapResult {
   // RT-454 S1: Tracking Profile. An unknown mode is a malformed row (FR-9), never guessed:
   // treating it as untracked could sell a tracked product without a lot.
   // Only an ABSENT `tracking` means untracked; a present but malformed one (null or a

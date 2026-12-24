@@ -38,6 +38,9 @@ export const PRODUCT_COLUMNS = [
   'updated_at',
 ] as const;
 
+/** RTV-20: the columns of `products_unpriced`. */
+export const UNPRICED_COLUMNS = PRODUCT_COLUMNS.filter((column) => column !== 'price_minor');
+
 export const BARCODE_COLUMNS = [
   'barcode_id',
   'product_id',
@@ -74,26 +77,26 @@ function aliasFold(aliasesJson: string | null): string | null {
 type RecordInsert = (tenantId: string, branchId: string, rec: MappedRecord) => void;
 
 /**
- * Prepare the product + barcode INSERTs for one table pair ONCE and return a
- * per-record writer. The caller owns the transaction.
+ * Prepare the INSERTs for the live or the staging tables ONCE and return a per-record writer. A
+ * record without a price goes to `products_unpriced` (RTV-20), never to `products`. The caller owns the transaction.
  */
-export function prepareRecordInsert(
-  db: DatabaseHandle,
-  productTable: 'products' | 'products_staging',
-  barcodeTable: 'product_barcodes' | 'product_barcodes_staging',
-): RecordInsert {
+export function prepareRecordInsert(db: DatabaseHandle, suffix: '' | '_staging'): RecordInsert {
   const productStmt = db.prepare(`
-    INSERT INTO ${productTable} (${PRODUCT_COLUMNS.join(', ')})
+    INSERT INTO products${suffix} (${PRODUCT_COLUMNS.join(', ')})
     VALUES (${PRODUCT_COLUMNS.map(() => '?').join(', ')})
   `) as PrepareRun;
+  const unpricedStmt = db.prepare(`
+    INSERT INTO products_unpriced${suffix} (${UNPRICED_COLUMNS.join(', ')})
+    VALUES (${UNPRICED_COLUMNS.map(() => '?').join(', ')})
+  `) as PrepareRun;
   const barcodeStmt = db.prepare(`
-    INSERT INTO ${barcodeTable} (${BARCODE_COLUMNS.join(', ')})
+    INSERT INTO product_barcodes${suffix} (${BARCODE_COLUMNS.join(', ')})
     VALUES (${BARCODE_COLUMNS.map(() => '?').join(', ')})
   `) as PrepareRun;
 
   return (tenantId, branchId, rec) => {
     const p = rec.product;
-    productStmt.run(
+    const beforePrice = [
       p.product_id,
       tenantId,
       branchId,
@@ -104,7 +107,8 @@ export function prepareRecordInsert(
       nameFold(p.name_ar, p.name_en),
       p.aliases_json,
       aliasFold(p.aliases_json),
-      p.price_minor,
+    ];
+    const afterPrice = [
       p.tax_category,
       p.unit_pack_label,
       p.active,
@@ -115,7 +119,12 @@ export function prepareRecordInsert(
       p.row_version,
       p.created_at,
       p.updated_at,
-    );
+    ];
+    if (p.price_minor === null) {
+      unpricedStmt.run(...beforePrice, ...afterPrice);
+    } else {
+      productStmt.run(...beforePrice, p.price_minor, ...afterPrice);
+    }
 
     // Explode the barcode records (duplicates preserved — no dedupe, FR-4).
     for (const b of rec.barcodes) {
