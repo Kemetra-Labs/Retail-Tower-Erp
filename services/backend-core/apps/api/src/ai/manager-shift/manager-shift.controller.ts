@@ -1,6 +1,6 @@
 /**
  * ManagerShiftController — RT-1696 (RT-1643 amendment, AI-WS05C S04): the runtime of the contract
- * `ai-manager-shift-explain.openapi.yaml` 1.0.0-draft, Manager Shift & Cash, explain-only.
+ * `ai-manager-shift-explain.openapi.yaml` 1.1.0-draft, Manager Shift & Cash, explain-only.
  *
  *   POST /api/v1/ai/manager-shift/explain  consoleExplainShift
  *
@@ -83,7 +83,7 @@ export class ManagerShiftController {
       });
     const { result, recorded } = await runTakingOutcome(run, () => this.outcomes.take(correlationId));
 
-    return this.kit.respond(mapShiftResult(result, recorded), started, "manager shift", (answer: ManagerShiftAnswer) =>
+    return this.kit.respond(mapShiftResult(result, recorded, body.question), started, "manager shift", (answer: ManagerShiftAnswer) =>
       this.kit.emitAudit(request, {
         tenantId,
         storeId: null,

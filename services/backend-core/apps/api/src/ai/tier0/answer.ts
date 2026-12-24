@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { DETERMINISTIC_ROUTE_KEY } from "../gateway/ai-feature";
 import type { AiGatewayResult } from "../gateway/ai-gateway.types";
+import { readFollowUp, type FollowUp } from "../language/follow-up";
 
 export const AnswerRef = z.string().min(1).max(256);
 
@@ -105,7 +106,7 @@ export function citedRefsOfAnswer(answer: {
 
 export type Tier0Body<A, R extends string, U extends string> =
   | A
-  | { readonly kind: "refusal"; readonly family: "answer"; readonly code: R }
+  | { readonly kind: "refusal"; readonly family: "answer"; readonly code: R; readonly followUp?: FollowUp }
   | { readonly kind: "unavailable"; readonly family: "gateway"; readonly code: U };
 
 export type Tier0Mapped<A, R extends string, U extends string> =
@@ -154,6 +155,19 @@ export function mapTier0Result<A, R extends string, U extends string>(
         ? { kind: "body", body: { kind: "unavailable", family: "gateway", code: result.reason as U } }
         : { kind: "fault", reason: result.reason };
   }
+}
+
+/**
+ * RTV-114: an `unsupported_question` refusal of a bare follow-up ("and yesterday?") says which period
+ * was named, so the caller can ask its earlier question again with its own controls moved there. Every
+ * other body is returned unchanged. Only a contract that states `followUp` may use it.
+ */
+export function withFollowUp<A, R extends string, U extends string>(mapped: Tier0Mapped<A, R, U>, question: string | undefined): Tier0Mapped<A, R, U> {
+  if (mapped.kind !== "body") return mapped;
+  const body = mapped.body as { readonly kind?: unknown; readonly code?: unknown };
+  if (body.kind !== "refusal" || body.code !== "unsupported_question") return mapped;
+  const followUp = readFollowUp(question);
+  return followUp === null ? mapped : { kind: "body", body: { ...(mapped.body as Extract<Tier0Body<A, R, U>, { kind: "refusal" }>), followUp } };
 }
 
 /** Both contracts: a request names a template (a chip) or asks a question. */

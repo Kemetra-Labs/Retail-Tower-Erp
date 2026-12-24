@@ -350,6 +350,15 @@ describe("POST /api/v1/ai/manager-sales/explain", () => {
       expect(r.audits).toHaveLength(0);
     });
 
+    it("RTV-114: a bare follow-up is still refused, reads and charges nothing, and says which period it named", async () => {
+      const { res, rig: r } = await post({}, ask({ templateId: undefined, question: "وامبارح؟" }));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ kind: "refusal", family: "answer", code: "unsupported_question", followUp: { period: "yesterday" } });
+      expect(r.calls).toEqual({ check: 1, budget: 0, reserve: 0 });
+      expect(r.reads.calls.summary).toHaveLength(0);
+      expect(r.audits).toHaveLength(0);
+    });
+
     it("a refusal wins over an exhausted quota (the match runs before the reservation)", async () => {
       const { res } = await post({ reservation: { allowed: false, reason: "quota_exhausted" } }, ask({ templateId: undefined, question: "what is the profit" }));
       expect(res.body).toEqual({ kind: "refusal", family: "answer", code: "finance_source_absent" });

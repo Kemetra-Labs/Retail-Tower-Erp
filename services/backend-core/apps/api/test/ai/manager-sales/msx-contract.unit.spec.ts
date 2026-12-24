@@ -12,6 +12,7 @@ import { ManagerSalesExplainRequestSchema } from "../../../src/ai/manager-sales/
 import { mapResult } from "../../../src/ai/manager-sales/msx.response";
 import type { ManagerSalesAnswer } from "../../../src/ai/manager-sales/msx.output";
 import { AI_FALLBACK_REASONS } from "../../../src/ai/gateway/ai-gateway.types";
+import { NAMED_PERIODS } from "../../../src/ai/language/period-words";
 import { allContracts, contractDocument } from "../../_helpers/openapi-contract";
 import { MSX_CASES } from "../eval/manager-sales/msx.cases";
 import { validateRequest, validateResponse } from "../eval/manager-sales/msx.schema";
@@ -113,6 +114,31 @@ describe("the runtime and the P-05 contract", () => {
       for (const reason of ["not_authorized", "store_out_of_scope"] as const) {
         expect(mapResult({ kind: "fallback", reason, providerRequested: false })).toEqual({ kind: "not_found" });
       }
+    });
+
+    it("RTV-114: a refused bare follow-up names its period, and the body is the contract's", () => {
+      const refused = { kind: "declined", decline: { code: "unsupported_question" } } as const;
+      const body = { kind: "refusal", family: "answer", code: "unsupported_question", followUp: { period: "yesterday" } };
+      expect(mapResult(refused, "and yesterday?")).toEqual({ kind: "body", body });
+      expect(validateResponse(body).errors).toBe("");
+      expect(validateResponse({ ...body, followUp: { period: "last_year" } }).valid).toBe(false);
+      expect(validateResponse({ ...body, followUp: { period: "today", text: "x" } }).valid).toBe(false);
+      expect(mapResult(refused, "tell me a joke")).toEqual({ kind: "body", body: { kind: "refusal", family: "answer", code: "unsupported_question" } });
+    });
+
+    it("RTV-114: no other refusal, and no unavailable outcome, names a period", () => {
+      for (const code of MSX_REFUSAL_CODES.filter((c) => c !== "unsupported_question")) {
+        expect(mapResult({ kind: "declined", decline: { code } }, "yesterday")).toEqual({ kind: "body", body: { kind: "refusal", family: "answer", code } });
+      }
+      expect(mapResult({ kind: "fallback", reason: "quota_exhausted", providerRequested: false }, "yesterday")).toEqual({
+        kind: "body",
+        body: { kind: "unavailable", family: "gateway", code: "quota_exhausted" },
+      });
+    });
+
+    it("the contract's periods equal the reader's", () => {
+      const schemas = doc.components.schemas as Record<string, { properties?: Record<string, { enum?: string[] }> }>;
+      expect(schemas["FollowUp"]!.properties!["period"]!.enum).toEqual([...NAMED_PERIODS]);
     });
 
     it("anything a tier-0 run cannot reach, and a decline outside the refusal set, is a server fault", () => {

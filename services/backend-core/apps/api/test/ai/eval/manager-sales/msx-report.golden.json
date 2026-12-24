@@ -10,7 +10,7 @@
     "codeSha": "fixture"
   },
   "versions": {
-    "contract": "1.0.0-draft",
+    "contract": "1.1.0-draft",
     "templates": "msx-templates/1",
     "match": "msx-match/2",
     "pack": "msx-pack/1",

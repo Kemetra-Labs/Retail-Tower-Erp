@@ -15,7 +15,22 @@ import { LoadMore, Machine, Quantity, ReadError, StaleError } from "@/inventory/
 import type { PagedState } from "@/inventory/useInventory";
 import type { CountLateEventFinding } from "@/lib/count-session-queries";
 import { assessmentKey } from "@/stock-core/countLogic";
+import { Link } from "react-router";
 import { ProductLabel, StateBadge } from "./CountParts";
+
+/** RTV-43: what is left to do about a finding. */
+function NextStep({ finding }: Readonly<{ finding: CountLateEventFinding }>) {
+  const t = useT();
+  if (finding.settledBySessionId) {
+    return (
+      // The later count is a sibling of this one.
+      <Link to={`../${finding.settledBySessionId}`} relative="path">
+        {t("counts.late.next.settled")}
+      </Link>
+    );
+  }
+  return t(finding.compensation ? "counts.late.next.compensated" : "counts.late.next.recount");
+}
 
 function FindingsTable({
   rows,
@@ -39,6 +54,7 @@ function FindingsTable({
               <th scope="col">{t("counts.late.col.risk")}</th>
               <th scope="col">{t("counts.late.col.event")}</th>
               <th scope="col">{t("counts.late.col.detected")}</th>
+              <th scope="col">{t("counts.late.col.next")}</th>
             </tr>
           </thead>
           <tbody>
@@ -50,6 +66,9 @@ function FindingsTable({
                 <td>{t(assessmentKey(f.assessment))}</td>
                 <td className="num">
                   <Quantity value={f.quantity} />
+                  {f.linkedEvent.effectId === null ? (
+                    <div className="counts__note">{t("counts.late.asSold")}</div>
+                  ) : null}
                 </td>
                 <td>
                   <span className={f.oversellRisk ? "badge badge--danger" : "badge"}>
@@ -65,6 +84,9 @@ function FindingsTable({
                 </td>
                 <td>
                   <DateTime value={f.detectedAt} /> <StateBadge state={f.detectedInState} />
+                </td>
+                <td>
+                  <NextStep finding={f} />
                 </td>
               </tr>
             ))}

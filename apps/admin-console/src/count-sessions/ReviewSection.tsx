@@ -32,6 +32,7 @@ import {
 } from "@/lib/count-session-queries";
 import { KeyedAttempt } from "@/lib/write-outcome";
 import { ErpChangeText } from "@/stock-core/ErpChangeText";
+import { ErpRefusalText } from "@/stock-core/ErpRefusalText";
 import {
   type Acknowledged,
   type CountOutcome,
@@ -114,6 +115,11 @@ function LineRow({
               <Quantity value={value} /> <Machine value={unit} />
             </>
           )}
+        />
+        <ErpRefusalText
+          line={line}
+          className="counts__refusal"
+          code={(value) => <Machine value={value} />}
         />
         {line.refusal ? (
           <p className="counts__refusal" role="note">
