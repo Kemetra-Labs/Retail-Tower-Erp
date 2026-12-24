@@ -961,6 +961,20 @@ describe("variance review, recount and approve (RT-1754)", () => {
     ).toBeTruthy();
   });
 
+  test("a count refused because ERPNext's time zone changed says to count again, in both languages (RTV-70)", async () => {
+    const postingRefusal = { code: "site_timezone_changed" };
+    count.getCountSession.mockResolvedValue(
+      ok(submitted({ state: "needs_attention", postingRefusal })),
+    );
+    mount(SESSION_PATH);
+    const note = await screen.findByTestId("count-zone-refused");
+    expect(note.textContent).toMatch(/then start a new count/);
+    act(() => setLocale("ar"));
+    expect((await screen.findByTestId("count-zone-refused")).textContent).toMatch(
+      /ابدأ جردًا جديدًا/,
+    );
+  });
+
   test("approve stays disabled until every page of lines has loaded", async () => {
     let release: (v: unknown) => void = () => {};
     count.listCountVarianceLines

@@ -1,11 +1,11 @@
 /**
- * 0173_count_late_sale_lines (RTV-43): [count_late_event_findings.sale_line_id, its three constraints, a nullable
+ * 0174_count_late_sale_lines (RTV-43): [count_late_event_findings.sale_line_id, its three constraints, a nullable
  * effect_id].
  */
 import { countColumns, type MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {
-  id: "0173_count_late_sale_lines",
+  id: "0174_count_late_sale_lines",
   probe: {
     measure: async (db) => [
       await countColumns(db, "count_late_event_findings", ["sale_line_id"]),

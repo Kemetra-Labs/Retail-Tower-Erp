@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.38.0-draft"
+  version: "1.39.0-draft"
   description: >
-    **1.38.0-draft (RTV-47, RTV-60, behaviour change; [GATED: contract]).** Two
+    **1.39.0-draft (RTV-47, RTV-60, behaviour change; [GATED: contract]).** Two
     stock count rules get stricter; no schema shape or operation changes. (1)
     `setCountSelfApprovalSetting` needs the caller's own active `owner`
     membership in the tenant: Retail Tower staff can still read the setting but
@@ -12,7 +12,7 @@ info:
     product with stock in another location or status with 409
     `count_position_ambiguous`. Before, only a count that lowers stock was
     refused, and one that matched or raised it left the sellable figure wrong.
-    **1.37.0-draft (RTV-43, additive; [GATED: contract, migration]).** A stock
+    **1.38.0-draft (RTV-43, additive; [GATED: contract, migration]).** A stock
     count that needs attention shows its way out. `CountVarianceLine` gains the
     optional `erpRefusal`: why ERPNext refused the line, or the whole document
     that carried it. `CountLateEventFinding` gains the optional
@@ -23,6 +23,10 @@ info:
     `compensation_link_invalid`. While a finding is not settled, the next count
     of the product is sent to ERPNext even when it agrees with Retail Tower, and
     `CountVarianceLine.erpChange.reasons` gains `late_event`.
+    **1.37.0-draft (RTV-70, additive; [GATED: contract]).** `CountSession` gains
+    the optional `postingRefusal`: ERPNext's side refused an approved count
+    because the site's time zone changed after the approval, and the shop has to
+    make the zones the same and count again.
     **1.36.0-draft (RTV-44, behaviour change; [GATED: contract]).** A count is
     possible only while the store and the ERPNext site keep the same local time;
     otherwise ERPNext orders sales around midnight and the count wrongly.
@@ -912,7 +916,7 @@ paths:
         whether it lowers, matches or raises stock, is refused with 409
         `count_position_ambiguous` while some of the product's stock is not
         sellable or not in the primary location, because it cannot say which
-        stock was counted (since 1.38.0, RTV-60).
+        stock was counted (since 1.39.0, RTV-60).
       security:
         - cookieAuth: []
       parameters:
@@ -3006,7 +3010,7 @@ paths:
         RT-1420 (RT-292 G6-10). Only by the caller's own active `owner`
         membership in the tenant. Any other role, and a platform admin who is
         not an owner of the tenant, gets the typed 403
-        `count_self_approval_owner_only` (since 1.38.0, RTV-47). Enabling needs a
+        `count_self_approval_owner_only` (since 1.39.0, RTV-47). Enabling needs a
         `reason` of 1 to 500 characters (400 otherwise); disabling clears it.
         Every change is audited with the actor, the time, the value and the
         reason. It is a whole-value PUT, naturally idempotent, so it carries no
@@ -5836,6 +5840,22 @@ components:
           type: integer
           minimum: 0
           description: Late pre-cut event findings recorded for the session (G6-4).
+        postingRefusal:
+          type: object
+          additionalProperties: false
+          required: [code]
+          description: >
+            RTV-70. Present only while the session is `needs_attention` because
+            ERPNext's side refused a document of this approved count for a
+            reason the shop can put right. It is never sent again.
+            `site_timezone_changed`: the ERPNext site's time zone changed after
+            the approval. Make the time zones of the store and the site the
+            same, then start a new count. It stays on this session after such a
+            count. More codes may be added.
+          properties:
+            code:
+              type: string
+              description: "Today `site_timezone_changed` only."
         updatedAt: { type: string, format: date-time }
     CountSessionList:
       type: object
@@ -6013,7 +6033,7 @@ components:
             - type: "null"
         erpRefusal:
           description: >
-            RTV-43 (since 1.37.0): why ERPNext did not take the line, or why it is not certain that it
+            RTV-43 (since 1.38.0): why ERPNext did not take the line, or why it is not certain that it
             did (code `reconciliation_required` or `retry_budget_exhausted`); null when it did,
             when it has not answered yet, and when the line was not sent. The count stands in Retail
             Tower. Correct the cause in ERPNext, then count the product again.
@@ -6077,7 +6097,7 @@ components:
             `variance`: the count differs from Retail Tower. `hand_movements`:
             stock moved by hand that ERPNext never learned (RTV-32).
             `switch_difference`: a difference from before sale effects were
-            switched on (RTV-40). `late_event` (since 1.37.0): a late event of an
+            switched on (RTV-40). `late_event` (since 1.38.0): a late event of an
             earlier count is not settled yet (RTV-43). `open_divergence`: the latest reconciliation
             found ERPNext's stock different from what Retail Tower expects, or no
             ERPNext stock entry for the product.
@@ -6198,7 +6218,7 @@ components:
           type: [string, "null"]
           format: uuid
           description: >
-            RTV-43 (since 1.37.0): the first later count that knew the event and that
+            RTV-43 (since 1.38.0): the first later count that knew the event and that
             ERPNext took, so both systems are right again. Null until then, unless
             `compensation` is set: count the product again.
     ResolveCountLateEventCommand:

@@ -141,6 +141,7 @@ interface TimezonePreviewBody {
   open_shift_count: number;
   blockers: Array<{ code: string; count: number }>;
   pricing_authority_blocks_change: boolean;
+  stock_count_blocks_change_until: string | null;
   can_apply: boolean;
   caveats: string[];
 }
@@ -160,6 +161,7 @@ function toPreviewBody(preview: TimezoneChangePreview): TimezonePreviewBody {
     open_shift_count: preview.openShiftCount,
     blockers: preview.blockers.map((b) => ({ code: b.code, count: b.count })),
     pricing_authority_blocks_change: preview.pricingAuthorityBlocksChange,
+    stock_count_blocks_change_until: preview.stockCountBlocksChangeUntil?.toISOString() ?? null,
     can_apply: preview.canApply,
     caveats: [...preview.caveats],
   };
