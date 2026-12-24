@@ -113,7 +113,6 @@ function row(over: Partial<ReorderSuggestion> = {}): ReorderSuggestion {
     askedButUnavailable: { events: 0, quantityRequested: 0 },
     velocityMayUnderstate: false,
     suggestedQuantity: "14.0000",
-    trust: { state: "trusted", reason: null, salesLowerStock: true, lastCountedAt: null },
     ...over,
   };
 }
