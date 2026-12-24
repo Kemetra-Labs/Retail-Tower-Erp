@@ -30,8 +30,8 @@ valid): `amount_applied_minor` = the amount sent, no `applied_at`. No new state 
 `applying`, so hold on session end, re-attach, Back and the force-fail restriction need no change.
 
 **Setting aside needs one column.** `payment_attempts_one_started_per_terminal` allows one `started`
-attempt per terminal, so an open uncertain sale stops the next one. Migration (next free number,
-0081 today), no table rebuild:
+attempt per terminal, so an open uncertain sale stops the next one. Migration 0082,
+no table rebuild:
 
 ```sql
 ALTER TABLE payment_attempts ADD COLUMN set_aside_at TEXT NULL;

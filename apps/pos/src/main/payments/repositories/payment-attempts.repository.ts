@@ -81,7 +81,7 @@ export interface PaymentAttemptRow {
    */
   selling_operator_display_name: string | null;
   /**
-   * RTV-116 (migration 0081) — when a sale with an unrecorded card charge was set aside. Such an
+   * RTV-116 (migration 0082) — when a sale with an unrecorded card charge was set aside. Such an
    * attempt stays `started` but no longer holds the terminal: see `uncertain-card-sales.ts`.
    */
   set_aside_at?: string | null;

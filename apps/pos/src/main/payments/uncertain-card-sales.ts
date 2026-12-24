@@ -4,7 +4,7 @@
  *
  * Setting aside records, cancels and settles nothing. It marks two rows together:
  *   • `payment_attempts.set_aside_at` — the attempt stays `started` but no longer takes the
- *     terminal's one open-payment slot (migration 0081);
+ *     terminal's one open-payment slot (migration 0082);
  *   • `carts.parked_at` — every reader of the session's open sale already skips a parked cart.
  *
  * It ends in one of three ways: its operator opens it again and records the same charge, a manager

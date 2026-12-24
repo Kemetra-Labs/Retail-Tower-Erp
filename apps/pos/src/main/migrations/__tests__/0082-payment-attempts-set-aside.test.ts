@@ -1,5 +1,5 @@
 /**
- * RTV-116 (`0081_payment_attempts_set_aside`): one nullable column, and the one-open-payment index
+ * RTV-116 (`0082_payment_attempts_set_aside`): one nullable column, and the one-open-payment index
  * narrowed to attempts that are not set aside. Nothing is set aside by the upgrade.
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import {
   initMigratedDbTemplate,
 } from '../../db/__tests__/__helpers__/migrated-db.js';
 
-const MIGRATION = '0081_payment_attempts_set_aside';
+const MIGRATION = '0082_payment_attempts_set_aside';
 const SQL_TEXT = readFileSync(path.join(MIGRATIONS_DIR, `${MIGRATION}.sql`), 'utf8');
 const PREDECESSOR_INDEX = `
   DROP INDEX payment_attempts_one_started_per_terminal;
@@ -43,7 +43,7 @@ function insertStarted(id: string, terminal: string): void {
 
 describe(MIGRATION, () => {
   it('has a number of its own', () => {
-    expect(readdirSync(MIGRATIONS_DIR).filter((f) => f.startsWith('0081_'))).toEqual([
+    expect(readdirSync(MIGRATIONS_DIR).filter((f) => f.startsWith('0082_'))).toEqual([
       `${MIGRATION}.sql`,
     ]);
   });
