@@ -187,14 +187,22 @@ export type CountRefusalCode =
 /** RTV-37: the refusal of a line that was skipped, not wrong: it can be counted again, and it never holds the session. */
 export const SKIPPED_REFUSAL: CountRefusalCode = 'count_line_movement_unclear';
 
+/** The line would raise ERPNext's stock, and does not lower Retail Tower's: only then does the valuation history matter. */
+export const raisesErpStock = (q: { readonly erpIncrease: string; readonly varianceQuantity: string }): boolean =>
+  parseQuantity(q.erpIncrease) > 0n && parseQuantity(q.varianceQuantity) >= 0n;
+
 /**
  * A line that cannot post (the rest proceeds). Unmapped and UOM mismatch cannot
- * be acknowledged into posting; a count-up (positive variance) of an item with
- * no stock or valuation history is refused because Retail never supplies a
- * valuation rate.
+ * be acknowledged into posting; a line that would raise ERPNext's stock (the
+ * variance plus the unposted hand movements, RTV-32) of an item with no stock or
+ * valuation history is refused because Retail never supplies a valuation rate.
+ * A count below Retail Tower's own figure is never refused for that: Retail Tower is
+ * corrected, and ERPNext refuses its side of the line itself.
  */
 export function refusalFor(input: {
   readonly flags: readonly CountVarianceFlag[];
+  /** The variance plus the hand movements ERPNext has not booked: what the document changes in ERPNext. */
+  readonly erpIncrease: string;
   readonly varianceQuantity: string;
   readonly hasValuationHistory: boolean;
   /** RTV-37: stock of the product moved during the count and the order is not certain. */
@@ -203,7 +211,7 @@ export function refusalFor(input: {
   if (input.flags.includes('unmapped')) return 'count_line_unmapped';
   if (input.flags.includes('uom_mismatch')) return 'count_line_uom_mismatch';
   if (input.movementUnclear) return 'count_line_movement_unclear';
-  if (parseQuantity(input.varianceQuantity) > 0n && !input.hasValuationHistory) {
+  if (raisesErpStock(input) && !input.hasValuationHistory) {
     return 'count_up_without_valuation_history';
   }
   return null;

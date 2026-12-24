@@ -2,6 +2,7 @@
  * Count chunk acknowledgement — Jira RT-1423 (RT-292 Gate 6). The ack of an `inventory_count` work item
  * changes INTEGRATION STATE, never quantity (771, DC-3): the Retail `count_correction` effects are never
  * written here, only their `inventory_effect_integration` rows and the chunk's own status and line results.
+ * RTV-32: a line's effects are those linked to the chunk at approval, so the hand movements it settles move with them.
  *
  * Runs on the caller's client inside the ack transaction (the posting row is already locked `FOR UPDATE`,
  * after the tenant's feed sequence lock), so the chunk, its lines, its effects and the session move together
@@ -12,7 +13,9 @@
  *     (they stand, DC-5, and a typed refusal explains why). A chunk with any rejected line is never fully
  *     confirmed: the session goes to `needs_attention`.
  *   - a no-op effect is `confirmed` with NO document (the reason `count_verified_noop`, allowed by the 0116
- *     CHECK): never a fabricated document reference.
+ *     CHECK): never a fabricated document reference. While ERPNext still has to book an earlier movement the
+ *     count included, a no-op settled nothing (`hasEarlierMovementOpen`): the effects are unlinked, back to
+ *     `not_posted`, and the next count takes them over.
  *   - the session moves `posting -> confirmed` only when every chunk is posted or a verified no-op with no
  *     rejected line and no line was refused at approval (a line skipped because its stock moved during the count,
  *     RTV-37, does not hold the session), and `posting -> needs_attention` as soon as any
@@ -29,6 +32,7 @@ import {
   type LineResult,
   type SessionOutcome,
 } from './count-emission';
+import { hasEarlierMovementOpen } from './count-repair';
 import { SKIPPED_REFUSAL } from './count-session.rules';
 
 export interface AckLine {
@@ -144,20 +148,34 @@ export async function applyCountLineResults(
         line.refusal?.message.slice(0, 1000) ?? null,
       ],
     );
-    moved += await moveLineEffects(client, sessionId, row.tenant_product_ref, line, documentRef);
+    moved += await moveLineEffects(client, { intentId, sessionId }, row.tenant_product_ref, line, documentRef);
   }
   return moved;
 }
 
+/** `$1` the chunk, `$2` the line's product: the effects of one line that wait for this answer. */
+const LINE_EFFECTS = `ie.state = 'pending' AND ie.posting_status_id = $1
+        AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.id = ie.effect_id AND m.tenant_product_ref = $2)`;
+
 async function moveLineEffects(
   client: PoolClient,
-  sessionId: string,
+  { intentId, sessionId }: { readonly intentId: string; readonly sessionId: string },
   productId: string,
   line: AckLine,
   documentRef: string | null,
 ): Promise<number> {
   const target = effectTargetFor(line.result);
   const noop = line.result === 'verified_noop';
+  if (noop && (await hasEarlierMovementOpen(client, sessionId, productId))) {
+    const back = await client.query(
+      `UPDATE inventory_effect_integration ie
+          SET state = 'not_posted', posting_status_id = NULL, erp_document_ref = NULL, state_reason = 'count_noop_before_earlier_movement',
+              updated_at = now()
+        WHERE ${LINE_EFFECTS}`,
+      [intentId, productId],
+    );
+    return back.rowCount ?? 0;
+  }
   const reason = target === 'rejected' ? `count_line_${line.refusal?.code ?? 'rejected'}`.slice(0, 500) : noop ? 'count_verified_noop' : null;
   const r = await client.query(
     `UPDATE inventory_effect_integration ie
@@ -166,11 +184,8 @@ async function moveLineEffects(
             erp_confirmed_at = CASE WHEN $3 = 'confirmed' THEN now() ELSE NULL END,
             state_reason = $6,
             updated_at = now()
-      WHERE ie.state = 'pending'
-        AND ie.effect_id = ANY (SELECT unnest(correction_effect_ids)
-                                  FROM count_session_lines
-                                 WHERE session_id = $1 AND tenant_product_ref = $2)`,
-    [sessionId, productId, target, noop, documentRef, reason],
+      WHERE ${LINE_EFFECTS}`,
+    [intentId, productId, target, noop, documentRef, reason],
   );
   return r.rowCount ?? 0;
 }

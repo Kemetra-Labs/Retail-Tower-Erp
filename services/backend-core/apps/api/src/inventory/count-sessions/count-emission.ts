@@ -2,8 +2,9 @@
  * Count emission rules — Jira RT-1423 (RT-292 Gate 6; posting-feed.yaml 1.15.0-draft). PURE: no database,
  * no clock. An approved Count Session becomes `inventory_count` work items of at most 100 lines each:
  *
- *   - only lines with a NON-ZERO Retail variance, no refusal and a confirmed ERP item map are sent
- *     (G6-2: zero variance is recorded and audited, never posted);
+ *   - only lines with a NON-ZERO Retail variance, no refusal and a confirmed ERP item map are sent; a
+ *     zero-variance line is sent too when ERPNext is known to miss something for the product (G6-2 as
+ *     changed by RTV-32: an unposted hand movement, or an open divergence), else it is recorded only;
  *   - the value sent is the ABSOLUTE counted quantity (the sum of the observed positions, G6-1), never the
  *     Retail variance (ERPNext's Stock Reconciliation takes a target, and an absolute target also removes
  *     any earlier Retail/ERP divergence);
@@ -35,8 +36,10 @@ export interface EmissionCandidate {
   readonly refusalCode: string | null;
   /** The confirmed ERP item reference of the product, or null when unmapped. */
   readonly erpnextItemRef: string | null;
-  /** The `count_correction` effects the approval wrote for this line. */
-  readonly correctionEffectIds: readonly string[];
+  /** The effects this line settles: the approval's `count_correction` effects and the hand effects ERPNext misses. */
+  readonly effectIds: readonly string[];
+  /** RTV-32: ERPNext is known to miss something, so the line is sent even with no variance. */
+  readonly owedToErp: boolean;
 }
 
 interface EmissionLine {
@@ -45,7 +48,7 @@ interface EmissionLine {
   readonly warehouseRef: string;
   readonly countedQuantity: string;
   readonly unit: string;
-  readonly correctionEffectIds: readonly string[];
+  readonly effectIds: readonly string[];
 }
 
 interface SkippedLine {
@@ -83,7 +86,7 @@ export function planEmission(
       warehouseRef,
       countedQuantity: c.countedQuantity,
       unit: c.stockingUnit,
-      correctionEffectIds: c.correctionEffectIds,
+      effectIds: c.effectIds,
     });
   }
   return { chunks: chunk(included, max), skipped };
@@ -91,7 +94,7 @@ export function planEmission(
 
 function skipReason(c: EmissionCandidate): SkipReason | null {
   if (c.refusalCode !== null) return 'refused';
-  if (parseQuantity(c.varianceQuantity, 'varianceQuantity') === 0n) return 'zero_variance';
+  if (parseQuantity(c.varianceQuantity, 'varianceQuantity') === 0n && !c.owedToErp) return 'zero_variance';
   if (c.erpnextItemRef === null) return 'unmapped';
   return null;
 }

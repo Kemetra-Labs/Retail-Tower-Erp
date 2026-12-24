@@ -69,6 +69,7 @@ export {
   anchorStoreAfterActivation,
   compareAnchorsToBin,
   LATEST_BIN_CTES,
+  SINCE_ANCHOR,
   type ActivateSaleEffectsInput,
   type AnchorStoreInput,
   type ActivationOutcome,
@@ -115,6 +116,14 @@ export {
   type CutoverEquivalenceRow,
   type PendingAwarePosition,
 } from "./helpers/inventory-effects/pending-aware";
+export {
+  anyWorkItemOfStore,
+  hasHeldErpStock,
+  latestAnchorActivatedAt,
+  openDivergenceReadAt,
+  unansweredCountWorkItems,
+  type UnansweredCountWorkItem,
+} from "./helpers/inventory-effects/count-evidence";
 export {
   decideEffectLine,
   returnLineEffectKey,

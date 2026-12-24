@@ -1,0 +1,95 @@
+/**
+ * What a Count Session needs to know from the ERPNext side (Jira RTV-32): its own `inventory_count` work items, and what
+ * ERPNext is known to hold for a store's product (the Inventory Anchor, the latest balance report, the latest stock
+ * reconciliation). It lives here, next to the anchor reads, because the api's `inventory` module may not import `erp-sync`
+ * (erp-sync imports inventory).
+ *
+ * Read-only: it runs on the caller's client, in its transaction and tenant context (RLS). Times are returned as the
+ * database's own text, which keeps the microseconds a JS date would drop.
+ */
+import type { PoolClient } from "pg";
+
+export interface UnansweredCountWorkItem {
+  readonly intentId: string;
+  readonly sessionId: string;
+}
+
+/**
+ * The count work items of one store (or of the whole tenant) that wait for ERPNext: neither answered nor given up on (a work
+ * item that ran out of retries is given up on). A caller that also reads session
+ * states must read those FIRST: an approval that commits in between then shows up here instead of in neither read.
+ */
+export async function unansweredCountWorkItems(
+  client: PoolClient,
+  scope: { readonly tenantId: string } | { readonly storeId: string },
+): Promise<UnansweredCountWorkItem[]> {
+  const [column, id] = "storeId" in scope ? ["store_id", scope.storeId] : ["tenant_id", scope.tenantId];
+  const r = await client.query<{ id: string; count_session_id: string }>(
+    `SELECT id, count_session_id FROM erpnext_posting_status
+      WHERE ${column} = $1 AND kind = 'inventory_count' AND count_session_id IS NOT NULL -- the condition of the count index
+        AND status IN ('pending', 'failed_transient')
+      ORDER BY id`,
+    [id],
+  );
+  return r.rows.map((row) => ({ intentId: row.id, sessionId: row.count_session_id }));
+}
+
+/** True when at least one of the work items belongs to the store. */
+export async function anyWorkItemOfStore(client: PoolClient, intentIds: readonly string[], storeId: string): Promise<boolean> {
+  if (intentIds.length === 0) return false;
+  const r = await client.query(`SELECT 1 FROM erpnext_posting_status WHERE id = ANY($1::uuid[]) AND store_id = $2 LIMIT 1`, [intentIds, storeId]);
+  return r.rows.length > 0;
+}
+
+/** When the store's latest Inventory Anchor was activated, or null when it has none. */
+export async function latestAnchorActivatedAt(client: PoolClient, storeId: string): Promise<string | null> {
+  const r = await client.query<{ at: string }>(
+    `SELECT activated_at::text AS at FROM inventory_anchors WHERE store_id = $1 ORDER BY generation DESC LIMIT 1`,
+    [storeId],
+  );
+  return r.rows[0]?.at ?? null;
+}
+
+/** `$1` a store: its latest completed stock run. The id only: every run's `summary` holds a whole balance report. */
+const LATEST_STOCK_RUN = `(SELECT id FROM erpnext_reconciliation_run
+    WHERE store_id = $1 AND kind = 'stock' AND status = 'completed'
+    ORDER BY finished_at DESC NULLS LAST, id DESC LIMIT 1)`;
+
+/**
+ * When ERPNext's stock was read for the store's latest completed stock run, if that run has an open `quantity_divergence`
+ * for the product; null otherwise.
+ */
+export async function openDivergenceReadAt(client: PoolClient, storeId: string, productId: string): Promise<string | null> {
+  const r = await client.query<{ at: string }>(
+    `SELECT COALESCE((run.summary->'bin_view_report'->>'readAt')::timestamptz, run.started_at)::text AS at
+       FROM erpnext_reconciliation_result res
+       JOIN erpnext_reconciliation_run run ON run.id = res.run_id
+      WHERE res.run_id = ${LATEST_STOCK_RUN}
+        AND res.source_ref_id = $2 AND res.result_state = 'open' AND res.mismatch_class = 'quantity_divergence'
+      LIMIT 1`,
+    [storeId, productId],
+  );
+  return r.rows[0]?.at ?? null;
+}
+
+/**
+ * ERPNext held a positive quantity of the product: in one of the store's Inventory Anchors or in the balance report of its
+ * latest completed stock run. "No" can be wrong (that run may carry no report); it is never a guess the other way.
+ */
+export async function hasHeldErpStock(client: PoolClient, storeId: string, productId: string): Promise<boolean> {
+  const r = await client.query<{ held: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM inventory_anchor_lines l JOIN inventory_anchors a ON a.id = l.anchor_id
+                     WHERE a.store_id = $1 AND l.tenant_product_ref = $2 AND l.quantity > 0)
+         OR EXISTS (SELECT 1 FROM erpnext_reconciliation_run r
+                     CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(r.summary->'bin_view_report'->'entries') = 'array'
+                            THEN r.summary->'bin_view_report'->'entries' ELSE '[]'::jsonb END) AS e(value)
+                     JOIN erpnext_item_map m
+                       ON m.erpnext_item_ref = COALESCE(e.value->'erpnextItemRef'->>'name', e.value->>'erpnextItemRef')
+                    WHERE r.id = ${LATEST_STOCK_RUN}
+                      AND m.tenant_product_id = $2 AND m.state = 'confirmed' AND m.retired_at IS NULL
+                      AND (e.value->>'quantity')::numeric > 0) AS held`,
+    [storeId, productId],
+  );
+  return r.rows[0]?.held === true;
+}
