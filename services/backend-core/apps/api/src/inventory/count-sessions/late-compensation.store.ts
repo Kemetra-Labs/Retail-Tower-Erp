@@ -23,10 +23,16 @@ export interface FindingRow {
   readonly event_reference: string;
   readonly source_system: string;
   readonly external_id: string;
-  readonly effect_id: string;
+  /** Null for a late sale that wrote no stock movement (RTV-43). */
+  readonly effect_id: string | null;
   readonly erp_stamp: Date;
   readonly detected_in_state: string;
 }
+
+/** A finding that names a stock movement: only such a one can be compensated. */
+export type MovementFinding = FindingRow & { readonly effect_id: string };
+
+export const namesMovement = (f: FindingRow): f is MovementFinding => f.effect_id !== null;
 
 export interface CompensationRow {
   readonly id: string;
@@ -96,10 +102,12 @@ export async function findCompensation(
   return r.rows[0] ?? null;
 }
 
-export async function listCompensations(client: PoolClient, sessionId: string): Promise<CompensationRow[]> {
+/** By late movement, whichever count's finding it was given back for: it can be late for two counts and is given back once. */
+export async function listCompensations(client: PoolClient, effectIds: readonly string[]): Promise<CompensationRow[]> {
+  if (effectIds.length === 0) return [];
   const r = await client.query<CompensationRow>(
-    `SELECT ${COMPENSATION_COLUMNS} FROM count_late_compensations WHERE session_id = $1 ORDER BY created_at, id`,
-    [sessionId],
+    `SELECT ${COMPENSATION_COLUMNS} FROM count_late_compensations WHERE late_effect_id = ANY($1::uuid[]) ORDER BY created_at, id`,
+    [effectIds],
   );
   return r.rows;
 }
@@ -165,7 +173,7 @@ export interface SessionFacts {
 export async function loadEvidence(
   client: PoolClient,
   session: SessionFacts,
-  finding: FindingRow,
+  finding: MovementFinding,
 ): Promise<CompensationEvidence> {
   const lateQ = await client.query(
     `SELECT m.id, m.store_id, m.tenant_product_ref, m.quantity::text AS quantity, m.stocking_unit,
@@ -328,7 +336,7 @@ export async function writeCompensation(
     readonly tenantId: string;
     readonly storeId: string;
     readonly sessionId: string;
-    readonly finding: FindingRow;
+    readonly finding: MovementFinding;
     readonly plan: CompensationPlan;
     readonly lateUnit: string;
     readonly locationId: string | null;

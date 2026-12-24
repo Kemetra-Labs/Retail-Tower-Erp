@@ -134,8 +134,10 @@ export {
   type PendingAwarePosition,
   type SwitchDifference,
 } from "./helpers/inventory-effects/pending-aware";
+export { hasUnsettledLateEvent, lateEventsSettledBy } from "./helpers/inventory-effects/late-events-settled";
 export { IS_SHIPMENT_LEG, notInAnchor, SINCE_ANCHOR, visibleIn } from "./helpers/inventory-effects/settled-by-count";
 export {
+  countLineRefusals,
   hasEarlierMovementOpen,
   hasHeldErpStock,
   latestAnchorActivatedAt,

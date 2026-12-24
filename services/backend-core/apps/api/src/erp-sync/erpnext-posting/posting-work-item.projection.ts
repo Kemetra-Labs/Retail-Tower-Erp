@@ -669,6 +669,8 @@ export type PurchaseWorkItem = {
   readonly payloadHash: string;
   /** The document's business date (an invoice's invoice date). */
   readonly businessDate: string;
+  /** RTV-79: 1, and one more each time the document is sent again: a late outcome of an earlier offer is told apart. */
+  readonly resolutionVersion: number;
   readonly itemCursor: string;
 } & { readonly [body in (typeof PURCHASE_BODY_KEY)[PurchasePostingKind]]?: object };
 
@@ -703,6 +705,7 @@ export async function buildPurchaseWorkItem(
     readonly externalId: string;
     readonly payloadHash: string;
     readonly sequence: string;
+    readonly currentResolutionVersion: number | null;
   },
 ): Promise<PurchaseWorkItem> {
   if (port === undefined) throw new PurchaseWorkItemNotBuildableError(row.id, "unbound");
@@ -717,6 +720,7 @@ export async function buildPurchaseWorkItem(
     payloadHash: row.payloadHash,
     businessDate: source.businessDate,
     itemCursor: row.sequence,
+    resolutionVersion: row.currentResolutionVersion ?? 1,
     [PURCHASE_BODY_KEY[row.kind]]: source.body,
   };
 }

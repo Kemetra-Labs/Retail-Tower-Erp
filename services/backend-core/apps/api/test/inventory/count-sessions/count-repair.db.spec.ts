@@ -311,7 +311,7 @@ beforeEach(async () => {
   await admin.query(`DELETE FROM count_posting_lines`);
   await admin.query(`DELETE FROM inventory_effect_integration WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM erpnext_posting_status WHERE store_id = $1`, [STORE_A_X]);
-  for (const t of ['count_late_event_findings', 'count_observations', 'count_session_expected', 'count_session_lines', 'count_sessions']) await admin.query(`DELETE FROM ${t}`);
+  for (const t of ['count_late_compensations', 'count_late_event_findings', 'count_observations', 'count_session_expected', 'count_session_lines', 'count_sessions']) await admin.query(`DELETE FROM ${t}`);
   for (const t of ['inventory_anchor_lines', 'inventory_anchors']) await admin.query(`DELETE FROM ${t} WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM erpnext_reconciliation_result WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM erpnext_reconciliation_run WHERE tenant_id = $1`, [TENANT_A]);
@@ -803,7 +803,7 @@ describe('a late sale, and a later count of the product', () => {
   it.each([false, true])('the new count puts Retail Tower right (the late sale booked in ERPNext first: %s)', async (booked) => {
     if (skipped()) return;
     await anchor(10);
-    await lateSale();
+    const first = await lateSale();
     if (booked) {
       const intent = await workItem('posted');
       await admin.query(
@@ -818,6 +818,176 @@ describe('a late sale, and a later count of the product', () => {
     // ERPNext holds 7 in both cases: its first count document absorbs the earlier-dated sale.
     await answer(next, 'verified_noop');
     expect((await book()).retail).toBe(7);
+    // "No change" settles nothing while the sale is still on its way to ERPNext.
+    expect(await settledBy(first.sessionId)).toEqual([booked ? next : null]);
+  });
+
+  const settledBy = async (id: string) =>
+    (await counts.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50)).items.map((f) => f.settledBySessionId);
+
+  it('RTV-43: both systems show the same wrong figure: a count that agrees is sent, and settles the finding once', async () => {
+    if (skipped()) return;
+    const { sessionId } = await lateSale();
+    const next = await counted('6');
+    expect(await sent(next)).toEqual([6]);
+    expect(await settledBy(sessionId)).toEqual([null]);
+    await answer(next, 'adjusted');
+    expect(await settledBy(sessionId)).toEqual([next]);
+    expect(await sent(await counted('6'))).toEqual([]);
+  });
+
+  it('RTV-43: the approver sees the open late event as the reason, with no amount: ERPNext is not known to be right', async () => {
+    if (skipped()) return;
+    await anchor(10);
+    await lateSale();
+    const id = await submitted({ [P]: '6' });
+    expect((await linesOf(id))[0]!.erpChange).toEqual({ quantity: null, reasons: ['late_event'] });
+    await answer(await approve(id), 'adjusted');
+    const next = await submitted({ [P]: '6' });
+    expect((await linesOf(next))[0]!.erpChange).toBeNull();
+  });
+
+  it('RTV-43: also when nobody opened the old session after the sale arrived', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const old = await counted('7');
+    await answer(old, 'adjusted');
+    await movement({ quantity: '-1', eventType: 'sale', state: 'not_posted', receivedAt: new Date() });
+    const next = await counted('6');
+    expect(await sent(next)).toEqual([6]);
+    expect((await admin.query(`SELECT session_id FROM count_late_event_findings`)).rows).toEqual([{ session_id: old }]);
+  });
+
+  it('RTV-43: a line ERPNext refused settles nothing, and the next count is sent again', async () => {
+    if (skipped()) return;
+    const { sessionId } = await lateSale();
+    await answer(await counted('6'), 'rejected');
+    expect(await settledBy(sessionId)).toEqual([null]);
+    expect(await sent(await counted('6'))).toEqual([6]);
+  });
+
+  it.each(['the late sale itself', 'an older sale'])('RTV-43: "no change" settles the finding although ERPNext refused %s for good', async (which) => {
+    if (skipped()) return;
+    const refusedIntent = await workItem('permanently_rejected');
+    if (which === 'an older sale') {
+      await movement({ quantity: '-3', eventType: 'sale', state: 'rejected', intent: refusedIntent, at: new Date('2025-06-01T00:00:00Z') });
+      await bothHold('3');
+    }
+    const { sessionId } = await lateSale();
+    await admin.query(
+      `UPDATE inventory_effect_integration SET state = $2, posting_status_id = $1, erp_confirmed_at = CASE WHEN $2 = 'confirmed' THEN now() END,
+              erp_document_ref = CASE WHEN $2 = 'confirmed' THEN '{"doctype":"Sales Invoice","name":"SINV-1"}' END
+        WHERE state = 'not_posted' AND effect_id IN (SELECT id FROM stock_movements WHERE event_type = 'sale')`,
+      which === 'an older sale' ? [await workItem('posted'), 'confirmed'] : [refusedIntent, 'rejected'],
+    );
+    const next = await counted('6');
+    expect(await sent(next)).toEqual([6]);
+    await answer(next, 'verified_noop');
+    expect(await settledBy(sessionId)).toEqual([next]);
+    expect(await sent(await counted('6'))).toEqual([]);
+    // Posted again after all: ERPNext will move once more.
+    await admin.query(`UPDATE inventory_effect_integration SET state = 'pending' WHERE state = 'rejected'`);
+    expect(await settledBy(sessionId)).toEqual([null]);
+  });
+
+  it('RTV-43: a movement late for two counts and given back once shows it on both, and is not owed any more', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const first = await counted('7');
+    await answer(first, 'adjusted');
+    const second = await counted('5');
+    await answer(second, 'adjusted');
+    const late = await movement({ quantity: '-1', eventType: 'sale', state: 'not_posted', receivedAt: new Date() });
+    expect([await settledBy(first), await settledBy(second)]).toEqual([[null], [null]]);
+    const back = await movement({ quantity: '1', eventType: 'adjustment', state: 'erp_neutral', at: new Date() });
+    await admin.query(
+      `INSERT INTO count_late_compensations (id, tenant_id, store_id, session_id, tenant_product_ref, late_effect_id, count_effect_id,
+                                             compensation_effect_id, quantity, absorbing_document_ref, reason, approved_by, idempotency_key, evidence)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 1, '{"doctype":"Stock Reconciliation","name":"x"}', 'r', $8, repeat('a', 64), '{}')`,
+      [TENANT_A, STORE_A_X, second, P, late, (await correctionsOf(second))[0], back, APPROVER],
+    );
+    const given = async (id: string) =>
+      (await counts.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50)).items.map((f) => f.compensation !== null);
+    expect([await given(first), await given(second)]).toEqual([[true], [true]]);
+    expect(await sent(await counted('5'))).toEqual([]);
+  });
+
+  it('RTV-43: a later count that was submitted before the sale arrived settles nothing', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const first = await counted('7');
+    await answer(first, 'adjusted');
+    const second = await counted('5');
+    await answer(second, 'adjusted');
+    await movement({ quantity: '-1', eventType: 'sale', state: 'not_posted', receivedAt: new Date() });
+    expect([await settledBy(first), await settledBy(second)]).toEqual([[null], [null]]);
+    const third = await counted('5');
+    await answer(third, 'adjusted');
+    expect([await settledBy(first), await settledBy(second)]).toEqual([[third], [third]]);
+  });
+});
+
+describe('what ERPNext refused (RTV-43)', () => {
+  const refusals = async (id: string) => (await linesOf(id)).map((l) => l.erpRefusal);
+
+  it('a refused line shows why; the others, and a line before its answer, show nothing', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await bothHold('10', OTHER);
+    const id = await approve(await submitted({ [P]: '8', [OTHER]: '8' }));
+    expect(await refusals(id)).toEqual([null, null]);
+    await answer(id, 'rejected', 'adjusted');
+    expect(await refusals(id)).toEqual([{ code: 'uom_mismatch', message: 'unit' }, null]);
+  });
+
+  it('a document refused as a whole shows its reason on every line it carried', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await bothHold('10', OTHER);
+    const id = await approve(await submitted({ [P]: '8', [OTHER]: '10' }));
+    await deadLetter(id);
+    const shown = new Map((await linesOf(id)).map((l) => [l.productId, l.erpRefusal]));
+    expect(shown.get(P)).toEqual({ code: 'closed_period', message: 'Stock frozen' });
+    expect(shown.get(OTHER)).toBeNull();
+  });
+
+  it('a credential in the message is not shown, also in an answer stored before this rule', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const id = await counted('8');
+    await answer(id, 'rejected');
+    await admin.query(`UPDATE count_posting_lines SET refusal_message = 'no: password=' || 'abc'`);
+    expect(await refusals(id)).toEqual([{ code: 'uom_mismatch', message: 'no: password=[redacted]' }]);
+  });
+});
+
+describe('a hand decrease at the same moment as an approval (RTV-43)', () => {
+  it('the approval waits for it, then skips the product instead of taking it off twice', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const id = await submitted({ [P]: '8' });
+    const writer = await admin.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query(`SELECT pg_advisory_xact_lock(hashtextextended('stock_position:' || $1::uuid || ':' || $2::uuid, 0))`, [STORE_A_X, P]);
+      await writer.query(
+        `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at, created_by,
+                                      origin, event_type, event_ref_id, stock_location_id, inventory_status, reason)
+         VALUES ($1, $2, $3, 'outbound', -2, 'each', $4, $5, $6, 'retail', 'adjustment', $1, $7, 'sellable', 'test')`,
+        [nextId(), TENANT_A, STORE_A_X, P, HOUR_AGO(), COUNTER, primary],
+      );
+      const approving = approve(id);
+      const waiting = Symbol('waiting');
+      expect(await Promise.race([approving, new Promise((r) => setTimeout(() => r(waiting), 700))])).toBe(waiting);
+      await writer.query('COMMIT');
+      await approving;
+    } finally {
+      await writer.query('ROLLBACK').catch(() => undefined);
+      writer.release();
+    }
+    const [line] = await linesOf(id);
+    expect(line!.refusal).toMatchObject({ code: 'count_line_movement_unclear', message: expect.stringContaining('clocks of the tills') });
+    expect(await sent(id)).toEqual([]);
   });
 });
 
