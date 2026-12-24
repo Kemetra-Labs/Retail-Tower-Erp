@@ -24,7 +24,7 @@ import { registerAvailability } from './availability.js';
 import { registerInventorySafety } from './inventory-safety.js';
 import { registerTrackedLines } from './tracked-lines.js';
 import { registerOffers } from './offers.js';
-import { registerPricingStream } from './pricing-stream.js';
+import { PRICING_STREAM_READY, registerPricingStream } from './pricing-stream.js';
 import { registerTrustedClock, type TrustedClockWiringDeps } from './trusted-clock.js';
 import { registerUnknownItemCapture } from './unknown-item-capture.js';
 import { registerLostDemandCapture } from './lost-demand-capture.js';
@@ -178,6 +178,7 @@ export async function registerCatalogue(
       // logged, never bridged. Sole credential for the non-session-gated driver.
       // RT-215: null once the device is revoked, so it is never sent again.
       getDeviceToken: readSendableDeviceToken,
+      pricingCapable: PRICING_STREAM_READY,
     });
     // RT-914: the baked pilot lane uses full snapshots, including after a cursor exists.
     const client =
@@ -192,6 +193,9 @@ export async function registerCatalogue(
       now: () => new Date().toISOString(),
       // Background pull cadence: hourly. Bounded [1s, 24h] by the driver.
       tickIntervalMs: 60 * 60 * 1_000,
+      onFailure: (category) => {
+        mainLogger.warn({ category }, 'read_down_driver:tick_failed');
+      },
     });
     readDownDriver = driver;
     driver.start();
@@ -207,7 +211,9 @@ export async function registerCatalogue(
   // RT-1339 — the store's Offer Pack read-down rides the same deps (RT-893: `index.ts` may not grow).
   registerOffers(deps);
   // RTV-20 B4: the store price list. Switched off in this build, so it sends nothing.
-  registerPricingStream(deps);
+  registerPricingStream(deps, () => {
+    readDownDriver?.runTickOnce();
+  });
   // RT-1578 — the store-availability cache and its `availability:*` bridge (spec 013), same deps.
   registerAvailability(deps);
   // RT-454 S2 — the inventory safety feed (holds, Safety Revision, tracked-selling gate), same deps.

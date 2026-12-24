@@ -20,7 +20,7 @@
 
 import type { DatabaseHandle } from '../../db/client.js';
 import type { CatalogueSyncStateRepo } from '../catalogue-sync-state-repo.js';
-import { mapSellableRow, type MappedRecord } from './map-sellable-row.js';
+import { mapSellableRow, mapUnpricedRow, type MappedRecord } from './map-sellable-row.js';
 import type { ReadDownDeltaOp } from './read-down-client-types.js';
 import type { ReadDownRunResult } from './read-down-writer.js';
 import { prepareRecordInsert } from './record-insert.js';
@@ -71,8 +71,8 @@ function mapUpserts(ops: ReadDownDeltaOp[]): {
   const records = new Map<number, MappedRecord>();
   let rejected = 0;
   ops.forEach((op, index) => {
-    if (op.op !== 'upsert') return;
-    const mapped = mapSellableRow(op.row);
+    if (op.op === 'remove_from_sellable') return;
+    const mapped = op.op === 'upsert' ? mapSellableRow(op.row) : mapUnpricedRow(op.row);
     const validated = mapped.ok ? validateRecord(mapped.value) : null;
     if (validated?.ok === true) {
       records.set(index, validated.value);
@@ -92,9 +92,12 @@ export function createDeltaApplier(deps: DeltaApplierDeps): DeltaApplier {
     outcome: CommittedOutcome,
   ): void {
     const { tenantId, branchId, cursor, now, ops } = input;
-    const insertLive = prepareRecordInsert(db, 'products', 'product_barcodes');
+    const insertLive = prepareRecordInsert(db, '');
     const deleteProduct = db.prepare(
       'DELETE FROM products WHERE tenant_id = ? AND product_id = ?',
+    ) as PrepareRun;
+    const deleteUnpriced = db.prepare(
+      'DELETE FROM products_unpriced WHERE tenant_id = ? AND product_id = ?',
     ) as PrepareRun;
     const deleteBarcodes = db.prepare(
       'DELETE FROM product_barcodes WHERE tenant_id = ? AND product_id = ?',
@@ -103,6 +106,7 @@ export function createDeltaApplier(deps: DeltaApplierDeps): DeltaApplier {
     const tx = db.transaction(() => {
       ops.forEach((op, index) => {
         deleteProduct.run(tenantId, op.productId);
+        deleteUnpriced.run(tenantId, op.productId);
         deleteBarcodes.run(tenantId, op.productId);
         const rec = records.get(index);
         if (rec !== undefined) insertLive(tenantId, branchId, rec);
