@@ -361,6 +361,12 @@ const REFUSAL_MESSAGES: Readonly<Record<CountRefusalCode, string>> = {
 /** The other cause of `count_line_uom_mismatch`: the counters used different units (RTV-108). */
 const COUNTED_IN_ANOTHER_UNIT = 'The product was counted in a unit that differs from its stocking unit; it cannot post.';
 
+function refusalBody(code: CountRefusalCode | null, countedInAnotherUnit: boolean): { code: CountRefusalCode; message: string } | null {
+  if (code === null) return null;
+  const ownUnits = code === 'count_line_uom_mismatch' && countedInAnotherUnit;
+  return { code, message: ownUnits ? COUNTED_IN_ANOTHER_UNIT : REFUSAL_MESSAGES[code] };
+}
+
 /** Flags the existing reconciliation and integration data already know for a product of the store. */
 async function externalFlags(
   client: PoolClient,
@@ -550,15 +556,7 @@ export async function buildLine(
             note: row.acknowledgement_note,
           }
         : null,
-      refusal: refusalCode
-        ? {
-            code: refusalCode,
-            message:
-              refusalCode === 'count_line_uom_mismatch' && countedInAnotherUnit
-                ? COUNTED_IN_ANOTHER_UNIT
-                : REFUSAL_MESSAGES[refusalCode],
-          }
-        : null,
+      refusal: refusalBody(refusalCode, countedInAnotherUnit),
       erpChange,
       observations: observed.map((o) => ({
         locationId: o.locationId,

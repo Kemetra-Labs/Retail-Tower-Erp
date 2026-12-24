@@ -8,7 +8,7 @@ import { z } from "zod";
 import { boundedArray } from "../common/bounded-array";
 
 /** Entries a report may carry (the contract's `maxItems`). */
-export const UNIT_MAP_MAX_ENTRIES = 500;
+const UNIT_MAP_MAX_ENTRIES = 500;
 
 const UnitMapEntrySchema = z
   .object({
