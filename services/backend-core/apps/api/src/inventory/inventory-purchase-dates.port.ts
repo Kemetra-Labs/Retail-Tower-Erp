@@ -22,3 +22,19 @@ export interface InventoryPurchaseDates {
 }
 
 export const INVENTORY_PURCHASE_DATES = Symbol('INVENTORY_PURCHASE_DATES');
+
+/** RTV-86: goods a supplier has still to deliver on open purchase orders, one row per store × product × unit. */
+interface OnOrderQuantity {
+  readonly storeId: string;
+  readonly productId: string;
+  readonly stockingUnit: string;
+  /** Decimal string: ordered minus received, over the open and partly received orders. */
+  readonly quantity: string;
+}
+
+export interface InventoryOnOrder {
+  /** Empty when the tenant's purchase orders are switched off. Runs on the caller's client (tenant RLS). */
+  openOrderQuantities(client: PoolClient, tenantId: string, storeIds: readonly string[]): Promise<readonly OnOrderQuantity[]>;
+}
+
+export const INVENTORY_ON_ORDER = Symbol('INVENTORY_ON_ORDER');
