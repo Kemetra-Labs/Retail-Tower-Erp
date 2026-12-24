@@ -131,3 +131,11 @@ def test_no_site_reports_the_kind_yet() -> None:
 	assert "drawer_cash" in c.WORK_ITEM_KINDS
 	for ready in (False, True):
 		assert "drawer_cash" not in advertised_work_item_kinds(opening_writer_ready=ready)
+
+
+@pytest.mark.parametrize("value", [None, 1, "true"])
+def test_a_corrected_date_is_a_boolean(value: object) -> None:
+	wire = movement_wire()
+	wire["drawerCash"]["dateCorrected"] = value
+	with pytest.raises(ValueError, match="dateCorrected"):
+		c.PostingWorkItem.from_wire(wire)

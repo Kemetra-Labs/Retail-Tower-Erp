@@ -1726,6 +1726,7 @@ _DRAWER_CASH_KEYS = (
 	"amount",
 	"currencyCode",
 	"occurredAt",
+	"dateCorrected",
 )
 
 
@@ -1746,7 +1747,7 @@ class DrawerCashPosting:
 	"""012 ``DrawerCashPosting``: cash put in or taken out during a shift, or the count's difference at close.
 
 	``movement_ref`` and ``reason_code`` are set for a movement and None for a variance. ``occurred_at`` is evidence
-	only: the entry is dated on the work item's ``businessDate``."""
+	only: the entry is dated on the work item's ``businessDate``, which is another day when ``date_corrected``."""
 
 	fact: str
 	shift_ref: str
@@ -1757,6 +1758,7 @@ class DrawerCashPosting:
 	occurred_at: str
 	movement_ref: str | None = None
 	reason_code: str | None = None
+	date_corrected: bool = False
 
 	@classmethod
 	def from_wire(cls, wire: object) -> DrawerCashPosting:
@@ -1772,6 +1774,9 @@ class DrawerCashPosting:
 		occurred_at = wire["occurredAt"]
 		if not isinstance(occurred_at, str) or not _RFC3339_DATE_TIME_RE.match(occurred_at):
 			raise ValueError(f"DrawerCashPosting.occurredAt must be a date-time, got {occurred_at!r}")
+		date_corrected = wire.get("dateCorrected", False)
+		if not isinstance(date_corrected, bool):
+			raise ValueError(f"DrawerCashPosting.dateCorrected must be a boolean, got {date_corrected!r}")
 		return cls(
 			fact=fact,
 			shift_ref=_uuid(wire["shiftRef"], "DrawerCashPosting.shiftRef"),
@@ -1782,6 +1787,7 @@ class DrawerCashPosting:
 			occurred_at=occurred_at,
 			movement_ref=movement_ref,
 			reason_code=reason_code,
+			date_corrected=date_corrected,
 		)
 
 

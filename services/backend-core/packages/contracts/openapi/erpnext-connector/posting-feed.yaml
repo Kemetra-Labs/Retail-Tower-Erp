@@ -788,6 +788,9 @@ info:
     for a closed period or a missing fiscal year; `validation` otherwise.
     PRIVACY: the note a cashier typed, the user, the device, the approver and
     the shift totals are never in the body.
+    SENT AGAIN: a refused fact keeps its key and its body when a person sends
+    it again, and carries the next `resolutionVersion` (1 at first), so that a
+    second refusal is recorded and not answered as a replay of the first.
     ROLLOUT ORDER (Connector first): the Connector accepts the kind in this
     version but does NOT advertise it in its heartbeat, and
     `connector-health.yaml` does not list it. Backend-Core MUST NOT emit
@@ -3640,7 +3643,13 @@ components:
             `businessDate`, the store's local date of this moment. When that
             date is before the tenant's books start (a till clock that was set
             back), `businessDate` is the day the shift opened, or the day the
-            fact was received when that is earlier.
+            fact was received when that is earlier, and `dateCorrected` is true.
+        dateCorrected:
+          type: boolean
+          description: >
+            True when `businessDate` is not the local date of `occurredAt` (see
+            there); absent otherwise. The document says so and keeps
+            `occurredAt`, so that the entry can be traced.
       if:
         properties:
           fact:

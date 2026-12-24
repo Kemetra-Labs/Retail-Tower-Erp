@@ -176,12 +176,15 @@ def build_entry(
 ) -> dict:
 	change = cash_change(body)
 	what = f"movement {body.movement_ref} ({body.reason_code})" if body.movement_ref else "count at close"
+	remark = f"Retail Tower drawer cash {body.direction}: {what}, shift {body.shift_ref}. Till time {body.occurred_at}."
+	if body.date_corrected:
+		remark += f" The till's clock was wrong (before the books start), so this entry is dated {work_item.business_date}."
 	return {
 		"doctype": JOURNAL_ENTRY,
 		"voucher_type": VOUCHER_TYPE,
 		"company": company.name,
 		"posting_date": work_item.business_date,
-		"user_remark": f"Retail Tower drawer cash {body.direction}: {what}, shift {body.shift_ref}",
+		"user_remark": remark,
 		"rt_source_system": work_item.source_system,
 		"rt_external_id": work_item.external_id,
 		"accounts": [
