@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 2c4916c57f4e30ea7701622681da604f0344e87f
+// Source: Kemetra-Labs/Retail-Tower-Erp @ c6b2d621de43c9d974b1938c66b45777fa717701
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -1001,7 +1001,10 @@ export namespace TenantsSchema {
             delete: operations["softDeleteTenant"];
             options?: never;
             head?: never;
-            /** Update tenant fields (name, status). Tenant-admin or platform-admin. */
+            /**
+             * Update tenant fields (name, status). Tenant-admin or platform-admin.
+             * @description A tenant member renames the tenant only with access to every store (RTV-104); otherwise 403.
+             */
             patch: operations["updateTenant"];
             trace?: never;
         };
@@ -1249,7 +1252,7 @@ export namespace TenantsSchema {
                         "application/json": components["schemas"]["Tenant"];
                     };
                 };
-                /** @description `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description The caller's membership does not cover every store (RTV-104). Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1342,7 +1345,7 @@ export namespace StoresSchema {
             head?: never;
             /**
              * Update store fields. Tenant-admin or owner only.
-             * @description A time zone change (decision 214, RT-401 option A) is applied only when `expected_current_timezone` still matches, the caller asserts `timezone_impact_reviewed`, and no server-known shift at the store is open. All checks and the write run in one transaction with the store row locked; a successful change writes one `store.timezone.changed` audit event in that transaction. Business dates already persisted on sales, returns and shifts are never rewritten (decision 215). Setting `timezone` to its current value is a no-op for the zone and is not blocked by an open shift. From the RTV-20 B6 runtime, a zone change is also refused while the tenant's pricing authority is not `legacy`; the current zone stays a no-op.
+             * @description The caller must have access to the store, as for `readStore` (RTV-98); otherwise 404. A time zone change (decision 214, RT-401 option A) is applied only when `expected_current_timezone` still matches, the caller asserts `timezone_impact_reviewed`, and no server-known shift at the store is open. All checks and the write run in one transaction with the store row locked; a successful change writes one `store.timezone.changed` audit event in that transaction. Business dates already persisted on sales, returns and shifts are never rewritten (decision 215). Setting `timezone` to its current value is a no-op for the zone and is not blocked by an open shift. From the RTV-20 B6 runtime, a zone change is also refused while the tenant's pricing authority is not `legacy`; the current zone stays a no-op.
              */
             patch: operations["updateStore"];
             trace?: never;
@@ -1358,7 +1361,7 @@ export namespace StoresSchema {
             };
             /**
              * Preview the impact of changing the store's time zone. Read-only.
-             * @description Impact review for decision 214. Writes nothing. Tenant-admin or owner only; a wrong role, another tenant's store, or an unknown store is a non-disclosing 404. The blockers reported here are re-checked when the change is applied, so a preview is advisory, not a reservation.
+             * @description Impact review for decision 214. Writes nothing. Tenant-admin or owner only; a wrong role, another tenant's store, a store outside the caller's store access (RTV-98), or an unknown store is a non-disclosing 404. The blockers reported here are re-checked when the change is applied, so a preview is advisory, not a reservation.
              */
             get: operations["previewStoreTimezoneChange"];
             put?: never;
@@ -1757,7 +1760,7 @@ export namespace StoresSchema {
                     };
                     content?: never;
                 };
-                /** @description Insufficient role. Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description Insufficient role, or the caller's membership does not cover every store, or the token is bound to one store (RTV-104). Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2310,7 +2313,7 @@ export namespace MembershipsSchema {
                     };
                     content?: never;
                 };
-                /** @description `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description The role hierarchy refuses the change: among others, a caller limited to specific stores manages only a member whose every store is one of theirs, or their own membership (RTV-105). Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2351,7 +2354,7 @@ export namespace MembershipsSchema {
                         "application/json": components["schemas"]["Membership"];
                     };
                 };
-                /** @description `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description The role hierarchy refuses the change: among others, a caller limited to specific stores manages only a member whose every store is one of theirs (RTV-105). Also `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12587,7 +12590,7 @@ export namespace InventorySchema {
             get: operations["getReturnLandingPolicy"];
             /**
              * Set the tenant's return landing policy.
-             * @description RT-435 (RT-290 Q6): set where the tenant's return effects land. Owner or tenant_admin. Setting the current value again is a no-op change and answers the same body; the change is audited.
+             * @description RT-435 (RT-290 Q6): set where the tenant's return effects land. Owner or tenant_admin with access to every store (RTV-99); otherwise 403. Setting the current value again is a no-op change and answers the same body; the change is audited.
              */
             put: operations["setReturnLandingPolicy"];
             post?: never;
@@ -12611,7 +12614,7 @@ export namespace InventorySchema {
             get: operations["getSafetyTtlSetting"];
             /**
              * Set the tenant's Safety TTL.
-             * @description RT-449 (H8): set the Safety TTL to 60–900 seconds, or null to return to the default of 900. It is configurable downwards only: no value above the 15-minute default is accepted (400). Owner or tenant_admin. Setting the current value again writes nothing and answers the same body; a change is audited. A change does not step the Inventory Safety Revision: every feed answer carries the effective value.
+             * @description RT-449 (H8): set the Safety TTL to 60–900 seconds, or null to return to the default of 900. It is configurable downwards only: no value above the 15-minute default is accepted (400). Owner or tenant_admin with access to every store (RTV-99); otherwise 403. Setting the current value again writes nothing and answers the same body; a change is audited. A change does not step the Inventory Safety Revision: every feed answer carries the effective value.
              */
             put: operations["setSafetyTtlSetting"];
             post?: never;
@@ -13351,7 +13354,7 @@ export namespace InventorySchema {
             get: operations["getShipmentTransfersSetting"];
             /**
              * Switch shipment Transfers on or off for the tenant.
-             * @description RT-1517 (RT-291 Gate 5). Switching on (`{"enabled": true}` while the switch is off) evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `shipment_transfers_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. Switching off (`{"enabled": false}` while the switch is on) is refused with 409 `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in transit or partially received). Setting the current value again is a 200 that writes nothing, records no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin; any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+             * @description RT-1517 (RT-291 Gate 5). Switching on (`{"enabled": true}` while the switch is off) evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `shipment_transfers_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. Switching off (`{"enabled": false}` while the switch is on) is refused with 409 `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in transit or partially received). Setting the current value again is a 200 that writes nothing, records no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin with access to every store (RTV-99); anyone else is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
              */
             put: operations["setShipmentTransfersSetting"];
             post?: never;
@@ -27547,6 +27550,15 @@ export namespace AiManagerSalesExplainSchema {
                 /** @constant */
                 family: "answer";
                 code: components["schemas"]["AnswerRefusalCode"];
+                followUp?: components["schemas"]["FollowUp"];
+            };
+            /** @description 1.1.0 (RTV-114). Present only on `unsupported_question`, and only when the whole question names one period and nothing else ("and yesterday?"). The caller may ask its earlier question again after moving its own controls to that period. The server did not answer for it: every parameter still comes from the request. It never carries the text, a store, an id or a figure. */
+            FollowUp: {
+                /**
+                 * @description The period named, relative to the store's own business date. It holds no date: the caller resolves it.
+                 * @enum {string}
+                 */
+                period: "today" | "yesterday" | "day_before_yesterday" | "this_week" | "last_week" | "this_month" | "last_month";
             };
             /** @description A gateway outcome with no answer: the existing RT-641 reason family, used verbatim. Nothing is charged (a reservation, if taken, is released). A store outside the caller's scope is NOT here: it is the non-disclosing 404. */
             ManagerSalesUnavailable: {
@@ -27927,6 +27939,15 @@ export namespace AiManagerShiftExplainSchema {
                 /** @constant */
                 family: "answer";
                 code: components["schemas"]["AnswerRefusalCode"];
+                followUp?: components["schemas"]["FollowUp"];
+            };
+            /** @description 1.1.0 (RTV-114). Present only on `unsupported_question`, and only when the whole question names one period and nothing else ("and yesterday?"). The caller may ask its earlier question again after moving its own controls to that period. The server did not answer for it: every parameter still comes from the request. It never carries the text, a store, an id or a figure. */
+            FollowUp: {
+                /**
+                 * @description The period named, relative to the store's own business date. It holds no date: the caller resolves it.
+                 * @enum {string}
+                 */
+                period: "today" | "yesterday" | "day_before_yesterday" | "this_week" | "last_week" | "this_month" | "last_month";
             };
             /** @description A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged. */
             ManagerShiftUnavailable: {
