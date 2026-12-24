@@ -89,7 +89,7 @@ interface Options {
   readonly counted?: string;
   /** The late event's signed quantity. */
   readonly lateQty?: string;
-  readonly lateKind?: 'pos_sale' | 'pos_return' | 'erp_receipt';
+  readonly lateKind?: 'pos_sale' | 'pos_return' | 'purchase_return' | 'erp_receipt';
   readonly lateState?: 'confirmed' | 'pending';
   readonly lateLedger?: { readonly qty: string; readonly time: string; readonly date?: string } | 'omit' | 'cancelled';
   readonly countLedger?: 'omit' | 'cancelled';
@@ -199,8 +199,9 @@ async function seedSalePosting(): Promise<string> {
 /** open -> cut -> observe -> submit -> approve -> chunk acked posted -> a late event -> its finding. */
 async function scenario(o: Options = {}): Promise<Scenario> {
   const lateKind = o.lateKind ?? 'erp_receipt';
-  const counted = o.counted ?? (lateKind === 'pos_sale' ? '7' : '12');
-  const lateQty = o.lateQty ?? (lateKind === 'pos_sale' ? '-2' : '2');
+  const takesOff = lateKind === 'pos_sale' || lateKind === 'purchase_return';
+  const counted = o.counted ?? (takesOff ? '7' : '12');
+  const lateQty = o.lateQty ?? (takesOff ? '-2' : '2');
   await seedHistory(PRODUCT_A_ACTIVE, '10');
   const sessionId = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'test')).id;
   await counts.takeCut(as(COUNTER), STORE_A_X, sessionId);
@@ -237,7 +238,7 @@ async function scenario(o: Options = {}): Promise<Scenario> {
        VALUES ($1, $2, $3, $10, $4::numeric(19,4), 'each', $5, $6, $7, 'retail', $11, $8, 'pos', 'late-sale-1', $9, 'sellable')`,
       [
         lateId, TENANT_A, STORE_A_X, lateQty, PRODUCT_A_ACTIVE, before, COUNTER, nextId(), primaryLocation,
-        ...(lateKind === 'pos_sale' ? ['outbound', 'sale'] : ['inbound', 'sale_return']),
+        takesOff ? 'outbound' : 'inbound', { pos_sale: 'sale', pos_return: 'sale_return', purchase_return: 'purchase_return' }[lateKind],
       ],
     );
     const state = o.lateState ?? 'confirmed';
@@ -479,6 +480,14 @@ describe('the worked example: Retail 14, ERP 12 resolves to 12 / 12 (AC4)', () =
     expect(await book()).toMatchObject({ operational: 12, expected: 12 });
   });
 
+  it('a late event that took stock off (a purchase return): +2, to 7 / 7', async () => {
+    if (skipped()) return;
+    const s = await scenario({ lateKind: 'purchase_return' });
+    expect(await book()).toMatchObject({ operational: 5, expected: 5 });
+    expect(Number((await resolve(s)).quantity)).toBe(2);
+    expect(await book()).toEqual({ operational: 7, expected: 7, pendingErp: 0, pendingRetail: 0 });
+  });
+
   it('the finding shows its compensation in the list; no original effect was updated', async () => {
     if (skipped()) return;
     const s = await scenario();
@@ -612,6 +621,15 @@ describe('every one of A to I refuses and writes nothing (AC1)', () => {
   it('H: a ledger quantity that is only a part of the late event', async () => {
     if (skipped()) return;
     await expectRefused(await scenario({ lateLedger: { qty: '1', time: '09:59:00' } }), 'compensation_quantity_mismatch');
+  });
+
+  it.each([
+    ['B: not read back', 'omit', 'compensation_erp_evidence_missing'],
+    ['B: cancelled after it was read', 'cancelled', 'compensation_erp_evidence_missing'],
+    ['H: only a part of the event', { qty: '1', time: '09:59:00' }, 'compensation_quantity_mismatch'],
+  ] as const)('the ledger row found by the late event\'s own document: %s', async (_name, lateLedger, expected) => {
+    if (skipped()) return;
+    await expectRefused(await scenario({ lateKind: 'pos_return', lateLedger }), expected);
   });
 
   it('I: an invariant that fails after the write rolls the whole transaction back', async () => {

@@ -155,6 +155,23 @@ async function takeBack(saleId: string, kind: 'void' | 'return', minutesAgo: num
   return id;
 }
 
+/** The refund of a deferred return is paid out in full: ERPNext gets the return from then on. */
+async function payOut(returnId: string, minutesAgo: number): Promise<void> {
+  await admin.query(
+    `INSERT INTO sale_return_tenders (return_id, tenant_id, store_id, ordinal, method, amount, allocation_ref)
+     VALUES ($1, $2, $3, 0, 'cash', 1, gen_random_uuid())`,
+    [returnId, TENANT_A, STORE_A_X],
+  );
+  await admin.query(
+    `INSERT INTO refund_executions (execution_ref, return_id, allocation_id, sale_id, tenant_id, store_id, allocation_ref, amount, outcome,
+                                    evidence_method, paid_at, shift_ref, source_system, external_id, payload_hash, created_by, settles_return, recorded_at)
+     SELECT gen_random_uuid(), r.id, a.id, r.sale_id, r.tenant_id, r.store_id, a.allocation_ref, 1, 'settled',
+            'drawer', $2, gen_random_uuid(), 'pos', gen_random_uuid()::text, repeat('0', 64), r.created_by, true, $2
+       FROM sale_returns r JOIN sale_return_tenders a ON a.return_id = r.id WHERE r.id = $1`,
+    [returnId, ago(minutesAgo)],
+  );
+}
+
 /** The till's latest report: `clockFastBy` minutes ahead of the server. */
 async function tillReports(minutesAgo = 0, clockFastBy: number | null = 0): Promise<void> {
   await admin.query(
@@ -211,7 +228,9 @@ async function clean(): Promise<void> {
     await admin.query(`DELETE FROM ${t}`);
   }
   await admin.query(`DELETE FROM stock_movements WHERE store_id = $1`, [STORE_A_X]);
-  for (const t of ['sale_return_lines', 'sale_returns', 'sale_voids']) await admin.query(`DELETE FROM ${t} WHERE store_id = $1`, [STORE_A_X]);
+  for (const t of ['refund_executions', 'sale_return_tenders', 'sale_return_lines', 'sale_returns', 'sale_voids']) {
+    await admin.query(`DELETE FROM ${t} WHERE store_id = $1`, [STORE_A_X]);
+  }
   await admin.query(`DELETE FROM sale_lines WHERE store_id = $1`, [STORE_A_X]);
   await admin.query(`DELETE FROM sales WHERE store_id = $1`, [STORE_A_X]);
 }
@@ -835,6 +854,43 @@ describe('a late sale, and what puts it right (RTV-43)', () => {
     await answer(id, 'adjusted');
     await salePosting(await sale({ ...LATE, recorded: false }), 'posted', ago(1));
     const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([next]);
+  });
+
+  it.each([
+    ['whose refund is not paid out yet holds nothing open: ERPNext gets it only then', true, true],
+    ['without a work item yet settles nothing', false, false],
+  ] as const)('"no change": a return %s', async (_name, deferred, settled) => {
+    if (skipped()) return;
+    const old = await sale({ occurred: 24 * 60, recorded: false });
+    await salePosting(old, 'posted', ago(23 * 60));
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await salePosting(await sale({ ...LATE, recorded: false }), 'posted', ago(1));
+    const returned = await takeBack(old, 'return', 5, 1);
+    await admin.query(`UPDATE sale_returns SET posting_deferred = $2 WHERE id = $1`, [returned, deferred]);
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([settled ? next : null]);
+    // Paid out after all: ERPNext will book it, after its answer.
+    await reversalPosting(returned, old, 'pending');
+    expect(await settledBy(id)).toEqual([null]);
+  });
+
+  it('"no change": a return from before the approved count whose refund was paid out after it settles nothing', async () => {
+    if (skipped()) return;
+    const old = await sale({ occurred: 24 * 60, recorded: false });
+    await salePosting(old, 'posted', ago(23 * 60));
+    const returned = await takeBack(old, 'return', CUT + 5, 1);
+    await admin.query(`UPDATE sale_returns SET posting_deferred = true WHERE id = $1`, [returned]);
+    const id = await approvedCount();
+    await answer(id, 'adjusted');
+    await salePosting(await sale({ ...LATE, recorded: false }), 'posted', ago(1));
+    const next = await countAgain('8', 'verified_noop');
+    expect(await settledBy(id)).toEqual([next]);
+    await payOut(returned, 1);
+    expect(await settledBy(id)).toEqual([null]);
+    // Paid out before the approved count instead: it had its chance to be booked by then.
+    await admin.query(`UPDATE refund_executions SET recorded_at = $2 WHERE return_id = $1`, [returned, ago(CUT + 2)]);
     expect(await settledBy(id)).toEqual([next]);
   });
 
