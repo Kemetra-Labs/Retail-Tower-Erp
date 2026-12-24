@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ b5beb713e9c890437f831dffcfaeb24870d15f53
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 492617351ca510adaf74fa436293583a390a406d
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -30312,6 +30312,11 @@ export namespace PurchasingSchema {
                 reason?: "validation" | "closed_period" | "unmapped_item" | "unmapped_account" | "other";
                 /** Format: date-time */
                 updatedAt?: string;
+                /**
+                 * Format: uuid
+                 * @description RTV-79. The `workItemRef` of `repairPosting`, on a `rejected` receipt, invoice or return whose state allows sending it again (Version 1.3).
+                 */
+                resendRef?: string;
             };
             /** @description The editable details of a supplier. */
             SupplierFields: {
