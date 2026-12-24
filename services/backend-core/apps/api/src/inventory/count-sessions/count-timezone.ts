@@ -28,11 +28,14 @@ import {
 const WINDOW_HOURS = 26;
 const WINDOW_MS = WINDOW_HOURS * 60 * 60 * 1000;
 
-/** Read the site's zone; also the database time it was judged at. */
+/**
+ * Read the site's zone; also the database time it was judged at. A short name other than `UTC` is not known: PostgreSQL
+ * reads `AT TIME ZONE 'EET'` as an abbreviation without summer time, while the ERPNext site does observe it.
+ */
 export async function readSiteZone(client: PoolClient, tenantId: string): Promise<{ readonly now: Date; readonly site: SiteZone }> {
   const e = await latestConnectorEvidence(client, tenantId);
   const r = await client.query<{ now: Date; known: boolean }>(
-    `SELECT clock_timestamp() AS now, EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1) AS known`,
+    `SELECT clock_timestamp() AS now, EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1 AND (name = 'UTC' OR name LIKE '%/%')) AS known`,
     [e.siteTimezone],
   );
   const { now, known } = r.rows[0]!;

@@ -170,6 +170,12 @@ describe('the cut', () => {
     expect(r.message).toContain('Area/City');
   });
 
+  it.each(['EET', 'GMT'])('refuses the short name %s, which PostgreSQL would read as a fixed offset', async (name) => {
+    if (skipped()) return;
+    await siteZone(name);
+    expect((await refusal(cut(await open()))).details).toMatchObject({ reason: 'site_zone_unrecognised', siteTimezone: name });
+  });
+
   it('waits 26 hours after the store zone changed, and says until when', async () => {
     if (skipped()) return;
     await storeZone(CAIRO, '25 hours');
