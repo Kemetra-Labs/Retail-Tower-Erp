@@ -13,6 +13,7 @@ import { aiManagerStock } from "./ar/aiManagerStock";
 import { aiPlan } from "./ar/aiPlan";
 import { alerts } from "./ar/alerts";
 import { askAnywhere } from "./ar/askAnywhere";
+import { askRating } from "./ar/askRating";
 import { audit } from "./ar/audit";
 import { auth } from "./ar/auth";
 import { booksCutover } from "./ar/booksCutover";
@@ -103,6 +104,7 @@ export const AR_MODULES = {
   aiManagerStock,
   branding,
   askAnywhere,
+  askRating,
   briefing,
   catalog,
   catalogImport,
@@ -164,6 +166,7 @@ export const ar = {
   ...aiManagerStock,
   ...branding,
   ...askAnywhere,
+  ...askRating,
   ...briefing,
   ...catalog,
   ...catalogImport,

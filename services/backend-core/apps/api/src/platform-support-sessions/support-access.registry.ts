@@ -201,6 +201,7 @@ const NEVER: Handlers = {
     "retire",
     "retireIdentifier",
     "retireOverride",
+    "setDefaultPrice",
     "update",
     "upsertOverride",
   ],

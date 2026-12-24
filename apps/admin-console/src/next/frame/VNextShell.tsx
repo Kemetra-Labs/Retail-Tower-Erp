@@ -54,7 +54,9 @@ export function VNextShell({
   const [searchOpen, setSearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   // The visit the Ask sheet was opened on: following a link in an answer leaves it behind.
+  // Coming back to that visit does not open it again.
   const [askOn, setAskOn] = useState<string | null>(null);
+  if (askOn !== null && askOn !== visit) setAskOn(null);
   const [toast, setToast] = useState<{
     name: string;
     back: string | null;

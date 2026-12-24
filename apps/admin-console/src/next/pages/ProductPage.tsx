@@ -4,6 +4,7 @@ import {
   storeDeviations,
 } from "@/catalog-core/catalogDetailLogic";
 import { canWriteCatalog } from "@/catalog-core/productFormLogic";
+import { canSetProductPrice } from "@/catalog-core/productPriceLogic";
 import type { LevelTarget } from "@/catalog-core/stockLevelLogic";
 import { canWriteOverrides } from "@/catalog-core/storeOverrideLogic";
 import type { CatalogScope } from "@/catalog-core/useCatalog";
@@ -20,6 +21,7 @@ import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { AddCodeSheet, RetireCode } from "../products/Codes";
 import { EditSheet } from "../products/EditSheet";
 import { type LevelOutcome, LevelSheet } from "../products/LevelSheet";
+import { PriceSheet } from "../products/PriceSheet";
 import { RetireAction } from "../products/Retire";
 import {
   type LevelPanels,
@@ -41,6 +43,7 @@ import { type ProductsCopy, trackingLabel } from "../products/copy";
 import {
   CODES_VALUE,
   EDIT_VALUE,
+  PRICE_VALUE,
   PRODUCTS_BASE,
   type ProductLinkKey,
   STORE_VALUES_VALUE,
@@ -52,6 +55,7 @@ import { ScrollRegion } from "../table";
 import { dateTimeLabel } from "../today/format";
 import { Panel } from "../today/parts";
 import { Button } from "../ui";
+import { useStoreAccess } from "../useStoreAccess";
 import { ClassicLinks } from "../workspace";
 
 /**
@@ -75,6 +79,7 @@ interface Props {
 const STORE_VALUES_OPENER = "d-prod-stores-open";
 const STORE_VALUES_HEADING = "d-prod-stores-h";
 const EDIT_OPENER = "d-prod-edit-open";
+const PRICE_OPENER = "d-prod-price-open";
 const CODES_OPENER = "d-prod-codes-open";
 const CODES_HEADING = "d-prod-ids-h";
 const PAGE_TITLE = "d-prod-title";
@@ -89,11 +94,26 @@ function BackLink({ c }: Readonly<{ c: ProductsCopy }>) {
   );
 }
 
-function Facts({ c, product }: Readonly<{ c: ProductsCopy; product: CatalogProductDetail }>) {
+function Facts({
+  c,
+  product,
+  onPrice,
+}: Readonly<{
+  c: ProductsCopy;
+  product: CatalogProductDetail;
+  /** Opens the price sheet; null for a person who may not change this price. */
+  onPrice: (() => void) | null;
+}>) {
   const locale = useLocale();
+  const t = useT();
   const s = product.summary;
+  const opener = onPrice ? (
+    <Button size="sm" id={PRICE_OPENER} aria-haspopup="dialog" onClick={onPrice}>
+      {t("catalog.price.start")}
+    </Button>
+  ) : null;
   return (
-    <Panel id="d-prod-facts-h" title={c.facts}>
+    <Panel id="d-prod-facts-h" title={c.facts} aside={opener}>
       <dl className="d-kv d-prod-kv">
         <dt>{c.category}</dt>
         <dd>{s.categoryName ? <bdi>{s.categoryName}</bdi> : c.noCategory}</dd>
@@ -305,11 +325,13 @@ interface SectionCtx {
   panel: ReturnType<typeof usePanel>;
   storeEdit: StoreEditCtx | null;
   codeEdit: CodeEditCtx | null;
+  onPrice: (() => void) | null;
 }
 
 const PANEL_FOCUS: PanelFocus = {
   [STORE_VALUES_VALUE]: { opener: STORE_VALUES_OPENER, fallback: STORE_VALUES_HEADING },
   [EDIT_VALUE]: { opener: EDIT_OPENER, fallback: PAGE_TITLE },
+  [PRICE_VALUE]: { opener: PRICE_OPENER, fallback: PAGE_TITLE },
   [CODES_VALUE]: { opener: CODES_OPENER, fallback: CODES_HEADING },
 };
 
@@ -404,7 +426,7 @@ function Sections({
   );
   return (
     <>
-      <Facts c={c} product={product} />
+      <Facts c={c} product={product} onPrice={ctx.onPrice} />
       <TrackingSection
         c={c}
         tenantId={ctx.scope.tenantId}
@@ -464,16 +486,19 @@ const namedBy =
   };
 
 /** Which forms this person may open, and so which panels a form brought back by Back renders in. */
-function formPanels(scope: CatalogScope) {
+function formPanels(scope: CatalogScope, storeAccess: ReturnType<typeof useStoreAccess>) {
   const { tenantId } = scope;
   const catalog = tenantId !== null && canWriteCatalog(scope.role);
   const stores = tenantId !== null && canWriteOverrides(scope.role);
+  const price = tenantId !== null && canSetProductPrice(scope.role, storeAccess);
   return {
     tenantId,
     catalog,
     stores,
+    price,
     renders: (value: string): boolean =>
       ((value === EDIT_VALUE || value === CODES_VALUE) && catalog) ||
+      (value === PRICE_VALUE && price) ||
       (value === STORE_VALUES_VALUE && stores),
   };
 }
@@ -613,6 +638,65 @@ function LevelSlot({
   );
 }
 
+/** The open form sheet of the product itself, if any: its details, its price or a new code. */
+function FormSlots({
+  c,
+  product,
+  tenantId,
+  mayPrice,
+  sheetOpen,
+  reload,
+  draft,
+  onClose,
+  onDone,
+}: Readonly<{
+  c: ProductsCopy;
+  product: CatalogProductDetail;
+  tenantId: string;
+  mayPrice: boolean;
+  sheetOpen: (value: string) => boolean;
+  reload: () => Promise<CatalogProductDetail | undefined>;
+  draft: DraftRef;
+  onClose: () => void;
+  /** Saved: what the page says before it closes the panel. */
+  onDone: (text: string) => void;
+}>) {
+  const t = useT();
+  const shared = { c, tenantId, draft, onClose };
+  if (sheetOpen(EDIT_VALUE)) {
+    return (
+      <EditSheet
+        {...shared}
+        product={product}
+        reload={reload}
+        panel={EDIT_VALUE}
+        onSaved={() => onDone(c.saved)}
+      />
+    );
+  }
+  if (mayPrice && sheetOpen(PRICE_VALUE)) {
+    return (
+      <PriceSheet
+        {...shared}
+        product={product}
+        reload={reload}
+        panel={PRICE_VALUE}
+        onSaved={() => onDone(t("catalog.price.saved"))}
+      />
+    );
+  }
+  if (!sheetOpen(CODES_VALUE)) return null;
+  return (
+    <AddCodeSheet
+      {...shared}
+      productId={product.summary.productId}
+      productName={product.summary.name}
+      panel={CODES_VALUE}
+      onAdded={() => onDone(t("catalog.identifier.added"))}
+    />
+  );
+}
+
 function Loaded({
   c,
   scope,
@@ -627,7 +711,7 @@ function Loaded({
   const { adapter } = useShell();
   const s = product.summary;
   const retired = s.status === "retired";
-  const forms = formPanels(scope);
+  const forms = formPanels(scope, useStoreAccess());
   const canEdit = forms.catalog;
   const writer = canEdit && !retired;
   const levels = useLevelPanels(
@@ -646,12 +730,9 @@ function Loaded({
   const [toast, setToast] = useState<ToastNote | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
   const note = (text: string) => setToast((t) => ({ text, seq: (t?.seq ?? 0) + 1 }));
-  const t = useT();
   // An open sheet stays open when a write or Reload finds the product retired: it says so and locks.
   const sheetOpen = (value: string) =>
     canEdit && panel.panel === value && (!retired || draft.current?.panel === value);
-  const editing = sheetOpen(EDIT_VALUE);
-  const addingCode = sheetOpen(CODES_VALUE);
   const codes = useCodeEdit(reload, () => panel.open(CODES_VALUE), note);
   const fallback: StoreName = (id) =>
     c.storeLabel(id === scope.activeStoreId ? scope.activeStoreName : null, id);
@@ -672,6 +753,7 @@ function Loaded({
         ? { writable: !retired, tenantId: forms.tenantId, draft, reload, note }
         : null,
     codeEdit: forms.tenantId && writer ? codes(forms.tenantId) : null,
+    onPrice: writer && forms.price ? () => panel.open(PRICE_VALUE) : null,
   };
   const onRetired = () => {
     note(c.retiredToast);
@@ -728,32 +810,18 @@ function Loaded({
         storeName={storeName}
         note={note}
       />
-      {editing && scope.tenantId ? (
-        <EditSheet
+      {scope.tenantId ? (
+        <FormSlots
           c={c}
           product={product}
           tenantId={scope.tenantId}
+          mayPrice={forms.price}
+          sheetOpen={sheetOpen}
           reload={reload}
           draft={draft}
-          panel={EDIT_VALUE}
           onClose={panel.close}
-          onSaved={() => {
-            note(c.saved);
-            panel.close();
-          }}
-        />
-      ) : null}
-      {addingCode && scope.tenantId ? (
-        <AddCodeSheet
-          c={c}
-          productId={s.productId}
-          productName={s.name}
-          tenantId={scope.tenantId}
-          draft={draft}
-          panel={CODES_VALUE}
-          onClose={panel.close}
-          onAdded={() => {
-            note(t("catalog.identifier.added"));
+          onDone={(text) => {
+            note(text);
             panel.close();
           }}
         />

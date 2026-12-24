@@ -17,6 +17,7 @@ import { type MessageKey, useT } from "@/i18n";
 import { defaultRange } from "@/sales-core/dailyLogic";
 import { useId, useState } from "react";
 import { OutcomeView } from "./OutcomeView";
+import { MANAGER_SALES_FEATURE_ID } from "./managerSalesAccess";
 import {
   type AskChoice,
   type AskControls,
@@ -197,6 +198,7 @@ export function ManagerSalesPanel({
   return (
     <AskFrame
       uid={uid}
+      featureId={MANAGER_SALES_FEATURE_ID}
       copy={FRAME_COPY}
       scope={
         <ScopeFields controls={controls} set={set} stores={stores} uid={uid} errors={errors} />

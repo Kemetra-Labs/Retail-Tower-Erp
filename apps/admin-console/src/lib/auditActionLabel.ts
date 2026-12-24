@@ -18,6 +18,8 @@ const LABELS: Readonly<Record<string, MessageKey>> = {
   "platform.support_session.renewed": "audit.action.supportSessionRenewed",
   "platform.support_session.ended": "audit.action.supportSessionEnded",
   "platform.cross_tenant.accessed": "audit.action.crossTenantAccessed",
+  // RTV-124: who changed a price is looked up here, so the row is named.
+  "catalog.product.price.set": "audit.action.productPriceSet",
 };
 
 /**
