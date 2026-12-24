@@ -1,0 +1,63 @@
+import {
+  DEFAULT_RESULT_CLASS,
+  STOCK_RESULT_CLASSES,
+  resultClassFilter,
+  resultDetail,
+  resultTone,
+} from "@/lib/stockRunLogic";
+import { describe, expect, test } from "vitest";
+
+describe("stock reconciliation results (RTV-41)", () => {
+  test("the list opens on what differs, and all shows every result", () => {
+    expect(resultClassFilter(null)).toBe(DEFAULT_RESULT_CLASS);
+    expect(resultClassFilter("nonsense")).toBe("quantity_divergence");
+    expect(resultClassFilter("all")).toBe("");
+    for (const cls of STOCK_RESULT_CLASSES) expect(resultClassFilter(cls)).toBe(cls);
+  });
+
+  test("an unknown class is not given a known tone", () => {
+    expect(resultTone("quantity_divergence")).toBe("crit");
+    expect(resultTone("match")).toBe("info");
+    expect(resultTone("a_future_class")).toBe("unknown");
+  });
+
+  test("a free detail object is read defensively", () => {
+    expect(resultDetail({ detail: null })).toEqual({
+      reasons: [],
+      expected: null,
+      itemRef: null,
+      batchRef: null,
+      unit: null,
+      erpUnit: null,
+      untrackedSwitchDifference: false,
+    });
+    const read = resultDetail({
+      detail: {
+        reasons: ["erp_book_differs", 7],
+        expected_erp_book: "4.000000",
+        erpnext_item_ref: "ITEM-1",
+        erpnext_batch_ref: "",
+        operational_unit: "kg",
+        erpnext_stock_uom: "Nos",
+      } as never,
+    });
+    expect(read).toMatchObject({
+      reasons: ["erp_book_differs"],
+      expected: "4.000000",
+      itemRef: "ITEM-1",
+      batchRef: null,
+      unit: "kg",
+      erpUnit: "Nos",
+    });
+  });
+
+  test("an old difference with no reason of its own is the batch or serial one", () => {
+    const untracked = (detail: Record<string, unknown>) =>
+      resultDetail({ detail: detail as never }).untrackedSwitchDifference;
+    expect(untracked({ switch_difference: "3.000000" })).toBe(true);
+    expect(untracked({ switch_difference: "0.000000" })).toBe(false);
+    expect(
+      untracked({ switch_difference: "3.000000", reasons: ["not_settled_since_switch"] }),
+    ).toBe(false);
+  });
+});

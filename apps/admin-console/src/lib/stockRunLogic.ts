@@ -1,0 +1,86 @@
+import { isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
+/**
+ * RTV-41: what a stock reconciliation result means, as pure rules. A class or reason this build does not know is kept as
+ * it is (never hidden), and no quantity is added or subtracted here.
+ */
+import type { StockResultClass, StockRunResult } from "@/lib/stock-run-queries";
+
+/** The classes of the contract, the differing ones first: the order of the filter. */
+export const STOCK_RESULT_CLASSES: readonly StockResultClass[] = [
+  "quantity_divergence",
+  "tracking_mismatch",
+  "negative_balance_flagged",
+  "unmapped_item",
+  "unmapped_store",
+  "uom_mismatch",
+  "dp2_only",
+  "erpnext_only",
+  "erp_snapshot_stale",
+  "expected_pending_erp",
+  "expected_pending_retail",
+  "match",
+];
+
+/** The list opens on what differs; `all` in the URL shows every result. */
+export const DEFAULT_RESULT_CLASS: StockResultClass = "quantity_divergence";
+
+export function resultClassFilter(fromUrl: string | null): StockResultClass | "" {
+  if (fromUrl === "all") return "";
+  return STOCK_RESULT_CLASSES.find((c) => c === fromUrl) ?? DEFAULT_RESULT_CLASS;
+}
+
+export type ResultTone = "ok" | "warn" | "crit" | "info" | "unknown";
+
+const TONES: Readonly<Record<string, ResultTone>> = {
+  match: "info",
+  quantity_divergence: "crit",
+  tracking_mismatch: "crit",
+  negative_balance_flagged: "crit",
+  unmapped_item: "warn",
+  unmapped_store: "warn",
+  uom_mismatch: "warn",
+  dp2_only: "warn",
+  erpnext_only: "warn",
+  erp_snapshot_stale: "info",
+  expected_pending_erp: "info",
+  expected_pending_retail: "info",
+};
+
+export const resultTone = (cls: string): ResultTone => TONES[cls] ?? "unknown";
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value !== "" ? value : null;
+
+/** What a row shows from `detail`, a free object: anything missing or of another type reads as absent. */
+export interface ResultDetail {
+  /** Why the row is not in sync, as served. */
+  reasons: readonly string[];
+  /** What ERPNext should hold now, for a row compared with a book that is not Retail Tower's on hand. */
+  expected: string | null;
+  itemRef: string | null;
+  batchRef: string | null;
+  unit: string | null;
+  erpUnit: string | null;
+  /** The old difference of a batch or serial product, which no count can settle yet. */
+  untrackedSwitchDifference: boolean;
+}
+
+export function resultDetail(result: Pick<StockRunResult, "detail">): ResultDetail {
+  const detail: Record<string, unknown> = result.detail ?? {};
+  const reasons = Array.isArray(detail.reasons)
+    ? detail.reasons.filter((r): r is string => typeof r === "string")
+    : [];
+  const difference = text(detail.switch_difference);
+  return {
+    reasons,
+    expected: text(detail.expected_erp_book),
+    itemRef: text(detail.erpnext_item_ref),
+    batchRef: text(detail.erpnext_batch_ref),
+    unit: text(detail.operational_unit),
+    erpUnit: text(detail.erpnext_stock_uom) ?? text(detail.stock_uom),
+    untrackedSwitchDifference:
+      difference !== null &&
+      !isZeroQuantity(difference) &&
+      !reasons.includes("not_settled_since_switch"),
+  };
+}

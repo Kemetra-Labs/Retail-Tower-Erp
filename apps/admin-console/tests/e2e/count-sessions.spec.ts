@@ -62,6 +62,7 @@ const varianceLine = {
   acknowledgementRequired: true,
   acknowledgement: null,
   refusal: null,
+  erpChange: { quantity: "-5.0000", reasons: ["variance", "hand_movements"] },
   observations: [],
 };
 

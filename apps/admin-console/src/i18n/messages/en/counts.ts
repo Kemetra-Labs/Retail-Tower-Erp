@@ -323,4 +323,23 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.activation.loadingNoun": "the activation setting",
   "counts.activation.loadFailed": "The activation setting could not be loaded.",
   "counts.activation.notAvailable": "This setting is not available.",
+  "counts.erpChange.agreesUp":
+    "The count agrees with Retail Tower, but approving raises ERPNext's stock by {n}.",
+  "counts.erpChange.agreesDown":
+    "The count agrees with Retail Tower, but approving lowers ERPNext's stock by {n}.",
+  "counts.erpChange.up":
+    "Approving raises ERPNext's stock by {n}, which is not the same as the variance.",
+  "counts.erpChange.down":
+    "Approving lowers ERPNext's stock by {n}, which is not the same as the variance.",
+  "counts.erpChange.unchanged": "Approving leaves ERPNext's stock as it is.",
+  "counts.erpChange.unknown":
+    "Approving sets ERPNext's stock to the count. How much that changes it is not known.",
+  "counts.erpChange.noNetChange":
+    "Approving sends this count to ERPNext. No net change is expected.",
+  "counts.erpChange.inFlight":
+    "The ERPNext change on a line does not include movements still on their way to ERPNext.",
+  "counts.erpChange.lines": {
+    one: "1 line changes ERPNext's stock for a reason other than the count variance.",
+    other: "{count} lines change ERPNext's stock for a reason other than the count variance.",
+  },
 };

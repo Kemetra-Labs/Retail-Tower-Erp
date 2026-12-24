@@ -15,6 +15,7 @@ import { type Page, expect, test } from "./fixtures";
 const SHOTS = process.env.BOOKS_SHOTS_DIR;
 const QREF = "0190f000-0000-7000-8000-0000000009a1";
 const INSTANCE = "0190f000-0000-7000-8000-0000000000e1";
+const RUN = "0190f000-0000-7000-8000-0000000000d1";
 const json = (body: unknown, status = 200) => ({
   status,
   contentType: "application/json",
@@ -59,6 +60,35 @@ const refused = {
   },
   writeOff: null,
 };
+
+const stockResult = (n: number, over: Record<string, unknown>) => ({
+  id: `0190f000-0000-7000-8000-00000000f10${n}`,
+  runId: RUN,
+  mismatchClass: "quantity_divergence",
+  resultState: "open",
+  retailQuantity: "10.000000",
+  erpnextQuantity: "12.000000",
+  differenceQuantity: "2.000000",
+  product: { id: `p${n}`, name: `Extra virgin olive oil, one litre bottle ${n}` },
+  detail: {},
+  ...over,
+});
+const stockResults = [
+  stockResult(1, {
+    detail: { reasons: ["erp_book_differs"], expected_erp_book: "10.000000" },
+  }),
+  stockResult(2, {
+    differenceQuantity: "-4.000000",
+    erpnextQuantity: "6.000000",
+    detail: { reasons: ["not_settled_since_switch"], switch_difference: "-4.000000" },
+  }),
+  stockResult(3, {
+    mismatchClass: "expected_pending_erp",
+    erpnextQuantity: "10.000000",
+    differenceQuantity: "0.000000",
+    detail: { reasons: ["pending_covered_by_count"] },
+  }),
+];
 
 async function mockBooks(page: Page, role = "owner") {
   const calls: { method: string; url: string }[] = [];
@@ -132,7 +162,7 @@ async function mockBooks(page: Page, role = "owner") {
       json({
         items: [
           {
-            runId: "0190f000-0000-7000-8000-0000000000d1",
+            runId: RUN,
             storeId: STORE,
             kind: "stock",
             trigger: "scheduled",
@@ -145,6 +175,22 @@ async function mockBooks(page: Page, role = "owner") {
         nextCursor: null,
       }),
     ),
+  );
+  await page.route(new RegExp(`/api/v1/catalog/erpnext-reconciliation/runs/${RUN}$`), (r) =>
+    r.fulfill(
+      json({
+        id: RUN,
+        storeId: STORE,
+        kind: "stock",
+        trigger: "scheduled",
+        status: "completed",
+        startedAt: "2026-12-10T02:00:00Z",
+        finishedAt: "2026-12-10T02:03:00Z",
+      }),
+    ),
+  );
+  await page.route(new RegExp(`/api/v1/catalog/erpnext-reconciliation/runs/${RUN}/results`), (r) =>
+    r.fulfill(json({ items: stockResults, nextCursor: null })),
   );
   await page.route(/\/api\/v1\/catalog\/sale-sync-ops\/needs-repair/, (r) =>
     r.fulfill(json({ items: [repairItem({ storeId: STORE })], nextCursor: null })),
@@ -251,6 +297,62 @@ test.describe("VNext Books: owner", () => {
         await expectNoAxeViolations(page, `books ${path} ${theme} ${appLocale}`);
       }
     }
+  });
+});
+
+test.describe("VNext Books: stock reconciliation results (RTV-41)", () => {
+  test("opens from the run, GET only, in words, with where to act", async ({ page, appLocale }) => {
+    const c = booksCopyFor(appLocale);
+    const calls = await mockBooks(page);
+    await page.goto("/next/books/sync");
+    await page.locator(`a[href="/next/books/sync/${RUN}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/next/books/sync/${RUN}`));
+    await expect(page.getByRole("heading", { level: 1, name: c.title })).toBeVisible();
+    await expect(page.locator("tbody tr")).toHaveCount(3);
+    await expect(page.locator(`tbody a[href="/next/stock/counts/${STORE}"]`)).toHaveCount(1);
+    await expect(page.locator('tbody a[href="/next/books/repair"]')).toHaveCount(1);
+    expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
+  });
+
+  test("axe, light and dark; no sideways scroll; 44px targets at 390", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockBooks(page);
+    for (const theme of ["light", "dark"] as const) {
+      await page.addInitScript((t) => {
+        window.localStorage.setItem("rt.theme.v1:last", t);
+        window.localStorage.setItem("rt.theme.v1:user:u1", t);
+      }, theme);
+      for (const [w, h] of [
+        [1440, 900],
+        [1024, 768],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.goto(`/next/books/sync/${RUN}`);
+        await expect(page.locator("tbody tr")).toHaveCount(3);
+        await page.waitForLoadState("networkidle");
+        const over = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(over, `results at ${w}px`).toBeLessThanOrEqual(0);
+        await expectNoAxeViolations(page, `books results ${theme} ${w} ${appLocale}`);
+        if (SHOTS)
+          await page.screenshot({
+            path: `${SHOTS}/books-stock-results-${w}-${theme}-${appLocale}.png`,
+            fullPage: true,
+          });
+      }
+    }
+    // The buttons and the filter; links inside a sentence follow the text's own line height.
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("#d-main button, #d-main select, .d-books-aside")]
+        .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
+        .filter((el) => el.getBoundingClientRect().height < 44)
+        .map((el) => `${el.tagName} ${el.className} ${el.textContent?.trim().slice(0, 30)}`),
+    );
+    expect(small).toEqual([]);
   });
 });
 

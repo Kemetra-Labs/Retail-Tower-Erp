@@ -124,6 +124,7 @@ function line(productId: string, overrides: Record<string, unknown> = {}) {
     acknowledgementRequired: false,
     acknowledgement: null,
     refusal: null,
+    erpChange: null,
     observations: [{ locationId: LOC, inventoryStatus: "sellable", countedQuantity: "7.0000" }],
     ...overrides,
   };
@@ -612,6 +613,31 @@ describe("variance review and approval (RT-1425)", () => {
     expect(rows[0].textContent).toContain("Main shelf");
     expect(rows[0].textContent).toContain("Olive oil");
   });
+
+  test.each([
+    ["en", "approving lowers ERPNext's stock by", "1 line changes ERPNext's stock"],
+    ["ar", "الاعتماد سيخفض رصيد ERPNext بمقدار", "سطر واحد يغيّر رصيد ERPNext"],
+  ] as const)(
+    "a line that agrees but changes ERPNext says so, and Approve is preceded by the count: %s (RTV-41)",
+    async (locale, text, summary) => {
+      setLocale(locale);
+      count.getCountSession.mockResolvedValue(ok(submitted()));
+      count.listCountVarianceLines.mockResolvedValue(
+        page([
+          line(P1, {
+            varianceQuantity: "0.000000",
+            erpChange: { quantity: "-2.000000", reasons: ["switch_difference"] },
+          }),
+          line(P2),
+        ]),
+      );
+      renderDetail();
+      const notice = await screen.findByTestId("count-erp-change");
+      expect(notice.textContent).toContain(text);
+      expect(notice.textContent).toContain("2.000000 kg");
+      expect(screen.getByTestId("count-erp-lines").textContent).toContain(summary);
+    },
+  );
 
   test("approval needs every flagged line acknowledged, then sends each lineVersion with a key", async () => {
     count.getCountSession.mockResolvedValue(ok(submitted()));
