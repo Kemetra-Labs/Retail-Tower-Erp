@@ -97,7 +97,6 @@ export function useLiveSaleActions(
     ): void => {
       setVoided(false);
       setParked(null);
-      setDiscountNotice(null);
       cart.acceptAddedLine(line);
       // 15 §3.1 rule 6: after an add the next scan is the next thing the cashier does.
       focusScanOwner();
@@ -109,7 +108,11 @@ export function useLiveSaleActions(
         undo.offerUndo('added', line.display_name, cartId, actionId, ticket);
       }
     },
-    onAddQueued: undo.withdraw,
+    // The notice goes with the scan itself, not when it lands: a "+" ahead of it may have been refused since.
+    onAddQueued: (): number => {
+      setDiscountNotice(null);
+      return undo.withdraw();
+    },
     onIncrement: (line: CartLineItem): void => {
       undo.dismiss();
       setDiscountNotice(null);
@@ -118,6 +121,7 @@ export function useLiveSaleActions(
       onceAtATime(incrementsRef.current, line.lineId, () =>
         lane.enqueue(async (isCurrent) => {
           if (!isCurrent()) return;
+          undo.dismiss();
           const refused = await cart.incrementLine(line.lineId).catch(() => 'failed' as const);
           if (refused !== null && isCurrent()) setDiscountNotice(incrementRefusedMessage(refused));
         }),

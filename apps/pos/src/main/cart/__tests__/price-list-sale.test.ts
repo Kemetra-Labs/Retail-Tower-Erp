@@ -611,12 +611,27 @@ describe('raising a quantity while it waits for a check', () => {
     expect(await raised).toEqual(refused('no_session'));
   });
 
-  it('refuses when the sale went to payment meanwhile', async () => {
+  it('holds the payment and the park of the sale until the unit is on it', async () => {
     const raised = raise(line);
+    expect(await handoff()).toEqual(refused('stale_version'));
+    expect(park.park({ cart_id: cartId, idempotency_key: key() })).toEqual(refused('not_parkable'));
+    release();
+    expect(await raised).toMatchObject({ kind: 'ok' });
     expect(await handoff()).toMatchObject({ kind: 'ok' });
+    expect(await lines()).toEqual([[2, 2000]]);
+  });
+
+  it('does not hold the payment after a check that failed', async () => {
+    check = () => Promise.reject(new Error('offline'));
+    await expect(raise(line)).rejects.toThrow('offline');
+    expect(await handoff()).toMatchObject({ kind: 'ok' });
+  });
+
+  it('refuses when the sale was closed meanwhile', async () => {
+    const raised = raise(line);
+    db.run("UPDATE carts SET state = 'cancelled'");
     release();
     expect(await raised).toMatchObject({ kind: 'refused' });
-    expect(await lines()).toEqual([[1, 2000]]);
   });
 
   it('applies the same press once when it was sent twice', async () => {

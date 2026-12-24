@@ -27,8 +27,8 @@ export interface ParkResumeDeps {
   getTerminalId: () => string | null;
   auditEmitter: Pick<AuditEmitter, 'emit'>;
   prices: PriceLookup;
-  /** RTV-20 — records what a repriced line is priced from now. Absent: always the catalogue. */
-  linePricing?: Pick<CartPricing, 'record'>;
+  /** RTV-20 — records what a repriced line is priced from now, and holds a park while units are being added. Absent: always the catalogue. */
+  linePricing?: Pick<CartPricing, 'record' | 'awaitsUnits'>;
   /**
    * RT-1561 (RT-838 S1) — the parked-sales limit per terminal, or null for no
    * limit. Absent means null: there is no default limit. Read on every park.

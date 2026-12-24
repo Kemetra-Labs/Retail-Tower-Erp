@@ -477,14 +477,14 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
         idempotency_key: crypto.randomUUID(),
       });
       if (res.kind !== 'ok') return false;
-      editLines((prev) =>
+      setLines((prev) =>
         prev.map((line) =>
           line.lineId === lineId ? { ...line, note, version: res.version } : line,
         ),
       );
       return true;
     },
-    [getBridge, editLines],
+    [getBridge, setLines],
   );
 
   const handoff = useCallback(async (): Promise<void> => {
@@ -507,8 +507,8 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
         activeCart: { cart_id: cartId, state: CartState.editing, lastLineId },
       });
       setHandoffError(priceRefusalMessage(res.reason) ?? 'Could not hand off. Please try again.');
-      // Main knows which lines lost their price; the cart on screen may not yet.
-      if (res.reason === 'line_unsellable') await resync();
+      // Main knows which lines changed or lost their price; the cart on screen may not yet.
+      if (res.reason === 'line_unsellable' || res.reason === 'stale_version') await resync();
     }
   }, [getBridge, lines, resync]);
 
@@ -567,6 +567,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
       });
       if (res.kind === 'ok') {
         useDiscountDetailsStore.getState().forget(placeholderId);
+        setHandoffError(null);
         setDiscountPlaceholders((prev) =>
           prev.filter((item) => item.placeholderId !== placeholderId),
         );
@@ -604,6 +605,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
         approverName: input.approverName,
       };
       useDiscountDetailsStore.getState().remember(res.placeholder_id, detail);
+      setHandoffError(null);
       setDiscountPlaceholders((prev) => [
         ...prev.filter((item) => item.placeholderId !== res.placeholder_id),
         {

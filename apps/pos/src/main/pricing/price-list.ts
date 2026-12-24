@@ -111,6 +111,8 @@ function chargeable(row: SegmentRow): number | null {
 }
 
 export class PriceList {
+  private waiting = 0;
+
   constructor(private readonly deps: PriceListDeps) {}
 
   /** The authority of the catalogue the till holds for this tenant. */
@@ -177,11 +179,21 @@ export class PriceList {
         return !look.stale;
       case 'online_only': {
         if (isOnline(look)) return true;
-        await this.deps.checks.now();
+        this.waiting += 1;
+        try {
+          await this.deps.checks.now();
+        } finally {
+          this.waiting -= 1;
+        }
         const after = this.look(tenantId);
         return after !== null && isOnline(after);
       }
     }
+  }
+
+  /** Whether units the cashier asked for still wait in `admits`: the sale must not go on without them. */
+  checking(): boolean {
+    return this.waiting > 0;
   }
 
   private look(tenantId: string): Look | null {
@@ -205,7 +217,7 @@ export class PriceList {
 }
 
 /** What a consumer of prices needs. */
-export type Prices = Pick<PriceList, 'authority' | 'reading' | 'admits'>;
+export type Prices = Pick<PriceList, 'authority' | 'reading' | 'admits' | 'checking'>;
 
 /** Outside `anchored` trusted time stands still, so only a new check can prove the till is online. */
 function isOnline({ clock, ageMs, state }: Look): boolean {

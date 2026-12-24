@@ -181,6 +181,20 @@ describe('prices from the price list on the Sale', () => {
     });
   });
 
+  it('keeps the reason of a refused unit when a scan behind it lands', async () => {
+    let answer: (res: unknown) => void = () => undefined;
+    add.mockResolvedValueOnce(added('1')).mockResolvedValueOnce(added('2'));
+    update.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    renderSale();
+    await scan();
+    await userEvent.click(await screen.findByRole('button', { name: 'زيادة كمية صنف 1' }));
+    await scan();
+    expect(add).toHaveBeenCalledTimes(1);
+    answer(refused('price_changed'));
+    await row('2');
+    expect(screen.getByText(/امسح الصنف مرة أخرى لإضافة كمية أخرى/)).toBeInTheDocument();
+  });
+
   it.each([
     ['is refused for another reason', () => Promise.resolve(refused('version_conflict'))],
     ['fails', () => Promise.reject(new Error('gone'))],

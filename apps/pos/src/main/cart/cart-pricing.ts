@@ -9,7 +9,7 @@
  */
 import type { CartRefusalReason } from '../../shared/cart/refusal.js';
 import type { DatabaseHandle } from '../db/client.js';
-import type { LinePricing, ListPrice, Prices } from '../pricing/price-list.js';
+import type { LinePricing, ListPrice, PriceReading, Prices } from '../pricing/price-list.js';
 import type { ClockState } from '../trusted-clock/trusted-clock.js';
 import type { CartLineRow } from './cart-store.js';
 
@@ -123,17 +123,22 @@ export class CartPricing {
   /** The lines whose product has no price in effect: they must be removed before tender. */
   unsellable(tenantId: string, lines: readonly Line[]): readonly string[] {
     if (this.prices.authority(tenantId) === 'legacy') return [];
-    const reading = this.prices.reading(tenantId);
     // Without a trusted time no single line is at fault: `tenderRefusal` says so.
-    if (!reading.usable) return [];
-    return lines.filter((l) => reading.priceOf(l.item_ref) === null).map((l) => l.line_id);
+    return withoutPrice(this.prices.reading(tenantId), lines) ?? [];
   }
 
   /** Why this cart cannot be tendered. An old list does not count: its lines were priced already. */
   tenderRefusal(tenantId: string, lines: readonly Line[]): CartRefusalReason | null {
     if (this.prices.authority(tenantId) === 'legacy') return null;
-    if (!this.prices.reading(tenantId).usable) return 'pricing_out_of_date';
-    return this.unsellable(tenantId, lines).length > 0 ? 'line_unsellable' : null;
+    if (this.awaitsUnits()) return 'stale_version';
+    const unpriced = withoutPrice(this.prices.reading(tenantId), lines);
+    if (unpriced === null) return 'pricing_out_of_date';
+    return unpriced.length > 0 ? 'line_unsellable' : null;
+  }
+
+  /** Units the cashier asked for still wait for a price check: a payment or a park would leave them out. */
+  awaitsUnits(): boolean {
+    return this.prices.checking();
   }
 
   private isPriceOf(line: Line, unit: UnitPrice): boolean {
@@ -149,6 +154,12 @@ export class CartPricing {
   private sql(text: string): Statement {
     return this.db.prepare(text) as Statement;
   }
+}
+
+/** The lines with no price at this look, or null when the look can tell no price at all. */
+function withoutPrice(reading: PriceReading, lines: readonly Line[]): string[] | null {
+  if (!reading.usable) return null;
+  return lines.filter((l) => reading.priceOf(l.item_ref) === null).map((l) => l.line_id);
 }
 
 /** The price of one new unit; without `pricing` it comes from the catalogue. */
