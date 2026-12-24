@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 492617351ca510adaf74fa436293583a390a406d
+// Source: Kemetra-Labs/Retail-Tower-Erp @ c2acce2b6d878970a2269ec1d2e4aff1b5c83cef
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -13039,26 +13039,6 @@ export namespace InventorySchema {
             patch?: never;
             trace?: never;
         };
-        "/api/inventory/v1/shipment-transfers/{transferId}/short-close-requests": {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            get?: never;
-            put?: never;
-            /**
-             * Close a Transfer short, or send that for approval.
-             * @description RTV-46. What is still in transit is a loss, valued at the selling price of the destination store and measured against the tenant's write-off limit. When the limit lets it pass and the caller is an owner or tenant_admin of the tenant, the Transfer is closed at once, as `closeShipmentTransfer` does, and the request is `recorded`. Otherwise it is `pending`, it belongs to the destination store, and the Transfer does not change until a second person approves it with `approveWriteOffRequest`. Goods can still be received meanwhile; the request can then no longer be approved. An owner or tenant_admin who reaches either store may ask, and a store_manager of the destination; one who does not reach the destination gets a 403 `short_close_needs_destination` when it has to wait. Retail Tower staff may ask, never approve or close alone.
-             */
-            post: operations["requestTransferShortClose"];
-            delete?: never;
-            options?: never;
-            head?: never;
-            patch?: never;
-            trace?: never;
-        };
         "/api/inventory/v1/stores/{storeId}/count-sessions": {
             parameters: {
                 query?: never;
@@ -13384,7 +13364,7 @@ export namespace InventorySchema {
             };
             /**
              * List write-off requests of the stores the caller reaches.
-             * @description RTV-28. Every `kind` of request (RTV-46). One state at a time (`pending` by default), in keyset pages. Waiting and expired requests come oldest first, decided ones newest first. Each item carries everything needed to decide. The numbers beside the items count every waiting request of the caller's stores, also a blocked one, whatever the `state`, `canApprove` or page; `storeId` narrows them. An owner or tenant_admin sees every store of their membership, also the ones that are not the active store. An expired request is shown to the person who recorded it and to owners and tenant admins.
+             * @description RTV-28. One state at a time (`pending` by default), in keyset pages. Waiting and expired requests come oldest first, decided ones newest first. Each item carries everything needed to decide. The numbers beside the items count every waiting request of the caller's stores, also a blocked one, whatever the `state`, `canApprove` or page; `storeId` narrows them. An owner or tenant_admin sees every store of their membership, also the ones that are not the active store. An expired request is shown to the person who recorded it and to owners and tenant admins.
              */
             get: operations["listWriteOffRequests"];
             put?: never;
@@ -13427,7 +13407,6 @@ export namespace InventorySchema {
             /**
              * Approve a waiting request and take the goods out of stock.
              * @description RTV-28. Writes a movement for every line, or none. The approver has their own active membership as owner, tenant_admin or store_manager with access to the store, and is not the person who recorded it (403 `write_off_approval_forbidden`, `details.cause`). For damaged, expired or held goods one of the two must be an owner or tenant_admin, by their role now. Refused with 409 `adjustment_superseded` when stock of a line was counted, is being counted or was moved after the request: the goods must be recorded again. Refused with 409 `adjustment_overlap_unconfirmed` when another write-off, move or count of the same goods may already include the loss and its id is not in `confirmedOverlapIds`. Ids that are no overlap are ignored. The movements carry the recorder as `createdBy`.
-             *     RTV-46. A `supplier_return` is recorded as a supplier return with the id of the request. A count in progress still blocks it, but a finished count or a move is only an overlap to confirm. When it is no longer possible: 409 `return_no_longer_possible`. A `transfer_short_close` closes the Transfer. One of the two is an owner or tenant_admin, and whoever dispatched the Transfer never approves it. When goods arrived meanwhile, or the Transfer was closed: 409 `transfer_changed`.
              */
             post: operations["approveWriteOffRequest"];
             delete?: never;
@@ -13447,7 +13426,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Reject a waiting request; stock does not change.
-             * @description RTV-28. The same people who could approve it, with a reason, and whoever dispatched the Transfer of a short close (`callerMayReject`).
+             * @description RTV-28. The same people who could approve it, with a reason.
              */
             post: operations["rejectWriteOffRequest"];
             delete?: never;
@@ -14614,66 +14593,6 @@ export namespace InventorySchema {
              * @enum {string}
              */
             WriteOffLineKind: "event" | "counted_shortage";
-            /**
-             * @description RTV-46. What approving it does: take goods out of stock, return them to their supplier, or close a Transfer short.
-             * @enum {string}
-             */
-            WriteOffRequestKind: "write_off" | "supplier_return" | "transfer_short_close";
-            /**
-             * @description The kinds of `WriteOffLineKind` for a write-off. The lines of a `supplier_return` hold one product each. Those of a `short_close` have the numbers of the Transfer's lines, and name the primary location of the destination store, where the goods were due.
-             * @enum {string}
-             */
-            WriteOffRequestLineKind: "event" | "counted_shortage" | "supplier_return" | "short_close";
-            RequestTransferShortCloseCommand: {
-                reason: string;
-            };
-            WriteOffRequestSupplierReturn: {
-                /** Format: uuid */
-                receiptId: string;
-                /** Format: uuid */
-                supplierId: string;
-                supplierName: string;
-                /**
-                 * Format: uuid
-                 * @description The supplier invoice that bills the receipt, if there is one.
-                 */
-                invoiceId: string | null;
-                /**
-                 * Format: date
-                 * @description The date that was asked for. A return approved before the goods left is dated on the day of the approval.
-                 */
-                businessDate: string;
-                /** @enum {string} */
-                reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
-                /** @description The supplier already had the goods when the return was asked for. */
-                goodsLeft: boolean;
-                currencyCode: string;
-                /** @description What the goods cost, excluding VAT; the supplier owes this for them. */
-                totalCost: string;
-                /**
-                 * Format: uuid
-                 * @description The supplier return, once it is recorded.
-                 */
-                returnId: string | null;
-            };
-            WriteOffRequestShortClose: {
-                /** Format: uuid */
-                transferId: string;
-                /** Format: uuid */
-                sourceStoreId: string;
-                /** Format: uuid */
-                destinationStoreId: string;
-                reason: string;
-                /**
-                 * Format: uuid
-                 * @description This person never approves the request.
-                 */
-                dispatchedBy: string;
-                /** Format: date-time */
-                dispatchedAt: string;
-                /** @description Everybody who received a part of the Transfer. */
-                receivedBy: string[];
-            };
             ApproveWriteOffRequestCommand: {
                 /**
                  * @description The `overlaps[].id` that the approver was shown and accepts.
@@ -14693,10 +14612,10 @@ export namespace InventorySchema {
              */
             WriteOffRequestState: "pending" | "expired" | "recorded" | "approved" | "rejected" | "cancelled";
             /**
-             * @description `always`: the limit is zero. `unknown_value`: the value of a line is not known. `over_limit`: this and the last 24 hours are above the limit. `held_stock`: goods on hold recorded by somebody who is not an owner or tenant_admin. `needs_owner_or_admin`: a Transfer closed short by somebody who is not.
+             * @description `always`: the limit is zero. `unknown_value`: the value of a line is not known. `over_limit`: this and the last 24 hours are above the limit. `held_stock`: goods on hold recorded by somebody who is not an owner or tenant_admin.
              * @enum {string}
              */
-            WriteOffApprovalCause: "always" | "unknown_value" | "over_limit" | "held_stock" | "needs_owner_or_admin";
+            WriteOffApprovalCause: "always" | "unknown_value" | "over_limit" | "held_stock";
             /**
              * @description Why a line has no value. `unit`: the stocking unit does not mean one piece, so the price cannot be applied. `currency`: the price is not in EGP.
              * @enum {string}
@@ -14710,7 +14629,7 @@ export namespace InventorySchema {
             };
             WriteOffRequestLine: {
                 lineNo: number;
-                kind: components["schemas"]["WriteOffRequestLineKind"];
+                kind: components["schemas"]["WriteOffLineKind"];
                 /** Format: uuid */
                 tenantProductRef: string | null;
                 productName: string | null;
@@ -14732,23 +14651,22 @@ export namespace InventorySchema {
                 lineValue: string | null;
                 unknownValueCause: components["schemas"]["WriteOffUnknownValueCause"] | null;
             };
-            /** @description Why a waiting request cannot be approved, or not yet. */
+            /** @description Why a waiting request cannot be approved any more. */
             WriteOffBlock: {
-                /** @description Null when the whole request is blocked. */
-                lineNo: number | null;
+                lineNo: number;
                 /** @enum {string} */
-                cause: "counted" | "count_in_progress" | "moved" | "transfer_changed" | "return_no_longer_possible";
+                cause: "counted" | "count_in_progress" | "moved";
             };
-            /** @description Another write-off, supplier return, move or count of the same goods that may already include this loss, since the earlier of the line's `occurredAt` and 24 hours before the request. For a supplier return, a move or a count since its goods left, or since the request when they had not. */
+            /** @description Another write-off, move or count of the same goods that may already include this loss, since the earlier of the line's `occurredAt` and 24 hours before the request. */
             WriteOffOverlap: {
                 lineNo: number;
                 /**
                  * Format: uuid
-                 * @description Stays the same when a waiting request is approved.
+                 * @description Stays the same when a waiting write-off is approved.
                  */
                 id: string;
                 /** @enum {string} */
-                kind: "write_off" | "move" | "count" | "supplier_return";
+                kind: "write_off" | "move" | "count";
                 /** @description False while the other request still waits; it then needs no confirmation. */
                 committed: boolean;
                 /** @description How much it took away; null for a count. */
@@ -14759,11 +14677,7 @@ export namespace InventorySchema {
             WriteOffRequest: {
                 /** Format: uuid */
                 id: string;
-                kind: components["schemas"]["WriteOffRequestKind"];
-                /**
-                 * Format: uuid
-                 * @description The store that decides; for a short close the destination.
-                 */
+                /** Format: uuid */
                 storeId: string;
                 state: components["schemas"]["WriteOffRequestState"];
                 note: string | null;
@@ -14796,20 +14710,11 @@ export namespace InventorySchema {
                 /** @description By role and store. A blocked request still says true. */
                 callerMayApprove: boolean;
                 callerRefusal: components["schemas"]["WriteOffApproverRefusal"] | null;
-                /** @description Whoever may approve it, and whoever dispatched the Transfer. */
-                callerMayReject: boolean;
                 /** @description Whether anybody but the recorder could approve it now. */
                 someoneElseCanApprove: boolean;
-                /** @description Set exactly for the kind `supplier_return`. */
-                supplierReturn: components["schemas"]["WriteOffRequestSupplierReturn"] | null;
-                /** @description Set exactly for the kind `transfer_short_close`. */
-                shortClose: components["schemas"]["WriteOffRequestShortClose"] | null;
             };
-            /**
-             * @description `dispatched_transfer`: the caller dispatched the Transfer, and nothing else is in the way; they may still reject the request.
-             * @enum {string}
-             */
-            WriteOffApproverRefusal: "own_request" | "not_an_approver" | "needs_owner_or_admin" | "dispatched_transfer";
+            /** @enum {string} */
+            WriteOffApproverRefusal: "own_request" | "not_an_approver" | "needs_owner_or_admin";
             WriteOffRequestList: {
                 items: components["schemas"]["WriteOffRequest"][];
                 nextCursor: string | null;
@@ -14911,10 +14816,6 @@ export namespace InventorySchema {
                     details?: {
                         state?: components["schemas"]["WriteOffRequestState"];
                         lineNo?: number;
-                        /** Format: uuid */
-                        requestId?: string;
-                        /** @enum {string} */
-                        cause?: "supplier_inactive" | "posting_off" | "receipt_not_posted" | "return_exceeds_received";
                         blocks?: components["schemas"]["WriteOffBlock"][];
                         overlapIds?: string[];
                     };
@@ -15500,7 +15401,7 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["StockCountConflictError"];
                 };
             };
-            /** @description 409. RTV-28. `write_off_request_not_pending`: it was already decided or has expired (`details.state`). `write_off_request_not_expired`: only an expired request can be sent again. `adjustment_superseded`: stock of a line was counted or moved after the request, or a Count Session counted it after the loss (`details.blocks`). `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed. `counted_shortage_needs_count_session`: a Count Session can correct this shortage (`details.lineNo`). The batch refusals of `createStockMovement`, and an `Idempotency-Key` used for another body. Nothing is written. RTV-46. `transfer_changed`: goods arrived after the request, or the Transfer was closed. `return_no_longer_possible` (`details.cause`). `short_close_already_requested`: another request for the Transfer waits (`details.requestId`). `shipment_transfer_not_in_state`: nothing is on its way. */
+            /** @description 409. RTV-28. `write_off_request_not_pending`: it was already decided or has expired (`details.state`). `write_off_request_not_expired`: only an expired request can be sent again. `adjustment_superseded`: stock of a line was counted or moved after the request, or a Count Session counted it after the loss (`details.blocks`). `adjustment_overlap_unconfirmed`: `details.overlapIds` were not confirmed. `counted_shortage_needs_count_session`: a Count Session can correct this shortage (`details.lineNo`). The batch refusals of `createStockMovement`, and an `Idempotency-Key` used for another body. Nothing is written. */
             WriteOffRequestConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -17006,43 +16907,6 @@ export namespace InventorySchema {
                 "5XX": components["responses"]["SystemFailure"];
             };
         };
-        requestTransferShortClose: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description Replay-safety key for write operations (FR-030). A replay with the same key + same body returns the prior result with no second movement; a replay with the same key + different body is a 409 conflict. Resolved by the reused 001/005 idempotency interceptor (the manual-movement dedup contract). */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    /** @description A shipment Transfer; resolved inside the caller's tenant and store scope only. */
-                    transferId: components["parameters"]["TransferIdPath"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["RequestTransferShortCloseCommand"];
-                };
-            };
-            responses: {
-                /** @description The request, `recorded` or `pending`. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["WriteOffRequest"];
-                    };
-                };
-                400: components["responses"]["ValidationFailure"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["ForbiddenOrOriginRejected"];
-                404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["WriteOffRequestConflict"];
-                429: components["responses"]["TooManyRequests"];
-                "5XX": components["responses"]["SystemFailure"];
-            };
-        };
         listCountSessions: {
             parameters: {
                 query?: {
@@ -18245,6 +18109,26 @@ export namespace ConsoleCatalogSchema {
             patch?: never;
             trace?: never;
         };
+        "/api/v1/catalog/products/{productId}/default-price": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            /**
+             * Set a product's default price (interim, legacy pricing only).
+             * @description RTV-124. Interim (pre Pricing cutover). Sets the default price of one product of the session's tenant: the price in every store without its own price, which keeps it. The POS read-down picks the change up with no other step. Roles `owner` / `tenant_admin` with access to every store; a caller limited to some stores is the 404. A retired product is 409 `product_retired`; an `expectedUpdatedAt` that is not the product's current `updatedAt` is 409 `stale_write`; a change that would otherwise be made, in a tenant not on `legacy` pricing, is 409 `pricing_authority_not_legacy`. A zero amount, or one the currency's minor unit or the POS cannot hold exactly, is 422 `price_not_allowed`; a currency that is not the product's own, or for a first price not the one currency of the tenant's live prices, is 422 `currency_not_allowed`. The price it already has writes nothing. Audited as `catalog.product.price.set`.
+             */
+            put: operations["consoleSetProductDefaultPrice"];
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
         "/api/v1/catalog/products/{productId}/identifiers": {
             parameters: {
                 query?: never;
@@ -18524,6 +18408,11 @@ export namespace ConsoleCatalogSchema {
                 taxCategory?: components["schemas"]["TaxCategoryValue"];
                 isActive?: boolean;
             } | unknown | unknown | unknown | unknown | unknown | unknown;
+            /** @description RTV-124. The new default price and the product `updatedAt` last read. */
+            SetProductDefaultPriceRequest: {
+                expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+                price: components["schemas"]["Money"];
+            };
             /** @description RT-1334. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
             BrandName: string;
             /** @description RT-1334. A new active brand. */
@@ -18663,7 +18552,7 @@ export namespace ConsoleCatalogSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_found (404), non-disclosing: identical for a role outside the write's list, a product of another tenant, an absent product, a `storeId` outside the caller's store scope, of another tenant or soft-deleted, an identifier that is not active on the product, and an override that is not active. Nothing is written. */
+            /** @description not_found (404), non-disclosing: identical for a role outside the write's list, on the default price write (RTV-124) a caller without access to every store, a product of another tenant, an absent product, a `storeId` outside the caller's store scope, of another tenant or soft-deleted, an identifier that is not active on the product, and an override that is not active. Nothing is written. */
             WriteNotFound: {
                 headers: {
                     [name: string]: unknown;
@@ -18683,6 +18572,24 @@ export namespace ConsoleCatalogSchema {
             };
             /** @description 409, `error.code` one of: `product_retired` (the product is retired; it cannot be edited or retired again); `stale_write` (`expectedUpdatedAt` is not the product's current `updatedAt`; reload and retry). Nothing is written. */
             ProductWriteConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RTV-124. 409, `error.code` one of: `product_retired` (the product is retired); `stale_write` (`expectedUpdatedAt` is not the product's current `updatedAt`; reload and retry); `pricing_authority_not_legacy` (the tenant is moving or has moved to the Pricing module, where its prices are now set). Nothing is written. */
+            ProductPriceConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RTV-124. 422, `error.code` one of: `price_not_allowed` (the amount is zero, has more fraction digits than the currency's minor unit, or is larger than the POS can hold exactly); `currency_not_allowed` (not the product's own currency, or for a first price not the one currency of the tenant's live prices, or there is none). Nothing is written. */
+            ProductPriceRefused: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19102,6 +19009,42 @@ export namespace ConsoleCatalogSchema {
                 403: components["responses"]["OriginRejected"];
                 404: components["responses"]["WriteNotFound"];
                 409: components["responses"]["ProductWriteConflict"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleSetProductDefaultPrice: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The product id (`tenant_products.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetProductDefaultPriceRequest"];
+                };
+            };
+            responses: {
+                /** @description Set. The body is the product's detail after the change. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConsoleCatalogProductDetail"];
+                    };
+                };
+                400: components["responses"]["WriteValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["WriteNotFound"];
+                409: components["responses"]["ProductPriceConflict"];
+                422: components["responses"]["ProductPriceRefused"];
                 429: components["responses"]["TooManyRequests"];
                 500: components["responses"]["SystemFailure"];
             };
@@ -30253,26 +30196,6 @@ export namespace PurchasingSchema {
             patch?: never;
             trace?: never;
         };
-        "/api/v1/purchasing/stores/{storeId}/supplier-return-requests": {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            get?: never;
-            put?: never;
-            /**
-             * Return received goods to their supplier, or send that for approval.
-             * @description RTV-46. Owner, `tenant_admin`, or a `store_manager` in its store scope. The goods are valued at the store's selling price against the tenant's write-off limit. When the limit lets it pass the return is recorded at once, exactly as `consoleCreateSupplierReturn` does. Otherwise nothing changes until a second person approves the request, in the list of write-off requests (`inventory.yaml` `listWriteOffRequests`, `approveWriteOffRequest`). Then everything is checked again, and the return is recorded with the id of the request, by the person who asked. It is dated on the day of the approval, or on `businessDate` when `goodsLeft` is true. What other waiting requests want to return of the same receipt line counts as returned (422 `return_exceeds_received`). Nothing is written for a 4xx.
-             */
-            post: operations["consoleRequestSupplierReturn"];
-            delete?: never;
-            options?: never;
-            head?: never;
-            patch?: never;
-            trace?: never;
-        };
     }
     export type webhooks = Record<string, never>;
     export interface components {
@@ -30312,11 +30235,6 @@ export namespace PurchasingSchema {
                 reason?: "validation" | "closed_period" | "unmapped_item" | "unmapped_account" | "other";
                 /** Format: date-time */
                 updatedAt?: string;
-                /**
-                 * Format: uuid
-                 * @description RTV-79. The `workItemRef` of `repairPosting`, on a `rejected` receipt, invoice or return whose state allows sending it again (Version 1.3).
-                 */
-                resendRef?: string;
             };
             /** @description The editable details of a supplier. */
             SupplierFields: {
@@ -30878,34 +30796,6 @@ export namespace PurchasingSchema {
                 reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
                 note?: components["schemas"]["Note"];
                 lines: components["schemas"]["CreateSupplierReturnLine"][];
-            };
-            RequestSupplierReturnRequest: {
-                /**
-                 * Format: uuid
-                 * @description The posted goods receipt of this store the goods came in on.
-                 */
-                receiptId: string;
-                businessDate: components["schemas"]["BusinessDate"];
-                /** @enum {string} */
-                reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
-                /** @description True when the supplier already has the goods. Otherwise keep them aside until the return is approved. */
-                goodsLeft: boolean;
-                note?: components["schemas"]["Note"];
-                lines: components["schemas"]["CreateSupplierReturnLine"][];
-            };
-            SupplierReturnRequestResult: {
-                /**
-                 * Format: uuid
-                 * @description The request in the list of write-off requests.
-                 */
-                requestId: string;
-                /** @enum {string} */
-                state: "recorded" | "pending";
-                /**
-                 * Format: uuid
-                 * @description Null while it waits for a second person.
-                 */
-                returnId: string | null;
             };
             SupplierReturnLine: {
                 /** Format: uuid */
@@ -31986,57 +31876,6 @@ export namespace PurchasingSchema {
                     };
                     content: {
                         "application/json": components["schemas"]["SupplierReturn"];
-                    };
-                };
-                400: components["responses"]["ValidationFailure"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["OriginRejected"];
-                404: components["responses"]["NotFound"];
-                409: components["responses"]["Conflict"];
-                422: components["responses"]["Unprocessable"];
-                425: components["responses"]["IdempotencyInProgress"];
-                429: components["responses"]["TooManyRequests"];
-                500: components["responses"]["SystemFailure"];
-            };
-        };
-        consoleRequestSupplierReturn: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    /** @description The store, authorized server-side against the caller's store scope. */
-                    storeId: components["parameters"]["StoreId"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["RequestSupplierReturnRequest"];
-                };
-            };
-            responses: {
-                /** @description Idempotent replay of an accepted request (`Idempotent-Replayed: true`). */
-                200: {
-                    headers: {
-                        "Cache-Control": components["headers"]["CacheControlNoStore"];
-                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SupplierReturnRequestResult"];
-                    };
-                };
-                /** @description Recorded, or waiting for a second person. */
-                201: {
-                    headers: {
-                        "Cache-Control": components["headers"]["CacheControlNoStore"];
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SupplierReturnRequestResult"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];

@@ -32,9 +32,14 @@
  *     override (never its price, O-2), with `expectedUpdatedAt`.
  *   - `consoleRetireStoreOverride`: POST the store override's retire.
  *
- * Boundary: these nine operations (three reads and six writes: edit and retire
- * a product; add and retire an identifier; upsert and retire a store override)
- * are all that is wrapped. Product CREATE is held by owner decision D9 (RT-768
+ * RTV-124 adds one interim write, for an organization still on the current pricing:
+ *
+ *   - `consoleSetProductDefaultPrice`: PUT a product's default price, with
+ *     `expectedUpdatedAt`. A store's own price stays read-only (O-2).
+ *
+ * Boundary: these ten operations (three reads and seven writes: edit, price and
+ * retire a product; add and retire an identifier; upsert and retire a store
+ * override) are all that is wrapped. Product CREATE is held by owner decision D9 (RT-768
  * comment 13487) until pricing lands (RT-484 / RT-485).
  * No POS route and no ERP call. Same `{ status, data?, error? }` shape as `src/lib/sale-queries.ts`;
  * cookie transport is on the generated client. No hand-rolled fetch.
@@ -55,6 +60,7 @@ export type CatalogMoney = Schemas["Money"];
 export type CatalogCategory = Schemas["ConsoleCatalogCategory"];
 export type CatalogStatusFilter = Schemas["ProductStatusFilter"];
 export type CatalogProductUpdate = Schemas["UpdateCatalogProductRequest"];
+export type CatalogDefaultPriceSet = Schemas["SetProductDefaultPriceRequest"];
 /**
  * RT-770: the upsert body (`UpsertStoreOverrideRequest`). The generated schema is a
  * `oneOf` union with `unknown` members, which collapses to `unknown`, so the shape
@@ -101,6 +107,18 @@ export async function consoleUpdateCatalogProduct(productId: string, body: Catal
     params: { path: { productId } },
     body,
   });
+  return { status: response.status, data, error };
+}
+
+/** PUT /api/v1/catalog/products/{productId}/default-price (RTV-124): 200 returns the detail after the change. */
+export async function consoleSetProductDefaultPrice(
+  productId: string,
+  body: CatalogDefaultPriceSet,
+) {
+  const { data, error, response } = await apiClient.PUT(
+    "/api/v1/catalog/products/{productId}/default-price",
+    { params: { path: { productId } }, body },
+  );
   return { status: response.status, data, error };
 }
 

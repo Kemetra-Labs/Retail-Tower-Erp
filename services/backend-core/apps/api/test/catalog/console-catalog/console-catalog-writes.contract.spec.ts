@@ -22,6 +22,8 @@
  *
  * RT-1334 (1.2.0-draft, additive): the two brand writes (create, rename),
  * `brandId` on the product create / update and the `brand_unavailable` 422.
+ *
+ * RTV-124 (1.3.0-draft, additive): the default price write, the one request that takes a price.
  */
 import "reflect-metadata";
 
@@ -141,6 +143,18 @@ const RENAME_BRAND: Omit<WriteOp, "slice"> = {
 };
 const BRAND_WRITES: readonly Omit<WriteOp, "slice">[] = [CREATE_BRAND, RENAME_BRAND];
 
+/** RTV-124: the one price write (`owner` / `tenant_admin` with access to every store). */
+const SET_PRICE: Omit<WriteOp, "slice"> = {
+  id: "consoleSetProductDefaultPrice",
+  method: "put",
+  path: `${PRODUCT}/default-price`,
+  audit: "catalog.product.price.set",
+  ok: "200",
+  responses: [...BASE, "409", "422"],
+};
+const ALL_WRITES: readonly Omit<WriteOp, "slice">[] = [...WRITES, ...BRAND_WRITES, SET_PRICE];
+
+/** Every request body but `SetProductDefaultPriceRequest`: none takes a price (O-2). */
 const REQUEST_SCHEMAS = [
   "CreateCatalogProductRequest",
   "UpdateCatalogProductRequest",
@@ -150,7 +164,7 @@ const REQUEST_SCHEMAS = [
   "CreateCatalogBrandRequest",
   "RenameCatalogBrandRequest",
 ] as const;
-type RequestSchema = (typeof REQUEST_SCHEMAS)[number];
+type RequestSchema = (typeof REQUEST_SCHEMAS)[number] | "SetProductDefaultPriceRequest";
 
 let doc: OpenApiDocument;
 let otherOperationIds: Set<string>;
@@ -216,14 +230,14 @@ const AT = "2026-10-19T09:00:00.123Z";
 // 1. Operations
 // ===========================================================================
 describe("console-catalog writes — operations", () => {
-  it("declares the seven product writes and the two brand writes at their paths and methods", () => {
-    for (const w of [...WRITES, ...BRAND_WRITES]) expect(op(w).operationId).toBe(w.id);
+  it("declares the seven product writes, the two brand writes and the price write at their paths and methods", () => {
+    for (const w of ALL_WRITES) expect(op(w).operationId).toBe(w.id);
     const methods = Object.entries(doc.paths ?? {}).flatMap(([path, item]) =>
       Object.keys(item)
         .filter((m) => m !== "get" && m !== "parameters")
         .map((m) => `${m} ${path}`),
     );
-    expect(methods.sort()).toEqual([...WRITES, ...BRAND_WRITES].map((w) => `${w.method} ${w.path}`).sort());
+    expect(methods.sort()).toEqual(ALL_WRITES.map((w) => `${w.method} ${w.path}`).sort());
   });
 
   it("serves every write: none is marked contract-only (RT-738 runtime)", () => {
@@ -463,6 +477,56 @@ describe("console-catalog writes — AJV fixtures", () => {
     expect(upsert({ expectedUpdatedAt: null })).toBe(false);
     expect(upsert({ expectedUpdatedAt: null, isActive: true, price: { amount: "1.00", currencyCode: "EGP" } })).toBe(false);
     expect(upsert({ expectedUpdatedAt: null, taxCategory: " " })).toBe(false);
+  });
+});
+
+// ===========================================================================
+// RTV-124 default price
+// ===========================================================================
+describe("console-catalog writes — default price (RTV-124)", () => {
+  it("is served, audited, and answers exactly its statuses with the product detail", () => {
+    expect(op(SET_PRICE)["x-audit-action"]).toBe(SET_PRICE.audit);
+    expect(op(SET_PRICE)["x-runtime-status"]).toBeUndefined();
+    expect(op(SET_PRICE).security).toBeUndefined();
+    expect(otherOperationIds.has(SET_PRICE.id)).toBe(false);
+    expect(statuses(SET_PRICE)).toEqual([SET_PRICE.ok, ...SET_PRICE.responses].sort());
+    expect(ref(response(SET_PRICE, "200").content?.["application/json"]?.schema)).toBe(
+      "#/components/schemas/ConsoleCatalogProductDetail",
+    );
+    expect(ref(response(SET_PRICE, "403"))).toBe("#/components/responses/OriginRejected");
+  });
+
+  it("states who may set it, when it ends and where the record is", () => {
+    const text = String(doc.info?.description);
+    expect(text).toMatch(/access to EVERY store/);
+    expect(text).toMatch(/`pricing_authority_not_legacy`/);
+    expect(text).toMatch(/No\s+`price_history` row is written/);
+    expect(responseDescription(SET_PRICE, "404")).toMatch(/access to every store/);
+  });
+
+  it("names its conflicts and refusals", () => {
+    for (const code of ["product_retired", "stale_write", "pricing_authority_not_legacy"]) {
+      expect(responseDescription(SET_PRICE, "409")).toContain(code);
+    }
+    for (const code of ["price_not_allowed", "currency_not_allowed"]) expect(responseDescription(SET_PRICE, "422")).toContain(code);
+  });
+
+  it("takes exactly a decimal-string price with its currency and expectedUpdatedAt", () => {
+    const valid = validator("SetProductDefaultPriceRequest");
+    const price = { amount: "125.50", currencyCode: "EGP" };
+    expect(valid({ expectedUpdatedAt: AT, price })).toBe(true);
+    for (const bad of [
+      { price },
+      { expectedUpdatedAt: AT },
+      { expectedUpdatedAt: AT, price: null },
+      { expectedUpdatedAt: AT, price: { amount: 125.5, currencyCode: "EGP" } },
+      { expectedUpdatedAt: AT, price: { amount: "-1.00", currencyCode: "EGP" } },
+      { expectedUpdatedAt: AT, price: { amount: "1.00001", currencyCode: "EGP" } },
+      { expectedUpdatedAt: AT, price: { amount: "1.00", currencyCode: "egp" } },
+      { expectedUpdatedAt: AT, price, storeId: STORE_ID },
+    ]) {
+      expect({ bad, ok: valid(bad) }).toEqual({ bad, ok: false });
+    }
   });
 });
 

@@ -5,10 +5,10 @@ import { readSource, sourcesUnder } from "./source-scan";
 /**
  * RT-765 / RT-766 / RT-768 / RT-769 / RT-770 boundary (RT-752 AC 5, CAT-C1a /
  * C1b / C2a / C2b / C2c). The catalog reads the three read operations of
- * `console-catalog.yaml` and writes exactly six of its RT-738 operations: edit
- * and retire a product (RT-768), add and retire an identifier (RT-769), upsert
- * and retire a store override (RT-770), all through the generated client in
- * `src/lib/catalog-queries.ts`.
+ * `console-catalog.yaml` and writes exactly seven of its operations: edit and
+ * retire a product (RT-768), add and retire an identifier (RT-769), upsert and
+ * retire a store override (RT-770) and set a default price (RTV-124), all through
+ * the generated client in `src/lib/catalog-queries.ts`.
  *
  * Product CREATE is held by owner decision D9 (RT-768 comment 13487) until
  * pricing lands (RT-484 / RT-485): no create wrapper, no create call, no `/new`
@@ -36,8 +36,8 @@ const FORBIDDEN: readonly [name: string, pattern: RegExp][] = [
   ["an Authorization or Bearer header", /[Aa]uthorization\s*:|[Bb]earer\s+/],
 ];
 
-describe("console catalog boundary (RT-765, RT-766, RT-768, RT-769, RT-770)", () => {
-  test("exactly the three reads and the six writes (RT-768, RT-769, RT-770) are exported, on their paths", () => {
+describe("console catalog boundary (RT-765, RT-766, RT-768, RT-769, RT-770, RTV-124)", () => {
+  test("exactly the three reads and the seven writes (RT-768, RT-769, RT-770, RTV-124) are exported, on their paths", () => {
     const exported = Object.entries(queries)
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name)
@@ -50,6 +50,7 @@ describe("console catalog boundary (RT-765, RT-766, RT-768, RT-769, RT-770)", ()
       "consoleRetireCatalogProduct",
       "consoleRetireProductIdentifier",
       "consoleRetireStoreOverride",
+      "consoleSetProductDefaultPrice",
       "consoleUpdateCatalogProduct",
       "consoleUpsertStoreOverride",
     ]);
@@ -61,10 +62,10 @@ describe("console catalog boundary (RT-765, RT-766, RT-768, RT-769, RT-770)", ()
     expect(wrapperSrc).toContain('"/api/v1/catalog/products/{productId}/identifiers/retire"');
   });
 
-  test("the writes are one PATCH and one retire POST on the product, two identifier POSTs, and a PUT and a retire POST on a store override", () => {
+  test("the writes are one PATCH and one retire POST on the product, two identifier POSTs, a PUT on the default price, and a PUT and a retire POST on a store override", () => {
     expect(wrapperSrc.match(/apiClient\.PATCH\(/g)).toHaveLength(1);
     expect(wrapperSrc.match(/apiClient\.POST\(/g)).toHaveLength(4);
-    expect(wrapperSrc.match(/apiClient\.PUT\(/g)).toHaveLength(1);
+    expect(wrapperSrc.match(/apiClient\.PUT\(/g)).toHaveLength(2);
     expect(wrapperSrc).toMatch(
       /apiClient\.PATCH\(\s*"\/api\/v1\/catalog\/products\/\{productId\}"/,
     );
@@ -76,6 +77,9 @@ describe("console catalog boundary (RT-765, RT-766, RT-768, RT-769, RT-770)", ()
     );
     expect(wrapperSrc).toMatch(
       /apiClient\.POST\(\s*"\/api\/v1\/catalog\/products\/\{productId\}\/identifiers\/retire"/,
+    );
+    expect(wrapperSrc).toMatch(
+      /apiClient\.PUT\(\s*"\/api\/v1\/catalog\/products\/\{productId\}\/default-price"/,
     );
     expect(wrapperSrc).toMatch(
       /apiClient\.PUT\(\s*"\/api\/v1\/catalog\/products\/\{productId\}\/store-overrides\/\{storeId\}"/,

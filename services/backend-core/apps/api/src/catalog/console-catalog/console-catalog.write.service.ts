@@ -18,8 +18,9 @@
  * cannot share the write + audit transaction the contract requires.
  *
  * Invariants:
- *   - Price is never written (O-2): no write sets a default price, and an
- *     override's price is kept as is; retiring an override with a price is
+ *   - Price is never written (O-2), but by `setDefaultPrice` (RTV-124, legacy
+ *     pricing only, `console-catalog.price.ts`): no other write sets a default
+ *     price, and an override's price is kept as is; retiring an override with a price is
  *     refused (`price_override_present`).
  *   - Store data follows the operator store scope (`operator-store-scope.ts`),
  *     as on the reads, and a soft-deleted store is the 404 for every scope
@@ -49,7 +50,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
 import { MembershipRepository } from "../../context/membership.repository";
-import { inStoreScope, readScope } from "../../context/operator-store-scope";
+import { callerStoreScope, inStoreScope, readScope } from "../../context/operator-store-scope";
 import type { StoreScope } from "../../context/store-scope";
 import {
   applyPatch,
@@ -67,6 +68,7 @@ import {
   UPDATED_MS_SQL,
   updateProductsIn,
 } from "./console-catalog.domain";
+import { setDefaultPriceIn } from "./console-catalog.price";
 import { CatalogWriteRefusedError } from "./console-catalog.refusal";
 import { toBrand, type BrandRow, type ConsoleCatalogBrand, type ConsoleCatalogProductDetail } from "./console-catalog.projections";
 import {
@@ -82,6 +84,7 @@ import type {
   ProductIdentifierKeyBody,
   RenameCatalogBrandBody,
   RetireBody,
+  SetProductDefaultPriceBody,
   UpdateCatalogProductBody,
   UpsertStoreOverrideBody,
 } from "./console-catalog.write-bodies";
@@ -276,6 +279,24 @@ export class ConsoleCatalogWriteService {
         categoryIds: [current.category_id],
         brandIds: [current.brand_id],
       });
+      return this.reads.detailIn(client, input, productId);
+    });
+  }
+
+  /**
+   * RTV-124 consoleSetProductDefaultPrice — the default price applies in every store without its own, so the caller needs
+   * access to every store; one limited to some stores gets the 404 of a wrong role.
+   */
+  async setDefaultPrice(
+    input: CatalogWriteInput,
+    target: ProductTarget,
+    body: SetProductDefaultPriceBody,
+  ): Promise<ConsoleCatalogProductDetail> {
+    const { productId } = target;
+    return await this.write(input, async (client) => {
+      const scope = await callerStoreScope(client, this.memberships, input);
+      if (scope.kind !== "tenant") throw new CatalogStoreNotInScopeError();
+      await setDefaultPriceIn(client, input, { productId, ...body });
       return this.reads.detailIn(client, input, productId);
     });
   }
