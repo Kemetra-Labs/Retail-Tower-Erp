@@ -549,6 +549,39 @@ describe('RTV-79: a refused purchase document is sent again', () => {
     expect(await repair(first.workItemRef)).toBe('no_op_echo');
   });
 
+  it('gives the Console the handle to send a refused document again, and only while that is possible', async () => {
+    if (skipped()) return;
+    await start();
+    const { receiptId, supplierId } = await postedReceipt();
+    const posting = async () => (await purchasing().getReceipt(callerA(), receiptId))['posting'];
+    const first = await next();
+    expect(await posting()).not.toHaveProperty('resendRef');
+    await refuse(first);
+    expect(await posting()).toMatchObject({ status: 'rejected', resendRef: first.workItemRef });
+    await repair(first.workItemRef);
+    expect(await posting()).not.toHaveProperty('resendRef');
+    await ackPosted(first, 'Purchase Receipt'); // an earlier offer: reconciliation
+    expect(await posting()).toMatchObject({ status: 'rejected' });
+    expect(await posting()).not.toHaveProperty('resendRef');
+
+    await admin.query(`UPDATE erpnext_posting_status SET status = 'posted', document_ref = 'PR-1', rejection_category = NULL, reconciliation_document_ref = NULL WHERE id = $1`, [first.workItemRef]);
+    const invoiceId = (await invoiceOf(supplierId, receiptId))['invoiceId'] as string;
+    await ackPosted(await next(), 'Purchase Invoice');
+    await readBalances({ externalId: `supplier_invoice:${invoiceId}`, amount: '10.50' });
+    await payments().createPayment(callerA(), {
+      supplierId,
+      businessDate: TODAY,
+      method: 'bank_transfer',
+      amount: '4.00',
+      allocations: [{ invoiceId, amount: '4.00' }],
+    });
+    await refuse(await next());
+    const listed = await payments().listPayments(callerA(), { supplierId, pageToken: null, pageSize: null });
+    const paid = (listed['items'] as Record<string, unknown>[])[0]!['posting'];
+    expect(paid).toMatchObject({ status: 'rejected' });
+    expect(paid).not.toHaveProperty('resendRef');
+  });
+
   it('sends a late posting of an earlier offer to reconciliation, never recording it as posted', async () => {
     if (skipped()) return;
     await start();

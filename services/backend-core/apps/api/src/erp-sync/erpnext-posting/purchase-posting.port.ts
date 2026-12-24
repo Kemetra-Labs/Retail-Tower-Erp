@@ -93,7 +93,13 @@ export interface PurchasePostingRow {
   readonly documentRef: string | null;
   readonly rejectionCategory: string | null;
   readonly updatedAt: Date;
+  /** RTV-79: the handle `repairPosting` takes, on a refused document that can be sent again; null on any other. */
+  readonly resendRef: string | null;
 }
+
+/** RTV-79: a payment is recorded anew, and a document that needs reconciliation is settled in ERPNext first. */
+const canResend = (kind: string, status: string, category: string | null): boolean =>
+  status === 'permanently_rejected' && kind !== 'supplier_payment' && category !== 'reconciliation_required';
 
 /** intentId -> its status, ERPNext document reference (once posted), rejection category and last change. */
 export async function purchasePostingStates(
@@ -103,19 +109,29 @@ export async function purchasePostingStates(
   if (intentIds.length === 0) return new Map();
   const r = await client.query<{
     id: string;
+    kind: string;
     status: string;
     document_ref: string | null;
     rejection_category: string | null;
     updated_at: Date;
   }>(
-    `SELECT id::text AS id, status, document_ref, rejection_category, updated_at
+    `SELECT id::text AS id, kind, status, document_ref, rejection_category, updated_at
        FROM erpnext_posting_status WHERE id = ANY($1::uuid[]) AND kind IN ${PURCHASE_KINDS_SQL}`,
     [intentIds],
   );
   return new Map(
     r.rows.map(
       (x) =>
-        [x.id, { status: x.status, documentRef: x.document_ref, rejectionCategory: x.rejection_category, updatedAt: x.updated_at }] as const,
+        [
+          x.id,
+          {
+            status: x.status,
+            documentRef: x.document_ref,
+            rejectionCategory: x.rejection_category,
+            updatedAt: x.updated_at,
+            resendRef: canResend(x.kind, x.status, x.rejection_category) ? x.id : null,
+          },
+        ] as const,
     ),
   );
 }

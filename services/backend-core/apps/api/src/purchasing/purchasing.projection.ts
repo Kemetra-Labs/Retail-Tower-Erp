@@ -77,6 +77,7 @@ export function postingStateBody(row: PurchasePostingRow | undefined, doctype: s
         status: 'rejected',
         reason: row.rejectionCategory !== null && REJECTION_REASONS.has(row.rejectionCategory) ? row.rejectionCategory : 'other',
         updatedAt,
+        ...(row.resendRef === null ? {} : { resendRef: row.resendRef }),
       };
     default:
       return { status: 'pending', updatedAt };
