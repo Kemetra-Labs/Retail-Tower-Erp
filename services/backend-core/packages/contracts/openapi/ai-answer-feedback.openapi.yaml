@@ -1,0 +1,280 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Ask answer feedback API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-85 (`[GATED: OpenAPI]`). One operation:
+
+      `consoleRateAiAnswer` — `POST /api/v1/ai/answer-feedback`: the person
+      who asked says whether an answer of one of the five Asks was right.
+
+    It covers the Manager Sales, Shift, Ops, Stock and Catalog explain
+    routes, whose contracts are unchanged. A rating changes nothing by
+    itself: no answer, list or figure reacts to it.
+
+
+    **What is kept.** One `ai.answer.rated` audit event with the person, the
+    time and this request's fields: `feature_id`, `template_id`, `verdict`
+    and, when given, `reason`. It is read with the other audit events
+    (`audit.openapi.yaml`). There is no free text and no field for the
+    question, a figure, a product or a store. As for every audit event, it is
+    written after the response: a 204 says the rating was accepted.
+
+
+    **Auth.** The HUMAN `cookieAuth` session only (httpOnly `dp2_session`):
+    `SessionOnlyAdminGuard` → `TenantContextGuard` → `RolesGuard`, then the
+    roles of the rated Ask: `owner`, `tenant_admin` and `store_manager`, and
+    only `owner` and `tenant_admin` for `ai.manager_ops.ask_explain`. Any
+    other role and a session platform admin are the non-disclosing 404, and so
+    is every call while the AI kill switch is off (the default). A token
+    principal is 401. The tenant comes ONLY from the session: `tenant_id` or
+    any other unknown key is 400 `validation_error`. The only 403 is the
+    RT-430 `origin_rejected` check.
+
+
+    **Limits.** `Idempotency-Key` required: a same-key retry records nothing
+    more. Console rate-limit class `write`. `Cache-Control: no-store`.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: ai-answer-feedback
+    description: The rating of an Ask answer by the person who asked (RTV-85).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/ai/answer-feedback:
+    post:
+      summary: Say whether an Ask answer was right.
+      operationId: consoleRateAiAnswer
+      x-audit-action: ai.answer.rated
+      x-idempotency: required
+      tags: [ai-answer-feedback]
+      security:
+        - cookieAuth: []
+      description: >
+        Records the caller's rating of an answer as one audit event. See the
+        API description for what is kept and who may rate.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiAnswerFeedbackRequest"
+      responses:
+        "204":
+          description: >
+            The rating was accepted. A same-`Idempotency-Key` retry replays
+            this 204 with `Idempotent-Replayed: true`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`, the only accepted credential. `RolesGuard`
+        + `@Roles("owner", "tenant_admin", "store_manager")` gate the route
+        (default deny → 404).
+
+  headers:
+    CacheControlNoStore:
+      description: "`no-store` on every 204."
+      required: true
+      schema:
+        type: string
+        const: no-store
+    IdempotentReplayed:
+      description: Present and `true` on a same-`Idempotency-Key` replay.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED: 16 to 128 printable ASCII characters with no whitespace.
+        After a 5xx the client MUST mint a new key.
+
+  schemas:
+    AiAnswerFeedbackRequest:
+      type: object
+      additionalProperties: false
+      required: [featureId, templateId, verdict]
+      description: >
+        Strict request, no free text. `reason` goes only with the verdict
+        `wrong` (400 otherwise).
+      properties:
+        featureId:
+          type: string
+          enum:
+            - ai.manager_sales.ask_explain
+            - ai.manager_shift.ask_explain
+            - ai.manager_ops.ask_explain
+            - ai.manager_stock.ask_explain
+            - ai.manager_catalog.ask_explain
+          description: The Ask that answered.
+        templateId:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: >
+            The `templateId` of the answer. It must be in that Ask's own
+            catalogue (its explain contract); any other is a 400.
+        verdict:
+          type: string
+          enum: [right, wrong]
+        reason:
+          type: string
+          enum: [figure_wrong, other_question, not_clear]
+          description: >
+            Why it was wrong: `figure_wrong` a number is wrong,
+            `other_question` it answered something else, `not_clear` it is hard
+            to understand.
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a malformed, unknown (including `tenant_id`)
+        or missing request key, a `templateId` that is not one of the named
+        feature's, a `reason` with the verdict `right`; also
+        `idempotency_key_required` / `idempotency_key_malformed`. Nothing is
+        recorded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Unauthenticated (401), including any token principal. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: 403 `origin_rejected` (RT-430), the only 403. Nothing is recorded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing and identical for: a role that cannot
+        use the named Ask; a session platform admin; any call while the AI
+        kill switch is off.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyConflict:
+      description: "409 `idempotency_key_conflict`: the same key with a different body."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: 425 `idempotency_in_progress`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: system_failure (500).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: 429 `rate_limited` (RT-574). Honour `Retry-After`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
