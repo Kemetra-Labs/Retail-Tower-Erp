@@ -73,8 +73,14 @@ export const inventoryCountSales: InventoryCountSales = {
       occurred_at: Date;
       source_system: string;
       external_id: string;
+      taken_back: Array<{ at: string; quantity: string }>;
     }>(
       `SELECT s.id AS sale_id, l.id AS line_id, l.tenant_product_ref AS product, s.occurred_at, s.source_system, s.external_id,
+              (SELECT COALESCE(jsonb_agg(jsonb_build_object('at', b.at, 'quantity', trunc(b.quantity, 4)::text)), '[]'::jsonb)
+                 FROM (SELECT v.voided_at AS at, sign(l.quantity) * ceil(abs(l.quantity) * 10000) / 10000 AS quantity FROM sale_voids v WHERE v.sale_id = s.id
+                       UNION ALL
+                       SELECT r.returned_at, rl.quantity FROM sale_returns r JOIN sale_return_lines rl ON rl.return_id = r.id
+                        WHERE r.sale_id = s.id AND rl.sale_line_id = l.id) b) AS taken_back,
               (sign(l.quantity) * ceil(abs(l.quantity) * 10000) / 10000)::numeric(19,4)::text AS quantity
          FROM sales s
          JOIN sale_lines l ON l.sale_id = s.id
@@ -96,6 +102,7 @@ export const inventoryCountSales: InventoryCountSales = {
       occurredAt: x.occurred_at,
       sourceSystem: x.source_system,
       externalId: x.external_id,
+      takenBack: x.taken_back.map((b) => ({ at: new Date(b.at), quantity: b.quantity })),
     }));
   },
 };

@@ -102,10 +102,12 @@ export async function findCompensation(
   return r.rows[0] ?? null;
 }
 
-export async function listCompensations(client: PoolClient, sessionId: string): Promise<CompensationRow[]> {
+/** By late movement, whichever count's finding it was given back for: it can be late for two counts and is given back once. */
+export async function listCompensations(client: PoolClient, effectIds: readonly string[]): Promise<CompensationRow[]> {
+  if (effectIds.length === 0) return [];
   const r = await client.query<CompensationRow>(
-    `SELECT ${COMPENSATION_COLUMNS} FROM count_late_compensations WHERE session_id = $1 ORDER BY created_at, id`,
-    [sessionId],
+    `SELECT ${COMPENSATION_COLUMNS} FROM count_late_compensations WHERE late_effect_id = ANY($1::uuid[]) ORDER BY created_at, id`,
+    [effectIds],
   );
   return r.rows;
 }

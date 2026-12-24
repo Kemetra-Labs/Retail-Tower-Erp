@@ -7,27 +7,45 @@
  */
 import type { PoolClient } from "pg";
 
-import { countSettled } from "./settled-by-count";
+import { countSettled, REFUSED_IS_CLOSED } from "./settled-by-count";
 
 /**
- * `f` a finding: the count line `cl` of the count `s` knew its event at submit.
+ * `f` a finding: the count `s` knew its event at submit.
  *
  * A sale line without a movement says nothing in a snapshot. A sale that a count learned of after its cut made it skip the
- * product (RTV-37), so a line that was sent knew the sale only if it was processed by the cut. ERPNext books such a sale by
- * itself: after a "no change" answer it still lowers the stock, unless it was booked by then or refused for good.
+ * product (RTV-37), so a line that was sent knew the sale only if it was processed by the cut.
  */
 const KNOWN_AT_SUBMIT = `CASE WHEN f.effect_id IS NOT NULL
   THEN EXISTS (SELECT 1 FROM stock_movements late
                 WHERE late.id = f.effect_id
                   AND pg_visible_in_snapshot(late.writer_xid, COALESCE(s.submit_snapshot, s.cut_snapshot)))
   ELSE EXISTS (SELECT 1 FROM sale_lines sl JOIN sales sold ON sold.id = sl.sale_id
-                WHERE sl.id = f.sale_line_id AND sold.processed_at <= s.cut_at AND sold.occurred_at <= s.cut_at
-                  AND (cl.result = 'adjusted'
-                       OR EXISTS (SELECT 1 FROM erpnext_posting_status own
-                                   WHERE own.tenant_id = f.tenant_id AND own.kind = 'sale_post' AND own.source_ref_id = sold.id
-                                     AND (own.status = 'permanently_rejected'
-                                          OR (own.status = 'posted' AND own.posted_at <= cl.resulted_at)))))
+                WHERE sl.id = f.sale_line_id AND sold.processed_at <= s.cut_at AND sold.occurred_at <= s.cut_at)
   END`;
+
+/**
+ * A sale, void or return of the product that the count `s` knew, that has no movement here, and that ERPNext had not booked
+ * when it answered the line `cl`. `earlierMovementOpen` cannot see it. After a "no change" answer ERPNext still books it.
+ * One that ERPNext refused for good books nothing. A sale gets its work item shortly after it is processed, so a missing one
+ * counts as open; not for a sale from before the finding's own count, which may be older than posting itself.
+ */
+const UNRECORDED_SALE_OPEN = `EXISTS (
+  SELECT 1
+    FROM sale_lines ol
+    JOIN sales os ON os.id = ol.sale_id
+    CROSS JOIN LATERAL (
+      SELECT os.id AS ref, os.occurred_at AS happened_at
+      UNION ALL SELECT v.id, v.voided_at FROM sale_voids v WHERE v.sale_id = os.id
+      UNION ALL SELECT r.id, r.returned_at FROM sale_returns r WHERE r.sale_id = os.id) ev
+    LEFT JOIN erpnext_posting_status op ON op.tenant_id = f.tenant_id AND op.source_ref_id = ev.ref
+   WHERE ol.tenant_id = f.tenant_id AND ol.store_id = f.store_id AND ol.tenant_product_ref = f.tenant_product_ref AND ol.quantity <> 0
+     AND os.processed_at <= s.cut_at AND ev.happened_at <= s.cut_at
+     AND (op.status IN ('pending', 'failed_transient')
+          OR (op.status = 'posted' AND op.posted_at > cl.resulted_at)
+          OR (op.id IS NULL AND ev.ref = os.id
+              AND os.processed_at > (SELECT found.cut_at FROM count_sessions found WHERE found.id = f.session_id)))
+     AND NOT EXISTS (SELECT 1 FROM stock_movements mv
+                      WHERE mv.tenant_id = f.tenant_id AND mv.event_type IN ('sale', 'sale_void', 'sale_return') AND mv.event_ref_id = ev.ref AND mv.tenant_product_ref = f.tenant_product_ref))`;
 
 /** The first count that settled the finding `f`, as a lateral join `settled(session_id)`. */
 const SETTLED_BY = `LATERAL (
@@ -40,7 +58,8 @@ const SETTLED_BY = `LATERAL (
    WHERE s.tenant_id = f.tenant_id AND s.store_id = f.store_id AND s.id <> f.session_id
      AND cl.result IN ('adjusted', 'verified_noop')
      AND ${KNOWN_AT_SUBMIT}
-     AND ${countSettled("a.activated_at")}
+     AND (cl.result = 'adjusted' OR NOT ${UNRECORDED_SALE_OPEN})
+     AND ${countSettled("a.activated_at", REFUSED_IS_CLOSED)}
    ORDER BY cl.resulted_at, s.id LIMIT 1) settled`;
 
 /** By finding id: the later count that settled it. A finding that is not in the map is not settled by a count. */

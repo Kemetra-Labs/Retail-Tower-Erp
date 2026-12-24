@@ -15,7 +15,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 const ROOT = resolve(__dirname, "..", "..", "..", "..", "..", "..");
-const SOURCE_DIRS = ["apps/api/src", "apps/worker/src"];
+const SOURCE_DIRS = ["apps/api/src", "apps/worker/src", "packages/db/src"];
 const MESSAGE_READ = /reason\??\.message|rejection_message|rejectionMessage/;
 
 /** Every file that reads the message, reviewed for RT-410. */
@@ -24,6 +24,9 @@ const REVIEWED_READERS = [
   "apps/api/src/inventory/count-sessions/count-erp-refusal.ts",
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts",
   "apps/api/src/common/rejection-message.ts",
+  // Its SQL, and the table definition.
+  "packages/db/src/helpers/inventory-effects/count-evidence.ts",
+  "packages/db/src/schema/catalog/erpnext-posting-status.ts",
   "apps/api/src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service.ts",
   "apps/api/src/erp-sync/erpnext-reconciliation/reconciliation-report.projection.ts",
   // RT-1061 (RT-977 D3): the consoleGetSale.erpPostingFailure probe; same

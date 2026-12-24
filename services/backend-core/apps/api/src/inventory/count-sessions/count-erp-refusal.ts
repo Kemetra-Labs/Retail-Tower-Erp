@@ -12,9 +12,10 @@ export interface ErpRefusal {
 /** By product. The message is cleaned here: a line's message is stored as the Connector sent it. */
 export async function erpRefusalsOf(client: PoolClient, sessionId: string): Promise<ReadonlyMap<string, ErpRefusal>> {
   return new Map(
-    (await countLineRefusals(client, sessionId)).map((l) => [
-      l.productId,
-      { code: l.code ?? 'other', message: sanitizeRejectionMessage(l.rejectionMessage) ?? 'ERPNext gave no reason.' },
-    ]),
+    (await countLineRefusals(client, sessionId)).map((l) => {
+      const code = l.code ?? 'other';
+      const silent = code === 'retry_budget_exhausted' ? 'ERPNext gave no final answer after repeated tries.' : 'ERPNext gave no reason.';
+      return [l.productId, { code, message: sanitizeRejectionMessage(l.rejectionMessage) ?? silent }];
+    }),
   );
 }

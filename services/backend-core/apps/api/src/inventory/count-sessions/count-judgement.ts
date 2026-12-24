@@ -8,7 +8,7 @@
  */
 import type { PoolClient } from 'pg';
 
-import { parseQuantity } from '../../common/quantity/decimal-quantity';
+import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
 import { readDeviceClocks } from '../../device-health';
 import type { CountSaleFacts, CountSaleLine, InventoryCountSales, ProcessedSaleLine } from '../count-sales.port';
 import {
@@ -256,11 +256,21 @@ export async function lateUnrecordedForApproved(
   const { tenant_id: tenantId, store_id: storeId, cut_at: cutAt } = session;
   const until = new Date(Math.max(...[...lastCounts.values()].map((d) => d.getTime())) + LATE_FINISH_DAYS * 86_400_000);
   const lines = await sales.processedSaleLines(client, tenantId, storeId, [...lastCounts.keys()], { learnedAfter: cutAt, occurredUntil: until });
-  const unrecorded = await unrecordedLines(client, tenantId, lines, null);
+  if (lines.length === 0) return [];
+  const found = await client.query<{ id: string }>(
+    `SELECT sale_line_id AS id FROM count_late_event_findings WHERE session_id = $1 AND sale_line_id IS NOT NULL`,
+    [session.id],
+  );
+  const known = new Set(found.rows.map((f) => f.id));
+  const unrecorded = await unrecordedLines(client, tenantId, lines.filter((l) => !known.has(l.saleLineId)), null);
   if (unrecorded.length === 0) return [];
   const { facts, clocks } = await factsOf(client, sales, tenantId, unrecorded);
-  return unrecorded.filter((l) => {
+  return unrecorded.flatMap((l) => {
     const sale = facts.get(l.saleId) ?? null;
-    return belongsToCount({ stamp: l.occurredAt, sale, clock: clocks.get(sale?.deviceId ?? '') ?? null }, lastCounts.get(l.productId)!);
+    const lastCount = lastCounts.get(l.productId)!;
+    if (!belongsToCount({ stamp: l.occurredAt, sale, clock: clocks.get(sale?.deviceId ?? '') ?? null }, lastCount)) return [];
+    // What came back before the count was on the shelf again: ERPNext takes it off and puts it back.
+    const gone = l.takenBack.filter((t) => t.at <= lastCount).reduce((left, t) => left - parseQuantity(t.quantity), parseQuantity(l.quantity));
+    return gone !== 0n ? [{ ...l, quantity: formatQuantity(gone) }] : [];
   });
 }

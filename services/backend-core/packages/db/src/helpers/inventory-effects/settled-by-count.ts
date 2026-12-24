@@ -29,6 +29,15 @@ export const visibleIn = (snapshot: string, cutAt: string): string =>
 export const notInAnchor = (activatedAt: string): string =>
   `(${activatedAt} IS NULL OR EXISTS (SELECT 1 FROM (SELECT ${activatedAt} AS activated_at) anchor WHERE ${SINCE_ANCHOR}))`;
 
+/** The integration states of a movement that ERPNext never has to book. */
+const STILL_OPEN_WHEN_REFUSED = `'external', 'erp_neutral', 'erp_absorbed'`;
+
+/**
+ * The same, with a movement whose document ERPNext refused for good (RTV-43): it books nothing, so it must not hold a
+ * product open for ever. This is judged now, not at the answer: posting it again after all opens the product again.
+ */
+export const REFUSED_IS_CLOSED = `${STILL_OPEN_WHEN_REFUSED}, 'rejected'`;
+
 /**
  * ERPNext still had to book an earlier movement of `product` that the count `s` (count_sessions) included. ERPNext makes no
  * document for a "no change" answer, so nothing absorbs that movement: it lowers or raises the stock later, and that answer
@@ -38,9 +47,10 @@ export const notInAnchor = (activatedAt: string): string =>
  * unless ERPNext had booked it at approval. A purchase that is `not_posted` was recorded while posting was off: it never posts.
  *
  * Everything it reads is fixed once the count is approved (the snapshot, the cut, the approval, and whether ERPNext had
- * booked the movement by then), so it gives the same result at the answer and at any time after it (RTV-40).
+ * booked the movement by then), so it gives the same result at the answer and at any time after it (RTV-40). The one
+ * exception is `REFUSED_IS_CLOSED`.
  */
-export const earlierMovementOpen = (product: string, anchorActivatedAt: string): string => `EXISTS (
+export const earlierMovementOpen = (product: string, anchorActivatedAt: string, closed: string = STILL_OPEN_WHEN_REFUSED): string => `EXISTS (
   SELECT 1
     FROM stock_movements mv
     LEFT JOIN inventory_effect_integration ei ON ei.effect_id = mv.id
@@ -50,13 +60,13 @@ export const earlierMovementOpen = (product: string, anchorActivatedAt: string):
           OR ${IS_SHIPMENT_LEG})
      AND mv.occurred_at <= s.cut_at
      AND ${visibleIn("COALESCE(s.submit_snapshot, s.cut_snapshot)", "s.cut_at")}
-     AND COALESCE(ei.state, 'not_posted') NOT IN ('external', 'erp_neutral', 'erp_absorbed')
+     AND COALESCE(ei.state, 'not_posted') NOT IN (${closed})
      AND (ei.state IS DISTINCT FROM 'confirmed' OR ei.erp_confirmed_at > s.approved_at)
      AND ${notInAnchor(anchorActivatedAt)})`;
 
 /** The answered count line `cl` of the count `s` put ERPNext at what was counted: a document, or "no change" with nothing open. */
-export const countSettled = (anchorActivatedAt: string): string =>
-  `(cl.result = 'adjusted' OR (cl.result = 'verified_noop' AND NOT ${earlierMovementOpen("cl.tenant_product_ref", anchorActivatedAt)}))`;
+export const countSettled = (anchorActivatedAt: string, closed?: string): string =>
+  `(cl.result = 'adjusted' OR (cl.result = 'verified_noop' AND NOT ${earlierMovementOpen("cl.tenant_product_ref", anchorActivatedAt, closed)}))`;
 
 /**
  * CTE bodies (no WITH). They expect `anchor` (id, store_id, activated_at) and `moves` (store_id, product, total), and give:

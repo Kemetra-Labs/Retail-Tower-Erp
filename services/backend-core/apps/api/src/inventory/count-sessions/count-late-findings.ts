@@ -190,7 +190,7 @@ export async function findingsAfter(
     [sessionId, after?.a ?? null, after?.b || null, limit + 1],
   );
   const page = rows.slice(0, limit);
-  const compensations = new Map((await listCompensations(client, sessionId)).map((c) => [c.late_effect_id, c]));
+  const compensations = new Map((await listCompensations(client, page.flatMap((r) => r.effect_id ?? []))).map((c) => [c.late_effect_id, c]));
   const settled = await lateEventsSettledBy(client, page.map((r) => r.id));
   const items = page.map((r) => {
     const c = r.effect_id === null ? undefined : compensations.get(r.effect_id);

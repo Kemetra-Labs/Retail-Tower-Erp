@@ -38,6 +38,8 @@ export interface ProcessedSaleLine extends CountSaleLine {
   readonly occurredAt: Date;
   readonly sourceSystem: string;
   readonly externalId: string;
+  /** Voids and returns of the line, same text form and unit as `quantity`, rounded toward zero. */
+  readonly takenBack: ReadonlyArray<{ readonly at: Date; readonly quantity: string }>;
 }
 
 export interface InventoryCountSales {

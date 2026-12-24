@@ -5974,7 +5974,8 @@ components:
             - type: "null"
         erpRefusal:
           description: >
-            RTV-43 (since 1.36.0): why ERPNext did not take the line; null when it did,
+            RTV-43 (since 1.36.0): why ERPNext did not take the line, or why it is not certain that it
+            did (code `reconciliation_required` or `retry_budget_exhausted`); null when it did,
             when it has not answered yet, and when the line was not sent. The count stands in Retail
             Tower. Correct the cause in ERPNext, then count the product again.
           oneOf:
