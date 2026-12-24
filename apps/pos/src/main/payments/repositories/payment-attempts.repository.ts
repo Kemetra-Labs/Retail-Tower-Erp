@@ -300,8 +300,9 @@ export function bindCartPaymentStatus(
  * back: in flight, applied, or awaiting a reversal. `refused` and `reversed`
  * lines are history. Force-fail and a stale-attempt discard do not settle
  * this on their own, so both guards below read it (§A4 review, 2026-09-26).
+ * RTV-100: the shift cash-up reads it too, for cash an open payment holds.
  */
-const LIVE_TENDER_STATES = `('applying', 'applied', 'reversal_pending')`;
+export const LIVE_TENDER_STATES = `('applying', 'applied', 'reversal_pending')`;
 
 /** Read-only: does this attempt hold any live tender? */
 export function bindAttemptHasLiveTender(

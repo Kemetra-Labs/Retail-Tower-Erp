@@ -167,6 +167,7 @@ const pendingRows = ({ pendingDrawerActivity }: ShiftStatusView): Row[] => [
   [SHIFT_COPY.pendingRefunds, pendingDrawerActivity.refundPayouts],
   [SHIFT_COPY.pendingVoidPayouts, pendingDrawerActivity.voidPayouts],
   [SHIFT_COPY.pendingSales, pendingDrawerActivity.unfinalizedSales],
+  [SHIFT_COPY.pendingHeldPayments, pendingDrawerActivity.heldPayments],
 ];
 
 const probeRows = ({ probeRefusals }: ShiftStatusView): Row[] => [
