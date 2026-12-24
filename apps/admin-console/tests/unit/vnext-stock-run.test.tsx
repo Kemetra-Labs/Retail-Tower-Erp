@@ -326,13 +326,13 @@ describe("stock reconciliation results (RTV-41)", () => {
     {
       locale: "en" as const,
       old: "have differed since stock was switched to Retail Tower. Count this product.",
-      book: "ERPNext's stock is not what Retail Tower's records explain.",
+      book: "ERPNext's stock is not what Retail Tower's records explain. Look in ERPNext for a document that changed it. Then, if the product has no batch or serial number, count it to correct the stock.",
       unknown: "Other reason: a_future_reason",
     },
     {
       locale: "ar" as const,
       old: "الرصيدان مختلفان منذ نقل إدارة المخزون إلى Retail Tower. اجرد هذا المنتج.",
-      book: "رصيد ERPNext لا تفسّره سجلات Retail Tower.",
+      book: "رصيد ERPNext لا تفسّره سجلات Retail Tower. ابحث في ERPNext عن المستند الذي غيّره، ثم اجرد المنتج لتصحيح الرصيد إذا لم تكن له تشغيلة أو رقم تسلسلي.",
       unknown: "سبب آخر: a_future_reason",
     },
   ])("words each reason in $locale", async ({ locale, old, book, unknown }) => {
