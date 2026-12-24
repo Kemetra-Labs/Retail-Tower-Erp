@@ -318,7 +318,8 @@ README or bundle edit; see `CONTRIBUTING.md`):
   table-level privilege on `users`.
 
 A script without the marker, such as the owner-gated
-`ai-entitlements-domain-grants.sql`, is never run by step 2.
+`ai-entitlements-domain-grants.sql` and `support-access-domain-grants.sql`, is
+never run by step 2.
 
 - **Migration `0035_cashier_admissions` (RT-113 BC2).** Run
   [`sql/cashier-admissions-domain-grants.sql`](sql/cashier-admissions-domain-grants.sql)

@@ -160,7 +160,7 @@ REPORT-ONLY. Emitted by `SupportSessionGate.admit` after a platform staff reques
 
 | Signal | Type | Labels (low-cardinality only) | Source |
 |---|---|---|---|
-| `support_access_request_total` | counter | `class` ∈ {`platform`, `view`, `repair:tills`, `repair:sync`, `repair:connection`, `never`} (`support-access.registry.ts`; an unlisted route counts as `never`); `route` (route template). One increment per admitted staff request on a covered route, counted at admission: a later store, role or validation check can still refuse the request. No user, tenant or store label | RTV-58 |
+| `support_access_request_total` | counter | `class` ∈ {`platform`, `view`, `repair:tills`, `repair:sync`, `repair:connection`, `never`} (`support-access.registry.ts`; an unlisted route counts as `never`); `route` (route template); `grant` ∈ {`held`, `none`, `unknown` (the lookup failed, or two were already running), `not_checked` (`platform` and `never`, which no grant covers)}. One increment per admitted staff request on a covered route, counted at admission: a later store, role or validation check can still refuse the request. No user, tenant or store label | RTV-58 |
 
 ### Failed sign-in signal (RT-626)
 

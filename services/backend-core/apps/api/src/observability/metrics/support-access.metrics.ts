@@ -14,20 +14,22 @@ type SupportAccessMetricClass =
   | "repair:connection"
   | "never";
 
-assertMetricLabels("support_access_request_total", ["class", "route"]);
+assertMetricLabels("support_access_request_total", ["class", "route", "grant"]);
 
 const _supportAccessRequest: Counter = getMeter("api").createCounter("support_access_request_total", {
   description:
-    "Platform staff requests admitted in a tenant, by support access class and route template (RTV-58). Emitted only when SUPPORT_ACCESS_MODE is report. Never refuses. No user, tenant or store label.",
+    "Platform staff requests admitted in a tenant, by support access class, route template and whether a grant covers them (RTV-58). Emitted only when SUPPORT_ACCESS_MODE is report. Never refuses. No user, tenant or store label.",
 });
 
 interface SupportAccessRequestAttrs {
   class: SupportAccessMetricClass;
   /** Route template, never the concrete path. */
   route: string;
+  /** Whether an active grant covers the request. Looked up for `view` and `repair:*`. */
+  grant: "held" | "none" | "unknown" | "not_checked";
 }
 
-/** Increment support_access_request_total{class,route}. A SIGNAL: never changes the decision. */
+/** Increment support_access_request_total{class,route,grant}. A SIGNAL: never changes the decision. */
 export function recordSupportAccessRequest(attrs: SupportAccessRequestAttrs): void {
   _supportAccessRequest.add(1, attrs as unknown as Attributes);
 }
