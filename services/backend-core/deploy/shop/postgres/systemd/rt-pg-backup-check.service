@@ -1,0 +1,9 @@
+# RTV-128: tells the Datadog agent on this server how old the newest backup is.
+[Unit]
+Description=Age of the newest PostgreSQL backup
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/bin/python3 /opt/rt-shop/backup_check.py
+TimeoutStartSec=2min

@@ -32,6 +32,10 @@ unchanged (its default), because the API compares `Origin` against it.
 PostgreSQL is expected to be an external managed service, not a container in this
 compose stack. Redis is containerized by default.
 
+For a PostgreSQL server you run yourself, the backups, the restore and the step from
+test data to an empty shop database are in
+[Backups and restores of the shop's servers](../docs/operations/shop-backup-restore.md) (RTV-128).
+
 ## Prerequisites
 
 1. Docker + Compose v2 installed on `<app-host>`.
@@ -74,8 +78,7 @@ compose stack. Redis is containerized by default.
    and set `SYNC_FAILURE_ALERT_DATABASE_URL` (RT-1556): the sweep then runs without
    any write grant on posting, reconciliation or sale tables. With the alert off
    the variable stays empty. With the alert on and the variable empty, the worker
-   refuses to boot in production. (`docker-compose.prod.yml` does not forward
-   `SYNC_FAILURE_ALERT_ENABLED` yet, so the enable switch is a separate owner step.)
+   refuses to boot in production. It sends real emails, so turning it on is an owner step.
 8. An Admin Console releases directory on `<app-host>` (for example
    `/opt/dp2-console`), set as `CONSOLE_RELEASES_DIR` in `deploy/prod.env`. Compose
    refuses to start without it. It must hold at least one verified release and a

@@ -11,7 +11,11 @@
 //   ALERT_RECIPIENTS         comma-separated email addresses; replaces the
 //                            __ALERT_RECIPIENTS__ placeholder in messages
 //
-// Usage: node deploy/datadog/apply.mjs [--dry-run]
+// Usage: node deploy/datadog/apply.mjs [--dry-run] [--env staging|pilot]
+//
+// --env (RTV-128) is the label of the servers to watch (DEPLOYMENT_ENVIRONMENT and the agents' `env`). The files say
+// `staging`; `--env pilot` changes it everywhere, in the same monitors. There is one set of servers, so there is one
+// set of monitors: they follow the label, they are not copied.
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,7 +26,9 @@ const PLACEHOLDER = "__ALERT_RECIPIENTS__";
 const KEY_TAG = "rt637-key";
 const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
-const dryRun = process.argv.includes("--dry-run");
+const ENVIRONMENTS = { staging: "lab", pilot: "shop" };
+
+const { dryRun, environment } = readArguments(process.argv.slice(2));
 const site = process.env.DD_SITE || "datadoghq.eu";
 
 // Log lines carry Datadog API text, so keep each on one line (no forged lines).
@@ -39,8 +45,20 @@ function ok(message) {
   console.log(oneLine(message));
 }
 
+// An unknown word stops the run: a mistyped label would leave the servers unwatched.
+function readArguments(args) {
+  const read = { dryRun: false, environment: "staging" };
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--dry-run") read.dryRun = true;
+    else if (args[i] === "--env" && Object.hasOwn(ENVIRONMENTS, args[i + 1] ?? "")) read.environment = args[++i];
+    else fail("usage: apply.mjs [--dry-run] [--env staging|pilot]");
+  }
+  return read;
+}
+
 function readJson(name) {
-  return JSON.parse(readFileSync(join(DIR, name), "utf8"));
+  const text = readFileSync(join(DIR, name), "utf8");
+  return JSON.parse(text.replaceAll("env:staging", `env:${environment}`).replaceAll("(lab)", `(${ENVIRONMENTS[environment]})`));
 }
 
 function recipientHandles() {
@@ -131,7 +149,7 @@ async function main() {
   const dashboards = DASHBOARD_FILES.map(readJson);
 
   if (dryRun) {
-    for (const m of monitors) ok(`[DRY] monitor ${m.key}: ${m.body.name}`);
+    for (const m of monitors) ok(`[DRY] monitor ${m.key}: ${m.body.name}: ${m.body.query}`);
     ok(`[DRY] synthetics ${synthetic.key}: ${synthetic.body.name}`);
     for (const d of dashboards) ok(`[DRY] dashboard: ${d.title} (${d.widgets.length} groups)`);
     return;

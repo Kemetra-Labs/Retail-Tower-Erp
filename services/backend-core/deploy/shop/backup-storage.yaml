@@ -1,0 +1,150 @@
+# RTV-128: the store the shop's backups are copied to. The owner makes it once, in the AWS console; no session and no
+# workflow does. How: docs/operations/shop-backup-restore.md, "The store".
+#
+# One private bucket and one key holder per server. A key holder may list, read, write and delete in its own bucket. It
+# has no s3:DeleteObjectVersion and cannot change the bucket's settings, so whoever breaks into a server can hide copies
+# but not remove them: an old version stays for 90 days. The copies are also encrypted before they leave the server.
+# There is no access key here on purpose: its secret would be readable in the stack's outputs.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Private, versioned storage for the shop's encrypted backups (PostgreSQL and ERPNext), with one limited key holder per server.
+
+Resources:
+  PostgresBackups:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain # deleting the stack never deletes a copy
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: old-versions-90-days
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+            ExpiredObjectDeleteMarker: true
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  PostgresBackupsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref PostgresBackups
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EncryptedConnectionsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt PostgresBackups.Arn
+              - !Sub "${PostgresBackups.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  PostgresKeyHolder:
+    Type: AWS::IAM::User
+    Properties:
+      Path: /shop-backup/
+      Policies:
+        - PolicyName: write-and-read-its-own-backups
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketLocation]
+                Resource: !GetAtt PostgresBackups.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload]
+                Resource: !Sub "${PostgresBackups.Arn}/*"
+
+  ErpnextBackups:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain # deleting the stack never deletes a copy
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: old-versions-90-days
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+            ExpiredObjectDeleteMarker: true
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  ErpnextBackupsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ErpnextBackups
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EncryptedConnectionsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt ErpnextBackups.Arn
+              - !Sub "${ErpnextBackups.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  ErpnextKeyHolder:
+    Type: AWS::IAM::User
+    Properties:
+      Path: /shop-backup/
+      Policies:
+        - PolicyName: write-and-read-its-own-backups
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketLocation]
+                Resource: !GetAtt ErpnextBackups.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload]
+                Resource: !Sub "${ErpnextBackups.Arn}/*"
+
+Outputs:
+  PostgresBucket:
+    Description: repo1-s3-bucket and repo2-s3-bucket in pgbackrest.conf
+    Value: !Ref PostgresBackups
+  PostgresUser:
+    Description: make one access key for this user, for the database server
+    Value: !Ref PostgresKeyHolder
+  ErpnextBucket:
+    Description: the bucket name in RESTIC_REPOSITORY in backup.env
+    Value: !Ref ErpnextBackups
+  ErpnextUser:
+    Description: make one access key for this user, for the ERPNext server
+    Value: !Ref ErpnextKeyHolder
