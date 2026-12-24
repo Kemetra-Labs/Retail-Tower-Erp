@@ -21,3 +21,24 @@ export async function activeDeviceCountsByStore(
   );
   return new Map(r.rows.map((row) => [row.store_id, row.n]));
 }
+
+/**
+ * RTV-145: whether a till of the store (retired and revoked ones included) was last heard from on or
+ * after the start of `from` and before the end of `to`, both dates in the store's timezone: its sales
+ * of those days may still be unsent.
+ */
+export async function tillSilentSince(
+  client: Pick<PoolClient, "query">,
+  input: { tenantId: string; storeId: string; from: string; to: string; timezone: string },
+): Promise<boolean> {
+  const r = await client.query<{ silent: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM devices
+        WHERE tenant_id = $1::uuid AND store_id = $2::uuid
+          AND last_seen_at >= ($3::date)::timestamp AT TIME ZONE $5::text
+          AND last_seen_at < ($4::date + 1)::timestamp AT TIME ZONE $5::text
+     ) AS silent`,
+    [input.tenantId, input.storeId, input.from, input.to, input.timezone],
+  );
+  return r.rows[0]!.silent;
+}

@@ -5,7 +5,7 @@
  * (and named) Stores with their time zones for Change Set validation from here. RT-1840 adds the
  * stock-holding store profiles that `INVENTORY_STORE_DIRECTORY` answers with.
  */
-export { allStoreZones, isLiveStore, liveAndNamedStores, liveStoreIdsAfter, liveStoreTimezone, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from "./store-lookups";
+export { allStoreZones, isLiveStore, liveAndNamedStores, liveStoreIdsAfter, liveStoreTimezone, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles, storeDayProfile } from "./store-lookups";
 export { isIanaTimezoneShape } from "./timezone";
 // RT-1525: the inverted port Store lifecycle writes need from Pricing (Pricing implements it).
 export {

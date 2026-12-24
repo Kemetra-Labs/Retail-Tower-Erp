@@ -6,7 +6,8 @@
  * (`console-sales-by-store.openapi.yaml`) for the «Sales by store» report,
  * and RT-1837: the per-cashier exception summary
  * (`console-cashier-exceptions.openapi.yaml`), and RTV-82: the unusual results
- * (`console-unusual-results.openapi.yaml`). Read only.
+ * (`console-unusual-results.openapi.yaml`), and RTV-145: the sales change
+ * (`console-sales-change.openapi.yaml`). Read only.
  *
  * Imports:
  *   - `AuthModule`    — `PG_POOL` + the session/token repositories the
@@ -23,6 +24,8 @@ import { AuthModule } from "../auth/auth.module";
 import { ContextModule } from "../context/context.module";
 import { ConsoleCashierExceptionsController } from "./console-cashier-exceptions.controller";
 import { ConsoleCashierExceptionsService } from "./console-cashier-exceptions.service";
+import { ConsoleSalesChangeController } from "./console-sales-change.controller";
+import { ConsoleSalesChangeService } from "./console-sales-change.service";
 import { ConsoleSalesByStoreController } from "./console-sales-by-store.controller";
 import { ConsoleSalesByStoreService } from "./console-sales-by-store.service";
 import { ConsoleSalesSummaryController } from "./console-sales-summary.controller";
@@ -39,6 +42,7 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
     ConsoleSalesController,
     ConsoleSalesSummaryController,
     ConsoleSalesByStoreController,
+    ConsoleSalesChangeController,
     ConsoleCashierExceptionsController,
     ConsoleUnusualResultsController,
   ],
@@ -47,6 +51,7 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
     ConsoleCashierExceptionsService,
     ConsoleSalesSummaryService,
     ConsoleSalesByStoreService,
+    ConsoleSalesChangeService,
     ConsoleUnusualResultsService,
     { provide: CONSOLE_SALES_SCAN_LIMIT, useValue: SCAN_LIMIT_DEFAULT },
   ],
