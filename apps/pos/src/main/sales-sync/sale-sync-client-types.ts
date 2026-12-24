@@ -8,15 +8,16 @@
  *
  * The fetch outcome is a typed union mirroring the HTTP responses the engine
  * acts on (contracts/README.md): `ok` (200/201), `divergent` (409 — terminal
- * payload divergence, RT-190), `transient` (5xx / timeout — retry), `permanent`
+ * payload divergence, RT-190), `transient` (5xx / 408 / timeout — retry), `permanent`
  * (4xx — dead-letter), `no_connection` (offline / DNS / refused). `postSale` NEVER rejects — transport
  * faults are mapped to the union. The raw response body is NEVER surfaced (P7);
  * the operator token is attached main-process-side and never passed through here.
  *
  * RT-15 S1: `ok` carries the Backend-Core `saleRef` (the stable server reference,
  * a UUID) read from the 200/201 `Sale` body — the ONE field taken from the body.
- * It is `null` when the body is missing, unparseable, or has no valid UUID
- * `saleRef`; the sale is still captured server-side, so the outcome stays `ok`.
+ * RTV-103: the live client answers `ok` ONLY with a valid UUID `saleRef`. A
+ * 200/201 without one is no proof that Backend-Core captured the sale, so it is
+ * `transient` and the sale is sent again. The type still allows `null` for scripted fakes.
  *
  * RT-190: `divergent` (409) is NOT success. Backend-Core answers a capture 409
  * only as `idempotency_key_conflict`: the Idempotency-Key or the

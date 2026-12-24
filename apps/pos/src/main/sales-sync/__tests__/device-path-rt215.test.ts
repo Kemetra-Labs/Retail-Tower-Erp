@@ -95,7 +95,11 @@ function world(o: WorldOptions = {}) {
   const answer = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     requests.push(new Headers(init?.headers).get('Authorization') ?? '');
     void input;
-    return Promise.resolve(new Response('{}', { status: o.status ?? 201 }));
+    return Promise.resolve(
+      new Response(JSON.stringify({ saleRef: '0190f5a2-7b3c-7d4e-8f90-a1b2c3d4e5f6' }), {
+        status: o.status ?? 201,
+      }),
+    );
   };
   const devicePath = composeSaleSyncDevicePath({
     db: handle,
