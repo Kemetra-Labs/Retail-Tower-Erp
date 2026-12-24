@@ -11,11 +11,15 @@ import { beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import { TENANT_ID, fullActive, fullNone, minimalView } from "./ai-plan-fixtures";
 
 const GET = vi.fn();
+const PUT = vi.fn();
 vi.mock("@/generated/client", () => ({
-  apiClient: { GET: (...a: unknown[]) => GET(...a) },
+  apiClient: { GET: (...a: unknown[]) => GET(...a), PUT: (...a: unknown[]) => PUT(...a) },
 }));
 
-import { consoleGetTenantAiEntitlements } from "@/lib/ai-entitlements-queries";
+import {
+  consoleGetTenantAiEntitlements,
+  consolePutTenantAiFeatureOptOut,
+} from "@/lib/ai-entitlements-queries";
 
 type Schemas = AiEntitlementsSchema.components["schemas"];
 type Operation = AiEntitlementsSchema.operations["consoleGetTenantAiEntitlements"];
@@ -113,4 +117,26 @@ describe("consoleGetTenantAiEntitlements", () => {
       error,
     });
   });
+});
+
+test("RTV-69 the opt-out is one keyed PUT that names the tenant and the feature in the path", async () => {
+  PUT.mockResolvedValue({ data: fullActive, response: new Response(null, { status: 200 }) });
+  const body = { expectedOptOutVersion: 2, optedOut: true, reason: "x" };
+  const res = await consolePutTenantAiFeatureOptOut(
+    TENANT_ID,
+    "ai.a.b",
+    body,
+    "key-0123456789abcdef",
+  );
+  expect(PUT).toHaveBeenCalledWith(
+    "/api/v1/tenants/{tenant_id}/ai/entitlements/opt-outs/{feature_id}",
+    {
+      params: {
+        path: { tenant_id: TENANT_ID, feature_id: "ai.a.b" },
+        header: { "Idempotency-Key": "key-0123456789abcdef" },
+      },
+      body,
+    },
+  );
+  expect(res).toMatchObject({ status: 200, data: fullActive });
 });

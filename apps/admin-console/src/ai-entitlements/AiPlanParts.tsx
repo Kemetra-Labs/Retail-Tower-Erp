@@ -6,34 +6,15 @@
  * none). Machine data (feature and meter ids) is isolated LTR (UX-12). State is
  * carried by text, never by colour alone.
  */
-import { DateTime, type MessageKey, formatNumber, useT } from "@/i18n";
+import { DateTime, formatNumber, useT } from "@/i18n";
 import type {
   FeatureStatus,
   FullFeatureModel,
   FullPanelModel,
   MeterModel,
   MinimalPanelModel,
-  PlanStateKey,
-} from "./aiLogic";
-
-const STATE_KEY: Record<PlanStateKey, MessageKey> = {
-  none: "aiPlan.state.none",
-  trial: "aiPlan.state.trial",
-  active: "aiPlan.state.active",
-  grace: "aiPlan.state.grace",
-  expired: "aiPlan.state.expired",
-  cancelled: "aiPlan.state.cancelled",
-  unknown: "aiPlan.state.unknown",
-};
-
-const STATUS_KEY: Record<FeatureStatus, MessageKey> = {
-  available: "aiPlan.status.available",
-  notInPlan: "aiPlan.status.notInPlan",
-  trialEnded: "aiPlan.status.trialEnded",
-  readOnly: "aiPlan.status.readOnly",
-  switchedOff: "aiPlan.status.switchedOff",
-  temporarilyUnavailable: "aiPlan.status.temporarilyUnavailable",
-};
+} from "@/lib/ai-plan/aiLogic";
+import { STATE_KEY, STATUS_KEY, meterState } from "@/lib/ai-plan/planWords";
 
 const WINDOW_KEY = {
   day: "aiPlan.meter.window.day",
@@ -59,19 +40,6 @@ function Field({
       <dd className="field-row__value">{children}</dd>
     </div>
   );
-}
-
-function meterState(
-  meter: MeterModel,
-  { t, time }: Readonly<{ t: ReturnType<typeof useT>; time: React.ReactNode }>,
-): React.ReactNode {
-  if (meter.noAllowance) return t.rich("aiPlan.meter.none", { time });
-  if (meter.allowanceUsed) return t.rich("aiPlan.meter.used", { time });
-  return t.rich("aiPlan.meter.left", {
-    remaining: formatNumber(meter.remaining, t.locale),
-    limit: formatNumber(meter.limit, t.locale),
-    time,
-  });
 }
 
 function MeterLine({ meter }: Readonly<{ meter: MeterModel }>): React.JSX.Element {

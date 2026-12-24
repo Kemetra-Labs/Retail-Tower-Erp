@@ -3,36 +3,48 @@ import { describe, expect, test } from "vitest";
 import { readSource, sourcesUnder } from "./source-scan";
 
 /**
- * RT-665 boundary (AD-AI-ENT-001 D-2, D-5, D-6). The panel reads the one
- * Console operation of the AI entitlements contract through the generated
- * client: no opt-out write, no grant control, no server-internal `check`, no
+ * RT-665 boundary (AD-AI-ENT-001 D-2, D-5, D-6), widened by RTV-69 for the owner's
+ * opt-out. The two Console operations of the AI entitlements contract go through the
+ * generated client, and the opt-out is sent from one hook: no grant control, no
+ * server-internal `check`, no
  * ERPNext / Frappe call, no hand-rolled fetch and no Authorization header
  * (cookie transport). Entitlement is Backend-Core's: nothing here decides it.
  * Nothing commercial (price, currency, plan name, token cost, spend, credit) is
  * named in the panel's code. Static source scan, comments stripped.
  */
 const wrapperSrc = readSource("src/lib/ai-entitlements-queries.ts");
-const feature = sourcesUnder("src/ai-entitlements");
+const feature = [...sourcesUnder("src/ai-entitlements"), ...sourcesUnder("src/lib/ai-plan")];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];
 
 describe("AI entitlements panel boundary (RT-665)", () => {
-  test("exactly one wrapper is exported: the read", () => {
+  test("exactly two wrappers are exported: the read and the owner's opt-out", () => {
     const functions = Object.entries(queries)
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name);
-    expect(functions).toEqual(["consoleGetTenantAiEntitlements"]);
+    expect(functions.sort()).toEqual([
+      "consoleGetTenantAiEntitlements",
+      "consolePutTenantAiFeatureOptOut",
+    ]);
   });
 
-  test("the wrapper calls the Console read path with GET, and nothing writes", () => {
+  test("one GET and one PUT, on the contract's two paths, and no other write", () => {
     expect(wrapperSrc).toContain('"/api/v1/tenants/{tenant_id}/ai/entitlements"');
     expect(wrapperSrc.match(/apiClient\.GET/g)).toHaveLength(1);
-    for (const src of all) expect(src).not.toMatch(/apiClient\.(POST|PUT|PATCH|DELETE)/);
+    expect(wrapperSrc).toContain(
+      '"/api/v1/tenants/{tenant_id}/ai/entitlements/opt-outs/{feature_id}"',
+    );
+    expect(wrapperSrc.match(/apiClient\.PUT/g)).toHaveLength(1);
+    for (const src of all) expect(src).not.toMatch(/apiClient\.(POST|PATCH|DELETE)/);
   });
 
-  test("the owner opt-out write and the internal check are not wrapped or called", () => {
+  test("the opt-out is sent from its one hook, with the version read", () => {
+    const senders = feature.filter((f) => f.src.includes("consolePutTenantAiFeatureOptOut"));
+    expect(senders.map((f) => f.file.split("/").pop())).toEqual(["useAiOptOut.ts"]);
+    expect(senders[0].src).toContain("expectedOptOutVersion: model.optOutVersion");
+  });
+
+  test("the internal check is not wrapped or called", () => {
     for (const src of all) {
-      expect(src).not.toMatch(/consolePutTenantAiFeatureOptOut|\/opt-outs\b|opt-outs\//);
-      expect(src).not.toMatch(/AiFeatureOptOutRequest|expectedOptOutVersion|Idempotency-Key/);
       expect(src).not.toMatch(/AiEntitlementCheck|AiEntitlementDecision|AiEntitlementAllow/);
     }
   });

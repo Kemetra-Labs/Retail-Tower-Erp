@@ -9,7 +9,7 @@ An Ask answers a shop only when all three are true:
 |---|---|---|---|
 | `AI_GATEWAY_ENABLED` on the api | The whole environment | off | Owner, `deploy/prod.env` |
 | A plan in force (`ai-plan grant`) | One shop, until its end date | none | A platform admin, on the owner's yes |
-| The shop owner's opt-out | One Ask in one shop | not opted out | The shop's owner, through the API only: the Console has no button for it yet |
+| The shop owner's opt-out | One Ask in one shop | not opted out | The shop's owner, in the Console: Organization > Features > AI plan |
 
 The plan `ai_preview@2` holds the Sales, Shifts, Catalogue and Operations Asks, 500 answers each per shop per calendar
 month. They use no language model, so they cost nothing per question. Store managers get Sales, Shifts and Catalogue;
@@ -42,14 +42,15 @@ nothing. A new `--until` moves the end date.
    ([`deploy/README.md`](../../deploy/README.md)). Shops without a plan stay closed.
 4. Check: `ai-plan.js show` prints `"inForce":true`. Then sign in to the Console as the shop's owner,
    not as a platform admin (platform admins never see the Asks), and ask one question in each of the four. The
-   "AI plan & usage" section is not in the released Console yet, so the shop can't see its plan or end date there.
+   shop sees its plan and end date in Organization > Features > AI plan, once the environment runs a Console release
+   that contains RTV-69. A shop without a plan sees no such panel.
 
 ## Switch off
 
 | To stop | Do | Takes effect |
 |---|---|---|
 | One shop | `ai-plan.js revoke --tenant <uuid> --actor <uuid> --reason "<why>"` | The next question |
-| One Ask in one shop | The shop's owner opts out: `consolePutTenantAiFeatureOptOut` (API only today) | The next question |
+| One Ask in one shop | The shop's owner switches it off in the Console: Organization > Features > AI plan | The next question |
 | Every shop | `AI_GATEWAY_ENABLED="false"`, recreate the api | When the api restarts |
 | Nothing to do | The end date passes | At that instant |
 
