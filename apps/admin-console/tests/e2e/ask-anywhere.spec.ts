@@ -172,4 +172,9 @@ test("a link in an answer leaves the sheet and lands on its screen", async ({
   await expect(page).not.toHaveURL(/\/next\/stock$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.locator("[inert]")).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/next\/stock$/);
+  await expect(page.getByRole("button", { name: c.askQuestion })).toBeVisible();
+  await expect(sheet).toBeHidden();
 });

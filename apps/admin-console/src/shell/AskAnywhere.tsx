@@ -114,8 +114,8 @@ function AskSheetBody({
 }>): React.JSX.Element {
   const [picked, setPicked] = useState<LineId>(start);
   const area = areas.includes(picked) ? picked : start;
-  /** The words on their way to another area, until its panel takes them. */
-  const carried = useRef<string | null>(null);
+  /** The words on their way to the area the person pressed, until its panel takes them. */
+  const carried = useRef<{ question: string; to: LineId } | null>(null);
   /** The areas that could not read these words. */
   const tried = useRef<{ question: string; areas: readonly LineId[] } | null>(null);
 
@@ -124,16 +124,17 @@ function AskSheetBody({
       tried.current?.question === question ? tried.current.areas : [];
     return {
       take: () => {
-        const question = carried.current;
+        const words = carried.current;
         carried.current = null;
-        return question;
+        // That area may have gone meanwhile: the panel shown in its place asks nothing.
+        return words?.to === area ? words.question : null;
       },
       elsewhere: (question) => (
         <Elsewhere
           areas={areas.filter((id) => id !== area && !triedFor(question).includes(id))}
           onAsk={(id) => {
             tried.current = { question, areas: [...triedFor(question), area] };
-            carried.current = question;
+            carried.current = { question, to: id };
             setPicked(id);
           }}
         />
