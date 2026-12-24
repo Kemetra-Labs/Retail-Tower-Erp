@@ -97,6 +97,7 @@ def drawer(controller, monkeypatch):
 	reads = types.ModuleType(_SETTINGS_READS)
 	reads.map_rows = lambda: [dict(_SAVED)]
 	reads.map_problem = lambda rows, cash_mode: checked.append((rows, cash_mode)) or reads.problem
+	reads.saved_cash_mode = lambda: "Cash"
 	reads.problem = None
 	monkeypatch.setitem(sys.modules, _SETTINGS_READS, reads)
 
@@ -117,6 +118,14 @@ def test_unchanged_drawer_rows_never_stop_a_save(drawer):
 	doc.drawer_cash_accounts = []
 	doc.validate()
 	assert checked == []
+
+
+def test_another_mode_of_payment_for_cash_checks_the_saved_rows_again(drawer):
+	doc, _, checked = drawer
+	doc.drawer_cash_accounts = [_Row(_SAVED)]
+	doc.tender_mode_map = [_Row(tender_method="cash", mode_of_payment="Till")]
+	doc.validate()
+	assert checked == [([_SAVED], "Till")]
 
 
 def test_a_changed_drawer_row_is_checked_and_refused_with_the_reason(drawer):

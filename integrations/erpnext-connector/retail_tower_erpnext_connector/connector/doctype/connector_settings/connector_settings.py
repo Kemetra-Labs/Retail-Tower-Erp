@@ -33,18 +33,18 @@ class ConnectorSettings(Document):
 		self._check_drawer_cash_accounts()
 
 	def _check_drawer_cash_accounts(self):
-		"""RTV-111: checked only when a drawer cash row changed, so an account that went bad since never stops an
-		operator from saving something else. Posting checks its own row again."""
+		"""RTV-111: checked only when a drawer cash row or the Mode of Payment for cash changed, so an account that went
+		bad since never stops an operator from saving something else. Posting checks its own row again."""
 		rows = [_drawer_cash_row(r) for r in self.get("drawer_cash_accounts") or []]
 		if not rows:
 			return
-		from ...drawer_cash_settings import map_problem, map_rows
+		from ...drawer_cash_settings import map_problem, map_rows, saved_cash_mode
 
-		if rows == [_drawer_cash_row(r) for r in map_rows()]:
-			return
 		cash_mode = next(
 			(r.mode_of_payment for r in self.get("tender_mode_map") or [] if r.tender_method == "cash"), None
 		)
+		if rows == [_drawer_cash_row(r) for r in map_rows()] and cash_mode == saved_cash_mode():
+			return
 		problem = map_problem(rows, cash_mode)
 		if problem:
 			frappe.throw(problem, title="Drawer Cash Accounts")

@@ -49,6 +49,8 @@ class _Port:
 		self.submit_error: Exception | None = None
 		self.effect: dict[str, Decimal] | None = None
 		self.effect_error: Exception | None = None
+		self.commit_error: Exception | None = None
+		self.logged: list[str] = []
 		self.commits = self.undone = 0
 
 	def indexes_ready(self):
@@ -62,7 +64,8 @@ class _Port:
 			raise self.lookup_error
 		return list(self.entries)
 
-	def company(self):
+	def company(self, day):
+		self.day = day
 		return self.site
 
 	def amount_precision(self, currency):
@@ -71,7 +74,8 @@ class _Port:
 	def map_rows(self):
 		return self.rows
 
-	def account_facts(self, row, company):
+	def account_facts(self, row, company, day):
+		assert day == self.day
 		return self.facts.get(row.account)
 
 	def submit(self, payload):
@@ -98,7 +102,12 @@ class _Port:
 		return {row.account: row.net for row in self.entries[0].rows}
 
 	def commit(self):
+		if self.commit_error is not None:
+			raise self.commit_error
 		self.commits += 1
+
+	def log_undecided(self, message):
+		self.logged.append(message)
 
 
 def _run(port, wire=None, store=None):
@@ -184,12 +193,28 @@ class TestPosting:
 		assert "ledger_mismatch" in client.last["reason"]["message"]
 		assert (port.undone, port.commits) == (1, 0)
 
-	def test_a_posting_log_that_fails_is_offered_again_never_reconciled(self):
+	@pytest.mark.parametrize("known, undone", [(False, 1), (True, 0)])
+	def test_a_posting_log_that_fails_ends_the_run_without_an_answer(self, known, undone):
+		"""Five times "try later" would end in a refusal of a good fact."""
 		store = _Store()
 		store.record_posted = lambda key, ref: (_ for _ in ()).throw(RuntimeError("lock wait"))
 		port = _Port()
-		assert _run(port, store=store)[0] == "failed_transient"
-		assert port.commits == 0
+		port.entries = [_entry()] if known else []
+		self._unanswered(port, store)
+		assert (port.undone, port.commits) == (undone, 0)
+
+	@pytest.mark.parametrize("entries", [[], [_entry()], [_entry(docstatus=2)]])
+	def test_a_commit_that_fails_ends_the_run_without_an_answer(self, entries):
+		port = _Port()
+		port.entries, port.commit_error = entries, f.DrawerCashTransient("gone away")
+		self._unanswered(port, _Store())
+
+	def _unanswered(self, port, store):
+		client = _Client()
+		client.ack_outcome = lambda *a, **kw: pytest.fail("an answer was sent")
+		item = c.PostingWorkItem.from_wire(movement_wire())
+		with pytest.raises(f.DrawerCashUnanswered):
+			f.post_drawer_cash_work_item(item, client=client, store=store, port=port)
 
 	@pytest.mark.parametrize(
 		"error", [TimeoutError("read timed out"), RuntimeError("unexpected ack status 502")]
@@ -209,10 +234,18 @@ class TestPosting:
 		assert _run(port, store=store)[0] == "posted"
 		assert len(port.submitted) == 1
 
-	def test_a_failure_after_the_submit_is_reconciled(self):
+	@pytest.mark.parametrize("error", [RuntimeError("boom"), f.DrawerCashTransient("lost connection")])
+	def test_an_entry_whose_ledger_cannot_be_read_is_taken_back_before_try_later(self, error):
 		port = _Port()
-		port.effect_error = RuntimeError("boom")
-		assert _run(port)[0] == "reconciliation_required"
+		port.effect_error = error
+		assert _run(port)[0] == "failed_transient"
+		assert (port.undone, port.commits) == (1, 0)
+
+	def test_cash_falls_back_to_the_cost_centre_of_the_row(self):
+		port = _Port()
+		port.site = replace(port.site, default_cost_center=None)
+		assert _run(port)[0] == "posted"
+		assert [r["cost_center"] for r in port.submitted[0]["accounts"]] == ["Branch - RT", "Branch - RT"]
 
 
 class TestRefusals:
@@ -280,11 +313,6 @@ class TestRefusals:
 		port.submit_error = f.DrawerCashRefused(code, "no")
 		assert self._reason(port) == (category, f"{code}: no")
 
-	def test_an_unclassified_failure_is_still_one_typed_ack(self):
-		port = _Port()
-		port.submit_error = RuntimeError("boom")
-		assert self._reason(port)[0] == "other"
-
 
 class TestTransient:
 	@pytest.mark.parametrize("flag", ["ready", "writer"])
@@ -299,6 +327,12 @@ class TestTransient:
 		port = _Port()
 		port.lookup_error, port.rows = error, []
 		assert _run(port)[0] == "failed_transient"
+
+	def test_an_unclassified_failure_is_logged_and_never_a_refusal(self):
+		port = _Port()
+		port.submit_error = RuntimeError("boom")
+		assert _run(port)[0] == "failed_transient"
+		assert port.logged == ["RuntimeError: boom"]
 
 	def test_a_transient_submit(self):
 		port = _Port()
@@ -352,6 +386,13 @@ class TestReplay:
 		port = _Port()
 		port.effect = {}
 		assert self._again(_entry(), port=port)[0] == "reconciliation_required"
+
+	def test_an_entry_that_exists_but_cannot_be_checked_gets_no_answer(self):
+		port = _Port()
+		port.entries, port.effect_error = [_entry()], f.DrawerCashTransient("lost connection")
+		with pytest.raises(f.DrawerCashUnanswered):
+			_run(port)
+		assert port.undone == 0
 
 	def test_an_existing_entry_is_never_refused_for_a_bad_envelope(self):
 		wire = {**movement_wire(), "businessDate": "2026-13-01"}

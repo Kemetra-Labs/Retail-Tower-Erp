@@ -10,6 +10,7 @@ its own row again. The rules are in ``drawer_cash_map``.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import date
 
 import frappe
 
@@ -35,8 +36,16 @@ def map_rows() -> list[dict]:
 	)
 
 
-def read_company(cash_mode: str | None) -> DrawerCompany | None:
-	"""The site's default Company, or None when it has none. ``cash_mode`` is the Mode of Payment mapped to ``cash``."""
+def saved_cash_mode() -> str | None:
+	"""The Mode of Payment that the saved settings map to ``cash``."""
+	return frappe.db.get_value(
+		"RT Tender Mode Map Row", {"parent": "Connector Settings", "tender_method": "cash"}, "mode_of_payment"
+	)
+
+
+def read_company(cash_mode: str | None, day: date | None = None) -> DrawerCompany | None:
+	"""The site's default Company, or None when it has none. ``cash_mode`` is the Mode of Payment mapped to ``cash``;
+	``day`` is as in ``_takes_entries``."""
 	name = frappe.db.get_single_value("Global Defaults", "default_company")
 	if not name:
 		return None
@@ -45,22 +54,27 @@ def read_company(cash_mode: str | None) -> DrawerCompany | None:
 		"Mode of Payment Account", {"parent": cash_mode, "company": name}, "default_account"
 	)
 	default = facts["cost_center"]
-	usable = not default or _takes_entries(default, name)
+	usable = not default or _takes_entries(default, name, day)
 	return DrawerCompany(
 		name, facts["default_currency"], cash or None, (default or None) if usable else None, usable
 	)
 
 
-def _takes_entries(cost_center: str, company: str) -> bool:
+def _takes_entries(cost_center: str, company: str, day: date | None) -> bool:
 	"""A cost centre of the Company that is not a group, and that no Cost Center Allocation splits: ERPNext rounds each
-	part of a split row, so Cash could change by a cent more or less than the fact."""
+	part of a split row, so Cash could change by a cent more or less than the fact. ERPNext splits from the
+	allocation's ``valid_from`` on, so posting asks for the entry's ``day``. The form gives none and also refuses a
+	split that is still to come."""
 	if not frappe.db.exists("Cost Center", {"name": cost_center, "company": company, "is_group": 0}):
 		return False
-	return not frappe.db.exists("Cost Center Allocation", {"main_cost_center": cost_center, "docstatus": 1})
+	splits = {"main_cost_center": cost_center, "docstatus": 1}
+	if day is not None:
+		splits["valid_from"] = ["<=", day]
+	return not frappe.db.exists("Cost Center Allocation", splits)
 
 
-def account_facts(row: DrawerAccount, company: str) -> DrawerAccountFacts | None:
-	"""None for an account that ``company`` does not have."""
+def account_facts(row: DrawerAccount, company: str, day: date | None = None) -> DrawerAccountFacts | None:
+	"""None for an account that ``company`` does not have. ``day`` is as in ``_takes_entries``."""
 	found = frappe.db.get_value(
 		"Account",
 		{"name": row.account, "company": company},
@@ -75,7 +89,7 @@ def account_facts(row: DrawerAccount, company: str) -> DrawerAccountFacts | None
 		currency=found["account_currency"] or "",
 		is_group=bool(int(found["is_group"] or 0)),
 		disabled=bool(int(found["disabled"] or 0)),
-		cost_center_ok=not row.cost_center or _takes_entries(row.cost_center, company),
+		cost_center_ok=not row.cost_center or _takes_entries(row.cost_center, company, day),
 	)
 
 

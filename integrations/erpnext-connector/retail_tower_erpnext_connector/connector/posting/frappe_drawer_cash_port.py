@@ -3,7 +3,8 @@
 
 """Frappe-backed :class:`~.drawer_cash_flow.DrawerCashPort` (RTV-111).
 
-The ONLY drawer cash module that imports ``frappe``. A thin adapter: every decision lives in the pure
+The leg's only way to ``frappe`` (its reads of the settings are in ``drawer_cash_settings``, its user in
+``drawer_cash_writer``). A thin adapter: every decision lives in the pure
 ``drawer_cash_flow`` and ``drawer_cash_map``. It writes one native ERPNext Journal Entry through the ORM, as the
 ``RT Drawer Cash Writer`` service user, so ERPNext's own permission checks apply; it never passes
 ``ignore_permissions``, never writes the ledger and never edits or cancels a document. Reads go through ``frappe.db``.
@@ -14,6 +15,7 @@ Proven by the bench test ``test_drawer_cash_db``.
 from __future__ import annotations
 
 import functools
+from datetime import date
 from decimal import Decimal
 
 import frappe
@@ -35,12 +37,21 @@ from .frappe_exceptions import _dup_provenance_exceptions, _transient_exceptions
 from .index_guard import DRAWER_CASH_INDEXES
 
 _SAVEPOINT = "rt_drawer_cash_submit"
-# ERPNext raises these as plain validation errors, so only the text tells a closed period from another refusal.
+# ERPNext raises these two as plain validation errors, so only the text tells them from another refusal.
 _CLOSED_MARKERS = (
 	"books have been closed",
-	"accounting period",
-	"fiscal year",
 	"add or update entries before",  # the Company's "accounts frozen till" date
+)
+# Validation errors by type, but about the site or the request, not about the document.
+_SITE_STATES = (
+	"DocumentLockedError",
+	"InReadOnlyMode",
+	"QueueOverloaded",
+	"RateLimitExceededError",
+	"DoesNotExistError",
+	"AppNotInstalledError",
+	"ImplicitCommitError",
+	"SessionBootFailed",
 )
 
 __all__ = ["FrappeDrawerCashPort"]
@@ -53,8 +64,21 @@ def _dec(value) -> Decimal:
 def _refuses_the_fact(exc: BaseException) -> bool:
 	"""True only for ERPNext's own refusal of the document. Everything else (a lost connection, a lock, a server that is
 	read-only or out of time, a missing right) says nothing about the fact, so it must not refuse it for good."""
-	site_states = (*_transient_exceptions(), frappe.DocumentLockedError, frappe.InReadOnlyMode)
-	return isinstance(exc, frappe.ValidationError) and not isinstance(exc, site_states)
+	from erpnext.utilities.naming import NamingSeriesNotSetError
+
+	states = tuple(getattr(frappe, name) for name in _SITE_STATES)
+	return isinstance(exc, frappe.ValidationError) and not isinstance(
+		exc, (*_transient_exceptions(), *states, NamingSeriesNotSetError)
+	)
+
+
+def _is_closed_period(exc: BaseException) -> bool:
+	from erpnext.accounts.doctype.accounting_period.accounting_period import ClosedAccountingPeriod
+	from erpnext.accounts.utils import FiscalYearError
+
+	if isinstance(exc, (ClosedAccountingPeriod, FiscalYearError)):
+		return True
+	return any(marker in str(exc).lower() for marker in _CLOSED_MARKERS)
 
 
 def _transient(exc: BaseException) -> DrawerCashTransient:
@@ -100,8 +124,8 @@ class FrappeDrawerCashPort:
 		return False
 
 	@_undecided_as_transient
-	def company(self) -> DrawerCompany:
-		company = drawer_cash_settings.read_company(self._cash_mode)
+	def company(self, day: date) -> DrawerCompany:
+		company = drawer_cash_settings.read_company(self._cash_mode, day)
 		if company is None:
 			raise frappe.DoesNotExistError("the site has no default Company")
 		return company
@@ -118,8 +142,8 @@ class FrappeDrawerCashPort:
 		return drawer_cash_settings.map_rows()
 
 	@_undecided_as_transient
-	def account_facts(self, row: DrawerAccount, company: str) -> DrawerAccountFacts | None:
-		return drawer_cash_settings.account_facts(row, company)
+	def account_facts(self, row: DrawerAccount, company: str, day: date) -> DrawerAccountFacts | None:
+		return drawer_cash_settings.account_facts(row, company, day)
 
 	@_undecided_as_transient
 	def existing_entries(self, source_system: str, external_id: str) -> list[ExistingEntry]:
@@ -220,10 +244,12 @@ class FrappeDrawerCashPort:
 			return DrawerCashDuplicateProvenance(f"{type(exc).__name__}: {exc}")
 		if not _refuses_the_fact(exc):
 			return _transient(exc)
-		text = f"{type(exc).__name__}: {exc}"
-		closed = any(marker in text.lower() for marker in _CLOSED_MARKERS)
-		return DrawerCashRefused("closed_period" if closed else "erpnext_refused", text)
+		code = "closed_period" if _is_closed_period(exc) else "erpnext_refused"
+		return DrawerCashRefused(code, f"{type(exc).__name__}: {exc}")
 
 	@_undecided_as_transient
 	def commit(self) -> None:
 		frappe.db.commit()
+
+	def log_undecided(self, message: str) -> None:
+		frappe.logger("retail_tower.posting").error("drawer cash fact not decided: %s", message)

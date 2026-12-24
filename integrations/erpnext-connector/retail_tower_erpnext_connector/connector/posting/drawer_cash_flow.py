@@ -16,7 +16,11 @@ guarantees (design version 3, 2026-12-24):
     compared on the date, the amount, the currency and the side of Cash. Its accounts are the ones it was posted with,
     so a later change of the settings never disturbs it. Cash is always the entry's FIRST row;
   - after the write the ledger must show exactly the two rows of the entry. A mismatch on a persisted entry is
-    ``reconciliation_required``, never a false ``posted``.
+    ``reconciliation_required``, never a false ``posted``;
+  - whatever goes wrong between the write and its commit, the entry is taken back first. "Try later" therefore always
+    means that this run left nothing behind, and a last refusal by Backend-Core never hides an entry;
+  - when the Posting Log or the commit fails, what the site holds is not known. The leg says nothing and the error ends
+    the run (as in the sale legs): the item stays pending, and the next offer finds the entry or posts it.
 """
 
 from __future__ import annotations
@@ -50,6 +54,10 @@ _ACK_CATEGORY = {"unmapped_account": "unmapped_account", "closed_period": "close
 
 class DrawerCashTransient(Exception):
 	"""Nothing was decided; Backend-Core offers the item again."""
+
+
+class DrawerCashUnanswered(Exception):
+	"""What the site holds is not known. Nothing may be said about the item in this run."""
 
 
 class DrawerCashRefused(Exception):
@@ -91,13 +99,13 @@ class DrawerCashPort(Protocol):
 
 	def existing_entries(self, source_system: str, external_id: str) -> list[ExistingEntry]: ...
 
-	def company(self) -> DrawerCompany: ...
+	def company(self, day: date) -> DrawerCompany: ...
 
 	def amount_precision(self, currency: str) -> int: ...
 
 	def map_rows(self) -> Iterable: ...
 
-	def account_facts(self, row: DrawerAccount, company: str) -> DrawerAccountFacts | None: ...
+	def account_facts(self, row: DrawerAccount, company: str, day: date) -> DrawerAccountFacts | None: ...
 
 	def submit(self, payload: dict) -> str: ...
 
@@ -106,6 +114,8 @@ class DrawerCashPort(Protocol):
 	def ledger_effect(self, name: str) -> dict[str, Decimal]: ...
 
 	def commit(self) -> None: ...
+
+	def log_undecided(self, message: str) -> None: ...
 
 
 # ---------------------------------------------------------------------------------------------
@@ -199,7 +209,10 @@ class _DrawerAcker(_Acker):
 
 	def _send(self, ack: OutcomeAckRequest, outcome: str, *, commit: bool = False) -> str:
 		if commit:
-			self._port.commit()
+			try:
+				self._port.commit()
+			except Exception as exc:
+				raise DrawerCashUnanswered(f"the commit failed: {type(exc).__name__}: {exc}") from exc
 		self.answering = True
 		return super()._send(ack, outcome)
 
@@ -217,7 +230,13 @@ def post_drawer_cash_work_item(
 	acker = _DrawerAcker(client, work_item, port)  # type: ignore[arg-type]
 	try:
 		return _post(work_item, acker, store, port)
-	except DrawerCashTransient:
+	except DrawerCashUnanswered:
+		raise
+	except DrawerCashTransient as exc:
+		if acker.created is not None:
+			raise DrawerCashUnanswered(
+				f"{acker.created.name} exists, but could not be checked: {exc}"
+			) from exc
 		return acker.transient()
 	except DrawerCashRefused as exc:
 		return acker.rejected(_ACK_CATEGORY.get(exc.code, "validation"), f"{exc.code}: {exc.message}")
@@ -230,7 +249,9 @@ def post_drawer_cash_work_item(
 			return acker.reconcile(
 				acker.created, f"unexpected failure after the document was submitted: {message}"
 			)
-		return acker.rejected("other", f"unexpected failure before anything was posted: {message}")
+		# Nothing is in the books and nothing was decided about the fact, so it is never refused for good here.
+		port.log_undecided(message)
+		return acker.transient()
 
 
 def _post(work_item: PostingWorkItem, acker: _Acker, store: IdempotencyStore, port: DrawerCashPort) -> str:
@@ -251,12 +272,17 @@ def _post(work_item: PostingWorkItem, acker: _Acker, store: IdempotencyStore, po
 		return _settle(work_item, acker, store, port, existing)
 	ref = ErpnextDocumentRef(doctype=JOURNAL_ENTRY, name=name)
 	acker.created = ref
-	problem = _ledger_problem(body, port, name, [row["account"] for row in payload["accounts"]])
-	if problem:
-		port.undo()  # not committed yet: a wrong entry never stays in the books
+	try:
+		problem = _ledger_problem(body, port, name, [row["account"] for row in payload["accounts"]])
+		if problem:
+			raise DrawerCashRefused("ledger_mismatch", problem)
+		_log(store, work_item, ref)
+	except Exception:
+		# Not committed yet, and a later item's commit would keep it: an entry that is not answered never stays.
 		acker.created = None
-		raise DrawerCashRefused("ledger_mismatch", problem)
-	return _posted(work_item, acker, store, ref)
+		port.undo()
+		raise
+	return acker.posted(ref)
 
 
 def _lookup(work_item: PostingWorkItem, port: DrawerCashPort) -> list[ExistingEntry]:
@@ -276,7 +302,8 @@ def _plan(work_item: PostingWorkItem, body: DrawerCashPosting, port: DrawerCashP
 	problem = shape_problem(work_item, body)
 	if problem:
 		raise DrawerCashRefused("invalid_shape", problem)
-	company = port.company()
+	day = date.fromisoformat(work_item.business_date)
+	company = port.company(day)
 	if body.currency_code != company.currency:
 		raise DrawerCashRefused(
 			"currency_mismatch",
@@ -292,11 +319,13 @@ def _plan(work_item: PostingWorkItem, body: DrawerCashPosting, port: DrawerCashP
 			"unmapped_account",
 			"no Cash account: map the tender 'cash' to a Mode of Payment that has an account for the Company",
 		)
-	counter = _counter_account(body, port, company)
+	counter = _counter_account(body, port, company, day)
 	return build_entry(work_item, body, company=company, cash_account=company.cash_account, counter=counter)
 
 
-def _counter_account(body: DrawerCashPosting, port: DrawerCashPort, company: DrawerCompany) -> DrawerAccount:
+def _counter_account(
+	body: DrawerCashPosting, port: DrawerCashPort, company: DrawerCompany, day: date
+) -> DrawerAccount:
 	key = map_key(body.fact, body.reason_code)
 	try:
 		row = parse_drawer_cash_map(port.map_rows()).get(key)
@@ -304,7 +333,7 @@ def _counter_account(body: DrawerCashPosting, port: DrawerCashPort, company: Dra
 		raise DrawerCashRefused("unmapped_account", str(exc)) from exc
 	if row is None:
 		raise DrawerCashRefused("unmapped_account", f"no account is set for {key!r} in Connector Settings")
-	problem = account_problem(row, port.account_facts(row, company.name), company)
+	problem = account_problem(row, port.account_facts(row, company.name, day), company)
 	if problem:
 		raise DrawerCashRefused("unmapped_account", problem)
 	return row
@@ -333,7 +362,8 @@ def _settle(
 	problem = _ledger_problem(body, port, doc.name, [row.account for row in doc.rows])
 	if problem:
 		return acker.reconcile(ref, f"verification failed: {problem}")
-	return _posted(work_item, acker, store, ref)
+	_log(store, work_item, ref)
+	return acker.posted(ref)
 
 
 def _state_problem(doc: ExistingEntry, found: int, submitted: int) -> str | None:
@@ -359,12 +389,8 @@ def _ledger_problem(
 	return f"the ledger shows {shown}; Cash must change by {change}"
 
 
-def _posted(
-	work_item: PostingWorkItem, acker: _Acker, store: IdempotencyStore, ref: ErpnextDocumentRef
-) -> str:
+def _log(store: IdempotencyStore, work_item: PostingWorkItem, ref: ErpnextDocumentRef) -> None:
 	try:
 		_record(store, work_item, ref)
 	except Exception as exc:
-		# The entry may be gone with its transaction. The next offer finds it, or posts it.
-		raise DrawerCashTransient(f"the posting log failed: {type(exc).__name__}: {exc}") from exc
-	return acker.posted(ref)
+		raise DrawerCashUnanswered(f"the posting log failed: {type(exc).__name__}: {exc}") from exc

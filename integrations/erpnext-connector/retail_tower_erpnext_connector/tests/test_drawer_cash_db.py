@@ -413,6 +413,7 @@ class TestDrawerCashOnBench(unittest.TestCase):
 	def test_a_failure_that_decides_nothing_about_the_fact_is_offered_again(self):
 		"""A lost connection, or a right the site lost, must never refuse a fact for good."""
 		from erpnext.accounts.doctype.journal_entry.journal_entry import JournalEntry
+		from erpnext.utilities.naming import NamingSeriesNotSetError
 		from pymysql.err import DataError
 
 		lost = [frappe.db.OperationalError(code, "x") for code in (1053, 1290, 1317, 1927, 1969, 2006, 2013)]
@@ -424,6 +425,11 @@ class TestDrawerCashOnBench(unittest.TestCase):
 			frappe.DocumentLockedError("x"),
 			frappe.InReadOnlyMode("x"),
 			ConnectionError("x"),
+			frappe.QueueOverloaded("x"),
+			frappe.RateLimitExceededError("x"),
+			frappe.DoesNotExistError("x"),
+			frappe.ImplicitCommitError("x"),
+			NamingSeriesNotSetError("x"),
 		]
 		for error in errors:
 			with self.subTest(error=repr(error)):
@@ -465,6 +471,20 @@ class TestDrawerCashOnBench(unittest.TestCase):
 			with self.subTest(name), mock.patch(f"{settings}.{name}", **failure):
 				self.assertEqual(self._post(self._wire(reason="other"))[0], "failed_transient")
 
+	def test_an_entry_is_not_kept_when_what_follows_it_fails(self):
+		"""The next item commits the same transaction, so "try later" may leave nothing in it."""
+		from retail_tower_erpnext_connector.connector.posting.drawer_cash_flow import DrawerCashUnanswered
+
+		wire = self._wire(reason="other")
+		with mock.patch(f"{PORT}.ledger_effect", side_effect=RuntimeError("x")):
+			self.assertEqual(self._post(wire)[0], "failed_transient")
+		self.assertEqual((self._entries(wire), self._balance(self.cash)), ([], 0))
+		with mock.patch.object(_Store, "record_posted", side_effect=RuntimeError("x")):
+			with self.assertRaises(DrawerCashUnanswered):
+				self._post(wire)
+		self.assertEqual((self._entries(wire), self._balance(self.cash)), ([], 0))
+		self.assertEqual(self._post(wire)[0], "posted")
+
 	def test_a_split_cost_centre_never_moves_cash_by_another_amount(self):
 		default = frappe.db.get_value("Company", self.company, "cost_center")
 		parent = frappe.db.get_value("Cost Center", default, "parent_cost_center")
@@ -479,22 +499,27 @@ class TestDrawerCashOnBench(unittest.TestCase):
 			).insert(ignore_permissions=True)
 			for i in range(3)
 		]
+		split_from = f"{YEAR}-06-01"
 		shares = zip(parts, (33.33, 33.33, 33.34), strict=True)
 		frappe.get_doc(
 			{
 				"doctype": "Cost Center Allocation",
 				"main_cost_center": default,
 				"company": self.company,
-				"valid_from": "2026-01-01",
+				"valid_from": split_from,
 				"allocation_percentages": [{"cost_center": p.name, "percentage": s} for p, s in shares],
 			}
 		).submit()
-		self._refused(self._wire(reason="other"), "unmapped_account", "allocation")
+		# A split that is still to come refuses nothing yet, but the form already asks for another cost centre.
+		self.assertEqual(self._post(self._wire(reason="other", day=f"{YEAR}-05-31"))[0], "posted")
+		with self.assertRaises(frappe.ValidationError):
+			self._map(petty_expense=self.petty)
+		self._refused(self._wire(reason="other", day=split_from), "unmapped_account", "allocation")
 		# Past that check too, the ledger decides: the entry is taken back.
 		with mock.patch(
 			"retail_tower_erpnext_connector.connector.drawer_cash_settings._takes_entries", return_value=True
 		):
-			self._refused(self._wire(reason="other"), "validation", "ledger_mismatch")
+			self._refused(self._wire(reason="other", day=split_from), "validation", "ledger_mismatch")
 
 	def test_a_disabled_cost_centre_is_refused_by_the_form_but_a_saved_row_still_posts(self):
 		leaf = frappe.db.get_value("Company", self.company, "cost_center")
