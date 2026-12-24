@@ -314,6 +314,20 @@ describe('T264 — TenderLine FSM markReversalPending + confirmReversed (Wave 4)
       reversal_pending_since: '2026-05-25T09:50:00.000Z',
       reversed_at: null,
     });
+    // A second reverse, with its own key, leaves the pending line and its start time alone.
+    expect(
+      fsm.reverse({
+        tender_line_id: 'tl-v',
+        payment_attempt_id: 'pa-1',
+        reversed_at: '2026-05-25T09:55:00.000Z',
+        attribution_operator_id: 'op-abc',
+        action_id: 'reverse-tl-v-again',
+      }),
+    ).toEqual({ kind: 'refused', reason: 'line_not_applied' });
+    expect(lines.findByLineId('tl-v')).toMatchObject({
+      reversal_pending_since: '2026-05-25T09:50:00.000Z',
+      last_action_id: 'reverse-tl-v',
+    });
   });
 
   it('markReversalPending transitions an applied voucher line to reversal_pending', () => {

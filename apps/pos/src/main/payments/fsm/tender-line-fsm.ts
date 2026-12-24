@@ -250,7 +250,8 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
     if (row === undefined) {
       return { kind: 'refused', reason: 'line_not_applied' };
     }
-    if (!isLegalTenderLineTransition(row.state, 'reversed')) {
+    // A line on its way back is the resolver's: a second reverse would restart its pending time.
+    if (row.state === 'reversal_pending' || !isLegalTenderLineTransition(row.state, 'reversed')) {
       return { kind: 'refused', reason: 'line_not_applied' };
     }
     if (heldCardLine(rows) !== undefined) {

@@ -99,7 +99,7 @@ V-A may refuse for 8 distinct reasons (`voucher_not_found`, `voucher_expired`, `
 | `role_denied` | this session cannot apply a voucher: sign in as a cashier |
 | anything else (session, attempt or contract errors; a lost answer) | the generic line «تعذّر استخدام هذه القسيمة حالياً.» |
 
-A settle that V-A refuses at redeem time shows the same line for the six closed `voucher_*` reasons (and then that the payment ended), never the «try again» line. The structured reason code never reaches the DOM. The audit log still records the actual reason.
+A settle that V-A refuses at redeem time shows the same line for the six closed `voucher_*` reasons (and then that the payment stays open, with the rest due), never the «try again» line. The structured reason code never reaches the DOM. The audit log still records the actual reason.
 
 **Residual risk (accepted by the owner's decision).**
 
