@@ -18,7 +18,8 @@
  * Auth: `SessionOnlyAdminGuard` (the human cookie session only; every bearer is 401; a write
  * without a trusted `Origin` is 403 `origin_rejected`, RT-430), then `TenantContextGuard`, then
  * `RolesGuard`: `owner` / `tenant_admin` only, reads included; any other role (a Store Manager
- * too, Q-B2) is the non-disclosing 404, then `PricingAuthoringGuard`: every non-GET route of a
+ * too, Q-B2) is the non-disclosing 404, as is a set beyond the caller's stores (RTV-96, the
+ * service), then `PricingAuthoringGuard`: every non-GET route of a
  * tenant whose price authority is not Pricing (`tenant_pricing_authority.authority <> 'pricing'`,
  * spec 044 §6.1) is `409 pricing_authority_legacy` (structural, RT-1484 comment 17881
  * follow-up 5). The tenant and the actor are the session's (§XII).

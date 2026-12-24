@@ -56,13 +56,14 @@ import {
   type PgTestEnv,
 } from "../_helpers/postgres-container";
 import { TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
-import { bootScopedApp, SES_ADMIN_SPEC, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
+import { bootScopedApp, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import {
   DASHBOARD_TOKEN,
   SES_MANAGER,
   SES_STAFF,
   seedConsoleSalesFixture,
 } from "../console-sales/__support__/console-sales-fixture";
+import { seedAllStorePeople, SES_ADMIN_ALL } from "./__support__/all-store-people";
 
 type Session = string;
 
@@ -280,6 +281,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedConsoleSalesFixture(env);
+  await seedAllStorePeople(env.admin);
   await restrictToPricingGrants(env.admin);
   await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rt1484-cs-actor@example.test')`, [ACTOR]);
   await seedConsoleMember(env.admin, {
@@ -466,7 +468,7 @@ describe("RT-1484 price change sets over HTTP", () => {
 
   it("a tenant_admin authors too; an emergency set needs its reason; an empty set has an empty list", async () => {
     if (skip()) return;
-    const e = await created(SES_ADMIN_SPEC, { kind: "emergency", title: "Recall", reason: "Wrong shelf price" });
+    const e = await created(SES_ADMIN_ALL, { kind: "emergency", title: "Recall", reason: "Wrong shelf price" });
     expect(e.header).toMatchObject({ kind: "emergency", reason: "Wrong shelf price", state: "draft", version: 1 });
     expect(e.items).toEqual([]);
     expect(await itemLists(e.header.id)).toEqual([{ v: 1, n: 0 }]);
@@ -493,7 +495,7 @@ describe("RT-1484 price change sets over HTTP", () => {
     expect(replay.status).toBe(200);
     expect(replay.headers["idempotent-replayed"]).toBe("true");
 
-    const replaced = await patch(csPath(id), SES_ADMIN_SPEC, { expectedVersion: 2, items: [SET_PRICE] });
+    const replaced = await patch(csPath(id), SES_ADMIN_ALL, { expectedVersion: 2, items: [SET_PRICE] });
     expectStatus(replaced, 200);
     expectValid("PriceChangeSet", replaced.body);
     expect((replaced.body as ChangeSet).header.version).toBe(3);
@@ -552,7 +554,7 @@ describe("RT-1484 price change sets over HTTP", () => {
     refused(await post(cancelPath(id), SES_OWNER_ALL, { expectedVersion: 4 }), 409, "change_set_invalid_state");
     refused(await patch(csPath(id), SES_OWNER_ALL, { expectedVersion: 4, title: "Back" }), 409, "change_set_invalid_state");
 
-    const pending = await post(cancelPath(later.pending), SES_ADMIN_SPEC, { expectedVersion: 2 });
+    const pending = await post(cancelPath(later.pending), SES_ADMIN_ALL, { expectedVersion: 2 });
     expectStatus(pending, 200);
     expectValid("PriceChangeSet", pending.body);
     expect((pending.body as ChangeSet).header).toMatchObject({ state: "cancelled", version: 2, previewHash: HASH, sensitive: true });
@@ -649,13 +651,13 @@ describe("RT-1484 price change sets over HTTP", () => {
   it("critical: only an emergency set carries it, it can be set or cleared alone, and each change is audited", async () => {
     if (skip()) return;
     refused(await post(CS, SES_OWNER_ALL, { kind: "standard", title: "S", critical: true }), 400, "validation_error");
-    const standard = await created(SES_ADMIN_SPEC, { kind: "standard", title: "S", critical: false });
+    const standard = await created(SES_ADMIN_ALL, { kind: "standard", title: "S", critical: false });
     expect(standard.header).toMatchObject({ kind: "standard", critical: false });
     refused(await patch(csPath(standard.header.id), SES_OWNER_ALL, { expectedVersion: 1, critical: true }), 409, "change_set_invalid_state");
     const still = await patch(csPath(standard.header.id), SES_OWNER_ALL, { expectedVersion: 1, critical: false });
     expectStatus(still, 200);
 
-    const set = await created(SES_ADMIN_SPEC, { kind: "emergency", title: "Recall", reason: "Wrong price", critical: true });
+    const set = await created(SES_ADMIN_ALL, { kind: "emergency", title: "Recall", reason: "Wrong price", critical: true });
     const id = set.header.id;
     expect(set.header).toMatchObject({ kind: "emergency", critical: true, version: 1 });
     expect((await audits("pricing.change_set.created", id))[0]!.metadata).toMatchObject({ kind: "emergency", critical: true });
