@@ -36,7 +36,7 @@ export interface ReofferInput {
   readonly apply: { readonly actorUserId: string; readonly expect: number; readonly reason: string; readonly othersDone: boolean } | null;
 }
 
-export interface ReofferRow {
+interface ReofferRow {
   readonly workItemRef: string;
   readonly kind: "sale_post" | "reversal";
   readonly sourceSystem: string;

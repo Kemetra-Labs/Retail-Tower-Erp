@@ -21,18 +21,18 @@ import { Pool } from "pg";
 import { reofferAfterErpRestore } from "../erp-sync";
 import { runRestoreReofferCli, type RestoreReofferIo } from "./erp-restore-reoffer/cli";
 
-export const connectFromEnv =
-  (env: NodeJS.ProcessEnv): RestoreReofferIo["connect"] =>
-  async (tenantId) => {
-    const url = (env["DATABASE_URL"] ?? "").trim();
-    if (url === "") throw new Error("DATABASE_URL is required");
-    const pool = new Pool({ connectionString: url, max: 1 });
+export function connectFromEnv(env: NodeJS.ProcessEnv): RestoreReofferIo["connect"] {
+  return async (tenantId) => {
+    const connectionString = env["DATABASE_URL"]?.trim();
+    if (!connectionString) throw new Error("DATABASE_URL is required");
+    const pool = new Pool({ connectionString, max: 1 });
     return {
       run: (input) =>
         runWithTenantContext(pool, { tenantId, isPlatformAdmin: false }, (client) => reofferAfterErpRestore(client, { tenantId, ...input })),
       close: () => pool.end(),
     };
   };
+}
 
 /* istanbul ignore next -- process wiring only; runRestoreReofferCli and connectFromEnv carry the logic */
 if (require.main === module) {

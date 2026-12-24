@@ -31,7 +31,7 @@ export interface RestoreReofferIo {
   }>;
 }
 
-export const USAGE =
+const USAGE =
   "usage: erp-restore-reoffer list --tenant <uuid> --since <ISO time with offset> [--erp-log <file or ->] [--json]\n" +
   "       erp-restore-reoffer apply --tenant <uuid> --since <ISO time with offset> --actor <user uuid> " +
   '--expect <count from list> --reason "<why>" [--others-done] [--erp-log <file or ->] [--json]';
@@ -56,12 +56,17 @@ export function parseArgs(argv: readonly string[], now: Date): ParsedArgs | null
   if (!UUID.test(tenantId) || !ISO_WITH_OFFSET.test(since) || Number.isNaN(at.getTime()) || at > now) return null;
   const common = { tenantId: tenantId.toLowerCase(), since: at, erpLog: flags.get("--erp-log") ?? null, json: flags.has("--json") };
   if (command === "list") return { command, ...common };
+  const decision = parseDecision(flags);
+  return decision && { command, ...common, ...decision };
+}
 
+/** What only `apply` takes: who, how many, and why. */
+function parseDecision(flags: ReadonlyMap<string, string>) {
   const actorUserId = flags.get("--actor") ?? "";
   const expect = flags.get("--expect") ?? "";
   const reason = (flags.get("--reason") ?? "").trim();
   if (!UUID.test(actorUserId) || !/^\d{1,9}$/.test(expect) || reason === "" || reason.length > REASON_MAX) return null;
-  return { command, ...common, actorUserId: actorUserId.toLowerCase(), expect: Number(expect), reason, othersDone: flags.has("--others-done") };
+  return { actorUserId: actorUserId.toLowerCase(), expect: Number(expect), reason, othersDone: flags.has("--others-done") };
 }
 
 /** The runbook's export: three tab-separated columns, with or without the header line. */
@@ -79,6 +84,19 @@ export function parseErpLog(text: string): ErpLogEntry[] {
   return entries;
 }
 
+function closingLine(report: ReofferReport): string {
+  if (report.outcome === "reoffered") {
+    return "All of them are offered again. The Connector keeps an invoice that survived and makes a missing one once.";
+  }
+  if (report.outcome === "listed") {
+    return `Nothing was changed. To offer them again: apply, with the same --since and --expect ${report.rows.length}.`;
+  }
+  return report.reason === "other_kinds"
+    ? "Refused, nothing was changed: documents this command does not cover were also posted in this window. " +
+        "Check each one in ERPNext, enter the missing ones by hand, then add --others-done."
+    : "Refused, nothing was changed: the number of postings is not the one given with --expect. List again.";
+}
+
 function printText(out: RestoreReofferIo["out"], args: ParsedArgs, report: ReofferReport): void {
   const missing = report.rows.filter((r) => r.missingInErp).length;
   out(
@@ -90,18 +108,7 @@ function printText(out: RestoreReofferIo["out"], args: ParsedArgs, report: Reoff
   }
   for (const o of report.otherKinds) out(`  not covered by this command: ${o.count} ${o.kind}`);
   for (const e of report.unknownToRetailTower) out(`  in ERPNext but unknown to this company: ${e.documentName} (${e.externalId})`);
-  if (report.outcome === "reoffered") {
-    out("All of them are offered again. The Connector keeps an invoice that survived and makes a missing one once.");
-  } else if (report.outcome === "refused") {
-    out(
-      report.reason === "other_kinds"
-        ? "Refused, nothing was changed: documents this command does not cover were also posted in this window. " +
-            "Check each one in ERPNext, enter the missing ones by hand, then add --others-done."
-        : "Refused, nothing was changed: the number of postings is not the one given with --expect. List again.",
-    );
-  } else {
-    out(`Nothing was changed. To offer them again: apply, with the same --since and --expect ${report.rows.length}.`);
-  }
+  out(closingLine(report));
 }
 
 export async function runRestoreReofferCli(argv: readonly string[], io: RestoreReofferIo): Promise<number> {
