@@ -24,4 +24,4 @@ export { firstResponsibilityPayerRefSql, saleLinesRelationSql, saleResponsibilit
 // RT-1463: the inverted port the ERP posting side provides to sales (`erpnext-posting/sale-erp-port.module.ts`).
 export { SALE_ERP_PORT, type SaleErpPort, type SalePostingState } from "./sale-erp.port";
 // RT-1463: the pre-cutover sales count the books cutover reads (moved from its store).
-export { preCutoverSalesCount } from "./sale-counts";
+export { preCutoverSalesCount, salesDocumentsFrom } from "./sale-counts";

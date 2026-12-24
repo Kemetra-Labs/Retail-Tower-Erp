@@ -284,8 +284,11 @@ paths:
         In ONE atomic operation: revoke the instance's currently-active
         credential and issue a new one for the SAME registration; the new raw
         secret is in the `201` body ONCE. At most one active (unrevoked)
-        credential per registration. If issuing the new credential fails, the
-        previous one stays active (no lockout). Requires an `Idempotency-Key`.
+        credential per registration, beside a replacement the Connector asked
+        for itself and has not presented yet (RTV-119,
+        `credential-renewal.yaml`); this operation revokes both. If issuing
+        the new credential fails, the previous one stays active (no lockout).
+        Requires an `Idempotency-Key`.
 
 
         Non-replayable (RT-82 K3): the raw secret is never stored for
@@ -348,9 +351,10 @@ paths:
       description: >
         Revokes the addressed credential (sets its revoked timestamp). The
         connector instance stays registered and active. Idempotent: revoking an
-        already-revoked credential is a no-op success. Requires an
-        `Idempotency-Key`. Cross-tenant / out-of-scope ids are non-disclosing
-        `404`s.
+        already-revoked credential is a no-op success. Revoking the
+        current credential also revokes a replacement the Connector asked for
+        itself (RTV-119). Requires an `Idempotency-Key`. Cross-tenant /
+        out-of-scope ids are non-disclosing `404`s.
       parameters:
         - $ref: "#/components/parameters/CredentialId"
         - $ref: "#/components/parameters/IdempotencyKey"

@@ -1,0 +1,47 @@
+# RTV-128: PostgreSQL backups of the shop, copied off the server and encrypted (pgBackRest).
+# On the server: /etc/pgbackrest/pgbackrest.conf, owner root:postgres, mode 0640. Replace every CHANGE_ME there, never here.
+# Keep both cipher passwords in the password manager too: without them the copies cannot be read, by anyone.
+# pgBackRest 2.59.3 or newer (it fixed weak encryption salts), so from apt.postgresql.org: Ubuntu 24.04 ships 2.50.
+
+[global]
+# repo1: every day, and every change in between. Any moment of the last 35 days can be restored.
+repo1-type=s3
+repo1-path=/postgres/daily
+repo1-s3-bucket=CHANGE_ME
+repo1-s3-region=CHANGE_ME
+repo1-s3-endpoint=CHANGE_ME
+repo1-s3-key=CHANGE_ME
+repo1-s3-key-secret=CHANGE_ME
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=CHANGE_ME
+repo1-bundle=y
+repo1-retention-full-type=time
+repo1-retention-full=35
+
+# repo2: one copy a month for 12 months. It keeps the changes since the newest one only.
+repo2-type=s3
+repo2-path=/postgres/monthly
+repo2-s3-bucket=CHANGE_ME
+repo2-s3-region=CHANGE_ME
+repo2-s3-endpoint=CHANGE_ME
+repo2-s3-key=CHANGE_ME
+repo2-s3-key-secret=CHANGE_ME
+repo2-cipher-type=aes-256-cbc
+repo2-cipher-pass=CHANGE_ME
+repo2-bundle=y
+repo2-retention-full-type=count
+repo2-retention-full=12
+repo2-retention-archive-type=full
+repo2-retention-archive=1
+
+# Changes go to both repositories in the background; a repository that is down does not stop the other.
+archive-async=y
+spool-path=/var/spool/pgbackrest
+compress-type=zst
+process-max=2
+start-fast=y
+log-level-console=warn
+log-level-file=info
+
+[shop]
+pg1-path=/var/lib/postgresql/16/main

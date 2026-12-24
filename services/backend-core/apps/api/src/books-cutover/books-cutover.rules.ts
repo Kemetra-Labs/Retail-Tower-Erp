@@ -98,6 +98,13 @@ function checkJournal(body: SubmitBooksCutoverBody): void {
   }
 }
 
+/** RTV-81: with a recorded start date every opening debt is older than it: one dated on it would also post by itself. */
+export function checkInvoicesBeforeStart(body: SubmitBooksCutoverBody, startDate: string): void {
+  if ([...body.receivables, ...body.payables].some((row) => row.postingDate >= startDate)) {
+    throw new OpeningBatchInvalidError("An opening invoice's postingDate must be before the books start date.");
+  }
+}
+
 /** Every 400 rule the schema cannot express, in contract order. Nothing is read from the database here. */
 export function checkBatchRules(body: SubmitBooksCutoverBody, now: Date): void {
   if (body.cutoverDate > latestToday(now)) throw new OpeningBatchInvalidError("cutoverDate is in the future.");
