@@ -1,0 +1,5 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/inventory/not-selling.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RTV-143: every movement of the scope's stores and 60 days of sales, aggregated over (store, product), then a sort.
+consoleListNotSellingStock: expensiveRead

@@ -20,7 +20,7 @@ export const REORDER_LIMIT_MAX = 100;
 export const REORDER_CURSOR_MAX_LENGTH = 1024;
 
 /** A digit string as a bounded integer, never `z.coerce`: an array (`limit[]=5`) must not coerce. */
-const boundedInteger = (name: string, max: number) =>
+export const boundedInteger = (name: string, max: number) =>
   z
     .string()
     .regex(/^\d{1,3}$/, `${name} must be an integer`)
@@ -34,7 +34,7 @@ const signedPercent = z
   .transform(Number)
   .pipe(z.number().int().min(REORDER_DEMAND_CHANGE_MIN).max(REORDER_DEMAND_CHANGE_MAX));
 
-const uuidParameter = (name: string) =>
+export const uuidParameter = (name: string) =>
   z
     .string()
     .uuid(`${name} must be a valid UUID`)

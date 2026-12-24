@@ -412,6 +412,21 @@ function coveredWindows(windows: readonly StoreWindowRow[]): StoreDateWindow[] {
   return windows.filter((w) => w.covered_days > 0).map((w) => ({ storeId: w.store_id, from: w.covered_from, to: w.window_to }));
 }
 
+/** The sales facts as the JSON a stock statement reads with `jsonb_to_recordset`. */
+export function windowUnitsSoldJson(sold: readonly WindowUnitsSoldRow[]): string {
+  return JSON.stringify(
+    sold.map((f) => ({
+      store_id: f.storeId,
+      product_id: f.productId,
+      unit: f.unit,
+      sold: f.soldQuantity,
+      sold_lines: f.soldLines,
+      returned: f.returnedQuantity,
+      returned_lines: f.returnedLines,
+    })),
+  );
+}
+
 /** The response's window: the span of every scoped store's window (equal to each one when they share a time zone). */
 export function spanOfWindows(windows: readonly StoreWindowSpan[]): { from: string; to: string } | null {
   let from: string | null = null;
@@ -565,17 +580,7 @@ export class ConsoleReorderSuggestionsService {
       JSON.stringify(
         pairs.map((p) => ({ store_id: p.storeId, product_id: p.productId, product_name: p.productName, reorder_level: p.reorderLevel })),
       ),
-      JSON.stringify(
-        sold.map((f) => ({
-          store_id: f.storeId,
-          product_id: f.productId,
-          unit: f.unit,
-          sold: f.soldQuantity,
-          sold_lines: f.soldLines,
-          returned: f.returnedQuantity,
-          returned_lines: f.returnedLines,
-        })),
-      ),
+      windowUnitsSoldJson(sold),
       JSON.stringify(demand.map((d) => ({ store_id: d.storeId, product_id: d.productId, events: d.events, quantity: d.quantityRequested }))),
       JSON.stringify(
         inbound.map((i) => ({ store_id: i.storeId, product_id: i.productId, unit: i.stockingUnit, quantity: i.inboundInTransit })),
