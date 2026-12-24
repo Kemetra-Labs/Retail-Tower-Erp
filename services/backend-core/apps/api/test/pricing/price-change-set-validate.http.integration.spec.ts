@@ -55,7 +55,7 @@ import { IDEMPOTENCY_KEY_STORE, IdempotencyInterceptor } from "../../src/idempot
 import { INFLIGHT_REDIS, InProgressMarker } from "../../src/idempotency/in-progress-marker";
 import { PriceChangeSetsModule } from "../../src/pricing/change-sets/price-change-sets.module";
 import { PriceStructureService } from "../../src/pricing/structure/price-structure.service";
-import type { MembershipRepository } from "../../src/context";
+import { MembershipRepository } from "../../src/context";
 import { seedConsoleMember } from "../_helpers/console-members";
 import { allContracts, contractDocument } from "../_helpers/openapi-contract";
 import { APP_ROLE_NAME, applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
@@ -71,8 +71,9 @@ import {
   TENANT_A,
   TENANT_B,
 } from "../catalog/__support__/isolation-harness";
-import { bootScopedApp, SES_ADMIN_SPEC, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
+import { bootScopedApp, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import { SES_MANAGER, seedConsoleSalesFixture } from "../console-sales/__support__/console-sales-fixture";
+import { seedAllStorePeople, SES_ADMIN_ALL, USER_ADMIN_ALL } from "./__support__/all-store-people";
 
 type Session = string;
 
@@ -380,6 +381,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedConsoleSalesFixture(env);
+  await seedAllStorePeople(env.admin);
   await restrictToPricingGrants(env.admin);
   await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rt1484-validate-actor@example.test')`, [ACTOR]);
   await seedConsoleMember(env.admin, {
@@ -538,7 +540,7 @@ describe("RT-1484 price Change Set validate and preview over HTTP", () => {
       ],
     });
     const k = key();
-    const res = await validate(SES_ADMIN_SPEC, main, k);
+    const res = await validate(SES_ADMIN_ALL, main, k);
     status(res, 200);
     expectValid("PriceChangeSet", res.body);
     const body = res.body as ChangeSet;
@@ -575,7 +577,7 @@ describe("RT-1484 price Change Set validate and preview over HTTP", () => {
     expect(await count("price_change_set_preview_memberships", main.header.id)).toBe(1);
 
     // Replay: the stored response, nothing written twice.
-    const replay = await validate(SES_ADMIN_SPEC, main, k);
+    const replay = await validate(SES_ADMIN_ALL, main, k);
     expect(replay.status).toBe(200);
     expect(replay.headers["idempotent-replayed"]).toBe("true");
     expect(replay.body).toEqual(res.body);
@@ -721,7 +723,7 @@ describe("RT-1484 price Change Set validate and preview over HTTP", () => {
     const draft = await createSet(SES_OWNER_ALL, {});
     const [x, y] = await Promise.all([
       send("patch", csPath(draft.header.id), SES_OWNER_ALL, { expectedVersion: 1, title: "X" }),
-      send("patch", csPath(draft.header.id), SES_ADMIN_SPEC, { expectedVersion: 1, title: "Y" }),
+      send("patch", csPath(draft.header.id), SES_ADMIN_ALL, { expectedVersion: 1, title: "Y" }),
     ]);
     expect([x.status, y.status].sort()).toEqual([200, 409]);
     expect([x, y].find((r) => r.status === 409)!.body.error.code).toBe("version_conflict");
@@ -1039,8 +1041,8 @@ describe("RT-1484 price Change Set validate and preview over HTTP", () => {
   // Review round 3, minor 1: a retired Zone (retired through the structure service) is a 422.
   it("round 3: a line on a retired Zone is 422 change_set_no_target_store naming zone_not_live", async () => {
     if (skip()) return;
-    const structure = new PriceStructureService(env!.app, {} as MembershipRepository);
-    const writer = { tenantId: TENANT_A, context: { tenantId: TENANT_A } as never, actorUserId: ACTOR, requestId: null };
+    const structure = new PriceStructureService(env!.app, new MembershipRepository(env!.app));
+    const writer = { tenantId: TENANT_A, context: { tenantId: TENANT_A, userId: USER_ADMIN_ALL, storeId: null, storeAccess: { kind: "all" } } as never, actorUserId: USER_ADMIN_ALL, requestId: null };
     const east = await structure.createZone(writer, BOOK, { code: "EAST", name: "East" } as never);
     await structure.retireZone(writer, { bookId: BOOK, zoneId: east.id }, { reason: "Closed" });
     const draft = await createSet(SES_OWNER_ALL, {

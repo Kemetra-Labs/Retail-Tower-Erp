@@ -6,7 +6,7 @@
  * Imports:
  *   - `AuthModule`        — `PG_POOL` (the service and the authoring guard's authority read) and
  *                           the human `SessionOnlyAdminGuard`.
- *   - `ContextModule`     — `TenantContextGuard`.
+ *   - `ContextModule`     — `TenantContextGuard` and the `MembershipRepository` the store access check uses.
  *   - `IdempotencyModule` — the interceptor `@Idempotent("required")` engages on every write.
  *
  * The authoring gate is the tenant's `tenant_pricing_authority` row (spec 044 §6.1, pricing
