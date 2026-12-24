@@ -18,7 +18,7 @@ const STATUS: PricingStatus = {
   checked: true,
   offline_mode: 'allow_cached',
   clock_state: 'anchored',
-  clock_repairable: false,
+  clock_repair: null,
   applied: { revision: 3, epoch: 0 },
   failure: null,
 };

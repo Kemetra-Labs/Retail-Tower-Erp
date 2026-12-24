@@ -34,6 +34,7 @@ let session: OperatorSessionRecord | null;
 let terminalId: string | null;
 let fromList: boolean;
 let mono: number;
+let wall: number;
 let emit: (event: AuditEvent) => void;
 /** What the server answers when the till asks again. */
 let onCheck: () => void;
@@ -44,7 +45,7 @@ const logger = { info: vi.fn(), warn: vi.fn() };
 function boot(): TrustedClock {
   return new TrustedClock({
     monotonicMs: () => mono,
-    wallMs: () => NOW,
+    wallMs: () => wall,
     store: createSealedClockStore({
       db: handleFor(db),
       safeStorage: seal,
@@ -100,6 +101,7 @@ beforeEach(() => {
     audit.emit(event);
   };
   mono = 1_000;
+  wall = NOW;
   seal = aeadSafeStorage();
   clock = boot();
   session = MANAGER;
@@ -167,6 +169,30 @@ describe('the clock repair', () => {
       },
     ],
     [
+      'not_confirmed',
+      'the second answer is ahead of the first by more than the time between them',
+      () => {
+        mono += 5;
+        hear(NOW + 9_000);
+      },
+    ],
+    [
+      'not_confirmed',
+      'the till slept and has not heard from the server since',
+      () => {
+        clock.resumed();
+      },
+    ],
+    [
+      'server_doubtful',
+      "the device's own clock agrees with the time already trusted",
+      () => {
+        wall = NOW + 3 * DAY;
+        mono += 5;
+        hear(NOW + 5);
+      },
+    ],
+    [
       'not_needed',
       'the next answer agrees with the till',
       () => {
@@ -181,6 +207,33 @@ describe('the clock repair', () => {
         session = { ...MANAGER, id: 'sess-2' };
       },
     ],
+    [
+      'not_allowed',
+      'the session locks meanwhile',
+      () => {
+        mono += 5;
+        hear(NOW + 5);
+        session = { ...MANAGER, lock_state: 'locked' };
+      },
+    ],
+    [
+      'not_allowed',
+      'the manager becomes a cashier meanwhile',
+      () => {
+        mono += 5;
+        hear(NOW + 5);
+        session = { ...MANAGER, role: 'cashier' };
+      },
+    ],
+    [
+      'not_allowed',
+      'the till is unpaired meanwhile',
+      () => {
+        mono += 5;
+        hear(NOW + 5);
+        terminalId = null;
+      },
+    ],
   ] as [string, string, () => void][])(
     'is refused as %s when %s',
     async (reason, _when, answer) => {
@@ -190,6 +243,15 @@ describe('the clock repair', () => {
       expect(audits()).toEqual([]);
     },
   );
+
+  it('works for a device whose own clock is wrong too, but not on the side of the trusted time', async () => {
+    wall = NOW - 400 * DAY;
+    onCheck = () => {
+      mono += 5;
+      hear(NOW + 5);
+    };
+    expect(await repair()).toEqual({ kind: 'ok' });
+  });
 
   it('changes nothing when the record cannot be written', async () => {
     emit = () => {

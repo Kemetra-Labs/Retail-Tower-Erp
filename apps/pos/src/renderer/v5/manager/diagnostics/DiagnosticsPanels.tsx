@@ -178,7 +178,7 @@ export function PricingPanel({
           </>
         )}
       </dl>
-      <ClockRepair offered={status.clock_repairable} />
+      <ClockRepair times={status.clock_repair} />
     </Panel>
   );
 }

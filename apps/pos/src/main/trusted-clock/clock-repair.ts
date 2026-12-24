@@ -5,8 +5,10 @@
  *
  * A manager of this terminal asks for it. The till first asks the server again: only an answer that arrives
  * after the click, is refused as well, and agrees with the one refused before it is trusted instead. So a
- * single odd answer or a repeated one changes nothing, and neither does an offline till. The new time, the audit record and the forgotten last check are one
- * transaction.
+ * single odd answer or a repeated one changes nothing, and neither does an offline till. A server that is
+ * steadily behind also gives two answers that agree, so the till's own clock has a veto: when it is nearer
+ * to the time already trusted than to the server's, the server is the doubtful one. It is never a source of
+ * time. The new time, the audit record and the forgotten last check are one transaction.
  *
  * Not undone here: lines and sales priced while the time was wrong. Offers keep their own last reading in
  * memory; a restart clears it.
@@ -19,7 +21,7 @@ import type { AuditEmitter } from '../audit/audit-emitter.js';
 import { machineCodeOf, type DatabaseHandle } from '../db/client.js';
 import type { OperatorSessionRecord } from '../operator/session-manager.js';
 import type { PriceChecks } from '../pricing/price-checks.js';
-import { ANCHOR_MAX_RTT_MS, type ServerReading, type TrustedClock } from './trusted-clock.js';
+import type { ServerReading, TrustedClock } from './trusted-clock.js';
 
 /** The old check time came from the wrong clock: once real time passes it, an old list would look fresh. */
 const FORGET_LAST_CHECK = 'UPDATE pricing_sync_state SET last_check_ms = NULL WHERE id = 1';
@@ -46,11 +48,23 @@ const refused = (reason: Reason): CatalogueRepairPriceClockResponse => ({
   reason,
 });
 
+/** Rounding of the server's time, and the drift of the till's monotonic clock between two checks. */
+const AGREEMENT_SLACK_MS = 1_000;
+
+const roundTripMs = (reading: ServerReading): number =>
+  reading.monoAtReceiptMs - reading.monoAtStartMs;
+
 /** Whether server time moved on between the two answers as the till's own clock did, give or take their trips. */
 function agree(before: ServerReading, after: ServerReading): boolean {
   const servedMs = after.serverMs - before.serverMs;
   const elapsedMs = after.monoAtReceiptMs - before.monoAtReceiptMs;
-  return servedMs > 0 && Math.abs(servedMs - elapsedMs) <= 2 * ANCHOR_MAX_RTT_MS;
+  const allowedMs = roundTripMs(before) + roundTripMs(after) + AGREEMENT_SLACK_MS;
+  return servedMs > 0 && Math.abs(servedMs - elapsedMs) <= allowedMs;
+}
+
+/** Whether the till's own clock is nearer to the time already trusted than to the server's. */
+function wallBacksFloor(floorMs: number, { wallAtReceiptMs, serverMs }: ServerReading): boolean {
+  return Math.abs(wallAtReceiptMs - floorMs) < Math.abs(wallAtReceiptMs - serverMs);
 }
 
 interface Asker {
@@ -99,10 +113,13 @@ export function createClockRepair(
     const by = asker();
     if (by === null || by.session.id !== asked.session.id) return refused('not_allowed');
     const reading = deps.clock.refused();
-    if (reading === null) return refused('not_needed');
+    const { state, lowerMs: floorMs } = deps.clock.read();
+    // No refused answer left: either the server agrees again, or the till slept and has not heard from it yet.
+    if (reading === null) return refused(state === 'anchored' ? 'not_needed' : 'not_confirmed');
     if (!agree(before, reading)) return refused('not_confirmed');
+    if (floorMs !== null && wallBacksFloor(floorMs, reading)) return refused('server_doubtful');
 
-    const payload = { floor_ms: deps.clock.read().lowerMs, server_ms: reading.serverMs };
+    const payload = { floor_ms: floorMs, server_ms: reading.serverMs };
     const repaired = deps.clock.acceptRefused(reading, (save) => {
       try {
         deps.db.transaction(() => {

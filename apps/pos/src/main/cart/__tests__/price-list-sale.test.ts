@@ -474,7 +474,7 @@ describe('what the cashier is told about the list', () => {
       checked: true,
       offline_mode: 'allow_cached',
       clock_state: 'anchored',
-      clock_repairable: false,
+      clock_repair: null,
       applied: { revision: 3, epoch: 0 },
       failure: null,
     });
@@ -506,9 +506,12 @@ describe('what the cashier is told about the list', () => {
 
   it('that a manager can repair the clock, while the server time is refused and a stream runs', () => {
     refusedTime = { serverMs: NOW, monoAtStartMs: 0, monoAtReceiptMs: 0, wallAtReceiptMs: NOW };
-    expect(prices.status(T)?.clock_repairable).toBe(true);
+    expect(prices.status(T)?.clock_repair).toEqual({
+      till_at: new Date(clock.lowerMs ?? clock.upperMs).toISOString(),
+      server_at: new Date(NOW).toISOString(),
+    });
     ready = false;
-    expect(prices.status(T)?.clock_repairable).toBe(false);
+    expect(prices.status(T)?.clock_repair).toBeNull();
   });
 
   it('that price changes are paused while the time is not proven, however fresh the list', () => {
@@ -535,7 +538,7 @@ describe('what the cashier is told about the list', () => {
       checked: false,
       offline_mode: 'allow_cached',
       clock_state: 'anchored',
-      clock_repairable: false,
+      clock_repair: null,
       applied: null,
       failure: null,
     });

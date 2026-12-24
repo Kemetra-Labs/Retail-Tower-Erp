@@ -208,6 +208,16 @@ export class PriceList {
     return this.waiting > 0;
   }
 
+  private clockRepair(): PricingStatus['clock_repair'] {
+    const refused = this.deps.ready ? this.deps.clock.refused() : null;
+    if (refused === null) return null;
+    const { lowerMs, upperMs } = this.deps.clock.read();
+    return {
+      till_at: new Date(lowerMs ?? upperMs).toISOString(),
+      server_at: new Date(refused.serverMs).toISOString(),
+    };
+  }
+
   /** How current the list is, for the cashier and the diagnostics; null under `legacy`. */
   status(tenantId: string): PricingStatus | null {
     if (this.authority(tenantId) === 'legacy') return null;
@@ -222,7 +232,7 @@ export class PriceList {
       checked: held !== undefined && held.last_check_ms !== null,
       offline_mode: held?.offline_mode ?? DEFAULT_FRESHNESS.offlineMode,
       clock_state: look?.clock.state ?? this.deps.clock.read().state,
-      clock_repairable: this.deps.ready && this.deps.clock.refused() !== null,
+      clock_repair: this.clockRepair(),
       applied:
         held === undefined || held.applied_revision === null
           ? null

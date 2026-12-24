@@ -30,7 +30,7 @@ const status = (
   checked: true,
   offline_mode: 'allow_cached',
   clock_state: 'anchored',
-  clock_repairable: false,
+  clock_repair: null,
   applied: { revision: 3, epoch: 1 },
   failure: null,
   ...more,
@@ -196,6 +196,7 @@ describe('the diagnostics', () => {
 });
 
 describe('the clock repair', () => {
+  const TIMES = { till_at: '2027-12-24T12:00:00.000Z', server_at: '2026-12-24T12:00:00.000Z' };
   const repairPriceClock = vi.fn();
   const press = (name: string): void => {
     fireEvent.click(screen.getByRole('button', { name }));
@@ -214,7 +215,7 @@ describe('the clock repair', () => {
 
   it('asks first, says why it did nothing, and says when it is done', async () => {
     const { rerender, container } = render(
-      <PricingPanel status={status('stale', { clock_repairable: true })} />,
+      <PricingPanel status={status('stale', { clock_repair: TIMES })} />,
     );
     await expectNoAxeViolations(container);
     screen.getByRole('button', { name: CLOCK_REPAIR_COPY.open }).focus();
@@ -223,6 +224,8 @@ describe('the clock repair', () => {
     expect(screen.getByRole('button', { name: CLOCK_REPAIR_COPY.open })).toHaveFocus();
     press(CLOCK_REPAIR_COPY.open);
     expect(repairPriceClock).not.toHaveBeenCalled();
+    const shown = Array.from(screen.getByRole('dialog').querySelectorAll('time'));
+    expect(shown.map((time) => time.dateTime)).toEqual([TIMES.till_at, TIMES.server_at]);
 
     repairPriceClock.mockResolvedValueOnce({ kind: 'refused', reason: 'not_confirmed' });
     press(CLOCK_REPAIR_COPY.confirm);
@@ -241,7 +244,7 @@ describe('the clock repair', () => {
     expect(screen.getByText(CLOCK_REPAIR_COPY.done).closest('[tabindex="-1"]')).toHaveFocus();
     rerender(<PricingPanel status={status(null)} />);
     expect(screen.getByText(CLOCK_REPAIR_COPY.done)).toBeInTheDocument();
-    rerender(<PricingPanel status={status('stale', { clock_repairable: true })} />);
+    rerender(<PricingPanel status={status('stale', { clock_repair: TIMES })} />);
     rerender(<PricingPanel status={status(null)} />);
     expect(screen.queryByText(CLOCK_REPAIR_COPY.done)).toBeNull();
   });
