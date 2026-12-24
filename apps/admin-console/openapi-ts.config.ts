@@ -417,6 +417,17 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ConsoleSalesByStore",
     path: "services/backend-core/packages/contracts/openapi/console-sales-by-store.openapi.yaml",
   },
+  // Unusual results (RTV-82): the stores whose last full day is out of pattern,
+  // for Today. `consoleListUnusualResults`, read-only.
+  {
+    name: "ConsoleUnusualResults",
+    path: "services/backend-core/packages/contracts/openapi/console-unusual-results.openapi.yaml",
+  },
+  // The member's own morning summary email (RTV-83), switched on or off from Today.
+  {
+    name: "MorningBriefing",
+    path: "services/backend-core/packages/contracts/openapi/morning-briefing.openapi.yaml",
+  },
   // Shift variance policy (RT-384 contract #778 / RT-387 runtime #797; RT-389):
   // the tenant default and store override reads, revision lists and publishes.
   // The POS device read in the same document is not wrapped here.
