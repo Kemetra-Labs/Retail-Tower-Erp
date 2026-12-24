@@ -7,6 +7,7 @@
  * Sales, voids, returns, purchases and shipment transfers have their own ERPNext posting and are never settled here.
  */
 import {
+  hasUnsettledLateEvent,
   IS_SHIPMENT_LEG,
   latestAnchorActivatedAt,
   notInAnchor,
@@ -29,12 +30,15 @@ export interface OwedToErp {
   readonly openDivergence: boolean;
   /** RTV-40: the product already differed when sale effects were switched on, and no count has settled that; null otherwise. */
   readonly switchDifference: SwitchDifference | null;
+  /** RTV-43: a late event of an earlier count that nothing has settled: both systems can show the same wrong figure. */
+  readonly lateEvent: boolean;
 }
 
-export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null };
+export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null, lateEvent: false };
 
 /** True when ERPNext is known to miss something, so the line is sent even if it agrees with Retail Tower (G6-2). */
-export const isOwed = (o: OwedToErp): boolean => o.handEffectIds.length > 0 || o.openDivergence || o.switchDifference !== null;
+export const isOwed = (o: OwedToErp): boolean =>
+  o.handEffectIds.length > 0 || o.openDivergence || o.switchDifference !== null || o.lateEvent;
 
 export type SwitchDifferences = ReadonlyMap<string, SwitchDifference>;
 
@@ -71,6 +75,7 @@ export async function readOwedToErp(
     handQuantity: row?.quantity ?? '0',
     openDivergence: await hasOpenDivergence(client, session.store_id, productId),
     switchDifference,
+    lateEvent: await hasUnsettledLateEvent(client, session.store_id, productId),
   };
 }
 

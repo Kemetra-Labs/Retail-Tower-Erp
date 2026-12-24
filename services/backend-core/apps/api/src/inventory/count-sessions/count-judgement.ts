@@ -10,7 +10,7 @@ import type { PoolClient } from 'pg';
 
 import { parseQuantity } from '../../common/quantity/decimal-quantity';
 import { readDeviceClocks } from '../../device-health';
-import type { CountSaleFacts, CountSaleLine, InventoryCountSales } from '../count-sales.port';
+import type { CountSaleFacts, CountSaleLine, InventoryCountSales, ProcessedSaleLine } from '../count-sales.port';
 import {
   belongsToCount,
   judgeCount,
@@ -120,12 +120,12 @@ export async function judgeProduct(
 }
 
 /** The sale lines ERPNext will take off (or has) while Retail has no stock movement for them, as `snapshot` sees it. */
-async function unrecordedLines(
+async function unrecordedLines<T extends CountSaleLine>(
   client: PoolClient,
   tenantId: string,
-  lines: readonly CountSaleLine[],
+  lines: readonly T[],
   snapshot: string | null,
-): Promise<CountSaleLine[]> {
+): Promise<T[]> {
   if (lines.length === 0) return [];
   const r = await client.query<{ sale_line_id: string }>(
     `SELECT sale_line_id FROM stock_movements
@@ -159,6 +159,13 @@ export async function productsWithUnrecordedSales(
   return new Set(unrecorded.map((l) => l.productId));
 }
 
+/** What sales and the tills' clocks say about the sales of these lines. */
+async function factsOf(client: PoolClient, sales: InventoryCountSales, tenantId: string, lines: readonly CountSaleLine[]) {
+  const facts = new Map((await sales.saleFacts(client, tenantId, [...new Set(lines.map((l) => l.saleId))])).map((f) => [f.saleId, f]));
+  const clocks = await readDeviceClocks(client, [...facts.values()].flatMap((f) => f.deviceId ?? []));
+  return { facts, clocks };
+}
+
 /**
  * While submitted: the products with a sale that arrived since, belongs to the counted period, and has no movement (yet).
  * A void or return is left out: one from before submit already skipped its line there, and a later one brings goods back
@@ -174,10 +181,7 @@ export async function productsWithLateUnrecordedSales(
   const lines = (await saleLinesSinceCut(client, sales, { ...session, cut_at: cutAt })).filter((l) => !l.reversed);
   const unrecorded = await unrecordedLines(client, session.tenant_id, lines, null);
   if (unrecorded.length === 0) return new Set();
-  const facts = new Map(
-    (await sales.saleFacts(client, session.tenant_id, [...new Set(unrecorded.map((l) => l.saleId))])).map((f) => [f.saleId, f]),
-  );
-  const clocks = await readDeviceClocks(client, [...facts.values()].flatMap((f) => f.deviceId ?? []));
+  const { facts, clocks } = await factsOf(client, sales, session.tenant_id, unrecorded);
   const counts = await lastCounts(client, session);
   return new Set(
     unrecorded
@@ -236,4 +240,27 @@ export async function lateForApproved(
   );
   const all = await withSaleFacts(client, sales, session.tenant_id, r.rows);
   return all.filter((m) => belongsToCount({ ...m, stamp: m.row.stamp }, lastCounts.get(m.row.tenant_product_ref)!));
+}
+
+/**
+ * RTV-43: the processed sale lines without a stock movement that belong to the counted period of an approved session.
+ * `lastCounts` as in `lateForApproved`. Such a line that was known at submit made its product skipped, so none of these was.
+ */
+export async function lateUnrecordedForApproved(
+  client: PoolClient,
+  sales: InventoryCountSales,
+  session: SessionRow & { readonly cut_at: Date },
+  lastCounts: ReadonlyMap<string, Date>,
+): Promise<ProcessedSaleLine[]> {
+  if (lastCounts.size === 0) return [];
+  const { tenant_id: tenantId, store_id: storeId, cut_at: cutAt } = session;
+  const until = new Date(Math.max(...[...lastCounts.values()].map((d) => d.getTime())) + LATE_FINISH_DAYS * 86_400_000);
+  const lines = await sales.processedSaleLines(client, tenantId, storeId, [...lastCounts.keys()], { learnedAfter: cutAt, occurredUntil: until });
+  const unrecorded = await unrecordedLines(client, tenantId, lines, null);
+  if (unrecorded.length === 0) return [];
+  const { facts, clocks } = await factsOf(client, sales, tenantId, unrecorded);
+  return unrecorded.filter((l) => {
+    const sale = facts.get(l.saleId) ?? null;
+    return belongsToCount({ stamp: l.occurredAt, sale, clock: clocks.get(sale?.deviceId ?? '') ?? null }, lastCounts.get(l.productId)!);
+  });
 }

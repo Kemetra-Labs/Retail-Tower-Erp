@@ -801,7 +801,7 @@ describe('a late sale, and a later count of the product', () => {
   it.each([false, true])('the new count puts Retail Tower right (the late sale booked in ERPNext first: %s)', async (booked) => {
     if (skipped()) return;
     await anchor(10);
-    await lateSale();
+    const first = await lateSale();
     if (booked) {
       const intent = await workItem('posted');
       await admin.query(
@@ -816,6 +816,119 @@ describe('a late sale, and a later count of the product', () => {
     // ERPNext holds 7 in both cases: its first count document absorbs the earlier-dated sale.
     await answer(next, 'verified_noop');
     expect((await book()).retail).toBe(7);
+    // "No change" settles nothing while the sale is still on its way to ERPNext.
+    expect(await settledBy(first.sessionId)).toEqual([booked ? next : null]);
+  });
+
+  const settledBy = async (id: string) =>
+    (await counts.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50)).items.map((f) => f.settledBySessionId);
+
+  it('RTV-43: both systems show the same wrong figure: a count that agrees is sent, and settles the finding once', async () => {
+    if (skipped()) return;
+    const { sessionId } = await lateSale();
+    const next = await counted('6');
+    expect(await sent(next)).toEqual([6]);
+    expect(await settledBy(sessionId)).toEqual([null]);
+    await answer(next, 'adjusted');
+    expect(await settledBy(sessionId)).toEqual([next]);
+    expect(await sent(await counted('6'))).toEqual([]);
+  });
+
+  it('RTV-43: also when nobody opened the old session after the sale arrived', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const old = await counted('7');
+    await answer(old, 'adjusted');
+    await movement({ quantity: '-1', eventType: 'sale', state: 'not_posted', receivedAt: new Date() });
+    const next = await counted('6');
+    expect(await sent(next)).toEqual([6]);
+    expect((await admin.query(`SELECT session_id FROM count_late_event_findings`)).rows).toEqual([{ session_id: old }]);
+  });
+
+  it('RTV-43: a line ERPNext refused settles nothing, and the next count is sent again', async () => {
+    if (skipped()) return;
+    const { sessionId } = await lateSale();
+    await answer(await counted('6'), 'rejected');
+    expect(await settledBy(sessionId)).toEqual([null]);
+    expect(await sent(await counted('6'))).toEqual([6]);
+  });
+
+  it('RTV-43: a later count that was submitted before the sale arrived settles nothing', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const first = await counted('7');
+    await answer(first, 'adjusted');
+    const second = await counted('5');
+    await answer(second, 'adjusted');
+    await movement({ quantity: '-1', eventType: 'sale', state: 'not_posted', receivedAt: new Date() });
+    expect([await settledBy(first), await settledBy(second)]).toEqual([[null], [null]]);
+    const third = await counted('5');
+    await answer(third, 'adjusted');
+    expect([await settledBy(first), await settledBy(second)]).toEqual([[third], [third]]);
+  });
+});
+
+describe('what ERPNext refused (RTV-43)', () => {
+  const refusals = async (id: string) => (await linesOf(id)).map((l) => l.erpRefusal);
+
+  it('a refused line shows why; the others, and a line before its answer, show nothing', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await bothHold('10', OTHER);
+    const id = await approve(await submitted({ [P]: '8', [OTHER]: '8' }));
+    expect(await refusals(id)).toEqual([null, null]);
+    await answer(id, 'rejected', 'adjusted');
+    expect(await refusals(id)).toEqual([{ code: 'uom_mismatch', message: 'unit' }, null]);
+  });
+
+  it('a document refused as a whole shows its reason on every line it carried', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await bothHold('10', OTHER);
+    const id = await approve(await submitted({ [P]: '8', [OTHER]: '10' }));
+    await deadLetter(id);
+    const shown = new Map((await linesOf(id)).map((l) => [l.productId, l.erpRefusal]));
+    expect(shown.get(P)).toEqual({ code: 'closed_period', message: 'Stock frozen' });
+    expect(shown.get(OTHER)).toBeNull();
+  });
+
+  it('a credential in the message is not shown, also in an answer stored before this rule', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const id = await counted('8');
+    await answer(id, 'rejected');
+    await admin.query(`UPDATE count_posting_lines SET refusal_message = 'no: password=' || 'abc'`);
+    expect(await refusals(id)).toEqual([{ code: 'uom_mismatch', message: 'no: password=[redacted]' }]);
+  });
+});
+
+describe('a hand decrease at the same moment as an approval (RTV-43)', () => {
+  it('the approval waits for it, then skips the product instead of taking it off twice', async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    const id = await submitted({ [P]: '8' });
+    const writer = await admin.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query(`SELECT pg_advisory_xact_lock(hashtextextended('stock_position:' || $1::uuid || ':' || $2::uuid, 0))`, [STORE_A_X, P]);
+      await writer.query(
+        `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at, created_by,
+                                      origin, event_type, event_ref_id, stock_location_id, inventory_status, reason)
+         VALUES ($1, $2, $3, 'outbound', -2, 'each', $4, $5, $6, 'retail', 'adjustment', $1, $7, 'sellable', 'test')`,
+        [nextId(), TENANT_A, STORE_A_X, P, HOUR_AGO(), COUNTER, primary],
+      );
+      const approving = approve(id);
+      const waiting = Symbol('waiting');
+      expect(await Promise.race([approving, new Promise((r) => setTimeout(() => r(waiting), 700))])).toBe(waiting);
+      await writer.query('COMMIT');
+      await approving;
+    } finally {
+      await writer.query('ROLLBACK').catch(() => undefined);
+      writer.release();
+    }
+    const [line] = await linesOf(id);
+    expect(line!.refusal).toMatchObject({ code: 'count_line_movement_unclear', message: expect.stringContaining('clocks of the tills') });
+    expect(await sent(id)).toEqual([]);
   });
 });
 

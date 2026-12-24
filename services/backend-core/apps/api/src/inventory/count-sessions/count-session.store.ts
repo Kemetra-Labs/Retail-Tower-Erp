@@ -7,12 +7,12 @@
  */
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { hasHeldErpStock, ONLY_SWITCH_DIFFERENCE, type SwitchDifference } from '@data-pulse-2/db';
-import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
 import type { InventoryCountSales } from '../count-sales.port';
-import { judgeProduct, lastCounts, lateForApproved, productsWithLateUnrecordedSales } from './count-judgement';
+import { judgeProduct, productsWithLateUnrecordedSales } from './count-judgement';
+import type { ErpRefusal } from './count-erp-refusal';
 import type { CountJudgement, CountWindow } from './count-order';
 import { NOTHING_OWED, readOwedToErp, type OwedToErp, type SwitchDifferences } from './count-repair';
 import {
@@ -20,7 +20,6 @@ import {
   SKIPPED_REFUSAL,
   raisesErpStock,
   lineQuantities,
-  lateAssessment,
   refusalFor,
   sumQuantities,
   type CountRefusalCode,
@@ -129,6 +128,8 @@ export interface VarianceLineBody {
     readonly note: string | null;
   } | null;
   readonly refusal: { readonly code: CountRefusalCode; readonly message: string } | null;
+  /** RTV-43: why ERPNext refused the line, or the whole document that carried it (set by the service). */
+  readonly erpRefusal: ErpRefusal | null;
   readonly observations: Array<{
     locationId: string;
     inventoryStatus: string;
@@ -169,6 +170,8 @@ export interface FindingBody {
   readonly erpStamp: string;
   /** RT-1424: the compensation that resolved the finding; null until resolved (set by the service). */
   readonly compensation: FindingCompensation | null;
+  /** RTV-43: the later count that put the product right in both systems; null until then (set by the service). */
+  readonly settledBySessionId: string | null;
   readonly detectedAt: string;
   readonly detectedInState: CountSessionState;
 }
@@ -349,7 +352,7 @@ const REFUSAL_MESSAGES: Readonly<Record<CountRefusalCode, string>> = {
   count_line_uom_mismatch:
     'The counted unit differs from the product stocking unit; it cannot post.',
   count_line_movement_unclear:
-    'Stock of the product moved while it was being counted and the order is not certain; count it again. If it is skipped again, start a new count for this product once its waiting sales are processed.',
+    'Stock of the product moved while it was being counted and the order is not certain; count it again. If it is skipped again, check the clocks of the tills, and start a new count for this product once its waiting sales are processed.',
 };
 
 /** Flags the existing reconciliation and integration data already know for a product of the store. */
@@ -541,6 +544,7 @@ export async function buildLine(
           }
         : null,
       refusal: refusalCode ? { code: refusalCode, message: REFUSAL_MESSAGES[refusalCode] } : null,
+      erpRefusal: null,
       observations: observed.map((o) => ({
         locationId: o.locationId,
         inventoryStatus: o.inventoryStatus,
@@ -548,23 +552,6 @@ export async function buildLine(
       })),
     },
   };
-}
-
-// ---- Late pre-cut events (G6-4) ----------------------------------------------
-
-export interface ScanOutcome {
-  readonly inserted: number;
-  /** The session as the scan left it (re-read), or the same row when nothing changed. */
-  readonly session: SessionRow;
-}
-
-/** The states after approval: the count is written, so a movement it is wrong about needs a person. */
-const AFTER_APPROVAL_STATES: readonly CountSessionState[] = ['approved', 'posting', 'confirmed', 'needs_attention'];
-
-/** The last count of each product the approval wrote. A refused or skipped line wrote nothing, so nothing contradicts it. */
-async function lastCountsOfPosted(client: PoolClient, session: SessionRow): Promise<Map<string, Date>> {
-  const refused = new Set((await loadLines(client, session.id)).filter((l) => l.refusal_code !== null).map((l) => l.tenant_product_ref));
-  return new Map([...(await lastCounts(client, session))].filter(([product]) => !refused.has(product)));
 }
 
 /**
@@ -585,105 +572,6 @@ export async function loadReviewLines(client: PoolClient, sales: InventoryCountS
   const [lines, late] = [await loadLines(client, session.id), await productsWithLateUnrecordedSales(client, sales, session)];
   await keepSkips(client, session, [...late]);
   return lines.map((l) => (late.has(l.tenant_product_ref) ? { ...l, refusal_code: SKIPPED_REFUSAL } : l));
-}
-
-/**
- * RTV-37: after approval, find each movement that arrived after submit but belongs to the counted period (up to the
- * product's last count, not only up to the cut). The approved count is wrong about it: it was written off once by the
- * count and again by the movement. Each is recorded once per (session, effect) and the session becomes `needs_attention`.
- * Never moves stock.
- *
- * Before approval nothing is recorded and no count is thrown away: `buildLine` judges every movement on each read, and
- * takes it into account or marks the line as skipped.
- *
- * A session submitted before 0164 has no submit snapshot: what the cut did not know counts as late, up to the cut.
- */
-export async function scanLateEvents(
-  client: PoolClient,
-  sales: InventoryCountSales,
-  session: SessionRow,
-): Promise<ScanOutcome> {
-  if (!session.cut_at || !AFTER_APPROVAL_STATES.includes(session.state)) return { inserted: 0, session };
-  const { cut_at: cutAt } = session;
-  const posted = await lastCountsOfPosted(client, session);
-  const until = session.submit_snapshot === null ? new Map([...posted.keys()].map((p) => [p, cutAt])) : posted;
-  const found = await lateForApproved(client, sales, session, until);
-  if (found.length === 0) return { inserted: 0, session };
-
-  for (const { row: e } of found) {
-    const a = lateAssessment(e.quantity);
-    await client.query(
-      `INSERT INTO count_late_event_findings
-         (id, tenant_id, store_id, session_id, tenant_product_ref, assessment, quantity, event_type, event_reference,
-          source_system, external_id, effect_id, oversell_risk, erp_stamp, detected_in_state)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::numeric(19,4), $8, $9, $10, $11, $12, $13, $14, $15)
-       ON CONFLICT (session_id, effect_id) DO NOTHING`,
-      [
-        newId(),
-        session.tenant_id,
-        session.store_id,
-        session.id,
-        e.tenant_product_ref,
-        a.assessment,
-        a.quantity,
-        e.event_type ?? 'unknown',
-        e.event_ref_id ?? e.id,
-        e.source_system ?? e.origin,
-        e.external_id ?? e.id,
-        e.id,
-        a.oversellRisk,
-        e.stamp,
-        session.state,
-      ],
-    );
-  }
-
-  // G6-4: a Health finding with its availability and selling-risk assessment. A `posting` or `confirmed` session needs
-  // attention too; its chunks keep their own acks.
-  if (session.state !== 'needs_attention') {
-    await client.query(`UPDATE count_sessions SET state = 'needs_attention', updated_at = now() WHERE id = $1`, [
-      session.id,
-    ]);
-  }
-  const reread = await loadSession(client, session.store_id, session.id, false);
-  return { inserted: found.length, session: reread ?? session };
-}
-
-export function findingBody(r: {
-  id: string;
-  session_id: string;
-  tenant_product_ref: string;
-  assessment: 'understated' | 'overstated';
-  quantity: string;
-  event_type: string;
-  event_reference: string;
-  source_system: string;
-  external_id: string;
-  effect_id: string;
-  oversell_risk: boolean;
-  erp_stamp: Date;
-  detected_at: Date;
-  detected_in_state: CountSessionState;
-}): FindingBody {
-  return {
-    id: r.id,
-    sessionId: r.session_id,
-    productId: r.tenant_product_ref,
-    assessment: r.assessment,
-    quantity: formatQuantity(parseQuantity(r.quantity)),
-    linkedEvent: {
-      eventType: r.event_type,
-      reference: r.event_reference,
-      sourceSystem: r.source_system,
-      externalId: r.external_id,
-      effectId: r.effect_id,
-    },
-    oversellRisk: r.oversell_risk,
-    erpStamp: r.erp_stamp.toISOString(),
-    compensation: null,
-    detectedAt: r.detected_at.toISOString(),
-    detectedInState: r.detected_in_state,
-  };
 }
 
 export function scopeConflict(): ConflictException {

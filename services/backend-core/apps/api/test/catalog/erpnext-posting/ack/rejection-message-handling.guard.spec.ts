@@ -20,8 +20,10 @@ const MESSAGE_READ = /reason\??\.message|rejection_message|rejectionMessage/;
 
 /** Every file that reads the message, reviewed for RT-410. */
 const REVIEWED_READERS = [
+  // RTV-43: the review line of an approved count (`erpRefusal`), for the roles that review counts; sanitised, never logged or audited.
+  "apps/api/src/inventory/count-sessions/count-erp-refusal.ts",
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts",
-  "apps/api/src/erp-sync/erpnext-posting/rejection-message.ts",
+  "apps/api/src/common/rejection-message.ts",
   "apps/api/src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service.ts",
   "apps/api/src/erp-sync/erpnext-reconciliation/reconciliation-report.projection.ts",
   // RT-1061 (RT-977 D3): the consoleGetSale.erpPostingFailure probe; same

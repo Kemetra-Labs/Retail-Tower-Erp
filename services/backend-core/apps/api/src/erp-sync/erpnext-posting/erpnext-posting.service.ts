@@ -63,7 +63,7 @@ import {
   type PurchaseFeedPort,
   type PurchasePostingKind,
 } from "./purchase-posting.port";
-import { sanitizeRejectionMessage } from "./rejection-message";
+import { sanitizeRejectionMessage } from "../../common/rejection-message";
 import { isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
 
 /**

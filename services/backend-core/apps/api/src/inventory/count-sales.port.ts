@@ -30,6 +30,16 @@ export interface CountSaleLine {
   readonly reversed: boolean;
 }
 
+/** A line of a sale that was processed for good: if it has no stock movement now, it never gets one. */
+export interface ProcessedSaleLine extends CountSaleLine {
+  /** The quantity sold, exact decimal text at the scale of a stock quantity, rounded away from zero; in the sale's own unit. */
+  readonly quantity: string;
+  /** TILL clock: ERPNext posts the sale at this time. */
+  readonly occurredAt: Date;
+  readonly sourceSystem: string;
+  readonly externalId: string;
+}
+
 export interface InventoryCountSales {
   /** The facts of the given sales. Runs on the caller's client (tenant RLS). */
   saleFacts(client: PoolClient, tenantId: string, saleIds: readonly string[]): Promise<readonly CountSaleFacts[]>;
@@ -46,6 +56,14 @@ export interface InventoryCountSales {
     productIds: readonly string[],
     since: Date,
   ): Promise<readonly CountSaleLine[]>;
+  /** RTV-43: the lines of the given products on processed sales, without a batch to resolve, received or processed after `learnedAfter`. */
+  processedSaleLines(
+    client: PoolClient,
+    tenantId: string,
+    storeId: string,
+    productIds: readonly string[],
+    period: { readonly learnedAfter: Date; readonly occurredUntil: Date },
+  ): Promise<readonly ProcessedSaleLine[]>;
 }
 
 export const INVENTORY_COUNT_SALES = Symbol('INVENTORY_COUNT_SALES');

@@ -1,8 +1,18 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.34.0-draft"
+  version: "1.36.0-draft"
   description: >
+    **1.36.0-draft (RTV-43, additive; [GATED: contract, migration]).** A stock
+    count that needs attention shows its way out. `CountVarianceLine` gains the
+    optional `erpRefusal`: why ERPNext refused the line, or the whole document
+    that carried it. `CountLateEventFinding` gains the optional
+    `settledBySessionId`: the later count that put the product right in both
+    systems; until then, count the product again. A late sale that was
+    processed without a stock movement is now a finding too, with a null
+    `linkedEvent.effectId`; `resolveCountLateEvent` refuses it with 409
+    `compensation_link_invalid`. While a finding is not settled, the next count
+    of the product is sent to ERPNext even when it agrees with Retail Tower.
     **1.34.0-draft (RTV-28, additive operations and behaviour change;
     [GATED: contract, migration]).** A write-off needs a second person unless
     the tenant's limit lets it pass. The limit starts at zero, so for a tenant
@@ -2710,7 +2720,7 @@ paths:
         sent to ERPNext when it has a variance, or when ERPNext is known to miss
         something for the product (RTV-32: stock changed by hand, or an open
         `quantity_divergence`; RTV-40: the difference from before sale effects were
-        switched on, which carries no flag); the answer settles those movements too. Owner, tenant_admin or
+        switched on, which carries no flag; RTV-43: a late event of an earlier count that nothing has settled); the answer settles those movements too. Owner, tenant_admin or
         store_manager (a store_manager only in its store scope). Idempotent via
         the `Idempotency-Key` header.
       security:
@@ -5895,7 +5905,8 @@ components:
             the product moved while it was being counted and the order is not
             certain, so nothing is written for it; count it again. If it is
             skipped again (a receipt, transfer, void or return stays after the
-            cut for the whole session), start a new session for it, after any sale of it that
+            cut for the whole session, or the clock of a till is wrong), check the clocks of the tills
+            and start a new session for it, after any sale of it that
             waits to be processed or resolved. The line does not hold the
             session.
         message: { type: string }
@@ -5961,10 +5972,37 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CountLineRefusal"
             - type: "null"
+        erpRefusal:
+          description: >
+            RTV-43 (since 1.36.0): why ERPNext did not take the line; null when it did,
+            when it has not answered yet, and when the line was not sent. The count stands in Retail
+            Tower. Correct the cause in ERPNext, then count the product again.
+          oneOf:
+            - $ref: "#/components/schemas/CountLineErpRefusal"
+            - type: "null"
         observations:
           type: array
           items:
             $ref: "#/components/schemas/CountLineObservation"
+    CountLineErpRefusal:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      description: >
+        RTV-43 - the refusal of the line by the Connector, or of the whole document
+        when it was given up on before its lines had a result.
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: >
+            The Connector's reason, for example `uom_mismatch`, or the rejection
+            category of the document, for example `closed_period`. Show an unknown value as it is.
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: The Connector's message, with credentials removed.
     CountVarianceLineList:
       type: object
       additionalProperties: false
@@ -6036,7 +6074,10 @@ components:
         effectId:
           type: [string, "null"]
           format: uuid
-          description: The Retail effect of the event; null for an ERP-origin event.
+          description: >
+            The stock movement of the event; null for a late sale that was processed
+            without one (RTV-43), which cannot be compensated. The finding's `quantity`
+            is then the quantity sold, in the unit of the sale.
     CountLateEventFinding:
       type: object
       additionalProperties: false
@@ -6075,6 +6116,13 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CountLateEventCompensation"
             - type: "null"
+        settledBySessionId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            RTV-43 (since 1.36.0): the first later count that knew the event and that
+            ERPNext took, so both systems are right again. Null until then, unless
+            `compensation` is set: count the product again.
     ResolveCountLateEventCommand:
       type: object
       additionalProperties: false

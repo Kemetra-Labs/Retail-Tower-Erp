@@ -23,10 +23,16 @@ export interface FindingRow {
   readonly event_reference: string;
   readonly source_system: string;
   readonly external_id: string;
-  readonly effect_id: string;
+  /** Null for a late sale that wrote no stock movement (RTV-43). */
+  readonly effect_id: string | null;
   readonly erp_stamp: Date;
   readonly detected_in_state: string;
 }
+
+/** A finding that names a stock movement: only such a one can be compensated. */
+export type MovementFinding = FindingRow & { readonly effect_id: string };
+
+export const namesMovement = (f: FindingRow): f is MovementFinding => f.effect_id !== null;
 
 export interface CompensationRow {
   readonly id: string;
@@ -165,7 +171,7 @@ export interface SessionFacts {
 export async function loadEvidence(
   client: PoolClient,
   session: SessionFacts,
-  finding: FindingRow,
+  finding: MovementFinding,
 ): Promise<CompensationEvidence> {
   const lateQ = await client.query(
     `SELECT m.id, m.store_id, m.tenant_product_ref, m.quantity::text AS quantity, m.stocking_unit,
@@ -321,7 +327,7 @@ export async function writeCompensation(
     readonly tenantId: string;
     readonly storeId: string;
     readonly sessionId: string;
-    readonly finding: FindingRow;
+    readonly finding: MovementFinding;
     readonly plan: CompensationPlan;
     readonly lateUnit: string;
     readonly locationId: string | null;

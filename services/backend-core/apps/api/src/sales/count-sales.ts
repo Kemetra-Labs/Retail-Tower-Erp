@@ -63,4 +63,39 @@ export const inventoryCountSales: InventoryCountSales = {
       reversed: x.reversed,
     }));
   },
+
+  async processedSaleLines(client, tenantId, storeId, productIds, { learnedAfter, occurredUntil }) {
+    const r = await client.query<{
+      sale_id: string;
+      line_id: string;
+      product: string;
+      quantity: string;
+      occurred_at: Date;
+      source_system: string;
+      external_id: string;
+    }>(
+      `SELECT s.id AS sale_id, l.id AS line_id, l.tenant_product_ref AS product, s.occurred_at, s.source_system, s.external_id,
+              (sign(l.quantity) * ceil(abs(l.quantity) * 10000) / 10000)::numeric(19,4)::text AS quantity
+         FROM sales s
+         JOIN sale_lines l ON l.sale_id = s.id
+        WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid
+          AND l.tenant_id = $1::uuid AND l.tenant_product_ref = ANY($3::uuid[]) AND l.quantity <> 0
+          AND s.processed_at IS NOT NULL AND s.tracking_status IS DISTINCT FROM 'tracking_unresolved'
+          AND (s.received_at > $4::timestamptz OR s.processed_at > $4::timestamptz)
+          AND s.occurred_at <= $5::timestamptz
+        ORDER BY l.id`,
+      [tenantId, storeId, productIds, learnedAfter, occurredUntil],
+    );
+    return r.rows.map((x) => ({
+      saleId: x.sale_id,
+      saleLineId: x.line_id,
+      productId: x.product,
+      unresolved: false,
+      reversed: false,
+      quantity: x.quantity,
+      occurredAt: x.occurred_at,
+      sourceSystem: x.source_system,
+      externalId: x.external_id,
+    }));
+  },
 };
