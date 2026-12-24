@@ -38,6 +38,7 @@ import { consoleExplainShift } from "@/lib/ai-manager-shift-queries";
 import { consoleExplainStock } from "@/lib/ai-manager-stock-queries";
 import { compareCodeUnits } from "@/lib/compare";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
+import { todayIn } from "@/lib/shiftCloseDates";
 import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
 import { OpsOutcomeView } from "@/sale-sync/ask/OpsAskPanel";
 import {
@@ -49,7 +50,6 @@ import {
   opsStoreOf,
 } from "@/sale-sync/ask/opsAskLogic";
 import { addDays } from "@/sales-core/dailyLogic";
-import { todayIn } from "@/sales-core/saleFilters";
 import { ShiftOutcomeView } from "@/shift-closes/ask/ShiftAskPanel";
 import {
   MANAGER_SHIFT_FEATURE_ID,

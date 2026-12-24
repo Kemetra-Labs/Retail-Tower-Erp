@@ -16,6 +16,24 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
 
+/** Today's calendar day in an IANA zone (UTC when the zone is unknown). */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
+  const zone = isValidZone(timeZone) ? timeZone : "UTC";
+  // en-CA formats a date as YYYY-MM-DD.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/** Today over several stores: the latest of their todays, so every store's current day is in it. */
+export function latestToday(zones: readonly string[], now: Date = new Date()): string {
+  const todays = (zones.length > 0 ? zones : ["UTC"]).map((zone) => todayIn(zone, now));
+  return todays.reduce((latest, day) => (day > latest ? day : latest), todays[0]);
+}
+
 /** A real calendar day (no rollover: Feb 31 is not one) in a sane year. */
 export function isCalendarDate(value: string): boolean {
   if (!DATE_PATTERN.test(value)) return false;

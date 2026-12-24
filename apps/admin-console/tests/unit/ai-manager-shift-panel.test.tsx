@@ -322,3 +322,48 @@ describe("RT-1852: the panel offers only what the server answers", () => {
     expect(screen.getByRole("button", { name: t("aiManagerShift.chip.TS5") })).toBeTruthy();
   });
 });
+
+describe("a short follow-up (RTV-114)", () => {
+  const refused = (period: string) =>
+    ok({ ...shiftRefusalBody("unsupported_question"), followUp: { period } });
+  const type = (text: string) => {
+    fireEvent.change(screen.getByLabelText(t("aiManagerShift.question.label")), {
+      target: { value: text },
+    });
+    fireEvent.click(screen.getByRole("button", { name: t("aiManagerShift.ask") }));
+  };
+
+  test("a day is asked again; a week says one day at a time and asks nothing", async () => {
+    entitlements.mockResolvedValue(view("available"));
+    explain.mockResolvedValueOnce(ok(shiftAnswerBody()));
+    mount();
+    fireEvent.click(await screen.findByLabelText("Maadi"));
+    await ask(t("aiManagerShift.chip.TS2"));
+    await waitFor(() => expect(explain).toHaveBeenCalledTimes(1));
+    explain
+      .mockResolvedValueOnce(refused("yesterday"))
+      .mockResolvedValueOnce(ok(shiftAnswerBody()));
+    type("and yesterday?");
+    await screen.findByText(translate("en", "askAnywhere.readFrom", { said: "and yesterday?" }));
+    const again = explain.mock.calls[2][0];
+    expect(again).toMatchObject({ storeIds: [STORE_A], dateRef: "yesterday" });
+    expect(again.templateId).toBe(shiftAnswerBody().templateId);
+    explain.mockResolvedValueOnce(refused("last_week"));
+    type("and last week?");
+    await screen.findByText(t("aiManagerShift.followUp.oneDay"));
+    expect(explain).toHaveBeenCalledTimes(4);
+  });
+
+  test("a close's own page has nothing to move", async () => {
+    entitlements.mockResolvedValue(view("available"));
+    explain.mockResolvedValueOnce(ok(shiftAnswerBody()));
+    mount({ shift: { shiftId: SHIFT_ID, storeId: STORE_A } });
+    await ask(t("aiManagerShift.chip.TS1"));
+    await waitFor(() => expect(explain).toHaveBeenCalledTimes(1));
+    explain.mockResolvedValueOnce(refused("yesterday"));
+    type("and yesterday?");
+    await screen.findByText(t("aiManagerShift.refusal.unsupported"));
+    expect(explain).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(t("askAnywhere.earlier"))).toBeNull();
+  });
+});

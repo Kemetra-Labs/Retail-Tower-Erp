@@ -2,6 +2,7 @@ import { ManagerSalesMount } from "@/ai-manager-sales/ManagerSalesMount";
 import { setLocale } from "@/i18n/locale";
 import { translate } from "@/i18n/translate";
 import { createQueryClient } from "@/lib/query";
+import { todayIn } from "@/lib/shiftCloseDates";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -625,5 +626,95 @@ describe("RT-1852: the answer belongs to the tenant on screen", () => {
     await ask(t("aiManagerSales.chip.T04"));
     await new Promise((r) => setTimeout(r, 20));
     expect(explain).not.toHaveBeenCalled();
+  });
+});
+
+describe("a short follow-up (RTV-114)", () => {
+  const today = todayIn("Africa/Cairo");
+  const refused = (followUp?: { period: string }) =>
+    ok({ ...refusalBody("unsupported_question"), ...(followUp ? { followUp } : {}) });
+  const type = (text: string) => {
+    fireEvent.change(screen.getByLabelText(t("aiManagerSales.question.label")), {
+      target: { value: text },
+    });
+    fireEvent.click(screen.getByRole("button", { name: t("aiManagerSales.ask") }));
+  };
+  const sent = (n: number) => explain.mock.calls[n][0];
+
+  test("a period is asked of the last answered question, on the panel's own dates", async () => {
+    explain.mockResolvedValueOnce(ok(answerBody()));
+    mount();
+    await ask(t("aiManagerSales.chip.T04"));
+    await screen.findByRole("table");
+    explain
+      .mockResolvedValueOnce(refused({ period: "today" }))
+      .mockResolvedValueOnce(ok(answerBody()));
+    type("and today?");
+    expect(await screen.findByText(t("askAnywhere.readFrom", { said: "and today?" }))).toBeTruthy();
+    expect(explain).toHaveBeenCalledTimes(3);
+    expect(sent(1)).toMatchObject({ question: "and today?" });
+    expect(sent(2)).toMatchObject({ templateId: "T-04", from: today, to: today });
+    expect(sent(2).question).toBeUndefined();
+    // A new request each time, never the refused one's key.
+    expect(new Set(explain.mock.calls.map((call) => call[1])).size).toBe(3);
+    expect((screen.getByLabelText(t("sales.filter.from")) as HTMLInputElement).value).toBe(today);
+    // The first answer stays under the new one, unrated.
+    const earlier = screen.getByText(t("askAnywhere.earlier")).closest("details") as HTMLElement;
+    expect(earlier.querySelectorAll("li:has(> .ams-legend)")).toHaveLength(1);
+  });
+
+  test("a store of the caller is picked and asked; the server is given no name", async () => {
+    explain.mockResolvedValueOnce(ok(answerBody()));
+    mount();
+    await ask(t("aiManagerSales.chip.T04"));
+    await screen.findByRole("table");
+    explain.mockResolvedValueOnce(refused()).mockResolvedValueOnce(ok(answerBody()));
+    type("and Nasr City?");
+    await screen.findByText(t("askAnywhere.readFrom", { said: "and Nasr City?" }));
+    expect(sent(2)).toMatchObject({ templateId: "T-04", storeIds: [STORE_B] });
+  });
+
+  test("with no answer yet, or words that name nothing, the refusal stands", async () => {
+    explain.mockResolvedValue(refused({ period: "yesterday" }));
+    mount();
+    await screen.findByRole("button", { name: t("aiManagerSales.ask") });
+    type("and yesterday?");
+    await screen.findByText(t("aiManagerSales.refusal.unsupported"));
+    expect(explain).toHaveBeenCalledTimes(1);
+    cleanup();
+    explain.mockReset();
+    explain.mockResolvedValueOnce(ok(answerBody())).mockResolvedValueOnce(refused());
+    mount();
+    await ask(t("aiManagerSales.chip.T04"));
+    await screen.findByRole("table");
+    type("what is the profit");
+    await screen.findByText(t("aiManagerSales.refusal.unsupported"));
+    expect(explain).toHaveBeenCalledTimes(2);
+    // The last answer is not lost to a refusal.
+    expect(screen.getByText(t("askAnywhere.earlier"))).toBeTruthy();
+  });
+
+  test("a follow-up the form stops is not credited to the next question", async () => {
+    explain.mockResolvedValueOnce(ok(answerBody()));
+    mount();
+    await ask(t("aiManagerSales.chip.T04"));
+    await screen.findByRole("table");
+    let settle: (value: unknown) => void = () => {};
+    explain.mockReturnValueOnce(
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+    );
+    type("and today?");
+    const currency = screen.getByLabelText(t("aiManagerSales.currency.label"));
+    fireEvent.change(currency, { target: { value: "" } });
+    settle(refused({ period: "today" }));
+    await screen.findByText(t("aiManagerSales.error.currency"));
+    expect(explain).toHaveBeenCalledTimes(2);
+    fireEvent.change(currency, { target: { value: "EGP" } });
+    explain.mockResolvedValueOnce(ok(answerBody()));
+    fireEvent.click(screen.getByRole("button", { name: t("aiManagerSales.ask") }));
+    await screen.findByRole("table");
+    expect(screen.queryByText(t("askAnywhere.readFrom", { said: "and today?" }))).toBeNull();
   });
 });

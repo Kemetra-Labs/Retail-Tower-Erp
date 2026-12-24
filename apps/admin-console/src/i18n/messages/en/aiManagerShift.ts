@@ -19,7 +19,7 @@ export const aiManagerShift: MessagesOf<typeof ar> = {
   "aiManagerShift.chips.legend": "Suggested questions",
   "aiManagerShift.question.label": "Or type your question",
   "aiManagerShift.question.hint":
-    "Typing only picks a supported question, in Arabic, English or Arabizi. It never changes the stores or the day.",
+    "Typing picks a supported question, in Arabic, English or Arabizi. After an answer, type just a day or a store to ask it again.",
   "aiManagerShift.ask": "Ask",
   "aiManagerShift.loading": "Preparing the answer…",
   "aiManagerShift.announce.answer": "The answer is ready.",
@@ -28,6 +28,10 @@ export const aiManagerShift: MessagesOf<typeof ar> = {
   "aiManagerShift.crashed": "The assistant is paused for now. Shift reports work as usual.",
 
   // --- Chips ------------------------------------------------------------------------
+  "aiManagerShift.followUp.oneDay":
+    "Shifts are asked about one day at a time. Choose the day above.",
+  "aiManagerShift.followUp.openNow":
+    "Open shifts are always shown as they are now, so a day does not apply.",
   "aiManagerShift.chip.TS1": "Explain this close",
   "aiManagerShift.chip.TS2": "Closes on this day",
   "aiManagerShift.chip.TS3": "Closes that need approval by the limit",
