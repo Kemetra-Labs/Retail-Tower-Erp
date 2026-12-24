@@ -1,0 +1,48 @@
+entryId: cashier.offline.keep-selling
+entryVersion: 1
+status: draft
+contentSha256: "fc81738bd316b417e4a05629b6d771b31b7048a121fe7e35b0280cf95692e489"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [cart_on, payments_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/frame/StatusBanners.tsx
+  - apps/pos/src/renderer/terminal-status/status-copy.ts
+  - apps/pos/src/renderer/terminal-status/status-mapping.ts
+  - apps/pos/src/main/operator/offline-authority.ts
+  - apps/pos/src/renderer/sale/useDirectSaleAdd.ts
+  - apps/pos/src/renderer/returns/returns-messages.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "البيع دون إنترنت"
+    summary: "يستمر البيع مدة محدودة، وتُحفظ المبيعات على هذا الجهاز وتُرسل عند عودة الاتصال."
+    steps:
+      - "إذا ظهرت رسالة «غير متصل — البيع محفوظ على هذا الجهاز وسيُرسَل عند عودة الاتصال.»، فأكمل البيع كالمعتاد."
+      - "لا تُعد تسجيل بيع اكتمل. سيُرسل وحده عند عودة الاتصال."
+      - "أجّل المرتجعات حتى يعود الاتصال."
+      - "إذا طال الانقطاع وظهرت «تعذّرت الإضافة — حاول مرة أخرى» عند بدء بيع جديد، فقد انتهت مدة البيع دون إنترنت. اطلب المدير."
+      - "بعد عودة الاتصال راقب خانة «المزامنة» حتى تختفي. إذا بقيت خانة «المعلّقة»، فهناك مبيعات عليها خصم لم تُرسل بعد. لا تُعد تسجيلها."
+      - "إذا ظهر أن عملية تعذّر إرسالها وطُلب منك مراجعة المدير، فأبلغه في الحال."
+  en:
+    title: "Sell without internet"
+    summary: "Selling continues for a limited time. Sales are saved on this till and sent when the connection is back."
+    steps:
+      - "If you see «غير متصل — البيع محفوظ على هذا الجهاز وسيُرسَل عند عودة الاتصال.» (offline, the sale is saved on this till and will be sent when the connection is back), go on selling as usual."
+      - "Do not enter a completed sale again. It is sent by itself when the connection is back."
+      - "Leave returns until the connection is back."
+      - "If the connection has been down for long and «تعذّرت الإضافة — حاول مرة أخرى» (could not add, try again) shows when you start a new sale, the offline selling time may be over. Call the manager."
+      - "When the connection is back, watch «المزامنة» (Sync) until it disappears. If «المعلّقة» (Held) still shows, some discounted sales are not sent yet. Do not enter them again."
+      - "If the till says an operation could not be sent and asks you to see the manager, tell the manager at once."

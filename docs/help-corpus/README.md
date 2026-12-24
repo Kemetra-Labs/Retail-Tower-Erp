@@ -4,7 +4,7 @@ This folder is the one versioned source of help content for the Retail Tower ass
 screens: the POS help viewer (cashier S03), the Admin Console help surface (manager S12) and
 Backend-Core AI grounding. The contract is Confluence page 87916546, *RT-1529 Official Versioned
 Help/Runbook Corpus Contract v1.1* (owner-ratified 2026-11-20). This folder is its HC-1 foundation
-(RT-1647): layout, entry schema, lint, secret scan and bundle manifest. It holds no real entries yet.
+(RT-1647): layout, entry schema, lint, secret scan and bundle manifest. It holds first drafts of the cashier entries (RTV-72) and no published entry yet.
 Real entries arrive with HC-2 (cashier) and HC-3 (manager).
 
 The corpus is content, not authorization. An audience tag or approval note never grants a role, a

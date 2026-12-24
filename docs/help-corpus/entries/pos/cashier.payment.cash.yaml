@@ -1,0 +1,47 @@
+entryId: cashier.payment.cash
+entryVersion: 1
+status: draft
+contentSha256: "74087caf3f0386e48cc4360b33b3e5211fde204fb48b82e13b5bbcf9c2778ab6"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [payments_on]
+sourceRefs:
+  - apps/pos/src/renderer/ui/payments/CashEntry.tsx
+  - apps/pos/src/renderer/ui/payments/PaymentActionBar.tsx
+  - apps/pos/src/renderer/v5/checkout/TenderPicker.tsx
+  - apps/pos/src/renderer/v5/checkout/QuickAmounts.tsx
+  - apps/pos/src/renderer/v5/checkout/CompletionPanel.tsx
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "الدفع نقدًا"
+    summary: "سجّل المبلغ الذي استلمته، أكّد الدفع، ثم سلّم الباقي الذي يعرضه الجهاز."
+    steps:
+      - "في شاشة الدفع اختر «نقدي»."
+      - "عُدّ النقد أمام العميل، ثم اكتبه في خانة «المبلغ المستلم». إذا دفع المبلغ المستحق تمامًا فاضغط «بالضبط»."
+      - "اضغط «تأكيد الدفع النقدي»."
+      - "إذا كان المبلغ أقل من المستحق، فاختر طريقة دفع للباقي."
+      - "اضغط «تأكيد الدفع»."
+      - "بعد اكتمال البيع، سلّم العميل المبلغ أمام «الباقي للعميل» إن ظهر، ثم اضغط «بيع جديد»."
+  en:
+    title: "Cash payment"
+    summary: "Record the amount you received, confirm the payment, then hand over the change the till shows."
+    steps:
+      - "On the payment screen choose «نقدي» (Cash)."
+      - "Count the cash in front of the customer and type it in «المبلغ المستلم» (amount received). If they gave the exact amount, press «بالضبط» (Exact)."
+      - "Press «تأكيد الدفع النقدي» (Confirm the cash)."
+      - "If the amount is less than what is due, choose a payment method for the rest."
+      - "Press «تأكيد الدفع» (Confirm payment)."
+      - "After the sale is complete, give the customer the amount next to «الباقي للعميل» (change for the customer) if it shows, then press «بيع جديد» (New sale)."

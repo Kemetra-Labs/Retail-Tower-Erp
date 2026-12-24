@@ -1,0 +1,52 @@
+entryId: cashier.payment.result-unknown
+entryVersion: 1
+status: draft
+contentSha256: "f93553986c531a55ee4be4607d41cad5e022bbb59dfb622b494c58ecc51d87de"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: false
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [payments_on]
+sourceRefs:
+  - apps/pos/src/renderer/ui/payments/payment-read-copy.ts
+  - apps/pos/src/renderer/ui/payments/payment-surface-logic.ts
+  - apps/pos/src/renderer/ui/payments/surface-cancel.ts
+  - apps/pos/src/renderer/ui/payments/ExternalCardTerminalEntry.tsx
+  - apps/pos/src/renderer/ui/payments/CashEntry.tsx
+  - apps/pos/src/renderer/ui/payments/PaymentActionBar.tsx
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "نتيجة الدفع غير واضحة"
+    summary: "لا تأخذ المبلغ مرة ثانية ولا تخصم من البطاقة مرة ثانية قبل أن تعرف ما سُجّل."
+    steps:
+      - "توقف واقرأ الرسالة. لا تكرر الدفع ولا تبدأ بيعًا جديدًا للعميل نفسه."
+      - "إذا دفع العميل ببطاقة، فانظر على جهاز البطاقات هل خُصم المبلغ قبل أي خصم جديد."
+      - "إذا ظهرت «تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.»، فلا تمرّر البطاقة ولا تأخذ النقد مرة ثانية. في الدفع بالبطاقة اضغط «تأكيد معالجة جهاز البطاقات» مرة أخرى فقط. في الدفع نقدًا لا تضغط التأكيد مرة أخرى، واترك الشاشة كما هي واطلب المدير."
+      - "إذا ظهرت «تم تسجيل المبلغ، لكن تعذّر تحديث حالة الدفع. لا تكرر الدفع.»، فاضغط «إعادة المحاولة»."
+      - "إذا ظهرت «تعذّر إتمام عملية الدفع. يرجى المحاولة مرة أخرى.»، فاضغط «تأكيد الدفع» مرة أخرى."
+      - "إذا ظهرت «تعذّر التأكد من إلغاء عملية الدفع. لا تسجّل أي مبلغ.»، فاضغط «إلغاء» مرة أخرى للتحقق."
+      - "إذا ظهرت «انتهت عملية الدفع هذه دون أن تكتمل. اختر طريقة دفع للبدء من جديد.»، فلا تبدأ من جديد قبل أن تتأكد أن العميل لم يدفع نقدًا ولم يُخصم من بطاقته."
+      - "إذا بقيت النتيجة غير واضحة أو ظهر أن الدفع يحتاج مراجعة المدير، فاترك الشاشة كما هي واطلب المدير."
+  en:
+    title: "The payment result is not clear"
+    summary: "Do not take the money again or charge the card again before you know what was recorded."
+    steps:
+      - "Stop and read the message. Do not repeat the payment, and do not start a new sale for the same customer."
+      - "If the customer paid by card, look on the card machine to see whether the amount was charged before any new charge."
+      - "If it says «تعذّر تطبيق الدفعة. يرجى المحاولة مرة أخرى.» (the payment could not be recorded), do not run the card or take the cash again. For a card, only press «تأكيد معالجة جهاز البطاقات» (Confirm the card machine processed it) again. For cash, do not confirm again: leave the screen as it is and call the manager."
+      - "If it says «تم تسجيل المبلغ، لكن تعذّر تحديث حالة الدفع. لا تكرر الدفع.» (the amount is recorded, but the payment status could not be updated), press «إعادة المحاولة» (Try again)."
+      - "If it says «تعذّر إتمام عملية الدفع. يرجى المحاولة مرة أخرى.» (the payment could not be completed), press «تأكيد الدفع» (Confirm payment) again."
+      - "If it says «تعذّر التأكد من إلغاء عملية الدفع. لا تسجّل أي مبلغ.» (the cancellation could not be confirmed, record no amount), press «إلغاء» (Cancel) again to check."
+      - "If it says «انتهت عملية الدفع هذه دون أن تكتمل. اختر طريقة دفع للبدء من جديد.» (this payment ended without completing), do not start again until you are sure the customer paid no cash and the card was not charged."
+      - "If the result is still not clear, or the message sends you to the manager, leave the screen as it is and call the manager."

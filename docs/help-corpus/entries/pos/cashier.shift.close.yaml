@@ -1,0 +1,52 @@
+entryId: cashier.shift.close
+entryVersion: 1
+status: draft
+contentSha256: "5afa53428e497f39f6ead4dff830a65545ac937747dd6deadea2af1f5e8f395f"
+class: critical
+surface: pos
+audience: [cashier]
+approval:
+  required: true
+  approverRoles: [store_manager, tenant_admin]
+  when: count_difference_over_store_limit
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: [shift_cashup_on]
+sourceRefs:
+  - apps/pos/src/renderer/v5/shift/CloseShiftPanel.tsx
+  - apps/pos/src/renderer/v5/shift/ManagerApprovalDialog.tsx
+  - apps/pos/src/renderer/v5/shift/shift-copy.ts
+  - apps/pos/src/main/cash-variance-policy/policy-core.ts
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[set at release]"
+expiresAt: "[set at release]"
+owner: pos-product
+verifier: pos-domain-verifier
+locales:
+  ar:
+    title: "إغلاق الوردية"
+    summary: "عُدّ النقد وسجّل العدد كما هو. لا يعرض الجهاز المبلغ المتوقع قبل تسجيل العدّ."
+    permissionNote: "يلزم مدير آخر غير من يغلق الوردية عندما يتجاوز الفرق حد المتجر."
+    steps:
+      - "اضغط «إدارة الوردية» أعلى الشاشة."
+      - "عُدّ كل النقد في الدرج، ثم اكتبه في خانة «النقد المعدود في الدرج»."
+      - "راجع الرقم، ثم اضغط «تسجيل العدّ وإغلاق الوردية». لا يمكن التراجع بعد إغلاق الوردية."
+      - "إذا ظهر أن على الجهاز مبيعات معلّقة، فاستأنفها أو اطلب من المدير إلغاءها، ثم أغلق الوردية."
+      - text: "إذا ظهرت نافذة «موافقة المدير»، فاطلب مديرًا آخر غيرك. يختار المدير اسمه ويكتب رقمه السري بنفسه، ثم يضغط «اعتماد وإغلاق»."
+        gate: approval
+      - "انتظر رسالة «أُغلقت الوردية.» قبل أن تترك الجهاز."
+  en:
+    title: "Close the shift"
+    summary: "Count the cash and record the number as it is. The till does not show the expected amount before you record the count."
+    permissionNote: "A manager other than the person closing the shift is needed when the difference is over the store's limit."
+    steps:
+      - "Press «إدارة الوردية» (Manage shift) at the top of the screen."
+      - "Count all the cash in the drawer and type it in «النقد المعدود في الدرج» (cash counted in the drawer)."
+      - "Check the number, then press «تسجيل العدّ وإغلاق الوردية» (Record the count and close the shift). A closed shift cannot be undone."
+      - "If the till says there are parked sales, resume them or ask the manager to cancel them, then close the shift."
+      - text: "If the window «موافقة المدير» (Manager approval) opens, call a manager other than yourself. The manager picks their name, types their own PIN and presses «اعتماد وإغلاق» (Approve and close)."
+        gate: approval
+      - "Wait for the message «أُغلقت الوردية.» (the shift is closed) before you leave the till."
