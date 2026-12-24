@@ -652,6 +652,11 @@ never run by step 2.
   operator command writes such revisions through the domain role, so it needs the AI entitlement grants file above.
   Runbook: [`ai-switch-on.md`](ai-switch-on.md).
 
+- **Migration `0184_ai_preview_catalog_v3` (RTV-74).** As `0166`: no grant and no superuser step. It inserts the
+  catalogue version `ai_preview@3`, the four Asks of version 2 plus Ask about stock, and grants no tenant anything.
+  Its down refuses (23503) once any entitlement revision named `ai_preview@3`. `ai-plan grant` uses this version from
+  the same release on; a shop already on `ai_preview@2` keeps it until a new grant.
+
 - **Migration `0151_lost_demand_events` (RT-1695).** Run
   [`sql/lost-demand-events-domain-grants.sql`](sql/lost-demand-events-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

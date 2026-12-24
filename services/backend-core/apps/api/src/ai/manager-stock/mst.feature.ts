@@ -7,9 +7,8 @@
  *               is read or charged.
  *   execute   : the pure renderer over the evidence pack.
  *
- * ENTITLEMENT: no plan version grants this feature and RTV-64 adds no migration, so in production it answers
- * `unavailable / not_entitled` until a later, gated migration publishes a plan with
- * `ai.manager_stock.ask_explain` and a shop is granted it.
+ * ENTITLEMENT: `ai_preview@3` (RTV-74) holds this feature. It answers `unavailable / not_entitled` for a shop until a
+ * platform admin grants that shop the plan.
  */
 import { DETERMINISTIC_ROUTE_KEY, type AiDeterministicFeatureDefinition } from "../gateway/ai-feature";
 import { MST_FEATURE_ID, MST_OUTPUT_SCHEMA_ID, MST_PROMPT_TEMPLATE_ID, MST_PROMPT_TEMPLATE_VERSION } from "./mst.constants";
