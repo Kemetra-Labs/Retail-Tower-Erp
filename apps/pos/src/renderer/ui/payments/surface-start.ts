@@ -30,6 +30,9 @@ export async function handleTenderSelect(ctx: SurfaceContext, tender: TenderKind
   // voucher payment while the pilot restriction is active.
   if (tender === 'internal_voucher' && !ctx.voucherTenderFlag) return;
   if (tender === 'external_card_terminal' && !ctx.cardTenderFlag) return;
+  // RTV-84: a card may already be charged for this sale. Taking it another way would
+  // charge the customer twice, so the card entry (record it, or cancel) is the way on.
+  if (tender !== 'external_card_terminal' && ctx.unrecordedCharge !== null) return;
   // RT-298: no tender while a cancel hold stands (outcome unknown, or main
   // refuses every payment for this cart until a manager acts). Its line stays.
   if (ctx.cancelHold !== 'none') return;

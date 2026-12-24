@@ -188,10 +188,8 @@ export function usePaymentSurface(props: PaymentSurfaceProps): PaymentSurfaceCon
 
   // RT-256 — M-P13 for this handoff: sticky for the rest of the Checkout,
   // including Completion after another tender settles (Codex P1, #572).
-  const cardVoidRequired =
-    ctx.cardSafety !== null &&
-    ctx.cardSafety.voidRequired &&
-    ctx.cardSafety.handoffId === ctx.envelopeHandoffId;
+  const cardFacts = ctx.cardSafety?.handoffId === ctx.envelopeHandoffId ? ctx.cardSafety : null;
+  const cardVoidRequired = cardFacts?.voidRequired ?? false;
 
   // RT-26 — Back is offered before any tender (see deriveBackControl).
   const back = deriveBackControl({
@@ -199,9 +197,13 @@ export function usePaymentSurface(props: PaymentSurfaceProps): PaymentSurfaceCon
     onOpenCheckout: isOpenCheckout(ctx.sessionState.kind, ctx.envelope !== null, phase),
     eligibility: props.backToSaleEligibility ?? 'unknown',
     projectedTenderLines: ctx.paymentSlice?.tender_lines.length,
-    // RTV-84: a card may be charged with no line in main, so main alone would allow
-    // Back, and the next Checkout would know nothing of the charge.
-    tenderTouched: ctx.tenderTouched || ctx.cardUnrecorded,
+    // RTV-84: once a card apply is sent the card may be charged with no line in main,
+    // so main alone would allow Back to change the sale.
+    tenderTouched: [
+      ctx.tenderTouched,
+      cardFacts?.cardApplyAttempted,
+      ctx.unrecordedCharge !== null,
+    ].some(Boolean),
     cardVoidRequired,
     tenderReversed: ctx.tenderReversed,
     busy: [

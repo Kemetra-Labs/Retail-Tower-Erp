@@ -3,4 +3,4 @@
 # meaning changes, MINOR for added entries or locales, PATCH for wording only. The first approved
 # release is 1.0.0; until then the corpus holds no published entry and stays 0.x.
 corpusId: rt-help
-corpusVersion: 0.2.1
+corpusVersion: 0.3.0

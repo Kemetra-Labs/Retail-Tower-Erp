@@ -1,4 +1,4 @@
-import { usePaymentStore } from '../../stores/payment-store.js';
+import { unrecordedCardCharge, usePaymentStore } from '../../stores/payment-store.js';
 import type { PaymentAttemptRendererView, RefusalReason } from '../../../shared/payments/types.js';
 import { confirmEndedCopy } from './payment-read-copy.js';
 import {
@@ -58,7 +58,9 @@ function flagTerminalVoid(outcome: CancelOutcome, lines: TenderLines): void {
   const store = usePaymentStore.getState();
   const card = {
     appliedLineIds: new Set(store.cardSafety?.appliedCardLineIds ?? []),
-    attempted: store.cardSafety?.cardApplyAttempted ?? false,
+    // RTV-84: also one sent before this cashier signed in again.
+    attempted:
+      (store.cardSafety?.cardApplyAttempted ?? false) || unrecordedCardCharge(store) !== null,
   };
   if (cancelNeedsTerminalVoid(outcome, lines, card)) store.markCardVoidRequired();
 }

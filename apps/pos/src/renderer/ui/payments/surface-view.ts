@@ -1,6 +1,10 @@
 import { cashDraft } from '../../v5/checkout/cash-draft.js';
 import type { PaymentAttemptRendererView } from '../../../shared/payments/types.js';
 import { appliedNetMinor } from './applied-sum.js';
+import {
+  CARD_UNRECORDED_BLOCKED_COPY,
+  CARD_UNRECORDED_ELSEWHERE_COPY,
+} from './payment-read-copy.js';
 import type { SurfaceContext } from './payment-surface-state.js';
 
 /**
@@ -21,8 +25,8 @@ export interface SurfaceView {
   readonly showSettle: boolean;
   readonly awaitingTender: boolean;
   readonly entryOpen: boolean;
-  /** RTV-84 — M-P32 is due here: the open card entry carries its own line (M-P31). */
-  readonly cardUnrecordedNotice: boolean;
+  /** RTV-84 — M-P32 or M-P35, when due here: the open card entry carries its own line. */
+  readonly cardUnrecordedNotice: string | null;
   readonly ledgerDraft: ReturnType<typeof cashDraft> | null;
 }
 
@@ -95,7 +99,7 @@ function primarySlotRules(
     afterApply === 'idle' &&
     !cancelOpen &&
     ctx.bridgeRefusalCopy === null &&
-    !ctx.cardUnrecorded &&
+    ctx.unrecordedCharge === null &&
     !cardVoidRequired;
   return { fullyTendered, entryOwnsPrimary, showSettle, awaitingTender };
 }
@@ -123,18 +127,21 @@ function entryRules(
 }
 
 /**
- * RTV-84 — whether the surface shows the unrecorded-charge warning. Not while the
- * card entry shows it beside its button, not while main is being read (the read's
- * own line speaks), and not under a cancel hold, which allows no recording.
+ * RTV-84 — the unrecorded-charge warning the surface shows, if any. None while the
+ * card entry shows it beside its button, while main is being read (nothing is offered
+ * then, and the answer may end it), after a failed read (M-P33 says so), or under a
+ * cancel hold, which allows no recording.
  */
 function cardUnrecordedNotice(
   ctx: SurfaceContext,
   entryOwnsPrimary: boolean,
   cancelOpen: boolean,
-): boolean {
-  if (!ctx.cardUnrecorded || cancelOpen) return false;
-  if (ctx.afterApply === 'reading' || ctx.afterApply === 'failed') return false;
-  return !(entryOwnsPrimary && ctx.selectedTender === 'external_card_terminal');
+): string | null {
+  if (ctx.unrecordedCharge === null || cancelOpen) return null;
+  if (ctx.afterApply === 'reading' || ctx.afterApply === 'failed') return null;
+  if (ctx.afterApply === 'blocked') return CARD_UNRECORDED_BLOCKED_COPY;
+  const onCardEntry = entryOwnsPrimary && ctx.selectedTender === 'external_card_terminal';
+  return onCardEntry ? null : CARD_UNRECORDED_ELSEWHERE_COPY;
 }
 
 export function deriveSurfaceView(

@@ -20,7 +20,6 @@ import { BackBlockedReason, BackToSaleButton, CardCancelConfirm } from './checko
 import { guardCommitKey, guardTileKey } from './checkout-key-guards.js';
 import { CheckoutFocusRules } from './CheckoutFocusRules.js';
 import { PaymentActionBar } from './PaymentActionBar.js';
-import { CARD_UNRECORDED_ELSEWHERE_COPY } from './payment-read-copy.js';
 import { SettledStage } from './SettledStage.js';
 import { TenderEntryStage } from './TenderEntryStage.js';
 import { handleCancel, requestCancel } from './surface-cancel.js';
@@ -124,9 +123,9 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
   // RT-243 W1-C: they are the V5 RecoveryPanel; the copy is unchanged.
   const notices = (
     <>
-      {view.cardUnrecordedNotice && (
+      {view.cardUnrecordedNotice !== null && (
         <Notice tone="danger" testId="payment-surface-card-unrecorded">
-          {CARD_UNRECORDED_ELSEWHERE_COPY}
+          {view.cardUnrecordedNotice}
         </Notice>
       )}
       <RecoveryPanel
@@ -207,9 +206,9 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
             onLineApplied={() => {
               void handleLineApplied(ctx);
             }}
-            cardUnrecorded={ctx.cardUnrecorded}
-            onCardNotConfirmed={() => {
-              void handleCardNotConfirmed(ctx);
+            unrecordedMinor={ctx.unrecordedCharge?.amountMinor ?? null}
+            onCardNotConfirmed={(amountMinor) => {
+              void handleCardNotConfirmed(ctx, amountMinor);
             }}
             onOpenShift={props.onOpenShift}
           />

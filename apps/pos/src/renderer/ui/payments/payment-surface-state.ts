@@ -2,9 +2,10 @@ import { useRef, useState, type Dispatch, type RefObject, type SetStateAction } 
 
 import { useOperatorSessionStore } from '../../stores/operator-session-store.js';
 import {
-  isCardChargeUnrecorded,
+  unrecordedCardCharge,
   usePaymentStore,
   type CancelHold,
+  type UnrecordedCardCharge,
 } from '../../stores/payment-store.js';
 import { useFeatureFlagsStore } from '../../stores/feature-flags-store.js';
 import type { TenderKind } from '../../v5/checkout/TenderPicker.js';
@@ -87,7 +88,7 @@ export interface SurfaceContext {
   readonly cancelHold: CancelHold;
   readonly cardSafety: ReturnType<typeof usePaymentStore.getState>['cardSafety'];
   /** RTV-84 — the card machine may have charged for this sale with nothing recorded here. */
-  readonly cardUnrecorded: boolean;
+  readonly unrecordedCharge: UnrecordedCardCharge | null;
   readonly saleFinalizationFlag: boolean;
   readonly voucherTenderFlag: boolean;
   readonly cardTenderFlag: boolean;
@@ -192,7 +193,7 @@ export function usePaymentSurfaceState(props: PaymentSurfaceProps): SurfaceConte
   // RT-256 — card facts for this handoff live in the payment store, so they
   // survive a Checkout remount and the attempt clear on cancel (Codex P1, #572).
   const cardSafety = usePaymentStore((s) => s.cardSafety);
-  const cardUnrecorded = usePaymentStore(isCardChargeUnrecorded);
+  const unrecordedCharge = usePaymentStore(unrecordedCardCharge);
   // 022 US4a (T011) — the sale id is not retained, and nothing here reads the
   // terminal-wide `recent` row: it cannot be tied to THIS payment (external
   // review rounds 2 and 3). RT-1322 (RT-249 N-S2) brings the sale number back
@@ -236,7 +237,7 @@ export function usePaymentSurfaceState(props: PaymentSurfaceProps): SurfaceConte
     envelopeHandoffId,
     cancelHold,
     cardSafety,
-    cardUnrecorded,
+    unrecordedCharge,
     saleFinalizationFlag,
     voucherTenderFlag,
     cardTenderFlag,

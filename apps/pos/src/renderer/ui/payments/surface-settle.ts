@@ -1,4 +1,4 @@
-import { isCardChargeUnrecorded, usePaymentStore } from '../../stores/payment-store.js';
+import { unrecordedCardCharge, usePaymentStore } from '../../stores/payment-store.js';
 import type { RefusalReason } from '../../../shared/payments/types.js';
 import { appliedNetMinor } from './applied-sum.js';
 import { confirmRefusalCopy, moneyStillDue } from './payment-read-copy.js';
@@ -69,7 +69,7 @@ export async function rereadOnResume(ctx: SurfaceContext): Promise<void> {
   const moneyMaybeRecorded =
     store.tenderSentAttemptId === attemptId || (store.paymentSlice?.tender_lines.length ?? 0) > 0;
   const readAfter: ReadAfter = moneyMaybeRecorded ? 'tender' : 'start';
-  ctx.setReadAfter(isCardChargeUnrecorded(store) ? 'card' : readAfter);
+  ctx.setReadAfter(unrecordedCardCharge(store) !== null ? 'card' : readAfter);
   ctx.setAfterApply('reading');
   const attempt = await readAttemptWithRetry(ctx, attemptId);
   if (!isStillCurrent(attemptId, envelopeAtStart)) return;
@@ -91,10 +91,22 @@ export async function rereadOnResume(ctx: SurfaceContext): Promise<void> {
  * mark the charge first and then read main: a recorded line goes on as any other
  * applied line, and otherwise the warning stands (never "try again").
  */
-export async function handleCardNotConfirmed(ctx: SurfaceContext): Promise<void> {
-  if (ctx.paymentAttemptId === null) return;
-  usePaymentStore.getState().markCardChargeUnrecorded(ctx.paymentAttemptId);
-  await handleLineApplied(ctx, 'card');
+export async function handleCardNotConfirmed(
+  ctx: SurfaceContext,
+  amountMinor: number,
+): Promise<void> {
+  const { envelope, paymentAttemptId } = ctx;
+  if (envelope === null || paymentAttemptId === null) return;
+  const store = usePaymentStore.getState();
+  const current = store.paymentSlice?.payment_attempt_id === paymentAttemptId;
+  // A late answer after this sale's cancel: M-P13 already asks for the void, and a
+  // newer attempt must not be touched.
+  const voidAsked =
+    store.cardSafety?.handoffId === envelope.handoff_action_id && store.cardSafety.voidRequired;
+  if (!current && voidAsked) return;
+  // Otherwise it stands even if the session ended meanwhile: the cart comes back.
+  store.markCardChargeUnrecorded({ cartId: envelope.cart_id, amountMinor });
+  if (current) await handleLineApplied(ctx, 'card');
 }
 
 /** Read main after an apply. `readAfter`: what a failed read may say about the money. */
@@ -129,10 +141,13 @@ export async function handleLineApplied(
     return;
   }
   usePaymentStore.getState().applyAttemptSnapshot(attempt);
-  // RTV-84 — still not recorded: stay on the open card entry, whose button records
-  // the charge the machine already made.
-  const cardStillUnrecorded = isCardChargeUnrecorded(usePaymentStore.getState());
-  if (readAfter === 'card' && cardStillUnrecorded) return;
+  // RTV-84 — still not recorded: the card entry, whose button records the charge the
+  // machine already made (opened again if the cashier left it, or after a remount).
+  if (readAfter === 'card' && unrecordedCardCharge(usePaymentStore.getState()) !== null) {
+    ctx.setSelectedTender('external_card_terminal');
+    ctx.setPhase('entry');
+    return;
+  }
   // Split-tender (T154): if the running sum is still below the subtotal,
   // return to tender selection so the cashier may add another line. When
   // the sum equals the subtotal, the surface stays put and the confirm

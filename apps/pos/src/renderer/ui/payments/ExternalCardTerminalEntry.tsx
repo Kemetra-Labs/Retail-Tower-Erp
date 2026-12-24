@@ -4,7 +4,7 @@ import { validateExternalReference } from '../../../shared/payments/external-ref
 import type { TenderApplyRequest, TenderApplyResponse } from '../../../shared/bridge-api.js';
 import { touchTarget } from '../tokens/touch.js';
 import { PinnedPrimary } from './CheckoutActionBar.js';
-import { CARD_UNRECORDED_COPY } from './payment-read-copy.js';
+import { CARD_UNRECORDED_AMOUNT_CHANGED_COPY, CARD_UNRECORDED_COPY } from './payment-read-copy.js';
 import { mapDigits } from '../forms/normalize-digits.js';
 import { formatHumanMoney } from '../format/human-format.js';
 import { Notice } from '../../v5/foundation/Notice.js';
@@ -62,9 +62,9 @@ export interface ExternalCardTerminalEntryProps {
   /** Fires with the `{ kind: 'ok', ... }` response on successful apply. */
   onApplied?: (response: Extract<TenderApplyResponse, { kind: 'ok' }>) => void;
   /** RTV-84 — main refused the apply or its answer was lost; the caller reads main. */
-  onNotConfirmed?: () => void;
-  /** RTV-84 — an earlier apply for this sale may have left a charge unrecorded. */
-  chargeUnrecorded?: boolean;
+  onNotConfirmed?: (amountMinor: number) => void;
+  /** RTV-84 — what an earlier apply for this sale may have left charged and unrecorded. */
+  unrecordedMinor?: number | null;
 }
 
 /** M-P6, unless a charge may already stand: it would send the cashier back to the machine. */
@@ -77,6 +77,23 @@ function CardInstruction({ hidden }: Readonly<{ hidden: boolean }>): JSX.Element
   );
 }
 
+/** Only the amount the machine charged may be recorded for that charge (RTV-84). */
+function isAnotherAmount(unrecordedMinor: number | null, owedMinor: number): boolean {
+  return unrecordedMinor !== null && unrecordedMinor !== owedMinor;
+}
+
+/** M-P31, or M-P34 when the button beside it is closed because the amount owed changed. */
+function UnrecordedWarning(
+  props: Readonly<{ shown: boolean; amountChanged: boolean }>,
+): JSX.Element | null {
+  if (!props.shown) return null;
+  return (
+    <Notice tone="danger" testId="external-card-bridge-refusal">
+      {props.amountChanged ? CARD_UNRECORDED_AMOUNT_CHANGED_COPY : CARD_UNRECORDED_COPY}
+    </Notice>
+  );
+}
+
 export function ExternalCardTerminalEntry({
   remainingBalanceMinor,
   onConfirm,
@@ -85,7 +102,7 @@ export function ExternalCardTerminalEntry({
   tenderApply,
   onApplied,
   onNotConfirmed,
-  chargeUnrecorded = false,
+  unrecordedMinor = null,
 }: Readonly<ExternalCardTerminalEntryProps>): JSX.Element {
   const [referenceInput, setReferenceInput] = useState<string>('');
   const [bridgeRefusal, setBridgeRefusal] = useState<boolean>(false);
@@ -97,9 +114,10 @@ export function ExternalCardTerminalEntry({
   const isReferenceProvided = referenceInput !== '';
 
   // Kept until a new apply answers; typing a reference must not take it away.
-  const warnUnrecorded = bridgeRefusal || chargeUnrecorded;
+  const warnUnrecorded = bridgeRefusal || unrecordedMinor !== null;
+  const amountChanged = isAnotherAmount(unrecordedMinor, remainingBalanceMinor);
 
-  const canConfirm = isAmountValid && isReferenceValid && !isApplying;
+  const canConfirm = isAmountValid && isReferenceValid && !isApplying && !amountChanged;
 
   async function handleConfirm(): Promise<void> {
     if (!canConfirm) {
@@ -122,14 +140,14 @@ export function ExternalCardTerminalEntry({
           onApplied?.(response);
         } else {
           setBridgeRefusal(true);
-          onNotConfirmed?.();
+          onNotConfirmed?.(remainingBalanceMinor);
         }
       } catch {
         // CR-7: bridge rejection (network / IPC layer error). Never let the
         // promise reject up as an unhandled rejection through
         // `void handleConfirm()`. Main may have recorded it (RTV-84).
         setBridgeRefusal(true);
-        onNotConfirmed?.();
+        onNotConfirmed?.(remainingBalanceMinor);
       } finally {
         setIsApplying(false);
       }
@@ -202,11 +220,7 @@ export function ExternalCardTerminalEntry({
       <div className="external-card-terminal-entry__actions">
         {/* RT-238: the primary action lives in the pinned slot; PaymentSurface decides who owns it. */}
         <PinnedPrimary>
-          {warnUnrecorded && (
-            <Notice tone="danger" testId="external-card-bridge-refusal">
-              {CARD_UNRECORDED_COPY}
-            </Notice>
-          )}
+          <UnrecordedWarning shown={warnUnrecorded} amountChanged={amountChanged} />
           <button
             type="button"
             className="external-card-terminal-entry__confirm v5-btn v5-btn--primary v5-btn--commit"
