@@ -177,7 +177,7 @@ describe("figures", () => {
     expect(text()).toContain(en("cashDifferences.cell.forced", { count: "2" }));
     cleanup();
     await show(report());
-    expect(text()).not.toContain("forced closes among them");
+    expect(text()).not.toContain("Forced by a manager");
   });
 
   test("a repeated shortage with its window, and that the window is fixed", async () => {

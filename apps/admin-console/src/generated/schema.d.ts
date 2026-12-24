@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 36451331f4954e8eba27185c06b026c804dfaae0
+// Source: Kemetra-Labs/Retail-Tower-Erp @ beac962dc9913577092c9dcfc1d67cdedbace7bf
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -34423,7 +34423,7 @@ export namespace CashDifferencesSchema {
                 uncountedForcedCloses: number;
                 /** @description Cash-up shifts opened on or before `to` with no close: still open, or the close has not been received. The server cannot tell which. Such a shift can later close with a count or without one. */
                 openShifts: number;
-                /** @description Tills not revoked or retired, in use in the 14 days before `to` (before the store's date at `asOf` when `to` is later), and not heard from since `to` ended (or for an hour, when it has not). They may hold unsent closes. */
+                /** @description Tills not revoked or retired, in use since `from` or in the 14 days before `to` (before the store's date at `asOf` when `to` is later), whichever goes back further, and not heard from since `to` ended (or for an hour, when it has not). They may hold unsent closes. */
                 silentTills: number;
             };
             ConsoleCashDifferences: {
