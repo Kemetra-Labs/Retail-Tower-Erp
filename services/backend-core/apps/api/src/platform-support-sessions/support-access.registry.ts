@@ -149,6 +149,7 @@ const VIEW: Handlers = {
   UnknownItemsController: ["tenantAdminInspectUnknownItem", "tenantAdminListUnknownItems"],
   VouchersAdminController: ["get", "list"],
   WriteOffApprovalsController: ["getWriteOffLimit", "getWriteOffRequest", "listWriteOffRequests"],
+  WriteOffBatchesController: ["listWriteOffBatches"],
 };
 
 const REPAIR_TILLS: Handlers = {
