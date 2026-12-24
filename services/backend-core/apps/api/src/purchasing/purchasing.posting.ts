@@ -29,10 +29,22 @@ const supplierOf = (s: PurchaseSupplierBody): PurchaseSupplierBody => ({
   taxRegistrationNumber: s.taxRegistrationNumber,
 });
 
+/** Contract `ErpnextItemRef` and `ErpnextWarehouseRef`: the frozen ERPNext name with its document type. */
+interface ItemRefBody {
+  readonly doctype: 'Item';
+  readonly name: string;
+}
+interface WarehouseRefBody {
+  readonly doctype: 'Warehouse';
+  readonly name: string;
+}
+export const itemRefBody = (name: string): ItemRefBody => ({ doctype: 'Item', name });
+export const warehouseRefBody = (name: string): WarehouseRefBody => ({ doctype: 'Warehouse', name });
+
 /** Contract `PurchaseLine`. */
 interface PurchaseLineBody {
   readonly lineRef: string;
-  readonly erpnextItemRef: string;
+  readonly erpnextItemRef: ItemRefBody;
   readonly quantity: string;
   readonly unit: string;
   readonly unitCost: string;
@@ -46,7 +58,7 @@ export interface PurchaseReceiptBody {
   readonly recordedAt: string;
   readonly supplierDeliveryNote: string | null;
   readonly currencyCode: string;
-  readonly warehouseRef: string;
+  readonly warehouseRef: WarehouseRefBody;
   readonly lines: readonly PurchaseLineBody[];
 }
 
@@ -87,7 +99,7 @@ export interface PurchaseInvoiceBody {
   readonly vatApplies: boolean;
   readonly supplierTotal: string;
   readonly againstReceipts?: readonly string[];
-  readonly warehouseRef?: string;
+  readonly warehouseRef?: WarehouseRefBody;
   readonly lines: readonly PurchaseInvoiceLineBody[];
 }
 
@@ -157,11 +169,11 @@ export interface PurchaseReturnBody {
   readonly reason: string;
   readonly receiptExternalId: string;
   readonly invoiceExternalId: string | null;
-  readonly warehouseRef: string;
+  readonly warehouseRef: WarehouseRefBody;
   readonly lines: readonly {
     readonly lineRef: string;
     readonly receiptLineRef: string;
-    readonly erpnextItemRef: string;
+    readonly erpnextItemRef: ItemRefBody;
     readonly quantity: string;
     readonly unit: string;
   }[];
