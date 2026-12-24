@@ -1244,7 +1244,7 @@ describe("variance review, recount and approve (RT-1754)", () => {
 
   test.each([
     ["submitted", /Count it again; if it is skipped again/],
-    ["approved", /Start a new count for this product once its waiting sales are processed/],
+    ["approved", /start a new count for this product once its waiting sales are processed/],
   ])(
     "a skipped product is counted at the top and says why and what to do (%s)",
     async (state, next) => {
@@ -1261,6 +1261,31 @@ describe("variance review, recount and approve (RT-1754)", () => {
       expect(within(skipped).getByText("Will not post")).toBeTruthy();
     },
   );
+
+  test("a skipped product also says to check the till clocks (RTV-43)", async () => {
+    count.getCountSession.mockResolvedValue(ok(submitted({ state: "submitted" })));
+    count.listCountVarianceLines.mockResolvedValue(
+      page([line(P1, { refusal: { code: "count_line_movement_unclear" } })]),
+    );
+    mount(SESSION_PATH);
+    expect(await screen.findByText(/check the clocks of the tills/i)).toBeTruthy();
+  });
+
+  test("a line ERPNext refused says why on the review (RTV-43)", async () => {
+    count.getCountSession.mockResolvedValue(ok(submitted({ state: "needs_attention" })));
+    count.listCountVarianceLines.mockResolvedValue(
+      page([
+        line(P1, {
+          erpRefusal: { code: "uom_mismatch", message: "No valuation rate for OIL-1" },
+        }),
+      ]),
+    );
+    mount(SESSION_PATH);
+    const note = await screen.findByTestId("count-erp-refusal");
+    expect(note.textContent).toContain("ERPNext did not take this line.");
+    expect(note.textContent).toContain("No valuation rate for OIL-1");
+    expect(note.textContent).toContain("uom_mismatch");
+  });
 
   test("an approved session shows its lines read-only, with reviewed and refused marks", async () => {
     count.getCountSession.mockResolvedValue(ok(submitted({ state: "approved" })));

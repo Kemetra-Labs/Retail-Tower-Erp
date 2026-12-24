@@ -6,6 +6,7 @@ import {
   approveCountSession,
 } from "@/lib/count-session-queries";
 import { ErpChangeText } from "@/stock-core/ErpChangeText";
+import { ErpRefusalText } from "@/stock-core/ErpRefusalText";
 import {
   type Acknowledged,
   buildApproveCommand,
@@ -143,6 +144,11 @@ function LineRow({ line, ctx }: Readonly<{ line: CountVarianceLine; ctx: LineCtx
           line={line}
           className="d-count-erp"
           quantity={(value, unit) => <Mono value={`${fmtQty(value)} ${unit}`} />}
+        />
+        <ErpRefusalText
+          line={line}
+          className="d-count-refusal"
+          code={(value) => <Mono value={value} />}
         />
         {line.refusal ? (
           <p className="d-count-refusal">
