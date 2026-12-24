@@ -2354,6 +2354,16 @@ describe("inventory/inventory.yaml — RTV-44 counts only with matching time zon
   });
 });
 
+// RTV-57: a till sale is never compensated (1.42.0-draft)
+describe("inventory/inventory.yaml — RTV-57 a till sale is counted again, not compensated (1.42.0-draft)", () => {
+  it("bumps to 1.42.0-draft, and the operation says so", () => {
+    expect(inventoryDoc.info?.version).toBe("1.42.0-draft");
+    expect(String(inventoryDoc.info?.description).replace(/\s+/g, " ")).toContain("**1.42.0-draft (RTV-57, behaviour change;");
+    const resolve = Object.values(inventoryDoc.paths ?? {}).flatMap((p) => Object.values(p ?? {})).find((o) => (o as { operationId?: string }).operationId === "resolveCountLateEvent") as { description: string };
+    expect(resolve.description.replace(/\s+/g, " ")).toContain("the finding of a till sale (RTV-57: its stamp is the till's own clock)");
+  });
+});
+
 // RTV-71: the batches of one store that a write-off can name (1.39.0-draft)
 describe("inventory/inventory.yaml — RTV-71 lists the batches a write-off can name (1.39.0-draft)", () => {
   const path = "/api/inventory/v1/stores/{storeId}/products/{productId}/write-off-batches";
