@@ -22,7 +22,7 @@ describe("stock reconciliation results (RTV-41)", () => {
   });
 
   test("a free detail object is read defensively", () => {
-    expect(resultDetail({ detail: null })).toEqual({
+    expect(resultDetail({ mismatchClass: "match", detail: null })).toEqual({
       reasons: [],
       expected: null,
       itemRef: null,
@@ -34,6 +34,7 @@ describe("stock reconciliation results (RTV-41)", () => {
       coveredByCount: false,
     });
     const read = resultDetail({
+      mismatchClass: "quantity_divergence",
       detail: {
         reasons: ["erp_book_differs", 7],
         expected_erp_book: "4.000000",
@@ -55,7 +56,8 @@ describe("stock reconciliation results (RTV-41)", () => {
 
   test("an old difference with no reason of its own is the batch or serial one", () => {
     const untracked = (detail: Record<string, unknown>) =>
-      resultDetail({ detail: detail as never }).untrackedSwitchDifference;
+      resultDetail({ mismatchClass: "quantity_divergence", detail: detail as never })
+        .untrackedSwitchDifference;
     expect(untracked({ switch_difference: "3.000000" })).toBe(true);
     expect(untracked({ switch_difference: "0.000000" })).toBe(false);
     expect(
@@ -65,11 +67,53 @@ describe("stock reconciliation results (RTV-41)", () => {
 
   test("the expected figure shows only where the run found ERPNext holding something else", () => {
     const expected = (reasons: string[]) =>
-      resultDetail({ detail: { reasons, expected_erp_book: "9" } as never }).expected;
+      resultDetail({
+        mismatchClass: "quantity_divergence",
+        detail: { reasons, expected_erp_book: "9" } as never,
+      }).expected;
     expect(expected(["erp_book_differs"])).toBe("9");
     expect(expected(["pending_covered_by_count"])).toBeNull();
     expect(expected(["not_settled_since_switch"])).toBeNull();
     expect(expected(["erp_book_differs", "not_settled_since_switch"])).toBeNull();
     expect(expected([])).toBeNull();
+  });
+
+  test("an old difference of a batch or serial product hides the expected figure too", () => {
+    const serial = resultDetail({
+      mismatchClass: "quantity_divergence",
+      detail: {
+        reasons: ["erp_book_differs"],
+        switch_difference: "-4",
+        expected_erp_book: "14",
+      } as never,
+    });
+    expect(serial.expected).toBeNull();
+    expect(serial.uncountable).toBe(true);
+  });
+
+  test("a per-batch line sends no reasons: its divergence is ERPNext's book", () => {
+    const line = (mismatchClass: "quantity_divergence" | "expected_pending_erp") =>
+      resultDetail({
+        mismatchClass,
+        detail: {
+          grain: "tracking_identity",
+          erpnext_batch_ref: "B-7",
+          expected_erp_book: "13",
+        } as never,
+      });
+    expect(line("quantity_divergence")).toMatchObject({
+      reasons: ["erp_book_differs"],
+      expected: "13",
+      uncountable: true,
+    });
+    expect(line("expected_pending_erp")).toMatchObject({ reasons: [], expected: null });
+  });
+
+  test("a count covers only a quantity divergence: a negative balance keeps its label", () => {
+    const covered = (mismatchClass: "quantity_divergence" | "negative_balance_flagged") =>
+      resultDetail({ mismatchClass, detail: { reasons: ["pending_covered_by_count"] } as never })
+        .coveredByCount;
+    expect(covered("quantity_divergence")).toBe(true);
+    expect(covered("negative_balance_flagged")).toBe(false);
   });
 });

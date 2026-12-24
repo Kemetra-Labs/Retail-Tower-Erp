@@ -208,23 +208,26 @@ describe("stock reconciliation results (RTV-41)", () => {
             expected_erp_book: "7",
           },
         }),
+        result({ detail: { switch_difference: "2" } }),
         result({
           detail: {
-            reasons: ["erp_book_differs"],
-            switch_difference: "2",
+            grain: "tracking_identity",
             erpnext_batch_ref: "B-7",
+            expected_erp_book: "13",
           },
         }),
       ]),
     );
     mount();
-    const [old, batch] = await rows();
+    const [old, serial, batch] = await rows();
     expect(within(old).getByRole("link", { name: "Open counts" }).getAttribute("href")).toBe(
       `/next/stock/counts/${STORE}`,
     );
     expect(old.textContent).not.toContain("should have held");
-    expect(batch.textContent).toContain("cannot be counted yet");
+    expect(serial.textContent).toContain("cannot be counted yet");
+    expect(batch.textContent).toContain("Look in ERPNext for a document");
     expect(batch.textContent).not.toContain("count it to correct");
+    expect(batch.textContent).toContain("should have held: 13");
     expect(batch.textContent).toContain("B-7");
   });
 
@@ -249,6 +252,22 @@ describe("stock reconciliation results (RTV-41)", () => {
     expect(unlinked.textContent).toContain("ITEM-9");
     // The two missing figures, and a line with no reason to give.
     expect(within(unlinked).getAllByText("—")).toHaveLength(3);
+  });
+
+  test("a negative balance keeps its label even where a count covers ERPNext's side", async () => {
+    api.listStockRunResults.mockResolvedValue(
+      page([
+        result({
+          mismatchClass: "negative_balance_flagged",
+          retailQuantity: "-1.000000",
+          detail: { reasons: ["pending_covered_by_count"] },
+        }),
+      ]),
+    );
+    mount(`/next/books/sync/${RUN}?class=all`);
+    const [row] = await rows();
+    expect(row.textContent).toContain("Negative stock");
+    expect(row.textContent).not.toContain("Waiting after a count");
   });
 
   test("different units show each unit and no difference", async () => {

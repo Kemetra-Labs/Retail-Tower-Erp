@@ -64,7 +64,7 @@ const EN: StockRunCopy = {
   filter: "Result",
   allResults: "All results",
   onlyDiffering:
-    "Showing results marked Quantity differs. Products waiting for a posting, and other problems, are under All results.",
+    "Showing results marked Quantity differs or Waiting after a count. All other results are under All results.",
   showAll: "Show all results",
   empty: "This run has no results.",
   emptyFilter: "No products with this result.",
@@ -130,7 +130,7 @@ const AR: StockRunCopy = {
   filter: "النتيجة",
   allResults: "كل النتائج",
   onlyDiffering:
-    "تظهر النتائج المصنّفة «الكمية مختلفة». المنتجات التي تنتظر الترحيل والمشكلات الأخرى ضمن «كل النتائج».",
+    "تظهر النتائج المصنّفة «الكمية مختلفة» أو «في الانتظار بعد الجرد». بقية النتائج ضمن «كل النتائج».",
   showAll: "عرض كل النتائج",
   empty: "لا توجد نتائج في هذه المطابقة.",
   emptyFilter: "لا توجد منتجات بهذه النتيجة.",

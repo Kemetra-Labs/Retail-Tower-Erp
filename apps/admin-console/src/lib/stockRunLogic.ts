@@ -51,6 +51,17 @@ export const resultTone = (cls: string): ResultTone => TONES[cls] ?? "unknown";
 const text = (value: unknown): string | null =>
   typeof value === "string" && value !== "" ? value : null;
 
+/** The reasons as served, plus the one a per-batch line never sends. */
+function reasonsFrom(detail: Record<string, unknown>, mismatchClass: string): readonly string[] {
+  const served = Array.isArray(detail.reasons)
+    ? detail.reasons.filter((r): r is string => typeof r === "string")
+    : [];
+  // A per-batch line carries no reasons. Its `quantity_divergence` means only that ERPNext's book
+  // is not the expected one (no switch difference or count applies to a batch identity).
+  const batchBook = detail.grain === "tracking_identity" && mismatchClass === "quantity_divergence";
+  return batchBook ? [...served, "erp_book_differs"] : served;
+}
+
 /** What a row shows from `detail`, a free object: anything missing or of another type reads as absent. */
 export interface ResultDetail {
   /** Why the row is not in sync, as served. */
@@ -72,11 +83,11 @@ export interface ResultDetail {
   coveredByCount: boolean;
 }
 
-export function resultDetail(result: Pick<StockRunResult, "detail">): ResultDetail {
+export function resultDetail(
+  result: Pick<StockRunResult, "detail" | "mismatchClass">,
+): ResultDetail {
   const detail: Record<string, unknown> = result.detail ?? {};
-  const reasons = Array.isArray(detail.reasons)
-    ? detail.reasons.filter((r): r is string => typeof r === "string")
-    : [];
+  const reasons = reasonsFrom(detail, result.mismatchClass);
   const difference = text(detail.switch_difference);
   const unsettled = reasons.includes("not_settled_since_switch");
   const batchRef = text(detail.erpnext_batch_ref);
@@ -85,13 +96,19 @@ export function resultDetail(result: Pick<StockRunResult, "detail">): ResultDeta
   return {
     reasons,
     expected:
-      reasons.includes("erp_book_differs") && !unsettled ? text(detail.expected_erp_book) : null,
+      reasons.includes("erp_book_differs") && !unsettled && !untrackedSwitchDifference
+        ? text(detail.expected_erp_book)
+        : null,
     itemRef: text(detail.erpnext_item_ref),
     batchRef,
     unit: text(detail.operational_unit),
     erpUnit: text(detail.erpnext_stock_uom) ?? text(detail.stock_uom),
     untrackedSwitchDifference,
     uncountable: untrackedSwitchDifference || batchRef !== null,
-    coveredByCount: reasons.length === 1 && reasons[0] === "pending_covered_by_count",
+    // Only a `quantity_divergence` row: a negative balance keeps its own label.
+    coveredByCount:
+      result.mismatchClass === "quantity_divergence" &&
+      reasons.length === 1 &&
+      reasons[0] === "pending_covered_by_count",
   };
 }
