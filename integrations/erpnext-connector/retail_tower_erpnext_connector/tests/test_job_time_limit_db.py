@@ -130,10 +130,13 @@ class _Alarm:
 			signal.raise_signal(signal.SIGALRM)
 
 	def _hit(self, frame, event) -> bool:
-		if self.step is None:
-			return event == "call" and self.calls == self.call_number
-		wanted, name, file_ending = self.step
 		code = frame.f_code
+		if self.step is None:
+			# Not inside the database driver: before a query's rows are read the connection is lost, and the tests
+			# after this one with it. test_a_limit_while_the_database_answers is about that moment.
+			in_time = event == "call" and 0 < self.call_number <= self.calls
+			return in_time and "MySQLdb" not in code.co_filename
+		wanted, name, file_ending = self.step
 		return event == wanted and code.co_name == name and code.co_filename.endswith(file_ending)
 
 
