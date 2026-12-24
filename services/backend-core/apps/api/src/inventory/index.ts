@@ -113,3 +113,8 @@ export {
   establishedUnitsOfStore,
   linkPurchaseEffects,
 } from "./purchase-movements";
+/**
+ * RTV-128: the stock effects of a posting follow its operator re-offer after an ERPNext restore (confirmed back to
+ * pending), on the caller's client, in the transaction that re-offers the posting.
+ */
+export { applyPostingSignalToEffects } from "./effect-integration/effect-integration.transitions";
