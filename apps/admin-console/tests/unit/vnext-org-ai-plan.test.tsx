@@ -71,6 +71,7 @@ function mount(role = "owner", path = "/f") {
     role,
     owner: role === "owner",
     limited: false,
+    ownerMember: role === "owner",
     activeStoreId: null,
   };
   const client = createQueryClient();

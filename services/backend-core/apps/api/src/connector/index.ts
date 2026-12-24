@@ -6,3 +6,5 @@
  * provisioner-managed site bindings a `tenant.vat.apply` request is routed by.
  */
 export { hasAdoptedProvisionerRegistration, readProvisionerSiteBindings } from "./adopted-registration.port";
+/** RTV-119: whether the heartbeat should ask a Connector to renew its credential. */
+export { connectorRenewalDue } from "./connector-renewal.config";

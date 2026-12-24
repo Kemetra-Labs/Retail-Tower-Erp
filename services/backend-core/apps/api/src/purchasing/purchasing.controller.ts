@@ -45,7 +45,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ConsoleRateLimit } from '../console-rate-limit';
 import { TenantContextGuard, type TenantContextRequest } from '../context';
 import type { SupplierBalanceReadingState } from '../erp-sync';
-import { Idempotent } from '../idempotency';
+import { Idempotent, NO_SECOND_RUN } from '../idempotency';
 import {
   BASE,
   BooleanQuery,
@@ -278,7 +278,7 @@ export class PurchasingController {
   @Header('Cache-Control', 'no-store')
   @Roles('owner', 'tenant_admin', 'store_manager')
   @ConsoleRateLimit('write')
-  @Idempotent('required')
+  @Idempotent('required', NO_SECOND_RUN)
   async consoleCreateGoodsReceipt(
     @Req() request: TenantContextRequest,
     @IdParam('storeId') storeId: string,
@@ -358,7 +358,7 @@ export class PurchasingController {
   @Header('Cache-Control', 'no-store')
   @Roles('owner', 'tenant_admin')
   @ConsoleRateLimit('write')
-  @Idempotent('required')
+  @Idempotent('required', NO_SECOND_RUN)
   async consoleCreateSupplierPayment(
     @Req() request: TenantContextRequest,
     @Body(new ZodValidationPipe(CreatePaymentSchema)) body: z.infer<typeof CreatePaymentSchema>,
@@ -412,7 +412,7 @@ export class PurchasingController {
   @Header('Cache-Control', 'no-store')
   @Roles('owner', 'tenant_admin', 'store_manager')
   @ConsoleRateLimit('write')
-  @Idempotent('required')
+  @Idempotent('required', NO_SECOND_RUN)
   async consoleCreateSupplierReturn(
     @Req() request: TenantContextRequest,
     @IdParam('storeId') storeId: string,

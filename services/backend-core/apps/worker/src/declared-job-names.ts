@@ -20,6 +20,7 @@ import { EMAIL_JOB_NAMES } from "./email";
 import { PROVISIONING_SWEEP_JOB_NAME } from "./erp-provisioning";
 import { STOCK_RUN_SWEEP_JOB_NAME } from "./erp-sync";
 import { OUTBOX_RETENTION_JOB_NAME, OUTBOX_SALE_PROCESSING_JOB_NAME } from "./outbox";
+import { MORNING_BRIEFING_JOB_NAME } from "./morning-briefing";
 import { SUPPORT_NOTICE_JOB_NAME } from "./platform-support-sessions";
 import { SALE_REDRIVE_JOB_NAME } from "./sales";
 
@@ -39,4 +40,5 @@ export const DECLARED_JOB_NAMES: ReadonlySet<string> = new Set([
   // RT-1034: the sync-failure alert sweep is named after its queue.
   QUEUE_NAMES.syncFailureAlertSweep,
   SUPPORT_NOTICE_JOB_NAME,
+  MORNING_BRIEFING_JOB_NAME,
 ]);

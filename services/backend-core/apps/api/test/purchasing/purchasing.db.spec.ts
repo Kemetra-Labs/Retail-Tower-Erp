@@ -25,6 +25,7 @@ import { HttpException } from '@nestjs/common';
 import { Pool } from 'pg';
 
 import type { MembershipRepository, ResolvedContext } from '../../src/context';
+import { atScale } from '../../src/purchasing/purchasing.money';
 import { purchasePayloadHash, purchaseReceiptBody } from '../../src/purchasing/purchasing.posting';
 import {
   PurchasingService,
@@ -405,8 +406,8 @@ describe('RT-1691 goods receipts — posting on', () => {
       recordedAt: head.recorded_at,
       supplierDeliveryNote: head.supplier_delivery_note,
       currencyCode: head.currency_code,
-      warehouseRef: head.erpnext_warehouse_ref,
-      lines: lines.map((l) => ({ lineRef: l.id, erpnextItemRef: l.erpnext_item_ref, quantity: l.quantity, unit: l.stocking_unit, unitCost: l.unit_cost })),
+      warehouseRef: { doctype: 'Warehouse', name: head.erpnext_warehouse_ref },
+      lines: lines.map((l) => ({ lineRef: l.id, erpnextItemRef: { doctype: 'Item' as const, name: l.erpnext_item_ref }, quantity: l.quantity, unit: l.stocking_unit, unitCost: atScale(l.unit_cost, 4)! })),
     });
     expect(row.payload_hash).toBe(purchasePayloadHash(rebuilt));
     expect(rebuilt.supplier).toEqual({ supplierRef: supplierId, name: 'Cairo Wholesale', taxRegistrationNumber: '123456789' });

@@ -4,8 +4,10 @@
  * decides who may approve (`callerMayApprove`, `callerRefusal`, `blocks`); nothing here re-derives
  * it, except the advice text of `onePersonWay`.
  */
+import { compareCodeUnits } from "@/lib/compare";
 import type { InventoryStatus } from "@/lib/inventory-queries";
 import { checkQuantity, normalizeDigits } from "@/lib/purchasingLogic";
+import { trimQuantity } from "@/lib/quantity";
 import type {
   CreateWriteOffRequestCommand,
   CreateWriteOffRequestLine,
@@ -235,7 +237,7 @@ export function draftFrom(request: WriteOffRequest, replaces: string | null): Wr
         name: l.productName ?? "",
         trackingMode: l.trackingIdentityId ? "batch" : "none",
         identityId: l.trackingIdentityId,
-        quantity: l.quantity.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""),
+        quantity: trimQuantity(l.quantity),
         status: l.inventoryStatus,
         locationId: l.stockLocationId,
         kind: l.kind,
@@ -379,7 +381,7 @@ export function idsToTick(
   mutual: ReadonlyMap<string, readonly string[]>,
 ): string[] {
   const committed = committedOverlaps(request).map((o) => o.id);
-  return [...new Set([...committed, ...(mutual.get(request.id) ?? [])])].sort();
+  return [...new Set([...committed, ...(mutual.get(request.id) ?? [])])].sort(compareCodeUnits);
 }
 
 /** The requests' total value, or how many of them have none. Exact: no floating point. */

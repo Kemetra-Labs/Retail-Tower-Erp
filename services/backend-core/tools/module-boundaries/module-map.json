@@ -135,7 +135,11 @@
       "family": "Platform",
       "capability": "Observability and health"
     },
-    "offers": {
+    "morning-briefing": {
+   "family": "Intelligence",
+   "capability": "Exceptions and briefing"
+  },
+  "offers": {
       "family": "Commerce",
       "capability": "Offers and vouchers"
     },
@@ -334,6 +338,7 @@
       "tables": [
         "books_cutover_batches",
         "books_cutover_parts",
+        "books_start_dates",
         "erp_stock_import_findings",
         "erp_stock_import_pages",
         "erp_stock_import_row_resolutions",
@@ -415,6 +420,12 @@
         "roles",
         "store_access",
         "support_owner_invitations"
+      ]
+    },
+    "morning-briefing": {
+      "tables": [
+        "morning_briefing_deliveries",
+        "morning_briefing_subscriptions"
       ]
     },
     "offers": {

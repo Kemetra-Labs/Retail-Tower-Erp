@@ -139,8 +139,8 @@ export function startSaleSyncEngine(deps: SaleSyncDeps, pairingStatus: PairedTer
     fetch: backendFetch,
     getOperatorToken: createSaleSyncTokenReader(operatorSessionManager, operatorEnvelopeHolder),
     ...saleSyncDevicePath.client,
-    // RT-15 S1: a 200/201 without a usable saleRef — the sale is captured but
-    // the till cannot return it. Logs the opaque externalId + a closed-set
+    // RT-15 S1 / RTV-103: a 200/201 without a usable saleRef — not proof of a
+    // capture, so the sale stays queued and is sent again. Logs the opaque externalId + a closed-set
     // reason only (never the body or the rejected value; P7).
     onSaleRefUnavailable: ({ externalId, reason }) => {
       mainLogger.warn({ external_id: externalId, reason }, 'sale_sync:sale_ref_unavailable');

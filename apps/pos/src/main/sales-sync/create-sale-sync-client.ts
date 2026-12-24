@@ -13,8 +13,9 @@
  *     `{ kind:'no_connection' }`. NEVER throws.
  *
  * Outcome mapping (contracts/README.md):
- *   200/201 → ok ·  409 → divergent (terminal payload divergence, RT-190) ·
- *   5xx / timeout → transient (retry) ·  425 / 429 → transient + `Retry-After`
+ *   200/201 with a valid `saleRef` → ok, without one → transient (RTV-103) ·
+ *   409 → divergent (terminal payload divergence, RT-190) ·
+ *   5xx / 408 / timeout → transient (retry) ·  425 / 429 → transient + `Retry-After`
  *   (RT-194) ·  400/422 (and other 4xx) → permanent (dead-letter) ·
  *   network/DNS/refused/timeout-before-response → no_connection.
  *
@@ -22,13 +23,16 @@
  * projection, whose required `saleRef` (UUID, = `sales.id`) is what the return
  * flow later addresses (`/api/pos/v1/sales/{saleRef}/returns`). The body is
  * parsed LENIENTLY (RT-15 D-g): only `saleRef` is read and every other key is
- * ignored, so a later additive `Sale` field never breaks capture. A missing /
- * unparseable body or a non-UUID `saleRef` still yields `ok` (the sale IS
- * captured server-side) with `saleRef: null`, and `onSaleRefUnavailable` is told
- * the reason — never the body or the rejected value (P7). A body that cannot be
- * READ (the stream fails or the timeout fires mid-body) is different: the answer
- * was lost in transit, so it maps to `transient` and the engine retries with the
- * SAME `Idempotency-Key` / `externalId`. That cannot double-capture — Backend-Core
+ * ignored, so a later additive `Sale` field never breaks capture.
+ *
+ * RTV-103: only a valid `saleRef` proves the capture. A 200/201 with a missing /
+ * unparseable body or a non-UUID `saleRef` did not come from `captureSale` (a
+ * proxy, a gateway page, a wrong route can answer 200), so marking the sale
+ * synced could lose it. It maps to `transient`, and `onSaleRefUnavailable` is
+ * told the reason — never the body or the rejected value (P7). A body that cannot
+ * be READ (the stream fails or the timeout fires mid-body) is `transient` too,
+ * with no warning: the answer was lost in transit. Either way the engine retries
+ * with the SAME `Idempotency-Key` / `externalId`. That cannot double-capture — Backend-Core
  * dedups on the key (a same-key retry replays the stored 201) and on provenance
  * `(tenant, sourceSystem, externalId)` (a 200 replay) — and the replay carries
  * the same `saleRef`, which is then stored.
@@ -476,7 +480,7 @@ function tenderIdentityWire(
   };
 }
 
-/** Why a 200/201 capture answer yielded `saleRef: null` (closed set; no body content). */
+/** Why a 200/201 capture answer carried no usable `saleRef` (closed set; no body content). */
 export type SaleRefUnavailableReason = 'unparseable_body' | 'missing_sale_ref' | 'invalid_sale_ref';
 
 export interface SaleRefUnavailableInfo {
@@ -581,12 +585,14 @@ function withRetryAfter(response: Response, nowMs: number): SaleSyncResult {
 
 /** Map an HTTP status onto the engine's outcome union (contracts/README.md). */
 export function classifyStatus(status: number): SaleSyncResult {
-  // Status-only: `saleRef` comes from the body, which `postSale` reads for 200/201.
+  // Status-only: `postSale` reads the 200/201 body and needs its `saleRef` to keep `ok`.
   if (status === 200 || status === 201) return { kind: 'ok', saleRef: null };
   // RT-190: a capture 409 is a terminal payload divergence, never success. The
   // status alone decides; `postSale` reads the body only to label the code.
   if (status === 409) return { kind: 'divergent', errorCode: 'unrecognized' };
-  if (status >= 500) return { kind: 'transient' };
+  // RTV-103: 408 — the request took too long to arrive (a proxy on a slow line).
+  // Nothing was judged about the sale: retry, exactly like a client-side timeout.
+  if (status >= 500 || status === 408) return { kind: 'transient' };
   // 401/403 — auth refusal. 016 (D5/R4): the credential is now the opaque
   // pos_operator ENVELOPE; an expired/revoked envelope legitimately 401/403s.
   // This is RETRYABLE (v1 renewal is via re-sign-in, which re-acquires a fresh
@@ -709,9 +715,12 @@ export function createSaleSyncClient(deps: CreateSaleSyncClientDeps): SaleSyncCl
       try {
         deps.onSaleRefUnavailable?.({ externalId, reason: parsed.reason });
       } catch {
-        // A failing warning hook must not turn a captured sale into a rejection
-        // (`postSale` never rejects); the outcome below is unaffected.
+        // A failing warning hook must not make `postSale` reject; the outcome
+        // below is unaffected.
       }
+      // RTV-103: no proof that Backend-Core captured the sale. The retry replays a
+      // sale that was captured, and captures one that was not.
+      return { kind: 'transient' };
     }
     return { kind: 'ok', saleRef: parsed.saleRef };
   }

@@ -358,7 +358,7 @@ export class CountSessionsController {
     );
   }
 
-  /** The owner-only small-merchant approval exception (G6-10). The service gives any other role the typed 403. */
+  /** The small-merchant approval exception (G6-10): the owner and a platform admin read it, only the owner changes it (RTV-47). */
   @Get('api/inventory/v1/settings/count-self-approval')
   @Roles(...ROLES, { denyAs: 403 })
   async getCountSelfApprovalSetting(

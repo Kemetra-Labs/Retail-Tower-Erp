@@ -26,6 +26,7 @@ import { ROLES_METADATA_KEY } from "../../src/auth/roles.decorator";
 import { TenantContextGuard } from "../../src/context";
 import { AiModule } from "../../src/ai/ai.module";
 import { AI_FEATURES } from "../../src/ai/ai.tokens";
+import { RATED_ASKS } from "../../src/ai/answer-feedback/answer-feedback.request";
 import type { AiFeatureDefinition } from "../../src/ai/gateway/ai-feature";
 import { NoPlatformAdminGuard } from "../../src/ai/manager-sales/msx.scope";
 
@@ -128,6 +129,11 @@ describe("RT-1821 AI skill registration — one engine, many skills (P1, P5)", (
       expect(roles.any).not.toContain("store_staff");
       expect(roles).toMatchObject({ platformAdminOnly: false, denyAs: 404, tenantFrom: "context" });
     });
+  });
+
+  it("RTV-85: an answer is rated by exactly the roles that may ask for it", () => {
+    const rolesOf = (asks: Readonly<Record<string, { readonly roles: readonly string[] }>>) => Object.fromEntries(Object.entries(asks).map(([id, { roles }]) => [id, [...roles]]));
+    expect(rolesOf(RATED_ASKS)).toEqual(rolesOf(PINNED));
   });
 
   it("the scanner reads real metadata: the role key is defined and a non-skill module is not a skill", () => {

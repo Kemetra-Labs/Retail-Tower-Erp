@@ -162,6 +162,8 @@ export const QUEUE_NAMES = deepFreeze({
   syncFailureAlertSweep: "sync-failure-alert-sweep",
   // RTV-58: the support access notice emails.
   supportNoticeSweep: "support-notice-sweep",
+  // RTV-83: the morning summary email.
+  morningBriefingSweep: "morning-briefing-sweep",
 } as const);
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

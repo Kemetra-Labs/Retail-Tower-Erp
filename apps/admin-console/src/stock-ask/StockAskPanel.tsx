@@ -18,6 +18,7 @@ import {
 import { useId, useState } from "react";
 import { StockAnswerView } from "./StockAnswerView";
 import {
+  STOCK_NEXT,
   STOCK_REFUSAL_COPY,
   type StockAskPage,
   type StockChoice,
@@ -96,7 +97,7 @@ export function StockAskPanel({
   const uid = useId();
   const [choice, setChoice] = useState<StockChoice | null>(null);
   const [errors, setErrors] = useState<StockErrors>({});
-  const { state, ask, retry } = useAskSubmit(consoleExplainStock, classifyStock);
+  const { state, ask, retry, sentQuestion } = useAskSubmit(consoleExplainStock, classifyStock);
   const stores = stockStoresOf(page, scope);
 
   const submit = (event: React.FormEvent) => {
@@ -129,7 +130,9 @@ export function StockAskPanel({
       choice={choice}
       onChoice={setChoice}
       choiceError={errors.choice}
+      next={STOCK_NEXT}
       state={state}
+      sentQuestion={sentQuestion}
       onSubmit={submit}
       outcome={(outcome) => (
         <StockOutcomeView outcome={outcome} role={role} storeNames={storeNames} onRetry={retry} />

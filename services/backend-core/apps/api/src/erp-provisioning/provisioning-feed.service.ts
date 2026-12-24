@@ -21,6 +21,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../database";
 import { resolveDeploymentEnvironment } from "../common/deployment-environment";
+import { lockConnectorCredentials } from "../auth";
 import { readProvisionerSiteBindings } from "../connector";
 import type { OutcomeBody, ProvisioningRequestItem, PullQuery, StepAckBody } from "./dto/provisioning.dto";
 import { AUDIT, insertProvisioningAudit } from "./provisioning-audit";
@@ -415,13 +416,9 @@ export class ProvisioningFeedService {
       const registration = reg.rows[0];
       if (!registration || registration.managed_by !== "provisioner" || registration.disabled_at !== null) return null;
 
-      const live = await client.query<{ id: string }>(
-        `SELECT id FROM auth_tokens
-          WHERE connector_registration_id = $1::uuid AND scope = 'connector' AND revoked_at IS NULL FOR UPDATE`,
-        [row.connectorRegistrationId],
-      );
+      const live = await lockConnectorCredentials(client, { tenantId: row.tenantId, registrationId: row.connectorRegistrationId });
       let rotated = false;
-      if (live.rows.length > 0) {
+      if (live.length > 0) {
         // A repeat is a rotation only while the registration has never been presented.
         if (await heartbeatSeen(client, row.connectorRegistrationId)) return null;
         await client.query(

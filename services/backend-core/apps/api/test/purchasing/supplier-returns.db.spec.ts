@@ -292,8 +292,8 @@ describe('RT-1691 supplier returns — posting on', () => {
       reason: 'damaged',
       receiptExternalId: goodsReceiptExternalId(receiptId),
       invoiceExternalId: null,
-      warehouseRef: 'RT1691R-Stores X - T',
-      lines: [{ lineRef: line.id, receiptLineRef: lineRef, erpnextItemRef: 'RT1691R-ITEM-A', quantity: '1.0000', unit: 'each' }],
+      warehouseRef: { doctype: 'Warehouse', name: 'RT1691R-Stores X - T' },
+      lines: [{ lineRef: line.id, receiptLineRef: lineRef, erpnextItemRef: { doctype: 'Item', name: 'RT1691R-ITEM-A' }, quantity: '1.0000', unit: 'each' }],
     });
     expect(line.erpnext_item_ref).toBe('RT1691R-ITEM-A');
     expect(intent.payload_hash).toBe(purchasePayloadHash(rebuilt));

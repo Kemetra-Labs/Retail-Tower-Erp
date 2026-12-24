@@ -1,0 +1,5 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/console-unusual-results.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RTV-82: an aggregate over nine days of every store in scope.
+consoleListUnusualResults: expensiveRead

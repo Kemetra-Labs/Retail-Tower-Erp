@@ -16,6 +16,7 @@ export function TopBar({
   density,
   onDensity,
   onSearch,
+  onAsk,
   onScopeChanged,
   onScopeFailed,
   accountOpen,
@@ -24,6 +25,8 @@ export function TopBar({
   density: Density;
   onDensity: (d: Density) => void;
   onSearch: () => void;
+  /** Opens the Ask sheet; undefined when this member has no Ask, and then there is no button. */
+  onAsk: (() => void) | undefined;
   onScopeChanged: (name: string | null, back: string | null, backName: string | null) => void;
   onScopeFailed: () => void;
   accountOpen: boolean;
@@ -65,6 +68,18 @@ export function TopBar({
         </button>
       </div>
       <div className="d-topend">
+        {onAsk ? (
+          <button
+            type="button"
+            className="d-askbtn"
+            aria-label={c.askQuestion}
+            aria-haspopup="dialog"
+            onClick={onAsk}
+          >
+            <Ic name="ask" />
+            <span className="t">{c.ask}</span>
+          </button>
+        ) : null}
         <AccountMenu
           density={density}
           onDensity={onDensity}

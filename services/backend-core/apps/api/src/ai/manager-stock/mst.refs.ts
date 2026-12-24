@@ -25,8 +25,8 @@ export const NS_OPERATION: Readonly<Record<MstNs, MstOperationId>> = {
 
 /** The `info.version` of each read's contract at the time of `mst-pack/1`. */
 export const NS_CONTRACT_VERSION: Readonly<Record<MstNs, string>> = {
-  rex: "1.2.0-draft",
-  rsl: "1.2.0-draft",
+  rex: "1.3.0-draft",
+  rsl: "1.3.0-draft",
   lsl: "1.1.0-draft",
 };
 

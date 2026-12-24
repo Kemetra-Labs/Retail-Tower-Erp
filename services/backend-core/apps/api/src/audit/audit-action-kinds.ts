@@ -37,6 +37,8 @@ const LIVE_READ_CODES = [
   "cash_variance_policy.tenant_revisions_listed",
   // RT-1837: the console per-cashier exception summary.
   "cashier_exceptions.summary_read",
+  // RTV-82: the stores whose last full day is out of pattern.
+  "unusual_results.read",
   "catalog.deltas.read",
   "catalog.snapshot.read",
   // RT-1053: the console sales by store.
@@ -95,6 +97,8 @@ const LIVE_READ_CODES = [
   "tenant.logo.read",
   // RT-1702: the books cutover read.
   "books_cutover.read",
+  // RTV-81: the books start date read.
+  "books_start.read",
   // RT-1694: the tenant VAT registration switch.
   "tenant_vat_setting.read",
   "tenant_vat_setting.revisions_listed",

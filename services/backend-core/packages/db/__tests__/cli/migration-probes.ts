@@ -78,6 +78,13 @@ export const countValidIndexes = (db: ProbeDb, names: readonly string[]): Promis
     [names],
   );
 
+/**
+ * "1" when at least one of the named indexes exists and is valid. For an index a later migration rebuilds under another
+ * name: the older probe then reads the same with that migration applied or rolled back.
+ */
+export const hasValidIndex = async (db: ProbeDb, names: readonly string[]): Promise<string> =>
+  (await countValidIndexes(db, names)) === "0" ? "0" : "1";
+
 /** How many of the named indexes exist in the public schema (valid or not). */
 export const countIndexes = (db: ProbeDb, names: readonly string[]): Promise<string> =>
   db.count(`SELECT COUNT(*)::text AS count FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1::text[])`, [

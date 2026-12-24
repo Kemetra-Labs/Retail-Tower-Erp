@@ -3,4 +3,5 @@
  * memberships, roles and store access through here, never with their own SQL.
  */
 export { isActiveOwner } from "./active-owner";
+export { briefingStoreScope } from "./briefing-recipient-scope";
 export { storeAlertRecipientUserIds } from "./store-alert-recipients";

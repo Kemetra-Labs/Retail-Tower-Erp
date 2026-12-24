@@ -84,6 +84,23 @@ export function catalogChipsFor(page: CatalogPage, role: CatalogAskRole): readon
   return wide ? [C03, C04, C05, C06, C07, C08, C09] : [C03, C04, C05, C08, C09];
 }
 
+/**
+ * RTV-78: what is worth asking after each answer. "Which are new?" (C-05) is never one of them: it
+ * needs days the answered question did not.
+ */
+export const CATALOG_NEXT: Readonly<
+  Partial<Record<CatalogTemplateId, readonly CatalogTemplateId[]>>
+> = {
+  "C-01": ["C-02", "C-09"],
+  "C-02": ["C-09", "C-01"],
+  "C-03": ["C-04", "C-09"],
+  "C-04": ["C-03", "C-09"],
+  "C-05": ["C-04", "C-09"],
+  "C-06": ["C-07", "C-09"],
+  "C-07": ["C-06", "C-09"],
+  "C-08": ["C-01", "C-03"],
+};
+
 // --- The scope and the request ----------------------------------------------------
 
 export interface CatalogScope {

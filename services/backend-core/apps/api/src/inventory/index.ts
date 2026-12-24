@@ -65,7 +65,7 @@ export {
   type TenantAvailabilityLimits,
   type TenantAvailabilitySnapshot,
 } from "./availability/tenant-availability.snapshot";
-export { readOpenTransferQuantities } from "./shipment-transfers/open-transfer-quantities";
+export { countOpenTransfersOfStore, readOpenTransferQuantities } from "./shipment-transfers/open-transfer-quantities";
 export { createDraftTransfer } from "./shipment-transfers/shipment-transfer.draft";
 /**
  * RT-1597: the tenant's live stores, as an inverted port (Stores imports inventory, so inventory cannot import Stores).
@@ -101,6 +101,7 @@ export { INVENTORY_ERP_STOCK_GAPS, type InventoryErpStockGaps } from "./inventor
  * inventory). Purchasing provides `INVENTORY_PURCHASE_DATES` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_PURCHASE_DATES, type InventoryPurchaseDates } from "./inventory-purchase-dates.port";
+export { INVENTORY_ON_ORDER, type InventoryOnOrder } from "./inventory-purchase-dates.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the
@@ -112,3 +113,5 @@ export {
   establishedUnitsOfStore,
   linkPurchaseEffects,
 } from "./purchase-movements";
+/** RTV-81: the stock switches, their lock and the site time zone check, for the books start date (`books-cutover`). */
+export { lockInventorySettingsExclusive, stockEffectSwitches, zonesMatchErpSite } from "./books-start-readiness";

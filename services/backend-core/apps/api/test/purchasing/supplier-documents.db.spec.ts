@@ -28,6 +28,7 @@ import { HttpException } from '@nestjs/common';
 import { Pool } from 'pg';
 
 import type { MembershipRepository, ResolvedContext } from '../../src/context';
+import { atScale } from '../../src/purchasing/purchasing.money';
 import {
   goodsReceiptExternalId,
   purchaseInvoiceBody,
@@ -374,15 +375,15 @@ describe('RT-1691 supplier invoices — posting on', () => {
       recordedAt: head.recorded_at,
       currencyCode: head.currency_code,
       vatApplies: false,
-      supplierTotal: head.supplier_total,
+      supplierTotal: atScale(head.supplier_total, 2)!,
       againstReceipts: [goodsReceiptExternalId(r)],
       lines: lines.map((l) => ({
         lineRef: l.id,
         receiptLineRef: l.receipt_line_id,
-        erpnextItemRef: l.erpnext_item_ref,
+        erpnextItemRef: { doctype: 'Item' as const, name: l.erpnext_item_ref },
         quantity: l.quantity,
         unit: l.stocking_unit,
-        unitCost: l.unit_cost,
+        unitCost: atScale(l.unit_cost, 4)!,
       })),
     });
     expect(lines.map((l) => l.erpnext_item_ref)).toEqual(['RT1691D-ITEM-A']);

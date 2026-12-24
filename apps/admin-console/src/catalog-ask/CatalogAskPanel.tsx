@@ -20,6 +20,7 @@ import {
 import { useId, useState } from "react";
 import { CatalogAnswerView, CatalogLinks } from "./CatalogAnswerView";
 import {
+  CATALOG_NEXT,
   CATALOG_REFUSAL_COPY,
   type CatalogAskRole,
   type CatalogChoice,
@@ -151,7 +152,10 @@ export function CatalogAskPanel({
   const [choice, setChoice] = useState<CatalogChoice | null>(null);
   const [period, setPeriod] = useState<Period>({ from: "", to: "" });
   const [errors, setErrors] = useState<CatalogErrors>({});
-  const { state, ask, retry } = useAskSubmit(consoleExplainCatalogQuality, classifyCatalog);
+  const { state, ask, retry, sentQuestion } = useAskSubmit(
+    consoleExplainCatalogQuality,
+    classifyCatalog,
+  );
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -192,7 +196,9 @@ export function CatalogAskPanel({
       choice={choice}
       onChoice={setChoice}
       choiceError={errors.choice}
+      next={CATALOG_NEXT}
       state={state}
+      sentQuestion={sentQuestion}
       onSubmit={submit}
       outcome={render}
     />

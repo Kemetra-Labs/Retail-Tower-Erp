@@ -14,10 +14,16 @@ import { useTenantBound } from "./useTenantBound";
 
 type AskState<O> = { status: "idle" | "loading" } | { status: "done"; outcome: O };
 
-export function useAskSubmit<Q, O extends { kind: string }>(
+export function useAskSubmit<Q extends { question?: string }, O extends { kind: string }>(
   send: (request: Q, idempotencyKey: string) => Promise<RawResult>,
   classify: (result: RawResult) => O | { kind: "error" },
-): { state: AskState<O | { kind: "error" }>; ask: (request: Q) => void; retry: () => void } {
+): {
+  state: AskState<O | { kind: "error" }>;
+  ask: (request: Q) => void;
+  retry: () => void;
+  /** The typed question of the last request, or undefined when it was a chip. */
+  sentQuestion: string | undefined;
+} {
   const bound = useTenantBound();
   const failed = { kind: "error" } as const;
   const { isPending, data, mutate, variables } = useMutation({
@@ -30,10 +36,12 @@ export function useAskSubmit<Q, O extends { kind: string }>(
   const retry = () => {
     if (variables !== undefined) mutate(variables);
   };
-  if (isPending) return { state: { status: "loading" }, ask: mutate, retry };
+  const sentQuestion = variables?.question;
+  if (isPending) return { state: { status: "loading" }, ask: mutate, retry, sentQuestion };
   return {
     state: data ? { status: "done", outcome: data } : { status: "idle" },
     ask: mutate,
     retry,
+    sentQuestion,
   };
 }

@@ -97,6 +97,8 @@ export const WORKER_QUEUE_NAMES = [
   QUEUE_NAMES.syncFailureAlertSweep,
   // RTV-58: support access notice emails.
   QUEUE_NAMES.supportNoticeSweep,
+  // RTV-83: morning summary email.
+  QUEUE_NAMES.morningBriefingSweep,
 ] as const satisfies readonly string[];
 export type WorkerQueueName = (typeof WORKER_QUEUE_NAMES)[number];
 
