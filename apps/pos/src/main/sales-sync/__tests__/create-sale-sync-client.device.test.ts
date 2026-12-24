@@ -22,6 +22,7 @@ const ENVELOPE = 'opaque-pos-operator-envelope-abc';
 const DEVICE_TOKEN = 'device-token-SECRET-xyz';
 const USER = '0190a3c4-0000-7000-8000-00000000000a';
 const SALE_REF = '0190a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6b';
+const SALE_BODY = JSON.stringify({ saleRef: SALE_REF });
 
 const PAYLOAD: CaptureSalePayload = {
   externalId: 'pos-pulse:handoff-1',
@@ -104,7 +105,7 @@ describe('RT-224 step 2 — postSaleAsCashier request', () => {
   });
 
   it('never puts the device token or the envelope in the body', async () => {
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     await client(fetchImpl).postSaleAsCashier(PAYLOAD, USER);
     const raw = rawBody(captured[0] as Captured);
     expect(raw).not.toContain(DEVICE_TOKEN);
@@ -113,7 +114,7 @@ describe('RT-224 step 2 — postSaleAsCashier request', () => {
 
   it('with no device token: no request, and the sale stays queued (no_connection)', async () => {
     for (const token of [null, '']) {
-      const { fetchImpl, captured } = fetchAnswering(201, '{}');
+      const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
       expect(await client(fetchImpl, token).postSaleAsCashier(PAYLOAD, USER)).toEqual({
         kind: 'no_connection',
       });
@@ -122,7 +123,7 @@ describe('RT-224 step 2 — postSaleAsCashier request', () => {
   });
 
   it('with no device-token reader wired at all: no request (no_connection)', async () => {
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     const c = createSaleSyncClient({
       baseUrl: BASE,
       fetch: fetchImpl,
@@ -135,7 +136,7 @@ describe('RT-224 step 2 — postSaleAsCashier request', () => {
 
 describe('RT-224 step 2 (Codex P2) — a device-token read failure never rejects', () => {
   it('getDeviceToken rejecting → no request, no_connection (the client never rejects)', async () => {
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     const c = createSaleSyncClient({
       baseUrl: BASE,
       fetch: fetchImpl,
@@ -158,7 +159,7 @@ describe('RT-224 step 2 (Codex P2 on 0020877) — the send is bound to the sale�
   }
 
   function racingClient() {
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     let terminal: string | null = PAYLOAD.terminalId;
     let pending = deferred<string | null>();
     let tokenReads = 0;
@@ -234,7 +235,7 @@ describe('RT-224 step 2 (Codex P2 on 0020877) — the send is bound to the sale�
   });
 
   it('no current-terminal reader wired → fail closed (not sent)', async () => {
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     const c = createSaleSyncClient({
       baseUrl: BASE,
       fetch: fetchImpl,
@@ -269,7 +270,7 @@ describe('RT-224 step 2 (Codex P2 on 988a238) — token and terminal come from o
     };
     let slot = 0;
     advance(0);
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     const c = createSaleSyncClient({
       baseUrl: BASE,
       fetch: fetchImpl,
@@ -315,7 +316,7 @@ describe('RT-224 step 2 (Codex P2 on 988a238) — token and terminal come from o
   ])(
     'the device credential is %s between the two reads (same terminal): not sent, never dead-lettered',
     async (_label, tokens) => {
-      const { fetchImpl, captured } = fetchAnswering(201, '{}');
+      const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
       const queue = [...tokens];
       const c = createSaleSyncClient({
         baseUrl: BASE,
@@ -338,7 +339,7 @@ describe('RT-224 step 2 (Codex P2 on 988a238) — token and terminal come from o
 
 describe('RT-224 step 2 — the envelope request is unchanged', () => {
   it('postSale carries the envelope and NO operatorUserId', async () => {
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     await client(fetchImpl).postSale(PAYLOAD);
     const req = captured[0] as Captured;
     expect(header(req, 'Authorization')).toBe(`Bearer ${ENVELOPE}`);
@@ -420,7 +421,7 @@ describe('RT-225 — admissionCheckAt on the wire (sales.yaml 1.6.0-draft)', () 
   const LATE: CaptureSalePayload = { ...PAYLOAD, admissionCheckAt: SETTLED };
 
   it('the device path sends it beside operatorUserId', async () => {
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     await client(fetchImpl).postSaleAsCashier(LATE, USER);
     expect(body(captured[0] as Captured)).toEqual({
       ...toWireBody(PAYLOAD, 'EGP'),
@@ -430,7 +431,7 @@ describe('RT-225 — admissionCheckAt on the wire (sales.yaml 1.6.0-draft)', () 
   });
 
   it('the envelope path NEVER sends it (the server refuses it without operatorUserId)', async () => {
-    const { fetchImpl, captured } = fetchAnswering(201, '{}');
+    const { fetchImpl, captured } = fetchAnswering(201, SALE_BODY);
     await client(fetchImpl).postSale(LATE);
     const sent = body(captured[0] as Captured);
     expect('admissionCheckAt' in sent).toBe(false);

@@ -31,6 +31,8 @@ const row = (over: Partial<ReorderSuggestion> = {}): ReorderSuggestion => ({
   productName: "Rice",
   stockingUnit: "ea",
   sellableOnHand: "5.0000",
+  onOrder: "0.0000",
+  reorderLevel: null,
   inboundInTransit: "0.0000",
   unitsSold: "56.0000",
   unitMismatchLines: 0,

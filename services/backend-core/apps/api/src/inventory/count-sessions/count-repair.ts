@@ -8,6 +8,7 @@
  */
 import {
   doubtfulBookReadAt,
+  hasUnsettledLateEvent,
   IS_SHIPMENT_LEG,
   latestAnchorActivatedAt,
   notInAnchor,
@@ -31,19 +32,30 @@ export interface OwedToErp {
   readonly openDivergence: boolean;
   /** RTV-40: the product already differed when sale effects were switched on, and no count has settled that; null otherwise. */
   readonly switchDifference: SwitchDifference | null;
+  /** RTV-43: a late event of an earlier count that nothing has settled: both systems can show the same wrong figure. */
+  readonly lateEvent: boolean;
   /** The store has an Inventory Anchor: without one, what ERPNext holds cannot be told from Retail Tower's figures (RTV-41). */
   readonly anchored: boolean;
   /** RTV-41: the latest reconciliation leaves open what ERPNext holds, also where no count is owed for it. */
   readonly bookDoubted: boolean;
 }
 
-export const NOTHING_OWED: OwedToErp = { handEffectIds: [], handQuantity: '0', openDivergence: false, switchDifference: null, anchored: false, bookDoubted: false };
+export const NOTHING_OWED: OwedToErp = {
+  handEffectIds: [],
+  handQuantity: '0',
+  openDivergence: false,
+  switchDifference: null,
+  lateEvent: false,
+  anchored: false,
+  bookDoubted: false,
+};
 
 /** True when ERPNext is known to miss something, so the line is sent even if it agrees with Retail Tower (G6-2). */
-export const isOwed = (o: OwedToErp): boolean => o.handEffectIds.length > 0 || o.openDivergence || o.switchDifference !== null;
+export const isOwed = (o: OwedToErp): boolean =>
+  o.handEffectIds.length > 0 || o.openDivergence || o.switchDifference !== null || o.lateEvent;
 
 /** Why approving a line changes, or may change, ERPNext's stock. */
-type CountErpChangeReason = 'variance' | 'hand_movements' | 'switch_difference' | 'open_divergence';
+type CountErpChangeReason = 'variance' | 'hand_movements' | 'switch_difference' | 'late_event' | 'open_divergence';
 
 /** RTV-41: what approving a line is expected to change in ERPNext; `quantity` is null when it cannot be known. */
 export interface CountErpChange {
@@ -54,7 +66,7 @@ export interface CountErpChange {
 /**
  * RTV-41: null when the line sends nothing (the same two conditions the emission skips on). `erpIncrease` is the figure the
  * refusal is judged with. It is unknown in a store without an anchor (ERPNext may hold another figure than Retail Tower),
- * and while the latest reconciliation leaves open what ERPNext holds.
+ * while the latest reconciliation leaves open what ERPNext holds, and while a late event of an earlier count is open.
  */
 export function erpChangeOf(change: { varianceQuantity: string; erpIncrease: string }, owed: OwedToErp): CountErpChange | null {
   const varies = parseQuantity(change.varianceQuantity, 'varianceQuantity') !== 0n;
@@ -64,9 +76,10 @@ export function erpChangeOf(change: { varianceQuantity: string; erpIncrease: str
     ...(varies ? (['variance'] as const) : []),
     ...(owed.handEffectIds.length > 0 ? (['hand_movements'] as const) : []),
     ...(owed.switchDifference !== null ? (['switch_difference'] as const) : []),
+    ...(owed.lateEvent ? (['late_event'] as const) : []),
     ...(doubted ? (['open_divergence'] as const) : []),
   ];
-  return { quantity: doubted || !owed.anchored ? null : change.erpIncrease, reasons };
+  return { quantity: doubted || owed.lateEvent || !owed.anchored ? null : change.erpIncrease, reasons };
 }
 
 export type SwitchDifferences = ReadonlyMap<string, SwitchDifference>;
@@ -106,6 +119,7 @@ export async function readOwedToErp(
     openDivergence: await stillOpen(client, session.store_id, productId, openDivergenceReadAt),
     bookDoubted: await stillOpen(client, session.store_id, productId, doubtfulBookReadAt),
     switchDifference,
+    lateEvent: await hasUnsettledLateEvent(client, session.store_id, productId),
     anchored: anchorActivatedAt !== null,
   };
 }
