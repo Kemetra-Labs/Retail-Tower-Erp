@@ -401,7 +401,7 @@ paths:
         "404":
           $ref: "#/components/responses/GrantNotFound"
         "409":
-          $ref: "#/components/responses/NotPending"
+          $ref: "#/components/responses/NotApprovable"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1233,6 +1233,16 @@ components:
       description: >
         `support_access_not_pending` (409): the request was already answered,
         withdrawn or lapsed, or ended with its `view` grant. Re-read the list; do not retry.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotApprovable:
+      description: >
+        `support_access_not_pending` (409): the request was already answered,
+        withdrawn or lapsed, or ended with its `view` grant. `recovery_cooling_off`
+        (409): this staff member restored a lost owner of this shop in the last 7
+        days (`owner-recovery.openapi.yaml`); another one must ask.
       content:
         application/json:
           schema:

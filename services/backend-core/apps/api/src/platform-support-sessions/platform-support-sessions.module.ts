@@ -20,13 +20,15 @@ import { PlatformSupportSessionsController } from "./platform-support-sessions.c
 import { PlatformSupportSessionsService } from "./platform-support-sessions.service";
 import { ShopSupportAccessController } from "./shop-support-access.controller";
 import { readSupportAccessMode } from "./support-access.mode";
+import { ShopOwnerRecoveryController } from "./shop-owner-recovery.controller";
+import { ShopOwnerRecoveryService } from "./shop-owner-recovery.service";
 import { SupportAccessService } from "./support-access.service";
 import { SupportEmergencyService } from "./support-emergency.service";
 import { SupportNoticeLiveness, type KeyReader } from "./support-notice.liveness";
 
 @Module({
   imports: [AuthModule, ContextModule],
-  controllers: [PlatformSupportSessionsController, PlatformSupportAccessController, ShopSupportAccessController],
+  controllers: [PlatformSupportSessionsController, PlatformSupportAccessController, ShopSupportAccessController, ShopOwnerRecoveryController],
   providers: [
     {
       provide: PlatformSupportSessionsService,
@@ -42,6 +44,12 @@ import { SupportNoticeLiveness, type KeyReader } from "./support-notice.liveness
       provide: SupportAccessService,
       useFactory: (pool: Pool, memberships: MembershipRepository): SupportAccessService =>
         new SupportAccessService(pool, memberships),
+      inject: [PG_POOL, MembershipRepository],
+    },
+    {
+      provide: ShopOwnerRecoveryService,
+      useFactory: (pool: Pool, memberships: MembershipRepository): ShopOwnerRecoveryService =>
+        new ShopOwnerRecoveryService(pool, memberships),
       inject: [PG_POOL, MembershipRepository],
     },
     {

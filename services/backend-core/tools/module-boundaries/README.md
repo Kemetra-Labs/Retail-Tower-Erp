@@ -91,6 +91,7 @@ module reaches into another module instead of asking it for a port. It scans eve
 - **Intelligence**
   - AI entitlements and usage: `ai-entitlements`, `ai-usage`
   - AI gateway and skills: `ai`
+  - Exceptions and briefing: `morning-briefing`
 - **Platform**
   - Audit: `audit`, `pos-audit-events`
   - Auth and tenancy: `auth`, `context`, `platform-support-sessions`, `pos-cashier-admissions`, `pos-operators`

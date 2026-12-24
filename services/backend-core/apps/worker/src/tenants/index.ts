@@ -7,3 +7,4 @@ export { listActiveTenantIds, listLiveTenantIds } from "./live-tenant-ids";
 export { isTenantActive } from "./tenant-status";
 export { tenantName } from "./tenant-name";
 export { tenantsRelationSql } from "./tenants-sql";
+export { TenantSweepRepository } from "./tenant-sweep-repository";

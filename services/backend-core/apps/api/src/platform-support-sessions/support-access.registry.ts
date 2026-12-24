@@ -33,7 +33,9 @@ const PLATFORM: Handlers = {
   PlatformSupportAccessController: ["end", "list", "report", "request", "startEmergency", "withdraw"],
   PlatformSupportSessionsController: ["current", "end", "open", "renew"],
   // Running the platform.
+  FirstOwnerInvitationController: ["cancel", "create", "read"],
   OutboxAdminController: ["get", "list"],
+  OwnerRecoveryController: ["cancel", "complete", "list", "start"],
   PilotReleaseActivationController: ["activate", "list"],
   PilotTenantsController: ["add", "list", "remove"],
   PlatformAuditController: ["listPlatformAuditEvents"],
@@ -49,10 +51,12 @@ const PLATFORM: Handlers = {
  * that applies the classes must decide what those reads do for staff.
  */
 const VIEW: Handlers = {
+  ShopOwnerRecoveryController: ["list"],
   ShopSupportAccessController: ["list", "listNotices"],
   AiEntitlementsController: ["read"],
   AuditController: ["listAuditEvents"],
   BooksCutoverController: ["read"],
+  BooksStartController: ["read"],
   CashVariancePolicyConsoleController: ["storeRead", "storeRevisions", "tenantRead", "tenantRevisions"],
   CashierSuspensionsController: ["list"],
   CatalogImportController: ["errorReport", "get", "preview", "rows", "template"],
@@ -68,6 +72,8 @@ const VIEW: Handlers = {
   ConsoleSalesController: ["get", "list"],
   ConsoleSalesSummaryController: ["summary"],
   ConsoleSystemStatusController: ["systemStatus"],
+  // A member's own setting; a support session has none.
+  MorningBriefingController: ["read"],
   ConsoleUnusualResultsController: ["list"],
   CountSessionsController: [
     "getCountSelfApprovalSetting",
@@ -176,10 +182,13 @@ const REPAIR_CONNECTION: Handlers = {
 };
 
 const NEVER: Handlers = {
+  ShopOwnerRecoveryController: ["cancel"],
+  MorningBriefingController: ["write"],
   ShopSupportAccessController: ["approve", "closeReview", "decline", "markNoticeSeen", "stop"],
   AiEntitlementsController: ["optOut"],
   AnswerFeedbackController: ["rate"],
   BooksCutoverController: ["submit"],
+  BooksStartController: ["set"],
   CashVariancePolicyConsoleController: ["storePublish", "tenantPublish"],
   CashierSuspensionsController: ["reactivate", "suspend"],
   CatalogImportController: [

@@ -732,6 +732,15 @@ never run by step 2.
   `goods_receipt_lines` under `lock_timeout` 5s; it needs no maintenance window.
   Its down migration refuses while a purchase order exists.
 
+- **Migration `0179_books_start_dates` (RTV-81).** Run the same
+  [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
+  after `migrate up` and before the API starts. It also grants the domain role
+  `SELECT` and `INSERT` on `books_start_dates` (append-only: never `UPDATE`,
+  `DELETE` or `TRUNCATE`). Without the grants the API refuses to boot. The auth
+  lookup role must hold no privilege on the table. 0179 creates one empty table
+  and needs no maintenance window. Its down migration refuses while a start date
+  exists.
+
 - **Migrations `0158_books_cutover` and `0159_opening_posting_unique_idx` (RT-1702).** Run
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

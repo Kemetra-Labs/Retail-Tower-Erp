@@ -11,3 +11,17 @@ export async function preCutoverSalesCount(client: Pick<PoolClient, "query">, cu
   ]);
   return Number(r.rows[0]?.n ?? "0");
 }
+
+/**
+ * RTV-81: the tenant's sales, returns and voids dated on or after `date`. Asked with a future date, it finds only
+ * documents whose clock ran ahead: purchases, transfers and counts are bounded by the server's clock, sales are not.
+ */
+export async function salesDocumentsFrom(client: Pick<PoolClient, "query">, tenantId: string, date: string): Promise<number> {
+  const r = await client.query<{ n: string }>(
+    `SELECT ((SELECT count(*) FROM sales WHERE tenant_id = $1 AND business_date >= $2::date)
+           + (SELECT count(*) FROM sale_returns WHERE tenant_id = $1 AND business_date >= $2::date)
+           + (SELECT count(*) FROM sale_voids WHERE tenant_id = $1 AND business_date >= $2::date))::text AS n`,
+    [tenantId, date],
+  );
+  return Number(r.rows[0]?.n ?? "0");
+}
