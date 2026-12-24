@@ -68,6 +68,8 @@ const VIEW: Handlers = {
   ConsoleSalesController: ["get", "list"],
   ConsoleSalesSummaryController: ["summary"],
   ConsoleSystemStatusController: ["systemStatus"],
+  // A member's own setting; a support session has none.
+  MorningBriefingController: ["read"],
   ConsoleUnusualResultsController: ["list"],
   CountSessionsController: [
     "getCountSelfApprovalSetting",
@@ -176,6 +178,7 @@ const REPAIR_CONNECTION: Handlers = {
 };
 
 const NEVER: Handlers = {
+  MorningBriefingController: ["write"],
   ShopSupportAccessController: ["approve", "closeReview", "decline", "markNoticeSeen", "stop"],
   AiEntitlementsController: ["optOut"],
   AnswerFeedbackController: ["rate"],

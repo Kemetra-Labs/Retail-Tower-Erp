@@ -918,6 +918,7 @@ idempotent, so restarts and replicas share one schedule.
 | Catalogue import expiry and retention (RT-1503) | 1 h | `CATALOG_IMPORT_RETENTION_INTERVAL_MS` |
 | Sync-failure email alert (RT-1034) | 5 min, **off** | `SYNC_FAILURE_ALERT_SWEEP_INTERVAL_MS` (at least `60000`); the alert only runs with `SYNC_FAILURE_ALERT_ENABLED=true`, on its own role (`SYNC_FAILURE_ALERT_DATABASE_URL`, RT-1556) |
 | Support access notices (RTV-58) | 1 min, **off** | none; it only runs with `SUPPORT_NOTICES_ENABLED=true`, after migration 0172 and the hand-run support access grant script. Turn it on only once the Console has the shop's support access page: the emails send the owner there. A database error for any tenant stops emergency entries until it is fixed. A new notice that can't be mailed stops them, within about 3 minutes, until any notice is sent, at most a day: in a longer outage one entry can then start, and its own failed notice stops them again; failed notices are retried at least every hour. The switch must be on for the API and the worker |
+| Morning summary email (RTV-83) | 15 min, **off** | none; it only runs with `MORNING_BRIEFING_EMAIL_ENABLED=true` (API and worker), after migration 0174 and its grant script, and only to members who turned it on. Turning it on sends real email: an owner step |
 
 The stock sweep creates one `scheduled` stock reconciliation run for every store
 that has an active `stock` warehouse map. A store is skipped when it already has

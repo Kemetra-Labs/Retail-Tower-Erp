@@ -115,6 +115,7 @@ describe("failedJobTags", () => {
       "erp-provisioning-sweep",
       "erpnext-stock-reconciliation-sweep",
       "memberships.invitation",
+      "morning-briefing-sweep",
       "outbox-retention-sweep",
       "sale-processing",
       "sale-redrive",

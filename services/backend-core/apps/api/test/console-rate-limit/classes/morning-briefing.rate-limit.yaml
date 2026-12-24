@@ -1,0 +1,6 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/morning-briefing.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RTV-83: the member's own choice.
+consoleGetMorningBriefingEmail: cheapRead
+consoleSetMorningBriefingEmail: write

@@ -135,7 +135,11 @@
       "family": "Platform",
       "capability": "Observability and health"
     },
-    "offers": {
+    "morning-briefing": {
+   "family": "Intelligence",
+   "capability": "Exceptions and briefing"
+  },
+  "offers": {
       "family": "Commerce",
       "capability": "Offers and vouchers"
     },
@@ -414,6 +418,12 @@
         "role_permissions",
         "roles",
         "store_access"
+      ]
+    },
+    "morning-briefing": {
+      "tables": [
+        "morning_briefing_deliveries",
+        "morning_briefing_subscriptions"
       ]
     },
     "offers": {
