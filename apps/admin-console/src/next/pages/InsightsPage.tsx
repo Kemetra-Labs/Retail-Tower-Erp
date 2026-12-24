@@ -9,6 +9,7 @@ import { NavLink, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
+import { InsightsCashDifferences } from "../insights/CashDifferences";
 import { InsightsCashierExceptions } from "../insights/CashierExceptions";
 import { InsightsDaily } from "../insights/Daily";
 import { InsightsHome } from "../insights/Home";
@@ -61,6 +62,7 @@ function viewLabels(c: InsightsCopy): Readonly<Record<InsightsView, string>> {
     posting: c.tPosting,
     "lost-demand": c.tLostDemand,
     "cashier-exceptions": c.tCashierExceptions,
+    "cash-differences": c.tCashDifferences,
   };
 }
 
@@ -92,8 +94,8 @@ function useToday(clock: number): string {
 }
 
 /**
- * The review reports with no classic screen (RT-1835 lost demand, RT-1838 cashier exceptions); null
- * for any other view. Rendered only when the view is open to the member.
+ * The review reports with no classic screen (RT-1835 lost demand, RT-1838 cashier exceptions,
+ * RTV-144 cash differences); null for any other view. Rendered only when the view is open to the member.
  */
 function ReviewReport({
   c,
@@ -133,6 +135,18 @@ function ReviewReport({
         storeName={adapter.scope.storeName}
         sales={allowed.has("/sales")}
         useStores={adapter.useStores}
+      />
+    );
+  }
+  if (view === "cash-differences") {
+    return (
+      <InsightsCashDifferences
+        c={c}
+        scope={scope}
+        today={today}
+        locale={locale}
+        storeName={adapter.scope.storeName}
+        shiftList={allowed.has("/shift-closes")}
       />
     );
   }

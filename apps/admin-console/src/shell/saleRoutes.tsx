@@ -11,6 +11,7 @@
  * RT-1750: those classic screens and posting health are retired; their addresses go to VNext Insights.
  * RT-1835: lost demand never had a classic screen; its navigator address opens VNext Insights.
  * RT-1838: nor did cashier exceptions; `/cashier-exceptions` opens VNext Insights too.
+ * RTV-144: so does `/cash-differences`.
  */
 import { ClassicMoved } from "@/shell/ClassicMoved";
 import { lazyPage } from "@/shell/lazyPage";
@@ -31,6 +32,10 @@ export const saleRoutes = (
     <Route
       path="cashier-exceptions"
       element={<ClassicMoved to="/next/insights/cashier-exceptions" />}
+    />
+    <Route
+      path="cash-differences"
+      element={<ClassicMoved to="/next/insights/cash-differences" />}
     />
   </>
 );

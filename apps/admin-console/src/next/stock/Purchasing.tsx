@@ -30,13 +30,13 @@ import { SavedToast, useToast } from "../panel/Toast";
 import { type DraftRef, usePanelDraft } from "../panel/draft";
 import { useOpenCreated } from "../panel/useOpenCreated";
 import { usePanel } from "../panel/usePanel";
+import { DocTable } from "../table";
 import { Panel } from "../today/parts";
 import type { ScopeStores } from "../types";
 import { Button } from "../ui";
 import { Orders } from "./Orders";
 import {
   DocLines,
-  DocTable,
   LinesToggle,
   ListFoot,
   ListState,
