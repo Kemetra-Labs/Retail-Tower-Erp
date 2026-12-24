@@ -25,7 +25,7 @@ import {
   type SiteZone,
 } from './count-timezone.messages';
 
-const WINDOW_HOURS = 26;
+export const WINDOW_HOURS = 26;
 const WINDOW_MS = WINDOW_HOURS * 60 * 60 * 1000;
 
 /**
@@ -134,19 +134,22 @@ export async function refusalOf(
 
 /**
  * Refuse a cut about to be stored at `cut.at`, or the approval of one that was taken then. The store row is read `FOR SHARE`: a zone
- * change holds it `FOR UPDATE`, so it cannot commit between this check and the caller's commit.
+ * change holds it `FOR UPDATE`, so it cannot commit between this check and the caller's commit. Returns the site's zone.
  */
 export async function assertSameLocalTime(
   client: PoolClient,
   directory: InventoryStoreDirectory,
   target: { readonly tenantId: string; readonly storeId: string },
   cut: CutMoment,
-): Promise<void> {
+): Promise<string> {
   const store = await directory.lockStoreZone(client, target.tenantId, target.storeId);
   if (store === null) throw new Error('assertSameLocalTime: the store of a live count session is missing');
   const { site } = await readSiteZone(client, target.tenantId);
   const refusal = await refusalOf(client, store, site, cut);
-  if (refusal === null) return;
+  if (refusal === null) {
+    if (site.status !== 'known') throw new Error('assertSameLocalTime: a site zone that is not known was not refused');
+    return site.name;
+  }
   throw new ConflictException({
     code: 'count_timezone_not_ready',
     message: refusal.message,

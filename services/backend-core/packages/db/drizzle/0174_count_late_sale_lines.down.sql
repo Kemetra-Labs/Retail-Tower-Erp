@@ -1,6 +1,6 @@
--- 0173_count_late_sale_lines.down.sql
+-- 0174_count_late_sale_lines.down.sql
 --
--- Jira RTV-43. Reverses 0173. A finding of a sale line has no effect_id, so SET NOT NULL REFUSES
+-- Jira RTV-43. Reverses 0174. A finding of a sale line has no effect_id, so SET NOT NULL REFUSES
 -- (not_null_violation, nothing changes) while one exists: a finding is evidence and is never deleted here. FORCE RLS
 -- does not hide such a row: the scan behind SET NOT NULL reads every row.
 

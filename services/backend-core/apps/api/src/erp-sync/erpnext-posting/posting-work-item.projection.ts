@@ -619,6 +619,11 @@ export interface CountWorkItem {
       readonly unit: string;
     }>;
   };
+  /**
+   * RTV-70 (1.23.0-draft): the ERPNext site's zone at approval; absent for a count approved before it was kept. Beside
+   * `count`, not in it: an older Connector ignores it here, and `payloadHash` covers `count` only.
+   */
+  readonly siteTimezone?: string;
   readonly itemCursor: string;
 }
 
@@ -817,10 +822,11 @@ export async function buildCountWorkItem(
     chunk_total: number;
     posting_datetime: string;
     business_date: string;
+    site_timezone: string | null;
   }>(
     `SELECT p.count_session_id AS session_id, p.store_id, p.count_chunk AS chunk,
             p.count_chunk_total AS chunk_total, p.count_posting_datetime AS posting_datetime,
-            to_char(s.cut_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS business_date
+            to_char(s.cut_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS business_date, s.approved_site_timezone AS site_timezone
        FROM erpnext_posting_status p
        JOIN count_sessions s ON s.id = p.count_session_id AND s.tenant_id = p.tenant_id
       WHERE p.id = $1 AND p.kind = 'inventory_count'`,
@@ -862,6 +868,7 @@ export async function buildCountWorkItem(
         unit: l.unit,
       })),
     },
+    ...(h.site_timezone === null ? {} : { siteTimezone: h.site_timezone }),
     itemCursor: row.sequence,
   };
 }

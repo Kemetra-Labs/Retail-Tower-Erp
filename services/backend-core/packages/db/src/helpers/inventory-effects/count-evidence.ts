@@ -44,6 +44,20 @@ export async function unansweredCountWorkItems(
   return r.rows.map((row) => ({ intentId: row.id, sessionId: row.count_session_id }));
 }
 
+/** The code the Connector's message starts with when the site's time zone changed after a count's approval (RTV-70). */
+export const SITE_TIMEZONE_CHANGED = "site_timezone_changed";
+
+/** True when ERPNext's side refused a document of the count because the site's time zone changed after its approval. */
+export async function wasRefusedForSiteZone(client: PoolClient, sessionId: string): Promise<boolean> {
+  const r = await client.query<{ refused: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM erpnext_posting_status
+                     WHERE count_session_id = $1 AND kind = 'inventory_count' AND status = 'permanently_rejected'
+                       AND starts_with(rejection_message, $2 || ':')) AS refused`,
+    [sessionId, SITE_TIMEZONE_CHANGED],
+  );
+  return r.rows[0]?.refused === true;
+}
+
 interface CountLineRefusal {
   readonly productId: string;
   readonly code: string | null;

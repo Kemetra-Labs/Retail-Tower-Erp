@@ -45,6 +45,12 @@ jest.mock("../../src/offers/offer-pack.rebuild", () => ({
   rebuildOfferPackForStoreChange: jest.fn(async () => ({ revision: null, changedStoreIds: [] })),
 }));
 
+// RTV-70: read from the count sessions of the store; the rule itself runs on Postgres in `count-timezone.db.spec.ts`.
+let mockCountBlocksUntil: Date | null = null;
+jest.mock("../../src/inventory", () => ({
+  countBlocksZoneChangeUntil: async () => mockCountBlocksUntil,
+}));
+
 const passthroughTx = async <T>(
   _pool: Pool,
   _ctx: TenantContext,
@@ -150,6 +156,7 @@ function makeService(repo: FakeRepo): StoresService {
 
 afterEach(() => {
   mockZoneChangeBlocked = false;
+  mockCountBlocksUntil = null;
 });
 
 const CAIRO_CHANGE = { timezone: "Africa/Cairo", expectedCurrentTimezone: "UTC" };
@@ -252,6 +259,22 @@ describe("StoresService.update — time zone change", () => {
     expect(await codeOf(open, CAIRO_CHANGE)).toBe("store_has_open_shift");
   });
 
+  it("409 stock_count_blocks_timezone_change after an open shift and before the price authority; nothing written", async () => {
+    mockCountBlocksUntil = new Date("2026-10-13T20:00:00.000Z");
+    mockZoneChangeBlocked = true;
+    const repo = new FakeRepo();
+    const refused = async () =>
+      ((await makeService(repo).update(CTX, STORE_ID, { name: "New" }, CAIRO_CHANGE).catch((e: unknown) => e)) as ConflictException).getResponse();
+    expect(await refused()).toEqual({
+      code: "stock_count_blocks_timezone_change",
+      message: expect.stringContaining("2026-10-13T20:00:00.000Z"),
+    });
+    repo.openShifts = 1;
+    expect(await refused()).toMatchObject({ code: "store_has_open_shift" });
+    expect(repo.updates).toHaveLength(0);
+    expect(repo.audits).toHaveLength(0);
+  });
+
   it("a no-op zone with nothing else returns the row untouched, even with an open shift", async () => {
     const repo = new FakeRepo();
     repo.current = store({ timezone: "Africa/Cairo" });
@@ -331,6 +354,7 @@ describe("StoresService.previewTimezoneChange", () => {
       openShiftCount: 0,
       blockers: [],
       pricingAuthorityBlocksChange: false,
+      stockCountBlocksChangeUntil: null,
       canApply: true,
       caveats: ["offline_shifts_not_visible", "uncaptured_sales_use_new_zone"],
     });
@@ -361,6 +385,14 @@ describe("StoresService.previewTimezoneChange", () => {
     });
     const noOp = await makeService(repo).previewTimezoneChange(CTX, STORE_ID, "UTC");
     expect(noOp).toMatchObject({ noOp: true, pricingAuthorityBlocksChange: false, canApply: false });
+  });
+
+  it("a recent stock count blocks a real change and says until when, never a no-op", async () => {
+    mockCountBlocksUntil = new Date("2026-10-13T20:00:00.000Z");
+    const change = await makeService(new FakeRepo()).previewTimezoneChange(CTX, STORE_ID, "Africa/Cairo");
+    expect(change).toMatchObject({ stockCountBlocksChangeUntil: mockCountBlocksUntil, blockers: [], canApply: false });
+    const noOp = await makeService(new FakeRepo()).previewTimezoneChange(CTX, STORE_ID, "UTC");
+    expect(noOp).toMatchObject({ noOp: true, stockCountBlocksChangeUntil: null });
   });
 
   it("the current zone is a no-op and cannot apply", async () => {
