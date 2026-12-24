@@ -520,6 +520,24 @@
   align-items: center;
   gap: var(--d-2);
 }
+/* RTV-78 the Ask button; the label goes on a phone, the name stays (aria-label). */
+.d-askbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  block-size: 42px;
+  padding-inline: 12px;
+  border: 1px solid var(--d-bar-line);
+  background: var(--d-bar-2);
+  color: var(--d-on-bar);
+  border-radius: var(--d-r-ctl);
+  font: 600 var(--d-t-sm) var(--d-font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.d-askbtn:hover {
+  border-color: var(--d-on-bar-2);
+}
 .d-decide {
   display: inline-flex;
   align-items: center;
@@ -2378,8 +2396,17 @@
   .d-slash,
   .d-decide .l,
   .d-search .t,
-  .d-search .d-kbd {
+  .d-search .d-kbd,
+  .d-askbtn .t {
     display: none;
+  }
+  .d-askbtn {
+    inline-size: var(--d-size-touch);
+    block-size: var(--d-size-touch);
+    padding: 0;
+    justify-content: center;
+    border: 0;
+    background: none;
   }
   .d-mark {
     inline-size: var(--d-size-min);

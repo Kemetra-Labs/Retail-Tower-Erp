@@ -97,6 +97,16 @@ export function opsChipsFor(page: OpsPage, answered: boolean): readonly OpsChip[
   return answered ? [...base, WHY_UNKNOWN] : base;
 }
 
+/** RTV-78: what is worth asking after each answer; none needs a scope the answered question did not. */
+export const OPS_NEXT: Readonly<Partial<Record<OpsTemplateId, readonly OpsTemplateId[]>>> = {
+  "OPS-01": ["OPS-05", "OPS-02"],
+  "OPS-02": ["OPS-01", "OPS-05"],
+  "OPS-03": ["OPS-04", "OPS-06"],
+  "OPS-04": ["OPS-03", "OPS-06"],
+  "OPS-05": ["OPS-01", "OPS-02"],
+  "OPS-06": ["OPS-01", "OPS-02"],
+};
+
 // --- The request ----------------------------------------------------------------
 
 export type OpsChoice =

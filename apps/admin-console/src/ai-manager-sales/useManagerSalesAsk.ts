@@ -14,14 +14,14 @@ import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { useMutation } from "@tanstack/react-query";
 import { type ExplainOutcome, classifyExplain } from "./managerSalesLogic";
 
-export type AskState =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "done"; outcome: ExplainOutcome };
+type AskState = { status: "idle" | "loading" } | { status: "done"; outcome: ExplainOutcome };
 
-export interface ManagerSalesAsk {
+interface ManagerSalesAsk {
   state: AskState;
   ask: (request: ManagerSalesExplainRequest) => void;
+  retry: () => void;
+  /** The typed question of the last request, or undefined when it was a chip. */
+  sentQuestion: string | undefined;
 }
 
 async function submit(request: ManagerSalesExplainRequest): Promise<ExplainOutcome> {
@@ -42,5 +42,11 @@ export function useManagerSalesAsk(): ManagerSalesAsk {
   let state: AskState = { status: "idle" };
   if (mutation.isPending) state = { status: "loading" };
   else if (mutation.data) state = { status: "done", outcome: mutation.data };
-  return { state, ask: (request) => mutation.mutate(request) };
+  const { variables: sent, mutate } = mutation;
+  return {
+    state,
+    ask: (request) => mutate(request),
+    retry: () => sent !== undefined && mutate(sent),
+    sentQuestion: sent?.question,
+  };
 }

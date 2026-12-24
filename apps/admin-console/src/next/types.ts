@@ -99,6 +99,11 @@ export interface VNextAdapter {
    * questions. Shown inside a slot that hides when it renders nothing.
    */
   readonly briefing?: ReactNode;
+  /**
+   * RTV-78: the body of the Ask sheet, for the workspace that is open, built by composition from the
+   * Ask panels this member has. Absent when there is none: then the top bar shows no Ask button.
+   */
+  readonly askAnywhere?: (workspace: string) => ReactNode;
   /** Wraps the routed surface (support-session expiry replaces the body). */
   readonly renderSurface: (surface: ReactNode) => ReactNode;
 }

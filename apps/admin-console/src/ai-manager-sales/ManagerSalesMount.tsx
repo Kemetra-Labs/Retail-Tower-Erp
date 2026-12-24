@@ -63,8 +63,8 @@ function PanelBody({
 }
 
 /**
- * `enabled` overrides the server's availability answer (tests only); when it is given, the
- * availability read is not sent.
+ * `enabled`: the server's availability answer, from a caller that has read it (the Ask sheet, a
+ * test); when it is given, the availability read is not sent.
  */
 export function ManagerSalesMount({
   enabled,
