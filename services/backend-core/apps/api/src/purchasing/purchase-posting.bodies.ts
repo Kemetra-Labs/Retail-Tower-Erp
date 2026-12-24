@@ -5,9 +5,10 @@
  * references are frozen; null when the document or a frozen reference is missing (not visible, or not frozen).
  */
 import type { PurchaseFeedPort, PurchasePostingKind, PurchasePostingSource } from '../erp-sync';
-import { CURRENCY_SCALE, atScale } from './purchasing.money';
+import { CURRENCY_SCALE, POSTED_COST_SCALE, atScale } from './purchasing.money';
 import {
   goodsReceiptExternalId,
+  itemRefBody,
   purchaseInvoiceBody,
   purchasePayloadHash,
   purchaseReceiptBody,
@@ -15,6 +16,7 @@ import {
   supplierInvoiceExternalId,
   supplierPaymentBody,
   supplierReturnExternalId,
+  warehouseRefBody,
 } from './purchasing.posting';
 import { loadReceipt, loadReceiptLines } from './purchasing.store';
 import {
@@ -45,6 +47,17 @@ const sourceOf = (businessDate: string, body: object): PurchasePostingSource => 
   payloadHash: purchasePayloadHash(body),
 });
 
+/**
+ * An amount as the posting feed carries it. Amounts are stored at six fractional digits and the contract allows four.
+ * A document is recorded for posting only when nothing is lost here (`checkPostedCosts`, `checkPostedTotal` and, for a
+ * payment, `checkPosted`), so an amount is never rounded on its way to ERPNext.
+ */
+const posted = (amount: string, scale: number): string => {
+  const value = atScale(amount, scale);
+  if (value === null) throw new Error(`A purchase amount has more than the ${scale} decimals it is posted with.`);
+  return value;
+};
+
 async function receiptSource(client: Q, id: string): Promise<PurchasePostingSource | null> {
   const head = await loadReceipt(client, id);
   if (head === null || head.erpnext_warehouse_ref === null) return null;
@@ -59,13 +72,13 @@ async function receiptSource(client: Q, id: string): Promise<PurchasePostingSour
       recordedAt: head.recorded_at,
       supplierDeliveryNote: head.supplier_delivery_note,
       currencyCode: head.currency_code,
-      warehouseRef: head.erpnext_warehouse_ref,
+      warehouseRef: warehouseRefBody(head.erpnext_warehouse_ref),
       lines: lines.map((l) => ({
         lineRef: l.id,
-        erpnextItemRef: l.erpnext_item_ref!,
+        erpnextItemRef: itemRefBody(l.erpnext_item_ref!),
         quantity: l.quantity,
         unit: l.stocking_unit,
-        unitCost: l.unit_cost,
+        unitCost: posted(l.unit_cost, POSTED_COST_SCALE),
       })),
     }),
   );
@@ -91,30 +104,20 @@ async function invoiceSource(client: Q, id: string): Promise<PurchasePostingSour
       recordedAt: head.recorded_at,
       currencyCode: head.currency_code,
       vatApplies: head.vat_applies,
-      supplierTotal: head.supplier_total,
+      supplierTotal: posted(head.supplier_total, CURRENCY_SCALE),
       againstReceipts: receipts.map(goodsReceiptExternalId),
-      ...(head.erpnext_warehouse_ref === null ? {} : { warehouseRef: head.erpnext_warehouse_ref }),
+      ...(head.erpnext_warehouse_ref === null ? {} : { warehouseRef: warehouseRefBody(head.erpnext_warehouse_ref) }),
       lines: lines.map((l) => ({
         lineRef: l.id,
         receiptLineRef: l.receipt_line_id,
-        erpnextItemRef: l.erpnext_item_ref!,
+        erpnextItemRef: itemRefBody(l.erpnext_item_ref!),
         quantity: l.quantity,
         unit: l.stocking_unit,
-        unitCost: l.unit_cost,
+        unitCost: posted(l.unit_cost, POSTED_COST_SCALE),
       })),
     }),
   );
 }
-
-/**
- * RTV-42: a payment's amounts as the posting feed carries them. They are stored at six fractional digits and the
- * contract allows four; a payment is recorded for posting only in whole currency units and cents (`checkPosted`).
- */
-const posted = (amount: string): string => {
-  const value = atScale(amount, CURRENCY_SCALE);
-  if (value === null) throw new Error('A supplier payment amount has more decimals than its currency.');
-  return value;
-};
 
 async function paymentSource(client: Q, id: string): Promise<PurchasePostingSource | null> {
   const head = await loadPayment(client, id);
@@ -132,14 +135,14 @@ async function paymentSource(client: Q, id: string): Promise<PurchasePostingSour
       reference: head.reference,
       recordedAt: head.recorded_at,
       currencyCode: head.currency_code,
-      amount: posted(head.amount),
+      amount: posted(head.amount, CURRENCY_SCALE),
       allocations: allocations.map((a) => ({
         invoiceExternalId: supplierInvoiceExternalId(a.invoice_id),
-        amount: posted(a.amount),
+        amount: posted(a.amount, CURRENCY_SCALE),
       })),
       credits: credits.map((c) => ({
         returnExternalId: supplierReturnExternalId(c.return_id),
-        amount: posted(c.amount),
+        amount: posted(c.amount, CURRENCY_SCALE),
       })),
     }),
   );
@@ -161,11 +164,11 @@ async function returnSource(client: Q, id: string): Promise<PurchasePostingSourc
       receiptExternalId: goodsReceiptExternalId(head.receipt_id),
       invoiceExternalId:
         head.invoice_id === null ? null : supplierInvoiceExternalId(head.invoice_id),
-      warehouseRef: head.erpnext_warehouse_ref,
+      warehouseRef: warehouseRefBody(head.erpnext_warehouse_ref),
       lines: lines.map((l) => ({
         lineRef: l.id,
         receiptLineRef: l.receipt_line_id,
-        erpnextItemRef: l.erpnext_item_ref!,
+        erpnextItemRef: itemRefBody(l.erpnext_item_ref!),
         quantity: l.quantity,
         unit: l.stocking_unit,
       })),

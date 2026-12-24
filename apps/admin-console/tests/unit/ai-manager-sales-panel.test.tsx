@@ -338,6 +338,11 @@ describe("U-2 loading and U-3/U-4 answer", () => {
     expect(context?.textContent).toContain("As of");
     expect(context?.textContent).toContain("Received by the server only");
 
+    // A wide table scrolls in its own region, reachable by keyboard (RT-785 D4).
+    const region = screen.getByRole("region", { name: t("aiManagerSales.table.caption") });
+    expect(region.getAttribute("tabindex")).toBe("0");
+    expect(region.contains(table)).toBe(true);
+
     // Table semantics.
     expect(
       within(table)
@@ -417,14 +422,17 @@ describe("U-2 loading and U-3/U-4 answer", () => {
     const body = answerBody();
     const table = body.blocks[1];
     if (table.type !== "table") throw new Error("fixture");
-    table.rows[0][0] = { ref: table.rows[0][0].ref, value: "‮<img src=x onerror=alert(1)>Maadi" };
+    table.rows[0][0] = {
+      ref: table.rows[0][0].ref,
+      value: "\u202e<img src=x onerror=alert(1)>Maadi",
+    };
     explain.mockResolvedValue(ok(body));
     mount();
     await ask(t("aiManagerSales.chip.T04"));
     const rendered = await screen.findByRole("table");
     expect(rendered.querySelector("img")).toBeNull();
     expect(rendered.textContent).toContain("<img src=x onerror=alert(1)>Maadi");
-    expect(rendered.textContent).not.toContain("‮");
+    expect(rendered.textContent).not.toContain("\u202e");
   });
 
   test("a statement slot with no matching figure points to the source and invents no number", async () => {

@@ -6,6 +6,7 @@
  *   POST  /api/v1/catalog/products                                              consoleCreateCatalogProduct
  *   PATCH /api/v1/catalog/products/{productId}                                  consoleUpdateCatalogProduct
  *   POST  /api/v1/catalog/products/{productId}/retire                           consoleRetireCatalogProduct
+ *   PUT   /api/v1/catalog/products/{productId}/default-price                    consoleSetProductDefaultPrice (RTV-124)
  *   POST  /api/v1/catalog/products/{productId}/identifiers                      consoleAddProductIdentifier
  *   POST  /api/v1/catalog/products/{productId}/identifiers/retire               consoleRetireProductIdentifier
  *   PUT   /api/v1/catalog/products/{productId}/store-overrides/{storeId}        consoleUpsertStoreOverride
@@ -59,6 +60,7 @@ import {
   ProductIdentifierKeySchema,
   RenameCatalogBrandBodySchema,
   RetireBodySchema,
+  SetProductDefaultPriceBodySchema,
   UpdateCatalogProductBodySchema,
   UpsertStoreOverrideBodySchema,
   type CreateCatalogBrandBody,
@@ -66,6 +68,7 @@ import {
   type ProductIdentifierKeyBody,
   type RenameCatalogBrandBody,
   type RetireBody,
+  type SetProductDefaultPriceBody,
   type UpdateCatalogProductBody,
   type UpsertStoreOverrideBody,
 } from "./console-catalog.write-bodies";
@@ -94,6 +97,9 @@ const REFUSAL_MESSAGES: Readonly<Record<CatalogWriteRefusedError["code"], string
   brand_name_conflict: "An active brand already has this name.",
   override_empty: "The override would hold no overridden field. Retire it instead.",
   tax_override_forbidden: "Only an owner or tenant admin may change a store tax override.",
+  pricing_authority_not_legacy: "Prices are now set in Pricing.",
+  price_not_allowed: "The price must be above zero and exact in the currency's smallest unit.",
+  currency_not_allowed: "The price must be in the shop's own currency.",
 };
 
 @Controller()
@@ -139,6 +145,20 @@ export class ConsoleCatalogWriteController {
   ): Promise<ConsoleCatalogProductDetail> {
     const id = parseId(productId, "productId");
     return mapErrors(() => this.service.retireProduct(writer(request), { productId: id }, body));
+  }
+
+  /** RTV-124 — the default price; the service also needs access to every store (else the 404). */
+  @Put(`${PRODUCT}/default-price`)
+  @UseGuards(RolesGuard)
+  @Roles("owner", "tenant_admin")
+  @Header("Cache-Control", "no-store")
+  setDefaultPrice(
+    @Req() request: TenantContextRequest,
+    @Param("productId") productId: string,
+    @Body(new ZodValidationPipe(SetProductDefaultPriceBodySchema)) body: SetProductDefaultPriceBody,
+  ): Promise<ConsoleCatalogProductDetail> {
+    const id = parseId(productId, "productId");
+    return mapErrors(() => this.service.setDefaultPrice(writer(request), { productId: id }, body));
   }
 
   @Post(`${PRODUCT}/identifiers`)

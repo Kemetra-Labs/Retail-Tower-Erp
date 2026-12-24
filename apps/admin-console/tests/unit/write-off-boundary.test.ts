@@ -22,6 +22,7 @@ const all = [
     "src/next/stock/WriteOffDecide.tsx",
     "src/next/stock/WriteOffCreateSheet.tsx",
     "src/next/stock/WriteOffLine.tsx",
+    "src/next/stock/WriteOffBatches.tsx",
     "src/next/stock/writeOffParts.tsx",
   ].map(readSource),
 ];
@@ -38,6 +39,7 @@ describe("write-off boundary (RTV-30)", () => {
       "createWriteOffRequest",
       "getWriteOffLimit",
       "getWriteOffRequest",
+      "listWriteOffBatches",
       "listWriteOffRequests",
       "rejectWriteOffRequest",
       "setWriteOffLimit",

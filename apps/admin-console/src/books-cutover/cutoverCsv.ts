@@ -11,6 +11,7 @@
  */
 import type { MessageKey } from "@/i18n";
 import type { SubmitBooksCutoverBody } from "@/lib/books-cutover-queries";
+import { trimTrailingZeros } from "@/lib/quantity";
 
 type StockInput = SubmitBooksCutoverBody["stock"][number];
 type StockLine = StockInput["lines"][number];
@@ -391,7 +392,7 @@ function toAmount(value: bigint): string {
 function toExact(value: bigint): string {
   const negative = value < 0n;
   const text = (negative ? -value : value).toString().padStart(SCALE + 1, "0");
-  const frac = text.slice(-SCALE).replace(/0+$/, "").padEnd(4, "0");
+  const frac = trimTrailingZeros(text.slice(-SCALE)).padEnd(4, "0");
   return `${negative ? "-" : ""}${text.slice(0, -SCALE)}.${frac}`;
 }
 

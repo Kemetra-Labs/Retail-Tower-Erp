@@ -51,6 +51,27 @@ export async function readLegacyPrices(
   return { book: book.rows, store: store.rows };
 }
 
+/**
+ * RTV-124: the distinct currencies of the rows {@link readLegacyPrices} reads (the import refuses a tenant with two), at
+ * most two. Sets the tenant-wide store GUC for the rest of the caller's transaction, for the same reason.
+ */
+export async function legacyPriceCurrencies(client: Queryable, tenantId: string): Promise<string[]> {
+  await client.query("SELECT set_config('app.current_store', '*', true)");
+  const r = await client.query<{ currency: string }>(
+    `SELECT default_currency_code AS currency
+       FROM tenant_products
+      WHERE tenant_id = $1::uuid AND retired_at IS NULL AND default_price IS NOT NULL
+      UNION
+     SELECT o.currency_code
+       FROM store_product_overrides o
+       JOIN tenant_products p ON p.tenant_id = o.tenant_id AND p.id = o.product_id AND p.retired_at IS NULL
+      WHERE o.tenant_id = $1::uuid AND o.retired_at IS NULL AND o.price IS NOT NULL
+      LIMIT 2`,
+    [tenantId],
+  );
+  return r.rows.map((x) => x.currency);
+}
+
 /** The import watermark (§4.3 step 2): the tenant's highest `catalog_change_log.sequence`, 0 when none. */
 export async function catalogChangeLogHead(client: Queryable, tenantId: string): Promise<number> {
   const r = await client.query<{ head: string }>(

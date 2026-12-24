@@ -2,7 +2,7 @@ import { localeUserKey } from "@/i18n/locale";
 import { themeUserKey } from "@/theme/theme";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test } from "vitest";
 
 import { UserMenu } from "@/shell/UserMenu";
 
@@ -42,6 +42,29 @@ describe("UserMenu", () => {
     fireEvent.keyDown(theme, { key: "Escape" });
     expect(screen.queryByRole("group", { name: "Preferences" })).toBeNull();
     expect(document.activeElement).toBe(button());
+  });
+
+  test("Escape is taken only while focus is inside the block", () => {
+    const heard: string[] = [];
+    const onKey = (e: KeyboardEvent): void => {
+      heard.push(e.key);
+    };
+    document.addEventListener("keydown", onKey);
+    onTestFinished(() => document.removeEventListener("keydown", onKey));
+    render(
+      <>
+        <UserMenu user={user} roleLabel="Tenant admin" />
+        <p>outside</p>
+      </>,
+      { wrapper: MemoryRouter },
+    );
+    fireEvent.click(button());
+    fireEvent.keyDown(screen.getByText("outside"), { key: "Escape" });
+    expect(screen.getByRole("group", { name: "Preferences" })).toBeDefined();
+    expect(heard).toEqual(["Escape"]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Dark mode" }), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Preferences" })).toBeNull();
+    expect(heard).toEqual(["Escape"]);
   });
 
   test("a press outside closes it", () => {

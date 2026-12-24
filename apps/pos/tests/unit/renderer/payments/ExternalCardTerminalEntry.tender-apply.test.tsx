@@ -17,7 +17,7 @@ import type { TenderApplyRequest, TenderApplyResponse } from '../../../../src/sh
  *
  * SECURITY (FR-007 / FR-008 / Constitution §P6):
  *   - No PAN / CVV / track / cardholder data.
- *   - Generic refusal copy on bridge refusal.
+ *   - No raw refusal reason in the DOM.
  *   - UUID v4 idempotency key, fresh per click.
  */
 
@@ -114,7 +114,7 @@ describe('ExternalCardTerminalEntry — tender.apply wiring (T151)', () => {
     expect('external_reference' in (req ?? {})).toBe(false);
   });
 
-  it('renders generic refusal copy on { kind: refused }', async () => {
+  it('on { kind: refused } says not recorded and not to charge again (RTV-84)', async () => {
     const user = userEvent.setup();
     const tenderApply = vi.fn<(req: TenderApplyRequest) => Promise<TenderApplyResponse>>(
       async () =>
@@ -137,7 +137,9 @@ describe('ExternalCardTerminalEntry — tender.apply wiring (T151)', () => {
     await user.click(screen.getByTestId('external-card-confirm'));
 
     const bridgeRefusal = await screen.findByTestId('external-card-bridge-refusal');
-    expect(bridgeRefusal).toHaveTextContent(/تعذّر تطبيق|يرجى المحاولة/);
+    expect(bridgeRefusal).toHaveTextContent('لم يُسجَّل مبلغ البطاقة هنا');
+    expect(bridgeRefusal).toHaveTextContent('فلا تكرر الخصم');
+    expect(bridgeRefusal).not.toHaveTextContent('يرجى المحاولة');
     expect(bridgeRefusal.textContent).not.toMatch(/non_cash_overpayment_refused/);
   });
 

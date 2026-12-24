@@ -159,7 +159,7 @@ function readAs<T extends ArrayBuffer | string>(file: Blob, as: "bytes" | "text"
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as T);
-    reader.onerror = () => reject(reader.error);
+    reader.onerror = () => reject(reader.error ?? new Error("file read failed"));
     if (as === "bytes") reader.readAsArrayBuffer(file);
     else reader.readAsText(file);
   });

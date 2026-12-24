@@ -22,6 +22,7 @@ import { tenantCurrencyCode } from '../tenants';
 import {
   PurchasingBase,
   badToken,
+  checkPostedCosts,
   conflict,
   goodsLineFields,
   groupBy,
@@ -37,7 +38,7 @@ import {
   type GoodsLineInput,
   type PurchasingCaller,
 } from './purchasing.base';
-import { COST_SCALE, CURRENCY_SCALE, fromScaled, toScaled } from './purchasing.money';
+import { COST_SCALE, CURRENCY_SCALE, atScale, fromScaled, toScaled } from './purchasing.money';
 import { invoiceBody } from './purchasing.projection';
 import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type SupplierRow } from './purchasing.store';
 import { invoiceBalances, type InvoicePayment } from './supplier-balance.store';
@@ -98,6 +99,13 @@ function checkSupplierTotal(netAmount: string, supplierTotal: string, vatApplies
   }
 }
 
+/** ERPNext keeps an invoice total in the currency's decimals, so one with more could never equal it. */
+function checkPostedTotal(supplierTotal: string): void {
+  if (atScale(supplierTotal, CURRENCY_SCALE) === null) {
+    throw invalid(`supplierTotal has more than ${CURRENCY_SCALE} decimal places, the most an invoice sent to ERPNext can total.`);
+  }
+}
+
 @Injectable()
 export class SupplierInvoiceService extends PurchasingBase {
   private async bodies(client: PoolClient, rows: readonly InvoiceRow[]): Promise<Body[]> {
@@ -150,6 +158,8 @@ export class SupplierInvoiceService extends PurchasingBase {
     const goods = input.basis === 'direct' ? priceLines(input.lines) : null;
     try {
       return await this.recordDocument(caller, async (client, on) => {
+        if (on) checkPostedTotal(input.supplierTotal);
+        checkPostedCosts(on, goods ?? []);
         const { scope } = await this.access(client, caller);
         const supplier = await loadSupplier(client, input.supplierId);
         if (supplier === null) throw notFound();

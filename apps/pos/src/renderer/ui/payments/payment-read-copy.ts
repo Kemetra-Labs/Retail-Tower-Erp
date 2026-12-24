@@ -26,6 +26,35 @@ export const CONFIRM_NO_SESSION_COPY = 'انتهت الجلسة. سجّل الد
 export const TENDER_READ_FAILED_COPY =
   'تم تسجيل المبلغ، لكن تعذّر تحديث حالة الدفع. لا تكرر الدفع.';
 
+/**
+ * RTV-84 — the card machine is standalone: it may have charged the customer while
+ * nothing is recorded here. No line about it may read as "charge again".
+ *
+ * M-P31: on the card entry, beside the button that records it. A cashier may also
+ * have pressed that button after the machine declined, so both ways on are named.
+ */
+export const CARD_UNRECORDED_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. إذا وافق الجهاز فلا تكرر الخصم، واضغط الزر مرة أخرى لتسجيله. إذا رفض فاضغط «إلغاء». إذا بقيت الرسالة فاطلب المدير.';
+
+/** M-P32 — the same, on the method list, where only the card stays open until this is resolved. */
+export const CARD_UNRECORDED_ELSEWHERE_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. لا تكرر الخصم. اختر «بطاقة» لتسجيله إذا وافق الجهاز، أو لإلغاء الدفع.';
+
+/** M-P33 — a card apply had no clear answer and main could not be read: say so, never «تم تسجيل». */
+export const CARD_READ_FAILED_COPY =
+  'تعذّر التأكد من تسجيل مبلغ البطاقة. لا تكرر الخصم على الجهاز. اضغط «إعادة المحاولة» للتحقق.';
+
+/**
+ * M-P34 — what is owed is no longer what the machine charged. Recording would put an
+ * amount on the sale that nobody paid, so the only way on is to void and cancel.
+ */
+export const CARD_UNRECORDED_AMOUNT_CHANGED_COPY =
+  'لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. ألغِ العملية على جهاز البطاقات، ثم اضغط «إلغاء».';
+
+/** M-P35 — the session cannot act here (its own line says who can), so no step is named. */
+export const CARD_UNRECORDED_BLOCKED_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. لا تكرر الخصم على الجهاز.';
+
 /** RT-341 — main started the attempt but it could not be read; nothing is recorded on it yet. */
 export const START_READ_FAILED_COPY =
   'بدأت عملية الدفع، لكن تعذّر تحديث حالتها. اضغط «إعادة المحاولة».';

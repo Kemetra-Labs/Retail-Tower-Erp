@@ -39,7 +39,6 @@ export const aiManagerShift: MessagesOf<typeof ar> = {
   // --- Answer -------------------------------------------------------------------------
   "aiManagerShift.ctx.asOf": "As of {asOf}",
   "aiManagerShift.ctx.noAsOf": "This answer has no “as of” time; see the sources.",
-  "aiManagerShift.table.region": "Answer table",
   "aiManagerShift.table.caption": "The figures of the answer, each with a source",
   "aiManagerShift.cite.open": "Open source {n}",
   "aiManagerShift.figure.seeSource": "See the source",
