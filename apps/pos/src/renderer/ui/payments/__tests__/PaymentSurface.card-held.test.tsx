@@ -21,6 +21,8 @@ import { useFeatureFlagsStore } from '../../../stores/feature-flags-store.js';
 import { useOperatorSessionStore } from '../../../stores/operator-session-store.js';
 import { usePaymentStore } from '../../../stores/payment-store.js';
 import { PaymentSurface } from '../PaymentSurface.js';
+import type { SurfaceContext } from '../payment-surface-state.js';
+import { handleSetAside } from '../surface-set-aside.js';
 
 const NO_RECHARGE = 'لا تكرر الخصم';
 const CANCEL = 'إلغاء';
@@ -305,6 +307,26 @@ describe('RTV-116 — setting the sale aside', () => {
     await press(SET_ASIDE);
     fireEvent.click(screen.getByTestId(SET_ASIDE));
     expect(setAside).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['no bridge', { bridge: null }],
+    ['no payment', { paymentAttemptId: null }],
+    ['a set-aside already in flight', { isSettingAside: true }],
+  ])('%s: nothing is asked of main', async (_, over) => {
+    const setAside = vi.fn();
+    const setIsSettingAside = vi.fn();
+    await handleSetAside({
+      bridge: { payments: { setAside } },
+      paymentAttemptId: 'pa-001',
+      isSettingAside: false,
+      setBridgeRefusalCopy: vi.fn(),
+      setIsSettingAside,
+      props: {},
+      ...over,
+    } as unknown as SurfaceContext);
+    expect(setAside).not.toHaveBeenCalled();
+    expect(setIsSettingAside).not.toHaveBeenCalled();
   });
 
   it('offers only the read while the card answer is unknown, never a cancel main would refuse', async () => {

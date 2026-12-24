@@ -600,6 +600,32 @@ describe('setting the sale aside: no manager in the shop', () => {
     expect(app.list()).toEqual({ kind: 'refused', reason: 'no_session' });
   });
 
+  it('is refused for an unknown sale, a finished one, and one of another branch', async () => {
+    const app = boot();
+    const id = await uncertainSale(app);
+    expect(app.setAside('pa-unknown')).toEqual({ kind: 'refused', reason: 'attempt_terminal' });
+    for (const column of ['tenant_id', 'branch_id', 'terminal_id']) {
+      const own = rows(`SELECT ${column} FROM payment_attempts`)[0]?.[0] as string;
+      raw.run(`UPDATE payment_attempts SET ${column} = 'elsewhere'`);
+      expect(app.setAside(id)).toEqual({ kind: 'refused', reason: 'tenant_isolation' });
+      expect(app.resume(id)).toEqual({ kind: 'refused', reason: 'tenant_isolation' });
+      raw.run(`UPDATE payment_attempts SET ${column} = ?`, [own]);
+    }
+    await pay(app, id, 'external_card_terminal', TOTAL);
+    await app.confirm({ payment_attempt_id: id, idempotency_key: 'k-done' });
+    expect(app.setAside(id)).toEqual({ kind: 'refused', reason: 'attempt_terminal' });
+    expect(app.resume(id)).toEqual({ kind: 'refused', reason: 'attempt_terminal' });
+  });
+
+  it('an open sale of the operator’s earlier session is not reached from another session', async () => {
+    const app = boot();
+    const id = await uncertainSale(app);
+    raw.run(`UPDATE payment_attempts SET operator_session_id = 'sess-earlier'`);
+    expect(app.setAside(id)).toEqual({ kind: 'refused', reason: 'wrong_owner' });
+    expect(app.resume(id)).toEqual({ kind: 'refused', reason: 'wrong_owner' });
+    expect(attemptOf(id)).toEqual(['started', null]);
+  });
+
   it('is not opened over a draft with items', async () => {
     const app = boot();
     const id = await uncertainSale(app);
