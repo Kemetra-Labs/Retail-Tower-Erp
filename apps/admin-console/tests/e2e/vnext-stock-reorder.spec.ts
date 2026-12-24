@@ -117,6 +117,8 @@ const ROWS = [
   },
 ];
 
+const UNTRUSTED = ROWS[3];
+
 async function mockReorder(page: Page) {
   const calls: { method: string; url: string }[] = [];
   page.on("request", (r) => {
@@ -205,11 +207,14 @@ test.describe("VNext Stock › Reorder: why this number (RTV-54)", () => {
     }) => {
       const t = tFor(appLocale);
       const calls = await mockReorder(page);
-      await mockStockWhy(page, { store: "Nasr City", product: "Olive oil 1L" });
+      await mockStockWhy(page, UNTRUSTED);
       await page.setViewportSize({ width: w, height: h });
       await page.goto("/next/stock/reorder");
       const why = page.getByRole("button", {
-        name: t("stockWhy.openFor", { product: "Olive oil 1L", store: "Nasr City" }),
+        name: t("stockWhy.openFor", {
+          product: UNTRUSTED.productName,
+          store: "Nasr City",
+        }),
       });
       await expect(why).toBeVisible();
       const reads = () => calls.filter((x) => x.url.includes("/explanation"));
@@ -217,7 +222,7 @@ test.describe("VNext Stock › Reorder: why this number (RTV-54)", () => {
       await why.focus();
       await page.keyboard.press("Enter");
       const panel = page.getByRole("dialog", { name: t("stockWhy.title") });
-      await expect(panel.getByRole("alert")).toContainText(t("stockWhy.reason.till"));
+      await expect(panel.getByRole("alert")).toContainText(t("stockWhy.reason.salesOff"));
       await expect(panel).toContainText(t("stockWhy.notReliable"));
       await expect(panel).toContainText(t("reorder.flag.unitMismatch", { count: 1 }));
       expect(reads()).toHaveLength(1);

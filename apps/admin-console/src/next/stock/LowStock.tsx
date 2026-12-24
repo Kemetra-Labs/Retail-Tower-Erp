@@ -8,7 +8,7 @@ import {
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { useT } from "@/i18n";
 import type { LowStockList } from "@/lib/low-stock-queries";
-import { isTrusted } from "@/lib/stockWhyLogic";
+import { isTrusted, rowReasonKey } from "@/lib/stockWhyLogic";
 import { useState } from "react";
 import { Link } from "react-router";
 import { ScrollRegion } from "../table";
@@ -115,6 +115,7 @@ function ProductCell({
   onWhy: (target: WhyTarget) => void;
 }>): React.JSX.Element {
   const t = useT();
+  const reason = rowReasonKey(item.trust);
   return (
     <td className="em">
       <span className="d-why">
@@ -124,6 +125,7 @@ function ProductCell({
       {isTrusted(item.trust) ? null : (
         <span className="d-reorder-sub d-muted">{t("stockWhy.notReliable")}</span>
       )}
+      {reason ? <span className="d-reorder-sub d-why-reason d-muted">{t(reason)}</span> : null}
     </td>
   );
 }
@@ -271,12 +273,11 @@ export function LowStock({
           list.items.length > 0 ? c.lowShown(list.items.length, list.belowReorderCount) : c.lowSub
         }
       >
-        {list.items.length > 0 ? (
-          <>
-            <SalesOffNote salesLowerStock={list.salesLowerStock} />
-            <Rows c={c} list={list} onWhy={setWhy} />
-          </>
-        ) : null}
+        {/* Said for an empty list too: an item that is really low can then be missing from it. */}
+        {viewOf(list).kind === "unconfigured" ? null : (
+          <SalesOffNote salesLowerStock={list.salesLowerStock} body="stockWhy.salesOff.low" />
+        )}
+        {list.items.length > 0 ? <Rows c={c} list={list} onWhy={setWhy} /> : null}
         {why ? <StockWhyPanel target={why} onClose={() => setWhy(null)} /> : null}
         <Empty c={c} list={list} productsLink={productsLink} />
         {list.truncated ? <p className="d-stock-foot d-muted">{c.chooseStore}</p> : null}

@@ -17,7 +17,7 @@ import { DateTime, useT } from "@/i18n";
 import { formatNumber } from "@/i18n/format";
 import { consoleListLowStock } from "@/lib/low-stock-queries";
 import type { LowStockItem, LowStockList } from "@/lib/low-stock-queries";
-import { isTrusted } from "@/lib/stockWhyLogic";
+import { isTrusted, rowReasonKey } from "@/lib/stockWhyLogic";
 import { useId } from "react";
 import { PanelError, PanelSkeleton } from "./PanelParts";
 
@@ -36,6 +36,7 @@ export function useLowStock(session: OverviewSession): PanelState<LowStockList> 
 function Item({ item }: Readonly<{ item: LowStockItem }>) {
   const t = useT();
   const tone = toneOf(item);
+  const reason = rowReasonKey(item.trust);
   const unit = item.stockingUnit ?? "";
   const onHand = trimQuantity(item.sellableOnHand);
   const level = trimQuantity(item.reorderLevel);
@@ -61,6 +62,7 @@ function Item({ item }: Readonly<{ item: LowStockItem }>) {
       {isTrusted(item.trust) ? null : (
         <span className="low-stock__text">{t("stockWhy.notReliable")}</span>
       )}
+      {reason ? <span className="low-stock__text">{t(reason)}</span> : null}
     </li>
   );
 }
@@ -124,6 +126,11 @@ function Body({ list }: Readonly<{ list: LowStockList }>) {
         <p className="soon-panel__note">{t(EMPTY_COPY[view.kind])}</p>
       ) : null}
       <Unchecked list={list} />
+      {list.salesLowerStock || view.kind === "unconfigured" ? null : (
+        <p className="low-stock__unchecked">
+          {t("stockWhy.salesOff")} {t("stockWhy.salesOff.low")}
+        </p>
+      )}
       <p className="low-stock__fresh">
         {t.rich("metrics.context.asOf", { asOf: <DateTime value={list.asOf} /> })}{" "}
         {t("metrics.context.completeness")}

@@ -231,6 +231,17 @@ describe("figures", () => {
     expect(cells?.[5]?.textContent).toBe("Unknown");
     expect(screen.getByText("Sales in this business do not lower recorded stock.")).toBeTruthy();
     cleanup();
+    const waiting = {
+      ...trust,
+      reason: "count_waiting_for_approval",
+      salesLowerStock: true,
+    } as const;
+    reorderRead.mockResolvedValue(page([row({ trust: waiting, coverState: "unknown" })]));
+    mount();
+    expect((await screen.findByText("Olive oil 1L")).closest("tr")?.textContent).toContain(
+      "A newer count of this product is waiting for approval.",
+    );
+    cleanup();
     reorderRead.mockResolvedValue(page([row()]));
     mount();
     await screen.findByText("Olive oil 1L");

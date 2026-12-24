@@ -1,7 +1,7 @@
 import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
 import type { ReorderExplanation } from "@/lib/reorder-suggestions-queries";
-import { causeKey, isTrusted, movementKey, reasonKey } from "@/lib/stockWhyLogic";
+import { causeKey, isTrusted, movementKey, reasonKey, rowReasonKey } from "@/lib/stockWhyLogic";
 import { StockWhyPanel, WhyButton, type WhyTarget } from "@/next/stock/StockWhyPanel";
 import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -195,7 +195,7 @@ describe("a figure that is not trusted", () => {
     expect(note.textContent).toContain("never been counted");
     expect(fact(d, "Days of cover")).toBe("Not reliable yet");
     expect(fact(d, "Recorded stock")).toBe("10 bottle");
-    expect(fact(d, "Last counted")).toBe("Never");
+    expect(fact(d, "Last applied count")).toBe("None");
   });
 
   test("a cover served beside an untrusted figure is still not shown", async () => {
@@ -231,6 +231,14 @@ describe("codes", () => {
     expect(isTrusted(untrusted(null))).toBe(false);
   });
 
+  test("a row says its reason, but not one said above the list or by its own figure", () => {
+    expect(rowReasonKey(TRUSTED)).toBeNull();
+    expect(rowReasonKey(untrusted("never_counted"))).toBe("stockWhy.reason.neverCounted");
+    expect(rowReasonKey(untrusted("sales_do_not_lower_stock"))).toBeNull();
+    expect(rowReasonKey(untrusted("stock_below_zero"))).toBeNull();
+    expect(rowReasonKey(untrusted(null))).toBe("stockWhy.reason.other");
+  });
+
   test("an inherited name is not a code", () => {
     expect(reasonKey(untrusted("toString" as unknown as Trust["reason"]))).toBe(
       "stockWhy.reason.other",
@@ -248,6 +256,8 @@ describe("gaps in the records", () => {
         sellableOnHand: null,
         coverState: "unknown",
         daysOfCover: null,
+        // The contract's empty period: it starts the day after it ends.
+        window: { from: "2026-12-15", to: "2026-12-14" },
         coveredDays: 0,
         unitsSold: "0.0000",
         velocityPerDay: "0.0000",
@@ -262,10 +272,21 @@ describe("gaps in the records", () => {
     expect(fact(d, "Sold per day")).toBe("Unknown");
     expect(fact(d, "Sold per day, last 7 days")).toBe('no "Sold per day, last 7 days"');
     expect(fact(d, "Last delivery")).toBe("No delivery on record");
+    // An empty period proves nothing about the product: no 0 sold, no causes, no movements.
+    expect(fact(d, "Sold in the period")).toBe("No complete day of sales yet");
+    expect(d.textContent).not.toContain("What the records show");
+    expect(d.textContent).not.toContain("Stock movements in the period");
+  });
+
+  test("a short history says how many days it rests on; a full period with nothing in it says so", async () => {
+    const d = await open(explanation({ coveredDays: 9, movements: [], causes: [] }));
+    expect(fact(d, "Sold in the period")).toBe("56 bottle Days of sales counted: 9 of 28");
     expect(within(d).getByText("No stock movements in this period.")).toBeTruthy();
     expect(
       within(d).getByText("The records show none of the causes this page checks."),
     ).toBeTruthy();
+    cleanup();
+    expect(fact(await open(explanation()), "Sold in the period")).toBe("56 bottle");
   });
 
   test("lines in another unit, turned-away customers and a transfer are said", async () => {

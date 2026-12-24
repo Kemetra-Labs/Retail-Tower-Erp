@@ -19,6 +19,9 @@ import { Qty } from "./quantity";
  * corrects nothing. Every figure is the server's and nothing is computed here: an untrusted figure
  * never gets days of cover, a null is a word, and the causes are never called proven.
  */
+/** The contract's window: 28 complete store days (`reorder-suggestions.yaml`). */
+const FULL_WINDOW_DAYS = 28;
+
 const READ_KEYS = { failed: "stockWhy.error.failed", notFound: "stockWhy.error.notFound" } as const;
 
 /** The product at the store that a "Why?" button asks about. */
@@ -52,13 +55,17 @@ export function WhyButton({
  */
 export function SalesOffNote({
   salesLowerStock,
-}: Readonly<{ salesLowerStock: boolean }>): React.JSX.Element | null {
+  body = "stockWhy.salesOff.list",
+}: Readonly<{
+  salesLowerStock: boolean;
+  body?: "stockWhy.salesOff.list" | "stockWhy.salesOff.low";
+}>): React.JSX.Element | null {
   const t = useT();
   if (salesLowerStock) return null;
   return (
     <div className="d-stock-pad">
       <Note kind="warn" title={t("stockWhy.salesOff")}>
-        <p>{t("stockWhy.salesOff.list")}</p>
+        <p>{t(body)}</p>
       </Note>
     </div>
   );
@@ -119,6 +126,20 @@ function Delivery({ e, locale }: PartProps): React.JSX.Element {
   );
 }
 
+/** With no complete day of sales the period is empty, so its 0 says nothing about the product. */
+function Sold({ e }: Readonly<{ e: ReorderExplanation }>): React.JSX.Element {
+  const t = useT();
+  if (e.coveredDays === 0) return <span className="d-muted">{t("reorder.history.none")}</span>;
+  return (
+    <>
+      <Qty value={e.unitsSold} unit={e.stockingUnit} />
+      {e.coveredDays < FULL_WINDOW_DAYS ? (
+        <span className="d-muted"> {t("reorder.history.short", { count: e.coveredDays })}</span>
+      ) : null}
+    </>
+  );
+}
+
 function Facts({ e, locale }: PartProps): React.JSX.Element {
   const t = useT();
   const counted = e.trust.lastCountedAt;
@@ -138,7 +159,7 @@ function Facts({ e, locale }: PartProps): React.JSX.Element {
       </dd>
       <dt>{t("stockWhy.sold")}</dt>
       <dd>
-        <Qty value={e.unitsSold} unit={e.stockingUnit} />
+        <Sold e={e} />
       </dd>
       <dt>{t("stockWhy.velocity")}</dt>
       <dd>
@@ -258,8 +279,13 @@ function Body({ target }: Readonly<{ target: WhyTarget }>): React.JSX.Element {
             <h3 className="d-h3">{t("stockWhy.facts")}</h3>
             <Facts e={e} locale={locale} />
           </section>
-          <Causes e={e} locale={locale} />
-          <Movements e={e} />
+          {/* No complete day: the period is empty, so it shows neither causes nor movements. */}
+          {e.coveredDays > 0 ? (
+            <>
+              <Causes e={e} locale={locale} />
+              <Movements e={e} />
+            </>
+          ) : null}
           <p className="d-muted">
             {t.rich("stockWhy.asOf", { at: <When at={e.asOf} locale={locale} /> })}{" "}
             {t("reorder.notice.received")}

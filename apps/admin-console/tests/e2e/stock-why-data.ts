@@ -4,15 +4,6 @@ import type { Page } from "./fixtures";
 const EXPLANATION = {
   storeStatus: "active",
   stockingUnit: "pcs",
-  sellableOnHand: "10.0000",
-  trust: {
-    state: "not_trusted",
-    reason: "sales_waiting_on_till",
-    salesLowerStock: true,
-    lastCountedAt: "2026-10-10T08:00:00Z",
-  },
-  coverState: "unknown",
-  daysOfCover: null,
   window: { from: "2026-09-25", to: "2026-10-22" },
   coveredDays: 28,
   unitsSold: "56.0000",
@@ -41,8 +32,18 @@ const EXPLANATION = {
   gaps: ["terminals_may_hold_unsent_sales"],
 };
 
-/** Answers the explanation read for any product, as the store and product asked about. */
-export async function mockStockWhy(page: Page, names: { store: string; product: string }) {
+/** The list row the panel is opened from: the panel must agree with it, as the server's does. */
+interface ListRow {
+  storeName: string;
+  productName: string;
+  sellableOnHand: string | null;
+  trust: { state: string; reason: string | null };
+  daysOfCover?: string | null;
+}
+
+/** Answers the explanation read for that row, with the row's own figure and trust. */
+export async function mockStockWhy(page: Page, row: ListRow) {
+  const trusted = row.trust.state === "trusted";
   await page.route(/\/api\/v1\/inventory\/reorder-suggestions\/[^/]+\/explanation\?/, (r) => {
     const url = new URL(r.request().url());
     return r.fulfill({
@@ -51,9 +52,13 @@ export async function mockStockWhy(page: Page, names: { store: string; product: 
       body: JSON.stringify({
         ...EXPLANATION,
         storeId: url.searchParams.get("store_id"),
-        storeName: names.store,
+        storeName: row.storeName,
+        sellableOnHand: row.sellableOnHand,
+        trust: row.trust,
+        coverState: trusted ? "ok" : "unknown",
+        daysOfCover: trusted ? (row.daysOfCover ?? "5.0") : null,
         productId: url.pathname.split("/").at(-2),
-        productName: names.product,
+        productName: row.productName,
       }),
     });
   });

@@ -318,12 +318,15 @@ test.describe("VNext Stock: owner", () => {
   }) => {
     const t = tFor(appLocale);
     await mockStock(page, "owner");
-    await mockStockWhy(page, { store: "Nasr City", product: "Basmati rice 5kg" });
+    await mockStockWhy(page, lowStock.items[1]);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/next/stock/low");
     await expect(page.getByText(t("stockWhy.salesOff"))).toBeVisible();
     await expect(page.locator("tr", { hasText: "Basmati rice 5kg" })).toContainText(
       t("stockWhy.notReliable"),
+    );
+    await expect(page.locator("tr", { hasText: "Basmati rice 5kg" })).toContainText(
+      t("stockWhy.reason.neverCounted"),
     );
     await expect(page.locator("tr", { hasText: "Olive oil 1L" })).not.toContainText(
       t("stockWhy.notReliable"),
@@ -334,7 +337,7 @@ test.describe("VNext Stock: owner", () => {
     await why.focus();
     await page.keyboard.press("Enter");
     const panel = page.getByRole("dialog", { name: t("stockWhy.title") });
-    await expect(panel).toContainText(t("stockWhy.reason.till"));
+    await expect(panel).toContainText(t("stockWhy.reason.neverCounted"));
     await expectNoAxeViolations(page, `stock low why ${appLocale}`);
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);

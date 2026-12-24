@@ -149,6 +149,11 @@ describe("reading a row", () => {
         }),
       ),
     ).toEqual(["asked"]);
+    const trust = { ...row().trust, state: "not_trusted", reason: "never_counted" } as const;
+    expect(
+      understateReasons(row({ velocityMayUnderstate: true, sellableOnHand: "0.0000", trust })),
+      "an untrusted figure proves no empty shelf",
+    ).toEqual([]);
   });
 });
 

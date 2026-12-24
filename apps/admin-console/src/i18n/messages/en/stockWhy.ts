@@ -39,6 +39,8 @@ export const stockWhy: MessagesOf<typeof ar> = {
   "stockWhy.salesOff": "Sales in this business do not lower recorded stock.",
   "stockWhy.salesOff.list":
     "An item sold since its last count shows more stock than there is. Count it to get a figure you can rely on.",
+  "stockWhy.salesOff.low":
+    "An item sold since its last count shows more stock than there is, so an item that is really low can be missing here. Count it to get a figure you can rely on.",
   "stockWhy.notReliable": "Not reliable yet",
 
   "stockWhy.facts": "Figures",
@@ -54,8 +56,8 @@ export const stockWhy: MessagesOf<typeof ar> = {
   "stockWhy.lastDelivery.none": "No delivery on record",
   "stockWhy.lastDelivery.supplier": "{qty} from a supplier, {at}",
   "stockWhy.lastDelivery.transfer": "{qty} by transfer, {at}",
-  "stockWhy.lastCounted": "Last counted",
-  "stockWhy.lastCounted.never": "Never",
+  "stockWhy.lastCounted": "Last applied count",
+  "stockWhy.lastCounted.never": "None",
   "stockWhy.asked": "Customers turned away",
 
   "stockWhy.causes": "What the records show",

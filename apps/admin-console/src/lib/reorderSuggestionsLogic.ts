@@ -117,15 +117,19 @@ export type UnderstateReason = "empty-shelf" | "asked";
 /**
  * Only when the server raised `velocityMayUnderstate`: the shelf was empty (on-hand zero or
  * below) and/or customers asked for it and were turned away (`askedButUnavailable.events > 0`).
+ * A figure the server does not trust proves no empty shelf.
  * The asked count is shown beside the velocity, never added to it.
  */
 export function understateReasons(
-  row: Pick<ReorderSuggestion, "velocityMayUnderstate" | "sellableOnHand" | "askedButUnavailable">,
+  row: Pick<
+    ReorderSuggestion,
+    "velocityMayUnderstate" | "sellableOnHand" | "askedButUnavailable" | "trust"
+  >,
 ): UnderstateReason[] {
   if (!row.velocityMayUnderstate) return [];
   const out: UnderstateReason[] = [];
   const onHand = onHandStateOf(row);
-  if (onHand === "zero" || onHand === "negative") out.push("empty-shelf");
+  if (isTrusted(row.trust) && (onHand === "zero" || onHand === "negative")) out.push("empty-shelf");
   if (row.askedButUnavailable.events > 0) out.push("asked");
   return out;
 }

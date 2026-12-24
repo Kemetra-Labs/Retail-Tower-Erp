@@ -10,6 +10,7 @@ import {
   isZeroQuantity,
   understateReasons,
 } from "@/lib/reorderSuggestionsLogic";
+import { rowReasonKey } from "@/lib/stockWhyLogic";
 import type { PagedState } from "@/stock-core/inventoryRead";
 import { useReorderSuggestions } from "@/stock-core/useReorderSuggestions";
 import { useId, useState } from "react";
@@ -159,6 +160,14 @@ function Notes({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element
   const reasons = understateReasons(row);
   const asked = row.askedButUnavailable;
   const lines: React.ReactNode[] = [];
+  const untrusted = rowReasonKey(row.trust);
+  if (untrusted) {
+    lines.push(
+      <li key="trust" className="d-why-reason">
+        {t(untrusted)}
+      </li>,
+    );
+  }
   if (row.velocityMayUnderstate) {
     lines.push(
       <li key="understate">

@@ -10,9 +10,11 @@ import {
   readResult,
   usePanelQuery,
 } from "@/attention/usePanelQuery";
-import type { Locale } from "@/i18n";
+import { type Locale, useT } from "@/i18n";
+import type { LowStockItem } from "@/lib/low-stock-queries";
 import { coverToSearch, isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
+import { isTrusted } from "@/lib/stockWhyLogic";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
@@ -103,6 +105,13 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 type Line = { key: string; a: React.ReactNode; b?: React.ReactNode; c?: React.ReactNode };
 
+/** RTV-61: said beside a stock figure the server does not trust; "Why?" gives the reason. */
+function NotReliable({ row }: Readonly<{ row: Readonly<Record<string, unknown>> }>) {
+  const t = useT();
+  if (isTrusted(row.trust as LowStockItem["trust"])) return null;
+  return <span className="d-muted">{t("stockWhy.notReliable")} </span>;
+}
+
 function recordLines(
   id: SourceId,
   p: Pick<PanelProps, "c" | "locale" | "found" | "openShifts" | "name" | "storeIds">,
@@ -190,6 +199,7 @@ function recordLines(
             <span className="d-num">
               {trimQuantity(str(r.sellableOnHand))} / {trimQuantity(str(r.reorderLevel))}
             </span>{" "}
+            <NotReliable row={r} />
             {whyButton(r)}
           </span>
         ),

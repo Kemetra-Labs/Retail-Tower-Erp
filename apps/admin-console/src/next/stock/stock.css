@@ -263,6 +263,11 @@
   min-block-size: 28px;
   white-space: normal;
 }
+/* RTV-61 why a row's figure is not reliable: a sentence, so it wraps under the product name. */
+[data-ui="vnext"] .d-why-reason {
+  max-inline-size: 40ch;
+  white-space: normal;
+}
 /* A name with its "Why?" beside it. */
 [data-ui="vnext"] .d-why {
   display: inline-flex;

@@ -54,6 +54,18 @@ export const isTrusted = (trust: Trust): boolean =>
 export const reasonKey = (trust: Trust): MessageKey =>
   lookup(REASONS, trust.reason ?? "") ?? "stockWhy.reason.other";
 
+/**
+ * The reason a list row says beside its figure. Null for a trusted row, and for the two reasons
+ * said once elsewhere: the note above the list (sales off) and the row's own figure (below zero).
+ */
+export function rowReasonKey(trust: Trust): MessageKey | null {
+  if (isTrusted(trust)) return null;
+  if (trust.reason === "sales_do_not_lower_stock" || trust.reason === "stock_below_zero") {
+    return null;
+  }
+  return reasonKey(trust);
+}
+
 export const causeKey = (code: string): MessageKey | undefined => lookup(CAUSES, code);
 
 export const movementKey = (kind: string): MessageKey =>

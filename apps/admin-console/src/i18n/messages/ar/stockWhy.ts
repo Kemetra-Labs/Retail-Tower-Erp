@@ -35,6 +35,8 @@ export const stockWhy = {
   "stockWhy.salesOff": "المبيعات في هذا النشاط لا تُنقص المخزون المسجّل.",
   "stockWhy.salesOff.list":
     "المنتج الذي بيع منه بعد آخر جرد يظهر مخزونه أكبر من الموجود فعلًا. اجرده لتحصل على رقم يُعتمد عليه.",
+  "stockWhy.salesOff.low":
+    "المنتج الذي بيع منه بعد آخر جرد يظهر مخزونه أكبر من الموجود فعلًا، فقد يغيب عن هذه القائمة منتج منخفض المخزون. اجرده لتحصل على رقم يُعتمد عليه.",
   "stockWhy.notReliable": "لا يُعتمد عليه بعد",
 
   "stockWhy.facts": "الأرقام",
@@ -50,8 +52,8 @@ export const stockWhy = {
   "stockWhy.lastDelivery.none": "لا يوجد استلام مسجّل",
   "stockWhy.lastDelivery.supplier": "{qty} من مورّد في {at}",
   "stockWhy.lastDelivery.transfer": "{qty} بتحويل في {at}",
-  "stockWhy.lastCounted": "آخر جرد",
-  "stockWhy.lastCounted.never": "لم يُجرَد",
+  "stockWhy.lastCounted": "آخر جرد مُطبَّق",
+  "stockWhy.lastCounted.never": "لا يوجد",
   "stockWhy.asked": "طلبات لم تُلبَّ",
 
   "stockWhy.causes": "ما تُظهره السجلات",

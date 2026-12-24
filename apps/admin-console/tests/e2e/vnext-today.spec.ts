@@ -792,6 +792,53 @@ test.describe("VNext Today: truth residue (RT-1810 R1)", () => {
       await expect(row.first().locator(".n")).not.toContainText("0");
     });
 
+    test(`a low item whose stock is not reliable says so in the panel, ${w}px (RTV-61)`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = todayCopy(appLocale);
+      const t = tFor(appLocale);
+      const item = (id: string, productName: string, trust: object) => ({
+        storeId: S1,
+        storeName: "Cairo Festival City",
+        storeStatus: "active",
+        productId: id,
+        productName,
+        stockingUnit: "box",
+        sellableOnHand: "2.0000",
+        reorderLevel: "10.0000",
+        criticalLevel: "3.0000",
+        thresholdSource: "tenant",
+        band: "critical",
+        levelRatio: "0.2000",
+        trust: {
+          state: "trusted",
+          reason: null,
+          salesLowerStock: true,
+          lastCountedAt: null,
+          ...trust,
+        },
+      });
+      const items = [
+        item("p1", "Olive oil 1L", {}),
+        item("p2", "Rice 5kg", { state: "not_trusted", reason: "never_counted" }),
+      ];
+      await mockToday(page, ctx("owner"));
+      await page.setViewportSize({ width: w, height: h });
+      await page.route("**/api/v1/inventory/low-stock**", (r) =>
+        r.fulfill(
+          json(lowBody({ evaluatedCount: 5, belowReorderCount: 2, criticalCount: 2, items })),
+        ),
+      );
+      await page.goto("/next");
+      const row = queue(page).locator(".d-today-row").filter({ hasText: c.source.low.title });
+      await row.first().getByRole("link").click();
+      const panel = page.locator(".d-today-panel");
+      await expect(panel).toContainText("Rice 5kg");
+      await expect(panel.getByText(t("stockWhy.notReliable"))).toHaveCount(1);
+      await expectNoAxeViolations(page, `today low ${w} ${appLocale}`);
+    });
+
     test(`a store the list no longer names is never green, ${w}px`, async ({ page, appLocale }) => {
       const c = todayCopy(appLocale);
       await mockToday(page, ctx("owner"));
@@ -1143,11 +1190,11 @@ test.describe("VNext Today: running out soon (RTV-39)", () => {
       await shot(page, `rtv39-panel-${w}-${appLocale}`);
       // RTV-54: "Why?" opens over the panel, and Escape closes only what was opened last.
       const t = tFor(appLocale);
-      await mockStockWhy(page, { store: "Maadi", product: "Basmati rice 5 kg" });
+      await mockStockWhy(page, SHORT[0]);
       const why = panel.getByRole("button", { name: /Basmati rice 5 kg/ });
       await why.click();
       const explained = page.getByRole("dialog", { name: t("stockWhy.title") });
-      await expect(explained).toContainText(t("stockWhy.reason.till"));
+      await expect(explained).toContainText(t("stockWhy.trusted.title"));
       await expectNoAxeViolations(page, `today why ${w} ${appLocale}`);
       await page.keyboard.press("Escape");
       await expect(explained).toHaveCount(0);

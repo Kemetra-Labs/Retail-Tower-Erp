@@ -88,11 +88,22 @@ describe("RT-1073 low-stock panel", () => {
 
   test("a figure that is not trusted says so (RTV-61)", async () => {
     const items = list().items.map((item, i) =>
-      i === 0 ? { ...item, trust: { ...item.trust, state: "not_trusted" } } : item,
+      i === 0
+        ? { ...item, trust: { ...item.trust, state: "not_trusted", reason: "never_counted" } }
+        : item,
     );
     consoleListLowStock.mockImplementation(() => ok(list({ items })));
-    renderPanel();
+    const first = renderPanel();
     expect(await screen.findAllByText("Not reliable yet")).toHaveLength(1);
+    expect(screen.getByText("This product has never been counted in this store.")).toBeTruthy();
+    expect(screen.queryByText(/can be missing here/)).toBeNull();
+    first.unmount();
+    consoleListLowStock.mockImplementation(() =>
+      ok(list({ items: [], belowReorderCount: 0, salesLowerStock: false })),
+    );
+    renderPanel();
+    await screen.findByText("No item is below its reorder level.");
+    expect(screen.getByText(/can be missing here/)).toBeTruthy();
   });
 
   test("shows count hints and truncation", async () => {
