@@ -36,7 +36,13 @@
  *         flags reported with a store's latest complete Bin snapshot disagree
  *         with the Catalog Tracking Profile (G7-1: `batch` ⇔ `hasBatchNo`,
  *         `serial` ⇔ `hasSerialNo`, `expiryRequired` ⇒ `hasExpiryDate`). An
- *         entry without `tracking` is UNKNOWN and is not compared.
+ *         entry without `tracking` is UNKNOWN and is not compared;
+ *       * `expiry_differs_from_erp` (per identity, tenant-wide; RTV-121): the
+ *         batch's expiry here is not the one ERPNext reported, read from the
+ *         latest complete snapshot of each store that still has a stock
+ *         warehouse map, newest read first. Tills sell by the date here, so
+ *         both dates are shown. A batch no latest snapshot lists (ERPNext
+ *         holds none of it) is not compared.
  *
  * Scope (H6). Positions carry a store; holds and identities do not. The
  * caller's store scope (`callerStoreScope`, RT-51 D6) filters positions, so a
@@ -48,7 +54,7 @@
  * caller only.
  */
 import { Inject, Injectable } from '@nestjs/common';
-import { runWithTenantContext } from '@data-pulse-2/db';
+import { latestErpBatchExpiriesRelationSql, runWithTenantContext } from '@data-pulse-2/db';
 import type { Pool } from 'pg';
 
 import { PG_POOL } from '../../database';
@@ -108,7 +114,8 @@ type TrackingConsistencyCheck =
   | 'identity_without_edge_map'
   | 'untracked_effect_on_tracked_product'
   | 'serial_position_out_of_range'
-  | 'profile_erp_flag_mismatch';
+  | 'profile_erp_flag_mismatch'
+  | 'expiry_differs_from_erp';
 
 /** Contract `TrackingConsistencyFinding`. */
 export interface TrackingConsistencyFinding {
@@ -119,6 +126,10 @@ export interface TrackingConsistencyFinding {
   readonly trackingIdentityId: string | null;
   readonly storeId: string | null;
   readonly stockingUnit: string | null;
+  /** `expiry_differs_from_erp` only: the batch and its two dates (null: no expiry). */
+  readonly identityCode?: string;
+  readonly expiryDate?: string | null;
+  readonly erpnextExpiryDate?: string | null;
 }
 
 /** Contract `InventorySafetyFindingList`. */
@@ -220,10 +231,13 @@ interface ConsistencyRow {
   readonly tracking_identity_id: string | null;
   readonly store_id: string | null;
   readonly stocking_unit: string | null;
+  readonly identity_code: string | null;
+  readonly expiry_date: string | null;
+  readonly erpnext_expiry_date: string | null;
 }
 
 /**
- * The four tracking-consistency checks (RT-453), one row per grain, ordered by
+ * The five tracking-consistency checks (RT-453, RTV-121), one row per grain, ordered by
  * check then ids. `$2` = the scoped store ids (null when tenant-wide); the
  * tenant-wide checks (`storeId` null) run only for a tenant-wide caller.
  */
@@ -247,12 +261,14 @@ const TRACKING_CONSISTENCY_SQL = `
        AND jsonb_typeof(e.value->'tracking') = 'object'
   )
   SELECT 'identity_without_edge_map' AS check, i.tenant_product_ref, i.id AS tracking_identity_id,
-         NULL::uuid AS store_id, NULL::text AS stocking_unit
+         NULL::uuid AS store_id, NULL::text AS stocking_unit,
+         NULL::text AS identity_code, NULL::text AS expiry_date, NULL::text AS erpnext_expiry_date
     FROM tracking_identities i
    WHERE i.tenant_id = $1 AND $2::uuid[] IS NULL
      AND NOT EXISTS (SELECT 1 FROM erpnext_tracking_map m WHERE m.tracking_identity_id = i.id)
   UNION ALL
-  SELECT 'untracked_effect_on_tracked_product', m.tenant_product_ref, NULL::uuid, m.store_id, m.stocking_unit
+  SELECT 'untracked_effect_on_tracked_product', m.tenant_product_ref, NULL::uuid, m.store_id, m.stocking_unit,
+         NULL::text, NULL::text, NULL::text
     FROM stock_movements m
     JOIN tenant_products p ON p.id = m.tenant_product_ref AND p.tenant_id = m.tenant_id
     JOIN LATERAL (SELECT a.activated_at, a.snapshot_read_at FROM inventory_identity_anchors a
@@ -263,7 +279,8 @@ const TRACKING_CONSISTENCY_SQL = `
                ELSE m.received_at >= ia.activated_at END)
    GROUP BY m.tenant_product_ref, m.store_id, m.stocking_unit
   UNION ALL
-  SELECT 'serial_position_out_of_range', i.tenant_product_ref, i.id, m.store_id, m.stocking_unit
+  SELECT 'serial_position_out_of_range', i.tenant_product_ref, i.id, m.store_id, m.stocking_unit,
+         NULL::text, NULL::text, NULL::text
     FROM stock_movements m
     JOIN tracking_identities i ON i.id = m.tracking_identity_id AND i.tenant_id = m.tenant_id AND i.kind = 'serial'
    WHERE m.tenant_id = $1
@@ -271,7 +288,8 @@ const TRACKING_CONSISTENCY_SQL = `
    GROUP BY i.tenant_product_ref, i.id, m.store_id, m.stocking_unit
   HAVING SUM(m.quantity) NOT IN (0, 1)
   UNION ALL
-  SELECT DISTINCT 'profile_erp_flag_mismatch', p.id, NULL::uuid, NULL::uuid, NULL::text
+  SELECT DISTINCT 'profile_erp_flag_mismatch', p.id, NULL::uuid, NULL::uuid, NULL::text,
+         NULL::text, NULL::text, NULL::text
     FROM evidence ev
     JOIN tenant_products p ON p.id = ev.product AND p.tenant_id = $1
    WHERE $2::uuid[] IS NULL
@@ -280,6 +298,12 @@ const TRACKING_CONSISTENCY_SQL = `
                 WHEN 'batch' THEN ev.has_batch AND NOT ev.has_serial AND (NOT p.expiry_required OR ev.has_expiry)
                 WHEN 'serial' THEN ev.has_serial AND NOT ev.has_batch
                 ELSE false END)
+  UNION ALL
+  SELECT 'expiry_differs_from_erp', i.tenant_product_ref, i.id, NULL::uuid, NULL::text,
+         i.code, i.expiry_date::text, ev.expiry_date
+    FROM ${latestErpBatchExpiriesRelationSql('ev', '$1')}
+    JOIN tracking_identities i ON i.id = ev.tracking_identity_id AND i.tenant_id = $1
+   WHERE $2::uuid[] IS NULL AND i.expiry_date::text IS DISTINCT FROM ev.expiry_date
   ORDER BY 1, 2, 3 NULLS FIRST, 4 NULLS FIRST, 5 NULLS FIRST`;
 
 function consistencyFinding(row: ConsistencyRow): TrackingConsistencyFinding {
@@ -291,6 +315,13 @@ function consistencyFinding(row: ConsistencyRow): TrackingConsistencyFinding {
     trackingIdentityId: row.tracking_identity_id,
     storeId: row.store_id,
     stockingUnit: row.stocking_unit,
+    ...(row.identity_code === null
+      ? {}
+      : {
+          identityCode: row.identity_code,
+          expiryDate: row.expiry_date,
+          erpnextExpiryDate: row.erpnext_expiry_date,
+        }),
   };
 }
 
