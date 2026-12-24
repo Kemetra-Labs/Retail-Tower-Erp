@@ -161,8 +161,10 @@ class TestNothingIsSentAfterTheLimit:
 		transport = _Transport()
 		with pytest.raises(QueueTimeout), end_job_at_time_limit():
 			_time_is_up()
+		silent = silent_after_time_limit(transport)
+		assert silent.post("/a", json={}, headers={}) == "sent"  # nothing is left behind in the process
 		with end_job_at_time_limit():
-			assert silent_after_time_limit(transport).post("/b", json={}, headers={}) == "sent"
+			assert silent.post("/b", json={}, headers={}) == "sent"
 
 
 class _HitAt:

@@ -14,8 +14,11 @@ document still run). At the edge of the job it becomes RQ's own exception again,
 marks it Failed and logs it as it does today. Nothing was said about the item, so Backend-Core offers it again.
 
 :func:`silent_after_time_limit` closes the ways the limit can still get lost: Python drops an exception raised
-inside a finaliser, and an undo that fails raises its own error instead. The transport it wraps refuses every
-call once the limit was reached, so no answer can be sent after it.
+inside a finaliser, and an undo that fails raises its own error instead. The second is not rare: when the limit
+hits between a query and the reading of its rows, the database connection refuses every later statement, the undo
+included ("Commands out of sync"). The transport it wraps refuses every call once the limit was reached, so no
+answer can be sent after it. Nothing is saved on such a connection either; Frappe's own rollback fails on it too,
+so that run may have no Failed line in the Scheduled Job Log.
 
 Frappe-free. Without a limit (a bench console, a unit test, a thread) nothing changes.
 """
@@ -49,6 +52,8 @@ def end_job_at_time_limit() -> Iterator[None]:
 		if _Limit.reached is None:
 			raise
 		raise _Limit.reached from limit  # the queue's own exception; the cause shows where the job was
+	finally:
+		_Limit.reached = None
 
 
 @contextmanager

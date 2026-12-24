@@ -136,6 +136,32 @@ class _Alarm:
 		return event == wanted and code.co_name == name and code.co_filename.endswith(file_ending)
 
 
+class _AlarmBeforeTheRowsAreRead(_Alarm):
+	"""Raises the alarm in ``submit``, after MariaDB answered a query and before its rows are read.
+
+	A signal that arrives while the driver waits for MariaDB is handled exactly there. The connection then refuses
+	every statement, a rollback included, until the rows are read (:meth:`read_them`)."""
+
+	def __init__(self):
+		super().__init__()
+		self.submitting = False
+		self.connection = None
+
+	def _hit(self, frame, event) -> bool:
+		name = frame.f_code.co_name
+		if event != "call":
+			return False
+		if name == "submit" and frame.f_code.co_filename.endswith("model/document.py"):
+			self.submitting = True
+		if not self.submitting or name != "_do_get_result":
+			return False
+		self.connection = frame.f_locals["db"]
+		return self.connection.field_count() > 0
+
+	def read_them(self):
+		self.connection.store_result()
+
+
 class TestJobTimeLimitOnBench(unittest.TestCase):
 	def setUp(self):
 		if not _connected_site():
@@ -350,3 +376,22 @@ class TestJobTimeLimitOnBench(unittest.TestCase):
 		self.assertEqual(self._run_job(feed), "Complete")
 		self.assertEqual([a["outcome"] for _ref, a in feed.answers], ["posted"] * 3)
 		self.assertEqual(len({a["documentRef"]["name"] for _ref, a in feed.answers}), 3)
+
+	def test_a_limit_while_the_database_answers(self):
+		"""The likeliest moment. The undo of the sale fails with the connection; still nothing may be told."""
+		for kind in ("sale", "void", "return"):
+			with self.subTest(kind), self._undone():
+				before, whole, _calls = self._baseline(kind)
+				feed, alarm = _Feed([self._wire(kind, 1)]), _AlarmBeforeTheRowsAreRead()
+				# Frappe rolls the failed run back, and that fails too: the run ends with the driver's error.
+				with self.assertRaisesRegex(Exception, "out of sync"):
+					self._run_job(feed, alarm)
+				self.assertTrue(alarm.fired)
+				self.assertEqual(feed.answers, [])
+				alarm.read_them()  # in real life the connection is closed, which also undoes what was not saved
+				frappe.db.rollback()
+				self.assertEqual(self._rows(), before)
+				feed.on_pull = lambda: None
+				self.assertEqual(self._run_job(feed), "Complete")
+				self.assertEqual([a["outcome"] for _ref, a in feed.answers], ["posted"])
+				self.assertEqual(self._rows(), whole)
