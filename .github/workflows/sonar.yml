@@ -67,10 +67,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          THIS_RUN: ${{ github.run_id }}
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          args=(--repo "$REPO")
+          args=(--repo "$REPO" --run-id "$THIS_RUN")
           [ "$EVENT" = workflow_dispatch ] && args+=(--all)
           python3 .github/scripts/sonar_find_runs.py "${args[@]}" | tee -a "$GITHUB_OUTPUT"
 

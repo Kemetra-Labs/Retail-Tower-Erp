@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -304,11 +305,24 @@ class SonarConfigTests(unittest.TestCase):
     def test_nothing_from_the_measured_commit_is_executed(self):
         names = [s.get("name") for s in self.scan["steps"]]
         after = self.scan["steps"][names.index(SWITCH_STEP) + 1:]
-        self.assertTrue(after)
+        self.assertEqual([s["uses"].split("@")[0] for s in after if "uses" in s],
+                         ["actions/download-artifact", "SonarSource/sonarqube-scan-action"])
+        # Every shell command after the switch must be one of these; the only script is the tip's copy.
+        allowed = re.compile("|".join((
+            r'set -euo pipefail',
+            r'mkdir -p "\$BASE_DIR/\.sonar-coverage"',
+            r'args=\(\)',
+            r'\[ -n "\$[A-Z_]+" \] && args\+=\(--[a-z-]+ "\$[A-Z_]+"\)',
+            r'python3 "\$SONAR_TOOLS/sonar_coverage_prep\.py" [^;&|`(]* \| tee "\$RUNNER_TEMP/prep\.txt"',
+            r'\{ echo "### \$PRODUCT coverage import"; echo; echo "\\`\$\(cat "\$RUNNER_TEMP/prep\.txt"\)\\`"; \} '
+            r'>> "\$GITHUB_STEP_SUMMARY"',
+            r'cp "\$SONAR_TOOLS/\$PRODUCT\.properties" "\$BASE_DIR/sonar-project\.properties"')))
         for step in after:
-            with self.subTest(step=step.get("name")):
-                self.assertNotIn(".github/", step.get("run", ""))
-                self.assertFalse(str(step.get("uses", "")).startswith(("./", "$/")))
+            for command in step.get("run", "").replace("\\\n", " ").splitlines():
+                with self.subTest(step=step.get("name"), command=command):
+                    self.assertIsNotNone(allowed.fullmatch(command.strip()))
+        for command in ("python3 tools/build.py", "npm ci", "./x.sh && set -euo pipefail", 'mkdir -p "x"; ./x.sh'):
+            self.assertIsNone(allowed.fullmatch(command))
 
 
 @unittest.skipUnless(BASH and GIT, "bash and git are required")
@@ -402,7 +416,7 @@ class SonarFinderTests(unittest.TestCase):
         return {"id": rid, "head_sha": f"{rid:040x}", "event": event,
                 "created_at": self._at(created, day), "updated_at": self._at(updated, day)}
 
-    def _find(self, pos, sonar=(), everything=False, artifacts=()):
+    def _find(self, pos, sonar=(), everything=False, artifacts=(), now=NOW):
         """pos and sonar: lists of (run, jobs), newest first. artifacts: run id -> expired."""
         jobs = {run["id"]: rows for run, rows in [*pos, *sonar]}
 
@@ -420,7 +434,7 @@ class SonarFinderTests(unittest.TestCase):
                 key = "workflow_runs"
             return {key: rows[(page - 1) * 100:page * 100]}
 
-        got = FINDER.find(api, "o/r", self.NOW, everything)
+        got = FINDER.find(api, "o/r", now, everything)
         self.assertLessEqual(set(got), {"pos"})
         return int(got["pos"]["run_id"]) if got else None
 
@@ -438,6 +452,18 @@ class SonarFinderTests(unittest.TestCase):
         sonar = [(self._run(50, 10, 11, "schedule"), self.LOOKED)]
         self.assertEqual(self._find([(self._run(2, 8, 11), self.GREEN)], sonar), 2)
         self.assertEqual(self._find([(self._run(2, 8, 10), self.GREEN)], sonar), 2)
+
+    def test_coverage_that_completes_while_a_look_is_under_way_is_handed_over_once_by_the_next_look(self):
+        # NOW (12:00) is when this sonar run was created; run 3 completed after that.
+        late = (self._run(3, 9, 13), self.GREEN)
+        self.assertIsNone(self._find([late]))
+        self.assertIsNone(self._find([late], everything=True))
+        self.assertIsNone(self._find([(self._run(3, 9, 12), self.GREEN)]))
+        self.assertEqual(self._find([late, (self._run(2, 8, 9), self.GREEN)]), 2)
+        this_look = (self._run(50, 12, 14, "schedule"), self.LOOKED)
+        self.assertEqual(self._find([late], [this_look], now=self.NOW.replace(hour=14)), 3)
+        next_look = (self._run(51, 14, 15, "schedule"), self.LOOKED)
+        self.assertIsNone(self._find([late], [next_look, this_look], now=self.NOW.replace(hour=16)))
 
     def test_an_older_run_that_finishes_late_does_not_replace_a_newer_analysis(self):
         pos = [(self._run(3, 8, 9), self.GREEN), (self._run(2, 7, 11), self.GREEN)]

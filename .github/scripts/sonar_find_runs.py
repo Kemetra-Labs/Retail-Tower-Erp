@@ -9,7 +9,9 @@ For each product: the newest completed push run on main that has coverage.
  - Coverage job green: returned without looking for the artifact, so a missing one fails that product's scan.
  - Anything else (red, cancelled, absent): returned only if the run did upload the artifact. The red run on
    main is the signal for that commit; it must not hide older coverage.
- - The run is returned only if it completed after the last sonar run that looked (--all returns it anyway).
+ - Only runs that completed before this sonar run was created count; the next run takes the later ones.
+ - The run is returned only if it completed after the last sonar run that looked was created (--all returns
+   it anyway). The two rules together put each completed run in the window of exactly one look.
    The newest run is chosen before that check, so an older run that finishes late never replaces a newer
    analysis.
 
@@ -20,7 +22,7 @@ import argparse
 import json
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 # product -> (workflow file, the job that uploads its sonar-coverage-* artifact)
 PRODUCTS = {
@@ -84,6 +86,7 @@ def last_look(api, repo, oldest):
 
 
 def find(api, repo, now, everything=False):
+    """now: when the current sonar run was created."""
     oldest = now - timedelta(days=ARTIFACT_DAYS)
     since = None if everything else last_look(api, repo, oldest)
     found = {}
@@ -92,6 +95,8 @@ def find(api, repo, now, everything=False):
         for run in paged(api, path, "workflow_runs"):  # newest first
             if when(run["created_at"]) < oldest:
                 break
+            if when(run["updated_at"]) >= now:
+                continue  # completed while this run was queued or looking: the next run's window
             if not has_coverage(api, repo, run["id"], product, coverage_job):
                 continue
             if since is None or when(run["updated_at"]) >= since:
@@ -103,9 +108,11 @@ def find(api, repo, now, everything=False):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
+    parser.add_argument("--run-id", required=True, type=int, help="the current sonar run")
     parser.add_argument("--all", action="store_true", help="also return coverage that was already scanned")
     args = parser.parse_args(argv)
-    found = find(gh_api, args.repo, datetime.now(timezone.utc), args.all)
+    now = when(gh_api(f"repos/{args.repo}/actions/runs/{args.run_id}")["created_at"])
+    found = find(gh_api, args.repo, now, args.all)
     for product in PRODUCTS:
         hit = found.get(product)
         print(f"{product}: " + (f"run {hit['run_id']} at {hit['sha']}" if hit else "no new coverage"), file=sys.stderr)
