@@ -78,8 +78,10 @@ info:
     a void excluded, MINUS the quantities of its return lines whose return
     has a `business_date` in the covered window (a return of a voided sale is
     not counted). Only lines whose unit equals the pair's stocking unit (the
-    unit of its stock movements) are summed: units are never mixed or
-    converted, and every sale or return line in another unit is counted in
+    unit of its stock movements) are summed. The names for one piece (`each`,
+    `ea`, `piece`, `pcs`, `pc`, `unit`, `nos`, `قطعة`, `قطعه`) count as one
+    unit; any other units are never mixed or converted, and every sale or
+    return line in another unit is counted in
     `unitMismatchLines` instead. A pair without a stocking unit (no movement)
     sums no line. Ad-hoc lines (no product) are never read.
 

@@ -12,7 +12,7 @@
  * A figure that is not trusted has no days of cover (`coverState` `unknown`). The causes are given either way: they are
  * facts of the records, not of the figure.
  */
-import { runWithTenantContext } from "@data-pulse-2/db";
+import { runWithTenantContext, sameSaleUnitSql } from "@data-pulse-2/db";
 import { Inject, Injectable } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
@@ -103,7 +103,7 @@ const RECORDS_SQL = `
     SELECT COALESCE(sum(f.sold - f.returned) FILTER (WHERE NOT f.recent), 0) AS total,
            COALESCE(sum(f.sold - f.returned) FILTER (WHERE f.recent), 0) AS recent
       FROM jsonb_to_recordset($9::jsonb) AS f(recent boolean, unit text, sold numeric, returned numeric)
-     WHERE f.unit = $8::text
+     WHERE ${sameSaleUnitSql("f.unit", "$8::text")}
   ),
   pace AS (
     SELECT total, recent, total - recent AS earlier, GREATEST(total - recent, 0) AS earlier_sold FROM units
