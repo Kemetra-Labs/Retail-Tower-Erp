@@ -119,6 +119,7 @@ export interface ContextResponseBody {
 }
 
 const SWITCH_STORE_ROUTE = "/api/v1/context/store";
+const SWITCH_STORE_HANDLER = "ContextController.switchStore";
 
 type SessionPrincipal = Extract<Principal, { kind: "session" }>;
 
@@ -329,6 +330,7 @@ export class ContextService {
       userId: principal.userId,
       method: "POST",
       route: SWITCH_STORE_ROUTE,
+      handler: () => SWITCH_STORE_HANDLER,
       requestId,
     });
   }

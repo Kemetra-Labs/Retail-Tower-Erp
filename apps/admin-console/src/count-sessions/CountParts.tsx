@@ -58,7 +58,7 @@ export function OutcomeBanner({
   );
 }
 
-/** What blocks the Count Cut, as the server named it: devices and mapped warehouses. */
+/** What blocks the submit (RTV-37), as the server named it: devices and mapped warehouses. */
 function Blockers({
   details,
 }: Readonly<{ details: NonNullable<Extract<CountOutcome, { kind: "rejected" }>["blockers"]> }>) {

@@ -1,11 +1,10 @@
 /**
  * RT-1425 — the session's commands: take the Count Cut, submit for review, cancel.
  *
- * Count Cut readiness is the server's answer: a cut that is not ready yet is the
- * typed refusal `count_cut_barrier_not_met` (a POS device still draining, or the ERP
- * import behind), shown as persistent text with its request id, and nothing was
- * recorded. The refusal carries no device or warehouse list in this contract, so
- * none is shown. Submit and cut take one Idempotency-Key per intended action; a
+ * Submit readiness is the server's answer (RTV-37; before it, the cut waited): a count
+ * that is not ready yet is the typed refusal `count_cut_barrier_not_met` (a POS device
+ * still to report, or the ERP import behind), shown as persistent text with its request
+ * id and the devices and warehouses the server named; the counts are kept. Submit and cut take one Idempotency-Key per intended action; a
  * lost answer or a 429 keeps the key, a terminal answer takes a new one. Cancel
  * names its consequence and asks for a reason before it commits.
  */

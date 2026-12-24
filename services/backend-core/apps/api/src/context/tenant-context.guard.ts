@@ -109,7 +109,7 @@ import {
 } from "../observability/metrics/api.metrics";
 import { assignRequestId } from "../common/request-id.interceptor";
 import { recordDbRlsContextFailure } from "../observability/metrics/db.metrics";
-import { routeTemplate } from "../platform-support-sessions/support-session.coverage";
+import { handlerKey, routeTemplate } from "../platform-support-sessions/support-session.coverage";
 import {
   SupportSessionGate,
   supportSessionRefusal,
@@ -125,13 +125,15 @@ import type {
 export interface RequestAccess {
   readonly method: string;
   readonly route: string;
+  /** `Controller.handler`, the support access registry key. Called only in `report` mode. */
+  readonly handler: () => string;
   /** Assigns the request id on first use (only a cross-tenant row needs it). */
   readonly requestId: () => string | null;
 }
 
 export { routeTemplate };
 
-const UNKNOWN_ACCESS: RequestAccess = { method: "GET", route: "unknown", requestId: () => null };
+const UNKNOWN_ACCESS: RequestAccess = { method: "GET", route: "unknown", handler: () => "unknown", requestId: () => null };
 
 @Injectable()
 export class TenantContextGuard implements CanActivate {
@@ -163,6 +165,7 @@ export class TenantContextGuard implements CanActivate {
       const resolved = await this.resolve(principal, {
         method: request.method ?? "GET",
         route: routeTemplate(execCtx),
+        handler: () => handlerKey(execCtx),
         requestId: () => assignRequestId(request, execCtx.switchToHttp().getResponse()),
       });
       request.context = resolved;
@@ -345,6 +348,7 @@ export class TenantContextGuard implements CanActivate {
       userId: principal.userId,
       method: access.method,
       route: access.route,
+      handler: access.handler,
       requestId: access.requestId(),
     });
     return session === null ? undefined : { id: session.id, ticketRef: session.ticketRef };

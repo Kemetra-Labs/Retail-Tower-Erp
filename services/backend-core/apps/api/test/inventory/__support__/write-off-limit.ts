@@ -23,5 +23,10 @@ export async function switchWriteOffCheckOff(
   );
 }
 
+/** Evidence of a write-off is written once, also for a superuser; a suite that empties `stock_movements` between tests clears it here first. */
+export async function deleteWriteOffEvidence(db: { query(text: string): Promise<unknown> }): Promise<void> {
+  await db.query('BEGIN; SET LOCAL session_replication_role = replica; DELETE FROM write_off_records; COMMIT');
+}
+
 /** No price is known in a suite whose subject is not the write-off limit. */
 export const NO_PRICING: Provider = { provide: SELL_PATH_PRICING_PORT, useValue: null };

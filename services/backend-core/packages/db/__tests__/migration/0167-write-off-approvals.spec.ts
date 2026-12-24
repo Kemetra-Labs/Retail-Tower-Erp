@@ -1,9 +1,9 @@
 /**
- * RTV-28: `0166_write_off_approvals` on a real PostgreSQL 16, applied on top of every earlier migration with a tenant's
+ * RTV-28: `0167_write_off_approvals` on a real PostgreSQL 16, applied on top of every earlier migration with a tenant's
  * settings row and a stock count already present (the UPGRADE path).
  *
  *   - the limit: an existing settings row stays empty (which reads as a limit of zero); only whole shapes are stored;
- *   - a count written before 0166 reads writer_xid 0, a new one its writer's id;
+ *   - a count written before 0167 reads writer_xid 0, a new one its writer's id;
  *   - requests: only recorded or pending at the start, one decision, nothing else changes, and the recorder can never be
  *     the approver, also for a superuser;
  *   - lines, confirmed overlaps and records are written once; a request line is written off at most once;
@@ -23,9 +23,9 @@ import { startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-cont
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
 const SQL_DIR = resolve(__dirname, "..", "..", "..", "..", "docs", "operations", "sql");
-const UP_NAME = "0166_write_off_approvals.sql";
+const UP_NAME = "0167_write_off_approvals.sql";
 const upSql = readFileSync(resolve(DRIZZLE_DIR, UP_NAME), "utf8");
-const downSql = readFileSync(resolve(DRIZZLE_DIR, "0166_write_off_approvals.down.sql"), "utf8");
+const downSql = readFileSync(resolve(DRIZZLE_DIR, "0167_write_off_approvals.down.sql"), "utf8");
 
 const id = (n: string): string => `01650000-0000-7000-8000-0000000${n}`;
 const TENANT_A = id("0a001");
@@ -172,7 +172,7 @@ afterAll(async () => {
   if (env !== null) await stopPgEnv(env);
 });
 
-describe("0166 the limit", () => {
+describe("0167 the limit", () => {
   const set = (c: Q, mode: string | null, amount: string | null, o: { reason?: string | null; at?: Date | null; by?: string | null } = {}) =>
     c.query(
       `UPDATE tenant_inventory_settings SET write_off_limit_mode = $2, write_off_limit_amount = $3, write_off_limit_reason = $4,
@@ -217,7 +217,7 @@ describe("0166 the limit", () => {
   });
 });
 
-describe("0166 stock_counts.writer_xid", () => {
+describe("0167 stock_counts.writer_xid", () => {
   it("reads 0 for an earlier count and the writer's id for a new one", async () => {
     if (skip()) return;
     await superTx(async (c) => {
@@ -233,7 +233,7 @@ describe("0166 stock_counts.writer_xid", () => {
   });
 });
 
-describe("0166 requests", () => {
+describe("0167 requests", () => {
   it("the recorder can never be the approver, also by direct SQL; another person can", async () => {
     if (skip()) return;
     await superTx(async (c) => {
@@ -286,7 +286,7 @@ describe("0166 requests", () => {
   });
 });
 
-describe("0166 lines, overlaps and records", () => {
+describe("0167 lines, overlaps and records", () => {
   it("a line is whole, and names each stock once", async () => {
     if (skip()) return;
     await superTx(async (c) => {
@@ -363,7 +363,7 @@ describe("0166 lines, overlaps and records", () => {
   });
 });
 
-describe("0166 isolation and grants", () => {
+describe("0167 isolation and grants", () => {
   it("FORCE RLS: SELECT and INSERT on all four, UPDATE on the requests only", async () => {
     if (skip()) return;
     for (const t of TABLES) {
@@ -417,7 +417,7 @@ describe("0166 isolation and grants", () => {
   });
 });
 
-describe("0166 down", () => {
+describe("0167 down", () => {
   const OWNED = {
     role: OWNER_ROLE,
     tables: [...TABLES, "tenant_inventory_settings", "stock_counts", "tenants", "stores", "stock_movements", "tenant_products", "stock_locations", "tracking_identities"],
@@ -428,7 +428,7 @@ describe("0166 down", () => {
     if (skip()) return;
     await fixture((c) => request(c));
     await asMigrationOwner(guard(), OWNED, async () => {
-      expect(await runFile(downSql, OWNER_ROLE)).toMatch(/0166 down refused: 1 row/);
+      expect(await runFile(downSql, OWNER_ROLE)).toMatch(/0167 down refused: 1 row/);
       expect(await applied()).toBe(true);
     });
     await fixture((c) => c.query(`DELETE FROM write_off_requests`));
@@ -440,7 +440,7 @@ describe("0166 down", () => {
         [TENANT_A, mode, RECORDER],
       );
     await limit("none");
-    expect(await runFile(downSql)).toMatch(/0166 down refused: 1 row/);
+    expect(await runFile(downSql)).toMatch(/0167 down refused: 1 row/);
     await limit(null);
     expect(await runFile(downSql)).toBeNull();
     expect(await applied()).toBe(false);

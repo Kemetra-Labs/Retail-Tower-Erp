@@ -1,0 +1,11 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/support-access.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+approveSupportAccess: write
+declineSupportAccess: write
+endSupportAccess: incidentControl
+listOwnSupportAccess: cheapRead
+listShopSupportAccess: cheapRead
+requestSupportAccess: write
+stopSupportAccess: incidentControl
+withdrawSupportAccess: write

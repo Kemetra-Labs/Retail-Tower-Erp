@@ -7,9 +7,12 @@ import { useState } from "react";
 import type { PurchasingOutlet } from "./PurchasingLayout";
 import { Col, LineLeadCells, Money } from "./PurchasingParts";
 
-export function useStoreChoice(scope: PurchasingOutlet): [string, (id: string) => void] {
+export function useStoreChoice(
+  scope: PurchasingOutlet,
+  initial = "",
+): [string, (id: string) => void] {
   const fallback = scope.activeStoreId ?? scope.stores[0]?.id ?? "";
-  const [chosen, setChosen] = useState<string>("");
+  const [chosen, setChosen] = useState<string>(initial);
   return [chosen || fallback, setChosen];
 }
 

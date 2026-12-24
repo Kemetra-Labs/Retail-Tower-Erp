@@ -40,7 +40,8 @@ import { WorkspaceHead } from "./parts";
 const isNetworkRead = (key: readonly unknown[]): boolean =>
   (key[0] === "rf2" && (key[1] === "stores" || key[1] === "store")) ||
   (key[0] === "rf5" && key[1] === "members") ||
-  key[0] === "devices";
+  key[0] === "devices" ||
+  key[0] === "pricing-offline";
 
 /**
  * A selection belongs to the organization it was made in (RT-1747 section 3.2): when the active

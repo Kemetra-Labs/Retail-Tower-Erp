@@ -1,4 +1,4 @@
--- 0166_write_off_approvals.down.sql -- reverses 0166_write_off_approvals.sql (RTV-28).
+-- 0167_write_off_approvals.down.sql -- reverses 0167_write_off_approvals.sql (RTV-28).
 --
 -- REFUSES (P0001) while any write-off request or record, or a limit a tenant chose, is stored: they are the evidence of
 -- who wrote stock off and who approved it. Roll the runtime back first; removing such rows needs the owner's approval.
@@ -36,7 +36,7 @@ BEGIN
   PERFORM set_config('app.is_platform_admin', '', true);
   PERFORM set_config('app.current_tenant', '', true);
   IF n > 0 THEN
-    RAISE EXCEPTION '0166 down refused: % row(s) of write-off approvals are stored', n
+    RAISE EXCEPTION '0167 down refused: % row(s) of write-off approvals are stored', n
       USING HINT = 'Write-off requests, records and chosen limits are kept.';
   END IF;
 END

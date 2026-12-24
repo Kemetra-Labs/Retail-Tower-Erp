@@ -33,7 +33,7 @@ import { Loading } from "./parts";
 
 /**
  * RT-1753 (W1) one count session in VNext (`/next/stock/counts/:storeId/:sessionId`): its facts,
- * blind capture (open, cut taken), and the cut, submit and cancel commands. What shows follows the
+ * blind capture (after the cut, RTV-37), and the cut, submit and cancel commands. What shows follows the
  * server's `state`; after any recorded write every count read is read again, so the page shows the
  * server's state, never a guess. RT-1754 (W2) adds the variance review: per-line acknowledgement,
  * recount and approve. Late findings and the ERP posting status stay on the current console, linked.

@@ -153,7 +153,7 @@ export const stockCounts = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
-    // RTV-28 (0166): the writer's transaction id, so "counted after a write-off request" follows commits.
+    // RTV-28 (0167): the writer's transaction id, so "counted after a write-off request" follows commits.
     writerXid: stockMovementXid8("writer_xid")
       .notNull()
       .default(sql`pg_current_xact_id()`),

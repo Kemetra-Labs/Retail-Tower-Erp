@@ -91,6 +91,8 @@ export interface CurrentRevision {
     readonly planCode: string | null;
     readonly catalogVersion: number | null;
     readonly effectiveUntil: Date | null;
+    /** RTV-62: per-feature overrides. A new revision does not inherit them. */
+    readonly overrideCount: number;
   } | null;
 }
 
@@ -221,6 +223,7 @@ export class AiEntitlementGrants {
                 planCode: effective.planCode,
                 catalogVersion: effective.catalogVersion,
                 effectiveUntil: effective.effectiveUntil,
+                overrideCount: effective.overrides.length,
               },
       };
     });

@@ -103,7 +103,8 @@ export const purchasing = {
     "صنف أو متجر غير مربوط بـ ERPNext. اربطه من شاشة الربط مع ERPNext ثم أعد الإرسال.",
   "purchasing.errors.receipt_not_billable":
     "إيصال استلام مختار لا يمكن فوترته: مفوتر من قبل، أو لمورّد آخر، أو لم يُرحَّل بعد.",
-  "purchasing.errors.invoice_not_payable": "فاتورة مختارة لا يمكن سدادها الآن لأنها لم تُرحَّل بعد.",
+  "purchasing.errors.invoice_not_payable":
+    "لم يُسجَّل شيء. لا يمكن سداد إحدى الفواتير المختارة الآن: ربما لم تُرحَّل بعد، أو لا يوجد مبلغ مستحق عليها. راجع القائمة ثم أكّد مرة أخرى.",
   "purchasing.errors.total_mismatch": "الإجمالي المطبوع لا يساوي صافي الأسطر.",
   "purchasing.errors.vat_not_registered": "المؤسسة غير مسجلة في ضريبة القيمة المضافة.",
   "purchasing.errors.over_allocated": "مبلغ أكبر من المتبقي على فاتورة. راجع المبالغ.",
@@ -244,4 +245,82 @@ export const purchasing = {
   "purchasing.v.retry": "حاول مرة أخرى",
   "purchasing.v.loading": "جارٍ تحميل المورد",
   "purchasing.v.termsNone": "غير محددة",
+  "purchasing.errors.creditTooMuch":
+    "يجب أن يكون الرصيد المستخدم أقل من مبالغ الفواتير حتى يبقى مبلغ يُدفع. قلّل الرصيد.",
+  "purchasing.errors.balance_unavailable":
+    "لم يُسجَّل شيء. تحتاج الدفعة إلى أرصدة الموردين من ERPNext خلال آخر 15 دقيقة. ما أدخلته محفوظ: انتظر القراءة الجديدة ثم أكّد مرة أخرى.",
+  "purchasing.errors.invoice_updating":
+    "لم يُسجَّل شيء. ما زالت إحدى الفواتير قيد التحديث في ERPNext. انتظر بضع دقائق ثم أكّد مرة أخرى.",
+  "purchasing.errors.invoice_blocked_by_return":
+    "لم يُسجَّل شيء. يوجد مرتجع على إحدى الفواتير لم يُحتسب بعد في رصيد ERPNext. يمكن سداد الفواتير الأخرى الآن.",
+  "purchasing.errors.credit_not_available":
+    "لم يُسجَّل شيء. جزء من رصيدك لدى المورّد لم يعد متاحًا. راجع مبالغ الرصيد ثم أكّد مرة أخرى.",
+  "purchasing.errors.posting_off":
+    "لم يُسجَّل شيء. هذا المستند موجود في ERPNext، لكن ترحيل المشتريات إلى ERPNext متوقف. اطلب من الدعم تفعيله أولًا.",
+  "purchasing.reading.asOf": "المبالغ المستحقة من ERPNext، حتى {time}.",
+  "purchasing.reading.updating": "قراءة أحدث في الطريق.",
+  "purchasing.reading.notUsable": "لا يمكن الآن سداد الفواتير الموجودة في ERPNext",
+  "purchasing.reading.never_read": "لم تُقرأ أرصدة الموردين من ERPNext بعد.",
+  "purchasing.reading.too_old": "مرّ على آخر قراءة لأرصدة ERPNext أكثر من 15 دقيقة.",
+  "purchasing.reading.reading_in_progress": "تجري الآن قراءة الأرصدة من ERPNext.",
+  "purchasing.reading.connector_offline":
+    "لم يستجب الربط مع ERPNext. إذا استمر ذلك أكثر من بضع دقائق فتواصل مع الدعم.",
+  "purchasing.reading.result_too_large":
+    "في ERPNext مستندات مفتوحة أكثر مما تتسع له قراءة واحدة. تواصل مع الدعم.",
+  "purchasing.reading.read_failed": "تعذّرت قراءة الأرصدة من ERPNext. إذا تكرر ذلك فتواصل مع الدعم.",
+  "purchasing.reading.last": "آخر قراءة: {time}.",
+  "purchasing.reading.wait": "طُلبت قراءة جديدة. تتحدّث هذه الصفحة تلقائيًا.",
+  "purchasing.reading.ask": "اطلب قراءة جديدة من ERPNext",
+  "purchasing.reading.askFailed": "تعذّر طلب قراءة جديدة.",
+  "purchasing.balance.unknown": "غير معروف",
+  "purchasing.balance.available": "يمكن سداده الآن",
+  "purchasing.balance.credit": "مدفوع أو مرتجع زيادة عن الفاتورة",
+  "purchasing.balance.paidNotInErpnext":
+    "مسجّل هنا وغير موجود في ERPNext، وقد يكون المورّد استلمه بالفعل",
+  "purchasing.balance.erpnext": "رصيد المورّد في ERPNext",
+  "purchasing.balance.other": "منه بنود أخرى في ERPNext ليست من الفواتير المسجلة هنا",
+  "purchasing.balance.beforeBooks": "المستحق على فواتير ما قبل بدء الدفاتر",
+  "purchasing.balance.notCalculated": {
+    zero: "لا فواتير غير محتسبة.",
+    one: "فاتورة واحدة عليها ضريبة من قبل بدء الدفاتر غير محتسبة.",
+    two: "فاتورتان عليهما ضريبة من قبل بدء الدفاتر غير محتسبتين.",
+    few: "{count} فواتير عليها ضريبة من قبل بدء الدفاتر غير محتسبة.",
+    many: "{count} فاتورة عليها ضريبة من قبل بدء الدفاتر غير محتسبة.",
+    other: "{count} فاتورة عليها ضريبة من قبل بدء الدفاتر غير محتسبة.",
+  },
+  "purchasing.hold.updating": "قيد التحديث في ERPNext. يمكن سدادها بعد القراءة التالية.",
+  "purchasing.hold.not_read": "بانتظار أول قراءة من ERPNext.",
+  "purchasing.hold.refused": "لم يقبل ERPNext هذه الفاتورة. تواصل مع الدعم قبل السداد.",
+  "purchasing.hold.cancelled": "ملغاة في ERPNext.",
+  "purchasing.hold.nothing_owed": "لا يوجد مبلغ مستحق.",
+  "purchasing.hold.returns": "بانتظار أن يحتسب ERPNext مرتجعات:",
+  "purchasing.hold.returnsRefused": "لم يقبل ERPNext مرتجعًا. تواصل مع الدعم بشأن مرتجع:",
+  "purchasing.hold.nothingLeft":
+    "لا يمكن سداد شيء الآن: تغطيها دفعات سابقة، أو أن الترحيل إلى ERPNext متوقف.",
+  "purchasing.hold.vat": "عليها ضريبة ومن قبل بدء الدفاتر، لذلك لا تُحتسب هنا.",
+  "purchasing.hold.beforeBooks": "من قبل بدء الدفاتر، لذلك لا يمكن سدادها هنا.",
+  "purchasing.credits.title": "رصيدك لدى المورّد",
+  "purchasing.credits.lead": "رصيد متبقٍ من المرتجعات. ما تستخدمه هنا يقلّل المبلغ المدفوع.",
+  "purchasing.credits.returnDate": "تاريخ المرتجع",
+  "purchasing.credits.available": "الرصيد المتبقي",
+  "purchasing.credits.useNow": "استخدم الآن",
+  "purchasing.credits.useNowOf": "استخدم الآن من مرتجع {date}، المتبقي {amount}",
+  "purchasing.credits.leave": "الدفع دون استخدام كل رصيدك لدى المورّد",
+  "purchasing.credits.mustConfirm":
+    "لديك رصيد غير مستخدم لدى هذا المورّد. استخدمه، أو ضع علامة في المربع للدفع بدونه.",
+  "purchasing.credits.loading": "ما زال رصيدك لدى المورّد قيد التحميل. أكّد مرة أخرى بعد لحظات.",
+  "purchasing.credits.notRead": "تعذّرت قراءة رصيد المورّد، لذلك لا يظهر أي رصيد غير مستخدم.",
+  "purchasing.errors.earlierRefused":
+    "رُفض آخر مستند أرسلته من هذا النموذج ولم يُسجَّل. راجعه ثم أدخله مرة أخرى.",
+  "purchasing.errors.sessionUnclear":
+    "انتهت جلسة الدخول قبل وصول رد واضح. سجّل الدخول مرة أخرى ثم أعد الإرسال بالبيانات نفسها؛ لن تُسجَّل مرتين.",
+  "purchasing.unclear.title": "ربما سُجّلت هذه الدفعة بالفعل",
+  "purchasing.unclear.body":
+    "لا يمكن تعديلها حتى يصل رد واضح. أكّدها مرة أخرى لمعرفة النتيجة، ولن تُسجَّل مرتين. لا تتجاهلها إلا إذا لم تعد تريد هذه الدفعة وظلّت غير ظاهرة في قائمة الدفعات بعد عدة دقائق.",
+  "purchasing.unclear.discard": "تجاهل الدفعة",
+  "purchasing.refusal.invoices": "الفواتير: {list}",
+  "purchasing.refusal.returns": "مرتجعات لم تُحتسب بعد، انتظر القراءة التالية: {list}",
+  "purchasing.refusal.returnsRefused": "مرتجعات لم يقبلها ERPNext، تواصل مع الدعم: {list}",
+  "purchasing.refusal.arrived":
+    "وصلت أرصدة جديدة من ERPNext. راجع المبالغ ثم أكّد الدفع مرة أخرى. لم يُسجَّل شيء حتى الآن.",
 } as const;

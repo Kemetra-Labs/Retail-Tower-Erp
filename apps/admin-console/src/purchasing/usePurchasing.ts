@@ -10,6 +10,7 @@ export {
   useFormErrors,
   usePagedList,
   usePurchasingWrite,
+  useUnclearWrite,
   type WriteState,
 } from "@/lib/usePurchasing";
 
@@ -21,6 +22,7 @@ export {
 export interface PurchasingScope {
   tenantId: string | null;
   tenantName: string;
+  userId: string | null;
   role: string | null;
   /** The shell's active store, when one is chosen. */
   activeStoreId: string | null;
@@ -35,6 +37,7 @@ export function usePurchasingScope(): PurchasingScope {
   return {
     tenantId: tenant?.id ?? null,
     tenantName: tenant?.name ?? tenant?.id ?? "",
+    userId: context?.user?.id ?? null,
     role,
     activeStoreId: context?.active_store?.id ?? null,
     stores,

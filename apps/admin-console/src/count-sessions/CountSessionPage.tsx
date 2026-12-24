@@ -1,10 +1,10 @@
 /**
  * RT-1425 — one Count Session: its status (and, after approval, its ERP status),
  * blind capture, the Count Cut / submit / cancel commands, the variance review with
- * approval and recount, and the late pre-cut findings. Which panels show follows
+ * approval and recount, and the late findings. Which panels show follows
  * the server's `state`; every refusal is the server's, shown by its typed code.
  *
- * Panel order follows the journey: status, capture (open, cut taken), commands,
+ * Panel order follows the journey: status, capture (after the cut), commands,
  * review (submitted onward), findings. The unit of reading is the whole session:
  * after any recorded write every count read is refetched.
  */
