@@ -1,5 +1,5 @@
 /**
- * RTV-114 / RTV-116: what a short follow-up under an Ask answer moves, "and yesterday?" or "and Maadi?".
+ * RTV-114: what a short follow-up under an Ask answer moves, "and yesterday?" or "and Maadi?".
  *
  * It runs only after the server refused the words as a question. The server names the period (a
  * closed value); a store is matched here, because the screen already holds the store names. Either
@@ -127,13 +127,36 @@ function spoken(form: string): string[] {
   return forms;
 }
 
-/** The words without the joining and "branch" words around them; the ones inside stay. */
-function core(words: readonly string[], drop: (word: string) => boolean): string {
-  let from = 0;
-  let to = words.length;
-  while (from < to && drop(words[from])) from += 1;
-  while (to > from && drop(words[to - 1])) to -= 1;
-  return words.slice(from, to).join(" ");
+/** How many words of one end may go, before the first that says something. */
+function loose(words: readonly string[], drop: (word: string) => boolean): number {
+  const end = words.findIndex((word) => !drop(word));
+  return end < 0 ? words.length : end;
+}
+
+/**
+ * The words with ever more of the joining and "branch" words around them gone, fewest first, so a
+ * store called "The Mall" is found before one called "Mall". The words inside stay.
+ */
+function readings(words: readonly string[]): string[][] {
+  const drop = (word: string): boolean => JOINING.has(word) || PLACE.has(word);
+  const before = loose(words, drop);
+  const after = loose([...words].reverse(), drop);
+  const levels: string[][] = [];
+  for (let gone = 0; gone <= before + after; gone += 1) {
+    const level: string[] = [];
+    for (let from = Math.max(0, gone - after); from <= Math.min(gone, before); from += 1)
+      level.push(words.slice(from, words.length - (gone - from)).join(" "));
+    levels.push(level.filter(Boolean));
+  }
+  return levels;
+}
+
+/** A store's name without "branch" around it. */
+function placeName(name: string): string {
+  const words = wordsOf(name);
+  const place = (word: string): boolean => PLACE.has(word);
+  const from = loose(words, place);
+  return words.slice(from, words.length - loose([...words].reverse(), place)).join(" ");
 }
 
 interface NamedStore {
@@ -146,15 +169,11 @@ interface NamedStore {
  * name, or a part of a name select nothing.
  */
 export function storeNamed(text: string, stores: readonly NamedStore[]): string | undefined {
-  const words = wordsOf(text);
-  const joined = core(words, (w) => JOINING.has(w));
-  const said = core(words, (w) => JOINING.has(w) || PLACE.has(w));
-  if (said === "" && !ALL.has(joined)) return undefined;
-  const forms = [joined, said].flatMap(spoken);
-  if (forms.some((form) => ALL.has(form))) return "all";
-  const named = stores.filter((store) => {
-    const name = core(wordsOf(store.name ?? ""), (w) => PLACE.has(w));
-    return name !== "" && forms.includes(name);
-  });
-  return named.length === 1 ? named[0].id : undefined;
+  for (const level of readings(wordsOf(text))) {
+    const forms = level.flatMap(spoken);
+    if (forms.some((form) => ALL.has(form))) return "all";
+    const named = stores.filter((store) => forms.includes(placeName(store.name ?? "")));
+    if (named.length > 0) return named.length === 1 ? named[0].id : undefined;
+  }
+  return undefined;
 }

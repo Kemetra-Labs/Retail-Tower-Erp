@@ -213,7 +213,13 @@ for (const [name, width] of [
     await expect(sheet.getByRole("table")).toBeVisible();
 
     const question = sheet.getByLabel(t("aiManagerSales.question.label"));
-    const note = (said: string) => sheet.getByText(t("askAnywhere.readFrom", { said }));
+    const note = (said: string) =>
+      sheet.getByText(
+        t("askAnywhere.readFrom", {
+          said: `\u2068${said}\u2069`,
+          question: t("aiManagerSales.chip.T04"),
+        }),
+      );
     await question.fill("طب وامبارح؟");
     await question.press("Enter");
     await expect(note("طب وامبارح؟")).toBeInViewport();

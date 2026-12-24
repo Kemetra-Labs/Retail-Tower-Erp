@@ -66,6 +66,20 @@ describe("the store a follow-up names", () => {
   });
 });
 
+describe("a store whose name starts with a joining word", () => {
+  const mall = { id: "mall", name: "Mall" };
+  const theMall = { id: "the-mall", name: "The Mall" };
+  test.each([
+    ["and The Mall?", [theMall], "the-mall"],
+    ["and The Mall?", [mall, theMall], "the-mall"],
+    ["what about the mall branch", [mall, theMall], "the-mall"],
+    ["and Mall?", [mall, theMall], "mall"],
+    ["and the Mall?", [mall], "mall"],
+  ])("%s", (text, stores, id) => {
+    expect(storeNamed(text, stores)).toBe(id);
+  });
+});
+
 describe("sales controls", () => {
   const controls: AskControls = {
     allStores: true,

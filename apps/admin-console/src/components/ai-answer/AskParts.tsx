@@ -4,7 +4,7 @@
  * question chips, the polite live region with the result area, and the citation focus. Each panel keeps its own copy keys.
  */
 import { BusyButton } from "@/components/BusyButton";
-import { FilterField as Field } from "@/components/FilterBar";
+import { FilterField as Field, isolate } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
 import type { AnswerFeedback } from "@/lib/ai-answer-feedback-queries";
 import type { NamedPeriod } from "@/lib/ask-follow-up";
@@ -246,7 +246,9 @@ function EarlierAnswers<Id extends string, O>({
             <li key={key}>
               <p className="ams-legend">{chip ? t(chip.labelKey) : <bdi>{said}</bdi>}</p>
               {chip && said !== undefined ? (
-                <p className="ams-note">{t("askAnywhere.said", { said })}</p>
+                <p className="ams-note">
+                  {t("askAnywhere.said", { said: isolate(plainName(said)) })}
+                </p>
               ) : null}
               {render(outcome)}
             </li>
@@ -254,6 +256,28 @@ function EarlierAnswers<Id extends string, O>({
         })}
       </ol>
     </details>
+  );
+}
+
+/** RTV-114: what the shown answer was read from. It names the question, so it can't be taken for another. */
+function ReadFrom<Id extends string>({
+  said,
+  templateId,
+  chips,
+}: Readonly<{
+  said: string;
+  templateId: Id | undefined;
+  chips: readonly Chip<Id>[];
+}>): React.JSX.Element {
+  const t = useT();
+  const words = isolate(plainName(said));
+  const chip = chips.find((c) => c.id === templateId);
+  return (
+    <p className="ams-note">
+      {chip
+        ? t("askAnywhere.readFrom", { said: words, question: t(chip.labelKey) })
+        : t("askAnywhere.readFromLast", { said: words })}
+    </p>
   );
 }
 
@@ -414,7 +438,11 @@ export function AskFrame<Id extends string, O extends FrameOutcome<Id>>({
         {state.status === "done" ? (
           <>
             {followUp.readFrom === null ? null : (
-              <p className="ams-note">{t("askAnywhere.readFrom", { said: followUp.readFrom })}</p>
+              <ReadFrom
+                said={followUp.readFrom}
+                templateId={state.outcome.answer?.templateId}
+                chips={chips}
+              />
             )}
             {outcome(state.outcome)}
             {followUp.hint ? <p className="ams-note">{t(followUp.hint)}</p> : null}

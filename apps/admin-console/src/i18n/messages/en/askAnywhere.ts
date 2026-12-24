@@ -8,7 +8,9 @@ export const askAnywhere: MessagesOf<typeof ar> = {
   "askAnywhere.nextAsk": "Ask now: {question}",
   "askAnywhere.earlier": "Earlier answers",
   "askAnywhere.said": 'You wrote "{said}"',
-  "askAnywhere.readFrom": 'You wrote "{said}", so your last question was asked again with it.',
+  "askAnywhere.readFrom": 'You wrote "{said}", so "{question}" was asked again with it.',
+  "askAnywhere.readFromLast":
+    'You wrote "{said}", so your last answered question was asked again with it.',
   "askAnywhere.elsewhere": "Ask the same words in another area",
   "askAnywhere.askIn": "Ask in {area}",
   "askAnywhere.crashed": "The assistant is paused for now. The other screens work as usual.",

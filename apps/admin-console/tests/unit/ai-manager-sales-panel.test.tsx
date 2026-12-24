@@ -1,4 +1,5 @@
 import { ManagerSalesMount } from "@/ai-manager-sales/ManagerSalesMount";
+import { isolate } from "@/components/FilterBar";
 import { setLocale } from "@/i18n/locale";
 import { translate } from "@/i18n/translate";
 import { createQueryClient } from "@/lib/query";
@@ -640,6 +641,9 @@ describe("a short follow-up (RTV-114)", () => {
     fireEvent.click(screen.getByRole("button", { name: t("aiManagerSales.ask") }));
   };
   const sent = (n: number) => explain.mock.calls[n][0];
+  /** The note over an answer: the typed words, isolated, and the question they were asked of. */
+  const note = (said: string) =>
+    t("askAnywhere.readFrom", { said: isolate(said), question: t("aiManagerSales.chip.T04") });
 
   test("a period is asked of the last answered question, on the panel's own dates", async () => {
     explain.mockResolvedValueOnce(ok(answerBody()));
@@ -650,7 +654,7 @@ describe("a short follow-up (RTV-114)", () => {
       .mockResolvedValueOnce(refused({ period: "today" }))
       .mockResolvedValueOnce(ok(answerBody()));
     type("and today?");
-    expect(await screen.findByText(t("askAnywhere.readFrom", { said: "and today?" }))).toBeTruthy();
+    expect(await screen.findByText(note("and today?"))).toBeTruthy();
     expect(explain).toHaveBeenCalledTimes(3);
     expect(sent(1)).toMatchObject({ question: "and today?" });
     expect(sent(2)).toMatchObject({ templateId: "T-04", from: today, to: today });
@@ -670,7 +674,7 @@ describe("a short follow-up (RTV-114)", () => {
     await screen.findByRole("table");
     explain.mockResolvedValueOnce(refused()).mockResolvedValueOnce(ok(answerBody()));
     type("and Nasr City?");
-    await screen.findByText(t("askAnywhere.readFrom", { said: "and Nasr City?" }));
+    await screen.findByText(note("and Nasr City?"));
     expect(sent(2)).toMatchObject({ templateId: "T-04", storeIds: [STORE_B] });
   });
 
@@ -694,6 +698,24 @@ describe("a short follow-up (RTV-114)", () => {
     expect(screen.getByText(t("askAnywhere.earlier"))).toBeTruthy();
   });
 
+  test.each([
+    ["refused as another topic", () => ok(refusalBody("finance_source_absent"))],
+    ["failed", () => ({ status: 429, data: undefined, error: undefined })],
+  ])("after a question that was %s, a follow-up does not repeat the older one", async (_, body) => {
+    explain.mockResolvedValueOnce(ok(answerBody()));
+    mount();
+    await ask(t("aiManagerSales.chip.T04"));
+    await screen.findByRole("table");
+    explain.mockResolvedValueOnce(body());
+    type("what was the profit?");
+    await waitFor(() => expect(explain).toHaveBeenCalledTimes(2));
+    await screen.findByText(t("askAnywhere.earlier"));
+    explain.mockResolvedValueOnce(refused({ period: "today" }));
+    type("and today?");
+    await screen.findByText(t("aiManagerSales.refusal.unsupported"));
+    expect(explain).toHaveBeenCalledTimes(3);
+  });
+
   test("a follow-up the form stops is not credited to the next question", async () => {
     explain.mockResolvedValueOnce(ok(answerBody()));
     mount();
@@ -715,6 +737,6 @@ describe("a short follow-up (RTV-114)", () => {
     explain.mockResolvedValueOnce(ok(answerBody()));
     fireEvent.click(screen.getByRole("button", { name: t("aiManagerSales.ask") }));
     await screen.findByRole("table");
-    expect(screen.queryByText(t("askAnywhere.readFrom", { said: "and today?" }))).toBeNull();
+    expect(screen.queryByText(note("and today?"))).toBeNull();
   });
 });

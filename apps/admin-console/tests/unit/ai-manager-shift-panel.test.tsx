@@ -1,3 +1,4 @@
+import { isolate } from "@/components/FilterBar";
 import { formatDateTime } from "@/i18n";
 import { setLocale } from "@/i18n/locale";
 import { translate } from "@/i18n/translate";
@@ -335,19 +336,24 @@ describe("a short follow-up (RTV-114)", () => {
 
   test("a day is asked again; a week says one day at a time and asks nothing", async () => {
     entitlements.mockResolvedValue(view("available"));
-    explain.mockResolvedValueOnce(ok(shiftAnswerBody()));
+    explain.mockResolvedValueOnce(ok(shiftAnswerBody({ templateId: "T-S2" })));
     mount();
     fireEvent.click(await screen.findByLabelText("Maadi"));
     await ask(t("aiManagerShift.chip.TS2"));
     await waitFor(() => expect(explain).toHaveBeenCalledTimes(1));
     explain
       .mockResolvedValueOnce(refused("yesterday"))
-      .mockResolvedValueOnce(ok(shiftAnswerBody()));
+      .mockResolvedValueOnce(ok(shiftAnswerBody({ templateId: "T-S2" })));
     type("and yesterday?");
-    await screen.findByText(translate("en", "askAnywhere.readFrom", { said: "and yesterday?" }));
+    await screen.findByText(
+      translate("en", "askAnywhere.readFrom", {
+        said: isolate("and yesterday?"),
+        question: t("aiManagerShift.chip.TS2"),
+      }),
+    );
     const again = explain.mock.calls[2][0];
     expect(again).toMatchObject({ storeIds: [STORE_A], dateRef: "yesterday" });
-    expect(again.templateId).toBe(shiftAnswerBody().templateId);
+    expect(again.templateId).toBe("T-S2");
     explain.mockResolvedValueOnce(refused("last_week"));
     type("and last week?");
     await screen.findByText(t("aiManagerShift.followUp.oneDay"));

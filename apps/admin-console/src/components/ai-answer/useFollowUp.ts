@@ -1,7 +1,8 @@
 /**
  * RTV-114: a short follow-up under an answer ("and yesterday?", "and Maadi?") asks the last answered
  * question again. The panel says how its own controls move; this hook only remembers which question
- * was answered last, and the answers above it. All of it lives in memory while the panel is open:
+ * was answered last, and the answers above it. A question that got no answer in between (a refused
+ * topic, a failure) ends that: "and yesterday?" would then follow it, not the older answer. All of it lives in memory while the panel is open:
  * nothing is stored, logged or put in the URL, and a changed tenant remounts the panel.
  */
 import type { MessageKey } from "@/i18n";
@@ -51,14 +52,16 @@ export function useFollowUp<Id extends string, O extends Outcome<Id>>(
   submitted: () => void;
 } {
   const [answers, setAnswers] = useState<readonly Earlier<Id, O>[]>([]);
+  /** The question a follow-up repeats; null until there is an answer it can follow. */
+  const [follows, setFollows] = useState<Id | null>(null);
   const asking = useRef<string | null>(null);
   const asked = useRef<string | null>(null);
   const seen = useRef<O | null>(null);
   const last = answers[0];
   const refused = outcome?.code === "unsupported_question" && sentQuestion !== undefined;
   const step =
-    refused && last && read
-      ? read({ said: sentQuestion, period: outcome.followUp, last: last.templateId })
+    refused && follows !== null && read
+      ? read({ said: sentQuestion, period: outcome.followUp, last: follows })
       : null;
 
   // Before paint, so a refusal that is about to be asked again is never seen.
@@ -69,6 +72,7 @@ export function useFollowUp<Id extends string, O extends Outcome<Id>>(
     if (outcome.kind === "answer" && outcome.answer) {
       const { templateId } = outcome.answer;
       const said = sentQuestion ?? asked.current ?? undefined;
+      setFollows(templateId);
       setAnswers((all) =>
         [{ key: (all[0]?.key ?? 0) + 1, templateId, said, outcome }, ...all].slice(
           0,
@@ -79,6 +83,8 @@ export function useFollowUp<Id extends string, O extends Outcome<Id>>(
       asking.current = sentQuestion;
       step.move();
       askAgain(step.ask);
+    } else if (outcome.code !== "unsupported_question") {
+      setFollows(null);
     }
   }, [outcome]);
 
