@@ -15,7 +15,7 @@
  */
 import type { AiGatewayResult } from "../gateway/ai-gateway.types";
 import { MSX_UNSUPPORTED_NOT_RESCUED } from "../language/understand";
-import { mapTier0Result, type Tier0Body, type Tier0Mapped } from "../tier0/answer";
+import { mapTier0Result, withFollowUp, type Tier0Body, type Tier0Mapped } from "../tier0/answer";
 import { MSX_REFUSAL_CODES, MSX_UNAVAILABLE_CODES, type MsxRefusalCode, type MsxUnavailableCode } from "./msx.constants";
 import type { ManagerSalesAnswer } from "./msx.output";
 
@@ -29,6 +29,7 @@ function publicOf(result: AiGatewayResult<ManagerSalesAnswer>): AiGatewayResult<
   return { kind: "declined", decline: { code: "unsupported_question" } };
 }
 
-export function mapResult(result: AiGatewayResult<ManagerSalesAnswer>): Tier0Mapped<ManagerSalesAnswer, MsxRefusalCode, MsxUnavailableCode> {
-  return mapTier0Result(publicOf(result), CODES);
+/** `question` is the typed one, if any: a refused bare follow-up names its period (RTV-114). */
+export function mapResult(result: AiGatewayResult<ManagerSalesAnswer>, question?: string): Tier0Mapped<ManagerSalesAnswer, MsxRefusalCode, MsxUnavailableCode> {
+  return withFollowUp(mapTier0Result(publicOf(result), CODES), question);
 }

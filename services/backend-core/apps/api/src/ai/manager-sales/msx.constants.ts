@@ -1,7 +1,7 @@
 /**
  * RT-1539 (W8 P-06) — the pinned versions and closed vocabularies of the Manager Sales Ask/Explain
  * deterministic Tier-0 feature (RT-1526 v6, contract `ai-manager-sales-explain.openapi.yaml`
- * 1.0.0-draft). Every set here mirrors the contract's enums; a spec cross-checks them.
+ * 1.1.0-draft). Every set here mirrors the contract's enums; a spec cross-checks them.
  */
 
 /** The AI feature id: the entitlement catalogue key (`^ai(\.[a-z][a-z0-9_]{0,39}){1,4}$`). */
