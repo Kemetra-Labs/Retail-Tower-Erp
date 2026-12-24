@@ -140,6 +140,15 @@ function commitReason(props: Readonly<PaymentActionBarProps>): JSX.Element | nul
   );
 }
 
+/**
+ * RTV-116 — a card apply got no clear answer and main is not read yet. Main may hold the charge and
+ * refuse a cancel, and the cancel dialog asks to void on the machine first, so the only step
+ * offered is the read; its answer then offers the cancel or the set-aside.
+ */
+function cardOutcomeUnread({ afterApply, readAfter }: Readonly<PaymentActionBarProps>): boolean {
+  return readAfter === 'card' && (afterApply === 'reading' || afterApply === 'failed');
+}
+
 /** The start slot: set the sale aside, or cancel while an entry is open. */
 function leaveControl(props: Readonly<PaymentActionBarProps>): JSX.Element | null {
   const { setAside } = props;
@@ -158,7 +167,7 @@ function leaveControl(props: Readonly<PaymentActionBarProps>): JSX.Element | nul
       </button>
     );
   }
-  if (!props.entryPhase) return null;
+  if (!props.entryPhase || cardOutcomeUnread(props)) return null;
   return (
     <button
       type="button"

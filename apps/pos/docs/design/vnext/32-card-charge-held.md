@@ -96,6 +96,9 @@ conservative.
   are unchanged then.
 - **In the cancel slot, while the charge is held:** «تعليق البيع وخدمة العميل التالي» (M-P36). It sets the
   sale aside and opens a new sale. «إلغاء» is not offered, because main refuses it.
+- **While a card answer is unread:** only the read is offered. A cancel would ask the cashier to void on the
+  machine and then be refused. If a cancel is refused all the same (M-P38), the screen says not to record a
+  voided charge and sends the cashier to the set-aside.
 - **Parked sales:** a section above the parked list for this cashier's set-aside card sales (M-H2), counted
   in the badge, with «متابعة». It opens the sale on the Sale screen, whose «الدفع» leads back to the
   warning. It says a manager can close the sale.

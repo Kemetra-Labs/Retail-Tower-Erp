@@ -62,6 +62,13 @@ export const CARD_HELD_ELSEWHERE_COPY =
 export const CARD_HELD_AMOUNT_CHANGED_COPY =
   'لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. لا تكرر الخصم. علّق البيع واطلب المدير.';
 
+/**
+ * M-P38 — a cancel main refused because it holds the charge. The cancel dialog asked to void on the
+ * machine first, so this never says to record it: a voided charge must not become a paid sale.
+ */
+export const CARD_HELD_CANCEL_REFUSED_COPY =
+  'لم يُلغَ الدفع هنا. لا تكرر الخصم، ولا تسجّل مبلغًا أُلغي على الجهاز. علّق البيع واطلب المدير.';
+
 /** M-P36 — sets the sale aside; it records and cancels nothing. */
 export const SET_ASIDE_ACTION_COPY = 'تعليق البيع وخدمة العميل التالي';
 

@@ -341,6 +341,7 @@ Conditional rows (marked ⏳) depend on the named contract and must not ship bef
 | M-P32h | M-P32 while the till holds the charge, also after a restart (RTV-116) | «لم يُسجَّل مبلغ البطاقة هنا. لا تكرر الخصم. اختر «بطاقة» لتسجيله إذا وافق الجهاز. وإلا فعلّق البيع واطلب المدير.» | danger |
 | M-P34h | M-P34 while the till holds the charge (RTV-116) | «لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. لا تكرر الخصم. علّق البيع واطلب المدير.» | danger |
 | M-P36 | The cancel slot while the till holds the charge: sets the sale aside, records and cancels nothing (RTV-116) | «تعليق البيع وخدمة العميل التالي» | neutral (button) |
+| M-P38 | A cancel was refused because the till holds the charge. The cancel dialog asked to void on the machine first, so this never says to record it (RTV-116) | «لم يُلغَ الدفع هنا. لا تكرر الخصم، ولا تسجّل مبلغًا أُلغي على الجهاز. علّق البيع واطلب المدير.» | danger |
 | M-P37 | The set-aside was refused or its answer was lost; a repeat is safe (RTV-116) | «تعذّر تعليق البيع. اضغط «تعليق البيع» مرة أخرى، وإن تكرر اطلب المدير.» | warning |
 | **Completion and receipt** | | | |
 | M-C1 | Completed | «اكتمل البيع» · «رقم البيع ‹no›» ⏳ D-N1 · «الباقي للعميل ‹amount›» | success (proven only) |

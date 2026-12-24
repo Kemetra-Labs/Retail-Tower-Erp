@@ -497,6 +497,24 @@ describe('while a charge is held', () => {
   });
 });
 
+describe('a second sale in the same session', () => {
+  it('the open payment is named with its own cart, never the newer one', async () => {
+    const id = await uncertainSale(boot());
+    const app = boot();
+    signIn(app, OWNER);
+    insertCart(app, 'cart-2', 'editing');
+    expect(app.held.getResumeState(app.sessions.getCurrent())).toMatchObject({
+      cart_id: 'cart-1',
+      payment_attempt_id: id,
+    });
+    expect(app.setAside(id)).toEqual({ kind: 'ok' });
+    expect(app.held.getResumeState(app.sessions.getCurrent())).toMatchObject({
+      cart_id: 'cart-2',
+      payment_attempt_id: null,
+    });
+  });
+});
+
 describe('setting the sale aside: no manager in the shop', () => {
   it('the cashier serves the next customer, then opens the sale again and records the charge', async () => {
     const app = boot();

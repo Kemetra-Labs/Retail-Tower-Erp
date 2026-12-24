@@ -12,7 +12,14 @@ import { formatCheckoutMoney } from '../../../ui/payments/format-checkout-money'
 import { recoveryTileCount } from '../../manager/home/tile-counts';
 import { RecoveryScreen } from '../RecoveryScreen';
 import { RECOVERY_COPY } from '../recovery-copy';
-import { OWNER_ID, fakeBridges, heldCart, heldView, roster } from './__helpers__/recovery-fixtures';
+import {
+  OWNER_ID,
+  fakeBridges,
+  heldCart,
+  heldView,
+  roster,
+  stuckAttempt,
+} from './__helpers__/recovery-fixtures';
 
 const sale = (over: Partial<RecoverySetAsideView> = {}): RecoverySetAsideView => ({
   payment_attempt_id: 'attempt-9',
@@ -116,6 +123,47 @@ describe('RecoveryScreen — an unrecorded card charge', () => {
     show();
     await screen.findByText(RECOVERY_COPY.noneHeld);
     expect(screen.queryByRole('region', { name: RECOVERY_COPY.setAsideTitle })).toBeNull();
+  });
+});
+
+describe('an unrecorded card charge that could not be set aside (the stuck payment)', () => {
+  it('is never shown as paid, cannot be completed, and closes after the machine is checked', async () => {
+    const user = userEvent.setup();
+    const bridges = fakeBridges(
+      heldView({
+        stuck: stuckAttempt({
+          payment_attempt_id: 'attempt-9',
+          cash_minor: 0,
+          card_minor: 0,
+          uncertain_card_minor: 5_000,
+          remaining_minor: 5_000,
+        }),
+      }),
+      roster({ [OWNER_ID]: 'أحمد' }),
+    );
+    render(<RecoveryScreen bridges={bridges} />);
+    const scope = await screen.findByRole('region', { name: RECOVERY_COPY.stuckTitle });
+    expect(await within(scope).findByText(RECOVERY_COPY.uncertainCard)).toBeInTheDocument();
+    expect(within(scope).queryByRole('button', { name: RECOVERY_COPY.complete })).toBeNull();
+
+    await user.click(within(scope).getByRole('button', { name: RECOVERY_COPY.cancelPayment }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(
+      await within(dialog).findByLabelText(new RegExp(RECOVERY_COPY.pinLabel)),
+      '135790',
+    );
+    const approve = within(dialog).getByRole('button', { name: RECOVERY_COPY.approve });
+    expect(approve).toBeDisabled();
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: RECOVERY_COPY.confirmUncertainCard }),
+    );
+    await user.click(approve);
+    expect(await screen.findByText(RECOVERY_COPY.closedSale)).toBeInTheDocument();
+    expect(bridges.recovery.cancelAttempt).toHaveBeenCalledExactlyOnceWith({
+      payment_attempt_id: 'attempt-9',
+      approval_id: 'approval-1',
+      card_void_confirmed_on_terminal: true,
+    });
   });
 });
 

@@ -76,6 +76,7 @@ function stuck(overrides: Partial<RecoveryStuckAttemptView> = {}): RecoveryStuck
     total_minor: 15_000,
     cash_minor: 5_000,
     card_minor: 0,
+    uncertain_card_minor: 0,
     voucher_minor: 0,
     remaining_minor: 10_000,
     started_at: STARTED,

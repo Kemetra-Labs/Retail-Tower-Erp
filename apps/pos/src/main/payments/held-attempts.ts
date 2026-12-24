@@ -61,7 +61,7 @@ export interface HeldAttempts {
   /** Re-bind the stuck attempt to the new session. */
   reattach(stuck: StuckAttempt, session: HeldAttemptSession, terminal_id: string): void;
   /** The started attempt bound to this session, if any (`getResumeState`). */
-  startedFor(session_id: string): string | null;
+  startedFor(session_id: string): { payment_attempt_id: string; cart_id: string } | null;
   /** True when the cart already has a settled attempt (a finished sale). */
   isSettled(cart_id: string): boolean;
 }
@@ -265,11 +265,11 @@ export function createHeldAttempts(deps: HeldAttemptsDeps): HeldAttempts {
     startedFor(session_id) {
       const row = (
         db.prepare(
-          `SELECT payment_attempt_id FROM payment_attempts
+          `SELECT payment_attempt_id, envelope_cart_id AS cart_id FROM payment_attempts
             WHERE operator_session_id = ? AND state = 'started' AND set_aside_at IS NULL LIMIT 1`,
-        ) as Get<{ payment_attempt_id: string }>
+        ) as Get<{ payment_attempt_id: string; cart_id: string }>
       ).get(session_id);
-      return row?.payment_attempt_id ?? null;
+      return row ?? null;
     },
 
     isSettled,

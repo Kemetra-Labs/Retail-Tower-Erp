@@ -23,7 +23,7 @@ import {
   performRecoveryAction,
   recoveryExtrasReady,
   recoverySubjectOf,
-  tenderOfSetAside,
+  tenderOf,
   type ParkedBatch,
   type RecoveryAction,
   type RecoveryExtras,
@@ -257,8 +257,12 @@ function ActionExtras(
   if (action.kind === 'cancel_attempt') {
     return (
       <TenderConfirms
-        tender={action.stuck}
-        cardLabel={RECOVERY_COPY.confirmCard}
+        tender={tenderOf(action.stuck)}
+        cardLabel={
+          action.stuck.uncertain_card_minor > 0
+            ? RECOVERY_COPY.confirmUncertainCard
+            : RECOVERY_COPY.confirmCard
+        }
         extras={extras}
         onChange={props.onChange}
       />
@@ -269,7 +273,7 @@ function ActionExtras(
       <>
         <p className="v5-recovery-fields">{RECOVERY_COPY.closeSaleBody}</p>
         <TenderConfirms
-          tender={tenderOfSetAside(action.sale)}
+          tender={tenderOf(action.sale)}
           cardLabel={RECOVERY_COPY.confirmUncertainCard}
           extras={extras}
           onChange={props.onChange}

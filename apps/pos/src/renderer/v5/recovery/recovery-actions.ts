@@ -88,7 +88,7 @@ export type RecoveryTender = Pick<
 >;
 
 /** RTV-116: an unrecorded charge may stand on the machine as a recorded one does. */
-export function tenderOfSetAside(sale: RecoverySetAsideView): RecoveryTender {
+export function tenderOf(sale: RecoverySetAsideView | RecoveryStuckAttemptView): RecoveryTender {
   return {
     payment_attempt_id: sale.payment_attempt_id,
     cash_minor: sale.cash_minor,
@@ -104,9 +104,9 @@ function tenderConfirmed(tender: RecoveryTender, extras: RecoveryExtras): boolea
 
 export function recoveryExtrasReady(action: RecoveryAction, extras: RecoveryExtras): boolean {
   if (action.kind === 'complete') return cashCovers(action.stuck, extras);
-  if (action.kind === 'cancel_attempt') return tenderConfirmed(action.stuck, extras);
+  if (action.kind === 'cancel_attempt') return tenderConfirmed(tenderOf(action.stuck), extras);
   if (action.kind === 'close_set_aside') {
-    return tenderConfirmed(tenderOfSetAside(action.sale), extras);
+    return tenderConfirmed(tenderOf(action.sale), extras);
   }
   return true;
 }
@@ -192,11 +192,14 @@ export function performRecoveryAction(
 ): Promise<RecoveryOutcome> {
   if (action.kind === 'complete') return completeAttempt(bridge, action.stuck, approval_id, extras);
   if (action.kind === 'cancel_attempt') {
-    const { cancelledPayment } = RECOVERY_COPY;
-    return cancelAttempt(bridge, action.stuck, { approval_id, extras }, cancelledPayment);
+    const { stuck } = action;
+    // RTV-116: main closes the whole sale when its card charge was never recorded.
+    const message =
+      stuck.uncertain_card_minor > 0 ? RECOVERY_COPY.closedSale : RECOVERY_COPY.cancelledPayment;
+    return cancelAttempt(bridge, tenderOf(stuck), { approval_id, extras }, message);
   }
   if (action.kind === 'close_set_aside') {
-    const tender = tenderOfSetAside(action.sale);
+    const tender = tenderOf(action.sale);
     return cancelAttempt(bridge, tender, { approval_id, extras }, RECOVERY_COPY.closedSale);
   }
   if (action.kind === 'cancel_parked_batch') {

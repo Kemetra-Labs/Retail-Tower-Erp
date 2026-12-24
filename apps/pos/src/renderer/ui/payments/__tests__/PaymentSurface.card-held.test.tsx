@@ -113,6 +113,7 @@ function renderSurface(main: FakeMain) {
                 })
               : Promise.reject(new Error('ipc')),
           setAside,
+          cancel: () => Promise.resolve({ kind: 'refused', reason: 'card_charge_unresolved' }),
         } as unknown as PaymentsBridgeAPI,
         tender: { apply: () => main.apply() } as unknown as TenderBridgeAPI,
         operator: { getResumeState: () => main.resume() },
@@ -304,6 +305,53 @@ describe('RTV-116 — setting the sale aside', () => {
     await press(SET_ASIDE);
     fireEvent.click(screen.getByTestId(SET_ASIDE));
     expect(setAside).toHaveBeenCalledOnce();
+  });
+
+  it('offers only the read while the card answer is unknown, never a cancel main would refuse', async () => {
+    const main = fakeMain({
+      lines: [],
+      resume: () => Promise.resolve({ ...OPEN_SALE, payment_attempt_id: null }),
+    });
+    main.apply = () => {
+      main.lines = [HELD];
+      main.readable = false;
+      return Promise.reject(new Error('ipc'));
+    };
+    renderSurface(main);
+    await settle();
+    await press('tender-external-card');
+    await press('external-card-confirm');
+    expect(screen.getByTestId('payment-surface-reread-notice')).toHaveTextContent(NO_RECHARGE);
+    expect(screen.queryByTestId('payment-surface-cancel')).toBeNull();
+    expect(screen.queryByTestId(SET_ASIDE)).toBeNull();
+
+    main.readable = true;
+    await press('payment-surface-reread');
+    expect(screen.queryByTestId('payment-surface-cancel')).toBeNull();
+    expect(screen.getByTestId(SET_ASIDE)).toBeEnabled();
+  });
+
+  it('a cancel main refused over a held charge never leads to recording it', async () => {
+    const main = fakeMain({
+      lines: [],
+      resume: () => Promise.resolve({ ...OPEN_SALE, payment_attempt_id: null }),
+      apply: () => Promise.resolve({ kind: 'refused', reason: 'internal_error' }),
+    });
+    renderSurface(main);
+    await settle();
+    await press('tender-external-card');
+    await press('external-card-confirm');
+    // Main holds the charge after all (the screen read it too early).
+    main.lines = [HELD];
+    await press('payment-surface-cancel');
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإلغاء' }));
+    await settle();
+    expect(screen.getByTestId('payment-surface-bridge-refusal')).toHaveTextContent(
+      'ولا تسجّل مبلغًا أُلغي على الجهاز',
+    );
+    expect(screen.queryByTestId('external-card-confirm')).toBeNull();
+    expect(screen.queryByTestId(WARNING)).toBeNull();
+    expect(screen.getByTestId(SET_ASIDE)).toBeEnabled();
   });
 
   it('when main could not hold the charge, «إلغاء» stays as before', async () => {

@@ -2,6 +2,7 @@ import { cashDraft } from '../../v5/checkout/cash-draft.js';
 import type { PaymentAttemptRendererView } from '../../../shared/payments/types.js';
 import { appliedNetMinor } from './applied-sum.js';
 import {
+  CARD_HELD_CANCEL_REFUSED_COPY,
   CARD_HELD_ELSEWHERE_COPY,
   CARD_UNRECORDED_BLOCKED_COPY,
   CARD_UNRECORDED_ELSEWHERE_COPY,
@@ -141,6 +142,8 @@ function cardUnrecordedNotice(
   cancelOpen: boolean,
 ): string | null {
   if (ctx.unrecordedCharge === null || cancelOpen) return null;
+  // M-P38 says more, and must not stand beside «اختر «بطاقة» لتسجيله».
+  if (ctx.bridgeRefusalCopy === CARD_HELD_CANCEL_REFUSED_COPY) return null;
   if (ctx.afterApply === 'reading' || ctx.afterApply === 'failed') return null;
   if (ctx.afterApply === 'blocked') return CARD_UNRECORDED_BLOCKED_COPY;
   const onCardEntry = entryOwnsPrimary && ctx.selectedTender === 'external_card_terminal';

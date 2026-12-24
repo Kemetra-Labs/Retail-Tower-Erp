@@ -128,26 +128,8 @@ export function createRecoveryReads(db: DatabaseHandle) {
       ) as All<HeldRow>
     ).all(at.terminal_id, at.session.id, ...(cart_id === undefined ? [] : [cart_id]));
 
-  function stuckView(row: StuckRow): RecoveryStuckAttemptView {
-    const lines = liveLines(row);
-    const sum = (type: string): number =>
-      lines.filter((l) => l.tender_type === type).reduce((n, l) => n + l.amount_applied_minor, 0);
-    const paid = lines.reduce((n, l) => n + l.amount_applied_minor, 0);
-    return {
-      payment_attempt_id: row.payment_attempt_id,
-      cart_id: row.envelope_cart_id,
-      owning_operator_id: row.acting_operator_id,
-      line_count: lineCount(row.envelope_cart_id),
-      total_minor: row.envelope_subtotal_minor,
-      cash_minor: sum('cash'),
-      card_minor: sum('external_card_terminal'),
-      voucher_minor: sum('internal_voucher'),
-      remaining_minor: Math.max(0, row.envelope_subtotal_minor - paid),
-      started_at: row.started_at,
-    };
-  }
-
-  function setAsideView(row: StuckRow, session: OperatorSessionRecord): RecoverySetAsideView {
+  /** What is on an open payment, an unrecorded card charge (RTV-116) apart from recorded money. */
+  function tenderFacts(row: StuckRow) {
     const lines = liveLines(row);
     const held = heldCardLine(lines);
     const recorded = lines.filter((l) => l !== held);
@@ -157,13 +139,29 @@ export function createRecoveryReads(db: DatabaseHandle) {
       payment_attempt_id: row.payment_attempt_id,
       cart_id: row.envelope_cart_id,
       owning_operator_id: row.acting_operator_id,
-      own: row.acting_operator_id === session.operator_id,
       line_count: lineCount(row.envelope_cart_id),
       total_minor: row.envelope_subtotal_minor,
       uncertain_card_minor: held?.amount_applied_minor ?? 0,
       cash_minor: sum('cash'),
       card_minor: sum('external_card_terminal'),
       voucher_minor: sum('internal_voucher'),
+    };
+  }
+
+  function stuckView(row: StuckRow): RecoveryStuckAttemptView {
+    const facts = tenderFacts(row);
+    const paid = facts.cash_minor + facts.card_minor + facts.voucher_minor;
+    return {
+      ...facts,
+      remaining_minor: Math.max(0, row.envelope_subtotal_minor - paid),
+      started_at: row.started_at,
+    };
+  }
+
+  function setAsideView(row: StuckRow, session: OperatorSessionRecord): RecoverySetAsideView {
+    return {
+      ...tenderFacts(row),
+      own: row.acting_operator_id === session.operator_id,
       set_aside_at: row.set_aside_at ?? row.started_at,
     };
   }

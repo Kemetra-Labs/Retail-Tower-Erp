@@ -463,15 +463,18 @@ function StuckPanel(
         <div className="v5-recovery-panel-body">
           <StuckFacts stuck={stuck} owner={props.nameOf(stuck.owning_operator_id)} />
           <div className="v5-recovery-actions">
-            <button
-              type="button"
-              className="v5-recovery-btn v5-recovery-btn--primary v5-btn v5-btn--primary"
-              onClick={() => {
-                props.onAction({ kind: 'complete', stuck });
-              }}
-            >
-              {RECOVERY_COPY.complete}
-            </button>
+            {/* RTV-116: main never completes a sale over a charge nobody recorded. */}
+            {stuck.uncertain_card_minor === 0 && (
+              <button
+                type="button"
+                className="v5-recovery-btn v5-recovery-btn--primary v5-btn v5-btn--primary"
+                onClick={() => {
+                  props.onAction({ kind: 'complete', stuck });
+                }}
+              >
+                {RECOVERY_COPY.complete}
+              </button>
+            )}
             <button
               type="button"
               className="v5-recovery-btn v5-btn"
@@ -504,6 +507,12 @@ function StuckFacts(
       )}
       {stuck.card_minor > 0 && (
         <Fact label={RECOVERY_COPY.card} value={formatCheckoutMoney(stuck.card_minor)} />
+      )}
+      {stuck.uncertain_card_minor > 0 && (
+        <Fact
+          label={RECOVERY_COPY.uncertainCard}
+          value={formatCheckoutMoney(stuck.uncertain_card_minor)}
+        />
       )}
       {stuck.voucher_minor > 0 && (
         <Fact label={RECOVERY_COPY.voucher} value={formatCheckoutMoney(stuck.voucher_minor)} />

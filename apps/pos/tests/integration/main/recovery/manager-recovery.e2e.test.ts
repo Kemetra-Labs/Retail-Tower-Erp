@@ -389,6 +389,7 @@ describe('recovery.listHeld — totals only', () => {
         total_minor: TOTAL,
         cash_minor: PAID,
         card_minor: 0,
+        uncertain_card_minor: 0,
         voucher_minor: 0,
         remaining_minor: TOTAL - PAID,
         started_at: NOW,
@@ -1395,6 +1396,21 @@ describe('closing a set-aside sale with an unrecorded card charge', () => {
           set_aside_at: NOW,
         },
       ],
+    });
+  });
+
+  it('left as the stuck payment (it could not be set aside), it is still not paid money', () => {
+    raw.run('UPDATE payment_attempts SET set_aside_at = NULL');
+    raw.run('UPDATE carts SET parked_at = NULL');
+    expect(recovery.listHeld()).toMatchObject({
+      set_aside: [],
+      stuck: {
+        payment_attempt_id: attemptId,
+        cash_minor: PAID,
+        card_minor: 0,
+        uncertain_card_minor: UNCERTAIN,
+        remaining_minor: UNCERTAIN,
+      },
     });
   });
 
