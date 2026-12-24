@@ -24,10 +24,10 @@
  *     not-found alongside cross-tenant). All three are filtered before
  *     this service runs.
  *
- * Store-access policy on `read`
- * -----------------------------
- * `GET /stores/:id` is NOT a pure role gate. A `kind='specific'`
- * member (typically `store_staff`) is allowed in their tenant generally
+ * Store-access policy on the single-store routes
+ * ----------------------------------------------
+ * `GET` and `PATCH /stores/:id` and the time zone preview are NOT pure role
+ * gates. A `kind='specific'` member, whatever its role, is allowed in their tenant generally
  * but only sees stores they have a `store_access` row for. That check
  * is data-shaped, not role-shaped — the guard can't express it
  * cleanly — so it lives here, calling
@@ -60,6 +60,7 @@ import { rebuildOfferPackForStoreChange } from "../offers/offer-pack.rebuild";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -212,7 +213,10 @@ export class StoresService {
 
   /**
    * `POST /api/v1/stores`. RolesGuard already verified the caller is
-   * `owner` or `tenant_admin` (denyAs: 403 — see controller).
+   * `owner` or `tenant_admin` (denyAs: 403 — see controller). A new store is
+   * nobody's own yet, so the caller also needs all-store access (RTV-104): a
+   * member limited to specific stores, or a token bound to one store, gets the
+   * same 403.
    *
    * Atomically: inserts one `stores` row inside `runWithTenantContext`.
    * Code uniqueness within the tenant is enforced by the partial
@@ -234,6 +238,7 @@ export class StoresService {
     const storeId = newId();
     try {
       return await this.tx(this.pool, txCtx(ctx), async (client) => {
+        await this.requireAllStoreAccess(client, ctx);
         // RT-1484 (spec 042 §8): a Store lifecycle write takes the tenant's pricing publish lock
         // first, so a Change Set publish's target-Store re-check and this create serialize.
         await this.pricingLifecycle.lockForStoreWrite(client, ctx.tenantId as string);
@@ -297,30 +302,8 @@ export class StoresService {
     // transaction also gives the access check and the row read a
     // consistent snapshot.
     return await this.tx(this.pool, txCtx(ctx), async (client) => {
-      // Stage 1: store-access policy for non-admin sessions. A token was
-      // checked against its bound store above; platform-admin sessions
-      // skip the check.
-      if (!ctx.isPlatformAdmin && ctx.source === "session" && ctx.userId) {
-        const membership = await this.memberships.findActiveMembership(
-          ctx.userId,
-          ctx.tenantId as string,
-          client,
-        );
-        if (!membership) {
-          // No active membership in this tenant. Should be impossible
-          // if TenantContextGuard ran (it requires an active membership
-          // for non-admin sessions), but defensively map to 404.
-          throw notFound();
-        }
-        const ok = await this.memberships.canAccessStore(
-          membership.membershipId,
-          ctx.tenantId as string,
-          storeId,
-          membership.storeAccessKind,
-          client,
-        );
-        if (!ok) throw notFound();
-      }
+      // Stage 1: store-access policy for non-admin sessions.
+      await this.requireStoreAccess(client, ctx, storeId);
 
       // Stage 2: RLS-scoped read.
       const row = await this.stores.findById(client, storeId);
@@ -329,12 +312,47 @@ export class StoresService {
     });
   }
 
+  /**
+   * The store-access policy every single-store route applies (RTV-98): the
+   * caller's membership must reach the store, else the non-disclosing 404. A
+   * token was checked against its bound store by `assertTokenStore`;
+   * platform-admin sessions skip the check.
+   */
+  private async requireStoreAccess(client: PoolClient, ctx: ResolvedContext, storeId: string): Promise<void> {
+    if (ctx.isPlatformAdmin || ctx.source !== "session" || !ctx.userId) return;
+    const membership = await this.memberships.findActiveMembership(ctx.userId, ctx.tenantId as string, client);
+    // No active membership in this tenant. Should be impossible if
+    // TenantContextGuard ran (it requires an active membership for non-admin
+    // sessions), but defensively map to 404.
+    if (!membership) throw notFound();
+    const ok = await this.memberships.canAccessStore(
+      membership.membershipId,
+      ctx.tenantId as string,
+      storeId,
+      membership.storeAccessKind,
+      client,
+    );
+    if (!ok) throw notFound();
+  }
+
+  /** RTV-104: the caller's membership covers every store, and a token is not bound to one. */
+  private async requireAllStoreAccess(client: PoolClient, ctx: ResolvedContext): Promise<void> {
+    if (ctx.isPlatformAdmin) return;
+    const boundToken = ctx.source !== "session" && ctx.storeId !== null;
+    const membership =
+      ctx.userId && !boundToken
+        ? await this.memberships.findActiveMembership(ctx.userId, ctx.tenantId as string, client)
+        : null;
+    if (membership?.storeAccessKind !== "all") throw new ForbiddenException("Insufficient role.");
+  }
+
   // ===== UPDATE =====================================================
 
   /**
    * `PATCH /api/v1/stores/:store_id`. RolesGuard already verified the
    * caller is `owner` or `tenant_admin` (default denyAs: 404 — wrong
-   * role looks like not-found per FR-ISO-4).
+   * role looks like not-found per FR-ISO-4). A store outside the caller's
+   * store access is the same 404 as on `read` (RTV-98).
    *
    * RLS scopes the UPDATE to the active tenant, so cross-tenant ids
    * silently affect 0 rows; the repository returns null and we map
@@ -352,6 +370,7 @@ export class StoresService {
   ): Promise<StoreRecord> {
     assertTokenStore(ctx, storeId);
     return await this.tx(this.pool, txCtx(ctx), async (client) => {
+      await this.requireStoreAccess(client, ctx, storeId);
       // RT-1484 (spec 042 §8): activation, deactivation and a time-zone change are Store lifecycle
       // writes: the tenant's pricing publish lock first, before the store row lock.
       if (timezoneChange !== undefined || next.is_active !== undefined) {
@@ -445,8 +464,8 @@ export class StoresService {
 
   /**
    * `GET /api/v1/stores/:store_id/timezone-change-preview`. Read-only
-   * impact review (decision 214). RolesGuard already gated the caller as
-   * for PATCH. The blockers are advisory here; `update` re-checks them
+   * impact review (decision 214). RolesGuard and the store-access policy
+   * gate the caller as for PATCH. The blockers are advisory here; `update` re-checks them
    * under the row lock.
    */
   async previewTimezoneChange(
@@ -456,6 +475,7 @@ export class StoresService {
   ): Promise<TimezoneChangePreview> {
     assertTokenStore(ctx, storeId);
     return await this.tx(this.pool, txCtx(ctx), async (client) => {
+      await this.requireStoreAccess(client, ctx, storeId);
       const store = await this.stores.findById(client, storeId);
       if (!store) throw notFound();
 

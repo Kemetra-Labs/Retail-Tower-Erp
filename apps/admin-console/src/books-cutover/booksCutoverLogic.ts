@@ -9,6 +9,7 @@
 import type { MessageKey } from "@/i18n";
 import { errorCodeStringOf, requestIdStringOf } from "@/lib/backend-envelope";
 import type { BooksCutover, BooksCutoverStatus } from "@/lib/books-cutover-queries";
+import { readBytes } from "@/lib/read-file";
 import { type CommonWriteAnswer, commonWriteAnswer, keepsWriteKey } from "@/lib/write-answer";
 
 // --- Roles ----------------------------------------------------------------------
@@ -154,25 +155,9 @@ export const keepsKey: (outcome: SubmitOutcome) => boolean = keepsWriteKey;
 
 export const NAME_MAX = 140;
 
-/** A file's bytes or text through `FileReader`, which every browser (and jsdom) offers. */
-function readAs<T extends ArrayBuffer | string>(file: Blob, as: "bytes" | "text"): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as T);
-    reader.onerror = () => reject(reader.error ?? new Error("file read failed"));
-    if (as === "bytes") reader.readAsArrayBuffer(file);
-    else reader.readAsText(file);
-  });
-}
-
-/** A CSV file's text (UTF-8). */
-export function readText(file: Blob): Promise<string> {
-  return readAs<string>(file, "text");
-}
-
 /** The SHA-256 of the signed file, as the contract's 64 lower-case hex characters. */
 export async function sha256Hex(file: Blob): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", await readAs<ArrayBuffer>(file, "bytes"));
+  const digest = await crypto.subtle.digest("SHA-256", await readBytes(file));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 

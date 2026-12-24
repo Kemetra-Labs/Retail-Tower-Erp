@@ -41,3 +41,6 @@ docs/design/
 # `npm run contracts:repin`. The conformance suite checks each file against its
 # Backend-Core git blob SHA, so Prettier must never reformat them.
 contracts/backend-core/
+
+# RTV-94: written by help_corpus.py bundle and verified by hash; never reformat.
+src/renderer/help/bundle/

@@ -24,6 +24,8 @@
  */
 import { createHash } from 'node:crypto';
 
+import { unitsMatch, type UnitMap } from '@data-pulse-2/db';
+
 /**
  * Condition E: the roles that may resolve a late event, G6-10's "authorized operator". Checked by the route guard AND
  * by the service against the caller's own membership in the tenant, because the route guard admits a platform admin
@@ -131,7 +133,13 @@ export interface CompensationEvidence {
   } | null;
   readonly countRows: readonly LedgerRow[];
   readonly lateRows: readonly LedgerRow[];
-  readonly bin: { readonly quantity: string; readonly readAt: Date; readonly uom: string | null } | null;
+  readonly bin: {
+    readonly quantity: string;
+    readonly readAt: Date;
+    readonly uom: string | null;
+    /** The unit list the Connector sent with that snapshot; null when it sent none. */
+    readonly unitMap: UnitMap | null;
+  } | null;
   readonly position: {
     readonly operationalPosition: string;
     readonly expectedErpBook: string;
@@ -343,8 +351,8 @@ function checkBook(e: CompensationEvidence, late: Late, line: CountLine, compens
   if ((confirmations.length > 0 && readAt < Math.max(...confirmations)) || readAt < newestLedger) {
     return bad('The Bin snapshot was read before the late event and the count were confirmed.');
   }
-  if (e.bin.uom !== null && e.position.operationalUnit !== null && e.bin.uom !== e.position.operationalUnit) {
-    return bad('The Bin unit differs from the operational unit.');
+  if (e.bin.uom !== null && e.position.operationalUnit !== null && !unitsMatch(e.position.operationalUnit, e.bin.uom, e.bin.unitMap)) {
+    return bad('The Bin unit does not match the operational unit.');
   }
   const bin = dec(e.bin.quantity);
   const projected = dec(e.position.expectedErpBook) + compensation;

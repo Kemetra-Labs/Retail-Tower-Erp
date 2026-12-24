@@ -607,7 +607,7 @@ describe("stock-view.yaml 1.5.0-draft — 413 payload_too_large and 503 snapshot
   const op = doc.paths["/api/connector/v1/erpnext/bin-view-requests/{requestRef}/snapshot"]?.["post"];
 
   it("lists 413 PayloadTooLarge and 503 SnapshotBusy with Retry-After on binViewReportSnapshot", () => {
-    expect(doc.info.version).toBe("1.5.0-draft");
+    expect(doc.info.version).toBe("1.6.0-draft");
     expect(op?.operationId).toBe("binViewReportSnapshot");
     expect(op?.responses["503"]).toEqual({ $ref: "#/components/responses/SnapshotBusy" });
     expect(op?.responses["413"]).toEqual({ $ref: "#/components/responses/PayloadTooLarge" });

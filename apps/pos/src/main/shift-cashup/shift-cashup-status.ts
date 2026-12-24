@@ -20,8 +20,9 @@
  *     count makes them visible for a support action.
  *   • `pendingDrawerActivity` — review P2-2: the current pairing's drawer
  *     cash still in flight (refund payouts started, not completed; settled
- *     payments not finalized into a sale yet; see `shift-cashup-sources.ts`).
- *     While either is non-zero the service refuses an open, the close and
+ *     payments not finalized into a sale yet; unfinished payments holding cash,
+ *     RTV-100; see `shift-cashup-sources.ts`).
+ *     While any is non-zero the service refuses an open, the close and
  *     every pay-out (`drawer_activity_pending`); slice 4 shows why. Zero
  *     while unpaired.
  *
@@ -31,6 +32,7 @@
 import type { DatabaseHandle } from '../db/client.js';
 import { createShiftCashupRepo, type OpenShiftView, type ShiftScope } from './shift-cashup-repo.js';
 import { createShiftCashupSources, type PendingDrawerActivity } from './shift-cashup-sources.js';
+import { NO_DRAWER_ACTIVITY } from '../../shared/shift-cashup/types.js';
 
 export interface ShiftQueueCounts {
   pending: number;
@@ -103,12 +105,6 @@ const FOREIGN_OPEN_SHIFTS_SQL = `
   WHERE NOT EXISTS (SELECT 1 FROM shift_cashup_closes c WHERE c.shift_id = o.shift_id)
     AND NOT EXISTS (SELECT 1 FROM shift_manager_closures m WHERE m.shift_id = o.shift_id)
     AND NOT ${inScope('o')}`;
-
-const NO_DRAWER_ACTIVITY: PendingDrawerActivity = Object.freeze({
-  refundPayouts: 0,
-  voidPayouts: 0,
-  unfinalizedSales: 0,
-});
 
 type QueueBucket = keyof ShiftQueueCounts;
 

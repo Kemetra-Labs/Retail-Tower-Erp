@@ -10,6 +10,8 @@
  *   - every offered item, a `direct` invoice included, is valid against the frozen contract, and an amount the contract
  *     cannot carry exactly is refused when the document is recorded, only while posting is on;
  *   - a frozen row that drifted from the stored hash is never offered: the row is re-offered under the retry budget;
+ *   - (RTV-79) a refused document is offered again once its cause is fixed, with the same amounts and under a new
+ *     resolution version; a payment, a document that needs reconciliation and one of a tenant with posting off never are;
  *   - the switch fails closed: no Connector evidence, the purchase kinds not reported, no recent supplier balance reading
  *     (RTV-42) or documents recorded while off each block switching on; switching off is refused while a purchase posting is open; only owner or tenant_admin.
  *
@@ -23,7 +25,8 @@ import { Pool } from 'pg';
 import { ErpnextPostingService } from '../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { FeedWorkItem } from '../../src/erp-sync/erpnext-posting/posting-work-item.projection';
 import type { MembershipRepository, ResolvedContext } from '../../src/context';
-import { purchaseFeedAdapter } from '../../src/purchasing/purchase-posting.bodies';
+import { ErpnextReconciliationService, RepairNotFoundError } from '../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service';
+import { purchaseFeedAdapter } from '../../src/purchasing/purchase-posting.resend';
 import { PurchasePostingActivationService } from '../../src/purchasing/purchase-posting-activation.service';
 import { purchasePayloadHash } from '../../src/purchasing/purchasing.posting';
 import { PurchasingService, type PurchasingCaller } from '../../src/purchasing/purchasing.service';
@@ -37,6 +40,7 @@ import {
   PRODUCT_A_ACTIVE,
   STORE_A_X,
   TENANT_A,
+  TENANT_B,
   seedCatalogIsolationFixture,
 } from '../catalog/__support__/isolation-harness';
 
@@ -180,12 +184,17 @@ function expectContract(...items: FeedWorkItem[]): void {
   }
 }
 
+/** The Connector echoes the version of the offer it answers. */
+const versionOf = (item: FeedWorkItem): { resolutionVersion?: number } =>
+  'resolutionVersion' in item && item.resolutionVersion !== undefined ? { resolutionVersion: item.resolutionVersion } : {};
+
 async function ackPosted(item: FeedWorkItem, doctype: string): Promise<void> {
   await feed().ackOutcome({
     tenantId: TENANT_A,
     workItemRef: item.workItemRef,
     outcome: 'posted',
     documentRef: { doctype, name: `${doctype}-1` },
+    ...versionOf(item),
   });
 }
 
@@ -462,6 +471,264 @@ describe('purchase documents on the posting feed', () => {
         ).rows[0].n,
       ),
     ).toBe(1);
+  });
+});
+
+describe('RTV-79: a refused purchase document is sent again', () => {
+  const repair = (workItemRef: string, caller = callerA()) =>
+    new ErpnextReconciliationService(env!.app, memberships, purchaseFeedAdapter)
+      .repairPosting({ tenantId: caller.tenantId, context: caller.context, actorUserId: caller.userId, workItemRef })
+      .then((r) => r.repair.outcome);
+  const refuse = (item: FeedWorkItem) =>
+    feed().ackOutcome({
+      tenantId: TENANT_A,
+      workItemRef: item.workItemRef,
+      outcome: 'permanently_rejected',
+      reason: { category: 'validation', message: 'refused' },
+      ...versionOf(item),
+    });
+  const next = async (): Promise<FeedWorkItem> => {
+    const items = await pullPurchases();
+    expect(items).toHaveLength(1);
+    expectContract(items[0]!);
+    return items[0]!;
+  };
+  const bodyOf = (item: FeedWorkItem, key: string) => (item as unknown as Record<string, Record<string, unknown>>)[key]!;
+  const rowOf = async (id: string) => (await admin.query(`SELECT * FROM erpnext_posting_status WHERE id = $1`, [id])).rows[0] as Record<string, unknown>;
+  const effectsOf = async (id: string) =>
+    (await admin.query<{ state: string }>(`SELECT state FROM inventory_effect_integration WHERE posting_status_id = $1`, [id])).rows.map((r) => r.state);
+  const lastReason = async (id: string) =>
+    (await admin.query<{ reason: string | null }>(`SELECT metadata->>'reason' AS reason FROM audit_events WHERE target_id = $1 ORDER BY id DESC LIMIT 1`, [id])).rows[0]?.reason;
+  const remapItem = (ref: string) => admin.query(`UPDATE erpnext_item_map SET erpnext_item_ref = $1 WHERE erpnext_item_ref LIKE 'RT1691F-%'`, [ref]);
+  const start = async (): Promise<void> => {
+    await mapErp();
+    await setPosting(true);
+  };
+  const invoiceOf = (supplierId: string, receiptId: string) =>
+    invoices().createInvoice(callerA(), {
+      basis: 'receipts',
+      supplierId,
+      supplierInvoiceNumber: 'AGAIN-1',
+      invoiceDate: TODAY,
+      dueDate: TODAY,
+      vatApplies: false,
+      supplierTotal: '10.50',
+      receiptIds: [receiptId],
+    } as Parameters<SupplierInvoiceService['createInvoice']>[1]);
+
+  it('offers a receipt again under the current ERPNext names, each time as a new version, until it posts', async () => {
+    if (skipped()) return;
+    await start();
+    await postedReceipt();
+    const first = await next();
+    expect(first).toMatchObject({ resolutionVersion: 1 });
+    await refuse(first);
+    expect(await effectsOf(first.workItemRef)).toEqual(['rejected']);
+    expect(await pullPurchases()).toHaveLength(0);
+
+    await remapItem('RT1691F-ITEM-B');
+    expect(await repair(first.workItemRef)).toBe('eligible_again');
+    expect(await effectsOf(first.workItemRef)).toEqual(['pending']);
+    const second = await next();
+    expect(second).toMatchObject({ workItemRef: first.workItemRef, externalId: first.externalId, resolutionVersion: 2 });
+    const [was, now] = [bodyOf(first, 'purchaseReceipt'), bodyOf(second, 'purchaseReceipt')];
+    const lines = (was['lines'] as object[]).map((l) => ({ ...l, erpnextItemRef: { doctype: 'Item', name: 'RT1691F-ITEM-B' } }));
+    expect(now).toEqual({ ...was, lines });
+    expect(second.payloadHash).toBe(purchasePayloadHash(now));
+    expect(await repair(first.workItemRef)).toBe('no_op_echo');
+
+    await refuse(first); // a late outcome of the first offer changes nothing
+    expect(await rowOf(first.workItemRef)).toMatchObject({ status: 'pending' });
+    await refuse(second);
+    expect(await rowOf(first.workItemRef)).toMatchObject({ status: 'permanently_rejected' });
+    expect(await repair(first.workItemRef)).toBe('eligible_again');
+    const third = await next();
+    expect(third).toMatchObject({ resolutionVersion: 3 });
+    await ackPosted(third, 'Purchase Receipt');
+    expect(await effectsOf(first.workItemRef)).toEqual(['confirmed']);
+    expect(await repair(first.workItemRef)).toBe('no_op_echo');
+  });
+
+  it('gives the Console the handle to send a refused document again, and only while that is possible', async () => {
+    if (skipped()) return;
+    await start();
+    const { receiptId, supplierId } = await postedReceipt();
+    const posting = async () => (await purchasing().getReceipt(callerA(), receiptId))['posting'];
+    const first = await next();
+    expect(await posting()).not.toHaveProperty('resendRef');
+    await refuse(first);
+    expect(await posting()).toMatchObject({ status: 'rejected', resendRef: first.workItemRef });
+    await repair(first.workItemRef);
+    expect(await posting()).not.toHaveProperty('resendRef');
+    await ackPosted(first, 'Purchase Receipt'); // an earlier offer: reconciliation
+    expect(await posting()).toMatchObject({ status: 'rejected' });
+    expect(await posting()).not.toHaveProperty('resendRef');
+
+    await admin.query(`UPDATE erpnext_posting_status SET status = 'posted', document_ref = 'PR-1', rejection_category = NULL, reconciliation_document_ref = NULL WHERE id = $1`, [first.workItemRef]);
+    const invoiceId = (await invoiceOf(supplierId, receiptId))['invoiceId'] as string;
+    await ackPosted(await next(), 'Purchase Invoice');
+    await readBalances({ externalId: `supplier_invoice:${invoiceId}`, amount: '10.50' });
+    await payments().createPayment(callerA(), {
+      supplierId,
+      businessDate: TODAY,
+      method: 'bank_transfer',
+      amount: '4.00',
+      allocations: [{ invoiceId, amount: '4.00' }],
+    });
+    await refuse(await next());
+    const listed = await payments().listPayments(callerA(), { supplierId, pageToken: null, pageSize: null });
+    const paid = (listed['items'] as Record<string, unknown>[])[0]!['posting'];
+    expect(paid).toMatchObject({ status: 'rejected' });
+    expect(paid).not.toHaveProperty('resendRef');
+  });
+
+  it('sends a late posting of an earlier offer to reconciliation, never recording it as posted', async () => {
+    if (skipped()) return;
+    await start();
+    await postedReceipt();
+    const first = await next();
+    await refuse(first);
+    await repair(first.workItemRef);
+    await ackPosted(first, 'Purchase Receipt');
+    expect(await rowOf(first.workItemRef)).toMatchObject({ status: 'permanently_rejected', rejection_category: 'reconciliation_required' });
+    expect(await repair(first.workItemRef)).toBe('still_failing');
+  });
+
+  it('offers a direct invoice again with the current item and warehouse', async () => {
+    if (skipped()) return;
+    await start();
+    const s = await purchasing().createSupplier(callerA(), { name: 'Direct Again' });
+    await invoices().createInvoice(callerA(), {
+      basis: 'direct',
+      supplierId: s['supplierId'] as string,
+      supplierInvoiceNumber: 'AGAIN-D',
+      invoiceDate: TODAY,
+      dueDate: TODAY,
+      vatApplies: false,
+      supplierTotal: '10.50',
+      storeId: STORE_A_X,
+      lines: [{ tenantProductRef: PRODUCT_A_ACTIVE, quantity: '2', stockingUnit: 'each', unitCost: '5.25' }],
+    } as Parameters<SupplierInvoiceService['createInvoice']>[1]);
+    const first = await next();
+    await refuse(first);
+    await remapItem('RT1691F-ITEM-B');
+    await admin.query(`UPDATE erpnext_warehouse_map SET erpnext_warehouse_ref = 'RT1691F-New - T' WHERE erpnext_warehouse_ref LIKE 'RT1691F-%'`);
+    expect(await repair(first.workItemRef)).toBe('eligible_again');
+    expect(bodyOf(await next(), 'purchaseInvoice')).toMatchObject({
+      warehouseRef: { name: 'RT1691F-New - T' },
+      supplierTotal: '10.50',
+      lines: [{ erpnextItemRef: { name: 'RT1691F-ITEM-B' }, quantity: '2.0000', unitCost: '5.2500' }],
+    });
+  });
+
+  it('offers an invoice over receipts and a return again exactly as they were', async () => {
+    if (skipped()) return;
+    await start();
+    const { supplierId, receiptId, lineRef } = await postedReceipt();
+    await ackPosted(await next(), 'Purchase Receipt');
+    await invoiceOf(supplierId, receiptId);
+    const invoice = await next();
+    await refuse(invoice);
+    await remapItem('RT1691F-ITEM-B');
+    expect(await repair(invoice.workItemRef)).toBe('eligible_again');
+    const again = await next();
+    expect(bodyOf(again, 'purchaseInvoice')).toEqual(bodyOf(invoice, 'purchaseInvoice'));
+    await ackPosted(again, 'Purchase Invoice');
+
+    await returns().createReturn(callerA(), STORE_A_X, {
+      receiptId,
+      businessDate: TODAY,
+      reason: 'damaged',
+      lines: [{ receiptLineRef: lineRef, quantity: '1' }],
+    } as Parameters<SupplierReturnService['createReturn']>[2]);
+    const ret = await next();
+    await refuse(ret);
+    expect(await repair(ret.workItemRef)).toBe('eligible_again');
+    expect(bodyOf(await next(), 'purchaseReturn')).toEqual(bodyOf(ret, 'purchaseReturn'));
+    expect(await effectsOf(ret.workItemRef)).toEqual(['pending']);
+  });
+
+  it('keeps the old names when only the attempts ran out: ERPNext may already hold the document', async () => {
+    if (skipped()) return;
+    await start();
+    await postedReceipt();
+    const first = await next();
+    await refuse(first);
+    await admin.query(`UPDATE erpnext_posting_status SET rejection_category = 'retry_budget_exhausted' WHERE id = $1`, [first.workItemRef]);
+    await remapItem('RT1691F-ITEM-B');
+    expect(await repair(first.workItemRef)).toBe('eligible_again');
+    expect(bodyOf(await next(), 'purchaseReceipt')).toEqual(bodyOf(first, 'purchaseReceipt'));
+  });
+
+  it('refuses, and changes nothing, when the document must not or cannot go out again', async () => {
+    if (skipped()) return;
+    await start();
+    const { receiptId } = await postedReceipt();
+    const item = await next();
+    await refuse(item);
+    const id = item.workItemRef;
+    const lineRefs = async () => (await admin.query(`SELECT erpnext_item_ref FROM goods_receipt_lines WHERE receipt_id = $1`, [receiptId])).rows;
+    const expectRefused = async (reason: string): Promise<void> => {
+      const before = [await rowOf(id), await lineRefs(), await effectsOf(id)];
+      expect(await repair(id)).toBe('still_failing');
+      expect(await lastReason(id)).toBe(reason);
+      expect([await rowOf(id), await lineRefs(), await effectsOf(id)]).toEqual(before);
+      expect(await pullPurchases()).toHaveLength(0);
+    };
+
+    await setPosting(false);
+    await expectRefused('posting_off');
+    await setPosting(true);
+    await admin.query(`UPDATE erpnext_item_map SET retired_at = now() WHERE erpnext_item_ref LIKE 'RT1691F-%'`);
+    await expectRefused('mapping_missing');
+    await admin.query(`UPDATE erpnext_item_map SET retired_at = NULL WHERE erpnext_item_ref LIKE 'RT1691F-%'`);
+    await admin.query(`UPDATE goods_receipt_lines SET unit_cost = 6 WHERE receipt_id = $1`, [receiptId]);
+    await expectRefused('payload_drift');
+    await admin.query(`UPDATE goods_receipt_lines SET unit_cost = 5.25 WHERE receipt_id = $1`, [receiptId]);
+    await admin.query(`UPDATE erpnext_posting_status SET rejection_category = 'reconciliation_required' WHERE id = $1`, [id]);
+    await expectRefused('reconciliation_required');
+  });
+
+  it.each(['validation', 'retry_budget_exhausted'])('never sends a payment again (%s): it may have been recorded anew', async (category) => {
+    if (skipped()) return;
+    await start();
+    const { supplierId, receiptId } = await postedReceipt();
+    await ackPosted(await next(), 'Purchase Receipt');
+    const invoice = await invoiceOf(supplierId, receiptId);
+    const invoiceItem = await next();
+    await ackPosted(invoiceItem, 'Purchase Invoice');
+    await readBalances({ externalId: invoiceItem.externalId, amount: '10.50' });
+    await payments().createPayment(callerA(), {
+      supplierId,
+      businessDate: TODAY,
+      method: 'bank_transfer',
+      amount: '4.00',
+      allocations: [{ invoiceId: invoice['invoiceId'], amount: '4.00' }],
+    } as Parameters<SupplierPaymentService['createPayment']>[1]);
+    const payment = await next();
+    await refuse(payment);
+    await admin.query(`UPDATE erpnext_posting_status SET rejection_category = $2 WHERE id = $1`, [payment.workItemRef, category]);
+    expect(await repair(payment.workItemRef)).toBe('still_failing');
+    expect(await lastReason(payment.workItemRef)).toBe('payment_not_resent');
+    expect(await pullPurchases()).toHaveLength(0);
+  });
+
+  it('is a 404 outside the store scope, for a document without a store and in another tenant', async () => {
+    if (skipped()) return;
+    await start();
+    const { supplierId, receiptId } = await postedReceipt();
+    const receipt = await next();
+    const limited = (storeIds: string[]): PurchasingCaller => {
+      const c = callerA();
+      return { ...c, context: { ...c.context, storeAccess: { kind: 'specific', storeIds } } as unknown as ResolvedContext };
+    };
+    await expect(repair(receipt.workItemRef, limited([]))).rejects.toBeInstanceOf(RepairNotFoundError);
+    await expect(repair(receipt.workItemRef, { ...callerA(), tenantId: TENANT_B })).rejects.toBeInstanceOf(RepairNotFoundError);
+    expect(await repair(receipt.workItemRef, limited([STORE_A_X]))).toBe('no_op_echo');
+    await ackPosted(receipt, 'Purchase Receipt');
+    await invoiceOf(supplierId, receiptId);
+    const invoice = await next();
+    await expect(repair(invoice.workItemRef, limited([STORE_A_X]))).rejects.toBeInstanceOf(RepairNotFoundError);
   });
 });
 

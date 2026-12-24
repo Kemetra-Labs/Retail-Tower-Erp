@@ -148,7 +148,10 @@ function makeService(repo: FakeRepo): StoresService {
   return new StoresService(
     {} as Pool,
     repo as unknown as StoresRepository,
-    {} as MembershipRepository,
+    {
+      findActiveMembership: async () => ({ membershipId: "m", storeAccessKind: "all" }),
+      canAccessStore: async () => true,
+    } as unknown as MembershipRepository,
     mockPricingLifecycle,
     passthroughTx,
   );

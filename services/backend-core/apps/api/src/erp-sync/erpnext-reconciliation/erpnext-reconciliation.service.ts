@@ -24,7 +24,7 @@
  * a missing one. Soft-deletion does not hide history from a read: a `specific`
  * scope never holds a deleted store, the tenant-wide scope still reads it.
  */
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
 import {
@@ -33,6 +33,7 @@ import {
   runWithTenantContext,
   STOCK_RECONCILIATION_RUN_COLUMNS,
   type StockReconciliationRunRow,
+  unitsMatchSql,
 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 
@@ -56,6 +57,13 @@ import {
   type OpeningPostingKind,
 } from "../books-cutover/books-cutover.store";
 import { RECONCILIATION_REQUIRED_CATEGORY } from "../erpnext-posting/erpnext-posting.service";
+import {
+  isPurchasePostingKind,
+  PURCHASE_FEED_PORT,
+  type PurchaseFeedPort,
+  type PurchasePostingKind,
+  type PurchaseResend,
+} from "../erpnext-posting/purchase-posting.port";
 import {
   type AuditEventInput,
   type FreezeResolutionInput,
@@ -200,6 +208,7 @@ export class ErpnextReconciliationService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
+    @Optional() @Inject(PURCHASE_FEED_PORT) private readonly purchases?: PurchaseFeedPort,
   ) {}
 
   /**
@@ -278,6 +287,7 @@ export class ErpnextReconciliationService {
       this.pool,
       { tenantId: input.tenantId, isPlatformAdmin: false },
       async (client): Promise<RepairResult> => {
+        const purchasesOn = await this.purchasesOn(client, input);
         // RT-456: a repair re-offer re-heads the feed sequence; tenant
         // sequence lock first, before the row lock below.
         await lockPostingFeedSequence(client, input.tenantId);
@@ -286,10 +296,12 @@ export class ErpnextReconciliationService {
           document_ref: string | null;
           sale_id: string;
           store_id: string;
-          kind: "sale_post" | "reversal" | OpeningPostingKind;
+          kind: "sale_post" | "reversal" | OpeningPostingKind | PurchasePostingKind;
           rejection_category: string | null;
+          source_ref_id: string;
+          payload_hash: string;
         }>(
-          `SELECT status, document_ref, sale_id, store_id, kind, rejection_category
+          `SELECT status, document_ref, sale_id, store_id, kind, rejection_category, source_ref_id, payload_hash
              FROM erpnext_posting_status
             WHERE id = $1
             FOR UPDATE`,
@@ -298,6 +310,7 @@ export class ErpnextReconciliationService {
         const row = cur.rows[0];
         if (!row) throw new RepairNotFoundError();
         if (isOpeningPostingKind(row.kind)) return this.repairOpening(client, input, row);
+        if (isPurchasePostingKind(row.kind)) return this.repairPurchase(client, input, { ...row, kind: row.kind }, purchasesOn);
         const saleRow = { ...row, kind: row.kind };
         // RT-191: a work item of a store outside the caller's scope (or of a
         // deleted store) is indistinguishable from a missing one.
@@ -340,11 +353,7 @@ export class ErpnextReconciliationService {
     input: RepairPostingInput,
     row: { status: string; document_ref: string | null; store_id: string | null; rejection_category: string | null },
   ): Promise<RepairResult> {
-    const writable =
-      row.store_id === null
-        ? (await callerStoreScope(client, this.memberships, input)).kind === "tenant"
-        : await this.storeWritable(client, input, row.store_id);
-    if (!writable) throw new RepairNotFoundError();
+    await this.requireRepairScope(client, input, row.store_id);
     if (row.status === "posted") return this.recordRepair(client, input, "no_op_echo", row.document_ref, true);
     if (row.status === "pending") return this.recordRepair(client, input, "no_op_echo", null, true);
     const closed = [RECONCILIATION_REQUIRED_CATEGORY, OPENING_SUPERSEDED_CATEGORY];
@@ -359,6 +368,81 @@ export class ErpnextReconciliationService {
       [input.workItemRef, REPAIR_RESET_RETRY_COUNT],
     );
     return this.recordRepair(client, input, "eligible_again", null, false);
+  }
+
+  /** A row's store must be writable for the caller; a row without a store needs a tenant-wide scope. 404 otherwise. */
+  private async requireRepairScope(client: PoolClient, input: RepairPostingInput, storeId: string | null): Promise<void> {
+    const writable =
+      storeId === null
+        ? (await callerStoreScope(client, this.memberships, input)).kind === "tenant"
+        : await this.storeWritable(client, input, storeId);
+    if (!writable) throw new RepairNotFoundError();
+  }
+
+  /**
+   * RTV-79: for a purchase row, whether purchase posting is on, held until the commit. Read before the feed sequence
+   * lock, the order in which a purchase document is recorded. The row's kind never changes, so it is read unlocked.
+   */
+  private async purchasesOn(client: PoolClient, input: RepairPostingInput): Promise<boolean> {
+    if (this.purchases === undefined) return false;
+    const r = await client.query<{ kind: string }>(`SELECT kind FROM erpnext_posting_status WHERE id = $1`, [input.workItemRef]);
+    const kind = r.rows[0]?.kind;
+    return kind !== undefined && isPurchasePostingKind(kind) && this.purchases.postingOn(client, input.tenantId);
+  }
+
+  /**
+   * RTV-79: a refused purchase document. Purchasing decides whether it may go out again and with which body. A new
+   * offer gets the next resolution version: the Connector names it in its outcome's idempotency key, so a second
+   * refusal is recorded and not answered as a replay of the first.
+   */
+  private async repairPurchase(
+    client: PoolClient,
+    input: RepairPostingInput,
+    row: {
+      status: string;
+      document_ref: string | null;
+      store_id: string | null;
+      kind: PurchasePostingKind;
+      rejection_category: string | null;
+      source_ref_id: string;
+      payload_hash: string;
+    },
+    postingOn: boolean,
+  ): Promise<RepairResult> {
+    await this.requireRepairScope(client, input, row.store_id);
+    if (row.status !== "permanently_rejected") {
+      return this.recordRepair(client, input, "no_op_echo", row.document_ref, true);
+    }
+    const resend = await this.purchaseResend(client, row, postingOn);
+    if ("refusal" in resend) return this.recordRepair(client, input, "still_failing", null, false, resend.refusal);
+    await client.query(
+      `UPDATE erpnext_posting_status
+          SET status = 'pending', sequence = DEFAULT, rejection_message = NULL, retry_count = $2, payload_hash = $3,
+              current_resolution_version = COALESCE(current_resolution_version, 1) + 1, updated_at = now()
+        WHERE id = $1`,
+      [input.workItemRef, REPAIR_RESET_RETRY_COUNT, resend.payloadHash],
+    );
+    await applyPostingSignalToEffects(client, {
+      postingStatusId: input.workItemRef,
+      signal: "repair_re_post",
+      stateReason: "repair_re_post",
+    });
+    return this.recordRepair(client, input, "eligible_again", null, false);
+  }
+
+  private async purchaseResend(
+    client: PoolClient,
+    row: { kind: PurchasePostingKind; source_ref_id: string; payload_hash: string; rejection_category: string | null },
+    postingOn: boolean,
+  ): Promise<PurchaseResend> {
+    if (!postingOn || this.purchases === undefined) return { refusal: "posting_off" };
+    if (row.rejection_category === RECONCILIATION_REQUIRED_CATEGORY) return { refusal: "reconciliation_required" };
+    return this.purchases.resend(client, {
+      kind: row.kind,
+      sourceRefId: row.source_ref_id,
+      payloadHash: row.payload_hash,
+      rejectionCategory: row.rejection_category,
+    });
   }
 
   /**
@@ -487,6 +571,7 @@ export class ErpnextReconciliationService {
     outcome: RepairOutcome,
     documentRef: string | null,
     replayed: boolean,
+    reason?: string,
   ): Promise<RepairResult> {
     const r = await client.query<{ created_at: Date }>(
       `INSERT INTO erpnext_reconciliation_repair_attempt
@@ -500,7 +585,7 @@ export class ErpnextReconciliationService {
       action: "erpnext_reconciliation.posting.repaired",
       targetType: "erpnext_posting_status",
       targetId: input.workItemRef,
-      metadata: { outcome, repair_kind: "re_post" },
+      metadata: { outcome, repair_kind: "re_post", ...(reason === undefined ? {} : { reason }) },
     });
     // §VII repair signal — a SIGNAL, never alters the outcome (the row is written above).
     recordErpnextReconciliationRepair();
@@ -589,17 +674,19 @@ export class ErpnextReconciliationService {
 
         const rows = await client.query<ResultDbRow>(
           // RTV-41: a pending-aware line stores the position in `dp2_on_hand`, so on hand is `legacy_on_hand` there.
-          // Quantities in different units are not subtracted, whatever the class (a negative line is classed before
+          // Quantities whose units do not match (`unitsMatch`) are not subtracted, whatever the class (a negative line is classed before
           // the unit check). A retired product keeps its name.
           `SELECT r.id, r.run_id, r.mismatch_class, r.source_ref_id, r.result_state, r.detail,
                   tp.id AS product_id, tp.name AS product_name,
                   q.retail::text AS retail_quantity, q.erp::text AS erpnext_quantity,
                   CASE WHEN r.mismatch_class <> 'uom_mismatch'
-                        AND COALESCE(r.detail->>'operational_unit' = r.detail->>'erpnext_stock_uom', true)
+                        AND COALESCE(${unitsMatchSql("(r.detail->>'operational_unit')", "(r.detail->>'erpnext_stock_uom')", "report.unit_map")}, true)
                        THEN (q.erp - q.retail)::text END AS difference_quantity
              FROM erpnext_reconciliation_result r
             CROSS JOIN LATERAL (SELECT COALESCE(r.detail->>'legacy_on_hand', r.detail->>'dp2_on_hand')::numeric AS retail,
                                        (r.detail->>'erpnext_bin')::numeric AS erp) q
+            CROSS JOIN (SELECT summary->'bin_view_report'->'unitMap' AS unit_map
+                          FROM erpnext_reconciliation_run WHERE id = $1) report
              LEFT JOIN ${tenantProductsRelationSql("tp")} ON tp.id = r.source_ref_id AND tp.tenant_id = r.tenant_id
             WHERE r.run_id = $1
               AND ($2::uuid IS NULL OR r.id > $2::uuid)

@@ -49,6 +49,30 @@ const INVALID: InvalidCase[] = [
   { label: "non-uuid attemptRef", body: { entries: entries({ count: 1 }), window: { attemptRef: "attempt-1", windowSeq: 0, isFinal: true } } },
 ];
 
+describe("RTV-108 SnapshotReportBodySchema — v1.6 unitMap", () => {
+  const pair = { retailUnit: "each", erpnextUom: "Nos" };
+  const v1 = (unitMap: unknown) => ({ entries: entries({ count: 1 }), readAt: READ_AT, unitMap });
+
+  it("takes a list, an empty list, and several units naming one UOM", () => {
+    expect(ok(v1([pair, { retailUnit: "unit", erpnextUom: "Nos" }]))).toBe(true);
+    expect(ok(v1([]))).toBe(true);
+    expect(ok({ ...v1([pair]), window: { attemptRef: ATTEMPT, windowSeq: 0, isFinal: false } })).toBe(true);
+  });
+
+  it.each([
+    ["a unit listed twice", [pair, { retailUnit: "each", erpnextUom: "Box" }]],
+    ["a blank name", [{ retailUnit: "", erpnextUom: "Nos" }]],
+    ["an unknown key", [{ ...pair, factor: 1 }]],
+    ["over 500 entries", Array.from({ length: 501 }, (_, i) => ({ retailUnit: `u${i}`, erpnextUom: "Nos" }))],
+  ])("refuses %s", (_name, unitMap) => {
+    expect(ok(v1(unitMap))).toBe(false);
+  });
+
+  it("refuses a list on a window after 0", () => {
+    expect(ok({ ...v1([pair]), window: { attemptRef: ATTEMPT, windowSeq: 1, isFinal: true } })).toBe(false);
+  });
+});
+
 describe("RT-175 SnapshotReportBodySchema — v1.2 window rules", () => {
   it("constants match the advertised request (maxItems 500, maxWindows 20)", () => {
     expect(BIN_VIEW_WINDOW_MAX_ITEMS).toBe(500);

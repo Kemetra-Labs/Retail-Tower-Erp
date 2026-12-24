@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page as catalogPage, product } from "./catalog-fixtures";
+import { eInvoice, eInvoiceLine } from "./einvoice-fixtures";
 
 /**
  * RT-1759 (W6a) Stock > Purchasing in VNext, on the classic RT-1693 reads and keyed creates: a
@@ -64,10 +65,11 @@ vi.mock("@/lib/purchase-order-queries", () => ({
   closePurchaseOrder: vi.fn(),
   cancelPurchaseOrder: vi.fn(),
 }));
-const catalog = { list: vi.fn() };
+const catalog = { list: vi.fn(), get: vi.fn() };
 vi.mock("@/lib/catalog-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/catalog-queries")>()),
   consoleListCatalogProducts: (...a: unknown[]) => catalog.list(...a),
+  consoleGetCatalogProduct: (...a: unknown[]) => catalog.get(...a),
 }));
 
 const ok = <T,>(data: T, status = 200) => ({ status, data });
@@ -210,7 +212,7 @@ beforeEach(() => {
   role = "store_manager";
   allowed = ["/inventory", "/purchasing"];
   setLocale("en");
-  for (const fn of [...Object.values(api), catalog.list]) fn.mockReset();
+  for (const fn of [...Object.values(api), ...Object.values(catalog)]) fn.mockReset();
   api.listSuppliers.mockResolvedValue(
     items([{ supplierId: SUPPLIER, name: "Nile Foods", active: true, version: 1 }]),
   );
@@ -788,5 +790,239 @@ describe("RT-1814: receiving with no suppliers", () => {
     expect(
       await within(sheet).findByText(/لا يوجد مورّدون نشطون بعد، والاستلام يحتاج مورّدًا\./),
     ).toBeTruthy();
+  });
+});
+
+/** RTV-115: the supplier's e-invoice fills in the draft; nothing is matched by name or lost. */
+describe("Receive goods from an e-invoice", () => {
+  const WATER = "0190f5a2-3b4c-7d8e-9f01-0000000000e2";
+  const CODE = "6221234567890";
+  const oil = () => product({ productId: OIL, name: "Olive oil", primaryBarcode: CODE });
+  const suppliers = () => [
+    {
+      supplierId: SUPPLIER,
+      name: "Nile Foods",
+      taxRegistrationNumber: "123456789",
+      active: true,
+      version: 1,
+    },
+    { supplierId: "s-2", name: "Delta Trade", active: true, version: 1 },
+  ];
+  beforeEach(() => {
+    api.listSuppliers.mockResolvedValue(items(suppliers()));
+    catalog.list.mockImplementation(async ({ q }: { q?: string }) =>
+      catalogPage(q === CODE ? [oil()] : []),
+    );
+  });
+
+  const choose = (sheet: HTMLElement, content: unknown) =>
+    fireEvent.change(within(sheet).getByLabelText("E-invoice file"), {
+      target: {
+        files: [
+          new File([typeof content === "string" ? content : JSON.stringify(content)], "inv.json"),
+        ],
+      },
+    });
+  const lineNames = (sheet: HTMLElement) =>
+    within(sheet)
+      .queryAllByTestId("receipt-line")
+      .map((l) => l.querySelector("bdi")?.textContent);
+  const value = (sheet: HTMLElement, label: RegExp) =>
+    (within(sheet).getByLabelText(label) as HTMLInputElement).value;
+
+  test("fills in supplier, number, product, quantity and cost, and sends the usual request", async () => {
+    api.createGoodsReceipt.mockResolvedValue(ok(receipt(), 201));
+    const sheet = await openReceiveSheet();
+    choose(sheet, eInvoice());
+    const filled = await within(sheet).findByTestId("invoice-filled");
+    expect(filled.textContent).toContain("Invoice INV-77 from Nile Foods, dated 2026-12-20.");
+    expect(filled.textContent).toContain("1 item filled in.");
+    expect(filled.textContent).toContain("Count what arrived");
+    expect(filled.textContent).not.toContain("tax number");
+    expect(value(sheet, /^Supplier/)).toBe(SUPPLIER);
+    expect(value(sheet, /^Quantity/)).toBe("10");
+    expect(value(sheet, /^Unit cost/)).toBe("55.5");
+    expect(value(sheet, /^Stocking unit/)).toBe("");
+    fireEvent.change(within(sheet).getByLabelText(/^Stocking unit/), {
+      target: { value: "bottle" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the receipt" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).not.toContain("not on this receipt");
+    fireEvent.click(within(ask).getByRole("button", { name: "Record the receipt" }));
+    await waitFor(() => expect(api.createGoodsReceipt).toHaveBeenCalledTimes(1));
+    expect(api.createGoodsReceipt.mock.calls[0][1]).toEqual({
+      supplierId: SUPPLIER,
+      businessDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      supplierDeliveryNote: "INV-77",
+      lines: [{ tenantProductRef: OIL, quantity: "10", stockingUnit: "bottle", unitCost: "55.5" }],
+    });
+  });
+
+  test("a carton shows the invoice's figures and leaves the shop's own to the person", async () => {
+    const sheet = await openReceiveSheet();
+    choose(sheet, eInvoice({ invoiceLines: [eInvoiceLine({ unitType: "CT" })] }));
+    const line = await within(sheet).findByTestId("receipt-line");
+    expect(line.textContent).toContain("On the invoice: 10 carton, 55.5 each before VAT.");
+    expect(line.textContent).toContain("Enter the quantity and cost in your stocking unit.");
+    expect(value(sheet, /^Quantity/)).toBe("");
+    expect(value(sheet, /^Unit cost/)).toBe("");
+  });
+
+  test("a name match is never taken, and the open item can be placed or left out", async () => {
+    // The search answers a name that contains the code, but the product does not hold it.
+    catalog.list.mockImplementation(async ({ q }: { q?: string }) =>
+      catalogPage(
+        q === "Water"
+          ? [product({ productId: WATER, name: "Water" })]
+          : [product({ productId: WATER, name: `Water ${q}` })],
+      ),
+    );
+    catalog.get.mockResolvedValue(ok({ identifiers: [] }));
+    const sheet = await openReceiveSheet();
+    choose(
+      sheet,
+      eInvoice({
+        invoiceLines: [
+          eInvoiceLine({ description: "Water 1.5L", itemCode: "6220000000001" }),
+          eInvoiceLine({ description: "Tea", itemCode: "6220000000002" }),
+          eInvoiceLine({ description: "Rice", itemCode: "6220000000003" }),
+        ],
+      }),
+    );
+    expect(await within(sheet).findAllByTestId("invoice-open-line")).toHaveLength(3);
+    expect(lineNames(sheet)).toEqual([]);
+    expect(within(sheet).getAllByText("No active product has this code.")).toHaveLength(3);
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Find the product for Water 1.5L" }));
+    const search = within(sheet).getByRole("searchbox", {
+      name: "Find the product for Water 1.5L",
+    });
+    fireEvent.change(search, { target: { value: "Water" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Add Water" }));
+    expect(lineNames(sheet)).toEqual(["Water"]);
+    expect(value(sheet, /^Quantity/)).toBe("10");
+    expect(document.activeElement?.textContent).toBe("2 invoice items are not on the receipt");
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Leave out Tea" }));
+    expect(within(sheet).getAllByTestId("invoice-open-line")).toHaveLength(1);
+    fireEvent.change(within(sheet).getByLabelText(/^Stocking unit/), { target: { value: "b" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the receipt" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("1 item of the invoice is not on this receipt.");
+  });
+
+  test("a second barcode matches; a code on two products, or on one store only, does not", async () => {
+    const other = product({ productId: WATER, name: "Water", primaryBarcode: null });
+    catalog.list.mockImplementation(async ({ q }: { q?: string }) =>
+      catalogPage(q === "6220000000002" ? [oil(), other] : [other]),
+    );
+    const id = (value: string, storeId: string | null = null) => ({
+      identifierType: "barcode",
+      value,
+      storeId,
+    });
+    catalog.get.mockResolvedValue(
+      ok({
+        identifiers: [id("6220000000001"), id("6220000000002"), id("6220000000003", STORE_B)],
+      }),
+    );
+    const sheet = await openReceiveSheet();
+    const line = (itemCode: string) => eInvoiceLine({ itemCode, description: itemCode });
+    choose(
+      sheet,
+      eInvoice({
+        invoiceLines: [
+          line("6220000000001"),
+          { ...line("6220000000002"), description: "two" },
+          line("6220000000003"),
+          line("6220000000001"),
+        ],
+      }),
+    );
+    const open = await within(sheet).findAllByTestId("invoice-open-line");
+    expect(lineNames(sheet)).toEqual(["Water"]);
+    expect(open.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("does not point to one product for certain"),
+      expect.stringContaining("does not point to one product for certain"),
+      expect.stringContaining("already on the receipt"),
+    ]);
+  });
+
+  test("a refused file changes nothing and says why", async () => {
+    catalog.list.mockResolvedValue(catalogPage([oil()]));
+    const sheet = await openReceiveSheet();
+    await fillReceipt(sheet);
+    const before = lineNames(sheet);
+    choose(sheet, "not json");
+    expect(
+      await within(sheet).findByText(/not an e-invoice of the Egyptian Tax Authority/),
+    ).toBeTruthy();
+    choose(sheet, eInvoice({ documentType: "C" }));
+    expect(await within(sheet).findByText(/credit or debit note/)).toBeTruthy();
+    choose(sheet, eInvoice({ invoiceLines: Array.from({ length: 200 }, () => eInvoiceLine()) }));
+    expect(await within(sheet).findByText(/more than 200 items/)).toBeTruthy();
+    expect(lineNames(sheet)).toEqual(before);
+    expect(within(sheet).queryByTestId("invoice-filled")).toBeNull();
+  });
+
+  test("what was typed stays, also when the invoice is removed", async () => {
+    const sheet = await openReceiveSheet();
+    fireEvent.change(within(sheet).getByLabelText(/^Supplier/), { target: { value: "s-2" } });
+    fireEvent.change(within(sheet).getByLabelText(/^Delivery note/), {
+      target: { value: "DN-9" },
+    });
+    choose(sheet, eInvoice());
+    const filled = await within(sheet).findByTestId("invoice-filled");
+    expect(filled.textContent).toContain(
+      "does not have the tax number on this invoice (123456789)",
+    );
+    expect(filled.textContent).toContain("The delivery note number you typed was kept.");
+    expect(value(sheet, /^Supplier/)).toBe("s-2");
+    expect(value(sheet, /^Delivery note/)).toBe("DN-9");
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Remove this invoice/ }));
+    expect(lineNames(sheet)).toEqual([]);
+    expect(value(sheet, /^Supplier/)).toBe("s-2");
+    expect(value(sheet, /^Delivery note/)).toBe("DN-9");
+  });
+
+  test("removing the invoice also takes back the supplier and number it filled in", async () => {
+    const sheet = await openReceiveSheet();
+    choose(sheet, eInvoice());
+    await within(sheet).findByTestId("invoice-filled");
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Remove this invoice/ }));
+    expect(value(sheet, /^Supplier/)).toBe("");
+    expect(value(sheet, /^Delivery note/)).toBe("");
+    expect(within(sheet).getByRole("button", { name: "Choose the invoice file" })).toBeTruthy();
+  });
+
+  test("a failed search keeps every item, stops searching, and can be checked again", async () => {
+    catalog.list.mockResolvedValue({ status: 429, error: {} });
+    const sheet = await openReceiveSheet();
+    const line = (n: number) => eInvoiceLine({ itemCode: `622000000000${n}` });
+    choose(sheet, eInvoice({ invoiceLines: [eInvoiceLine(), ...[1, 2, 3, 4, 5, 6].map(line)] }));
+    expect(await within(sheet).findAllByText("This code could not be checked.")).toHaveLength(7);
+    expect(catalog.list).toHaveBeenCalledTimes(4);
+    catalog.list.mockImplementation(async ({ q }: { q?: string }) =>
+      catalogPage(q === CODE ? [oil()] : []),
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Check the codes again" }));
+    await waitFor(() => expect(lineNames(sheet)).toEqual(["Olive oil"]));
+    expect(within(sheet).getAllByText("No active product has this code.")).toHaveLength(6);
+  });
+
+  test("an invoice with no known supplier asks for one, in Arabic too", async () => {
+    setLocale("ar");
+    api.listSuppliers.mockResolvedValue(items([{ ...suppliers()[1] }]));
+    mount(`${RECEIPTS}?panel=receipt-new`);
+    await screen.findByTestId("receipt-row");
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText("ملف الفاتورة الإلكترونية"), {
+      target: { files: [new File([JSON.stringify(eInvoice())], "inv.json")] },
+    });
+    const filled = await within(sheet).findByTestId("invoice-filled");
+    expect(filled.textContent).toContain("مُلئ صنف واحد.");
+    expect(filled.textContent).toContain("اختر المورّد. رقمه الضريبي في الفاتورة هو 123456789.");
   });
 });

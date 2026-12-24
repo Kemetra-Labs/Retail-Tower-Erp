@@ -42,3 +42,17 @@
 .d-purchase-prices {
   padding-inline-start: 18px;
 }
+/* RTV-115 the supplier's e-invoice on a receipt, and what to do with its open items. */
+.d-purchase-invoice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.d-purchase-invoice > .d-btn {
+  align-self: flex-start;
+}
+.d-purchase-openactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

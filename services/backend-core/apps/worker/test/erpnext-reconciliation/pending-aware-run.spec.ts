@@ -59,7 +59,7 @@ async function seedTenant(): Promise<Fixture> {
 /** A stock run carrying a recorded Bin report of P. */
 async function seedRun(
   f: Fixture,
-  opts: { status: "running" | "completed"; quantity: string; readAt: string; stockUom?: string; tracking?: unknown },
+  opts: { status: "running" | "completed"; quantity: string; readAt: string; stockUom?: string; tracking?: unknown; unitMap?: Record<string, string> },
 ): Promise<string> {
   const runId = uuid();
   const report = {
@@ -68,6 +68,7 @@ async function seedRun(
     readAt: opts.readAt,
     recordedAt: opts.readAt,
     complete: true,
+    ...(opts.unitMap === undefined ? {} : { unitMap: opts.unitMap }),
     entries: [
       {
         erpnextItemRef: "ITEM-1",
@@ -133,7 +134,7 @@ interface ResultRow {
 /** Run a fresh reconciliation of the store against a Bin report; returns P's result row. */
 async function reconcile(
   f: Fixture,
-  bin: { quantity: string; readAt?: string; stockUom?: string; tracking?: unknown },
+  bin: { quantity: string; readAt?: string; stockUom?: string; tracking?: unknown; unitMap?: Record<string, string> },
 ): Promise<ResultRow> {
   const e = guard();
   const runId = await seedRun(f, { status: "running", readAt: new Date().toISOString(), ...bin });
@@ -241,6 +242,21 @@ describe("RT-428 — pending-aware classes for an activated tenant", () => {
     const f = await activated();
     await seedEffect(f, "-2", "pending");
     expect((await reconcile(f, { quantity: "3", stockUom: "Box" })).mismatch_class).toBe("uom_mismatch");
+  });
+
+  it("RTV-108: units the Connector's list pairs are compared; a pair it does not list stays uom_mismatch", async () => {
+    if (skip) return;
+    const f = await seedTenant();
+    await seedEffect(f, "10", "not_posted", "each");
+    await activate(f);
+    const cls = async (unitMap?: Record<string, string>, quantity = "10") =>
+      (await reconcile(f, { quantity, ...(unitMap === undefined ? {} : { unitMap }) })).mismatch_class;
+    expect(await cls({ each: "Nos" })).toBe("match");
+    expect(await cls({ each: "Nos" }, "9")).toBe("quantity_divergence");
+    expect(await cls({ each: "Box" })).toBe("uom_mismatch");
+    expect(await cls({ Each: "Nos", Nos: "each" })).toBe("uom_mismatch"); // case-sensitive, and one way only
+    expect(await cls({})).toBe("uom_mismatch");
+    expect(await cls()).toBe("uom_mismatch"); // an older Connector: equality alone
   });
 
   it("RT-919: an entry carrying the v1.4 tracking evidence reads the same (pending terms, UOM)", async () => {
