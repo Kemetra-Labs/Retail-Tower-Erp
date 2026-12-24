@@ -48,6 +48,8 @@ let park: ParkResume;
 let cartId: string;
 let prices: PriceList;
 let keys = 0;
+/** Reads of the clock: each one is a write to the till's disk. */
+let looks = 0;
 
 const key = (): string => `k-${String((keys += 1))}`;
 const at = (ms: number): string => new Date(ms).toISOString();
@@ -126,7 +128,7 @@ function open(): void {
   const handle = handleFor(db);
   prices = new PriceList({
     db: handle,
-    clock: { read: () => clock },
+    clock: { read: () => ((looks += 1), clock) },
     get ready() {
       return ready;
     },
@@ -497,7 +499,22 @@ describe('a price that changes while the sale is open', () => {
     expect(records()).toEqual([['e-1', NOW + 5, NOW + 9, 1, 'suspect', 7]]);
     clock = anchored(NOW + 20);
     await added();
-    expect(records()).toEqual([['e-1', NOW + 5, NOW + 9, 1, 'suspect', 7]]);
+    expect(records()).toEqual([['e-1', NOW + 5, NOW + 20, 1, 'suspect', 7]]);
+  });
+
+  it('keeps the latest moment any unit could have been sold at', async () => {
+    clock = untrusted('unverified', NOW, NOW + HOUR);
+    const line = await added();
+    clock = untrusted('unverified', NOW + 5, NOW + 9);
+    expect(await raise(line.line_id)).toMatchObject({ kind: 'ok' });
+    expect(records()).toEqual([['e-1', NOW + 5, NOW + HOUR, expect.any(Number), 'unverified', 7]]);
+  });
+
+  it('takes no more units of a product that was stopped', async () => {
+    const line = await added();
+    db.run('UPDATE products SET active = 0');
+    expect(await raise(line.line_id)).toEqual(refused('wrong_owner'));
+    expect(await lines()).toEqual([[1, 2000]]);
   });
 
   it('undoes a removal beside a line at another price, never beside one at the same price', async () => {
@@ -685,6 +702,19 @@ describe('a sale kept for later', () => {
     });
     expect(await lines()).toEqual([[1, 2500]]);
     expect(records()).toContainEqual(['e-2', NOW + HOUR, NOW + HOUR, 0, 'anchored', null]);
+  });
+
+  it('prices a whole sale with one look at the clock', async () => {
+    price({ id: B });
+    await added();
+    await added(B);
+    looks = 0;
+    await snapshot();
+    expect(looks).toBeLessThanOrEqual(1);
+    park.park({ cart_id: cartId, idempotency_key: key() });
+    looks = 0;
+    expect(park.previewResume({ cart_id: cartId })).toMatchObject({ kind: 'preview' });
+    expect(looks).toBe(1);
   });
 
   it('waits, and loses no item, while no price can be told', async () => {

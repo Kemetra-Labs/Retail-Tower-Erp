@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto';
 
 import type { ResumePriceChange, ResumeUnavailableLine } from '../../../shared/cart/park-types.js';
-import type { LinePricing, Prices } from '../../pricing/price-list.js';
+import type { LinePricing, PriceReading, Prices } from '../../pricing/price-list.js';
 import { computeLineSubtotal, LineSubtotalError } from '../line-subtotal.js';
 
 /** The current local price of an item, as the catalogue read model answers it. */
@@ -23,7 +23,8 @@ export type PriceAnswer =
   | { kind: 'gone' }
   | { kind: 'unavailable' };
 
-export type PriceLookup = (tenantId: string, itemRef: string) => PriceAnswer;
+/** The prices of one sale's items, all at the same moment. */
+export type PriceLookup = (tenantId: string) => (itemRef: string) => PriceAnswer;
 
 export interface ParkedLine {
   line_id: string;
@@ -82,11 +83,12 @@ export function computeResumeDiff(
   lines: readonly ParkedLine[],
   lookup: PriceLookup,
 ): ResumeDiffResult {
+  const priceNow = lookup(tenantId);
   const ordered = [...lines].sort((a, b) => a.line_id.localeCompare(b.line_id));
   const changes: PlannedReprice[] = [];
   const unavailable: ResumeUnavailableLine[] = [];
   for (const line of ordered) {
-    const answer = lookup(tenantId, line.item_ref);
+    const answer = priceNow(line.item_ref);
     if (answer.kind === 'unavailable') return { kind: 'catalogue_unavailable' };
     if (answer.kind === 'gone') {
       unavailable.push({
@@ -125,34 +127,36 @@ export function isAcceptedDiff(
   return nothingToAccept || req.accept_changes;
 }
 
+type ResolvedProduct =
+  | {
+      kind: 'found';
+      product: { price_minor: number | null; pricing?: LinePricing; active: boolean };
+    }
+  | { kind: 'not_found' }
+  | { kind: 'unavailable' };
+
 /** The catalogue read model as a `PriceLookup` (`ProductRepo.resolveForSeam`). */
 export function createCataloguePriceLookup(
   repo: {
-    resolveForSeam(
-      tenantId: string,
-      productId: string,
-    ):
-      | {
-          kind: 'found';
-          product: { price_minor: number | null; pricing?: LinePricing; active: boolean };
-        }
-      | { kind: 'not_found' }
-      | { kind: 'unavailable' };
+    resolveForSeam(tenantId: string, productId: string, reading?: PriceReading): ResolvedProduct;
   },
-  prices: Prices,
+  prices: Pick<Prices, 'authority' | 'reading'>,
 ): PriceLookup {
-  return (tenantId, itemRef) => {
-    // RTV-20: with no usable price list no item has a price, which says nothing about the items.
-    if (prices.authority(tenantId) === 'pricing' && !prices.reading(tenantId).usable) {
-      return { kind: 'unavailable' };
-    }
-    const result = repo.resolveForSeam(tenantId, itemRef);
-    if (result.kind === 'unavailable') return { kind: 'unavailable' };
-    if (result.kind === 'not_found' || !result.product.active) return { kind: 'gone' };
-    const { price_minor: price, pricing } = result.product;
-    if (price === null) return { kind: 'gone' };
-    return Number.isSafeInteger(price) && price >= 0
-      ? { kind: 'price', unit_price_minor: price, ...(pricing === undefined ? {} : { pricing }) }
-      : { kind: 'unavailable' };
+  return (tenantId) => {
+    // RTV-20: one look, so every line is priced at the same instant.
+    const reading = prices.authority(tenantId) === 'pricing' ? prices.reading(tenantId) : undefined;
+    // With no usable price list no item has a price, which says nothing about the items.
+    if (reading?.usable === false) return () => ({ kind: 'unavailable' });
+    return (itemRef) => priceAnswer(repo.resolveForSeam(tenantId, itemRef, reading));
   };
+}
+
+function priceAnswer(result: ResolvedProduct): PriceAnswer {
+  if (result.kind === 'unavailable') return { kind: 'unavailable' };
+  if (result.kind === 'not_found' || !result.product.active) return { kind: 'gone' };
+  const { price_minor: price, pricing } = result.product;
+  if (price === null) return { kind: 'gone' };
+  return Number.isSafeInteger(price) && price >= 0
+    ? { kind: 'price', unit_price_minor: price, ...(pricing === undefined ? {} : { pricing }) }
+    : { kind: 'unavailable' };
 }

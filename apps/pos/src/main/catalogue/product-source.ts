@@ -5,7 +5,7 @@
  * are the catalogue (migration 0081), and `price_minor` is not read from either: there it is only a
  * compatibility value.
  */
-import type { LinePricing, Prices } from '../pricing/price-list.js';
+import type { LinePricing, PriceReading, Prices } from '../pricing/price-list.js';
 
 const COLUMNS_OF_BOTH = `product_id, tenant_id, sku, sku_norm, name_ar, name_en, name_fold, alias_fold,
   0 AS price_minor, unit_pack_label, tax_category, active, controlled_substance, prescription_required,
@@ -35,15 +35,23 @@ const CATALOGUE: ProductSource = {
   priceOf: (_productId, cataloguePrice) => ({ price_minor: cataloguePrice }),
 };
 
-/** Without `prices` every price is the catalogue's. */
-export function productSource(tenantId: string, prices: Prices | undefined): ProductSource {
+/**
+ * Without `prices` every price is the catalogue's. `reading` shares one look at the price list between
+ * several calls; a look writes the clock's marks to disk, so none is taken before a price is asked for.
+ */
+export function productSource(
+  tenantId: string,
+  prices: Prices | undefined,
+  reading?: PriceReading,
+): ProductSource {
   if (prices?.authority(tenantId) !== 'pricing') return CATALOGUE;
-  const reading = prices.reading(tenantId);
+  let look = reading;
   return {
     tables: BOTH_TABLES,
     products: `(${BOTH_TABLES.map((rows) => `SELECT * FROM ${rows}`).join(' UNION ALL ')})`,
     priceOf: (productId) => {
-      const price = reading.priceOf(productId);
+      look ??= prices.reading(tenantId);
+      const price = look.priceOf(productId);
       return price === null
         ? { price_minor: null }
         : { price_minor: price.unitPriceMinor, pricing: price.pricing };

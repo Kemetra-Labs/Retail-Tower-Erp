@@ -59,7 +59,8 @@ const line = (line_id: string, item_ref: string, unit: number, quantity = 1) => 
 
 const lookupOf =
   (answers: Record<string, PriceAnswer>) =>
-  (_tenant: string, item: string): PriceAnswer =>
+  () =>
+  (item: string): PriceAnswer =>
     answers[item] ?? { kind: 'unavailable' };
 
 describe('computeResumeDiff (§3.3)', () => {
@@ -137,10 +138,10 @@ describe('createCataloguePriceLookup', () => {
   );
 
   it('maps the read model: price, gone (missing or inactive), unavailable', () => {
-    expect(lookup('t', 'ok')).toEqual({ kind: 'price', unit_price_minor: 250 });
-    expect(lookup('t', 'inactive')).toEqual({ kind: 'gone' });
-    expect(lookup('t', 'missing')).toEqual({ kind: 'gone' });
-    expect(lookup('t', 'corrupt')).toEqual({ kind: 'unavailable' });
-    expect(lookup('t', 'down')).toEqual({ kind: 'unavailable' });
+    expect(lookup('t')('ok')).toEqual({ kind: 'price', unit_price_minor: 250 });
+    expect(lookup('t')('inactive')).toEqual({ kind: 'gone' });
+    expect(lookup('t')('missing')).toEqual({ kind: 'gone' });
+    expect(lookup('t')('corrupt')).toEqual({ kind: 'unavailable' });
+    expect(lookup('t')('down')).toEqual({ kind: 'unavailable' });
   });
 });

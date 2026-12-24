@@ -28,7 +28,7 @@
 
 import type { DatabaseHandle } from '../db/client.js';
 import type { ProductSnapshotDisplay } from '../../shared/catalogue/product-snapshot.js';
-import type { LinePricing, Prices } from '../pricing/price-list.js';
+import type { LinePricing, PriceReading, Prices } from '../pricing/price-list.js';
 import { normalize } from './normalize.js';
 import { productSource, type ProductSource } from './product-source.js';
 import { isTrackingMode, type TrackingMode } from './read-down/map-sellable-row.js';
@@ -126,8 +126,9 @@ export interface ProductRepo {
    * (`resolve-item-ref.ts`) branches the `active` flag into `ok` / `disabled`.
    * `not_found` = no such product in a populated catalogue; `unavailable` =
    * empty / missing / unreadable read model.
+   * `reading`: price it from this look at the price list, not from a new one.
    */
-  resolveForSeam(tenantId: string, productId: string): ProductResolveResult;
+  resolveForSeam(tenantId: string, productId: string, reading?: PriceReading): ProductResolveResult;
   /**
    * RT-1178 — the awareness flags of a product by its `product_id`, WITHOUT the
    * active filter (owner decision: a line already in the cart keeps its flags
@@ -164,28 +165,29 @@ const PRODUCT_COLUMNS = `
   p.tax_category, p.active, p.controlled_substance, p.prescription_required`;
 
 /**
+ * Is the read model present and non-empty? This is the discriminator between
+ * `unavailable` (empty/missing) and `not_found` (populated, no match). Any
+ * throw (missing table / unreadable handle) is itself an unavailable signal,
+ * surfaced by the caller's try/catch.
+ */
+function catalogueHasRows(db: DatabaseHandle, products: string): boolean {
+  const stmt = db.prepare(`SELECT 1 FROM ${products} LIMIT 1`) as PrepareGet<{ 1: number }>;
+  return stmt.get() !== undefined;
+}
+
+/**
  * `prices` decides, per tenant, between the catalogue price and the price list. Leave it out only where no
  * price is read or shown: without it every price is the catalogue's.
  */
 export function createProductRepo(db: DatabaseHandle, prices?: Prices): ProductRepo {
-  const sourceOf = (tenantId: string): ProductSource => productSource(tenantId, prices);
-
-  /**
-   * Is the read model present and non-empty? This is the discriminator between
-   * `unavailable` (empty/missing) and `not_found` (populated, no match). Any
-   * throw (missing table / unreadable handle) is itself an unavailable signal,
-   * surfaced by the caller's try/catch.
-   */
-  function catalogueHasRows(products: string): boolean {
-    const stmt = db.prepare(`SELECT 1 FROM ${products} LIMIT 1`) as PrepareGet<{ 1: number }>;
-    return stmt.get() !== undefined;
-  }
+  const sourceOf = (tenantId: string, reading?: PriceReading): ProductSource =>
+    productSource(tenantId, prices, reading);
 
   function lookupByBarcode(tenantId: string, rawBarcode: string): ProductLookupResult {
     const barcodeNorm = normalize(rawBarcode);
     try {
       const source = sourceOf(tenantId);
-      if (!catalogueHasRows(source.products)) return { kind: 'unavailable' };
+      if (!catalogueHasRows(db, source.products)) return { kind: 'unavailable' };
 
       // Join active products to the barcode mapping within tenant. Multiple rows
       // for ONE product (pack + unit) collapse via DISTINCT product_id; ≥ 2
@@ -215,7 +217,7 @@ export function createProductRepo(db: DatabaseHandle, prices?: Prices): ProductR
     const skuNorm = normalize(rawSku);
     try {
       const source = sourceOf(tenantId);
-      if (!catalogueHasRows(source.products)) return { kind: 'unavailable' };
+      if (!catalogueHasRows(db, source.products)) return { kind: 'unavailable' };
 
       const stmt = db.prepare(`
         SELECT ${PRODUCT_COLUMNS}
@@ -234,7 +236,7 @@ export function createProductRepo(db: DatabaseHandle, prices?: Prices): ProductR
     const folded = normalize(rawQuery);
     try {
       const source = sourceOf(tenantId);
-      if (!catalogueHasRows(source.products)) return { kind: 'unavailable' };
+      if (!catalogueHasRows(db, source.products)) return { kind: 'unavailable' };
 
       const stmt = db.prepare(
         buildSearchSql(PRODUCT_COLUMNS, source.products),
@@ -251,10 +253,14 @@ export function createProductRepo(db: DatabaseHandle, prices?: Prices): ProductR
     }
   }
 
-  function resolveForSeam(tenantId: string, productId: string): ProductResolveResult {
+  function resolveForSeam(
+    tenantId: string,
+    productId: string,
+    reading?: PriceReading,
+  ): ProductResolveResult {
     try {
-      const { products, priceOf } = sourceOf(tenantId);
-      if (!catalogueHasRows(products)) return { kind: 'unavailable' };
+      const { products, priceOf } = sourceOf(tenantId, reading);
+      if (!catalogueHasRows(db, products)) return { kind: 'unavailable' };
 
       // NOT active-filtered — the resolver needs the raw `active` flag to tell
       // `disabled` (exists, inactive) from `unknown_item` (no such product).

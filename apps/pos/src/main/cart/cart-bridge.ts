@@ -66,7 +66,7 @@ import type { ReleaseCheckoutPayment } from '../payments/checkout-return-guard.j
 import type { ProductAwarenessFlags } from '../catalogue/product-repo.js';
 import type { ManagerApprovalService } from '../operator/manager-approval-service.js';
 import type { LinePricing } from '../pricing/price-list.js';
-import { joinLinePricing, type CartPricing } from './cart-pricing.js';
+import { joinLinePricing, type CartPricing, type UnitPrice } from './cart-pricing.js';
 import {
   ApprovalRefused,
   approvedReasonHolds,
@@ -257,6 +257,22 @@ export interface CartBridgeHandlersDeps {
 // RT-1227: moved to cart-bridge-helpers.ts; re-exported so post-handoff-approval.ts is unchanged.
 export { postHandoffApprovalSubject } from './cart-bridge-helpers.js';
 
+type Resolved = Awaited<ReturnType<ItemRefResolver>>;
+type Priced = Omit<Extract<Resolved, { kind: 'ok' }>, 'kind'>;
+
+/**
+ * RTV-20: the two price refusals tell the cashier what to do. The bridge contract has no other
+ * per-resolver reason; collapse those to generic.
+ */
+function refuseUnresolved(reason: Extract<Resolved, { kind: 'refused' }>['reason']) {
+  const named = reason === 'no_price' || reason === 'pricing_out_of_date';
+  return refuse(named ? reason : 'wrong_owner');
+}
+
+function unitPriceOf({ unit_price_minor, pricing }: Priced): UnitPrice {
+  return { unitPriceMinor: unit_price_minor, ...(pricing === undefined ? {} : { pricing }) };
+}
+
 /** A quantity change that passed every check. */
 interface LineUpdatePlan extends MutableCartContext {
   readonly kind: 'write';
@@ -390,13 +406,7 @@ export class CartBridgeHandlers {
     const afterResolve = this.recheckAfterResolve(req, gated);
     if (afterResolve !== null) return afterResolve;
 
-    if (resolved.kind !== 'ok') {
-      // RTV-20: the two price refusals tell the cashier what to do. The bridge
-      // contract has no other per-resolver reason; collapse those to generic.
-      const { reason } = resolved;
-      const named = reason === 'no_price' || reason === 'pricing_out_of_date';
-      return refuse(named ? reason : 'wrong_owner');
-    }
+    if (resolved.kind !== 'ok') return refuseUnresolved(resolved.reason);
 
     // RT-113 P2 — while the session is latched, an EMPTY cart is a safe point,
     // not the start of a new sale: refuse. The current non-empty sale may grow.
@@ -423,14 +433,15 @@ export class CartBridgeHandlers {
   private lineToJoin(
     req: CartLinesAddRequest,
     store: CartStore,
-    resolved: { unit_price_minor: number; pricing?: LinePricing },
+    resolved: Priced,
   ): CartLineRow | undefined {
     const { pricing } = this.deps;
     if (pricing === undefined) return store.findActiveLineByItemRef(req.cart_id, req.item_ref);
-    return pricing.lineToJoin(store.getActiveLines(req.cart_id), req.item_ref, {
-      unitPriceMinor: resolved.unit_price_minor,
-      ...(resolved.pricing === undefined ? {} : { pricing: resolved.pricing }),
-    });
+    return pricing.lineToJoin(
+      store.getActiveLines(req.cart_id),
+      req.item_ref,
+      unitPriceOf(resolved),
+    );
   }
 
   /** RTV-20 (spec 043 §8.2) — each scan also names the lines that can no longer be sold. */
@@ -548,7 +559,7 @@ export class CartBridgeHandlers {
   private insertNewLine(
     req: CartLinesAddRequest,
     ctx: MutableCartContext,
-    resolved: { display_name: string; unit_price_minor: number; pricing?: LinePricing },
+    resolved: Priced,
     now: string,
   ): CartLinesAddResponse {
     // RT-1052: never build a sale Backend-Core would refuse at sync (capture `lines` maxItems).
@@ -618,14 +629,16 @@ export class CartBridgeHandlers {
       return this.writeLineUpdate(req, plan);
     }
 
-    // RTV-20: more units are sold at the price in effect now, so they are asked for like a scan.
-    if (!(await pricing.admits(cart.tenant_id))) return refuse('pricing_out_of_date');
+    // RTV-20: more units are sold at the price in effect now, so they are resolved like a scan.
+    const resolver = this.deps.resolveItemRef ?? DEFAULT_ITEM_REF_RESOLVER;
+    const resolved = await resolver(line.item_ref);
     // The wait may have changed everything: a sign-out, a handoff, another edit, the price list.
     if (!this.isSessionStillLive(plan.session)) return refuse('no_session');
     const again = this.planLineUpdate(req);
     if (again.kind === 'answered') return again.response;
-    const joined = pricing.raise(cart.tenant_id, again.line);
-    if (typeof joined === 'string') return refuse(joined);
+    if (resolved.kind !== 'ok') return refuseUnresolved(resolved.reason);
+    const joined = pricing.raise(again.line, unitPriceOf(resolved));
+    if (joined === null) return refuse('price_changed');
     return this.writeLineUpdate(req, again, () => {
       pricing.record(again.line.line_id, joined);
     });

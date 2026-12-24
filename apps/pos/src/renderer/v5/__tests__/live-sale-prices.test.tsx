@@ -6,7 +6,7 @@ import '@testing-library/jest-dom/vitest';
 
 import type { CartBridgeAPI, CatalogueBridgeAPI } from '../../../shared/bridge-api';
 import type { ProductSnapshotDisplay } from '../../../shared/catalogue/product-snapshot';
-import { NO_PRICE_LABEL } from '../../scan/scan-messages';
+import { NO_PRICE_LABEL, SALE_ADD_FAILED_MESSAGE } from '../../scan/scan-messages';
 import { useScanNoticeStore } from '../../scan/scan-notice-store';
 import { useCartStore } from '../../stores/cart-store';
 import { useCatalogueSearchStore } from '../../stores/catalogueSearchStore';
@@ -134,7 +134,63 @@ describe('prices from the price list on the Sale', () => {
     renderSale();
     await scan();
     await userEvent.click(await screen.findByRole('button', { name: 'زيادة كمية صنف 1' }));
-    expect(await screen.findByText(/تغيّر سعر الصنف. امسح الصنف مرة أخرى/)).toBeInTheDocument();
+    expect(await screen.findByText(/امسح الصنف مرة أخرى لإضافة كمية أخرى/)).toBeInTheDocument();
+  });
+
+  it('holds the payment, and one request at a time, until the added unit has its answer', async () => {
+    add.mockResolvedValue(added('1'));
+    let answer: (res: unknown) => void = () => undefined;
+    update.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    renderSale();
+    await scan();
+    const more = await screen.findByRole('button', { name: 'زيادة كمية صنف 1' });
+    await userEvent.click(more);
+    await userEvent.click(more);
+    const pay = screen.getByRole('button', { name: /تسليم السلة/ });
+    expect(pay).toBeDisabled();
+    expect(update).toHaveBeenCalledTimes(1);
+    answer({ kind: 'ok', version: 2 });
+    await waitFor(() => {
+      expect(pay).toBeEnabled();
+    });
+    handoff.mockResolvedValue(refused('invalid_transition'));
+    await userEvent.click(pay);
+    expect(handoff).toHaveBeenCalledWith(
+      expect.objectContaining({ per_line_versions: [{ line_id: '1', version: 2 }] }),
+    );
+  });
+
+  it('adds the unit at the version a scan just ahead of it gave the line', async () => {
+    let answer: (res: unknown) => void = () => undefined;
+    add
+      .mockResolvedValueOnce(added('1'))
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    update.mockResolvedValue({ kind: 'ok', version: 3 });
+    renderSale();
+    await scan();
+    await row('1');
+    await scan();
+    await waitFor(() => {
+      expect(add).toHaveBeenCalledTimes(2);
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'زيادة كمية صنف 1' }));
+    expect(update).not.toHaveBeenCalled();
+    answer(added('1', { merged: true, quantity: 2, version: 2 }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ version: 2 }));
+    });
+  });
+
+  it.each([
+    ['is refused for another reason', () => Promise.resolve(refused('version_conflict'))],
+    ['fails', () => Promise.reject(new Error('gone'))],
+  ])('says so when the added unit %s', async (_name, respond) => {
+    add.mockResolvedValue(added('1'));
+    update.mockImplementation(respond);
+    renderSale();
+    await scan();
+    await userEvent.click(await screen.findByRole('button', { name: 'زيادة كمية صنف 1' }));
+    expect(await screen.findByText(SALE_ADD_FAILED_MESSAGE)).toBeInTheDocument();
   });
 
   it('names the line to remove when the payment is refused', async () => {
@@ -170,6 +226,22 @@ describe('prices from the price list on the Sale', () => {
     await userEvent.click(screen.getByRole('button', { name: /تسليم السلة/ }));
     expect(await screen.findByText(/احذفه لإكمال الدفع/)).toBeInTheDocument();
     expect(await within(await row('1')).findByText(NO_PRICE_LABEL)).toBeInTheDocument();
+  });
+
+  it('drops the refused payment message once the cashier changes the sale', async () => {
+    add
+      .mockResolvedValueOnce(added('1'))
+      .mockResolvedValueOnce(added('1', { merged: true, quantity: 2, version: 2 }));
+    handoff.mockResolvedValue(refused('pricing_out_of_date'));
+    renderSale();
+    await scan();
+    await row('1');
+    await userEvent.click(screen.getByRole('button', { name: /تسليم السلة/ }));
+    const message = await screen.findByText(/الأسعار على هذا الجهاز تحتاج إلى تحديث/);
+    await scan();
+    await waitFor(() => {
+      expect(message).not.toBeInTheDocument();
+    });
   });
 
   it('shows a search result without a price as such', () => {

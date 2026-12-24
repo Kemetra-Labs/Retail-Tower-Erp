@@ -41,11 +41,16 @@ const CLOCK_RANK: Readonly<Record<ClockState, number>> = { anchored: 0, unverifi
 
 /**
  * One record for a line whose units were added at different moments, all at the same price. It must not
- * look better than any of them: the newest moment, unless an earlier one had a less trusted clock.
+ * look better than any of them: the newest moment, unless an earlier one had a less trusted clock, and
+ * always the latest instant any of them could really have been sold at.
  */
 export function joinLinePricing(before: LinePricing, added: LinePricing): LinePricing {
   const worse = CLOCK_RANK[before.clockState] > CLOCK_RANK[added.clockState];
-  return { ...(worse ? before : added), stale: before.stale || added.stale };
+  return {
+    ...(worse ? before : added),
+    pricedAtUpperMs: Math.max(before.pricedAtUpperMs, added.pricedAtUpperMs),
+    stale: before.stale || added.stale,
+  };
 }
 
 export class CartPricing {
@@ -107,19 +112,12 @@ export class CartPricing {
     return this.prices.authority(tenantId) === 'pricing' || this.pricingOf(line.line_id) !== null;
   }
 
-  /** Whether the Store's offline setting lets units be added now. May wait up to 5 s. */
-  admits(tenantId: string): Promise<boolean> {
-    return this.prices.admits(tenantId);
-  }
-
-  /** The line's record after more units at its own price, or why they cannot join it. */
-  raise(tenantId: string, line: Line): LinePricing | CartRefusalReason {
+  /** The line's record after more units at `unit`, or null when that is not the line's own price. */
+  raise(line: Line, unit: UnitPrice): LinePricing | null {
     const held = this.pricingOf(line.line_id);
     // A catalogue line under the price list, or the other way round: the price in effect is another one.
-    if (held === null || this.prices.authority(tenantId) === 'legacy') return 'price_changed';
-    const now = this.prices.reading(tenantId).priceOf(line.item_ref);
-    if (now === null) return 'no_price';
-    return this.isPriceOf(line, now) ? joinLinePricing(held, now.pricing) : 'price_changed';
+    if (held === null || unit.pricing === undefined || !this.isPriceOf(line, unit)) return null;
+    return joinLinePricing(held, unit.pricing);
   }
 
   /** The lines whose product has no price in effect: they must be removed before tender. */
@@ -154,4 +152,4 @@ export class CartPricing {
 }
 
 /** The price of one new unit; without `pricing` it comes from the catalogue. */
-type UnitPrice = Pick<ListPrice, 'unitPriceMinor'> & { readonly pricing?: LinePricing };
+export type UnitPrice = Pick<ListPrice, 'unitPriceMinor'> & { readonly pricing?: LinePricing };

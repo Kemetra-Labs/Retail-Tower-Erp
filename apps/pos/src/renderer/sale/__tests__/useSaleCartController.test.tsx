@@ -110,14 +110,14 @@ describe('useSaleCartController', () => {
       useSaleCartController({ initialLines: [initialLine], bridge }),
     );
 
-    await act(async () => result.current.incrementLine('line-1', 1));
+    await act(async () => result.current.incrementLine('line-1'));
     expect(result.current.lines[0]).toMatchObject({
       quantity: 1,
       lineSubtotalMinor: 1850,
       version: 1,
     });
 
-    await act(async () => result.current.incrementLine('line-1', 1));
+    await act(async () => result.current.incrementLine('line-1'));
     expect(result.current.lines[0]).toMatchObject({
       quantity: 2,
       lineSubtotalMinor: 3700,
