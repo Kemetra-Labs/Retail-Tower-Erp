@@ -3,7 +3,11 @@ import type { JSX, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { DISCOUNT_COPY } from '../../v5/sale/discount/discount-copy.js';
 import { CheckoutActionBar } from './CheckoutActionBar.js';
 import { UnavailableCommit } from './checkout-parts.js';
-import { START_READ_FAILED_COPY, TENDER_READ_FAILED_COPY } from './payment-read-copy.js';
+import {
+  CARD_READ_FAILED_COPY,
+  START_READ_FAILED_COPY,
+  TENDER_READ_FAILED_COPY,
+} from './payment-read-copy.js';
 import { commitReasonCopy } from './payment-surface-logic.js';
 import type { AfterApply, ReadAfter } from './payment-surface-state.js';
 
@@ -97,13 +101,21 @@ function commitControl(props: Readonly<PaymentActionBarProps>): JSX.Element | nu
   );
 }
 
+/** Why the re-read is offered: no line says more about the money than is known. */
+const READ_FAILED_COPY: Readonly<Record<ReadAfter, string>> = {
+  start: START_READ_FAILED_COPY,
+  tender: TENDER_READ_FAILED_COPY,
+  confirm: TENDER_READ_FAILED_COPY,
+  card: CARD_READ_FAILED_COPY,
+};
+
 /** The line under the primary action: why a re-read is offered, or why settle is not yet. */
 function commitReason(props: Readonly<PaymentActionBarProps>): JSX.Element | null {
   if (props.cancelOpen) return null;
   if (props.afterApply === 'failed') {
     return (
       <output className="v5-checkout-actions__reason" data-testid="payment-surface-reread-notice">
-        {props.readAfter === 'start' ? START_READ_FAILED_COPY : TENDER_READ_FAILED_COPY}
+        {READ_FAILED_COPY[props.readAfter]}
       </output>
     );
   }
