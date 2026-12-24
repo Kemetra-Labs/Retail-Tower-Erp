@@ -118,7 +118,13 @@ const LONG_HELD: RecoveryHeldCartView[] = [
 ];
 
 function seed(view: RecoveryProofParams['view']): RecoveryHeldView {
-  const base: RecoveryHeldView = { kind: 'held', recovery_mode: false, stuck: null, held: [] };
+  const base: RecoveryHeldView = {
+    kind: 'held',
+    recovery_mode: false,
+    stuck: null,
+    held: [],
+    set_aside: [],
+  };
   if (view === 'typical') return { ...base, stuck: stuck(), held: TYPICAL_HELD };
   if (view === 'recovery') {
     return {

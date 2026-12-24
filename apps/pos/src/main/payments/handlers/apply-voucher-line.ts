@@ -37,7 +37,8 @@
 import type { OperatorSessionForPayments } from '../require-operator-session.js';
 import type { TenderLineFsm } from '../fsm/tender-line-fsm.js';
 import type { PaymentAuditEmitter } from '../audit-emitter.js';
-import type { PaymentAttemptRow } from '../repositories/payment-attempts.repository.js';
+import { heldCardLine } from '../held-card-line.js';
+import { isSetAside, type PaymentAttemptRow } from '../repositories/payment-attempts.repository.js';
 import type { PaymentTenderLineRow } from '../repositories/payment-tender-lines.repository.js';
 import type {
   ValidateVoucherInput,
@@ -102,6 +103,8 @@ export type ApplyVoucherLineOutcome =
         | 'voucher_branch_mismatch'
         | 'non_cash_overpayment_refused'
         | 'dependency_unavailable'
+        // RTV-116: a card may be charged with nothing recorded for this sale.
+        | 'card_charge_unresolved'
         // RT-1110: a session with no cashier admission cannot apply a voucher.
         | 'role_denied'
         | 'internal_error';
@@ -150,6 +153,10 @@ export function applyVoucherForRequest(
   },
   deps: ApplyVoucherLineDeps,
 ): Promise<ApplyVoucherLineOutcome> {
+  // RTV-116: before V-A is asked, so a refused voucher has touched nothing. The FSM refuses it too.
+  if (isSetAside(ctx.attempt) || heldCardLine(ctx.existingLines) !== undefined) {
+    return Promise.resolve({ kind: 'refused', reason: 'card_charge_unresolved' });
+  }
   return applyVoucherLine(
     {
       session: ctx.session,

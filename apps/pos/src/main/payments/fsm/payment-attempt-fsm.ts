@@ -36,6 +36,7 @@ import {
   hashActionPayload,
   startActionPayload,
 } from '../action-payload.js';
+import { heldCardLine } from '../held-card-line.js';
 import type { RefusalReason } from '../../../shared/payments/types.js';
 import { isLegalPaymentAttemptTransition } from '../../../shared/payments/fsm-types.js';
 import { createTenderLineFsm } from './tender-line-fsm.js';
@@ -138,6 +139,10 @@ export function createPaymentAttemptFsm(deps: PaymentAttemptFsmDependencies): Pa
   const { db, attempts, lines, outbox } = deps;
   const tenderFsm = createTenderLineFsm({ db, attempts, lines, outbox });
 
+  /** RTV-116: a card may be charged with nothing recorded, so the attempt may not end yet. */
+  const holdsCardCharge = (payment_attempt_id: string): boolean =>
+    heldCardLine(lines.findByAttempt(payment_attempt_id)) !== undefined;
+
   return {
     start(input: StartPaymentAttemptInput): StartOutcome {
       // Money invariant (Constitution §"No floats for money") — envelope_subtotal_minor
@@ -203,6 +208,9 @@ export function createPaymentAttemptFsm(deps: PaymentAttemptFsmDependencies): Pa
       if (!isLegalPaymentAttemptTransition(row.state, 'settled')) {
         return { kind: 'refused', reason: 'attempt_terminal' };
       }
+      if (holdsCardCharge(input.payment_attempt_id)) {
+        return { kind: 'refused', reason: 'card_charge_unresolved' };
+      }
       const sum = lines.settlementSumMinor(input.payment_attempt_id);
       if (sum < row.envelope_subtotal_minor) {
         return { kind: 'refused', reason: 'tender_underpaid' };
@@ -241,6 +249,9 @@ export function createPaymentAttemptFsm(deps: PaymentAttemptFsmDependencies): Pa
       }
       if (!isLegalPaymentAttemptTransition(row.state, 'cancelled')) {
         return { kind: 'refused', reason: 'attempt_terminal' };
+      }
+      if (holdsCardCharge(input.payment_attempt_id)) {
+        return { kind: 'refused', reason: 'card_charge_unresolved' };
       }
       const lifoIds = tenderFsm.listAppliedLifoIds(input.payment_attempt_id);
       const txn = db.transaction((): CancelOutcome => {

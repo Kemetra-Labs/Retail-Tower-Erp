@@ -17,6 +17,7 @@
  */
 
 import { tenderReverseActionPayload } from '../action-payload.js';
+import { heldCardLine } from '../held-card-line.js';
 import { requireOperatorSession } from '../require-operator-session.js';
 import type { OperatorSessionForPayments } from '../require-operator-session.js';
 import type { TenderLineFsm } from '../fsm/tender-line-fsm.js';
@@ -33,7 +34,7 @@ import type {
 export interface TenderReverseHandlerDeps {
   getCurrentSession: () => OperatorSessionForPayments | null;
   attemptsRepo: Pick<PaymentAttemptsRepository, 'findById'>;
-  linesRepo: Pick<PaymentTenderLinesRepository, 'findByLineId'>;
+  linesRepo: Pick<PaymentTenderLinesRepository, 'findByLineId' | 'findByAttempt'>;
   /**
    * Wave 4 — voucher reverse adds `confirmReversed` (sync success) and
    * `markReversalPending` (authority_unreachable → deferred resolver).
@@ -288,6 +289,11 @@ export function createTenderReverseHandler(deps: TenderReverseHandlerDeps): Tend
     //   • authority_unreach → fsm.markReversalPending → tender.reversal_pending
     //   • refusal           → forward the closed-set refusal envelope
     if (line.tender_type === 'internal_voucher') {
+      // RTV-116: no voucher is handed back while a card may be charged with nothing recorded.
+      // Checked before V-A is asked; the FSM refuses the other tenders itself.
+      if (heldCardLine(linesRepo.findByAttempt(line.payment_attempt_id)) !== undefined) {
+        return { kind: 'refused', reason: 'card_charge_unresolved' };
+      }
       return reverseVoucherLine({ req, line, attempt, session, now });
     }
 

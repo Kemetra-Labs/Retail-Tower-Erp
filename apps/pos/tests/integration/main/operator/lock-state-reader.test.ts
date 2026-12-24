@@ -51,6 +51,7 @@ const MIGRATIONS = [
   '0017_extend_audit_event_categories.sql',
   '0018_audit_event_tender_reversal_pending.sql',
   '0019_extend_payment_failure_reason_enum.sql',
+  '0081_payment_attempts_set_aside.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 const NOW = '2026-10-01T10:00:00.000Z';

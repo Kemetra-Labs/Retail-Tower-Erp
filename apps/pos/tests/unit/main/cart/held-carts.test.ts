@@ -37,6 +37,7 @@ const MIGRATIONS = [
   '0013_payment_attempts_partial_unique_started.sql',
   '0014_create_payment_tender_lines.sql',
   '0046_carts_owner_key_index.sql',
+  '0081_payment_attempts_set_aside.sql',
 ].map((f) => readFileSync(path.resolve(__dirname0, '../../../../migrations', f), 'utf8'));
 
 const TERMINAL = 'terminal-a';

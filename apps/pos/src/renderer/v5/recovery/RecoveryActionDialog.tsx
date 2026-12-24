@@ -23,9 +23,11 @@ import {
   performRecoveryAction,
   recoveryExtrasReady,
   recoverySubjectOf,
+  tenderOfSetAside,
   type ParkedBatch,
   type RecoveryAction,
   type RecoveryExtras,
+  type RecoveryTender,
 } from './recovery-actions';
 import { RECOVERY_COPY, batchWillCancel, recoveryRefusalMessage } from './recovery-copy';
 import { RecoveryAlert } from './RecoveryAlert';
@@ -177,15 +179,16 @@ function Confirm(
 /** §5.2: live cash and card tender each need their confirmation first. */
 function TenderConfirms(
   props: Readonly<{
-    stuck: RecoveryStuckAttemptView;
+    tender: RecoveryTender;
+    cardLabel: string;
     extras: RecoveryExtras;
     onChange: (extras: RecoveryExtras) => void;
   }>,
 ): JSX.Element {
-  const { stuck, extras } = props;
+  const { tender, extras } = props;
   return (
     <fieldset className="v5-recovery-confirms">
-      {stuck.cash_minor > 0 && (
+      {tender.cash_minor > 0 && (
         <Confirm
           checked={extras.cashReturned}
           onChange={(cashReturned) => {
@@ -193,17 +196,17 @@ function TenderConfirms(
           }}
         >
           {RECOVERY_COPY.confirmCash} (
-          <bdi className="v5-recovery-money">{formatCheckoutMoney(stuck.cash_minor)}</bdi>)
+          <bdi className="v5-recovery-money">{formatCheckoutMoney(tender.cash_minor)}</bdi>)
         </Confirm>
       )}
-      {stuck.card_minor > 0 && (
+      {tender.card_minor > 0 && (
         <Confirm
           checked={extras.cardVoided}
           onChange={(cardVoided) => {
             props.onChange({ ...extras, cardVoided });
           }}
         >
-          {RECOVERY_COPY.confirmCard}
+          {props.cardLabel}
         </Confirm>
       )}
     </fieldset>
@@ -252,7 +255,27 @@ function ActionExtras(
     );
   }
   if (action.kind === 'cancel_attempt') {
-    return <TenderConfirms stuck={action.stuck} extras={extras} onChange={props.onChange} />;
+    return (
+      <TenderConfirms
+        tender={action.stuck}
+        cardLabel={RECOVERY_COPY.confirmCard}
+        extras={extras}
+        onChange={props.onChange}
+      />
+    );
+  }
+  if (action.kind === 'close_set_aside') {
+    return (
+      <>
+        <p className="v5-recovery-fields">{RECOVERY_COPY.closeSaleBody}</p>
+        <TenderConfirms
+          tender={tenderOfSetAside(action.sale)}
+          cardLabel={RECOVERY_COPY.confirmUncertainCard}
+          extras={extras}
+          onChange={props.onChange}
+        />
+      </>
+    );
   }
   if (action.kind === 'cancel_parked_batch') return <BatchScope batch={action.batch} />;
   return null;

@@ -1,10 +1,12 @@
 import type { JSX, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
+import { Icon } from '../../icons/Icon.js';
 import { DISCOUNT_COPY } from '../../v5/sale/discount/discount-copy.js';
 import { CheckoutActionBar } from './CheckoutActionBar.js';
 import { UnavailableCommit } from './checkout-parts.js';
 import {
   CARD_READ_FAILED_COPY,
+  SET_ASIDE_ACTION_COPY,
   START_READ_FAILED_COPY,
   TENDER_READ_FAILED_COPY,
 } from './payment-read-copy.js';
@@ -26,6 +28,11 @@ export interface PaymentActionBarProps {
   readonly entryPhase: boolean;
   readonly isCancelling: boolean;
   readonly onCancel: () => void;
+  /**
+   * RTV-116 — main holds an unrecorded card charge, so the start slot sets the sale
+   * aside instead of cancelling it (main refuses the cancel). Null otherwise.
+   */
+  readonly setAside: { readonly busy: boolean; readonly onPress: () => void } | null;
   /** RT-298: a cancel is in flight or its outcome is held. */
   readonly cancelOpen: boolean;
   readonly afterApply: AfterApply;
@@ -133,24 +140,44 @@ function commitReason(props: Readonly<PaymentActionBarProps>): JSX.Element | nul
   );
 }
 
+/** The start slot: set the sale aside, or cancel while an entry is open. */
+function leaveControl(props: Readonly<PaymentActionBarProps>): JSX.Element | null {
+  const { setAside } = props;
+  if (setAside !== null) {
+    return (
+      <button
+        type="button"
+        className="v5-btn"
+        data-testid="payment-surface-set-aside"
+        disabled={setAside.busy}
+        aria-busy={setAside.busy || undefined}
+        onClick={setAside.onPress}
+      >
+        <Icon name="park" />
+        {SET_ASIDE_ACTION_COPY}
+      </button>
+    );
+  }
+  if (!props.entryPhase) return null;
+  return (
+    <button
+      type="button"
+      className="v5-btn v5-btn--danger-quiet"
+      data-testid="payment-surface-cancel"
+      disabled={props.isCancelling}
+      aria-disabled={props.isCancelling ? 'true' : undefined}
+      onClick={props.onCancel}
+    >
+      إلغاء
+    </button>
+  );
+}
+
 export function PaymentActionBar(props: Readonly<PaymentActionBarProps>): JSX.Element {
   return (
     <CheckoutActionBar
       endSlotRef={props.endSlotRef}
-      cancel={
-        props.entryPhase ? (
-          <button
-            type="button"
-            className="v5-btn v5-btn--danger-quiet"
-            data-testid="payment-surface-cancel"
-            disabled={props.isCancelling}
-            aria-disabled={props.isCancelling ? 'true' : undefined}
-            onClick={props.onCancel}
-          >
-            إلغاء
-          </button>
-        ) : null
-      }
+      cancel={leaveControl(props)}
       // RT-298: while a cancel is open nothing here may move the attempt
       // on, the post-apply read retry included (Codex P2, #576).
       commit={commitControl(props)}

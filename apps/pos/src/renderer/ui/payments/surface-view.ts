@@ -2,6 +2,7 @@ import { cashDraft } from '../../v5/checkout/cash-draft.js';
 import type { PaymentAttemptRendererView } from '../../../shared/payments/types.js';
 import { appliedNetMinor } from './applied-sum.js';
 import {
+  CARD_HELD_ELSEWHERE_COPY,
   CARD_UNRECORDED_BLOCKED_COPY,
   CARD_UNRECORDED_ELSEWHERE_COPY,
 } from './payment-read-copy.js';
@@ -27,6 +28,8 @@ export interface SurfaceView {
   readonly entryOpen: boolean;
   /** RTV-84 — M-P32 or M-P35, when due here: the open card entry carries its own line. */
   readonly cardUnrecordedNotice: string | null;
+  /** RTV-116 — main holds the charge: the sale can be set aside, and not cancelled. */
+  readonly canSetAside: boolean;
   readonly ledgerDraft: ReturnType<typeof cashDraft> | null;
 }
 
@@ -141,7 +144,10 @@ function cardUnrecordedNotice(
   if (ctx.afterApply === 'reading' || ctx.afterApply === 'failed') return null;
   if (ctx.afterApply === 'blocked') return CARD_UNRECORDED_BLOCKED_COPY;
   const onCardEntry = entryOwnsPrimary && ctx.selectedTender === 'external_card_terminal';
-  return onCardEntry ? null : CARD_UNRECORDED_ELSEWHERE_COPY;
+  if (onCardEntry) return null;
+  return ctx.unrecordedCharge.heldByMain === true
+    ? CARD_HELD_ELSEWHERE_COPY
+    : CARD_UNRECORDED_ELSEWHERE_COPY;
 }
 
 export function deriveSurfaceView(
@@ -163,6 +169,11 @@ export function deriveSurfaceView(
     appliedChangeDueMinor: appliedChangeDue(appliedLines),
     ...slot,
     cardUnrecordedNotice: cardUnrecordedNotice(ctx, slot.entryOwnsPrimary, cancelOpen),
+    canSetAside:
+      ctx.unrecordedCharge?.heldByMain === true &&
+      ctx.paymentAttemptId !== null &&
+      ctx.afterApply !== 'blocked' &&
+      !cancelOpen,
     ...entryRules(ctx, applied.remainingBalanceMinor, cancelOpen),
   };
 }

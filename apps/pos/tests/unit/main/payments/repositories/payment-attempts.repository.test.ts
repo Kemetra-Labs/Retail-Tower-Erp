@@ -24,6 +24,7 @@ const REPO_ROOT = path.resolve(__dirnameForFile, '..', '..', '..', '..', '..');
 const MIGRATIONS = [
   '0012_create_payment_attempts.sql',
   '0013_payment_attempts_partial_unique_started.sql',
+  '0081_payment_attempts_set_aside.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;

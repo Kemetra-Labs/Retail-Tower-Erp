@@ -17,6 +17,7 @@ import {
   type SurfaceContext,
 } from './payment-surface-state.js';
 import { followStoreOutcome } from './surface-follow.js';
+import { resumeOpenAttempt } from './surface-resume.js';
 import { rereadOnResume } from './surface-settle.js';
 import { handleBackToSale } from './surface-start.js';
 import { useSettledSaleNumber, type SettledSaleNumber } from './useSettledSaleNumber.js';
@@ -73,6 +74,7 @@ function resetForHandoff(ctx: SurfaceContext): void {
   ctx.setIsStarting(false);
   ctx.setReversalPending(false);
   ctx.setIsReturning(false);
+  ctx.setIsSettingAside(false);
   ctx.setTenderTouched(false);
   ctx.setTenderReversed(false);
   ctx.setAfterApply('idle');
@@ -97,7 +99,10 @@ function resetForHandoff(ctx: SurfaceContext): void {
     sessionState.kind === 'signedIn' &&
     store.attemptHandoffId === envelopeHandoffId &&
     isResumable(kept, hold);
-  if (!resumable) store.clearAttempt();
+  if (!resumable) {
+    store.clearAttempt();
+    if (sessionState.kind === 'signedIn') void resumeOpenAttempt(ctx);
+  }
   ctx.setPhase(resumable ? resumePhase(kept, hold) : 'tender_selection');
   ctx.setBridgeRefusalCopy(resumable ? CANCEL_HOLD_COPY[hold] : null);
   // RT-243 F1 — the stored projection may be stale: a post-apply read that
@@ -205,6 +210,7 @@ export function usePaymentSurface(props: PaymentSurfaceProps): PaymentSurfaceCon
       ctx.unrecordedCharge !== null,
     ].some(Boolean),
     cardVoidRequired,
+    cardHeld: ctx.unrecordedCharge?.heldByMain === true,
     tenderReversed: ctx.tenderReversed,
     busy: [
       ctx.isStarting,
@@ -212,6 +218,7 @@ export function usePaymentSurface(props: PaymentSurfaceProps): PaymentSurfaceCon
       ctx.isCancelling,
       cancelHold !== 'none',
       ctx.isReturning,
+      ctx.isSettingAside,
     ].some(Boolean),
     entryOpen: phase === 'entry',
   });

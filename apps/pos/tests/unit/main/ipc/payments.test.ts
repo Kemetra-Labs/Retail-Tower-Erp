@@ -78,7 +78,20 @@ function mkDeps() {
     ),
     tenderReverse: vi.fn(() => Promise.resolve(refusedReverse)),
     tenderRead: vi.fn(() => Promise.resolve(refusedTenderRead)),
+    uncertainSales: {
+      setAside: vi.fn(() => refusedRead),
+      resume: vi.fn(() => refusedRead),
+      list: vi.fn(() => refusedRead),
+    },
+    getCurrentSession: () => null,
   };
+}
+
+/** Every handler double of the deps, RTV-116's three included. */
+function handlersOf({ uncertainSales, ...deps }: ReturnType<typeof mkDeps>): unknown[] {
+  return [...Object.values(deps), ...Object.values(uncertainSales)].filter((fn) =>
+    vi.isMockFunction(fn),
+  );
 }
 
 describe('registerPaymentsHandlers — channel registration', () => {
@@ -148,7 +161,7 @@ describe('registerPaymentsHandlers — generic refusal on malformed payload', ()
     expect(result).toEqual({ kind: 'refused', reason: 'invalid_input' });
     // Crucially — the underlying handler was NOT called. The IPC
     // validator short-circuits before invocation.
-    for (const fn of Object.values(deps)) {
+    for (const fn of handlersOf(deps)) {
       expect(fn).not.toHaveBeenCalled();
     }
   });
@@ -202,7 +215,7 @@ describe('registerPaymentsHandlers — money invariant (CR-1)', () => {
     };
     expect(result).toEqual({ kind: 'refused', reason: 'invalid_input' });
     // Handler MUST NOT be invoked — guard fires at the boundary.
-    for (const fn of Object.values(deps)) {
+    for (const fn of handlersOf(deps)) {
       expect(fn).not.toHaveBeenCalled();
     }
   });

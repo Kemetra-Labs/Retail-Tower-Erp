@@ -112,6 +112,16 @@ export interface PaymentTenderLinesRepository {
    * happens. Trust-internal-code boundary per CLAUDE.md.
    */
   updateState(input: UpdateTenderLineStateInput): void;
+  /**
+   * RTV-116 — records the card charge held in `applying`: the line becomes `applied` with the
+   * reference typed now. The FSM checks the transition first, as for `updateState`.
+   */
+  recordHeldCard(input: {
+    tender_line_id: string;
+    applied_at: string;
+    external_reference: string | null;
+    last_action_id: string;
+  }): void;
   findByAttempt(payment_attempt_id: string): PaymentTenderLineRow[];
   /**
    * S3c addition (F-005) — single-row lookup by primary key.
@@ -181,6 +191,12 @@ export function bindPaymentTenderLinesRepository(db: DatabaseHandle): PaymentTen
     `UPDATE payment_tender_lines
         SET state='applied', applied_at=?, last_action_id=?
       WHERE tender_line_id=?`,
+  ) as PrepareRun;
+
+  const recordHeldCardStmt = db.prepare(
+    `UPDATE payment_tender_lines
+        SET state='applied', applied_at=?, external_reference=?, last_action_id=?
+      WHERE tender_line_id=? AND state='applying'`,
   ) as PrepareRun;
 
   const updateToRefused = db.prepare(
@@ -275,6 +291,15 @@ export function bindPaymentTenderLinesRepository(db: DatabaseHandle): PaymentTen
           updateToReversalPending.run(input.timestamp, input.last_action_id, input.tender_line_id);
           return;
       }
+    },
+
+    recordHeldCard(input): void {
+      recordHeldCardStmt.run(
+        input.applied_at,
+        input.external_reference,
+        input.last_action_id,
+        input.tender_line_id,
+      );
     },
 
     findByAttempt(payment_attempt_id: string): PaymentTenderLineRow[] {

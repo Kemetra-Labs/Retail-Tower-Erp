@@ -2,6 +2,7 @@ import type { ManagerActionKind } from '../../../shared/operator/manager-action-
 import type {
   RecoveryBridgeAPI,
   RecoveryHeldCartView,
+  RecoverySetAsideView,
   RecoveryStuckAttemptView,
 } from '../../../shared/operator/recovery';
 import { formatCheckoutMoney } from '../../ui/payments/format-checkout-money';
@@ -27,6 +28,7 @@ export interface ParkedBatch {
 export type RecoveryAction =
   | { kind: 'complete'; stuck: RecoveryStuckAttemptView }
   | { kind: 'cancel_attempt'; stuck: RecoveryStuckAttemptView }
+  | { kind: 'close_set_aside'; sale: RecoverySetAsideView }
   | { kind: 'cancel_cart'; cart: RecoveryHeldCartView }
   | { kind: 'cancel_parked_batch'; batch: ParkedBatch };
 
@@ -34,6 +36,7 @@ export const RECOVERY_ACTION_KIND: Readonly<Record<RecoveryAction['kind'], Manag
   Object.freeze({
     complete: 'recovery.complete_attempt',
     cancel_attempt: 'recovery.cancel_attempt',
+    close_set_aside: 'recovery.cancel_attempt',
     cancel_cart: 'recovery.cancel_held_cart',
     cancel_parked_batch: 'recovery.cancel_held_carts',
   });
@@ -42,6 +45,7 @@ export const RECOVERY_ACTION_TITLE: Readonly<Record<RecoveryAction['kind'], stri
   Object.freeze({
     complete: RECOVERY_COPY.complete,
     cancel_attempt: RECOVERY_COPY.cancelPayment,
+    close_set_aside: RECOVERY_COPY.closeSale,
     cancel_cart: RECOVERY_COPY.cancelSale,
     cancel_parked_batch: RECOVERY_COPY.cancelParkedTitle,
   });
@@ -49,6 +53,7 @@ export const RECOVERY_ACTION_TITLE: Readonly<Record<RecoveryAction['kind'], stri
 /** The approval's subject: the held cart, the batch snapshot, or the stuck payment attempt. */
 export function recoverySubjectOf(action: RecoveryAction): string {
   if (action.kind === 'cancel_parked_batch') return action.batch.batch_id;
+  if (action.kind === 'close_set_aside') return action.sale.payment_attempt_id;
   return action.kind === 'cancel_cart' ? action.cart.cart_id : action.stuck.payment_attempt_id;
 }
 
@@ -76,15 +81,33 @@ function cashCovers(stuck: RecoveryStuckAttemptView, extras: RecoveryExtras): bo
   return cash !== null && cash >= stuck.remaining_minor;
 }
 
-function tenderConfirmed(stuck: RecoveryStuckAttemptView, extras: RecoveryExtras): boolean {
-  const cashOk = stuck.cash_minor === 0 || extras.cashReturned;
-  const cardOk = stuck.card_minor === 0 || extras.cardVoided;
+/** The payment a cancel ends, and the money on it that needs its confirmation first. */
+export type RecoveryTender = Pick<
+  RecoveryStuckAttemptView,
+  'payment_attempt_id' | 'cash_minor' | 'card_minor'
+>;
+
+/** RTV-116: an unrecorded charge may stand on the machine as a recorded one does. */
+export function tenderOfSetAside(sale: RecoverySetAsideView): RecoveryTender {
+  return {
+    payment_attempt_id: sale.payment_attempt_id,
+    cash_minor: sale.cash_minor,
+    card_minor: sale.card_minor + sale.uncertain_card_minor,
+  };
+}
+
+function tenderConfirmed(tender: RecoveryTender, extras: RecoveryExtras): boolean {
+  const cashOk = tender.cash_minor === 0 || extras.cashReturned;
+  const cardOk = tender.card_minor === 0 || extras.cardVoided;
   return cashOk && cardOk;
 }
 
 export function recoveryExtrasReady(action: RecoveryAction, extras: RecoveryExtras): boolean {
   if (action.kind === 'complete') return cashCovers(action.stuck, extras);
   if (action.kind === 'cancel_attempt') return tenderConfirmed(action.stuck, extras);
+  if (action.kind === 'close_set_aside') {
+    return tenderConfirmed(tenderOfSetAside(action.sale), extras);
+  }
   return true;
 }
 
@@ -118,20 +141,19 @@ async function completeAttempt(
 
 async function cancelAttempt(
   bridge: RecoveryBridgeAPI,
-  stuck: RecoveryStuckAttemptView,
-  approval_id: string,
-  extras: RecoveryExtras,
+  tender: RecoveryTender,
+  approval: { readonly approval_id: string; readonly extras: RecoveryExtras },
+  message: string,
 ): Promise<RecoveryOutcome> {
+  const { approval_id, extras } = approval;
   // Each confirmation is sent only when its tender is live (§5.2).
   const answer = await bridge.cancelAttempt({
-    payment_attempt_id: stuck.payment_attempt_id,
+    payment_attempt_id: tender.payment_attempt_id,
     approval_id,
-    ...(stuck.cash_minor > 0 ? { cash_returned_confirmed: extras.cashReturned } : {}),
-    ...(stuck.card_minor > 0 ? { card_void_confirmed_on_terminal: extras.cardVoided } : {}),
+    ...(tender.cash_minor > 0 ? { cash_returned_confirmed: extras.cashReturned } : {}),
+    ...(tender.card_minor > 0 ? { card_void_confirmed_on_terminal: extras.cardVoided } : {}),
   });
-  return answer.kind === 'cancelled'
-    ? { ok: true, message: RECOVERY_COPY.cancelledPayment }
-    : { ok: false, reason: answer.reason };
+  return answer.kind === 'cancelled' ? { ok: true, message } : { ok: false, reason: answer.reason };
 }
 
 async function cancelHeldCart(
@@ -170,7 +192,12 @@ export function performRecoveryAction(
 ): Promise<RecoveryOutcome> {
   if (action.kind === 'complete') return completeAttempt(bridge, action.stuck, approval_id, extras);
   if (action.kind === 'cancel_attempt') {
-    return cancelAttempt(bridge, action.stuck, approval_id, extras);
+    const { cancelledPayment } = RECOVERY_COPY;
+    return cancelAttempt(bridge, action.stuck, { approval_id, extras }, cancelledPayment);
+  }
+  if (action.kind === 'close_set_aside') {
+    const tender = tenderOfSetAside(action.sale);
+    return cancelAttempt(bridge, tender, { approval_id, extras }, RECOVERY_COPY.closedSale);
   }
   if (action.kind === 'cancel_parked_batch') {
     return cancelParkedBatch(bridge, action.batch, approval_id);

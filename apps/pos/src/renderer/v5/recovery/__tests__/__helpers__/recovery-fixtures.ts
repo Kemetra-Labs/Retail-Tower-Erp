@@ -55,7 +55,7 @@ export function heldCart(overrides: Partial<RecoveryHeldCartView> = {}): Recover
 }
 
 export function heldView(overrides: Partial<RecoveryHeldView> = {}): RecoveryHeldView {
-  return { kind: 'held', recovery_mode: false, stuck: null, held: [], ...overrides };
+  return { kind: 'held', recovery_mode: false, stuck: null, held: [], set_aside: [], ...overrides };
 }
 
 export type FakeRecoveryBridge = { [K in keyof RecoveryBridgeAPI]: Mock<RecoveryBridgeAPI[K]> };

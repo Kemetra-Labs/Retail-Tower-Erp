@@ -6,8 +6,12 @@ import type {
   PaymentsCancelResponse,
   PaymentsConfirmRequest,
   PaymentsConfirmResponse,
+  PaymentsListSetAsideResponse,
   PaymentsReadRequest,
   PaymentsReadResponse,
+  PaymentsResumeSetAsideResponse,
+  PaymentsSetAsideRequest,
+  PaymentsSetAsideResponse,
   PaymentsStartRequest,
   PaymentsStartResponse,
   PaymentsSubscribeRequest,
@@ -61,6 +65,18 @@ export const payments: PaymentsBridgeAPI = {
     ipcRenderer.invoke(PAYMENTS_IPC_CHANNELS.SUBSCRIBE, req) as Promise<PaymentsSubscribeResponse>,
   read: (req: PaymentsReadRequest) =>
     ipcRenderer.invoke(PAYMENTS_IPC_CHANNELS.READ, req) as Promise<PaymentsReadResponse>,
+  // RTV-116 — a sale with an unrecorded card charge.
+  setAside: (req: PaymentsSetAsideRequest) =>
+    ipcRenderer.invoke(PAYMENTS_IPC_CHANNELS.SET_ASIDE, req) as Promise<PaymentsSetAsideResponse>,
+  resumeSetAside: (req: PaymentsSetAsideRequest) =>
+    ipcRenderer.invoke(
+      PAYMENTS_IPC_CHANNELS.RESUME_SET_ASIDE,
+      req,
+    ) as Promise<PaymentsResumeSetAsideResponse>,
+  listSetAside: () =>
+    ipcRenderer.invoke(
+      PAYMENTS_IPC_CHANNELS.LIST_SET_ASIDE,
+    ) as Promise<PaymentsListSetAsideResponse>,
 };
 
 export const tender: TenderBridgeAPI = {

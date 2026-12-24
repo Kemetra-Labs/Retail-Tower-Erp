@@ -38,7 +38,10 @@ import { createTenderApplyHandler } from '../../../../src/main/payments/handlers
 import { createPaymentsConfirmHandler } from '../../../../src/main/payments/handlers/payments-confirm.js';
 import { realSettlementDeps } from '../../../unit/main/payments/__fixtures__/real-settlement-deps.js';
 import { createPaymentsCancelHandler } from '../../../../src/main/payments/handlers/payments-cancel.js';
-import { createPaymentAuditEmitter } from '../../../../src/main/payments/audit-emitter.js';
+import {
+  createPaymentAuditEmitter,
+  type PaymentAuditEvent,
+} from '../../../../src/main/payments/audit-emitter.js';
 import type { OperatorSessionForPayments } from '../../../../src/main/payments/require-operator-session.js';
 import {
   createManagerRecovery,
@@ -46,6 +49,8 @@ import {
   type ManagerRecovery,
   type ManagerRecoveryDeps,
 } from '../../../../src/main/recovery/manager-recovery.js';
+import { createUncertainCardSales } from '../../../../src/main/payments/uncertain-card-sales.js';
+import { createUncertainSaleCloser } from '../../../../src/main/payments/uncertain-sale-closer.js';
 import type { AuditEvent } from '../../../../src/shared/audit/event-shape.js';
 import type { ManagerActionKind } from '../../../../src/shared/operator/manager-action-kinds.js';
 
@@ -97,6 +102,7 @@ let current: OperatorSessionRecord | null;
 /** The approval service's clock; a test moves it past the TTL. */
 let approvalClock = NOW;
 let audit: AuditEvent[];
+let paymentAudit: PaymentAuditEvent[];
 let endRecoverySession: ReturnType<typeof vi.fn<() => Promise<unknown>>>;
 let attemptId: string;
 let cashierScope: OperatorSessionForPayments;
@@ -112,7 +118,7 @@ function paymentStack(db: ReturnType<typeof handleFor>) {
     attemptsRepo: attempts,
     linesRepo: lines,
     idempotency: createIdempotencyHelper({ outbox }),
-    auditEmitter: createPaymentAuditEmitter({ sink: { write: () => undefined } }),
+    auditEmitter: createPaymentAuditEmitter({ sink: { write: (e) => paymentAudit.push(e) } }),
     clock: () => new Date(NOW),
   };
   const uuid = (): string => crypto.randomUUID();
@@ -147,7 +153,12 @@ function paymentStack(db: ReturnType<typeof handleFor>) {
     }),
     cancel: createPaymentsCancelHandler({ ...shared, getCurrentSession, paymentAttemptFsm }),
   });
-  return { build };
+  const closeUncertainSale = createUncertainSaleCloser({
+    ...shared,
+    tenderLineFsm,
+    paymentAttemptFsm,
+  });
+  return { build, closeUncertainSale, tenderLineFsm };
 }
 
 function insertCart(
@@ -249,6 +260,7 @@ function buildRecovery(
     approvals,
     cartStore: bindCartStore(handle),
     payments: createRecoveryPaymentPort((get) => stack.build(get)),
+    closeUncertainSale: stack.closeUncertainSale,
     auditEmitter: { emit: (e) => audit.push(e) },
     endRecoverySession,
     clock: () => new Date(NOW),
@@ -291,6 +303,7 @@ beforeEach(async () => {
   raw = freshGrantDb();
   handle = handleFor(raw);
   audit = [];
+  paymentAudit = [];
   endRecoverySession = vi.fn<() => Promise<unknown>>(() => Promise.resolve());
   await enrolManagers(handle);
   stack = paymentStack(handle);
@@ -341,7 +354,11 @@ async function runAttempt(
   opts: {
     service?: ManagerRecovery;
     kind?: ManagerActionKind;
-    extra?: { cash_received_minor?: number; cash_returned_confirmed?: boolean };
+    extra?: {
+      cash_received_minor?: number;
+      cash_returned_confirmed?: boolean;
+      card_void_confirmed_on_terminal?: boolean;
+    };
   } = {},
 ): Promise<unknown> {
   const service = opts.service ?? recovery;
@@ -388,6 +405,7 @@ describe('recovery.listHeld — totals only', () => {
           updated_at: NOW,
         },
       ],
+      set_aside: [],
     });
     expect(JSON.stringify(view)).not.toMatch(/display_name|item_ref|label/);
   });
@@ -1317,5 +1335,153 @@ describe('recovery batch — integrity guards (RT-1563 review)', () => {
     });
     // A smaller, safe selection from the same list still prepares.
     expect(prepared(['big-2', 'big-3']).total_minor).toBe(2);
+  });
+});
+
+/**
+ * RTV-116 — the 10,000 left on the cashier's sale went to the card machine and the till could not
+ * record it. The sale was set aside; the manager is signed in normally (no recovery mode).
+ */
+describe('closing a set-aside sale with an unrecorded card charge', () => {
+  const UNCERTAIN = TOTAL - PAID;
+  const VOIDED = { cash_returned_confirmed: true, card_void_confirmed_on_terminal: true };
+
+  beforeEach(() => {
+    const held = stack.tenderLineFsm.holdCard({
+      tender_line_id: 'line-card',
+      payment_attempt_id: attemptId,
+      amount_applied_minor: UNCERTAIN,
+      attribution_operator_id: CASHIER_OP,
+      action_id: 'k-card',
+    });
+    expect(held).toBe(true);
+    createUncertainCardSales({
+      db: handle,
+      auditEmitter: { emit: () => undefined },
+      clock: () => new Date(NOW),
+    }).setAsideForSignIn(attemptId, 'op-mgr');
+    current = managerWithout('recovery_of');
+  });
+
+  const cartRow = (): unknown[] | undefined =>
+    raw.exec(`SELECT state, cancellation_reason FROM carts WHERE cart_id = 'cart-stuck'`)[0]
+      ?.values[0];
+  const tender = (): unknown[][] =>
+    raw.exec(
+      `SELECT tender_type, state, amount_applied_minor, refusal_reason FROM payment_tender_lines
+        ORDER BY apply_order`,
+    )[0]?.values ?? [];
+  const spent = (id: string): boolean =>
+    value('SELECT consumed_at FROM manager_approvals WHERE approval_id = ?', [id]) !== null;
+
+  it('is listed with its uncertain amount apart from the money recorded', () => {
+    expect(recovery.listHeld()).toEqual({
+      kind: 'held',
+      recovery_mode: false,
+      stuck: null,
+      held: [],
+      set_aside: [
+        {
+          payment_attempt_id: attemptId,
+          cart_id: 'cart-stuck',
+          owning_operator_id: CASHIER_OP,
+          own: false,
+          line_count: 0,
+          total_minor: TOTAL,
+          uncertain_card_minor: UNCERTAIN,
+          cash_minor: PAID,
+          card_minor: 0,
+          voucher_minor: 0,
+          set_aside_at: NOW,
+        },
+      ],
+    });
+  });
+
+  it('needs both confirmations before the approval is spent', async () => {
+    const approval_id = await approve('recovery.cancel_attempt', attemptId);
+    await expect(
+      recovery.cancelAttempt({ payment_attempt_id: attemptId, approval_id, ...RETURNED }),
+    ).resolves.toEqual({ kind: 'refused', reason: 'confirmation_required' });
+    expect(spent(approval_id)).toBe(false);
+    expect(attemptState()).toBe('started');
+  });
+
+  it('closes the payment and voids the cart, whole', async () => {
+    const approval_id = await approve('recovery.cancel_attempt', attemptId);
+    await expect(
+      recovery.cancelAttempt({ payment_attempt_id: attemptId, approval_id, ...VOIDED }),
+    ).resolves.toEqual({ kind: 'cancelled' });
+    expect(attemptState()).toBe('cancelled');
+    expect(tender()).toEqual([
+      ['cash', 'reversed', PAID, null],
+      ['external_card_terminal', 'refused', UNCERTAIN, 'card_charge_closed_by_manager'],
+    ]);
+    expect(cartRow()).toEqual(['cancelled', 'manager_voided_post_handoff']);
+    expect(paymentAudit.map((e) => e.action_category).slice(-2)).toEqual([
+      'tender.reversed',
+      'payment.cancelled',
+    ]);
+    const payloads = (category: string): unknown[] =>
+      audit.filter((e) => e.action_category === category).map((e) => e.payload);
+    // The server validates this payload strictly: exactly today's keys.
+    expect(payloads('payment.recovery_cancelled')).toEqual([
+      { payment_attempt_id: attemptId, cart_id: 'cart-stuck', approval_id, ...VOIDED },
+    ]);
+    expect(payloads('payment.set_aside_closed')).toEqual([
+      { payment_attempt_id: attemptId, cart_id: 'cart-stuck', uncertain_card_minor: UNCERTAIN },
+    ]);
+    expect(payloads('cart.held_cancelled_by_manager')).toEqual([
+      { cart_id: 'cart-stuck', approval_id, kind: 'handed_off', parked: true },
+    ]);
+    expect(recovery.listHeld()).toMatchObject({ set_aside: [], held: [] });
+    // The manager signed in to work, not to recover: their session goes on.
+    expect(endRecoverySession).not.toHaveBeenCalled();
+  });
+
+  it('a failure part-way closes nothing and spends no approval', async () => {
+    const failing = buildRecovery({
+      cartStore: {
+        cancelCartAndOutbox: () => {
+          throw new Error('disk full');
+        },
+      },
+    });
+    const approval_id = await approve('recovery.cancel_attempt', attemptId);
+    await expect(
+      failing.cancelAttempt({ payment_attempt_id: attemptId, approval_id, ...VOIDED }),
+    ).resolves.toEqual({ kind: 'refused', reason: 'recovery_unavailable' });
+    expect(spent(approval_id)).toBe(false);
+    expect(attemptState()).toBe('started');
+    expect(tender().map((l) => l[1])).toEqual(['applied', 'applying']);
+    expect(cartRow()?.[0]).toBe('frozen_handed_off');
+  });
+
+  it('a manager neither closes their own sale nor completes anyone’s', async () => {
+    await expect(approve('recovery.complete_attempt', attemptId)).rejects.toThrow('not approved');
+    await expect(
+      recovery.completeAttempt({ payment_attempt_id: attemptId, approval_id: UNKNOWN_APPROVAL }),
+    ).resolves.toEqual({ kind: 'refused', reason: 'not_found' });
+    raw.run(`UPDATE payment_attempts SET acting_operator_id = 'op-mgr'`);
+    expect(recovery.listHeld()).toMatchObject({ set_aside: [{ own: true }] });
+    await expect(approve('recovery.cancel_attempt', attemptId)).rejects.toThrow('not approved');
+  });
+
+  it('one that could not be set aside is closed as the stuck payment, never completed', async () => {
+    raw.run(`UPDATE payment_attempts SET set_aside_at = NULL`);
+    raw.run(`UPDATE carts SET parked_at = NULL`);
+    current = manager({ recovery_of: attemptId });
+    const complete = await approve('recovery.complete_attempt', attemptId);
+    await expect(
+      recovery.completeAttempt({
+        payment_attempt_id: attemptId,
+        approval_id: complete,
+        ...PAYING,
+      }),
+    ).resolves.toEqual({ kind: 'refused', reason: 'payment_refused' });
+    expect(spent(complete)).toBe(false);
+    await expect(runAttempt('cancel', { extra: VOIDED })).resolves.toEqual({ kind: 'cancelled' });
+    expect(attemptState()).toBe('cancelled');
+    expect(endRecoverySession).toHaveBeenCalledOnce();
   });
 });

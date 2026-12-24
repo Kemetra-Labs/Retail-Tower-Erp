@@ -164,6 +164,29 @@ export interface PaymentRecoveryCompletedPayload {
   approval_id: string;
 }
 
+/** `payment.set_aside` — a sale with an unrecorded card charge left the till free (RTV-116). */
+interface PaymentSetAsidePayload {
+  readonly payment_attempt_id: string;
+  readonly cart_id: string;
+  readonly uncertain_card_minor: number;
+  readonly cause: 'operator' | 'other_operator_sign_in';
+}
+
+/** `payment.set_aside_resumed` — its operator opened it again (RTV-116). */
+interface PaymentSetAsideResumedPayload {
+  readonly payment_attempt_id: string;
+  readonly cart_id: string;
+  readonly from_operator_session_id: string;
+  readonly to_operator_session_id: string;
+}
+
+/** `payment.set_aside_closed` — a manager closed it without recording the charge (RTV-116). */
+interface PaymentSetAsideClosedPayload {
+  readonly payment_attempt_id: string;
+  readonly cart_id: string;
+  readonly uncertain_card_minor: number;
+}
+
 /** `payment.recovery_cancelled` — the stuck sale was reversed by a manager. */
 export interface PaymentRecoveryCancelledPayload {
   payment_attempt_id: string;
@@ -1031,6 +1054,10 @@ export type AuditPayloadMap = {
   'cart.park_refused': CartParkRefusedPayload;
   'payment.recovery_completed': PaymentRecoveryCompletedPayload;
   'payment.recovery_cancelled': PaymentRecoveryCancelledPayload;
+  // RTV-116
+  'payment.set_aside': PaymentSetAsidePayload;
+  'payment.set_aside_resumed': PaymentSetAsideResumedPayload;
+  'payment.set_aside_closed': PaymentSetAsideClosedPayload;
   // RT-26
   'cart.return_to_sale': CartReturnToSalePayload;
   // 008-sale-finalization-and-receipts (AD-9 / Slice 1c T093 — shaped;

@@ -51,6 +51,24 @@ export const CARD_READ_FAILED_COPY =
 export const CARD_UNRECORDED_AMOUNT_CHANGED_COPY =
   'لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. ألغِ العملية على جهاز البطاقات، ثم اضغط «إلغاء».';
 
+/**
+ * RTV-116 — the same three lines while main holds the charge. Main refuses a cancel then, so they
+ * name the two ways on: record the same charge, or set the sale aside for a manager to close.
+ */
+export const CARD_HELD_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. إذا وافق الجهاز فلا تكرر الخصم، واضغط الزر مرة أخرى لتسجيله. وإلا فعلّق البيع واطلب المدير.';
+export const CARD_HELD_ELSEWHERE_COPY =
+  'لم يُسجَّل مبلغ البطاقة هنا. لا تكرر الخصم. اختر «بطاقة» لتسجيله إذا وافق الجهاز. وإلا فعلّق البيع واطلب المدير.';
+export const CARD_HELD_AMOUNT_CHANGED_COPY =
+  'لم يُسجَّل خصم سابق على البطاقة، والمبلغ المستحق تغيّر. لا تكرر الخصم. علّق البيع واطلب المدير.';
+
+/** M-P36 — sets the sale aside; it records and cancels nothing. */
+export const SET_ASIDE_ACTION_COPY = 'تعليق البيع وخدمة العميل التالي';
+
+/** M-P37 — main refused to set the sale aside, or its answer was lost (a repeat is safe). */
+export const SET_ASIDE_FAILED_COPY =
+  'تعذّر تعليق البيع. اضغط «تعليق البيع» مرة أخرى، وإن تكرر اطلب المدير.';
+
 /** M-P35 — the session cannot act here (its own line says who can), so no step is named. */
 export const CARD_UNRECORDED_BLOCKED_COPY =
   'لم يُسجَّل مبلغ البطاقة هنا. لا تكرر الخصم على الجهاز.';
