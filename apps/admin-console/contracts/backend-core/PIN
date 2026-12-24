@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: 15d709fb8b2baffb34fd8ee9e1efffbd51219582
+commit: e7c6819d6d802ea46b5a429581a13e839cb1777d
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-catalog-explain.openapi.yaml 6400c98cfcc93365ce2c71c968d576f686ad8963
@@ -14,7 +14,7 @@ file: audit.openapi.yaml 15c45bee36a54b3cbfb302ddc23b097ae4ac66bf
 file: auth.openapi.yaml 251e47b60becf178d51e39b2350e7e6a9e1509f3
 file: cash-variance-policy.openapi.yaml 0af127c7d43cb5bc87306dae6367960a428cacfb
 file: catalog/catalog-import.yaml d4e93709b521fedc5740d8b3e1ef61f62f8b4524
-file: catalog/console-catalog.yaml c7580b1e8dc5abfafdef3b7e68dc4819429c98f5
+file: catalog/console-catalog.yaml 906ef012804c288a7fc19f4fb4e60a6cd127483c
 file: catalog/erpnext-item-map.yaml 52650923852b1c3b7017387b1228279b8707a670
 file: catalog/erpnext-warehouse-map.yaml 29d42207b013c20a7f1d2c51884cd4d468377e4b
 file: catalog/lost-demand.yaml 8c540022cdc2feab30dd226a3b1b77d8bea5f6bd
@@ -38,10 +38,10 @@ file: devices.openapi.yaml 00e999747e20603f521537e2cc0c4a5f090038b4
 file: erpnext-connector/connector-health.yaml 90b097decc86352fe79aef991a7dda5887547d5f
 file: erpnext-reconciliation/reconciliation.yaml ad07ee0f3cb29beb8b9847b42c537ee23957b816
 file: erpnext-sync-ops/console-sync-ops.yaml ed429c7591b62cad81feb2a9ac4a787738abb4db
-file: inventory/inventory.yaml 17e387ad52ebb6b551cd724cab15890dfb7fd20d
+file: inventory/inventory.yaml d3bf1f800d1334d56f68047b753272f5803618ad
 file: inventory/low-stock.yaml ed1feeb2b4cb6f9699ae22358d7590755a4a95df
 file: inventory/redistribution-proposals.yaml 3bb64bf55fe4f768a02b77724d8e321562033ab8
-file: inventory/reorder-suggestions.yaml e10cb13d54213a3be94d372d2765f75964bdaee0
+file: inventory/reorder-suggestions.yaml 57d9bb7d338db6d3ef1c2b8fa706151bd2232fa1
 file: memberships.openapi.yaml 3aad5b26c9c162fb0e7dc685f5738e40431d92b1
 file: offers.openapi.yaml 84af9bd90e35cc3893dc29f40ba8e3e2199a502c
 file: platform-support-sessions.openapi.yaml ce461d8195891b69b64453dc5520cf66c60fe3a6

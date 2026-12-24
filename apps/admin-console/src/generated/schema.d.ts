@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 15d709fb8b2baffb34fd8ee9e1efffbd51219582
+// Source: Kemetra-Labs/Retail-Tower-Erp @ e7c6819d6d802ea46b5a429581a13e839cb1777d
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -12465,6 +12465,28 @@ export namespace InventorySchema {
             patch?: never;
             trace?: never;
         };
+        "/api/inventory/v1/stores/{storeId}/products/{productId}/write-off-batches": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List the batches of a product that a write-off at this store can name.
+             * @description RTV-71. Every batch of the product that a movement of this store carries, with the store's non-zero balances per location and status (negative ones included; none at all when the batch is used up here). Batches with stock come first, then by `expiryDate` (earliest first, none last), then `code`. A serial or untracked product answers an empty list, because a write-off does not name a serial.
+             *     The figures are what was recorded: a batch that is physically on the shelf can be missing or show too little. A write-off is not limited to this list or to these balances.
+             *     A browser session only (no API token). Owner, tenant_admin or store_manager; any other role is a 403. The store must be one the caller may record a write-off at (a store_manager's is narrowed to the active store); any other store, and a product outside the tenant, is a non-disclosing 404. Keyset-paged: `cursor` is the opaque `nextCursor` of the previous page for the same store and product; anything else is a 400. Stock can change between pages, so a batch can appear twice or be missed: merge pages by `trackingIdentityId`, and read again from the first page to be sure.
+             */
+            get: operations["listWriteOffBatches"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
         "/api/inventory/v1/on-hand/{storeId}/{productId}": {
             parameters: {
                 query?: never;
@@ -14285,6 +14307,29 @@ export namespace InventorySchema {
                 /** @description Opaque cursor for the next page; null when exhausted. */
                 nextCursor: string | null;
             };
+            /** @description RTV-71. The store's balance of one batch in one location and status; never zero. */
+            WriteOffBatchPosition: {
+                /** Format: uuid */
+                stockLocationId: string;
+                inventoryStatus: components["schemas"]["InventoryStatus"];
+                /** @description Signed `numeric(19,4)`, in the product's stocking unit. */
+                quantity: string;
+            };
+            /** @description RTV-71. What it takes to name a batch on a write-off, and no more. */
+            WriteOffBatch: {
+                /** Format: uuid */
+                trackingIdentityId: string;
+                code: string;
+                /** Format: date */
+                expiryDate: string | null;
+                positions: components["schemas"]["WriteOffBatchPosition"][];
+            };
+            WriteOffBatchList: {
+                /** @description Bounded by the `limit` query parameter (max 200). */
+                items: components["schemas"]["WriteOffBatch"][];
+                /** @description Opaque cursor for the next page; null when exhausted. */
+                nextCursor: string | null;
+            };
             /**
              * @description RT-1512 — the Gate 5 lifecycle (802). `approved` means approved AND reserved (806). Dispatched and In Transit are one stored state, `in_transit`, entered by the dispatch event. `received` means nothing is left in transit; `closed` and `cancelled` are terminal.
              * @enum {string}
@@ -15711,6 +15756,40 @@ export namespace InventorySchema {
                     };
                     content: {
                         "application/json": components["schemas"]["TrackingIdentityList"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFoundOrCrossTenant"];
+                429: components["responses"]["TooManyRequests"];
+                "5XX": components["responses"]["SystemFailure"];
+            };
+        };
+        listWriteOffBatches: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Store the request is scoped to; access is authorized server-side. */
+                    storeId: components["parameters"]["StoreIdPath"];
+                    /** @description Tenant Catalog product; resolved inside the caller's tenant only. */
+                    productId: components["parameters"]["ProductIdPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The store's batches of the product. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WriteOffBatchList"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];
@@ -18016,6 +18095,26 @@ export namespace ConsoleCatalogSchema {
             patch?: never;
             trace?: never;
         };
+        "/api/v1/catalog/products/{productId}/default-price": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            /**
+             * Set a product's default price (interim, legacy pricing only).
+             * @description RTV-124. Interim (pre Pricing cutover). Sets the default price of one product of the session's tenant: the price in every store without its own price, which keeps it. The POS read-down picks the change up with no other step. Roles `owner` / `tenant_admin` with access to every store; a caller limited to some stores is the 404. A retired product is 409 `product_retired`; an `expectedUpdatedAt` that is not the product's current `updatedAt` is 409 `stale_write`; a tenant not on `legacy` pricing is 409 `pricing_authority_not_legacy`. A zero amount, or one the currency's minor unit or the POS cannot hold exactly, is 422 `price_not_allowed`; a currency that is not the product's own, or for a first price not the one currency of the tenant's live prices, is 422 `currency_not_allowed`. The price it already has writes nothing. Audited as `catalog.product.price.set`.
+             */
+            put: operations["consoleSetProductDefaultPrice"];
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
         "/api/v1/catalog/products/{productId}/identifiers": {
             parameters: {
                 query?: never;
@@ -18295,6 +18394,11 @@ export namespace ConsoleCatalogSchema {
                 taxCategory?: components["schemas"]["TaxCategoryValue"];
                 isActive?: boolean;
             } | unknown | unknown | unknown | unknown | unknown | unknown;
+            /** @description RTV-124. The new default price and the product `updatedAt` last read. */
+            SetProductDefaultPriceRequest: {
+                expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+                price: components["schemas"]["Money"];
+            };
             /** @description RT-1334. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
             BrandName: string;
             /** @description RT-1334. A new active brand. */
@@ -18434,7 +18538,7 @@ export namespace ConsoleCatalogSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_found (404), non-disclosing: identical for a role outside the write's list, a product of another tenant, an absent product, a `storeId` outside the caller's store scope, of another tenant or soft-deleted, an identifier that is not active on the product, and an override that is not active. Nothing is written. */
+            /** @description not_found (404), non-disclosing: identical for a role outside the write's list, on the default price write (RTV-124) a caller without access to every store, a product of another tenant, an absent product, a `storeId` outside the caller's store scope, of another tenant or soft-deleted, an identifier that is not active on the product, and an override that is not active. Nothing is written. */
             WriteNotFound: {
                 headers: {
                     [name: string]: unknown;
@@ -18454,6 +18558,24 @@ export namespace ConsoleCatalogSchema {
             };
             /** @description 409, `error.code` one of: `product_retired` (the product is retired; it cannot be edited or retired again); `stale_write` (`expectedUpdatedAt` is not the product's current `updatedAt`; reload and retry). Nothing is written. */
             ProductWriteConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RTV-124. 409, `error.code` one of: `product_retired` (the product is retired); `stale_write` (`expectedUpdatedAt` is not the product's current `updatedAt`; reload and retry); `pricing_authority_not_legacy` (the tenant is moving or has moved to the Pricing module, where its prices are now set). Nothing is written. */
+            ProductPriceConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RTV-124. 422, `error.code` one of: `price_not_allowed` (the amount is zero, has more fraction digits than the currency's minor unit, or is larger than the POS can hold exactly); `currency_not_allowed` (not the product's own currency, or for a first price not the one currency of the tenant's live prices, or there is none). Nothing is written. */
+            ProductPriceRefused: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18873,6 +18995,42 @@ export namespace ConsoleCatalogSchema {
                 403: components["responses"]["OriginRejected"];
                 404: components["responses"]["WriteNotFound"];
                 409: components["responses"]["ProductWriteConflict"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleSetProductDefaultPrice: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The product id (`tenant_products.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetProductDefaultPriceRequest"];
+                };
+            };
+            responses: {
+                /** @description Set. The body is the product's detail after the change. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConsoleCatalogProductDetail"];
+                    };
+                };
+                400: components["responses"]["WriteValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["WriteNotFound"];
+                409: components["responses"]["ProductPriceConflict"];
+                422: components["responses"]["ProductPriceRefused"];
                 429: components["responses"]["TooManyRequests"];
                 500: components["responses"]["SystemFailure"];
             };
@@ -32962,6 +33120,10 @@ export namespace ReorderSuggestionsSchema {
                 /** @description The `sellable` on-hand (low-stock LS-3); null when the pair has no recorded movement (unknown, never a zero). Negative is a stock discrepancy and makes `coverState` `unknown`. */
                 sellableOnHand: components["schemas"]["SignedQuantity"] | null;
                 inboundInTransit: components["schemas"]["Quantity"];
+                /** @description What open purchase orders of the store still expect, in the stocking unit (RTV-86). */
+                onOrder: components["schemas"]["Quantity"];
+                /** @description The product's low-stock level at the store; null when none is set (RTV-86). */
+                reorderLevel: components["schemas"]["Quantity"] | null;
                 /** @description Sold minus returned in the covered window, in the stocking unit only. Negative when more came back than was sold. */
                 unitsSold: components["schemas"]["SignedQuantity"];
                 /** @description Sale and return lines of the window in another unit; counted, never summed. */
@@ -32987,7 +33149,7 @@ export namespace ReorderSuggestionsSchema {
                 };
                 /** @description True when `sellableOnHand` is zero or below, or when `askedButUnavailable.events` is above zero: the shelf may have been empty, so the velocity may be lower than the demand. */
                 velocityMayUnderstate: boolean;
-                /** @description max(0, ceil(velocity × targetCoverDays) − sellableOnHand − inboundInTransit); "0.0000" when `no_recent_sales`; null when `unknown`. A proposal, never an order. */
+                /** @description What would bring the stock to the need (see "Suggested quantity"): "0.0000" when nothing is needed; null when `unknown`. A proposal, never an order. */
                 suggestedQuantity: components["schemas"]["Quantity"] | null;
                 trust: components["schemas"]["StockTrust"];
             };
@@ -33093,6 +33255,10 @@ export namespace ReorderSuggestionsSchema {
                 asOf: string;
                 /** @description The effective `target_cover_days` (14 when absent). */
                 targetCoverDays: number;
+                /** @description The effective `lead_time_days` (0 when absent). */
+                leadTimeDays: number;
+                /** @description The effective `demand_change_percent` (0 when absent). */
+                demandChangePercent: number;
                 /** @description The full 28-day window, from its first day to yesterday. When the scoped stores are in different time zones, the span of their windows (earliest first day to latest last day); each row carries its own covered window. With no store in scope, the UTC calendar. */
                 window: components["schemas"]["DateWindow"];
                 /**
@@ -33181,6 +33347,10 @@ export namespace ReorderSuggestionsSchema {
             ExplainedStoreIdQuery: string;
             /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
             TargetCoverDays: number;
+            /** @description How long a delivery takes; added to the days the suggestion covers (RTV-86). Outside 0..60 is 400 `validation_error`. */
+            LeadTimeDays: number;
+            /** @description How much more or less the caller expects to sell than in the window (RTV-86). Outside -50..200 is 400 `validation_error`. */
+            DemandChangePercent: number;
             /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
             Limit: number;
             /** @description The `nextCursor` of the previous page, opaque. Valid only with the same `store_id` and `target_cover_days`; any other token is 400 `validation_error`. */
@@ -33204,6 +33374,10 @@ export namespace ReorderSuggestionsSchema {
                     store_id?: components["parameters"]["StoreIdQuery"];
                     /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
                     target_cover_days?: components["parameters"]["TargetCoverDays"];
+                    /** @description How long a delivery takes; added to the days the suggestion covers (RTV-86). Outside 0..60 is 400 `validation_error`. */
+                    lead_time_days?: components["parameters"]["LeadTimeDays"];
+                    /** @description How much more or less the caller expects to sell than in the window (RTV-86). Outside -50..200 is 400 `validation_error`. */
+                    demand_change_percent?: components["parameters"]["DemandChangePercent"];
                     /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
                     limit?: components["parameters"]["Limit"];
                     /** @description The `nextCursor` of the previous page, opaque. Valid only with the same `store_id` and `target_cover_days`; any other token is 400 `validation_error`. */
