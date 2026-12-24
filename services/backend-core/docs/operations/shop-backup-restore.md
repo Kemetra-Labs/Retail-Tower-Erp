@@ -21,11 +21,19 @@ The record-keeping period the shop needs by law is not decided here. If it is lo
 
 ## The store
 
-Buying the storage, and choosing its country, is the owner's decision. The store needs:
+Buying the storage, and choosing its country, is the owner's decision. `deploy/shop/backup-storage.yaml` describes it for AWS:
 
-- a private bucket used for nothing else, with **versioning on**, public access blocked, and a lifecycle rule that removes old versions after 90 days;
-- one key per server, limited to that server's folder (`postgres/` or `erpnext/`): list, read, write and delete objects. **Not** `DeleteObjectVersion`, and nothing that changes the bucket's settings. Then whoever breaks into a server can hide copies, but the old versions stay for 90 days;
-- a second sign-in to the storage account that is not kept on any server.
+- one private bucket per server, used for nothing else, with **versioning on**, public access blocked, and a lifecycle rule that removes old versions after 90 days;
+- one key holder per server, limited to that server's bucket: list, read, write and delete objects. **Not** `DeleteObjectVersion`, and nothing that changes the bucket's settings. Then whoever breaks into a server can hide copies, but the old versions stay for 90 days.
+
+To make it, signed in to the AWS console as an administrator who is **not** root:
+
+1. Choose the region at the top right. The copies are kept in that country.
+2. CloudFormation → Create stack → With new resources → Upload a template file: `backup-storage.yaml`. Name the stack `shop-backup`, accept that it makes IAM users, and create it.
+3. The stack's **Outputs** name the two buckets and the two users.
+4. For each user: IAM → Users → the user → Security credentials → Create access key. Put it straight into the password manager, and from there into that server's file: `pgbackrest.conf` or `backup.env`. Never into a chat, a ticket or this repository.
+
+Keep a second sign-in to the storage account that is not on any server. Deleting the stack keeps the buckets and their copies.
 
 ## Switching the PostgreSQL backups on
 
