@@ -1,5 +1,5 @@
-import { aiPlanViewFor } from "@/ai-entitlements/aiAccess";
-import { toPanelModel } from "@/ai-entitlements/aiLogic";
+import { aiPlanViewFor } from "@/lib/ai-plan/aiAccess";
+import { toPanelModel } from "@/lib/ai-plan/aiLogic";
 import { describe, expect, test } from "vitest";
 import {
   dayMeter,
@@ -42,6 +42,26 @@ describe("toPanelModel, full view", () => {
       effectiveUntil: "2027-10-01T00:00:00Z",
       evaluatedAt: "2026-10-19T09:30:00Z",
     });
+  });
+
+  test("carries what the opt-out write needs: the version and whether the plan has the feature", () => {
+    expect(model).toMatchObject({ optOutVersion: 2, ended: false });
+    const entitled = model?.kind === "full" ? model.features.filter((f) => f.entitled) : [];
+    expect(entitled.map((f) => f.featureId)).not.toContain(notInPlanFeature.featureId);
+    expect(entitled.map((f) => f.featureId)).toContain(switchedOffFeature.featureId);
+    expect(toPanelModel({ ...fullActive, optOutVersion: "2" }, "full")).toMatchObject({
+      optOutVersion: null,
+    });
+  });
+
+  test.each([
+    ["2026-10-19T09:30:00Z", true], // exactly the moment the server answered for
+    ["2026-10-19T09:29:59Z", true],
+    ["2026-10-19T11:30:00+02:00", true], // the same instant, written with another offset
+    ["2026-10-19T09:30:01Z", false],
+    [null, false],
+  ])("ended by the server's clock: until %s is %s", (effectiveUntil, ended) => {
+    expect(toPanelModel({ ...fullActive, effectiveUntil }, "full")).toMatchObject({ ended });
   });
 
   test("maps availability and the four tenant-facing reasons; anything else is temporary", () => {
