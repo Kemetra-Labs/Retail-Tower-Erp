@@ -59,11 +59,15 @@ describe("wipe.sh", () => {
 
   it("refuses while something is connected, and at any other sentence", async () => {
     await drill("60", "3");
-    await sh("psql -d rtlab -c 'SELECT pg_sleep(60)' >/dev/null 2>&1 & sleep 1");
+    // Its own exec, not `&`: an orphan goes to PID 1, which is PostgreSQL, and that restarts itself when psql exits 2.
+    const held = sh("psql -d rtlab -c 'SELECT pg_sleep(60)'");
+    const sleeping = "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep%'";
+    for (let i = 0; i < 50 && (await sql(sleeping, "postgres")) !== "1"; i += 1) await new Promise((r) => setTimeout(r, 100));
     const busy = await apply();
     expect(busy.code).toBe(1);
     expect(busy.out).toContain("1 connection(s) to rtlab to end");
     await sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep%' AND pid <> pg_backend_pid()", "postgres");
+    expect((await held).out).toContain("terminating connection due to administrator command");
     for (const wrong of ["", "yes", "wipe rtlab with 1 sales on $(hostname)"]) {
       const run = await apply(wrong);
       expect(run.code).toBe(1);
