@@ -1,5 +1,5 @@
 /**
- * RT-1696 — the runtime against `ai-manager-shift-explain.openapi` 1.0.0-draft: the operation is
+ * RT-1696 — the runtime against `ai-manager-shift-explain.openapi` 1.1.0-draft: the operation is
  * served (no contract-only marker), the closed vocabularies in `msh.constants.ts` equal the contract's
  * enums, the request schema agrees with the contract on accepted and refused bodies, and
  * `mapShiftResult` turns every Gateway result into a contract body, the 404 or a fault.
@@ -19,6 +19,7 @@ import {
 import { NS_COMPLETENESS, NS_OPERATION } from "../../../src/ai/manager-shift/msh.refs";
 import { ManagerShiftExplainRequestSchema } from "../../../src/ai/manager-shift/msh.request";
 import { mapShiftResult } from "../../../src/ai/manager-shift/msh.response";
+import { NAMED_PERIODS } from "../../../src/ai/language/period-words";
 import { allContracts, contractDocument } from "../../_helpers/openapi-contract";
 import { validateShiftRequest, validateShiftResponse } from "../eval/manager-shift/msh.schema";
 
@@ -34,8 +35,8 @@ const STORE = "0191e540-0000-7000-8000-0000000000a1";
 const SHIFT = "0191e540-0000-7000-8000-0000000000f1";
 
 describe("the runtime and the Manager Shift contract", () => {
-  it("is 1.0.0-draft and served: no contract-only marker, idempotency required, the audit action", () => {
-    expect(doc.info.version).toBe("1.0.0-draft");
+  it("is 1.1.0-draft and served: no contract-only marker, idempotency required, the audit action", () => {
+    expect(doc.info.version).toBe("1.1.0-draft");
     const operation = doc.paths["/api/v1/ai/manager-shift/explain"]!.post;
     expect(operation["operationId"]).toBe("consoleExplainShift");
     expect(operation["x-runtime-status"]).toBeUndefined();
@@ -109,6 +110,15 @@ describe("the runtime and the Manager Shift contract", () => {
       const mapped = mapShiftResult({ kind: "declined", decline: { code: "misconduct_attribution_not_supported" } } as never, null);
       expect(mapped).toEqual({ kind: "body", body: { kind: "refusal", family: "answer", code: "misconduct_attribution_not_supported" } });
       expect(validateShiftResponse((mapped as { body: unknown }).body).errors).toBe("");
+    });
+
+    it("RTV-114: a refused bare follow-up names its period, and the body is the contract's", () => {
+      const refused = { kind: "declined", decline: { code: "unsupported_question" } } as never;
+      const body = { kind: "refusal", family: "answer", code: "unsupported_question", followUp: { period: "yesterday" } };
+      expect(mapShiftResult(refused, null, "وامبارح؟")).toEqual({ kind: "body", body });
+      expect(validateShiftResponse(body).errors).toBe("");
+      expect(mapShiftResult(refused, null, "أحمد عمل ايه امبارح؟")).toEqual({ kind: "body", body: { kind: "refusal", family: "answer", code: "unsupported_question" } });
+      expect(doc.components.schemas["FollowUp"]!.properties!["period"]!.enum).toEqual([...NAMED_PERIODS]);
     });
 
     it("evidence_unavailable with a recorded not_found is the 404; else unavailable", () => {
