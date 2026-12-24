@@ -292,8 +292,9 @@ export class ConnectorRegistrationService {
    * Revoke one credential by id (US2). RLS-scoped: a cross-tenant / absent id
    * resolves to 0 rows → not_found (non-disclosing). Idempotent: revoking an
    * already-revoked credential is a success no-op. The registration stays
-   * active. A renewal that still waits is revoked with it (RTV-119): otherwise the
-   * access a person just ended would come back with its replacement. Audited in-tx.
+   * active. Revoking the current credential also revokes the Connector's own
+   * replacement (RTV-119), also when it became the current one while this waited for
+   * the lock: otherwise the access a person just ended would go on. Audited in-tx.
    */
   revoke(input: {
     tenantId: string;
@@ -305,8 +306,9 @@ export class ConnectorRegistrationService {
       { tenantId: input.tenantId, isPlatformAdmin: false },
       async (client): Promise<{ kind: "ok" } | { kind: "not_found" }> => {
         // Confirm the credential exists in scope (RLS) + is a connector cred.
-        const found = await client.query<{ id: string; connector_registration_id: string | null }>(
-          `SELECT id, connector_registration_id FROM auth_tokens
+        const found = await client.query<{ id: string; connector_registration_id: string | null; current: boolean }>(
+          `SELECT id, connector_registration_id, revoked_at IS NULL AND pending_rotation_kind IS NULL AS current
+             FROM auth_tokens
             WHERE id = $1 AND scope = 'connector'`,
           [input.credentialId],
         );
@@ -319,15 +321,13 @@ export class ConnectorRegistrationService {
           return { kind: "not_found" };
         }
 
+        const ids = [input.credentialId];
         if (r.connector_registration_id !== null) {
-          await lockConnectorCredentials(client, { tenantId: input.tenantId, registrationId: r.connector_registration_id });
+          const ref = { tenantId: input.tenantId, registrationId: r.connector_registration_id };
+          const live = await lockConnectorCredentials(client, ref);
+          if (r.current) ids.push(...live.filter((row) => row.pending_rotation_kind !== "credential.rotate").map((row) => row.id));
         }
-        await client.query(
-          `UPDATE auth_tokens SET revoked_at = now()
-            WHERE revoked_at IS NULL
-              AND (id = $1 OR (connector_registration_id = $2 AND pending_rotation_kind = 'connector.renew'))`,
-          [input.credentialId, r.connector_registration_id],
-        );
+        await client.query(`UPDATE auth_tokens SET revoked_at = now() WHERE id = ANY($1::uuid[]) AND revoked_at IS NULL`, [ids]);
         await this.insertAudit(client, input.tenantId, input.actorUserId, {
           action: "connector.credential.revoked",
           targetType: "connector_registration",

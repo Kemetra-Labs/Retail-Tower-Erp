@@ -6,7 +6,8 @@
 -- One short transaction under lock_timeout 2s: each DROP INDEX is a catalog change that holds ACCESS EXCLUSIVE on
 -- auth_tokens only until COMMIT, and all three go together, so no reader sees a mix. The readers of this table take the
 -- credential with no marker as the current one from the release that carries this migration. An older API image keeps
--- working: nothing writes a second credential while the renewal switch is off.
+-- working: nothing writes a second credential while the renewal switch is off. One answer differs there: issuing a second
+-- credential by hand is still refused by 0177, but as a 500, because that image does not know the index name (409 before).
 --
 -- Rollback: 0179_auth_tokens_connector_credential_old_idx_drop.down.sql.
 

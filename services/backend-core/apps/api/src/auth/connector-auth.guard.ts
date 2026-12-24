@@ -54,7 +54,7 @@ export class ConnectorAuthGuard extends AuthGuard {
 
     // RTV-119: the first request with a renewed credential makes it the current one and ends the old one, before
     // anything else happens. False: a person revoked it meanwhile.
-    const { registrationId, tenantId, environment, expiresAt } = resolved;
+    const { registrationId, tenantId, environment, issuedAt, expiresAt } = resolved;
     if (resolved.renewalWaiting) {
       const ref = { tenantId, registrationId, tokenId: principal.tokenId };
       if (!(await this.authTokens.promoteConnectorRenewal(ref))) throw new UnauthorizedException("Unauthorized");
@@ -62,7 +62,7 @@ export class ConnectorAuthGuard extends AuthGuard {
     }
 
     // Attach the calling connector instance identity (FR-017) for handlers/audit.
-    request.connector = { registrationId, tenantId, environment, credentialExpiresAt: expiresAt };
+    request.connector = { registrationId, tenantId, environment, credential: { issuedAt, expiresAt } };
     return true;
   }
 }

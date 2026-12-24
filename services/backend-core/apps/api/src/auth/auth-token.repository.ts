@@ -35,6 +35,7 @@ interface ActiveConnectorCredential {
   readonly registrationId: string;
   readonly tenantId: string;
   readonly environment: string;
+  readonly issuedAt: Date;
   readonly expiresAt: Date;
   /** RTV-119: a renewed credential seen for the first time; the guard promotes it before the request goes on. */
   readonly renewalWaiting: boolean;
@@ -116,6 +117,7 @@ export class AuthTokenRepository {
     const target = client ?? this.pool;
     const result = await db(target).execute(sql`
       SELECT cr.id AS registration_id, cr.tenant_id, cr.environment,
+             (extract(epoch FROM t.issued_at) * 1000)::float8 AS issued_at_ms,
              (extract(epoch FROM t.expires_at) * 1000)::float8 AS expires_at_ms,
              COALESCE(t.pending_rotation_kind = 'connector.renew', false) AS renewal_waiting
         FROM auth_tokens t
@@ -133,6 +135,7 @@ export class AuthTokenRepository {
       registration_id: string;
       tenant_id: string;
       environment: string;
+      issued_at_ms: number;
       expires_at_ms: number;
       renewal_waiting: boolean;
     }>;
@@ -142,6 +145,7 @@ export class AuthTokenRepository {
       registrationId: r.registration_id,
       tenantId: r.tenant_id,
       environment: r.environment,
+      issuedAt: new Date(r.issued_at_ms),
       expiresAt: new Date(r.expires_at_ms),
       renewalWaiting: r.renewal_waiting,
     };

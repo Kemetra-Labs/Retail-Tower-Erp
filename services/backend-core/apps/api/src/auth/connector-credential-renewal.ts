@@ -18,7 +18,8 @@ const RENEWAL_KIND = "connector.renew";
 
 /**
  * A replacement younger than this is not replaced again. The Connector may still be storing it, and a Connector that can
- * never store one must not add a row every minute.
+ * never store one must not add a row every minute. Not applied when the current credential ends sooner than that: waiting
+ * would then lock the Connector out.
  */
 const REISSUE_AFTER_MINUTES = 60;
 
@@ -43,12 +44,22 @@ export type ConnectorRenewalResult =
   | { readonly kind: "not_due" }
   | { readonly kind: "recently_issued" };
 
+/**
+ * Whether a credential should be renewed now: it ends within `leadDays`, and it was issued for longer than that. One
+ * issued for a shorter time was meant to end, so it is never renewed.
+ */
+export function connectorCredentialDue(issuedAt: Date, expiresAt: Date, leadDays: number, now: Date): boolean {
+  const lead = leadDays * 86_400_000;
+  return expiresAt.getTime() - now.getTime() <= lead && expiresAt.getTime() - issuedAt.getTime() > lead;
+}
+
 interface LockedCredential {
   id: string;
   user_id: string;
   pending_rotation_kind: string | null;
   due: boolean;
   recent: boolean;
+  ends_first: boolean;
   live: boolean;
 }
 
@@ -61,8 +72,9 @@ export async function lockConnectorCredentials(
   const r = await client.query<LockedCredential>(
     `SELECT id, user_id, pending_rotation_kind,
             expires_at > now() AS live,
-            expires_at <= now() + make_interval(days => $3) AS due,
-            issued_at > now() - make_interval(mins => $4) AS recent
+            expires_at <= now() + make_interval(days => $3) AND expires_at - issued_at > make_interval(days => $3) AS due,
+            issued_at > now() - make_interval(mins => $4) AS recent,
+            expires_at <= now() + make_interval(mins => $4) AS ends_first
        FROM auth_tokens
       WHERE connector_registration_id = $1 AND tenant_id = $2 AND scope = 'connector' AND revoked_at IS NULL
       ORDER BY (pending_rotation_kind IS NOT NULL), id
@@ -75,7 +87,8 @@ export async function lockConnectorCredentials(
 /**
  * Issue the replacement of the credential the caller authenticated with. The caller holds the registration row lock, so
  * two renewals of one registration never overlap. `not_due` covers every reason the caller's credential may not be
- * renewed: more than `leadDays` left, no longer the current one, or a rotation request already waiting.
+ * renewed: more than `leadDays` left, issued for no longer than that, no longer the current one, or a rotation request
+ * already waiting. The replacement lasts `lifetimeDays`, or as long as the current one was issued for if that is shorter.
  */
 export async function issueConnectorRenewal(
   client: Client,
@@ -89,7 +102,7 @@ export async function issueConnectorRenewal(
   const waiting = rows.find((row) => row.pending_rotation_kind !== null);
   if (waiting) {
     if (waiting.pending_rotation_kind !== RENEWAL_KIND) return { kind: "not_due" };
-    if (waiting.recent) return { kind: "recently_issued" };
+    if (waiting.recent && !current.ends_first) return { kind: "recently_issued" };
     // Never presented (the first use would have promoted it): its answer was lost, so nobody holds it.
     await client.query(`UPDATE auth_tokens SET revoked_at = now() WHERE id = $1`, [waiting.id]);
   }
@@ -98,9 +111,10 @@ export async function issueConnectorRenewal(
   const credentialId = newId();
   const inserted = await client.query<{ issued_at: Date; expires_at: Date }>(
     `INSERT INTO auth_tokens (id, token_hash, tenant_id, user_id, scope, expires_at, connector_registration_id, pending_rotation_kind)
-     VALUES ($1, $2, $3, $4, 'connector', now() + make_interval(days => $5), $6, '${RENEWAL_KIND}')
+     SELECT $1, $2, $3, $4, 'connector', now() + LEAST(make_interval(days => $5), t.expires_at - t.issued_at), $6, '${RENEWAL_KIND}'
+       FROM auth_tokens t WHERE t.id = $7
      RETURNING issued_at, expires_at`,
-    [credentialId, hashToken(secret), ref.tenantId, current.user_id, terms.lifetimeDays, ref.registrationId],
+    [credentialId, hashToken(secret), ref.tenantId, current.user_id, terms.lifetimeDays, ref.registrationId, current.id],
   );
   const row = inserted.rows[0]!;
   return { kind: "issued", credential: { credentialId, secret, issuedAt: row.issued_at, expiresAt: row.expires_at } };

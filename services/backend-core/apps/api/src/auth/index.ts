@@ -30,6 +30,7 @@ export { ConnectorAuthGuard } from "./connector-auth.guard";
 export { ConnectorEnvironmentGuard } from "./connector-environment.guard";
 // RTV-119: the credential rows of a Connector's own renewal, on the caller's client.
 export {
+  connectorCredentialDue,
   issueConnectorRenewal,
   lockConnectorCredentials,
   type ConnectorCredentialRef,

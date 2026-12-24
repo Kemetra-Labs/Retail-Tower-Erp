@@ -9,7 +9,8 @@
  *   - renewing keeps the current credential working; the first request with the replacement ends the old one;
  *   - a repeat inside the hour is refused; a later one replaces the unused replacement;
  *   - at the same moment: one replacement, one promotion;
- *   - a person's rotate, revoke or disable also ends a waiting replacement;
+ *   - a credential meant to be short, and a suspended or deleted tenant, get no renewal;
+ *   - a person's rotate, revoke or disable also ends a waiting replacement, also one that is used at that moment;
  *   - only the caller's own registration changes, and no secret is stored or audited.
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
@@ -26,6 +27,7 @@ import request from "supertest";
 import { AuthGuard } from "../../../src/auth/auth.guard";
 import { AuthTokenRepository } from "../../../src/auth/auth-token.repository";
 import { ConnectorAuthGuard } from "../../../src/auth/connector-auth.guard";
+import { promoteConnectorRenewal } from "../../../src/auth/connector-credential-renewal";
 import { SessionRepository } from "../../../src/auth/session.repository";
 import { GlobalExceptionFilter } from "../../../src/common/exception.filter";
 import { ConnectorRegistrationService } from "../../../src/connector/connector-registration.service";
@@ -58,8 +60,8 @@ interface Connector {
   readonly secret: string;
 }
 
-/** A registration with one current credential that ends in `days`. */
-async function connector(days = 5, opts: { tenantId?: string; environment?: string } = {}): Promise<Connector> {
+/** A registration with one current credential that was issued for `issuedFor` days and ends in `days`. */
+async function connector(days = 5, opts: { tenantId?: string; environment?: string; issuedFor?: number } = {}): Promise<Connector> {
   const tenantId = opts.tenantId ?? TENANT_A;
   const registrationId = newId();
   const credentialId = newId();
@@ -70,9 +72,9 @@ async function connector(days = 5, opts: { tenantId?: string; environment?: stri
     [registrationId, tenantId, `erp-${registrationId}.example`, opts.environment ?? "pilot", ACTOR_A],
   );
   await env!.admin.query(
-    `INSERT INTO auth_tokens (id, token_hash, tenant_id, user_id, scope, expires_at, connector_registration_id)
-     VALUES ($1, $2, $3, $4, 'connector', now() + make_interval(days => $5), $6)`,
-    [credentialId, hashToken(secret), tenantId, ACTOR_A, days, registrationId],
+    `INSERT INTO auth_tokens (id, token_hash, tenant_id, user_id, scope, issued_at, expires_at, connector_registration_id)
+     VALUES ($1, $2, $3, $4, 'connector', now() + make_interval(days => $5::int - $7::int), now() + make_interval(days => $5::int), $6)`,
+    [credentialId, hashToken(secret), tenantId, ACTOR_A, days, registrationId, opts.issuedFor ?? 90],
   );
   return { registrationId, tenantId, credentialId, secret };
 }
@@ -100,6 +102,18 @@ const rows = async (registrationId: string): Promise<Row[]> =>
 const live = async (registrationId: string) => (await rows(registrationId)).filter((r) => !r.revoked).map((r) => [r.id, r.kind]);
 const ageReplacement = (id: string) =>
   env!.admin.query(`UPDATE auth_tokens SET issued_at = now() - interval '61 minutes' WHERE id = $1`, [id]);
+
+/** Until a statement on this database waits for a row lock. */
+async function waitForLockWait(): Promise<void> {
+  for (let i = 0; i < 100; i += 1) {
+    const r = await env!.admin.query(
+      `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' LIMIT 1`,
+    );
+    if (r.rowCount !== 0) return;
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  throw new Error("nothing waited for a lock");
+}
 
 beforeAll(async () => {
   env = await startPgEnvOrSkip("RTV-119 connector renewal");
@@ -257,6 +271,42 @@ describe("RTV-119 — a renewal", () => {
     expect(await live(c.registrationId)).toEqual([[credentialId, null]]);
   });
 
+  it("a credential issued for no longer than the lead time is never renewed; a shorter one keeps its length", async () => {
+    if (skipped()) return;
+    const short = await connector(1, { issuedFor: 21 });
+    expect(Object.keys((await beat(short.secret).expect(200)).body)).toEqual(["acknowledgedAt"]);
+    expect((await renew(short.secret).expect(409)).body.error.code).toBe("renewal_not_due");
+    const month = await connector(5, { issuedFor: 30 });
+    const { credentialId } = (await renew(month.secret).expect(201)).body as { credentialId: string };
+    expect((await rows(month.registrationId)).find((r) => r.id === credentialId)?.days).toBe(30);
+  });
+
+  it.each([
+    ["suspended", `UPDATE tenants SET status = 'suspended' WHERE id = $1`],
+    ["deleted", `UPDATE tenants SET deleted_at = now() WHERE id = $1`],
+  ])("a %s tenant gets no replacement", async (_state, change) => {
+    if (skipped()) return;
+    const c = await connector(5, { tenantId: TENANT_B });
+    await env!.admin.query(change, [TENANT_B]);
+    try {
+      expect((await renew(c.secret).expect(409)).body.error.code).toBe("renewal_not_due");
+      expect(await live(c.registrationId)).toEqual([[c.credentialId, null]]);
+    } finally {
+      await env!.admin.query(`UPDATE tenants SET status = 'active', deleted_at = NULL WHERE id = $1`, [TENANT_B]);
+    }
+  });
+
+  it("in the last hour of the credential a lost answer does not have to wait", async () => {
+    if (skipped()) return;
+    const c = await connector();
+    await env!.admin.query(`UPDATE auth_tokens SET expires_at = now() + interval '30 minutes' WHERE id = $1`, [c.credentialId]);
+    const lost = (await renew(c.secret).expect(201)).body as { secret: string };
+    const next = (await renew(c.secret).expect(201)).body as { credentialId: string; secret: string };
+    await beat(lost.secret).expect(401);
+    await beat(next.secret).expect(200);
+    expect(await live(c.registrationId)).toEqual([[next.credentialId, null]]);
+  });
+
   it("a replacement can still be used after the old credential ended", async () => {
     if (skipped()) return;
     const c = await connector();
@@ -299,6 +349,36 @@ describe("RTV-119 — what a person does wins over a waiting replacement", () =>
     await registrations.revoke({ ...actor, credentialId: c.credentialId });
     expect(await live(c.registrationId)).toEqual([]);
     await beat(secret).expect(401);
+  });
+
+  it("revoke also ends a replacement that became the current one while the revoke waited", async () => {
+    if (skipped()) return;
+    const c = await connector();
+    const { credentialId, secret } = (await renew(c.secret).expect(201)).body as { credentialId: string; secret: string };
+    const promotion = await lookup!.connect();
+    try {
+      await promotion.query("BEGIN");
+      await promoteConnectorRenewal(promotion, { tenantId: TENANT_A, registrationId: c.registrationId, tokenId: credentialId });
+      const revoked = registrations.revoke({ ...actor, credentialId: c.credentialId });
+      await waitForLockWait();
+      await promotion.query("COMMIT");
+      expect(await revoked).toEqual({ kind: "ok" });
+    } finally {
+      promotion.release();
+    }
+    expect(await live(c.registrationId)).toEqual([]);
+    await beat(secret).expect(401);
+  });
+
+  it("revoking a credential that ended long ago changes nothing else", async () => {
+    if (skipped()) return;
+    const c = await connector();
+    const first = (await renew(c.secret).expect(201)).body as { credentialId: string; secret: string };
+    await beat(first.secret).expect(200);
+    await env!.admin.query(`UPDATE auth_tokens SET issued_at = now() - interval '85 days', expires_at = now() + interval '5 days' WHERE id = $1`, [first.credentialId]);
+    const next = (await renew(first.secret).expect(201)).body as { credentialId: string };
+    await registrations.revoke({ ...actor, credentialId: c.credentialId });
+    expect(await live(c.registrationId)).toEqual([[first.credentialId, null], [next.credentialId, "connector.renew"]]);
   });
 
   it("disable refuses both, and no renewal is issued", async () => {

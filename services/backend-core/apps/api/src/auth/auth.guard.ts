@@ -111,8 +111,8 @@ export type AuthedRequest = Request & {
     registrationId: string;
     tenantId: string;
     environment: string;
-    /** RTV-119: when the credential of this request ends; the heartbeat says from it that a renewal is due. */
-    credentialExpiresAt?: Date;
+    /** RTV-119: the life of the credential of this request; the heartbeat says from it that a renewal is due. */
+    credential?: { readonly issuedAt: Date; readonly expiresAt: Date };
   };
 };
 

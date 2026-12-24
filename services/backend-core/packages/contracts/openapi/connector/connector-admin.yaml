@@ -351,9 +351,9 @@ paths:
       description: >
         Revokes the addressed credential (sets its revoked timestamp). The
         connector instance stays registered and active. Idempotent: revoking an
-        already-revoked credential is a no-op success. A replacement the
-        Connector asked for itself and has not presented yet (RTV-119) is
-        revoked with it. Requires an `Idempotency-Key`. Cross-tenant /
+        already-revoked credential is a no-op success. Revoking the
+        current credential also revokes a replacement the Connector asked for
+        itself (RTV-119). Requires an `Idempotency-Key`. Cross-tenant /
         out-of-scope ids are non-disclosing `404`s.
       parameters:
         - $ref: "#/components/parameters/CredentialId"
