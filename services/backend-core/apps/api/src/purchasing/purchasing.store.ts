@@ -8,7 +8,7 @@ import type { PurchasePostingKind } from '../erp-sync';
 
 type Q = Pick<PoolClient, 'query'>;
 
-const STAMP = (col: string): string =>
+export const STAMP = (col: string): string =>
   `to_char((${col}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 // ---- tenant switch -------------------------------------------------------------------------------------------------
@@ -146,6 +146,7 @@ export interface ReceiptRow {
   readonly invoice_id: string | null;
   readonly erpnext_warehouse_ref: string | null;
   readonly posting_status_id: string | null;
+  readonly purchase_order_id: string | null;
 }
 
 export interface ReceiptLineRow {
@@ -161,16 +162,19 @@ export interface ReceiptLineRow {
   readonly returned_quantity: string;
   readonly erpnext_item_ref: string | null;
   readonly movement_id: string;
+  readonly purchase_order_line_id: string | null;
+  readonly order_counted_quantity: string | null;
 }
 
 const RECEIPT_COLUMNS = `id::text AS id, store_id::text AS store_id, supplier_id::text AS supplier_id, supplier_name,
   supplier_tax_registration_number, business_date::text AS business_date, ${STAMP('recorded_at')} AS recorded_at,
   supplier_delivery_note, note, currency_code, total_cost::text AS total_cost, invoice_id::text AS invoice_id,
-  erpnext_warehouse_ref, posting_status_id::text AS posting_status_id`;
+  erpnext_warehouse_ref, posting_status_id::text AS posting_status_id, purchase_order_id::text AS purchase_order_id`;
 
 const RECEIPT_LINE_COLUMNS = `id::text AS id, receipt_id::text AS receipt_id, line_seq, tenant_product_ref::text AS tenant_product_ref,
   product_name, quantity::text AS quantity, stocking_unit, unit_cost::text AS unit_cost, line_cost::text AS line_cost,
-  returned_quantity::text AS returned_quantity, erpnext_item_ref, movement_id::text AS movement_id`;
+  returned_quantity::text AS returned_quantity, erpnext_item_ref, movement_id::text AS movement_id,
+  purchase_order_line_id::text AS purchase_order_line_id, order_counted_quantity::text AS order_counted_quantity`;
 
 export async function insertReceipt(
   client: Q,
@@ -185,13 +189,14 @@ export async function insertReceipt(
     readonly currencyCode: string;
     readonly totalCost: string;
     readonly createdBy: string;
+    readonly purchaseOrderId: string | null;
   },
 ): Promise<void> {
   await client.query(
     `INSERT INTO goods_receipts
        (id, tenant_id, store_id, supplier_id, supplier_name, supplier_tax_registration_number, business_date,
-        supplier_delivery_note, note, currency_code, total_cost, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11::numeric(19,6), $12)`,
+        supplier_delivery_note, note, currency_code, total_cost, created_by, purchase_order_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11::numeric(19,6), $12, $13)`,
     [
       input.id,
       input.tenantId,
@@ -205,6 +210,7 @@ export async function insertReceipt(
       input.currencyCode,
       input.totalCost,
       input.createdBy,
+      input.purchaseOrderId,
     ],
   );
 }
@@ -223,15 +229,30 @@ export async function insertReceiptLines(
     readonly unitCost: string;
     readonly lineCost: string;
     readonly movementId: string;
+    readonly counted: { readonly orderLineId: string; readonly quantity: string } | null;
   }[],
 ): Promise<void> {
   for (const l of lines) {
     await client.query(
       `INSERT INTO goods_receipt_lines
          (id, tenant_id, receipt_id, line_seq, tenant_product_ref, product_name, quantity, stocking_unit, unit_cost,
-          line_cost, movement_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::numeric(19,4), $8, $9::numeric(19,6), $10::numeric(19,6), $11)`,
-      [l.id, tenantId, receiptId, l.lineSeq, l.tenantProductRef, l.productName, l.quantity, l.stockingUnit, l.unitCost, l.lineCost, l.movementId],
+          line_cost, movement_id, purchase_order_line_id, order_counted_quantity)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::numeric(19,4), $8, $9::numeric(19,6), $10::numeric(19,6), $11, $12, $13::numeric(19,4))`,
+      [
+        l.id,
+        tenantId,
+        receiptId,
+        l.lineSeq,
+        l.tenantProductRef,
+        l.productName,
+        l.quantity,
+        l.stockingUnit,
+        l.unitCost,
+        l.lineCost,
+        l.movementId,
+        l.counted?.orderLineId ?? null,
+        l.counted?.quantity ?? null,
+      ],
     );
   }
 }

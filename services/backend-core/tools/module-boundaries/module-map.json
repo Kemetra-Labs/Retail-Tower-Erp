@@ -493,6 +493,8 @@
       "tables": [
         "goods_receipt_lines",
         "goods_receipts",
+        "purchase_order_lines",
+        "purchase_orders",
         "supplier_invoice_lines",
         "supplier_invoices",
         "supplier_payment_allocations",
