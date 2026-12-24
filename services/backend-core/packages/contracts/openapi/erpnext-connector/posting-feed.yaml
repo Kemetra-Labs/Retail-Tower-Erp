@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.22.0-draft"
+  version: "1.23.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -42,6 +42,12 @@ info:
     reversal work-item additionally references the original sale's provenance so
     the connector posts a NEW reversing document (credit note / return invoice),
     never an edit of the original (O-4).
+
+    RTV-70 (1.23.0-draft, additive): an `inventory_count` work item carries the
+    optional `siteTimezone`, the ERPNext site's time zone at the count's
+    approval, so that a zone changed afterwards cannot move the count against
+    the sales around it. Either side may be released first: a Connector that
+    predates the field ignores it.
 
     RT-72 (RT-14 D1/D6/D7 + RT-63), one additive feed version: a new
     `reversalKind: return` carrying only the returned lines (`returnLines`);
@@ -1049,6 +1055,20 @@ components:
             POS-side sale identifier. With `sourceSystem` it forms the stable key
             the connector maps to a deterministic ERPNext document (O-3) — the
             same pair resolves to the same document on retry.
+        siteTimezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >
+            RTV-70. Only on `inventory_count`: the ERPNext site's time zone that
+            the count's approval was checked against. The Connector dates the
+            document in this zone, not in the zone the site uses when it posts.
+            If the site uses another zone by then it creates nothing and answers
+            `permanently_rejected` (`other`), or `reconciliation_required` with
+            the document when one exists; `reason.message` starts with
+            `site_timezone_changed:`. Not covered by `payloadHash`. Absent for a
+            count approved before Backend-Core kept the zone: the Connector then
+            uses the site's own zone, as an older Connector does.
         payloadHash:
           type: string
           pattern: '^[a-f0-9]{64}$'
@@ -2191,6 +2211,20 @@ components:
             silently.
         count:
           $ref: "#/components/schemas/CountPosting"
+        siteTimezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >
+            RTV-70. The ERPNext site's time zone that
+            the count's approval was checked against. The Connector dates the
+            document in this zone, not in the zone the site uses when it posts.
+            If the site uses another zone by then it creates nothing and answers
+            `permanently_rejected` (`other`), or `reconciliation_required` with
+            the document when one exists; `reason.message` starts with
+            `site_timezone_changed:`. Not covered by `payloadHash`. Absent for a
+            count approved before Backend-Core kept the zone: the Connector then
+            uses the site's own zone, as an older Connector does.
         itemCursor:
           type: string
           minLength: 1

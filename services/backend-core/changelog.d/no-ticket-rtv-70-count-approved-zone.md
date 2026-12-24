@@ -1,0 +1,11 @@
+### Changed
+- RTV-70 `[GATED: contract, migration]`: a time zone changed after a stock count is approved
+  can no longer give ERPNext wrong stock. The approval keeps the ERPNext site's zone
+  (migration `0170_count_approved_zone`) and the feed sends it as `siteTimezone`
+  (`erpnext-connector/posting-feed.yaml` 1.23.0-draft), so the Connector dates the count in it
+  and posts nothing once the site uses another zone. The session then says so in
+  `postingRefusal` (`inventory/inventory.yaml` 1.37.0-draft).
+- RTV-70: the time zone of a store cannot change for 26 hours after a stock count of it was
+  cut: 409 `stock_count_blocks_timezone_change`, and `stock_count_blocks_change_until` in the
+  preview (`stores.openapi.yaml` 1.8.0-draft).
+- Release order: any. An older Connector ignores the new field and works as before.

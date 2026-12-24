@@ -421,6 +421,7 @@ describe("GET /api/v1/stores/:store_id/timezone-change-preview", () => {
       open_shift_count: 0,
       blockers: [],
       pricing_authority_blocks_change: false,
+      stock_count_blocks_change_until: null,
       can_apply: true,
       caveats: ["offline_shifts_not_visible", "uncaptured_sales_use_new_zone"],
     });

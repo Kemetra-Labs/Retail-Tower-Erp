@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.36.0-draft"
+  version: "1.37.0-draft"
   description: >
+    **1.37.0-draft (RTV-70, additive; [GATED: contract]).** `CountSession` gains
+    the optional `postingRefusal`: ERPNext's side refused an approved count
+    because the site's time zone changed after the approval, and the shop has to
+    make the zones the same and count again.
     **1.36.0-draft (RTV-44, behaviour change; [GATED: contract]).** A count is
     possible only while the store and the ERPNext site keep the same local time;
     otherwise ERPNext orders sales around midnight and the count wrongly.
@@ -5810,6 +5814,21 @@ components:
           type: integer
           minimum: 0
           description: Late pre-cut event findings recorded for the session (G6-4).
+        postingRefusal:
+          type: object
+          additionalProperties: false
+          required: [code]
+          description: >
+            RTV-70. Present only while the session is `needs_attention` because
+            ERPNext's side refused a document of this approved count for a
+            reason the shop can put right. It is never sent again.
+            `site_timezone_changed`: the ERPNext site's time zone changed after
+            the approval. Make the time zones of the store and the site the
+            same, then start a new count. More codes may be added.
+          properties:
+            code:
+              type: string
+              description: "Today `site_timezone_changed` only."
         updatedAt: { type: string, format: date-time }
     CountSessionList:
       type: object
