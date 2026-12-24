@@ -25,8 +25,8 @@ import type {
   StoreDay,
   StoreSalesByStore,
 } from "@/lib/sales-by-store-queries";
+import { latestToday } from "@/lib/shiftCloseDates";
 import { type DailyRange, addDays, validateRange } from "@/sales-core/dailyLogic";
-import { todayIn } from "@/sales-core/saleFilters";
 
 export type { DailyRange };
 
@@ -92,12 +92,6 @@ const PRESET_DAYS = { last7: 7, last10: 10 } as const;
 
 /** How many business days the report opens on, today included (the empty state names it). */
 export const DEFAULT_STORE_DAYS = PRESET_DAYS.last10;
-
-/** Today of the scope: the latest of its stores' business dates, so every store's day is in range. */
-export function latestToday(zones: readonly string[], now: Date = new Date()): string {
-  const todays = (zones.length > 0 ? zones : ["UTC"]).map((zone) => todayIn(zone, now));
-  return todays.reduce((latest, day) => (day > latest ? day : latest), todays[0]);
-}
 
 /** The range of a preset ending on `today`; the month preset starts on the 1st of `today`'s month. */
 export function presetRange(preset: PresetId, today: string): DailyRange {

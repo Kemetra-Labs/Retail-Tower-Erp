@@ -1,5 +1,6 @@
 import { ar } from "@/i18n/messages/ar";
 import { en } from "@/i18n/messages/en";
+import { todayIn } from "@/lib/shiftCloseDates";
 import {
   MAX_SPAN_DAYS,
   PAGE_SIZE,
@@ -9,7 +10,6 @@ import {
   filtersToSearch,
   isQueryReady,
   spanDays,
-  todayIn,
   validateFilters,
 } from "@/sales-core/saleFilters";
 import {

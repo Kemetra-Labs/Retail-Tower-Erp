@@ -13,8 +13,8 @@
  */
 import type { CatalogListQuery } from "@/lib/catalog-queries";
 import type { SaleListQuery } from "@/lib/sale-queries";
+import { todayIn } from "@/lib/shiftCloseDates";
 import { addDays } from "@/sales-core/dailyLogic";
-import { todayIn } from "@/sales-core/saleFilters";
 
 /** The receipt-number lookup reads at most the last 31 business days (the sales list's cap). */
 const RECEIPT_WINDOW_DAYS = 30;

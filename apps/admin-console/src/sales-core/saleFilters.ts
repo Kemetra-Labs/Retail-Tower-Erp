@@ -9,7 +9,6 @@
  * are sent as typed and never converted to instants.
  */
 import type { MessageKey } from "@/i18n";
-import { isValidZone } from "@/i18n/format";
 import type { ErpPostingState, ReturnState, SaleListQuery, SyncStatus } from "@/lib/sale-queries";
 import { isCalendarDate } from "@/lib/shiftCloseDates";
 
@@ -150,16 +149,4 @@ export function buildListQuery(filters: SaleFilters): SaleListQuery {
   if (filters.erpState) query.erp_posting_state = filters.erpState;
   if (filters.operatorUserId) query.operator_user_id = filters.operatorUserId;
   return query;
-}
-
-/** Today's calendar day in an IANA zone (UTC when the zone is unknown). */
-export function todayIn(timeZone: string, now: Date = new Date()): string {
-  const zone = isValidZone(timeZone) ? timeZone : "UTC";
-  // en-CA formats a date as YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
 }

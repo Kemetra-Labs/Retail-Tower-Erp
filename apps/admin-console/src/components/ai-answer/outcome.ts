@@ -5,6 +5,7 @@
  * carries codes and data, never server prose.
  */
 import type { MessageKey } from "@/i18n";
+import { type NamedPeriod, namedPeriodOf } from "@/lib/ask-follow-up";
 
 /** The longest typed question the Shift & Cash and sync-doctor contracts accept. */
 export const QUESTION_MAX = 500;
@@ -46,11 +47,16 @@ export function errorOf(error: unknown): { code?: string; requestId?: string } {
   };
 }
 
+/** The three bodies a 200 may carry. */
+type Read<A, R extends string> =
+  | { kind: "answer"; answer: A }
+  /** `followUp`: the period the refused words named, when they named one and nothing else (RTV-114). */
+  | { kind: "refusal"; code: R; followUp?: NamedPeriod }
+  | { kind: "unavailable"; code: UnavailableCode };
+
 /** The states every Ask panel shares besides its own 400 handling. 404 is non-disclosing. */
 export type SharedOutcome<A, R extends string> =
-  | { kind: "answer"; answer: A }
-  | { kind: "refusal"; code: R }
-  | { kind: "unavailable"; code: UnavailableCode }
+  | Read<A, R>
   | { kind: "denied" }
   | { kind: "session" }
   | { kind: "rate-limited" }
@@ -63,11 +69,7 @@ export function hasAnswerArrays(body: Record<string, unknown>): boolean {
   return ANSWER_ARRAYS.every((key) => Array.isArray(body[key]));
 }
 
-export type Body200<A, R extends string> =
-  | { kind: "answer"; answer: A }
-  | { kind: "refusal"; code: R }
-  | { kind: "unavailable"; code: UnavailableCode }
-  | { kind: "error" };
+export type Body200<A, R extends string> = Read<A, R> | { kind: "error" };
 
 /** One 200 body to its state, given the skill's answer shape check and its refusal codes. */
 export function outcomeOf200<A, R extends string>(
@@ -78,7 +80,8 @@ export function outcomeOf200<A, R extends string>(
   if (!isObject(body)) return { kind: "error" };
   if (body.kind === "answer" && isAnswer(body)) return { kind: "answer", answer: body as A };
   if (body.kind === "refusal" && refusals.includes(body.code as R)) {
-    return { kind: "refusal", code: body.code as R };
+    const followUp = namedPeriodOf(body.followUp);
+    return { kind: "refusal", code: body.code as R, ...(followUp ? { followUp } : {}) };
   }
   if (body.kind === "unavailable" && UNAVAILABLE_CODES.includes(body.code as UnavailableCode)) {
     return { kind: "unavailable", code: body.code as UnavailableCode };
