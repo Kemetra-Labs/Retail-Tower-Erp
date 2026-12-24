@@ -81,7 +81,7 @@
 </tr>
 </table>
 
-> AI-embedded describes the architectural and design direction. AI surfaces exist in code (`src/ai-manager-sales/` Manager Sales Ask/Explain and `src/ai-entitlements/` AI plan section) but are gated off by default. There is no model, assistant, or AI-driven code path enabled by default under `src`. What is shipped is tracked in [Current implementation status](#current-implementation-status).
+> AI-embedded describes the architectural and design direction. AI surfaces exist in code (`src/ai-manager-sales/` Manager Sales Ask/Explain and the AI plan panel in Organization > Features, `src/next/org/AiPlan.tsx`) but show nothing until a shop has an AI plan and the gateway is on; the classic `src/ai-entitlements/` section is in development builds only. There is no model, assistant, or AI-driven code path enabled by default under `src`. What is shipped is tracked in [Current implementation status](#current-implementation-status).
 
 ---
 

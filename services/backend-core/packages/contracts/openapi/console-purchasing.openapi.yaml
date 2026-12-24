@@ -117,8 +117,7 @@ info:
 
 
     **Posture.** `1.2.0-draft`. The runtime is W10 I-10b (RT-1691), served
-    in slices; every operation is served except those marked
-    `x-runtime-status: contract-only` (RTV-59). The Console
+    in slices; every operation is served. The Console
     pages are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c
     (RT-1692). No generated client or consumer PIN changes. Landed cost
     (plan section 7.2) is not modelled.
@@ -240,9 +239,7 @@ info:
 
 
     **Version 1.2 (RTV-59, `[GATED: OpenAPI]`): purchase orders.** Additive.
-    Every operation, field and code named here is CONTRACT ONLY until the
-    Backend-Core part of RTV-59 serves it: until then the operations are 404
-    and the order fields of a receipt are refused as unknown keys (400).
+    Served since migration 0168; off for every tenant.
 
 
       * **What an order is.** What a store asked a supplier for, at the cost
@@ -259,12 +256,13 @@ info:
         Fields and states map one to one to the ERPNext document; the mapping
         is on RTV-59.
       * **Switch.** Off for every tenant until the owner or a `tenant_admin`
-        switches it on (`consoleSetPurchaseOrdersSetting`). While off, every
+        with all-store access switches it on (`consoleSetPurchaseOrdersSetting`). While off, every
         order operation is 404, and a receipt that names an order is 422
         `purchase_orders_off`. Switching off is refused while an order of a
         store that is not deleted is open or partly received. An identical
-        retry of a request that was already accepted still answers with its
-        recorded response, also after the switch-off. It is separate from the purchase posting switch.
+        retry of a create, close, cancel or receipt that was already accepted
+        still answers with its recorded response, also after the switch-off; the
+        switch itself takes no key and applies the value sent. It is separate from the purchase posting switch.
       * **Status** is worked out by the server: `open` (nothing received),
         `partly_received`, `received` (every line in full), `closed` (nothing
         more is expected), `cancelled` (only while nothing was received).
@@ -620,8 +618,6 @@ paths:
     get:
       summary: List a store's purchase orders, last recorded first.
       operationId: consoleListPurchaseOrders
-      x-runtime-status: contract-only
-      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -672,8 +668,6 @@ paths:
     post:
       summary: Record an order placed with a supplier for a store.
       operationId: consoleCreatePurchaseOrder
-      x-runtime-status: contract-only
-      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
       x-audit-action: purchasing.purchase_order.recorded
       x-idempotency: required
       tags: [console-purchasing]
@@ -741,8 +735,6 @@ paths:
     get:
       summary: Read one purchase order with what was received and what is on the way.
       operationId: consoleGetPurchaseOrder
-      x-runtime-status: contract-only
-      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -775,8 +767,6 @@ paths:
     post:
       summary: Cancel an order nothing was received on.
       operationId: consoleCancelPurchaseOrder
-      x-runtime-status: contract-only
-      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
       x-audit-action: purchasing.purchase_order.cancelled
       x-idempotency: required
       tags: [console-purchasing]
@@ -827,8 +817,6 @@ paths:
     post:
       summary: Say that nothing more is expected on an order.
       operationId: consoleClosePurchaseOrder
-      x-runtime-status: contract-only
-      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
       x-audit-action: purchasing.purchase_order.closed
       x-idempotency: required
       tags: [console-purchasing]
@@ -879,14 +867,12 @@ paths:
     get:
       summary: Read the tenant's purchase orders switch.
       operationId: consoleGetPurchaseOrdersSetting
-      x-runtime-status: contract-only
-      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
       tags: [console-purchasing]
       security:
         - cookieAuth: []
       description: >
-        Owner, `tenant_admin` or `store_manager`; for a `store_manager`,
-        `changedAt` and `changedBy` are null. Served whether the switch is on or
+        Owner, `tenant_admin` or `store_manager`. `changedAt` and `changedBy`
+        are null for a `store_manager` and for anyone without all-store access. Served whether the switch is on or
         off.
       responses:
         "200":
@@ -909,14 +895,13 @@ paths:
     put:
       summary: Switch purchase orders on or off for the tenant.
       operationId: consoleSetPurchaseOrdersSetting
-      x-runtime-status: contract-only
-      x-runtime-note: "RTV-59: served by the Backend-Core part (migration 0167)."
       x-audit-action: purchasing.purchase_orders_setting.updated
       tags: [console-purchasing]
       security:
         - cookieAuth: []
       description: >
-        Owner or `tenant_admin`. Switching off is 409 `purchase_orders_open`
+        Owner or `tenant_admin` with all-store access; without it, 404.
+        Switching off is 409 `purchase_orders_open`
         while an order of a store that is not deleted is open or partly
         received. Setting the current value
         again writes nothing and is not audited. A whole-value PUT, naturally
@@ -2062,11 +2047,11 @@ components:
         changedAt:
           type: [string, "null"]
           format: date-time
-          description: Null while never changed, and for a `store_manager`.
+          description: Null while never changed, and for a caller that may not change the switch.
         changedBy:
           type: [string, "null"]
           format: uuid
-          description: Null while never changed, and for a `store_manager`.
+          description: Null while never changed, and for a caller that may not change the switch.
     SetPurchaseOrdersSettingRequest:
       type: object
       additionalProperties: false
@@ -2782,6 +2767,19 @@ components:
                 - type: array
                   items:
                     type: object
+          if:
+            required: [code]
+            properties:
+              code:
+                const: receipt_exceeds_order
+          then:
+            required: [details]
+            properties:
+              details:
+                type: array
+                minItems: 1
+                items:
+                  $ref: "#/components/schemas/ReceiptOverOrderLine"
     PaymentRefusalDetails:
       type: object
       additionalProperties: false

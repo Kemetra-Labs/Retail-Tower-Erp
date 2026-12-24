@@ -1,4 +1,5 @@
 import { deflateSync } from "node:zlib";
+import { aiPlanCopyFor } from "../../src/next/org/aiPlanCopy";
 import { orgCopyFor } from "../../src/next/org/copy";
 import { orgWriteCopyFor } from "../../src/next/org/writeCopy";
 import { expectNoAxeViolations } from "./axe";
@@ -189,7 +190,39 @@ const VAT = {
   },
   apply: { status: "applied", appliedAt: "2026-11-20T10:05:00Z", failureCode: null },
 };
+/* RTV-69: a running AI plan with the four Asks, one of them switched off by the owner. */
+const askOf = (id: string, optedOut = false) => ({
+  featureId: `ai.manager_${id}.ask_explain`,
+  availability: optedOut ? "unavailable" : "available",
+  unavailableReason: optedOut ? "feature_disabled_tenant" : null,
+  entitled: true,
+  optOut: { optedOut, changedAt: optedOut ? "2026-12-09T08:15:00Z" : null },
+  meters: [
+    {
+      meter: `ai.manager_${id}.ask_explain.requests`,
+      unit: "request",
+      window: "month",
+      storeRef: null,
+      limit: 500,
+      used: 88,
+      reserved: 0,
+      remaining: 412,
+      resetsAt: "2027-01-01T00:00:00Z",
+    },
+  ],
+});
+const AI_PLAN = {
+  view: "full",
+  entitlementVersion: 1,
+  optOutVersion: 1,
+  state: "trial",
+  effectiveFrom: "2026-12-01T08:00:00Z",
+  effectiveUntil: "2027-01-31T21:00:00Z",
+  evaluatedAt: "2026-12-11T09:00:00Z",
+  features: [askOf("catalog"), askOf("ops"), askOf("sales"), askOf("shift", true)],
+};
 const SETTINGS: Array<[RegExp, unknown]> = [
+  [/\/api\/v1\/tenants\/t1\/ai\/entitlements$/, AI_PLAN],
   [/\/api\/v1\/tenants\/t1\/cash-variance-policy$/, POLICY],
   [
     /\/api\/v1\/tenants\/t1\/cash-variance-policy\/revisions(\?.*)?$/,
@@ -335,6 +368,7 @@ test.describe("VNext Organization (owner)", () => {
         "/api/inventory/v1/settings/count-sessions",
         "/api/inventory/v1/settings/shipment-transfers",
         "/api/inventory/v1/settings/tracked-selling",
+        "/api/v1/tenants/t1/ai/entitlements",
       ],
       "/next/org/brand": ["/api/v1/tenants/t1/logo"],
       "/next/org/offline-prices": ["/api/v1/tenants/t1/pricing-offline-settings"],
@@ -506,6 +540,58 @@ test.describe("VNext Organization (owner)", () => {
     await sheet.locator("button[type=submit]").click();
     await expect(sheet).toHaveCount(0);
     expect(sent).toEqual([{ enabled: false }]);
+  });
+
+  test("AI plan (RTV-69): end date and Asks shown; switching one off sends one keyed PUT", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = aiPlanCopyFor(appLocale);
+    await mockOrg(page);
+    const sent: { path: string; body: unknown; key: string | null }[] = [];
+    await page.route(/\/ai\/entitlements\/opt-outs\//, (r) => {
+      sent.push({
+        path: new URL(r.request().url()).pathname,
+        body: r.request().postDataJSON(),
+        key: r.request().headers()["idempotency-key"],
+      });
+      return r.fulfill(json({ ...AI_PLAN, optOutVersion: 2 }));
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/org/features");
+    const panel = page.locator("#d-org-f-ai");
+    await expect(panel.getByRole("heading", { level: 2, name: c.title })).toBeVisible();
+    await expect(panel.locator("time[datetime='2027-01-31T21:00:00Z']")).toBeVisible();
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeViolations(page, `org ai plan ${appLocale}`);
+    if (SHOTS) await panel.screenshot({ path: `${SHOTS}/ai-plan-390-${appLocale}.png` });
+
+    const opener = panel.locator("[id='d-org-f-ai-ai.manager_sales.ask_explain-switch']");
+    await opener.click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeViolations(page, `org ai switch ${appLocale}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ai-switch-390-${appLocale}.png` });
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    await opener.click();
+    await sheet.locator("textarea").fill("Not needed this month");
+    await sheet.locator("button[type=submit]").click();
+    await expect(sheet).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      path: "/api/v1/tenants/t1/ai/entitlements/opt-outs/ai.manager_sales.ask_explain",
+      body: { expectedOptOutVersion: 1, optedOut: true, reason: "Not needed this month" },
+    });
+    expect(sent[0]?.key).toBeTruthy();
+    if (SHOTS) {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.screenshot({ path: `${SHOTS}/ai-plan-1440-${appLocale}.png`, fullPage: true });
+    }
   });
 
   test("VAT registration (O4): sheet at 390, axe clean, Escape, one keyed publish with the classic body", async ({
