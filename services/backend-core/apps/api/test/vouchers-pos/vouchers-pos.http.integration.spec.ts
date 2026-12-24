@@ -1110,7 +1110,7 @@ describe("posReleaseVoucher (RTV-141)", () => {
     const intent = await validateOk(v.typed);
     const hash = hashToken(intent.token);
     await E().admin.query(
-      `UPDATE voucher_redemption_intents SET created_at = now() - interval '1 minute', expires_at = clock_timestamp() + interval '1 second'
+      `UPDATE voucher_redemption_intents SET created_at = now() - interval '1 minute', expires_at = clock_timestamp() + interval '3 seconds'
         WHERE token_hash = $1`,
       [hash],
     );
@@ -1123,7 +1123,7 @@ describe("posReleaseVoucher (RTV-141)", () => {
         [hash],
       );
       expect(row.rows[0]!.live).toBe(true);
-      await new Promise((done) => setTimeout(done, 1_200));
+      await new Promise((done) => setTimeout(done, 3_200));
       // ... the release runs after the expiry ...
       expect(await releaseOk(intent)).toEqual({ kind: "never_used", already_resolved: false });
       // ... and the redeem's own statement, still inside its transaction, finds nothing to use.

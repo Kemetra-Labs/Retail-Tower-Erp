@@ -62,7 +62,7 @@ export interface ReverseRedemptionInput {
   readonly deviceId: string;
   /**
    * The verified user doing the reversing, when the caller has one (a void: the
-   * void's actor). Absent on `/vouchers/reverse`, which carries no claim (RT-1110):
+   * void's actor). Absent on `/vouchers/reverse` and `/vouchers/release`, which carry no claim (RT-1110):
    * the audit row then names the redeem-time cashier.
    */
   readonly actorUserId?: string;

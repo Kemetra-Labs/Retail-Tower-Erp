@@ -129,7 +129,8 @@ info:
     names the intent token instead. An intent can now be closed without a
     redemption: `posRedeemVoucher` answers a released token
     `intent_token_not_found`, as it does any used one. The other three
-    operations are unchanged.
+    operations keep their schemas and status codes; after a release has reversed
+    a redemption, `posReverseVoucher` answers `already_reversed: true`.
 
 servers:
   - url: https://api.example.com
@@ -398,7 +399,7 @@ paths:
         "404":
           description: >
             Intent token not found (already consumed by a different
-            attempt, expired, or never issued). `error.code =
+            attempt, released, expired, or never issued). `error.code =
             "intent_token_not_found"`.
           content:
             application/json:
@@ -470,9 +471,10 @@ paths:
         the operator recorded when the redemption was made, and the request
         carries no `operatorUserId`; the reversal's audit event records the
         reversing `device_id`. On success, the response
-        carries `already_reversed: false` on the first call and
-        `already_reversed: true` on every subsequent call with the same
-        `redemption_id`.
+        carries `already_reversed: false` when this call reversed the
+        redemption, and `already_reversed: true` when it was already reversed:
+        by an earlier reverse, by a release (`posReleaseVoucher`), or by the
+        void of the sale.
 
         **Failure-response error codes** (closed set):
         `redemption_not_found`, `redemption_tenant_mismatch`,
@@ -698,7 +700,8 @@ paths:
           description: >
             Too Early. The original release with this Idempotency-Key is still
             being processed, or its answer was never stored. Retry after
-            `Retry-After` seconds; if it stays 425, use a new key.
+            `Retry-After` seconds; if it stays 425, use a new key. Act on the
+            status and `Retry-After`, not on the body.
           headers:
             Retry-After:
               schema:
@@ -966,9 +969,9 @@ components:
         already_reversed:
           type: boolean
           description: >
-            `false` on the first reverse; `true` on every subsequent
-            call against the same `redemption_id` (whether by the same
-            attempt or a different attempt under the same tenant).
+            `false` when this call reversed the redemption; `true` when it
+            was already reversed: by an earlier reverse (by the same or a
+            different attempt), by a release, or by the void of the sale.
             Lets POS resolve `reversal_pending` lines deterministically.
 
     PosReleaseVoucherRequest:

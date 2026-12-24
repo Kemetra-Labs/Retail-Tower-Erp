@@ -39,7 +39,7 @@
  *   already reversed: 200 with the original `reversed_at` and
  *   `already_reversed: true` → a sale tender pays with it: 409
  *   `redemption_consumed_by_sale` (RT-1343; only the sale's void reverses it) →
- *   reverse it (`reversed_at = now()`, the reversing device) → restore the
+ *   reverse it (`reversed_at`, never before `redeemed_at`; the reversing device) → restore the
  *   voucher to `active` (an expired voucher too: decision 2, RT-1112 c16636) →
  *   audit `voucher.reversed`, attributed to the redeem-time cashier.
  *
@@ -61,8 +61,9 @@
  * replay, for no longer than the intent lives (`VALIDATE_REPLAY_TTL_SEC`), so a
  * same-key retry gets the same answer (contract V-A). A stored token is
  * single-use, bound to its store and attempt, needs a live cashier of that store
- * to redeem, and is dead once its intent expires. The code never reaches
- * idempotency storage (only the request body's hash does).
+ * to redeem, and cannot be redeemed once its intent expires. A paired device of
+ * that store can still release it, which only gives the voucher back. The code
+ * never reaches idempotency storage (only the request body's hash does).
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { generateRawToken, hashToken } from "@data-pulse-2/auth";
