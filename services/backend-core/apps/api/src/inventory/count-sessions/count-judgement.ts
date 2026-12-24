@@ -21,6 +21,7 @@ import {
   type TillClock,
 } from './count-order';
 import type { SessionRow } from './count-session.store';
+import { dec } from './late-compensation.rules';
 
 /** The stamp ERPNext orders a movement by: the ERP row's own for an ERP-origin effect, else `occurred_at`. */
 const STAMP_SQL = `CASE WHEN m.origin = 'erp_external' THEN COALESCE(ei.erp_confirmed_at, m.occurred_at) ELSE m.occurred_at END`;
@@ -270,7 +271,13 @@ export async function lateUnrecordedForApproved(
     const lastCount = lastCounts.get(l.productId)!;
     if (!belongsToCount({ stamp: l.occurredAt, sale, clock: clocks.get(sale?.deviceId ?? '') ?? null }, lastCount)) return [];
     // What came back before the count was on the shelf again: ERPNext takes it off and puts it back.
-    const gone = l.takenBack.filter((t) => t.at <= lastCount).reduce((left, t) => left - parseQuantity(t.quantity), parseQuantity(l.quantity));
-    return gone !== 0n ? [{ ...l, quantity: formatQuantity(gone) }] : [];
+    const gone = l.takenBack.filter((t) => t.at <= lastCount).reduce((left, t) => left - dec(t.quantity), dec(l.quantity));
+    return gone !== 0n ? [{ ...l, quantity: formatQuantity(toStockScale(gone)) }] : [];
   });
+}
+
+/** `dec` keeps the 6 decimals of a sale quantity; a stock quantity has 4. Rounded away from zero, so nothing left reads as 0. */
+function toStockScale(value: bigint): bigint {
+  const away = value < 0n ? -99n : 99n;
+  return (value + away) / 100n;
 }

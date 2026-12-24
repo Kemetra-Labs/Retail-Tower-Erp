@@ -33,7 +33,7 @@ const ledger = (over: Partial<LedgerRow> = {}): LedgerRow => ({
   ...over,
 });
 
-/** Retail 5 / ERP 7: ERP held 10, the count found 7 (correction -3), a late sale of 2 reached Retail after the cut. */
+/** Retail 5 / ERP 7: ERP held 10, the count found 7 (correction -3), a late purchase return of 2 reached Retail after the cut. */
 function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
   return {
     session: { state: 'needs_attention', cutAt: CUT },
@@ -42,9 +42,9 @@ function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
       sessionId: 's1',
       productId: PRODUCT,
       quantity: '2.0000',
-      eventType: 'sale',
-      eventReference: 'sale-1',
-      sourceSystem: 'pos',
+      eventType: 'purchase_return',
+      eventReference: 'return-1',
+      sourceSystem: 'console',
       externalId: 'ext-1',
       effectId: LATE_ID,
       erpStamp: new Date('2026-11-16T09:59:00Z'),
@@ -58,16 +58,16 @@ function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
       unit: 'each',
       locationId: LOC,
       status: 'sellable',
-      movementType: 'sale',
+      movementType: 'outbound',
       origin: 'retail',
-      eventType: 'sale',
-      eventRefId: 'sale-1',
-      sourceSystem: 'pos',
+      eventType: 'purchase_return',
+      eventRefId: 'return-1',
+      sourceSystem: 'console',
       externalId: 'ext-1',
       receivedAt: new Date('2026-11-16T10:10:00Z'),
       notInCutSnapshot: null,
       integrationState: 'confirmed',
-      erpDocumentRef: JSON.stringify({ doctype: 'Sales Invoice', name: 'SINV-1' }),
+      erpDocumentRef: JSON.stringify({ doctype: 'Purchase Receipt', name: 'MAT-PRE-1' }),
       erpConfirmedAt: new Date('2026-11-16T10:12:00Z'),
     },
     storeId: STORE,
@@ -141,6 +141,10 @@ describe('late-compensation rules (RT-1424)', () => {
       ['a count correction at another status', { countEffects: [{ id: 'x', movementType: 'count_correction', compensates: null, locationId: LOC, status: 'damaged' }] }],
       ['a late event that is itself a count correction', { late: { ...base().late!, movementType: 'count_correction' } }],
       ['no stock count on the line', { stockCountId: null }],
+      [
+        'a till sale, whatever else is proven: its time is the till\'s own (RTV-57)',
+        { finding: { ...base().finding, eventType: 'sale' }, late: { ...base().late!, eventType: 'sale' } },
+      ],
     ])('refuses %s', (_name, over) => {
       const r = refused(base(over as Partial<CompensationEvidence>));
       expect(r.condition).toBe('A');

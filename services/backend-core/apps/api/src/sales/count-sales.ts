@@ -76,12 +76,12 @@ export const inventoryCountSales: InventoryCountSales = {
       taken_back: Array<{ at: string; quantity: string }>;
     }>(
       `SELECT s.id AS sale_id, l.id AS line_id, l.tenant_product_ref AS product, s.occurred_at, s.source_system, s.external_id,
-              (SELECT COALESCE(jsonb_agg(jsonb_build_object('at', b.at, 'quantity', trunc(b.quantity, 4)::text)), '[]'::jsonb)
-                 FROM (SELECT v.voided_at AS at, sign(l.quantity) * ceil(abs(l.quantity) * 10000) / 10000 AS quantity FROM sale_voids v WHERE v.sale_id = s.id
+              (SELECT COALESCE(jsonb_agg(jsonb_build_object('at', b.at, 'quantity', b.quantity::text)), '[]'::jsonb)
+                 FROM (SELECT v.voided_at AS at, l.quantity FROM sale_voids v WHERE v.sale_id = s.id
                        UNION ALL
                        SELECT r.returned_at, rl.quantity FROM sale_returns r JOIN sale_return_lines rl ON rl.return_id = r.id
                         WHERE r.sale_id = s.id AND rl.sale_line_id = l.id) b) AS taken_back,
-              (sign(l.quantity) * ceil(abs(l.quantity) * 10000) / 10000)::numeric(19,4)::text AS quantity
+              l.quantity::text AS quantity
          FROM sales s
          JOIN sale_lines l ON l.sale_id = s.id
         WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid

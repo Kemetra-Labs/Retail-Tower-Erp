@@ -1,8 +1,16 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.41.0-draft"
+  version: "1.42.0-draft"
   description: >
+    **1.42.0-draft (RTV-57, behaviour change; [GATED: contract]).**
+    `resolveCountLateEvent` refuses the finding of a till sale with 409
+    `compensation_link_invalid`. The time on a sale comes from the till's own
+    clock, so a new sale can look like a late one, and giving its quantity back
+    would make right stock wrong. Count the product again: that count settles
+    the finding (`settledBySessionId`). A compensation made before is unchanged
+    and is still returned on a replay. No field, code or operation changes.
+
     **1.41.0-draft (RTV-47, RTV-60, behaviour change; [GATED: contract]).** Two
     stock count rules get stricter; no schema shape or operation changes. (1)
     `setCountSelfApprovalSetting` needs the caller's own active `owner`
@@ -2972,7 +2980,8 @@ paths:
         and no original effect is updated. Conditions: A immutable causal link
         (finding, late event, count correction; same tenant, store, product and
         position; learned after the cut and stamped at or before it: a
-        finding stamped between the cut and the last count, RTV-37, is refused, and so
+        finding stamped between the cut and the last count, RTV-37, is refused, so is
+        the finding of a till sale (RTV-57: its stamp is the till's own clock), and so
         is any finding once a later session that is not cancelled covers the product,
         RTV-32: that count settles the difference; a session approved with the
         product refused does not count); B the
@@ -3015,7 +3024,7 @@ paths:
             schema:
               $ref: "#/components/schemas/ResolveCountLateEventCommand"
             example:
-              reason: Late sale of 2 was already absorbed by the ERP count; verified in ERPNext.
+              reason: Late receipt of 2 was already absorbed by the ERP count; verified in ERPNext.
       responses:
         "200":
           description: The compensation (the existing one on a replay).

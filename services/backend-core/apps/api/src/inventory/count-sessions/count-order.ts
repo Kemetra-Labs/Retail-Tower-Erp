@@ -172,8 +172,9 @@ export function mayHaveBeenCounted(sale: CountSaleFacts, clock: TillClock | null
  *
  * A new sale that a slow till stamped before the cut is not late: this book is right and only ERPNext, which absorbed the
  * sale into the count, is too high. A finding would offer to correct the wrong book; reconciliation shows it (RTV-57).
- * Known limit: that holds while the till still reports the clock error. Once its clock is set right, the latest report no
- * longer explains the stamp, and the sale reads as a late one.
+ * That holds while the till still reports the clock error. Once its clock is set right, the latest report no longer explains
+ * the stamp, and the sale reads as a late one. So the finding of a till sale is never compensated
+ * (`late-compensation.rules.ts`): the next count settles it, and that is right in both cases.
  */
 export function belongsToCount(movement: LateMovement, lastCountAt: Date): boolean {
   const { sale, clock } = movement;
