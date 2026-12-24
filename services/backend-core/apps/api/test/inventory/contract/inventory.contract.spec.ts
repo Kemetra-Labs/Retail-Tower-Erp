@@ -2255,6 +2255,22 @@ describe("inventory/inventory.yaml — RTV-41 shows the ERPNext change on a revi
   });
 });
 
+// RTV-70: an approved count refused because the ERPNext site's zone changed says so (1.37.0-draft)
+describe("inventory/inventory.yaml — RTV-70 names a time zone refusal on the session (1.37.0-draft)", () => {
+  it("notes the change and declares an optional postingRefusal with an open code", () => {
+    expect((inventoryDoc.info?.description ?? "").replace(/\s+/g, " ")).toContain("**1.37.0-draft (RTV-70, additive;");
+    const session = inventoryDoc.components?.schemas?.["CountSession"] as {
+      required: string[];
+      properties: Record<string, { required?: string[]; properties?: Record<string, { type?: string; enum?: unknown }> }>;
+    };
+    expect(session.required).not.toContain("postingRefusal");
+    const refusal = session.properties["postingRefusal"];
+    expect(refusal?.required).toEqual(["code"]);
+    expect(refusal?.properties?.["code"]?.type).toBe("string");
+    expect(refusal?.properties?.["code"]?.enum).toBeUndefined();
+  });
+});
+
 // RTV-44: a count needs the store and the ERPNext site on the same local time (1.36.0-draft)
 describe("inventory/inventory.yaml — RTV-44 counts only with matching time zones (1.36.0-draft)", () => {
   type Schema = { required?: string[]; properties?: Record<string, Record<string, unknown>> };

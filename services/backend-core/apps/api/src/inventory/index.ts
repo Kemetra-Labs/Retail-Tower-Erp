@@ -4,7 +4,7 @@
  * another module needs it; a port that touches the database takes the caller's `PoolClient`.
  * `tools/module-boundaries` enforces this.
  */
-export { countOpenCountSessionsOfStore, listOpenCountSessionsOfStore } from "./store-count-sessions";
+export { countBlocksZoneChangeUntil, countOpenCountSessionsOfStore, listOpenCountSessionsOfStore } from "./store-count-sessions";
 /**
  * RT-1513: the dispatch of a shipment Transfer was just confirmed by its `posted` ack. Release the receipt legs that were
  * waiting for it (each receipt's work item is created only once its dispatch is confirmed). Runs on the ack's client, in

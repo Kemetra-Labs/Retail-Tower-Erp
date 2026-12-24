@@ -4,10 +4,18 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Stores API
-  version: "1.7.0-draft"
+  version: "1.8.0-draft"
   description: >
     Store administration within the active tenant. Active tenant must be
     set on the session/token; otherwise endpoints return 401.
+
+
+    **1.8.0-draft (RTV-70; `[GATED: contract]`).** For 26 hours after a stock
+    count of the store was cut, `updateStore` refuses a time zone change with
+    409 `stock_count_blocks_timezone_change`: ERPNext dates the sales around
+    the count in the store's zone. A cancelled count does not block.
+    `StoreTimezoneChangePreview` gains the OPTIONAL
+    `stock_count_blocks_change_until`. No operation is added.
 
 
     **1.7.0-draft (RTV-20 slice B1, spec 044 decision D2; `[GATED:
@@ -294,8 +302,10 @@ paths:
         "409":
           description: >
             `timezone_changed_concurrently` (`expected_current_timezone` is
-            stale), `store_has_open_shift` (a shift at this store is open) or,
-            from the RTV-20 B6 runtime,
+            stale), `store_has_open_shift` (a shift at this store is open),
+            `stock_count_blocks_timezone_change` (RTV-70: a stock count of this
+            store was cut less than 26 hours ago; the message says when a
+            change is possible) or, from the RTV-20 B6 runtime,
             `pricing_authority_blocks_timezone_change` (the tenant's pricing
             authority is not `legacy`; retrying does not help). Checked in
             that order. Nothing is written.
@@ -977,8 +987,9 @@ components:
         can_apply:
           type: boolean
           description: >
-            `no_op` is false, `blockers` is empty and
-            `pricing_authority_blocks_change` is not true.
+            `no_op` is false, `blockers` is empty,
+            `pricing_authority_blocks_change` is not true and
+            `stock_count_blocks_change_until` is not set.
         pricing_authority_blocks_change:
           type: boolean
           description: >
@@ -987,6 +998,14 @@ components:
             `pricing_authority_blocks_timezone_change`. False otherwise. A
             client shows it like a blocker. Sent from the RTV-20 B6 runtime;
             absent means false.
+        stock_count_blocks_change_until:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            RTV-70. Set when `no_op` is false and a stock count of the store
+            was cut less than 26 hours ago: `updateStore` would answer 409
+            `stock_count_blocks_timezone_change` until this time. Null
+            otherwise; absent means null. A client shows it like a blocker.
         caveats:
           type: array
           description: >
@@ -1012,7 +1031,8 @@ components:
               description: >
                 Stable machine-readable code. This contract adds
                 `invalid_timezone`, `timezone_changed_concurrently`,
-                `store_has_open_shift` and
+                `store_has_open_shift`,
+                `stock_count_blocks_timezone_change` and
                 `pricing_authority_blocks_timezone_change`.
             message: { type: string }
             request_id: { type: string, format: uuid }

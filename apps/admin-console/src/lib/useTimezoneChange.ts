@@ -23,7 +23,7 @@ export interface TimezoneChange {
   previewResult: TimezonePreviewResult | undefined;
   /** The server says the change would not change the zone. */
   noOp: boolean;
-  /** A shift is open, or the pricing blocks it: the server would refuse the change. */
+  /** A shift is open, a recent stock count or the pricing blocks it: the server would refuse the change. */
   blocked: boolean;
   /** RTV-20 B6: the organization is not on the previous pricing, so no store may change its zone. */
   pricingBlocked: boolean;
@@ -43,7 +43,12 @@ function hasPricingBlock(preview: StoreTimezoneChangePreview | undefined): boole
 }
 
 function hasBlocker(preview: StoreTimezoneChangePreview | undefined): boolean {
-  return (preview?.blockers.length ?? 0) > 0 || hasPricingBlock(preview);
+  return (
+    (preview?.blockers.length ?? 0) > 0 ||
+    hasPricingBlock(preview) ||
+    // RTV-70: a recent stock count. Absent (an older server) means nothing blocks.
+    Boolean(preview?.stock_count_blocks_change_until)
+  );
 }
 
 type ZonePayload = Pick<

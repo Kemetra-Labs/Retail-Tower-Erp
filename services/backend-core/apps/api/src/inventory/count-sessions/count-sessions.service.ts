@@ -590,7 +590,7 @@ export class CountSessionsService {
     return this.command(caller, storeId, sessionId, async (client, session) => {
       nextState(session.state, 'approve');
       assertSubmittedUnderPresentRules(session);
-      await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, { at: session.cut_at!, taken: true });
+      const siteZone = await assertSameLocalTime(client, this.directory, { tenantId: caller.tenantId, storeId }, { at: session.cut_at!, taken: true });
       await assertCutAfterAnchor(client, session);
       const inScope = new Set(session.scope_product_ids);
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {
@@ -658,9 +658,9 @@ export class CountSessionsService {
       await client.query(
         `UPDATE count_sessions
             SET state = 'approved', approved_by = $2, approved_at = now(), approval_policy = $3, self_approved = $4,
-                approval_reason = $5, updated_at = now()
+                approval_reason = $5, approved_site_timezone = $6, updated_at = now()
           WHERE id = $1`,
-        [sessionId, caller.userId, outcome.policy, outcome.selfApproved, reason],
+        [sessionId, caller.userId, outcome.policy, outcome.selfApproved, reason, siteZone],
       );
       const emission = await emitCountChunks(client, { ...session, state: 'approved' }, built);
       const refusedLines = built.filter((b) => b.body.refusal !== null && b.body.refusal.code !== SKIPPED_REFUSAL).length;

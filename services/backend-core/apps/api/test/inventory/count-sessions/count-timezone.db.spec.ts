@@ -14,6 +14,8 @@ import { CountSessionsSettingService } from '../../../src/inventory/count-sessio
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
 import { StoresRepository } from '../../../src/stores/stores.repository';
+import { StoresService } from '../../../src/stores/stores.service';
+import type { StorePricingLifecycle } from '../../../src/stores/store-pricing-lifecycle.port';
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {
   ACTOR_A,
@@ -304,11 +306,101 @@ describe('the approval', () => {
     expect(await stateOf(id)).not.toBe('submitted');
   });
 
+  it('keeps the name of the site zone it was checked against (RTV-70)', async () => {
+    if (skipped()) return;
+    const approvedZone = async (id: string): Promise<unknown> =>
+      (await admin.query(`SELECT approved_site_timezone AS z FROM count_sessions WHERE id = $1`, [id])).rows[0].z;
+    const id = await submitted();
+    expect(await approvedZone(id)).toBeNull();
+    await siteZone('Africa/Maputo', { sinceAgo: '20 years' }); // the same local time under another name
+    await approve(id);
+    expect(await approvedZone(id)).toBe('Africa/Maputo');
+  });
+
   it('refuses while the Connector is silent', async () => {
     if (skipped()) return;
     const id = await submitted();
     await siteZone(ZONE, { reportedAgo: '16 minutes' });
     expect((await refusal(approve(id))).details.reason).toBe('site_zone_unreported');
+  });
+});
+
+/** RTV-70: ERPNext orders the count's document with the zones of its time, so the store's zone waits until it is settled. */
+describe('changing the zone of a store after a count was cut', () => {
+  const ctx = { userId: ACTOR_A, tenantId: TENANT_A, storeId: null, isPlatformAdmin: false, source: 'session' as const };
+  const to = 'Africa/Cairo';
+  const noPricing: StorePricingLifecycle = {
+    lockForStoreWrite: async () => undefined,
+    bootstrapStore: async () => undefined,
+    blocksZoneChange: async () => false,
+  };
+  const stores = (): StoresService =>
+    new StoresService(env!.app as unknown as Pool, new StoresRepository(), {} as MembershipRepository, noPricing);
+  const change = (store = STORE_A_X) => stores().update(ctx, store, {}, { timezone: to, expectedCurrentTimezone: ZONE });
+  const preview = (zone = to) => stores().previewTimezoneChange(ctx, STORE_A_X, zone);
+  const zoneOf = async (store = STORE_A_X): Promise<string> =>
+    (await admin.query(`SELECT timezone FROM stores WHERE id = $1`, [store])).rows[0].timezone as string;
+  const until = async (id: string): Promise<Date> =>
+    (await admin.query(`SELECT cut_at + interval '26 hours' AS t FROM count_sessions WHERE id = $1`, [id])).rows[0].t as Date;
+
+  it('is refused for 26 hours after the cut, says until when, and the preview says the same', async () => {
+    if (skipped()) return;
+    const id = await submitted();
+    await cutAgo(id, '1 hour');
+    await approve(id);
+    const free = await until(id);
+    const r = await refusal(change());
+    expect(r.code).toBe('stock_count_blocks_timezone_change');
+    expect(r.message).toContain(free.toISOString());
+    expect(await zoneOf()).toBe(ZONE);
+    expect(await preview()).toMatchObject({ stockCountBlocksChangeUntil: free, blockers: [], canApply: false });
+    expect(await preview(ZONE)).toMatchObject({ noOp: true, stockCountBlocksChangeUntil: null });
+  });
+
+  it('is refused before the approval too, but not for a cancelled count or another store', async () => {
+    if (skipped()) return;
+    const id = await open();
+    expect((await preview()).stockCountBlocksChangeUntil).toBeNull();
+    await cut(id);
+    expect((await refusal(change())).code).toBe('stock_count_blocks_timezone_change');
+    await change(STORE_A_Y);
+    expect(await zoneOf(STORE_A_Y)).toBe(to);
+    await counts.cancel(caller, STORE_A_X, id, 'wrong zone');
+    expect(await preview()).toMatchObject({ stockCountBlocksChangeUntil: null, canApply: true });
+    await change();
+    expect(await zoneOf()).toBe(to);
+  });
+
+  it('is allowed 27 hours after the cut', async () => {
+    if (skipped()) return;
+    const id = await submitted();
+    await cutAgo(id, '27 hours');
+    expect(await preview()).toMatchObject({ stockCountBlocksChangeUntil: null, canApply: true });
+    await change();
+    expect(await zoneOf()).toBe(to);
+  });
+
+  it('cannot slip past a cut that is not committed yet', async () => {
+    if (skipped()) return;
+    const id = await open();
+    const holder = await admin.connect();
+    let changing: Promise<Refusal>;
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT 1 FROM stores WHERE id = $1 FOR SHARE`, [STORE_A_X]);
+      await holder.query(
+        `UPDATE count_sessions SET state = 'cut_taken', cut_at = clock_timestamp(), cut_snapshot = pg_current_snapshot(),
+                cut_watermark = '1', cut_taken_by = $2 WHERE id = $1`,
+        [id, ACTOR_A],
+      );
+      changing = refusal(change());
+      await new Promise((done) => setTimeout(done, 300));
+      await holder.query('COMMIT');
+    } finally {
+      holder.release();
+    }
+    expect((await changing).code).toBe('stock_count_blocks_timezone_change');
+    expect(await zoneOf()).toBe(ZONE);
   });
 });
 
