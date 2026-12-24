@@ -3,6 +3,7 @@ import { stockCopyFor } from "../../src/next/stock/copy";
 import { expectNoAxeViolations } from "./axe";
 import { STORE, mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
+import { mockStockWhy } from "./stock-why-data";
 import { sideways, smallTargets } from "./vnext-write-checks";
 
 /**
@@ -49,6 +50,12 @@ const base = {
   shortHistory: false,
   askedButUnavailable: { events: 0, quantityRequested: 0 },
   velocityMayUnderstate: false,
+  trust: {
+    state: "trusted",
+    reason: null,
+    salesLowerStock: true,
+    lastCountedAt: "2026-12-01T08:00:00Z",
+  },
 };
 const ROWS = [
   {
@@ -90,6 +97,24 @@ const ROWS = [
     shortHistory: true,
     suggestedQuantity: null,
   },
+  // RTV-61: the recorded stock stays, the cover and the suggestion do not.
+  {
+    ...base,
+    productId: "0195a3c4-0000-7000-8000-00000000cc04",
+    productName: "Basmati rice 5 kg",
+    sellableOnHand: "12.0000",
+    unitsSold: "28.0000",
+    velocityPerDay: "1.0000",
+    trust: {
+      state: "not_trusted",
+      reason: "sales_do_not_lower_stock",
+      salesLowerStock: false,
+      lastCountedAt: "2026-10-10T08:00:00Z",
+    },
+    coverState: "unknown",
+    daysOfCover: null,
+    suggestedQuantity: null,
+  },
 ];
 
 async function mockReorder(page: Page) {
@@ -109,6 +134,7 @@ async function mockReorder(page: Page) {
         window: { from: "2026-09-25", to: "2026-10-22" },
         completeness: "received_only",
         gaps: ["terminals_may_hold_unsent_sales"],
+        salesLowerStock: false,
       }),
     );
   });
@@ -133,6 +159,8 @@ test.describe("VNext Stock › Reorder: owner", () => {
     await expect(page.getByRole("link", { name: c.tReorder })).toBeVisible();
     await expect(page.getByText(t("reorder.notice.received"))).toBeVisible();
     await expect(table.getByText(t("reorder.cover.unknownNoRecord"))).toBeVisible();
+    await expect(table.getByText(t("stockWhy.notReliable"))).toBeVisible();
+    await expect(page.getByText(t("stockWhy.salesOff"))).toBeVisible();
     await expect(table.getByText(t("reorder.flag.understate"))).toBeVisible();
     await expect(table.getByText(t("reorder.flag.emptyShelf"))).toBeVisible();
     const reads = () => calls.filter((x) => x.url.includes("/inventory/reorder-suggestions"));
@@ -163,6 +191,50 @@ test.describe("VNext Stock › Reorder: owner", () => {
       await expectNoAxeViolations(page, `reorder ${w} ${appLocale}`);
     }
   });
+});
+
+test.describe("VNext Stock › Reorder: why this number (RTV-54)", () => {
+  test.use({ deviceScaleFactor: SHOTS ? 2 : 1 });
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`one read on opening, trust first, Escape returns focus, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      const t = tFor(appLocale);
+      const calls = await mockReorder(page);
+      await mockStockWhy(page, { store: "Nasr City", product: "Olive oil 1L" });
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto("/next/stock/reorder");
+      const why = page.getByRole("button", {
+        name: t("stockWhy.openFor", { product: "Olive oil 1L", store: "Nasr City" }),
+      });
+      await expect(why).toBeVisible();
+      const reads = () => calls.filter((x) => x.url.includes("/explanation"));
+      expect(reads()).toHaveLength(0);
+      await why.focus();
+      await page.keyboard.press("Enter");
+      const panel = page.getByRole("dialog", { name: t("stockWhy.title") });
+      await expect(panel.getByRole("alert")).toContainText(t("stockWhy.reason.till"));
+      await expect(panel).toContainText(t("stockWhy.notReliable"));
+      await expect(panel).toContainText(t("reorder.flag.unitMismatch", { count: 1 }));
+      expect(reads()).toHaveLength(1);
+      expect(new URL(reads()[0].url).searchParams.get("store_id")).toBe(STORE);
+      expect(await sideways(page), `at ${w}px`).toBeLessThanOrEqual(0);
+      expect(
+        await panel.locator(".d-insp__b").evaluate((n) => n.scrollWidth - n.clientWidth),
+      ).toBeLessThanOrEqual(0);
+      if (w === 390) expect(await smallTargets(page), "targets at 390").toEqual([]);
+      await expectNoAxeViolations(page, `stock why ${w} ${appLocale}`);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/why-${w}-${appLocale}.png` });
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(why).toBeFocused();
+      expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
+    });
+  }
 });
 
 test.describe("VNext Stock › Reorder: review screenshots", () => {

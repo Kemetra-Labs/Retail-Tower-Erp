@@ -251,6 +251,24 @@
   display: block;
   font-size: var(--d-t-sm);
 }
+/* A word in place of a figure may take two lines, so the last column stays in view. */
+[data-ui="vnext"] .d-reorder-word {
+  display: inline-block;
+  max-inline-size: 16ch;
+  white-space: normal;
+}
+/* A long flag wraps in the product cell instead of covering the store. */
+[data-ui="vnext"] .d-reorder-notes .d-pill {
+  block-size: auto;
+  min-block-size: 28px;
+  white-space: normal;
+}
+/* A name with its "Why?" beside it. */
+[data-ui="vnext"] .d-why {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--d-2);
+}
 [data-ui="vnext"] .d-reorder-notes {
   display: grid;
   gap: var(--d-1);

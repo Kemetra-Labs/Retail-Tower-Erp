@@ -16,6 +16,7 @@ const base = {
   limit: 10,
   evaluatedCount: 3,
   belowReorderCount: 0,
+  salesLowerStock: true,
   criticalCount: 0,
   unknownOnHandCount: 0,
   negativeOnHandCount: 0,
@@ -68,6 +69,7 @@ describe("RT-1073 low-stock logic", () => {
     expect(asLowStock({ items: [], belowReorderCount: "1" })).toBeUndefined();
     expect(asLowStock({ ...base, unknownOnHandCount: undefined })).toBeUndefined();
     expect(asLowStock({ ...base, items: [null] })).toBeUndefined();
+    expect(asLowStock({ ...base, salesLowerStock: undefined })).toBeUndefined();
     expect(asLowStock({ ...base, items: ["x"] })).toBeUndefined();
     const good = {
       storeId: "s",
@@ -82,6 +84,12 @@ describe("RT-1073 low-stock logic", () => {
       thresholdSource: "tenant",
       band: "low",
       levelRatio: "0.2000",
+      trust: {
+        state: "trusted",
+        reason: null,
+        salesLowerStock: true,
+        lastCountedAt: "2026-12-01T08:00:00Z",
+      },
     };
     expect(asLowStock({ ...base, items: [good] })).toBeDefined();
     expect(asLowStock({ ...base, items: [{ ...good, productName: {} }] })).toBeUndefined();

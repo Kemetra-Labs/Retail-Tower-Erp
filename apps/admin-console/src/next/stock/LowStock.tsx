@@ -6,12 +6,16 @@ import {
   viewOf,
 } from "@/attention/lowStockLogic";
 import { useOverviewSession } from "@/attention/useOverviewPanels";
+import { useT } from "@/i18n";
 import type { LowStockList } from "@/lib/low-stock-queries";
+import { isTrusted } from "@/lib/stockWhyLogic";
+import { useState } from "react";
 import { Link } from "react-router";
 import { ScrollRegion } from "../table";
 import { fmtInt } from "../today/format";
 import { Panel } from "../today/parts";
 import { Pill } from "../ui";
+import { SalesOffNote, StockWhyPanel, WhyButton, type WhyTarget } from "./StockWhyPanel";
 import type { StockCopy } from "./copy";
 import { NotReady } from "./parts";
 import { useLowStockList } from "./useStockReads";
@@ -21,6 +25,9 @@ import { useLowStockList } from "./useStockReads";
  * level with the server's own totals. No figure is computed here: the totals come from the read
  * (never `items.length`), `unknown` and `negative` pairs are only counted, never listed, and
  * "nothing is low" is said only for a configured, judged list.
+ *
+ * RTV-61: the band is the one of the recorded figure, so a row whose figure the server does not
+ * trust says so beside it, and every row opens "Why?".
  */
 function Lead({
   label,
@@ -100,7 +107,36 @@ export function LowStockBand({
   );
 }
 
-function Rows({ c, list }: Readonly<{ c: StockCopy; list: LowStockList }>): React.JSX.Element {
+function ProductCell({
+  item,
+  onWhy,
+}: Readonly<{
+  item: LowStockList["items"][number];
+  onWhy: (target: WhyTarget) => void;
+}>): React.JSX.Element {
+  const t = useT();
+  return (
+    <td className="em">
+      <span className="d-why">
+        <bdi>{item.productName}</bdi>
+        <WhyButton target={item} onOpen={onWhy} />
+      </span>
+      {isTrusted(item.trust) ? null : (
+        <span className="d-reorder-sub d-muted">{t("stockWhy.notReliable")}</span>
+      )}
+    </td>
+  );
+}
+
+function Rows({
+  c,
+  list,
+  onWhy,
+}: Readonly<{
+  c: StockCopy;
+  list: LowStockList;
+  onWhy: (target: WhyTarget) => void;
+}>): React.JSX.Element {
   return (
     <ScrollRegion caption={c.tLow}>
       <table className="d-table">
@@ -127,9 +163,7 @@ function Rows({ c, list }: Readonly<{ c: StockCopy; list: LowStockList }>): Reac
                 key={`${item.storeId}/${item.productId}`}
                 className={tone === "critical" ? "d-stock-row-crit" : undefined}
               >
-                <td className="em">
-                  <bdi>{item.productName}</bdi>
-                </td>
+                <ProductCell item={item} onWhy={onWhy} />
                 <td>
                   <bdi>{item.storeName}</bdi>
                   {item.storeStatus === "inactive" ? (
@@ -222,6 +256,7 @@ export function LowStock({
 }: Readonly<{ c: StockCopy; productsLink: boolean }>): React.JSX.Element {
   const session = useOverviewSession();
   const state = useLowStockList(session);
+  const [why, setWhy] = useState<WhyTarget | null>(null);
   const wait = NotReady({ c, state, label: c.tLow, height: 260 });
   if (wait) return wait;
   if (state.status !== "ready") return <></>;
@@ -236,7 +271,13 @@ export function LowStock({
           list.items.length > 0 ? c.lowShown(list.items.length, list.belowReorderCount) : c.lowSub
         }
       >
-        {list.items.length > 0 ? <Rows c={c} list={list} /> : null}
+        {list.items.length > 0 ? (
+          <>
+            <SalesOffNote salesLowerStock={list.salesLowerStock} />
+            <Rows c={c} list={list} onWhy={setWhy} />
+          </>
+        ) : null}
+        {why ? <StockWhyPanel target={why} onClose={() => setWhy(null)} /> : null}
         <Empty c={c} list={list} productsLink={productsLink} />
         {list.truncated ? <p className="d-stock-foot d-muted">{c.chooseStore}</p> : null}
       </Panel>

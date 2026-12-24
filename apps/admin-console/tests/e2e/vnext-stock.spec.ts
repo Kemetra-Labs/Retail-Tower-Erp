@@ -1,7 +1,10 @@
+import { tFor } from "../../src/i18n/react";
 import { stockCopyFor } from "../../src/next/stock/copy";
 import { expectNoAxeViolations } from "./axe";
 import { STORE, mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
+import { mockStockWhy } from "./stock-why-data";
+import { smallTargets } from "./vnext-write-checks";
 
 /**
  * RT-1733: the VNext Stock workspace in the real shell (owner preview), against a mocked Backend-Core.
@@ -43,6 +46,7 @@ const lowStock = {
   limit: 50,
   evaluatedCount: 12,
   belowReorderCount: 2,
+  salesLowerStock: false,
   criticalCount: 1,
   unknownOnHandCount: 1,
   negativeOnHandCount: 0,
@@ -61,6 +65,12 @@ const lowStock = {
       thresholdSource: "store",
       band: "critical",
       levelRatio: "0.2000",
+      trust: {
+        state: "trusted",
+        reason: null,
+        salesLowerStock: true,
+        lastCountedAt: "2026-12-01T08:00:00Z",
+      },
     },
     {
       storeId: STORE,
@@ -75,6 +85,12 @@ const lowStock = {
       thresholdSource: "tenant",
       band: "low",
       levelRatio: "0.7500",
+      trust: {
+        state: "not_trusted",
+        reason: "never_counted",
+        salesLowerStock: false,
+        lastCountedAt: null,
+      },
     },
   ],
 };
@@ -294,6 +310,35 @@ test.describe("VNext Stock: owner", () => {
     await expect(page.getByTestId("onhand-fact-physical")).toContainText("15");
     await shot(page, "stock-onhand-product", appLocale);
     expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
+  });
+
+  test("Low stock at 390 says which figure is not reliable, and why (RTV-61)", async ({
+    page,
+    appLocale,
+  }) => {
+    const t = tFor(appLocale);
+    await mockStock(page, "owner");
+    await mockStockWhy(page, { store: "Nasr City", product: "Basmati rice 5kg" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/stock/low");
+    await expect(page.getByText(t("stockWhy.salesOff"))).toBeVisible();
+    await expect(page.locator("tr", { hasText: "Basmati rice 5kg" })).toContainText(
+      t("stockWhy.notReliable"),
+    );
+    await expect(page.locator("tr", { hasText: "Olive oil 1L" })).not.toContainText(
+      t("stockWhy.notReliable"),
+    );
+    expect(await smallTargets(page), "targets at 390").toEqual([]);
+    await shot(page, "stock-low-390", appLocale);
+    const why = page.getByRole("button", { name: /Basmati rice 5kg/ });
+    await why.focus();
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("dialog", { name: t("stockWhy.title") });
+    await expect(panel).toContainText(t("stockWhy.reason.till"));
+    await expectNoAxeViolations(page, `stock low why ${appLocale}`);
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(why).toBeFocused();
   });
 
   test("no sideways scroll at 1440, 1024 and 390", async ({ page }) => {

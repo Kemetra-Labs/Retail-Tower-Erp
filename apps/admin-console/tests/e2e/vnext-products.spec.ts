@@ -301,6 +301,7 @@ test.describe("VNext Products: owner", () => {
           limit: 50,
           evaluatedCount: 0,
           belowReorderCount: 0,
+          salesLowerStock: true,
           criticalCount: 0,
           unknownOnHandCount: 0,
           negativeOnHandCount: 0,

@@ -51,6 +51,7 @@ import { settings } from "./ar/settings";
 import { shell } from "./ar/shell";
 import { shift } from "./ar/shift";
 import { stock } from "./ar/stock";
+import { stockWhy } from "./ar/stockWhy";
 import { storeDeletion } from "./ar/storeDeletion";
 import { tenants } from "./ar/tenants";
 import { trackedSelling } from "./ar/trackedSelling";
@@ -113,6 +114,7 @@ export const AR_MODULES = {
   lostDemand,
   cashierExceptions,
   reorder,
+  stockWhy,
 };
 
 export const ar = {
@@ -169,4 +171,5 @@ export const ar = {
   ...lostDemand,
   ...cashierExceptions,
   ...reorder,
+  ...stockWhy,
 };

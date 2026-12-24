@@ -102,6 +102,12 @@ function row(over: Partial<ReorderSuggestion> = {}): ReorderSuggestion {
     coveredDays: 28,
     shortHistory: false,
     velocityPerDay: "2.0000",
+    trust: {
+      state: "trusted",
+      reason: null,
+      salesLowerStock: true,
+      lastCountedAt: "2026-12-20T08:00:00Z",
+    },
     coverState: "ok",
     daysOfCover: "5.0",
     askedButUnavailable: { events: 0, quantityRequested: 0 },
@@ -149,6 +155,7 @@ function page(rows: ReorderSuggestion[], nextCursor: string | null = null, targe
       window: { from: "2026-11-17", to: "2026-12-14" },
       completeness: "received_only",
       gaps: ["terminals_may_hold_unsent_sales"],
+      salesLowerStock: true,
     },
   };
 }
@@ -204,6 +211,30 @@ describe("figures", () => {
     expect(screen.getByText("A proposal to review, not a purchase order")).toBeTruthy();
     expect(screen.getByText(/An offline till may still hold sales/)).toBeTruthy();
     expect(screen.getByText("Shown: 3")).toBeTruthy();
+  });
+
+  test("a figure that is not trusted: no cover, no suggestion, and the reason once (RTV-61)", async () => {
+    const trust = {
+      state: "not_trusted",
+      reason: "sales_do_not_lower_stock",
+      salesLowerStock: false,
+      lastCountedAt: null,
+    } as const;
+    const body = page([
+      row({ trust, coverState: "unknown", daysOfCover: null, suggestedQuantity: null }),
+    ]);
+    reorderRead.mockResolvedValue({ ...body, data: { ...body.data, salesLowerStock: false } });
+    mount();
+    const cells = (await screen.findByText("Olive oil 1L")).closest("tr")?.querySelectorAll("td");
+    expect(cells?.[3]?.textContent).toContain("10");
+    expect(cells?.[4]?.textContent).toBe("Not reliable yet");
+    expect(cells?.[5]?.textContent).toBe("Unknown");
+    expect(screen.getByText("Sales in this business do not lower recorded stock.")).toBeTruthy();
+    cleanup();
+    reorderRead.mockResolvedValue(page([row()]));
+    mount();
+    await screen.findByText("Olive oil 1L");
+    expect(screen.queryByText("Sales in this business do not lower recorded stock.")).toBeNull();
   });
 
   test("flags in plain words: may understate, empty shelf, turned away, other units", async () => {

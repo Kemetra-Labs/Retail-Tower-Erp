@@ -42,6 +42,12 @@ const LOW_STOCK_ITEM = {
   thresholdSource: "tenant",
   band: "critical",
   levelRatio: "0.2000",
+  trust: {
+    state: "trusted",
+    reason: null,
+    salesLowerStock: true,
+    lastCountedAt: "2026-12-01T08:00:00Z",
+  },
 };
 const LOW_STOCK = {
   asOf: "2026-11-02T10:00:00Z",
@@ -50,6 +56,7 @@ const LOW_STOCK = {
   limit: 10,
   evaluatedCount: 4,
   belowReorderCount: 1,
+  salesLowerStock: true,
   criticalCount: 1,
   unknownOnHandCount: 0,
   negativeOnHandCount: 0,

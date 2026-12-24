@@ -1,7 +1,9 @@
+import { tFor } from "../../src/i18n/react";
 import { todayCopyFor as todayCopy } from "../../src/next/today/copy";
 import { expectNoAxeViolations } from "./axe";
 import { STORE, mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
+import { mockStockWhy } from "./stock-why-data";
 
 /**
  * RT-1721: the VNext Today workspace against real role contexts, in both locales, with a mocked
@@ -188,6 +190,12 @@ const reorderRow = (id: string, storeId: string, over: Record<string, unknown> =
   shortHistory: false,
   velocityPerDay: "2.0000",
   coverState: "ok",
+  trust: {
+    state: "trusted",
+    reason: null,
+    salesLowerStock: true,
+    lastCountedAt: "2026-12-01T08:00:00Z",
+  },
   daysOfCover: "20.0",
   askedButUnavailable: { events: 0, quantityRequested: 0 },
   velocityMayUnderstate: false,
@@ -227,6 +235,7 @@ async function setReorder(page: Page, rows: unknown[], nextCursor: string | null
         window: { from: "2026-11-25", to: "2026-12-22" },
         completeness: "received_only",
         gaps: ["terminals_may_hold_unsent_sales"],
+        salesLowerStock: true,
       }),
     ),
   );
@@ -310,6 +319,7 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
         limit: 10,
         evaluatedCount: 40,
         belowReorderCount: 6,
+        salesLowerStock: true,
         criticalCount: 2,
         unknownOnHandCount: 0,
         negativeOnHandCount: 0,
@@ -328,6 +338,12 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
             thresholdSource: "tenant",
             band: "critical",
             levelRatio: "0.2000",
+            trust: {
+              state: "trusted",
+              reason: null,
+              salesLowerStock: true,
+              lastCountedAt: "2026-12-01T08:00:00Z",
+            },
           },
         ],
       }),
@@ -492,6 +508,7 @@ async function mockNothingFound(page: Page) {
         limit: 10,
         evaluatedCount: 40,
         belowReorderCount: 0,
+        salesLowerStock: true,
         criticalCount: 0,
         unknownOnHandCount: 0,
         negativeOnHandCount: 0,
@@ -728,6 +745,7 @@ test.describe("VNext Today: truth residue (RT-1810 R1)", () => {
     storeId: null,
     limit: 10,
     belowReorderCount: 0,
+    salesLowerStock: true,
     criticalCount: 0,
     unknownOnHandCount: 0,
     negativeOnHandCount: 0,
@@ -1123,6 +1141,18 @@ test.describe("VNext Today: running out soon (RTV-39)", () => {
       );
       await expectNoAxeViolations(page, `today runout ${w} ${appLocale}`);
       await shot(page, `rtv39-panel-${w}-${appLocale}`);
+      // RTV-54: "Why?" opens over the panel, and Escape closes only what was opened last.
+      const t = tFor(appLocale);
+      await mockStockWhy(page, { store: "Maadi", product: "Basmati rice 5 kg" });
+      const why = panel.getByRole("button", { name: /Basmati rice 5 kg/ });
+      await why.click();
+      const explained = page.getByRole("dialog", { name: t("stockWhy.title") });
+      await expect(explained).toContainText(t("stockWhy.reason.till"));
+      await expectNoAxeViolations(page, `today why ${w} ${appLocale}`);
+      await page.keyboard.press("Escape");
+      await expect(explained).toHaveCount(0);
+      await expect(why).toBeFocused();
+      await expect(panel).toBeVisible();
       expect(calls.filter((x) => x.method !== "GET")).toEqual([]);
     });
   }
@@ -1154,6 +1184,22 @@ test.describe("VNext Today: running out soon (RTV-39)", () => {
     await expect(row(page, c.unproven.runout?.title ?? "")).toContainText(c.noFigure);
     await expect(page.getByText(c.allClear)).toHaveCount(0);
     await shot(page, `rtv39-unknown-${appLocale}`);
+    // RTV-61: a figure the server does not trust is not all clear either.
+    await setReorder(page, [
+      ...FINE,
+      reorderRow("uncounted", S1, {
+        ...none,
+        trust: {
+          state: "not_trusted",
+          reason: "never_counted",
+          salesLowerStock: true,
+          lastCountedAt: null,
+        },
+      }),
+    ]);
+    await page.getByRole("button", { name: c.refresh }).first().click();
+    await expect(row(page, c.unproven.runout?.title ?? "")).toContainText(c.noFigure);
+    await expect(page.getByText(c.allClear)).toHaveCount(0);
     await setReorder(page, [reorderRow("nil", S1, { ...none, sellableOnHand: null })]);
     await page.getByRole("button", { name: c.refresh }).first().click();
     await expect(page.getByText(c.allClear)).toBeVisible();

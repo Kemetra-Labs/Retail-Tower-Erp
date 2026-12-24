@@ -17,6 +17,7 @@ import { DateTime, useT } from "@/i18n";
 import { formatNumber } from "@/i18n/format";
 import { consoleListLowStock } from "@/lib/low-stock-queries";
 import type { LowStockItem, LowStockList } from "@/lib/low-stock-queries";
+import { isTrusted } from "@/lib/stockWhyLogic";
 import { useId } from "react";
 import { PanelError, PanelSkeleton } from "./PanelParts";
 
@@ -57,6 +58,9 @@ function Item({ item }: Readonly<{ item: LowStockItem }>) {
         <span className="low-stock__fill" style={{ width: `${fillPercent(item.levelRatio)}%` }} />
       </span>
       <span className="low-stock__text">{text}</span>
+      {isTrusted(item.trust) ? null : (
+        <span className="low-stock__text">{t("stockWhy.notReliable")}</span>
+      )}
     </li>
   );
 }

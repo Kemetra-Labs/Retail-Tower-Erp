@@ -50,6 +50,7 @@ import { settings } from "./en/settings";
 import { shell } from "./en/shell";
 import { shift } from "./en/shift";
 import { stock } from "./en/stock";
+import { stockWhy } from "./en/stockWhy";
 import { storeDeletion } from "./en/storeDeletion";
 import { tenants } from "./en/tenants";
 import { trackedSelling } from "./en/trackedSelling";
@@ -113,6 +114,7 @@ export const EN_MODULES = {
   lostDemand,
   cashierExceptions,
   reorder,
+  stockWhy,
 };
 
 export const en: MessagesOf<typeof ar> = {
@@ -169,4 +171,5 @@ export const en: MessagesOf<typeof ar> = {
   ...lostDemand,
   ...cashierExceptions,
   ...reorder,
+  ...stockWhy,
 };

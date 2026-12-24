@@ -244,7 +244,7 @@ const ar: TodayCopy = {
   allClear: "لا شيء ينتظرك",
   allClearBody: "لا بنود عاجلة، ولا ما يحتاج قرارًا، ولا ما يستدعي المتابعة في هذا النطاق.",
   stockNote:
-    "قرب النفاد محسوب فقط للأصناف التي لها مخزون مسجل ومبيعات حديثة. لا تخفض المبيعات المخزون المسجل دائمًا، فقد ينفد صنف دون أن يظهر هنا إلى أن يُجرد.",
+    "قرب النفاد محسوب فقط للأصناف التي لها مبيعات حديثة ورقم مخزون يُعتمد عليه: جُردت، ولا يُعرف ما يخالف الجرد منذ ذلك الحين. وقد ينفد أي صنف آخر دون أن يظهر هنا.",
   nothingForRole: "لا شيء لعرضه هنا",
   nothingForRoleBody: "لا توجد بنود متاحة لدورك في هذه الصفحة.",
   staleWhy: (m) =>
@@ -264,7 +264,7 @@ const ar: TodayCopy = {
   unproven: {
     runout: {
       title: "أيام التغطية غير معروفة لكل الأصناف",
-      why: "بعض الأصناف بلا سجل مخزون أو رصيدها دون الصفر أو لا يوجد لها سجل مبيعات صالح بعد أو بيعت بوحدة أخرى، أو القائمة أطول مما تقرؤه هذه الصفحة.",
+      why: "بعض الأصناف لا يُعتمد على رقم مخزونها بعد أو بلا سجل مخزون أو لا يوجد لها سجل مبيعات صالح أو بيعت بوحدة أخرى، أو القائمة أطول مما تقرؤه هذه الصفحة. تعرضها صفحة إعادة الطلب، وزر «لماذا؟» يوضح السبب.",
     },
     tills: {
       title: "لم تُفحص كل أجهزة الكاشير",
@@ -570,7 +570,7 @@ const en: TodayCopy = {
   allClear: "Nothing is waiting for you",
   allClearBody: "Nothing urgent, nothing to decide and nothing to watch in this scope.",
   stockNote:
-    "Running out is judged only for items with recorded stock and recent sales. Sales do not always reduce recorded stock, so until an item is counted it can run out without showing here.",
+    "Running out is judged only for items with recent sales and a stock figure that can be relied on: counted, with nothing known to contradict it since. Any other item can run out without showing here.",
   nothingForRole: "Nothing to show here",
   nothingForRoleBody: "No items are available to your role on this page.",
   staleWhy: (m) =>
@@ -590,7 +590,7 @@ const en: TodayCopy = {
   unproven: {
     runout: {
       title: "Days of cover are not known for every item",
-      why: "Some items have no stock record, a stock below zero, no usable sales history yet or sales in another unit, or the list is longer than this page reads.",
+      why: "Some items have a stock figure you cannot rely on yet, no stock record, no usable sales history or sales in another unit, or the list is longer than this page reads. Reorder shows which, and Why? says the reason.",
     },
     tills: {
       title: "Not every till was checked",
