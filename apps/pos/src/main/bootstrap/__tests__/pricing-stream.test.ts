@@ -32,9 +32,10 @@ afterEach(() => {
   db.close();
 });
 
-function boot(ready?: boolean) {
+function boot(ready?: boolean, answer = new Response(null, { status: 503 })) {
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-  const backendFetch = vi.fn(() => Promise.resolve(new Response(null, { status: 503 })));
+  const backendFetch = vi.fn(() => Promise.resolve(answer.clone()));
+  const refreshCatalogue = vi.fn();
   const pairedWorkersLatch = createPairedWorkers({ logger });
   const workerRegistry = createWorkerRegistry({ logger });
   const deps = {
@@ -45,9 +46,9 @@ function boot(ready?: boolean) {
     backendFetch,
     readSendableDeviceToken: () => Promise.resolve('device-token'),
   } as unknown as Parameters<typeof registerPricingStream>[0];
-  registerPricingStream(deps, ready);
+  registerPricingStream(deps, refreshCatalogue, ready);
   pairedWorkersLatch.notifyPaired(TERMINAL);
-  return { backendFetch, workerRegistry };
+  return { backendFetch, workerRegistry, refreshCatalogue };
 }
 
 const settled = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 20));
@@ -115,5 +116,32 @@ describe('registerPricingStream', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('asks for a catalogue once the manifest differs from the one the till holds', async () => {
+    db.run(
+      `INSERT INTO catalogue_sync_state (tenant_id, branch_id, pricing_authority)
+       VALUES ('t', 'b', 'pricing')`,
+    );
+    const manifest = (authority: string): Response =>
+      Response.json({
+        authority,
+        storeRevision: null,
+        timeBasisEpoch: 0,
+        serverTime: '2026-12-23T10:00:00.000Z',
+        contentHash: null,
+        entryCount: 0,
+        urgent: false,
+      });
+    const { backendFetch, workerRegistry, refreshCatalogue } = boot(true, manifest('legacy'));
+    await settled();
+    expect(backendFetch).toHaveBeenCalled();
+    expect(refreshCatalogue).toHaveBeenCalledTimes(1);
+    workerRegistry.stopAll();
+
+    const same = boot(true, manifest('pricing'));
+    await settled();
+    expect(same.refreshCatalogue).not.toHaveBeenCalled();
+    same.workerRegistry.stopAll();
   });
 });

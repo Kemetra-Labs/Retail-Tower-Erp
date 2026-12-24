@@ -8,6 +8,7 @@ import {
 } from '../cart/discount-trust.js';
 import {
   bindCartHasForceFailedLiveTender,
+  bindCartIsSetAside,
   bindCartPaymentStatus,
 } from './repositories/payment-attempts.repository.js';
 
@@ -149,6 +150,9 @@ function envelopeDiscountsTrusted(
  *                          force-failed attempt that still holds live tender
  *                          (force-fail does not reverse tender, so paying again
  *                          could charge the customer twice).
+ *   - `card_charge_unresolved` — RTV-116: the sale is set aside with a card
+ *                          charge the till could not record. It is opened again
+ *                          (`payments.resumeSetAside`), never paid anew.
  *
  * Synchronous, so the handler can run it immediately before the FSM start
  * with no await in between (main is single-threaded; no interleaving).
@@ -159,6 +163,7 @@ export function bindCartPaymentEligibility(db: DatabaseHandle): CheckCartForPaym
   ) as PrepareGet<CartForPaymentRow>;
   const paymentStatus = bindCartPaymentStatus(db);
   const forceFailedWithLiveTender = bindCartHasForceFailedLiveTender(db);
+  const cartIsSetAside = bindCartIsSetAside(db);
   const isDiscountTrusted = bindDiscountPlaceholderTrust(db);
 
   return (req) => {
@@ -183,6 +188,9 @@ export function bindCartPaymentEligibility(db: DatabaseHandle): CheckCartForPaym
     }
     if (forceFailedWithLiveTender(req.envelope_cart_id)) {
       return { kind: 'refused', reason: 'attempt_terminal' };
+    }
+    if (cartIsSetAside(req.envelope_cart_id)) {
+      return { kind: 'refused', reason: 'card_charge_unresolved' };
     }
     return { kind: 'ok' };
   };

@@ -40,6 +40,18 @@ export const RECOVERY_COPY = Object.freeze({
   cashReceived: 'النقدية المستلمة للمتبقي',
   confirmCash: 'أرجعتُ النقدية المدفوعة للعميل',
   confirmCard: 'ألغيتُ دفع البطاقة على جهاز البطاقة',
+  // RTV-116: sales with a card charge the till could not record, set aside by the till.
+  setAsideTitle: 'بطاقة غير مسجّلة',
+  setAsideLead:
+    'ربما خصم جهاز البطاقات هذه المبالغ ولم تُسجَّل في البيع. راجع جهاز البطاقات قبل إغلاق أي بيع.',
+  setAsideAt: 'عُلّق',
+  uncertainCard: 'بطاقة غير مسجّلة',
+  closeSale: 'إغلاق البيع',
+  closeSaleBody:
+    'يُلغى البيع كله ولا يعود للدفع. إذا كان الخصم قائمًا فألغِه على جهاز البطاقات أولًا.',
+  confirmUncertainCard: 'راجعتُ جهاز البطاقات: أُلغي الخصم أو لم يحدث',
+  ownSetAside: 'هذا بيعك: سجّل البطاقة من «المبيعات المعلّقة»، أو يغلقه مدير آخر.',
+  closedSale: 'أُغلق البيع. لم يُسجَّل أي مبلغ بطاقة.',
   approvalTitle: 'تأكيد المدير',
   approvalBody: 'أدخل رقمك السري لتأكيد هذا الإجراء.',
   pinLabel: 'الرقم السري',

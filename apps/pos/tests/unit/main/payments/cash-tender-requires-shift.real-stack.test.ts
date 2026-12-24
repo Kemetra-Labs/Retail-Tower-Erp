@@ -105,6 +105,12 @@ function build(flag: { shiftCashup: boolean }, gate?: CashShiftGate) {
     paymentsRead: unused,
     tenderReverse: unused,
     tenderRead: unused,
+    uncertainSales: {
+      setAside: () => ({ kind: 'refused', reason: 'no_session' }),
+      resume: () => ({ kind: 'refused', reason: 'no_session' }),
+      list: () => ({ kind: 'refused', reason: 'no_session' }),
+    },
+    getCurrentSession: () => null,
   });
   const invoke = (channel: string, request: unknown): Promise<unknown> => {
     const fn = handlers.get(channel);

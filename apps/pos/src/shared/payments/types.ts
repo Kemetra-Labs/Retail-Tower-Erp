@@ -100,6 +100,11 @@ export const REFUSAL_REASONS = [
   // RT-998 (RT-276 c14719): cash while the shift cash-up is on and the terminal
   // has no open shift — `cash-shift-gate.ts`. Nothing is recorded or settled.
   'shift_not_open',
+  // RTV-116: the card machine may have charged for this sale and the till could not record it
+  // (a card line in `applying`). Only recording that same charge, or a manager, moves the sale on.
+  'card_charge_unresolved',
+  // RTV-116: stored on that card line when a manager closes the sale; never a bridge answer.
+  'card_charge_closed_by_manager',
   'line_not_applied',
   'dependency_unavailable',
   // Voucher refusals — typed Slice-3 for forward use; Slice-4 wires the validate / redeem paths.
@@ -135,6 +140,8 @@ export const PAYMENT_AUDIT_CATEGORIES = [
   // its session as the terminal's stuck attempt, and re-attaches for its owner.
   'payment.held_on_session_end',
   'payment.reattached',
+  // RTV-116 — a card charge the till could not record. POS-local.
+  'tender.charge_unrecorded',
 ] as const;
 export type PaymentAuditCategory = (typeof PAYMENT_AUDIT_CATEGORIES)[number];
 
@@ -272,6 +279,34 @@ export type PaymentsSubscribeResponse =
   | { kind: 'ok'; payment_attempt: PaymentAttemptRendererView }
   | PaymentRefusal;
 
+// ── payments.setAside / resumeSetAside / listSetAside (RTV-116) ─────────────
+//
+// A sale whose card charge the till could not record is set aside: the till serves the next
+// customer and the sale keeps its warning. Nothing here records, cancels or settles anything.
+
+export interface PaymentsSetAsideRequest {
+  payment_attempt_id: string;
+}
+
+export type PaymentsSetAsideResponse = { kind: 'ok' } | PaymentRefusal;
+
+/** Opening one again hands back its cart, so the screen can load the frozen sale. */
+export type PaymentsResumeSetAsideResponse = { kind: 'ok'; cart_id: string } | PaymentRefusal;
+
+/** One of the signed-in operator's own set-aside sales. Totals only: no line items. */
+export interface SetAsideSaleView {
+  readonly payment_attempt_id: string;
+  readonly line_count: number;
+  readonly total_minor: number;
+  /** What the card machine was told to charge; not recorded as paid. */
+  readonly uncertain_card_minor: number;
+  readonly set_aside_at: string;
+}
+
+export type PaymentsListSetAsideResponse =
+  | { kind: 'ok'; sales: readonly SetAsideSaleView[] }
+  | PaymentRefusal;
+
 // ── tender.apply ─────────────────────────────────────────────────────────────
 
 export interface TenderApplyRequest {
@@ -387,6 +422,12 @@ export interface PaymentsBridgeAPI {
   subscribe(req: PaymentsSubscribeRequest): Promise<PaymentsSubscribeResponse>;
   /** One-shot read of the same renderer projection as `subscribe`. */
   read(req: PaymentsReadRequest): Promise<PaymentsReadResponse>;
+  /** RTV-116: put the open sale with an unrecorded card charge aside, to serve the next customer. */
+  setAside(req: PaymentsSetAsideRequest): Promise<PaymentsSetAsideResponse>;
+  /** RTV-116: open one of this operator's set-aside sales again, to record its charge. */
+  resumeSetAside(req: PaymentsSetAsideRequest): Promise<PaymentsResumeSetAsideResponse>;
+  /** RTV-116: this operator's set-aside sales on this terminal, newest first. */
+  listSetAside(): Promise<PaymentsListSetAsideResponse>;
 }
 
 export interface TenderBridgeAPI {

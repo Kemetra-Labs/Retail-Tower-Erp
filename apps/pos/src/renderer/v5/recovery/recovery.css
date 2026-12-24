@@ -68,6 +68,17 @@
   min-block-size: 0;
 }
 
+/* RTV-116: the unrecorded card charges, above both panels; its rows scroll inside it. */
+.v5-recovery-panel--card {
+  flex: 0 1 auto;
+  max-block-size: 45%;
+}
+
+.v5-recovery-panel--card > .v5-notice {
+  flex: none;
+  margin: var(--space-3) var(--space-4);
+}
+
 .v5-recovery-panel {
   display: flex;
   flex-direction: column;
@@ -258,6 +269,7 @@
 .v5-recovery-tag {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-1);
   min-block-size: 24px;
   padding-inline: 10px;
   border: 1px solid var(--color-border);

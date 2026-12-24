@@ -5,8 +5,15 @@
  */
 import type { SubmitBooksCutoverBody } from "./books-cutover.query";
 
-/** A store's lines go to ERPNext in Stock Reconciliations of at most this many rows (the posting-feed part size). */
-export const PART_LINES = 500;
+/**
+ * The most rows of one Stock Reconciliation or Journal Entry. ERPNext submits a larger one in a background job, so the
+ * Connector could not check it right after (RTV-89).
+ */
+const MAX_ROWS = 100;
+/** A store's lines go to ERPNext in parts of at most this many. The posting feed itself allows 500. */
+export const PART_LINES = MAX_ROWS;
+/** The most stock parts of one batch (the CHECK of migration 0158 and the feed's `stockParts`). */
+const MAX_PARTS = 2000;
 
 /** A rule the body broke; the controller answers 400 `validation_error` with `message`. */
 export class OpeningBatchInvalidError extends Error {
@@ -82,6 +89,13 @@ function checkStock(body: SubmitBooksCutoverBody): void {
   }
 }
 
+function checkPartCount(body: SubmitBooksCutoverBody): void {
+  const parts = body.stock.reduce((n, s) => n + Math.ceil(s.lines.length / PART_LINES), 0);
+  if (parts > MAX_PARTS) {
+    throw new OpeningBatchInvalidError(`The stock needs ${parts} parts of ${PART_LINES} lines; a batch takes ${MAX_PARTS}.`);
+  }
+}
+
 function checkInvoices(body: SubmitBooksCutoverBody): void {
   for (const row of [...body.receivables, ...body.payables]) {
     if (row.postingDate > body.cutoverDate) {
@@ -95,6 +109,12 @@ function checkJournal(body: SubmitBooksCutoverBody): void {
     const debit = scaled(j.debit, AMOUNT_SCALE) > 0n;
     const credit = scaled(j.credit, AMOUNT_SCALE) > 0n;
     if (debit === credit) throw new OpeningBatchInvalidError("A journal line needs exactly one of debit and credit.");
+  }
+  // RTV-89: the lines post as one Journal Entry, with one row more on Temporary Opening when they do not balance.
+  const net = body.journalLines.reduce((n, j) => n + scaled(j.debit, AMOUNT_SCALE) - scaled(j.credit, AMOUNT_SCALE), 0n);
+  const rows = body.journalLines.length + (net === 0n ? 0 : 1);
+  if (rows > MAX_ROWS) {
+    throw new OpeningBatchInvalidError(`The journal needs ${rows} rows in ERPNext; it posts at most ${MAX_ROWS} at once.`);
   }
 }
 
@@ -112,6 +132,7 @@ export function checkBatchRules(body: SubmitBooksCutoverBody, now: Date): void {
     body.stock.length === 0 && body.receivables.length === 0 && body.payables.length === 0 && body.journalLines.length === 0;
   if (empty) throw new OpeningBatchInvalidError("The batch has nothing in it.");
   checkStock(body);
+  checkPartCount(body);
   checkInvoices(body);
   checkJournal(body);
 }

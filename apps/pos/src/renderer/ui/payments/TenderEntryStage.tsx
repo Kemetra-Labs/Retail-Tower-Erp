@@ -1,6 +1,6 @@
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { usePaymentStore } from '../../stores/payment-store.js';
+import { usePaymentStore, type UnrecordedCardCharge } from '../../stores/payment-store.js';
 import { TenderPicker, type TenderKind } from '../../v5/checkout/TenderPicker.js';
 import type { PaymentIntentEnvelope } from '../../../shared/cart/handoff-envelope.js';
 import type { TenderApplyRequest, TenderBridgeAPI } from '../../../shared/bridge-api.js';
@@ -33,12 +33,10 @@ export interface TenderEntryStageProps {
   /** An apply succeeded in main (or main holds tender this screen has not seen): read it. */
   readonly onLineApplied: () => void;
   /** RTV-84 — what a card may be charged with nothing recorded for this sale, or null. */
-  readonly unrecordedMinor: number | null;
+  readonly unrecorded: UnrecordedCardCharge | null;
   /** RTV-84 — main refused a card apply of this amount, or its answer was lost: read main. */
   readonly onCardNotConfirmed: (amountMinor: number) => void;
   readonly onOpenShift: (() => void) | undefined;
-  /** RTV-100: this payment already holds cash, so no shift can open over it. */
-  readonly cashHeld: boolean;
 }
 
 function TenderEntry(
@@ -63,14 +61,14 @@ function TenderEntry(
           // RT-339: main holds tender this screen has not seen; read it.
           onNothingOwed={onLineApplied}
           onOpenShift={props.onOpenShift}
-          cashHeld={props.cashHeld}
         />
       )}
       {selectedTender === 'external_card_terminal' && props.cardEnabled && (
         <ExternalCardTerminalEntry
           remainingBalanceMinor={remainingBalanceMinor}
           paymentAttemptId={paymentAttemptId}
-          unrecordedMinor={props.unrecordedMinor}
+          unrecordedMinor={props.unrecorded?.amountMinor ?? null}
+          unrecordedHeld={props.unrecorded?.heldByMain === true}
           onNotConfirmed={props.onCardNotConfirmed}
           tenderApply={(req) => {
             // Recorded before the call: if main commits but the
@@ -107,7 +105,7 @@ export function TenderEntryStage(props: Readonly<TenderEntryStageProps>): JSX.El
           selectedTender={props.selectedTender}
           voucherEnabled={props.voucherEnabled}
           cardEnabled={props.cardEnabled}
-          cardOnly={props.unrecordedMinor !== null}
+          cardOnly={props.unrecorded !== null}
           onTileKeyDown={props.onTileKeyDown}
           onTenderSelect={props.onTenderSelect}
         />

@@ -32,7 +32,7 @@ const REFUSAL_COPY: Readonly<Record<ShiftCashupRefusal, string>> = Object.freeze
   clock_regressed: 'ساعة الجهاز أقدم من آخر عملية وردية مسجَّلة. صحّح الوقت ثم حاول.',
   drawer_activity_pending:
     // RTV-100 (PROPOSED copy, pending owner review): an unfinished payment holding cash, too.
-    'على هذا الجهاز صرف مرتجع أو بيع أو دفع لم يكتمل بعد. أكمله ثم حاول مجددًا، وإن كان دفعًا ولا توجد وردية مفتوحة فألغِه. لم يُسجَّل شيء.',
+    'على هذا الجهاز صرف مرتجع أو بيع أو دفع لم يكتمل بعد. أكمله، أو ألغِ الدفع ورُدّ النقد للعميل، ثم حاول مجددًا. لم يُسجَّل شيء.',
   // RT-440: this line names no amount; RT-445 shows the count beside it (OD-13).
   parked_sales_present:
     'توجد مبيعات معلّقة على هذا الجهاز. استأنفها أو اطلب من المدير إلغاءها ثم أغلق الوردية.',
@@ -93,10 +93,10 @@ const GATE_COPY = {
   cashNeedsShiftOther:
     'لا توجد وردية مفتوحة على هذا الجهاز، ولا يُقبل الدفع النقدي قبل فتحها. افتح الوردية (بعد تسجيل دخولك عبر الإنترنت) ثم أكمل الدفع. لم يُسجَّل شيء.',
   // Main refused the settle (`shift_not_open`): the cash line is recorded, the sale is not.
-  // RTV-100 (PROPOSED copy, pending owner review): the shift can't open over that cash, so the
-  // way out is to cancel the payment and ring the sale again, never «open, then confirm».
+  // RTV-100 (PROPOSED copy, pending owner review): the shift opens once the float leaves that
+  // cash out (the opening form says so); cancelling the payment is the other way.
   settleNeedsShift:
-    'لا توجد وردية مفتوحة على هذا الجهاز، فلم تكتمل الدفعة. ألغِ الدفع، ثم افتح الوردية وسجّل البيع من جديد.',
+    'لا توجد وردية مفتوحة على هذا الجهاز، فلم تكتمل الدفعة. افتح الوردية ثم أكمل الدفع، أو ألغِ الدفع ورُدّ النقد للعميل.',
 } as const;
 
 /** Opening a shift. */
@@ -126,6 +126,19 @@ const MOVEMENT_COPY = {
   record: 'تسجيل',
   recordedIn: 'سُجّل الإيداع.',
   recordedOut: 'سُجّل السحب.',
+} as const;
+
+/**
+ * RTV-100 (PROPOSED copy, pending owner review): cash held by an unfinished payment.
+ * The opening form shows the amount between the two halves of its line.
+ */
+const HELD_CASH_COPY = {
+  heldBeforeClose:
+    'في الدرج نقد من دفعة لم تكتمل. أكمل الدفعة، أو ألغِها ورُدّ النقد للعميل، قبل إغلاق الوردية.',
+  heldBeforeOpen: 'في الدرج نقد من دفعة لم تكتمل:',
+  heldOpenHint:
+    'لا تحسبه ضمن مبلغ الافتتاح. بعد فتح الوردية أكمل الدفعة، أو ألغِها ورُدّ النقد للعميل.',
+  heldExcluded: 'مبلغ الافتتاح الذي أدخلته لا يشمل هذا النقد.',
 } as const;
 
 /** The blind-count close. */
@@ -200,6 +213,7 @@ export const SHIFT_COPY = Object.freeze({
   ...OPEN_COPY,
   ...OPEN_SHIFT_COPY,
   ...MOVEMENT_COPY,
+  ...HELD_CASH_COPY,
   ...CLOSE_COPY,
   ...APPROVAL_COPY,
   ...ENROL_COPY,

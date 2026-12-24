@@ -10,7 +10,7 @@
 - Run date: fixture
 - Code SHA: fixture
 - Planning source: RT-1526 v6 (Confluence 87457808), section 6 (cases 1 to 38) and gates G-S1 to G-S6
-- Contract validated against: packages/contracts/openapi/ai-manager-sales-explain.openapi.yaml (1.0.0-draft, operation consoleExplainSales)
+- Contract validated against: packages/contracts/openapi/ai-manager-sales-explain.openapi.yaml (1.1.0-draft, operation consoleExplainSales)
 - Template catalogue msx-templates/1; match msx-match/2; pack msx-pack/1; answer codes msx-answer-codes/1
 
 ## 2. Scope

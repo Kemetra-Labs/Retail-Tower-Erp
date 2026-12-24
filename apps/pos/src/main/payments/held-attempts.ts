@@ -21,6 +21,9 @@
  * is re-bound to the new session (`payment.reattached`), whatever its age. The
  * payment ownership check (M5) is unchanged: re-binding is the mechanism.
  *
+ * RTV-116: a sale set aside with an unrecorded card charge is never re-bound at sign-in; its
+ * operator opens it again (`uncertain-card-sales.ts`).
+ *
  * Everything here is local and synchronous; nothing calls a backend.
  */
 import type { DatabaseHandle } from '../db/client.js';
@@ -58,7 +61,7 @@ export interface HeldAttempts {
   /** Re-bind the stuck attempt to the new session. */
   reattach(stuck: StuckAttempt, session: HeldAttemptSession, terminal_id: string): void;
   /** The started attempt bound to this session, if any (`getResumeState`). */
-  startedFor(session_id: string): string | null;
+  startedFor(session_id: string): { payment_attempt_id: string; cart_id: string } | null;
   /** True when the cart already has a settled attempt (a finished sale). */
   isSettled(cart_id: string): boolean;
 }
@@ -216,7 +219,8 @@ export function createHeldAttempts(deps: HeldAttemptsDeps): HeldAttempts {
       const row = (
         db.prepare(
           `SELECT ${ATTEMPT_COLUMNS} FROM payment_attempts a
-            WHERE a.terminal_id = ? AND a.state = 'started' AND a.acting_operator_id = ?
+            WHERE a.terminal_id = ? AND a.state = 'started' AND a.set_aside_at IS NULL
+              AND a.acting_operator_id = ?
               AND a.operator_session_id <> ? AND ${HAS_LIVE}
             LIMIT 1`,
         ) as Get<AttemptRow>
@@ -261,11 +265,11 @@ export function createHeldAttempts(deps: HeldAttemptsDeps): HeldAttempts {
     startedFor(session_id) {
       const row = (
         db.prepare(
-          `SELECT payment_attempt_id FROM payment_attempts
-            WHERE operator_session_id = ? AND state = 'started' LIMIT 1`,
-        ) as Get<{ payment_attempt_id: string }>
+          `SELECT payment_attempt_id, envelope_cart_id AS cart_id FROM payment_attempts
+            WHERE operator_session_id = ? AND state = 'started' AND set_aside_at IS NULL LIMIT 1`,
+        ) as Get<{ payment_attempt_id: string; cart_id: string }>
       ).get(session_id);
-      return row?.payment_attempt_id ?? null;
+      return row ?? null;
     },
 
     isSettled,

@@ -326,6 +326,18 @@
   font-size: var(--font-size-xs);
 }
 
+/* RTV-116: the sales with an unrecorded card charge sit above the parked list, take the height
+   they need and scroll on their own past two rows, so neither list hides the other. */
+.v5-park-panel--card {
+  flex: 0 1 auto;
+  min-block-size: 0;
+  max-block-size: 50%;
+}
+
+.v5-park-panel--card .v5-park-panel__state {
+  padding-block: var(--space-2);
+}
+
 /* ── The resume review ───────────────────────────────────────────────── */
 
 .v5-park-review {

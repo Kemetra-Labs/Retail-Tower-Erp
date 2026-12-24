@@ -36,6 +36,7 @@ import {
   handleTenderSelect,
   sendTenderApply,
 } from './surface-start.js';
+import { handleSetAside } from './surface-set-aside.js';
 import { deriveSurfaceView, type SurfaceView } from './surface-view.js';
 import type { PaymentSurfaceProps, SurfaceContext } from './payment-surface-state.js';
 import { usePaymentSurface } from './usePaymentSurface.js';
@@ -206,12 +207,11 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
             onLineApplied={() => {
               void handleLineApplied(ctx);
             }}
-            unrecordedMinor={ctx.unrecordedCharge?.amountMinor ?? null}
+            unrecorded={ctx.unrecordedCharge}
             onCardNotConfirmed={(amountMinor) => {
               void handleCardNotConfirmed(ctx, amountMinor);
             }}
             onOpenShift={props.onOpenShift}
-            cashHeld={view.hasAppliedCash}
           />
 
           {/* RT-243 F1 — recorded money stays in view whether or not an entry
@@ -264,6 +264,16 @@ function actionBarFor(
       onCancel={() => {
         requestCancel(ctx);
       }}
+      setAside={
+        view.canSetAside
+          ? {
+              busy: ctx.isSettingAside || ctx.afterApply === 'reading',
+              onPress: () => {
+                void handleSetAside(ctx);
+              },
+            }
+          : null
+      }
       cancelOpen={cancelOpen}
       afterApply={ctx.afterApply}
       readAfter={ctx.readAfter}

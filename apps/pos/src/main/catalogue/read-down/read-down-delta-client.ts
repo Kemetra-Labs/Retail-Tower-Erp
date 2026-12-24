@@ -15,7 +15,7 @@
  */
 
 import type { ReadDownDeltaOp, ReadDownDeltaResult } from './read-down-client-types.js';
-import { isSellableCatalogRow } from './sellable-row-guard.js';
+import { isSellableCatalogRow, isUnpricedCatalogRow } from './sellable-row-guard.js';
 
 const SINCE_PARAM = 'since';
 /**
@@ -25,6 +25,8 @@ const SINCE_PARAM = 'since';
 export const DELTA_MAX_PAGES = 50;
 /** The 409 error code for a stale/unservable cursor (contract `SnapshotRequired`). */
 const SNAPSHOT_REQUIRED_CODE = 'snapshot_required';
+/** RTV-20: the 409 error code for a till that must be upgraded first, on both routes. */
+const UPGRADE_REQUIRED_CODE = 'pos_upgrade_required';
 
 /** What the delta fetch borrows from the client factory. */
 interface DeltaFetchDeps {
@@ -49,6 +51,7 @@ type DeltaPageResult =
   | { kind: 'snapshot_required' }
   | { kind: 'no_connection' }
   | { kind: 'failed' }
+  | { kind: 'upgrade_required' }
   | { kind: 'device_unauthorized' };
 
 /**
@@ -63,13 +66,22 @@ function parseDeltaOp(value: unknown): ReadDownDeltaOp | null {
   if (op['op'] === 'remove_from_sellable') {
     return { op: 'remove_from_sellable', productId };
   }
-  return op['op'] === 'upsert' ? parseUpsert(productId, op['row']) : null;
+  return op['op'] === 'upsert' ? parseUpsert(productId, op) : null;
 }
 
-/** An `upsert` must carry a structurally valid row for the SAME product. */
-function parseUpsert(productId: string, row: unknown): ReadDownDeltaOp | null {
-  if (!isSellableCatalogRow(row) || row.product_id !== productId) return null;
-  return { op: 'upsert', productId, row };
+/**
+ * An `upsert` must carry a structurally valid row for the SAME product, in exactly one of `row` and
+ * `unpriced_row` (RTV-20).
+ */
+function parseUpsert(productId: string, op: Record<string, unknown>): ReadDownDeltaOp | null {
+  const { row, unpriced_row: unpricedRow } = op;
+  if (unpricedRow === undefined) {
+    if (!isSellableCatalogRow(row) || row.product_id !== productId) return null;
+    return { op: 'upsert', productId, row };
+  }
+  if (row !== undefined || !isUnpricedCatalogRow(unpricedRow)) return null;
+  if (unpricedRow.product_id !== productId) return null;
+  return { op: 'upsert_unpriced', productId, row: unpricedRow };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -112,13 +124,17 @@ function parseDeltaPage(parsed: unknown): ValidDeltaPage | null {
   return { ops, cursor, nextPageToken };
 }
 
-/** Does a 409 body carry the contract's `snapshot_required` error code? */
-async function isSnapshotRequired(response: Response): Promise<boolean> {
+/** What a 409 means, by its error code. Any other code is a plain failure. */
+export async function readConflict(
+  response: Response,
+): Promise<'snapshot_required' | 'upgrade_required' | 'failed'> {
   try {
     const body = (await response.json()) as { error?: { code?: unknown } } | null;
-    return body?.error?.code === SNAPSHOT_REQUIRED_CODE;
+    const code = body?.error?.code;
+    if (code === UPGRADE_REQUIRED_CODE) return 'upgrade_required';
+    return code === SNAPSHOT_REQUIRED_CODE ? 'snapshot_required' : 'failed';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 
@@ -141,11 +157,7 @@ async function fetchDeltaPage(
   const response = await deps.send(deviceToken, url);
   if (response === null) return { kind: 'no_connection' };
   if (response.status === 401) return { kind: 'device_unauthorized' };
-  if (response.status === 409) {
-    return (await isSnapshotRequired(response))
-      ? { kind: 'snapshot_required' }
-      : { kind: 'failed' };
-  }
+  if (response.status === 409) return { kind: await readConflict(response) };
   if (!response.ok) return { kind: 'failed' };
   const page = parseDeltaPage(await readJson(response));
   return page === null ? { kind: 'failed' } : { kind: 'ok', page };

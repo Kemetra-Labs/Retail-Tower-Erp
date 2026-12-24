@@ -22,10 +22,15 @@ import {
  * answers (the RT-243 F1 rule); a failed or refused read offers the retry,
  * and an attempt main has moved on is followed, as on a remount.
  */
-export async function readAfterStart(ctx: SurfaceContext, attemptId: string | null): Promise<void> {
+export async function readAfterStart(
+  ctx: SurfaceContext,
+  attemptId: string | null,
+  /** `card`: an attempt found open, which may hold a card charge (RTV-116). */
+  readAfter: 'start' | 'card' = 'start',
+): Promise<void> {
   if (attemptId === null) return;
   const envelopeAtStart = usePaymentStore.getState().envelope;
-  ctx.setReadAfter('start');
+  ctx.setReadAfter(readAfter);
   ctx.setAfterApply('reading');
   const outcome = await readAttemptOutcome(ctx, attemptId);
   if (!isStillCurrent(attemptId, envelopeAtStart)) return;

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { resetSaleStores } from '../../sale/reset-sale-stores';
 import { useCartStore } from '../../stores/cart-store';
 import { V5_SALE_PATH } from '../frame/nav-model';
-import { parkBridgeOf, windowCartBridge } from './park-bridge';
+import { parkBridgeOf, windowCartBridge, windowSetAsideBridge } from './park-bridge';
 import { ParkedSalesScreen } from './ParkedSalesScreen';
 
 /** RT-445 — `/app/cart/parked`: the parked list and the resume review, inside the Sale entry. */
@@ -17,6 +17,7 @@ export function ParkedSalesRoute(): JSX.Element {
     <ParkedSalesScreen
       parked={parkBridgeOf(cart)}
       cart={cart}
+      setAside={windowSetAsideBridge()}
       onBackToSale={() => {
         void navigate(V5_SALE_PATH);
       }}

@@ -16,6 +16,12 @@
  *     decision: a manager cancels their own held sale normally); it is listed
  *     flagged `own`, with the same PIN approval and the same audit.
  *
+ *   • RTV-116: a SET-ASIDE sale (a card charge the till could not record, see
+ *     `payments/uncertain-card-sales.ts`) — close it once the charge was
+ *     voided on the machine or never happened. The approval, the payment and
+ *     the cart are written in one transaction, so the sale never comes back to
+ *     a cashier half closed.
+ *
  * Every action consumes its OWN RT-114 approval (the signed-in manager's PIN,
  * MA-2), bound to its subject, version and amount, requested on behalf of the
  * original operator. The audit is dual-attributed: `acting_operator_id` is the
@@ -42,13 +48,11 @@ import type {
   RecoveryCancelHeldCartsResponse,
   RecoveryCompleteAttemptRequest,
   RecoveryCompleteAttemptResponse,
-  RecoveryHeldCartView,
   RecoveryListHeldResponse,
   RecoveryPrepareCancelHeldCartsRequest,
   RecoveryPrepareCancelHeldCartsResponse,
   RecoveryRefusal,
   RecoveryRefusalReason,
-  RecoveryStuckAttemptView,
 } from '../../shared/operator/recovery.js';
 import type {
   PaymentsCancelRequest,
@@ -67,6 +71,14 @@ import type {
 } from '../operator/manager-approval-service.js';
 import type { OperatorSessionRecord } from '../operator/session-manager.js';
 import type { OperatorSessionForPayments } from '../payments/require-operator-session.js';
+import { heldCardLine } from '../payments/held-card-line.js';
+import type { UncertainSaleCloser } from '../payments/uncertain-sale-closer.js';
+import {
+  createRecoveryReads,
+  type Admitted,
+  type HeldRow,
+  type StuckRow,
+} from './recovery-reads.js';
 
 /** The payment handlers, run under a recovery-scoped session. */
 export interface RecoveryPaymentPort {
@@ -121,6 +133,8 @@ export interface ManagerRecoveryDeps {
   approvals: Pick<ManagerApprovalService, 'consume'>;
   cartStore: Pick<CartStore, 'cancelCartAndOutbox'>;
   payments: RecoveryPaymentPort;
+  /** RTV-116: the payment side of closing a sale with an unrecorded card charge. */
+  closeUncertainSale: UncertainSaleCloser;
   auditEmitter: { emit(event: AuditEvent): void };
   /** End the recovery session (a sign-out, with its backend tail). */
   endRecoverySession: () => Promise<unknown>;
@@ -169,42 +183,7 @@ export function recoveryApprovalResolvers(ref: {
   };
 }
 
-interface StuckRow {
-  payment_attempt_id: string;
-  tenant_id: string;
-  branch_id: string;
-  terminal_id: string;
-  acting_operator_id: string;
-  operator_session_id: string;
-  envelope_cart_id: string;
-  envelope_subtotal_minor: number;
-  started_at: string;
-  last_action_id: string;
-}
-
-interface HeldRow {
-  cart_id: string;
-  tenant_id: string;
-  branch_id: string;
-  terminal_id: string;
-  owning_operator_id: string;
-  operator_session_id: string;
-  state: string;
-  cart_subtotal_minor: number;
-  last_action_id: string | null;
-  updated_at: string;
-  parked: number;
-}
-
-interface LiveLine {
-  tender_type: string;
-  amount_applied_minor: number;
-}
-
 type Get<T> = { get(...params: unknown[]): T | undefined };
-type All<T> = { all(...params: unknown[]): T[] };
-
-const LIVE = `('applying', 'applied', 'reversal_pending')`;
 
 class RecoveryRefused extends Error {
   constructor(readonly reason: RecoveryRefusalReason) {
@@ -214,12 +193,6 @@ class RecoveryRefused extends Error {
 }
 
 const refused = (reason: RecoveryRefusalReason): RecoveryRefusal => ({ kind: 'refused', reason });
-
-/** A manager / admin session on this paired terminal, as `manager()` admits it. */
-interface Admitted {
-  session: OperatorSessionRecord;
-  terminal_id: string;
-}
 
 /** The input an MA-2 subject resolver receives. */
 interface SubjectInput {
@@ -317,6 +290,16 @@ const isParkedDraft = (row: HeldRow): boolean => row.parked === 1 && row.state =
 
 export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecovery {
   const { db } = deps;
+  const {
+    setAsideRows,
+    stuckRow,
+    liveLines,
+    heldRows,
+    stuckView,
+    setAsideView,
+    heldView,
+    attemptVersion,
+  } = createRecoveryReads(db);
   const now = (): string => (deps.clock?.() ?? new Date()).toISOString();
   let busy = false;
   /** RT-1563: the open bulk-cancel snapshots, by batch reference. */
@@ -338,62 +321,6 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
     return terminal_id === null ? null : { session, terminal_id };
   }
 
-  const stuckRow = (at: Admitted): StuckRow | undefined =>
-    (
-      db.prepare(
-        `SELECT a.payment_attempt_id, a.tenant_id, a.branch_id, a.terminal_id,
-                a.acting_operator_id, a.operator_session_id, a.envelope_cart_id,
-                a.envelope_subtotal_minor, a.started_at, a.last_action_id
-           FROM payment_attempts a
-          WHERE a.terminal_id = ? AND a.state = 'started' AND a.operator_session_id <> ?
-            AND EXISTS (SELECT 1 FROM payment_tender_lines l
-                         WHERE l.payment_attempt_id = a.payment_attempt_id AND l.state IN ${LIVE})
-          LIMIT 1`,
-      ) as Get<StuckRow>
-    ).get(at.terminal_id, at.session.id);
-
-  const liveLines = (row: Pick<StuckRow, 'payment_attempt_id'>): LiveLine[] =>
-    (
-      db.prepare(
-        `SELECT tender_type, amount_applied_minor FROM payment_tender_lines
-          WHERE payment_attempt_id = ? AND state IN ${LIVE}`,
-      ) as All<LiveLine>
-    ).all(row.payment_attempt_id);
-
-  const lineCount = (cart_id: string): number =>
-    (
-      db.prepare(
-        `SELECT COUNT(*) AS n FROM cart_lines WHERE cart_id = ? AND removed_at IS NULL`,
-      ) as Get<{ n: number }>
-    ).get(cart_id)?.n ?? 0;
-
-  /**
-   * Held carts of OTHER sessions on this terminal (any owner): a draft, or a handed-off
-   * cart whose sale is open (not settled, no open attempt, no force-failed
-   * live tender). The stuck attempt's cart is listed as the stuck payment.
-   */
-  const heldRows = (at: Admitted, cart_id?: string): HeldRow[] =>
-    (
-      db.prepare(
-        `SELECT c.cart_id, c.tenant_id, c.branch_id, c.terminal_id, c.owning_operator_id,
-                c.operator_session_id, c.state, c.cart_subtotal_minor, c.last_action_id,
-                c.updated_at, c.parked_at IS NOT NULL AS parked
-           FROM carts c
-          WHERE c.terminal_id = ? AND c.operator_session_id <> ?
-            AND c.state IN ('editing', 'discount_pending_attribution', 'frozen_handed_off')
-            ${cart_id === undefined ? '' : 'AND c.cart_id = ?'}
-            AND NOT EXISTS (
-              SELECT 1 FROM payment_attempts a
-               WHERE a.envelope_cart_id = c.cart_id
-                 AND (a.state IN ('settled', 'started')
-                      OR (a.state = 'force_failed' AND EXISTS (
-                            SELECT 1 FROM payment_tender_lines l
-                             WHERE l.payment_attempt_id = a.payment_attempt_id
-                               AND l.state IN ${LIVE}))))
-          ORDER BY c.updated_at DESC, c.rowid DESC`,
-      ) as All<HeldRow>
-    ).all(at.terminal_id, at.session.id, ...(cart_id === undefined ? [] : [cart_id]));
-
   /**
    * A held cart of another session, or null. RT-837 (owner decision): the
    * manager's own held cart from an earlier session is cancellable too — a
@@ -402,38 +329,6 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
    */
   function heldCartOfOtherSession(at: Admitted, cart_id: string): HeldRow | null {
     return heldRows(at, cart_id)[0] ?? null;
-  }
-
-  function stuckView(row: StuckRow): RecoveryStuckAttemptView {
-    const lines = liveLines(row);
-    const sum = (type: string): number =>
-      lines.filter((l) => l.tender_type === type).reduce((n, l) => n + l.amount_applied_minor, 0);
-    const paid = lines.reduce((n, l) => n + l.amount_applied_minor, 0);
-    return {
-      payment_attempt_id: row.payment_attempt_id,
-      cart_id: row.envelope_cart_id,
-      owning_operator_id: row.acting_operator_id,
-      line_count: lineCount(row.envelope_cart_id),
-      total_minor: row.envelope_subtotal_minor,
-      cash_minor: sum('cash'),
-      card_minor: sum('external_card_terminal'),
-      voucher_minor: sum('internal_voucher'),
-      remaining_minor: Math.max(0, row.envelope_subtotal_minor - paid),
-      started_at: row.started_at,
-    };
-  }
-
-  function heldView(row: HeldRow, session: OperatorSessionRecord): RecoveryHeldCartView {
-    return {
-      cart_id: row.cart_id,
-      owning_operator_id: row.owning_operator_id,
-      kind: row.state === 'frozen_handed_off' ? 'handed_off' : 'draft',
-      parked: row.parked === 1,
-      own: row.owning_operator_id === session.operator_id,
-      line_count: lineCount(row.cart_id),
-      total_minor: row.cart_subtotal_minor,
-      updated_at: row.updated_at,
-    };
   }
 
   // ── Approval subjects (MA-2 resolvers) ──────────────────────────────────
@@ -446,35 +341,24 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
     return row.acting_operator_id === input.session.operator_id ? null : row;
   }
 
+  /** RTV-116: the set-aside sale named by `subjectRef`, if it is another operator's. */
+  function othersSetAsideSale(input: SubjectInput): StuckRow | null {
+    const at = admittedFor(input.session);
+    const row = at === null ? undefined : setAsideRows(at, input.subjectRef)[0];
+    if (row === undefined) return null;
+    return row.acting_operator_id === input.session.operator_id ? null : row;
+  }
+
   function attemptSubject(
-    input: SubjectInput,
+    row: StuckRow | null,
     amount: (row: StuckRow) => number,
   ): ApprovalSubject | null {
-    const row = othersStuckAttempt(input);
     if (row === null) return null;
     return {
       version: attemptVersion(row),
       amountMinor: amount(row),
       requesterOperatorId: row.acting_operator_id,
     };
-  }
-
-  /**
-   * The attempt as an approval sees it: its last attempt-level action and
-   * every tender line's id, state and amount. A tender change does not touch
-   * the attempt row, so the lines are part of the version.
-   */
-  function attemptVersion(row: StuckRow): string {
-    const lines = (
-      db.prepare(
-        `SELECT tender_line_id, state, amount_applied_minor FROM payment_tender_lines
-          WHERE payment_attempt_id = ? ORDER BY apply_order, tender_line_id`,
-      ) as All<{ tender_line_id: string; state: string; amount_applied_minor: number }>
-    ).all(row.payment_attempt_id);
-    const tender = lines.map(
-      (l) => `${l.tender_line_id}:${l.state}:${String(l.amount_applied_minor)}`,
-    );
-    return `attempt:${row.last_action_id}|${tender.join(',')}`;
   }
 
   const liveTotal = (row: StuckRow): number =>
@@ -526,8 +410,9 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
 
   const resolvers = {
     completeAttempt: (input: SubjectInput) =>
-      attemptSubject(input, (row) => row.envelope_subtotal_minor),
-    cancelAttempt: (input: SubjectInput) => attemptSubject(input, liveTotal),
+      attemptSubject(othersStuckAttempt(input), (row) => row.envelope_subtotal_minor),
+    cancelAttempt: (input: SubjectInput) =>
+      attemptSubject(othersStuckAttempt(input) ?? othersSetAsideSale(input), liveTotal),
     cancelHeldCart: (input: SubjectInput) => cartSubject(input),
     cancelHeldCarts: (input: SubjectInput) => batchSubject(input),
   };
@@ -538,6 +423,7 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
     category:
       | 'payment.recovery_completed'
       | 'payment.recovery_cancelled'
+      | 'payment.set_aside_closed'
       | 'cart.held_cancelled_by_manager';
     scope: { tenant_id: string; branch_id: string; terminal_id: string };
     original_operator_id: string;
@@ -567,7 +453,7 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
     }
   }
 
-  /** Consume the attempt approval on its own; the payment calls follow. */
+  /** Consume the attempt approval; the caller holds the transaction it commits in. */
   function consumeForAttempt(
     kind: 'recovery.complete_attempt' | 'recovery.cancel_attempt',
     req: { payment_attempt_id: string; approval_id: string },
@@ -579,15 +465,13 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
         ? resolvers.completeAttempt(input)
         : resolvers.cancelAttempt(input);
     if (subject === null) throw new RecoveryRefused('not_found');
-    const outcome = db.transaction(() =>
-      deps.approvals.consume({
-        approvalId: req.approval_id,
-        actionKind: kind,
-        subjectRef: req.payment_attempt_id,
-        subject,
-        session,
-      }),
-    )();
+    const outcome = deps.approvals.consume({
+      approvalId: req.approval_id,
+      actionKind: kind,
+      subjectRef: req.payment_attempt_id,
+      subject,
+      session,
+    });
     if (outcome.kind === 'refused') throw new RecoveryRefused(outcome.reason);
     return outcome.approverUserId;
   }
@@ -644,6 +528,16 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
     return { session: admitted.session, row };
   }
 
+  /** What `cancelAttempt` may name: the stuck attempt, or (RTV-116) a set-aside sale. */
+  function cancellableFor(req: {
+    payment_attempt_id: string;
+  }): { session: OperatorSessionRecord; row: StuckRow } | RecoveryRefusal {
+    const admitted = manager();
+    if ('kind' in admitted) return admitted;
+    const setAside = setAsideRows(admitted, req.payment_attempt_id)[0];
+    return setAside === undefined ? stuckFor(req) : { session: admitted.session, row: setAside };
+  }
+
   /** Collect the remaining cash, if any; the change due, or a refusal. */
   async function collectRemaining(
     row: StuckRow,
@@ -667,10 +561,14 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
     session: OperatorSessionRecord,
     req: RecoveryCompleteAttemptRequest,
   ): Promise<RecoveryCompleteAttemptResponse> {
+    // RTV-116: only its operator records an uncertain charge; nothing else completes the sale.
+    if (heldCardLine(liveLines(row)) !== undefined) return refused('payment_refused');
     const { remaining_minor } = stuckView(row);
     const cash = req.cash_received_minor ?? 0;
     if (remaining_minor > 0 && cash < remaining_minor) return refused('cash_insufficient');
-    const approver = consumeForAttempt('recovery.complete_attempt', req, session);
+    const approver = db.transaction(() =>
+      consumeForAttempt('recovery.complete_attempt', req, session),
+    )();
     const change = await collectRemaining(row, session, req, remaining_minor);
     if (typeof change !== 'number') return change;
     const confirmed = await deps.payments.confirm(scopeFor(row, session), {
@@ -699,20 +597,43 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
     session: OperatorSessionRecord,
     req: RecoveryCancelAttemptRequest,
   ): Promise<RecoveryCancelAttemptResponse> {
-    const liveTypes = new Set(liveLines(row).map((l) => l.tender_type));
+    const live = liveLines(row);
+    const liveTypes = new Set<string>(live.map((l) => l.tender_type));
     if (confirmationMissing(liveTypes, req)) return refused('confirmation_required');
-    const approver = consumeForAttempt('recovery.cancel_attempt', req, session);
+    if (heldCardLine(live) !== undefined) {
+      db.transaction(() => {
+        closeUncertainInTransaction(row, session, req);
+      })();
+      await finishRecovery(session, row);
+      return { kind: 'cancelled' };
+    }
+    const approver = db.transaction(() =>
+      consumeForAttempt('recovery.cancel_attempt', req, session),
+    )();
     const cancelled = await deps.payments.cancel(scopeFor(row, session), {
       payment_attempt_id: row.payment_attempt_id,
       idempotency_key: `${req.approval_id}:cancel`,
     });
     if (cancelled.kind !== 'ok') return refused('payment_refused');
+    auditRecoveryCancelled(row, session, req, approver);
+    await finishRecovery(session, row);
+    return { kind: 'cancelled' };
+  }
+
+  /** Centrally uploaded and strictly validated there: this payload gains no key. */
+  function auditRecoveryCancelled(
+    row: StuckRow,
+    session: OperatorSessionRecord,
+    req: RecoveryCancelAttemptRequest,
+    approver_user_id: string,
+    strict = false,
+  ): void {
     audit({
       category: 'payment.recovery_cancelled',
       scope: row,
       original_operator_id: row.acting_operator_id,
       session,
-      approver_user_id: approver,
+      approver_user_id,
       payload: {
         payment_attempt_id: row.payment_attempt_id,
         cart_id: row.envelope_cart_id,
@@ -720,9 +641,74 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
         cash_returned_confirmed: req.cash_returned_confirmed === true,
         card_void_confirmed_on_terminal: req.card_void_confirmed_on_terminal === true,
       },
+      strict,
     });
-    await finishRecovery(session, row);
-    return { kind: 'cancelled' };
+  }
+
+  /**
+   * RTV-116 — a sale with an unrecorded card charge is closed whole: approval, payment, cart and
+   * audit rows commit together, or none of them (a throw rolls back the approval too). The cart is
+   * voided, not handed back for payment: the goods are rung up again if the customer still wants
+   * them.
+   */
+  function closeUncertainInTransaction(
+    row: StuckRow,
+    session: OperatorSessionRecord,
+    req: RecoveryCancelAttemptRequest,
+  ): void {
+    const approver = consumeForAttempt('recovery.cancel_attempt', req, session);
+    const at = now();
+    const uncertain_card_minor = deps.closeUncertainSale({
+      payment_attempt_id: row.payment_attempt_id,
+      closed_at: at,
+      action_id: `${req.approval_id}:cancel`,
+      session_id: session.id,
+    });
+    auditRecoveryCancelled(row, session, req, approver, true);
+    audit({
+      category: 'payment.set_aside_closed',
+      scope: row,
+      original_operator_id: row.acting_operator_id,
+      session,
+      approver_user_id: approver,
+      payload: {
+        payment_attempt_id: row.payment_attempt_id,
+        cart_id: row.envelope_cart_id,
+        uncertain_card_minor,
+      },
+      strict: true,
+    });
+    const cart = cartOfAttempt(row);
+    const stamp = { approval_id: req.approval_id, at, action_id: randomUUID() };
+    deps.cartStore.cancelCartAndOutbox(...heldCancellation(cart, session, stamp));
+    audit({
+      category: 'cart.held_cancelled_by_manager',
+      scope: cart,
+      original_operator_id: cart.owning_operator_id,
+      session,
+      approver_user_id: approver,
+      payload: {
+        cart_id: cart.cart_id,
+        approval_id: req.approval_id,
+        kind: 'handed_off',
+        parked: cart.parked === 1,
+      },
+      strict: true,
+    });
+  }
+
+  /** The handed-off cart of an attempt; its absence rolls the close back. */
+  function cartOfAttempt(row: StuckRow): HeldRow {
+    const cart = (
+      db.prepare(
+        `SELECT cart_id, tenant_id, branch_id, terminal_id, owning_operator_id,
+                operator_session_id, state, cart_subtotal_minor, last_action_id, updated_at,
+                parked_at IS NOT NULL AS parked
+           FROM carts WHERE cart_id = ? AND state = 'frozen_handed_off'`,
+      ) as Get<HeldRow>
+    ).get(row.envelope_cart_id);
+    if (cart === undefined) throw new RecoveryRefused('not_found');
+    return cart;
   }
 
   /** The cancel and its approval commit together, inside the caller's transaction. */
@@ -827,6 +813,7 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
         recovery_mode: admitted.session.recovery_of !== undefined,
         stuck: stuck === undefined ? null : stuckView(stuck),
         held: heldRows(admitted).map((row) => heldView(row, admitted.session)),
+        set_aside: setAsideRows(admitted).map((row) => setAsideView(row, admitted.session)),
       };
     },
 
@@ -839,7 +826,7 @@ export function createManagerRecovery(deps: ManagerRecoveryDeps): ManagerRecover
 
     cancelAttempt(req) {
       return guarded(async () => {
-        const found = stuckFor(req);
+        const found = cancellableFor(req);
         return 'kind' in found ? found : cancelStuck(found.row, found.session, req);
       });
     },

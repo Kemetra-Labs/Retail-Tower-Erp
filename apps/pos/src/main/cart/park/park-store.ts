@@ -85,6 +85,12 @@ const OPEN_PAYMENT = `EXISTS (
               WHERE l.payment_attempt_id = a.payment_attempt_id
                 AND l.state IN ('applying', 'reversal_pending'))))`;
 
+/** RTV-116: set aside with an unrecorded card charge; it waits outside the session's work. */
+const SET_ASIDE = `EXISTS (
+    SELECT 1 FROM payment_attempts a
+     WHERE a.envelope_cart_id = carts.cart_id AND a.state = 'started'
+       AND a.set_aside_at IS NOT NULL)`;
+
 const ACTIVE_LINES = `(SELECT COUNT(*) FROM cart_lines l
     WHERE l.cart_id = carts.cart_id AND l.removed_at IS NULL)`;
 
@@ -221,7 +227,7 @@ export function bindParkStore(db: DatabaseHandle): ParkStore {
     sessionInCheckout: (operator_session_id) =>
       exists(
         `SELECT 1 AS hit FROM carts
-          WHERE operator_session_id = ?
+          WHERE operator_session_id = ? AND NOT ${SET_ASIDE}
             AND ((state IN ('handing_off', 'frozen_handed_off') AND NOT EXISTS (
                    SELECT 1 FROM payment_attempts a
                     WHERE a.envelope_cart_id = carts.cart_id AND a.state = 'settled'))

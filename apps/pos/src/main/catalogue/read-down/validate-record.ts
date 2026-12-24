@@ -39,6 +39,8 @@ export function validateRecord(record: MappedRecord): ValidateResult {
   if (!isNonEmpty(product.name_ar)) {
     return { ok: false, reason: 'empty_name' };
   }
+  // RTV-20: a product without a current price has none to check.
+  if (product.price_minor === null) return { ok: true, value: record };
   // P1: integer minor units, safe-integer-guarded, non-negative. Never coerced.
   if (!Number.isSafeInteger(product.price_minor) || product.price_minor < 0) {
     return { ok: false, reason: `invalid_price_minor: ${String(product.price_minor)}` };

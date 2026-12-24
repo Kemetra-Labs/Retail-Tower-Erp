@@ -49,14 +49,14 @@
  * is the deliberate transport-boundary guard, not a #349 workaround.
  */
 
-import type { SellableCatalogRow } from './map-sellable-row.js';
+import type { SellableCatalogRow, UnpricedCatalogRow } from './map-sellable-row.js';
 import type {
   ReadDownClient,
   ReadDownDeltaResult,
   ReadDownFetchResult,
 } from './read-down-client-types.js';
-import { fetchCatalogDeltas } from './read-down-delta-client.js';
-import { isSellableCatalogRow } from './sellable-row-guard.js';
+import { fetchCatalogDeltas, readConflict } from './read-down-delta-client.js';
+import { isSellableCatalogRow, isUnpricedCatalogRow } from './sellable-row-guard.js';
 
 /** RT-215: exported so the device-401 detector matches the same route. */
 export const SNAPSHOT_PATH = '/api/pos/v1/catalog/snapshot';
@@ -85,6 +85,11 @@ export interface CreateReadDownClientDeps {
    * The token is read here main-process-side and never crosses the bridge.
    */
   getDeviceToken: () => Promise<string | null>;
+  /**
+   * RTV-20: whether this build can follow a tenant to `pricing` (spec 044 §7.3). Each request then says
+   * `X-Pos-Pricing-Capable: 1`; without it Backend-Core refuses a tenant on `pricing`.
+   */
+  pricingCapable?: boolean;
   /** Override the request timeout in tests. */
   timeoutMs?: number;
   /**
@@ -100,6 +105,7 @@ export interface CreateReadDownClientDeps {
 /** One reachable `CatalogSnapshotPage`. Shape mirrors the binding contract (see header). */
 interface CatalogSnapshotPage {
   items?: unknown;
+  unpriced_items?: unknown;
   cursor?: unknown;
   next_page_token?: unknown;
   pricingAuthority?: unknown;
@@ -108,11 +114,12 @@ interface CatalogSnapshotPage {
 /** A successfully fetched + structurally-valid single page. */
 interface ValidPage {
   rows: SellableCatalogRow[];
+  unpricedRows: UnpricedCatalogRow[];
   /** The snapshot's opaque server cursor (same across every page). */
   cursor: string;
   /** Opaque continuation token; `null` on the last page. */
   nextPageToken: string | null;
-  /** RT-1485: the served pricing authority when known; diagnostics only (see client-types). */
+  /** RT-1485: the served pricing authority when known (see client-types). */
   pricingAuthority?: 'legacy' | 'pricing';
 }
 
@@ -121,7 +128,28 @@ type PageResult =
   | { kind: 'ok'; page: ValidPage }
   | { kind: 'no_connection' }
   | { kind: 'failed' }
+  | { kind: 'upgrade_required' }
   | { kind: 'device_unauthorized' };
+
+/**
+ * RT-1485 (pricing bundle B): an absent or unknown authority (a newer server state this build
+ * predates) is ignored, never a reason to reject the snapshot.
+ */
+function knownAuthority(value: unknown): 'legacy' | 'pricing' | undefined {
+  return value === 'legacy' || value === 'pricing' ? value : undefined;
+}
+
+/** RTV-20: only a `pricing` snapshot lists products without a price, and never one it also prices. */
+function unpricedRowsFit(
+  rows: readonly SellableCatalogRow[],
+  unpricedRows: readonly UnpricedCatalogRow[],
+  authority: 'legacy' | 'pricing' | undefined,
+): boolean {
+  if (unpricedRows.length === 0) return true;
+  if (authority !== 'pricing') return false;
+  const priced = new Set(rows.map((row) => row.product_id));
+  return !unpricedRows.some((row) => priced.has(row.product_id));
+}
 
 /** The live client always implements the RT-1487 delta fetch. */
 type LiveReadDownClient = ReadDownClient & {
@@ -154,6 +182,7 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
         method: 'GET',
         headers: {
           Authorization: `Bearer ${deviceToken}`,
+          ...(deps.pricingCapable === true ? { 'X-Pos-Pricing-Capable': '1' } : {}),
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -180,6 +209,10 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
       // from `failed` (the body is still never surfaced, P7).
       return { kind: 'device_unauthorized' };
     }
+    if (response.status === 409) {
+      const conflict = await readConflict(response);
+      return { kind: conflict === 'upgrade_required' ? conflict : 'failed' };
+    }
     if (!response.ok) {
       // Reached but non-2xx (403/404/5xx). Collapse to `failed` — the raw
       // body is never surfaced (P7); the driver preserves the prior catalogue.
@@ -203,14 +236,15 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
     if (typeof page.cursor !== 'string' || page.cursor.length === 0) {
       return { kind: 'failed' };
     }
-    if (!Array.isArray(page.items)) {
+    const unpricedItems = page.unpriced_items ?? [];
+    if (!Array.isArray(page.items) || !Array.isArray(unpricedItems)) {
       return { kind: 'failed' };
     }
     // A single malformed row poisons the snapshot: the full-snapshot-replace
     // model (R3) requires a complete, trustworthy set, so reject the whole
     // page rather than silently dropping rows. Per-row money/shape mapping
     // (mapSellableRow) still guards downstream in the writer.
-    if (!page.items.every(isSellableCatalogRow)) {
+    if (!page.items.every(isSellableCatalogRow) || !unpricedItems.every(isUnpricedCatalogRow)) {
       return { kind: 'failed' };
     }
     // `next_page_token` is `[string, "null"]`; anything else is malformed.
@@ -220,18 +254,13 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
     }
     const nextPageToken = typeof rawToken === 'string' && rawToken.length > 0 ? rawToken : null;
 
-    // RT-1485 (pricing bundle B): `pricingAuthority` is diagnostics only. A known value is
-    // carried through; an absent or unknown value (a newer server state this build predates)
-    // is ignored, never a reason to reject the snapshot.
-    const pricingAuthority =
-      page.pricingAuthority === 'legacy' || page.pricingAuthority === 'pricing'
-        ? page.pricingAuthority
-        : undefined;
+    const pricingAuthority = knownAuthority(page.pricingAuthority);
 
     return {
       kind: 'ok',
       page: {
         rows: page.items,
+        unpricedRows: unpricedItems,
         cursor: page.cursor,
         nextPageToken,
         ...(pricingAuthority === undefined ? {} : { pricingAuthority }),
@@ -250,6 +279,7 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
       // snapshot); a transport fault → `no_connection`. Both preserve the prior
       // catalogue.
       const rows: SellableCatalogRow[] = [];
+      const unpricedRows: UnpricedCatalogRow[] = [];
       let cursor: string | null = null;
       let pageToken: string | null = null;
       let pricingAuthority: 'legacy' | 'pricing' | undefined;
@@ -276,10 +306,14 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
         if (cursor === null) {
           cursor = result.page.cursor;
           pricingAuthority = result.page.pricingAuthority;
-        } else if (result.page.cursor !== cursor) {
+        } else if (
+          result.page.cursor !== cursor ||
+          result.page.pricingAuthority !== pricingAuthority
+        ) {
           return { kind: 'failed' };
         }
         rows.push(...result.page.rows);
+        unpricedRows.push(...result.page.unpricedRows);
         if (result.page.nextPageToken === null) {
           reachedLastPage = true;
           break;
@@ -298,10 +332,15 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
         return { kind: 'failed' };
       }
 
+      if (!unpricedRowsFit(rows, unpricedRows, pricingAuthority)) {
+        return { kind: 'failed' };
+      }
+
       return {
         kind: 'ok',
         sourceSnapshotId: cursor,
         rows,
+        ...(unpricedRows.length === 0 ? {} : { unpricedRows }),
         ...(pricingAuthority === undefined ? {} : { pricingAuthority }),
       };
     },

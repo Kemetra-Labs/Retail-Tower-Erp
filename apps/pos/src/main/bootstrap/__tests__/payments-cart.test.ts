@@ -455,6 +455,15 @@ describe('registerPayments', () => {
       tenderApply: { marker: 'createTenderApplyHandler' },
       tenderReverse: { marker: 'createTenderReverseHandler' },
       tenderRead: { marker: 'createTenderReadHandler' },
+      // RTV-116: setting a sale aside, opening it again and the list.
+      uncertainSales: {
+        setAside: expect.any(Function) as unknown,
+        resume: expect.any(Function) as unknown,
+        list: expect.any(Function) as unknown,
+        setAsideForSignIn: expect.any(Function) as unknown,
+      },
+      getCurrentSession: expect.any(Function) as unknown,
+      logger: expect.objectContaining({ error: expect.any(Function) as unknown }) as unknown,
     });
   });
 

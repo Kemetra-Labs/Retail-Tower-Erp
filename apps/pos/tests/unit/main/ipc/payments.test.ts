@@ -26,6 +26,7 @@ import {
   TENDER_IPC_CHANNELS,
   VOUCHERS_IPC_CHANNELS,
 } from '../../../../src/shared/payments/channels.js';
+import type { OperatorSessionForPayments } from '../../../../src/main/payments/require-operator-session.js';
 import type {
   PaymentsCancelResponse,
   PaymentsConfirmResponse,
@@ -78,7 +79,20 @@ function mkDeps() {
     ),
     tenderReverse: vi.fn(() => Promise.resolve(refusedReverse)),
     tenderRead: vi.fn(() => Promise.resolve(refusedTenderRead)),
+    uncertainSales: {
+      setAside: vi.fn(() => refusedRead),
+      resume: vi.fn(() => refusedRead),
+      list: vi.fn(() => refusedRead),
+    },
+    getCurrentSession: () => null,
   };
+}
+
+/** Every handler double of the deps, RTV-116's three included. */
+function handlersOf({ uncertainSales, ...deps }: ReturnType<typeof mkDeps>): unknown[] {
+  return [...Object.values(deps), ...Object.values(uncertainSales)].filter((fn) =>
+    vi.isMockFunction(fn),
+  );
 }
 
 describe('registerPaymentsHandlers — channel registration', () => {
@@ -120,6 +134,8 @@ describe('registerPaymentsHandlers — generic refusal on malformed payload', ()
     [PAYMENTS_IPC_CHANNELS.CANCEL, {}],
     [PAYMENTS_IPC_CHANNELS.SUBSCRIBE, {}],
     [PAYMENTS_IPC_CHANNELS.READ, {}],
+    [PAYMENTS_IPC_CHANNELS.SET_ASIDE, {}],
+    [PAYMENTS_IPC_CHANNELS.RESUME_SET_ASIDE, { payment_attempt_id: 7 }],
     // tender.apply
     [TENDER_IPC_CHANNELS.APPLY, {}],
     [
@@ -148,7 +164,7 @@ describe('registerPaymentsHandlers — generic refusal on malformed payload', ()
     expect(result).toEqual({ kind: 'refused', reason: 'invalid_input' });
     // Crucially — the underlying handler was NOT called. The IPC
     // validator short-circuits before invocation.
-    for (const fn of Object.values(deps)) {
+    for (const fn of handlersOf(deps)) {
       expect(fn).not.toHaveBeenCalled();
     }
   });
@@ -202,7 +218,7 @@ describe('registerPaymentsHandlers — money invariant (CR-1)', () => {
     };
     expect(result).toEqual({ kind: 'refused', reason: 'invalid_input' });
     // Handler MUST NOT be invoked — guard fires at the boundary.
-    for (const fn of Object.values(deps)) {
+    for (const fn of handlersOf(deps)) {
       expect(fn).not.toHaveBeenCalled();
     }
   });
@@ -443,5 +459,47 @@ describe('registerPaymentsHandlers — valid payloads forward to the handler', (
       });
       expect(deps.paymentsStart).toHaveBeenCalledOnce();
     });
+  });
+});
+
+describe('registerPaymentsHandlers — a sale set aside (RTV-116)', () => {
+  const SESSION: OperatorSessionForPayments = {
+    operator_session_id: 'sess-1',
+    operator_id: 'op-1',
+    display_name: 'Cashier',
+    role: 'cashier',
+    tenant_id: 't1',
+    branch_id: 'b1',
+    terminal_id: 'terminal-1',
+  };
+  const CASES = [
+    ['setAside', PAYMENTS_IPC_CHANNELS.SET_ASIDE, [SESSION, 'pa-1']],
+    ['resume', PAYMENTS_IPC_CHANNELS.RESUME_SET_ASIDE, [SESSION, 'pa-1']],
+    ['list', PAYMENTS_IPC_CHANNELS.LIST_SET_ASIDE, [SESSION]],
+  ] as const;
+
+  function register() {
+    const { ipcMain, handlers } = mkIpc();
+    const deps = { ...mkDeps(), getCurrentSession: () => SESSION, logger: { error: vi.fn() } };
+    registerPaymentsHandlers(ipcMain, deps);
+    const send = (channel: string): unknown =>
+      handlers.get(channel)?.(fakeEvent(), { payment_attempt_id: 'pa-1' });
+    return { deps, send };
+  }
+
+  it.each(CASES)('%s: main’s session goes with the request', (name, channel, args) => {
+    const { deps, send } = register();
+    expect(send(channel)).toEqual({ kind: 'refused', reason: 'no_session' });
+    expect(deps.uncertainSales[name]).toHaveBeenCalledExactlyOnceWith(...args);
+  });
+
+  it.each(CASES)('%s: a fault answers internal_error and is logged', (name, channel) => {
+    const { deps, send } = register();
+    const err = new Error('disk');
+    deps.uncertainSales[name].mockImplementation(() => {
+      throw err;
+    });
+    expect(send(channel)).toEqual({ kind: 'refused', reason: 'internal_error' });
+    expect(deps.logger.error).toHaveBeenCalledWith({ err }, 'payments.uncertain_sale_failed');
   });
 });

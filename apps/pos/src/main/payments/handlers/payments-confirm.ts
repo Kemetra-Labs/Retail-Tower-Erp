@@ -43,6 +43,7 @@ import type { ConfirmOutcome, PaymentAttemptFsm } from '../fsm/payment-attempt-f
 import type { TenderLineFsm } from '../fsm/tender-line-fsm.js';
 import type { IdempotencyHelper } from '../idempotency.js';
 import type { PaymentAuditEmitter } from '../audit-emitter.js';
+import { heldCardLine } from '../held-card-line.js';
 import { appliedTenderBreakdown, type SettlementCommitter } from '../settlement-commit.js';
 import type { SettledAuditReconciler } from '../settled-audit-reconciler.js';
 import type {
@@ -235,6 +236,12 @@ export function createPaymentsConfirmHandler(
     // for some other reason (cancelled / failed / force_failed).
     if (row.state !== 'started') {
       return await Promise.resolve({ kind: 'refused', reason: 'attempt_terminal' });
+    }
+
+    // RTV-116 — a card may be charged with nothing recorded: before the sweep, so no voucher is
+    // redeemed for a sale that cannot settle yet. The FSM refuses it too.
+    if (heldCardLine(linesRepo.findByAttempt(req.payment_attempt_id)) !== undefined) {
+      return { kind: 'refused', reason: 'card_charge_unresolved' };
     }
 
     // RT-998 — before the voucher redeem sweep, so a refused settle has touched

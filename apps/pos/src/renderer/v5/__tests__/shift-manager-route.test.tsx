@@ -44,6 +44,7 @@ const BUSY = statusView({
     voidPayouts: 10,
     unfinalizedSales: 7,
     heldPayments: 12,
+    heldCashMinor: 0,
   },
   probeRefusals: { payOut: 8, varianceClose: 9, approverFailure: 11 },
 });

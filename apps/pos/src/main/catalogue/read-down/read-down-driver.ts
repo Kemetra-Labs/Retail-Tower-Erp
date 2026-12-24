@@ -50,10 +50,13 @@ export interface TickOutcome {
   outcome: ReadDownRunResult['outcome'];
   productsWritten: number;
   recordsRejected: number;
-  /** `'transport'` when the fetch failed before the writer ran; else the writer's category. */
+  /**
+   * `'transport'` when the fetch failed before the writer ran, `'upgrade-required'` when Backend-Core
+   * refused this build (RTV-20); else the writer's category.
+   */
   // RT-1487: a `delta-rejected` apply is never returned here — the tick
   // re-baselines with a snapshot instead.
-  failureCategory: ReadDownFailureCategory | 'transport' | null;
+  failureCategory: ReadDownFailureCategory | 'transport' | 'upgrade-required' | null;
 }
 
 /** `runTickOnce` admits synchronously; the read-down completes on `completed`. */
@@ -71,6 +74,8 @@ export interface CreateReadDownDriverDeps {
   now: () => string;
   /** Background interval in ms; bounded [1s, 24h]. */
   tickIntervalMs: number;
+  /** RTV-20: told why a tick failed. The driver's own ticks have no other reader. */
+  onFailure?: (category: NonNullable<TickOutcome['failureCategory']>) => void;
 }
 
 export interface ReadDownDriver {
@@ -104,13 +109,16 @@ export function createReadDownDriver(deps: CreateReadDownDriverDeps): ReadDownDr
    * (and the stored cursor) stay put (SC-10). The writer owns its own
    * attempt-recording for writer-side failures; the driver owns this one.
    */
-  function transportFailure(stamp: string): TickOutcome {
+  function transportFailure(
+    stamp: string,
+    failureCategory: 'transport' | 'upgrade-required' = 'transport',
+  ): TickOutcome {
     writer.recordFetchFailure({ tenantId, branchId, now: stamp });
     return {
       outcome: 'failed',
       productsWritten: 0,
       recordsRejected: 0,
-      failureCategory: 'transport',
+      failureCategory,
     };
   }
 
@@ -126,6 +134,7 @@ export function createReadDownDriver(deps: CreateReadDownDriverDeps): ReadDownDr
   /** The full-snapshot path (first sync, and every re-baseline). */
   async function snapshotTick(stamp: string): Promise<TickOutcome> {
     const fetched = await client.fetchSnapshot();
+    if (fetched.kind === 'upgrade_required') return transportFailure(stamp, 'upgrade-required');
     if (fetched.kind !== 'ok') return transportFailure(stamp);
     return toOutcome(
       writer.run({
@@ -134,6 +143,8 @@ export function createReadDownDriver(deps: CreateReadDownDriverDeps): ReadDownDr
         sourceSnapshotId: fetched.sourceSnapshotId,
         now: stamp,
         rows: fetched.rows,
+        unpricedRows: fetched.unpricedRows,
+        pricingAuthority: fetched.pricingAuthority,
       }),
     );
   }
@@ -156,6 +167,8 @@ export function createReadDownDriver(deps: CreateReadDownDriverDeps): ReadDownDr
     if (delta.kind === 'no_connection' || delta.kind === 'device_unauthorized') {
       return transportFailure(stamp);
     }
+    // RTV-20: a snapshot would get the same answer.
+    if (delta.kind === 'upgrade_required') return transportFailure(stamp, 'upgrade-required');
     if (delta.kind !== 'ok') return null;
     const applied = writer.applyDeltas({
       tenantId,
@@ -171,18 +184,24 @@ export function createReadDownDriver(deps: CreateReadDownDriverDeps): ReadDownDr
   async function runTick(): Promise<TickOutcome> {
     const stamp = now();
     try {
-      // RT-1487: after a successful snapshot, sync by delta from the stored
-      // cursor; with no cursor (first sync, or another store's) take a snapshot.
-      const fetchDeltas = client.fetchDeltas?.bind(client);
-      const cursor = fetchDeltas ? writer.currentCursor(tenantId, branchId) : null;
-      if (fetchDeltas && cursor !== null) {
-        const outcome = await deltaTick(fetchDeltas, cursor, stamp);
-        if (outcome !== null) return outcome;
-      }
-      return await snapshotTick(stamp);
+      const outcome = await syncOnce(stamp);
+      if (outcome.failureCategory !== null) deps.onFailure?.(outcome.failureCategory);
+      return outcome;
     } finally {
       inFlight = false;
     }
+  }
+
+  async function syncOnce(stamp: string): Promise<TickOutcome> {
+    // RT-1487: after a successful snapshot, sync by delta from the stored
+    // cursor; with no cursor (first sync, or another store's) take a snapshot.
+    const fetchDeltas = client.fetchDeltas?.bind(client);
+    const cursor = fetchDeltas ? writer.currentCursor(tenantId, branchId) : null;
+    if (fetchDeltas && cursor !== null) {
+      const outcome = await deltaTick(fetchDeltas, cursor, stamp);
+      if (outcome !== null) return outcome;
+    }
+    return await snapshotTick(stamp);
   }
 
   function runTickOnce(): TickAdmission {

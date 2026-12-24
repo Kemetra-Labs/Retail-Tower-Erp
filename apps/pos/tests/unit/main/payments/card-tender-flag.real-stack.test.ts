@@ -86,6 +86,12 @@ function build(flag: { cardTender: boolean }) {
     paymentsRead: unused,
     tenderReverse: unused,
     tenderRead: unused,
+    uncertainSales: {
+      setAside: () => ({ kind: 'refused', reason: 'no_session' }),
+      resume: () => ({ kind: 'refused', reason: 'no_session' }),
+      list: () => ({ kind: 'refused', reason: 'no_session' }),
+    },
+    getCurrentSession: () => null,
   });
   const invoke = (channel: string, request: unknown): Promise<unknown> => {
     const fn = handlers.get(channel);
@@ -187,7 +193,10 @@ describe('RT-700 — card-tender flag off (default): main refuses a card tender'
       getCurrentSession: () => null,
       attemptsRepo: { findById: () => undefined },
       linesRepo: { findByAttempt: () => [] },
-      tenderLineFsm: { apply: () => ({ kind: 'refused', reason: 'internal_error' }) },
+      tenderLineFsm: {
+        apply: () => ({ kind: 'refused', reason: 'internal_error' }),
+        holdCard: () => false,
+      },
       idempotency: { checkOrReserve: () => ({ kind: 'mismatch' }) },
       auditEmitter: makeAuditEmitterDouble(),
       uuid: () => 'u',

@@ -8,6 +8,7 @@ What is proved here, and what is not: the configuration (schedule, dispatch pin,
 upload conditions, fail-closed shell paths). That GitHub actually fires the schedule is proved only by the
 first scheduled run, which the issue records separately."""
 
+import json
 import os
 import pathlib
 import re
@@ -57,6 +58,30 @@ def _eval_if(expr, event):
     if re.search(r"[^\w\s'=!()]", py.replace("and", "").replace("or", "")):
         raise AssertionError(f"unsupported expression: {expr}")
     return bool(eval(py, {"__builtins__": {}}, {}))   # noqa: S307 - own constant strings, no input
+
+
+QUEUED_ON_MAIN = [f".github/workflows/{n}.yml" for n in ("admin-console", "backend-core", "erpnext-connector", "pos")]
+
+
+def _expression(text, event, ref, sha):
+    """Evaluate the small expression subset the concurrency blocks use: &&, ||, ==, !=, format, fromJSON."""
+    text = " ".join(text.split())
+    text = text.replace("github.event_name", repr(event)).replace("github.ref", repr(ref))
+    text = text.replace("github.sha", repr(sha)).replace("&&", " and ").replace("||", " or ")
+    return eval(text, {"__builtins__": {}}, {"format": lambda f, *a: f.format(*a), "fromJSON": json.loads})
+
+
+def _concurrency(wf, event, ref, sha):
+    """The concurrency mapping GitHub sees for one event, from either form (a mapping or one expression)."""
+    def value(v):
+        if not isinstance(v, str) or "${{" not in v:
+            return v
+        whole = re.fullmatch(r"\$\{\{(.*)\}\}", v.strip(), re.S)
+        if whole and v.count("${{") == 1:
+            return _expression(whole.group(1), event, ref, sha)
+        return re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(_expression(m.group(1), event, ref, sha)), v)
+    got = value(wf["concurrency"])
+    return {k: value(v) for k, v in got.items()}
 
 
 def _minute_of_day(cron):
@@ -133,12 +158,34 @@ class ScheduleConfigTests(unittest.TestCase):
 
     def test_a_nightly_or_manual_run_never_shares_a_concurrency_group_with_a_push(self):
         for path, wf in self.wfs.items():
-            group = wf["concurrency"]["group"]
             with self.subTest(path):
-                self.assertNotIn("== 'push'", group)
-                self.assertIn("github.event_name != 'pull_request'", group)
-                self.assertIn("github.event_name, github.sha", group)
-                self.assertIs(wf["concurrency"]["cancel-in-progress"], True)
+                push, night, manual = (_concurrency(wf, e, "refs/heads/main", "a" * 40)
+                                       for e in ("push", "schedule", "workflow_dispatch"))
+                self.assertEqual(len({push["group"], night["group"], manual["group"]}), 3)
+                for event, got in (("schedule", night), ("workflow_dispatch", manual)):
+                    self.assertTrue(got["group"].endswith(f"-{event}-{'a' * 40}"), got["group"])
+
+    def test_every_push_to_main_is_tested_whatever_lands_after_it(self):
+        """RTV-16: the four product workflows run main's pushes one at a time. A queued run must be kept."""
+        for path, wf in self.wfs.items():
+            first, second = (_concurrency(wf, "push", "refs/heads/main", c * 40) for c in "ab")
+            with self.subTest(path):
+                if path in QUEUED_ON_MAIN:
+                    name = pathlib.Path(path).stem
+                    want = {"group": f"{name}-refs/heads/main-push", "cancel-in-progress": False, "queue": "max"}
+                    self.assertEqual((first, second), (want, want))
+                else:
+                    self.assertNotEqual(first["group"], second["group"], "a shared group would drop runs")
+
+    def test_a_new_push_to_a_pull_request_cancels_only_its_own_older_run(self):
+        for path, wf in self.wfs.items():
+            first, second, other = (_concurrency(wf, "pull_request", f"refs/pull/{n}/merge", c * 40)
+                                    for n, c in ((1, "a"), (1, "b"), (2, "a")))
+            name = pathlib.Path(path).stem
+            with self.subTest(path):
+                self.assertEqual(first, {"group": f"{name}-refs/pull/1/merge", "cancel-in-progress": True})
+                self.assertEqual(first, second)
+                self.assertNotEqual(first["group"], other["group"])
 
     def test_the_gate_still_ignores_runs_on_main(self):
         gate = _on(_load(WORKFLOWS / "gate.yml"))["workflow_run"]

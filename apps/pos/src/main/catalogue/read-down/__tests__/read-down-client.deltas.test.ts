@@ -221,3 +221,111 @@ describe('RT-1487 — read-down client fetchDeltas', () => {
     expect(captured).toHaveLength(DELTA_MAX_PAGES);
   });
 });
+
+describe('RTV-20 — products without a price, on both routes', () => {
+  const UNPRICED: Record<string, unknown> = { ...ROW, product_id: 'p9' };
+  delete UNPRICED['price'];
+  const conflict = (code: string, message = code): Response =>
+    json({ error: { code, message } }, 409);
+  const snapshotPage = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    items: [ROW],
+    unpriced_items: [UNPRICED],
+    cursor: 'snap',
+    pricingAuthority: 'pricing',
+    next_page_token: null,
+    ...over,
+  });
+  const snapshot = (...pages: Record<string, unknown>[]) =>
+    client(scripted(pages.map((page) => json(page))).fetchImpl).fetchSnapshot();
+  const upsert = (over: Record<string, unknown>) =>
+    client(
+      scripted([
+        json(deltaPage([{ op: 'upsert', product_id: 'p9', row_cursor: 'c', ...over }], 'cur')),
+      ]).fetchImpl,
+    ).fetchDeltas('since');
+
+  it.each([
+    [true, '1'],
+    [false, null],
+    [undefined, null],
+  ])('pricingCapable %s sends the header as %s', async (pricingCapable, expected) => {
+    const { fetchImpl, captured } = scripted([json(snapshotPage()), json(deltaPage([], 'c'))]);
+    const c = createReadDownClient({
+      baseUrl: BASE,
+      fetch: fetchImpl,
+      getDeviceToken: () => Promise.resolve(TOKEN),
+      ...(pricingCapable === undefined ? {} : { pricingCapable }),
+    });
+    await c.fetchSnapshot();
+    await c.fetchDeltas('since');
+    expect(captured).toHaveLength(2);
+    for (const { init } of captured) {
+      expect(new Headers(init.headers).get('x-pos-pricing-capable')).toBe(expected);
+    }
+  });
+
+  it('reads both lists of every snapshot page, also a page without priced products', async () => {
+    const second = { ...UNPRICED, product_id: 'p10' };
+    expect(
+      await snapshot(
+        snapshotPage({ next_page_token: 'n' }),
+        snapshotPage({ items: [], unpriced_items: [second] }),
+      ),
+    ).toEqual({
+      kind: 'ok',
+      sourceSnapshotId: 'snap',
+      rows: [ROW],
+      unpricedRows: [UNPRICED, second],
+      pricingAuthority: 'pricing',
+    });
+  });
+
+  it.each([
+    ['a list that is not one', { unpriced_items: {} }],
+    ['a malformed row', { unpriced_items: [{ ...UNPRICED, sku: 1 }] }],
+    ['a product in both lists', { unpriced_items: [{ ...UNPRICED, product_id: 'p1' }] }],
+    ['a legacy snapshot', { pricingAuthority: 'legacy' }],
+    ['a snapshot of unknown authority', { pricingAuthority: 'other' }],
+  ])('refuses products without a price in %s', async (_name, over) => {
+    expect(await snapshot(snapshotPage(over))).toEqual({ kind: 'failed' });
+  });
+
+  it('refuses a snapshot whose pages state different authorities', async () => {
+    const first = snapshotPage({ unpriced_items: [], next_page_token: 'n' });
+    expect(await snapshot(first, { ...first, pricingAuthority: 'legacy' })).toEqual({
+      kind: 'failed',
+    });
+  });
+
+  it('reads an upsert without a price', async () => {
+    expect(await upsert({ unpriced_row: UNPRICED })).toEqual({
+      kind: 'ok',
+      cursor: 'cur',
+      ops: [{ op: 'upsert_unpriced', productId: 'p9', row: UNPRICED }],
+    });
+  });
+
+  it.each([
+    ['neither row', {}],
+    ['both rows', { row: { ...ROW, product_id: 'p9' }, unpriced_row: UNPRICED }],
+    ['a row of another product', { unpriced_row: { ...UNPRICED, product_id: 'p1' } }],
+    ['a malformed row', { unpriced_row: { ...UNPRICED, name: null } }],
+  ])('refuses an upsert with %s', async (_name, over) => {
+    expect(await upsert(over)).toEqual({ kind: 'failed' });
+  });
+
+  it('tells pos_upgrade_required apart from every other 409', async () => {
+    const both = async (response: Response) => {
+      const c = client(scripted([response]).fetchImpl);
+      return [(await c.fetchSnapshot()).kind, (await c.fetchDeltas('since')).kind];
+    };
+    expect(await both(conflict('pos_upgrade_required'))).toEqual([
+      'upgrade_required',
+      'upgrade_required',
+    ]);
+    expect(await both(conflict('snapshot_required'))).toEqual(['failed', 'snapshot_required']);
+    // What Backend-Core sends today for a cursor it cannot serve: the code is generic.
+    expect(await both(conflict('conflict', 'snapshot_required'))).toEqual(['failed', 'failed']);
+    expect(await both(new Response('not json', { status: 409 }))).toEqual(['failed', 'failed']);
+  });
+});
