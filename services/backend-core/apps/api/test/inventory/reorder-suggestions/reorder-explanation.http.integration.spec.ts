@@ -32,7 +32,6 @@ import { allContracts, contractDocument } from "../../_helpers/openapi-contract"
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../_helpers/postgres-container";
 import { STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A, TENANT_B } from "../../catalog/__support__/isolation-harness";
 import { seedConsoleCatalogFixture } from "../../catalog/console-catalog/__support__/console-catalog-fixture";
-import { switchWriteOffCheckOff } from "../__support__/write-off-limit";
 import {
   bootScopedApp,
   NON_EXISTENT,
@@ -41,6 +40,7 @@ import {
   SES_OWNER_ALL,
 } from "../../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import { DASHBOARD_TOKEN, SES_MANAGER, SES_MANAGER_ACTIVE, SES_STAFF } from "../../console-sales/__support__/console-sales-fixture";
+import { switchWriteOffCheckOff } from "../__support__/write-off-limit";
 
 const CONTRACT_ID = "reorder-suggestions";
 const LIST = "/api/v1/inventory/reorder-suggestions";
@@ -1243,7 +1243,6 @@ describe("RTV-54 trust — written by the real count services", () => {
   };
 
   beforeEach(async () => {
-    // RTV-28: these counts lower stock, and the write-off limit is not their subject.
     await switchWriteOffCheckOff(env!.admin, TENANT_A);
     await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
     // The submit needs every till of the store drained with its clock known, and an import, after the last count.
