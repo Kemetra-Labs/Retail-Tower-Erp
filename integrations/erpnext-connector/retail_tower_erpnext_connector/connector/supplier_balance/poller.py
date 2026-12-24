@@ -109,7 +109,9 @@ def _read(request, request_id: str):
 		wanted = request.opening_source_system
 		return replace(
 			report,
-			books=_extra("books", source.books, request, request_id) if request.include_books else None,
+			books=_extra("books", lambda: source.books(request.include_books_checks), request, request_id)
+			if request.include_books
+			else None,
 			opening_documents=_extra(
 				"opening_documents", lambda: source.opening_documents(wanted), request, request_id
 			)

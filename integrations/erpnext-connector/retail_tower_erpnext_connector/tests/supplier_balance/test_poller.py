@@ -175,7 +175,7 @@ WITH_BOOKS = {"includeBooks": True}
 
 
 def test_the_books_are_read_in_the_same_snapshot_and_only_when_asked(bench):
-	bench.source.books = lambda: bench.order.append("books") or _Source().books()
+	bench.source.books = lambda checks: bench.order.append("books") or _Source().books(checks)
 	totals = bench.source.supplier_totals
 	bench.source.supplier_totals = lambda limit: bench.order.append("balances") or totals(limit)
 	(plain,) = bench.tick(("recorded",))
@@ -185,8 +185,19 @@ def test_the_books_are_read_in_the_same_snapshot_and_only_when_asked(bench):
 	assert bench.order[3:] == ["open", "balances", "books", "close"]
 
 
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_checks_are_sent_only_to_a_backend_core_that_asked_for_them(bench, answer):
+	bench.source.immutable = answer
+	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS, includeBooksChecks=True))
+	assert body["books"] == {**BOOKS_WIRE, "immutableLedger": answer, "emptyBooksCheck": True}
+	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS))
+	assert body["books"] == BOOKS_WIRE
+	(body,) = bench.tick(("recorded",), wanted=request(includeBooksChecks=True))
+	assert "books" not in body
+
+
 def test_books_that_cannot_be_read_never_cost_the_reading(bench):
-	def broken():
+	def broken(_checks):
 		raise RuntimeError("no such table")
 
 	bench.source.books = broken
@@ -197,7 +208,7 @@ def test_books_that_cannot_be_read_never_cost_the_reading(bench):
 
 
 def test_a_ledger_too_large_for_the_time_limit_leaves_the_books_out_without_an_alert(bench):
-	def slow():
+	def slow(_checks):
 		raise RuntimeError(1969, "Query execution was interrupted (max_statement_time exceeded)")
 
 	bench.source.books = slow
