@@ -82,6 +82,8 @@ describe('the value of a write-off', () => {
     ['another currency', { ...base, price: { amount: '3', currencyCode: 'USD' } }, 'currency'],
     ['kilograms', { ...base, stockingUnit: 'kg' }, 'unit'],
     ['cartons', { ...base, stockingUnit: 'carton' }, 'unit'],
+    // Counts as one piece for a till sale (RTV-107), and must not here: it would let small write-offs skip approval.
+    ['the Arabic name for a piece', { ...base, stockingUnit: 'قطعة' }, 'unit'],
   ])('is unknown for %s', (_name, input, cause) => {
     expect(writeOffValue(input)).toEqual({ known: false, cause });
   });

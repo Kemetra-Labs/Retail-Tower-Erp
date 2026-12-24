@@ -31,7 +31,7 @@
  *   - Evaluated pairs: the low-stock rule (live scoped store × an active, non-retired product carried at the store)
  *     AND at least one sale or return line in the covered window or a positive sellable on-hand. Nothing else is listed.
  *   - unitsSold: sold minus returned, only for lines in the pair's stocking unit (the unit of its movements); a line in
- *     any other unit is counted in `unitMismatchLines`, never summed. velocityPerDay = unitsSold / coveredDays.
+ *     any other unit (two names for one piece are one unit, RTV-107) is counted in `unitMismatchLines`, never summed. velocityPerDay = unitsSold / coveredDays.
  *   - coverState: `unknown` (no movement, or a negative sellable on-hand), else `no_recent_sales` (velocity <= 0),
  *     else `ok` with daysOfCover = onHand / velocity.
  *   - suggestedQuantity (RTV-86) = max(0, need − onHand − inbound − onOrder), where need is the larger of
@@ -48,7 +48,7 @@
  * (`reorder-explanation.service.ts`) shows the list's figures by construction.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { runWithTenantContext } from "@data-pulse-2/db";
+import { runWithTenantContext, sameSaleUnitSql } from "@data-pulse-2/db";
 import type { Pool, PoolClient } from "pg";
 
 import { availableStoreProducts, lostProductDemandInWindows } from "../../catalog";
@@ -232,6 +232,8 @@ const POSITIVE_ON_HAND_SQL = `
    GROUP BY sm.store_id, sm.tenant_product_ref
   HAVING COALESCE(sum(sm.quantity) FILTER (WHERE COALESCE(sm.inventory_status, 'sellable') = 'sellable'), 0) > 0`;
 
+const SOLD_IN_STOCKING_UNIT = sameSaleUnitSql("f.unit", "oh.stocking_unit");
+
 /**
  * The one computing statement. $1 tenant; $2..$6 JSON record sets (stores with their windows, evaluated pairs, sales
  * facts, lost demand, inbound); $7 target cover days; $8..$11 the cursor position (all null on the first page); $12 the
@@ -239,7 +241,8 @@ const POSITIVE_ON_HAND_SQL = `
  *
  *   - on-hand (as low-stock LS-3): the `sellable` share of the pair's movements (no status = `sellable`), its stocking
  *     unit the unit of those movements (one per pair, the 0016 guard);
- *   - unitsSold: sold − returned in that unit only; other units are counted in `mismatch_lines`;
+ *   - unitsSold: sold − returned in that unit only, where two names for one piece are one unit as they are for the
+ *     sale's stock effect (RTV-107); other units are counted in `mismatch_lines`;
  *   - velocity = unitsSold / coveredDays (0 when no day is covered); the wire value is rounded to 4 digits, every
  *     decision uses the exact quotient, written as `unitsSold × k / coveredDays` so no rounded value is reused;
  *   - suggestion = max(0, GREATEST(ceil(unitsSold × (target + lead) × (100 + change) / (coveredDays × 100)), level)
@@ -286,8 +289,8 @@ const REORDER_SQL = `
   ),
   sfa AS (
     SELECT oh.store_id, oh.product_id,
-           sum(f.sold - f.returned) FILTER (WHERE f.unit = oh.stocking_unit) AS units_sold,
-           sum(f.sold_lines + f.returned_lines) FILTER (WHERE f.unit IS DISTINCT FROM oh.stocking_unit) AS mismatch_lines
+           sum(f.sold - f.returned) FILTER (WHERE ${SOLD_IN_STOCKING_UNIT}) AS units_sold,
+           sum(f.sold_lines + f.returned_lines) FILTER (WHERE ${SOLD_IN_STOCKING_UNIT} IS NOT TRUE) AS mismatch_lines
       FROM oh
       JOIN sf f ON f.store_id = oh.store_id AND f.product_id = oh.product_id
      GROUP BY oh.store_id, oh.product_id

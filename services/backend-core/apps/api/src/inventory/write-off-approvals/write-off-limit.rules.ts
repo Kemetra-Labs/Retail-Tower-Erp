@@ -57,7 +57,10 @@ export type WriteOffValue =
   | { readonly known: true; readonly value: bigint }
   | { readonly known: false; readonly cause: UnknownValueCause };
 
-/** Prices are per piece and the stocking unit is free text, so only a unit that means one piece can be valued. */
+/**
+ * Prices are per piece and the stocking unit is free text, so only a unit that means one piece can be valued. Kept apart
+ * from the till-sale list (`piece-units.ts` in packages/db, RTV-107): a name added here lets write-offs skip approval.
+ */
 const PIECE_UNITS: ReadonlySet<string> = new Set(['each', 'ea', 'piece', 'pcs', 'pc', 'unit', 'nos']);
 
 /** The selling value of a write-off of `quantity` (either sign, as a decimal with up to 4 decimals). */
