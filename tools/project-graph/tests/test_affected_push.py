@@ -14,6 +14,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -242,7 +243,11 @@ COVERAGE_JOBS = {"pos": "pos/test", "admin-console": "admin/build-test",
 def _load_finder():
     spec = importlib.util.spec_from_file_location("sonar_find_runs", SONAR_SCRIPTS / "sonar_find_runs.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ under .github/scripts
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
     return module
 
 
@@ -339,8 +344,8 @@ class SonarFinderTests(unittest.TestCase):
         return {"id": rid, "head_sha": f"{rid:040x}", "event": event,
                 "created_at": self._at(created, day), "updated_at": self._at(updated, day)}
 
-    def _find(self, pos, sonar=(), everything=False):
-        """pos and sonar: lists of (run, jobs), newest first."""
+    def _find(self, pos, sonar=(), everything=False, artifacts=()):
+        """pos and sonar: lists of (run, jobs), newest first. artifacts: run id -> expired."""
         jobs = {run["id"]: rows for run, rows in [*pos, *sonar]}
 
         def api(path):
@@ -348,6 +353,10 @@ class SonarFinderTests(unittest.TestCase):
             if "/jobs?" in path:
                 rows = [{"name": n, "conclusion": c} for n, c in jobs[int(path.split("/runs/")[1].split("/")[0])]]
                 key = "jobs"
+            elif "/artifacts?" in path:
+                self.assertIn("name=sonar-coverage-pos&", path)
+                run_id = int(path.split("/runs/")[1].split("/")[0])
+                rows, key = [{"expired": x} for r, x in dict(artifacts).items() if r == run_id], "artifacts"
             else:
                 rows = [r for r, _ in (pos if "/pos.yml/" in path else sonar if "/sonar.yml/" in path else [])]
                 key = "workflow_runs"
@@ -357,7 +366,7 @@ class SonarFinderTests(unittest.TestCase):
         self.assertLessEqual(set(got), {"pos"})
         return int(got["pos"]["run_id"]) if got else None
 
-    def test_the_newest_selected_run_wins(self):
+    def test_the_newest_run_with_coverage_wins(self):
         pos = [(self._run(3, 9, 10), self.UNSELECTED), (self._run(2, 8, 9), self.GREEN), (self._run(1, 7, 8), self.GREEN)]
         self.assertEqual(self._find(pos), 2)
 
@@ -393,25 +402,24 @@ class SonarFinderTests(unittest.TestCase):
         pos = [(self._run(1000 - i, 9, 10), self.UNSELECTED) for i in range(100)] + [(self._run(2, 8, 9), self.GREEN)]
         self.assertEqual(self._find(pos), 2)
 
-    def test_everything_that_is_not_clearly_unselected_is_returned_and_so_fails_on_a_missing_artifact(self):
-        self.assertTrue(FINDER.not_selected(self.UNSELECTED, "pos/test"))
-        for label, jobs in (("selected and green", self.GREEN),
-                            ("selected and red", [("plan", "success"), ("pos/test", "failure")]),
-                            ("plan failed", [("plan", "failure"), ("pos/test", "skipped")]),
-                            ("plan cancelled", [("plan", "cancelled"), ("pos/test", "skipped")]),
-                            ("no plan job", [("pos/test", "skipped")]),
-                            ("no coverage job", [("plan", "success")]),
-                            ("two plan rows", [("plan", "success"), ("plan", "failure"), ("pos/test", "skipped")]),
-                            ("cancelled job", [("plan", "success"), ("pos/test", "cancelled")]),
-                            # a failed shard leaves pos/test skipped too: that is not "not selected"
-                            ("failed shard", [("plan", "success"), ("pos/test-shard-2", "failure"),
-                                              ("pos/test", "skipped")]),
-                            ("cancelled shard", [("plan", "success"), ("pos/test-shard-1", "cancelled"),
-                                                 ("pos/test", "skipped")]),
-                            ("still running", [("plan", "success"), ("pos/static", None), ("pos/test", "skipped")])):
+    def test_a_green_coverage_job_is_returned_without_an_artifact_so_its_scan_fails(self):
+        pos = [(self._run(3, 9, 10), self.GREEN), (self._run(2, 8, 9), self.GREEN)]
+        self.assertEqual(self._find(pos, artifacts={2: False}), 3)
+
+    def test_a_newer_run_without_coverage_does_not_hide_older_coverage(self):
+        for label, jobs in (("other job red", [("plan", "success"), ("pos/docs", "failure"), ("pos/test", "skipped")]),
+                            ("shard red", [("plan", "success"), ("pos/test-shard-2", "failure"), ("pos/test", "skipped")]),
+                            ("coverage job red", [("plan", "success"), ("pos/test", "failure")]),
+                            ("coverage job cancelled", [("plan", "success"), ("pos/test", "cancelled")]),
+                            ("plan red", [("plan", "failure"), ("pos/test", "skipped")]),
+                            ("no coverage job", [("plan", "cancelled")])):
             with self.subTest(label):
-                self.assertFalse(FINDER.not_selected(jobs, "pos/test"))
-                self.assertEqual(self._find([(self._run(2, 8, 9), jobs)]), 2)
+                self.assertEqual(self._find([(self._run(3, 9, 10), jobs), (self._run(2, 8, 9), self.GREEN)]), 2)
+
+    def test_a_red_coverage_job_that_uploaded_its_artifact_is_scanned(self):
+        pos = [(self._run(3, 9, 10), [("plan", "success"), ("pos/test", "failure")]), (self._run(2, 8, 9), self.GREEN)]
+        self.assertEqual(self._find(pos, artifacts={3: False}), 3)
+        self.assertEqual(self._find(pos, artifacts={3: True}), 2)
 
     def test_an_api_error_is_not_swallowed(self):
         def api(_path):

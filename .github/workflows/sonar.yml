@@ -12,15 +12,16 @@
 # RTV-16: hourly, and it never waits. It used to start on every push and hold one runner for up to 55
 # minutes while the product workflows finished: about 1 of our 20 runners in busy hours, and most of those
 # runs were cancelled by the next push before they scanned anything. Now `find` looks once, and `scan`
-# starts only when a product has coverage that no earlier run has scanned. Trade-off: an analysis
-# appears up to about an hour after the push's tests finish (GitHub can start a schedule late).
+# starts only when a product has coverage that no earlier run has handed to it. Trade-offs: an analysis
+# appears up to about an hour after the push's tests finish (GitHub can start a schedule late), and a
+# failed scan is not repeated by the next run (re-run its job, or start this workflow by hand).
 #
 # Coverage is not recomputed. The product workflows run the tests on each push and upload the
 # coverage file as a `sonar-coverage-*` artifact (pos/test, admin/build-test, bc/db-integration,
-# connector/unit-tests-and-lint). `find` picks, per product, the newest completed push run that
-# selected its coverage job (rules in .github/scripts/sonar_find_runs.py); each scan job checks out
+# connector/unit-tests-and-lint). `find` picks, per product, the newest completed push run that has
+# coverage (rules in .github/scripts/sonar_find_runs.py); each scan job checks out
 # that run's commit, downloads the artifact, rewrites its paths to be relative to the project base
-# directory (failing if any file is missing), and scans. A selected run without a coverage artifact
+# directory (failing if any file is missing), and scans. A green coverage job without an artifact
 # fails its product's job instead of posting an analysis without coverage.
 #
 # One matrix entry per project. The entry holds the project key and the secret NAME for that
