@@ -370,7 +370,7 @@ const en: Words = {
   resultsTitle: "Approval results",
   outcome: {
     approved: "Approved",
-    already: "Already decided",
+    already: "No longer waiting",
     blocked: "Cannot be approved",
     overlap: "Something new to check",
     notAllowed: "You cannot approve it",
@@ -607,7 +607,7 @@ const ar: Words = {
   resultsTitle: "نتائج الموافقة",
   outcome: {
     approved: "تمت الموافقة",
-    already: "سبق البت فيه",
+    already: "لم يعد بانتظار الموافقة",
     blocked: "لا يمكن الموافقة عليه",
     overlap: "يوجد جديد يلزم مراجعته",
     notAllowed: "لا يمكنك الموافقة عليه",

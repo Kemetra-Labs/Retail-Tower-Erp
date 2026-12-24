@@ -368,51 +368,56 @@ function ListBody({
     stores,
     shownInFull: inFull,
   });
-  if (list.isLoading) return <Loading c={s} height={160} />;
-  if (list.error) {
-    return (
-      <div className="d-stock-pad">
-        <ReadFailed c={c} error={list.error} retry={list.retry} />
-      </div>
-    );
-  }
-  if (list.rows.length === 0 && !list.hasMore) {
-    return (
-      <>
-        {selection.results}
+  function body() {
+    if (list.isLoading) return <Loading c={s} height={160} />;
+    if (list.error) {
+      return (
+        <div className="d-stock-pad">
+          <ReadFailed c={c} error={list.error} retry={list.retry} />
+        </div>
+      );
+    }
+    if (list.rows.length === 0 && !list.hasMore) {
+      return (
         <div className="d-empty">
           <h3>{filtered ? c.emptyFiltered : c.emptyWaiting}</h3>
           {filtered ? <Button onClick={onClear}>{c.clear}</Button> : null}
         </div>
+      );
+    }
+    return (
+      <>
+        {selection.tools}
+        <ul className="d-wo-list" aria-label={c.caption}>
+          {list.rows.map((row) => (
+            <Row
+              key={row.id}
+              c={c}
+              row={row}
+              storeName={stores.get(row.storeId) ?? c.nameUnknown}
+              me={me}
+              names={names}
+              all={inFull(row)}
+              onShowAll={() => setExpanded((x) => new Set([...x, row.id]))}
+              box={selection.boxOf?.(row, inFull(row))}
+            />
+          ))}
+        </ul>
+        {selection.bar}
+        {list.inlineError ? (
+          <div className="d-stock-pad">
+            <ReadFailed c={c} error={list.inlineError} retry={list.retry} />
+          </div>
+        ) : null}
+        <LoadMore c={s} list={list} label={c.loadMore} />
       </>
     );
   }
+  // One place for the run's results, so a filter change does not move or hide them.
   return (
     <>
       {selection.results}
-      {selection.tools}
-      <ul className="d-wo-list" aria-label={c.caption}>
-        {list.rows.map((row) => (
-          <Row
-            key={row.id}
-            c={c}
-            row={row}
-            storeName={stores.get(row.storeId) ?? c.nameUnknown}
-            me={me}
-            names={names}
-            all={inFull(row)}
-            onShowAll={() => setExpanded((x) => new Set([...x, row.id]))}
-            box={selection.boxOf?.(row, inFull(row))}
-          />
-        ))}
-      </ul>
-      {selection.bar}
-      {list.inlineError ? (
-        <div className="d-stock-pad">
-          <ReadFailed c={c} error={list.inlineError} retry={list.retry} />
-        </div>
-      ) : null}
-      <LoadMore c={s} list={list} label={c.loadMore} />
+      {body()}
     </>
   );
 }

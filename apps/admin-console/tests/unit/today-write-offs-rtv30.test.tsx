@@ -89,9 +89,26 @@ describe("the rows", () => {
     expect(waiting).toMatchObject({ n: 30, state: "row" });
     expect(waiting?.waiting).toEqual({ days: 4, blocked: 2 });
     expect(expired).toMatchObject({ n: 1 });
-    expect(todayCopyFor("en").waitingNote({ days: 4, blocked: 2 })).toBe(
-      "Oldest waiting 4 days. 2 cannot be approved.",
-    );
+    const copy = todayCopyFor("en");
+    expect(copy.waitingNote({ days: 4, blocked: 2 })).toEqual([
+      "Oldest waiting 4 days.",
+      "2 cannot be approved.",
+    ]);
+    // Nothing to add on the first day: no empty pill is drawn.
+    expect(copy.waitingNote({ days: 0, blocked: 0 })).toEqual([]);
+  });
+
+  test("an expired request is placed in the chosen store", async () => {
+    answer(listOf([], { waitingCount: 0, ownExpiredCount: 1 }));
+    const chosen = writeOffReadings(await read("owner", CAIRO), NOW).writeoffsExpired;
+    expect(chosen).toMatchObject({ storeIds: [CAIRO], partial: false });
+    const all = writeOffReadings(await read(), NOW).writeoffsExpired;
+    expect(all).toMatchObject({ storeIds: [], partial: true });
+  });
+
+  test.each([403, 404])("a %s hides both rows", async (status) => {
+    list.mockResolvedValue({ status, error: {} });
+    expect(rowsOf(writeOffReadings(await read(), NOW))).toEqual([]);
   });
 
   test("nothing waiting draws no row; a failed read draws an error for both", async () => {

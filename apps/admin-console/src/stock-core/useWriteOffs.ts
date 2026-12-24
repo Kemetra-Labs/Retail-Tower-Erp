@@ -95,9 +95,9 @@ export function invalidateAfterWrite(qc: QueryClient): void {
 export type WriteOffAnswer =
   | { kind: "done"; request: WriteOffRequest }
   /** Whether it was saved is not known; the key and the body are kept. */
-  | { kind: "notKnown" }
+  | { kind: "notKnown"; signedOut?: boolean }
   /** Not looked at yet (425, 429): the same request can be sent again after the wait. */
-  | { kind: "wait"; retryAfter?: number }
+  | { kind: "wait"; retryAfter?: number; busy?: boolean }
   | { kind: "refused"; status: number; code?: string; lineNo?: number; requestId?: string };
 
 interface Held<B> {
@@ -160,12 +160,15 @@ function lineNoOf(error: unknown): number | undefined {
 function answerOf(res: Raw, resend: boolean): WriteOffAnswer {
   if (res.status < 300 && res.data?.id) return { kind: "done", request: res.data };
   if (res.status === 425 || res.status === 429) {
-    return { kind: "wait", retryAfter: res.retryAfter };
+    // A 425 means an earlier send of this key may still be applied; a 429 was not looked at.
+    return { kind: "wait", retryAfter: res.retryAfter, busy: res.status === 425 };
   }
   if (res.status < 400 || res.status >= 500) return { kind: "notKnown" };
   const code = codeOf(res.error);
   const silent = [401, 403, 404].includes(res.status) || code === "idempotency_key_conflict";
-  if (code === "idempotency_key_conflict" || (resend && silent)) return { kind: "notKnown" };
+  if (code === "idempotency_key_conflict" || (resend && silent)) {
+    return { kind: "notKnown", signedOut: res.status === 401 };
+  }
   return {
     kind: "refused",
     status: res.status,

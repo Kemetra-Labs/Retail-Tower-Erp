@@ -165,7 +165,7 @@ function ResultRow({
       ))}
       <strong>{row.outcome ? c.outcome[row.outcome] : pending}</strong>
       {row.requestId ? <Mono value={row.requestId} /> : null}
-      {row.outcome === "notKnown" && run.phase !== "running" ? (
+      {row.outcome === "notKnown" && run.phase === "done" ? (
         <Button size="sm" onClick={onRetry}>
           {c.sendAgain}
         </Button>
@@ -187,9 +187,11 @@ function Results({
 }>) {
   const heading = useRef<HTMLHeadingElement>(null);
   const done = run.phase !== "running";
+  // At the start (the button that began the run is gone) and again when it ends.
+  const starting = run.rows.every((r) => !r.outcome);
   useEffect(() => {
-    if (done) heading.current?.focus();
-  }, [done]);
+    if (done || starting) heading.current?.focus();
+  }, [done, starting]);
   const approved = run.rows.filter((r) => r.outcome === "approved").length;
   const current = run.phase === "running" ? run.rows.findIndex((r) => !r.outcome) : -1;
   return (
@@ -261,6 +263,8 @@ export function useSelection({
   // What was ticked and can no longer be is left out, never sent.
   const chosen = tickable.filter((r) => picked.has(r.id));
   const running = several.run?.phase === "running";
+  // Everything chosen went away under the open dialog: it must not come back by itself.
+  if (asking && chosen.length === 0) setAsking(false);
 
   function pick(id: string, on: boolean): void {
     const next = new Set(picked);

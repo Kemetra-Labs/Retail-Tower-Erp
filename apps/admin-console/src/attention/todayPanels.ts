@@ -418,6 +418,8 @@ export interface WriteOffsFound extends Found {
   oldestAt: string | null;
   /** The caller's own requests that expired without a decision. */
   ownExpired: number;
+  /** The one store the read was made for, when a store is chosen. */
+  readStoreId?: string;
 }
 
 /** A body without the four counts is the server's failure, never "nothing waiting". */
@@ -446,7 +448,11 @@ export function useWriteOffsFound(session: OverviewSession): PanelState<WriteOff
     gate: roleGate(canReadInventory(session.role)),
     read: async () => {
       const store = session.activeStoreId ? { storeId: session.activeStoreId } : {};
-      return readResult(await listWriteOffRequests({ state: "pending", ...store }), writeOffsOf);
+      const res = await listWriteOffRequests({ state: "pending", ...store });
+      return readResult(res, (data) => {
+        const found = writeOffsOf(data);
+        return found && { ...found, readStoreId: session.activeStoreId ?? undefined };
+      });
     },
   });
 }

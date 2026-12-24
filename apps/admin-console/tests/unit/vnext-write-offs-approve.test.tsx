@@ -188,7 +188,7 @@ describe("the one confirm and the run", () => {
     mount(LIST);
     await approveAll(3);
     expect(await results().findByText("1 of 3 approved.")).toBeTruthy();
-    expect(results().getByText("Already decided")).toBeTruthy();
+    expect(results().getByText("No longer waiting")).toBeTruthy();
     expect(results().getByText("Something new to check")).toBeTruthy();
     expect(sent()).toHaveLength(3);
   });
@@ -237,6 +237,77 @@ describe("the one confirm and the run", () => {
     first.release(ok(one));
     expect(await results().findByText("1 of 2 approved.")).toBeTruthy();
     expect(sent()).toHaveLength(1);
+  });
+
+  test.each(["leaving the page", "Stop"])(
+    "%s during a wait sends nothing more, and the row was not looked at",
+    async (how) => {
+      api.approveWriteOffRequest.mockResolvedValueOnce(refused(429, "rate_limited", 60));
+      const router = mount(LIST);
+      await approveAll(2);
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      if (how === "Stop") await click("Stop after this one");
+      else await router.navigate("/next/elsewhere");
+      await new Promise((done) => setTimeout(done, 500));
+      expect(sent()).toHaveLength(1);
+      if (how === "Stop") {
+        expect(results().getByText("0 of 2 approved.")).toBeTruthy();
+        expect(results().getAllByText("Not sent")).toHaveLength(2);
+      }
+    },
+  );
+
+  test.each([425, 429])("a short %s wait is sat out with the same key", async (status) => {
+    rows(one);
+    api.approveWriteOffRequest.mockResolvedValueOnce(refused(status, "busy", 0));
+    mount(LIST);
+    await approveAll(1);
+    expect(await results().findByText("1 of 1 approved.", {}, { timeout: 5000 })).toBeTruthy();
+    const calls = api.approveWriteOffRequest.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.[2]).toBe(calls[0]?.[2]);
+  });
+
+  test("a 401 on the resend stops the run", async () => {
+    api.approveWriteOffRequest
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(refused(401, "unauthorized"));
+    mount(LIST);
+    await approveAll(2);
+    expect(await results().findByText("0 of 2 approved.")).toBeTruthy();
+    expect(results().getByText("Not known")).toBeTruthy();
+    expect(results().getByText("Not sent")).toBeTruthy();
+    expect(sent().map(([id]) => id)).toEqual([R1, R1]);
+  });
+
+  test("while paused only Continue is offered, and it sends the rows left", async () => {
+    api.approveWriteOffRequest
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(refused(429, "rate_limited", 300));
+    mount(LIST);
+    await approveAll(2);
+    await screen.findByRole("button", { name: "Continue" });
+    expect(results().queryByRole("button", { name: "Send again" })).toBeNull();
+    await click("Continue");
+    expect(await results().findByText("1 of 2 approved.")).toBeTruthy();
+    expect(results().getByRole("button", { name: "Send again" })).toBeTruthy();
+    expect(sent().map(([id]) => id)).toEqual([R1, R1, R2, R2]);
+  });
+
+  test("the results take focus and keep it from a later filter change", async () => {
+    mount(LIST);
+    await approveAll(2);
+    await results().findByText("2 of 2 approved.");
+    const heading = screen.getByRole("heading", { name: "Approval results" });
+    expect(document.activeElement).toBe(heading);
+    const show = screen.getByRole("combobox");
+    show.focus();
+    api.listWriteOffRequests.mockResolvedValue(ok(listOf([])));
+    fireEvent.change(show, { target: { value: "approved" } });
+    await screen.findByText("No request matches.");
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+    expect(screen.getByRole("heading", { name: "Approval results" })).toBe(heading);
   });
 
   test("leaving the page stops before the next call", async () => {

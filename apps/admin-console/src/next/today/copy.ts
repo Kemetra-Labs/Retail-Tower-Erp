@@ -85,7 +85,7 @@ export interface TodayCopy {
   /** RTV-27: the server counts a system failure for the whole business and names no store. */
   wholeBusiness: string;
   /** RTV-30: the oldest waiting write-off and the blocked ones, beside that row's words. */
-  waitingNote: (w: Waiting) => string;
+  waitingNote: (w: Waiting) => string[];
   noScreen: string;
   tillNoName: string;
   lastSignal: (seconds: number) => string;
@@ -230,7 +230,7 @@ const ar: TodayCopy = {
   waitingNote: ({ days, blocked }) => {
     const old = days === undefined || days === 0 ? "" : `أقدمها منذ ${arDays(days)}.`;
     const stuck = blocked > 0 ? `لا يمكن الموافقة على ${fmtInt(blocked)} منها.` : "";
-    return [old, stuck].filter(Boolean).join(" ");
+    return [old, stuck].filter(Boolean);
   },
   unit: (u, n) => {
     // one, two, few (3-10), many (11-99), other (100, 101, 102...)
@@ -376,7 +376,7 @@ const ar: TodayCopy = {
     },
     writeoffsExpired: {
       title: "طلبات شطب لك انتهت مدتها",
-      why: "لم يُبتّ فيها ولم يتغيّر المخزون. أعد إرسالها أو أغلقها.",
+      why: "لم يُبتّ فيها ولم يتغيّر المخزون. أعد إرسال طلباتك أو أغلقها، وتظهر في القائمة طلبات غيرك أيضًا.",
       who: "من سجّل الطلب",
       target: "المخزون › الشطب",
       screen: "الشطب",
@@ -581,7 +581,7 @@ const en: TodayCopy = {
         ? ""
         : `Oldest waiting ${days} ${days === 1 ? "day" : "days"}.`;
     const stuck = blocked > 0 ? `${blocked} cannot be approved.` : "";
-    return [old, stuck].filter(Boolean).join(" ");
+    return [old, stuck].filter(Boolean);
   },
   unit: (u, n) => {
     const words: Record<Unit, [string, string]> = {
@@ -724,7 +724,7 @@ const en: TodayCopy = {
     },
     writeoffsExpired: {
       title: "Your write-off requests expired",
-      why: "Nobody decided them and stock did not change. Send them again or close them.",
+      why: "Nobody decided them and stock did not change. The list also shows other people's.",
       who: "Whoever recorded them",
       target: "Stock › Write-offs",
       screen: "Write-offs",

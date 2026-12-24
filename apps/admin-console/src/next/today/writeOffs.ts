@@ -26,12 +26,12 @@ export function writeOffReadings(
       partial: f.partial,
       waiting: { days, blocked: f.blocked },
     },
-    // The read names no store for the expired ones.
+    // The read names no store for the expired ones, unless it was made for one.
     writeoffsExpired: {
       status: "ready",
       count: pageCount(f.ownExpired, null),
-      storeIds: [],
-      partial: f.ownExpired > 0,
+      storeIds: f.ownExpired > 0 && f.readStoreId ? [f.readStoreId] : [],
+      partial: f.ownExpired > 0 && !f.readStoreId,
     },
   };
 }
