@@ -99,7 +99,7 @@ export async function recordCountObservations(
   );
 }
 
-/** POST .../cut: takes the Count Cut (refused until the barrier holds). */
+/** POST .../cut: takes the Count Cut, at once (RTV-37: the submit waits for the barrier). */
 export async function takeCountCut(storeId: string, sessionId: string, idempotencyKey: string) {
   return resultOf(
     await apiClient.POST(`${SESSION}/cut`, {
@@ -179,7 +179,7 @@ export async function cancelCountSession(
   );
 }
 
-/** GET .../late-event-findings: late pre-cut events, oldest first. */
+/** GET .../late-event-findings: late events, oldest first. */
 export async function listCountLateEventFindings(
   storeId: string,
   sessionId: string,

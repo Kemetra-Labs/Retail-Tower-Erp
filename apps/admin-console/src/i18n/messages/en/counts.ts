@@ -67,7 +67,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.state.submitted": "Awaiting approval",
   "counts.state.approved": "Approved",
   "counts.state.posting": "Posting",
-  "counts.state.confirmed": "Confirmed by ERPNext",
+  "counts.state.confirmed": "Completed",
   "counts.state.needs_attention": "Needs attention",
   "counts.state.closed": "Closed",
   "counts.state.cancelled": "Cancelled",
@@ -77,7 +77,8 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.erp.title": "ERPNext status",
   "counts.erp.posting":
     "The approved count is being posted to ERPNext. ERPNext has not confirmed the result yet.",
-  "counts.erp.confirmed": "ERPNext confirmed the result of this count.",
+  "counts.erp.confirmed":
+    "This count is complete: everything it had to post to ERPNext is confirmed.",
   "counts.erp.needs_attention":
     "The approved count needs attention: the posting was rejected or could not be confirmed, or a late event appeared after approval. No ERPNext document is cancelled to hide a mismatch.",
   "counts.selfApproved.title": "Self-approved",
@@ -124,12 +125,12 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.actions.title": "Actions",
   "counts.cut.title": "Count Cut",
   "counts.cut.sub":
-    "The Count Cut freezes the expected quantity of every product. It can only be taken once every POS device of the store has synced and the ERPNext import has caught up.",
+    "The Count Cut freezes the expected quantity of every product. Take it first, then count. The store can keep selling while you count.",
   "counts.cut.action": "Take the Count Cut",
   "counts.cut.failed": "The Count Cut was not taken",
   "counts.submit.title": "Submit for review",
   "counts.submit.sub":
-    "After submitting, expected quantities and variances appear. You can send chosen products back for a recount before approval.",
+    "Submit when every product is counted. Every POS device must have reported at least one minute after the last count, and the ERPNext import must have caught up. Then expected quantities and variances appear, and you can send chosen products back for a recount before approval.",
   "counts.submit.action": "Submit for review",
   "counts.submit.failed": "The count was not submitted",
   "counts.cancel.start": "Cancel this count session",
@@ -145,16 +146,21 @@ export const counts: MessagesOf<typeof ar> = {
   // --- Review ----------------------------------------------------------------------------
   "counts.review.title": "Variance review",
   "counts.review.sub":
-    "Variance is counted minus expected at the cut. Figures are as the server sent them. A product's first count can include sales made before sales started to reduce stock here, so a shortage alone does not mean goods are missing.",
+    "Expected is the quantity at the Count Cut, less what was sold before the product was counted. Variance is counted minus expected. Figures are as the server sent them. A product's first count can include sales made before sales started to reduce stock here, so a shortage alone does not mean goods are missing.",
   "counts.review.caption": "Count variances by product",
   "counts.review.col.product": "Product",
-  "counts.review.col.expected": "Expected at the cut",
+  "counts.review.col.expected": "Expected when counted",
   "counts.review.col.counted": "Counted",
   "counts.review.col.variance": "Variance",
   "counts.review.col.flags": "Flags",
   "counts.review.col.actions": "Action",
   "counts.review.loadingNoun": "variances",
   "counts.review.loadFailed": "Variances could not be loaded.",
+  "counts.review.skipped": {
+    one: "1 product is skipped: this count does not change its stock. The reason is on its line.",
+    other:
+      "{count} products are skipped: this count does not change their stock. The reason is on each line.",
+  },
   "counts.review.empty": "There are no lines to review.",
   "counts.review.acknowledge": "I reviewed this line",
   "counts.review.acknowledgeLine": "Confirm review of {product}",
@@ -173,6 +179,8 @@ export const counts: MessagesOf<typeof ar> = {
     "This product is not mapped to an ERPNext item, so it cannot be posted. The rest of the session proceeds.",
   "counts.refusal.count_line_uom_mismatch":
     "The counted unit differs from the stocking unit, so it cannot be posted. The rest of the session proceeds.",
+  "counts.refusal.count_line_movement_unclear.closed":
+    "Stock of this product moved while it was being counted, so it was skipped. Start a new count for this product once its waiting sales are processed.",
   "counts.refusal.count_line_movement_unclear":
     "Stock of this product moved while it was being counted, so it was skipped. Count it again; if it is skipped again, start a new count for this product once its waiting sales are processed. The rest of the session proceeds.",
 
@@ -196,9 +204,9 @@ export const counts: MessagesOf<typeof ar> = {
   },
 
   // --- Late events -------------------------------------------------------------------------
-  "counts.late.title": "Late pre-cut events",
+  "counts.late.title": "Late events",
   "counts.late.sub":
-    "A sale or ERPNext document dated before the Count Cut that arrived after it. No stock movement is made automatically, and there is no action to resolve a finding here.",
+    "A sale or ERPNext document from before the product was counted that arrived after the count was submitted. No stock movement is made automatically, and there is no action to resolve a finding here.",
   "counts.late.caption": "Late event findings, oldest first",
   "counts.late.col.product": "Product",
   "counts.late.col.assessment": "Effect on availability",
@@ -215,19 +223,21 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.late.empty": "No findings.",
   "counts.late.loadMore": "Load more findings",
 
-  "counts.cut.devices": "POS devices blocking the count",
-  "counts.cut.warehouses": "ERPNext warehouses blocking the count",
+  "counts.cut.devices": "POS devices blocking the submit",
+  "counts.cut.warehouses": "ERPNext warehouses that must catch up first",
   "counts.cut.device.no_heartbeat": "The device has sent no health report",
-  "counts.cut.device.stale_heartbeat": "The device's last report is older than the cut request",
-  "counts.cut.device.queue_unknown": "The device did not report its sale queue",
+  "counts.cut.device.stale_heartbeat":
+    "The device has not reported since the last count, or reported less than a minute after it",
+  "counts.cut.device.queue_unknown":
+    "The device's report is incomplete: its queues, event sequence or clock is missing",
   "counts.cut.device.queue_pending":
-    "The device still has something to send, or a sale it could not send is still open",
+    "A sale, void or return of this device is not settled yet, or a sale it could not send is still open",
   "counts.cut.refusedSales.act":
     "If the device has synced, a sale it could not send must be recorded or closed first.",
   "counts.cut.refusedSales.link": "Open sales the till could not send",
   "counts.cut.refusedSales.ask":
     "If the device has synced, a sale it could not send must be recorded or closed first. Ask an owner or a tenant admin to do it.",
-  "counts.cut.warehouse.import_not_past_cut": "No stock import has completed since the cut request",
+  "counts.cut.warehouse.import_not_past_cut": "No completed stock import covers the last count yet",
   "counts.error.ownerOnly": "Only the tenant owner can read or change this setting.",
 
   "counts.selfSetting.title": "Small-shop self-approval",
@@ -257,13 +267,13 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.error.scopeInUse":
     "At least one product is already in another live count session of the store. The session was not opened.",
   "counts.error.cutBlocked":
-    "The count cannot go on yet: not every POS device of the store has synced, a sale a till could not send is still open, or the ERPNext import has not caught up. Nothing changed. Clear the cause, then try again.",
+    "The count cannot be submitted yet: a POS device of the store still has to report or send its sales, a sale a till could not send is still open, or the ERPNext import has not caught up. Your counts are kept. Try again in a few minutes; if it is still blocked, resolve what is listed.",
   "counts.error.approverConflict":
     "Whoever took part in counting or submitting cannot approve, unless the tenant owner enabled the small-shop exception. The count was not approved. Ask another person to approve it.",
   "counts.error.notAcknowledged":
     "A flagged line has not been reviewed. The count was not approved. Review every flagged line.",
   "counts.error.lineStale":
-    "A line changed after you reviewed it (a recount or a late event). The count was not approved. The lines were reloaded: review again.",
+    "A line changed after you reviewed it (a recount). The count was not approved. The lines were reloaded: review again.",
   "counts.error.keyConflict": "The request key conflicts. Nothing was applied. Try again.",
   "counts.error.conflict":
     "The server refused the request because it conflicts with the session's state. Nothing changed.",
@@ -288,7 +298,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.boundary.store_warehouse_unmapped":
     "The store has no active stock warehouse mapping to ERPNext.",
   "counts.boundary.store_barrier_unprovable":
-    "The store's Count Cut cannot be proven: a device has not reported, does not report its sale queue, or a warehouse has no completed stock import.",
+    "The store's counts cannot be proven: a device has not reported, reports incompletely, or a warehouse has no completed stock import.",
   "counts.boundary.connector_not_seen": "The ERPNext Connector has not reported recently.",
   "counts.boundary.connector_version_unlisted":
     "The Connector has not reported that it accepts count postings.",
