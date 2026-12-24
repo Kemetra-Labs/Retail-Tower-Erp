@@ -54,14 +54,14 @@ export function ErrorLine({ text }: Readonly<{ text: string | undefined }>) {
  * it describes this input (a draft restored after Back), so a fresh sheet never shows an old one.
  * A refusal reads by its code from the classic catalog, with the request id, never the server text.
  */
-export function TransferOutcome<C>({
+export function TransferOutcome<C, R>({
   write,
   input,
   openedWith,
 }: Readonly<{
-  write: TransferWrite<C>;
+  write: TransferWrite<C, R>;
   input: unknown;
-  openedWith: TransferWrite<C>["outcome"];
+  openedWith: TransferWrite<C, R>["outcome"];
 }>): React.JSX.Element | null {
   const t = useT();
   const outcome = write.outcome;

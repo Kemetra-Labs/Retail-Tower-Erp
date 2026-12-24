@@ -109,7 +109,8 @@ export const purchasing = {
   "purchasing.errors.vat_not_registered": "المؤسسة غير مسجلة في ضريبة القيمة المضافة.",
   "purchasing.errors.over_allocated": "مبلغ أكبر من المتبقي على فاتورة. راجع المبالغ.",
   "purchasing.errors.receipt_not_posted": "إيصال الاستلام لم يُرحَّل بعد، فلا يمكن الإرجاع عليه الآن.",
-  "purchasing.errors.return_exceeds_received": "كمية الإرجاع أكبر من المستلم ناقص ما أُرجع من قبل.",
+  "purchasing.errors.return_exceeds_received":
+    "كمية الإرجاع أكبر من المستلم بعد خصم ما أُرجع من قبل وما ينتظر الموافقة.",
   "purchasing.lines.title": "الأصناف",
   "purchasing.lines.hint": "الكمية بوحدة تخزين الصنف، والتكلفة لكل وحدة بدون ضريبة القيمة المضافة.",
   "purchasing.lines.add": "إضافة صنف",
@@ -184,6 +185,16 @@ export const purchasing = {
   "purchasing.returns.receipt": "إيصال الاستلام",
   "purchasing.returns.receiptChoose": "اختر إيصال الاستلام",
   "purchasing.returns.receiptOption": "{supplier} · {date}",
+  "purchasing.returns.goodsLeft": "البضاعة عند المورّد بالفعل",
+  "purchasing.returns.unclear":
+    "ربما سُجّل هذا الإرجاع أو ينتظر الموافقة. أرسله مرة أخرى كما هو ولن يُسجَّل مرتين، أو انتظر بضع دقائق ثم ابحث عنه في «المرتجعات للموردين» وفي «الشطب» بعد اختيار متجر {store}.",
+  "purchasing.returns.held": "أُرسل طلب إرجاع من متجر {store} ولا نعرف هل حُفظ.",
+  "purchasing.returns.heldOpen": "افتحه",
+  "purchasing.returns.arrived":
+    "حُفظ طلب الإرجاع الذي أرسلته سابقًا. ستجده في «المرتجعات للموردين»، أو في «الشطب» لمتجر {store} إن كان ينتظر الموافقة.",
+  "purchasing.returns.notRecorded": "انتظرتُ وبحثتُ: ليس في أي من القائمتين",
+  "purchasing.returns.goodsLeftHint":
+    "إن لم تكن عنده، فاحفظها جانبًا: قد يحتاج الإرجاع إلى موافقة شخص ثانٍ أولًا.",
   "purchasing.returns.pickReceipt": "اختر إيصال الاستلام لعرض أصنافه.",
   "purchasing.returns.received": "المستلم",
   "purchasing.returns.alreadyReturned": "أُرجع من قبل",
@@ -226,7 +237,7 @@ export const purchasing = {
   "purchasing.confirm.receiptEffect":
     "تدخل البضاعة مخزون هذا المتجر بمجرد تسجيل الاستلام. لا يمكن تعديل الاستلام، ويُصحَّح الخطأ بإرجاع.",
   "purchasing.confirm.returnEffect":
-    "تخرج البضاعة من مخزون هذا المتجر بمجرد تسجيل الإرجاع. لا يمكن التراجع عنه هنا.",
+    "إذا سمحت قاعدة الشطب في المتجر، تخرج البضاعة من مخزون هذا المتجر فورًا ولا يمكن التراجع عن ذلك هنا. وإلا فلا يتغيّر شيء حتى يوافق شخص ثانٍ على الإرجاع.",
   "purchasing.confirm.recordReceipt": "تسجيل الاستلام",
   "purchasing.confirm.recordReturn": "تسجيل الإرجاع",
   "purchasing.confirm.back": "رجوع",
@@ -312,6 +323,8 @@ export const purchasing = {
   "purchasing.credits.notRead": "تعذّرت قراءة رصيد المورّد، لذلك لا يظهر أي رصيد غير مستخدم.",
   "purchasing.errors.earlierRefused":
     "رُفض آخر مستند أرسلته من هذا النموذج ولم يُسجَّل. راجعه ثم أدخله مرة أخرى.",
+  "purchasing.errors.tooOld":
+    "أُرسل هذا المستند منذ مدة طويلة فلا يمكن إعادة إرساله. ابحث عنه في القوائم، ولا تُدخله مرة أخرى إلا إذا لم تجده.",
   "purchasing.errors.sessionUnclear":
     "انتهت جلسة الدخول قبل وصول رد واضح. سجّل الدخول مرة أخرى ثم أعد الإرسال بالبيانات نفسها؛ لن تُسجَّل مرتين.",
   "purchasing.unclear.title": "ربما سُجّلت هذه الدفعة بالفعل",

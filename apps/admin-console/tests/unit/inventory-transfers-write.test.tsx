@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page as catalogPage, product } from "./catalog-fixtures";
+import { writeOff } from "./write-off-fixtures";
 
 const api = {
   listStoreMovements: vi.fn(),
@@ -20,6 +21,7 @@ const api = {
   dispatchShipmentTransfer: vi.fn(),
   recordShipmentTransferReceipt: vi.fn(),
   closeShipmentTransfer: vi.fn(),
+  requestTransferShortClose: vi.fn(),
 };
 vi.mock("@/lib/inventory-queries", () => ({
   listStoreMovements: (...a: unknown[]) => api.listStoreMovements(...a),
@@ -37,6 +39,7 @@ vi.mock("@/lib/inventory-queries", () => ({
   dispatchShipmentTransfer: (...a: unknown[]) => api.dispatchShipmentTransfer(...a),
   recordShipmentTransferReceipt: (...a: unknown[]) => api.recordShipmentTransferReceipt(...a),
   closeShipmentTransfer: (...a: unknown[]) => api.closeShipmentTransfer(...a),
+  requestTransferShortClose: (...a: unknown[]) => api.requestTransferShortClose(...a),
 }));
 const consoleListCatalogProducts = vi.fn();
 vi.mock("@/lib/catalog-queries", () => ({
@@ -1026,6 +1029,9 @@ describe("short-close (RT-1515 PR 3)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Short-close" }));
     return dialog;
   }
+  /** What the server answers: the request, recorded at once or waiting (RTV-46). */
+  const shortCloseRequest = (state: string) =>
+    writeOff({ kind: "transfer_short_close", storeId: ALEX, state });
   const reasonField = (dialog: HTMLElement) =>
     within(dialog).getByLabelText("Reason for the short-close");
   const confirm = (dialog: HTMLElement) =>
@@ -1047,23 +1053,42 @@ describe("short-close (RT-1515 PR 3)", () => {
     expect(
       await within(dialog).findByText("Enter a reason for the short-close, 1 to 500 characters."),
     ).toBeDefined();
-    expect(api.closeShipmentTransfer).not.toHaveBeenCalled();
+    expect(api.requestTransferShortClose).not.toHaveBeenCalled();
   });
 
   test("sends the trimmed reason with a key and says it was recorded", async () => {
-    api.closeShipmentTransfer.mockResolvedValue(ok(transfer({ state: "closed" })));
+    api.requestTransferShortClose.mockResolvedValue(ok(shortCloseRequest("recorded")));
     const dialog = await openShortClose();
     fireEvent.change(reasonField(dialog), { target: { value: " Pallet lost " } });
     fireEvent.click(confirm(dialog));
-    await waitFor(() => expect(api.closeShipmentTransfer).toHaveBeenCalledTimes(1));
-    const [id, command, key] = api.closeShipmentTransfer.mock.calls[0] ?? [];
-    expect([id, command]).toEqual([T1, { shortCloseReason: "Pallet lost" }]);
+    await waitFor(() => expect(api.requestTransferShortClose).toHaveBeenCalledTimes(1));
+    const [id, command, key] = api.requestTransferShortClose.mock.calls[0] ?? [];
+    expect([id, command]).toEqual([T1, { reason: "Pallet lost" }]);
     expect(key).toMatch(KEY_SHAPE);
     expect(await within(dialog).findByText("The short-close was recorded.")).toBeDefined();
+    expect(api.closeShipmentTransfer).not.toHaveBeenCalled();
+  });
+
+  test("a short-close that waits for a second person is never said to be recorded", async () => {
+    api.requestTransferShortClose.mockResolvedValue(ok(shortCloseRequest("pending")));
+    const dialog = await openShortClose();
+    expect(within(dialog).getByText(/may ask for a second person/)).toBeDefined();
+    fireEvent.change(reasonField(dialog), { target: { value: "Pallet lost" } });
+    fireEvent.click(confirm(dialog));
+    expect(await within(dialog).findByText(/^Sent for approval\./)).toBeDefined();
+    expect(within(dialog).queryByText("The short-close was recorded.")).toBeNull();
+  });
+
+  test("one already waiting is said, with where to find it", async () => {
+    api.requestTransferShortClose.mockResolvedValue(failure(409, "short_close_already_requested"));
+    const dialog = await openShortClose();
+    fireEvent.change(reasonField(dialog), { target: { value: "Pallet lost" } });
+    fireEvent.click(confirm(dialog));
+    expect(await within(dialog).findByText(/is already waiting\. Find it under/)).toBeDefined();
   });
 
   test("a server short_close_reason_required refusal is worded by code", async () => {
-    api.closeShipmentTransfer.mockResolvedValue(failure(409, "short_close_reason_required"));
+    api.requestTransferShortClose.mockResolvedValue(failure(409, "short_close_reason_required"));
     const dialog = await openShortClose();
     fireEvent.change(reasonField(dialog), { target: { value: "Lost" } });
     fireEvent.click(confirm(dialog));
@@ -1072,16 +1097,16 @@ describe("short-close (RT-1515 PR 3)", () => {
   });
 
   test("no answer: the retry reuses the same key and reason", async () => {
-    api.closeShipmentTransfer
+    api.requestTransferShortClose
       .mockRejectedValueOnce(new Error("network"))
-      .mockResolvedValueOnce(ok(transfer({ state: "closed" })));
+      .mockResolvedValueOnce(ok(shortCloseRequest("recorded")));
     const dialog = await openShortClose();
     fireEvent.change(reasonField(dialog), { target: { value: "Lost" } });
     fireEvent.click(confirm(dialog));
     await within(dialog).findByText(/it is unknown whether the request was recorded/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Send the same request again" }));
-    await waitFor(() => expect(api.closeShipmentTransfer).toHaveBeenCalledTimes(2));
-    const [first, second] = api.closeShipmentTransfer.mock.calls;
+    await waitFor(() => expect(api.requestTransferShortClose).toHaveBeenCalledTimes(2));
+    const [first, second] = api.requestTransferShortClose.mock.calls;
     expect(second?.[2]).toBe(first?.[2]);
     expect(second?.[1]).toEqual(first?.[1]);
   });

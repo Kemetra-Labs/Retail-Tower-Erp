@@ -20,6 +20,7 @@ import {
   listStoreMovements,
   listTrackingIdentities,
   recordShipmentTransferReceipt,
+  requestTransferShortClose,
 } from "@/lib/inventory-queries";
 
 const STORE = "0190f000-0000-7000-8000-0000000007a1";
@@ -225,10 +226,8 @@ describe("shipment-Transfer receive and close wrappers", () => {
     expect(res.status).toBe(201);
   });
 
-  test.each([
-    ["a full close", { shortCloseReason: null }],
-    ["a short-close", { shortCloseReason: "Lost in transit" }],
-  ])("closeShipmentTransfer sends %s to /close", async (_name, command) => {
+  test("closeShipmentTransfer sends a full close to /close", async () => {
+    const command = { shortCloseReason: null };
     POST.mockResolvedValue({ data: { id: TRANSFER }, response: response(200) });
     const signal = new AbortController().signal;
     await closeShipmentTransfer(TRANSFER, command, KEY, signal);
@@ -237,6 +236,22 @@ describe("shipment-Transfer receive and close wrappers", () => {
       body: command,
       signal,
     });
+  });
+
+  test("requestTransferShortClose sends the reason to /short-close-requests", async () => {
+    const command = { reason: "Lost in transit" };
+    POST.mockResolvedValue({ data: { id: "r1", state: "pending" }, response: response(201) });
+    const signal = new AbortController().signal;
+    const res = await requestTransferShortClose(TRANSFER, command, KEY, signal);
+    expect(POST).toHaveBeenCalledWith(
+      "/api/inventory/v1/shipment-transfers/{transferId}/short-close-requests",
+      {
+        params: { path: { transferId: TRANSFER }, header: { "Idempotency-Key": KEY } },
+        body: command,
+        signal,
+      },
+    );
+    expect(res.status).toBe(201);
   });
 
   test("a 409 refusal keeps its status and error body", async () => {

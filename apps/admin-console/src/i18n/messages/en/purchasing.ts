@@ -118,7 +118,7 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.errors.receipt_not_posted":
     "The goods receipt is not posted yet, so it cannot be returned against now.",
   "purchasing.errors.return_exceeds_received":
-    "The return quantity is above what was received less what was already returned.",
+    "The return quantity is above what was received, less what was already returned or is waiting for approval.",
   "purchasing.lines.title": "Items",
   "purchasing.lines.hint": "Quantity in the item's stocking unit; cost per unit excluding VAT.",
   "purchasing.lines.add": "Add an item",
@@ -186,6 +186,17 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.returns.receipt": "Goods receipt",
   "purchasing.returns.receiptChoose": "Choose the goods receipt",
   "purchasing.returns.receiptOption": "{supplier} · {date}",
+  "purchasing.returns.goodsLeft": "The supplier already has the goods",
+  "purchasing.returns.unclear":
+    "This return may already be recorded, or waiting for approval. Send it again as it is; it will not be recorded twice. Or wait a few minutes, then look under Returns to supplier and under Write-offs, with {store} chosen as the store.",
+  "purchasing.returns.held":
+    "A return request for {store} was sent and we do not know if it was saved.",
+  "purchasing.returns.heldOpen": "Open it",
+  "purchasing.returns.arrived":
+    "The return request you sent earlier is saved. For {store}, it is under Returns to supplier, or under Write-offs if it waits for approval.",
+  "purchasing.returns.notRecorded": "I waited and looked: it is in neither list",
+  "purchasing.returns.goodsLeftHint":
+    "If not, keep them aside: the return may need a second person's approval first.",
   "purchasing.returns.pickReceipt": "Choose the goods receipt to see its items.",
   "purchasing.returns.received": "Received",
   "purchasing.returns.alreadyReturned": "Already returned",
@@ -223,7 +234,7 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.confirm.receiptEffect":
     "The goods enter this store's stock as soon as the receipt is recorded. A receipt cannot be edited: a mistake is corrected with a return.",
   "purchasing.confirm.returnEffect":
-    "The goods leave this store's stock as soon as the return is recorded. It cannot be undone here.",
+    "If the shop's write-off rule allows it, the goods leave this store's stock at once, and that cannot be undone here. Otherwise nothing changes until a second person approves the return.",
   "purchasing.confirm.recordReceipt": "Record the receipt",
   "purchasing.confirm.recordReturn": "Record the return",
   "purchasing.confirm.back": "Go back",
@@ -310,6 +321,8 @@ export const purchasing: MessagesOf<typeof ar> = {
     "The supplier's balance and credit could not be read, so any unused credit is not shown.",
   "purchasing.errors.earlierRefused":
     "The last document you sent from this form was refused and not recorded. Check it and enter it again.",
+  "purchasing.errors.tooOld":
+    "This was sent too long ago to send again. Look in the lists for it, then enter it again only if it is not there.",
   "purchasing.errors.sessionUnclear":
     "Your session ended before a clear answer came back. Sign in again, then send again with the same details; it will not be recorded twice.",
   "purchasing.unclear.title": "This payment may already be recorded",

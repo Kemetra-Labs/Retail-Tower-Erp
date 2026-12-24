@@ -51,6 +51,8 @@ export interface ApproveRun {
 const BY_CODE: Readonly<Record<string, ApproveOutcome>> = {
   write_off_request_not_pending: "already",
   adjustment_superseded: "blocked",
+  transfer_changed: "blocked",
+  return_no_longer_possible: "blocked",
   adjustment_overlap_unconfirmed: "overlap",
 };
 const BY_STATUS: Readonly<Record<number, ApproveOutcome>> = { 403: "notAllowed", 404: "notFound" };

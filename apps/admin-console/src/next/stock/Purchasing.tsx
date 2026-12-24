@@ -4,23 +4,31 @@ import {
   type GoodsReceipt,
   type Supplier,
   type SupplierReturn,
+  type SupplierReturnRequestResult,
   createGoodsReceipt,
-  createSupplierReturn,
   listGoodsReceipts,
   listSupplierReturns,
   listSuppliers,
+  requestSupplierReturn,
 } from "@/lib/purchasing-queries";
 import { useOrdersSwitch } from "@/lib/usePurchaseOrders";
 import {
+  ANSWER_LIMIT_MS,
   type PagedList,
   purchasingKeys,
   usePagedList,
   usePurchasingWrite,
+  useRefreshWhile,
 } from "@/lib/usePurchasing";
-import { useMemo } from "react";
+import { invalidateAfterWrite } from "@/stock-core/useWriteOffs";
+import { requestPath } from "@/stock-core/writeOffLogic";
+import { useQueryClient } from "@tanstack/react-query";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { NavLink, useSearchParams } from "react-router";
+import { useShell } from "../frame/context";
 import { SavedToast, useToast } from "../panel/Toast";
 import { type DraftRef, usePanelDraft } from "../panel/draft";
+import { useOpenCreated } from "../panel/useOpenCreated";
 import { usePanel } from "../panel/usePanel";
 import { Panel } from "../today/parts";
 import type { ScopeStores } from "../types";
@@ -240,6 +248,8 @@ function DocSection<T>({
   empty,
   middleHead,
   rows,
+  notice,
+  arrival,
   sheet,
 }: Readonly<{
   s: StockCopy;
@@ -250,6 +260,10 @@ function DocSection<T>({
   empty: MessageKey;
   middleHead: React.ReactNode;
   rows: React.ReactNode;
+  /** Above the list while the sheet is closed, with what opens it. */
+  notice?: (open: () => void) => React.ReactNode;
+  /** An earlier document was accepted after all: say so. The sheet closes itself if it still holds it. */
+  arrival?: { note: string; seen: () => void } | false;
   sheet: (create: {
     draft: DraftRef;
     close: () => void;
@@ -260,8 +274,19 @@ function DocSection<T>({
   const toast = useToast();
   const opener = `d-${panelName}`;
   const create = useCreatePanel(panelName, opener);
+  const tell = useRef(() => {});
+  tell.current = () => {
+    if (!arrival) return;
+    toast.note(arrival.note);
+    arrival.seen();
+  };
+  const arrived = Boolean(arrival);
+  useLayoutEffect(() => {
+    if (arrived) tell.current();
+  }, [arrived]);
   return (
     <>
+      {create.open ? null : notice?.(() => create.panel.open(panelName))}
       <Panel
         id={LIST_H}
         title={title}
@@ -408,11 +433,22 @@ function Returns({ s, tenantId, storeId, storeName, ordersOn }: Readonly<Section
     (pageToken) => listSupplierReturns(storeId, { pageToken }),
   );
   const receipts = useReceipts(tenantId, storeId);
-  const write = usePurchasingWrite<SupplierReturn>(
+  const qc = useQueryClient();
+  const openRequest = useOpenCreated(RETURN_NEW_PANEL);
+  const userId = useShell().adapter.userId ?? "";
+  const write = usePurchasingWrite<SupplierReturnRequestResult>(
     tenantId,
-    (body, key) => createSupplierReturn(storeId, body, key),
-    `return:${storeId}`,
+    (body, key) => requestSupplierReturn(storeId, body, key),
+    // Per person: an unclear return is never shown to whoever signs in next on this tab.
+    `return:${userId}:${storeId}`,
+    ANSWER_LIMIT_MS,
+    () => invalidateAfterWrite(qc),
   );
+  const unclear = Boolean(write.unclear) && !write.pending;
+  // A refusal that no open sheet could show.
+  const refused = write.banner?.variant === "danger" ? write.banner.messageKey : undefined;
+  // Also with the sheet closed: the person looks for the return in these lists.
+  useRefreshWhile(unclear, () => invalidateAfterWrite(qc));
   return (
     <DocSection
       s={s}
@@ -421,6 +457,22 @@ function Returns({ s, tenantId, storeId, storeName, ordersOn }: Readonly<Section
       panelName={RETURN_NEW_PANEL}
       list={list}
       empty="purchasing.returns.empty"
+      arrival={
+        write.arrived !== undefined && {
+          note: t("purchasing.returns.arrived", { store: storeName }),
+          seen: write.acknowledge,
+        }
+      }
+      notice={(open) =>
+        unclear || refused ? (
+          <div className="d-linebanner d-linebanner--warn" role="alert" data-testid="return-held">
+            <span>{refused ? t(refused) : t("purchasing.returns.held", { store: storeName })}</span>
+            <Button size="sm" onClick={open}>
+              {t("purchasing.returns.heldOpen")}
+            </Button>
+          </div>
+        ) : null
+      }
       middleHead={<th className="d-hide-sm">{t("purchasing.field.reason")}</th>}
       rows={
         <DocRows
@@ -440,7 +492,11 @@ function Returns({ s, tenantId, storeId, storeName, ordersOn }: Readonly<Section
           draft={create.draft}
           panel={RETURN_NEW_PANEL}
           onClose={create.close}
-          onDone={() => create.done(t("purchasing.v.returnDone"))}
+          onDone={(saved) => {
+            // Nothing was returned yet: its own page says so, and who may approve it.
+            if (saved.state === "pending") openRequest(requestPath(storeId, saved.requestId));
+            else create.done(t("purchasing.v.returnDone"));
+          }}
         />
       )}
     />

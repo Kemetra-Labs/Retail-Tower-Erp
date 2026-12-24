@@ -283,6 +283,7 @@ describe("returns to a supplier", () => {
       receiptId: "r1",
       businessDate: "2026-12-04",
       reason: "damaged",
+      goodsLeft: true,
       note: "",
       quantities: { l1: "2", l2: "" },
     });
@@ -290,6 +291,7 @@ describe("returns to a supplier", () => {
       receiptId: "r1",
       businessDate: "2026-12-04",
       reason: "damaged",
+      goodsLeft: true,
       lines: [{ receiptLineRef: "l1", quantity: "2" }],
     });
   });
@@ -299,6 +301,7 @@ describe("returns to a supplier", () => {
       receiptId: "r1",
       businessDate: "2026-12-04",
       reason: "",
+      goodsLeft: false,
       note: "",
       quantities: {},
     });

@@ -24,7 +24,8 @@
  * first half: `createShipmentTransfer`, `approveShipmentTransfer`,
  * `cancelShipmentTransfer` and `dispatchShipmentTransfer`, each with the
  * required Idempotency-Key. PR 3 adds the last two: `recordShipmentTransferReceipt`
- * and `closeShipmentTransfer` (a full close or a short-close). Until the
+ * and `closeShipmentTransfer` (a full close). RTV-46: a short-close is asked for
+ * with `requestTransferShortClose`, which may wait for a second person. Until the
  * tenant's shipment workflow is switched on, each answers the non-disclosing 404.
  * Same `{ status, data?, error?, retryAfter? }`
  * shape as `src/lib/sale-sync-ops-queries.ts`. Cookie transport is on the
@@ -64,6 +65,7 @@ export type DispatchShipmentTransferCommand = Schemas["DispatchShipmentTransferC
 export type RecordShipmentTransferReceiptCommand = Schemas["RecordShipmentTransferReceiptCommand"];
 export type ShipmentTransferReceiptLineInput = Schemas["ShipmentTransferReceiptLineInput"];
 export type CloseShipmentTransferCommand = Schemas["CloseShipmentTransferCommand"];
+export type RequestTransferShortCloseCommand = Schemas["RequestTransferShortCloseCommand"];
 export type ShipmentTransfersSetting = Schemas["ShipmentTransfersSetting"];
 export type ShipmentTransfersReadinessBoundary = Schemas["ShipmentTransfersReadinessBoundary"];
 
@@ -288,7 +290,23 @@ export async function recordShipmentTransferReceipt(
   );
 }
 
-/** POST .../{transferId}/close: a received Transfer with a null reason; otherwise a short-close with a reason. */
+/** POST .../{transferId}/short-close-requests: closed at once when the shop's rule allows, else waiting. */
+export async function requestTransferShortClose(
+  transferId: string,
+  command: RequestTransferShortCloseCommand,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+) {
+  return resultOf(
+    await apiClient.POST("/api/inventory/v1/shipment-transfers/{transferId}/short-close-requests", {
+      params: { path: { transferId }, header: { "Idempotency-Key": idempotencyKey } },
+      body: command,
+      signal,
+    }),
+  );
+}
+
+/** POST .../{transferId}/close: a received Transfer, with a null reason. */
 export async function closeShipmentTransfer(
   transferId: string,
   command: CloseShipmentTransferCommand,
