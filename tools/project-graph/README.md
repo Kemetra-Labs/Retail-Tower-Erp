@@ -80,7 +80,7 @@ What a nightly or manual run does differently from a push, and why:
 - **Backend-Core `bc/oasdiff`.** A push compares with `github.event.before`; a scheduled or manual run has none, so it compares the tip with its first parent (the comparison the tip's own push run made). A commit with no first parent fails; it never compares nothing.
 - **Concurrency.** Non-PR runs are grouped per event and SHA, so a manual run never cancels, or is cancelled by, the push run of the same commit.
 - **Gate.** `gate.yml` ignores `workflow_run` on `main`, so these runs never post or change `required`. They add check-runs for the tip SHA under the same names; the release compat guard reads the latest `github-actions` run per name, so a nightly that is still running or flaky red on the SHA being released makes the guard refuse (fail closed); re-run that nightly workflow and release again.
-- **Sonar.** `sonar.yml` still scans pushes only (it waits for `--event push` runs). Moving it onto the nightly is scope item 4 of RT-1471 (D7), a later change.
+- **Sonar.** `sonar.yml` runs hourly (RTV-16) and still scans the coverage of push runs only, never of a nightly run. Moving it onto the nightly is scope item 4 of RT-1471 (D7), a later change.
 
 **Manual full run for one exact SHA** (the owner-authorized pre-activation proof; a billable trigger: about 156 runner-minutes, authorize each use). It dispatches the same six workflows, with the same selection, thresholds and artifacts as the schedule; it does **not** prove that GitHub fires the schedule, which only the first scheduled run does.
 

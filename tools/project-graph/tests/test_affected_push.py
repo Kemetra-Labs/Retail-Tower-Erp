@@ -8,6 +8,7 @@ The nightly `schedule` and an owner-pinned `workflow_dispatch` stay FULL.
 Offline only: the evaluator in memory, the CLI and the plan action's commit-resolution step in throwaway
 git repositories. Nothing is dispatched."""
 
+import importlib.util
 import json
 import os
 import pathlib
@@ -15,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 import yaml
 
@@ -231,80 +233,169 @@ class CliFirstParentTests(unittest.TestCase):
 
 
 SONAR = REPO_ROOT / ".github/workflows/sonar.yml"
-SELECTED_STEP = "Did the plan select the coverage job on this push?"
+SONAR_SCRIPTS = REPO_ROOT / ".github/scripts"
+SELECTED_STEP = "Is there new coverage for ${{ matrix.product }}?"
 COVERAGE_JOBS = {"pos": "pos/test", "admin-console": "admin/build-test",
                  "backend-core": "bc/db-integration", "erpnext-connector": "connector/unit-tests-and-lint"}
 
 
+def _load_finder():
+    spec = importlib.util.spec_from_file_location("sonar_find_runs", SONAR_SCRIPTS / "sonar_find_runs.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+FINDER = _load_finder()
+
+
 class SonarConfigTests(unittest.TestCase):
-    """Owner decision 2026-11-20 (RT-1471): with affected-only pushes, Sonar skips a product whose coverage
-    job the plan did not select, instead of failing it. Triggers, secrets and the wait job are unchanged."""
+    """RTV-16: Sonar runs hourly, looks once and never holds a runner while other workflows finish. No PR
+    can reach it, and it still skips a product whose coverage job the plan did not select (RT-1471)."""
 
     def setUp(self):
         self.wf = yaml.safe_load(SONAR.read_text(encoding="utf-8"))
         self.scan = self.wf["jobs"]["scan"]
 
-    def test_triggers_and_jobs_are_unchanged(self):
+    def test_triggers_and_jobs(self):
         on = self.wf.get("on", self.wf.get(True))
-        self.assertEqual(sorted(on), ["push", "workflow_dispatch"])
-        self.assertEqual(sorted(self.wf["jobs"]), ["scan", "wait"])
+        self.assertEqual(sorted(on), ["schedule", "workflow_dispatch"])
+        self.assertEqual(sorted(self.wf["jobs"]), ["find", "scan"])
 
-    def test_each_product_names_the_job_that_uploads_its_coverage(self):
-        got = {e["product"]: e["coverage_job"] for e in self.scan["strategy"]["matrix"]["include"]}
-        self.assertEqual(got, COVERAGE_JOBS)
+    def test_nothing_waits_and_an_empty_result_starts_no_scan(self):
+        self.assertNotIn("sleep", SONAR.read_text(encoding="utf-8"))
+        self.assertNotIn("sleep", (SONAR_SCRIPTS / "sonar_find_runs.py").read_text(encoding="utf-8"))
+        self.assertEqual(self.scan["needs"], "find")
+        self.assertEqual(self.scan["if"], "needs.find.outputs.runs != '{}'")
+
+    def test_only_main_is_scanned_and_find_reads_no_secret(self):
+        self.assertEqual(self.wf["jobs"]["find"]["if"], "github.ref == 'refs/heads/main'")
+        self.assertNotIn("secrets", json.dumps(self.wf["jobs"]["find"]))
+
+    def test_the_finder_and_the_matrix_agree_on_products_and_job_names(self):
+        self.assertEqual({p: job for p, (_, job) in FINDER.PRODUCTS.items()}, COVERAGE_JOBS)
+        self.assertEqual({e["product"] for e in self.scan["strategy"]["matrix"]["include"]}, set(COVERAGE_JOBS))
+        self.assertEqual(self.wf["jobs"]["find"]["name"], FINDER.FIND_JOB)
+        for product, (workflow, job) in FINDER.PRODUCTS.items():
+            with self.subTest(product):
+                jobs = yaml.safe_load((REPO_ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
+                owner = [j for j in jobs.values() if j.get("name") == job]
+                self.assertEqual(len(owner), 1)
+                self.assertIn(f"sonar-coverage-{product}", json.dumps(owner[0]))
 
     def test_every_step_after_the_decision_runs_only_when_it_says_scan(self):
-        names = [s.get("name") for s in self.scan["steps"]]
-        after = self.scan["steps"][names.index(SELECTED_STEP) + 1:]
-        self.assertTrue(after)
-        for step in after:
+        self.assertEqual(self.scan["steps"][0]["name"], SELECTED_STEP)
+        self.assertGreater(len(self.scan["steps"]), 1)
+        for step in self.scan["steps"][1:]:
             with self.subTest(step=step.get("name")):
                 self.assertEqual(step.get("if"), "steps.selected.outputs.scan == 'true'")
 
-    def test_the_token_is_only_read_after_the_decision_by_the_scanner(self):
-        names = [s.get("name") for s in self.scan["steps"]]
-        cut = names.index(SELECTED_STEP)
-        for step in self.scan["steps"][:cut]:
-            if "secrets" in json.dumps(step):
-                self.assertEqual(step["name"], "Check the project token secret exists")
+    def test_the_scan_uses_the_commit_the_coverage_was_measured_on(self):
+        checkout = [s for s in self.scan["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+        self.assertEqual([s["with"]["ref"] for s in checkout], ["${{ steps.selected.outputs.sha }}"])
+        self.assertIn("-Dsonar.scm.revision=${{ steps.selected.outputs.sha }}", self.scan["steps"][-1]["with"]["args"])
 
 
 @unittest.skipUnless(BASH, "bash is required")
 class SonarSelectedStepTests(unittest.TestCase):
-    """The decision step, run for real with a fake `gh` that prints the product run's jobs."""
+    """The scan job's first step, run for real."""
 
-    @classmethod
-    def setUpClass(cls):
+    def _run(self, run_id, sha):
         scan = yaml.safe_load(SONAR.read_text(encoding="utf-8"))["jobs"]["scan"]
-        cls.script = [s for s in scan["steps"] if s.get("name") == SELECTED_STEP][0]["run"]
-        cls.tmp = tempfile.mkdtemp()
-        fake = pathlib.Path(cls.tmp, "gh")
-        fake.write_text('#!/bin/bash\n[ -n "${FAKE_GH_FAIL:-}" ] && exit 1\nprintf "%b" "$FAKE_JOBS"\n',
-                        encoding="utf-8")
-        fake.chmod(0o755)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp, "out.txt")
+            out.write_text("", encoding="utf-8")
+            env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), "RUN_ID": run_id, "SHA": sha}
+            proc = subprocess.run([BASH, "-c", scan["steps"][0]["run"]], env=env, capture_output=True, text=True)
+            return proc.returncode, out.read_text(encoding="utf-8").split()
 
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
+    def test_new_coverage_is_scanned(self):
+        self.assertEqual(self._run("12", "a" * 40), (0, ["scan=true", "run_id=12", "sha=" + "a" * 40]))
 
-    def _run(self, jobs, **extra):
-        out = pathlib.Path(self.tmp, "out.txt")
-        out.write_text("", encoding="utf-8")
-        env = {"PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_OUTPUT": str(out),
-               "GH_TOKEN": "x", "REPO": "o/r", "RUN_ID": "1", "COVERAGE_JOB": "pos/test",
-               "FAKE_JOBS": "".join(f"{n}\\t{c}\\n" for n, c in jobs)}
-        env.update(extra)
-        proc = subprocess.run([BASH, "-c", self.script], env=env, capture_output=True, text=True)
-        return proc, out.read_text(encoding="utf-8")
+    def test_no_new_coverage_is_a_green_skip(self):
+        self.assertEqual(self._run("", ""), (0, ["scan=false"]))
 
-    def test_a_job_the_plan_did_not_select_is_skipped_not_failed(self):
-        proc, out = self._run([("plan", "success"), ("pos/static", "skipped"), ("pos/test", "skipped")])
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(out.strip(), "scan=false")
-        self.assertIn("::notice::", proc.stdout)
+    def test_a_malformed_value_fails(self):
+        for run_id, sha in (("12", ""), ("", "a" * 40), ("12", "main"), ("x", "a" * 40)):
+            with self.subTest(run_id=run_id, sha=sha):
+                code, out = self._run(run_id, sha)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(out, [])
 
-    def test_everything_else_still_scans_and_so_fails_on_a_missing_artifact(self):
-        for label, jobs in (("selected and green", [("plan", "success"), ("pos/test", "success")]),
+
+class SonarFinderTests(unittest.TestCase):
+    """The finder against a fake API. Hours are on one day; NOW is 12:00."""
+
+    NOW = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+    GREEN = [("plan", "success"), ("pos/test", "success")]
+    UNSELECTED = [("plan", "success"), ("pos/static", "skipped"), ("pos/test", "skipped")]
+    LOOKED = [("sonar/find", "success"), ("sonar/pos", "success")]
+
+    @staticmethod
+    def _at(hour, day=24):
+        return f"2026-12-{day}T{hour:02d}:00:00Z"
+
+    def _run(self, rid, created, updated, event="push", day=24):
+        return {"id": rid, "head_sha": f"{rid:040x}", "event": event,
+                "created_at": self._at(created, day), "updated_at": self._at(updated, day)}
+
+    def _find(self, pos, sonar=(), everything=False):
+        """pos and sonar: lists of (run, jobs), newest first."""
+        jobs = {run["id"]: rows for run, rows in [*pos, *sonar]}
+
+        def api(path):
+            page = int(path.rsplit("page=", 1)[1])
+            if "/jobs?" in path:
+                rows = [{"name": n, "conclusion": c} for n, c in jobs[int(path.split("/runs/")[1].split("/")[0])]]
+                key = "jobs"
+            else:
+                rows = [r for r, _ in (pos if "/pos.yml/" in path else sonar if "/sonar.yml/" in path else [])]
+                key = "workflow_runs"
+            return {key: rows[(page - 1) * 100:page * 100]}
+
+        got = FINDER.find(api, "o/r", self.NOW, everything)
+        self.assertLessEqual(set(got), {"pos"})
+        return int(got["pos"]["run_id"]) if got else None
+
+    def test_the_newest_selected_run_wins(self):
+        pos = [(self._run(3, 9, 10), self.UNSELECTED), (self._run(2, 8, 9), self.GREEN), (self._run(1, 7, 8), self.GREEN)]
+        self.assertEqual(self._find(pos), 2)
+
+    def test_coverage_that_an_earlier_look_saw_is_not_scanned_again(self):
+        pos = [(self._run(2, 8, 9), self.GREEN)]
+        sonar = [(self._run(50, 10, 11, "schedule"), self.LOOKED)]
+        self.assertIsNone(self._find(pos, sonar))
+        self.assertEqual(self._find(pos, sonar, everything=True), 2)
+
+    def test_coverage_that_finished_after_the_last_look_is_scanned(self):
+        sonar = [(self._run(50, 10, 11, "schedule"), self.LOOKED)]
+        self.assertEqual(self._find([(self._run(2, 8, 11), self.GREEN)], sonar), 2)
+        self.assertEqual(self._find([(self._run(2, 8, 10), self.GREEN)], sonar), 2)
+
+    def test_an_older_run_that_finishes_late_does_not_replace_a_newer_analysis(self):
+        pos = [(self._run(3, 8, 9), self.GREEN), (self._run(2, 7, 11), self.GREEN)]
+        self.assertIsNone(self._find(pos, [(self._run(50, 10, 11, "schedule"), self.LOOKED)]))
+
+    def test_only_a_sonar_run_that_got_through_find_counts_as_a_look(self):
+        pos = [(self._run(2, 7, 9), self.GREEN)]
+        failed = (self._run(51, 10, 10, "schedule"), [("sonar/find", "failure"), ("sonar/pos", "skipped")])
+        no_jobs = (self._run(52, 11, 11, "schedule"), [])
+        old_push = (self._run(53, 11, 11, "push"), [("sonar/find", "success")])
+        looked = (self._run(50, 8, 8, "schedule"), self.LOOKED)
+        self.assertEqual(self._find(pos, [old_push, no_jobs, failed, looked]), 2)
+        scan_failed = (self._run(54, 10, 10, "schedule"), [("sonar/find", "success"), ("sonar/pos", "failure")])
+        self.assertIsNone(self._find(pos, [scan_failed, looked]))
+
+    def test_a_run_older_than_its_artifact_is_ignored(self):
+        self.assertIsNone(self._find([(self._run(2, 8, 9, day=20), self.GREEN)]))
+
+    def test_a_run_past_the_first_page_is_found(self):
+        pos = [(self._run(1000 - i, 9, 10), self.UNSELECTED) for i in range(100)] + [(self._run(2, 8, 9), self.GREEN)]
+        self.assertEqual(self._find(pos), 2)
+
+    def test_everything_that_is_not_clearly_unselected_is_returned_and_so_fails_on_a_missing_artifact(self):
+        self.assertTrue(FINDER.not_selected(self.UNSELECTED, "pos/test"))
+        for label, jobs in (("selected and green", self.GREEN),
                             ("selected and red", [("plan", "success"), ("pos/test", "failure")]),
                             ("plan failed", [("plan", "failure"), ("pos/test", "skipped")]),
                             ("plan cancelled", [("plan", "cancelled"), ("pos/test", "skipped")]),
@@ -317,17 +408,16 @@ class SonarSelectedStepTests(unittest.TestCase):
                                               ("pos/test", "skipped")]),
                             ("cancelled shard", [("plan", "success"), ("pos/test-shard-1", "cancelled"),
                                                  ("pos/test", "skipped")]),
-                            ("still running", [("plan", "success"), ("pos/static", "none"),
-                                               ("pos/test", "skipped")])):
+                            ("still running", [("plan", "success"), ("pos/static", None), ("pos/test", "skipped")])):
             with self.subTest(label):
-                proc, out = self._run(jobs)
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertEqual(out.strip(), "scan=true")
+                self.assertFalse(FINDER.not_selected(jobs, "pos/test"))
+                self.assertEqual(self._find([(self._run(2, 8, 9), jobs)]), 2)
 
-    def test_an_api_error_fails_the_job(self):
-        proc, out = self._run([], FAKE_GH_FAIL="1")
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertEqual(out, "")
+    def test_an_api_error_is_not_swallowed(self):
+        def api(_path):
+            raise subprocess.CalledProcessError(1, "gh")
+        with self.assertRaises(subprocess.CalledProcessError):
+            FINDER.find(api, "o/r", self.NOW)
 
 
 if __name__ == "__main__":

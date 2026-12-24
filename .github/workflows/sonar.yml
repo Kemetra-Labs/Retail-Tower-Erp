@@ -1,26 +1,27 @@
 # RT-901: SonarQube Cloud analysis of the four products, one project each (org kemetra-labs),
-# for every push to main. Informational: not a graph.yaml job, not listed in gate.yml
-# `workflow_run`, so it is not a required check and a failure here never blocks a PR.
+# of the coverage that pushes to main produce. Informational: not a graph.yaml job, not listed in
+# gate.yml `workflow_run`, so it is not a required check and a failure here never blocks a PR.
 #
-# Why a separate, push-only workflow. `pgraph privileges` allows a `secrets` reference only in a
-# job whose environment is `ci-gate`, in any workflow a PR can reach. A workflow whose only
-# triggers are push and workflow_dispatch is out of that scope. So the Sonar tokens live here and
-# nowhere else, and no PR (fork or not) ever runs a job that can read one. The cost: this workflow
-# does not run for pull requests, so there is NO PR analysis or PR decoration yet (RT-901 gap; it
-# needs an owner decision on the privilege rule, not a workaround here).
+# Why a separate workflow with only schedule and workflow_dispatch triggers. `pgraph privileges`
+# allows a `secrets` reference only in a job whose environment is `ci-gate`, in any workflow a PR can
+# reach. A workflow whose only triggers are push, schedule and workflow_dispatch is out of that scope.
+# So the Sonar tokens live here and nowhere else, and no PR (fork or not) ever runs a job that can read
+# one. The cost: this workflow does not run for pull requests, so there is NO PR analysis or PR
+# decoration yet (RT-901 gap; it needs an owner decision on the privilege rule, not a workaround here).
 #
-# Coverage is not recomputed. The product workflows run the tests on the same push and, on push
-# only, upload the coverage file as a `sonar-coverage-*` artifact (pos/test, admin/build-test,
-# bc/db-integration, connector/unit-tests-and-lint). The `wait` job waits for the four product
-# workflows' runs on this commit; each scan job then downloads its product's artifact, rewrites
-# its paths to be relative to the project base directory (failing if any file is missing), and
-# scans. A product whose run produced no coverage artifact fails its job instead of posting an
-# analysis without coverage, except when the push's plan did not select its coverage job at all
-# (affected-only main CI, RT-1471 Phase 3): that product's scan is skipped with a notice.
+# RTV-16: hourly, and it never waits. It used to start on every push and hold one runner for up to 55
+# minutes while the product workflows finished: about 1 of our 20 runners in busy hours, and most of those
+# runs were cancelled by the next push before they scanned anything. Now `find` looks once, and `scan`
+# starts only when a product has coverage that no earlier run has scanned. Trade-off: an analysis
+# appears up to about an hour after the push's tests finish (GitHub can start a schedule late).
 #
-# RT-946: one runner polls for all four runs. Four matrix jobs each polling their own product kept
-# four runners asleep per push (298 runner-minutes over 15 merges, RT-946 c14890). Trade-off:
-# every scan, and its token-secret check, now starts after the slowest product run completes.
+# Coverage is not recomputed. The product workflows run the tests on each push and upload the
+# coverage file as a `sonar-coverage-*` artifact (pos/test, admin/build-test, bc/db-integration,
+# connector/unit-tests-and-lint). `find` picks, per product, the newest completed push run that
+# selected its coverage job (rules in .github/scripts/sonar_find_runs.py); each scan job checks out
+# that run's commit, downloads the artifact, rewrites its paths to be relative to the project base
+# directory (failing if any file is missing), and scans. A selected run without a coverage artifact
+# fails its product's job instead of posting an analysis without coverage.
 #
 # One matrix entry per project. The entry holds the project key and the secret NAME for that
 # project; the key is passed to the scanner by this file only (never read from a properties file),
@@ -29,8 +30,9 @@
 name: sonar
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "13 * * * *" # hourly at :13 UTC, on the default branch
+  # A manual run scans the newest coverage of every product again, already scanned or not.
   workflow_dispatch:
 
 permissions:
@@ -38,76 +40,44 @@ permissions:
   actions: read
 
 concurrency:
-  # A newer push replaces an older scan that is still waiting; Sonar only needs the latest main.
+  # Queue, never cancel: a cancelled scan would only be repeated by the next run.
   group: sonar-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  # The product workflows' push runs for this commit. A run may not be queued yet when this starts,
-  # so an empty list is waited on too. Any conclusion is accepted here: the artifact download in
-  # `scan` is what proves coverage exists. Outputs one run id per product (matrix.product), set
-  # only once that run completed; a product still missing at the deadline gets no output and its
-  # scan fails alone. No secrets in this job.
-  wait:
-    name: sonar/wait
+  # Looks once and ends; no secrets in this job. Outputs a JSON object: product -> run_id and sha.
+  find:
+    name: sonar/find
     # workflow_dispatch can pick any ref; only main publishes to the main branch of the projects.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    # The slowest product workflow, backend, runs about 25 minutes.
-    timeout-minutes: 60
-    permissions:
-      actions: read
+    timeout-minutes: 10
     outputs:
-      pos: ${{ steps.runs.outputs.pos }}
-      admin-console: ${{ steps.runs.outputs.admin-console }}
-      backend-core: ${{ steps.runs.outputs.backend-core }}
-      erpnext-connector: ${{ steps.runs.outputs.erpnext-connector }}
+      runs: ${{ steps.runs.outputs.runs }}
     steps:
-      - name: Wait for the four product runs on this commit
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Find coverage that is not scanned yet
         id: runs
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          deadline=$((SECONDS + 3300))
-          pending="pos admin-console backend-core erpnext-connector"
-          while :; do
-            left=""
-            for product in $pending; do
-              row="$(gh run list --repo "$REPO" --workflow "$product.yml" --commit "$SHA" --event push \
-                --limit 1 --json databaseId,status,conclusion \
-                --jq '.[0] // empty | "\(.databaseId) \(.status) \(.conclusion)"')" || {
-                # A transient API error retries this product next round; it must not fail all four.
-                echo "::warning::gh run list failed for $product.yml; retrying"; row=""
-              }
-              if [ -n "$row" ]; then
-                read -r run_id status conclusion <<<"$row"
-                echo "$product.yml run $run_id: $status ${conclusion:-}"
-                if [ "$status" = completed ]; then
-                  echo "$product=$run_id" >> "$GITHUB_OUTPUT"; continue
-                fi
-              else
-                echo "no $product.yml push run for $SHA yet"
-              fi
-              left="$left $product"
-            done
-            pending="${left# }"
-            [ -z "$pending" ] && exit 0
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::not completed for $SHA within 55 minutes: $pending"; exit 1
-            fi
-            sleep 30
-          done
+          args=(--repo "$REPO")
+          [ "$EVENT" = workflow_dispatch ] && args+=(--all)
+          python3 .github/scripts/sonar_find_runs.py "${args[@]}" | tee -a "$GITHUB_OUTPUT"
 
   scan:
     name: sonar/${{ matrix.product }}
-    needs: wait
-    # Runs after a failed `wait` too, so a product that did complete is still scanned; a product
-    # without a run id fails in its own job. !cancelled(), not always(): a newer push cancels this
-    # run (concurrency above) and must not start scans.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    needs: find
+    # Starts no runner when there is nothing new to scan (an empty JSON object).
+    if: needs.find.outputs.runs != '{}'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -115,8 +85,6 @@ jobs:
       matrix:
         include:
           - product: pos
-            workflow: pos.yml
-            coverage_job: pos/test
             project_key: kemetra-labs_Retail-Tower-Erp_pos
             token_secret: SONAR_TOKEN_POS
             base_dir: apps/pos
@@ -126,8 +94,6 @@ jobs:
             lcov_prefix: ""
             source_subdir: ""
           - product: admin-console
-            workflow: admin-console.yml
-            coverage_job: admin/build-test
             project_key: kemetra-labs_Retail-Tower-Erp_admin-console
             token_secret: SONAR_TOKEN_ADMIN_CONSOLE
             base_dir: apps/admin-console
@@ -137,8 +103,6 @@ jobs:
             lcov_prefix: ""
             source_subdir: ""
           - product: backend-core
-            workflow: backend-core.yml
-            coverage_job: bc/db-integration
             project_key: kemetra-labs_Retail-Tower-Erp_backend-core
             token_secret: SONAR_TOKEN_BACKEND
             base_dir: services/backend-core
@@ -149,8 +113,6 @@ jobs:
             lcov_prefix: apps/api/
             source_subdir: ""
           - product: erpnext-connector
-            workflow: erpnext-connector.yml
-            coverage_job: connector/unit-tests-and-lint
             project_key: kemetra-labs_Retail-Tower-Erp_erpnext-connector
             token_secret: SONAR_TOKEN_CONNECTOR
             base_dir: integrations/erpnext-connector
@@ -163,9 +125,24 @@ jobs:
     env:
       INCOMING: ${{ github.workspace }}/.sonar-incoming
     steps:
+      - name: Is there new coverage for ${{ matrix.product }}?
+        id: selected
+        env:
+          RUN_ID: ${{ fromJSON(needs.find.outputs.runs)[matrix.product].run_id }}
+          SHA: ${{ fromJSON(needs.find.outputs.runs)[matrix.product].sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RUN_ID" ] && [ -z "$SHA" ]; then
+            echo "::notice::no new coverage for this product: no scan"
+            echo "scan=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          { echo "scan=true"; echo "run_id=$RUN_ID"; echo "sha=$SHA"; } >> "$GITHUB_OUTPUT"
+
       # Fail in seconds, before the checkout, if the project's token secret is not set. The value is
       # never printed.
       - name: Check the project token secret exists
+        if: steps.selected.outputs.scan == 'true'
         env:
           SONAR_TOKEN: ${{ secrets[matrix.token_secret] }}
           TOKEN_SECRET: ${{ matrix.token_secret }}
@@ -174,64 +151,26 @@ jobs:
             echo "::error::repository secret $TOKEN_SECRET is missing or empty"; exit 1
           fi
 
-      # Full history: the scanner reads blame and new-code data from git.
+      # The commit the coverage was measured on, so its line numbers match the source. Full history:
+      # the scanner reads blame and new-code data from git.
       - name: Checkout
+        if: steps.selected.outputs.scan == 'true'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ steps.selected.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Self-test the coverage path rewriter
+        if: steps.selected.outputs.scan == 'true'
         run: python3 -m unittest discover -s .github/scripts -p 'test_sonar_coverage_prep.py' -v
-
-      # The completed product run the `wait` job found for this commit.
-      - name: Take the ${{ matrix.workflow }} run on this commit from sonar/wait
-        id: run
-        env:
-          RUN_ID: ${{ needs.wait.outputs[matrix.product] }}
-          WORKFLOW: ${{ matrix.workflow }}
-        run: |
-          set -euo pipefail
-          if ! [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
-            echo "::error::sonar/wait found no completed $WORKFLOW push run for this commit"; exit 1
-          fi
-          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
-
-      # RT-1471 Phase 3 (owner decision 2026-11-20): a push to main runs only the jobs its first-parent
-      # diff selects, so a product the push did not touch has no coverage artifact. Skip that product's
-      # scan (green, with a notice) only when the run's `plan` job succeeded, the coverage job was
-      # skipped, and no job of the run ended other than success or skipped: a failed upstream job (a POS
-      # test shard) also leaves the coverage job skipped, and must not read as "not selected". Anything
-      # else scans, so a missing artifact still fails the job.
-      # The nightly full run is unaffected by this: Sonar does not read schedule runs (D7 is RT-904's).
-      - name: Did the plan select the coverage job on this push?
-        id: selected
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ steps.run.outputs.run_id }}
-          COVERAGE_JOB: ${{ matrix.coverage_job }}
-        run: |
-          set -euo pipefail
-          jobs="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
-            --jq '.jobs[] | [.name, (.conclusion // "none")] | @tsv')"
-          plan="$(awk -F'\t' '$1 == "plan" { print $2 }' <<<"$jobs")"
-          coverage="$(awk -F'\t' -v job="$COVERAGE_JOB" '$1 == job { print $2 }' <<<"$jobs")"
-          others="$(awk -F'\t' '$2 != "success" && $2 != "skipped" { print $1 ": " $2 }' <<<"$jobs")"
-          if [ "$plan" = success ] && [ "$coverage" = skipped ] && [ -z "$others" ]; then
-            echo "::notice::$COVERAGE_JOB was not selected on this push (affected-only main CI): no scan for this product"
-            echo "scan=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "plan: '${plan}', $COVERAGE_JOB: '${coverage}', other jobs not success/skipped: '${others//$'\n'/; }': scanning"
-            echo "scan=true" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Download the coverage artifact
         if: steps.selected.outputs.scan == 'true'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ${{ matrix.artifact }}
-          run-id: ${{ steps.run.outputs.run_id }}
+          run-id: ${{ steps.selected.outputs.run_id }}
           github-token: ${{ github.token }}
           path: ${{ env.INCOMING }}
 
@@ -277,3 +216,4 @@ jobs:
             -Dsonar.host.url=https://sonarcloud.io
             -Dsonar.organization=kemetra-labs
             -Dsonar.projectKey=${{ matrix.project_key }}
+            -Dsonar.scm.revision=${{ steps.selected.outputs.sha }}
