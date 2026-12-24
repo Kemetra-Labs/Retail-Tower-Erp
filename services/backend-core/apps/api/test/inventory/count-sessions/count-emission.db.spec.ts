@@ -18,7 +18,7 @@
 import 'reflect-metadata';
 
 import { lockPostingFeedSequence } from '@data-pulse-2/db';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 
 import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { FeedWorkItem } from '../../../src/erp-sync/erpnext-posting/posting-work-item.projection';
@@ -106,16 +106,17 @@ async function approvedSession(): Promise<string> {
   return id;
 }
 
-/** Resolves once this many transactions wait for an advisory lock. */
-async function advisoryWaiters(n: number): Promise<void> {
+/** Resolves once this many transactions wait for an advisory lock, or for a row another transaction holds. */
+async function lockWaiters(n: number, on: 'advisory' | 'row' = 'advisory'): Promise<void> {
   const deadline = Date.now() + 10_000;
   for (;;) {
     const r = await admin.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM pg_locks
-        WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+      `SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE NOT l.granted AND a.datname = current_database() AND l.locktype = ANY($1::text[])`,
+      [on === 'advisory' ? ['advisory'] : ['transactionid', 'tuple']],
     );
     if (r.rows[0]!.n === n) return;
-    if (Date.now() > deadline) throw new Error(`expected ${n} advisory lock waiters, saw ${r.rows[0]!.n}`);
+    if (Date.now() > deadline) throw new Error(`expected ${n} ${on} lock waiters, saw ${r.rows[0]!.n}`);
     await new Promise((done) => setTimeout(done, 20));
   }
 }
@@ -433,12 +434,12 @@ describe('activation and the legacy route (AC1)', () => {
 describe('approval and the tenant settings take their locks in one order (RTV-63)', () => {
   const owner = { tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true };
 
-  /** Runs `during` while another transaction holds the tenant's posting feed, so what needs the feed queues behind it. */
-  async function whileFeedIsHeld(during: () => Promise<void>): Promise<void> {
+  /** Runs `during` while another transaction holds the lock that `take` took, so what needs it queues behind. */
+  async function whileHeld(take: (holder: PoolClient) => Promise<unknown>, during: () => Promise<void>): Promise<void> {
     const holder = await admin.connect();
     try {
       await holder.query('BEGIN');
-      await lockPostingFeedSequence(holder, TENANT_A);
+      await take(holder);
       await during();
       await holder.query('COMMIT');
     } finally {
@@ -457,12 +458,12 @@ describe('approval and the tenant settings take their locks in one order (RTV-63
     );
     const outcomes: Array<Promise<string>> = [];
     try {
-      await whileFeedIsHeld(async () => {
+      await whileHeld((holder) => lockPostingFeedSequence(holder, TENANT_A), async () => {
         // The switch gets the feed first and then wants the settings lock; the approval must not hold that one by then.
         outcomes.push(code(tracked.setSetting(owner, true)));
-        await advisoryWaiters(1);
+        await lockWaiters(1);
         outcomes.push(code(approve()));
-        await advisoryWaiters(2);
+        await lockWaiters(2);
       });
       expect(await Promise.all(outcomes)).toEqual(['ok', 'ok']);
       expect((await tracked.getSetting(owner)).enabled).toBe(true);
@@ -473,16 +474,20 @@ describe('approval and the tenant settings take their locks in one order (RTV-63
     }
   });
 
-  it('switching Count Sessions off cannot overtake an approval that waits for the feed', async () => {
+  it('switching Count Sessions off waits for an approval already under way, then is refused', async () => {
     if (skipped()) return;
     const { id, approve } = await submittedSession();
-    let approval: Promise<string> = Promise.resolve('not started');
-    await whileFeedIsHeld(async () => {
-      approval = code(approve());
-      await advisoryWaiters(1);
-      expect(await code(setting.setSetting(owner, false))).toBe('count_sessions_open');
-    });
-    expect(await approval).toBe('ok');
+    const outcomes: Array<Promise<string>> = [];
+    await whileHeld(
+      (holder) => holder.query(`SELECT 1 FROM count_sessions WHERE id = $1 FOR UPDATE`, [id]),
+      async () => {
+        outcomes.push(code(approve()));
+        await lockWaiters(1, 'row'); // past the enabled check, at the session's row
+        outcomes.push(code(setting.setSetting(owner, false)));
+        await lockWaiters(1);
+      },
+    );
+    expect(await Promise.all(outcomes)).toEqual(['ok', 'count_sessions_open']);
     await chunk(id);
   });
 });
