@@ -36,6 +36,7 @@ function line(productId: string, overrides: Partial<CountVarianceLine> = {}): Co
   return {
     productId,
     lineVersion: "1",
+    erpChange: null,
     stockingUnit: "kg",
     expectedQuantity: "10.0000",
     countedQuantity: "7.0000",

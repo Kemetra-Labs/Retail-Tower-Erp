@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 05aa52879ea45d4de15a7f0699a0e3a90b34a36b
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 30b6a0989761dfd4aa673b86261b6be447b872be
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -4386,7 +4386,7 @@ export namespace ErpnextReconciliationSchema {
                 /** Format: uuid */
                 runId: string;
                 /**
-                 * @description 014's mismatch-class vocabulary (014 data-model §6.2). 017 owns no class. `negative_balance_flagged` is derived from the 009 `stock_movements` ledger (a negative Retail Tower on-hand balance); it is NOT an ERPNext Bin signal and must not be presented as "negative ERPNext stock". Negative ERPNext Bin quantities are surfaced by `listErpnextNegativeOnHand` / `listErpnextNegativeOnHandStores`. RT-428 (1.4.0-draft, RT-289 DC-7, Reconciliation 926–930): for a tenant with activated sale effects the compared Retail Tower side is the expected ERP book, i.e. the Inventory Anchor plus the effects since it, minus the effects ERPNext has not booked yet. Classes: `match` (926, in sync); `expected_pending_erp` (927, the gap is explained by effects with an ERP intent that ERPNext has not booked as-is: pending, rejected or reconciliation_required); `expected_pending_retail` (928, explained by Retail effects with no ERP intent yet, such as a manual adjustment); `erp_snapshot_stale` (929, the Bin was read before an effect's ERP confirmation); `quantity_divergence` (930, a residual the pending terms do not explain); `uom_mismatch` (the Retail Tower unit differs from the Bin stock UOM, never a quantity divergence). Every other tenant keeps the comparison against the raw 009 SUM and never receives the four RT-428 classes. A class is explanatory: no reconciliation result changes an effect or ERPNext stock. `detail` then also carries `expected_erp_book`, `pending_erp`, `pending_retail` and `legacy_on_hand`. RT-453 (1.7.0-draft, RT-50 G7-12): for a store with a per-identity anchor, a batch-tracked product is compared per tracking identity (one result per identity, same classes, `detail.grain` `tracking_identity`). `tracking_mismatch` is one result per tracked product that cannot be fully reconciled at that grain; `detail.reasons` names why (`tracking_evidence_missing`, `erp_flags_disagree`, `batch_without_identity`, `batches_differ_from_item`, `untracked_effects`). RTV-40 (1.8.0-draft): stock moved in Retail Tower before the switch, or opening stock only ERPNext knew, leaves on hand different from the Inventory Anchor plus the effects since it. `detail.switch_difference` is that amount (on hand minus the position). Until a stock count that ERPNext answered after the switch settles it, the product is `quantity_divergence` even when ERPNext's book is as expected, and it is never `match`, `expected_pending_erp`, `expected_pending_retail` or `negative_balance_flagged`. After it, the position is on hand. `detail.reasons` of a product-grain result lists what is wrong: `erp_book_differs` (ERPNext differs from the expected ERP book), `not_settled_since_switch` (the old difference; count the product), or both. A batch or serial product cannot be counted yet, so only `detail.switch_difference` shows it.
+                 * @description 014's mismatch-class vocabulary (014 data-model §6.2). 017 owns no class. `negative_balance_flagged` is derived from the 009 `stock_movements` ledger (a negative Retail Tower on-hand balance); it is NOT an ERPNext Bin signal and must not be presented as "negative ERPNext stock". Negative ERPNext Bin quantities are surfaced by `listErpnextNegativeOnHand` / `listErpnextNegativeOnHandStores`. RT-428 (1.4.0-draft, RT-289 DC-7, Reconciliation 926–930): for a tenant with activated sale effects the compared Retail Tower side is the expected ERP book, i.e. the Inventory Anchor plus the effects since it, minus the effects ERPNext has not booked yet. Classes: `match` (926, in sync); `expected_pending_erp` (927, the gap is explained by effects with an ERP intent that ERPNext has not booked as-is: pending, rejected or reconciliation_required); `expected_pending_retail` (928, explained by Retail effects with no ERP intent yet, such as a manual adjustment); `erp_snapshot_stale` (929, the Bin was read before an effect's ERP confirmation); `quantity_divergence` (930, a residual the pending terms do not explain); `uom_mismatch` (the Retail Tower unit differs from the Bin stock UOM, never a quantity divergence). Every other tenant keeps the comparison against the raw 009 SUM and never receives the four RT-428 classes. A class is explanatory: no reconciliation result changes an effect or ERPNext stock. `detail` then also carries `expected_erp_book`, `pending_erp`, `pending_retail` and `legacy_on_hand`. RT-453 (1.7.0-draft, RT-50 G7-12): for a store with a per-identity anchor, a batch-tracked product is compared per tracking identity (one result per identity, same classes, `detail.grain` `tracking_identity`). `tracking_mismatch` is one result per tracked product that cannot be fully reconciled at that grain; `detail.reasons` names why (`tracking_evidence_missing`, `erp_flags_disagree`, `batch_without_identity`, `batches_differ_from_item`, `untracked_effects`). RTV-40 (1.8.0-draft): stock moved in Retail Tower before the switch, or opening stock only ERPNext knew, leaves on hand different from the Inventory Anchor plus the effects since it. `detail.switch_difference` is that amount (on hand minus the position). Until a stock count that ERPNext answered after the switch settles it, the product is `quantity_divergence` even when ERPNext's book is as expected, and it is never `match`, `expected_pending_erp`, `expected_pending_retail` or `negative_balance_flagged`. After it, the position is on hand. `detail.reasons` of a product-grain result lists what is wrong: `erp_book_differs` (ERPNext differs from the expected ERP book), `not_settled_since_switch` (the old difference; count the product), or both. A batch or serial product cannot be counted yet, so only `detail.switch_difference` shows it. RTV-41 (1.9.0-draft): `pending_covered_by_count` replaces `erp_book_differs` when ERPNext differs from the expected ERP book by exactly the movements it has yet to book that a stock count already took in (a count document sends an absolute quantity, so booking them later does not move the stock again). The waiting documents still need to be processed. A client shows a reason it does not know as it is.
                  * @enum {string}
                  */
                 mismatchClass: "match" | "quantity_divergence" | "unmapped_store" | "unmapped_item" | "dp2_only" | "erpnext_only" | "negative_balance_flagged" | "expected_pending_erp" | "expected_pending_retail" | "erp_snapshot_stale" | "uom_mismatch" | "tracking_mismatch";
@@ -4402,6 +4402,19 @@ export namespace ErpnextReconciliationSchema {
                 resultState: "open" | "repaired" | "accepted";
                 /** @description Operator-facing values (DP2 vs ERPNext qty etc.). No PII/money. */
                 detail?: Record<string, never> | null;
+                /** @description The tenant product of the line; null for a line that is no product of the catalogue. */
+                product: components["schemas"]["ReconciliationResultProduct"] | null;
+                /** @description Retail Tower's on hand as the run read it (for a tracking identity, that identity's position). Exact decimal text. */
+                retailQuantity: string | null;
+                /** @description ERPNext's quantity as the run read it. Exact decimal text, up to ERPNext's precision. */
+                erpnextQuantity: string | null;
+                /** @description `erpnextQuantity` minus `retailQuantity`; null when either is unknown or the units differ, whatever the class. A difference is not by itself a fault: read it with `mismatchClass`. */
+                differenceQuantity: string | null;
+            };
+            ReconciliationResultProduct: {
+                /** Format: uuid */
+                id: string;
+                name: string;
             };
             ReconciliationResultPage: {
                 items: components["schemas"]["ReconciliationResult"][];
@@ -13111,7 +13124,7 @@ export namespace InventorySchema {
             };
             /**
              * List the review lines of a submitted Count Session.
-             * @description RT-1419 (decisions 831, 832; G6-2). One line per product of the scope: expected at the cut, counted, variance, the flags that need an acknowledgement or block posting, and the line's per-position observations. Available once the session is `submitted` or later; before that, 409 `count_session_not_in_state` (blind capture). Filter `flagged=true` for lines with at least one flag. A line with no variance is sent to ERPNext too when ERPNext is known to miss something for the product (RTV-32); such a line carries `pending` or `divergence`. A line whose only reason is the difference from before sale effects were switched on (RTV-40) carries no flag and needs no acknowledgement. Keyset pagination as `listStockMovements` (RT-731), ordered by `productId`. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
+             * @description RT-1419 (decisions 831, 832; G6-2). One line per product of the scope: expected at the cut, counted, variance, the flags that need an acknowledgement or block posting, and the line's per-position observations. Available once the session is `submitted` or later; before that, 409 `count_session_not_in_state` (blind capture). Filter `flagged=true` for lines with at least one flag. A line with no variance is sent to ERPNext too when ERPNext is known to miss something for the product (RTV-32); such a line carries `pending` or `divergence`. A line whose only reason is the difference from before sale effects were switched on (RTV-40) carries no flag and needs no acknowledgement; `erpChange` says what approving it changes (RTV-41). Keyset pagination as `listStockMovements` (RT-731), ordered by `productId`. Owner, tenant_admin or store_manager (a store_manager only in its store scope).
              */
             get: operations["listCountVarianceLines"];
             put?: never;
@@ -14930,7 +14943,15 @@ export namespace InventorySchema {
                 /** @description Null until the approval acknowledges the line. */
                 acknowledgement: components["schemas"]["CountLineAcknowledgement"] | null;
                 refusal: components["schemas"]["CountLineRefusal"] | null;
+                /** @description RTV-41 — what approving this line is expected to change in ERPNext's stock, from what Retail Tower knows. Sales, returns, purchases and transfers that ERPNext has not booked yet are not counted in it, and ERPNext can still refuse the line. Null when nothing is sent, and after approval. */
+                erpChange: components["schemas"]["CountLineErpChange"] | null;
                 observations: components["schemas"]["CountLineObservation"][];
+            };
+            CountLineErpChange: {
+                /** @description Signed change of ERPNext's stock; may be zero. Null when it cannot be known: with `open_divergence`, and in every case for a store without an Inventory Anchor. */
+                quantity: components["schemas"]["DecimalQuantity"] | null;
+                /** @description `variance`: the count differs from Retail Tower. `hand_movements`: stock moved by hand that ERPNext never learned (RTV-32). `switch_difference`: a difference from before sale effects were switched on (RTV-40). `open_divergence`: the latest reconciliation found ERPNext's stock different from what Retail Tower expects, or no ERPNext stock entry for the product. */
+                reasons: ("variance" | "hand_movements" | "switch_difference" | "open_divergence")[];
             };
             CountVarianceLineList: {
                 items: components["schemas"]["CountVarianceLine"][];
@@ -17080,6 +17101,13 @@ export namespace InventorySchema {
                          *           "acknowledgementRequired": true,
                          *           "acknowledgement": null,
                          *           "refusal": null,
+                         *           "erpChange": {
+                         *             "quantity": null,
+                         *             "reasons": [
+                         *               "variance",
+                         *               "open_divergence"
+                         *             ]
+                         *           },
                          *           "observations": [
                          *             {
                          *               "locationId": "0198a0c4-7b5e-7c11-9d52-3f1b6a9e2b01",
