@@ -6,7 +6,7 @@ import { KeyedAttempt } from "@/lib/write-outcome";
 import { FILTER_STATES, countStateKey } from "@/stock-core/countLogic";
 import { useCountSessions } from "@/stock-core/useCounts";
 import { useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Ic } from "../icons";
 import { usePanelDraft } from "../panel/draft";
 import { useOpenCreated } from "../panel/useOpenCreated";
@@ -21,6 +21,7 @@ import { CountReadError, NameOrRef, StatePill } from "./countParts";
 import type { CountsCopy } from "./countsCopy";
 import { OPEN_PANEL, countsPath } from "./countsLogic";
 import { Loading } from "./parts";
+import { countSeedFrom } from "./reorderDrafts";
 
 /**
  * RT-1753 (W1) one store's count sessions in VNext (`/next/stock/counts/:storeId`), on the classic
@@ -200,6 +201,8 @@ export function CountStore({
   const draft = usePanelDraft(panel, shows);
   const openAttempt = useRef(new KeyedAttempt());
   const openCreated = useOpenCreated(OPEN_PANEL);
+  // RTV-86: only the entry a Reorder row opened carries a product; "Open a count" starts empty.
+  const seed = countSeedFrom(useLocation().state);
   return (
     <>
       <div className="d-count-head">
@@ -231,6 +234,7 @@ export function CountStore({
           storeId={storeId}
           storeName={storeName}
           draft={draft}
+          seed={seed}
           panel={OPEN_PANEL}
           onClose={panel.close}
           onOpened={(id) => openCreated(countsPath(storeId, id))}

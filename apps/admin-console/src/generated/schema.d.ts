@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 2388f0d5579d20cda4a503defdc33f37ab631a5f
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 0c3fcaae4fe6c4cf1ef66495d640dcf515a85783
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -32962,6 +32962,10 @@ export namespace ReorderSuggestionsSchema {
                 /** @description The `sellable` on-hand (low-stock LS-3); null when the pair has no recorded movement (unknown, never a zero). Negative is a stock discrepancy and makes `coverState` `unknown`. */
                 sellableOnHand: components["schemas"]["SignedQuantity"] | null;
                 inboundInTransit: components["schemas"]["Quantity"];
+                /** @description What open purchase orders of the store still expect, in the stocking unit (RTV-86). */
+                onOrder: components["schemas"]["Quantity"];
+                /** @description The product's low-stock level at the store; null when none is set (RTV-86). */
+                reorderLevel: components["schemas"]["Quantity"] | null;
                 /** @description Sold minus returned in the covered window, in the stocking unit only. Negative when more came back than was sold. */
                 unitsSold: components["schemas"]["SignedQuantity"];
                 /** @description Sale and return lines of the window in another unit; counted, never summed. */
@@ -32987,7 +32991,7 @@ export namespace ReorderSuggestionsSchema {
                 };
                 /** @description True when `sellableOnHand` is zero or below, or when `askedButUnavailable.events` is above zero: the shelf may have been empty, so the velocity may be lower than the demand. */
                 velocityMayUnderstate: boolean;
-                /** @description max(0, ceil(velocity × targetCoverDays) − sellableOnHand − inboundInTransit); "0.0000" when `no_recent_sales`; null when `unknown`. A proposal, never an order. */
+                /** @description What would bring the stock to the need (see "Suggested quantity"): "0.0000" when nothing is needed; null when `unknown`. A proposal, never an order. */
                 suggestedQuantity: components["schemas"]["Quantity"] | null;
                 trust: components["schemas"]["StockTrust"];
             };
@@ -33093,6 +33097,10 @@ export namespace ReorderSuggestionsSchema {
                 asOf: string;
                 /** @description The effective `target_cover_days` (14 when absent). */
                 targetCoverDays: number;
+                /** @description The effective `lead_time_days` (0 when absent). */
+                leadTimeDays: number;
+                /** @description The effective `demand_change_percent` (0 when absent). */
+                demandChangePercent: number;
                 /** @description The full 28-day window, from its first day to yesterday. When the scoped stores are in different time zones, the span of their windows (earliest first day to latest last day); each row carries its own covered window. With no store in scope, the UTC calendar. */
                 window: components["schemas"]["DateWindow"];
                 /**
@@ -33181,6 +33189,10 @@ export namespace ReorderSuggestionsSchema {
             ExplainedStoreIdQuery: string;
             /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
             TargetCoverDays: number;
+            /** @description How long a delivery takes; added to the days the suggestion covers (RTV-86). Outside 0..60 is 400 `validation_error`. */
+            LeadTimeDays: number;
+            /** @description How much more or less the caller expects to sell than in the window (RTV-86). Outside -50..200 is 400 `validation_error`. */
+            DemandChangePercent: number;
             /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
             Limit: number;
             /** @description The `nextCursor` of the previous page, opaque. Valid only with the same `store_id` and `target_cover_days`; any other token is 400 `validation_error`. */
@@ -33204,6 +33216,10 @@ export namespace ReorderSuggestionsSchema {
                     store_id?: components["parameters"]["StoreIdQuery"];
                     /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
                     target_cover_days?: components["parameters"]["TargetCoverDays"];
+                    /** @description How long a delivery takes; added to the days the suggestion covers (RTV-86). Outside 0..60 is 400 `validation_error`. */
+                    lead_time_days?: components["parameters"]["LeadTimeDays"];
+                    /** @description How much more or less the caller expects to sell than in the window (RTV-86). Outside -50..200 is 400 `validation_error`. */
+                    demand_change_percent?: components["parameters"]["DemandChangePercent"];
                     /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
                     limit?: components["parameters"]["Limit"];
                     /** @description The `nextCursor` of the previous page, opaque. Valid only with the same `store_id` and `target_cover_days`; any other token is 400 `validation_error`. */

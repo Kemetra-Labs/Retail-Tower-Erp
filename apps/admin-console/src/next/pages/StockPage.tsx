@@ -303,6 +303,7 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
         locale={locale}
         purchasing={p.access.purchasing}
         transfers={p.access.transfers}
+        counts={p.access.counts && p.allowed.has("/inventory")}
       />
     );
   }

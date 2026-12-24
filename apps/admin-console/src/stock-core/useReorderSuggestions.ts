@@ -12,7 +12,7 @@ import {
   consoleListReorderSuggestions,
   toEntryPage,
 } from "@/lib/reorder-suggestions-queries";
-import { buildReorderQuery } from "@/lib/reorderSuggestionsLogic";
+import { type ReorderAssumptions, buildReorderQuery } from "@/lib/reorderSuggestionsLogic";
 import { type InventoryScope, type PagedState, useInventoryPages } from "./inventoryRead";
 
 /** The first element of every reorder read key (Stock's Refresh and freshness match on it). */
@@ -21,14 +21,22 @@ export const REORDER_KEY = "reorder-suggestions";
 export function useReorderSuggestions(
   scope: InventoryScope,
   coverDays: number,
+  assumed: ReorderAssumptions,
 ): PagedState<ReorderEntry> {
   return useInventoryPages<ReorderEntry, ReorderEntryPage>({
-    queryKey: [REORDER_KEY, scope.tenantId, scope.activeStoreId, coverDays],
+    queryKey: [
+      REORDER_KEY,
+      scope.tenantId,
+      scope.activeStoreId,
+      coverDays,
+      assumed.lead,
+      assumed.change,
+    ],
     scope,
     fetchPage: async ({ cursor }) =>
       toEntryPage(
         await consoleListReorderSuggestions({
-          ...buildReorderQuery(coverDays, scope.activeStoreId),
+          ...buildReorderQuery(coverDays, scope.activeStoreId, assumed),
           ...(cursor ? { cursor } : {}),
         }),
       ),
