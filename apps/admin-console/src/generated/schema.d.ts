@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 6f7d3267edf01b5ef16c6457d8d835bf9e5c5d44
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 200989f9f96a9cc1e5c4fd0a02c6d7f94aa2f31f
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -1407,7 +1407,7 @@ export namespace StoresSchema {
             put?: never;
             /**
              * Delete the store, after the impact preview and a re-authentication. Owner, or a platform admin.
-             * @description RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same effect as `softDeleteStore`, with the guards, the typed reason, the preview fingerprint, the re-authentication grant and the audit row. The evaluation order, the four guards and the audit metadata are in the contract description.
+             * @description RT-1437 A2, D1, D2b, D3, D4a, D7a. Soft-deletes the store: the same effect as `softDeleteStore`, with the guards, the typed reason, the preview fingerprint, the re-authentication grant and the audit row. The evaluation order, the guards and the audit metadata are in the contract description.
              *
              *     **Owner, or a platform admin (RT-1462).** The request needs a `reauthToken` from `consoleReauthenticate` (purpose `store_deletion`, this store, 5 minutes, single use, bound to this session). `reason` is required, 1 to 200 characters, no PII; it is recorded in the `store.deleted` audit event and never logged. The 409 `error.details.blockers` lists every guard that holds. Irreversible (D7a): nothing restores the store.
              *     **Idempotency.** `Idempotency-Key` is REQUIRED. A same-key retry replays the stored 200 with `Idempotent-Replayed: true`, before the grant, the fingerprint and the cap are looked at. A new key after a successful delete is 404.
@@ -1430,7 +1430,7 @@ export namespace StoresSchema {
                  * @description In the order the 409 reports them.
                  * @enum {string}
                  */
-                code: "store_has_open_shift" | "store_has_unretired_device" | "store_device_queue_unsynced" | "store_has_open_count_session";
+                code: "store_has_open_shift" | "store_has_unretired_device" | "store_device_queue_unsynced" | "store_has_open_count_session" | "store_has_open_transfer";
                 count: number;
             };
             /** @description The till's unsent sales as of its last stored heartbeat (RT-1312), in the `pos-device-health` counters: `pending`, `dead_letter` and `held_previous_pairing`. */
@@ -1526,12 +1526,12 @@ export namespace StoresSchema {
             /** @description Canonical error envelope, with the optional `details`. */
             StoreDeletionError: {
                 error: {
-                    /** @description Stable machine-readable error code. This contract adds `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, `preview_stale`, `reauth_required`, `store_deletion_owner_only` and `force_action_rate_limited`. */
+                    /** @description Stable machine-readable error code. This contract adds `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, `store_has_open_transfer`, `preview_stale`, `reauth_required`, `store_deletion_owner_only` and `force_action_rate_limited`. */
                     code: string;
                     message: string;
                     /** Format: uuid */
                     request_id?: string;
-                    /** @description Present on the four guard codes (`blockers`); absent otherwise. */
+                    /** @description Present on the guard codes (`blockers`); absent otherwise. */
                     details?: {
                         blockers?: components["schemas"]["StoreDeletionBlocker"][];
                     };
@@ -1631,7 +1631,7 @@ export namespace StoresSchema {
             };
         };
         responses: {
-            /** @description 409 on `softDeleteStore` (from the RT-1439 runtime) and `consoleDeleteStore`. `error.code` is one of, in evaluation order: `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused with a different body, answered at the idempotency step, before every guard, so it wins on a blocked store too), then `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced` and `store_has_open_count_session` (each with `error.details.blockers` listing every guard that holds; `softDeleteStore` answers these only), then, on `consoleDeleteStore` only, `preview_stale` (the previewed state changed: read the preview again). Deterministic; nothing is deleted and no grant is consumed. */
+            /** @description 409 on `softDeleteStore` (from the RT-1439 runtime) and `consoleDeleteStore`. `error.code` is one of, in evaluation order: `idempotency_key_conflict` (`consoleDeleteStore` only: the key reused with a different body, answered at the idempotency step, before every guard, so it wins on a blocked store too), then `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session` and `store_has_open_transfer` (each with `error.details.blockers` listing every guard that holds), then, on `consoleDeleteStore` only, `preview_stale` (the previewed state changed: read the preview again). Deterministic; nothing is deleted and no grant is consumed. */
             StoreDeletionConflict: {
                 headers: {
                     [name: string]: unknown;
