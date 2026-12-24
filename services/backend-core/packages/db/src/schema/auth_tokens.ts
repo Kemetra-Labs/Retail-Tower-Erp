@@ -62,8 +62,8 @@ export const authTokens = pgTable("auth_tokens", {
    *
    * Per registration, at most ONE CURRENT unrevoked connector credential
    * (`uq_auth_tokens_connector_credential_current`, no pending marker) and at
-   * most ONE PENDING (`uq_auth_tokens_connector_credential_pending`): 0177 and
-   * 0178 (RTV-119), which replaced the 0021 one-unrevoked rule in 0179. Every
+   * most ONE PENDING (`uq_auth_tokens_connector_credential_pending`): 0176 and
+   * 0177 (RTV-119), which replaced the 0021 one-unrevoked rule in 0178. Every
    * reader of "the" credential must therefore ask for the one with no marker.
    * The predicates are IMMUTABLE — expiry is deliberately NOT in them (now()
    * is STABLE, not IMMUTABLE; expiry is enforced at the guard).
@@ -79,7 +79,7 @@ export const authTokens = pgTable("auth_tokens", {
   /**
    * The PENDING marker of an overlap renewal. `pendingRotationKind` is NULL on
    * the registration's CURRENT credential. A pending replacement carries:
-   *   - 'connector.renew' (0176, RTV-119): the Connector asked for it with its
+   *   - 'connector.renew' (0175, RTV-119): the Connector asked for it with its
    *     own credential; `pendingRotationRequestId` stays NULL;
    *   - 'credential.rotate' (0139, RT-1362 S2): `pendingRotationRequestId` names
    *     the open rotation request that issued it, by a composite FK to

@@ -1,4 +1,4 @@
-/** 0139_auth_tokens_pending_rotation (RT-1362 S2): the pending marker on auth_tokens (request id and kind columns), its composite FK to a credential.rotate request of the same tenant and registration, and its shape CHECK (RTV-119 replaces that CHECK in 0176 under another name). */
+/** 0139_auth_tokens_pending_rotation (RT-1362 S2): the pending marker on auth_tokens (request id and kind columns), its composite FK to a credential.rotate request of the same tenant and registration, and its shape CHECK (RTV-119 replaces that CHECK in 0175 under another name). */
 import { countColumns, countConstraints, type MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {

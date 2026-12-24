@@ -1,9 +1,9 @@
 /**
  * RTV-119: the storage of a Connector's own credential renewal.
- *   0176_auth_tokens_connector_renewal_marker            the 'connector.renew' pending marker (shape CHECK)
- *   0177/0178_auth_tokens_connector_credential_*_idx     CONCURRENTLY: one CURRENT / one PENDING per registration
- *   0179_auth_tokens_connector_credential_old_idx_drop   the 0021, 0140 and 0141 indexes, replaced
- * Real PostgreSQL (Testcontainers); 0176 and 0179 run as a NOSUPERUSER, NOBYPASSRLS owner (like production) with
+ *   0175_auth_tokens_connector_renewal_marker            the 'connector.renew' pending marker (shape CHECK)
+ *   0176/0177_auth_tokens_connector_credential_*_idx     CONCURRENTLY: one CURRENT / one PENDING per registration
+ *   0178_auth_tokens_connector_credential_old_idx_drop   the 0021, 0140 and 0141 indexes, replaced
+ * Real PostgreSQL (Testcontainers); 0175 and 0178 run as a NOSUPERUSER, NOBYPASSRLS owner (like production) with
  * `app.current_tenant` pre-set to ''.
  *
  * Docker policy: missing Docker is a HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1 (CI MUST NOT set it).
@@ -16,10 +16,10 @@ import { applyMigrationsBefore, asMigrationOwner, startPgEnvOrSkip, type Migrati
 import { startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const MARKER = "0176_auth_tokens_connector_renewal_marker";
-const CURRENT = "0177_auth_tokens_connector_credential_current_idx";
-const PENDING = "0178_auth_tokens_connector_credential_pending_idx";
-const DROP_OLD = "0179_auth_tokens_connector_credential_old_idx_drop";
+const MARKER = "0175_auth_tokens_connector_renewal_marker";
+const CURRENT = "0176_auth_tokens_connector_credential_current_idx";
+const PENDING = "0177_auth_tokens_connector_credential_pending_idx";
+const DROP_OLD = "0178_auth_tokens_connector_credential_old_idx_drop";
 
 const IDX_CURRENT = "uq_auth_tokens_connector_credential_current";
 const IDX_PENDING = "uq_auth_tokens_connector_credential_pending";
@@ -35,7 +35,7 @@ const USER = "17600000-0000-7000-8000-00000000c001";
 const REG = "17600000-0000-7000-8000-00000000a011";
 
 const OWNER: MigrationOwner = {
-  role: "mig_owner_0176",
+  role: "mig_owner_0175",
   tables: ["auth_tokens", "erp_provisioning_request", "connector_registration", "tenants"],
   functions: [],
 };
@@ -116,7 +116,7 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-it("0177 and 0178: each up and down is one CONCURRENTLY statement outside a transaction", () => {
+it("0176 and 0177: each up and down is one CONCURRENTLY statement outside a transaction", () => {
   for (const id of [CURRENT, PENDING]) {
     for (const direction of ["up", "down"] as const) expectSingleConcurrentStatement(migrationPath(id, direction));
   }

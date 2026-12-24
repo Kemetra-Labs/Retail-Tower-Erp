@@ -6,5 +6,5 @@
   waits; revoking a credential that had already ended changes nothing. Off by default:
   `CONNECTOR_SELF_RENEWAL_ENABLED=true` turns it on for the API, and `CONNECTOR_SELF_RENEWAL_LEAD_DAYS` (default 21) sets
   how early. A credential issued for no longer than that, and a suspended or deleted tenant, are not renewed.
-  Migrations 0176 to 0179 let a registration hold one current and one waiting credential. Turn it on only with a
+  Migrations 0175 to 0178 let a registration hold one current and one waiting credential. Turn it on only with a
   Connector that knows how to renew; an older one ignores the request.

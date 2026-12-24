@@ -1,5 +1,5 @@
--- 0179_auth_tokens_connector_credential_old_idx_drop.down.sql — reverses 0179 (RTV-119): builds the 0021, 0140 and 0141
--- indexes again, before 0178 and 0177 down drop their replacements, so the one-current rule holds throughout. It fails
+-- 0178_auth_tokens_connector_credential_old_idx_drop.down.sql — reverses 0178 (RTV-119): builds the 0021, 0140 and 0141
+-- indexes again, before 0177 and 0176 down drop their replacements, so the one-current rule holds throughout. It fails
 -- with unique_violation while any registration still has a waiting replacement next to its current credential; revoke or
 -- promote it first. Nothing is changed then. Plain builds in one transaction: writes to auth_tokens wait for them.
 

@@ -1,4 +1,4 @@
-/** 0179_auth_tokens_connector_credential_old_idx_drop (RTV-119): [the 0021, 0140 and 0141 indexes, gone once applied]. */
+/** 0178_auth_tokens_connector_credential_old_idx_drop (RTV-119): [the 0021, 0140 and 0141 indexes, gone once applied]. */
 import { countValidIndexes, type MigrationEntry } from "../migration-probes";
 
 const REPLACED = [
@@ -8,7 +8,7 @@ const REPLACED = [
 ];
 
 export const MIGRATION: MigrationEntry = {
-  id: "0179_auth_tokens_connector_credential_old_idx_drop",
+  id: "0178_auth_tokens_connector_credential_old_idx_drop",
   probe: {
     measure: async (db) => [await countValidIndexes(db, REPLACED)],
     applied: ["0"],

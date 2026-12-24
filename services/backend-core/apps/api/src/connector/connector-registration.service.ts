@@ -65,7 +65,7 @@ type IssueResult =
   | { kind: "not_found" }
   | { kind: "conflict" };
 
-/** At most one CURRENT connector credential per registration (0177): a second issue is the 409. */
+/** At most one CURRENT connector credential per registration (0176): a second issue is the 409. */
 const CURRENT_CONNECTOR_CREDENTIAL_UNIQUE = "uq_auth_tokens_connector_credential_current";
 
 const INSTANCE_COLS =

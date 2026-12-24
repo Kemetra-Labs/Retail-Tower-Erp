@@ -1,4 +1,4 @@
--- 0176_auth_tokens_connector_renewal_marker.sql — RTV-119, `[GATED: migration]` (follows 0141, legacy RT-1362 S2).
+-- 0175_auth_tokens_connector_renewal_marker.sql — RTV-119, `[GATED: migration]` (follows 0141, legacy RT-1362 S2).
 -- A Connector may renew its own credential. The replacement is PENDING until Backend-Core first accepts a call
 -- authenticated with it, exactly like the pending credential of 0139, but no `credential.rotate` request issued it.
 --
@@ -11,7 +11,7 @@
 -- (the 0139 lock discipline: ACCESS EXCLUSIVE only for the catalog change, SHARE UPDATE EXCLUSIVE for the scan). No
 -- column, no backfill, no row changes. Re-runnable.
 --
--- Rollback: 0176_auth_tokens_connector_renewal_marker.down.sql (after 0179, 0178 and 0177 down).
+-- Rollback: 0175_auth_tokens_connector_renewal_marker.down.sql (after 0178, 0177 and 0176 down).
 
 BEGIN;
 

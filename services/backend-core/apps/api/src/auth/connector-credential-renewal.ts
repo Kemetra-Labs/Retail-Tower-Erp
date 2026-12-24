@@ -2,7 +2,7 @@
  * RTV-119 — the `auth_tokens` side of a Connector's own credential renewal (`erpnext-connector/credential-renewal.yaml`).
  *
  * A registration holds at most one CURRENT unrevoked credential (no `pending_rotation_kind`) and at most one waiting
- * replacement (0177, 0178). `issueConnectorRenewal` writes the replacement beside the current one, which keeps working;
+ * replacement (0176, 0177). `issueConnectorRenewal` writes the replacement beside the current one, which keeps working;
  * `promoteConnectorRenewal` runs on the first request authenticated with the replacement and revokes the old one in the
  * same transaction. The raw secret is returned once and only its hash is stored.
  *
