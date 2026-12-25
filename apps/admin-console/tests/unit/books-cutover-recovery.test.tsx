@@ -301,7 +301,11 @@ describe("the check of ERPNext", () => {
     getReading.mockResolvedValue(reading(null));
     await poll();
     await waitFor(() => expect(button("Send the corrected opening").disabled).toBe(false));
-    await waitFor(() => expect(screen.queryByText(/could not be asked for/)).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/could not be asked for|whether the check was asked for/),
+      ).toBeNull(),
+    );
     fireEvent.click(button("Check ERPNext"));
     await waitFor(() => expect(requestReading).toHaveBeenCalledTimes(2));
     expect(requestReading.mock.calls[1]?.[0]).not.toBe(requestReading.mock.calls[0]?.[0]);
@@ -354,10 +358,10 @@ describe("the check of ERPNext", () => {
     requestReading.mockResolvedValue({ status: 503 });
     await waitFor(() => expect(button("Check ERPNext").getAttribute("aria-busy")).not.toBe("true"));
     fireEvent.click(button("Check ERPNext"));
-    expect(await screen.findByText("The check could not be asked for. Try again.")).toBeTruthy();
+    expect(await screen.findByText(/whether the check was asked for is unknown/)).toBeTruthy();
     await act(async () => answer({ status: 200, data: failedWith(base) }));
     await new Promise((done) => setTimeout(done, 50));
-    expect(screen.getByText("The check could not be asked for. Try again.")).toBeTruthy();
+    expect(screen.getByText(/whether the check was asked for is unknown/)).toBeTruthy();
   });
 
   test("a check whose end cannot be read stops waiting, and can be asked for again", async () => {
@@ -384,7 +388,7 @@ describe("the check of ERPNext", () => {
     await screen.findByTestId("books-cutover-next");
     requestReading.mockRejectedValue(new Error("network"));
     fireEvent.click(button("Check ERPNext"));
-    expect(await screen.findByText("The check could not be asked for. Try again.")).toBeTruthy();
+    expect(await screen.findByText(/whether the check was asked for is unknown/)).toBeTruthy();
     fireEvent.click(button("Check ERPNext"));
     await waitFor(() => expect(requestReading).toHaveBeenCalledTimes(2));
     expect(requestReading.mock.calls[1]?.[0]).toBe(requestReading.mock.calls[0]?.[0]);
@@ -597,6 +601,22 @@ describe("sending one part again", () => {
     expect(repairPosting.mock.calls[1]?.[1]).toBe(repairPosting.mock.calls[0]?.[1]);
   });
 
+  test("a refusal after a lost answer does not hide that the part may have been sent", async () => {
+    renderPage(base);
+    await screen.findByTestId("books-cutover-failed-parts");
+    repairPosting.mockResolvedValueOnce({ status: 504 });
+    fireEvent.click(button(sendPart));
+    expect(await screen.findByText(/whether the part was sent again is unknown/)).toBeTruthy();
+    expect(screen.queryByText(/may have been sent/)).toBeNull();
+    repairPosting.mockResolvedValueOnce({ status: 403 });
+    fireEvent.click(button(sendPart));
+    expect(await screen.findByText(/The server refused to send this part again/)).toBeTruthy();
+    expect(screen.getByText(/may have been sent/)).toBeTruthy();
+    repairPosting.mockResolvedValueOnce({ status: 201, data: { outcome: "eligible_again" } });
+    fireEvent.click(button(sendPart));
+    await waitFor(() => expect(screen.queryByText(/may have been sent/)).toBeNull());
+  });
+
   test.each([
     [{ status: 200, data: { outcome: "no_op_echo" } }, "unchanged"],
     [{ status: 201, data: { outcome: "still_failing" } }, "stillFailing"],
@@ -606,6 +626,7 @@ describe("sending one part again", () => {
     [{ status: 429, retryAfter: 3 }, "rateLimited"],
     [{ status: 403, error: { error: { code: "forbidden" } } }, "rejected"],
     [{ status: 503 }, "failed"],
+    [{ status: 408 }, "failed"],
   ])("%j is %s", (res, kind) => expect(classifyPartAnswer(res).kind).toBe(kind));
 
   test("an unknown or absent code has the general reason", () => {

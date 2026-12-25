@@ -23,6 +23,7 @@ import {
   partNotice,
   reasonKey,
   recoveryOf,
+  showsEarlierDoubt,
 } from "./openingRecovery";
 import {
   type OpeningLook,
@@ -273,7 +274,14 @@ function PartNotice({
   if (!sent || pending !== undefined || isOver(sent, cutover)) return null;
   const { variant, key } = partNotice(sent.answer);
   const requestId = "requestId" in sent.answer ? sent.answer.requestId : undefined;
-  return <Banner variant={variant} message={t(key)} requestId={requestId} />;
+  return (
+    <>
+      <Banner variant={variant} message={t(key)} requestId={requestId} />
+      {showsEarlierDoubt(sent.answer, sent.earlierUnknown) ? (
+        <Banner variant="warning" message={t("booksCutover.part.earlierUnknown")} />
+      ) : null}
+    </>
+  );
 }
 
 /**

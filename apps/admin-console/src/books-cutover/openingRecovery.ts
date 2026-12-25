@@ -15,7 +15,7 @@ import type {
   OpeningPostedPartDetails,
   UnsettledOpeningDocument,
 } from "@/lib/books-cutover-queries";
-import { type CommonWriteAnswer, commonWriteAnswer } from "@/lib/write-answer";
+import { type CommonWriteAnswer, commonWriteAnswer, leavesDoubt } from "@/lib/write-answer";
 
 type RecoveryBlock = NonNullable<BooksCutoverRecovery["blockedBy"]>;
 
@@ -188,6 +188,8 @@ export function classifyLookRequest(res: {
 const LOOK_FAILURE_KEYS: Partial<Record<LookRequest["kind"], MessageKey>> = {
   sessionExpired: "booksCutover.sessionExpired",
   rateLimited: "booksCutover.look.rateLimited",
+  inProgress: "booksCutover.look.unknown",
+  failed: "booksCutover.look.unknown",
 };
 
 /** What to say when asking failed; undefined when the request is open. */
@@ -232,6 +234,8 @@ export interface PartSent {
   batchId: string | null;
   lastChangedAt: string;
   answer: PartAnswer;
+  /** An earlier press for the same part, unchanged since, got no clear answer. */
+  earlierUnknown?: boolean;
 }
 
 /** Answers that say the part waits, or may wait. */
@@ -247,7 +251,7 @@ export function isOver(sent: PartSent, cutover: BooksCutover): boolean {
   const replaced = sent.batchId !== cutover.latestBatchId;
   if (sent.answer.kind === "stillFailing") return replaced && recoveryOf(cutover) !== null;
   if (replaced) return true;
-  if (!MAY_WAIT.has(sent.answer.kind)) return false;
+  if (!MAY_WAIT.has(sent.answer.kind) && !sent.earlierUnknown) return false;
   const recovery = recoveryOf(cutover);
   return (
     recovery !== null &&
@@ -274,6 +278,11 @@ const PART_NOTICES: Record<
 
 export function partNotice(answer: PartAnswer) {
   return PART_NOTICES[answer.kind];
+}
+
+/** Whether to add that an earlier send may have worked: not beside an answer that says so itself. */
+export function showsEarlierDoubt(answer: { kind: string }, earlierUnknown?: boolean): boolean {
+  return earlierUnknown === true && !leavesDoubt(answer);
 }
 
 // --- The lines a replacement may not change ------------------------------------------------

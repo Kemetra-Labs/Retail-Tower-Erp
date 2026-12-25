@@ -125,6 +125,9 @@ export type SubmitOutcome =
   | { kind: "forbidden"; requestId?: string }
   | CommonWriteAnswer;
 
+/** An outcome, and whether an earlier send for the same batch may have been recorded all the same. */
+export type SettledSubmit = SubmitOutcome & { earlierUnknown?: boolean };
+
 const NOT_YET_KEYS: Record<string, MessageKey> = {
   opening_look_needed: "booksCutover.submit.lookNeeded",
   opening_documents_unsettled: "booksCutover.submit.documentsUnsettled",

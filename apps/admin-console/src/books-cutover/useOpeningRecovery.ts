@@ -8,7 +8,7 @@ import { repairPosting } from "@/lib/erp-posting-repair-queries";
  *   answer itself is only ever read from the cutover's `recovery`.
  * - `useOpeningPartRepair`: offers one failed part again (`repairPosting`).
  *   Single-flight; the key is kept only to retry the same part, unchanged since,
- *   after an unknown outcome.
+ *   after an unknown outcome, which a later refusal does not hide.
  */
 import type { KeyedAttempt } from "@/lib/idempotency-key";
 import { reuseOrNewKey } from "@/lib/idempotency-key";
@@ -17,7 +17,7 @@ import {
   getBalanceReading,
   requestBalanceReading,
 } from "@/lib/purchasing-queries";
-import { keepsWriteKey } from "@/lib/write-answer";
+import { keepsWriteKey, leavesDoubt } from "@/lib/write-answer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { BooksCutoverRead } from "./booksCutoverLogic";
@@ -120,7 +120,10 @@ export function useOpeningLook(tenantId: string): OpeningLook {
   };
 }
 
-type PartPress = Omit<PartSent, "answer">;
+type PartPress = Omit<PartSent, "answer" | "earlierUnknown">;
+
+/** The answers the server recorded: they settle an earlier press of the same part too. */
+const RECORDED_KINDS: ReadonlySet<string> = new Set(["queued", "unchanged", "stillFailing"]);
 
 export interface OpeningPartRepair {
   send: (press: PartPress) => void;
@@ -133,13 +136,16 @@ export interface OpeningPartRepair {
 export function useOpeningPartRepair(tenantId: string, onAnswered: () => void): OpeningPartRepair {
   const queryClient = useQueryClient();
   const attempt = useRef<KeyedAttempt | null>(null);
+  /** The press whose result is still unknown. */
+  const doubt = useRef<string | null>(null);
   // A ref, not state: a second click before the re-render must not send twice.
   const busy = useRef(false);
   const mutation = useMutation({
     mutationFn: async (press: PartPress): Promise<PartSent> => {
       const { workItemRef, lastChangedAt } = press;
       // A part refused once more is a new wish: the old key would only replay the old answer.
-      const current = reuseOrNewKey(attempt.current, `${workItemRef}|${lastChangedAt}`);
+      const fingerprint = `${workItemRef}|${lastChangedAt}`;
+      const current = reuseOrNewKey(attempt.current, fingerprint);
       attempt.current = current;
       let answer: PartAnswer;
       try {
@@ -148,7 +154,11 @@ export function useOpeningPartRepair(tenantId: string, onAnswered: () => void): 
         answer = { kind: "failed" };
       }
       if (!keepsWriteKey(answer)) attempt.current = null;
-      return { ...press, answer };
+      const recorded = RECORDED_KINDS.has(answer.kind);
+      const earlierUnknown = !recorded && doubt.current === fingerprint;
+      if (leavesDoubt(answer)) doubt.current = fingerprint;
+      else if (!earlierUnknown) doubt.current = null;
+      return { ...press, answer, earlierUnknown };
     },
     onSettled: () => {
       busy.current = false;

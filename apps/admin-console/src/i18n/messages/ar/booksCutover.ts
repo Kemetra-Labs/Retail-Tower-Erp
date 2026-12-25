@@ -98,6 +98,7 @@ export const booksCutover = {
     "انتهى آخر فحص بلا رد يُحتسب. أعد الفحص؛ وإن تكرر ذلك فراجع الاتصال بنظام المحاسبة.",
   "booksCutover.look.lost": "تعذّر معرفة هل انتهى الفحص. أعد الفحص.",
   "booksCutover.look.failed": "تعذّر طلب الفحص. حاول مرة أخرى.",
+  "booksCutover.look.unknown": "لم يصل رد واضح، فلا يُعرف إن كان الفحص قد طُلب. إعادة الطلب آمنة.",
   "booksCutover.look.rateLimited": "طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد قليل.",
   "booksCutover.look.lookedAt": "وقت الفحص: {at}",
   "booksCutover.look.keptWrong":
@@ -133,6 +134,8 @@ export const booksCutover = {
   "booksCutover.part.rateLimited":
     "طلبات كثيرة في وقت قصير. لم يُرسَل الجزء. حاول مرة أخرى بعد قليل.",
   "booksCutover.part.rejected": "رفض الخادم إعادة إرسال هذا الجزء. لم يتغير شيء.",
+  "booksCutover.part.earlierUnknown":
+    "محاولة سابقة لإرسال هذا الجزء لم يصل لها رد واضح، فربما أُرسل. تابع الحالة.",
   "booksCutover.part.unknown":
     "لم يصل رد واضح، فلا يُعرف إن كان الجزء أُرسل من جديد. إعادة إرساله آمنة.",
 
@@ -287,7 +290,7 @@ export const booksCutover = {
   "booksCutover.submit.connectorNotReady":
     "موصّل نظام المحاسبة لا يقبل الأرصدة الافتتاحية بعد. حدّثه ثم أعد الإرسال. لم يُسجَّل شيء.",
   "booksCutover.submit.itemRepeated":
-    "صنفان في متجر واحد مربوطان بالصنف نفسه في نظام المحاسبة. صحّح الربط أو ادمج السطرين. لم يُسجَّل شيء.",
+    "سطران يصلان إلى الصنف نفسه في المستودع نفسه في نظام المحاسبة: صنفان في متجر واحد، أو متجران يشتركان في مستودع. صحّح الربط أو ادمج السطرين. لم يُسجَّل شيء.",
   "booksCutover.submit.lookNeeded":
     "لم يعد آخر فحص لنظام المحاسبة ساريًا. أعد فحص ERPNext ثم أرسل. لم يُسجَّل شيء.",
   "booksCutover.submit.documentsUnsettled":
@@ -303,6 +306,8 @@ export const booksCutover = {
   "booksCutover.submit.rateLimited":
     "طلبات كثيرة في وقت قصير. أعد المحاولة بعد قليل؛ الإرسال نفسه آمن.",
   "booksCutover.submit.rejected": "رفض الخادم الدفعة (الحالة {status}). لم يُسجَّل شيء.",
+  "booksCutover.submit.earlierUnknown":
+    "هذا عن المحاولة الأخيرة فقط. إرسال سابق لم يصل له رد، فربما سُجّلت ملفاته. راجع الحالة أدناه قبل الإرسال من جديد.",
   "booksCutover.submit.failed":
     "لم يصل رد، فلا يُعرف إن كانت الدفعة سُجّلت. إعادة الإرسال بالملفات نفسها آمنة.",
 };

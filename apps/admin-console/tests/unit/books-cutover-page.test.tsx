@@ -346,6 +346,21 @@ describe("file and read changes", () => {
     await waitFor(() => expect(box().checked).toBe(false));
   });
 
+  test("a refusal after a lost answer does not hide that the batch may have been recorded", async () => {
+    renderPage();
+    await fillBatch();
+    submitBatch.mockResolvedValueOnce({ status: 408 });
+    send();
+    expect(await screen.findByText(/whether the batch was recorded is unknown/)).toBeTruthy();
+    submitBatch.mockResolvedValueOnce({
+      status: 409,
+      error: { error: { code: "books_cutover_changed_concurrently", request_id: "req-2" } },
+    });
+    send();
+    expect(await screen.findByText(/changed in another session/)).toBeTruthy();
+    expect(screen.getByText(/its files may have been recorded/)).toBeTruthy();
+  });
+
   test("a failed re-read keeps the draft and the retained key", async () => {
     renderPage();
     await fillBatch();

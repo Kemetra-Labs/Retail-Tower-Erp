@@ -32,11 +32,12 @@ import { RecoveryArea } from "./RecoveryPanel";
 import {
   type BooksCutoverRead,
   type BooksCutoverView,
+  type SettledSubmit,
   type SubmitOutcome,
   booksCutoverViewFor,
   canSubmit,
 } from "./booksCutoverLogic";
-import { recoveryOf, sendBlockKey, waitsOnServer } from "./openingRecovery";
+import { recoveryOf, sendBlockKey, showsEarlierDoubt, waitsOnServer } from "./openingRecovery";
 import { useBooksCutoverQuery, useBooksCutoverSubmit } from "./useBooksCutover";
 import "../shell/surface.css";
 import "./books-cutover.css";
@@ -77,18 +78,23 @@ function plain(outcome: SubmitOutcome): {
   }
 }
 
-function OutcomeNotice({ outcome }: Readonly<{ outcome: SubmitOutcome | undefined }>) {
+function OutcomeNotice({ outcome }: Readonly<{ outcome: SettledSubmit | undefined }>) {
   const t = useT();
   if (!outcome) return null;
   const { variant, key } = plain(outcome);
   const requestId = "requestId" in outcome ? outcome.requestId : undefined;
   const code = outcome.kind === "rejected" && outcome.code ? ` (${outcome.code})` : "";
   return (
-    <Banner
-      variant={variant}
-      message={`${t(key, { status: outcome.kind === "rejected" ? outcome.status : 0 })}${code}`}
-      requestId={requestId}
-    />
+    <>
+      <Banner
+        variant={variant}
+        message={`${t(key, { status: outcome.kind === "rejected" ? outcome.status : 0 })}${code}`}
+        requestId={requestId}
+      />
+      {showsEarlierDoubt(outcome, outcome.earlierUnknown) ? (
+        <Banner variant="warning" message={t("booksCutover.submit.earlierUnknown")} />
+      ) : null}
+    </>
   );
 }
 
@@ -128,7 +134,7 @@ function ManageArea({
   cutover: BooksCutover;
   view: BooksCutoverView;
   tenantId: string;
-  onOutcome: (outcome: SubmitOutcome) => void;
+  onOutcome: (outcome: SettledSubmit) => void;
 }>) {
   const t = useT();
   const submit = useBooksCutoverSubmit(tenantId);
@@ -168,7 +174,7 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
   const query = useBooksCutoverQuery(tenantId);
   const storeNames = useStoreNames(tenantId);
   // The outcome lives above the read's states, so it survives a re-read.
-  const [outcome, setOutcome] = useState<SubmitOutcome | undefined>();
+  const [outcome, setOutcome] = useState<SettledSubmit | undefined>();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const read = query.data;
   const retry = (): void => void query.refetch();
@@ -178,7 +184,7 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
   if (read?.kind === "ok") lastOk.current = read.cutover;
   const cutover = read?.kind === "ok" || read?.kind === "error" ? lastOk.current : undefined;
 
-  function settle(result: SubmitOutcome): void {
+  function settle(result: SettledSubmit): void {
     setOutcome(result);
     // The form may give way to the status: the heading owns focus (UX-11.8).
     requestAnimationFrame(() => headingRef.current?.focus());

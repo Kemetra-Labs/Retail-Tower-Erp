@@ -7,7 +7,9 @@
  * answer the read is fetched again so the screen shows the server's state.
  * The `Idempotency-Key` is tied to the body (`reuseOrNewKey`): a retry of the
  * same batch after no answer, a 425 or a 429 reuses it, so the server replays
- * instead of writing a second batch.
+ * instead of writing a second batch. A send whose result stayed unknown is not
+ * hidden by a later refusal (`earlierUnknown`), until something is saved or the
+ * batch it was for has been replaced.
  */
 import {
   type SubmitBooksCutoverBody,
@@ -15,10 +17,12 @@ import {
   consoleSubmitBooksCutoverBatch,
 } from "@/lib/books-cutover-queries";
 import { type KeyedAttempt, reuseOrNewKey } from "@/lib/idempotency-key";
+import { leavesDoubt } from "@/lib/write-answer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import {
   type BooksCutoverRead,
+  type SettledSubmit,
   type SubmitOutcome,
   classifyRead,
   classifySubmit,
@@ -59,15 +63,17 @@ export function useBooksCutoverQuery(tenantId: string) {
 }
 
 export interface BooksCutoverSubmit {
-  submit: (body: SubmitBooksCutoverBody) => Promise<SubmitOutcome>;
+  submit: (body: SubmitBooksCutoverBody) => Promise<SettledSubmit>;
   pending: boolean;
 }
 
 export function useBooksCutoverSubmit(tenantId: string): BooksCutoverSubmit {
   const queryClient = useQueryClient();
   const attempt = useRef<KeyedAttempt | null>(null);
+  /** The batch that a send of unknown result was to replace (null: the first batch). */
+  const doubt = useRef<{ expectedBatchId: string | null } | null>(null);
   const mutation = useMutation({
-    mutationFn: async (body: SubmitBooksCutoverBody): Promise<SubmitOutcome> => {
+    mutationFn: async (body: SubmitBooksCutoverBody): Promise<SettledSubmit> => {
       const current = reuseOrNewKey(attempt.current, JSON.stringify(body));
       attempt.current = current;
       let outcome: SubmitOutcome;
@@ -77,7 +83,12 @@ export function useBooksCutoverSubmit(tenantId: string): BooksCutoverSubmit {
         outcome = { kind: "failed" };
       }
       if (!keepsKey(outcome)) attempt.current = null;
-      return outcome;
+      const expectedBatchId = body.expectedBatchId ?? null;
+      const earlierUnknown =
+        outcome.kind !== "saved" && doubt.current?.expectedBatchId === expectedBatchId;
+      if (leavesDoubt(outcome)) doubt.current = { expectedBatchId };
+      else if (!earlierUnknown) doubt.current = null;
+      return { ...outcome, earlierUnknown };
     },
     onSuccess: (outcome) => {
       if (outcome.kind === "saved") {

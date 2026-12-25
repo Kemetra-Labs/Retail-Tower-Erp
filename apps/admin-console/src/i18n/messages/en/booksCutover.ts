@@ -94,6 +94,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
     "The last check ended without an answer that counts. Check again; if it repeats, check the connection to the accounting system.",
   "booksCutover.look.lost": "Whether the check ended could not be read. Check again.",
   "booksCutover.look.failed": "The check could not be asked for. Try again.",
+  "booksCutover.look.unknown":
+    "No clear answer arrived, so whether the check was asked for is unknown. Asking again is safe.",
   "booksCutover.look.rateLimited": "Too many requests in a short time. Try again shortly.",
   "booksCutover.look.lookedAt": "Checked at {at}",
   "booksCutover.look.keptWrong":
@@ -126,6 +128,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.part.rateLimited":
     "Too many requests in a short time. The part was not sent. Try again shortly.",
   "booksCutover.part.rejected": "The server refused to send this part again. Nothing changed.",
+  "booksCutover.part.earlierUnknown":
+    "An earlier try at sending this part got no clear answer, so it may have been sent. Watch the status.",
   "booksCutover.part.unknown":
     "No clear answer arrived, so whether the part was sent again is unknown. Sending it again is safe.",
 
@@ -280,7 +284,7 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.submit.connectorNotReady":
     "The accounting system connector does not accept opening balances yet. Update it, then send again. Nothing was recorded.",
   "booksCutover.submit.itemRepeated":
-    "Two products of one store lead to the same item in the accounting system. Fix the link or merge the lines. Nothing was recorded.",
+    "Two lines lead to the same item in the same warehouse of the accounting system: two products of one store, or two stores that share a warehouse. Fix the link or merge the lines. Nothing was recorded.",
   "booksCutover.submit.lookNeeded":
     "The last check of the accounting system no longer counts. Check ERPNext again, then send. Nothing was recorded.",
   "booksCutover.submit.documentsUnsettled":
@@ -298,6 +302,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
     "Too many requests in a short time. Try again shortly; sending the same batch is safe.",
   "booksCutover.submit.rejected":
     "The server refused the batch (status {status}). Nothing was recorded.",
+  "booksCutover.submit.earlierUnknown":
+    "That is about the last try only. An earlier send got no answer, so its files may have been recorded. Check the status below before sending again.",
   "booksCutover.submit.failed":
     "No answer arrived, so whether the batch was recorded is unknown. Sending the same files again is safe.",
 };

@@ -42,7 +42,7 @@ const REFUSAL_MESSAGES: Readonly<Record<BooksCutoverRefusedError["code"], string
   opening_documents_unsettled: "ERPNext holds opening documents that must be finished or cancelled there first.",
   opening_posted_part_changed:
     "ERPNext already holds part of this stock, and the file or a product or store mapping no longer matches it.",
-  opening_item_repeated: "Two products of one store lead to the same ERPNext Item.",
+  opening_item_repeated: "Two lines lead to the same ERPNext Item in the same warehouse.",
   opening_batch_unbalanced: "The opening balances do not balance.",
   opening_product_unmapped: "A product has no ERPNext Item yet.",
   opening_store_unmapped: "A store has no ERPNext warehouse yet.",
