@@ -130,6 +130,8 @@ function forcedCloseEnvelopeFact(): { terminalId: string; fact: QueuedShiftFact 
       varianceMinor: 0,
       saleCount: 0,
       cashRefundReturnRefs: [],
+      cashVoidPayouts: [],
+      cashVoidExceptions: [],
     },
   });
   return {

@@ -64,7 +64,7 @@ info:
     `auth.openapi.yaml` / `outbox.openapi.yaml`. The closed `error.code` set on
     this surface is `validation_error`, `store_context_required` (unresolved
     store context, 400), `snapshot_required` (stale/unservable cursor, 409),
-    `pos_upgrade_required` (409, from RTV-20 A2; see the 1.3.0-draft note),
+    `pos_upgrade_required` (409; see the 1.3.0-draft note),
     `not_found` (non-disclosing 404-class for cross-tenant / cross-store / scope
     mismatch — no exists/not-exists leak, §II/§XII), the standard device-auth
     failures (401), and `system_failure` (500).
@@ -114,8 +114,8 @@ info:
     than reject the snapshot — it is diagnostics, never a sellability input.
 
     **1.3.0-draft (RTV-20 slice B1, `[GATED: contract]`; spec 044 §7.2, §7.3
-    and §14.5 A2). CONTRACT ONLY: the server neither reads the new header nor
-    sends the new fields or the new 409 before the RTV-20 A2 runtime.** Three
+    and §14.5 A2). The server reads the new header and sends the new fields
+    and the new 409 from the RTV-19 A2 runtime.** Three
     additions, all for a tenant on `pricing` authority. For a tenant on
     `legacy` (`cutover_in_progress` included) every response stays as it is.
 
@@ -123,7 +123,9 @@ info:
          `pricing` tenant, both operations refuse a request without it with
          `409 pos_upgrade_required` (a new status on the snapshot; on the
          deltas it is checked before `snapshot_required`). The till keeps its
-         last promoted catalogue and keeps selling on it.
+         last promoted catalogue and keeps selling on it. A snapshot walk that
+         began under `pricing` keeps needing the header until it ends, even
+         if the tenant returns to `legacy` meanwhile; a new walk does not.
       2. Active products WITHOUT a current price are listed, so a product
          with only a future price reaches the till before it starts (spec 043
          §5.2). They travel in `CatalogSnapshotPage.unpriced_items` and
@@ -165,14 +167,14 @@ paths:
         Override, sellable-filtered) for the authenticated device principal's
         `(tenant_id, store_id)` at a server-issued opaque cursor. Cursor-paginated
         via `next_page_token`; every page reflects the SAME consistent cursor
-        point (FR-012). Unpriced / missing-currency / non-representable products
-        are absent (R5) and recorded to the unpriced-issue signal + backlog (R6).
+        point (FR-012). For a tenant on `legacy`, unpriced / missing-currency /
+        non-representable products are absent (R5) and recorded to the unpriced-issue signal + backlog (R6).
         The resolved row is an explicit `toBody()` projection — never a raw DB
         entity (§IV). Scope is taken from the device principal ONLY; a supplied
         `branch_id` mismatching the token scope is refused non-disclosingly
         (FR-002/003/004); an unresolved store context returns
         `store_context_required` (FR-005). For a tenant on `pricing`
-        authority, from the RTV-20 A2 runtime: `X-Pos-Pricing-Capable: 1` is
+        authority, `X-Pos-Pricing-Capable: 1` is
         required and `unpriced_items` lists the active products without a
         current price (see the 1.3.0-draft note).
       parameters:
@@ -228,7 +230,7 @@ paths:
         (idempotent replay, FR-021). A cursor older than the retained change-log
         horizon → `snapshot_required` (FR-023). A cursor presented under a foreign
         scope → non-disclosing refusal (FR-024). For a tenant on `pricing`
-        authority, from the RTV-20 A2 runtime: `X-Pos-Pricing-Capable: 1` is
+        authority, `X-Pos-Pricing-Capable: 1` is
         required, and an `upsert` of an active product without a current
         price carries `unpriced_row` instead of `row` (see the 1.3.0-draft
         note).
@@ -763,8 +765,8 @@ components:
         `pricing` authority and the request has no `X-Pos-Pricing-Capable: 1`.
         The till keeps its last promoted catalogue and retries only at its
         normal interval: the read succeeds again after an upgrade, or once the
-        tenant is back on `legacy`. Never sent for a tenant on `legacy`, and not before the
-        RTV-20 A2 runtime.
+        tenant is back on `legacy`. Never sent for a tenant on `legacy`, except on a
+        later page of a snapshot walk that began under `pricing`.
       content:
         application/json:
           schema:

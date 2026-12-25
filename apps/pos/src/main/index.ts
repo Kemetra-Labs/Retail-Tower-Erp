@@ -1221,7 +1221,7 @@ singleInstanceReady
     };
     const { bootPairing } = await registerCatalogue(deviceReadDownDeps, safeStorage, powerMonitor);
     registerBranding(deviceReadDownDeps);
-    registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService }); // RT-1312 P1 heartbeat
+    const heartbeatRef = registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService }); // RT-1312
 
     // RT-1219 — `payments.*` / `tender.*` IPC, manager recovery and the deferred voucher-reversal
     // resolver, after the catalogue/branding IPC as before (see `bootstrap/payments-cart.ts`).
@@ -1360,22 +1360,13 @@ singleInstanceReady
 
     // RT-17 slices 3-4: shift sync and IPC, flag-gated, off by default (`bootstrap/shift.ts`).
     registerShift({
-      guardedIpcMain,
-      db,
-      pairingStore,
-      pairedWorkersLatch,
-      workerRegistry,
-      operatorSessionManager,
-      operatorEnvelopeHolder,
-      mainLogger,
-      backendFetch,
-      deviceAuthDetector,
-      readSendableDeviceToken,
+      ...deviceReadDownDeps,
       safeStorage,
       managerPins,
       updateService,
       shiftSyncDrainNowRef,
       connectionMonitor: terminalStatus.monitor,
+      heartbeatRef,
     });
 
     // RT-772: after the last IPC registration, so a download that completes at once

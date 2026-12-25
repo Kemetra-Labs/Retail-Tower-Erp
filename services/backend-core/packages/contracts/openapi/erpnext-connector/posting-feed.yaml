@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.23.0-draft"
+  version: "1.24.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -759,6 +759,46 @@ info:
     completed reading, which proves that release is running. Purchase posting
     stays off for every tenant.
 
+    RTV-111 (1.24.0-draft; [GATED: contract], design version 3 of 2026-12-24,
+    slices A1 and A3): the feed gains ONE work-item kind, `drawer_cash`, with
+    one OPTIONAL body, `drawerCash` (`DrawerCashPosting`). A drawer fact is a
+    cash movement of a shift (`fact = movement`: cash put in or taken out) or
+    the non-zero difference between the counted and the expected cash at
+    close (`fact = variance`). `sale`, `reversalOf` and every other body are
+    absent. No existing kind or body changes.
+    WHAT THE CONNECTOR POSTS (ERPNext v16, EXTEND; Retail Tower never
+    constructs a GL entry): one submitted Journal Entry of type "Cash Entry"
+    per fact, on `businessDate`. `direction = in` debits Cash and credits
+    the account of the reason; `out` is the reverse. Cash is the account
+    behind the Mode of Payment mapped to `cash`, as for sales. The account of
+    the reason lives in the ERPNext site's Connector Settings: this feed
+    carries facts, never account names. `bank_drop` and `float_top_up` share
+    one account, because the till's `bank_drop` means "to the safe OR the
+    bank". One entry per fact is provisional until an accountant confirms it.
+    NOT POSTED: the opening float, a zero variance, and the variance of a
+    shift that was closed without a count.
+    PROVENANCE KEYS: `drawer_cash:movement:<movementRef>` and
+    `drawer_cash:variance:<shiftRef>`, one submitted document per key. A
+    repeat is compared on the date, the amount, the currency and the side of
+    Cash only, so a later change of the accounts never disturbs an entry
+    that already posted; a difference is `reconciliation_required`.
+    REFUSALS ride in `reason.message` as `<code>: <text>` under an existing
+    `RejectionReason.category`: `unmapped_account` when the reason has no
+    account, or one that is not allowed, in the settings; `closed_period`
+    for a closed period or a missing fiscal year; `validation` otherwise.
+    PRIVACY: the note a cashier typed, the user, the device, the approver and
+    the shift totals are never in the body.
+    SENT AGAIN: a refused fact keeps its key and its body when a person sends
+    it again, and carries the next `resolutionVersion` (1 at first), so that a
+    second refusal is recorded and not answered as a replay of the first. The
+    body never changes, so a `posted` ack of an earlier version is recorded as
+    posted, not as `reconciliation_required`.
+    ROLLOUT ORDER (Connector first): the Connector accepts the kind in this
+    version but does NOT advertise it in its heartbeat, and
+    `connector-health.yaml` does not list it. Backend-Core MUST NOT emit
+    `drawer_cash` until a later version of `connector-health.yaml` lists it
+    and the tenant's Connector heartbeat reports it.
+
 servers:
   - url: https://api.example.com
 
@@ -1019,8 +1059,11 @@ components:
             outcome ack to identify which posting this outcome resolves.
         kind:
           type: string
-          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return, opening_stock, opening_ledger]
+          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return, opening_stock, opening_ledger, drawer_cash]
           description: >
+            `drawer_cash` (RTV-111) — post one drawer cash fact of a shift (a movement, or the variance at
+            close) as one Journal Entry "Cash Entry", as described in the RTV-111 note, carried in
+            `drawerCash`. There is no `sale`. Backend-Core does not emit it yet.
             `opening_stock` and `opening_ledger` (RT-1703) — post one warehouse part of an opening balance
             batch as one Stock Reconciliation "Opening Stock", or the batch's opening invoices and its
             "Opening Entry" Journal Entry, as described in the RT-1701 and RT-1703 notes, carried in
@@ -1113,6 +1156,8 @@ components:
           $ref: "#/components/schemas/OpeningStockPosting"
         openingLedger:
           $ref: "#/components/schemas/OpeningLedgerPosting"
+        drawerCash:
+          $ref: "#/components/schemas/DrawerCashPosting"
         itemCursor:
           type: string
           minLength: 1
@@ -1144,6 +1189,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1162,6 +1208,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1183,6 +1230,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1204,6 +1252,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1225,6 +1274,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1246,6 +1296,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1267,6 +1318,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1288,6 +1340,7 @@ components:
                 - required: [supplierPayment]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1309,6 +1362,7 @@ components:
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
                 - required: [openingLedger]
+                - required: [drawerCash]
         - if:
             properties:
               kind:
@@ -1330,6 +1384,29 @@ components:
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
                 - required: [openingStock]
+                - required: [drawerCash]
+        - if:
+            properties:
+              kind:
+                const: drawer_cash
+          then:
+            required: [drawerCash]
+            properties:
+              externalId:
+                pattern: '^drawer_cash:(movement|variance):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
 
     ReversalRef:
       type: object
@@ -1858,7 +1935,8 @@ components:
           description: >
             RT-332 — echo of the work item's `resolutionVersion`. A `posted` ack
             echoing a version other than the intent's current one is recorded as
-            a `reconciliation_required` dead-letter. RT-333 — a `failed_transient`
+            a `reconciliation_required` dead-letter (not for `drawer_cash`, whose
+            body never changes: it is recorded as posted). RT-333 — a `failed_transient`
             / `permanently_rejected` ack echoing a superseded version (an operator
             re-resolved the intent meanwhile) changes nothing: the intent keeps its
             state and is answered with an idempotent echo (`failed_transient` while
@@ -3513,6 +3591,81 @@ components:
         fileSha256:
           type: string
           pattern: "^[0-9a-f]{64}$"
+    DrawerCashPosting:
+      type: object
+      additionalProperties: false
+      required: [fact, shiftRef, storeId, direction, amount, currencyCode, occurredAt]
+      description: >
+        RTV-111. One drawer cash fact of a shift, posted as one ERPNext Journal
+        Entry "Cash Entry". `movementRef` and `reasonCode` are present for a
+        movement and absent for a variance.
+      properties:
+        fact:
+          type: string
+          enum: [movement, variance]
+          description: >
+            `movement` is cash put in or taken out during the shift. `variance`
+            is the counted cash less the expected cash at close, never zero.
+        shiftRef:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f-]{36}$'
+          description: The shift; the key of a variance names it.
+        movementRef:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f-]{36}$'
+          description: Only for a movement; the key of a movement names it.
+        storeId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f-]{36}$'
+          description: DP2 store id, lineage only.
+        direction:
+          type: string
+          enum: [in, out]
+          description: >
+            `in`: Cash goes up (cash put in, or a count that is over). `out`:
+            Cash goes down (cash taken out, or a count that is short).
+        reasonCode:
+          type: string
+          enum: [bank_drop, float_top_up, petty_expense, other]
+          description: >
+            Only for a movement: the reason the cashier chose
+            (`pos-shifts.openapi.yaml`). Every reason is allowed in both
+            directions, because a mistake is corrected by an opposite movement.
+        amount:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        occurredAt:
+          type: string
+          format: date-time
+          description: >
+            When the movement happened, or when the shift was closed for a
+            variance, by the till's clock. Evidence only: the document's date is
+            `businessDate`, the store's local date of this moment. When that
+            date is before the tenant's books start (a till clock that was set
+            back), `businessDate` is the day the shift opened, or the day the
+            fact was received when that is earlier, and `dateCorrected` is true.
+        dateCorrected:
+          type: boolean
+          description: >
+            True when `businessDate` is not the local date of `occurredAt` (see
+            there); absent otherwise. The document says so and keeps
+            `occurredAt`, so that the entry can be traced.
+      if:
+        properties:
+          fact:
+            const: movement
+        required: [fact]
+      then:
+        required: [movementRef, reasonCode]
+      else:
+        not:
+          anyOf:
+            - required: [movementRef]
+            - required: [reasonCode]
 
   responses:
     ValidationFailure:

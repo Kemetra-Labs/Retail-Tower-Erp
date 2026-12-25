@@ -20,6 +20,7 @@ import type {
   SaleVoidCashExceptionRequest,
   SaleVoidCashExceptionResponse,
 } from '../../shared/sale-void/types.js';
+import { CASH_VOID_EXCEPTIONS_MAX } from '../../shared/shift-cashup/void-cash-limits.js';
 import {
   GateRefused,
   SALE_VOID_CASH_EXCEPTION_ACTION_KIND,
@@ -55,9 +56,18 @@ export function createCashException(deps: SaleVoidPayoutDeps, ctx: PayoutContext
       const held = claimActionRefusal({ claim, action: 'manual', now });
       if (held !== null) return new GateRefused(held);
     }
+    // A sale's cash is recorded once. Recorded on another of its voids, a started payout could never
+    // be settled, and the shift could never close: the exception belongs on the started one.
+    if (deps.payouts.hasOtherOpenClaim(entry)) return new GateRefused('payout_started');
     if (entry.cashMinor === 0) return new GateRefused('payout_no_cash');
-    if (ctx.shiftNow(entry.scope) === null) return new GateRefused('payout_no_open_shift');
-    return null;
+    const shift = ctx.shiftNow(entry.scope);
+    if (shift === null) return new GateRefused('payout_no_open_shift');
+    // RTV-101: past the close's limit, before any approval is spent. A started payout may only be
+    // able to end as an exception, so each unsettled one keeps a place for its own.
+    const reserved = claim === null ? deps.payouts.countOpenClaims(entry.scope) : 0;
+    return deps.payouts.countShiftExceptions(shift.shiftId) + reserved >= CASH_VOID_EXCEPTIONS_MAX
+      ? new GateRefused('payout_shift_limit')
+      : null;
   }
 
   /** Spend the approval and read what it proved; refuses a self-approval or another requester. */

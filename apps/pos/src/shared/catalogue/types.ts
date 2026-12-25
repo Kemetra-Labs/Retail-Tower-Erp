@@ -1,4 +1,5 @@
 // RT-1222: the `catalogue.*` bridge types, moved verbatim out of bridge-api.ts.
+import type { CataloguePricingStatusResponse } from './pricing-status.js';
 import type { ProductSnapshotDisplay, ResolvedSeam } from './product-snapshot.js';
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -141,4 +142,6 @@ export interface CatalogueBridgeAPI {
   freshness(req: CatalogueFreshnessRequest): Promise<CatalogueFreshnessResponse>;
   /** 010 diagnostics — tenant-scoped local read-model counts (integers only). */
   counts(req: CatalogueCountsRequest): Promise<CatalogueCountsResponse>;
+  /** RTV-20 — how current the price list is; null while prices come from the catalogue. */
+  pricingStatus(): Promise<CataloguePricingStatusResponse>;
 }

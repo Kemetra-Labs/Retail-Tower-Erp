@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildTree, child, type YamlNode } from './yaml-tree.js';
 import {
+  CASH_VOID_EXCEPTION_REASONS,
   buildCashMovementRequest,
   buildCloseShiftRequest,
   buildEnvelopeRepairRequest,
@@ -77,11 +78,26 @@ function checkScalar({ node: constraint, value }: Sent): void {
   if (enumNode !== undefined) expect(listOf(enumNode)).toContain(value);
 }
 
+/** RTV-101: a list item that is a strict object: exactly the declared keys (all are required). */
+function checkItem({ node: items, value }: Sent): void {
+  if (typeof value !== 'object' || value === null) {
+    checkScalar({ node: items, value });
+    return;
+  }
+  const schema = at(SCHEMAS, at(items, '$ref').value.split('/').pop() ?? '');
+  expect(at(schema, 'additionalProperties').value).toBe('false');
+  const properties = at(schema, 'properties');
+  expect(Object.keys(value).sort()).toEqual(properties.children.map((c) => c.key).sort());
+  for (const [key, inner] of Object.entries(value)) {
+    checkValue({ node: at(properties, key), value: inner });
+  }
+}
+
 function checkValue({ node: prop, value }: Sent): void {
   for (const constraint of constraintsOf(prop)) {
     const items = child(constraint, 'items');
     if (items !== undefined && Array.isArray(value)) {
-      for (const item of value) checkScalar({ node: items, value: item });
+      for (const item of value) checkItem({ node: items, value: item });
     } else {
       checkScalar({ node: constraint, value });
     }
@@ -106,9 +122,10 @@ const USER = '0190F5A2-3B4C-7D8E-9F01-23456789ABCD';
 describe('stored shift bodies conform to the pinned pos-shifts contract', () => {
   // RT-1051 repin pulled 1.5.0-draft (RT-811, descriptions only; request bodies unchanged); RT-592 repin
   // pulled 1.6.0-draft (the response `PolicyFlag` gains `policy_revision_stale_at_receipt`; request bodies unchanged);
-  // RT-1635 repin pulled 1.7.0-draft (RT-1624, description text only; request bodies unchanged).
-  it('pins pos-shifts 1.7.0-draft', () => {
-    expect(at(at(ROOT, 'info'), 'version').value).toBe('1.7.0-draft');
+  // RT-1635 repin pulled 1.7.0-draft (RT-1624, description text only; request bodies unchanged);
+  // RTV-101 repin pulled 1.8.0-draft (the close's `cashVoidPayouts` and `cashVoidExceptions`).
+  it('pins pos-shifts 1.8.0-draft', () => {
+    expect(at(at(ROOT, 'info'), 'version').value).toBe('1.8.0-draft');
   });
 
   it('openShift body → OpenShiftRequest', () => {
@@ -206,6 +223,16 @@ describe('stored shift bodies conform to the pinned pos-shifts contract', () => 
         varianceMinor: -505,
         saleCount: 37,
         cashRefundReturnRefs: ['0192F5A2-3B4C-7D8E-9F01-23456789AB03'],
+        cashVoidPayouts: [{ voidRef: '0192F5A2-3B4C-7D8E-9F01-23456789AB04', amountMinor: 1_500 }],
+        cashVoidExceptions: CASH_VOID_EXCEPTION_REASONS.map((reason) => ({
+          saleExternalId: 'pos-pulse:0192f5a2-3b4c-7d8e-9f01-23456789ab05',
+          amountMinor: 500,
+          reason,
+          paidAt: '2026-10-05T12:00:00.000Z',
+          approvalId: '0192F5A2-3B4C-7D8E-9F01-23456789AB06',
+          approvedByUserId: USER,
+          requestedByUserId: SHIFT,
+        })),
         varianceApprovedByUserId: '0190F5A2-3B4C-7D8E-9F01-23456789ABCE',
       },
       currencyCode: 'EGP',

@@ -255,6 +255,9 @@ describe('createShiftSyncClient — outcome mapping', () => {
     [422, 'refund_ref_invalid', 'refund_ref_invalid'],
     // RT-1623 (RT-490 R-9): contract refusals, dead-lettered by code, never an unknown 422.
     [422, 'refund_ref_unsettled', 'refund_ref_unsettled'],
+    // RTV-101: a void payout line the server cannot match.
+    [422, 'void_payout_invalid', 'void_payout_invalid'],
+    [409, 'void_payout_invalid', 'rejected'],
     [422, 'cash_refunds_total_mismatch', 'cash_refunds_total_mismatch'],
     [409, 'refund_ref_unsettled', 'rejected'],
     [409, 'something_new', 'rejected'],

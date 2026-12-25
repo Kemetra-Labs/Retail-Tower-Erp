@@ -11,6 +11,8 @@
  *       waiting          a device-path row in backoff (`next_retry_at` > now);
  *       blocked          a dead-lettered row — the drain stops at it, so every
  *                        row behind it waits too (part 1, decision 1);
+ *       serverPending    RTV-101: a close that names its void cash, held until
+ *                        Backend-Core is known to take it (whatever its path);
  *       envelopePending  a manager-envelope repair, waiting for the envelope
  *                        client (a later part of RT-17).
  *   • `stranded` — carried item (b): unsettled facts and open shifts OUTSIDE
@@ -33,12 +35,14 @@ import type { DatabaseHandle } from '../db/client.js';
 import { createShiftCashupRepo, type OpenShiftView, type ShiftScope } from './shift-cashup-repo.js';
 import { createShiftCashupSources, type PendingDrawerActivity } from './shift-cashup-sources.js';
 import { NO_DRAWER_ACTIVITY } from '../../shared/shift-cashup/types.js';
+import type { VoidCashAccepted } from './shift-void-cash-hold.js';
 
 export interface ShiftQueueCounts {
   pending: number;
   waiting: number;
   blocked: number;
   envelopePending: number;
+  serverPending: number;
 }
 
 export interface ShiftStrandedCounts {
@@ -83,6 +87,7 @@ interface UnsettledRow {
   syncStatus: 'pending' | 'dead_letter';
   nextRetryAt: string | null;
   inScope: 0 | 1;
+  namesVoidCash: 0 | 1;
 }
 
 /**
@@ -95,7 +100,9 @@ function inScope(alias: string): string {
 
 const UNSETTLED_SQL = `
   SELECT o.auth_path AS authPath, s.sync_status AS syncStatus, s.next_retry_at AS nextRetryAt,
-         ${inScope('o')} AS inScope
+         ${inScope('o')} AS inScope,
+         (o.fact_kind = 'close'
+           AND json_type(o.request_body, '$.cashVoidPayouts') IS NOT NULL) AS namesVoidCash
   FROM shift_sync_state s CROSS JOIN shift_sync_outbox o ON o.seq = s.seq
   WHERE s.sync_status IN ('pending', 'dead_letter')
     AND NOT EXISTS (SELECT 1 FROM shift_manager_closures m WHERE m.shift_id = o.shift_id)`;
@@ -108,21 +115,35 @@ const FOREIGN_OPEN_SHIFTS_SQL = `
 
 type QueueBucket = keyof ShiftQueueCounts;
 
-function bucketOf(row: UnsettledRow, nowMs: number): QueueBucket {
+function bucketOf(row: UnsettledRow, nowMs: number, voidCashHeld: boolean): QueueBucket {
   if (row.syncStatus === 'dead_letter') return 'blocked';
+  if (voidCashHeld && row.namesVoidCash === 1) return 'serverPending';
   if (row.authPath === 'envelope') return 'envelopePending';
   const retryMs = row.nextRetryAt === null ? Number.NaN : Date.parse(row.nextRetryAt);
   return retryMs > nowMs ? 'waiting' : 'pending';
 }
 
-function countQueue(rows: readonly UnsettledRow[], now: string): ShiftQueueCounts {
-  const counts: ShiftQueueCounts = { pending: 0, waiting: 0, blocked: 0, envelopePending: 0 };
+function countQueue(
+  rows: readonly UnsettledRow[],
+  now: string,
+  voidCashHeld: boolean,
+): ShiftQueueCounts {
+  const counts: ShiftQueueCounts = {
+    pending: 0,
+    waiting: 0,
+    blocked: 0,
+    envelopePending: 0,
+    serverPending: 0,
+  };
   const nowMs = Date.parse(now);
-  for (const row of rows) counts[bucketOf(row, nowMs)] += 1;
+  for (const row of rows) counts[bucketOf(row, nowMs, voidCashHeld)] += 1;
   return counts;
 }
 
-export function createShiftCashupStatusReader(db: DatabaseHandle): ShiftCashupStatusReader {
+export function createShiftCashupStatusReader(
+  db: DatabaseHandle,
+  voidCashAccepted: VoidCashAccepted = () => true,
+): ShiftCashupStatusReader {
   const repo = createShiftCashupRepo(db);
   const sources = createShiftCashupSources(db);
 
@@ -141,6 +162,7 @@ export function createShiftCashupStatusReader(db: DatabaseHandle): ShiftCashupSt
         queue: countQueue(
           rows.filter((row) => row.inScope === 1),
           now,
+          scope !== null && !voidCashAccepted(scope),
         ),
         stranded: {
           unsyncedFacts: rows.filter((row) => row.inScope !== 1).length,

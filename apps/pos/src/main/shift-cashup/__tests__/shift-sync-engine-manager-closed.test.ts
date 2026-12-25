@@ -91,6 +91,7 @@ function engineWith(
     branchId: SCOPE.branchId,
     resolveTerminalId: () => extra.terminalId ?? SCOPE.terminalId,
     now: () => NOW,
+    voidCashAccepted: () => true,
     ...(extra.onManagerClosed === undefined ? {} : { onManagerClosed: extra.onManagerClosed }),
   });
 }
@@ -164,7 +165,7 @@ describe('409 shift_force_closed on an open re-delivery', () => {
     expect(readStatus()).toMatchObject({
       openShift: null,
       managerClosed: true,
-      queue: { pending: 0, waiting: 0, blocked: 0, envelopePending: 0 },
+      queue: { pending: 0, waiting: 0, blocked: 0, envelopePending: 0, serverPending: 0 },
     });
     expect(db.exec('SELECT COUNT(*) FROM shift_cashup_movements')[0]?.values).toEqual([[1]]);
 
