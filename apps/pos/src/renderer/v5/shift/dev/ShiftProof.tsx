@@ -88,7 +88,7 @@ const UNAVAILABLE: ReadonlySet<ShiftProofState> = new Set(['Unavailable', 'MgrUn
 function counts(state: ShiftProofState): Omit<ShiftStatusView, 'openShift'> {
   const quiet = {
     managerClosed: false,
-    queue: { pending: 0, waiting: 0, blocked: 0, envelopePending: 0 },
+    queue: { pending: 0, waiting: 0, blocked: 0, envelopePending: 0, serverPending: 0 },
     stranded: { unsyncedFacts: 0, openShifts: 0 },
     pendingDrawerActivity: NO_DRAWER_ACTIVITY,
     probeRefusals: { payOut: 0, varianceClose: 0, approverFailure: 0 },

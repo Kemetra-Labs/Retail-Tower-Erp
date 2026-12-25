@@ -289,6 +289,13 @@ it. The sale is counted in the sync-status `deadLetter` and `payloadDivergence` 
 as `sale_sync:payload_divergence` with only the `externalId` and a closed-set error code. A 409
 with a malformed body or another code is treated the same way (fail closed).
 
+A shift close always names the cash of voided sales inside its refund total, in `cashVoidPayouts` and
+`cashVoidExceptions` (RTV-101). Backend-Core takes these fields from `pos_contract_revision` 6, so the
+shift outbox holds such a close, with no time bound and no change to its bytes, until a heartbeat
+reply of this app run says 6 or more or, before any reply, until an earlier close with the fields was
+accepted from this terminal (`shift-void-cash-hold.ts`). The manager's shift screen counts it apart.
+Do not run Backend-Core below revision 6 once tills with this build are in use.
+
 A capture 425 `idempotency_in_progress` is never a rejection (RT-194). Backend-Core sends it,
 with `Retry-After`, while an earlier request with the same Idempotency-Key is still in flight —
 typically the till's own first attempt that hit the client timeout but is still committing. It is

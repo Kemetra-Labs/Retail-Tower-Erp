@@ -105,6 +105,7 @@ function engineWith(
     resolveTerminalId: () => SCOPE.terminalId,
     now: () => clock,
     backoff: BACKOFF,
+    voidCashAccepted: () => true,
     ...deps,
   });
 }

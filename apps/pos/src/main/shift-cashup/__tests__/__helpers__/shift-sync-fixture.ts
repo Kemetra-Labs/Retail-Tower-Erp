@@ -53,6 +53,8 @@ export const CLOSE: ShiftCloseFact = {
   varianceMinor: 0,
   saleCount: 2,
   cashRefundReturnRefs: [],
+  cashVoidPayouts: [],
+  cashVoidExceptions: [],
 };
 
 /** One whole shift on `scope`: open, pay-in, close (in causal order). */

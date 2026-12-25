@@ -414,6 +414,8 @@ describe('a claim of the CURRENT open shift still holds the till', () => {
         varianceMinor: 0,
         saleCount: 0,
         cashRefundReturnRefs: [],
+        cashVoidPayouts: [],
+        cashVoidExceptions: [],
       },
       now: FORCE_CLOSED,
     });

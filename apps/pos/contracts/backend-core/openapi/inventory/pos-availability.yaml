@@ -16,10 +16,11 @@ info:
     another device scope.
 
 
-    PRODUCT SET. The store's sellable catalogue, exactly the set of the catalogue read-down (`posGetCatalogSnapshot`):
+    PRODUCT SET. The store's sellable catalogue, exactly the priced set (`items`) of the catalogue read-down (`posGetCatalogSnapshot`):
     resolved active, not retired, priced and representable in its currency. `items[].productId` is the read-down's
     `product_id`. A product the till holds from the read-down but finds absent here has no availability record: the till
-    shows "availability unknown", never "in stock".
+    shows "availability unknown", never "in stock". A product the read-down lists in `unpriced_items` is not sellable yet
+    and has no record here either.
 
 
     ATS (RT-1511 A-1 to A-9). Backend-Core computes it; no client reads ERPNext. For one product at the store's
