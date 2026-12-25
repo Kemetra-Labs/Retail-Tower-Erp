@@ -191,6 +191,41 @@ describe('who decides', () => {
       await access('all');
     }
   });
+
+  it.each(['directClose', 'requestShortClose'] as const)(
+    'a store access taken away while %s waits no longer counts',
+    async (route) => {
+      const membership = `SELECT id, tenant_id, $2::uuid FROM memberships WHERE tenant_id = $1 AND user_id = $3`;
+      const transfer = await k.transfer([await t.product()]);
+      await noLimit();
+      await t.db.query(`UPDATE memberships SET store_access_kind = 'specific' WHERE tenant_id = $1 AND user_id = $2`, [TENANT_A, ADMIN.userId]);
+      await t.db.query(
+        `INSERT INTO store_access (membership_id, tenant_id, store_id) ${membership} ON CONFLICT DO NOTHING`,
+        [TENANT_A, STORE_A_X, ADMIN.userId],
+      );
+      const tx = await t.db.connect();
+      try {
+        await tx.query('BEGIN');
+        await tx.query(
+          `SELECT pg_advisory_xact_lock(hashtextextended('write_off_recorder:' || $1::uuid || ':' || $2::uuid || ':' || $3::uuid, 0))`,
+          [TENANT_A, STORE_A_Y, ADMIN.userId],
+        );
+        const closing = k[route](ADMIN, transfer, 'gone').then((res) => res);
+        await waitForLock(t.db, tx);
+        await t.db.query(
+          `DELETE FROM store_access WHERE (membership_id, tenant_id, store_id) IN (${membership})`,
+          [TENANT_A, STORE_A_X, ADMIN.userId],
+        );
+        await tx.query('COMMIT');
+        expect((await closing).status).toBe(404);
+        expect(await k.transferState(transfer)).not.toBe('closed');
+      } finally {
+        await tx.query('ROLLBACK');
+        tx.release();
+        await t.db.query(`UPDATE memberships SET store_access_kind = 'all' WHERE tenant_id = $1 AND user_id = $2`, [TENANT_A, ADMIN.userId]);
+      }
+    },
+  );
 });
 
 describe('the limit', () => {

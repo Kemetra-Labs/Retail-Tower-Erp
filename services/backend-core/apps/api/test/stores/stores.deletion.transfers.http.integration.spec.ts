@@ -96,7 +96,10 @@ beforeAll(async () => {
     `INSERT INTO tenant_inventory_settings (tenant_id, shipment_transfers_enabled, updated_by) VALUES ($1, true, $2)`,
     [ACME_ID, USERS.owner.id],
   );
-  const memberships = { findRoleCodeForUserInTenant: async () => "owner" } as unknown as MembershipRepository;
+  const memberships = {
+    findRoleCodeForUserInTenant: async () => "owner",
+    findActiveMembership: async () => ({ membershipId: "owner", storeAccessKind: "all" }),
+  } as unknown as MembershipRepository;
   svc = new ShipmentTransfersService(h.env.app, memberships, transferErpAdapter);
 }, 240_000);
 

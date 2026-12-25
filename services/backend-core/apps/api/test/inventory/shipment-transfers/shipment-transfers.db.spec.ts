@@ -81,11 +81,12 @@ const ctxFor = (userId: string, access: NonNullable<TransferContext['storeAccess
   storeAccess: access,
 });
 const owner = (): TransferCaller => ({ tenantId: TENANT_A, userId: OWNER, context: ctxFor(OWNER, { kind: 'all' }) });
-const managerOf = (userId: string, ...storeIds: string[]): TransferCaller => ({
-  tenantId: TENANT_A,
-  userId,
-  context: ctxFor(userId, { kind: 'specific', storeIds }),
-});
+/** The grants the membership double reads back after a lock wait: the ones `managerOf` last gave the user. */
+const grantsNow = new Map<string, readonly string[]>();
+const managerOf = (userId: string, ...storeIds: string[]): TransferCaller => {
+  grantsNow.set(userId, storeIds);
+  return { tenantId: TENANT_A, userId, context: ctxFor(userId, { kind: 'specific', storeIds }) };
+};
 
 async function codeOf(p: Promise<unknown>): Promise<string> {
   try {
@@ -234,7 +235,14 @@ beforeAll(async () => {
       [TENANT_A, product, ref, OWNER],
     );
   }
-  const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
+  const memberships = {
+    findRoleCodeForUserInTenant: async () => role,
+    findActiveMembership: async (userId: string) => ({
+      membershipId: userId,
+      storeAccessKind: grantsNow.has(userId) ? 'specific' : 'all',
+    }),
+    listGrantedStoreIds: async (membershipId: string) => grantsNow.get(membershipId) ?? [],
+  } as unknown as MembershipRepository;
   svc = new ShipmentTransfersService(env.app as unknown as Pool, memberships, transferErpAdapter);
   posting = new ErpnextPostingService(env.app as unknown as Pool);
   activation = new ShipmentTransferActivationService(env.app as unknown as Pool, memberships, transferErpAdapter);

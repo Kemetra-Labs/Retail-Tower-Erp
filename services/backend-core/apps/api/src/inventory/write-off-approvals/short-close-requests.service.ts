@@ -23,6 +23,7 @@ import {
   inScope,
   lockedTransferOr404,
   readAccess,
+  readAccessNow,
   requireStoreAuthority,
   toHttp,
   visibleOr404,
@@ -66,7 +67,7 @@ export class ShortCloseRequestsService {
         const { transfer, lines } = await lockTransfer(client, transferId);
 
         // Read after the last wait: a role or a store access that was taken away meanwhile no longer counts.
-        const access = await readAccess(client, this.memberships, caller);
+        const access = await readAccessNow(client, this.memberships, caller);
         visibleOr404(transfer, access);
         assertMayAsk(access, transfer);
         assertOnTheWay(transfer);

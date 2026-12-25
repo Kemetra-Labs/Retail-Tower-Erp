@@ -54,6 +54,7 @@ import {
   lockLiveTransferStores,
   lockedTransferOr404,
   readAccess,
+  readAccessNow,
   requireStoreAuthority,
   tenantOnlyLegalEntity,
   toHttp,
@@ -608,7 +609,7 @@ export class ShipmentTransfersService {
       const t = visibleOr404(await this.lockedTransfer(client, transferId), access);
       // Read after the last wait: a role or a store access that was taken away meanwhile no longer counts.
       if (who !== null) {
-        access = await this.access(client, caller);
+        access = await readAccessNow(client, this.memberships, caller);
         visibleOr404(t, access);
       }
       applyCommand(t.state, 'close');
