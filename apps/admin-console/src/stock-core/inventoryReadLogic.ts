@@ -105,6 +105,7 @@ const INTEGRATION_KEYS: Record<string, MessageKey> = {
   reconciliation_required: "inventory.integration.reconciliation_required",
   external: "inventory.integration.external",
   erp_absorbed: "inventory.integration.erp_absorbed",
+  erp_neutral: "inventory.integration.erp_neutral",
 };
 
 /** A missing state is "Not recorded" (the API's null); an unrecognised one is Unknown. */

@@ -105,6 +105,7 @@ export const inventory: MessagesOf<typeof ar> = {
   "inventory.integration.reconciliation_required": "Needs reconciliation",
   "inventory.integration.external": "From ERPNext",
   "inventory.integration.erp_absorbed": "Already in the ERPNext count",
+  "inventory.integration.erp_neutral": "Not sent to ERPNext",
 
   // --- One product at one store --------------------------------------------------
   "inventory.product.back": "Store movement ledger",
