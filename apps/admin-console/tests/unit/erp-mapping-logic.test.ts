@@ -152,6 +152,7 @@ describe("labels: Unknown stays Unknown", () => {
     expect(sourceKey("barcode")).toBe("erp.map.source.barcode");
     expect(sourceKey("item_code")).toBe("erp.map.source.itemCode");
     expect(sourceKey("manual")).toBe("erp.map.source.manual");
+    expect(sourceKey("created")).toBe("erp.map.source.created");
     expect(sourceKey("ml")).toBeUndefined();
     expect(purposeKey("stock")).toBe("erp.map.purpose.stock");
     expect(purposeKey("returns")).toBe("erp.map.purpose.returns");

@@ -190,6 +190,7 @@ export const erp: MessagesOf<typeof ar> = {
   "erp.map.source.barcode": "Barcode",
   "erp.map.source.itemCode": "Item code",
   "erp.map.source.manual": "Manual",
+  "erp.map.source.created": "Created from this product",
   "erp.map.purpose.stock": "Stock",
   "erp.map.purpose.returns": "Returns",
 

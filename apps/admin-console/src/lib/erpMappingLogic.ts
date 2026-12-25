@@ -179,6 +179,7 @@ const SOURCE_KEYS: Record<ErpnextItemMapping["suggestion_source"], MessageKey> =
   barcode: "erp.map.source.barcode",
   item_code: "erp.map.source.itemCode",
   manual: "erp.map.source.manual",
+  created: "erp.map.source.created",
 };
 
 /** A known source's label key, or undefined: the raw value is then shown as received. */
