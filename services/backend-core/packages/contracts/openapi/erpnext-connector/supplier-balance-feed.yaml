@@ -543,7 +543,7 @@ components:
           type: boolean
           description: >
             RTV-92. `true`: this Connector accepts `requireEmptyBooks` in an
-            opening body (`posting-feed.yaml` 1.24.0-draft) and then checks
+            opening body (`posting-feed.yaml` 1.25.0-draft) and then checks
             that the books are empty just before it writes.
     FiscalYear:
       type: object

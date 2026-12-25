@@ -6,4 +6,4 @@
   counted. It closes the sales, returns, Transfers and counts from before the start, also those that arrive later; a
   purchase is never closed. New `POST …/books-cutover/parts/offer-again` offers the refused parts of the latest batch
   again (owner only). Sale effects can't be switched on during the wait. Migration 0189 `[GATED]`. Contracts:
-  `console-books-cutover` 1.5.0-draft, `posting-feed` 1.24.0-draft, `supplier-balance-feed` 1.3.0-draft.
+  `console-books-cutover` 1.5.0-draft, `posting-feed` 1.25.0-draft, `supplier-balance-feed` 1.3.0-draft.
