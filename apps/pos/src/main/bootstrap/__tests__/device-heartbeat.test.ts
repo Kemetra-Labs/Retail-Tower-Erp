@@ -64,7 +64,6 @@ function wire(
     db: handleFor(db),
     pairingStore: { getCurrentTerminalId: () => TERMINAL.terminal_id },
     pairedWorkersLatch: { register: (name, start) => starters.push([name, start]) },
-    heartbeatRef: { current: null },
     workerRegistry: { register: (name, stop) => stops.push([name, stop]) },
     mainLogger: logger as unknown as Logger,
     backendFetch: (input, init) => {
@@ -87,11 +86,11 @@ function wire(
     },
     ...(opts.processEnv ? {} : { env: { POS_PULSE_UPDATE_CHANNEL: 'canary' } }),
   };
-  registerDeviceHeartbeat(deps);
+  const heartbeatRef = registerDeviceHeartbeat(deps);
   const bodies = (): Record<string, unknown>[] =>
     sent.map((s) => JSON.parse(s.init?.body as string) as Record<string, unknown>);
   return {
-    heartbeatRef: deps.heartbeatRef,
+    heartbeatRef,
     db,
     starters,
     stops,

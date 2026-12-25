@@ -7,7 +7,7 @@
   "knipUnlistedDependencies": 2,
   "knipDuplicateExports": 1,
   "jscpdClones": 105,
-  "jscpdDuplicatedLines": 1323,
+  "jscpdDuplicatedLines": 1309,
   "eslintComplexity": 9,
   "eslintMaxLinesPerFunction": 32,
   "eslintMaxLines": 2,

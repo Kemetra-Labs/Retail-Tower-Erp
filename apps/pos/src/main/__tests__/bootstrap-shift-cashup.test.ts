@@ -72,9 +72,9 @@ describe('bootstrap/shift.ts wires the RT-17 shift sync engine', () => {
   });
 
   it('RTV-101: gives the heartbeat and the shift wiring the same ref, so a held close can be freed', () => {
-    expect(indexSource).toMatch(/registerDeviceHeartbeat\(\{[^}]*\bheartbeatRef \}\)/);
-    expect(indexSource).toMatch(/registerShift\(\{[\s\S]*?\n\s*heartbeatRef,\s*\}\);/);
-    expect(indexSource.match(/heartbeatRef: DeviceHeartbeatRef = /g)).toHaveLength(1);
+    expect(indexSource).toMatch(/const heartbeatRef = registerDeviceHeartbeat\(\{/);
+    expect(indexSource).toMatch(/registerShift\(\{[^}]*?\n\s*heartbeatRef,\s*\}\);/);
+    expect(indexSource.match(/\bheartbeatRef = /g)).toHaveLength(1);
   });
 
   it('RT-554 (b): sends a forced close under the manager envelope only, and kicks the drain from the handler', () => {

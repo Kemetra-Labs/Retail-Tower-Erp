@@ -60,7 +60,7 @@ import { createDatabaseHolder } from './app/bootstrap-db.js';
 import { resolveApiBaseUrl, resolveAuthExchanger, resolveMigrationsDir } from './bootstrap/env.js';
 import { assessRuntimeConfig, initBakedLaneConfig } from './config/lane-config.js';
 import { registerBranding } from './bootstrap/branding.js';
-import { registerDeviceHeartbeat, type DeviceHeartbeatRef } from './bootstrap/device-heartbeat.js';
+import { registerDeviceHeartbeat } from './bootstrap/device-heartbeat.js';
 import { registerDeviceTokenRotation } from './bootstrap/device-token-rotation.js';
 import { registerCatalogue } from './bootstrap/catalogue.js';
 import { registerCart, registerPayments } from './bootstrap/payments-cart.js';
@@ -903,7 +903,6 @@ singleInstanceReady
     const recoveryRef: { current: ManagerRecovery | null } = { current: null };
     // RT-554 (b) — "drain the shift outbox now": null until the shift sync engine starts (then only queued).
     const shiftSyncDrainNowRef: { current: (() => Promise<boolean>) | null } = { current: null };
-    const heartbeatRef: DeviceHeartbeatRef = { current: null }; // RTV-101
     // RT-530 — the sale void's approval subject, bound below once the domain exists.
     const saleVoidRef: { current: ComposedSaleVoid | null } = { current: null };
     const managerApprovals = createManagerApprovalService({
@@ -1222,7 +1221,7 @@ singleInstanceReady
     };
     const { bootPairing } = await registerCatalogue(deviceReadDownDeps, safeStorage, powerMonitor);
     registerBranding(deviceReadDownDeps);
-    registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService, heartbeatRef }); // RT-1312 P1 heartbeat
+    const heartbeatRef = registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService }); // RT-1312
 
     // RT-1219 — `payments.*` / `tender.*` IPC, manager recovery and the deferred voucher-reversal
     // resolver, after the catalogue/branding IPC as before (see `bootstrap/payments-cart.ts`).
@@ -1361,17 +1360,7 @@ singleInstanceReady
 
     // RT-17 slices 3-4: shift sync and IPC, flag-gated, off by default (`bootstrap/shift.ts`).
     registerShift({
-      guardedIpcMain,
-      db,
-      pairingStore,
-      pairedWorkersLatch,
-      workerRegistry,
-      operatorSessionManager,
-      operatorEnvelopeHolder,
-      mainLogger,
-      backendFetch,
-      deviceAuthDetector,
-      readSendableDeviceToken,
+      ...deviceReadDownDeps,
       safeStorage,
       managerPins,
       updateService,

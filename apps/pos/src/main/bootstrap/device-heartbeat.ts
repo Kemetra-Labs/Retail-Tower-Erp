@@ -51,8 +51,6 @@ export interface DeviceHeartbeatDeps extends Pick<
   pairingStore: Pick<PairingStore, 'getCurrentTerminalId'>;
   /** The updater: its state at beat time, and a beat on every state change. */
   updateService: Pick<UpdateService, 'getStatus' | 'onStatusChange'>;
-  /** RTV-101: assigned once the heartbeat starts. */
-  heartbeatRef: DeviceHeartbeatRef;
   /** The launch environment (the update channel); defaults to `process.env`. */
   env?: NodeJS.ProcessEnv;
 }
@@ -68,8 +66,11 @@ export interface DeviceHeartbeatDeps extends Pick<
  * quit, and never touches a sale, the sync, a shift or a sign-in (the shift sync
  * reads its last revision and asks for a beat while there is none, RTV-101). The D-6
  * below-minimum banner and shift block are out of scope (RT-328).
+ *
+ * Returns the ref the heartbeat is assigned to once it starts.
  */
-export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
+export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): DeviceHeartbeatRef {
+  const heartbeatRef: DeviceHeartbeatRef = { current: null };
   const { db, pairingStore, mainLogger, updateService } = deps;
   const updateChannel = resolveUpdateConfig(deps.env ?? process.env).channel;
 
@@ -126,7 +127,7 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
       logger: mainLogger,
     });
     scheduler.start();
-    deps.heartbeatRef.current = scheduler;
+    heartbeatRef.current = scheduler;
     const unsubscribe = updateService.onStatusChange(() => {
       scheduler.requestBeat();
     });
@@ -151,4 +152,5 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
     });
     mainLogger.info('device_heartbeat:started');
   });
+  return heartbeatRef;
 }
