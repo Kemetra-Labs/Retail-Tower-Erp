@@ -154,6 +154,8 @@ class FrappeItemPort:
 		return bool(frappe.db.exists("Item", item_code))
 
 	def create(self, line: c.Line, unit: str, item_group: str) -> None:
+		if _group_has_tax(item_group):
+			raise ItemRefused(c.ITEM_GROUP_HAS_TAX)  # set after the site was read
 		barcodes = line.values(c.BARCODE, tenant_wide_only=True)
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
@@ -161,10 +163,10 @@ class FrappeItemPort:
 			# `set_name`: the code is used as sent, also on a site that names Items by a series.
 			doc.insert(ignore_permissions=True, set_name=line.item_code)
 			self._check_saved(doc, line, unit, barcodes)
+			frappe.db.commit()
 		except BaseException as exc:
 			self._undo()
 			raise self._typed(exc, line) from exc
-		frappe.db.commit()
 
 	@staticmethod
 	def _document(line: c.Line, unit: str, item_group: str, barcodes: tuple[str, ...]) -> dict:
@@ -189,7 +191,7 @@ class FrappeItemPort:
 	def _check_saved(doc, line: c.Line, unit: str, barcodes: tuple[str, ...]) -> None:
 		"""What ERPNext or another app on the site may have changed on the way."""
 		if doc.taxes:
-			raise ItemRefused(c.ITEM_GROUP_HAS_TAX)  # the group got a tax after the site was read
+			raise ItemRefused(c.ITEM_GROUP_HAS_TAX)
 		if tuple(row.barcode for row in doc.barcodes) != barcodes:
 			raise ItemRefused(c.BARCODE_NOT_ACCEPTED)
 		if (doc.name, doc.stock_uom, doc.get(FIELD)) != (line.item_code, unit, line.product_ref):

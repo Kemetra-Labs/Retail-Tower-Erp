@@ -202,3 +202,19 @@ def test_the_job_time_limit_ends_the_tick_without_a_report(bench):
 	finally:
 		signal.signal(signal.SIGALRM, before)
 	assert client.sent == []
+
+
+def test_no_report_is_repeated_past_the_end_of_the_request(bench):
+	bench.now = request().expires_at - timedelta(seconds=1)
+	assert len(bench.tick(("busy", "", 2))) == 1 and bench.pauses == []
+
+
+def test_a_missing_product_reference_never_stops_an_install_or_a_migrate(bench, monkeypatch):
+	schema = importlib.import_module(_SCHEMA)
+
+	def refused(*_args):
+		raise schema.G5IndexError("no index")
+
+	monkeypatch.setattr(schema, "_ensure", refused)
+	schema.ensure_item_product_ref()
+	assert bench.rollbacks == 1 and bench.log.events == [("error", "item_setup.product_ref.not_ensured")]

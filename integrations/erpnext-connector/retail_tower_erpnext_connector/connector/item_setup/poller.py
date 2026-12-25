@@ -15,6 +15,7 @@ reference and reported as such.
 from __future__ import annotations
 
 import time
+from datetime import timedelta
 
 import frappe
 
@@ -117,7 +118,8 @@ def _send(client: ItemSetupClient, request: c.ItemSetupRequest, body: dict, dead
 	result = client.report(request.request_ref, body)
 	for _ in range(_MAX_SENDS - 1):
 		pause = min(result.retry_after_s, _MAX_PAUSE_S)
-		if result.outcome != BUSY or utc_now() >= request.expires_at or _clock() + pause >= deadline:
+		too_late = utc_now() + timedelta(seconds=pause) >= request.expires_at or _clock() + pause >= deadline
+		if result.outcome != BUSY or too_late:
 			break
 		_sleep(pause)
 		result = client.report(request.request_ref, body)

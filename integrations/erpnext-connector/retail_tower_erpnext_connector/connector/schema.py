@@ -206,9 +206,16 @@ def ensure_item_product_ref() -> None:
 	"""Idempotently ensure the unique product reference on Item (RTV-147): one Item for one Retail Tower product.
 
 	It needs no patch: ``after_install`` and every ``after_migrate`` come here. The field is a Frappe ``unique`` field, so
-	the index is Frappe's own and schema sync keeps it. Until it exists item setup reports ``not_ready``; posting goes on.
+	the index is Frappe's own and schema sync keeps it. Posting does not need it, so a failure is an error in the log and
+	never stops an install or a migrate; until it is solved item setup reports ``not_ready``.
 	"""
-	_ensure("Item", ITEM_PRODUCT_REF, (ITEM_PRODUCT_REF,), _create_item_product_ref)
+	try:
+		_ensure("Item", ITEM_PRODUCT_REF, (ITEM_PRODUCT_REF,), _create_item_product_ref)
+	except Exception as exc:
+		frappe.db.rollback()
+		frappe.logger("retail_tower_item_setup").error(
+			{"event": "item_setup.product_ref.not_ensured", "detail": f"{type(exc).__name__}: {exc}"}
+		)
 
 
 def _create_item_product_ref() -> None:

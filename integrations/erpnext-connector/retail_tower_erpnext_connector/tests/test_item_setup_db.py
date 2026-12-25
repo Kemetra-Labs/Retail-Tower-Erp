@@ -278,6 +278,24 @@ class TestItemSetupOnBench(unittest.TestCase):
 		self._tax_on(self.parent)
 		self._held("item_group_has_tax", _line())
 
+	def test_a_tax_that_came_after_the_site_was_read_creates_nothing(self):
+		from retail_tower_erpnext_connector.connector.item_setup import frappe_glue, poller
+
+		site = frappe_glue.read_site()
+		self.assertFalse(site.item_group_has_tax)
+		self._tax_on(self.parent)
+		with mock.patch.object(poller, "read_site", lambda: site):
+			self._held("item_group_has_tax", _line())
+
+	def test_an_item_that_could_not_be_committed_is_not_left_behind(self):
+		def refuse():
+			if frappe.db.exists("Item", CODE):
+				raise RuntimeError("RTV147: an app's before_commit failed")
+
+		with mock.patch.object(frappe.db, "commit", refuse):
+			self._held("refused_by_erpnext", _line())
+		self.assertFalse(frappe.db.exists("Item", CODE))
+
 	def test_a_code_that_someone_else_uses_creates_nothing(self):
 		self._item(CODE, item_name="RTV147 something else")
 		self._held("item_code_taken", _line())

@@ -54,6 +54,6 @@ Backend-Core asks for it through the feed.
   they are back with the same code. Asking again for products that are already linked is **not built yet**; it must be
   settled before creating is switched on for a tenant. Until then an administrator creates those Items by hand with the
   same code, unit, tracking and `rt_product_ref`.
-- **The approval is withdrawn while a request is being worked on:** that request may still finish, for at most the 10
-  minutes it lives. No new one is offered.
+- **The approval is withdrawn while a request is being worked on:** that request may still finish. No product is
+  started after the 10 minutes it lives, and no new request is offered.
 - **Renaming or merging a created Item in ERPNext breaks its link.** People change the name, not the code.
