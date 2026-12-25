@@ -23,6 +23,7 @@ export function Overview({
 }>): React.JSX.Element {
   const label = viewLabelsOf(c);
   const body: Partial<Record<OrgView, string>> = {
+    setup: c.cardSetup,
     "cash-policy": c.cardCash,
     "write-offs": c.cardWriteOffs,
     "offline-prices": c.cardOffline,

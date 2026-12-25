@@ -13,6 +13,7 @@ import { Brand } from "../org/Brand";
 import { CashPolicy } from "../org/CashPolicy";
 import { Features } from "../org/Features";
 import { Overview } from "../org/Overview";
+import { Setup } from "../org/Setup";
 import { Tax } from "../org/Tax";
 import { WriteOffLimit } from "../org/WriteOffLimit";
 import { type OrgCopy, useOrgCopy, viewLabelsOf } from "../org/copy";
@@ -121,6 +122,10 @@ function ViewBody({
   const role = roleCodeOf(context);
   const storeId = context?.active_store?.id ?? null;
   switch (view) {
+    case "setup":
+      return (
+        <Setup tenantId={tenantId} limited={adapter.scope.limited} allowed={adapter.allowedPaths} />
+      );
     case "cash-policy":
       return (
         <CashPolicy
