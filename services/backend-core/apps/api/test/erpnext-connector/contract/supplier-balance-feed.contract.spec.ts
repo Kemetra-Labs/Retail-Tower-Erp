@@ -51,7 +51,7 @@ beforeAll(() => {
 describe("RTV-42 supplier balance feed — operations", () => {
   it("is a 3.1 draft with exactly the pull and the report, both served", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(asNode(doc.info).version).toBe("1.0.0-draft");
+    expect(asNode(doc.info).version).toBe("1.1.0-draft");
     expect(Object.keys(asNode(doc.paths))).toEqual([BASE, `${BASE}/{requestRef}/report`]);
     expect([pull().operationId, submit().operationId]).toEqual(["supplierBalancePullRequests", "supplierBalanceSubmitReport"]);
     for (const op of [pull(), submit()]) {
@@ -142,6 +142,20 @@ describe("RTV-42 supplier balance feed — instances", () => {
     expect(report({ ...failed, failureCode: "result_too_large" })).toBe(true);
     expect(report({ ...failed, failureCode: "connector_offline" })).toBe(false);
     expect(report({ ...failed, openDocuments: [] })).toBe(false);
+  });
+
+  it("RTV-87: may ask for the books, and takes them whole on either outcome", () => {
+    expect(request({ ...wanted, includeBooks: true })).toBe(true);
+    const books = { history: "none", fiscalYears: [{ startDate: "2027-01-01", endDate: "2027-12-31" }] };
+    const failed = { outcome: "failed", failureCode: "read_failed", observedAt: "2026-12-23T18:00:30Z" };
+    for (const base of [completed, failed]) {
+      expect(report({ ...base, books })).toBe(true);
+      expect(report({ ...base, books: { history: "present", fiscalYears: [] } })).toBe(true);
+      expect(report({ ...base, books: { history: "none" } })).toBe(false);
+      expect(report({ ...base, books: { ...books, history: "unknown" } })).toBe(false);
+      expect(report({ ...base, books: { ...books, fiscalYears: Array(101).fill(books.fiscalYears[0]) } })).toBe(false);
+      expect(report({ ...base, books: { ...books, company: "Shop" } })).toBe(false);
+    }
   });
 
   it("says whether a recorded report became the current reading", () => {

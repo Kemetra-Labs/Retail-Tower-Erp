@@ -1,6 +1,6 @@
 /**
- * RTV-81: the two parts of the books start date that this release does not have yet. Both are injected, so the specs can
- * run the finished rules; neither is an environment variable, so no deployment can switch them on.
+ * RTV-81: whether a books start date may be recorded, and the port for what only ERPNext knows. Both are injected, so the
+ * specs can run the finished rules; neither is an environment variable, so no deployment can switch recording on.
  */
 import type { PoolClient } from "pg";
 
@@ -11,11 +11,11 @@ import type { PoolClient } from "pg";
 export const BOOKS_START_RECORDING = Symbol("BOOKS_START_RECORDING");
 export const BOOKS_START_RECORDING_DEFAULT = false;
 
-/** What only ERPNext knows. `unknown`: it was never reported. */
+/** What only ERPNext knows. `unknown`: never reported, or a good answer that is no longer recent. */
 export interface BooksStartErpFacts {
-  /** Any live (not cancelled) stock or ledger entry of the Company, from the last report whatever its age. */
+  /** Any live (not cancelled) stock or ledger entry of the Company. `present` holds at any age. */
   readonly history: "none" | "present" | "unknown";
-  /** Whether ERPNext has a fiscal year for the date. */
+  /** Whether ERPNext has a fiscal year for the date. `missing` holds at any age. */
   readonly fiscalYear: "exists" | "missing" | "unknown";
 }
 
@@ -25,8 +25,3 @@ export interface BooksStartErpReader {
 }
 
 export const BOOKS_START_ERP_READER = Symbol("BOOKS_START_ERP_READER");
-
-/** No Connector reports either fact yet (the "books readiness" slice of RTV-31), so both are unknown: fail closed. */
-export const NO_ERP_REPORT: BooksStartErpReader = {
-  read: () => Promise.resolve({ history: "unknown", fiscalYear: "unknown" }),
-};

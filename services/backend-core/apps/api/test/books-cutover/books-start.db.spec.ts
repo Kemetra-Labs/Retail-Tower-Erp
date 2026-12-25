@@ -22,7 +22,6 @@ import type { SubmitBooksCutoverBody } from "../../src/books-cutover/books-cutov
 import { OpeningBatchInvalidError } from "../../src/books-cutover/books-cutover.rules";
 import { BooksCutoverRefusedError, BooksCutoverService } from "../../src/books-cutover/books-cutover.service";
 import { BooksStartRefusedError, BooksStartService, type BooksStartBody } from "../../src/books-cutover/books-start.service";
-import { NO_ERP_REPORT } from "../../src/books-cutover/books-start.settings";
 import { lockInventorySettingsExclusive } from "../../src/inventory";
 import { lockPurchasingSettings } from "../../src/purchasing";
 import { startPgEnvOrSkip } from "../_helpers/device-module-app";
@@ -221,6 +220,16 @@ describe("the conditions", () => {
     ["store_time_zone_differs", false, () => health(`site_timezone = 'Asia/Dubai'`)],
     ["store_time_zone_differs", false, () => health(`site_timezone = NULL, site_timezone_reported_at = NULL, site_timezone_since = NULL`)],
     ["opening_kinds_not_accepted", false, () => health(`accepted_work_item_kinds = array_remove(accepted_work_item_kinds, 'opening_ledger')`)],
+    [
+      "connector_not_single",
+      false,
+      () =>
+        admin.query(
+          `INSERT INTO connector_registration (id, tenant_id, display_name, erpnext_site_ref, environment, created_by)
+           VALUES (gen_random_uuid(), $1, 'Second', 'second.test', 'staging', $2)`,
+          [t.tenantId, t.actorId],
+        ),
+    ],
     ["connector_version_unlisted", false, () => health(`accepted_work_item_kinds = array_remove(accepted_work_item_kinds, 'purchase_return')`)],
     ["connector_not_seen", false, () => health(`last_seen_at = now() - interval '1 hour'`)],
     ["erp_back_dated_role_unverified", false, () => health(`back_dated_role_status = 'missing'`)],
@@ -294,6 +303,18 @@ describe("the conditions", () => {
     });
   });
 
+  it("a second registration still counts for 15 minutes after it is disabled: its answers are still in use", async () => {
+    if (skipped()) return;
+    await admin.query(
+      `INSERT INTO connector_registration (id, tenant_id, display_name, erpnext_site_ref, environment, created_by, disabled_at, disabled_by)
+       VALUES (gen_random_uuid(), $1, 'Old', 'old.test', 'staging', $2, now() - interval '14 minutes', $2)`,
+      [t.tenantId, t.actorId],
+    );
+    expect(await refusal(set(startDay(7)))).toBe(`${UNMET}: connector_not_single`);
+    await admin.query(`UPDATE connector_registration SET disabled_at = now() - interval '16 minutes' WHERE tenant_id = $1 AND disabled_at IS NOT NULL`, [t.tenantId]);
+    expect((await set(startDay(7))).startDate).toBe(startDay(7));
+  });
+
   it("an existing opening batch, a failed one included, stops both", async () => {
     if (skipped()) return;
     await submit(batch());
@@ -304,15 +325,6 @@ describe("the conditions", () => {
     expect(await refusal(set(startDay(7)))).toBe(`${UNMET}: opening_batch_exists`);
     const id = await recorded(startDay(20));
     expect(await refusal(set(startDay(7), id))).toBe(`${UNMET}: opening_batch_exists`);
-  });
-
-  it("with what this release ships (nothing reported by ERPNext) no first date passes, and the read says why", async () => {
-    if (skipped()) return;
-    const shipped = new BooksStartService(env!.app, false, NO_ERP_REPORT);
-    expect(await shipped.read(t.tenantId)).toMatchObject({
-      recordingEnabled: false,
-      unmet: [{ code: "erp_history_unknown", blocksMove: false }],
-    });
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * BooksCutoverService — RT-1702 (W10 RT-1684 slice II): the runtime of `console-books-cutover.openapi.yaml` 1.2.0-draft.
+ * BooksCutoverService — RT-1702 (W10 RT-1684 slice II): the runtime of `console-books-cutover.openapi.yaml` 1.3.0-draft.
  * Every call runs in ONE transaction under the session tenant (`runWithTenantContext` on the NOBYPASSRLS domain pool):
  * RLS bounds every statement to that tenant, which comes from the session, never the request (§II, §XII).
  *

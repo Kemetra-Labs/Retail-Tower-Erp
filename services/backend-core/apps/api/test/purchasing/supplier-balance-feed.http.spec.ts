@@ -169,7 +169,7 @@ describe('RTV-42 supplier balance feed', () => {
     await ask();
     const [wanted, ...rest] = await pull();
     expect(rest).toEqual([]);
-    expect(wanted).toMatchObject({ currencyCode: 'EGP', maxRows: 10_000 });
+    expect(wanted).toMatchObject({ currencyCode: 'EGP', maxRows: 10_000, includeBooks: true });
     expect(Date.parse(wanted!.expiresAt) - Date.parse(wanted!.requestedAt)).toBe(300_000);
     expect(await pull()).toEqual([wanted]);
 
@@ -253,6 +253,17 @@ describe('RTV-42 supplier balance feed', () => {
     expect(await documents()).toHaveLength(1);
   });
 
+  it('takes the books with either outcome (RTV-87)', async () => {
+    if (skipped()) return;
+    const books = { history: 'none', fiscalYears: [{ startDate: '2027-01-01', endDate: '2027-12-31' }] };
+    for (const body of [completed({ books }), { ...failed('read_failed'), books }]) {
+      await ask();
+      await post((await pull())[0]!.requestRef, body).expect(201);
+    }
+    const kept = await env!.admin.query(`SELECT books_history AS history, books_fiscal_years AS "fiscalYears" FROM erpnext_supplier_balance_requests`);
+    expect(kept.rows).toEqual([books, books]);
+  });
+
   it('a malformed report records nothing and leaves the request open', async () => {
     if (skipped()) return;
     await ask();
@@ -272,6 +283,10 @@ describe('RTV-42 supplier balance feed', () => {
       completed({ openDocuments: [{ ...open, documentName: 'PINV\u0000' }] }),
       failed('something_else'),
       { ...failed('read_failed'), openDocuments: [] },
+      completed({ books: { history: 'none' } }),
+      completed({ books: { history: 'unknown', fiscalYears: [] } }),
+      completed({ books: { history: 'none', fiscalYears: [{ startDate: '2027-02-30', endDate: '2027-12-31' }] } }),
+      { ...failed('read_failed'), books: { history: 'none', fiscalYears: [], company: 'Shop' } },
     ];
     for (const body of bad) {
       const res = await post(ref, body).expect(400);
