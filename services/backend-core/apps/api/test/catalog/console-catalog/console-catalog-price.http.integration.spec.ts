@@ -260,11 +260,14 @@ describe("console default price — the change (RTV-124)", () => {
     const before = await pos.getSnapshot(TENANT_A, STORE_A_X, { limit: 1000 });
     expect(before.items.some((i) => i.product_id === id)).toBe(false);
     // RT-1625: another spec's open transaction on the shared server can hold a committed change back, so re-read.
-    const deltaWith = async (text: string): Promise<string> => {
+    // By product: another product in the page can have the same price.
+    const deltaPrice = async (amount: string): Promise<unknown> => {
       const deadline = Date.now() + 15_000;
       for (;;) {
-        const page = JSON.stringify(await pos.getDeltas(TENANT_A, STORE_A_X, before.cursor, { limit: 1000 }));
-        if (page.includes(text) || Date.now() > deadline) return page;
+        const result = await pos.getDeltas(TENANT_A, STORE_A_X, before.cursor, { limit: 1000 });
+        if (result.kind !== "ok") throw new Error(`the delta answered ${result.kind}`);
+        const price = result.page.ops.find((op) => op.op === "upsert" && op.product_id === id)?.row?.price;
+        if (price?.amount === amount || Date.now() > deadline) return price;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     };
@@ -272,9 +275,7 @@ describe("console default price — the change (RTV-124)", () => {
     for (const amount of ["9.00", "9.75"]) {
       expect((await setPrice(id, egp(amount))).status).toBe(200);
       expect(await listed(STORE_A_X)).toEqual({ amount, currency_code: "EGP" });
-      const delta = await deltaWith(`"amount":"${amount}"`);
-      expect(delta).toContain(`"product_id":"${id}"`);
-      expect(delta).toContain(`"amount":"${amount}"`);
+      expect(await deltaPrice(amount)).toEqual({ amount, currency_code: "EGP" });
     }
     expect(await listed(STORE_A_Y)).toEqual({ amount: "7.00", currency_code: "EGP" });
   });
