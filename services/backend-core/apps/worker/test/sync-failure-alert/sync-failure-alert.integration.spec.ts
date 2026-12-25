@@ -274,6 +274,17 @@ async function seedOpening(ledger: string, stock: string, replaces: string | nul
   return batchId;
 }
 
+/** The posting rows of one part kind of a batch, offered again (a new place in the feed) or set to a state. */
+async function setParts(batchId: string, kind: "opening_ledger" | "opening_stock", status: string, offeredAgain = false): Promise<void> {
+  await admin().query(
+    `UPDATE erpnext_posting_status
+        SET status = $3, rejection_category = CASE WHEN $3 = 'permanently_rejected' THEN 'validation' END
+            ${offeredAgain ? ", sequence = DEFAULT" : ""}
+      WHERE id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1 AND kind = $2)`,
+    [batchId, kind, status],
+  );
+}
+
 const openingWindows = async () => (await windows()).filter((w) => w.store_id === null);
 
 const sweep = (p: SyncFailureAlertProcessor) => p.process(SYNC_FAILURE_ALERT_JOB_NAME, {});
@@ -601,7 +612,7 @@ describe("RT-1034 sync-failure alert (PostgreSQL)", () => {
     if (SKIP()) return;
     await seedSale(TENANT_A, STORE_A1, "failed-needs-repair");
     const repo = new PgSyncFailureAlertRepository(env!.app);
-    const observed = (await repo.observeConditions(TENANT_A, T0))!;
+    const observed = (await repo.observeConditions(TENANT_A))!;
     await repo.reconcileWindows(TENANT_A, observed, T0);
     // A concurrent sweep that observed "nothing" before the failure (re)appeared tries to close the window.
     const stale = await repo.reconcileWindows(TENANT_A, [], new Date(T0.getTime() + 1000));
@@ -813,6 +824,39 @@ describe("RT-1034 sync-failure alert (PostgreSQL)", () => {
       [batch],
     );
     expect(await sweep(day("2026-11-22T12:10:00.000Z"))).toMatchObject({ fired: 0, cleared: 1 });
+    expect((await openingWindows()).every((w) => w.cleared_at !== null)).toBe(true);
+  });
+
+  it("RTV-93: a second refusal that no sweep saw clear sends a new email; another part of the same attempt does not", async () => {
+    if (SKIP()) return;
+    await seedStart("2026-11-20");
+    const batch = await seedOpening("permanently_rejected", "pending");
+    const { processor, adapter } = makeProcessor(alertPool!);
+    expect(await sweep(processor)).toMatchObject({ fired: 1, delivered: 2 });
+
+    await setParts(batch, "opening_stock", "permanently_rejected"); // same attempt
+    expect(await sweep(processor)).toMatchObject({ fired: 0, delivered: 0 });
+
+    await setParts(batch, "opening_ledger", "permanently_rejected", true); // offered and refused again between sweeps
+    expect(await sweep(processor)).toMatchObject({ fired: 1, cleared: 1, delivered: 2 });
+
+    await seedOpening("permanently_rejected", "pending", batch); // replaced and refused between sweeps
+    expect(await sweep(processor)).toMatchObject({ fired: 1, cleared: 1, delivered: 2 });
+    expect((await openingWindows()).map((w) => w.window_seq)).toEqual([1, 2, 3]);
+    expect(adapter.sent).toHaveLength(6);
+  });
+
+  it("RTV-93: late is sent once per start date, however often a refusal hides it", async () => {
+    if (SKIP()) return;
+    await seedStart("2026-11-10");
+    const { processor, adapter } = makeProcessor(alertPool!);
+    expect(await sweep(processor)).toMatchObject({ fired: 1, delivered: 2 });
+    const batch = await seedOpening("permanently_rejected", "pending");
+    expect(await sweep(processor)).toMatchObject({ fired: 1, delivered: 2 });
+    await setParts(batch, "opening_ledger", "pending", true);
+    expect(await sweep(processor)).toMatchObject({ fired: 0, delivered: 0, cleared: 1 });
+    expect(await sweep(processor)).toMatchObject({ fired: 0, delivered: 0 });
+    expect(adapter.sent.map((m) => m.subject.includes("late"))).toEqual([true, true, false, false]);
     expect((await openingWindows()).every((w) => w.cleared_at !== null)).toBe(true);
   });
 

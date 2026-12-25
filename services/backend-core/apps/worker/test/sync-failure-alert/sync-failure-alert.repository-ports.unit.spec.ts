@@ -63,7 +63,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
       // STORE_B is deleted: stores returns only the live ones.
       { match: /FROM stores WHERE tenant_id = \$1 AND id = ANY/, answer: () => ({ rows: [{ id: STORE_C, name: "C" }, { id: STORE_A, name: "A" }] }) },
     ]);
-    const observed = await new PgSyncFailureAlertRepository(pool).observeConditions(TENANT, new Date());
+    const observed = await new PgSyncFailureAlertRepository(pool).observeConditions(TENANT);
     expect(observed).toEqual([
       { storeId: STORE_A, storeName: "A", condition: "posting_permanently_rejected", failureCount: 2 },
       { storeId: STORE_A, storeName: "A", condition: "sale_failed_needs_repair", failureCount: 1 },
@@ -77,7 +77,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
 
   it("observeConditions returns null for an inactive tenant and reads no failure state", async () => {
     const { pool, statements } = fakePool([{ match: /FROM tenants WHERE id = \$1/, answer: () => ({ rows: [], rowCount: 0 }) }]);
-    expect(await new PgSyncFailureAlertRepository(pool).observeConditions(TENANT, new Date())).toBeNull();
+    expect(await new PgSyncFailureAlertRepository(pool).observeConditions(TENANT)).toBeNull();
     expect(domain(statements, /erpnext_posting_status|FROM sales|FROM stores/)).toEqual([]);
   });
 
@@ -125,7 +125,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
 
   describe("a cleared window closes only when its condition is gone for a live store", () => {
     const OPEN_WINDOW: Rule = {
-      match: /SELECT id, store_id, condition_key FROM sync_failure_alert_windows WHERE tenant_id = \$1 AND cleared_at IS NULL/,
+      match: /SELECT id, store_id, condition_key FROM sync_failure_alert_windows WHERE tenant_id = \$1 AND store_id IS NOT NULL AND cleared_at IS NULL/,
       answer: () => ({ rows: [{ id: "w1", store_id: STORE_A, condition_key: "sale_failed_needs_repair" }] }),
     };
     const CLOSE: Rule = { match: /UPDATE sync_failure_alert_windows SET cleared_at/, answer: () => ({ rows: [], rowCount: 1 }) };

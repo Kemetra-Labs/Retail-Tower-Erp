@@ -41,11 +41,14 @@ CREATE ROLE :"alert_role" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NO
 GRANT USAGE ON SCHEMA public TO :"alert_role";
 
 -- Read: the failure state it observes and the recipients it resolves. The three books_* tables are the business
--- start date and its opening balances (RTV-93).
+-- start date (RTV-93).
 GRANT SELECT ON tenants, stores, sales, erpnext_posting_status,
-                books_start_dates, books_cutover_batches, books_cutover_parts,
+                books_start_dates,
                 memberships, roles, store_access TO :"alert_role";
 GRANT SELECT (id, email, deleted_at) ON users TO :"alert_role";
+-- The opening balances: only which parts exist and where they stand, never a part's body or the accountant.
+GRANT SELECT (id, tenant_id, replaces_batch_id) ON books_cutover_batches TO :"alert_role";
+GRANT SELECT (tenant_id, batch_id, kind, posting_status_id) ON books_cutover_parts TO :"alert_role";
 
 -- audit_events: INSERT (the alert's own audit rows, `ON CONFLICT (id) DO NOTHING`)
 -- and SELECT (the conflict arbiter and row security need it). The table is
@@ -63,8 +66,7 @@ SELECT t.tbl, t.priv, has_table_privilege(:'alert_role', t.tbl, t.priv) AS grant
   FROM (VALUES ('tenants', 'SELECT'), ('stores', 'SELECT'), ('sales', 'SELECT'),
                ('erpnext_posting_status', 'SELECT'), ('memberships', 'SELECT'),
                ('roles', 'SELECT'), ('store_access', 'SELECT'),
-               ('books_start_dates', 'SELECT'), ('books_cutover_batches', 'SELECT'),
-               ('books_cutover_parts', 'SELECT'),
+               ('books_start_dates', 'SELECT'),
                ('audit_events', 'SELECT'), ('audit_events', 'INSERT'),
                ('sync_failure_alert_windows', 'SELECT'),
                ('sync_failure_alert_windows', 'INSERT'),

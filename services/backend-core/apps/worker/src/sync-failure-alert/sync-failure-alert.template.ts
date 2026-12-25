@@ -19,7 +19,7 @@ export interface AlertEmail {
   readonly tags?: Readonly<Record<string, string>>;
 }
 
-type StoreCondition = "posting_permanently_rejected" | "sale_failed_needs_repair";
+export type StoreCondition = "posting_permanently_rejected" | "sale_failed_needs_repair";
 type OpeningCondition = "opening_refused" | "opening_late";
 export type SyncFailureCondition = StoreCondition | OpeningCondition;
 

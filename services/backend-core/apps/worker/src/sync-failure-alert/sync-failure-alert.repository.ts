@@ -35,11 +35,12 @@ import type { Pool, PoolClient } from "pg";
 import { insertSystemAuditEvent } from "../audit";
 import { liveUserEmails } from "../auth";
 import { saleFailureCounts, saleFailurePresent } from "../sales";
-import { openingFailure, postingFailureCounts, postingFailurePresent } from "../erp-sync";
+import { postingFailureCounts, postingFailurePresent } from "../erp-sync";
 import { storeAlertRecipientUserIds } from "../memberships";
-import { activeStoreZones, liveStoreNames } from "../stores";
-import { isTenantActive, listAllTenantIds, tenantName } from "../tenants";
-import type { SyncFailureCondition } from "./sync-failure-alert.template";
+import { liveStoreNames } from "../stores";
+import { isTenantActive, listAllTenantIds } from "../tenants";
+import { reconcileOpeningWindow } from "./opening-window";
+import type { StoreCondition, SyncFailureCondition } from "./sync-failure-alert.template";
 
 /** `audit_events.actor_label` of every alert audit row (no human actor). */
 export const SYNC_FAILURE_ALERT_ACTOR_LABEL = "system:sync-failure-alert-sweep";
@@ -54,17 +55,21 @@ const SYNC_FAILURE_ALERT_AUDIT_ACTIONS = {
 
 /** One (store, condition) with open failures, as the sweep observes it. */
 export interface ObservedCondition {
-  /** Null for a condition of the whole business (the opening balances, RTV-93). */
+  readonly storeId: string;
+  readonly storeName: string;
+  readonly condition: StoreCondition;
+  readonly failureCount: number;
+}
+
+/** An OPEN alert window (the condition is still present). */
+export interface OpenWindow {
+  /** Null for the window of the whole business (the opening balances, RTV-93). */
   readonly storeId: string | null;
   /** The store's name, or the business's name when `storeId` is null. */
   readonly storeName: string;
   readonly condition: SyncFailureCondition;
   readonly failureCount: number;
   readonly startDate?: string;
-}
-
-/** An OPEN alert window (the condition is still present). */
-export interface OpenWindow extends ObservedCondition {
   readonly windowId: string;
   readonly windowSeq: number;
   /** True only on the tick that opened it. */
@@ -93,7 +98,7 @@ export interface SyncFailureAlertRepository {
    * condition when there is one, or `null` when
    * the tenant is not active (suspended or deleted): such a tenant is skipped, not alerted.
    */
-  observeConditions(tenantId: string, now: Date): Promise<ObservedCondition[] | null>;
+  observeConditions(tenantId: string): Promise<ObservedCondition[] | null>;
   /** Open a window per new condition, refresh open ones, close cleared ones. */
   reconcileWindows(
     tenantId: string,
@@ -143,7 +148,7 @@ function auditFactId(...parts: readonly string[]): string {
 /** Failed attempts of one delivery that get an audit row; later ones are only in the delivery row. */
 const FAILED_AUDIT_MAX_ATTEMPTS = 3;
 
-const keyOf = (storeId: string | null, condition: string): string => `${storeId ?? "business"}|${condition}`;
+const keyOf = (storeId: string, condition: string): string => `${storeId}|${condition}`;
 
 export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository {
   constructor(private readonly pool: Pool) {}
@@ -158,24 +163,17 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     return runWithTenantContext(this.pool, context, (client) => work(client));
   }
 
-  private async openingCondition(client: PoolClient, tenantId: string, now: Date) {
-    return openingFailure(client, tenantId, () => activeStoreZones(client, tenantId, null), now);
-  }
-
-  observeConditions(tenantId: string, now: Date): Promise<ObservedCondition[] | null> {
+  observeConditions(tenantId: string): Promise<ObservedCondition[] | null> {
     return this.inTenant(tenantId, async (client) => {
       if (!(await isTenantActive(client, tenantId))) return null;
       // RT-1525: the failure counts are erp-sync's and catalog's and the store names are stores'; a deleted
       // store's failures are dropped here (the counts keep the store-then-condition order).
       const counts = await syncFailureCounts(client, tenantId);
       const names = await liveStoreNames(client, tenantId, [...new Set(counts.map((c) => c.storeId))]);
-      const observed: ObservedCondition[] = counts.flatMap((c) => {
+      return counts.flatMap((c) => {
         const storeName = names.get(c.storeId);
         return storeName === undefined ? [] : [{ storeId: c.storeId, storeName, condition: c.condition, failureCount: c.failureCount }];
       });
-      const opening = await this.openingCondition(client, tenantId, now);
-      if (opening !== null) observed.push({ storeId: null, storeName: await tenantName(client, tenantId), ...opening });
-      return observed;
     });
   }
 
@@ -191,7 +189,9 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
       }
       const live = new Set(observed.map((o) => keyOf(o.storeId, o.condition)));
       const cleared = await this.closeCleared(client, tenantId, live, now);
-      return { windows, cleared };
+      const opening = await reconcileOpeningWindow(client, tenantId, now, newId);
+      if (opening.window !== null) windows.push(opening.window);
+      return { windows, cleared: cleared + opening.cleared };
     });
   }
 
@@ -205,7 +205,7 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     const open = await client.query<{ id: string; window_seq: number }>(
       `UPDATE sync_failure_alert_windows
           SET last_seen_at = $4, failure_count = $5
-        WHERE tenant_id = $1 AND store_id IS NOT DISTINCT FROM $2 AND condition_key = $3 AND cleared_at IS NULL
+        WHERE tenant_id = $1 AND store_id = $2 AND condition_key = $3 AND cleared_at IS NULL
         RETURNING id, window_seq`,
       [tenantId, o.storeId, o.condition, now, o.failureCount],
     );
@@ -217,9 +217,9 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     const seq = await client.query<{ window_seq: number }>(
       `INSERT INTO sync_failure_alert_windows
          (id, tenant_id, store_id, condition_key, window_seq, failure_count, opened_at, last_seen_at)
-       SELECT $1, $2, $3::uuid, $4, COALESCE(max(window_seq), 0) + 1, $5, $6, $6
+       SELECT $1, $2, $3, $4, COALESCE(max(window_seq), 0) + 1, $5, $6, $6
          FROM sync_failure_alert_windows
-        WHERE tenant_id = $2 AND store_id IS NOT DISTINCT FROM $3::uuid AND condition_key = $4
+        WHERE tenant_id = $2 AND store_id = $3 AND condition_key = $4
        RETURNING window_seq`,
       [windowId, tenantId, o.storeId, o.condition, o.failureCount, now],
     );
@@ -248,16 +248,16 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     live: ReadonlySet<string>,
     now: Date,
   ): Promise<number> {
-    const open = await client.query<{ id: string; store_id: string | null; condition_key: SyncFailureCondition }>(
+    const open = await client.query<{ id: string; store_id: string; condition_key: StoreCondition }>(
       `SELECT id, store_id, condition_key FROM sync_failure_alert_windows
-        WHERE tenant_id = $1 AND cleared_at IS NULL`,
+        WHERE tenant_id = $1 AND store_id IS NOT NULL AND cleared_at IS NULL`,
       [tenantId],
     );
     const candidates = open.rows.filter((w) => !live.has(keyOf(w.store_id, w.condition_key)));
     let closed = 0;
     for (const w of candidates) {
       await this.lockCondition(client, tenantId, w.store_id, w.condition_key);
-      if (await this.conditionPresent(client, tenantId, w.store_id, w.condition_key, now)) continue; // back: keep it open
+      if (await this.conditionPresent(client, tenantId, w.store_id, w.condition_key)) continue; // back: keep it open
       const r = await client.query(
         `UPDATE sync_failure_alert_windows SET cleared_at = $3
           WHERE tenant_id = $1 AND id = $2 AND cleared_at IS NULL`,
@@ -272,11 +272,9 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
   private async conditionPresent(
     client: PoolClient,
     tenantId: string,
-    storeId: string | null,
-    condition: SyncFailureCondition,
-    now: Date,
+    storeId: string,
+    condition: StoreCondition,
   ): Promise<boolean> {
-    if (storeId === null) return (await this.openingCondition(client, tenantId, now))?.condition === condition;
     if (!(await syncFailurePresent(client, tenantId, storeId, condition))) return false;
     return (await liveStoreNames(client, tenantId, [storeId])).has(storeId);
   }
@@ -285,7 +283,7 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
   private async lockCondition(
     client: PoolClient,
     tenantId: string,
-    storeId: string | null,
+    storeId: string,
     condition: string,
   ): Promise<void> {
     await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('sync-failure-alert:' || $1::text, 0))`, [
@@ -484,7 +482,7 @@ export class NoOpSyncFailureAlertRepository implements SyncFailureAlertRepositor
 /** One (store, condition) failure count, before the store names are joined. */
 interface SyncFailureCount {
   readonly storeId: string;
-  readonly condition: SyncFailureCondition;
+  readonly condition: StoreCondition;
   readonly failureCount: number;
 }
 
@@ -509,7 +507,7 @@ function syncFailurePresent(
   client: PoolClient,
   tenantId: string,
   storeId: string,
-  condition: SyncFailureCondition,
+  condition: StoreCondition,
 ): Promise<boolean> {
   return condition === "posting_permanently_rejected"
     ? postingFailurePresent(client, tenantId, storeId)

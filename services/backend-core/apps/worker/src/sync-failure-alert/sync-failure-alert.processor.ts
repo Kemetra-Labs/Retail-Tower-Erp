@@ -195,7 +195,7 @@ export class SyncFailureAlertProcessor {
   }
 
   private async sweepTenant(tenantId: string, tally: Tally): Promise<void> {
-    const observed = await this.repo.observeConditions(tenantId, this.clock());
+    const observed = await this.repo.observeConditions(tenantId);
     if (observed === null) return; // a suspended or deleted tenant is not alerted
     const { windows, cleared } = await this.repo.reconcileWindows(tenantId, observed, this.clock());
     tally.cleared += cleared;
