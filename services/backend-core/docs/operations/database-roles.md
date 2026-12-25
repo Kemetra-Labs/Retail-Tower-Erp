@@ -707,6 +707,21 @@ never run by step 2.
   down migration of 0154 refuses while any supplier, purchase posting row or
   purchase stock movement exists.
 
+- **Migration `0192_erpnext_item_setup` (RTV-147).** Run
+  [`sql/item-setup-domain-grants.sql`](sql/item-setup-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT`, `INSERT` and
+  `UPDATE` on `erpnext_item_setup_settings`, `erpnext_item_setup_requests` and
+  `erpnext_item_setup_products`, and `DELETE` on the requests (looks older than
+  30 days are pruned). Never grant `TRUNCATE`. Without the grants the API
+  refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no
+  privilege on these tables (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0192 creates three
+  empty tables and widens one check on `erpnext_item_map`, under `lock_timeout`
+  5s. Its down migration refuses while a link with the source `created` or a
+  `create` request exists. Only a transaction with `app.is_platform_admin` may
+  write the setting `create`.
+
 - **Migration `0165_supplier_balance` (RTV-42).** Run
   [`sql/supplier-balance-domain-grants.sql`](sql/supplier-balance-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

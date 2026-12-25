@@ -1,0 +1,690 @@
+openapi: 3.1.0
+info:
+  title: Backend-Core — Console Item Setup API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-147 (`[GATED: contract]`). The owner's page for giving products
+    their ERPNext Items, and the platform's approval of creating them. The
+    Connector's side is `erpnext-connector/item-setup-feed.yaml`.
+
+
+    **Three steps.** `off` is the default: nothing is asked of ERPNext. In
+    `check` the Connector only looks, and this page shows what it would do. In
+    `create` it also creates an Item for a product that has none. An existing
+    Item is never changed.
+
+
+    **Who may turn on what.** An `owner` or a `tenant_admin` sets `off` and
+    `check`. Only a platform admin approves `create`
+    (`platformSetItemCreationApproval`), after a check has answered. The owner
+    can always go back, which withdraws the approval. A request to create that
+    the Connector already took can still be finished until it expires, at most
+    10 minutes later.
+
+
+    **Where a product stands** (`status`), for products that are active and not
+    retired:
+
+      - `waiting`: to be looked up in ERPNext.
+      - `ready`: no Item exists and nothing stands in the way of creating one.
+      - `suggested`: an Item was found, and a person must confirm the link on
+        the ERPNext links page.
+      - `linked`: the product has its Item.
+      - `needs_decision`: a person must settle `reason` first.
+
+    A product is looked up again when its name, barcodes, SKUs, tracking or
+    unit change, or when a person asks. Settling something in ERPNext is not
+    seen here, so ask again after it.
+
+
+    **Auth and scope.** The HUMAN `cookieAuth` session only
+    (`SessionOnlyAdminGuard`): any bearer is 401, and a cookie write without a
+    trusted `Origin` is 403 `origin_rejected` (RT-430). `{tenant_id}` must be
+    the session's tenant. The page is about the whole company, so every
+    tenant route needs access to every store. Another tenant, another role and a caller limited to
+    some stores are the same 404. The platform route is for a platform admin
+    only and takes any tenant.
+
+
+    **Audit.** Each change writes its row in its own transaction:
+    `erpnext_item_setup.mode_changed`, `erpnext_item_setup.asked_again`,
+    `erpnext_item_setup.unit_chosen`. The page has no price, cost or stock
+    quantity.
+
+
+    Every operation may return `429 rate_limited` from the console rate limit
+    (RT-574, RT-619).
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: item-setup-console
+    description: Admin-Console item setup page (RTV-147).
+
+paths:
+  /api/v1/tenants/{tenant_id}/item-setup:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: Read the setting, the last answer from ERPNext and the numbers.
+      operationId: consoleGetItemSetup
+      tags: [item-setup-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Roles `owner` and `tenant_admin`. A tenant that never chose reads `off`,
+        and its numbers are still counted.
+      responses:
+        "200":
+          description: The setting and the numbers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemSetup"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/item-setup/mode:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    put:
+      summary: Switch the setting off, or to checking only.
+      operationId: consoleSetItemSetupMode
+      tags: [item-setup-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Roles `owner` and `tenant_admin`, with access to every store. `create` is
+        refused here with 400. Setting the value in force changes nothing. From
+        `create`, either value withdraws the approval.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetItemSetupMode"
+      responses:
+        "200":
+          description: The setting in force and the numbers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemSetup"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WriteForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/item-setup/products:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: List the products and where each one stands.
+      operationId: consoleListItemSetupProducts
+      tags: [item-setup-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Active products by name, keyset paged. Roles `owner` and `tenant_admin`.
+      parameters:
+        - $ref: "#/components/parameters/Status"
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of products.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemSetupProductPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/item-setup/products/ask-again:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      summary: Look the products up in ERPNext again.
+      operationId: consoleAskItemSetupAgain
+      tags: [item-setup-console]
+      security:
+        - cookieAuth: []
+      description: >
+        For use after something was settled in ERPNext. It also releases a
+        product whose link a person retired, which is otherwise never asked about
+        again. A product that has a link keeps it. Repeating is safe. One id that
+        is not a live product of the tenant is 404, and nothing is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ItemSetupProducts"
+      responses:
+        "204":
+          description: Recorded. The products are asked about at the next pull.
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WriteForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/item-setup/products/unit:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    put:
+      summary: Choose the unit of products that have no stock record yet.
+      operationId: consoleChooseItemSetupUnit
+      tags: [item-setup-console]
+      security:
+        - cookieAuth: []
+      description: >
+        A product needs a unit before its Item can be created. The unit of its
+        stock records is used when it has any, whatever is chosen here. Repeating
+        is safe. One id that is not a live product of the tenant is 404, and
+        nothing is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ItemSetupUnitChoice"
+      responses:
+        "204":
+          description: Recorded. The products are looked up again.
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WriteForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/platform/tenants/{tenant_id}/item-setup/creation-approval:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    put:
+      summary: Approve creating Items for a tenant, or withdraw it (platform admin).
+      operationId: platformSetItemCreationApproval
+      tags: [item-setup-console]
+      security:
+        - cookieAuth: []
+      description: >
+        `approved: true` moves the setting from `check` to `create` and keeps who
+        approved it and when. It is 409 `check_first` unless the setting is
+        `check` and ERPNext has answered about at least one product.
+        `approved: false` moves `create` back to `check`. The value in force
+        changes nothing. A caller who is not a platform admin is 403 `forbidden`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetItemCreationApproval"
+      responses:
+        "200":
+          description: The setting in force.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemCreationApproval"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WriteForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CheckFirst"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only credential accepted: a machine
+        bearer (`dashboard_api` included) or a POS `device` token is 401.
+
+  headers:
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    TenantId:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The session's tenant; on the platform route, any tenant.
+    Status:
+      name: status
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/ItemSetupStatus"
+      description: Only products that stand here.
+    Reason:
+      name: reason
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/NeedsDecisionReason"
+      description: Only products held for this reason. Needs `status=needs_decision`, else 400.
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 4096
+        pattern: "^[A-Za-z0-9_-]+$"
+      description: >
+        Opaque keyset cursor from a prior page's `nextCursor`; omit it for the
+        first page. A value the server did not issue is 400 `validation_error`.
+    PageSize:
+      name: page_size
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      description: Maximum products per page.
+
+  schemas:
+    ItemSetupMode:
+      type: string
+      enum: ["off", check, create]
+    ItemSetupStatus:
+      type: string
+      enum: [waiting, ready, suggested, linked, needs_decision]
+    NeedsDecisionReason:
+      type: string
+      enum:
+        - unit_unknown
+        - units_differ
+        - too_many_codes
+        - serial_tracked
+        - link_retired
+        - tracking_changed
+        - several_matches
+        - name_match_only
+        - barcode_other_unit
+        - item_linked_elsewhere
+        - item_not_usable
+        - tracking_differs
+        - unit_changed
+        - unit_not_listed
+        - unit_ambiguous
+        - no_item_group
+        - item_group_has_tax
+        - batches_not_enabled
+        - barcode_not_accepted
+        - item_code_taken
+        - refused_by_erpnext
+      description: >
+        `unit_unknown`: no stock record has a unit, and nobody chose one.
+        `units_differ`: stores keep the product in different units.
+        `too_many_codes`: the product has more than 200 barcodes and SKUs, more
+        than one look can search. `serial_tracked`: products tracked by serial number are not supported.
+        `link_retired`: a person removed the link; asking again releases it.
+        `tracking_changed`: the product's batch or expiry setting changed after
+        its Item was created. `several_matches`: more than one Item has its
+        barcode or SKU. `name_match_only`: only the name matches.
+        `barcode_other_unit`: the barcode belongs to another unit of the Item,
+        for example a carton. `item_linked_elsewhere`: the Item belongs to
+        another product. `item_not_usable`: the Item is disabled, a template, a
+        fixed asset or not a stock Item. `tracking_differs`: the Item tracks
+        batches, expiry or serial numbers differently. `unit_changed`: the
+        product's unit is no longer the one its Item was created with. The rest
+        are the Connector's (`item-setup-feed.yaml`, `HeldResult`).
+    ItemSetup:
+      type: object
+      additionalProperties: false
+      required: [mode, creationApprovedAt, lastReport, counts, reasons]
+      properties:
+        mode:
+          $ref: "#/components/schemas/ItemSetupMode"
+        creationApprovedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When creation was approved; `null` unless `mode` is `create`.
+        lastReport:
+          description: The Connector's newest answer, or `null` when it never answered.
+          oneOf:
+            - $ref: "#/components/schemas/ItemSetupLastReport"
+            - type: "null"
+        counts:
+          $ref: "#/components/schemas/ItemSetupCounts"
+        reasons:
+          type: array
+          maxItems: 21
+          description: The products that need a decision, by reason, most first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [reason, count]
+            properties:
+              reason:
+                $ref: "#/components/schemas/NeedsDecisionReason"
+              count:
+                type: integer
+                minimum: 1
+    ItemSetupLastReport:
+      type: object
+      additionalProperties: false
+      required: [at, outcome, failureCode]
+      properties:
+        at:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          enum: [completed, failed]
+        failureCode:
+          type: [string, "null"]
+          enum: [not_ready, read_failed, null]
+          description: >
+            `not_ready`: the ERPNext site still misses the product reference
+            field. `read_failed`: ERPNext could not be read. `null` when
+            `outcome` is `completed`.
+    ItemSetupCounts:
+      type: object
+      additionalProperties: false
+      required: [waiting, ready, suggested, linked, needsDecision]
+      properties:
+        waiting:
+          type: integer
+          minimum: 0
+        ready:
+          type: integer
+          minimum: 0
+        suggested:
+          type: integer
+          minimum: 0
+        linked:
+          type: integer
+          minimum: 0
+        needsDecision:
+          type: integer
+          minimum: 0
+    FoundItem:
+      type: object
+      additionalProperties: false
+      required: [itemCode, itemName, matchedBy]
+      properties:
+        itemCode:
+          type: string
+          maxLength: 140
+        itemName:
+          type: string
+          maxLength: 140
+        matchedBy:
+          type: array
+          minItems: 1
+          maxItems: 3
+          description: "`reference`: the Item carries this product's own reference."
+          items:
+            type: string
+            enum: [reference, barcode, sku, name]
+    ItemSetupProduct:
+      type: object
+      additionalProperties: false
+      required: [productId, name, status, reason, itemCode, units, chosenUnit, foundItems, checkedAt]
+      properties:
+        productId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 500
+        status:
+          $ref: "#/components/schemas/ItemSetupStatus"
+        reason:
+          description: Set when `status` is `needs_decision`, else `null`.
+          oneOf:
+            - $ref: "#/components/schemas/NeedsDecisionReason"
+            - type: "null"
+        itemCode:
+          type: [string, "null"]
+          description: The Item of its link, suggested or confirmed.
+        units:
+          type: array
+          description: >
+            The units of its stock records, or the chosen one when it has none.
+            Empty for a product that has a link or a serial number.
+          items:
+            type: string
+        chosenUnit:
+          type: [string, "null"]
+          description: The unit a person chose here.
+        foundItems:
+          type: array
+          maxItems: 10
+          description: The Items the last answer named.
+          items:
+            $ref: "#/components/schemas/FoundItem"
+        checkedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When ERPNext last answered about it.
+    ItemSetupProductPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ItemSetupProduct"
+        nextCursor:
+          type: [string, "null"]
+          description: Opaque cursor for the next page; `null` on the last page.
+    SetItemSetupMode:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: ["off", check]
+    ProductIds:
+      type: array
+      minItems: 1
+      maxItems: 100
+      uniqueItems: true
+      items:
+        type: string
+        format: uuid
+    ItemSetupProducts:
+      type: object
+      additionalProperties: false
+      required: [productIds]
+      properties:
+        productIds:
+          $ref: "#/components/schemas/ProductIds"
+    ItemSetupUnitChoice:
+      type: object
+      additionalProperties: false
+      required: [productIds, unit]
+      properties:
+        productIds:
+          $ref: "#/components/schemas/ProductIds"
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 32
+          pattern: '\S'
+          description: The unit's name, as stock records write it. Outer spaces are dropped.
+    SetItemCreationApproval:
+      type: object
+      additionalProperties: false
+      required: [approved]
+      properties:
+        approved:
+          type: boolean
+    ItemCreationApproval:
+      type: object
+      additionalProperties: false
+      required: [mode, creationApprovedAt]
+      properties:
+        mode:
+          $ref: "#/components/schemas/ItemSetupMode"
+        creationApprovedAt:
+          type: [string, "null"]
+          format: date-time
+
+    Error:
+      type: object
+      required: [error]
+      description: Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id.
+
+  responses:
+    ValidationFailure:
+      description: >
+        400 `validation_error`: a malformed path id, body or query, an unknown
+        key, or a cursor the server cannot decode. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        401 `unauthorized`: no human dashboard session. A bearer-only request
+        (`dashboard_api` included) is refused. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WriteForbidden:
+      description: >
+        403, `error.code` one of: `origin_rejected` (RT-430: a missing or
+        disallowed `Origin`); `forbidden` (the platform route: the caller is not
+        a platform admin). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        404 `not_found`, non-disclosing: identical for another tenant, a role
+        outside the operation's list, a write by a caller limited to some
+        stores, and an unknown product.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CheckFirst:
+      description: >
+        409 `check_first`: the setting is not `check`, or ERPNext has not
+        answered yet. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        500 `internal_error`: an unexpected server error, recorded server-side
+        under `request_id` and never returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. Honour `Retry-After`; never auto-retry a
+        mutation. A 429 is not a 401.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

@@ -83,8 +83,9 @@ info:
     working on this request.
 
 
-    **Posture.** `[GATED]`, contract only: no route, migration, Connector or
-    Console change comes with this file, and nothing is switched on. When the
+    **Posture.** `[GATED]`. Served since RTV-147 slice 2 (migration 0192). The
+    pull answers an empty list for a tenant until its owner starts a check
+    (`console-item-setup.openapi.yaml`), so nothing is switched on. When the
     Connector ships first, a 404 on the pull means Backend-Core does not serve
     the feed yet. Loaded by
     `apps/api/test/erpnext-connector/contract/item-setup-feed.contract.spec.ts`
@@ -104,9 +105,6 @@ paths:
     get:
       summary: Ask whether products need an ERPNext Item looked up or created.
       operationId: itemSetupPullRequests
-      x-runtime-status: contract-only
-      x-runtime-note: >
-        RTV-147 slice 1: contract only. No route is registered until slice 2.
       tags: [erpnext-connector]
       security:
         - connectorBearer: []
@@ -134,9 +132,6 @@ paths:
     post:
       summary: Report one result per product, or a typed failure, for a pulled request.
       operationId: itemSetupSubmitReport
-      x-runtime-status: contract-only
-      x-runtime-note: >
-        RTV-147 slice 1: contract only. No route is registered until slice 2.
       x-idempotency: required
       tags: [erpnext-connector]
       security:

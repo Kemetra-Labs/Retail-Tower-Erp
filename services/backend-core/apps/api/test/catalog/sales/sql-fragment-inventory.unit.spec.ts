@@ -35,6 +35,9 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
   // RT-1463, catalog (`catalog/product-sql.ts`; owner decision 18345). The owner is the whole `catalog` module since
   // the ERP sync code left it (PR 3b), so `catalog/index.ts` re-exporting it is not a cross-module use.
   tenantProductsRelationSql: { owner: "catalog", names: "tenant_products" },
+  // RTV-147: what the item setup feed offers about a product.
+  productIdentifiersJsonSql: { owner: "catalog", names: "product_aliases" },
+  stockedUnitsJsonSql: { owner: "inventory", names: "stock_movements" },
   // Pre-existing (RT-451 S6), shared by the api and the worker through `@data-pulse-2/db`: listed so the posting
   // side's hidden reads are visible. Names tenant_products (catalog), tracking_identities, tracking_resolution_lines,
   // sale_line_findings (inventory) and erpnext_tracking_map.
@@ -57,6 +60,9 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
 /** The frozen inventory: `<file> :: <fragment>`, sorted. */
 const INVENTORY = [
   "apps/api/src/erp-sync/books-cutover/books-cutover.store.ts :: salesRelationSql",
+  "apps/api/src/erp-sync/erpnext-item-setup/item-setup.store.ts :: productIdentifiersJsonSql",
+  "apps/api/src/erp-sync/erpnext-item-setup/item-setup.store.ts :: stockedUnitsJsonSql",
+  "apps/api/src/erp-sync/erpnext-item-setup/item-setup.store.ts :: tenantProductsRelationSql",
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: saleLinesRelationSql",
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: saleResponsibilityHoldSql",
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: salesRelationSql",

@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 536d9321d35dc9eaaeb09943f31ef5e4b6c07ee4
+// Source: Kemetra-Labs/Retail-Tower-Erp @ f19192cd0d3a06c9f3755cedbe71f1852cfe2b5c
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -10572,15 +10572,15 @@ export namespace ErpnextItemMapSchema {
          */
         state: "suggested" | "confirmed";
         /**
-         * @description How the candidate was found. v1 always `manual` (AUTO_MATCH_NO_SOURCE).
+         * @description How the candidate was found. A link entered here is always `manual`. Item setup (RTV-147, `erpnext-connector/item-setup-feed.yaml`) writes the others: `barcode` and `item_code` for an Item it found, `created` for the Item that carries the product's own reference.
          * @enum {string}
          */
-        suggestion_source: "barcode" | "item_code" | "manual";
+        suggestion_source: "barcode" | "item_code" | "manual" | "created";
         /** @description Optimistic-concurrency token (§III). */
         version: number;
         /**
          * Format: uuid
-         * @description Actor that suggested (null when system-suggested — future).
+         * @description Actor that suggested (null when item setup found it, RTV-147).
          */
         suggested_by?: string | null;
         /** Format: date-time */

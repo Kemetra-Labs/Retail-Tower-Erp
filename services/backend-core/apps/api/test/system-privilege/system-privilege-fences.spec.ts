@@ -107,8 +107,10 @@ const TENANT_LISTING_FILES = [
 /**
  * RTV-58: the only files whose code may name the door that opens a tenant as platform admin for a checked staff
  * member, or its wrapper in `memberships`. The ratchet above sees only the file that holds the door.
+ * RTV-147: a platform admin approves creating ERPNext Items for one tenant (`approveCreation`).
  */
 const STAFF_TENANT_DOOR_FILES = [
+  "apps/api/src/erp-sync/erpnext-item-setup/item-setup-console.service.ts",
   "apps/api/src/memberships/first-owner-invitation.service.ts",
   "apps/api/src/memberships/owner-invitation.ts",
   "apps/api/src/memberships/owner-recovery.service.ts",

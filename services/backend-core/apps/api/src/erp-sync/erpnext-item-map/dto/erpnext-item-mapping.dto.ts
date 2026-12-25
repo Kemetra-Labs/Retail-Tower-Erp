@@ -15,7 +15,7 @@ export interface ErpnextItemMapRow {
   readonly tenantProductId: string;
   readonly erpnextItemRef: string;
   readonly state: "suggested" | "confirmed";
-  readonly suggestionSource: "barcode" | "item_code" | "manual";
+  readonly suggestionSource: "barcode" | "item_code" | "manual" | "created";
   readonly version: number;
   readonly suggestedBy: string | null;
   readonly suggestedAt: Date;
@@ -32,7 +32,7 @@ export interface ErpnextItemMappingBody {
   readonly tenant_product_id: string;
   readonly erpnext_item_ref: string;
   readonly state: "suggested" | "confirmed";
-  readonly suggestion_source: "barcode" | "item_code" | "manual";
+  readonly suggestion_source: "barcode" | "item_code" | "manual" | "created";
   readonly version: number;
   readonly suggested_by: string | null;
   readonly suggested_at: string;

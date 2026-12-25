@@ -102,6 +102,14 @@ export const STOCK_IMPORT_REPORT_JSON_LIMIT_BYTES = 2 * 1024 * 1024;
  */
 export const SUPPLIER_BALANCE_REPORT_JSON_LIMIT_BYTES = 8 * 1024 * 1024;
 
+/**
+ * RTV-147: the item setup report `itemSetupSubmitReport`
+ * (`POST /api/connector/v1/erpnext/item-setup-requests/{requestRef}/report`, `erpnext-connector/item-setup-feed.yaml`).
+ * Largest legal report: 100 products with 10 candidates each, every string at 140 characters: about 1 MB with ASCII names
+ * and 3.8 MB with Arabic names (`\uXXXX`). It is pre-authenticated and takes no slot, like the stock-import report.
+ */
+export const ITEM_SETUP_REPORT_JSON_LIMIT_BYTES = 4 * 1024 * 1024;
+
 /** body-parser's default JSON limit, "100kb" = 102,400 bytes. */
 const DEFAULT_JSON_LIMIT_BYTES = 100 * 1024;
 
@@ -132,6 +140,9 @@ const STOCK_IMPORT_REPORT_PATH_RE =
 /** `supplierBalanceSubmitReport` (RTV-42), matched as the snapshot path is. */
 const SUPPLIER_BALANCE_REPORT_PATH_RE =
   /^\/api\/connector\/v1\/erpnext\/supplier-balance-requests\/[^/]+\/report\/?$/i;
+
+/** `itemSetupSubmitReport` (RTV-147), matched as the snapshot path is. */
+const ITEM_SETUP_REPORT_PATH_RE = /^\/api\/connector\/v1\/erpnext\/item-setup-requests\/[^/]+\/report\/?$/i;
 
 type RoutedRequest = IncomingMessage & { path?: string };
 
@@ -189,9 +200,24 @@ export function isSupplierBalanceReportJson(req: RoutedRequest): boolean {
   );
 }
 
-/** A connector report route with a raised limit: the large-body gate applies to all three. */
+/** True for a JSON body on `POST itemSetupSubmitReport` (RTV-147; see `isBinViewSnapshotJson`). */
+export function isItemSetupReportJson(req: RoutedRequest): boolean {
+  return (
+    req.method === "POST" &&
+    typeof req.path === "string" &&
+    ITEM_SETUP_REPORT_PATH_RE.test(req.path) &&
+    mediaType(req) === "application/json"
+  );
+}
+
+/** A connector report route with a raised limit: the large-body gate applies to all of them. */
 function isLargeLimitConnectorJson(req: RoutedRequest): boolean {
-  return isBinViewSnapshotJson(req) || isStockImportReportJson(req) || isSupplierBalanceReportJson(req);
+  return (
+    isBinViewSnapshotJson(req) ||
+    isStockImportReportJson(req) ||
+    isSupplierBalanceReportJson(req) ||
+    isItemSetupReportJson(req)
+  );
 }
 
 /** body-parser's error for a body above `limit` (an http-errors 413). */
@@ -296,8 +322,8 @@ function createSnapshotBodyGate(
     if (gone(req, res)) return;
     // RT-1288: a stock-import report is pre-authenticated but takes no slot. Its
     // body is at most 2 MiB (not 32), and its contract has no 503: a full
-    // gate must never refuse it.
-    if (isStockImportReportJson(req)) {
+    // gate must never refuse it. The same holds for the item setup report (RTV-147, 4 MiB).
+    if (isStockImportReportJson(req) || isItemSetupReportJson(req)) {
       next();
       return;
     }
@@ -368,7 +394,7 @@ function createQuarantineUploadPreauth(authorize: SnapshotCallerAuthorizer) {
  *    `posDeviceCallerAuthorizer`).
  * 1. The route-scoped 32 MiB parser for `binViewReportSnapshot`, then the
  *    2 MiB parser for `stockImportReportRows` (RT-1288), the 8 MiB parser for
- *    `supplierBalanceSubmitReport` (RTV-42), then the
+ *    `supplierBalanceSubmitReport` (RTV-42), the 4 MiB parser for `itemSetupSubmitReport` (RTV-147), then the
  *    route-scoped 256 kB parser for `posQuarantineSale`.
  * 2. The default parser (100 kB) for every other route. It must be registered
  *    here: Nest skips its own default JSON parser at init once any
@@ -397,6 +423,10 @@ export function registerJsonBodyParsers(
   app.useBodyParser("json", {
     limit: SUPPLIER_BALANCE_REPORT_JSON_LIMIT_BYTES,
     type: isSupplierBalanceReportJson,
+  });
+  app.useBodyParser("json", {
+    limit: ITEM_SETUP_REPORT_JSON_LIMIT_BYTES,
+    type: isItemSetupReportJson,
   });
   app.useBodyParser("json", {
     limit: QUARANTINE_UPLOAD_JSON_LIMIT_BYTES,

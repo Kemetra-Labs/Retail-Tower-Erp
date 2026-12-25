@@ -31,6 +31,8 @@
  *   - v1 suggest is MANUAL-ONLY (finding AUTO_MATCH_NO_SOURCE): the
  *     suggestion_source enum keeps 'barcode'|'item_code' for the future, but
  *     v1 only writes 'manual' (no ERPNext item-search op exists in 012).
+ *     RTV-147 (0192): the item setup feed writes 'barcode', 'item_code' and
+ *     'created' (an Item the Connector created for this product).
  *   - NO UOM, price, price-list, or store_id column (OQ-3/OQ-4 resolved as
  *     no-column; tenant-wide identity — data-model §1/§6).
  *
@@ -91,7 +93,7 @@ export const erpnextItemMap = pgTable(
     ),
     check(
       "erpnext_item_map_suggestion_source_valid",
-      sql`${t.suggestionSource} IN ('barcode', 'item_code', 'manual')`,
+      sql`${t.suggestionSource} IN ('barcode', 'item_code', 'manual', 'created')`,
     ),
     check(
       "erpnext_item_map_item_ref_length",

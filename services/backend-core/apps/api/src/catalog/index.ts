@@ -41,7 +41,8 @@ export {
 // RT-1463: the product facts of a purchase line are catalog reads, kept apart from the ERP purchase posting port.
 export { purchaseProductFacts, type PurchaseProductFacts } from "./product-lookups";
 // RT-1463: the catalogue relation fragment the ERP sync module composes (owner decision 18345).
-export { tenantProductsRelationSql } from "./product-sql";
+// RTV-147: and the product's barcodes and SKUs, for the item setup feed.
+export { MAX_IDENTIFIERS, productIdentifiersJsonSql, tenantProductsRelationSql } from "./product-sql";
 /**
  * RT-1840: the inventory reorder suggestions' catalog reads, on the caller's client: which store × product pairs a store
  * carries (the low-stock evaluated-pair rule) with their names, and the product lost demand over a window of business days.

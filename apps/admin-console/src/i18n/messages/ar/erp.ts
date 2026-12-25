@@ -193,6 +193,7 @@ export const erp = {
   "erp.map.source.barcode": "الباركود",
   "erp.map.source.itemCode": "رمز الصنف",
   "erp.map.source.manual": "يدوي",
+  "erp.map.source.created": "أُنشئ من هذا المنتج",
   "erp.map.purpose.stock": "المخزون",
   "erp.map.purpose.returns": "المرتجعات",
 

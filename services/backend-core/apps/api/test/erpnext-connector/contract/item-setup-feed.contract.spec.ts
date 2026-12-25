@@ -3,7 +3,7 @@
  *
  * RTV-147 — structural and instance conformance of `packages/contracts/openapi/erpnext-connector/item-setup-feed.yaml`
  * (loaded with an explicit `dir`: the production loader is non-recursive). It proves what a schema can carry: two
- * contract-only connectorBearer operations, a `create` line that always has a unit and a Retail Tower code, one strict
+ * served connectorBearer operations, a `create` line that always has a unit and a Retail Tower code, one strict
  * result per kind, no price, cost or tax anywhere, and no tenant id. Load-only: no app boot, no HTTP, no Docker.
  */
 import "reflect-metadata";
@@ -49,13 +49,12 @@ beforeAll(() => {
 });
 
 describe("RTV-147 item setup feed — operations", () => {
-  it("is a 3.1 draft with exactly the pull and the report, neither served yet", () => {
+  it("is a 3.1 draft with exactly the pull and the report, both served", () => {
     expect(doc.openapi).toBe("3.1.0");
     expect(asNode(doc.info).version).toBe("1.0.0-draft");
     expect(Object.keys(asNode(doc.paths))).toEqual([BASE, `${BASE}/{requestRef}/report`]);
     for (const op of [pull(), submit()]) {
-      expect(op["x-runtime-status"]).toBe("contract-only");
-      expect(op["x-runtime-note"]).toEqual(expect.stringContaining("RTV-147"));
+      expect(op["x-runtime-status"]).toBeUndefined();
       expect(op.security).toEqual([{ connectorBearer: [] }]);
     }
   });

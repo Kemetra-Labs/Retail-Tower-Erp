@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Catalog — ERPNext Item Mapping API
-  version: "1.3.0-draft"
+  version: "1.4.0-draft"
   description: >
     Spec 013 (product-master-from-erpnext) — the tenant-admin suggest/confirm
     review surface for the `erpnext_item_map` identity mapping
@@ -453,8 +453,12 @@ components:
           description: Lifecycle state. Only `confirmed` mappings are resolvable at posting time.
         suggestion_source:
           type: string
-          enum: [barcode, item_code, manual]
-          description: How the candidate was found. v1 always `manual` (AUTO_MATCH_NO_SOURCE).
+          enum: [barcode, item_code, manual, created]
+          description: >
+            How the candidate was found. A link entered here is always `manual`.
+            Item setup (RTV-147, `erpnext-connector/item-setup-feed.yaml`)
+            writes the others: `barcode` and `item_code` for an Item it found,
+            `created` for the Item that carries the product's own reference.
         version:
           type: integer
           minimum: 1
@@ -462,7 +466,7 @@ components:
         suggested_by:
           type: [string, "null"]
           format: uuid
-          description: Actor that suggested (null when system-suggested — future).
+          description: Actor that suggested (null when item setup found it, RTV-147).
         suggested_at:
           type: string
           format: date-time

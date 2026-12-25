@@ -1,0 +1,11 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/console-item-setup.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RTV-147: both reads go over the whole catalogue.
+consoleGetItemSetup: expensiveRead
+consoleListItemSetupProducts: expensiveRead
+consoleSetItemSetupMode: write
+consoleAskItemSetupAgain: write
+consoleChooseItemSetupUnit: write
+# RTV-147: the platform admin's approval, an onboarding-class action.
+platformSetItemCreationApproval: onboarding
