@@ -55,6 +55,7 @@ import {
 } from "./posting-work-item.projection";
 import { buildOpeningWorkItem, OpeningWorkItemNotBuildableError } from "../books-cutover/opening-work-item";
 import { isOpeningPostingKind, releaseAfterOpeningPosted, type OpeningPostingKind } from "../books-cutover/books-cutover.store";
+import { buildDrawerCashWorkItem, DRAWER_CASH_KIND, DrawerCashWorkItemNotBuildableError, saysDrawerCashPosted } from "../drawer-cash/drawer-cash-work-item";
 import { PostingFeedReporter } from "./posting-feed-reporter";
 import {
   PURCHASE_FEED_PORT,
@@ -340,6 +341,7 @@ const ROW_BUILD_FAILURES = [
   TrackedLineNotPostableError,
   PurchaseWorkItemNotBuildableError,
   OpeningWorkItemNotBuildableError,
+  DrawerCashWorkItemNotBuildableError,
 ] as const;
 
 function isRowBuildFailure(err: unknown): err is Error {
@@ -378,7 +380,8 @@ interface FeedRow {
     | "transfer_dispatch"
     | "transfer_receive"
     | PurchasePostingKind
-    | OpeningPostingKind;
+    | OpeningPostingKind
+    | typeof DRAWER_CASH_KIND;
   readonly sale_id: string | null;
   readonly source_ref_id: string;
   readonly source_system: string;
@@ -619,6 +622,21 @@ export class ErpnextPostingService {
           );
           continue;
         }
+        if (row.kind === DRAWER_CASH_KIND) {
+          // RTV-111: a drawer cash fact is built from its append-only row in pos-shifts, never from a sale.
+          items.push(
+            await buildDrawerCashWorkItem(client, {
+              id: row.id,
+              sourceRefId: row.source_ref_id,
+              sourceSystem: row.source_system,
+              externalId: row.external_id,
+              payloadHash: row.payload_hash,
+              sequence: row.sequence,
+              currentResolutionVersion: row.current_resolution_version,
+            }),
+          );
+          continue;
+        }
         if (row.sale_id === null) throw new Error("a sale or reversal posting row without a sale");
         const item = await buildWorkItem(client, {
           id: row.id,
@@ -804,6 +822,9 @@ export class ErpnextPostingService {
     input: AckOutcomeInput,
     row: TerminalRow,
   ): Promise<AckOutcomeResult> {
+    if (row.status === "permanently_rejected" && saysDrawerCashPosted(input, row)) {
+      return await this.lateDrawerCashPosted(client, input, row);
+    }
     if (reportsReconciliation(input, row) && row.status === "permanently_rejected") {
       return await this.reconcileTerminal(client, input, row);
     }
@@ -824,6 +845,24 @@ export class ErpnextPostingService {
       return { replayed: true, outcome: this.project(input.workItemRef, row) };
     }
     throw new AckConflictError();
+  }
+
+  /**
+   * RTV-111: `posted` on a refused drawer cash fact. The entry exists in ERPNext and its body is the only one the fact
+   * ever has, so the row becomes posted: left refused, a person could enter the cash by hand a second time. A row that
+   * already needs reconciliation keeps its evidence (an echo for the same entry, a conflict for another).
+   */
+  private async lateDrawerCashPosted(
+    client: PoolClient,
+    input: AckOutcomeInput,
+    row: TerminalRow,
+  ): Promise<AckOutcomeResult> {
+    if (row.rejection_category === RECONCILIATION_REQUIRED_CATEGORY) {
+      return await this.reconcileTerminal(client, input, row);
+    }
+    // The message exists only while the row is dead-lettered (0071 CHECK).
+    await client.query(`UPDATE erpnext_posting_status SET rejection_message = NULL WHERE id = $1`, [input.workItemRef]);
+    return { replayed: false, outcome: await this.applyPosted(client, input) };
   }
 
   /**
@@ -1149,11 +1188,14 @@ function recordedKindOf(outcome: AckOutcomeKind): RecordedOutcomeKind {
  * RT-332: the connector echoed a resolution version that is not the row's
  * current frozen version. Rows without a frozen version (pre-0037) and acks
  * without an echo (older connectors) are never stale.
+ * RTV-111: nor is a `posted` drawer cash fact. Sending it again changes only the version, never the body, so the entry
+ * an earlier offer made is the right one.
  */
 function isStaleResolution(
   input: AckOutcomeInput,
-  row: { current_resolution_version: number | null },
+  row: { current_resolution_version: number | null; kind?: string },
 ): boolean {
+  if (saysDrawerCashPosted(input, row)) return false;
   return (
     input.resolutionVersion !== undefined &&
     row.current_resolution_version !== null &&
@@ -1169,7 +1211,7 @@ function isStaleResolution(
  */
 function isSupersededAttempt(
   input: AckOutcomeInput,
-  row: { current_resolution_version: number | null },
+  row: { current_resolution_version: number | null; kind?: string },
 ): boolean {
   return (
     (input.outcome === "failed_transient" || input.outcome === "permanently_rejected") &&
@@ -1183,7 +1225,7 @@ function isSupersededAttempt(
  */
 function reportsReconciliation(
   input: AckOutcomeInput,
-  row: { current_resolution_version: number | null },
+  row: { current_resolution_version: number | null; kind?: string },
 ): boolean {
   return (
     input.outcome === "reconciliation_required" ||

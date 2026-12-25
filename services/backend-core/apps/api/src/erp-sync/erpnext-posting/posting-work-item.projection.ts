@@ -38,6 +38,7 @@ import {
   SaleResponsibilitiesNotVisibleError,
   type PostingSaleLine,
 } from "../../sales";
+import type { DrawerCashWorkItem } from "../drawer-cash/drawer-cash-work-item";
 import type { OpeningWorkItem } from "../books-cutover/opening-work-item";
 import type { PurchaseFeedPort, PurchasePostingKind } from "./purchase-posting.port";
 
@@ -731,7 +732,8 @@ export type FeedWorkItem =
   | TransferDispatchWorkItem
   | TransferReceiveWorkItem
   | PurchaseWorkItem
-  | OpeningWorkItem;
+  | OpeningWorkItem
+  | DrawerCashWorkItem;
 
 /**
  * Build the work item of a transfer leg from its FROZEN rows only (`transfer_postings`, `transfer_posting_lines`): the live
