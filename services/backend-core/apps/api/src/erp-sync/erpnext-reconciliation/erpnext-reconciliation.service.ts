@@ -73,6 +73,7 @@ import {
 import {
   type AuditEventInput,
   type FreezeResolutionInput,
+  freezeInputOf,
   freezeOperatorResolution,
   insertAuditEvent,
   isStoreWritable,
@@ -523,14 +524,7 @@ export class ErpnextReconciliationService {
     input: RepairPostingInput,
     row: { kind: "sale_post" | "reversal"; sale_id: string; store_id: string },
   ): Promise<RepairResult> {
-    const version = await this.freezeRepairResolution(client, {
-      tenantId: input.tenantId,
-      intentId: input.workItemRef,
-      kind: row.kind,
-      saleId: row.sale_id,
-      storeId: row.store_id,
-      readVatTreatmentAgain: input.readVatTreatmentAgain === true,
-    });
+    const version = await this.freezeRepairResolution(client, freezeInputOf(input, row));
     if (version === null) {
       return this.recordRepair(client, input, "still_failing", null, false);
     }

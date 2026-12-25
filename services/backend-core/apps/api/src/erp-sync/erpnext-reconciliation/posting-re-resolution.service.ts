@@ -28,7 +28,7 @@ import { PG_POOL } from "../../database";
 import { MembershipRepository } from "../../context/membership.repository";
 import { isVatLineTreatmentEnabled } from "../erpnext-posting/vat-line-treatment-gate";
 import { RepairNotFoundError, type RepairPostingInput } from "./erpnext-reconciliation.service";
-import { freezeOperatorResolution, insertAuditEvent, isStoreWritable } from "./posting-resolution.writer";
+import { freezeInputOf, freezeOperatorResolution, insertAuditEvent, isStoreWritable } from "./posting-resolution.writer";
 
 /** The 409: the intent is not re-resolvable in its current state. */
 export class ReResolveConflictError extends Error {
@@ -76,14 +76,7 @@ export class ErpnextPostingReResolutionService {
           );
         }
         await assertNoReversalLineage(client, row);
-        const version = await freezeOperatorResolution(client, {
-          tenantId: input.tenantId,
-          intentId: input.workItemRef,
-          kind: row.kind,
-          saleId: row.sale_id,
-          storeId: row.store_id,
-          readVatTreatmentAgain: input.readVatTreatmentAgain === true,
-        });
+        const version = await freezeOperatorResolution(client, freezeInputOf(input, row));
         if (version === null) {
           throw new ReResolveConflictError("the current mappings do not resolve this posting intent");
         }

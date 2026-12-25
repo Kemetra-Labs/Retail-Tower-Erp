@@ -16,7 +16,7 @@ import {
 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 
-import { readVatTreatments, type VatTreatments } from "../../catalog";
+import { readVatTreatments } from "../../catalog";
 import type { MembershipRepository } from "../../context/membership.repository";
 import type { ResolvedContext } from "../../context/types";
 import { callerStoreScope, inStoreScope } from "../../context/operator-store-scope";
@@ -91,7 +91,7 @@ export async function freezeOperatorResolution(
       written = copied.rowCount ?? 0;
     }
     if (written === 0) {
-      const vat = await saleVatTreatments(client, input);
+      const vatTreatments = await saleVatTreatments(client, input);
       const resolved = await client.query(
         `INSERT INTO erpnext_posting_resolution
            (tenant_id, intent_id, resolution_version, sale_line_id,
@@ -101,8 +101,8 @@ export async function freezeOperatorResolution(
                 w.erpnext_warehouse_ref, w.id, 'operator',
                 ${firstResponsibilityPayerRefSql("$4")},
                 ${resolutionTrackingSelect},
-                CASE WHEN NOT $8::boolean AND prev.vat_treatment IN ('standard', 'zero_rated', 'exempt')
-                     THEN prev.vat_treatment ELSE COALESCE(vt.treatment, 'unclassified') END
+                CASE WHEN NOT $7::boolean AND prev.vat_treatment IN ('standard', 'zero_rated', 'exempt')
+                     THEN prev.vat_treatment ELSE COALESCE($6::jsonb ->> sl.tenant_product_ref::text, 'unclassified') END
            FROM ${saleLinesRelationSql("sl")}
            JOIN erpnext_warehouse_map w
              ON w.store_id = $5 AND w.purpose = 'stock' AND w.retired_at IS NULL
@@ -110,8 +110,6 @@ export async function freezeOperatorResolution(
              ON m.tenant_product_id = sl.tenant_product_ref
             AND m.state = 'confirmed' AND m.retired_at IS NULL
            ${resolutionTrackingJoin("sl")}
-           LEFT JOIN unnest($6::uuid[], $7::text[]) AS vt(product_id, treatment)
-             ON vt.product_id = sl.tenant_product_ref
            LEFT JOIN erpnext_posting_resolution prev
              ON prev.intent_id = $2 AND prev.resolution_version = $3 - 1 AND prev.sale_line_id = sl.id
           WHERE sl.sale_id = $4
@@ -128,8 +126,7 @@ export async function freezeOperatorResolution(
           version,
           input.saleId,
           input.storeId,
-          vat.productIds,
-          vat.treatments,
+          vatTreatments,
           input.readVatTreatmentAgain === true,
         ],
       );
@@ -138,8 +135,23 @@ export async function freezeOperatorResolution(
     return written > 0 ? version : null;
 }
 
+/** The freeze an operator's repair or re-resolve of one intent asks for. */
+export function freezeInputOf(
+  request: { readonly tenantId: string; readonly workItemRef: string; readonly readVatTreatmentAgain?: boolean },
+  row: { readonly kind: FreezeResolutionInput["kind"]; readonly sale_id: string; readonly store_id: string },
+): FreezeResolutionInput {
+  return {
+    tenantId: request.tenantId,
+    intentId: request.workItemRef,
+    kind: row.kind,
+    saleId: row.sale_id,
+    storeId: row.store_id,
+    readVatTreatmentAgain: request.readVatTreatmentAgain === true,
+  };
+}
+
 /** RTV-133: the VAT category of each product of the sale, at the sale's store, as it is now. */
-async function saleVatTreatments(client: PoolClient, input: FreezeResolutionInput): Promise<VatTreatments> {
+async function saleVatTreatments(client: PoolClient, input: FreezeResolutionInput): Promise<string> {
   const products = await client.query<{ id: string }>(
     `SELECT DISTINCT sl.tenant_product_ref::text AS id FROM ${saleLinesRelationSql("sl")}
       WHERE sl.sale_id = $1 AND sl.tenant_product_ref IS NOT NULL`,

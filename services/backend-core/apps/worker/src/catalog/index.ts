@@ -4,4 +4,4 @@
  */
 export { tenantProductsRelationSql } from "./product-sql";
 // RTV-133: the VAT category a posting intent keeps for each product.
-export { readVatTreatments, type VatTreatments } from "./vat-treatment";
+export { readVatTreatments } from "./vat-treatment";

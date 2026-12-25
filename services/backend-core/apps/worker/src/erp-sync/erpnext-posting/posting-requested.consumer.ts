@@ -94,7 +94,7 @@ import {
   recordErpnextPostingReconciliation,
   recordErpnextPostingReversalDeferredDeadLetter,
 } from "../../observability/metrics/worker.metrics";
-import { readVatTreatments, type VatTreatments } from "../../catalog";
+import { readVatTreatments } from "../../catalog";
 import { isFinalOutboxAttempt } from "../../common/outbox-attempts";
 import { saleLinesRelationSql, saleResponsibilitiesRelationSql, salesRelationSql } from "../../sales";
 import { payerAccountRelationSql } from "../../settlement";
@@ -452,7 +452,13 @@ export class PostingRequestedConsumer
       written = copied.rowCount ?? 0;
     }
     if (written === 0) {
-      const vat = await this.vatTreatments(client, input);
+      // RTV-133: the VAT category of each product of the sale, at the sale's store.
+      const products = await client.query<{ ids: string[] }>(
+        `SELECT COALESCE(array_agg(DISTINCT sl.tenant_product_ref::text), '{}') AS ids
+           FROM ${saleLinesRelationSql("sl")} WHERE sl.sale_id = $1 AND sl.tenant_product_ref IS NOT NULL`,
+        [input.saleId],
+      );
+      const vatTreatments = await readVatTreatments(client, input, products.rows[0]?.ids ?? []);
       const resolved = await client.query(
         `INSERT INTO erpnext_posting_resolution
            (tenant_id, intent_id, resolution_version, sale_line_id,
@@ -461,7 +467,7 @@ export class PostingRequestedConsumer
          SELECT $1, $2, 1, sl.id, m.erpnext_item_ref, m.id,
                 w.erpnext_warehouse_ref, w.id, 'system',
                 ${FROZEN_PAYER_LINK_SQL}, ${resolutionTrackingSelect},
-                COALESCE(vt.treatment, 'unclassified')
+                COALESCE($5::jsonb ->> sl.tenant_product_ref::text, 'unclassified')
            FROM ${saleLinesRelationSql("sl")}
            JOIN erpnext_warehouse_map w
              ON w.store_id = $4 AND w.purpose = 'stock' AND w.retired_at IS NULL
@@ -469,8 +475,6 @@ export class PostingRequestedConsumer
              ON m.tenant_product_id = sl.tenant_product_ref
             AND m.state = 'confirmed' AND m.retired_at IS NULL
            ${resolutionTrackingJoin("sl")}
-           LEFT JOIN unnest($5::uuid[], $6::text[]) AS vt(product_id, treatment)
-             ON vt.product_id = sl.tenant_product_ref
           WHERE sl.sale_id = $3
             AND NOT EXISTS (
               SELECT 1 FROM ${saleLinesRelationSql("ul")}
@@ -479,7 +483,7 @@ export class PostingRequestedConsumer
                  AND um.state = 'confirmed' AND um.retired_at IS NULL
                WHERE ul.sale_id = $3
                  AND (ul.tenant_product_ref IS NULL OR um.id IS NULL))`,
-        [input.tenantId, input.intentId, input.saleId, input.storeId, vat.productIds, vat.treatments],
+        [input.tenantId, input.intentId, input.saleId, input.storeId, vatTreatments],
       );
       written = resolved.rowCount ?? 0;
     }
@@ -496,19 +500,6 @@ export class PostingRequestedConsumer
       [input.intentId],
     );
     await this.signalUnlinkedPayer(client, input);
-  }
-
-  /** RTV-133: the VAT category of each product of the sale, at the sale's store. */
-  private async vatTreatments(
-    client: PoolClient,
-    input: { tenantId: string; saleId: string; storeId: string },
-  ): Promise<VatTreatments> {
-    const products = await client.query<{ id: string }>(
-      `SELECT DISTINCT sl.tenant_product_ref::text AS id FROM ${saleLinesRelationSql("sl")}
-        WHERE sl.sale_id = $1 AND sl.tenant_product_ref IS NOT NULL`,
-      [input.saleId],
-    );
-    return readVatTreatments(client, { ...input, productIds: products.rows.map((p) => p.id) });
   }
 
   /**
