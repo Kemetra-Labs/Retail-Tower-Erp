@@ -13,7 +13,8 @@ import type { PoolClient } from "pg";
 /** One `audit_events` row of a tenant-scoped write. */
 export interface TransactionalAuditRow {
   readonly tenantId: string;
-  readonly actorUserId: string;
+  /** Null for a machine. */
+  readonly actorUserId: string | null;
   readonly storeId: string | null;
   readonly action: string;
   readonly targetType: string;

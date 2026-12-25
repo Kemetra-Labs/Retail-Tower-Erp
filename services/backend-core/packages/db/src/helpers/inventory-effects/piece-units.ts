@@ -12,6 +12,11 @@
 const PIECE_UNIT_NAMES = ["each", "ea", "piece", "pcs", "pc", "unit", "nos", "قطعة", "قطعه"] as const;
 const PIECE_UNITS: ReadonlySet<string> = new Set(PIECE_UNIT_NAMES);
 
+/** Every name for one piece, as listed. RTV-147: the Connector is told that they are one unit. */
+export function pieceUnitNames(): readonly string[] {
+  return PIECE_UNIT_NAMES;
+}
+
 /** Whether the unit is a name for one piece, whatever its case or outer spaces. */
 export function isPieceUnit(unit: string): boolean {
   return PIECE_UNITS.has(unit.trim().toLowerCase());

@@ -178,7 +178,7 @@ export {
   type SaleEffectEvent,
   type SkippedEffectReason,
 } from "./helpers/inventory-effects/effect-lines";
-export { isPieceUnit, isSameSaleUnit, sameSaleUnitSql } from "./helpers/inventory-effects/piece-units";
+export { isPieceUnit, isSameSaleUnit, pieceUnitNames, sameSaleUnitSql } from "./helpers/inventory-effects/piece-units";
 export {
   createStockReconciliationRun,
   failStockReconciliationRun,

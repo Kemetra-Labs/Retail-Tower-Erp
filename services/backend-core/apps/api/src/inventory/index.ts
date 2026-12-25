@@ -141,6 +141,8 @@ export { lockInventorySettingsExclusive, stockEffectSwitches, zonesMatchErpSite 
  * pending), on the caller's client, in the transaction that re-offers the posting.
  */
 export { applyPostingSignalToEffects } from "./effect-integration/effect-integration.transitions";
+/** RTV-147: the units a product is stocked in, for the item setup feed (`erp-sync`). */
+export { stockedUnitsJsonSql } from "./stocked-units-sql";
 /** RTV-92: what the opening balances of a business with a books start date need (`books-cutover`). */
 export { recomputeCountSession } from "./count-sessions/count-posting-ack";
 export { transfersOnTheWayAt, type TransferOnTheWay } from "./shipment-transfers/transfers-on-the-way";

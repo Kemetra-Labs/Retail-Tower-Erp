@@ -55,7 +55,7 @@ interface DbRow {
   tenant_product_id: string;
   erpnext_item_ref: string;
   state: "suggested" | "confirmed";
-  suggestion_source: "barcode" | "item_code" | "manual";
+  suggestion_source: "barcode" | "item_code" | "manual" | "created";
   version: number;
   suggested_by: string | null;
   suggested_at: Date;
@@ -221,6 +221,33 @@ export class ErpnextItemMapService {
   }
 
   /**
+   * RTV-147: record the Item the Connector found for a product, on the caller's client: `suggested` for a person to
+   * confirm, or at once `confirmed` in the name of `confirmedBy`, the person who approved its creation. `conflict` when
+   * the product has an active mapping. The caller has checked that no other product holds the Item.
+   */
+  async recordFoundOnClient(
+    client: PoolClient,
+    input: {
+      readonly tenantId: string;
+      readonly tenantProductId: string;
+      readonly erpnextItemRef: string;
+      readonly source: "barcode" | "item_code" | "created";
+      readonly confirmedBy: string | null;
+    },
+  ): Promise<{ kind: "ok"; id: string } | { kind: "conflict" }> {
+    const r = await client.query<{ id: string }>(
+      `INSERT INTO erpnext_item_map
+         (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at, version)
+       VALUES ($1, $2, $3, $4, CASE WHEN $6::uuid IS NULL THEN 'suggested' ELSE 'confirmed' END, $5, $6::uuid,
+               CASE WHEN $6::uuid IS NULL THEN NULL ELSE now() END, 1)
+       ON CONFLICT (tenant_id, tenant_product_id) WHERE retired_at IS NULL DO NOTHING
+       RETURNING id::text AS id`,
+      [newId(), input.tenantId, input.tenantProductId, input.erpnextItemRef, input.source, input.confirmedBy],
+    );
+    return r.rows[0] === undefined ? { kind: "conflict" } : { kind: "ok", id: r.rows[0].id };
+  }
+
+  /**
    * Confirm a suggested mapping → state='confirmed' + provenance. Optimistic
    * concurrency: `WHERE id = $1 AND version = $2 AND state = 'suggested' AND
    * retired_at IS NULL`, version++. A 0-row result is a conflict (stale version
@@ -265,6 +292,14 @@ export class ErpnextItemMapService {
               AND version     = $2
               AND state       = 'suggested'
               AND retired_at IS NULL
+              -- RTV-147: a found Item that another product took since is not confirmed here. A person who means it
+              -- enters the link by hand.
+              AND (suggestion_source = 'manual' OR NOT EXISTS (
+                     SELECT 1 FROM erpnext_item_map other
+                      WHERE other.tenant_id = erpnext_item_map.tenant_id
+                        AND other.erpnext_item_ref = erpnext_item_map.erpnext_item_ref
+                        AND other.tenant_product_id <> erpnext_item_map.tenant_product_id
+                        AND other.state = 'confirmed' AND other.retired_at IS NULL))
            RETURNING ${SELECT_COLS}`,
       [input.id, input.version, input.actorUserId],
     );

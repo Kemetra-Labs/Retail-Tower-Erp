@@ -34,6 +34,7 @@ const PLATFORM: Handlers = {
   PlatformSupportSessionsController: ["current", "end", "open", "renew"],
   // Running the platform.
   FirstOwnerInvitationController: ["cancel", "create", "read"],
+  ItemSetupPlatformController: ["setCreationApproval"],
   OutboxAdminController: ["get", "list"],
   OwnerRecoveryController: ["cancel", "complete", "list", "start"],
   PilotReleaseActivationController: ["activate", "list"],
@@ -75,6 +76,7 @@ const VIEW: Handlers = {
   ConsoleSalesController: ["get", "list"],
   ConsoleSalesSummaryController: ["summary"],
   ConsoleSystemStatusController: ["systemStatus"],
+  ItemSetupConsoleController: ["list", "read"],
   // A member's own setting; a support session has none.
   MorningBriefingController: ["read"],
   ConsoleUnusualResultsController: ["list"],
@@ -185,6 +187,7 @@ const REPAIR_CONNECTION: Handlers = {
 };
 
 const NEVER: Handlers = {
+  ItemSetupConsoleController: ["askAgain", "chooseUnit", "setMode"],
   ShopOwnerRecoveryController: ["cancel"],
   MorningBriefingController: ["write"],
   ShopSupportAccessController: ["approve", "closeReview", "decline", "markNoticeSeen", "stop"],
