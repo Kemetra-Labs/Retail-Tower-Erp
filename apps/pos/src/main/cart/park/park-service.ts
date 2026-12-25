@@ -72,6 +72,7 @@ export function parkOne(
   input: { at: Admitted; cart_id: string; label: string | null; key: string; when: string },
 ): void {
   const { at, cart_id, label, key, when } = input;
+  if (deps.linePricing?.awaitsUnits() === true) throw new ParkRefused('not_parkable');
   const lines = deps.store.activeLineCount(cart_id);
   const marked = deps.store.markParked({
     cart_id,

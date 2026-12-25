@@ -3,6 +3,7 @@
  * marker (K4), the request hash (R-7), the resume diff (§3.3) and the
  * catalogue price lookup.
  */
+import { LEGACY_PRICES } from '../../../pricing/__tests__/legacy-prices.js';
 import { describe, expect, it } from 'vitest';
 
 import { businessDayOf } from '../../../../shared/time/business-day.js';
@@ -58,7 +59,8 @@ const line = (line_id: string, item_ref: string, unit: number, quantity = 1) => 
 
 const lookupOf =
   (answers: Record<string, PriceAnswer>) =>
-  (_tenant: string, item: string): PriceAnswer =>
+  () =>
+  (item: string): PriceAnswer =>
     answers[item] ?? { kind: 'unavailable' };
 
 describe('computeResumeDiff (§3.3)', () => {
@@ -115,28 +117,31 @@ describe('computeResumeDiff (§3.3)', () => {
 });
 
 describe('createCataloguePriceLookup', () => {
-  const lookup = createCataloguePriceLookup({
-    resolveForSeam: (_tenant, id) => {
-      switch (id) {
-        case 'ok':
-          return { kind: 'found', product: { price_minor: 250, active: true } };
-        case 'inactive':
-          return { kind: 'found', product: { price_minor: 250, active: false } };
-        case 'corrupt':
-          return { kind: 'found', product: { price_minor: 1.5, active: true } };
-        case 'missing':
-          return { kind: 'not_found' };
-        default:
-          return { kind: 'unavailable' };
-      }
+  const lookup = createCataloguePriceLookup(
+    {
+      resolveForSeam: (_tenant, id) => {
+        switch (id) {
+          case 'ok':
+            return { kind: 'found', product: { price_minor: 250, active: true } };
+          case 'inactive':
+            return { kind: 'found', product: { price_minor: 250, active: false } };
+          case 'corrupt':
+            return { kind: 'found', product: { price_minor: 1.5, active: true } };
+          case 'missing':
+            return { kind: 'not_found' };
+          default:
+            return { kind: 'unavailable' };
+        }
+      },
     },
-  });
+    LEGACY_PRICES,
+  );
 
   it('maps the read model: price, gone (missing or inactive), unavailable', () => {
-    expect(lookup('t', 'ok')).toEqual({ kind: 'price', unit_price_minor: 250 });
-    expect(lookup('t', 'inactive')).toEqual({ kind: 'gone' });
-    expect(lookup('t', 'missing')).toEqual({ kind: 'gone' });
-    expect(lookup('t', 'corrupt')).toEqual({ kind: 'unavailable' });
-    expect(lookup('t', 'down')).toEqual({ kind: 'unavailable' });
+    expect(lookup('t')('ok')).toEqual({ kind: 'price', unit_price_minor: 250 });
+    expect(lookup('t')('inactive')).toEqual({ kind: 'gone' });
+    expect(lookup('t')('missing')).toEqual({ kind: 'gone' });
+    expect(lookup('t')('corrupt')).toEqual({ kind: 'unavailable' });
+    expect(lookup('t')('down')).toEqual({ kind: 'unavailable' });
   });
 });

@@ -135,10 +135,19 @@ describe('useSaleCartController.addDiscount', () => {
       kind: 'refused',
       reason: 'line_discounted',
     });
-    const { result } = renderHook(() => useSaleCartController({ bridge }));
+    const line = {
+      lineId: 'line-1',
+      displayName: 'Item',
+      quantity: 1,
+      unitPriceMinor: 1000,
+      lineSubtotalMinor: 1000,
+      note: null,
+      version: 1,
+    };
+    const { result } = renderHook(() => useSaleCartController({ bridge, initialLines: [line] }));
     let refused: unknown;
     await act(async () => {
-      refused = await result.current.incrementLine('line-1', 1);
+      refused = await result.current.incrementLine('line-1');
     });
     expect(refused).toBe('line_discounted');
   });

@@ -5,6 +5,7 @@ import { formatHumanMoney } from '../../ui/format/human-format';
 import { Icon } from '../../icons/Icon';
 import { ConfirmDialog } from '../foundation/ConfirmDialog';
 import { Dialog } from '../foundation/Dialog';
+import { NO_PRICE_LABEL } from '../../scan/scan-messages';
 import { focusScanOwner } from '../../scan/scan-anchor';
 import type { RemovalControl } from './useRemovalFocus';
 import { SaleProductFlags } from './SaleProductFlags';
@@ -98,6 +99,11 @@ export function CartLineRow(props: Readonly<LineProps>): JSX.Element {
       <div className="v5-sale-line-product">
         <strong>{line.displayName}</strong>
         <SaleProductFlags product={props.flags} productId={props.productId} />
+        {line.unsellable === true && (
+          <span className="v5-live-flags">
+            <span className="v5-live-flag v5-live-flag--controlled">{NO_PRICE_LABEL}</span>
+          </span>
+        )}
         {line.note && <span className="v5-sale-line-meta">ملاحظة: {line.note}</span>}
       </div>
       <QuantityControl

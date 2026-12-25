@@ -60,8 +60,8 @@ function line(id: string, product: ProductSnapshotDisplay): CartSnapshotLine {
     line_id: id,
     display_name: product.display_name_ar,
     quantity: 1,
-    unit_price_minor: product.price_minor,
-    line_subtotal_minor: product.price_minor,
+    unit_price_minor: product.price_minor ?? 0,
+    line_subtotal_minor: product.price_minor ?? 0,
     note: null,
     version: 1,
     controlled_substance: product.controlled_substance,
@@ -91,8 +91,8 @@ function addOk(lineId: string, product: ProductSnapshotDisplay): unknown {
     merged: false,
     version: 1,
     display_name: product.display_name_ar,
-    unit_price_minor: product.price_minor,
-    line_subtotal_minor: product.price_minor,
+    unit_price_minor: product.price_minor ?? 0,
+    line_subtotal_minor: product.price_minor ?? 0,
     quantity: 1,
   };
 }

@@ -3,6 +3,7 @@ import type { IpcMain } from 'electron';
 import type { Logger } from 'pino';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { AuditEmitter, AuditEventsStore } from '../audit/audit-emitter.js';
+import { CartPricing } from '../cart/cart-pricing.js';
 import { bindCartStore } from '../cart/cart-store.js';
 import { createParkResume } from '../cart/park/park-resume.js';
 import { bindParkStore } from '../cart/park/park-store.js';
@@ -84,6 +85,7 @@ import {
 } from '../recovery/manager-recovery.js';
 import type { SaleAuditEvent } from '../sales/audit-emitter.js';
 import type { ActionCategory as Audit004ActionCategory } from '../../shared/audit/event-shape.js';
+import { createPriceList } from './pricing-stream.js';
 
 /**
  * RT-1219 (RT-893 extraction 7) — the payments + cart wiring, moved verbatim out of the
@@ -157,6 +159,8 @@ export interface PaymentsCore {
   settledAuditReconciler: SettledAuditReconciler;
   /** Forwards a payment or sale audit event into the 004 `audit_events` table. */
   forwardAuditEvent: (evt: PaymentAuditEvent | SaleAuditEvent) => void;
+  /** RTV-20: whether a unit added to a cart still waits for a price check. */
+  unitsWaiting: () => boolean;
 }
 
 /**
@@ -184,8 +188,10 @@ export function registerCart(deps: CartDeps): PaymentsCore {
   // supplies only `{ item_ref }`), tenant-scoped to the live session (P17).
   // The dev fixture still wins in an unpackaged build with the fixture flag
   // set (see wire-cart-handlers.ts precedence); this is the production path.
+  const prices = createPriceList(db);
   const catalogueResolver = createCatalogueResolver({
-    repo: createProductRepo(db),
+    repo: createProductRepo(db, prices),
+    prices,
     // `linesAdd` gates `no_session` before the resolver runs, so a null
     // session never reaches here; coalesce defensively so the closure's
     // `string` return is total and never throws.
@@ -277,6 +283,7 @@ export function registerCart(deps: CartDeps): PaymentsCore {
     checkoutReturnAllowed: bindCheckoutReturnAllowed(db),
     // RT-443 — a cashier's post-handoff cancel consumes a manager approval.
     approvals: managerApprovals,
+    prices,
   });
   registerCartHandlers(guardedIpcMain, { handlers: cartBridgeHandlers });
 
@@ -292,7 +299,8 @@ export function registerCart(deps: CartDeps): PaymentsCore {
       getCurrentSession: () => operatorSessionManager.getCurrent(),
       getTerminalId: () => pairingStore.getCurrentTerminalId(),
       auditEmitter,
-      prices: createCataloguePriceLookup(createProductRepo(db)),
+      prices: createCataloguePriceLookup(createProductRepo(db, prices), prices),
+      linePricing: new CartPricing(db, prices),
       logger: mainLogger,
     }),
   });
@@ -307,6 +315,7 @@ export function registerCart(deps: CartDeps): PaymentsCore {
     paymentAuditEmitter,
     settledAuditReconciler,
     forwardAuditEvent,
+    unitsWaiting: () => prices.checking(),
   };
 }
 
@@ -432,7 +441,11 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
     tenderReverse,
     tenderRead,
     getCurrentSession: paymentsSessionAdapter,
-    uncertainSales: createUncertainCardSales({ db, auditEmitter }),
+    uncertainSales: createUncertainCardSales({
+      db,
+      auditEmitter,
+      unitsWaiting: core.unitsWaiting,
+    }),
     logger: mainLogger,
   });
 

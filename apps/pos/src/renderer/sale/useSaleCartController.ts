@@ -13,6 +13,7 @@ import { useCartStore } from '../stores/cart-store';
 import { useDiscountDetailsStore, type DiscountDetail } from '../stores/discount-details-store';
 import { useCatalogueSearchStore } from '../stores/catalogueSearchStore';
 import { usePaymentStore } from '../stores/payment-store';
+import { CART_CHANGED_MESSAGE, priceRefusalMessage } from '../scan/scan-messages';
 import { resetSaleStores } from './reset-sale-stores';
 
 export interface CartLineItem {
@@ -23,6 +24,8 @@ export interface CartLineItem {
   lineSubtotalMinor: number;
   note: string | null;
   version: number;
+  /** RTV-20 — the item has no price in effect any more: the sale cannot be paid with this line. */
+  unsellable?: true | undefined;
 }
 
 /** The display snapshot returned only after a successful cart.lines.add call. */
@@ -34,6 +37,8 @@ export interface AddedLineResult {
   quantity: number;
   version: number;
   merged: boolean;
+  /** RTV-20 — every line of the sale whose item has no price in effect at this moment. */
+  unsellable_line_ids?: readonly string[];
 }
 
 export interface DiscountPlaceholderSeed {
@@ -99,6 +104,15 @@ function linesFromSnapshot(snapshot: CartSnapshot): CartLineItem[] {
     lineSubtotalMinor: line.line_subtotal_minor,
     note: line.note,
     version: line.version,
+    unsellable: line.unsellable,
+  }));
+}
+
+/** The lines as main marked them after the last add. */
+function markUnsellable(lines: CartLineItem[], unsellable: readonly string[]): CartLineItem[] {
+  return lines.map((line) => ({
+    ...line,
+    unsellable: unsellable.includes(line.lineId) ? true : undefined,
   }));
 }
 
@@ -171,6 +185,30 @@ function canRequestPostHandoffCancel(
   return !(paymentForThisCart && (state === 'started' || state === 'settled'));
 }
 
+type LinesChange = (prev: CartLineItem[]) => CartLineItem[];
+
+function useCartLines(
+  initial: readonly CartLineItem[] | undefined,
+  setHandoffError: (error: null) => void,
+) {
+  const [lines, showLines] = useState<CartLineItem[]>(() => [...(initial ?? [])]);
+  // The lines as main last answered, for a call that starts before they are on screen.
+  const linesRef = useRef(lines);
+  const setLines = useCallback((change: LinesChange): void => {
+    linesRef.current = change(linesRef.current);
+    showLines(linesRef.current);
+  }, []);
+  /** A change by the cashier: what stopped the last handoff may be gone. */
+  const editLines = useCallback(
+    (change: LinesChange): void => {
+      setHandoffError(null);
+      setLines(change);
+    },
+    [setHandoffError, setLines],
+  );
+  return { lines, linesRef, setLines, editLines };
+}
+
 export function useSaleCartController(options: SaleCartControllerOptions = {}): {
   lines: readonly CartLineItem[];
   discountPlaceholders: readonly DiscountPlaceholderSeed[];
@@ -186,7 +224,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
   itemCount: number;
   acceptAddedLine: (result: AddedLineResult) => void;
   /** Resolves to main's refusal reason, or null once applied (or with no cart). */
-  incrementLine: (lineId: string, version: number) => Promise<CartRefusalReason | null>;
+  incrementLine: (lineId: string) => Promise<CartRefusalReason | null>;
   /** The update's key once main confirms it (main records a decrement past zero as a remove). */
   decrementLine: (lineId: string, version: number) => Promise<string | null>;
   removeLine: (lineId: string, version: number) => Promise<string | null>;
@@ -201,7 +239,6 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
   continueToPayment: (onContinue?: () => void) => void;
   startNewSale: () => void;
 } {
-  const [lines, setLines] = useState<CartLineItem[]>(() => [...(options.initialLines ?? [])]);
   const [discountPlaceholders, setDiscountPlaceholders] = useState<DiscountPlaceholderSeed[]>(
     () => [...(options.initialDiscountPlaceholders ?? [])],
   );
@@ -209,6 +246,10 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
     options.initialEnvelope ?? null,
   );
   const [handoffError, setHandoffError] = useState<string | null>(null);
+  const { lines, linesRef, setLines, editLines } = useCartLines(
+    options.initialLines,
+    setHandoffError,
+  );
 
   const getBridge = useCallback(() => options.bridge ?? readCartBridge(), [options.bridge]);
 
@@ -228,16 +269,19 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
   const onSnapshotAppliedRef = useRef(options.onSnapshotApplied);
   onSnapshotAppliedRef.current = options.onSnapshotApplied;
 
-  const applySnapshot = useCallback((snapshot: CartSnapshot): void => {
-    setLines(linesFromSnapshot(snapshot));
-    setDiscountPlaceholders(
-      seedsFromSnapshot(snapshot, useDiscountDetailsStore.getState().byPlaceholder),
-    );
-    setEnvelope(snapshot.envelope);
-    setHydratedPaid(snapshot.paid);
-    syncCartStore(snapshot);
-    onSnapshotAppliedRef.current?.(snapshot);
-  }, []);
+  const applySnapshot = useCallback(
+    (snapshot: CartSnapshot): void => {
+      setLines(() => linesFromSnapshot(snapshot));
+      setDiscountPlaceholders(
+        seedsFromSnapshot(snapshot, useDiscountDetailsStore.getState().byPlaceholder),
+      );
+      setEnvelope(snapshot.envelope);
+      setHydratedPaid(snapshot.paid);
+      syncCartStore(snapshot);
+      onSnapshotAppliedRef.current?.(snapshot);
+    },
+    [setLines],
+  );
 
   useEffect(() => {
     if (hydrateCartId === null) return;
@@ -296,49 +340,54 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
     retryHydration();
   }, [applySnapshot, getBridge, retryHydration]);
 
-  const acceptAddedLine = useCallback((res: AddedLineResult): void => {
-    useCartStore.getState().applyLineAdded(res.line_id);
-    setLines((prev) => {
-      if (res.merged) {
-        return prev.map((line) =>
-          line.lineId === res.line_id
-            ? {
-                ...line,
-                quantity: res.quantity,
-                lineSubtotalMinor: res.line_subtotal_minor,
-                version: res.version,
-              }
-            : line,
-        );
-      }
-      return [
-        ...prev,
-        {
-          lineId: res.line_id,
-          displayName: res.display_name,
-          quantity: res.quantity,
-          unitPriceMinor: res.unit_price_minor,
-          lineSubtotalMinor: res.line_subtotal_minor,
-          note: null,
-          version: res.version,
-        },
-      ];
-    });
-  }, []);
+  const acceptAddedLine = useCallback(
+    (res: AddedLineResult): void => {
+      useCartStore.getState().applyLineAdded(res.line_id);
+      const withAdded = (prev: CartLineItem[]): CartLineItem[] => {
+        if (res.merged) {
+          return prev.map((line) =>
+            line.lineId === res.line_id
+              ? {
+                  ...line,
+                  quantity: res.quantity,
+                  lineSubtotalMinor: res.line_subtotal_minor,
+                  version: res.version,
+                }
+              : line,
+          );
+        }
+        return [
+          ...prev,
+          {
+            lineId: res.line_id,
+            displayName: res.display_name,
+            quantity: res.quantity,
+            unitPriceMinor: res.unit_price_minor,
+            lineSubtotalMinor: res.line_subtotal_minor,
+            note: null,
+            version: res.version,
+          },
+        ];
+      };
+      editLines((prev) => markUnsellable(withAdded(prev), res.unsellable_line_ids ?? []));
+    },
+    [editLines],
+  );
 
   const incrementLine = useCallback(
-    async (lineId: string, version: number): Promise<CartRefusalReason | null> => {
+    async (lineId: string): Promise<CartRefusalReason | null> => {
       const cart = useCartStore.getState().activeCart;
-      if (!cart) return null;
+      const line = linesRef.current.find((l) => l.lineId === lineId);
+      if (!cart || !line) return null;
       const res = await getBridge().lines.update({
         cart_id: cart.cart_id,
         line_id: lineId,
         op: 'increment',
-        version,
+        version: line.version,
         idempotency_key: crypto.randomUUID(),
       });
       if (res.kind !== 'ok') return res.reason;
-      setLines((prev) =>
+      editLines((prev) =>
         prev.map((line) => {
           if (line.lineId !== lineId) return line;
           const quantity = line.quantity + 1;
@@ -352,7 +401,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
       );
       return null;
     },
-    [getBridge],
+    [getBridge, editLines, linesRef],
   );
 
   const decrementLine = useCallback(
@@ -368,7 +417,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
         idempotency_key: actionId,
       });
       if (res.kind !== 'ok') return null;
-      setLines((prev) => {
+      editLines((prev) => {
         const line = prev.find((item) => item.lineId === lineId);
         if (!line) return prev;
         if (line.quantity <= 1) return prev.filter((item) => item.lineId !== lineId);
@@ -386,7 +435,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
       });
       return actionId;
     },
-    [getBridge],
+    [getBridge, editLines],
   );
 
   /** Resolves to the remove's idempotency key once main confirms it (the Undo target, RT-245); else `null`. */
@@ -408,10 +457,10 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
         })
         .finally(() => removingRef.current.delete(lineId));
       if (res.kind !== 'ok') return null;
-      setLines((prev) => prev.filter((line) => line.lineId !== lineId));
+      editLines((prev) => prev.filter((line) => line.lineId !== lineId));
       return actionId;
     },
-    [getBridge],
+    [getBridge, editLines],
   );
 
   const isRemoving = useCallback((lineId: string): boolean => removingRef.current.has(lineId), []);
@@ -435,7 +484,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
       );
       return true;
     },
-    [getBridge],
+    [getBridge, setLines],
   );
 
   const handoff = useCallback(async (): Promise<void> => {
@@ -457,9 +506,15 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
       useCartStore.setState({
         activeCart: { cart_id: cartId, state: CartState.editing, lastLineId },
       });
-      setHandoffError('Could not hand off. Please try again.');
+      setHandoffError(
+        res.reason === 'stale_version'
+          ? CART_CHANGED_MESSAGE
+          : (priceRefusalMessage(res.reason) ?? 'Could not hand off. Please try again.'),
+      );
+      // Main knows which lines changed or lost their price; the cart on screen may not yet.
+      if (res.reason === 'line_unsellable' || res.reason === 'stale_version') await resync();
     }
-  }, [getBridge, lines]);
+  }, [getBridge, lines, resync]);
 
   /**
    * One "void" affordance, two main operations. A pre-handoff cart uses
@@ -516,6 +571,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
       });
       if (res.kind === 'ok') {
         useDiscountDetailsStore.getState().forget(placeholderId);
+        setHandoffError(null);
         setDiscountPlaceholders((prev) =>
           prev.filter((item) => item.placeholderId !== placeholderId),
         );
@@ -553,6 +609,7 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
         approverName: input.approverName,
       };
       useDiscountDetailsStore.getState().remember(res.placeholder_id, detail);
+      setHandoffError(null);
       setDiscountPlaceholders((prev) => [
         ...prev.filter((item) => item.placeholderId !== res.placeholder_id),
         {
@@ -589,12 +646,12 @@ export function useSaleCartController(options: SaleCartControllerOptions = {}): 
     useCatalogueSearchStore.getState().clear();
     setHydrateCartId(null);
     setHydration('ready');
-    setLines([]);
+    setLines(() => []);
     setDiscountPlaceholders([]);
     setEnvelope(null);
     setHandoffError(null);
     setHydratedPaid(false);
-  }, []);
+  }, [setLines]);
 
   const subtotalMinor = lines.reduce((sum, line) => sum + line.lineSubtotalMinor, 0);
   const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0);

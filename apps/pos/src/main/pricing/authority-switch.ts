@@ -11,7 +11,7 @@ import type { DatabaseHandle } from '../db/client.js';
 import type { Statement } from './projection-store.js';
 
 /** The price list state of the till's current pairing. */
-const OF_THIS_PAIRING = `pricing_sync_state s JOIN terminal_assignment t
+export const OF_THIS_PAIRING = `pricing_sync_state s JOIN terminal_assignment t
   ON t.id = 1 AND t.tenant_id = s.tenant_id AND t.branch_id = s.branch_id
   AND t.terminal_id = s.terminal_id AND t.paired_at = s.paired_at`;
 
