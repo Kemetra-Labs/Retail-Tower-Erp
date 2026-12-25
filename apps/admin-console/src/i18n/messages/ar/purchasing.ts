@@ -23,6 +23,18 @@ export const purchasing = {
   "purchasing.posting.posted": "مُرحَّل",
   "purchasing.posting.failed": "تعذّر الترحيل، ستُعاد المحاولة",
   "purchasing.posting.rejected": "رُفض الترحيل، يحتاج مراجعة",
+  "purchasing.resend.confirm":
+    "إرسال هذا المستند إلى ERPNext مرة أخرى؟ أصلح سبب الرفض أولاً. المبالغ والكميات والتواريخ لا تتغير، ولن يُرحَّل مرتين.",
+  "purchasing.resend.sendOf": "أعِد الإرسال إلى ERPNext: {supplier}، {date}",
+  "purchasing.resend.cause.validation": "رفض ERPNext المستند لأنه غير صالح.",
+  "purchasing.resend.cause.closedPeriod": "رفض ERPNext المستند: الفترة المحاسبية مغلقة.",
+  "purchasing.resend.cause.unmappedItem": "أحد أصناف المستند ليس له ربط مؤكد بصنف في ERPNext.",
+  "purchasing.resend.cause.unmappedAccount": "أبلغ ERPNext عن ربط حساب ناقص.",
+  "purchasing.resend.cause.other": "لم يقبل ERPNext المستند.",
+  "purchasing.resend.stillFailing":
+    "لم يُرسل شيء. ترحيل المشتريات متوقف، أو أحد المنتجات أو المتجر غير مربوط بـ ERPNext. أصلح ذلك ثم حاول مرة أخرى.",
+  "purchasing.resend.notFound":
+    "لم يعد يمكن إرسال هذا المستند من هنا. أعد تحميل الصفحة لمعرفة حالته.",
   "purchasing.billing.unbilled": "غير مفوتر",
   "purchasing.billing.billed": "مفوتر",
   "purchasing.payment.unpaid": "غير مدفوعة",

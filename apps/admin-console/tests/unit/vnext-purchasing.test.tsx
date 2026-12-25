@@ -66,6 +66,11 @@ vi.mock("@/lib/purchase-order-queries", () => ({
   closePurchaseOrder: vi.fn(),
   cancelPurchaseOrder: vi.fn(),
 }));
+const repair = vi.hoisted(() => ({ repairPosting: vi.fn() }));
+vi.mock("@/lib/erp-posting-repair-queries", () => ({
+  IDEMPOTENCY_IN_PROGRESS_STATUS: 425,
+  repairPosting: repair.repairPosting,
+}));
 const catalog = { list: vi.fn(), get: vi.fn() };
 vi.mock("@/lib/catalog-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/catalog-queries")>()),
@@ -214,7 +219,8 @@ beforeEach(() => {
   userId = ME;
   allowed = ["/inventory", "/purchasing"];
   setLocale("en");
-  for (const fn of [...Object.values(api), ...Object.values(catalog)]) fn.mockReset();
+  for (const fn of [...Object.values(api), ...Object.values(catalog), repair.repairPosting])
+    fn.mockReset();
   api.listSuppliers.mockResolvedValue(
     items([{ supplierId: SUPPLIER, name: "Nile Foods", active: true, version: 1 }]),
   );
@@ -1324,5 +1330,74 @@ describe("Receive goods from an e-invoice", () => {
     const filled = await within(sheet).findByTestId("invoice-filled");
     expect(filled.textContent).toContain("مُلئ صنف واحد.");
     expect(filled.textContent).toContain("اختر المورّد. رقمه الضريبي في الفاتورة هو 123456789.");
+  });
+});
+
+describe("send a refused document again (RTV-79)", () => {
+  const WORK_ITEM = "0190f5a2-3b4c-7d8e-9f01-0000000000b1";
+  const refused = (resend = true) =>
+    receipt({
+      posting: {
+        status: "rejected",
+        reason: "unmapped_item",
+        ...(resend ? { resendRef: WORK_ITEM } : {}),
+      },
+    });
+  const sendButton = () =>
+    screen.queryByRole("button", { name: "Send to ERPNext again: Nile Foods, 2026-12-09" });
+  const answer = (outcome: string) => ({ status: 200, data: { outcome } });
+
+  async function confirmSend() {
+    mount(RECEIPTS);
+    await screen.findByTestId("receipt-row");
+    fireEvent.click(sendButton() as HTMLElement);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("no confirmed ERPNext item mapping");
+    expect(repair.repairPosting).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
+  }
+
+  test("an owner confirms, one send goes with a key, and the list is read again", async () => {
+    role = "owner";
+    api.listGoodsReceipts.mockResolvedValue(items([refused()]));
+    repair.repairPosting.mockResolvedValue(answer("eligible_again"));
+    await confirmSend();
+    expect(await screen.findByText(/Sent again/)).toBeTruthy();
+    expect(repair.repairPosting).toHaveBeenCalledTimes(1);
+    expect(repair.repairPosting).toHaveBeenCalledWith(WORK_ITEM, expect.stringMatching(KEY_SHAPE));
+    await waitFor(() => expect(api.listGoodsReceipts).toHaveBeenCalledTimes(2));
+  });
+
+  test("still failing says nothing was sent", async () => {
+    role = "tenant_admin";
+    api.listGoodsReceipts.mockResolvedValue(items([refused()]));
+    repair.repairPosting.mockResolvedValue(answer("still_failing"));
+    await confirmSend();
+    expect(await screen.findByText(/Nothing was sent. Purchase posting is off/)).toBeTruthy();
+  });
+
+  test("an unclear answer is retried with the same key", async () => {
+    role = "owner";
+    api.listGoodsReceipts.mockResolvedValue(items([refused()]));
+    repair.repairPosting.mockRejectedValueOnce(new Error("offline"));
+    repair.repairPosting.mockResolvedValue(answer("eligible_again"));
+    await confirmSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Sent again/)).toBeTruthy();
+    const [first, second] = repair.repairPosting.mock.calls;
+    expect(second).toEqual(first);
+  });
+
+  test("no button for a store manager, or for a document that cannot be sent", async () => {
+    api.listGoodsReceipts.mockResolvedValue(items([refused()]));
+    mount(RECEIPTS);
+    await screen.findByTestId("receipt-row");
+    expect(sendButton()).toBeNull();
+    cleanup();
+    role = "owner";
+    api.listGoodsReceipts.mockResolvedValue(items([refused(false)]));
+    mount(RECEIPTS);
+    await screen.findByTestId("receipt-row");
+    expect(sendButton()).toBeNull();
   });
 });

@@ -10,6 +10,11 @@ const createSupplierPayment = vi.fn();
 const getSupplierBalance = vi.fn();
 const getBalanceReading = vi.fn();
 const requestBalanceReading = vi.fn();
+const repairPosting = vi.fn();
+vi.mock("@/lib/erp-posting-repair-queries", () => ({
+  IDEMPOTENCY_IN_PROGRESS_STATUS: 425,
+  repairPosting: (...a: unknown[]) => repairPosting(...a),
+}));
 vi.mock("@/lib/purchasing-queries", () => ({
   listSuppliers: (...a: unknown[]) => listSuppliers(...a),
   listSupplierInvoices: (...a: unknown[]) => listSupplierInvoices(...a),
@@ -712,5 +717,30 @@ describe("paying", () => {
     type("Paying now on invoice INV-1", "100");
     confirm();
     await waitFor(() => expect(createSupplierPayment).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("send a refused invoice again (RTV-79)", () => {
+  test("the open invoice asks first, then sends its handle and says it is pending", async () => {
+    listSupplierInvoices.mockResolvedValue(
+      ok({
+        items: [
+          invoice(1, balance(), {
+            posting: { status: "rejected", reason: "closed_period", resendRef: "work-1" },
+          }),
+        ],
+      }),
+    );
+    repairPosting.mockReset().mockResolvedValue(ok({ outcome: "eligible_again" }));
+    show(<InvoicesTab />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open invoice INV-1" }));
+    const drawer = await screen.findByRole("dialog");
+    fireEvent.click(within(drawer).getByRole("button", { name: "Send to ERPNext again" }));
+    expect(within(drawer).getByText(/accounting period is closed/)).toBeTruthy();
+    expect(repairPosting).not.toHaveBeenCalled();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Send again" }));
+    expect(await within(drawer).findByText(/Sent again/)).toBeTruthy();
+    expect(repairPosting).toHaveBeenCalledTimes(1);
+    expect(repairPosting.mock.calls[0]?.[0]).toBe("work-1");
   });
 });
