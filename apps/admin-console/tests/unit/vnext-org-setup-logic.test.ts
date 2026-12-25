@@ -186,6 +186,10 @@ describe("needed steps", () => {
   test("items: any product still open keeps the step open", () => {
     const items = ok<never>(counts({ linked: 9, needsDecision: 1, waiting: 2 }));
     expect(step("items", { items })).toMatchObject({ state: "todo", n: 3 });
+    const creating = (over: object) =>
+      step("items", { items: ok<never>({ mode: "create", ...counts(over) }) }).waiting;
+    expect(creating({ ready: 1, waiting: 2 })).toBe(true);
+    expect(creating({ ready: 1, suggested: 1 })).toBeUndefined();
     expect(step("items", { items: EMPTY.items }).note).toBe("productsFirst");
   });
 });

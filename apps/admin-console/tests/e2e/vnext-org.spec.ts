@@ -242,6 +242,17 @@ const SETTINGS: Array<[RegExp, unknown]> = [
   ],
   [/\/api\/v1\/tenants\/t1\/vat-setting$/, VAT],
   [/\/api\/v1\/tenants\/t1\/logo$/, LOGO],
+  [
+    /\/api\/v1\/tenants\/t1\/item-setup$/,
+    {
+      mode: "check",
+      creationApprovedAt: null,
+      lastReport: null,
+      counts: { waiting: 0, ready: 2, suggested: 1, linked: 9, needsDecision: 0 },
+      reasons: [],
+    },
+  ],
+  [/\/api\/v1\/tenants\/t1\/members$/, []],
   [/\/api\/v1\/tenants\/t1\/pricing-offline-settings$/, offlineTenant],
   [
     /\/api\/inventory\/v1\/settings\/tracked-selling$/,

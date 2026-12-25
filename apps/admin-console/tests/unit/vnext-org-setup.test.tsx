@@ -151,6 +151,15 @@ test("a refused or broken read is not checked, and Check again reads it once mor
   await waitFor(() => expect(api.vat).toHaveBeenCalledTimes(2));
 });
 
+test("a 200 without the contract's shape is not checked, and does not break the page", async () => {
+  for (const read of [api.stores, api.items, api.members]) read.mockResolvedValue(ok({}));
+  mount();
+  await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull(), { timeout: 5000 });
+  for (const name of ["Add a store", "Link products to ERPNext Items", "Invite your team"]) {
+    expect(row(name).getByText("Not checked here")).toBeTruthy();
+  }
+});
+
 test("an answer that later fails to refresh stops counting as done", async () => {
   mount();
   await screen.findByText("Done: 5 of 9");

@@ -396,7 +396,8 @@
 [data-ui="vnext"] .d-org-step__what p {
   margin: 0;
 }
-@media (max-width: 768px) {
+/* 1024, not 768: with the full sidebar the fixed columns leave the text no room before that. */
+@media (max-width: 1024px) {
   [data-ui="vnext"] .d-org-step {
     grid-template-columns: minmax(0, 1fr);
   }

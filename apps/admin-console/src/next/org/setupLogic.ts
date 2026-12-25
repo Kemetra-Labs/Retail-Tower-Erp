@@ -157,9 +157,14 @@ function prices(p: { rows: readonly CatalogProduct[]; ended: boolean }): Verdict
   return p.ended ? DONE : { state: "unchecked", note: "pricesPartly", n: p.rows.length };
 }
 
-function items({ counts }: ItemSetup): Verdict {
-  const left = counts.waiting + counts.ready + counts.suggested + counts.needsDecision;
-  if (left > 0) return { state: "todo", note: "itemsLeft", n: left };
+/** Once creating is approved, the Connector and ERPNext finish every product that needs no decision. */
+function items({ mode, counts }: ItemSetup): Verdict {
+  const forPeople = counts.suggested + counts.needsDecision;
+  const left = counts.waiting + counts.ready + forPeople;
+  if (left > 0) {
+    const open: Verdict = { state: "todo", note: "itemsLeft", n: left };
+    return mode === "create" && forPeople === 0 ? { ...open, waiting: true } : open;
+  }
   return counts.linked > 0 ? DONE : { state: "todo", note: "productsFirst" };
 }
 

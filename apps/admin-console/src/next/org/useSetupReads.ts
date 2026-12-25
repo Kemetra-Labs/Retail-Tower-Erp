@@ -12,7 +12,7 @@ import type { Read, SetupReads } from "./setupLogic";
  * RTV-151 the checklist's reads: the hooks and cache keys the steps' own screens use, so opening it
  * after them reads nothing twice. They run only while the view is open; the VAT and device reads
  * write an audit row on the server, as their own screens do. A failed re-read counts as failed even
- * when older data is still in the cache.
+ * when older data is still in the cache, and so does an answer without the contract's shape.
  */
 function readOf<T>(loading: boolean, failed: boolean, data: T | undefined): Read<T> {
   if (failed) return { kind: "failed" };
@@ -41,7 +41,7 @@ export function useSetupReads(tenantId: string): { reads: SetupReads; again: () 
   const reads: SetupReads = {
     access: readOfResult(access.isLoading, access.isError, access.data, (d) => d),
     stores: readOfResult(stores.isLoading, stores.isError, stores.result, (r) =>
-      r?.kind === "rows" ? r.rows : undefined,
+      r?.kind === "rows" && Array.isArray(r.rows) ? r.rows : undefined,
     ),
     vat: readOfResult(vat.isLoading, vat.isError, vat.data, (r) =>
       r?.kind === "ok" ? r.setting : undefined,
@@ -55,7 +55,12 @@ export function useSetupReads(tenantId: string): { reads: SetupReads; again: () 
       rows: products.rows,
       ended: products.ended,
     }),
-    items: readOf(items.isLoading, !!(items.failure ?? items.staleFailure), items.data),
+    items: readOfResult(
+      items.isLoading,
+      !!(items.failure ?? items.staleFailure),
+      items.data,
+      (d) => (d?.counts ? d : undefined),
+    ),
     till: readOf(tills.isLoading, !!(tills.error ?? tills.inlineError), tills.rows.length > 0),
     people: readOfResult(members.isLoading, members.isError, members.result, (r) =>
       r?.kind === "rows" ? r.rows.filter((m) => !m.revoked).length : undefined,
