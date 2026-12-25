@@ -11,36 +11,49 @@ const SCAN_CHECK_TIMEOUT_MS = 5_000;
 /** Refused scans in a row must not turn into a request each. */
 const BACKGROUND_GAP_MS = 30_000;
 
-/** A check now, or the one already running. */
-type Check = () => Promise<void>;
+/** What the running stream offers. */
+interface CheckStream {
+  /** A check now, or the one already running. */
+  checkNow(): Promise<void>;
+  /** A check now. During one, another right after it. */
+  requestTick(): Promise<void>;
+}
 
 export class PriceChecks {
-  private check: Check | null = null;
+  private stream: CheckStream | null = null;
   private lastBackgroundMs = -Infinity;
 
   constructor(private readonly monotonicMs: () => number) {}
 
-  bind(check: Check | null): void {
-    this.check = check;
+  bind(stream: CheckStream | null): void {
+    this.stream = stream;
   }
 
   /** Resolves when the check has ended, or after 5 s. Never rejects; the price list says how it went. */
   async now(): Promise<void> {
-    if (this.check === null) return;
+    if (this.stream === null) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, SCAN_CHECK_TIMEOUT_MS);
     });
-    await Promise.race([this.check().catch(() => undefined), timeout]);
+    await Promise.race([this.stream.checkNow().catch(() => undefined), timeout]);
     clearTimeout(timer);
   }
 
   /** Ask for a check that nobody waits for. */
   soon(): void {
     const nowMs = this.monotonicMs();
-    if (this.check === null || nowMs - this.lastBackgroundMs < BACKGROUND_GAP_MS) return;
+    if (this.stream === null || nowMs - this.lastBackgroundMs < BACKGROUND_GAP_MS) return;
     this.lastBackgroundMs = nowMs;
-    void this.check().catch(() => undefined);
+    void this.stream.checkNow().catch(() => undefined);
+  }
+
+  /**
+   * Something changed: the till is online again, or a person asked. A check that began before may still
+   * fail, and the next one would then wait for the backoff, so another follows it.
+   */
+  afresh(): void {
+    void this.stream?.requestTick().catch(() => undefined);
   }
 }
 

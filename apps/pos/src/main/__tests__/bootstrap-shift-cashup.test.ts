@@ -67,8 +67,14 @@ describe('bootstrap/shift.ts wires the RT-17 shift sync engine', () => {
 
   it('uses the sale-sync device sources and the RT-215 detector', () => {
     expect(shiftSource).toMatch(
-      /startShiftSync\(\{\s*db,\s*terminal,\s*client: \{\s*baseUrl: resolveApiBaseUrl\(\),\s*fetch: backendFetch,\s*detector: deviceAuthDetector,\s*getDeviceToken: readSendableDeviceToken,\s*currentTerminalId: \(\) => pairingStore\.getCurrentTerminalId\(\),\s*(?:\/\/[^\n]*\n\s*)?getEnvelope: createManagerEnvelopeReader\(\s*operatorSessionManager,\s*operatorEnvelopeHolder,?\s*\),\s*\},\s*resolveTerminalId: createCurrentTerminalResolver\(\(\) => pairingStore\.getStatus\(\)\),\s*logger: mainLogger,\s*isBackendOnline: \(\) => connectionMonitor\.snapshot\(\)\.connection === 'online',\s*onDrainNow: \(drainNow\) => \{\s*shiftSyncDrainNowRef\.current = drainNow;\s*\},\s*\}\)/,
+      /startShiftSync\(\{\s*db,\s*terminal,\s*client: \{\s*baseUrl: resolveApiBaseUrl\(\),\s*fetch: backendFetch,\s*detector: deviceAuthDetector,\s*getDeviceToken: readSendableDeviceToken,\s*currentTerminalId: \(\) => pairingStore\.getCurrentTerminalId\(\),\s*(?:\/\/[^\n]*\n\s*)?getEnvelope: createManagerEnvelopeReader\(\s*operatorSessionManager,\s*operatorEnvelopeHolder,?\s*\),\s*\},\s*resolveTerminalId: createCurrentTerminalResolver\(\(\) => pairingStore\.getStatus\(\)\),\s*logger: mainLogger,\s*isBackendOnline: \(\) => connectionMonitor\.snapshot\(\)\.connection === 'online',\s*voidCashAccepted,\s*(?:\/\/[^\n]*\n\s*)*onVoidCashHeld: \(\) => \{\s*const heartbeat = heartbeatRef\.current;\s*if \(heartbeat\?\.lastRevision\(\) === null\) heartbeat\.requestBeat\(\);\s*\},\s*onDrainNow: \(drainNow\) => \{\s*shiftSyncDrainNowRef\.current = drainNow;\s*\},\s*\}\)/,
     );
+  });
+
+  it('RTV-101: gives the heartbeat and the shift wiring the same ref, so a held close can be freed', () => {
+    expect(indexSource).toMatch(/const heartbeatRef = registerDeviceHeartbeat\(\{/);
+    expect(indexSource).toMatch(/registerShift\(\{[^}]*?\n\s*heartbeatRef,\s*\}\);/);
+    expect(indexSource.match(/\bheartbeatRef = /g)).toHaveLength(1);
   });
 
   it('RT-554 (b): sends a forced close under the manager envelope only, and kicks the drain from the handler', () => {

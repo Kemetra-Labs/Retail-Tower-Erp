@@ -118,12 +118,15 @@ const REFUSALS: Readonly<Record<SaleVoidRefusalReason | ManagerApprovalRefusalRe
     'انتهت مهلة صرف النقد (وردية الإلغاء). يلزم إقرار مدير آخر لصرف النقد المتأخر.',
   payout_already_recorded: 'سُجّل صرف النقد لهذا البيع من قبل.',
   payout_drawer_failed: 'تعذّر التأكد من فتح الدرج، ولم يُسجَّل صرف.',
-  payout_started: 'بدأ صرف النقد لهذا الإلغاء من قبل. يكمله المدير.',
+  payout_started: 'بدأ صرف النقد لهذا البيع من قبل. يكمله المدير من سطر الإلغاء الذي بدأ صرفه.',
   payout_not_started: 'لم يبدأ صرف النقد لهذا الإلغاء.',
   payout_drawer_retry_unsafe:
     'قد يكون الدرج قد فُتح، فلا تُعاد المحاولة. يؤكد المدير الصرف يدويًا.',
   payout_drawer_in_progress: 'فتح الدرج قيد التنفيذ. انتظر ثوانٍ ثم حاول.',
   another_payout_in_progress: 'عملية صرف أخرى جارية على هذه الطرفية. انتظر حتى تنتهي.',
+  // RTV-101 (PROPOSED copy).
+  payout_shift_limit:
+    'بلغت الوردية الحد الأقصى لصرف نقد الإلغاءات. أكمل عمليات الصرف التي بدأت، ثم أغلقها وافتح وردية جديدة.',
   payout_in_progress: 'صرف النقد قيد التنفيذ.',
   // The approval itself: never says which part failed (RT-114 C3), but names
   // the four-eyes rule so the cashier knows another manager is needed.

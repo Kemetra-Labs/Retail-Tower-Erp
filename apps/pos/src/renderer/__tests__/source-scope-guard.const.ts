@@ -1092,3 +1092,24 @@ export function isRtv20PricingRepinExemptFile(branch: string, file: string): boo
     (RTV_20_PRICING_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
   );
 }
+
+/**
+ * RTV-101 (void cash in the shift close): the repin of the POS contract PIN to the `main` commit that
+ * carries `closeShift` 1.8 (`cashVoidPayouts`, `cashVoidExceptions`) regenerates `src/shared/api-types.ts`.
+ *
+ * Authority: the owner allowed this once, on 2026-12-24 ("Allow this once"). Exactly ONE file on exactly
+ * ONE branch (exact name, no `startsWith`). Narrowness is asserted by
+ * `source-scope-guard-rtv101-repin.test.ts`.
+ */
+export const RTV_101_VOID_CASH_REPIN_BRANCH = 'claude/project-thread-j5f2pr' as const;
+export const RTV_101_VOID_CASH_REPIN_EXEMPT_FILES = [
+  'src/shared/api-types.ts',
+] as const satisfies readonly string[];
+
+/** True when `file` is the file the RTV-101 repin exemption allows on `branch`. */
+export function isRtv101VoidCashRepinExemptFile(branch: string, file: string): boolean {
+  return (
+    branch === RTV_101_VOID_CASH_REPIN_BRANCH &&
+    (RTV_101_VOID_CASH_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
+  );
+}

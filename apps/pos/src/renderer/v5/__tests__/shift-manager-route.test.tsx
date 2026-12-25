@@ -37,7 +37,7 @@ function renderManager(bridge: FakeShiftBridge | null | undefined) {
 
 const BUSY = statusView({
   openShift: openShiftView(),
-  queue: { pending: 3, waiting: 1, blocked: 2, envelopePending: 4 },
+  queue: { pending: 3, waiting: 1, blocked: 2, envelopePending: 4, serverPending: 12 },
   stranded: { unsyncedFacts: 5, openShifts: 1 },
   pendingDrawerActivity: {
     refundPayouts: 6,
@@ -109,6 +109,7 @@ describe('ShiftStatusPanel — what a manager sees', () => {
       [SHIFT_COPY.queueWaiting, '1'],
       [SHIFT_COPY.queueBlocked, '2'],
       [SHIFT_COPY.queueEnvelope, '4'],
+      [SHIFT_COPY.queueServer, '12'],
       [SHIFT_COPY.strandedFacts, '5'],
       [SHIFT_COPY.strandedShifts, '1'],
       [SHIFT_COPY.pendingRefunds, '6'],

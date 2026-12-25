@@ -22,6 +22,8 @@ export const CATALOGUE_IPC_CHANNELS = {
   FRESHNESS: 'catalogue:freshness',
   // 010 diagnostics — read-only tenant-scoped local read-model counts (integers only).
   COUNTS: 'catalogue:counts',
+  // RTV-20 — how current the price list is (no prices).
+  PRICING_STATUS: 'catalogue:pricingStatus',
 } as const;
 
 export type CatalogueIpcChannel =

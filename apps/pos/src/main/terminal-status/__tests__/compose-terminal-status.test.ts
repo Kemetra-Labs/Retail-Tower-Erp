@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { priceChecks } from '../../pricing/price-checks.js';
 import { TERMINAL_STATUS_TICK_MS, composeTerminalStatus } from '../compose-terminal-status.js';
 import { TERMINAL_STATUS_TRANSITION_LOG } from '../terminal-status-monitor.js';
 
@@ -50,10 +51,13 @@ describe('RT-601 composeTerminalStatus', () => {
   });
 
   it('an observed Backend-Core answer moves it online and logs {from, to} only', async () => {
+    const check = vi.spyOn(priceChecks, 'afresh');
     const { status, lines } = harness();
     const fetch = status.observeFetch(() => Promise.resolve(new Response(null, { status: 200 })));
     await fetch('https://backend.example/api/pos/v1/cashier-admissions/roster');
     expect(status.monitor.snapshot().connection).toBe('online');
+    // RTV-20: the price list is checked at once.
+    expect(check).toHaveBeenCalledTimes(1);
     expect(lines).toEqual([
       { obj: { from: 'checking', to: 'online' }, msg: TERMINAL_STATUS_TRANSITION_LOG },
     ]);
