@@ -45,6 +45,7 @@ import {
   WriteDrawer,
   useActiveSuppliers,
 } from "./PurchasingParts";
+import { ResendPosting } from "./ResendPosting";
 import { DocumentLines, useStoreChoice } from "./documentParts";
 import { useBalanceReading } from "./useBalanceReading";
 import { purchasingKeys, useFormErrors, usePagedList, usePurchasingWrite } from "./usePurchasing";
@@ -424,6 +425,7 @@ export function InvoicesTab(): React.JSX.Element {
           </p>
           <InvoiceBalanceLines inv={open} />
           <PostingBadge status={open.posting.status} />
+          <ResendPosting key={open.invoiceId} tenantId={scope.tenantId} posting={open.posting} />
         </Drawer>
       ) : null}
     </DocumentSection>

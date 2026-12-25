@@ -26,6 +26,25 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.posting.posted": "Posted",
   "purchasing.posting.failed": "Posting failed, will retry",
   "purchasing.posting.rejected": "Posting refused, needs review",
+  "purchasing.resend.confirm":
+    "Send this document to ERPNext again? Amounts, quantities and dates do not change, and it is never posted twice.",
+  "purchasing.resend.sendOf": "Send to ERPNext again: {supplier}, {date}",
+  "purchasing.resend.cause.validation": "ERPNext refused the document as invalid. Fix that first.",
+  "purchasing.resend.cause.closedPeriod":
+    "ERPNext refused the document: its accounting period is closed. Fix that first.",
+  "purchasing.resend.cause.unmappedItem":
+    "An item in this document has no confirmed ERPNext item mapping. Fix that first.",
+  "purchasing.resend.cause.unmappedAccount":
+    "ERPNext reported a missing account mapping. Fix that first.",
+  "purchasing.resend.cause.other": "Posting this document did not complete.",
+  "purchasing.resend.stillFailing":
+    "Nothing was sent. Purchase posting is off, or a product or the store is not mapped to ERPNext. Fix that, then try again.",
+  "purchasing.resend.notFound":
+    "Nothing was sent. The document may have changed, or it belongs to a store you do not have access to.",
+  "purchasing.resend.alreadyPosted":
+    "This document is already posted to ERPNext as {ref}. Nothing was sent again.",
+  "purchasing.resend.alreadySent":
+    "This document was already sent again and is waiting for ERPNext. Nothing changed.",
   "purchasing.billing.unbilled": "Not billed",
   "purchasing.billing.billed": "Billed",
   "purchasing.payment.unpaid": "Unpaid",

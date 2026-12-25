@@ -220,6 +220,55 @@ test.describe("VNext Stock: purchasing (owner)", () => {
     ]);
   });
 
+  test("RTV-79: a refused receipt is sent to ERPNext again after a confirmation", async ({
+    page,
+    appLocale,
+  }) => {
+    const WORK_ITEM = "0190f000-0000-7000-8000-00000000b001";
+    await mockPurchasing(page);
+    let posting: Record<string, unknown> = {
+      status: "rejected",
+      reason: "unmapped_item",
+      updatedAt: "2026-12-09T10:05:00Z",
+      resendRef: WORK_ITEM,
+    };
+    await page.route(new RegExp(`${BASE}/goods-receipts(\\?.*)?$`), (r) =>
+      r.fulfill(json({ items: [{ ...receipt(R1, "10"), posting }] })),
+    );
+    const keys: (string | undefined)[] = [];
+    await page.route(`**/erpnext-reconciliation/postings/${WORK_ITEM}/repair`, (r) => {
+      keys.push(r.request().headers()["idempotency-key"]);
+      posting = { status: "pending", updatedAt: "2026-12-09T11:00:00Z" };
+      return r.fulfill(json({ outcome: "eligible_again" }, 201));
+    });
+    const name = appLocale === "ar" ? /^أعِد الإرسال إلى ERPNext/ : /^Send to ERPNext again/;
+    await page.goto(RECEIPTS);
+    const send = page.getByTestId("receipt-row").getByRole("button", { name });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(send).toBeVisible();
+      if (width === 390) {
+        const box = await send.boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/resend-${appLocale}-${width}.png` });
+    }
+    await expectNoAxeViolations(page, `refused receipt ${appLocale}`);
+    await send.click();
+    const ask = page.getByRole("alertdialog");
+    await expect(ask).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/resend-${appLocale}-ask.png` });
+    expect(keys).toHaveLength(0);
+    await ask.locator(".d-btn--primary").click();
+    await expect(send).toHaveCount(0);
+    const answer = page.locator("output:has(.d-note)");
+    await expect(answer).toContainText("Nile Foods");
+    await expect(answer).toBeFocused();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/resend-${appLocale}-sent.png` });
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^[\x21-\x7E]{16,128}$/);
+  });
+
   test("RTV-115: an e-invoice fills in the receipt, and its open items stay in view", async ({
     page,
     appLocale,
