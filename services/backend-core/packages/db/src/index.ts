@@ -127,7 +127,15 @@ export {
   type BirthRefusal,
   type TrackingMasterSummary,
 } from "./helpers/inventory-effects/identity-birth";
-export { lastReportedErpExpiry, latestErpBatchExpiriesRelationSql, outlives, type ErpBatchExpiry } from "./helpers/inventory-effects/erp-batch-expiry";
+export {
+  hasUndatedErpBatchSince,
+  lastReportedErpExpiry,
+  latestErpBatchExpiriesRelationSql,
+  outlives,
+  recordErpBatchExpiries,
+  type ErpBatchExpiry,
+  type RecordedErpExpiry,
+} from "./helpers/inventory-effects/erp-batch-expiry";
 export {
   anchorTrackedIdentities,
   hasIdentityAnchor,

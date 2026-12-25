@@ -48,13 +48,22 @@ async function liveStores(tenantId: string): Promise<string[]> {
   return r.rows.map((x) => x.id);
 }
 
+/** What a Connector whose tracking switch is on sends on every entry (RTV-131). */
+const TRACKED_ENTRY = { erpnextItemRef: 'ITEM', quantity: '1', tracking: { hasBatchNo: false, hasSerialNo: false } };
+const UNTRACKED_ENTRY = { erpnextItemRef: 'ITEM', quantity: '1' };
+
 /** A completed stock run of the store, finished at `finishedAt`; returns its id. */
-async function completedRun(tenantId: string, storeId: string, finishedAt: string): Promise<string> {
+async function completedRun(
+  tenantId: string,
+  storeId: string,
+  finishedAt: string,
+  entries: readonly object[] = [TRACKED_ENTRY],
+): Promise<string> {
   const r = await admin.query<{ id: string }>(
     `INSERT INTO erpnext_reconciliation_run (id, tenant_id, store_id, kind, trigger, status, finished_at, summary)
-     VALUES (gen_random_uuid(), $1, $2, 'stock', 'on_demand', 'completed', $3::timestamptz, '{}'::jsonb)
+     VALUES (gen_random_uuid(), $1, $2, 'stock', 'on_demand', 'completed', $3::timestamptz, $4::jsonb)
      RETURNING id::text`,
-    [tenantId, storeId, finishedAt],
+    [tenantId, storeId, finishedAt, JSON.stringify({ bin_view_report: { entries } })],
   );
   return r.rows[0]!.id;
 }
@@ -132,6 +141,51 @@ describe('identity_anchor and tracking_grain_reconciliation (RT-453)', () => {
     await identityAnchor(TENANT_A, STORE_A_X, ACTOR_A, '2026-11-12T10:00:00Z');
     expect(await unmet(TENANT_A)).toContain('tracking_grain_reconciliation');
     await completedRun(TENANT_A, STORE_A_X, '2026-11-12T11:00:00Z');
+    expect(await unmet(TENANT_A)).not.toContain('tracking_grain_reconciliation');
+  });
+
+  it("needs ERPNext's batch dates in each store's latest run (RTV-131)", async () => {
+    if (skipped()) return;
+    const stores = await liveStores(TENANT_A);
+    const report = async (at: string, entries: readonly object[]) => {
+      for (const store of stores) await completedRun(TENANT_A, store, at, entries);
+      return (await unmet(TENANT_A)).includes('tracking_grain_reconciliation');
+    };
+    // The Connector's switch is off: no entry carries tracking.
+    expect(await report('2026-11-12T12:00:00Z', [UNTRACKED_ENTRY])).toBe(true);
+    // No store shows any stock: nothing proves the switch is on.
+    expect(await report('2026-11-12T12:10:00Z', [])).toBe(true);
+    expect(await report('2026-11-12T12:20:00Z', [TRACKED_ENTRY])).toBe(false);
+    // One store without stock is fine while another shows the switch on.
+    await completedRun(TENANT_A, STORE_A_X, '2026-11-12T12:30:00Z', []);
+    expect(await unmet(TENANT_A)).not.toContain('tracking_grain_reconciliation');
+    // The latest run of one store was sent with the switch off again.
+    await completedRun(TENANT_A, STORE_A_Y, '2026-11-12T12:40:00Z', [UNTRACKED_ENTRY]);
+    expect(await unmet(TENANT_A)).toContain('tracking_grain_reconciliation');
+  });
+
+  it('needs a run after any batch that has no ERPNext date yet (RTV-131)', async () => {
+    if (skipped()) return;
+    for (const store of await liveStores(TENANT_A)) {
+      await completedRun(TENANT_A, store, '2026-11-12T13:00:00Z', [TRACKED_ENTRY]);
+    }
+    expect(await unmet(TENANT_A)).not.toContain('tracking_grain_reconciliation');
+    // As an earlier build's import left it: born after the latest runs, no date read.
+    await admin.query(
+      `WITH p AS (
+         INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by, tracking_mode)
+         VALUES (gen_random_uuid(), $1, 'Undated', 'standard', $2, $2, 'batch') RETURNING id),
+       i AS (
+         INSERT INTO tracking_identities (tenant_id, tenant_product_ref, kind, code)
+         SELECT $1, id, 'batch', 'UNDATED' FROM p RETURNING id)
+       INSERT INTO erpnext_tracking_map (tenant_id, tracking_identity_id, kind, erpnext_ref, created_at)
+       SELECT $1, id, 'batch', 'UNDATED', '2026-11-12T14:00:00Z' FROM i`,
+      [TENANT_A, ACTOR_A],
+    );
+    expect(await unmet(TENANT_A)).toContain('tracking_grain_reconciliation');
+    for (const store of await liveStores(TENANT_A)) {
+      await completedRun(TENANT_A, store, '2026-11-12T15:00:00Z', [TRACKED_ENTRY]);
+    }
     expect(await unmet(TENANT_A)).not.toContain('tracking_grain_reconciliation');
   });
 

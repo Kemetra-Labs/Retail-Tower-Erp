@@ -1,5 +1,5 @@
 /**
- * Zod schemas for `erpnext-connector/stock-import.yaml` 1.2.0-draft (RT-1286;
+ * Zod schemas for `erpnext-connector/stock-import.yaml` 1.3.0-draft (RT-1286;
  * runtime RT-1288).
  *
  *   - `StockImportPullQuerySchema`: `stockImportPullRequests` query (`since`,
@@ -71,6 +71,8 @@ const RowSchema = z
     erpnextBatchRef: BatchRefSchema.nullable(),
     hasRetailProvenance: z.boolean(),
     correctionRef: text(140).nullable(),
+    // 1.3.0-draft (RTV-131): the Batch's expiry in ERPNext, null when it has none. Absent = not read.
+    batchExpiryDate: z.string().date().nullable().optional(),
   })
   .strict();
 export type StockImportRowInput = z.infer<typeof RowSchema>;
