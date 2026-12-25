@@ -183,6 +183,9 @@ beforeEach(async () => {
   const a = admin();
   await a.query(`DELETE FROM sync_failure_alert_deliveries`);
   await a.query(`DELETE FROM sync_failure_alert_windows`);
+  await a.query(`DELETE FROM books_cutover_parts`);
+  await a.query(`DELETE FROM books_cutover_batches`);
+  await a.query(`DELETE FROM books_start_dates`);
   await a.query(`DELETE FROM erpnext_posting_status`);
   await a.query(`DELETE FROM sales`);
 });
@@ -231,6 +234,47 @@ function makeProcessor(
   const processor = new SyncFailureAlertProcessor(repo, adapter, true, () => undefined, clock, (l) => logs.push(l));
   return { processor, adapter, logs };
 }
+
+/** RTV-93: the business records its books start date. */
+async function seedStart(startDate: string): Promise<void> {
+  await admin().query(
+    `INSERT INTO books_start_dates (id, tenant_id, start_date, recorded_by_user_id) VALUES (gen_random_uuid(), $1, $2, $3)`,
+    [TENANT_A, startDate, U_OWNER],
+  );
+}
+
+/** RTV-93: one opening batch with a ledger part and a stock part of A1, in the given posting states. */
+async function seedOpening(ledger: string, stock: string, replaces: string | null = null): Promise<string> {
+  const batch = await admin().query<{ id: string }>(
+    `INSERT INTO books_cutover_batches (id, tenant_id, cutover_date, currency_code, replaces_batch_id, stock_part_count,
+       receivable_count, payable_count, journal_line_count, accountant_name, accountant_signed_on, accountant_file_sha256,
+       submitted_by_user_id)
+     VALUES (gen_random_uuid(), $1, '2026-11-17', 'USD', $2, 1, 0, 0, 2, 'X', '2026-11-17', repeat('d', 64), $3)
+     RETURNING id`,
+    [TENANT_A, replaces, U_OWNER],
+  );
+  const batchId = batch.rows[0]!.id;
+  for (const [kind, store, part, status] of [
+    ["opening_ledger", null, null, ledger],
+    ["opening_stock", STORE_A1, 1, stock],
+  ] as const) {
+    await admin().query(
+      `WITH row AS (
+         INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id,
+           payload_hash, status, rejection_category)
+         SELECT v.id, $1, $2::uuid, $3, v.id, 'retail-tower', $3 || ':' || v.id::text, repeat('d', 64), $4,
+                CASE WHEN $4 = 'permanently_rejected' THEN 'validation' END
+           FROM (SELECT gen_random_uuid() AS id) v
+         RETURNING id)
+       INSERT INTO books_cutover_parts (id, tenant_id, batch_id, kind, store_id, part_index, body, payload_hash, posting_status_id)
+       SELECT gen_random_uuid(), $1, $5::uuid, $3, $2::uuid, $6, '{}', repeat('d', 64), row.id FROM row`,
+      [TENANT_A, store, kind, status, batchId, part],
+    );
+  }
+  return batchId;
+}
+
+const openingWindows = async () => (await windows()).filter((w) => w.store_id === null);
 
 const sweep = (p: SyncFailureAlertProcessor) => p.process(SYNC_FAILURE_ALERT_JOB_NAME, {});
 const recipientsOf = (adapter: RecordingEmailAdapter): string[] => adapter.sent.map((m) => m.to).sort();
@@ -557,7 +601,7 @@ describe("RT-1034 sync-failure alert (PostgreSQL)", () => {
     if (SKIP()) return;
     await seedSale(TENANT_A, STORE_A1, "failed-needs-repair");
     const repo = new PgSyncFailureAlertRepository(env!.app);
-    const observed = (await repo.observeConditions(TENANT_A))!;
+    const observed = (await repo.observeConditions(TENANT_A, T0))!;
     await repo.reconcileWindows(TENANT_A, observed, T0);
     // A concurrent sweep that observed "nothing" before the failure (re)appeared tries to close the window.
     const stale = await repo.reconcileWindows(TENANT_A, [], new Date(T0.getTime() + 1000));
@@ -714,6 +758,70 @@ describe("RT-1034 sync-failure alert (PostgreSQL)", () => {
       await admin().query(`DROP OWNED BY "${roleName}"`);
       await admin().query(`DROP ROLE "${roleName}"`);
     }
+  });
+
+  it("RTV-93: a refused stock part sends one opening email to owner and business admins only, not a sale record one", async () => {
+    if (SKIP()) return;
+    await seedStart("2026-11-20");
+    await seedOpening("pending", "permanently_rejected");
+    // The production role: its new SELECT grants are what this sweep runs on.
+    const { processor, adapter } = makeProcessor(alertPool!);
+    expect(await sweep(processor)).toMatchObject({ fired: 1, delivered: 2, failed: 0 });
+    expect(recipientsOf(adapter)).toEqual([EMAIL(U_ADMIN), EMAIL(U_OWNER)].sort());
+    expect(adapter.sent[0]!.subject).toBe("Retail Tower: opening balances refused at A");
+    expect(await openingWindows()).toMatchObject([{ condition_key: "opening_refused", window_seq: 1, failure_count: 1 }]);
+    expect((await windows()).filter((w) => w.store_id !== null)).toEqual([]);
+    expect(await sweep(processor)).toMatchObject({ fired: 0, delivered: 0 });
+  });
+
+  it("RTV-93: offering the opening again clears the notice, and a second refusal sends a new one", async () => {
+    if (SKIP()) return;
+    await seedStart("2026-11-20");
+    const first = await seedOpening("permanently_rejected", "pending");
+    const { processor, adapter } = makeProcessor(alertPool!);
+    expect(await sweep(processor)).toMatchObject({ fired: 1, delivered: 2 });
+    const second = await seedOpening("pending", "pending", first);
+    expect(await sweep(processor)).toMatchObject({ fired: 0, cleared: 1 });
+    await admin().query(
+      `UPDATE erpnext_posting_status SET status = 'permanently_rejected', rejection_category = 'validation'
+        WHERE id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1)`,
+      [second],
+    );
+    expect(await sweep(processor)).toMatchObject({ fired: 1, delivered: 2 });
+    expect((await openingWindows()).map((w) => w.window_seq)).toEqual([1, 2]);
+    expect(adapter.sent).toHaveLength(4);
+  });
+
+  it("RTV-93: late only after 3 full days from the start day, one open notice at a time, gone when the ledger posts", async () => {
+    if (SKIP()) return;
+    await seedStart("2026-11-18"); // T0 is 11-21: only 19 and 20 are full days
+    const { processor, adapter } = makeProcessor(alertPool!);
+    expect(await sweep(processor)).toMatchObject({ fired: 0 });
+    const day = (iso: string) => makeProcessor(alertPool!, adapter, () => new Date(iso)).processor;
+    expect(await sweep(day("2026-11-21T23:59:00.000Z"))).toMatchObject({ fired: 0 });
+    expect(await sweep(day("2026-11-22T12:00:00.000Z"))).toMatchObject({ fired: 1, delivered: 2 });
+    expect(adapter.sent[0]!.textBody).toContain("2026-11-18");
+
+    // A refusal takes the place of "late": the late window closes and the refused one opens.
+    const batch = await seedOpening("permanently_rejected", "pending");
+    expect(await sweep(day("2026-11-22T12:05:00.000Z"))).toMatchObject({ fired: 1, cleared: 1 });
+    expect((await openingWindows()).filter((w) => w.cleared_at === null)).toMatchObject([{ condition_key: "opening_refused" }]);
+
+    await admin().query(
+      `UPDATE erpnext_posting_status SET status = 'posted', rejection_category = NULL, document_ref = 'JV-1'
+        WHERE id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1)`,
+      [batch],
+    );
+    expect(await sweep(day("2026-11-22T12:10:00.000Z"))).toMatchObject({ fired: 0, cleared: 1 });
+    expect((await openingWindows()).every((w) => w.cleared_at !== null)).toBe(true);
+  });
+
+  it("RTV-93: nothing for a business without a start date", async () => {
+    if (SKIP()) return;
+    await seedOpening("permanently_rejected", "permanently_rejected");
+    const { processor, adapter } = makeProcessor(alertPool!);
+    expect(await sweep(processor)).toMatchObject({ fired: 0, delivered: 0 });
+    expect(adapter.sent).toHaveLength(0);
   });
 
   it("RT-1556: the worker's boot check refuses a missing grant and a role membership", async () => {

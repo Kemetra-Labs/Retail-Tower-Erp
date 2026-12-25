@@ -229,6 +229,10 @@ export const SYNC_FAILURE_ALERT_ROLE_GRANTS: ReadonlyArray<
     "stores",
     "sales",
     "erpnext_posting_status",
+    // RTV-93: the business start date and its opening balances.
+    "books_start_dates",
+    "books_cutover_batches",
+    "books_cutover_parts",
     "memberships",
     "roles",
     "store_access",

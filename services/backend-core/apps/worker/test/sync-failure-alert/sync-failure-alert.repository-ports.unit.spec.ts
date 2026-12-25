@@ -43,7 +43,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
     const { pool, statements } = fakePool([
       ACTIVE_TENANT,
       {
-        match: /FROM erpnext_posting_status s WHERE s\.tenant_id = \$1 AND \(s\.status = 'permanently_rejected' AND s\.closed_reason IS NULL\) GROUP BY/,
+        match: /FROM erpnext_posting_status s WHERE s\.tenant_id = \$1 AND \(s\.status = 'permanently_rejected' AND s\.closed_reason IS NULL\) AND s\.kind NOT IN \('opening_stock', 'opening_ledger'\) GROUP BY/,
         answer: () => ({
           rows: [
             { store_id: STORE_A, failure_count: 2 },
@@ -63,7 +63,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
       // STORE_B is deleted: stores returns only the live ones.
       { match: /FROM stores WHERE tenant_id = \$1 AND id = ANY/, answer: () => ({ rows: [{ id: STORE_C, name: "C" }, { id: STORE_A, name: "A" }] }) },
     ]);
-    const observed = await new PgSyncFailureAlertRepository(pool).observeConditions(TENANT);
+    const observed = await new PgSyncFailureAlertRepository(pool).observeConditions(TENANT, new Date());
     expect(observed).toEqual([
       { storeId: STORE_A, storeName: "A", condition: "posting_permanently_rejected", failureCount: 2 },
       { storeId: STORE_A, storeName: "A", condition: "sale_failed_needs_repair", failureCount: 1 },
@@ -77,7 +77,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
 
   it("observeConditions returns null for an inactive tenant and reads no failure state", async () => {
     const { pool, statements } = fakePool([{ match: /FROM tenants WHERE id = \$1/, answer: () => ({ rows: [], rowCount: 0 }) }]);
-    expect(await new PgSyncFailureAlertRepository(pool).observeConditions(TENANT)).toBeNull();
+    expect(await new PgSyncFailureAlertRepository(pool).observeConditions(TENANT, new Date())).toBeNull();
     expect(domain(statements, /erpnext_posting_status|FROM sales|FROM stores/)).toEqual([]);
   });
 

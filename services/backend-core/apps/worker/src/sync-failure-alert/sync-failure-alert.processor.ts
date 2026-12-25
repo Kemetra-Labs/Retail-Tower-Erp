@@ -4,7 +4,8 @@
  *
  * Per tick, for every tenant:
  *   1. read the existing failure state (`erpnext_posting_status = permanently_rejected`,
- *      `sales.sync_status = failed-needs-repair`), read-only, grouped by store and condition;
+ *      `sales.sync_status = failed-needs-repair`), read-only, grouped by store and condition, plus the one
+ *      business-wide opening condition (refused or late, RTV-93), which goes to owner / tenant_admin only;
  *   2. reconcile alert windows: a new condition opens a window (`fired`), a present one is
  *      refreshed, a cleared one is closed so it re-arms;
  *   3. for each open window, resolve recipients (owner / tenant_admin, plus a store_manager with a
@@ -194,7 +195,7 @@ export class SyncFailureAlertProcessor {
   }
 
   private async sweepTenant(tenantId: string, tally: Tally): Promise<void> {
-    const observed = await this.repo.observeConditions(tenantId);
+    const observed = await this.repo.observeConditions(tenantId, this.clock());
     if (observed === null) return; // a suspended or deleted tenant is not alerted
     const { windows, cleared } = await this.repo.reconcileWindows(tenantId, observed, this.clock());
     tally.cleared += cleared;
@@ -304,6 +305,7 @@ export class SyncFailureAlertProcessor {
       storeName: window.storeName,
       condition: window.condition,
       failureCount: window.failureCount,
+      ...(window.startDate === undefined ? {} : { startDate: window.startDate }),
     });
   }
 }

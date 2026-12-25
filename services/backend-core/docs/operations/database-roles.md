@@ -1157,6 +1157,18 @@ never run by step 2.
   tables for now (the API's boot check still requires them); revoking them from
   the domain role is a separate follow-up.
 
+- **Migration `0195_sync_failure_alert_opening` (RTV-93), owner step where the
+  alert role already exists.** The alert also reads the business start date and
+  its opening balances. A role created from the template before 0195 needs one
+  more grant, run by the same superuser before the new worker starts (the
+  worker refuses to start without it):
+
+  ```sql
+  GRANT SELECT ON books_start_dates, books_cutover_batches, books_cutover_parts TO sync_failure_alert;
+  ```
+
+  A role created from the current template already has it.
+
 - **Migration `0135_redistribution_proposals` (RT-1600).** Run
   [`sql/redistribution-proposals-domain-grants.sql`](sql/redistribution-proposals-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
