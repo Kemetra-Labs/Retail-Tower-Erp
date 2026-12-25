@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 5aa089507e9c3c6d7323748a0a0195dfe5b94ec6
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 222d21ad58d528500d3bc2d0a42de7d6868572c6
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -19703,6 +19703,7 @@ export namespace ConsoleCatalogSchema {
         effectivePrice: components["schemas"]["Money"] | null;
         /** @description The resolved `is_active`, and false for a retired product. True does not by itself mean the POS sells it (it also needs a price). */
         effectiveActive: boolean;
+        /** @description A `TaxCategory`, or a text stored before RTV-123, which counts as undecided. */
         effectiveTaxCategory: string;
         /** @description True when the store has an active override row for the product. */
         hasOverride: boolean;
@@ -19744,7 +19745,7 @@ export namespace ConsoleCatalogSchema {
         items: components["schemas"]["ConsoleCatalogProductSummary"][];
         /** @description Opaque cursor for the next page; `null` on the last page. A non-null cursor may come with fewer than `limit` items; only `null` ends the walk. */
         nextCursor: string | null;
-        /** @description RTV-123. Present only on the first page (a request without `cursor`). */
+        /** @description RTV-123. Present only on the first page of a list without a search (no `cursor`, no `q`). */
         taxCategoryCounts?: components["schemas"]["TaxCategoryCounts"];
       };
       /** @description RTV-123. How many of the tenant's products that are not retired have no usable tax category, whatever the list filters are. */
@@ -19774,6 +19775,7 @@ export namespace ConsoleCatalogSchema {
         storeId: string;
         price: components["schemas"]["Money"] | null;
         isActive: boolean | null;
+        /** @description A `TaxCategory`, or a text stored before RTV-123, which counts as undecided. */
         taxCategory: string | null;
         /** Format: date-time */
         updatedAt: string;

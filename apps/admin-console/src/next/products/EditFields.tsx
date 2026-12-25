@@ -10,7 +10,7 @@ import { useCatalogBrands } from "@/catalog-core/useBrands";
 import { useCatalogCategories } from "@/catalog-core/useCatalog";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
-import { TAX_CATEGORIES, taxCategoryKey, taxCategoryOf } from "@/lib/tax-category";
+import { TAX_CATEGORIES, isTaxCategory, taxCategoryKey, taxCategoryOf } from "@/lib/tax-category";
 import { RefSelect } from "../panel/formParts";
 import { Field, Switch, TextInput } from "../ui";
 import type { ProductsCopy } from "./copy";
@@ -125,6 +125,8 @@ export function EditFields({
   onChange,
 }: Readonly<FieldsProps>): React.JSX.Element {
   const t = useT();
+  const hint = t("catalog.form.taxCategoryHint");
+  const saved = product.summary.taxCategory;
   const err = (key: MessageKey | undefined) => (key ? t(key) : undefined);
   return (
     <div className="d-prod-editfields">
@@ -184,7 +186,9 @@ export function EditFields({
       <RefSelect
         label={t("catalog.form.taxCategory")}
         required
-        hint={t("catalog.form.taxCategoryHint")}
+        hint={
+          isTaxCategory(saved) ? hint : `${t("catalog.tax.savedText", { text: saved })} ${hint}`
+        }
         value={values.taxCategory}
         options={TAX_CATEGORIES.map((v) => [v, t(taxCategoryKey(v))] as const)}
         disabled={disabled}

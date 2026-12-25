@@ -18,7 +18,7 @@ import {
 } from "@/catalog-core/useStoreOverrideWrites";
 import { useT } from "@/i18n";
 import type { CatalogProductDetail, CatalogStoreOverride } from "@/lib/catalog-queries";
-import { taxCategoryKey, taxCategoryOf } from "@/lib/tax-category";
+import { isTaxCategory, taxCategoryKey, taxCategoryOf } from "@/lib/tax-category";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { type MutableRefObject, useEffect, useId, useRef, useState } from "react";
 import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
@@ -154,6 +154,7 @@ function StoreFields({
   const t = useT();
   const orgEnabled = product.summary.status === "active" ? c.enabled : c.off;
   const price = override?.price ?? null;
+  const saved = override?.taxCategory ?? product.summary.taxCategory;
   return (
     <>
       <div className="d-field">
@@ -178,6 +179,7 @@ function StoreFields({
       {taxEditable ? (
         <RefSelect
           label={t("catalog.override.taxCategory")}
+          hint={isTaxCategory(saved) ? undefined : t("catalog.tax.savedText", { text: saved })}
           value={values.taxCategory}
           options={[
             ["", c.taxFollow(t(taxCategoryKey(product.summary.taxCategory)))],

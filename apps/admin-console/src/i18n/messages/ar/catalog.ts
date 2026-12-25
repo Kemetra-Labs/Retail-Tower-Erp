@@ -270,6 +270,7 @@ export const catalog = {
   "catalog.tax.exempt": "معفى",
   "catalog.tax.other": "نسبة أخرى أو ضريبة جدول",
   "catalog.tax.unclassified": "لم تُحدد بعد",
+  "catalog.tax.savedText": "النص المحفوظ هو «{text}».",
   "catalog.tax.oldText": "النص المحفوظ: {text}",
   "catalog.form.taxCategory": "فئة الضريبة",
   "catalog.form.taxCategoryHint": "اسأل محاسبك إن لم تكن متأكدًا. اختر «لم تُحدد بعد» بدل التخمين.",

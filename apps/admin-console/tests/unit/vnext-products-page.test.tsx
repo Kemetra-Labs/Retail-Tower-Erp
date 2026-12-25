@@ -961,6 +961,7 @@ describe("S3a AC2 one command, only what changed, the detail from its answer", (
     const sheet = await openEdit();
     const tax = within(sheet).getByRole("combobox", { name: /Tax category/ });
     expect((tax as HTMLSelectElement).selectedOptions[0]?.textContent).toBe("Not decided yet");
+    expect(within(sheet).getByText(/The saved text is “VAT14”/)).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
     expect(updateWrite).not.toHaveBeenCalled();
     fireEvent.change(tax, { target: { value: "zero_rated" } });

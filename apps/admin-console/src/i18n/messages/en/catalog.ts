@@ -277,6 +277,7 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.tax.exempt": "Exempt",
   "catalog.tax.other": "Another rate or schedule tax",
   "catalog.tax.unclassified": "Not decided yet",
+  "catalog.tax.savedText": "The saved text is “{text}”.",
   "catalog.tax.oldText": "saved text: {text}",
   "catalog.form.taxCategory": "Tax category",
   "catalog.form.taxCategoryHint":
