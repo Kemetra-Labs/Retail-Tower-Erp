@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 5339ea08a26ef61a108782c21810388df92b3149
+// Source: Kemetra-Labs/Retail-Tower-Erp @ ee64f1da094e9eb30af6d833956682a6b720cfc2
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -13365,7 +13365,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Close a Transfer, short-closing what is still in transit.
-             * @description RT-1512 (812). Moves a `received` Transfer to `closed` (`shortCloseReason` null). A `partially_received` Transfer, or an `in_transit` one, can be closed only as an approved short-close: the caller gives `shortCloseReason`, each line's remaining `inTransitQuantity` becomes its `shortClosedQuantity` and is written off as a loss (V1 keeps it in Backend-Core: an approved discrepancy, no ERP work item, see `posting-feed.yaml` 1.17.0-draft), and the Transfer is `closed`. Without a reason while any quantity is in transit the close is refused with 409 `short_close_reason_required`. A short-close needs the discrepancy approval capability: owner or tenant_admin. Closing a fully received Transfer: also a store_manager of the destination store. Idempotent via the `Idempotency-Key` header.
+             * @description RT-1512 (812). Moves a `received` Transfer to `closed` (`shortCloseReason` null). A `partially_received` Transfer, or an `in_transit` one, can be closed only as an approved short-close: the caller gives `shortCloseReason`, each line's remaining `inTransitQuantity` becomes its `shortClosedQuantity` and is written off as a loss (V1 keeps it in Backend-Core: an approved discrepancy, no ERP work item, see `posting-feed.yaml` 1.17.0-draft), and the Transfer is `closed`. Without a reason while any quantity is in transit the close is refused with 409 `short_close_reason_required`. A short-close needs the discrepancy approval capability: owner or tenant_admin. Closing a fully received Transfer: also a store_manager of the destination store. Since 1.46.0 (RTV-46) a short close also holds the tenant's write-off limit, as `requestTransferShortClose` does: one that would have to wait for a second person is refused with 409 `adjustment_approval_required` (`details.route` `short_close_request`) and nothing is written; a caller who does not reach the destination store gets the 403 `short_close_needs_destination` instead. Retail Tower staff can never close short alone. Idempotent via the `Idempotency-Key` header.
              */
             post: operations["closeShipmentTransfer"];
             delete?: never;
@@ -15228,6 +15228,31 @@ export namespace InventorySchema {
                     details?: components["schemas"]["WriteOffApprovalDetails"];
                 };
             };
+            /** @description The canonical error envelope (`Error`) of a Transfer close 409. `details` is present for `adjustment_approval_required` only. */
+            ShortCloseApprovalError: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                    details?: components["schemas"]["ShortCloseApprovalDetails"];
+                };
+            };
+            ShortCloseApprovalDetails: {
+                cause: components["schemas"]["WriteOffApprovalCause"];
+                limit: components["schemas"]["WriteOffLimitValue"];
+                /**
+                 * @description Send it with `requestTransferShortClose`.
+                 * @enum {string}
+                 */
+                route: "short_close_request";
+                someoneElseCanApprove: boolean;
+            };
             WriteOffApprovalDetails: {
                 cause: components["schemas"]["WriteOffApprovalCause"];
                 limit: components["schemas"]["WriteOffLimitValue"];
@@ -15963,6 +15988,15 @@ export namespace InventorySchema {
                      *     }
                      */
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 — as `ShipmentTransferConflict`, or (RTV-46) `adjustment_approval_required`: the short close needs a second person, and `details` say why and where to send it. Nothing is written. */
+            ShipmentTransferConflictOrApproval: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortCloseApprovalError"];
                 };
             };
             /** @description 409 — RT-1512 (RT-291 Gate 5). `shipment_transfer_not_in_state`: the command is not allowed in the Transfer's state (for example cancel after dispatch, or dispatch after the reservation expired). `cross_legal_entity_transfer`: the stores belong to different legal entities; that is a future intercompany workflow, not a Transfer (817, 963). `tracking_identity_required`: a tracked product's line has no tracking identity. `tracking_identity_held_or_expired`: the identity is under an active hold, or past its expiry at the source store's business date (G7-4). `serial_transfer_not_supported`: serial products cannot be transferred until the serial gate. `transfer_warehouse_unmapped`: the source, destination or tenant transit warehouse has no ERP mapping, so the Transfer fails closed (O2). `transfer_item_unmapped`: a line's product has no confirmed ERP item mapping (or its tracking identity no ERP batch mapping), so it could never be posted (886). `over_receipt_requires_approval`: a receipt line exceeds the line's in-transit quantity (813). `short_close_reason_required`: a close while quantity is still in transit has no short-close reason (812). `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. */
@@ -17369,7 +17403,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["ShipmentTransferConflict"];
+                409: components["responses"]["ShipmentTransferConflictOrApproval"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -30902,7 +30936,7 @@ export namespace PurchasingSchema {
             put?: never;
             /**
              * Return received goods to their supplier.
-             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. The receipt must be of this store and posted. In one transaction: writes the return, appends one `outbound` stock movement per line, and writes the `purchase_return` posting intent. Nothing is written for a 4xx.
+             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. The receipt must be of this store and posted. In one transaction: writes the return, appends one `outbound` stock movement per line, and writes the `purchase_return` posting intent. Nothing is written for a 4xx. Since 1.5.0 (RTV-46) it records only what the tenant's write-off limit lets one person do, as `consoleRequestSupplierReturn` measures it; anything else is 409 `adjustment_approval_required`. What other waiting requests want to return of a receipt line counts as returned.
              */
             post: operations["consoleCreateSupplierReturn"];
             delete?: never;
@@ -31612,7 +31646,7 @@ export namespace PurchasingSchema {
             /** @description Canonical error envelope. Refusals for another tenant, another store scope, an unknown ref or a missing role are non-disclosing (§II, §XII) and never name the cause. */
             Error: {
                 error: {
-                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. */
+                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. RTV-46 adds: adjustment_approval_required. */
                     code: string;
                     /** @description Human-readable summary. No sensitive data, no cause enumeration. */
                     message: string;
@@ -31681,7 +31715,7 @@ export namespace PurchasingSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409: `idempotency_key_conflict` (the same `Idempotency-Key` with a different body), `supplier_name_taken`, `version_conflict`, `duplicate_supplier_invoice` or `purchase_orders_open` (RTV-59). Nothing is written. */
+            /** @description 409: `idempotency_key_conflict` (the same `Idempotency-Key` with a different body), `supplier_name_taken`, `version_conflict`, `duplicate_supplier_invoice`, `purchase_orders_open` (RTV-59) or `adjustment_approval_required` (RTV-46: a supplier return that needs a second person). Nothing is written. */
             Conflict: {
                 headers: {
                     [name: string]: unknown;
