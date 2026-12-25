@@ -371,7 +371,8 @@ function mapClosedRefusal(
     | 'intent_token_payment_attempt_mismatch'
     | 'redemption_not_found'
     | 'redemption_tenant_mismatch'
-    | 'redemption_branch_mismatch',
+    | 'redemption_branch_mismatch'
+    | 'redemption_consumed_by_sale',
 ):
   | 'voucher_not_found'
   | 'voucher_expired'

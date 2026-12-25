@@ -35,6 +35,7 @@ import {
 import {
   createDeferredReversalResolver,
   type DeferredReversalResolver,
+  type ResolverLogger,
 } from '../payments/deferred-reversal-resolver.js';
 import {
   createPaymentAttemptFsm,
@@ -72,11 +73,8 @@ import {
 import { createSettlementCommitter } from '../payments/settlement-commit.js';
 import { createUncertainCardSales } from '../payments/uncertain-card-sales.js';
 import { createUncertainSaleCloser } from '../payments/uncertain-sale-closer.js';
-import {
-  reverseVoucher,
-  type ReverseVoucherInput,
-  type ReverseVoucherOutcome,
-} from '../payments/voucher-authority-client/reverse.js';
+import { releaseVoucher } from '../payments/voucher-authority-client/release.js';
+import { reverseVoucher } from '../payments/voucher-authority-client/reverse.js';
 import { resolveFeatureFlags } from '../app/feature-flags.js';
 import {
   createManagerRecovery,
@@ -361,8 +359,7 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
   const paymentsUuid = (): string => randomUUID();
 
   // Built before the handlers, which start it when they leave a voucher to give back (RTV-102);
-  // it runs from the last step below. The redeemer is not built while vouchers are off: whoever
-  // wires it gives the SAME instance to the resolver and to both confirm handlers.
+  // it runs from the last step below. The redeemer (one for both confirms) waits for vouchers on.
   const voucherResolver = createVoucherResolver(deps, core, paymentsClock);
 
   // Shared dependency bundles for the payments/tender handler factories —
@@ -524,13 +521,13 @@ function createVoucherResolver(
   // 006 T271 — deferred-reversal resolver bootstrap.
   //
   // The resolver scans `payment_tender_lines` for `reversal_pending`
-  // voucher lines and retries `vouchers.reverse` against V-A. It runs
+  // voucher lines and retries `vouchers.reverse` (or `vouchers.release`) against V-A. It runs
   // on (a) app start, (b) future 003 network-restore signal, (c)
   // explicit cashier retry (no bridge surface yet), (d) RTV-102: when a
   // handler leaves a voucher to give back, and every five minutes.
   //
-  // **Production wiring (PR #222 fixup — CR-1).** The V-A reverse
-  // client is wired here using the same `apiBaseUrl` + `fetch` seam
+  // **Production wiring (PR #222 fixup — CR-1).** The V-A clients
+  // are wired here using the same `apiBaseUrl` + `fetch` seam
   // the operator backend already uses. The resolver supplies the
   // per-line `idempotencyKey` (derived from `tender_line_id`); the
   // closure bakes in baseUrl / fetch / logger.
@@ -538,47 +535,34 @@ function createVoucherResolver(
   // The 003 network-restore signal is still TBD (no network module
   // yet); the resolver runs without it via (a) app-start and (c)
   // the manual-retry entry point.
-  const reverseVoucherForResolver = async (
-    input: ReverseVoucherInput,
-    options: { idempotencyKey: string },
-  ): Promise<ReverseVoucherOutcome> => {
-    return await reverseVoucher(input, {
-      baseUrl: apiBaseUrl,
-      fetch: backendFetch,
-      logger: {
-        info: (payload, msg): void => {
-          mainLogger.info(payload, msg);
-        },
-        warn: (payload, msg): void => {
-          mainLogger.warn(payload, msg);
-        },
-        error: (payload, msg): void => {
-          mainLogger.error(payload, msg);
-        },
-      },
-      idempotencyKey: options.idempotencyKey,
-      // RT-1110: device-only credential. No token (unpaired / revoked) is
-      // `authority_unreachable`, so the line stays `reversal_pending` for the next pass.
-      getDeviceToken: readSendableDeviceToken,
-    });
+  const logger: ResolverLogger = {
+    info: (payload, msg): void => {
+      mainLogger.info(payload, msg);
+    },
+    warn: (payload, msg): void => {
+      mainLogger.warn(payload, msg);
+    },
+    error: (payload, msg): void => {
+      mainLogger.error(payload, msg);
+    },
+  };
+  const authority = {
+    baseUrl: apiBaseUrl,
+    fetch: backendFetch,
+    logger,
+    // RT-1110: device-only credential. No token (unpaired / revoked) is
+    // `authority_unreachable`, so the line stays `reversal_pending` for the next pass.
+    getDeviceToken: readSendableDeviceToken,
   };
   return createDeferredReversalResolver({
     linesRepo: paymentsLinesRepo,
     attemptsRepo: paymentsAttemptsRepo,
     tenderLineFsm,
     auditEmitter: paymentAuditEmitter,
-    reverseVoucher: reverseVoucherForResolver,
-    logger: {
-      info: (payload, msg): void => {
-        mainLogger.info(payload, msg);
-      },
-      warn: (payload, msg): void => {
-        mainLogger.warn(payload, msg);
-      },
-      error: (payload, msg): void => {
-        mainLogger.error(payload, msg);
-      },
-    },
+    reverseVoucher: (input, options) => reverseVoucher(input, { ...authority, ...options }),
+    // RTV-141 — for a line whose redeem was never answered.
+    releaseVoucher: (input, options) => releaseVoucher(input, { ...authority, ...options }),
+    logger,
     clock: paymentsClock,
   });
 }

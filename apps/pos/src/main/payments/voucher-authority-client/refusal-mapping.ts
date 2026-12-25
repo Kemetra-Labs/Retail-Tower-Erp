@@ -2,8 +2,8 @@
  * 006 T253 — voucher V-A closed-set refusal mapping (GREEN).
  *
  * Single source of truth for the closed-set refusal codes returned by
- * the three Data-Pulse-2 voucher endpoints
- * (`/api/pos/v1/vouchers/{validate,redeem,reverse}`). The literal-union
+ * the Data-Pulse-2 voucher endpoints
+ * (`/api/pos/v1/vouchers/{validate,redeem,reverse,release}`). The literal-union
  * is hand-maintained against
  * `contracts/backend-core/openapi/pos-payments/vouchers.yaml` and MUST be kept in sync whenever
  * Data-Pulse-2 publishes a new closed-set entry.
@@ -33,8 +33,8 @@ export interface VoucherAuthorityLogger {
 }
 
 /**
- * Closed set of refusal codes returned by ANY of the three voucher
- * endpoints. Union of all three endpoint-specific closed sets
+ * Closed set of refusal codes returned by ANY of the voucher
+ * endpoints. Union of all the endpoint-specific closed sets
  * documented in `contracts/backend-core/openapi/pos-payments/vouchers.yaml`:
  *
  *   - validate: voucher_not_found, voucher_expired, voucher_cancelled,
@@ -50,9 +50,11 @@ export interface VoucherAuthorityLogger {
  *   - validate / redeem (RT-1110): a 403 `refused` (valid device token, refused
  *     cashier claim) maps to `validation_failure`; it is not a reason of its own
  *   - reverse (adds): redemption_not_found,
- *     redemption_tenant_mismatch, redemption_branch_mismatch
+ *     redemption_tenant_mismatch, redemption_branch_mismatch,
+ *     redemption_consumed_by_sale
+ *   - release (RTV-141): only codes listed above
  *
- * Authored once here so all three clients share a single mapping.
+ * Authored once here so all the clients share a single mapping.
  */
 export const REFUSAL_REASONS = [
   // validate
@@ -76,6 +78,8 @@ export const REFUSAL_REASONS = [
   'redemption_not_found',
   'redemption_tenant_mismatch',
   'redemption_branch_mismatch',
+  // reverse / release: a sale pays with the voucher
+  'redemption_consumed_by_sale',
 ] as const;
 
 export type VoucherRefusalReason = (typeof REFUSAL_REASONS)[number];
@@ -104,12 +108,12 @@ export function isKnownRefusalReason(code: string): code is VoucherRefusalReason
  * endpoint per the OpenAPI snapshot) and emit a structured `warn` so
  * ops can detect unmapped server-side codes (F-A4B-001).
  *
- * The endpoint label (`'validate' | 'redeem' | 'reverse'`) is only
+ * The endpoint label (`VoucherEndpoint`) is only
  * used for log enrichment — it never appears in the returned value.
  */
 export function mapRefusalCode(
   code: string,
-  endpoint: 'validate' | 'redeem' | 'reverse',
+  endpoint: 'validate' | 'redeem' | 'reverse' | 'release',
   logger: VoucherAuthorityLogger,
 ): VoucherRefusalReason {
   if (isKnownRefusalReason(code)) return code;

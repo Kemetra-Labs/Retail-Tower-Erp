@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { redeemVoucher } from '../../../../../src/main/payments/voucher-authority-client/redeem.js';
+import { releaseVoucher } from '../../../../../src/main/payments/voucher-authority-client/release.js';
 import { reverseVoucher } from '../../../../../src/main/payments/voucher-authority-client/reverse.js';
 import { validateVoucher } from '../../../../../src/main/payments/voucher-authority-client/validate.js';
 
@@ -57,6 +58,11 @@ const REDEEM_OK = {
   redeemed_at: '2026-06-01T10:00:00.000Z',
   idempotent_replayed: false,
 };
+const RELEASE_INPUT = {
+  payment_attempt_id: FAKE_PAYMENT_ATTEMPT_ID,
+  redemption_intent_token: 'opaque-intent-token-AAA',
+};
+const RELEASE_OK = { kind: 'never_used' as const, already_resolved: false };
 const REVERSE_INPUT = { redemption_id: FAKE_REDEMPTION_ID };
 const REVERSE_OK = {
   kind: 'reversed' as const,
@@ -116,6 +122,19 @@ const REVERSE: Client = {
     }),
 };
 
+const RELEASE: Client = {
+  name: 'releaseVoucher',
+  ok: RELEASE_OK,
+  call: (fetchImpl, getDeviceToken, logger) =>
+    releaseVoucher(RELEASE_INPUT, {
+      baseUrl: BASE_URL,
+      fetch: fetchImpl,
+      logger: asLogger(logger),
+      idempotencyKey: FAKE_IDEMPOTENCY_KEY,
+      getDeviceToken,
+    }),
+};
+
 const TOKEN: TokenRead = () => Promise.resolve(FAKE_DEVICE_TOKEN);
 
 function asLogger(logger: Logger): VoucherAuthorityLogger {
@@ -130,7 +149,7 @@ function loggedText(logger: Logger): string {
     .join('\n');
 }
 
-describe.each([VALIDATE, REDEEM, REVERSE])('$name — device credential', ({ ok, call }) => {
+describe.each([VALIDATE, REDEEM, REVERSE, RELEASE])('$name — device credential', ({ ok, call }) => {
   it('sends Authorization: Bearer <device token>', async () => {
     const { fetchImpl, captured } = captureFetch(jsonResponse(ok, 200));
     await call(fetchImpl, TOKEN, makeLogger());
