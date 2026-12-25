@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 934f7ca8c5a546ea350d2fb42778f56aee528e40
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 8f73707615a30cf94387c1946a189956368255ac
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -12928,7 +12928,7 @@ export namespace InventorySchema {
             };
             /**
              * List the tenant's computed inventory safety findings.
-             * @description RT-449 (H6; decisions 953, 954): computed on read, never stored. `active_tracking_hold` (critical): one per active hold, with `storeIds` = the stores where the held identity has a non-zero position. `expired_lot_sellable` (critical): one per identity, store and stocking unit whose `sellable` position is positive while the identity's expiry date is before the store's local business date (a lot is sellable through its expiry date, G7-5); the prompt for the governed `sellable → expired` status move. `expiring_lot` (warning, emitted since 1.25.0, RT-1842; RT-50 B1 decided 2026-12-15): one per identity, store and stocking unit whose `sellable` position is positive while the identity's expiry date is from the store's local business date through that date plus a fixed 30 days, both inclusive (the expiry day is expiring, never expired). 1.8.0 to 1.24.0 emitted none. `tracking_consistency` (critical, 1.10.0, OD-8): a tracked product or identity whose records disagree, one finding per `check` grain. 1.10.0 to 1.13.0 emitted none. Since 1.14.0 (RT-453) all four checks are emitted (see `TrackingConsistencyFinding`). Order: severity, then kind, then ids. Owner and tenant_admin see the tenant (their membership's stores); a store_manager sees only findings in its store scope: a hold appears when the held identity has stock in one of its stores, with `storeIds` narrowed to them. The list is not paginated.
+             * @description RT-449 (H6; decisions 953, 954): computed on read, never stored. `active_tracking_hold` (critical): one per active hold, with `storeIds` = the stores where the held identity has a non-zero position. `expired_lot_sellable` (critical): one per identity, store and stocking unit whose `sellable` position is positive while the identity's expiry date is before the store's local business date (a lot is sellable through its expiry date, G7-5); the prompt for the governed `sellable → expired` status move. `expiring_lot` (warning, emitted since 1.25.0, RT-1842; RT-50 B1 decided 2026-12-15): one per identity, store and stocking unit whose `sellable` position is positive while the identity's expiry date is from the store's local business date through that date plus a fixed 30 days, both inclusive (the expiry day is expiring, never expired). 1.8.0 to 1.24.0 emitted none. `tracking_consistency` (critical, 1.10.0, OD-8): a tracked product or identity whose records disagree, one finding per `check` grain. 1.10.0 to 1.13.0 emitted none. Since 1.14.0 (RT-453) all four checks are emitted, and since 1.45.0 (RTV-121) a fifth, `expiry_differs_from_erp` (see `TrackingConsistencyFinding`). Order: severity, then kind, then ids. Owner and tenant_admin see the tenant (their membership's stores); a store_manager sees only findings in its store scope: a hold appears when the held identity has stock in one of its stores, with `storeIds` narrowed to them. The list is not paginated.
              */
             get: operations["listInventorySafetyFindings"];
             put?: never;
@@ -13102,7 +13102,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Correct a tracking identity's expiry date, with history.
-             * @description RT-449 (RT-50 G7-2, ruling H7): the governed correction of an identity's `expiryDate`. Null clears an optional expiry; when the product's tracking profile requires an expiry, clearing it is a 400. Every correction is kept as history (old date, new date, reason, actor) and steps the Inventory Safety Revision once; the expiry never changes without it. The current date again is a 409 `expiry_unchanged`; a date before the identity's manufacture date is a 400. Another tenant's identity is a non-disclosing 404. Owner or tenant_admin. Idempotent via the `Idempotency-Key` header; nothing is written on a refusal.
+             * @description RT-449 (RT-50 G7-2, ruling H7): the governed correction of an identity's `expiryDate`. Null clears an optional expiry; when the product's tracking profile requires an expiry, clearing it is a 400. Every correction is kept as history (old date, new date, reason, actor) and steps the Inventory Safety Revision once; the expiry never changes without it. The current date again is a 409 `expiry_unchanged`; a date before the identity's manufacture date is a 400. Since 1.45.0 (RTV-121) a date later than the current one and later than the one ERPNext last reported for the batch (or no date, while ERPNext has one) is a 409 `expiry_later_than_erp`: correct it in ERPNext first, then start a stock run or wait for the next one. A shorter date is never refused for this, nor is a batch whose ERPNext date is unknown: none of the 100 newest complete reports of stores with a stock warehouse map lists it. Another tenant's identity is a non-disclosing 404. Owner or tenant_admin. Idempotent via the `Idempotency-Key` header; nothing is written on a refusal.
              */
             post: operations["correctTrackingIdentityExpiry"];
             delete?: never;
@@ -14133,7 +14133,7 @@ export namespace InventorySchema {
                 sellableQuantity: components["schemas"]["PositiveDecimalQuantity"];
                 stockingUnit: components["schemas"]["StockingUnit"];
             };
-            /** @description RT-50 G7-12 (956), reserved in 1.10.0-draft (RT-1081), emitted from 1.14.0-draft (RT-453): a tracked product or identity whose records disagree, one finding per check grain (identity; product × store × unit; identity × store × unit; product). `identity_without_edge_map`: an identity with no ERP edge-map row. `untracked_effect_on_tracked_product`: an effect without an identity on a product whose tracking mode is not `none`, recorded since the store's latest per-identity anchor (tracked activation); before it a tracked product is sold untracked by design while tracked selling is off (OD-T4), so a store without that anchor has none. `serial_position_out_of_range`: a serial identity's position at a store, summed over its locations and statuses, is outside {0, 1}. `profile_erp_flag_mismatch`: the ERP Item flags reported with a store's latest complete Bin snapshot disagree with the Tracking Profile (`batch` needs `hasBatchNo`, `serial` needs `hasSerialNo`, `none` needs neither, and `expiryRequired` needs `hasExpiryDate`); an entry without tracking evidence is not compared. A store_manager sees a finding only when `storeId` is in its scope; a tenant-wide finding (`storeId` null) is owner / tenant_admin only. */
+            /** @description RT-50 G7-12 (956), reserved in 1.10.0-draft (RT-1081), emitted from 1.14.0-draft (RT-453): a tracked product or identity whose records disagree, one finding per check grain (identity; product × store × unit; identity × store × unit; product). `identity_without_edge_map`: an identity with no ERP edge-map row. `untracked_effect_on_tracked_product`: an effect without an identity on a product whose tracking mode is not `none`, recorded since the store's latest per-identity anchor (tracked activation); before it a tracked product is sold untracked by design while tracked selling is off (OD-T4), so a store without that anchor has none. `serial_position_out_of_range`: a serial identity's position at a store, summed over its locations and statuses, is outside {0, 1}. `profile_erp_flag_mismatch`: the ERP Item flags reported with a store's latest complete Bin snapshot disagree with the Tracking Profile (`batch` needs `hasBatchNo`, `serial` needs `hasSerialNo`, `none` needs neither, and `expiryRequired` needs `hasExpiryDate`); an entry without tracking evidence is not compared. `expiry_differs_from_erp` (1.45.0, RTV-121): a batch's expiry here is not the one ERPNext reported in the latest complete Bin snapshots of the stores that still have a stock warehouse map, the newest read winning; tills sell by the date here. It carries `identityCode`, `expiryDate` and `erpnextExpiryDate`; a batch no latest snapshot lists is not compared. A store_manager sees a finding only when `storeId` is in its scope; a tenant-wide finding (`storeId` null) is owner / tenant_admin only. */
             TrackingConsistencyFinding: {
                 /**
                  * @description discriminator enum property added by openapi-typescript
@@ -14146,7 +14146,7 @@ export namespace InventorySchema {
                  */
                 severity: "critical";
                 /** @enum {string} */
-                check: "identity_without_edge_map" | "untracked_effect_on_tracked_product" | "serial_position_out_of_range" | "profile_erp_flag_mismatch";
+                check: "identity_without_edge_map" | "untracked_effect_on_tracked_product" | "serial_position_out_of_range" | "profile_erp_flag_mismatch" | "expiry_differs_from_erp";
                 /** Format: uuid */
                 tenantProductRef: string;
                 /**
@@ -14161,6 +14161,18 @@ export namespace InventorySchema {
                 storeId: string | null;
                 /** @description The stocking unit of a position check; null for a tenant-wide check. */
                 stockingUnit: components["schemas"]["StockingUnit"] | null;
+                /** @description The batch code. Present only for `expiry_differs_from_erp`. */
+                identityCode?: string;
+                /**
+                 * Format: date
+                 * @description The expiry tills sell by; null when there is none. Present only for `expiry_differs_from_erp`.
+                 */
+                expiryDate?: string | null;
+                /**
+                 * Format: date
+                 * @description The expiry ERPNext reported; null when it has none. Present only for `expiry_differs_from_erp`.
+                 */
+                erpnextExpiryDate?: string | null;
             };
             /**
              * @description RT-451 (RT-50 G7-9 rows 2 and 3) the kind of a sale-line finding.
@@ -15125,6 +15137,27 @@ export namespace InventorySchema {
                 mode: "none";
                 reason: string;
             };
+            /** @description The canonical error envelope (`Error`) of a safety command 409. `details` is present for `expiry_later_than_erp` only. */
+            SafetyConflictError: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                    details?: {
+                        /**
+                         * Format: date
+                         * @description The expiry ERPNext last reported for the batch.
+                         */
+                        erpnextExpiryDate: string;
+                    };
+                };
+            };
             /** @description The canonical error envelope (`Error`) of a manual movement 409. `details` is present for `adjustment_approval_required` only. */
             WriteOffApprovalRequiredError: {
                 error: {
@@ -15798,13 +15831,13 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409 — RT-449. `hold_already_active`: the identity (or a listed one) already has an active hold of that kind. `expiry_unchanged`: the identity already has that expiry date. `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. */
+            /** @description 409 — RT-449. `hold_already_active`: the identity (or a listed one) already has an active hold of that kind. `expiry_unchanged`: the identity already has that expiry date. `expiry_later_than_erp` (RTV-121): the new expiry is later than the one ERPNext last reported for the batch; correct it in ERPNext first, then start a stock run or wait for the next one. `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. */
             SafetyConflict: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["SafetyConflictError"];
                 };
             };
             /** @description 409 — RT-451. `tracking_resolution_identity_mismatch`: an identity is not of the line's product. `tracking_resolution_identity_held`: an identity has an active hold now, or had one at the sale's `occurredAt`. `tracking_resolution_identity_expired`: an identity's expiry date is before the sale's business date, or it has none and the line's product requires one. `tracking_resolution_already_resolved`: the sale is already resolved. `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. */
