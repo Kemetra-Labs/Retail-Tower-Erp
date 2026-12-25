@@ -1,6 +1,6 @@
 /**
- * RT-1110 — how the three voucher clients read a V-A response. `validate`, `redeem`
- * and `reverse` map a response the same way, so the mapping lives here once:
+ * RT-1110 — how the voucher clients read a V-A response. `validate`, `redeem`,
+ * `reverse` and `release` map a response the same way, so the mapping lives here once:
  *
  *   - 2xx: the body is the success shape (checked by the client's own guard), else
  *     `authority_unreachable` (a malformed or unparsable success body);
@@ -40,42 +40,29 @@ function isRefusalStatus(status: number): boolean {
   return status >= 400 && status < 500 && !NOT_A_REFUSAL.has(status);
 }
 
-async function readSuccessBody<T>(
-  response: Response,
+function readSuccess<T>(
+  json: unknown,
   endpoint: VoucherEndpoint,
   isSuccess: (raw: unknown) => raw is T,
   logger: VoucherAuthorityLogger,
-): Promise<VoucherClientOutcome<T>> {
-  try {
-    const raw = (await response.json()) as unknown;
-    // Defensive: confirm the discriminator is present before trusting it.
-    if (isSuccess(raw)) return raw;
-    logger.warn(
-      { endpoint, reason: 'malformed_success_body' },
-      'voucher_authority:malformed_response',
-    );
-    return UNREACHABLE;
-  } catch {
-    logger.warn({ endpoint, reason: 'json_parse_failure' }, 'voucher_authority:malformed_response');
-    return UNREACHABLE;
-  }
+): VoucherClientOutcome<T> {
+  // Defensive: confirm the discriminator is present before trusting it.
+  if (isSuccess(json)) return json;
+  const reason = json === undefined ? 'json_parse_failure' : 'malformed_success_body';
+  logger.warn({ endpoint, reason }, 'voucher_authority:malformed_response');
+  return UNREACHABLE;
 }
 
-async function readRefusal(
-  response: Response,
+function readRefusal(
+  { status, json }: VoucherAnswer,
   endpoint: VoucherEndpoint,
   logger: VoucherAuthorityLogger,
-): Promise<{ kind: 'refused'; reason: VoucherRefusalReason } | typeof UNREACHABLE> {
-  let code: string | undefined;
-  try {
-    // Extract ONLY the `error.code`: never log the whole body.
-    code = extractErrorCode((await response.json()) as unknown);
-  } catch {
-    // fall through to validation_failure
-  }
+): { kind: 'refused'; reason: VoucherRefusalReason } | typeof UNREACHABLE {
+  // Extract ONLY the `error.code`: never log the whole body.
+  const code = extractErrorCode(json);
   if (!code) {
     logger.warn(
-      { endpoint, reason: 'missing_error_code', status: response.status },
+      { endpoint, reason: 'missing_error_code', status },
       'voucher_authority:refused_no_code',
     );
     return endpoint === 'redeem' ? UNREACHABLE : { kind: 'refused', reason: 'validation_failure' };
@@ -83,18 +70,50 @@ async function readRefusal(
   return { kind: 'refused', reason: mapRefusalCode(code, endpoint, logger) };
 }
 
+/** A status and its parsed body; `json` is undefined when there was no readable JSON. */
+export interface VoucherAnswer {
+  readonly status: number;
+  readonly json: unknown;
+}
+
+function isSuccessStatus(status: number): boolean {
+  return status >= 200 && status < 300;
+}
+
+/** Reads an answer the shared transport already parsed. */
+export function interpretVoucherAnswer<T>(
+  answer: VoucherAnswer,
+  endpoint: VoucherEndpoint,
+  isSuccess: (raw: unknown) => raw is T,
+  logger: VoucherAuthorityLogger,
+): VoucherClientOutcome<T> {
+  if (isSuccessStatus(answer.status)) return readSuccess(answer.json, endpoint, isSuccess, logger);
+  if (isRefusalStatus(answer.status)) return readRefusal(answer, endpoint, logger);
+  // 401 / 408 / 425 / 429 / 5xx / anything else.
+  logger.warn(
+    { endpoint, status: answer.status, outcome: 'authority_unreachable' },
+    'voucher_authority:non_ok_response',
+  );
+  return UNREACHABLE;
+}
+
+async function jsonOf(response: Response): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The same, for the older clients that hold a raw `Response`. */
 export async function interpretVoucherResponse<T>(
   response: Response,
   endpoint: VoucherEndpoint,
   isSuccess: (raw: unknown) => raw is T,
   logger: VoucherAuthorityLogger,
 ): Promise<VoucherClientOutcome<T>> {
-  if (response.ok) return readSuccessBody(response, endpoint, isSuccess, logger);
-  if (isRefusalStatus(response.status)) return readRefusal(response, endpoint, logger);
-  // 401 / 408 / 425 / 429 / 5xx / anything else.
-  logger.warn(
-    { endpoint, status: response.status, outcome: 'authority_unreachable' },
-    'voucher_authority:non_ok_response',
-  );
-  return UNREACHABLE;
+  const { status } = response;
+  const readable = isSuccessStatus(status) || isRefusalStatus(status);
+  const json = readable ? await jsonOf(response) : undefined;
+  return interpretVoucherAnswer({ status, json }, endpoint, isSuccess, logger);
 }

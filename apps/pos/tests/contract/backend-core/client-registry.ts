@@ -43,6 +43,7 @@ import { createShiftSyncClient } from '../../../src/main/shift-cashup/shift-sync
 import { buildForcedCloseShiftRequest } from '../../../src/main/shift-cashup/shift-wire.js';
 import { validateVoucher } from '../../../src/main/payments/voucher-authority-client/validate.js';
 import { redeemVoucher } from '../../../src/main/payments/voucher-authority-client/redeem.js';
+import { releaseVoucher } from '../../../src/main/payments/voucher-authority-client/release.js';
 import { reverseVoucher } from '../../../src/main/payments/voucher-authority-client/reverse.js';
 import { runLivenessProbe } from '../../../src/main/terminal-status/liveness-probe.js';
 import { createBackendTransport } from '../../../src/main/http/transport.js';
@@ -426,6 +427,12 @@ export const CLIENT_MODULES: readonly ClientModule[] = [
   { module: `${VOUCHER_DIR}/validate.ts`, fetchCallSites: 1 },
   { module: `${VOUCHER_DIR}/redeem.ts`, fetchCallSites: 1 },
   { module: `${VOUCHER_DIR}/reverse.ts`, fetchCallSites: 1 },
+  // RTV-141: the voucher release (device token, on the shared transport).
+  {
+    module: `${VOUCHER_DIR}/release.ts`,
+    fetchCallSites: 0,
+    surface: () => ({ releaseVoucher }),
+  },
   // RT-602: the connection monitor's credential-free liveness probe.
   { module: LIVENESS_PROBE, fetchCallSites: 1 },
   // RT-1253: the POS error-reporting tunnel (device bearer): the config read (on the shared
@@ -1107,6 +1114,24 @@ export const CLIENT_CALLS: readonly ClientCall[] = [
     invoke: (fetch) =>
       reverseVoucher(
         { redemption_id: UUID },
+        {
+          baseUrl: BASE_URL,
+          fetch,
+          logger: NOOP_LOGGER,
+          idempotencyKey: UUID,
+          getDeviceToken: () => Promise.resolve(SENTINEL.device),
+        },
+      ),
+  },
+  {
+    id: 'voucherAuthority.releaseVoucher',
+    module: `${VOUCHER_DIR}/release.ts`,
+    method: 'post',
+    pathTemplate: '/api/pos/v1/vouchers/release',
+    wiring: VOUCHER_REVERSE_WIRING,
+    invoke: (fetch) =>
+      releaseVoucher(
+        { payment_attempt_id: UUID, redemption_intent_token: 'intent' },
         {
           baseUrl: BASE_URL,
           fetch,
