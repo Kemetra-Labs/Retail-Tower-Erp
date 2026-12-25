@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 73dd374404152ecd06159a1c58f43b77c654e18a
+// Source: Kemetra-Labs/Retail-Tower-Erp @ ee64f1da094e9eb30af6d833956682a6b720cfc2
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -4305,7 +4305,7 @@ export namespace ErpnextReconciliationSchema {
                  * @description When the posting became `permanently_rejected` (the 015 row's updated_at).
                  */
                 deadLetteredAt: string;
-                /** @description RT-332 — for a `reconciliation_required` dead-letter, the EXISTING ERP document the connector reported (it does not match the intent's frozen resolution; an ERP side effect exists, so repair never re-offers the row — reconcile it in ERPNext). Null otherwise. */
+                /** @description RT-332 — for a `reconciliation_required` dead-letter, the EXISTING ERP document the connector reported (it does not match the intent's frozen resolution; an ERP side effect exists, so repair never re-offers the row — reconcile it in ERPNext). An opening balance part is the exception: repair re-offers it and clears this reference. Null otherwise. */
                 reconciliationDocumentRef: {
                     doctype: string;
                     name: string;
@@ -13365,7 +13365,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Close a Transfer, short-closing what is still in transit.
-             * @description RT-1512 (812). Moves a `received` Transfer to `closed` (`shortCloseReason` null). A `partially_received` Transfer, or an `in_transit` one, can be closed only as an approved short-close: the caller gives `shortCloseReason`, each line's remaining `inTransitQuantity` becomes its `shortClosedQuantity` and is written off as a loss (V1 keeps it in Backend-Core: an approved discrepancy, no ERP work item, see `posting-feed.yaml` 1.17.0-draft), and the Transfer is `closed`. Without a reason while any quantity is in transit the close is refused with 409 `short_close_reason_required`. A short-close needs the discrepancy approval capability: owner or tenant_admin. Closing a fully received Transfer: also a store_manager of the destination store. Idempotent via the `Idempotency-Key` header.
+             * @description RT-1512 (812). Moves a `received` Transfer to `closed` (`shortCloseReason` null). A `partially_received` Transfer, or an `in_transit` one, can be closed only as an approved short-close: the caller gives `shortCloseReason`, each line's remaining `inTransitQuantity` becomes its `shortClosedQuantity` and is written off as a loss (V1 keeps it in Backend-Core: an approved discrepancy, no ERP work item, see `posting-feed.yaml` 1.17.0-draft), and the Transfer is `closed`. Without a reason while any quantity is in transit the close is refused with 409 `short_close_reason_required`. A short-close needs the discrepancy approval capability: owner or tenant_admin. Closing a fully received Transfer: also a store_manager of the destination store. Since 1.46.0 (RTV-46) a short close also holds the tenant's write-off limit, as `requestTransferShortClose` does: one that would have to wait for a second person is refused with 409 `adjustment_approval_required` (`details.route` `short_close_request`) and nothing is written; a caller who does not reach the destination store gets the 403 `short_close_needs_destination` instead. Retail Tower staff can never close short alone. Idempotent via the `Idempotency-Key` header.
              */
             post: operations["closeShipmentTransfer"];
             delete?: never;
@@ -15228,6 +15228,31 @@ export namespace InventorySchema {
                     details?: components["schemas"]["WriteOffApprovalDetails"];
                 };
             };
+            /** @description The canonical error envelope (`Error`) of a Transfer close 409. `details` is present for `adjustment_approval_required` only. */
+            ShortCloseApprovalError: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                    details?: components["schemas"]["ShortCloseApprovalDetails"];
+                };
+            };
+            ShortCloseApprovalDetails: {
+                cause: components["schemas"]["WriteOffApprovalCause"];
+                limit: components["schemas"]["WriteOffLimitValue"];
+                /**
+                 * @description Send it with `requestTransferShortClose`.
+                 * @enum {string}
+                 */
+                route: "short_close_request";
+                someoneElseCanApprove: boolean;
+            };
             WriteOffApprovalDetails: {
                 cause: components["schemas"]["WriteOffApprovalCause"];
                 limit: components["schemas"]["WriteOffLimitValue"];
@@ -15963,6 +15988,15 @@ export namespace InventorySchema {
                      *     }
                      */
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 — as `ShipmentTransferConflict`, or (RTV-46) `adjustment_approval_required`: the short close needs a second person, and `details` say why and where to send it. Nothing is written. */
+            ShipmentTransferConflictOrApproval: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortCloseApprovalError"];
                 };
             };
             /** @description 409 — RT-1512 (RT-291 Gate 5). `shipment_transfer_not_in_state`: the command is not allowed in the Transfer's state (for example cancel after dispatch, or dispatch after the reservation expired). `cross_legal_entity_transfer`: the stores belong to different legal entities; that is a future intercompany workflow, not a Transfer (817, 963). `tracking_identity_required`: a tracked product's line has no tracking identity. `tracking_identity_held_or_expired`: the identity is under an active hold, or past its expiry at the source store's business date (G7-4). `serial_transfer_not_supported`: serial products cannot be transferred until the serial gate. `transfer_warehouse_unmapped`: the source, destination or tenant transit warehouse has no ERP mapping, so the Transfer fails closed (O2). `transfer_item_unmapped`: a line's product has no confirmed ERP item mapping (or its tracking identity no ERP batch mapping), so it could never be posted (886). `over_receipt_requires_approval`: a receipt line exceeds the line's in-transit quantity (813). `short_close_reason_required`: a close while quantity is still in transit has no short-close reason (812). `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. */
@@ -17369,7 +17403,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["ShipmentTransferConflict"];
+                409: components["responses"]["ShipmentTransferConflictOrApproval"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -30902,7 +30936,7 @@ export namespace PurchasingSchema {
             put?: never;
             /**
              * Return received goods to their supplier.
-             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. The receipt must be of this store and posted. In one transaction: writes the return, appends one `outbound` stock movement per line, and writes the `purchase_return` posting intent. Nothing is written for a 4xx.
+             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. The receipt must be of this store and posted. In one transaction: writes the return, appends one `outbound` stock movement per line, and writes the `purchase_return` posting intent. Nothing is written for a 4xx. Since 1.5.0 (RTV-46) it records only what the tenant's write-off limit lets one person do, as `consoleRequestSupplierReturn` measures it; anything else is 409 `adjustment_approval_required`. What other waiting requests want to return of a receipt line counts as returned.
              */
             post: operations["consoleCreateSupplierReturn"];
             delete?: never;
@@ -31612,7 +31646,7 @@ export namespace PurchasingSchema {
             /** @description Canonical error envelope. Refusals for another tenant, another store scope, an unknown ref or a missing role are non-disclosing (§II, §XII) and never name the cause. */
             Error: {
                 error: {
-                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. */
+                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. RTV-46 adds: adjustment_approval_required. */
                     code: string;
                     /** @description Human-readable summary. No sensitive data, no cause enumeration. */
                     message: string;
@@ -31681,7 +31715,7 @@ export namespace PurchasingSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409: `idempotency_key_conflict` (the same `Idempotency-Key` with a different body), `supplier_name_taken`, `version_conflict`, `duplicate_supplier_invoice` or `purchase_orders_open` (RTV-59). Nothing is written. */
+            /** @description 409: `idempotency_key_conflict` (the same `Idempotency-Key` with a different body), `supplier_name_taken`, `version_conflict`, `duplicate_supplier_invoice`, `purchase_orders_open` (RTV-59) or `adjustment_approval_required` (RTV-46: a supplier return that needs a second person). Nothing is written. */
             Conflict: {
                 headers: {
                     [name: string]: unknown;
@@ -33132,7 +33166,7 @@ export namespace BooksCutoverSchema {
              * Submit the opening balance batch (owner only).
              * @description Records the batch and queues its ERP posting: one `opening_stock` work item per store part, then one `opening_ledger` work item. Role `owner` only.
              *
-             *     Order of checks, each stopping the call: (1) session, `Origin`, deployment switch, tenant and role (`401` / `403 origin_rejected` / `404`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`); (5) under a lock on the tenant's cutover, `expectedBatchId` (`409 books_cutover_changed_concurrently`) and a batch already submitted, posting or posted (`409 books_cutover_already_posted`; one live batch per tenant, RT-1703 review), then, only when the tenant has a books start date, a `cutoverDate` that is not that date (`409 books_start_mismatch`) or an opening invoice dated on or after it (`400 validation_error`); (6) the parties, the Connector, the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its work items and its audit row; answer `201` with the updated read, status `submitted`. A batch that ended `failed` before any document posted may be replaced by a new batch naming it in `expectedBatchId`, once none of its stock parts is still waiting for the Connector.
+             *     Order of checks, each stopping the call: (1) session, `Origin`, deployment switch, tenant and role (`401` / `403 origin_rejected` / `404`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`); (5) under a lock on the tenant's cutover, `expectedBatchId` (`409 books_cutover_changed_concurrently`) and a batch already submitted, posting or posted (`409 books_cutover_already_posted`; one live batch per tenant, RT-1703 review), then, only when the tenant has a books start date, a `cutoverDate` that is not that date (`409 books_start_mismatch`) or an opening invoice dated on or after it (`400 validation_error`); (6) the parties, the Connector, the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its work items and its audit row; answer `201` with the updated read, status `submitted`. A batch that is `failed` may be replaced by a new batch naming it in `expectedBatchId` when `recovery.blockedBy` is `null`. A stock part ERPNext already holds stays: each of its lines must be in the new body with the same quantity, unit and cost, and the `cutoverDate` and `currencyCode` must be the same (`409 opening_posted_part_changed`).
              */
             post: operations["consoleSubmitBooksCutoverBatch"];
             delete?: never;
@@ -33219,6 +33253,107 @@ export namespace BooksCutoverSchema {
                 /** @description Sales captured before `cutoverDate`; never posted to ERPNext. */
                 preCutoverSalesCount: number;
                 stores: components["schemas"]["StoreOpening"][];
+                /** @description What a `failed` batch needs before it can be replaced; `null` in every other status. */
+                recovery: components["schemas"]["BooksCutoverRecovery"] | null;
+            };
+            BooksCutoverRecovery: {
+                /**
+                 * @description The first reason the batch cannot be replaced yet, `null` when it can. `parts_waiting` a part still waits for the Connector; `connector_not_single` not exactly one Connector registration is active, or was within the last 15 minutes, so it is not certain which ERPNext site answered; `look_needed` ERPNext has not listed its opening documents within the last 15 minutes and since the last change to a part; `documents_unsettled` ERPNext holds opening documents listed in `documents`.
+                 * @enum {string|null}
+                 */
+                blockedBy: "parts_waiting" | "connector_not_single" | "look_needed" | "documents_unsettled" | null;
+                /**
+                 * Format: date-time
+                 * @description When the answer that counts was asked for; `null` when none counts, and then the other figures from ERPNext are 0.
+                 */
+                lookedAt: string | null;
+                /**
+                 * Format: date-time
+                 * @description The last change to a part. A reading asked for before it does not count, so when one is still open, wait for it (at most 5 minutes) and ask again.
+                 */
+                lastChangedAt: string;
+                /** @description Posted stock parts that ERPNext still holds; a replacement keeps them. */
+                keptPartCount: number;
+                /** @description Posted stock parts that ERPNext no longer holds (cancelled, or lost with a restored backup); a replacement sends their stock again. */
+                gonePartCount: number;
+                /** @description How many documents must be dealt with; `documents` lists the first 50. */
+                documentCount: number;
+                documents: components["schemas"]["UnsettledOpeningDocument"][];
+                /** @description How many parts failed; `failedParts` lists the first 50. */
+                failedPartCount: number;
+                failedParts: components["schemas"]["FailedOpeningPart"][];
+            };
+            /** @description An opening document in ERPNext that no posted stock part of the batch accounts for. If its content is right, submit a draft there and offer its part again; else cancel or delete it there. */
+            UnsettledOpeningDocument: {
+                /** @enum {string} */
+                doctype: "Stock Reconciliation" | "Sales Invoice" | "Purchase Invoice" | "Journal Entry";
+                /** @description The ERPNext document name. */
+                name: string;
+                /**
+                 * @description `in_progress` ERPNext is still working on it, so wait and look again.
+                 * @enum {string}
+                 */
+                state: "submitted" | "draft" | "in_progress";
+                /** Format: uuid */
+                storeId: string | null;
+                /**
+                 * Format: uuid
+                 * @description The part to offer again; `null` for a leftover of an earlier batch, which can only be cancelled.
+                 */
+                workItemRef: string | null;
+            };
+            FailedOpeningPart: {
+                /**
+                 * Format: uuid
+                 * @description What the posting repair names.
+                 */
+                workItemRef: string;
+                /** @enum {string} */
+                kind: "opening_stock" | "opening_ledger";
+                /**
+                 * Format: uuid
+                 * @description `null` for the ledger.
+                 */
+                storeId: string | null;
+                failureCode: string | null;
+            };
+            /** @description What ERPNext already holds and the body no longer matches. */
+            OpeningPostedPartDetails: {
+                /**
+                 * Format: date
+                 * @description The date the kept parts were posted on; the new body must use it.
+                 */
+                cutoverDate: string;
+                currencyCode: string;
+                /** @description 0 when only the date or the currency differs. `changedLines` lists the first 50. */
+                changedLineCount: number;
+                changedLines: components["schemas"]["ChangedOpeningLine"][];
+            };
+            /** @description Either the body changed the line, or the product or the store leads to another ERPNext Item or warehouse than when it was posted. */
+            ChangedOpeningLine: {
+                /** Format: uuid */
+                storeId: string;
+                warehouseRef: string;
+                erpnextItemRef: string;
+                posted: components["schemas"]["OpeningLineFigures"];
+                /** @description `null` when the body has no line for this Item in this store. */
+                sent: components["schemas"]["OpeningLineFigures"] | null;
+            };
+            OpeningLineFigures: {
+                quantity: string;
+                unit: string;
+                unitCost: string;
+            };
+            /** @description The canonical envelope; `details` only with `opening_posted_part_changed`. */
+            BooksCutoverConflictError: {
+                error: {
+                    /** @enum {string} */
+                    code: "books_cutover_changed_concurrently" | "books_cutover_already_posted" | "books_start_mismatch" | "opening_look_needed" | "opening_documents_unsettled" | "opening_posted_part_changed" | "idempotency_key_conflict";
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                    details?: components["schemas"]["OpeningPostedPartDetails"];
+                };
             };
             OpeningStockLineInput: {
                 /** Format: uuid */
@@ -33233,7 +33368,7 @@ export namespace BooksCutoverSchema {
             StoreOpeningStockInput: {
                 /** Format: uuid */
                 storeId: string;
-                /** @description One line per product counted at the cutover. Backend-Core splits a store into parts of 500 lines. */
+                /** @description One line per product counted at the cutover. Backend-Core splits a store into parts of 100 lines, at most 2000 parts for the whole batch, kept ones included. */
                 lines: components["schemas"]["OpeningStockLineInput"][];
             };
             OpeningInvoiceInput: {
@@ -33248,7 +33383,10 @@ export namespace BooksCutoverSchema {
                  * @description The original invoice date, on or before `cutoverDate`.
                  */
                 postingDate: string;
-                /** Format: date */
+                /**
+                 * Format: date
+                 * @description On or after `postingDate` (`400 validation_error`).
+                 */
                 dueDate: string;
                 outstandingAmount: components["schemas"]["PositiveDecimal"];
             };
@@ -33293,6 +33431,7 @@ export namespace BooksCutoverSchema {
                 stock: components["schemas"]["StoreOpeningStockInput"][];
                 receivables: components["schemas"]["OpeningInvoiceInput"][];
                 payables: components["schemas"]["OpeningInvoiceInput"][];
+                /** @description At most 100 rows in ERPNext, counting one more when debits and credits differ (`400 validation_error`): ERPNext posts a longer entry in a background job, which cannot be checked. */
                 journalLines: components["schemas"]["OpeningJournalLineInput"][];
                 accountant: components["schemas"]["AccountantSignOffInput"];
             };
@@ -33454,16 +33593,16 @@ export namespace BooksCutoverSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409, `error.code` one of: `books_cutover_changed_concurrently` (`expectedBatchId` is not the latest batch; reload and retry); `books_cutover_already_posted` (a batch of this tenant is submitted, posting or posted; corrections are an adjusting Journal Entry in ERPNext, not a new batch); `books_start_mismatch` (the tenant has a books start date and `cutoverDate` is another day); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
+            /** @description 409, `error.code` one of: `books_cutover_changed_concurrently` (`expectedBatchId` is not the latest batch; reload and retry); `books_cutover_already_posted` (a batch of this tenant is submitted, posting or posted, or a part of a failed one still waits for the Connector; corrections of a posted batch are an adjusting Journal Entry in ERPNext, not a new batch); `opening_look_needed`, `opening_documents_unsettled` (the failed batch cannot be replaced yet, see `recovery`); `opening_posted_part_changed` (ERPNext already holds a part and the body no longer matches it; `error.details` says where); `books_start_mismatch` (the tenant has a books start date and `cutoverDate` is another day); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
             Conflict: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["BooksCutoverConflictError"];
                 };
             };
-            /** @description 422, `error.code` one of: `opening_batch_unbalanced` (the stock value, plus receivables, minus payables, plus the journal debits minus credits, is not zero); `opening_product_unmapped` (a product has no ERPNext Item yet); `opening_store_unmapped` (a store has no ERPNext warehouse yet); `opening_connector_not_ready` (RT-1702: the tenant's latest Connector heartbeat does not list both `opening_stock` and `opening_ledger`, so nothing could post). The body names no amount. Nothing is written. */
+            /** @description 422, `error.code` one of: `opening_batch_unbalanced` (the stock value, plus receivables, minus payables, plus the journal debits minus credits, is not zero); `opening_product_unmapped` (a product has no ERPNext Item yet); `opening_store_unmapped` (a store has no ERPNext warehouse yet); `opening_item_repeated` (two lines lead to the same ERPNext Item in the same warehouse); `opening_connector_not_ready` (RT-1702: the tenant's latest Connector heartbeat does not list both `opening_stock` and `opening_ledger`, so nothing could post). The body names no amount. Nothing is written. */
             Unprocessable: {
                 headers: {
                     [name: string]: unknown;

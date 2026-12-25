@@ -1,12 +1,13 @@
 /**
- * BooksCutoverService — RT-1702 (W10 RT-1684 slice II): the runtime of `console-books-cutover.openapi.yaml` 1.3.0-draft.
+ * BooksCutoverService — RT-1702 (W10 RT-1684 slice II): the runtime of `console-books-cutover.openapi.yaml` 1.4.0-draft.
  * Every call runs in ONE transaction under the session tenant (`runWithTenantContext` on the NOBYPASSRLS domain pool):
  * RLS bounds every statement to that tenant, which comes from the session, never the request (§II, §XII).
  *
  * A submit takes the tenant's posting feed sequence lock first (the lock on the tenant's cutover: it serializes
  * submits, and the feed reads the cutover holds under the same lock, so a pull never sees half a batch), checks the
  * concurrency token and the live batch (409), the recorded start date if any (409, RTV-81), the parties (400), the Connector, the mappings and the balance (422),
- * then writes the batch, one `opening_stock` work item per store part, one `opening_ledger` work item and the audit
+ * then sets apart the lines ERPNext already holds in posted parts when it replaces a failed batch (RTV-90, 409),
+ * then writes the batch, one `opening_stock` work item per new store part, one `opening_ledger` work item and the audit
  * row. What ERPNext does with them is the Connector's (RT-1703); the holds on the feed are `POSTING_FEED_PAGE_SQL`.
  */
 import { createHash } from "node:crypto";
@@ -16,6 +17,7 @@ import { lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db"
 import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
+import { countRecentConnectorRegistrations } from "../connector";
 import { preCutoverSalesCount } from "../sales";
 import {
   cutoverHeldSales,
@@ -24,9 +26,14 @@ import {
   insertOpeningPart,
   latestBooksStart,
   latestCutoverBatch,
+  latestOpeningDocuments,
+  OPENING_SOURCE_SYSTEM,
+  openingStockBodies,
   purchaseItemRefs,
   purchaseStoreWarehouseRef,
   settleReplacedBatch,
+  type CutoverPartState,
+  type OpeningStockBody,
 } from "../erp-sync";
 import { canonicalJson } from "../common/hashing/canonical-json";
 import { latestConnectorEvidence } from "../connector-health";
@@ -34,31 +41,57 @@ import { PG_POOL } from "../database";
 import { supplierNames } from "../purchasing";
 import { payerAccountNames } from "../settlement";
 import { insertBatchSubmittedAudit } from "./books-cutover.audit";
+import { linesByErpItem, splitKeptLines, type ChangedLine } from "./books-cutover.kept-parts";
 import type { SubmitBooksCutoverBody } from "./books-cutover.query";
-import { batchImbalance, checkBatchRules, checkInvoicesBeforeStart, OpeningBatchInvalidError, planStockParts, scaled } from "./books-cutover.rules";
+import { judgeRecovery, MAX_LISTED, type RecoveryView } from "./books-cutover.recovery";
+import { batchImbalance, checkBatchRules, checkInvoicesBeforeStart, checkPartCount, OpeningBatchInvalidError, planStockParts, scaled } from "./books-cutover.rules";
 import { batchView, type BooksCutoverStatus, type StoreOpeningStatus } from "./books-cutover.status";
 
-const SOURCE_SYSTEM = "retail-tower";
+/** How long a Connector registration that was switched off still casts doubt on which site answered (RTV-87). */
+const LOOK_MAX_AGE_SECONDS = 15 * 60;
 const OPENING_KINDS = ["opening_stock", "opening_ledger"] as const;
 
 export type BooksCutoverRefusal =
   | "books_cutover_changed_concurrently"
   | "books_cutover_already_posted"
   | "books_start_mismatch"
+  | "opening_look_needed"
+  | "opening_documents_unsettled"
+  | "opening_posted_part_changed"
+  | "opening_item_repeated"
   | "opening_batch_unbalanced"
   | "opening_product_unmapped"
   | "opening_store_unmapped"
   | "opening_connector_not_ready";
 
+/** Contract `OpeningPostedPartDetails`: what ERPNext holds, and the first lines of it the file changed. */
+interface PostedPartDetails {
+  readonly cutoverDate: string;
+  readonly currencyCode: string;
+  readonly changedLineCount: number;
+  readonly changedLines: ChangedLine[];
+}
+
+const UNPROCESSABLE: ReadonlySet<BooksCutoverRefusal> = new Set([
+  "opening_item_repeated",
+  "opening_batch_unbalanced",
+  "opening_product_unmapped",
+  "opening_store_unmapped",
+  "opening_connector_not_ready",
+]);
+
 /** A refusal the contract names (409 or 422). Nothing was written. */
 export class BooksCutoverRefusedError extends Error {
-  constructor(readonly code: BooksCutoverRefusal) {
+  constructor(
+    readonly code: BooksCutoverRefusal,
+    readonly details?: PostedPartDetails,
+  ) {
     super(code);
     this.name = "BooksCutoverRefusedError";
   }
 
   get status(): 409 | 422 {
-    return this.code.startsWith("books_cutover_") || this.code === "books_start_mismatch" ? 409 : 422;
+    return UNPROCESSABLE.has(this.code) ? 422 : 409;
   }
 }
 
@@ -77,6 +110,7 @@ export interface BooksCutoverBody {
     readonly heldSalesCount: number;
     readonly failureCode: string | null;
   }>;
+  readonly recovery: RecoveryView | null;
 }
 
 export interface SubmitInput {
@@ -95,6 +129,13 @@ const amount = (value: string): string => (scaled(value, 4) === 0n ? "0" : value
 /** At most 140 code points (the wire's `partyName`). */
 const partyName = (name: string): string => [...name].slice(0, 140).join("");
 
+/** What a failed batch needs before it can be replaced, from the newest look (RTV-90). */
+async function recoveryOf(client: PoolClient, tenantId: string, parts: readonly CutoverPartState[]) {
+  const look = await latestOpeningDocuments(client, tenantId);
+  const registrations = await countRecentConnectorRegistrations(client, tenantId, LOOK_MAX_AGE_SECONDS);
+  return judgeRecovery(parts, look, registrations === 1);
+}
+
 async function cutoverBody(client: PoolClient, tenantId: string): Promise<BooksCutoverBody> {
   const latest = await latestCutoverBatch(client, tenantId);
   if (latest === null) {
@@ -108,9 +149,11 @@ async function cutoverBody(client: PoolClient, tenantId: string): Promise<BooksC
       failureCode: null,
       preCutoverSalesCount: 0,
       stores: [],
+      recovery: null,
     };
   }
-  const view = batchView(await cutoverPartStates(client, latest.id));
+  const parts = await cutoverPartStates(client, latest.id);
+  const view = batchView(parts);
   const held = await cutoverHeldSales(client, latest.cutoverDate);
   return {
     tenantId,
@@ -122,18 +165,53 @@ async function cutoverBody(client: PoolClient, tenantId: string): Promise<BooksC
     failureCode: view.failureCode,
     preCutoverSalesCount: await preCutoverSalesCount(client, latest.cutoverDate),
     stores: view.stores.map((s) => ({ ...s, heldSalesCount: s.status === "posted" ? 0 : held.get(s.storeId) ?? 0 })),
+    recovery: view.status === "failed" ? (await recoveryOf(client, tenantId, parts)).view : null,
   };
 }
 
+/** The batch a submit replaces, and its stock parts that stay because ERPNext holds them. */
+interface Replaced {
+  readonly batchId: string;
+  readonly keptPartIds: readonly string[];
+}
+
 /** The live batch and the concurrency token (409), read under the tenant's lock. Returns the batch it replaces. */
-async function checkLiveBatch(client: PoolClient, tenantId: string, expectedBatchId: string | null): Promise<string | null> {
+async function checkLiveBatch(client: PoolClient, tenantId: string, expectedBatchId: string | null): Promise<Replaced | null> {
   const latest = await latestCutoverBatch(client, tenantId);
   if ((latest?.id ?? null) !== expectedBatchId) throw new BooksCutoverRefusedError("books_cutover_changed_concurrently");
   if (latest === null) return null;
-  if (!batchView(await cutoverPartStates(client, latest.id)).replaceable) {
-    throw new BooksCutoverRefusedError("books_cutover_already_posted");
+  const parts = await cutoverPartStates(client, latest.id);
+  if (batchView(parts).status !== "failed") throw new BooksCutoverRefusedError("books_cutover_already_posted");
+  const { view, keptPartIds } = await recoveryOf(client, tenantId, parts);
+  if (view.blockedBy === "parts_waiting") throw new BooksCutoverRefusedError("books_cutover_already_posted");
+  if (view.blockedBy === "documents_unsettled") throw new BooksCutoverRefusedError("opening_documents_unsettled");
+  if (view.blockedBy !== null) throw new BooksCutoverRefusedError("opening_look_needed");
+  return { batchId: latest.id, keptPartIds };
+}
+
+/** The stock that still has to go to ERPNext. Kept parts must be in the file unchanged, on their own date (409). */
+async function stockToSend(
+  client: PoolClient,
+  body: SubmitBooksCutoverBody,
+  refs: { items: Map<string, string>; warehouses: Map<string, string> },
+  keptPartIds: readonly string[],
+): Promise<SubmitBooksCutoverBody["stock"]> {
+  const placed = linesByErpItem(body.stock, refs);
+  if (placed === null) throw new BooksCutoverRefusedError("opening_item_repeated");
+  if (keptPartIds.length === 0) return body.stock;
+  const kept = await openingStockBodies(client, keptPartIds);
+  const { cutoverDate, body: first } = kept[0]!; // every kept part has one date and currency: this check holds the chain
+  const { rest, changed } = splitKeptLines(body.stock, placed, kept.map((k) => k.body));
+  if (changed.length > 0 || body.cutoverDate !== cutoverDate || body.currencyCode !== first.currencyCode) {
+    throw new BooksCutoverRefusedError("opening_posted_part_changed", {
+      cutoverDate,
+      currencyCode: first.currencyCode,
+      changedLineCount: changed.length,
+      changedLines: changed.slice(0, MAX_LISTED),
+    });
   }
-  return latest.id;
+  checkPartCount(rest, keptPartIds.length);
+  return rest;
 }
 
 /** RTV-81: a batch must open the books on the recorded start date. No date recorded: the batch names its own, as before. */
@@ -195,8 +273,9 @@ export class BooksCutoverService {
       requireParties(body.payables, suppliers, "supplier");
       await checkConnector(client, tenantId);
       const { items, warehouses } = await resolveMappings(client, body);
+      const stock = await stockToSend(client, body, { items, warehouses }, replaces?.keptPartIds ?? []);
       if (batchImbalance(body) !== 0n) throw new BooksCutoverRefusedError("opening_batch_unbalanced");
-      await this.write(client, input, replaces, { items, warehouses, customers, suppliers });
+      await this.write(client, input, replaces, stock, { items, warehouses, customers, suppliers });
       return cutoverBody(client, tenantId);
     });
   }
@@ -204,7 +283,8 @@ export class BooksCutoverService {
   private async write(
     client: PoolClient,
     input: SubmitInput,
-    replaces: string | null,
+    replaces: Replaced | null,
+    stock: SubmitBooksCutoverBody["stock"],
     refs: {
       items: Map<string, string>;
       warehouses: Map<string, string>;
@@ -214,14 +294,16 @@ export class BooksCutoverService {
   ): Promise<void> {
     const { tenantId, body } = input;
     const batchId = newId();
-    const parts = planStockParts(body.stock);
+    const parts = planStockParts(stock);
+    const stockParts = (replaces?.keptPartIds ?? []).map((id) => `opening_stock:${id}`);
+    const stockPartCount = stockParts.length + parts.length;
     await insertCutoverBatch(client, {
       id: batchId,
       tenantId,
       cutoverDate: body.cutoverDate,
       currencyCode: body.currencyCode,
-      replacesBatchId: replaces,
-      stockPartCount: parts.length,
+      replacesBatchId: replaces?.batchId ?? null,
+      stockPartCount,
       receivableCount: body.receivables.length,
       payableCount: body.payables.length,
       journalLineCount: body.journalLines.length,
@@ -230,11 +312,10 @@ export class BooksCutoverService {
       accountantFileSha256: body.accountant.fileSha256,
       submittedByUserId: input.actorUserId,
     });
-    const stockParts: string[] = [];
     for (const [i, part] of parts.entries()) {
       // sequential: the parts are written on one PoolClient, in batch order.
       const partRef = newId();
-      const stock = {
+      const stockBody: OpeningStockBody = {
         batchRef: batchId,
         partRef,
         partIndex: i + 1,
@@ -260,9 +341,9 @@ export class BooksCutoverService {
         storeId: part.storeId,
         partIndex: i + 1,
         externalId,
-        sourceSystem: SOURCE_SYSTEM,
-        body: stock,
-        payloadHash: hashOf(stock),
+        sourceSystem: OPENING_SOURCE_SYSTEM,
+        body: stockBody,
+        payloadHash: hashOf(stockBody),
       });
     }
     const row = (names: Map<string, string>) => (r: SubmitBooksCutoverBody["receivables"][number]) => ({
@@ -296,21 +377,22 @@ export class BooksCutoverService {
       storeId: null,
       partIndex: null,
       externalId: `opening_ledger:${batchId}`,
-      sourceSystem: SOURCE_SYSTEM,
+      sourceSystem: OPENING_SOURCE_SYSTEM,
       body: ledger,
       payloadHash: hashOf(ledger),
     });
     // Close the replaced batch's open parts and re-head the sales a moved cutover date releases (feed lock held).
-    if (replaces !== null) await settleReplacedBatch(client, replaces);
+    if (replaces !== null) await settleReplacedBatch(client, replaces.batchId);
     await insertBatchSubmittedAudit(client, {
       tenantId,
       actorUserId: input.actorUserId,
       requestId: input.requestId,
       batchId,
-      replacesBatchId: replaces,
+      replacesBatchId: replaces?.batchId ?? null,
       cutoverDate: body.cutoverDate,
       storeCount: body.stock.length,
-      stockPartCount: parts.length,
+      stockPartCount,
+      keptPartCount: stockPartCount - parts.length,
       stockLineCount: body.stock.reduce((n, s) => n + s.lines.length, 0),
       receivableCount: body.receivables.length,
       payableCount: body.payables.length,

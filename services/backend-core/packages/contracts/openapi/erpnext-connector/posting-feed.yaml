@@ -189,7 +189,7 @@ info:
     duplicate recovery) that does not match the frozen resolution; it carries
     that `documentRef` and a `reason`. DP2 records it as a dead-letter
     (`permanently_rejected`, rejection category `reconciliation_required`) that
-    repair never re-offers, so the recorded outcome it returns is
+    repair never re-offers (except an opening part, RTV-90), so the recorded outcome it returns is
     `permanently_rejected`. ROLLOUT ORDER (Backend-Core first): every addition is
     optional on the feed and ignored by a connector that predates it; a
     connector MUST NOT send `reconciliation_required` or `resolutionVersion` to a
@@ -1900,7 +1900,8 @@ components:
             `reconciliation_required` (RT-332) — an EXISTING ERP document for this
             work item (replay or duplicate recovery) does not match its frozen
             resolution; carries that document's `documentRef` and a `reason`. DP2
-            records it as a dead-letter that repair never re-offers.
+            records it as a dead-letter that repair never re-offers, except an
+            opening part (RTV-90).
         documentRef:
           description: >
             The ERPNext document reference (the submitted Sales Invoice or

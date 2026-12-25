@@ -35,17 +35,33 @@ export function scaled(value: string, scale: number): bigint {
 const QTY_SCALE = 6;
 const COST_SCALE = 4;
 const AMOUNT_SCALE = 4;
-/** Σ quantity x unitCost is at scale 10; every other amount is lifted to it. */
-const LIFT = 10n ** BigInt(QTY_SCALE + COST_SCALE - AMOUNT_SCALE);
+/** quantity x unitCost is at scale 10; every other amount is lifted to it. */
+const VALUE_SCALE = QTY_SCALE + COST_SCALE;
+const LIFT = 10n ** BigInt(VALUE_SCALE - AMOUNT_SCALE);
+/** The decimals ERPNext keeps for the value of a stock line. The Connector refuses a part when its site differs. */
+const LINE_VALUE_DECIMALS = 2;
+
+/** `value` (scale 10, never negative) rounded to `LINE_VALUE_DECIMALS`, half to even, still at scale 10. */
+function roundedLineValue(value: bigint): bigint {
+  const unit = 10n ** BigInt(VALUE_SCALE - LINE_VALUE_DECIMALS);
+  const down = value / unit;
+  const twice = (value % unit) * 2n;
+  const up = twice > unit || (twice === unit && down % 2n === 1n);
+  return (up ? down + 1n : down) * unit;
+}
+
+/** Equal by value: "40" is "40.0". */
+export const sameDecimal = (a: string, b: string): boolean => scaled(a, QTY_SCALE) === scaled(b, QTY_SCALE);
 
 /**
- * Stock value + receivables - payables + Σ(debit - credit), exactly, at scale 10. The batch balances when it is zero:
- * every opening document posts against Temporary Opening, which must end at zero.
+ * Stock value + receivables - payables + Σ(debit - credit), at scale 10. The batch balances when it is zero: every
+ * opening document posts against Temporary Opening, which must end at zero. ERPNext rounds the value of each stock line
+ * (RTV-90: 0.335 x 1.00 is 0.34 there), so each is rounded here too; everything else is exact.
  */
 export function batchImbalance(body: SubmitBooksCutoverBody): bigint {
   let total = 0n;
   for (const store of body.stock) {
-    for (const line of store.lines) total += scaled(line.quantity, QTY_SCALE) * scaled(line.unitCost, COST_SCALE);
+    for (const line of store.lines) total += roundedLineValue(scaled(line.quantity, QTY_SCALE) * scaled(line.unitCost, COST_SCALE));
   }
   for (const r of body.receivables) total += scaled(r.outstandingAmount, AMOUNT_SCALE) * LIFT;
   for (const p of body.payables) total -= scaled(p.outstandingAmount, AMOUNT_SCALE) * LIFT;
@@ -89,8 +105,9 @@ function checkStock(body: SubmitBooksCutoverBody): void {
   }
 }
 
-function checkPartCount(body: SubmitBooksCutoverBody): void {
-  const parts = body.stock.reduce((n, s) => n + Math.ceil(s.lines.length / PART_LINES), 0);
+/** `kept`: the parts of the replaced batch that stay, whose lines are not in `stock` (RTV-90). */
+export function checkPartCount(stock: SubmitBooksCutoverBody["stock"], kept: number): void {
+  const parts = stock.reduce((n, s) => n + Math.ceil(s.lines.length / PART_LINES), kept);
   if (parts > MAX_PARTS) {
     throw new OpeningBatchInvalidError(`The stock needs ${parts} parts of ${PART_LINES} lines; a batch takes ${MAX_PARTS}.`);
   }
@@ -100,6 +117,10 @@ function checkInvoices(body: SubmitBooksCutoverBody): void {
   for (const row of [...body.receivables, ...body.payables]) {
     if (row.postingDate > body.cutoverDate) {
       throw new OpeningBatchInvalidError("An opening invoice's postingDate is after cutoverDate.");
+    }
+    // The Connector refuses it too, but only with the ledger, after the stock has posted.
+    if (row.dueDate < row.postingDate) {
+      throw new OpeningBatchInvalidError("An opening invoice's dueDate is before its postingDate.");
     }
   }
 }
@@ -132,7 +153,7 @@ export function checkBatchRules(body: SubmitBooksCutoverBody, now: Date): void {
     body.stock.length === 0 && body.receivables.length === 0 && body.payables.length === 0 && body.journalLines.length === 0;
   if (empty) throw new OpeningBatchInvalidError("The batch has nothing in it.");
   checkStock(body);
-  checkPartCount(body);
+  checkPartCount(body.stock, 0);
   checkInvoices(body);
   checkJournal(body);
 }

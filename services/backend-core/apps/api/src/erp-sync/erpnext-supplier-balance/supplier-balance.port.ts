@@ -139,3 +139,33 @@ export async function latestErpBooksReport(client: Queryable, tenantId: string):
   );
   return r.rows[0] ?? null;
 }
+
+/** RTV-90: one live or draft document in ERPNext that carries an opening reference of Retail Tower. */
+export interface OpeningDocument {
+  /** `opening_stock:<part>`, or `opening_ledger:<batch>` with a `#row` suffix. */
+  readonly externalId: string;
+  readonly doctype: "Stock Reconciliation" | "Sales Invoice" | "Purchase Invoice" | "Journal Entry";
+  readonly name: string;
+  readonly state: "submitted" | "draft" | "in_progress";
+}
+
+export interface OpeningDocumentsReport {
+  /** This clock. Everything ERPNext had committed by then is in the answer. */
+  readonly requestedAt: Date;
+  /** Asked for at most 15 minutes ago, judged when this is read and not when the transaction began. */
+  readonly fresh: boolean;
+  readonly documents: readonly OpeningDocument[];
+}
+
+/** The newest answer, or null when ERPNext never gave one. */
+export async function latestOpeningDocuments(client: Queryable, tenantId: string): Promise<OpeningDocumentsReport | null> {
+  const r = await client.query<OpeningDocumentsReport>(
+    `SELECT requested_at AS "requestedAt", opening_documents AS documents,
+            requested_at >= clock_timestamp() - make_interval(secs => $2) AS fresh
+       FROM erpnext_supplier_balance_requests
+      WHERE tenant_id = $1 AND opening_documents IS NOT NULL
+      ORDER BY requested_at DESC, id DESC LIMIT 1`,
+    [tenantId, SUPPLIER_BALANCE_MAX_AGE_SECONDS],
+  );
+  return r.rows[0] ?? null;
+}

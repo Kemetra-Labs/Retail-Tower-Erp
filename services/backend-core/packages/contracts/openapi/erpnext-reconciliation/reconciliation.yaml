@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Reconciliation & Repair API
-  version: "1.9.0-draft"
+  version: "1.10.0-draft"
   description: >
+    **1.10.0-draft (RTV-90, behaviour change; [GATED: contract]).** `repairPosting`
+    also re-offers an OPENING balance part that ended `reconciliation_required`,
+    while its batch has not been replaced: the Connector looks for the part's own
+    document first and only checks it, so a second one is never created. A sale or
+    reversal in that state is still never re-offered. No schema shape changes.
+
     **1.9.0-draft (RTV-41; [GATED: contract]).** A result also carries its
     product and the two quantities with their difference (`product`,
     `retailQuantity`, `erpnextQuantity`, `differenceQuantity`: new, required,
@@ -879,7 +885,9 @@ components:
             RT-332 — for a `reconciliation_required` dead-letter, the EXISTING
             ERP document the connector reported (it does not match the intent's
             frozen resolution; an ERP side effect exists, so repair never
-            re-offers the row — reconcile it in ERPNext). Null otherwise.
+            re-offers the row — reconcile it in ERPNext). An opening balance
+            part is the exception: repair re-offers it and clears this
+            reference. Null otherwise.
           anyOf:
             - type: object
               additionalProperties: false

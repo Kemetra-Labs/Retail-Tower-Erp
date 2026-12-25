@@ -343,10 +343,13 @@ function ZeroCostConfirm({
 
 export function CutoverForm({
   expectedBatchId,
+  blockedKey,
   pending,
   onSubmit,
 }: Readonly<{
   expectedBatchId: string | null;
+  /** Why the server would refuse a replacement now; the files stay, the send waits. */
+  blockedKey: MessageKey | undefined;
   pending: boolean;
   onSubmit: (body: SubmitBooksCutoverBody) => void;
 }>) {
@@ -363,6 +366,7 @@ export function CutoverForm({
   };
 
   function submit(): void {
+    if (blockedKey) return;
     setTried(true);
     if (blockers.length > 0) return;
     onSubmit(toBody(draft, parsed, expectedBatchId));
@@ -376,8 +380,12 @@ export function CutoverForm({
     >
       <Banner
         variant="warning"
-        title={t("booksCutover.form.warnTitle")}
-        message={t("booksCutover.form.warnBody")}
+        title={t(
+          expectedBatchId ? "booksCutover.form.replaceTitle" : "booksCutover.form.warnTitle",
+        )}
+        message={t(
+          expectedBatchId ? "booksCutover.form.replaceBody" : "booksCutover.form.warnBody",
+        )}
       />
       <FormField
         id="books-cutover-date"
@@ -437,9 +445,21 @@ export function CutoverForm({
           ))}
         </ul>
       ) : null}
+      {blockedKey ? (
+        <p id="books-cutover-blocked" data-testid="books-cutover-blocked">
+          {t(blockedKey)}
+        </p>
+      ) : null}
       <div className="surface__actions">
-        <GatedButton type="button" className="btn-primary" busy={pending} onClick={submit}>
-          {t("booksCutover.form.submit")}
+        <GatedButton
+          type="button"
+          className="btn-primary"
+          busy={pending}
+          disabled={blockedKey !== undefined}
+          aria-describedby={blockedKey ? "books-cutover-blocked" : undefined}
+          onClick={submit}
+        >
+          {t(expectedBatchId ? "booksCutover.form.submitCorrected" : "booksCutover.form.submit")}
         </GatedButton>
       </div>
     </section>

@@ -169,7 +169,7 @@ describe('RTV-42 supplier balance feed', () => {
     await ask();
     const [wanted, ...rest] = await pull();
     expect(rest).toEqual([]);
-    expect(wanted).toMatchObject({ currencyCode: 'EGP', maxRows: 10_000, includeBooks: true });
+    expect(wanted).toMatchObject({ currencyCode: 'EGP', maxRows: 10_000, includeBooks: true, openingSourceSystem: 'retail-tower' });
     expect(Date.parse(wanted!.expiresAt) - Date.parse(wanted!.requestedAt)).toBe(300_000);
     expect(await pull()).toEqual([wanted]);
 
