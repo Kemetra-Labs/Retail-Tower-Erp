@@ -66,8 +66,8 @@ export const erpnextPostingResolution = pgTable(
     trackingIdentityId: uuid("tracking_identity_id"),
     erpnextBatchRef: text("erpnext_batch_ref"),
     erpHoldCause: text("erp_hold_cause"),
-    // RTV-133 (0195): the product's VAT category at that moment, the store's
-    // override first. NULL = written before 0195, read as `unclassified`.
+    // RTV-133 (0194): the product's VAT category at that moment, the store's
+    // override first. NULL = written before 0194, read as `unclassified`.
     vatTreatment: text("vat_treatment"),
     resolvedBy: text("resolved_by").notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true })

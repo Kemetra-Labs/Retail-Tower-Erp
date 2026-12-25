@@ -1,8 +1,8 @@
-/** 0195_posting_resolution_vat_treatment (RTV-133): [the column, its validated CHECK]. */
+/** 0194_posting_resolution_vat_treatment (RTV-133): [the column, its validated CHECK]. */
 import { countColumns, type MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {
-  id: "0195_posting_resolution_vat_treatment",
+  id: "0194_posting_resolution_vat_treatment",
   probe: {
     measure: async (db) => [
       await countColumns(db, "erpnext_posting_resolution", ["vat_treatment"]),

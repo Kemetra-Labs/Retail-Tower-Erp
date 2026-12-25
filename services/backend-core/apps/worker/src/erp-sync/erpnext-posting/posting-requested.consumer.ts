@@ -416,7 +416,7 @@ export class PostingRequestedConsumer
    * also freezes its tracking (profile mode, identity, the ERPNext Batch from
    * the edge map, and the G7-9 row-3 hold cause; `resolutionTrackingJoin`),
    * copied with the lineage on a reversal, so a later edge-map write can
-   * neither retarget nor release the work item. RTV-133 (0195): and the VAT
+   * neither retarget nor release the work item. RTV-133 (0194): and the VAT
    * category of its product at the sale's store, copied with the lineage on a
    * reversal. If nothing could be frozen it throws
    * {@link PostingResolutionNotFrozenError}, rolling the intent back.

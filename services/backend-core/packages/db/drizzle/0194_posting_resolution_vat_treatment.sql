@@ -1,4 +1,4 @@
--- 0195_posting_resolution_vat_treatment.sql
+-- 0194_posting_resolution_vat_treatment.sql
 --
 -- RTV-133 (RTV-31 slice 6a, part 4): keep the VAT category of each sale line's
 -- product with the rest of the line's frozen ERP resolution, so that a later
@@ -26,7 +26,7 @@
 -- VALIDATE then scans under SHARE UPDATE EXCLUSIVE, which does not block reads
 -- or writes. Every existing row is NULL, so it cannot fail.
 -- Deploy order: migrate before the new api and worker, which need the column.
--- Reversible via 0195_posting_resolution_vat_treatment.down.sql.
+-- Reversible via 0194_posting_resolution_vat_treatment.down.sql.
 BEGIN;
 ALTER TABLE erpnext_posting_resolution
   ADD COLUMN vat_treatment TEXT;

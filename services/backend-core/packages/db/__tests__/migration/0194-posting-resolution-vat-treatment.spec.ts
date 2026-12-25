@@ -1,7 +1,7 @@
 /**
- * RTV-133: `0195_posting_resolution_vat_treatment` migration test ([GATED] migration).
+ * RTV-133: `0194_posting_resolution_vat_treatment` migration test ([GATED] migration).
  *
- * Applies every migration before 0195 against a real Postgres, seeds a frozen resolution line, applies 0195 as the
+ * Applies every migration before 0194 against a real Postgres, seeds a frozen resolution line, applies 0194 as the
  * runner does (one `query()` for the file) as the NOSUPERUSER migration owner, and proves: the line survives as "never
  * recorded" (NULL); the CHECK is validated, accepts the five categories and refuses any other; UP -> DOWN -> UP
  * round-trips, and the down is rerunnable.
@@ -12,12 +12,12 @@ import { DRIZZLE_DIR, startEnvBefore } from "../_helpers/migration-before";
 import { asMigrationOwner, runSqlFile } from "../_helpers/migration-spec";
 import { stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
-const UP_NAME = "0195_posting_resolution_vat_treatment.sql";
+const UP_NAME = "0194_posting_resolution_vat_treatment.sql";
 const UP_PATH = resolve(DRIZZLE_DIR, UP_NAME);
-const DOWN_PATH = resolve(DRIZZLE_DIR, "0195_posting_resolution_vat_treatment.down.sql");
+const DOWN_PATH = resolve(DRIZZLE_DIR, "0194_posting_resolution_vat_treatment.down.sql");
 const CHECK = "erpnext_posting_resolution_vat_treatment_valid";
 
-const id = (n: string): string => `19500000-0000-7000-8000-0000000${n}`;
+const id = (n: string): string => `19400000-0000-7000-8000-0000000${n}`;
 const TENANT = id("0a001");
 const STORE = id("0a011");
 const ACTOR = id("0a021");
@@ -58,7 +58,7 @@ async function shape(): Promise<[boolean, boolean]> {
 }
 
 beforeAll(async () => {
-  env = await startEnvBefore(UP_NAME, "0195 spec");
+  env = await startEnvBefore(UP_NAME, "0194 spec");
   if (env === null) return;
   const a = env.admin;
   await a.query(`INSERT INTO tenants (id, slug, name) VALUES ($1, 'rtv133-mig', 'T')`, [TENANT]);
@@ -67,7 +67,7 @@ beforeAll(async () => {
   await a.query(
     `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date,
                         source_system, external_id, payload_hash, created_by)
-     VALUES ($1, $2, $3, 'EGP', 10, now(), current_date, 'pos-0195', 'sale-0195', repeat('c', 64), $4)`,
+     VALUES ($1, $2, $3, 'EGP', 10, now(), current_date, 'pos-0194', 'sale-0194', repeat('c', 64), $4)`,
     [SALE, TENANT, STORE, ACTOR],
   );
   await a.query(
@@ -80,7 +80,7 @@ beforeAll(async () => {
     `INSERT INTO erpnext_posting_status
        (id, tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id,
         payload_hash, status, current_resolution_version)
-     VALUES ($1, $2, $3, $4, 'sale_post', $4, 'pos-0195', 'sale-0195', repeat('a', 64), 'pending', 1)`,
+     VALUES ($1, $2, $3, $4, 'sale_post', $4, 'pos-0194', 'sale-0194', repeat('a', 64), 'pending', 1)`,
     [INTENT, TENANT, STORE, SALE],
   );
   await a.query(
@@ -96,7 +96,7 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-describe("0195", () => {
+describe("0194", () => {
   it("up, as the migration owner: the existing line stays, with no category recorded; the CHECK is validated", async () => {
     if (skip()) return;
     expect(await shape()).toEqual([false, false]);
