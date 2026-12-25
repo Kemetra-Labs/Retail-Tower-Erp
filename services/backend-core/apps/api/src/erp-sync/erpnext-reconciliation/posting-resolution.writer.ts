@@ -53,7 +53,7 @@ export interface AuditEventInput {
  * (`resolutionTrackingJoin`; a reversal copies its sale's), so re-resolving a
  * row-3 intent held as `edge_map_missing` once the edge map is repaired
  * releases it ("an edge map is repaired and re-posted", G7-9), while an
- * `expired` hold stays (it goes to the owner, RT-50 B1). RTV-133 (0195): a line
+ * `expired` hold stays (it goes to the owner, RT-50 B1). RTV-133 (0194): a line
  * keeps the VAT category of its previous version when it could be posted
  * (`standard`, `zero_rated`, `exempt`), so a later change of the product does
  * not touch it; any other is read again as it is NOW, and all of them with
