@@ -8,6 +8,7 @@ import { createProductRepo } from '../catalogue/product-repo.js';
 import { createReadDownClient } from '../catalogue/read-down/read-down-client.js';
 import { createReadDownDriver } from '../catalogue/read-down/read-down-driver.js';
 import { createReadDownWriter } from '../catalogue/read-down/read-down-writer.js';
+import { priceChecks } from '../pricing/price-checks.js';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { PairedWorkers } from '../app/paired-workers.js';
 import { getBakedLaneConfig } from '../config/lane-config.js';
@@ -101,7 +102,8 @@ export async function registerCatalogue(
   // runs a background snapshot pull on an interval. When paired, `refresh` admits
   // a real tick; when unpaired, the driver is omitted and `refresh` still refuses
   // (never a fake "started"). The freshness reads below are independent of all this.
-  const catalogueRepo = createProductRepo(db, createPriceList(db));
+  const prices = createPriceList(db);
+  const catalogueRepo = createProductRepo(db, prices);
   const catalogueSyncStateRepo = createCatalogueSyncStateRepo(db);
 
   const catalogueApiBaseUrl = resolveApiBaseUrl();
@@ -158,6 +160,10 @@ export async function registerCatalogue(
     // owned here at the root.
     getReadDownDriver: () => readDownDriver,
     onBarcodeNotFound,
+    pricingStatus: (tenantId) => prices.status(tenantId),
+    onRefresh: () => {
+      priceChecks.afresh();
+    },
   });
   registerCatalogueHandlers(guardedIpcMain, { bridge: catalogueBridge });
 

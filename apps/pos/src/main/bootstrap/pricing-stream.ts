@@ -21,10 +21,7 @@ import { resolveApiBaseUrl } from './env.js';
  * A scan follows the authority of the catalogue the till holds, never this constant (`price-list.ts`): a
  * build switched off again after a cutover still holds a `pricing` catalogue, and then refuses to sell.
  *
- * Keep it `false` until the cashier sees that prices are old or that price changes are paused (spec 043
- * §7.3, §4.2), and a check runs at once on reconnect and on a manual refresh.
- *
- * Before it becomes `true` there must also be a support step for a trusted clock that a wrong server
+ * Keep it `false` until there is a support step for a trusted clock that a wrong server
  * time pushed far ahead: until real time catches up, such a till would refuse every check.
  *
  * The till sells only in EGP and only at prices that include tax, so a Store whose Price Book says
@@ -82,7 +79,7 @@ export function registerPricingStream(
       },
       logger: deps.mainLogger,
     });
-    priceChecks.bind(() => driver.checkNow());
+    priceChecks.bind(driver);
     deps.workerRegistry.register('pricing stream', () => {
       priceChecks.bind(null);
       driver.stop();

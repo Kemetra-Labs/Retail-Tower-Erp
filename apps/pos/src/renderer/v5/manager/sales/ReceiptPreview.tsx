@@ -4,6 +4,7 @@ import type { ReceiptsBridgeAPI, ReceiptsPreviewResponse } from '../../../../sha
 import type { SaleId } from '../../../../shared/sales/types';
 import { Dialog, DialogHost, useHasDialogHost } from '../../foundation/Dialog';
 import { Notice } from '../../foundation/Notice';
+import { StalePricesNotice } from '../../pricing/PricingNotices';
 import { SALES_COPY } from './sales-copy';
 import './sales.css';
 import './receipt-preview.css';
@@ -126,6 +127,7 @@ function PreviewDialog({
           <bdi dir="ltr">{saleNumber}</bdi>
         </p>
       </div>
+      <StalePricesNotice />
       <SlipWell state={state} />
       <div className="v5-receipt-actions">
         <button
