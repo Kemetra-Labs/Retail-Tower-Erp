@@ -136,8 +136,8 @@ export interface OpeningPartRepair {
 export function useOpeningPartRepair(tenantId: string, onAnswered: () => void): OpeningPartRepair {
   const queryClient = useQueryClient();
   const attempt = useRef<KeyedAttempt | null>(null);
-  /** The press whose result is still unknown. */
-  const doubt = useRef<string | null>(null);
+  /** The presses whose result is still unknown. */
+  const doubts = useRef(new Set<string>());
   // A ref, not state: a second click before the re-render must not send twice.
   const busy = useRef(false);
   const mutation = useMutation({
@@ -155,9 +155,9 @@ export function useOpeningPartRepair(tenantId: string, onAnswered: () => void): 
       }
       if (!keepsWriteKey(answer)) attempt.current = null;
       const recorded = RECORDED_KINDS.has(answer.kind);
-      const earlierUnknown = !recorded && doubt.current === fingerprint;
-      if (leavesDoubt(answer)) doubt.current = fingerprint;
-      else if (!earlierUnknown) doubt.current = null;
+      const earlierUnknown = !recorded && doubts.current.has(fingerprint);
+      if (leavesDoubt(answer)) doubts.current.add(fingerprint);
+      else if (recorded) doubts.current.delete(fingerprint);
       return { ...press, answer, earlierUnknown };
     },
     onSettled: () => {
