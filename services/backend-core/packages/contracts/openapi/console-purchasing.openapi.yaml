@@ -1,8 +1,15 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Purchasing API
-  version: "1.4.0-draft"
+  version: "1.5.0-draft"
   description: >
+    **1.5.0-draft (RTV-46, behaviour change; [GATED: contract]).**
+    `consoleCreateSupplierReturn` holds the tenant's write-off limit: a return
+    that would have to wait for a second person is refused with 409
+    `adjustment_approval_required` (no `details`) and goes through `consoleRequestSupplierReturn`. At the starting limit that
+    is every return. What other waiting requests want to return of the same
+    receipt line now counts as returned there too.
+
     Jira RT-1690 (W10 I-10a, Epic RT-1653, `[GATED: OpenAPI]`), contract-first.
     The cost side of the tenant books, as decided by the owner on RT-1686
     (2026-12-03, comment 19679, **Mediate**): Retail Tower captures suppliers,
@@ -1392,7 +1399,10 @@ paths:
         receipt must be of this store and posted. In one transaction: writes
         the return, appends one `outbound` stock movement per line, and
         writes the `purchase_return` posting intent. Nothing is written for a
-        4xx.
+        4xx. Since 1.5.0 (RTV-46) it records only what the tenant's write-off
+        limit lets one person do, as `consoleRequestSupplierReturn` measures it;
+        anything else is 409 `adjustment_approval_required`. What other waiting
+        requests want to return of a receipt line counts as returned.
       parameters:
         - $ref: "#/components/parameters/StoreId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -2893,7 +2903,8 @@ components:
                 invoice_blocked_by_return | credit_not_available |
                 posting_off. RTV-59 adds: purchase_orders_off |
                 purchase_orders_open | order_not_open | order_has_receipts |
-                order_mismatch | receipt_exceeds_order.
+                order_mismatch | receipt_exceeds_order. RTV-46 adds:
+                adjustment_approval_required.
             message:
               type: string
               description: Human-readable summary. No sensitive data, no cause enumeration.
@@ -3018,8 +3029,9 @@ components:
       description: >
         409: `idempotency_key_conflict` (the same `Idempotency-Key` with a
         different body), `supplier_name_taken`, `version_conflict`,
-        `duplicate_supplier_invoice` or `purchase_orders_open` (RTV-59).
-        Nothing is written.
+        `duplicate_supplier_invoice`, `purchase_orders_open` (RTV-59) or
+        `adjustment_approval_required` (RTV-46: a supplier return that needs a
+        second person). Nothing is written.
       content:
         application/json:
           schema:

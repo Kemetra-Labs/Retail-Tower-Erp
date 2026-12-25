@@ -28,6 +28,7 @@ import {
 import { PurchasingService, type PurchasingCaller } from '../../src/purchasing/purchasing.service';
 import { SupplierInvoiceService, type CreateInvoiceInput } from '../../src/purchasing/supplier-invoices.service';
 import { SupplierReturnService, type CreateReturnInput } from '../../src/purchasing/supplier-returns.service';
+import { olderReturnRoute, setNoWriteOffLimit } from './__older-return-route';
 import { startPgEnvOrSkip } from '../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
 import { PRODUCT_A_ACTIVE, STORE_A_X, STORE_A_Y, TENANT_A, TENANT_B, seedCatalogIsolationFixture } from '../catalog/__support__/isolation-harness';
@@ -52,7 +53,7 @@ const callerB = (): PurchasingCaller => caller(TENANT_B, OWNER_B);
 const memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unknown as MembershipRepository;
 const purchasing = (): PurchasingService => new PurchasingService(env!.app, memberships);
 const invoices = (): SupplierInvoiceService => new SupplierInvoiceService(env!.app, memberships);
-const returns = (): SupplierReturnService => new SupplierReturnService(env!.app, memberships);
+const returns = () => olderReturnRoute(env!.app, memberships);
 
 async function errorOf(work: Promise<unknown>): Promise<{ status: number; code: string | undefined }> {
   const err = await work.then(
@@ -140,6 +141,7 @@ beforeAll(async () => {
      ON CONFLICT DO NOTHING`,
     [OWNER_A, OWNER_B],
   );
+  await setNoWriteOffLimit(admin, TENANT_A, OWNER_A);
 }, 240_000);
 
 afterAll(async () => {
@@ -150,6 +152,8 @@ afterAll(async () => {
 afterEach(async () => {
   if (skipped()) return;
   for (const sql of [
+    // RTV-46: the request behind a return is append-only.
+    `SET session_replication_role = replica; DELETE FROM supplier_return_request_lines; DELETE FROM supplier_return_requests; DELETE FROM write_off_request_lines; DELETE FROM write_off_requests; SET session_replication_role = DEFAULT`,
     `DELETE FROM supplier_return_lines`,
     `DELETE FROM supplier_returns`,
     `DELETE FROM supplier_invoice_lines`,

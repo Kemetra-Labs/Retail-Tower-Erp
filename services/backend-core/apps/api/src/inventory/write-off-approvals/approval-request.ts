@@ -13,7 +13,15 @@ import type { SellPathPricingPort } from '../../catalog';
 import { isSessionPlatformAdminContext, type MembershipRepository, type ResolvedContext } from '../../context';
 import { writeAudit } from '../position-events/position-event.writer';
 import { limitBody, readWriteOffLimit, recentUnapprovedTotal, valueLines, type ValuedLine } from './write-off-evidence';
-import { approvalNeeded, isSenior, mayRecord, valueText, type RequestKind, type WriteOffLimit } from './write-off-limit.rules';
+import {
+  approvalNeeded,
+  isSenior,
+  mayRecord,
+  valueText,
+  type ApprovalCause,
+  type RequestKind,
+  type WriteOffLimit,
+} from './write-off-limit.rules';
 import { lockLiveStore, lockRecorder, lockTenantSetting } from './write-off-locks';
 import { insertRequest, type LineRow, type NewLine } from './write-off-request.store';
 
@@ -38,6 +46,8 @@ export interface RecordedRequest {
   /** `recorded`: the limit lets it pass, and the caller writes the effect now. `pending`: it waits for a second person. */
   readonly state: 'recorded' | 'pending';
   readonly limit: WriteOffLimit;
+  /** Why it waits; null when it was recorded. */
+  readonly cause: ApprovalCause | null;
 }
 
 /** The first locks of a request at a live store: the tenant's limit, the store and the person, in that order. */
@@ -133,7 +143,7 @@ export async function recordRequest(
     lines.map((line, i) => ({ ...line, ...valueColumns(valued[i]!) })),
   );
   await auditRequest(client, who, requestId, 'create', { kind, state, cause, lineCount: lines.length, replacesRequestId });
-  return { requestId, state, limit };
+  return { requestId, state, limit, cause };
 }
 
 function valueColumns({ price, value }: ValuedLine): Pick<LineRow, 'unitPrice' | 'currencyCode' | 'lineValue' | 'unknownValueCause'> {

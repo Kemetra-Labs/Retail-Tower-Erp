@@ -23,7 +23,7 @@ import type { MembershipRepository, ResolvedContext } from '../../src/context';
 import { PurchaseOrderService } from '../../src/purchasing/purchase-orders.service';
 import { purchasePayloadHash, purchaseReceiptBody } from '../../src/purchasing/purchasing.posting';
 import { PurchasingService, type CreateReceiptInput, type PurchasingCaller } from '../../src/purchasing/purchasing.service';
-import { SupplierReturnService } from '../../src/purchasing/supplier-returns.service';
+import { olderReturnRoute, setNoWriteOffLimit } from './__older-return-route';
 import { startPgEnvOrSkip } from '../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
 import { schemaChecker } from '../_helpers/scoped-http-harness';
@@ -175,6 +175,7 @@ beforeAll(async () => {
      VALUES ($1, $3, 'Third product', 'standard', 'none', $4, $4), ($2, $3, 'Batch product', 'standard', 'batch', $4, $4)`,
     [THIRD_PRODUCT, BATCH_PRODUCT, TENANT_A, OWNER_A],
   );
+  await setNoWriteOffLimit(admin, TENANT_A, OWNER_A);
 }, 240_000);
 
 afterAll(async () => {
@@ -192,6 +193,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (skipped()) return;
   await admin.query(`UPDATE stores SET deleted_at = NULL, is_active = true WHERE tenant_id = $1`, [TENANT_A]);
+  await admin.query(`SET session_replication_role = replica; DELETE FROM supplier_return_request_lines; DELETE FROM supplier_return_requests; DELETE FROM write_off_request_lines; DELETE FROM write_off_requests; SET session_replication_role = DEFAULT`);
   await admin.query(`DELETE FROM supplier_return_lines`);
   await admin.query(`DELETE FROM supplier_returns`);
   await admin.query(`DELETE FROM goods_receipt_lines`);
@@ -546,7 +548,7 @@ describe('RTV-59 receiving against an order', () => {
     const before = await read(order);
     const lines = [{ receiptLineRef: lineRef(receipt), quantity: '3' }];
     const receiptId = receipt['receiptId'] as string;
-    const returns = new SupplierReturnService(env!.app, roles('owner'));
+    const returns = olderReturnRoute(env!.app, roles('owner'));
     await returns.createReturn(caller(), STORE_A_X, { receiptId, businessDate: TODAY, reason: 'damaged', lines });
     expect(linesOf(await purchasing().getReceipt(caller(), receiptId))[0]).toMatchObject({ returnedQuantity: '3.0000' });
     expect(await read(order)).toEqual(before);

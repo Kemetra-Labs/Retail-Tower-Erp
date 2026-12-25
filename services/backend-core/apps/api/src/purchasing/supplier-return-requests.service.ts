@@ -10,7 +10,7 @@
  * Goods are kept aside until the return is approved. When the supplier already took them, `goodsLeft` says so, and the
  * approved return keeps the date it was given; otherwise it is dated on the day it is approved.
  */
-import { Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import type { Pool, PoolClient } from 'pg';
 
 import { SELL_PATH_PRICING_PORT, type SellPathPricingPort } from '../catalog';
@@ -24,11 +24,12 @@ import {
   lockRequestedStock,
   recordApprovalRequest,
   type PreparedReturn,
+  type RecordedApprovalRequest,
   type SupplierReturnDetails,
   type SupplierReturnRequests,
 } from '../inventory';
 import { liveStoreTimezone } from '../stores';
-import { PurchasingBase, groupBy, invalid, notFound, type PurchasingCaller } from './purchasing.base';
+import { PurchasingBase, groupBy, invalid, notFound, type Body, type PurchasingCaller } from './purchasing.base';
 import { COST_SCALE, QUANTITY_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
 import { isFutureBusinessDate, isPostingOn } from './purchasing.store';
 import {
@@ -76,6 +77,34 @@ export class SupplierReturnRequestsService extends PurchasingBase implements Sup
 
   /** Record the return at once when the limit allows it, or send it for approval. */
   async create(caller: PurchasingCaller, storeId: string, input: RequestReturnInput): Promise<SupplierReturnRequestResult> {
+    return this.recordOrWait(caller, storeId, input, async (_client, { requestId, state }) => ({
+      requestId,
+      state,
+      returnId: state === 'recorded' ? requestId : null,
+    }));
+  }
+
+  /**
+   * The older route, which only records at once: the same limit, and 409 `adjustment_approval_required` for a return that
+   * would have to wait. Nothing is kept of a refused one.
+   */
+  async createReturn(caller: PurchasingCaller, storeId: string, input: CreateReturnInput): Promise<Body> {
+    return this.recordOrWait(caller, storeId, { ...input, goodsLeft: false }, async (client, { requestId, state }) => {
+      if (state === 'recorded') return this.returns.body(client, requestId);
+      throw new ConflictException({
+        code: 'adjustment_approval_required',
+        message: 'This return to the supplier needs a second person. Send it as a supplier return request.',
+      });
+    });
+  }
+
+  /** Check and store the request, record the return when it need not wait, and answer by `respond`, in one transaction. */
+  private async recordOrWait<T>(
+    caller: PurchasingCaller,
+    storeId: string,
+    input: RequestReturnInput,
+    respond: (client: PoolClient, recorded: RecordedApprovalRequest) => Promise<T>,
+  ): Promise<T> {
     const { tenantId, userId } = caller;
     const who = { tenantId, userId, storeId: storeId.toLowerCase() };
     const requested = scaledLines(input);
@@ -95,11 +124,12 @@ export class SupplierReturnRequestsService extends PurchasingBase implements Sup
 
       const leftAt = input.goodsLeft ? await startOfStoreDay(client, timezone, input.businessDate) : undefined;
       const note = input.note ?? null;
-      const { requestId, state } = await recordApprovalRequest(client, { memberships: this.memberships, pricing: this.pricing }, who, {
+      const recorded = await recordApprovalRequest(client, { memberships: this.memberships, pricing: this.pricing }, who, {
         kind: 'supplier_return',
         note,
         lines: await linesAtPrimary(client, who.storeId, stockLines(drafts, input.reason, leftAt)),
       });
+      const { requestId, state } = recorded;
       await insertReturnRequest(
         client,
         tenantId,
@@ -114,7 +144,7 @@ export class SupplierReturnRequestsService extends PurchasingBase implements Sup
         },
         drafts.map((d) => ({ receiptLineId: d.line.id, quantity: d.quantity })),
       );
-      if (state === 'pending') return { requestId, state, returnId: null };
+      if (state === 'pending') return respond(client, recorded);
       await this.returns.record(client, open.receipt, drafts, {
         tenantId,
         returnId: requestId,
@@ -126,7 +156,7 @@ export class SupplierReturnRequestsService extends PurchasingBase implements Sup
         note,
         postingOn: on,
       });
-      return { requestId, state, returnId: requestId };
+      return respond(client, recorded);
     });
   }
 

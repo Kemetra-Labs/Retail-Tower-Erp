@@ -21,8 +21,7 @@ import { resolveApiBaseUrl } from './env.js';
  * A scan follows the authority of the catalogue the till holds, never this constant (`price-list.ts`): a
  * build switched off again after a cutover still holds a `pricing` catalogue, and then refuses to sell.
  *
- * Keep it `false` until there is a support step for a trusted clock that a wrong server
- * time pushed far ahead: until real time catches up, such a till would refuse every check.
+ * Turning it on belongs to the cutover (spec 044), not to a till change.
  *
  * The till sells only in EGP and only at prices that include tax, so a Store whose Price Book says
  * otherwise has nothing for sale under `pricing`: it must not be cut over.

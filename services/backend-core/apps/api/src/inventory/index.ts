@@ -123,6 +123,7 @@ export {
   linesAtPrimary,
   lockRequestGates as lockApprovalRequestGates,
   recordRequest as recordApprovalRequest,
+  type RecordedRequest as RecordedApprovalRequest,
 } from "./write-off-approvals/approval-request";
 export { lockStock as lockRequestedStock } from "./write-off-approvals/write-off-locks";
 export { liveRequestIds as liveApprovalRequestIds } from "./write-off-approvals/write-off-request.store";

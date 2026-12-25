@@ -23,6 +23,7 @@ import {
   inScope,
   lockedTransferOr404,
   readAccess,
+  readAccessNow,
   requireStoreAuthority,
   toHttp,
   visibleOr404,
@@ -31,7 +32,14 @@ import {
 import { writeTransferClose } from '../shipment-transfers/shipment-transfer.close';
 import { TransferRuleError, applyCommand, inTransitOf, planClose } from '../shipment-transfers/shipment-transfer.rules';
 import { loadLineRows, loadTransferRow, toQuantities, type LineRow, type TransferRow } from '../shipment-transfers/shipment-transfer.store';
-import { linesAtPrimary, recordRequest, type RequestCaller, type RequestedLine } from './approval-request';
+import {
+  linesAtPrimary,
+  recordRequest,
+  type RecordedRequest,
+  type RequestActor,
+  type RequestCaller,
+  type RequestedLine,
+} from './approval-request';
 import { ApprovalRequestReads } from './approval-request-reads';
 import { insertShortCloseRequest, liveShortCloseRequest, transferOfRequest } from './short-close-request.store';
 import { mayRecord } from './write-off-limit.rules';
@@ -59,33 +67,58 @@ export class ShortCloseRequestsService {
         const { transfer, lines } = await lockTransfer(client, transferId);
 
         // Read after the last wait: a role or a store access that was taken away meanwhile no longer counts.
-        const access = await readAccess(client, this.memberships, caller);
+        const access = await readAccessNow(client, this.memberships, caller);
         visibleOr404(transfer, access);
         assertMayAsk(access, transfer);
         assertOnTheWay(transfer);
         await assertNoLiveRequest(client, transferId);
 
-        const { requestId, state } = await recordRequest(client, { memberships: this.memberships, pricing: this.pricing }, who, {
-          kind: 'transfer_short_close',
-          note: null,
-          barredApproverId: transfer.dispatched_by,
-          lines: await requestedLines(client, transfer, lines, reason),
-        });
-        await insertShortCloseRequest(client, { ...who, requestId, transferId });
-        if (state === 'recorded') {
-          await writeTransferClose(client, transfer, { plan: planOf(lines, reason), reason, closedBy: userId, approvedBy: userId });
-        } else if (!inScope(access.scope, transfer.destination_store_id)) {
-          throw new ForbiddenException({
-            code: 'short_close_needs_destination',
-            message: 'This short close needs a second person, and only somebody with access to the destination store can ask for it.',
-          });
-        }
+        const { requestId, state } = await recordShortClose(
+          client,
+          { memberships: this.memberships, pricing: this.pricing },
+          who,
+          { transfer, lines, reason },
+        );
+        if (state === 'pending') assertMayAskFromHere(access, transfer);
         return await this.reads.body(client, caller, transfer.destination_store_id, requestId);
       });
     } catch (err) {
       throw toHttp(err);
     }
   }
+}
+
+/** A short close that has to wait is asked for only by somebody with access to the store where the goods were due. */
+export function assertMayAskFromHere(access: Access, transfer: TransferRow): void {
+  if (inScope(access.scope, transfer.destination_store_id)) return;
+  throw new ForbiddenException({
+    code: 'short_close_needs_destination',
+    message: 'This short close needs a second person, and only somebody with access to the destination store can ask for it.',
+  });
+}
+
+/**
+ * The request of a short close, under the recorder's and the Transfer's locks: stored, and the Transfer closed at once when
+ * the limit lets it pass.
+ */
+export async function recordShortClose(
+  client: PoolClient,
+  deps: { readonly memberships: MembershipRepository; readonly pricing: SellPathPricingPort | null },
+  who: RequestActor,
+  close: { readonly transfer: TransferRow; readonly lines: readonly LineRow[]; readonly reason: string },
+): Promise<RecordedRequest> {
+  const { transfer, lines, reason } = close;
+  const recorded = await recordRequest(client, deps, who, {
+    kind: 'transfer_short_close',
+    note: null,
+    barredApproverId: transfer.dispatched_by,
+    lines: await requestedLines(client, transfer, lines, reason),
+  });
+  await insertShortCloseRequest(client, { ...who, requestId: recorded.requestId, transferId: transfer.id });
+  if (recorded.state === 'recorded') {
+    await writeTransferClose(client, transfer, { plan: planOf(lines, reason), reason, closedBy: who.userId, approvedBy: who.userId });
+  }
+  return recorded;
 }
 
 /** The Transfer of an approved request, locked, and how to close it. The caller has checked that nothing arrived meanwhile. */

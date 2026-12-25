@@ -1,8 +1,17 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.45.0-draft"
+  version: "1.46.0-draft"
   description: >
+    **1.46.0-draft (RTV-46, behaviour change; [GATED: contract]).**
+    `closeShipmentTransfer` holds the tenant's write-off limit for a short
+    close: one that would have to wait for a second person is refused with 409
+    `adjustment_approval_required` (`details.route` `short_close_request`) and
+    goes through `requestTransferShortClose`. At the starting limit that is every
+    short close. A close without a reason is unchanged.
+    The 409 of that operation gains `details`
+    (`ShortCloseApprovalDetails`).
+
     **1.45.0-draft (RTV-121, additive and behaviour change; [GATED: contract]).**
     A batch's expiry here and in ERPNext can differ, and the difference is now
     shown. New
@@ -2420,6 +2429,13 @@ paths:
         with 409 `short_close_reason_required`. A short-close needs the
         discrepancy approval capability: owner or tenant_admin. Closing a fully
         received Transfer: also a store_manager of the destination store.
+        Since 1.46.0 (RTV-46) a short close also holds the tenant's write-off
+        limit, as `requestTransferShortClose` does: one that would have to wait
+        for a second person is refused with 409 `adjustment_approval_required`
+        (`details.route` `short_close_request`) and nothing is written; a caller
+        who does not reach the destination store gets the 403
+        `short_close_needs_destination` instead. Retail
+        Tower staff can never close short alone.
         Idempotent via the `Idempotency-Key` header.
       security:
         - cookieAuth: []
@@ -2443,7 +2459,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
         "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
-        "409": { $ref: "#/components/responses/ShipmentTransferConflict" }
+        "409": { $ref: "#/components/responses/ShipmentTransferConflictOrApproval" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
 
@@ -5967,6 +5983,32 @@ components:
             message: { type: string, description: Human-readable summary. No sensitive data. }
             request_id: { type: string, format: uuid, description: Server-side correlation id. }
             details: { $ref: "#/components/schemas/WriteOffApprovalDetails" }
+    ShortCloseApprovalError:
+      type: object
+      required: [error]
+      description: >
+        The canonical error envelope (`Error`) of a Transfer close 409. `details`
+        is present for `adjustment_approval_required` only.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: Stable machine-readable error code. }
+            message: { type: string, description: Human-readable summary. No sensitive data. }
+            request_id: { type: string, format: uuid, description: Server-side correlation id. }
+            details: { $ref: "#/components/schemas/ShortCloseApprovalDetails" }
+    ShortCloseApprovalDetails:
+      type: object
+      required: [cause, limit, route, someoneElseCanApprove]
+      properties:
+        cause: { $ref: "#/components/schemas/WriteOffApprovalCause" }
+        limit: { $ref: "#/components/schemas/WriteOffLimitValue" }
+        route:
+          type: string
+          enum: [short_close_request]
+          description: Send it with `requestTransferShortClose`.
+        someoneElseCanApprove: { type: boolean }
     WriteOffApprovalDetails:
       type: object
       required: [cause, limit, route, someoneElseCanApprove]
@@ -7241,6 +7283,15 @@ components:
               code: count_flagged_line_not_acknowledged
               message: A flagged line needs an acknowledgement.
               request_id: 0198a0c5-0002-7000-8000-000000000002
+    ShipmentTransferConflictOrApproval:
+      description: >
+        409 — as `ShipmentTransferConflict`, or (RTV-46)
+        `adjustment_approval_required`: the short close needs a second person,
+        and `details` say why and where to send it. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ShortCloseApprovalError"
     ShipmentTransferConflict:
       description: >
         409 — RT-1512 (RT-291 Gate 5). `shipment_transfer_not_in_state`: the

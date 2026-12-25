@@ -27,6 +27,9 @@
  * Nothing is handed out that a restart could contradict: `lowerMs` and the episode number are
  * always ones the store has accepted, and no trusted time exists until the stored marks are read.
  *
+ * A server time that was once far ahead raises the floor for good, and every right answer after it is
+ * refused as `replayed`. Only a manager can undo that (`acceptRefused`, `clock-repair.ts`).
+ *
  * Injected clocks and store; never throws.
  */
 import {
@@ -67,7 +70,7 @@ export interface Observation {
 
 export interface ClockSnapshot {
   readonly state: ClockState;
-  /** Lower bound of now, for ACTIVATION. Never decreases. Null: no provable time, price nothing. */
+  /** Lower bound of now, for ACTIVATION. Never decreases, except when a manager repairs the clock. Null: no provable time, price nothing. */
   readonly lowerMs: number | null;
   /** Upper bound of now, for STALENESS: a wall clock set forward only makes prices look older. */
   readonly upperMs: number;
@@ -92,6 +95,7 @@ export class TrustedClock {
   private savedMarks: ClockMarks = EMPTY_MARKS;
   /** Incidents of a closed episode that no save has accepted yet. */
   private unsavedIncidents: readonly ClockIncident[] = [];
+  private refusedReading: ServerReading | null = null;
 
   constructor(private readonly deps: TrustedClockDeps) {}
 
@@ -112,6 +116,7 @@ export class TrustedClock {
     this.advance(reading.wallAtReceiptMs, reading.monoAtReceiptMs);
     const outcome = this.judge(reading);
     if (outcome === 'anchored') this.anchorTo(reading);
+    if (outcome !== 'slow') this.refusedReading = outcome === 'replayed' ? reading : null;
     // Either this answer or the anchor is wrong. Freeze: a server time that was once far ahead
     // must not keep activating prices early while every later answer is refused.
     if (outcome === 'replayed' && this.anchor !== null) this.dropAnchor(reading.wallAtReceiptMs);
@@ -149,9 +154,38 @@ export class TrustedClock {
    */
   resumed(): void {
     this.resumedAtMonoMs = this.deps.monotonicMs();
+    this.refusedReading = null;
     if (!this.loadMarks()) return;
     this.dropAnchor(this.deps.wallMs());
     this.save();
+  }
+
+  /** The last server time, while it is refused as older than time already trusted. */
+  refused(): ServerReading | null {
+    return this.refusedReading;
+  }
+
+  /**
+   * Trust the refused reading instead of the floor: the one way the floor goes down. `atomically` runs the
+   * save together with the caller's own writes; when it throws, nothing has changed, and the answer is false.
+   */
+  acceptRefused(reading: ServerReading, atomically: (save: () => void) => void): boolean {
+    if (reading !== this.refusedReading) return false;
+    const { state, anchor, marks, unsavedIncidents } = this;
+    this.marks = { ...marks, trustedFloorMs: null };
+    this.anchorTo(reading);
+    try {
+      atomically(() => {
+        this.deps.store.save(this.marks, this.unsavedIncidents);
+      });
+    } catch {
+      Object.assign(this, { state, anchor, marks, unsavedIncidents });
+      return false;
+    }
+    this.savedMarks = this.marks;
+    this.unsavedIncidents = [];
+    this.refusedReading = null;
+    return true;
   }
 
   /** Monotonic time since the request of this reading began. */
@@ -243,7 +277,10 @@ export class TrustedClock {
         wallSeenMs: reading.wallAtReceiptMs,
         // With no marks (a first run, or lost ones) the count starts from server time, so a number
         // used before the loss is never used again: Backend-Core keeps one incident per number.
-        lastEpisode: trustedFloorMs === null ? Math.floor(reading.serverMs / 1_000) : lastEpisode,
+        lastEpisode:
+          trustedFloorMs === null
+            ? Math.max(lastEpisode, Math.floor(reading.serverMs / 1_000))
+            : lastEpisode,
       };
     }
     this.anchor = reading;

@@ -272,6 +272,7 @@ const EXPECTED_STARTUP_CHANNELS: readonly string[] = [
   'catalogue:freshness',
   'catalogue:counts',
   'catalogue:pricingStatus',
+  'catalogue:repairPriceClock',
   'branding:get',
   'payments:start',
   'payments:confirm',

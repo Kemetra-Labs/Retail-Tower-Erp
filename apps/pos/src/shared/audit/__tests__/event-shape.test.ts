@@ -51,6 +51,7 @@ describe('audit/event-shape (T007 — FR-025)', () => {
   it('RT-886: the catalogue carries the two printer categories', () => {
     expect(AUDIT_ACTION_CATEGORIES).toContain('terminal.printer.selected');
     expect(AUDIT_ACTION_CATEGORIES).toContain('terminal.printer.test_printed');
+    expect(AUDIT_ACTION_CATEGORIES).toContain('terminal.trusted_clock.repaired');
   });
 
   it('RT-906: the catalogue carries the resolved discount approver role', () => {
