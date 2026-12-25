@@ -16,11 +16,9 @@ from datetime import datetime
 
 LOOK = "look"
 CREATE = "create"
-KINDS = (LOOK, CREATE)
 
 NOT_READY = "not_ready"
 READ_FAILED = "read_failed"
-FAILURE_CODES = frozenset({NOT_READY, READ_FAILED})
 
 UNIT_NOT_LISTED = "unit_not_listed"
 UNIT_AMBIGUOUS = "unit_ambiguous"
@@ -30,16 +28,19 @@ BATCHES_NOT_ENABLED = "batches_not_enabled"
 BARCODE_NOT_ACCEPTED = "barcode_not_accepted"
 ITEM_CODE_TAKEN = "item_code_taken"
 REFUSED_BY_ERPNEXT = "refused_by_erpnext"
+
+# Spelled out, so that the contracts check can compare them with the contract.
+FAILURE_CODES = frozenset({"not_ready", "read_failed"})
 HELD_REASONS = frozenset(
 	{
-		UNIT_NOT_LISTED,
-		UNIT_AMBIGUOUS,
-		NO_ITEM_GROUP,
-		ITEM_GROUP_HAS_TAX,
-		BATCHES_NOT_ENABLED,
-		BARCODE_NOT_ACCEPTED,
-		ITEM_CODE_TAKEN,
-		REFUSED_BY_ERPNEXT,
+		"unit_not_listed",
+		"unit_ambiguous",
+		"no_item_group",
+		"item_group_has_tax",
+		"batches_not_enabled",
+		"barcode_not_accepted",
+		"item_code_taken",
+		"refused_by_erpnext",
 	}
 )
 
@@ -51,7 +52,7 @@ MAX_CANDIDATES = 10
 
 _TRACKING_MODES = frozenset({"none", "batch"})
 # The contract's own pattern, as one literal so that the contracts check can compare the two.
-_ITEM_CODE = re.compile(r"^RT-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(-([2-9]|[1-9][0-9]))?$")
+_ITEM_CODE = re.compile(r"^RT-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(-([2-9]|[1-9][0-9]))?\Z")
 
 
 def _text(wire: Mapping[str, object], key: str) -> str:
@@ -104,7 +105,7 @@ class LineUnit:
 
 @dataclass(frozen=True)
 class Line:
-	"""A ``LookLine``, or a ``CreateLine`` when ``item_code`` is set."""
+	"""One product: a :class:`LookLine` or a :class:`CreateLine`."""
 
 	product_ref: str
 	name: str
@@ -112,26 +113,7 @@ class Line:
 	batches: bool
 	expiry: bool
 	unit: LineUnit | None = None
-	item_code: str | None = None
-
-	@classmethod
-	def from_wire(cls, wire: Mapping[str, object], kind: str) -> Line:
-		tracking = _text(wire, "trackingMode")
-		if tracking not in _TRACKING_MODES:
-			raise ValueError(f"item setup: unknown trackingMode {tracking!r}")
-		unit = wire["unit"] if kind == CREATE else wire.get("unit")
-		code = _text(wire, "itemCode") if kind == CREATE else None
-		if code is not None and not _ITEM_CODE.fullmatch(code):
-			raise ValueError(f"item setup: {code!r} is not a Retail Tower item code")
-		return cls(
-			product_ref=_text(wire, "productRef"),
-			name=_text(wire, "name"),
-			identifiers=tuple(Identifier.from_wire(i) for i in _list(wire, "identifiers")),
-			batches=tracking == "batch",
-			expiry=tracking == "batch" and _flag(wire, "expiryRequired"),
-			unit=None if unit is None else LineUnit.from_wire(unit),
-			item_code=code,
-		)
+	item_code: str | None = None  # only to create
 
 	def values(self, kind: str, *, tenant_wide_only: bool = False) -> tuple[str, ...]:
 		"""The product's barcodes or SKUs, each value once."""
@@ -144,27 +126,77 @@ class Line:
 		)
 
 
+def _product(wire: Mapping[str, object]) -> dict:
+	"""What the two kinds of line share."""
+	tracking = _text(wire, "trackingMode")
+	if tracking not in _TRACKING_MODES:
+		raise ValueError(f"item setup: unknown trackingMode {tracking!r}")
+	batches = tracking == "batch"
+	return {
+		"product_ref": _text(wire, "productRef"),
+		"name": _text(wire, "name"),
+		"identifiers": tuple(Identifier.from_wire(i) for i in _list(wire, "identifiers")),
+		"batches": batches,
+		"expiry": batches and _flag(wire, "expiryRequired"),
+	}
+
+
+class LookLine(Line):
+	@classmethod
+	def from_wire(cls, wire: Mapping[str, object]) -> LookLine:
+		unit = wire.get("unit")
+		return cls(**_product(wire), unit=None if unit is None else LineUnit.from_wire(unit))
+
+
+class CreateLine(Line):
+	@classmethod
+	def from_wire(cls, wire: Mapping[str, object]) -> CreateLine:
+		code = _text(wire, "itemCode")
+		if not _ITEM_CODE.fullmatch(code):
+			raise ValueError(f"item setup: {code!r} is not a Retail Tower item code")
+		return cls(**_product(wire), unit=LineUnit.from_wire(wire["unit"]), item_code=code)
+
+
 @dataclass(frozen=True)
 class ItemSetupRequest:
-	"""The one open request of the tenant."""
+	"""The one open request of the tenant: a :class:`LookRequest` or a :class:`CreateRequest`."""
 
 	kind: str
 	request_ref: str
 	expires_at: datetime
 	lines: tuple[Line, ...]
 
+
+def _header(wire: Mapping[str, object]) -> dict:
+	"""What the two kinds of request share."""
+	expires_at = datetime.fromisoformat(_text(wire, "expiresAt"))
+	if expires_at.tzinfo is None:
+		raise ValueError("item setup: expiresAt has no time zone")
+	if not _list(wire, "lines"):
+		raise ValueError("item setup: a request needs a line")
+	return {"kind": _text(wire, "kind"), "request_ref": _text(wire, "requestRef"), "expires_at": expires_at}
+
+
+class LookRequest(ItemSetupRequest):
 	@classmethod
-	def from_wire(cls, wire: Mapping[str, object]) -> ItemSetupRequest:
-		kind = _text(wire, "kind")
-		if kind not in KINDS:
-			raise ValueError(f"item setup: unknown request kind {kind!r}")
-		expires_at = datetime.fromisoformat(_text(wire, "expiresAt"))
-		if expires_at.tzinfo is None:
-			raise ValueError("item setup: expiresAt has no time zone")
-		lines = tuple(Line.from_wire(line, kind) for line in _list(wire, "lines"))
-		if not lines:
-			raise ValueError("item setup: a request needs a line")
-		return cls(kind, _text(wire, "requestRef"), expires_at, lines)
+	def from_wire(cls, wire: Mapping[str, object]) -> LookRequest:
+		return cls(**_header(wire), lines=tuple(LookLine.from_wire(line) for line in wire["lines"]))
+
+
+class CreateRequest(ItemSetupRequest):
+	@classmethod
+	def from_wire(cls, wire: Mapping[str, object]) -> CreateRequest:
+		return cls(**_header(wire), lines=tuple(CreateLine.from_wire(line) for line in wire["lines"]))
+
+
+def parse_request(wire: Mapping[str, object]) -> ItemSetupRequest:
+	"""``ItemSetupRequest`` of the contract, selected by ``kind``."""
+	kind = _text(wire, "kind")
+	if kind == LOOK:
+		return LookRequest.from_wire(wire)
+	if kind == CREATE:
+		return CreateRequest.from_wire(wire)
+	raise ValueError(f"item setup: unknown request kind {kind!r}")
 
 
 @dataclass(frozen=True)

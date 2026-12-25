@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from ..http_transport import HttpTransport
 from ..text import error_code
-from .contracts import ItemSetupRequest
+from .contracts import ItemSetupRequest, parse_request
 
 CORRELATION_HEADER = "X-Request-Id"
 IDEMPOTENCY_HEADER = "Idempotency-Key"
@@ -60,7 +60,7 @@ class ItemSetupClient:
 				return None
 			raise
 		items = raw["items"]
-		return ItemSetupRequest.from_wire(items[0]) if items else None
+		return parse_request(items[0]) if items else None
 
 	def report(self, request_ref: str, body: dict) -> ReportResult:
 		"""POST one report body; an unexpected status raises (the next tick starts again)."""

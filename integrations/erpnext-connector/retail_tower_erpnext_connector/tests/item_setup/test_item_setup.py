@@ -51,7 +51,7 @@ def request_wire(kind="create", *lines, **kw) -> dict:
 
 
 def request(kind="create", *lines, **kw) -> c.ItemSetupRequest:
-	return c.ItemSetupRequest.from_wire(request_wire(kind, *lines, **kw))
+	return c.parse_request(request_wire(kind, *lines, **kw))
 
 
 def facts(code=CODE, ref: str | None = PRODUCT) -> c.ItemFacts:
@@ -309,7 +309,7 @@ def test_a_request_is_read_and_an_unknown_field_is_ignored():
 )
 def test_a_request_that_breaks_the_contract_is_never_worked_on(wire):
 	with pytest.raises(ValueError):
-		c.ItemSetupRequest.from_wire(wire)
+		c.parse_request(wire)
 
 
 @pytest.mark.parametrize("wire", [line_wire(unit=None), line_wire(create=False)])

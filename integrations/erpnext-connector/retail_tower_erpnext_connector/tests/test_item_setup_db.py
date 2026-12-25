@@ -58,7 +58,7 @@ def _line(product=PRODUCT, **changes):
 
 class _BackendCore:
 	def __init__(self, kind, lines):
-		self.request = c.ItemSetupRequest.from_wire(
+		self.request = c.parse_request(
 			{
 				"kind": kind,
 				"requestRef": REQUEST,
