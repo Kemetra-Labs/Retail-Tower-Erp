@@ -207,9 +207,16 @@ def test_books_that_cannot_be_read_never_cost_the_reading(bench):
 	assert bench.log.events[0] == ("error", "supplier_balance.books.left_out")
 
 
-def test_a_ledger_too_large_for_the_time_limit_leaves_the_books_out_without_an_alert(bench):
+@pytest.mark.parametrize(
+	"over",
+	[
+		RuntimeError(1969, "Query execution was interrupted (max_statement_time exceeded)"),
+		TimeoutError("the time limit shared by these queries is over"),
+	],
+)
+def test_a_ledger_too_large_for_the_time_limit_leaves_the_books_out_without_an_alert(bench, over):
 	def slow(_checks):
-		raise RuntimeError(1969, "Query execution was interrupted (max_statement_time exceeded)")
+		raise over
 
 	bench.source.books = slow
 	(body,) = bench.tick(("recorded",), wanted=request(**WITH_BOOKS))
