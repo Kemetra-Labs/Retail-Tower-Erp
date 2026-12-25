@@ -8,14 +8,16 @@
  * transaction.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { runWithTenantContext } from "@data-pulse-2/db";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 
 import { insertAuditRowInTransaction } from "../../audit";
+import type { Principal } from "../../auth";
 import { decodeOpaque, encodeOpaque, InvalidCursorError } from "../../common/cursor/opaque-cursor";
 import { PG_POOL } from "../../database";
+import { MembershipRepository } from "../../context";
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "../../inventory";
+import { StaffCaller, withStaffTenantCtx } from "../../platform-support-sessions";
 import { tenantNameAndStatus } from "../../tenants";
 import { PAGE_SIZE_DEFAULT, type ItemSetupStatus, type ListQuery } from "./dto/item-setup-console.dto";
 import type { FoundItem, NeedsDecisionReason } from "./item-setup.rules";
@@ -82,6 +84,7 @@ export class ItemSetupConsoleService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(INVENTORY_STORE_DIRECTORY) private readonly stores: InventoryStoreDirectory,
+    @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
   ) {}
 
   read(tenantId: string): Promise<ItemSetupBody> {
@@ -119,9 +122,14 @@ export class ItemSetupConsoleService {
     return this.wish(actor, productIds, unit);
   }
 
-  /** The platform admin's approval, or its withdrawal, for any tenant. */
-  approveCreation(actor: Actor, approved: boolean): Promise<CreationApprovalBody> {
-    return runWithTenantContext(this.pool, { tenantId: actor.tenantId, isPlatformAdmin: true }, async (client) => {
+  /** The platform admin's approval, or its withdrawal, for any tenant; through the door for checked staff only. */
+  async approveCreation(
+    input: { readonly principal: Principal | undefined; readonly tenantId: string; readonly requestId: string | null },
+    approved: boolean,
+  ): Promise<CreationApprovalBody> {
+    const staff = await StaffCaller.check(this.memberships, input.principal);
+    const actor: Actor = { tenantId: input.tenantId, actorUserId: staff.userId, requestId: input.requestId };
+    return withStaffTenantCtx(this.pool, staff, actor.tenantId, async (client) => {
       if ((await tenantNameAndStatus(client, actor.tenantId)) === null) throw new ItemSetupUnknownError();
       await lockItemSetup(client, actor.tenantId);
       const { mode } = await readSetting(client, actor.tenantId);

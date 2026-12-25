@@ -165,9 +165,7 @@ export class ItemSetupPlatformController {
     @Param("tenant_id") tenantId: string,
     @Body(new ZodValidationPipe(ApprovalSchema)) body: z.infer<typeof ApprovalSchema>,
   ): Promise<CreationApprovalBody> {
-    const principal = request.principal;
-    if (principal?.kind !== "session") throw new UnauthorizedException("Unauthorized");
-    const actor = { tenantId: pathTenant(tenantId), actorUserId: principal.userId, requestId: request.requestId ?? null };
-    return this.service.approveCreation(actor, body.approved).catch(refuse);
+    const input = { principal: request.principal, tenantId: pathTenant(tenantId), requestId: request.requestId ?? null };
+    return this.service.approveCreation(input, body.approved).catch(refuse);
   }
 }
