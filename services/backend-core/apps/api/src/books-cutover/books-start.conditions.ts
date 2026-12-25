@@ -1,6 +1,6 @@
 /**
  * RTV-81: what must hold before a books start date is recorded or moved (`console-books-cutover.openapi.yaml`
- * 1.3.0-draft, `BooksStartUnmetCode`). The evidence is gathered here on the caller's client; the verdict is pure.
+ * 1.4.0-draft, `BooksStartUnmetCode`). The evidence is gathered here on the caller's client; the verdict is pure.
  *
  * A move is allowed while the Connector is down: it is blocked only by what makes ANY date wrong (`blocksMove`), because
  * the opening submit checks again.

@@ -3,6 +3,7 @@
  * cannot drift from what the Connector acknowledged). Pure.
  *
  *   store:  any part dead-lettered -> failed; every part posted -> posted; some posted -> posting; else waiting.
+ *           A batch's parts are the ones its ledger lists, so a replacement's kept parts (RTV-90) count too.
  *   batch:  any work item dead-lettered -> failed; the ledger posted -> posted (it is offered only after every stock
  *           part, and the Connector posts it only when Temporary Opening ends at zero); anything posted -> posting;
  *           else submitted.
@@ -22,12 +23,10 @@ export interface BatchView {
   readonly status: Exclude<BooksCutoverStatus, "not_started">;
   readonly failureCode: string | null;
   readonly stores: StoreOpeningView[];
-  /** A failed batch may be replaced only while nothing of it posted and no stock part still waits for the Connector. */
-  readonly replaceable: boolean;
 }
 
-const isDone = (p: CutoverPartState): boolean => p.status === "posted" || p.status === "verified_noop";
-const isRejected = (p: CutoverPartState): boolean => p.status === "permanently_rejected";
+export const isDone = (p: CutoverPartState): boolean => p.status === "posted" || p.status === "verified_noop";
+export const isRejected = (p: CutoverPartState): boolean => p.status === "permanently_rejected";
 
 /**
  * The Connector's refusal code: it rides at the start of the rejection message as `<code>: <text>` (posting-feed
@@ -57,10 +56,9 @@ export function batchView(parts: readonly CutoverPartState[]): BatchView {
   const ledger = parts.find((p) => p.kind === "opening_ledger");
   const rejected = ledger && isRejected(ledger) ? ledger : parts.find(isRejected);
   const anyDone = parts.some(isDone);
-  const stockWaiting = parts.some((p) => p.kind === "opening_stock" && !isDone(p) && !isRejected(p));
   if (rejected) {
-    return { status: "failed", failureCode: failureCodeOf(rejected), stores, replaceable: !anyDone && !stockWaiting };
+    return { status: "failed", failureCode: failureCodeOf(rejected), stores };
   }
   const status = ledger && isDone(ledger) ? "posted" : anyDone ? "posting" : "submitted";
-  return { status, failureCode: null, stores, replaceable: false };
+  return { status, failureCode: null, stores };
 }

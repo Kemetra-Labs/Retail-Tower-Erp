@@ -17,6 +17,9 @@ type Queryable = Pick<PoolClient, "query">;
 /** The two opening posting kinds (posting-feed.yaml 1.21.0-draft, RT-1703). */
 export type OpeningPostingKind = "opening_stock" | "opening_ledger";
 
+/** The provenance every opening document carries in ERPNext, together with its part's reference. */
+export const OPENING_SOURCE_SYSTEM = "retail-tower";
+
 /** The exact list of the partial unique index of migration 0159. A code constant, never caller input. */
 const OPENING_KINDS_SQL = "('opening_stock', 'opening_ledger')";
 
@@ -51,34 +54,55 @@ export async function latestCutoverBatch(client: Queryable, tenantId: string): P
 
 /** The posting state of one work item of a batch. */
 export interface CutoverPartState {
+  readonly id: string;
+  /** The posting row, which is what a repair names. */
+  readonly workItemRef: string;
+  readonly externalId: string;
   readonly kind: OpeningPostingKind;
   readonly storeId: string | null;
   readonly status: string;
   readonly rejectionCategory: string | null;
   readonly rejectionMessage: string | null;
+  readonly updatedAt: Date;
 }
 
+/**
+ * The ledger of the batch and the stock parts that ledger lists. A replacement lists the parts it kept (RTV-90), which
+ * were written by an earlier batch, so the parts are never looked up by their batch.
+ */
 export async function cutoverPartStates(client: Queryable, batchId: string): Promise<CutoverPartState[]> {
   const r = await client.query<{
+    id: string;
+    work_item_ref: string;
+    external_id: string;
+    updated_at: Date;
     kind: OpeningPostingKind;
     store_id: string | null;
     status: string;
     rejection_category: string | null;
     rejection_message: string | null;
   }>(
-    `SELECT p.kind, p.store_id::text AS store_id, s.status, s.rejection_category, s.rejection_message
+    `WITH ledger AS (SELECT id, body FROM books_cutover_parts WHERE batch_id = $1 AND kind = 'opening_ledger')
+     SELECT p.id::text AS id, s.id::text AS work_item_ref, s.external_id, s.updated_at, p.kind,
+            p.store_id::text AS store_id, s.status, s.rejection_category, s.rejection_message
        FROM books_cutover_parts p
        JOIN erpnext_posting_status s ON s.id = p.posting_status_id
-      WHERE p.batch_id = $1
-      ORDER BY p.kind DESC, p.part_index`,
+      WHERE p.id IN (SELECT id FROM ledger
+                     UNION ALL
+                     SELECT split_part(ref, ':', 2)::uuid FROM ledger, jsonb_array_elements_text(ledger.body -> 'stockParts') ref)
+      ORDER BY p.kind DESC, p.batch_id, p.part_index`,
     [batchId],
   );
   return r.rows.map((x) => ({
+    id: x.id,
+    workItemRef: x.work_item_ref,
+    externalId: x.external_id,
     kind: x.kind,
     storeId: x.store_id,
     status: x.status,
     rejectionCategory: x.rejection_category,
     rejectionMessage: x.rejection_message,
+    updatedAt: x.updated_at,
   }));
 }
 
@@ -98,6 +122,22 @@ export interface OpeningStockBody {
     readonly unit: string;
     readonly valuationRate: string;
   }>;
+}
+
+/** The frozen bodies of these stock parts, each with the cutover date it was posted on (RTV-90). */
+export async function openingStockBodies(
+  client: Queryable,
+  partIds: readonly string[],
+): Promise<Array<{ readonly cutoverDate: string; readonly body: OpeningStockBody }>> {
+  const r = await client.query<{ cutover_date: string; body: OpeningStockBody }>(
+    `SELECT to_char(b.cutover_date, 'YYYY-MM-DD') AS cutover_date, p.body
+       FROM books_cutover_parts p
+       JOIN books_cutover_batches b ON b.id = p.batch_id
+      WHERE p.id = ANY($1::uuid[]) AND p.kind = 'opening_stock'
+      ORDER BY p.batch_id, p.part_index`,
+    [partIds],
+  );
+  return r.rows.map((x) => ({ cutoverDate: x.cutover_date, body: x.body }));
 }
 
 /** storeId -> the pending sale and reversal rows of that store from the cutover date on (held until it is posted). */

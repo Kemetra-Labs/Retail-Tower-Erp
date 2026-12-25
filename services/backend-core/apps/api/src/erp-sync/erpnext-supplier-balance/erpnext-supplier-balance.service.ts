@@ -1,10 +1,11 @@
 /**
  * ErpnextSupplierBalanceService — RTV-42, the Backend-Core side of
- * `erpnext-connector/supplier-balance-feed.yaml` 1.1.0-draft. Backend-Core makes no outbound call (§IX): the Connector
+ * `erpnext-connector/supplier-balance-feed.yaml` 1.2.0-draft. Backend-Core makes no outbound call (§IX): the Connector
  * pulls the wanted reading and reports it once.
  *
  *   - `pull`: the tenant's open, unexpired request, or none; the first pull is recorded.
- *     It always asks for the books too (RTV-87); a Connector that does not know them leaves them out.
+ *     It always asks for the books (RTV-87) and the opening documents (RTV-90) too; a Connector that does not know
+ *     them leaves them out.
  *   - `report`: closes the request. A completed reading replaces the one in use, whole, unless that one has a newer
  *     request (`applied: false`). A failure keeps the reading in use. An expired request still accepts its report.
  *
@@ -20,6 +21,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { canonicalJson } from "../../common/hashing/canonical-json";
 import { PG_POOL } from "../../database";
+import { OPENING_SOURCE_SYSTEM } from "../books-cutover/books-cutover.store";
 import type { CompletedSupplierBalanceReport, SupplierBalanceReport } from "./dto/supplier-balance.dto";
 
 /** Contract `SupplierBalanceRequest`. */
@@ -30,6 +32,7 @@ export interface SupplierBalanceRequestWire {
   readonly currencyCode: string;
   readonly maxRows: number;
   readonly includeBooks: true;
+  readonly openingSourceSystem: string;
 }
 
 /** Contract `RecordedSupplierBalanceReport`. */
@@ -73,6 +76,7 @@ export class ErpnextSupplierBalanceService {
         currencyCode: x.currency_code,
         maxRows: x.max_rows,
         includeBooks: true,
+        openingSourceSystem: OPENING_SOURCE_SYSTEM,
       }));
     });
   }
@@ -100,7 +104,8 @@ export class ErpnextSupplierBalanceService {
       const r = await client.query<{ reported_at: Date }>(
         `UPDATE erpnext_supplier_balance_requests
             SET status = $2, reported_at = now(), observed_at = $3::timestamptz, failure_code = $4, report_hash = $5,
-                applied = $6, is_current = $6, books_history = $7, books_fiscal_years = $8::jsonb
+                applied = $6, is_current = $6, books_history = $7, books_fiscal_years = $8::jsonb,
+                opening_documents = $9::jsonb
           WHERE id = $1
           RETURNING reported_at`,
         [
@@ -112,6 +117,7 @@ export class ErpnextSupplierBalanceService {
           applied,
           body.books?.history ?? null,
           body.books === undefined ? null : JSON.stringify(body.books.fiscalYears),
+          body.openingDocuments === undefined ? null : JSON.stringify(body.openingDocuments),
         ],
       );
       return { replayed: false, view: viewOf(requestRef, body.outcome, applied, r.rows[0]!.reported_at) };
