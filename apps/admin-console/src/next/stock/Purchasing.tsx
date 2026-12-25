@@ -2,6 +2,7 @@ import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type MessageKey, useT } from "@/i18n";
 import {
   type GoodsReceipt,
+  type PostingState,
   type Supplier,
   type SupplierReturn,
   type SupplierReturnRequestResult,
@@ -45,6 +46,7 @@ import {
   useOpenRows,
 } from "./PurchasingParts";
 import { ReceiptSheet, type SuppliersRead } from "./ReceiptSheet";
+import { useResend } from "./Resend";
 import { REASON_KEY, ReturnSheet } from "./ReturnSheet";
 import { Suppliers } from "./Suppliers";
 import type { StockCopy } from "./copy";
@@ -168,7 +170,7 @@ interface Doc {
   businessDate: string;
   totalCost: string;
   currencyCode: string;
-  posting: { status: string };
+  posting: PostingState;
   lines: Parameters<typeof DocLines>[0]["lines"];
 }
 
@@ -179,12 +181,15 @@ function DocRows<T extends Doc>({
   what,
   middle,
   testId,
+  action,
 }: Readonly<{
   rows: readonly T[];
   idOf: (row: T) => string;
   what: string;
   middle: (row: T) => React.ReactNode;
   testId: string;
+  /** RTV-79: what a refused document offers beside its posting state. */
+  action: (row: T) => React.ReactNode;
 }>) {
   const t = useT();
   const [open, toggle] = useOpenRows();
@@ -208,6 +213,7 @@ function DocRows<T extends Doc>({
             </td>
             <td>
               <PostingPill status={r.posting.status} />
+              {action(r)}
             </td>
             <td>
               <LinesToggle
@@ -250,6 +256,7 @@ function DocSection<T>({
   rows,
   notice,
   arrival,
+  answer,
   sheet,
 }: Readonly<{
   s: StockCopy;
@@ -264,6 +271,8 @@ function DocSection<T>({
   notice?: (open: () => void) => React.ReactNode;
   /** An earlier document was accepted after all: say so. The sheet closes itself if it still holds it. */
   arrival?: { note: string; seen: () => void } | false;
+  /** RTV-79: the confirmation and answer of "send again". */
+  answer: React.ReactNode;
   sheet: (create: {
     draft: DraftRef;
     close: () => void;
@@ -296,6 +305,7 @@ function DocSection<T>({
           </Button>
         }
       >
+        {answer}
         <ListState s={s} list={list} empty={empty} />
         {list.rows.length > 0 ? (
           <DocTable
@@ -372,6 +382,7 @@ function SwitchFailed({ s, retry }: Readonly<{ s: StockCopy; retry: () => void }
 
 function Receipts({ s, tenantId, storeId, storeName, manage }: Readonly<SectionProps>) {
   const t = useT();
+  const resend = useResend(tenantId, manage);
   const list = useReceipts(tenantId, storeId);
   const suppliers = useSuppliers(tenantId);
   // Held per store outside the screen, not by the sheet: a draft restored after Back, or after a
@@ -389,6 +400,7 @@ function Receipts({ s, tenantId, storeId, storeName, manage }: Readonly<SectionP
       panelName={RECEIPT_NEW_PANEL}
       list={list}
       empty="purchasing.receipts.empty"
+      answer={resend.ui}
       middleHead={<th className="d-hide-sm">{t("purchasing.col.billing")}</th>}
       rows={
         <DocRows
@@ -396,6 +408,7 @@ function Receipts({ s, tenantId, storeId, storeName, manage }: Readonly<SectionP
           idOf={(r) => r.receiptId}
           what={t("purchasing.v.receipt")}
           testId="receipt-row"
+          action={resend.button}
           middle={(r) => (
             <td className="d-hide-sm">
               {t(
@@ -425,8 +438,9 @@ function Receipts({ s, tenantId, storeId, storeName, manage }: Readonly<SectionP
   );
 }
 
-function Returns({ s, tenantId, storeId, storeName, ordersOn }: Readonly<SectionProps>) {
+function Returns({ s, tenantId, storeId, storeName, ordersOn, manage }: Readonly<SectionProps>) {
   const t = useT();
+  const resend = useResend(tenantId, manage);
   const list = usePagedList<SupplierReturn>(
     purchasingKeys.list(tenantId, "returns", storeId),
     Boolean(tenantId && storeId),
@@ -457,6 +471,7 @@ function Returns({ s, tenantId, storeId, storeName, ordersOn }: Readonly<Section
       panelName={RETURN_NEW_PANEL}
       list={list}
       empty="purchasing.returns.empty"
+      answer={resend.ui}
       arrival={
         write.arrived !== undefined && {
           note: t("purchasing.returns.arrived", { store: storeName }),
@@ -480,6 +495,7 @@ function Returns({ s, tenantId, storeId, storeName, ordersOn }: Readonly<Section
           idOf={(r) => r.returnId}
           what={t("purchasing.v.return")}
           testId="return-row"
+          action={resend.button}
           middle={(r) => <td className="d-hide-sm">{t(REASON_KEY[r.reason])}</td>}
         />
       }
