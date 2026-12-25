@@ -919,7 +919,12 @@ async function generateClientSchema(monorepoRoot: string, pin: ContractsPin): Pr
     }),
   );
 
-  writeFileSync(resolve(repoRoot, OUTPUT_PATH), composeSchema(generatedTypes, pin.commit), "utf8");
+  // Two-space indent, not the generator's four: the boundary check does not read a file over 2 MiB
+  // and fails on it, and the four-space file passed that.
+  const schema = composeSchema(generatedTypes, pin.commit).replace(/^(?: {4})+/gm, (indent) =>
+    " ".repeat(indent.length / 2),
+  );
+  writeFileSync(resolve(repoRoot, OUTPUT_PATH), schema, "utf8");
   console.log(`Generated ${OUTPUT_PATH} from ${BACKEND_CORE_REPO} @ ${pin.commit}`);
 }
 
