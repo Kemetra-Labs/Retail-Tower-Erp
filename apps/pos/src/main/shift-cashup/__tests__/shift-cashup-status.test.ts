@@ -64,7 +64,7 @@ afterEach(() => {
   db.close();
 });
 
-const EMPTY_QUEUE = { pending: 0, waiting: 0, blocked: 0, envelopePending: 0 };
+const EMPTY_QUEUE = { pending: 0, waiting: 0, blocked: 0, envelopePending: 0, serverPending: 0 };
 const NOT_STRANDED = { unsyncedFacts: 0, openShifts: 0 };
 const NO_DRAWER_ACTIVITY = {
   refundPayouts: 0,
@@ -158,7 +158,7 @@ describe('readStatus — the current terminal', () => {
         r.markDeadLetter({ seq: 1, now: NOW, reason: 'cashier_claim_refused' });
         r.recordEnvelopeRepair({ seq: 1, now: NOW });
       },
-      { ...EMPTY_QUEUE, pending: 2, envelopePending: 1 },
+      { ...EMPTY_QUEUE, pending: 2, envelopePending: 1, serverPending: 0 },
     ],
     ['a synced head', (r) => r.markSynced({ seq: 1, now: NOW }), { ...EMPTY_QUEUE, pending: 2 }],
   ])('counts the queue with %s', async (_name, arrange, queue) => {

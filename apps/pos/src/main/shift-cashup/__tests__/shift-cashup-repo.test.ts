@@ -87,6 +87,8 @@ const CLOSE: ShiftCloseFact = {
   varianceMinor: -500,
   saleCount: 2,
   cashRefundReturnRefs: [],
+  cashVoidPayouts: [],
+  cashVoidExceptions: [],
 };
 
 interface SeqRef {

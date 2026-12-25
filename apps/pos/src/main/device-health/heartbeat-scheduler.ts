@@ -37,7 +37,9 @@
  *     reply accepts the credential again; the 15-minute beat still runs.
  *   - 5xx, an unreadable reply, a timeout or a network fault: an unsent count
  *     change stays unsent, so the next poll asks again (still 61 s apart).
- * Nothing here touches a sale, the sync, a shift or a sign-in, and nothing throws.
+ * Nothing here touches a sale, the sync, a shift or a sign-in, and nothing throws. The shift sync
+ * reads `lastRevision()` to know whether a close may be sent yet, and asks for a beat while there is
+ * none (RTV-101).
  * The log line carries the outcome and the HTTP status only.
  */
 import type { HeartbeatClient, HeartbeatOutcome } from './heartbeat-client.js';
@@ -98,6 +100,11 @@ export interface HeartbeatScheduler {
   stop(): void;
   /** The last readable `HeartbeatAck` and when it arrived (terminal clock, ms); null when none. */
   lastAck(): LastHeartbeatAck | null;
+  /**
+   * RTV-101: the revision of the last readable reply of this app run, kept through failures and a
+   * 400 (unlike {@link lastAck}); null before the first.
+   */
+  lastRevision(): number | null;
 }
 
 interface LastHeartbeatAck {
@@ -196,6 +203,7 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
   let authRefused = false;
   let lastAttemptAt: number | null = null;
   let ack: LastHeartbeatAck | null = null;
+  let lastRevision: number | null = null;
   let reportedQueueKey: string | null = null;
   let intervalTimer: Timer | undefined;
   let deferTimer: Timer | undefined;
@@ -225,6 +233,7 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
     if (outcome.kind === 'acked') {
       const before = ack;
       ack = { posContractRevision: outcome.posContractRevision, receivedAt: now() };
+      lastRevision = outcome.posContractRevision;
       authRefused = false;
       const sentKey = sent === null ? null : keyOf(sent);
       if (sentKey !== null) reportedQueueKey = sentKey;
@@ -341,5 +350,6 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
       clearInterval(pollTimer);
     },
     lastAck: () => ack,
+    lastRevision: () => lastRevision,
   };
 }

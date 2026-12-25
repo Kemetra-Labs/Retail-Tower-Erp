@@ -8,6 +8,10 @@ import type {
   SaleVoidPayOutRequest,
   SaleVoidPayOutResponse,
 } from '../../shared/sale-void/types.js';
+import {
+  CASH_VOID_EXCEPTIONS_MAX,
+  CASH_VOID_PAYOUTS_MAX,
+} from '../../shared/shift-cashup/void-cash-limits.js';
 import type { PayoutActor } from './sale-void-payout-audit.js';
 import {
   GateRefused,
@@ -95,6 +99,17 @@ export function createPayoutSteps(deps: SaleVoidPayoutDeps, ctx: PayoutContext):
       const entry = gate(session, voidId, 'start', now);
       const shift = ctx.shiftNow(entry.scope);
       if (shift === null) throw new GateRefused('payout_no_open_shift');
+      // RTV-101: only the START is refused; a payout already started must be able to finish.
+      // It may only be able to finish as a manager's exception, so it needs a free place there too.
+      const exceptionPlaces =
+        deps.payouts.countShiftExceptions(shift.shiftId) +
+        deps.payouts.countOpenClaims(entry.scope);
+      if (
+        deps.payouts.countShiftClaims(shift.shiftId) >= CASH_VOID_PAYOUTS_MAX ||
+        exceptionPlaces >= CASH_VOID_EXCEPTIONS_MAX
+      ) {
+        throw new GateRefused('payout_shift_limit');
+      }
       const started = deps.payouts.startClaim({
         voidId: entry.voidId,
         saleId: entry.saleId,

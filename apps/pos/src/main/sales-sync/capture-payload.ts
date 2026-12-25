@@ -794,7 +794,7 @@ export function deriveAdmissionCheckAt(sale: SaleRow): string | null {
  * one-Sale-per-handoff idempotency anchor (unique index), so it is a stable,
  * collision-free basis. Namespaced to make the POS origin explicit on the wire.
  */
-export function deriveExternalId(sale: SaleRow): string {
+export function deriveExternalId(sale: Pick<SaleRow, 'envelope_handoff_action_id'>): string {
   return `pos-pulse:${sale.envelope_handoff_action_id}`;
 }
 

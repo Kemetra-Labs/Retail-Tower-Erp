@@ -27,8 +27,10 @@
  *     never from the void request. It is counted like a cash refund, in
  *     `cashRefundsTotalMinor` (the close's refund total), in the window the
  *     payout was PAID, whatever shift sold the sale; it names no return, so it
- *     adds no `cashRefundReturnRefs` entry. The server records the close totals
- *     verbatim and checks only the arithmetic invariant: the wire is unchanged.
+ *     adds no `cashRefundReturnRefs` entry. RTV-101: the close names it in its own
+ *     lists instead, so Backend-Core can check the refund total: a gated payout in
+ *     `cashVoidPayouts` (by the server's void id), an exception in
+ *     `cashVoidExceptions` (by the sale's external id).
  *
  * A source that cannot be read faithfully is refused (`ShiftCashupSourceError`)
  * rather than guessed: an unreadable tender summary, a refund or void payout
@@ -42,7 +44,13 @@
  * guard then refuses every pay-out. Integer minor units only, never a float.
  */
 import type { SalesTenderType } from '../../shared/sales/types.js';
+import { deriveExternalId } from '../sales-sync/capture-payload.js';
 import { maxShiftAmountMinor } from './shift-amount-bound.js';
+import type {
+  CashVoidExceptionLine,
+  CashVoidExceptionReason,
+  CashVoidPayoutLine,
+} from './shift-wire.js';
 
 export type ShiftCashupSourceReason =
   | 'unreadable_sale_tenders'
@@ -79,6 +87,18 @@ export interface CashupRefund {
 export interface CashupVoidPayout {
   amountMinor: number;
   currencyCode: string;
+  kind: 'payout' | 'exception';
+  /** Backend-Core's void id; null until the void is confirmed. */
+  voidRef: string | null;
+  /** What the sale's external id is derived from (`deriveExternalId`). */
+  saleHandoffActionId: string | null;
+  /** The mismatch flag of an exception; null when it carries none. */
+  mismatchReason: Exclude<CashVoidExceptionReason, 'none'> | null;
+  paidAt: string;
+  /** The exception's approval; null on a payout. */
+  approvalId: string | null;
+  approverUserId: string | null;
+  requesterUserId: string | null;
 }
 
 export interface CashupInput {
@@ -101,6 +121,9 @@ export interface Cashup {
   expectedCashMinor: number;
   saleCount: number;
   cashRefundReturnRefs: string[];
+  /** RTV-101: the void cash inside `cashRefundsTotalMinor`, named line by line. */
+  cashVoidPayouts: CashVoidPayoutLine[];
+  cashVoidExceptions: CashVoidExceptionLine[];
 }
 
 interface TenderLine {
@@ -203,6 +226,37 @@ function voidPayoutAmount(payout: CashupVoidPayout, currencyCode: string): bigin
   return BigInt(payout.amountMinor);
 }
 
+/** A field a payout record always carries (its schema requires it); else the record is unreadable. */
+function recorded(value: string | null): string {
+  if (value === null) throw new ShiftCashupSourceError('invalid_void_payout');
+  return value;
+}
+
+/** RTV-101: the two lists of the close. A record of no cash names nothing. */
+function voidCashLines(
+  voids: readonly CashupVoidPayout[],
+): Pick<Cashup, 'cashVoidPayouts' | 'cashVoidExceptions'> {
+  const paid = voids.filter((line) => line.amountMinor > 0);
+  return {
+    cashVoidPayouts: paid
+      .filter((line) => line.kind === 'payout')
+      .map((line) => ({ voidRef: recorded(line.voidRef), amountMinor: line.amountMinor })),
+    cashVoidExceptions: paid
+      .filter((line) => line.kind === 'exception')
+      .map((line) => ({
+        saleExternalId: deriveExternalId({
+          envelope_handoff_action_id: recorded(line.saleHandoffActionId),
+        }),
+        amountMinor: line.amountMinor,
+        reason: line.mismatchReason ?? 'none',
+        paidAt: line.paidAt,
+        approvalId: recorded(line.approvalId),
+        approvedByUserId: recorded(line.approverUserId),
+        requestedByUserId: recorded(line.requesterUserId),
+      })),
+  };
+}
+
 /**
  * A bigint total as a number; any total beyond ±`max` (the currency's
  * `maxShiftAmountMinor`: the safe-integer range, held to 15 integer digits)
@@ -223,7 +277,8 @@ export function computeCashup(input: CashupInput): Cashup {
     (sum, refund) => sum + refundAmount(refund, input.currencyCode),
     0n,
   );
-  const voidedCash = (input.voids ?? []).reduce<bigint>(
+  const voids = input.voids ?? [];
+  const voidedCash = voids.reduce<bigint>(
     (sum, payout) => sum + voidPayoutAmount(payout, input.currencyCode),
     0n,
   );
@@ -241,5 +296,6 @@ export function computeCashup(input: CashupInput): Cashup {
     expectedCashMinor: within(max, expected),
     saleCount: input.sales.length,
     cashRefundReturnRefs: input.refunds.map((refund) => refund.returnRef),
+    ...voidCashLines(voids),
   };
 }

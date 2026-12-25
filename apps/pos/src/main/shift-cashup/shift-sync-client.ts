@@ -173,6 +173,8 @@ const CONTRACT_CODES: ReadonlyMap<number, ReadonlySet<string>> = new Map([
       // Deterministic: dead-lettered for repair, never retried (contract, closeShift ORDERING).
       'refund_ref_unsettled',
       'cash_refunds_total_mismatch',
+      // RTV-101: a void payout line the server cannot match to a void it accepted.
+      'void_payout_invalid',
     ]),
   ],
 ]);
