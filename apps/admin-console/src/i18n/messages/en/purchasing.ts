@@ -112,6 +112,8 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.errors.invoice_not_payable":
     "Nothing was recorded. A chosen invoice cannot be paid now: it may not be posted yet, or nothing may be owed on it. Check the list, then confirm again.",
   "purchasing.errors.total_mismatch": "The printed total does not equal the net of the lines.",
+  "purchasing.errors.returned_goods_billed":
+    "The printed total includes goods already returned to the supplier. Enter the total without them.",
   "purchasing.errors.vat_not_registered": "The organization is not VAT-registered.",
   "purchasing.errors.over_allocated":
     "An amount is above an invoice's outstanding amount. Check the amounts.",

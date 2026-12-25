@@ -6,8 +6,11 @@
  * the tenant, the `purchase_invoice` posting intent over the frozen body (a `direct` invoice's effects linked to it).
  * A 4xx writes nothing.
  *
- * A receipt is billable once, in full, by an invoice of its supplier, and only when it is posted (or, while purchase
- * posting is still off for the tenant, recorded without an intent: the activation backfill posts it first). Input VAT
+ * A receipt is billable once, by an invoice of its supplier, and only when it is posted (or, while purchase posting is
+ * still off for the tenant, recorded without an intent). While posting is on, the invoice bills what was received less
+ * what was already returned (RTV-80): ERPNext gets no debit note for a return made before the bill, so billing it in
+ * full would leave the supplier owed for goods given back. While posting is off it bills in full, and the balance
+ * subtracts the return. Input VAT
  * needs the tenant's VAT switch (RT-1694), which does not exist yet: `vatApplies` is 422 `vat_not_registered` until it
  * lands. Backend-Core never computes tax; it only checks `supplierTotal` against the net amount (plus 14% with VAT),
  * within 0.01 per line.
@@ -38,7 +41,7 @@ import {
   type GoodsLineInput,
   type PurchasingCaller,
 } from './purchasing.base';
-import { COST_SCALE, CURRENCY_SCALE, atScale, fromScaled, toScaled } from './purchasing.money';
+import { COST_SCALE, CURRENCY_SCALE, QUANTITY_SCALE, atScale, fromScaled, lineCostOf, toScaled } from './purchasing.money';
 import { invoiceBody } from './purchasing.projection';
 import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type SupplierRow } from './purchasing.store';
 import { invoiceBalances, type InvoicePayment } from './supplier-balance.store';
@@ -82,21 +85,33 @@ interface InvoicePlan {
   readonly receiptIds: readonly string[];
   readonly lines: readonly Omit<InvoiceLineInsert, 'id' | 'lineSeq' | 'movementId'>[];
   readonly netAmount: string;
+  /** The net of the receipts with nothing taken off, when returns made before the bill lower `netAmount`. */
+  readonly beforeReturns: string | null;
   /** The `direct` invoice's stock receipt: the warehouse (posting on) and the lines to move. */
   readonly direct: { readonly warehouse: string | null; readonly goods: ReturnType<typeof priceLines> } | null;
 }
 
 const duplicateNumber = (): Error => conflict('duplicate_supplier_invoice', 'This supplier already has an invoice with this number.');
 
-/** 422 `total_mismatch` unless `supplierTotal` is the net amount (plus 14% VAT) within 0.01 per line. */
-function checkSupplierTotal(netAmount: string, supplierTotal: string, vatApplies: boolean, lineCount: number): void {
+/** Whether `supplierTotal` is `netAmount` (plus 14% VAT) within 0.01 per line. */
+function totalsMatch(netAmount: string, supplierTotal: string, vatApplies: boolean, lineCount: number): boolean {
   const net = toScaled(netAmount, COST_SCALE)!;
   const expected = vatApplies ? (net * VAT_FACTOR_PERCENT) / 100n : net;
   const total = toScaled(supplierTotal, COST_SCALE)!;
   const diff = total > expected ? total - expected : expected - total;
-  if (diff > CENT_AT_COST_SCALE * BigInt(lineCount)) {
-    throw unprocessable('total_mismatch', 'supplierTotal does not match the invoice lines.');
+  return diff <= CENT_AT_COST_SCALE * BigInt(lineCount);
+}
+
+/** 422 `total_mismatch`, or `returned_goods_billed` when the total is that of the goods before their return (RTV-80). */
+function checkSupplierTotal(plan: InvoicePlan, supplierTotal: string, vatApplies: boolean): void {
+  if (totalsMatch(plan.netAmount, supplierTotal, vatApplies, plan.lines.length)) return;
+  if (plan.beforeReturns !== null && totalsMatch(plan.beforeReturns, supplierTotal, vatApplies, plan.lines.length)) {
+    throw unprocessable(
+      'returned_goods_billed',
+      'supplierTotal includes goods already returned to the supplier. Bill what was received less what was returned.',
+    );
   }
+  throw unprocessable('total_mismatch', 'supplierTotal does not match the invoice lines.');
 }
 
 /** ERPNext keeps an invoice total in the currency's decimals, so one with more could never equal it. */
@@ -171,7 +186,7 @@ export class SupplierInvoiceService extends PurchasingBase {
         if (input.vatApplies) {
           throw unprocessable('vat_not_registered', 'The tenant is not VAT-registered, so an invoice cannot carry Input VAT.');
         }
-        checkSupplierTotal(plan.netAmount, input.supplierTotal, input.vatApplies, plan.lines.length);
+        checkSupplierTotal(plan, input.supplierTotal, input.vatApplies);
         if (await invoiceNumberTaken(client, supplier.id, input.supplierInvoiceNumber)) throw duplicateNumber();
         return await this.record(client, caller, supplier, input, plan, on);
       });
@@ -181,7 +196,10 @@ export class SupplierInvoiceService extends PurchasingBase {
     }
   }
 
-  /** `basis: receipts`: every receipt exists, is in scope, is the supplier's, unbilled and posted; billed in full. */
+  /**
+   * `basis: receipts`: every receipt exists, is in scope, is the supplier's, unbilled and posted. Posting off bills the
+   * receipt lines in full; posting on bills what is left of them after returns, and every receipt must have something left.
+   */
   private async receiptsPlan(
     client: PoolClient,
     caller: PurchasingCaller,
@@ -214,25 +232,40 @@ export class SupplierInvoiceService extends PurchasingBase {
     const lines = (await loadReceiptLines(client, ids)).sort(
       (a, b) => order.get(a.receipt_id)! - order.get(b.receipt_id)! || a.line_seq - b.line_seq,
     );
-    if (on && lines.some((l) => l.erpnext_item_ref === null)) {
+    const billed = lines.flatMap((l) => {
+      const returned = on ? toScaled(l.returned_quantity, QUANTITY_SCALE)! : 0n;
+      if (returned === 0n) return [{ line: l, quantity: l.quantity, lineCost: l.line_cost }];
+      const left = toScaled(l.quantity, QUANTITY_SCALE)! - returned;
+      if (left <= 0n) return [];
+      const cost = lineCostOf(left, toScaled(l.unit_cost, COST_SCALE)!);
+      return [{ line: l, quantity: fromScaled(left, QUANTITY_SCALE), lineCost: fromScaled(cost, CURRENCY_SCALE) }];
+    });
+    if (new Set(billed.map((b) => b.line.receipt_id)).size !== ids.length) {
+      throw unprocessable('receipt_not_billable', 'Everything on a receipt was returned to the supplier, so there is nothing to bill.');
+    }
+    if (on && billed.some((b) => b.line.erpnext_item_ref === null)) {
       throw unprocessable('item_not_mapped', 'A billed receipt line has no ERPNext Item.');
     }
-    const net = lines.reduce((sum, l) => sum + toScaled(l.line_cost, COST_SCALE)!, 0n);
+    const net = (costs: readonly string[]): string =>
+      fromScaled(costs.reduce((sum, c) => sum + toScaled(c, COST_SCALE)!, 0n) / CENT_AT_COST_SCALE, CURRENCY_SCALE);
+    const netAmount = net(billed.map((b) => b.lineCost));
+    const beforeReturns = net(lines.map((l) => l.line_cost));
     return {
       storeId: null,
       receiptIds: ids,
-      lines: lines.map((l) => ({
+      lines: billed.map(({ line: l, quantity, lineCost }) => ({
         receiptId: l.receipt_id,
         receiptLineId: l.id,
         tenantProductRef: l.tenant_product_ref,
         productName: l.product_name,
-        quantity: l.quantity,
+        quantity,
         stockingUnit: l.stocking_unit,
         unitCost: l.unit_cost,
-        lineCost: l.line_cost,
+        lineCost,
         erpnextItemRef: on ? l.erpnext_item_ref : null,
       })),
-      netAmount: fromScaled(net / CENT_AT_COST_SCALE, CURRENCY_SCALE),
+      netAmount,
+      beforeReturns: beforeReturns === netAmount ? null : beforeReturns,
       direct: null,
     };
   }
@@ -262,6 +295,7 @@ export class SupplierInvoiceService extends PurchasingBase {
         erpnextItemRef: refs?.items.get(l.tenantProductRef) ?? null,
       })),
       netAmount: totalOf(goods),
+      beforeReturns: null,
       direct: { warehouse: refs?.warehouse ?? null, goods },
     };
   }

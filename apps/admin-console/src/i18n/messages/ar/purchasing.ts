@@ -106,6 +106,8 @@ export const purchasing = {
   "purchasing.errors.invoice_not_payable":
     "لم يُسجَّل شيء. لا يمكن سداد إحدى الفواتير المختارة الآن: ربما لم تُرحَّل بعد، أو لا يوجد مبلغ مستحق عليها. راجع القائمة ثم أكّد مرة أخرى.",
   "purchasing.errors.total_mismatch": "الإجمالي المطبوع لا يساوي صافي الأسطر.",
+  "purchasing.errors.returned_goods_billed":
+    "الإجمالي المطبوع يشمل بضاعة رُدّت إلى المورّد. أدخل الإجمالي بدونها.",
   "purchasing.errors.vat_not_registered": "المؤسسة غير مسجلة في ضريبة القيمة المضافة.",
   "purchasing.errors.over_allocated": "مبلغ أكبر من المتبقي على فاتورة. راجع المبالغ.",
   "purchasing.errors.receipt_not_posted": "إيصال الاستلام لم يُرحَّل بعد، فلا يمكن الإرجاع عليه الآن.",
