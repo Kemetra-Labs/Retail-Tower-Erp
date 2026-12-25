@@ -44,6 +44,7 @@ vi.mock("@/sales-core/useSales", async (importOriginal) => ({
     },
   }),
 }));
+vi.mock("@/sales-core/useVatPerProduct", () => ({ useVatPerProduct: () => false }));
 vi.mock("@/sales-core/usePostingRepair", () => ({
   usePostingRepair: () => ({
     outcome: undefined,

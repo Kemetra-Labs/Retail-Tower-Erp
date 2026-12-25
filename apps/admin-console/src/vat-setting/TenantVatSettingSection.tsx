@@ -26,6 +26,7 @@ import { formatDateTime, useT } from "@/i18n";
 import type { TenantVatSetting } from "@/lib/vat-setting-queries";
 import { PeopleNames, PersonRef } from "@/people/PersonRef";
 import { useEffect, useRef, useState } from "react";
+import { ProductsWithoutCategory, WaitingSales } from "./LineTreatmentFacts";
 import { useVatSettingPublish, useVatSettingQuery } from "./useVatSetting";
 import {
   type PublishOutcome,
@@ -138,6 +139,14 @@ function OutcomeNotice({ outcome }: Readonly<{ outcome: PublishOutcome | undefin
         <Banner
           variant="warning"
           message={t("vatSetting.unchanged")}
+          requestId={outcome.requestId}
+        />
+      );
+    case "productsOpen":
+      return (
+        <Banner
+          variant="warning"
+          message={t("vatSetting.productsOpen")}
           requestId={outcome.requestId}
         />
       );
@@ -404,6 +413,12 @@ function SectionBody({ tenantId, view }: Readonly<{ tenantId: string; view: VatS
       {read?.kind === "ok" ? (
         <PeopleNames ids={[read.setting.latestRevision?.createdByUserId ?? null]}>
           <SettingDetail setting={read.setting} />
+          {read.setting.lineTreatment ? (
+            <>
+              <ProductsWithoutCategory lines={read.setting.lineTreatment} linkProducts />
+              <WaitingSales lines={read.setting.lineTreatment} />
+            </>
+          ) : null}
           {view === "manage" ? (
             <ManageArea
               setting={read.setting}

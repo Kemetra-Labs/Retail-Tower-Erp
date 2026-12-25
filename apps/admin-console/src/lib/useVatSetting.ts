@@ -41,7 +41,9 @@ export function useVatSettingQuery(tenantId: string, enabled = true) {
       }
     },
     retry: false,
-    staleTime: 60_000,
+    // RTV-135: with VAT per product on, the read counts open products and sales: always read again.
+    staleTime: (q) =>
+      q.state.data?.kind === "ok" && q.state.data.setting.lineTreatment ? 0 : 60_000,
   });
 }
 

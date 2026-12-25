@@ -66,6 +66,38 @@ export const vatSetting: MessagesOf<typeof ar> = {
     one: "Too many requests in a short time. Try again in {count} second.",
     other: "Too many requests in a short time. Try again in {count} seconds.",
   },
+  "vatSetting.productsOpen":
+    "VAT can't be turned on yet: some products have no VAT category that can be posted. Nothing was recorded.",
+  "vatSetting.lines.products": "Product VAT categories",
+  "vatSetting.lines.productsReady": "Every active product has a VAT category that can be posted.",
+  "vatSetting.lines.undecided": {
+    one: "{count} product has no VAT category chosen",
+    other: "{count} products have no VAT category chosen",
+  },
+  "vatSetting.lines.otherRate": {
+    one: "{count} product is at another rate, which can't be posted yet",
+    other: "{count} products are at another rate, which can't be posted yet",
+  },
+  "vatSetting.lines.storeNote":
+    "VAT can be turned on once these are decided. A store's own category counts too: if a product is not in the list, check its store values.",
+  "vatSetting.lines.sales": "Sales not posted yet",
+  "vatSetting.lines.waitingNone": "No sale is waiting.",
+  "vatSetting.lines.waiting": {
+    one: "{count} sale is waiting. It does not stop the change.",
+    other: "{count} sales are waiting. They do not stop the change.",
+  },
+  "vatSetting.lines.waitNeedCategory": {
+    one: "{count} has a product without a usable VAT category",
+    other: "{count} have a product without a usable VAT category",
+  },
+  "vatSetting.lines.waitBeforeBooks": {
+    one: "{count} is dated before the books start",
+    other: "{count} are dated before the books start",
+  },
+  "vatSetting.lines.waitCreditHeld": {
+    one: "{count} is a credit sale on hold",
+    other: "{count} are credit sales on hold",
+  },
   "vatSetting.rejected": "The server refused the command (status {status}). Nothing was recorded.",
   "vatSetting.code": "Code: {code}",
   "vatSetting.failed":

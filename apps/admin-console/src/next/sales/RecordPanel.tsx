@@ -11,6 +11,7 @@ import {
 import { shiftClosesHref, tenderMethodKey } from "@/sales-core/saleLogic";
 import { usePostingRepair } from "@/sales-core/usePostingRepair";
 import { type SaleScope, useSaleDetail } from "@/sales-core/useSales";
+import { useVatPerProduct } from "@/sales-core/useVatPerProduct";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
@@ -18,7 +19,7 @@ import { allowedLink } from "../links";
 import { fmtQty } from "../quantity";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { dateTimeLabel, fmtAmount } from "../today/format";
-import { ConfirmDialog, Note, Pill, trapTab } from "../ui";
+import { Check, ConfirmDialog, Note, Pill, trapTab } from "../ui";
 import type { SalesCopy } from "./copy";
 import { Amt, FailurePanel, Loading } from "./parts";
 
@@ -102,9 +103,12 @@ function SideBlock({
   repair,
   timeZone,
   linksHref,
+  vatPerProduct,
 }: Readonly<{
   c: SalesCopy;
   view: SideView;
+  /** RTV-135: the repair offers "read the VAT category again". */
+  vatPerProduct: boolean;
   repair: ReturnType<typeof usePostingRepair>;
   timeZone: string;
   /** Books › Links, when this person may open it; null hides the link (RT-1808). */
@@ -113,6 +117,7 @@ function SideBlock({
   const t = useT();
   const locale = useLocale();
   const [confirm, setConfirm] = useState(false);
+  const [readVatAgain, setReadVatAgain] = useState(false);
   const side = view.side === "sale" ? c.sideSale : c.sideReversal;
   if (view.kind !== "detail") {
     return (
@@ -123,6 +128,7 @@ function SideBlock({
     );
   }
   const busy = repair.pending === view.side;
+  const offerVat = vatPerProduct && view.side === "sale";
   return (
     <div className="d-sales-fail">
       <Note kind="crit">
@@ -137,7 +143,15 @@ function SideBlock({
         <h3 className="d-h3">{c.action}</h3>
         {view.fixFirst ? <FixFirstNote c={c} fix={view.fixFirst} linksHref={linksHref} /> : null}
         {view.workItemRef ? (
-          <SendAgain c={c} fix={view.fixFirst} busy={busy} onSend={() => setConfirm(true)} />
+          <SendAgain
+            c={c}
+            fix={view.fixFirst}
+            busy={busy}
+            onSend={() => {
+              setReadVatAgain(false);
+              setConfirm(true);
+            }}
+          />
         ) : (
           <p className="d-muted">{c.categoryOnly}</p>
         )}
@@ -154,14 +168,28 @@ function SideBlock({
       {confirm && view.workItemRef ? (
         <ConfirmDialog
           title={c.confirmTitle}
-          body={<p>{c.confirmBody}</p>}
+          body={
+            <>
+              <p>{c.confirmBody}</p>
+              {offerVat ? (
+                <>
+                  <Check
+                    label={t("postingRepair.vatAgain.label")}
+                    checked={readVatAgain}
+                    onChange={(e) => setReadVatAgain(e.target.checked)}
+                  />
+                  <p className="d-muted">{t("postingRepair.vatAgain.hint")}</p>
+                </>
+              ) : null}
+            </>
+          }
           confirmLabel={c.confirmYes}
           cancelLabel={c.confirmNo}
           onCancel={() => setConfirm(false)}
           onConfirm={() => {
             const ref = view.workItemRef as string;
             setConfirm(false);
-            void repair.confirm(view.side as PostingSide, ref);
+            void repair.confirm(view.side as PostingSide, ref, offerVat && readVatAgain);
           }}
         />
       ) : null}
@@ -337,15 +365,18 @@ function DetailBody({
   repair,
   allowed,
   linksHref,
+  tenantId,
 }: Readonly<{
   c: SalesCopy;
   detail: Detail;
+  tenantId: string | null;
   sys: boolean;
   repair: Repair;
   allowed: ReadonlySet<string>;
   linksHref: string | null;
 }>) {
   const views = sys ? failureViews(detail) : [];
+  const vatPerProduct = useVatPerProduct(tenantId, views);
   return (
     <>
       {views.map((v) => (
@@ -356,6 +387,7 @@ function DetailBody({
           repair={repair}
           timeZone={detail.storeTimezone}
           linksHref={linksHref}
+          vatPerProduct={vatPerProduct}
         />
       ))}
       <Outcome c={c} repair={repair} />
@@ -473,6 +505,7 @@ export function RecordPanel({
             repair={repair}
             allowed={allowed}
             linksHref={linksHref}
+            tenantId={scope.tenantId}
           />
         ) : null}
       </div>

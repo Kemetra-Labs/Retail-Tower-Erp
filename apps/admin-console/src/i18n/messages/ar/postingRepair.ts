@@ -43,6 +43,9 @@ export const postingRepair = {
     "إعادة إرسال هذه العملية إلى ERPNext؟ يتحقق Retail Tower من السبب مرة أخرى. إن كان قد أُصلح، تصل العملية إلى ERPNext مرة واحدة ولا تُرحَّل مرتين أبدًا.",
   "postingRepair.confirm.reversal":
     "إعادة إرسال عكس إلغاء هذه العملية إلى ERPNext؟ يتحقق Retail Tower من السبب مرة أخرى. إن كان قد أُصلح، يصل العكس إلى ERPNext مرة واحدة ولا يُرحَّل مرتين أبدًا.",
+  "postingRepair.vatAgain.label": "أعِد قراءة فئة الضريبة لكل منتجات هذه العملية",
+  "postingRepair.vatAgain.hint":
+    "فعّله بعد تصحيح منتج كانت فئته خاطئة. بدونه تُقرأ من جديد فقط المنتجات التي بلا فئة صالحة.",
   "postingRepair.confirm.submit": "أعِد الإرسال",
   "postingRepair.sending": "جارٍ الإرسال…",
 

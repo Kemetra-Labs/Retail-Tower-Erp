@@ -4,6 +4,7 @@ import { RecordPanel } from "@/next/sales/RecordPanel";
 import { salesCopyFor } from "@/next/sales/copy";
 import { receiptHref, targetHref } from "@/next/today/RecordPanel";
 import { todayCopyFor } from "@/next/today/copy";
+import { OverlayRootProvider } from "@/next/ui";
 import { fixFirstOf } from "@/sales-core/postingFailureLogic";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
@@ -136,12 +137,15 @@ vi.mock("@/sales-core/useSales", async (importOriginal) => ({
     },
   }),
 }));
+let vatPerProduct = false;
+const confirmRepair = vi.fn(async (..._args: unknown[]) => {});
+vi.mock("@/sales-core/useVatPerProduct", () => ({ useVatPerProduct: () => vatPerProduct }));
 vi.mock("@/sales-core/usePostingRepair", () => ({
   usePostingRepair: () => ({
     outcome: undefined,
     pending: undefined,
     canRetry: false,
-    confirm: async () => {},
+    confirm: (...args: unknown[]) => confirmRepair(...args),
     retry: async () => {},
     reset: () => {},
   }),
@@ -162,20 +166,24 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   category = "validation";
+  vatPerProduct = false;
+  confirmRepair.mockClear();
 });
 
 function mount(allowed: ReadonlySet<string> = new Set(), role = "owner"): void {
   render(
     <MemoryRouter>
-      <RecordPanel
-        c={salesCopyFor("en")}
-        scope={{ tenantId: "t1", tenantName: "T", activeStoreId: STORE, role }}
-        sys
-        saleRef={SALE}
-        storeId={STORE}
-        allowed={allowed}
-        onClose={() => {}}
-      />
+      <OverlayRootProvider value={document.body}>
+        <RecordPanel
+          c={salesCopyFor("en")}
+          scope={{ tenantId: "t1", tenantName: "T", activeStoreId: STORE, role }}
+          sys
+          saleRef={SALE}
+          storeId={STORE}
+          allowed={allowed}
+          onClose={() => {}}
+        />
+      </OverlayRootProvider>
     </MemoryRouter>,
   );
 }
@@ -187,6 +195,35 @@ const sendButton = () =>
     .find(
       (b) => b.textContent?.includes(c.sendAgain) || b.textContent?.includes(c.sendAgainAfterFix),
     );
+
+describe("receipt panel: read the VAT category again (RTV-135)", () => {
+  const LABEL = "Read the VAT category of every product on this sale again";
+  const open = () => fireEvent.click(sendButton() as HTMLElement);
+  const send = () => fireEvent.click(screen.getByRole("button", { name: c.confirmYes }));
+
+  test("while VAT per product is off the confirmation is as before", () => {
+    mount();
+    open();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    send();
+    expect(confirmRepair).toHaveBeenCalledWith("sale", "w-1", false);
+  });
+
+  test("the choice starts unticked, is sent when ticked, and is not kept for the next time", () => {
+    vatPerProduct = true;
+    mount();
+    open();
+    const box = screen.getByRole("checkbox", { name: LABEL }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    send();
+    expect(confirmRepair).toHaveBeenLastCalledWith("sale", "w-1", true);
+    open();
+    expect((screen.getByRole("checkbox", { name: LABEL }) as HTMLInputElement).checked).toBe(false);
+    send();
+    expect(confirmRepair).toHaveBeenLastCalledWith("sale", "w-1", false);
+  });
+});
 
 describe("receipt panel: the first action (AC3)", () => {
   test("a validation rejection says what to fix; send again is secondary and comes after", () => {
