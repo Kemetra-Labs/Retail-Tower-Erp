@@ -30,6 +30,7 @@ import { consoleListQuarantinedSales } from "@/lib/sale-quarantine-queries";
 import { consoleListShiftCloses } from "@/lib/shift-close-queries";
 import { type ConsoleSystemStatus, consoleGetSystemStatus } from "@/lib/system-status-queries";
 import { listUnknownItems } from "@/lib/unknown-items-queries";
+import { type UnusualResults, consoleListUnusualResults } from "@/lib/unusual-results-queries";
 import { listWriteOffRequests } from "@/lib/write-off-queries";
 import { canReadInventory } from "@/stock-core/inventoryReadLogic";
 import { FORCE_CLOSED_ACTION, forceClosedRows, windowStart } from "./forceClosedLogic";
@@ -115,6 +116,37 @@ export function useVarianceFound(session: OverviewSession, nowMs: number): Found
       readResult(await consoleListShiftCloses(attention.query), foundOf("nextCursor", "storeId")),
   });
   return { state, href: attention.href };
+}
+
+/**
+ * RTV-82: one record per finding, the store's facts beside the server's figures. The count is of
+ * stores; a capped list reads "at least".
+ */
+export function unusualFoundOf(data: unknown): Found | undefined {
+  const body = data as Partial<UnusualResults> | undefined;
+  if (!Array.isArray(body?.stores)) return undefined;
+  const records = body.stores.flatMap(({ findings, ...store }) =>
+    findings.map((finding) => ({ ...store, ...finding })),
+  );
+  return {
+    count: pageCount(body.stores.length, body.truncated ? "more" : null),
+    storeIds: body.stores.map((s) => s.storeRef),
+    sample: sampleOf(records),
+  };
+}
+
+export function useUnusualFound(session: OverviewSession): PanelState<Found> {
+  return usePanelQuery({
+    key: overviewKey("today-unusual", session),
+    gate: roleGate(canOpenToday(session.role)),
+    read: async () => {
+      const store_id = session.activeStoreId ?? undefined;
+      return readResult(
+        await consoleListUnusualResults(store_id ? { store_id } : {}),
+        unusualFoundOf,
+      );
+    },
+  });
 }
 
 export function useUnknownFound(session: OverviewSession): PanelState<Found> {

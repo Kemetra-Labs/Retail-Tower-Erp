@@ -15,6 +15,7 @@ import { trimQuantity } from "@/lib/quantity";
 import { coverToSearch, isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
 import { isTrusted } from "@/lib/stockWhyLogic";
+import type { UnusualKind } from "@/lib/unusual-results-queries";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
@@ -59,6 +60,7 @@ export function targetHref(
   variance: string,
 ): string | null {
   const one = storeIds.length === 1 ? storeIds[0] : undefined;
+  const scoped = (path: string) => (one ? `${path}?store=${encodeURIComponent(one)}` : path);
   switch (id) {
     // A failed status read has only a retry, so its row never opens a panel.
     case "system":
@@ -76,21 +78,24 @@ export function targetHref(
     // RT-1808: an ERPNext rejection is listed in Books › Sync ("Rejected by ERPNext"), never in
     // Repair (the server's capture-sync queue), which by construction cannot hold it.
     case "posting":
-      return one ? `/next/books/sync?store=${encodeURIComponent(one)}` : "/next/books/sync";
+      return scoped("/next/books/sync");
     // RT-1785 (Books B1): the Books workspace's Refused view owns the quarantine queue.
     case "quarantine":
-      return one ? `/next/books/refused?store=${encodeURIComponent(one)}` : "/next/books/refused";
+      return scoped("/next/books/refused");
     case "stale":
       return one ? `/stores/${one}/open-shifts` : "/stores";
     case "variance":
       return variance;
+    // One store opens its receipts; several open Sales.
+    case "unusual":
+      return one ? `/next/sales/receipts?store=${encodeURIComponent(one)}` : "/next/sales";
     case "unknown":
       // RT-1742 (D8 amendment 1): the Products workspace's Unmatched barcodes view.
       return "/next/products/unmatched";
     case "stockdiff":
       return one ? `/next/stock/diff/${one}` : "/next/stock/diff";
     case "forced":
-      return one ? `/shifts/force-closed?store=${one}` : "/shifts/force-closed";
+      return scoped("/shifts/force-closed");
     // The same target as the count: its rows are the shortest cover, listed first there.
     case "runout":
       return `/next/stock/reorder?${coverToSearch(new URLSearchParams(), RUNOUT_DAYS)}`;
@@ -189,6 +194,23 @@ function recordLines(
           </>
         ),
       }));
+    case "unusual":
+      return sample.map((r, i) => {
+        const counted = str(r.kind) === "reversals_above";
+        const amount = (v: unknown) =>
+          counted ? str(v) : `${fmtAmount(str(v), 2)} ${c.currency(str(r.currencyCode))}`;
+        return {
+          key: `${str(r.storeRef)}-${str(r.kind)}-${str(r.currencyCode)}-${i}`,
+          a: str(r.storeName),
+          b: c.unusualKind(str(r.kind) as UnusualKind, str(r.businessDate)),
+          c: (
+            <span>
+              {c.againstUsual(amount(r.value), amount(r.usual), Number(r.weeksCompared))}
+              {r.mayBeIncomplete ? <span className="d-muted"> {c.tillNotHeard}</span> : null}
+            </span>
+          ),
+        };
+      });
     case "unknown":
       return sample.map((r, i) => ({
         key: str(r.id) || String(i),

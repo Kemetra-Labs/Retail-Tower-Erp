@@ -14,6 +14,7 @@ import {
   useRunoutFound,
   useSystemStatus,
   useUnknownFound,
+  useUnusualFound,
   useVarianceFound,
   useWriteOffsFound,
 } from "@/attention/todayPanels";
@@ -198,6 +199,7 @@ export function useTodayReads(): TodayReads {
   const variance = useVarianceFound(session, nowMs);
   const unknown = useUnknownFound(session);
   const low = useLowStockFound(session);
+  const unusual = useUnusualFound(session);
   const runout = useRunoutFound(session);
   const quarantine = useQuarantineFound(session);
   const forced = useForceClosedFound(session, nowMs, FORCE_CLOSED_AUDIT_READ_ENABLED);
@@ -222,6 +224,7 @@ export function useTodayReads(): TodayReads {
     stale: readingOf(openShifts, (os) => openShiftsFound(os, session.activeStoreId)),
     variance: readingOf(variance.state, foundMap),
     unknown: readingOf(unknown, foundMap),
+    unusual: readingOf(unusual, foundMap),
     stockdiff: stockReadingOf(stock, access),
     forced: readingOf(forced, foundMap),
     runout: lowReadingOf(runout),
@@ -234,6 +237,7 @@ export function useTodayReads(): TodayReads {
   if (writeOffs.status === "ready") found.writeoffs = writeOffs.data;
   if (variance.state.status === "ready") found.variance = variance.state.data;
   if (unknown.status === "ready") found.unknown = unknown.data;
+  if (unusual.status === "ready") found.unusual = unusual.data;
   if (low.status === "ready") found.low = low.data;
   if (runout.status === "ready") found.runout = runout.data;
   if (devices.status === "ready") found.tills = tillsFound(devices.data);

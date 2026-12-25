@@ -423,6 +423,17 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ConsoleSalesChange",
     path: "services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml",
   },
+  // Unusual results (RTV-82): the stores whose last full day is out of pattern,
+  // for Today. `consoleListUnusualResults`, read-only.
+  {
+    name: "ConsoleUnusualResults",
+    path: "services/backend-core/packages/contracts/openapi/console-unusual-results.openapi.yaml",
+  },
+  // The member's own morning summary email (RTV-83), switched on or off from Today.
+  {
+    name: "MorningBriefing",
+    path: "services/backend-core/packages/contracts/openapi/morning-briefing.openapi.yaml",
+  },
   // Shift variance policy (RT-384 contract #778 / RT-387 runtime #797; RT-389):
   // the tenant default and store override reads, revision lists and publishes.
   // The POS device read in the same document is not wrapped here.
@@ -908,7 +919,12 @@ async function generateClientSchema(monorepoRoot: string, pin: ContractsPin): Pr
     }),
   );
 
-  writeFileSync(resolve(repoRoot, OUTPUT_PATH), composeSchema(generatedTypes, pin.commit), "utf8");
+  // Two-space indent, not the generator's four: the boundary check does not read a file over 2 MiB
+  // and fails on it, and the four-space file passed that.
+  const schema = composeSchema(generatedTypes, pin.commit).replace(/^(?: {4})+/gm, (indent) =>
+    " ".repeat(indent.length / 2),
+  );
+  writeFileSync(resolve(repoRoot, OUTPUT_PATH), schema, "utf8");
   console.log(`Generated ${OUTPUT_PATH} from ${BACKEND_CORE_REPO} @ ${pin.commit}`);
 }
 
