@@ -181,7 +181,7 @@ class FrappeOpeningPort:
 		except Exception as exc:  # never a pass
 			# "Try later" carries no reason, and Backend-Core gives up after its retry budget: say here why.
 			detail = scrub(f"{type(exc).__name__}: {exc}")
-			frappe.logger(_LOGGER).warning({"event": "posting.opening.books_check_failed", "detail": detail})
+			frappe.logger(_LOGGER).error({"event": "posting.opening.books_check_failed", "detail": detail})
 			raise OpeningTransient(f"the empty-books check failed: {detail}") from exc
 		return None
 

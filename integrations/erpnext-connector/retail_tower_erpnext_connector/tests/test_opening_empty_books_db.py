@@ -188,7 +188,7 @@ class TestEmptyBooksOnBench(OpeningBenchCase):
 				with mock.patch.object(frappe, "logger") as logger:
 					outcome, ack = self._post(self._stock_item())
 				self.assertEqual(outcome, "failed_transient", ack)
-				(record,) = logger.return_value.warning.call_args.args
+				(record,) = logger.return_value.error.call_args.args
 				self.assertEqual(record["event"], "posting.opening.books_check_failed")
 		self.assertEqual(self._count("Stock Reconciliation", f"opening_stock:{PART}"), 0)
 		self._posts(self._stock_item())
