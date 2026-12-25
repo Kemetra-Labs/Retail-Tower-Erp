@@ -1,4 +1,4 @@
--- 0186_supplier_balance_books — Jira RTV-87 (RTV-31 readiness report, slice 1, `[GATED: migration]`). What ERPNext says
+-- 0188_supplier_balance_books — Jira RTV-87 (RTV-31 readiness report, slice 1, `[GATED: migration]`). What ERPNext says
 -- about a tenant's books, kept on the supplier balance request that asked for it: whether the Company already has live
 -- entries, and the fiscal years ERPNext accepts for it. Contract erpnext-connector/supplier-balance-feed.yaml
 -- 1.1.0-draft. Read by the books start date conditions (0179); recording a start date stays switched off in the code.
@@ -11,7 +11,7 @@
 -- Locking: adding nullable columns without a default changes only the catalog; the CHECK scans this small table (at most
 -- a week of requests per tenant) under ACCESS EXCLUSIVE, with lock_timeout.
 -- Re-runnable: ADD COLUMN IF NOT EXISTS, and the CHECK is dropped IF EXISTS first.
--- Rollback: 0186_supplier_balance_books.down.sql. It never refuses: the next reading brings the answer back.
+-- Rollback: 0188_supplier_balance_books.down.sql. It never refuses: the next reading brings the answer back.
 
 BEGIN;
 

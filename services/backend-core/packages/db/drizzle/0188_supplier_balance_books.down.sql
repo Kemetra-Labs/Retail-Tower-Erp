@@ -1,4 +1,4 @@
--- Rollback of 0186_supplier_balance_books (RTV-87). Drops the two columns and, with them, their CHECK. Nothing is
+-- Rollback of 0188_supplier_balance_books (RTV-87). Drops the two columns and, with them, their CHECK. Nothing is
 -- refused: the answer is a copy of what ERPNext says, and the next supplier balance reading brings it back.
 -- Roll the API back first; the release that writes these columns fails without them.
 -- Re-runnable.
