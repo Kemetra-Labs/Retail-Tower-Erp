@@ -65,6 +65,8 @@ const PLATFORM_ADMIN_ALLOWLIST = [
   "apps/api/src/device-health/version-policy.service.ts",
   "apps/api/src/erp-provisioning/provisioner-credential.service.ts",
   "apps/api/src/erp-provisioning/provisioning-feed.service.ts",
+  // RTV-147: only `approveCreation`, the platform admin's own route (PlatformAdminGuard), for the one tenant it names.
+  "apps/api/src/erp-sync/erpnext-item-setup/item-setup-console.service.ts",
   "apps/api/src/memberships/invitations.service.ts",
   "apps/api/src/outbox/admin.controller.ts",
   "apps/api/src/outbox/admin.module.ts",
