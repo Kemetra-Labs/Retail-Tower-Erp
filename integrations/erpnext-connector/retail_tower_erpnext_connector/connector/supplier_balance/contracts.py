@@ -20,10 +20,12 @@ READ_FAILED = "read_failed"
 _CONTRACT_MAX_ROWS = 10000
 _CONTRACT_MAX_FISCAL_YEARS = 100
 MAX_OPENING_DOCUMENTS = 5000
-_UUID = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+# The contract's own pattern, as one literal so that the contracts check can compare the two.
 _OPENING_KEY = re.compile(
-	f"opening_stock:{_UUID}|opening_ledger:{_UUID}#(receivable:{_UUID}|payable:{_UUID}|journal)",
-	re.IGNORECASE,
+	r"^(opening_stock:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+	r"|opening_ledger:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+	r"#(receivable:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+	r"|payable:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|journal))\Z"
 )
 
 
