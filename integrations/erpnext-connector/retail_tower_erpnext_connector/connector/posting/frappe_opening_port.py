@@ -231,10 +231,21 @@ class FrappeOpeningPort:
 				account_type=r["account_type"] or "",
 				disabled=bool(int(r["disabled"] or 0)),
 				profit_and_loss=r["report_type"] == "Profit and Loss",
-				frozen=r["freeze_account"] == "Yes",
+				frozen=r["freeze_account"] == "Yes" and self._frozen_for_writer(company, r["name"]),
 			)
 			for r in rows
 		}
+
+	def _frozen_for_writer(self, company: str, account: str) -> bool:
+		"""ERPNext's own check of a frozen account: a Company may exempt one role from it."""
+		from erpnext.accounts.doctype.gl_entry.gl_entry import validate_frozen_account
+
+		with as_opening_writer():
+			try:
+				validate_frozen_account(company, account)
+			except frappe.ValidationError:
+				return True
+		return False
 
 	@_reads
 	def check_posting_date(self, doctype: str, company: str, posting_date: str) -> None:

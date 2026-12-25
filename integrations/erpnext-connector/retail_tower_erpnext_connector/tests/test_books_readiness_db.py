@@ -215,4 +215,6 @@ class TestBooksReadinessOnBench(unittest.TestCase):
 			with self.assertRaises(frappe.db.OperationalError) as caught:
 				source.books()
 		self.assertEqual(caught.exception.args[0], 1969)
+		with mock.patch.object(frappe_glue, "_BOOKS_LIMIT_S", 0), self.assertRaises(TimeoutError):
+			source.books()
 		self.assertFalse(source.books().has_history)

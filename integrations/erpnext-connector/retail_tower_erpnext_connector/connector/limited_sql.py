@@ -11,6 +11,10 @@ import frappe
 
 
 def limited_sql(query: str, values: dict, deadline: float) -> list:
-	"""``deadline`` is a ``time.monotonic()`` moment, so several queries can share one limit."""
-	seconds = max(deadline - time.monotonic(), 0.05)  # 0 would mean no limit
+	"""``deadline`` is a ``time.monotonic()`` moment, so several queries can share one limit. Once it has passed, no
+	further query is sent."""
+	left = deadline - time.monotonic()
+	if left <= 0:
+		raise TimeoutError("the time limit shared by these queries is over")
+	seconds = max(left, 0.05)  # 0 would mean no limit
 	return frappe.db.sql(f"set statement max_statement_time = {seconds:.3f} for {query}", values)
