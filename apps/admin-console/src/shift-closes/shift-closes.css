@@ -14,6 +14,24 @@
   font-size: var(--text-meta);
 }
 
+/* RTV-101: the void cash mark sits under the variance, so it never widens the column. */
+.shift-variance-cell {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.shift-sale-link {
+  color: inherit;
+}
+
+/* RTV-101: what the server found about a void cash line, one per row. */
+.shift-findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .shift-pager {
   display: flex;
   align-items: center;

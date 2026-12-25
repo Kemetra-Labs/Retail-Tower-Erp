@@ -142,7 +142,7 @@ test.describe("VNext Insights › Cash differences: owner", () => {
     });
     await expect(drill).toHaveAttribute(
       "href",
-      `/shift-closes?store=${STORE}&from=2026-10-16&to=2026-10-22`,
+      `/shift-closes?store=${STORE}&from=2026-10-16&to=2026-10-22&min=0.001`,
     );
     expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
   });

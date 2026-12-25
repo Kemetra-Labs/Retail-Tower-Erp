@@ -256,7 +256,9 @@ describe("drill-down", () => {
   test("the store's period in the shift list, and the limit in its currency", async () => {
     await show(report());
     const href = `/shift-closes?store=${S1}&from=2026-10-16&to=2026-10-22`;
-    expect(screen.getByRole("link", { name: name() }).getAttribute("href")).toBe(href);
+    expect(screen.getByRole("link", { name: name() }).getAttribute("href")).toBe(
+      `${href}&min=0.001`,
+    );
     expect(
       screen
         .getByRole("link", {
