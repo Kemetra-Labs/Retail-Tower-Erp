@@ -274,7 +274,7 @@ describe("a stock count", () => {
     expect(await erpnext().page()).toEqual([sold]);
     await erpnext().post(sold);
     expect(await erpnext().page()).toEqual([first]);
-    await erpnext().feed.ackOutcome({ tenantId: t.tenantId, workItemRef: first, outcome: "verified_noop", lines: [{ lineSeq: 1, result: "verified_noop", verifiedQtyAfter: "1" }] });
+    await erpnext().feed.ackOutcome({ tenantId: t.tenantId, workItemRef: first, outcome: "verified_noop", lines: [{ lineSeq: 1, result: "verified_noop", verifiedQtyAfter: "1", refusal: null }] });
     expect(await erpnext().page()).toEqual([second]);
   });
 
