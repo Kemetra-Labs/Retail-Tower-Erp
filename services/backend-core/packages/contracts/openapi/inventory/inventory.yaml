@@ -1,8 +1,18 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.44.0-draft"
+  version: "1.45.0-draft"
   description: >
+    **1.45.0-draft (RTV-121, additive and behaviour change; [GATED: contract]).**
+    A batch's expiry here and in ERPNext can differ, and the difference is now
+    shown. New
+    `tracking_consistency` check `expiry_differs_from_erp`, with the optional
+    `identityCode`, `expiryDate` and `erpnextExpiryDate`.
+    `correctTrackingIdentityExpiry` refuses a date later than the one ERPNext
+    last reported, with the new 409 `expiry_later_than_erp`, whose
+    `error.details` carry that date: it is corrected in ERPNext first. ERPNext
+    evidence no longer extends an expiry past the newest date a person set.
+
     **1.44.0-draft (RTV-43, behaviour change; [GATED: contract]).**
     `createStockMovement` refuses a movement that lowers stock with 409
     `adjustment_superseded` when `occurredAt` is not later than an approved
@@ -1367,7 +1377,8 @@ paths:
         none. `tracking_consistency`
         (critical, 1.10.0, OD-8): a tracked product or identity whose records
         disagree, one finding per `check` grain. 1.10.0 to 1.13.0 emitted
-        none. Since 1.14.0 (RT-453) all four checks are emitted (see
+        none. Since 1.14.0 (RT-453) all four checks are emitted, and since
+        1.45.0 (RTV-121) a fifth, `expiry_differs_from_erp` (see
         `TrackingConsistencyFinding`). Order: severity, then
         kind, then ids. Owner and tenant_admin see the tenant (their
         membership's stores); a store_manager sees only findings in its
@@ -1794,7 +1805,13 @@ paths:
         history (old date, new date, reason, actor) and steps the Inventory
         Safety Revision once; the expiry never changes without it. The current
         date again is a 409 `expiry_unchanged`; a date before the identity's
-        manufacture date is a 400. Another tenant's identity is a
+        manufacture date is a 400. Since 1.45.0 (RTV-121) a date later than the
+        current one and later than the one ERPNext last reported for the batch
+        (or no date, while ERPNext has one) is a 409 `expiry_later_than_erp`:
+        correct it in ERPNext first, then start a stock run or wait for the
+        next one. A shorter date is never refused for this, nor is a batch
+        whose ERPNext date is unknown: none of the 100 newest complete reports
+        of stores with a stock warehouse map lists it. Another tenant's identity is a
         non-disclosing 404. Owner or tenant_admin. Idempotent via the
         `Idempotency-Key` header; nothing is written on a refusal.
       security:
@@ -4274,7 +4291,13 @@ components:
         store's latest complete Bin snapshot disagree with the Tracking
         Profile (`batch` needs `hasBatchNo`, `serial` needs `hasSerialNo`,
         `none` needs neither, and `expiryRequired` needs `hasExpiryDate`); an
-        entry without tracking evidence is not compared. A store_manager
+        entry without tracking evidence is not compared.
+        `expiry_differs_from_erp` (1.45.0, RTV-121): a batch's expiry here is
+        not the one ERPNext reported in the latest complete Bin snapshots of
+        the stores that still have a stock warehouse map, the newest read
+        winning; tills sell by the date here. It carries `identityCode`,
+        `expiryDate` and `erpnextExpiryDate`; a batch no latest snapshot lists
+        is not compared. A store_manager
         sees a finding only when `storeId` is in its scope; a tenant-wide
         finding (`storeId` null) is owner / tenant_admin only.
       properties:
@@ -4290,6 +4313,7 @@ components:
             - untracked_effect_on_tracked_product
             - serial_position_out_of_range
             - profile_erp_flag_mismatch
+            - expiry_differs_from_erp
         tenantProductRef: { type: string, format: uuid }
         trackingIdentityId:
           type: [string, "null"]
@@ -4306,6 +4330,19 @@ components:
             - $ref: "#/components/schemas/StockingUnit"
             - type: "null"
           description: The stocking unit of a position check; null for a tenant-wide check.
+        identityCode:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The batch code. Present only for `expiry_differs_from_erp`.
+        expiryDate:
+          type: [string, "null"]
+          format: date
+          description: The expiry tills sell by; null when there is none. Present only for `expiry_differs_from_erp`.
+        erpnextExpiryDate:
+          type: [string, "null"]
+          format: date
+          description: The expiry ERPNext reported; null when it has none. Present only for `expiry_differs_from_erp`.
     SaleLineFindingKind:
       type: string
       enum: [unvalidated_tracked_line, sold_under_hold, erp_intent_held]
@@ -5893,6 +5930,28 @@ components:
           properties:
             mode: { type: string, enum: [none] }
             reason: { type: string, minLength: 1, maxLength: 500 }
+    SafetyConflictError:
+      type: object
+      required: [error]
+      description: >
+        The canonical error envelope (`Error`) of a safety command 409. `details`
+        is present for `expiry_later_than_erp` only.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: Stable machine-readable error code. }
+            message: { type: string, description: Human-readable summary. No sensitive data. }
+            request_id: { type: string, format: uuid, description: Server-side correlation id. }
+            details:
+              type: object
+              required: [erpnextExpiryDate]
+              properties:
+                erpnextExpiryDate:
+                  type: string
+                  format: date
+                  description: The expiry ERPNext last reported for the batch.
     WriteOffApprovalRequiredError:
       type: object
       required: [error]
@@ -7085,13 +7144,16 @@ components:
       description: >
         409 — RT-449. `hold_already_active`: the identity (or a listed one)
         already has an active hold of that kind. `expiry_unchanged`: the
-        identity already has that expiry date. `idempotency_key_conflict`: the
+        identity already has that expiry date. `expiry_later_than_erp`
+        (RTV-121): the new expiry is later than the one ERPNext last reported
+        for the batch; correct it in ERPNext first, then start a stock run or
+        wait for the next one. `idempotency_key_conflict`: the
         `Idempotency-Key` was already used for a different command. Nothing is
         written.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: "#/components/schemas/SafetyConflictError"
     TrackingResolutionConflict:
       description: >
         409 — RT-451. `tracking_resolution_identity_mismatch`: an identity is

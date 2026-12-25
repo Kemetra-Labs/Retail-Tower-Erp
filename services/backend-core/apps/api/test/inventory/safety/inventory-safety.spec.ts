@@ -607,6 +607,150 @@ describe('identity expiry correction (G7-2)', () => {
     const changed = await expiry.correctExpiry(correction(identity, { expiryDate: '2027-02-28' }));
     expect(changed.correction.newExpiryDate).toBe('2027-02-28');
   });
+
+  describe("against the expiry ERPNext last reported (RTV-121)", () => {
+    /** Link the identity to its ERPNext Batch and give the store an active stock warehouse map. */
+    async function linkToErp(identity: string): Promise<void> {
+      await admin().query(
+        `INSERT INTO erpnext_tracking_map (tenant_id, tracking_identity_id, kind, erpnext_ref)
+         SELECT tenant_id, id, kind, code FROM tracking_identities WHERE id = $1`,
+        [identity],
+      );
+    }
+
+    async function mapStore(storeId: string): Promise<void> {
+      await admin().query(
+        `INSERT INTO erpnext_warehouse_map (tenant_id, store_id, erpnext_warehouse_ref)
+         SELECT $1, $2::uuid, 'WH-' || $2
+          WHERE NOT EXISTS (SELECT 1 FROM erpnext_warehouse_map WHERE store_id = $2::uuid AND retired_at IS NULL)`,
+        [TENANT_A, storeId],
+      );
+    }
+
+    /** A completed stock run of the store, `minutesAgo`, listing the identity's Batch (or not). */
+    async function stockRun(
+      storeId: string,
+      minutesAgo: number,
+      listed: { readonly identity: string; readonly expiryDate: string | null } | null,
+      report: { readonly complete?: boolean; readonly readAt?: string } = {},
+      status: 'completed' | 'running' = 'completed',
+    ): Promise<void> {
+      const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+      const code = listed
+        ? (await admin().query(`SELECT code FROM tracking_identities WHERE id = $1`, [listed.identity])).rows[0].code
+        : null;
+      const batches = listed
+        ? [{ batchRef: { doctype: 'Batch', name: code }, quantity: '1', expiryDate: listed.expiryDate }]
+        : [];
+      const entries = [{ erpnextItemRef: 'ITEM', quantity: '1', tracking: { hasBatchNo: true, hasSerialNo: false, batches } }];
+      await admin().query(
+        `INSERT INTO erpnext_reconciliation_run (tenant_id, store_id, kind, trigger, status, started_at, finished_at, summary)
+         VALUES ($1, $2, 'stock', 'on_demand', $5, $3::timestamptz, CASE WHEN $5 = 'completed' THEN $3::timestamptz END, $4::jsonb)`,
+        [TENANT_A, storeId, at, JSON.stringify({ bin_view_report: { readAt: at, recordedAt: at, complete: true, ...report, entries } }), status],
+      );
+    }
+
+    async function refusedAsLater(identity: string, expiryDate: string | null, erpnextExpiryDate?: string): Promise<void> {
+      await expectNoWrites(() => expiry.correctExpiry(correction(identity, { expiryDate })), ConflictException);
+      await expect(expiry.correctExpiry(correction(identity, { expiryDate }))).rejects.toMatchObject({
+        response: {
+          code: 'expiry_later_than_erp',
+          message: expect.stringMatching(/Correct it in ERPNext first/),
+          details: { erpnextExpiryDate: erpnextExpiryDate ?? expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+        },
+      });
+    }
+
+    it('refuses a later date, or none, than ERPNext reported; up to that date it passes', async () => {
+      if (maybeSkip()) return;
+      const identity = await newIdentity(PRODUCT_T, { expiry: '2027-01-31' });
+      await linkToErp(identity);
+      await mapStore(STORE_A_X);
+      await stockRun(STORE_A_X, 5, { identity, expiryDate: '2027-03-31' });
+      await refusedAsLater(identity, '2027-04-01', '2027-03-31');
+      await refusedAsLater(identity, null, '2027-03-31');
+      const changed = await expiry.correctExpiry(correction(identity, { expiryDate: '2027-03-31' }));
+      expect(changed.correction.newExpiryDate).toBe('2027-03-31');
+    });
+
+    it("goes by when ERPNext was read, not by when the store's run started", async () => {
+      if (maybeSkip()) return;
+      const identity = await newIdentity(PRODUCT_T, { expiry: '2027-01-31' });
+      await linkToErp(identity);
+      await mapStore(STORE_A_X);
+      await mapStore(STORE_A_Y);
+      await stockRun(STORE_A_Y, 5, { identity, expiryDate: '2027-06-30' });
+      const readAt = new Date(Date.now() - 60_000).toISOString();
+      await stockRun(STORE_A_X, 10, { identity, expiryDate: '2027-01-31' }, { readAt });
+      await refusedAsLater(identity, '2027-06-30', '2027-01-31');
+    });
+
+    it('counts a complete report while its run is still being compared', async () => {
+      if (maybeSkip()) return;
+      const identity = await newIdentity(PRODUCT_T, { expiry: '2027-01-31' });
+      await linkToErp(identity);
+      await mapStore(STORE_A_X);
+      await stockRun(STORE_A_X, 5, { identity, expiryDate: '2027-06-30' });
+      await stockRun(STORE_A_X, 1, { identity, expiryDate: '2027-01-31' }, {}, 'running');
+      await refusedAsLater(identity, '2027-06-30');
+      await admin().query(`DELETE FROM erpnext_reconciliation_run WHERE status = 'running' AND store_id = $1`, [STORE_A_X]);
+    });
+
+    it('answers a repeated command from its record, even after ERPNext reported an earlier date', async () => {
+      if (maybeSkip()) return;
+      const identity = await newIdentity(PRODUCT_T, { expiry: '2027-01-31' });
+      await linkToErp(identity);
+      await mapStore(STORE_A_X);
+      await stockRun(STORE_A_X, 5, { identity, expiryDate: '2027-06-30' });
+      const input = correction(identity, { expiryDate: '2027-06-30' });
+      const first = await expiry.correctExpiry(input);
+      await stockRun(STORE_A_X, 1, { identity, expiryDate: '2027-01-31' });
+      expect(await expiry.correctExpiry(input)).toEqual(first);
+    });
+
+    it('always lets a person shorten the date, even to one later than ERPNext reported', async () => {
+      if (maybeSkip()) return;
+      const identity = await newIdentity(PRODUCT_T, { expiry: '2027-06-30' });
+      await linkToErp(identity);
+      await mapStore(STORE_A_X);
+      await stockRun(STORE_A_X, 5, { identity, expiryDate: '2027-01-31' });
+      const changed = await expiry.correctExpiry(correction(identity, { expiryDate: '2027-03-31' }));
+      expect(changed.correction.newExpiryDate).toBe('2027-03-31');
+    });
+
+    it('takes the newest run that lists the batch, in any store: a sold-out batch keeps its last date', async () => {
+      if (maybeSkip()) return;
+      const identity = await newIdentity(PRODUCT_T, { expiry: '2027-01-31' });
+      await linkToErp(identity);
+      await mapStore(STORE_A_X);
+      await mapStore(STORE_A_Y);
+      await stockRun(STORE_A_X, 30, { identity, expiryDate: '2027-12-31' });
+      await stockRun(STORE_A_Y, 20, { identity, expiryDate: '2027-02-28' });
+      await stockRun(STORE_A_X, 10, null);
+      await stockRun(STORE_A_X, 5, { identity, expiryDate: '2028-12-31' }, { complete: false });
+      await refusedAsLater(identity, '2027-03-31');
+      // ERPNext is corrected and a newer run reports it.
+      await stockRun(STORE_A_Y, 1, { identity, expiryDate: '2027-03-31' });
+      await expiry.correctExpiry(correction(identity, { expiryDate: '2027-03-31' }));
+    });
+
+    it('does not block when ERPNext has no expiry, never listed the batch, or the store left ERPNext', async () => {
+      if (maybeSkip()) return;
+      await mapStore(STORE_A_X);
+      const none = await newIdentity(PRODUCT_T, { expiry: '2027-01-31' });
+      await linkToErp(none);
+      await stockRun(STORE_A_X, 5, { identity: none, expiryDate: null });
+      await expiry.correctExpiry(correction(none, { expiryDate: '2029-01-31' }));
+      const unlisted = await newIdentity(PRODUCT_T, { expiry: '2027-01-31' });
+      await linkToErp(unlisted);
+      await expiry.correctExpiry(correction(unlisted, { expiryDate: '2029-01-31' }));
+      const left = await newIdentity(PRODUCT_T, { expiry: '2027-01-31' });
+      await linkToErp(left);
+      await stockRun(STORE_A_X, 5, { identity: left, expiryDate: '2027-01-31' });
+      await admin().query(`UPDATE erpnext_warehouse_map SET retired_at = now() WHERE store_id = $1`, [STORE_A_X]);
+      await expiry.correctExpiry(correction(left, { expiryDate: '2029-01-31' }));
+    });
+  });
 });
 
 describe('tracking-profile change (G7-7)', () => {

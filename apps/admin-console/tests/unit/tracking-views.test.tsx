@@ -545,6 +545,43 @@ describe("holds screen (owner)", () => {
     expect(within(band).getByText("Identity with no ERPNext link")).toBeTruthy();
   });
 
+  test("an expiry that differs from ERPNext: the batch, linked, and both dates (RTV-121)", async () => {
+    const differs = {
+      kind: "tracking_consistency",
+      severity: "critical",
+      check: "expiry_differs_from_erp",
+      tenantProductRef: PRODUCT,
+      trackingIdentityId: IDENTITY,
+      storeId: null,
+      stockingUnit: null,
+      identityCode: "LOT-C",
+      expiryDate: "2026-12-20",
+      erpnextExpiryDate: null,
+    };
+    api.listSafetyFindings.mockResolvedValue(
+      ok({ findings: [differs], generatedAt: "2026-12-24T12:32:00Z" }),
+    );
+    renderAt("/tracking");
+    const band = within(await screen.findByTestId("tracking-consistency"));
+    expect(band.getByText("Expiry date differs from ERPNext")).toBeTruthy();
+    expect(band.getByRole("link", { name: "LOT-C" }).getAttribute("href")).toBe(
+      `/tracking/identities/${IDENTITY}`,
+    );
+    expect(band.getByTestId("tracking-expiry-pair").textContent).toBe(
+      "Expiry here: 2026-12-20 · in ERPNext: no date",
+    );
+    cleanup();
+    setLocale("ar");
+    try {
+      renderAt("/tracking");
+      const pair = await screen.findByTestId("tracking-expiry-pair");
+      expect(pair.textContent).toBe("الانتهاء هنا: 2026-12-20 · في ERPNext: بلا تاريخ");
+      expect(within(pair).getByText("2026-12-20").getAttribute("dir")).toBe("ltr");
+    } finally {
+      setLocale("en");
+    }
+  });
+
   test("a failed findings read: no counts in the band, the error says unknown", async () => {
     api.listSafetyFindings.mockResolvedValue(failure(500));
     renderAt("/tracking");

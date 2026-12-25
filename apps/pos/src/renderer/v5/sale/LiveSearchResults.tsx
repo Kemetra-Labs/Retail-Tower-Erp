@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX, type KeyboardEvent } from 'react';
 import type { CatalogueSearchState } from '../../stores/catalogueSearchStore';
 import type { ProductSnapshotDisplay } from '../../../shared/catalogue/product-snapshot';
 import { formatHumanMoney } from '../../ui/format/human-format';
+import { NO_PRICE_LABEL } from '../../scan/scan-messages';
 import { SaleProductFlags } from './SaleProductFlags';
 
 interface Props {
@@ -165,8 +166,11 @@ function ProductRow(
         <ProductMeta product={product} />
       </div>
       <div className="v5-sale-product-tail">
-        <span className="v5-sale-product-price" dir="ltr">
-          {formatHumanMoney(product.price_minor)}
+        <span
+          className="v5-sale-product-price"
+          dir={product.price_minor === null ? undefined : 'ltr'}
+        >
+          {product.price_minor === null ? NO_PRICE_LABEL : formatHumanMoney(product.price_minor)}
         </span>
         <span className="v5-sale-product-pick" aria-hidden="true">
           اختيار

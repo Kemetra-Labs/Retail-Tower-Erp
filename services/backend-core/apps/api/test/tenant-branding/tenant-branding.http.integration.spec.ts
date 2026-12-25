@@ -30,7 +30,7 @@ import { logoJobs, processLogo } from "../../src/tenant-branding/logo-pipeline";
 import { TenantBrandingModule } from "../../src/tenant-branding/tenant-branding.module";
 import { scopedHttpHarness } from "../_helpers/scoped-http-harness";
 import { TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
-import { SES_ADMIN_SPEC, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
+import { SES_ADMIN_SPEC, SES_OWNER_ALL, SES_OWNER_SPEC } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import {
   logoAudits,
   SES_MANAGER,
@@ -174,6 +174,15 @@ describe("Console access", () => {
     if (skip()) return;
     expectError(await h.get(logoPath("not-a-uuid"), SES_OWNER_ALL), 400, "validation_error");
     expectError(await h.get(logoPath(TENANT_A), SES_OWNER_ALL, { x: 1 }), 400, "validation_error");
+  });
+
+  it("is the same 404 for a store-limited owner or tenant_admin saving or removing the logo (RTV-113)", async () => {
+    if (skip()) return;
+    for (const session of [SES_OWNER_SPEC, SES_ADMIN_SPEC]) {
+      expectNotFound(await save(session, LOGO_1, { preview_version: "0".repeat(64), expected_revision: 0 }));
+      expectNotFound(await remove(session, 0));
+    }
+    expect((await h.get(logoPath(TENANT_A), SES_OWNER_ALL).expect(200)).body.revision).toBe(0);
   });
 
   it("admits a tenant_admin", async () => {
@@ -324,10 +333,13 @@ describe("save", () => {
 
   it("replaces from the current revision: revision 2 and {from_version, to_version}", async () => {
     if (skip()) return;
-    const res = await save(SES_ADMIN_SPEC, LOGO_2, { preview_version: version2, expected_revision: 1 }).expect(200);
+    const res = await save(SES_OWNER_ALL, LOGO_2, { preview_version: version2, expected_revision: 1 }).expect(200);
     expect(res.body).toMatchObject({ revision: 2, logo: { version: version2 } });
     const audits = await logoAudits(h.env().admin, TENANT_A, REPLACED);
     expect(audits.at(-1)?.metadata).toEqual({ from_version: version1, to_version: version2 });
+    expect(await storedCounts(h.env().admin, TENANT_A)).toEqual({ logos: 1, renditions: 9 });
+    // RTV-113: a store-limited caller cannot remove a stored logo either.
+    expectNotFound(await remove(SES_ADMIN_SPEC, 2));
     expect(await storedCounts(h.env().admin, TENANT_A)).toEqual({ logos: 1, renditions: 9 });
   });
 

@@ -34,6 +34,9 @@
  *     set the identity's expiry (an older read never rolls it back) (a correction row, then the identity UPDATE, then one
  *     Safety Revision step `expiry_corrected`), never a silent UPDATE: 0072's
  *     identity guard refuses an expiry change without its correction row.
+ *   - A person's earlier date is safer than ERPNext's later one (RTV-121):
+ *     evidence never extends an expiry past the newest date a person set. An
+ *     earlier ERPNext date still applies.
  *
  * Serial identities are never born here: serial selling stays fail-closed
  * (RT-50 Q11) and no serial evidence is defined.
@@ -50,6 +53,8 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import type { PoolClient } from "pg";
+
+import { outlives } from "./erp-batch-expiry";
 
 type Client = Pick<PoolClient, "query">;
 
@@ -219,7 +224,9 @@ type ErpExpiryCorrectionOutcome =
   /** Older than what last set the expiry (earlier evidence, or a person's correction since). */
   | { readonly kind: "stale" }
   /** The evidence clears the expiry of an identity whose product requires one. */
-  | { readonly kind: "refused_required" };
+  | { readonly kind: "refused_required" }
+  /** The evidence would extend the expiry past the newest date a person set (RTV-121). */
+  | { readonly kind: "kept_earlier" };
 
 /**
  * Apply an expiry carried by ERP evidence to an existing identity through the
@@ -256,6 +263,12 @@ export async function correctExpiryFromErpEvidence(
   if ((done.rowCount ?? 0) > 0) return { kind: "unchanged" };
   if (await isStaleEvidence(client, input)) return { kind: "stale" };
   if (input.expiryDate === null && identity.expiry_required) return { kind: "refused_required" };
+  if (
+    outlives(input.expiryDate, identity.expiry_date) &&
+    outlives(input.expiryDate, await newestPersonSetExpiry(client, input.identityId))
+  ) {
+    return { kind: "kept_earlier" };
+  }
 
   const revision = await client.query<{ revision: string }>(
     `INSERT INTO tenant_inventory_safety_revisions (tenant_id, revision) VALUES ($1, 1)
@@ -294,6 +307,27 @@ export async function correctExpiryFromErpEvidence(
 }
 
 /**
+ * The date of the newest correction a person made, or null when no person
+ * corrected the expiry or the newest one cleared it: then nothing limits the
+ * evidence (RTV-121). Newest is by Safety Revision, the order in which the
+ * corrections took the tenant's safety lock; `created_at` is when each
+ * transaction began. A correction and its change share that `created_at`.
+ */
+async function newestPersonSetExpiry(client: Client, identityId: string): Promise<string | null> {
+  const r = await client.query<{ expiry_date: string | null }>(
+    `SELECT x.new_expiry_date::text AS expiry_date
+       FROM tracking_identity_expiry_corrections x
+       JOIN inventory_safety_changes c
+         ON c.kind = 'expiry_corrected' AND c.tracking_identity_id = x.tracking_identity_id AND c.created_at = x.created_at
+      WHERE x.tracking_identity_id = $1 AND x.reason_code <> $2
+      ORDER BY c.revision DESC
+      LIMIT 1`,
+    [identityId, ERP_EVIDENCE_REASON_CODE],
+  );
+  return r.rows[0]?.expiry_date ?? null;
+}
+
+/**
  * True when this evidence is not newer than what last set the identity's
  * expiry: the run it was born from, the run of an earlier ERP-evidence
  * correction, or a person's correction (its `created_at`). Runs of different
@@ -326,12 +360,18 @@ async function isStaleEvidence(client: Client, input: ErpExpiryCorrectionInput):
 // The tracking master read of one 017 stock run
 // ---------------------------------------------------------------------------
 
+type ExpiryRefusal =
+  /** The evidence clears an expiry the product requires. */
+  | "expiry_required_cleared"
+  /** ERPNext's expiry is later than the newest one a person set: not applied, and the two systems differ. */
+  | "earlier_expiry_kept";
+
 /** What `applyTrackingMasterEvidence` did, for the run summary and logs (ids and counts only). */
 export interface TrackingMasterSummary {
   readonly born: number;
   readonly existing: number;
   readonly expiryCorrected: number;
-  readonly refused: ReadonlyArray<{ readonly erpnextBatchRef: string; readonly reason: BirthRefusal | "expiry_required_cleared" }>;
+  readonly refused: ReadonlyArray<{ readonly erpnextBatchRef: string; readonly reason: BirthRefusal | ExpiryRefusal }>;
 }
 
 interface MasterBatchRow {
@@ -440,6 +480,8 @@ export async function applyTrackingMasterEvidence(
     if (corrected.kind === "corrected") expiryCorrected += 1;
     else if (corrected.kind === "refused_required") {
       refused.push({ erpnextBatchRef: row.batch, reason: "expiry_required_cleared" });
+    } else if (corrected.kind === "kept_earlier") {
+      refused.push({ erpnextBatchRef: row.batch, reason: "earlier_expiry_kept" });
     }
   }
   return { born, existing, expiryCorrected, refused };

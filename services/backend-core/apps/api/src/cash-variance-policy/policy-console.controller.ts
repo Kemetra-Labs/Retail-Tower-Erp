@@ -13,6 +13,7 @@
  * bearer is 401; a cookie POST without a trusted `Origin` is 403
  * `origin_rejected`, RT-430), then `TenantContextGuard`, then `RolesGuard`
  * (default deny → 404). Configuring is `owner` / `tenant_admin` (DR-10);
+ * RTV-113: publishing the tenant default also needs access to every store;
  * reading a store's effective policy is also open to `store_manager` for its
  * own stores. A `{tenant_id}` that is not the session's tenant is the same
  * non-disclosing 404 as a role or store refusal (§II, §XII).
@@ -43,6 +44,7 @@ import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { SessionOnlyAdminGuard } from "../auth/session-only-admin.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { AllStoreAccessGuard } from "../context";
 import { TenantContextGuard } from "../context/tenant-context.guard";
 import type { TenantContextRequest } from "../context/types";
 import { Idempotent } from "../idempotency/idempotent.decorator";
@@ -117,7 +119,7 @@ export class CashVariancePolicyConsoleController {
 
   @Post(`${TENANT}/revisions`)
   @HttpCode(201)
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
   @Roles("owner", "tenant_admin")
   @Idempotent("required")
   tenantPublish(

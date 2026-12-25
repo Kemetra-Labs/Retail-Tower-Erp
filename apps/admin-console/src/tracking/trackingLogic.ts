@@ -114,6 +114,7 @@ const CHECK_KEYS: Record<string, MessageKey> = {
   untracked_effect_on_tracked_product: "tracking.check.untracked_effect_on_tracked_product",
   serial_position_out_of_range: "tracking.check.serial_position_out_of_range",
   profile_erp_flag_mismatch: "tracking.check.profile_erp_flag_mismatch",
+  expiry_differs_from_erp: "tracking.check.expiry_differs_from_erp",
 };
 
 export function checkKey(code: string): MessageKey {

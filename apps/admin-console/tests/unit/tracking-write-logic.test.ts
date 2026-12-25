@@ -164,6 +164,9 @@ describe("idempotency and outcome", () => {
     const conflict = (code: string) => classifyWrite({ status: 409, error: { error: { code } } });
     expect(refusalHint(conflict("hold_already_active"))).toBe("tracking.write.hint.holdActive");
     expect(refusalHint(conflict("expiry_unchanged"))).toBe("tracking.write.hint.expiryUnchanged");
+    expect(refusalHint(conflict("expiry_later_than_erp"))).toBe(
+      "tracking.write.hint.expiryLaterThanErp",
+    );
     expect(isKeyConflict(conflict("idempotency_key_conflict"))).toBe(true);
     expect(refusalHint(classifyWrite({ status: 403 }))).toBe("tracking.write.hint.forbidden");
     expect(refusalHint(classifyWrite({ status: 400 }))).toBeUndefined();

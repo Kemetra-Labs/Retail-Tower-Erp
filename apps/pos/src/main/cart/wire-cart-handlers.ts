@@ -2,8 +2,10 @@ import type { Logger } from 'pino';
 import type { ManagerApprovalService } from '../operator/manager-approval-service.js';
 
 import { CartBridgeHandlers, type ItemRefResolver } from './cart-bridge.js';
+import { CartPricing } from './cart-pricing.js';
 import { bindCartStore } from './cart-store.js';
 import { createProductRepo } from '../catalogue/product-repo.js';
+import type { Prices } from '../pricing/price-list.js';
 import { resolveItemRef as fixtureResolver } from './resolve-item-ref.js';
 import { planCartPromotions } from '../offers/offer-runtime.js';
 import type { DatabaseHandle } from '../db/client.js';
@@ -62,6 +64,8 @@ export interface CartHandlersDeps {
    * handoff, which is the approved path.
    */
   approvals: Pick<ManagerApprovalService, 'consume'>;
+  /** RTV-20 — the price list; required so production can never sell past it. */
+  prices: Prices;
 }
 
 /**
@@ -103,7 +107,7 @@ export function createCartBridgeHandlers(deps: CartHandlersDeps): CartBridgeHand
   //                         DEFAULT_ITEM_REF_RESOLVER (refuses generically).
   const resolveItemRef = useFixtureResolver ? fixtureResolver : deps.productionResolver;
 
-  const productRepo = createProductRepo(deps.dbHandle);
+  const productRepo = createProductRepo(deps.dbHandle, deps.prices);
   const baseDeps = {
     getCurrentSession: deps.getCurrentSession,
     getTerminalId: deps.getTerminalId,
@@ -117,6 +121,7 @@ export function createCartBridgeHandlers(deps: CartHandlersDeps): CartBridgeHand
     releaseCheckoutPayment: deps.releaseCheckoutPayment,
     checkoutReturnAllowed: deps.checkoutReturnAllowed,
     approvals: deps.approvals,
+    pricing: new CartPricing(deps.dbHandle, deps.prices),
     // RT-1339 — the offers a cart earns now; inert until the Offer Pack has been read.
     planPromotions: planCartPromotions,
   };

@@ -21,7 +21,7 @@ function depsWith(store: Partial<ParkStore>): ParkResumeDeps {
     getCurrentSession: () => null,
     getTerminalId: () => 'term-1',
     auditEmitter: { emit: vi.fn() },
-    prices: () => ({ kind: 'unavailable' }),
+    prices: () => () => ({ kind: 'unavailable' }),
   };
 }
 

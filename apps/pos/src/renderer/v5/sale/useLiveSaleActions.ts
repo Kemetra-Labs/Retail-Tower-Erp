@@ -10,6 +10,8 @@ import type {
 } from '../../sale/useSaleCartController';
 import { useSaleUndo } from '../../sale/useSaleUndo';
 import type { AddLane } from '../../sale/useAddLane';
+import type { CartRefusalReason } from '../../../shared/cart/refusal';
+import { priceRefusalMessage, SALE_ADD_FAILED_MESSAGE } from '../../scan/scan-messages';
 import { focusScanOwner } from '../../scan/scan-anchor';
 import { useCartStore } from '../../stores/cart-store';
 import { useLineFlagsStore } from '../../stores/line-flags-store';
@@ -28,6 +30,12 @@ export interface LastAdd {
 /** A confirmed decrement of a one-unit line: main recorded it as a remove, so it is undoable. */
 function removedLine(line: CartLineItem, actionId: string | null): actionId is string {
   return actionId !== null && line.quantity <= 1;
+}
+
+/** OD-28-7 fallback (D1 QtyRefused): the stepper is disabled on a discounted line. */
+function incrementRefusedMessage(refused: CartRefusalReason | 'failed'): string {
+  if (refused === 'line_discounted') return DISCOUNT_COPY.qtyRefused;
+  return (refused === 'failed' ? null : priceRefusalMessage(refused)) ?? SALE_ADD_FAILED_MESSAGE;
 }
 
 /** Run `send` unless one for the same line is still in flight (a repeat press is not a new action). */
@@ -52,9 +60,11 @@ export function useLiveSaleActions(
   // RT-445: the sale just parked (its label, if any); acknowledged until the next line lands.
   const [parked, setParked] = useState<{ label: string | null } | null>(null);
   const [lastAdd, setLastAdd] = useState<LastAdd | null>(null);
-  // RT-855: a discount refusal shown beside the total until the next cart action.
+  // RT-855, RTV-20: a discount or price refusal shown beside the total until the next cart action.
   const [discountNotice, setDiscountNotice] = useState<string | null>(null);
   const removalsRef = useRef(new Set<string>());
+  const incrementsRef = useRef(new Set<string>());
+
   const undo = useSaleUndo({
     resync: cart.resync,
     onSettled: focusScanOwner,
@@ -87,7 +97,6 @@ export function useLiveSaleActions(
     ): void => {
       setVoided(false);
       setParked(null);
-      setDiscountNotice(null);
       cart.acceptAddedLine(line);
       // 15 §3.1 rule 6: after an add the next scan is the next thing the cashier does.
       focusScanOwner();
@@ -99,14 +108,24 @@ export function useLiveSaleActions(
         undo.offerUndo('added', line.display_name, cartId, actionId, ticket);
       }
     },
-    onAddQueued: undo.withdraw,
+    // The notice goes with the scan itself, not when it lands: a "+" ahead of it may have been refused since.
+    onAddQueued: (): number => {
+      setDiscountNotice(null);
+      return undo.withdraw();
+    },
     onIncrement: (line: CartLineItem): void => {
       undo.dismiss();
       setDiscountNotice(null);
-      void cart.incrementLine(line.lineId, line.version).then((refused) => {
-        // OD-28-7 fallback (D1 QtyRefused): the stepper is disabled on a discounted line.
-        if (refused === 'line_discounted') setDiscountNotice(DISCOUNT_COPY.qtyRefused);
-      });
+      // In the add lane, one at a time: under the price list main may wait for a price check, and a
+      // handoff, a park or a second press must not overtake the unit the cashier has asked for.
+      onceAtATime(incrementsRef.current, line.lineId, () =>
+        lane.enqueue(async (isCurrent) => {
+          if (!isCurrent()) return;
+          undo.hide();
+          const refused = await cart.incrementLine(line.lineId).catch(() => 'failed' as const);
+          if (refused !== null && isCurrent()) setDiscountNotice(incrementRefusedMessage(refused));
+        }),
+      );
     },
     // Only a noted one-unit line reaches here at quantity 1: main records that
     // decrement as a remove, so it is undoable and, like Delete, sent once at a time.

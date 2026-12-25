@@ -289,6 +289,7 @@ export function isKeyConflict(outcome: WriteOutcome): boolean {
 const CODE_HINTS: Record<string, MessageKey> = {
   hold_already_active: "tracking.write.hint.holdActive",
   expiry_unchanged: "tracking.write.hint.expiryUnchanged",
+  expiry_later_than_erp: "tracking.write.hint.expiryLaterThanErp",
   tracking_resolution_identity_mismatch: "tracking.write.hint.resolutionMismatch",
   tracking_resolution_identity_held: "tracking.write.hint.resolutionHeld",
   tracking_resolution_identity_expired: "tracking.write.hint.resolutionExpired",

@@ -32,6 +32,8 @@ export interface UncertainCardSalesDeps {
   db: DatabaseHandle;
   auditEmitter: { emit(event: AuditEvent): void };
   clock?: () => Date;
+  /** A unit the cashier added still waits for a price check (RTV-20): its sale is open, unwritten. */
+  unitsWaiting?: () => boolean;
 }
 
 export interface UncertainCardSales {
@@ -278,7 +280,9 @@ export function createUncertainCardSales(deps: UncertainCardSalesDeps): Uncertai
           ? { kind: 'ok', cart_id: row.envelope_cart_id }
           : refused('wrong_owner');
       }
-      if (otherSaleOpen(db, gate.session)) return refused('attempt_already_started_on_terminal');
+      if (deps.unitsWaiting?.() === true || otherSaleOpen(db, gate.session)) {
+        return refused('attempt_already_started_on_terminal');
+      }
       reopen(row, gate.session);
       return { kind: 'ok', cart_id: row.envelope_cart_id };
     },

@@ -1,5 +1,5 @@
 /**
- * Jira RT-453 — the four `tracking_consistency` safety findings (RT-50 G7-12,
+ * Jira RT-453, RTV-121 — the five `tracking_consistency` safety findings (RT-50 G7-12,
  * decision 956; reserved by RT-1081, critical per OD-8) against real Postgres
  * (Testcontainers, every migration, the NOBYPASSRLS `app_test` role).
  * Contract: `inventory/inventory.yaml` 1.14.0-draft `TrackingConsistencyFinding`.
@@ -10,7 +10,9 @@
  *   - `serial_position_out_of_range`: one per identity × store × unit outside {0, 1};
  *   - `profile_erp_flag_mismatch`: one per product whose profile disagrees
  *     with the ERP flags of a store's latest complete Bin snapshot; an entry
- *     without tracking evidence (an older Connector) is not compared.
+ *     without tracking evidence (an older Connector) is not compared;
+ *   - `expiry_differs_from_erp` (RTV-121): one per batch whose expiry is not
+ *     the one ERPNext reported in the stores' latest snapshots.
  *
  * Scope: a store_manager sees only the store-scoped checks in its stores, never
  * a tenant-wide one; another tenant's data never appears. Every body conforms
@@ -65,11 +67,17 @@ function next(): string {
   return String(seq).padStart(6, '0');
 }
 
-async function identity(product: string, kind: 'batch' | 'serial', mapped: boolean, tenantId = TENANT_A): Promise<string> {
+async function identity(
+  product: string,
+  kind: 'batch' | 'serial',
+  mapped: boolean,
+  tenantId = TENANT_A,
+  expiry: string | null = null,
+): Promise<string> {
   const r = await admin.query<{ id: string }>(
-    `INSERT INTO tracking_identities (tenant_id, tenant_product_ref, kind, code)
-     VALUES ($1, $2, $3, $4) RETURNING id::text AS id`,
-    [tenantId, product, kind, `TC-${next()}`],
+    `INSERT INTO tracking_identities (tenant_id, tenant_product_ref, kind, code, expiry_date)
+     VALUES ($1, $2, $3, $4, $5::date) RETURNING id::text AS id`,
+    [tenantId, product, kind, `TC-${next()}`, expiry],
   );
   const id = r.rows[0]!.id;
   if (mapped) {
@@ -146,7 +154,10 @@ const ANCHORED_AT = new Date(Date.now() - 3_600_000).toISOString();
 /** A complete Bin report on a stock run of the store (entries carry the resolved product, as recorded). */
 async function snapshot(
   storeId: string,
-  entries: Array<{ product: string; tracking?: { hasBatchNo: boolean; hasSerialNo: boolean; hasExpiryDate: boolean } }>,
+  entries: Array<{
+    product: string;
+    tracking?: { hasBatchNo: boolean; hasSerialNo: boolean; hasExpiryDate: boolean; batches?: unknown[] };
+  }>,
   opts: { tenantId?: string; recordedAt?: string } = {},
 ): Promise<void> {
   const recordedAt = opts.recordedAt ?? new Date().toISOString();
@@ -320,6 +331,66 @@ describe('tracking_consistency findings (RT-453, G7-12 / 956)', () => {
     const found = (await consistency()).filter((f) => f.check === 'profile_erp_flag_mismatch');
     expect(found.map((f) => f.tenantProductRef).sort()).toEqual([P_BATCH, P_EXPIRY, P_SERIAL].sort());
     expect(found.every((f) => f.storeId === null && f.trackingIdentityId === null && f.stockingUnit === null)).toBe(true);
+  });
+
+  it('expiry_differs_from_erp: the batch and both dates, until the two systems agree (RTV-121)', async () => {
+    if (skipped()) return;
+    const [shorter, same, noneInErp] = [
+      await identity(P_BATCH, 'batch', true, TENANT_A, '2027-01-31'),
+      await identity(P_BATCH, 'batch', true, TENANT_A, '2027-06-30'),
+      await identity(P_BATCH, 'batch', true, TENANT_A, '2027-06-30'),
+    ];
+    const codeOf = async (id: string): Promise<string> =>
+      (await admin.query<{ code: string }>(`SELECT code FROM tracking_identities WHERE id = $1`, [id])).rows[0]!.code;
+    const codes = { shorter: await codeOf(shorter), same: await codeOf(same), noneInErp: await codeOf(noneInErp) };
+    const run = (storeId: string, minutesAgo: number, batches: Array<[string, string | null]>) =>
+      snapshot(
+        storeId,
+        [
+          {
+            product: P_BATCH,
+            tracking: {
+              hasBatchNo: true,
+              hasSerialNo: false,
+              hasExpiryDate: true,
+              batches: batches.map(([name, expiryDate]) => ({ batchRef: { doctype: 'Batch', name }, quantity: '1', expiryDate })),
+            },
+          },
+        ],
+        { recordedAt: new Date(Date.now() + 3_600_000 - minutesAgo * 60_000).toISOString() },
+      );
+    const differing = async (context?: ResolvedContext) =>
+      (await consistency(context)).filter((f) => f.check === 'expiry_differs_from_erp');
+
+    // A store without an active stock warehouse map does not answer for ERPNext.
+    await run(STORE_A_X, 30, [[codes.shorter, '2027-06-30']]);
+    expect(await differing()).toEqual([]);
+    await admin.query(
+      `INSERT INTO erpnext_warehouse_map (tenant_id, store_id, erpnext_warehouse_ref) VALUES ($1, $2, 'WH-X'), ($1, $3, 'WH-Y')`,
+      [TENANT_A, STORE_A_X, STORE_A_Y],
+    );
+    await run(STORE_A_X, 20, [[codes.shorter, '2027-06-30'], [codes.same, '2027-06-30'], [codes.noneInErp, null]]);
+    const base = {
+      kind: 'tracking_consistency',
+      severity: 'critical',
+      check: 'expiry_differs_from_erp',
+      tenantProductRef: P_BATCH,
+      storeId: null,
+      stockingUnit: null,
+    };
+    const found = await differing();
+    expect(found).toHaveLength(2);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        { ...base, trackingIdentityId: shorter, identityCode: codes.shorter, expiryDate: '2027-01-31', erpnextExpiryDate: '2027-06-30' },
+        { ...base, trackingIdentityId: noneInErp, identityCode: codes.noneInErp, expiryDate: '2027-06-30', erpnextExpiryDate: null },
+      ]),
+    );
+    // Tenant-wide: a caller limited to some stores never sees it.
+    expect(await differing(ctx({ storeAccess: { kind: 'specific', storeIds: [STORE_A_X] } }))).toEqual([]);
+    // Another store's newer read says ERPNext was corrected.
+    await run(STORE_A_Y, 10, [[codes.shorter, '2027-01-31'], [codes.noneInErp, '2027-06-30']]);
+    expect(await differing()).toEqual([]);
   });
 
   it('shows a store_manager only the store-scoped checks in its stores, never a tenant-wide one', async () => {
