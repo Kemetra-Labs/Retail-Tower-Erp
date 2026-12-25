@@ -70,7 +70,7 @@ export function kindTools(t: Tools) {
         .expect(conforms('SupplierReturnRequestResult', 'Error', 'console-purchasing.openapi')),
     /** The older route, which records the return at once. */
     directReturn: (who: Person, receipt: Receipt, o: ReturnOptions = {}) =>
-      t.send('post', who, `${PURCHASING}/stores/${o.storeId ?? STORE_A_X}/supplier-returns`, returnBody(receipt, o)),
+      t.send('post', who, `${PURCHASING}/stores/${o.storeId ?? STORE_A_X}/supplier-returns`, returnBody(receipt, o), o.key),
     /** An unpaid invoice for one receipt. */
     async invoice(receipt: Receipt, total: string): Promise<string> {
       const invoice = await ok(

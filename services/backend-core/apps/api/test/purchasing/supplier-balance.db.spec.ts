@@ -41,7 +41,7 @@ import { paymentFilterSql } from '../../src/purchasing/supplier-balance.store';
 import { SupplierBalanceService } from '../../src/purchasing/supplier-balance.service';
 import { SupplierInvoiceService, type CreateInvoiceInput } from '../../src/purchasing/supplier-invoices.service';
 import { SupplierPaymentService, type CreatePaymentInput } from '../../src/purchasing/supplier-payments.service';
-import { SupplierReturnService } from '../../src/purchasing/supplier-returns.service';
+import { olderReturnRoute, setNoWriteOffLimit } from './__older-return-route';
 import { startPgEnvOrSkip } from '../_helpers/device-module-app';
 import { workItemValidator } from '../_helpers/posting-feed-validator';
 import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
@@ -68,7 +68,7 @@ const memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unkn
 const purchasing = (): PurchasingService => new PurchasingService(env!.app, memberships);
 const invoices = (): SupplierInvoiceService => new SupplierInvoiceService(env!.app, memberships);
 const payments = (): SupplierPaymentService => new SupplierPaymentService(env!.app, memberships);
-const returns = (): SupplierReturnService => new SupplierReturnService(env!.app, memberships);
+const returns = () => olderReturnRoute(env!.app, memberships);
 const balances = (): SupplierBalanceService => new SupplierBalanceService(env!.app, memberships);
 const readings = (): ErpnextSupplierBalanceService => new ErpnextSupplierBalanceService(env!.app);
 const feed = (): ErpnextPostingService => new ErpnextPostingService(env!.app, undefined, purchaseFeedAdapter);
@@ -241,6 +241,7 @@ beforeAll(async () => {
      VALUES (gen_random_uuid(), $1, $2, 'stock', 'RTV42-Stores X - T')`,
     [TENANT_A, STORE_A_X],
   );
+  await setNoWriteOffLimit(admin, TENANT_A, OWNER_A);
 }, 240_000);
 
 afterAll(async () => {
@@ -256,6 +257,8 @@ afterEach(async () => {
     `DELETE FROM erpnext_supplier_balance_requests`,
     `DELETE FROM erpnext_posting_waits`,
     `DELETE FROM supplier_payment_credits`,
+    // RTV-46: the request behind a return is append-only.
+    `SET session_replication_role = replica; DELETE FROM supplier_return_request_lines; DELETE FROM supplier_return_requests; DELETE FROM write_off_request_lines; DELETE FROM write_off_requests; SET session_replication_role = DEFAULT`,
     `DELETE FROM supplier_return_lines`,
     `DELETE FROM supplier_returns`,
     `DELETE FROM supplier_payment_allocations`,
