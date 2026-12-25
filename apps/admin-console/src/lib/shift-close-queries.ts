@@ -21,6 +21,7 @@ export type ShiftCloseSummary = Schemas["ShiftCloseSummary"];
 export type ShiftClosePage = Schemas["ShiftClosePage"];
 export type ShiftCloseDetail = Schemas["ShiftCloseDetail"];
 export type ShiftCashMovement = Schemas["ShiftCashMovement"];
+export type ShiftVoidCashLine = Schemas["ShiftVoidCashLine"];
 export type CloseKind = Schemas["CloseKind"];
 export type ApprovalFilter = ShiftClosesSchema.components["parameters"]["ApprovalQuery"];
 export type ShiftCloseListQuery = NonNullable<

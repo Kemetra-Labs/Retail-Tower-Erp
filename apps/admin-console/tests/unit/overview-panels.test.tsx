@@ -152,7 +152,8 @@ async function findRow(label: string): Promise<HTMLElement> {
   return row(label);
 }
 
-const SHIFT = "Shift-close variances with no recorded approver (last 7 days)";
+const SHIFT =
+  "Shift closes with a variance and no recorded approver, or void cash to check (last 7 days)";
 const UNKNOWN = "Unknown items pending review";
 const FORCE_CLOSED = "Shifts closed without a count (last 30 days)";
 const READINESS = "Count activation";
@@ -218,7 +219,7 @@ describe("Overview panels (RT-559, spec 009)", () => {
     const shift = await findRow(SHIFT);
     await within(shift).findByText("Closes: 2");
     expect(within(shift).getByRole("link", { name: "Review closes" }).getAttribute("href")).toBe(
-      "/shift-closes?from=2026-10-09&min=0.0001&approval=not_approved",
+      "/shift-closes?from=2026-10-09&approval=not_approved",
     );
 
     const unknown = await findRow(UNKNOWN);
@@ -236,7 +237,7 @@ describe("Overview panels (RT-559, spec 009)", () => {
     expect(consoleListShiftCloses).toHaveBeenCalledTimes(1);
     expect(consoleListShiftCloses).toHaveBeenCalledWith({
       approval: "not_approved",
-      min_abs_variance: "0.0001",
+      needs_review: true,
       closed_from: "2026-10-09T00:00:00.000Z",
     });
     expect(listUnknownItems).toHaveBeenCalledWith({ status: "pending" });
@@ -395,13 +396,13 @@ describe("Overview panels (RT-559, spec 009)", () => {
     // Oct 10 00:00 in Cairo (the store's zone) is Oct 9 21:00Z.
     expect(consoleListShiftCloses).toHaveBeenCalledWith({
       approval: "not_approved",
-      min_abs_variance: "0.0001",
+      needs_review: true,
       store_id: A,
       closed_from: "2026-10-09T21:00:00.000Z",
     });
     expect(listUnknownItems).toHaveBeenCalledWith({ status: "pending", store_id: A });
     expect(within(row(SHIFT)).getByRole("link").getAttribute("href")).toBe(
-      `/shift-closes?store=${A}&from=2026-10-10&min=0.0001&approval=not_approved`,
+      `/shift-closes?store=${A}&from=2026-10-10&approval=not_approved`,
     );
     expect(screen.queryByText(/Alexandria Corniche/)).toBeNull();
     expect(screen.queryByText("Negative items: 9")).toBeNull();

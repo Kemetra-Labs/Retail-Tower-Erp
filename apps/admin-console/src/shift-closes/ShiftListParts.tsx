@@ -70,7 +70,9 @@ export function VarianceMark({
   return <span className={`shift-vbar shift-vbar--${direction}`} aria-hidden="true" />;
 }
 
-export function FormulaStrip(): React.JSX.Element {
+export function FormulaStrip({
+  filters,
+}: Readonly<{ filters: ShiftCloseFilters }>): React.JSX.Element {
   const t = useT();
   return (
     <div className="shift-formula">
@@ -78,7 +80,13 @@ export function FormulaStrip(): React.JSX.Element {
         <Icon name="cash" />
       </span>
       <span className="shift-formula__body">
-        <span className="shift-formula__lead">{t("shift.formula.lead")}</span>
+        <span className="shift-formula__lead">
+          {t(
+            chosenMinVariance(filters) === undefined
+              ? "shift.formula.lead"
+              : "shift.formula.leadMinimum",
+          )}
+        </span>
         <span className="shift-formula__eq" role="img" aria-label={t("shift.formula.aria")}>
           <span className="shift-token shift-token--result" aria-hidden="true">
             {t("shift.list.col.variance")}

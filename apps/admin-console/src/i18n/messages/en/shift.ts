@@ -4,15 +4,16 @@ import type { MessagesOf } from "../types";
 export const shift: MessagesOf<typeof ar> = {
   // --- List ----------------------------------------------------------------
   "shift.list.title": "Shift closes",
-  "shift.list.sub": "Closed shifts with a recorded cash variance in {tenant}.",
+  "shift.list.sub":
+    "Closed shifts that need a look in {tenant}: a cash variance or void cash to check.",
   "shift.list.exceptionNote":
-    "Only closes with a non-zero variance are listed. Variance = counted cash − expected cash.",
+    "Only closes with a non-zero variance or void cash to check are listed. Variance = counted cash − expected cash.",
   "shift.list.scopePrompt": "Select a tenant to view shift closes.",
-  "shift.list.caption": "Shift closes with a cash variance",
+  "shift.list.caption": "Shift closes that need a look",
   "shift.list.loadingNoun": "shift closes",
-  "shift.list.empty": "No shift closes with a cash variance.",
+  "shift.list.empty": "No shift closes need a look.",
   "shift.list.emptyHint":
-    "Only a close where counted cash differs from expected cash appears here.",
+    "A close appears here when counted cash differs from expected cash, or when it has void cash to check.",
   "shift.list.emptyFiltered": "No shift closes match these filters.",
   "shift.list.emptyFilteredHint": "Change or clear the filters to see the other closes.",
   "shift.list.unavailable": "Shift closes are not available to you.",
@@ -39,7 +40,9 @@ export const shift: MessagesOf<typeof ar> = {
   "shift.band.periodFrom": "From {date}",
   "shift.band.periodTo": "Until {date}",
   "shift.band.zone": "Dates time zone",
-  "shift.formula.lead": "Only closes with a non-zero variance are listed.",
+  "shift.formula.lead": "Only closes with a non-zero variance or void cash to check are listed.",
+  "shift.formula.leadMinimum":
+    "Only closes with at least the chosen variance are listed. Clear the minimum to see void cash to check.",
   "shift.formula.aria": "Variance = counted cash − expected cash",
 
   // --- Filters -------------------------------------------------------------
@@ -59,6 +62,7 @@ export const shift: MessagesOf<typeof ar> = {
   "shift.filter.approvalAny": "Any",
   "shift.filter.approvalApproved": "With a recorded approver",
   "shift.filter.approvalNotApproved": "Without a recorded approver",
+  "shift.filter.approvalNotApprovedOrVoid": "Without a recorded approver, or void cash to check",
   "shift.filter.minVarianceInvalid": "Enter a valid amount (for example 25.50).",
   "shift.filter.currencyInvalid": "Enter a three-letter currency code.",
   "shift.filter.dateInvalid": "Enter a real date between 2000 and 2100.",
@@ -115,6 +119,48 @@ export const shift: MessagesOf<typeof ar> = {
   "shift.approval.none": "No approver was recorded for this variance.",
   "shift.approval.note":
     "The approver is recorded as the terminal sent it and has not been verified. Approval is attribution only and does not change the variance.",
+  // --- Void cash (RTV-101) ---
+  "shift.voidCash.toCheck": "Void cash to check",
+  "shift.voidCash.title": "Void cash",
+  "shift.voidCash.caption": "Cash handed back for voided sales",
+  "shift.voidCash.none":
+    "The POS terminal reported no cash handed back for voided sales in this shift.",
+  "shift.voidCash.unknown": "Unknown: the POS terminal did not report void cash for this shift.",
+  "shift.voidCash.col.kind": "Kind",
+  "shift.voidCash.col.sale": "Sale",
+  "shift.voidCash.col.amount": "Amount",
+  "shift.voidCash.col.reason": "Reason",
+  "shift.voidCash.col.paidAt": "Paid at",
+  "shift.voidCash.col.approvedBy": "Approved by",
+  "shift.voidCash.col.requestedBy": "Requested by",
+  "shift.voidCash.col.findings": "What the server finds now",
+  "shift.voidCash.voidId": "Void {id}",
+  "shift.voidCash.kind.payout": "Paid against a void",
+  "shift.voidCash.kind.exception": "Manager approval, not confirmed",
+  "shift.voidCash.kind.unknown": "Unknown kind",
+  "shift.voidCash.reason.void_refused": "The server refused the void",
+  "shift.voidCash.reason.void_unconfirmed": "The void was not confirmed",
+  "shift.voidCash.reason.payout_window_closed": "The time to pay after confirmation ended",
+  "shift.voidCash.reason.none": "No reason given",
+  "shift.voidCash.reason.unknown": "Unknown reason",
+  "shift.voidCash.finding.none": "Nothing to report",
+  "shift.voidCash.finding.unresolved": "Not accepted when the close was recorded",
+  "shift.voidCash.finding.sale_unknown": "The sale is not in this store",
+  "shift.voidCash.finding.void_missing": "The sale is not voided on the server",
+  "shift.voidCash.finding.payoutVoidMissing": "The server has no such void in this store",
+  "shift.voidCash.finding.void_already_paid":
+    "A shift close already recorded the cash of this void",
+  "shift.voidCash.finding.other_terminal": "The sale is from another POS terminal",
+  "shift.voidCash.finding.currency_differs": "The sale is in another currency",
+  "shift.voidCash.finding.amount_differs": "The amount does not match the sale",
+  "shift.voidCash.finding.tenders_unknown":
+    "The sale arrived without its payment methods, so its cash is unknown",
+  "shift.voidCash.finding.approver_unverified":
+    "The approver is not an active manager of the store now",
+  "shift.voidCash.finding.approval_reused": "The same approval was used more than once",
+  "shift.voidCash.finding.unknown": "Unknown finding",
+
+  // --- Cash movements ---
   "shift.movement.caption": "Cash movements of the shift",
   "shift.movement.col.time": "Time",
   "shift.movement.col.kind": "Kind",

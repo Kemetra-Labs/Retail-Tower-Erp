@@ -28,7 +28,8 @@ export const overview: MessagesOf<typeof ar> = {
   "overview.stock.more": "Some stores aren't shown here. Open stock discrepancies to see them all.",
   "overview.stock.openAll": "View the full list",
 
-  "overview.shift.label": "Shift-close variances with no recorded approver (last 7 days)",
+  "overview.shift.label":
+    "Shift closes with a variance and no recorded approver, or void cash to check (last 7 days)",
   "overview.shift.noun": "Closes",
   "overview.shift.open": "Review closes",
 
