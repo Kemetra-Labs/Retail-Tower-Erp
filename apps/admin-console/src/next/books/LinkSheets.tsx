@@ -36,7 +36,7 @@ interface SheetBase<V> {
   onClose: () => void;
 }
 
-function LinkSheet<V>({
+export function LinkSheet<V>({
   c,
   write,
   onWrite,

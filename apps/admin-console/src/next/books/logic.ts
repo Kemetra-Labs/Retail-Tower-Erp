@@ -10,7 +10,7 @@ import { canUseSaleSyncOps, isUuid } from "@/sales-core/saleSyncLogic";
  * (`canReadErpStatus`, `canUseSaleSyncOps`), so VNext offers a view exactly where classic does.
  */
 
-export const BOOKS_VIEWS = ["sync", "repair", "refused", "links", "reconcile"] as const;
+export const BOOKS_VIEWS = ["sync", "repair", "refused", "links", "setup", "reconcile"] as const;
 export type BooksView = (typeof BOOKS_VIEWS)[number];
 
 /** The tab in the URL; a missing or unknown one opens Sync (the default view). */
@@ -20,13 +20,20 @@ export function booksViewOf(urlView: string | undefined): BooksView {
     : "sync";
 }
 
-/** Which Books views a role may read, each by its classic screen's gate. */
-export function booksAccess(role: string | null | undefined): Readonly<Record<BooksView, boolean>> {
+/**
+ * Which Books views a role may read, each by its classic screen's gate. Item setup (RTV-147) is about
+ * the whole company: the server answers 404 to a member limited to some stores.
+ */
+export function booksAccess(
+  role: string | null | undefined,
+  limited = false,
+): Readonly<Record<BooksView, boolean>> {
   return {
     sync: canReadErpStatus(role),
     repair: canUseSaleSyncOps(role),
     refused: canUseSaleSyncOps(role),
     links: canManageMappings(role),
+    setup: canManageMappings(role) && !limited,
     reconcile: canUseProductReconciliation(role),
   };
 }
@@ -52,7 +59,7 @@ export function stateFilterOf(fromUrl: string | null): { state: string; valid: b
 }
 
 /** Views whose reads are tenant-wide (RT-1746 plan 2.2, 2.3): the store filter does not apply. */
-export const TENANT_VIEWS: ReadonlySet<BooksView> = new Set(["links", "reconcile"]);
+export const TENANT_VIEWS: ReadonlySet<BooksView> = new Set(["links", "setup", "reconcile"]);
 
 /** A record id from the URL (`?sel=`, the record page) is sent only when it is well formed. */
 export function isRecordRef(value: string | null | undefined): value is string {

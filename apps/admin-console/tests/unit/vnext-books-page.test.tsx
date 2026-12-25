@@ -104,7 +104,7 @@ describe("Books workspace shell", () => {
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     expect(screen.getByTestId("view-sync")).toBeTruthy();
     const tabs = screen.getByRole("navigation", { name: c().views });
-    expect(tabs.querySelectorAll("a[href^='/next/books/']").length).toBe(5);
+    expect(tabs.querySelectorAll("a[href^='/next/books/']").length).toBe(6);
   });
 
   test.each(["store_manager", "store_staff", "cashier", "platform_admin"])(

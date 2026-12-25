@@ -24,7 +24,7 @@
  */
 import { apiClient } from "@/generated/client";
 import type { ErpnextItemMapSchema, ErpnextWarehouseMapSchema } from "@/generated/schema";
-import { classifyRateLimit } from "@/lib/rate-limit";
+import { withRetryAfter } from "@/lib/mapping-result";
 
 type ItemSchemas = ErpnextItemMapSchema.components["schemas"];
 type WarehouseSchemas = ErpnextWarehouseMapSchema.components["schemas"];
@@ -39,25 +39,6 @@ export type SetWarehouseMappingRequest = WarehouseSchemas["SetErpnextWarehouseMa
 export type ErpnextTransitWarehouseMapping = WarehouseSchemas["ErpnextTransitWarehouseMapping"];
 export type ErpnextTransitWarehouseMappingState =
   WarehouseSchemas["ErpnextTransitWarehouseMappingState"];
-
-/** What every wrapper returns. `retryAfter` is the 429 wait in seconds, when sent. */
-export interface MappingResult<P> {
-  status: number;
-  data?: P;
-  error?: unknown;
-  retryAfter?: number;
-}
-
-function withRetryAfter<P>(status: number, data: P | undefined, error: unknown, res: Response) {
-  const result: MappingResult<P> = { status, data, error };
-  // The shared RT-621 classifier: 429 only, 30 s fallback, clamped to [1, 3600].
-  const wait = classifyRateLimit({
-    status,
-    retryAfter: res.headers.get("Retry-After"),
-  })?.retryAfterSeconds;
-  if (wait !== undefined) result.retryAfter = wait;
-  return result;
-}
 
 // --- Item mappings ---------------------------------------------------------------
 

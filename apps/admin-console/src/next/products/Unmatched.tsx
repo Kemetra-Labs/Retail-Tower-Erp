@@ -14,6 +14,7 @@ import { ScrollRegion } from "../table";
 import { dateTimeLabel } from "../today/format";
 import { Panel } from "../today/parts";
 import { Segmented } from "../ui";
+import { type ListSelection, useListSelection } from "../useListSelection";
 import { LoadMoreButton } from "../workspace";
 import { BulkBar, Outcomes } from "./UnmatchedBulk";
 import { UnmatchedInspector } from "./UnmatchedInspector";
@@ -249,20 +250,13 @@ function GroupRow({
   );
 }
 
-interface Selection {
-  ids: ReadonlySet<string>;
-  toggle: (id: string, on: boolean) => void;
-  setAll: (on: boolean) => void;
-  clear: () => void;
-}
-
 interface TableProps {
   c: ProductsCopy;
   list: UnknownItemPagesState;
   filters: UnmatchedFilters;
   sel: string | null;
   params: URLSearchParams;
-  selection: Selection | null;
+  selection: ListSelection | null;
   onLoadMore: () => void;
 }
 
@@ -412,34 +406,6 @@ function Body(p: Readonly<TableProps & { set: SetFilters; retry: () => void }>) 
 }
 
 /**
- * The selection: pending rows only, of the loaded page set, under one tenant, store and filter set.
- * Any change of those (or Load more) empties it; a row no longer listed stops counting.
- */
-function useSelection(scopeKey: string, rows: readonly ReviewQueueItem[]) {
-  const [state, setState] = useState<{ key: string; ids: ReadonlySet<string> }>({
-    key: scopeKey,
-    ids: new Set(),
-  });
-  // A change of scope or filters empties it, also when the same filters come back later.
-  if (state.key !== scopeKey) setState({ key: scopeKey, ids: new Set() });
-  const listed = new Set(rows.map((r) => r.id));
-  const ids = new Set(state.key === scopeKey ? [...state.ids].filter((id) => listed.has(id)) : []);
-  const write = (next: Set<string>) => setState({ key: scopeKey, ids: next });
-  const selection: Selection = {
-    ids,
-    toggle: (id, on) => {
-      const next = new Set(ids);
-      if (on) next.add(id);
-      else next.delete(id);
-      write(next);
-    },
-    setAll: (on) => write(on ? new Set(listed) : new Set()),
-    clear: () => write(new Set()),
-  };
-  return selection;
-}
-
-/**
  * The last bulk-dismiss outcome, kept here so it stays on screen when the dismiss empties the list
  * (the bulk bar then unmounts). A change of scope or filters clears it.
  */
@@ -464,7 +430,11 @@ export function Unmatched({ c, scope, scopeName }: Readonly<Props>): React.JSX.E
   const list = useUnknownItemPages(scope.tenantId, request);
   const sel = params.get("sel");
   const scopeKey = JSON.stringify([scope.tenantId, request]);
-  const selection = useSelection(scopeKey, filters.status === "pending" ? list.rows : []);
+  // Pending rows only: Load more or a change of tenant, store or filters empties it.
+  const selection = useListSelection(
+    scopeKey,
+    filters.status === "pending" ? list.rows.map((r) => r.id) : [],
+  );
   const bulk = useUnknownItemBulkDismiss(scope.tenantId);
   const [outcome, setOutcome] = useBulkOutcome(scopeKey);
   const [toast, setToast] = useState<ToastNote | null>(null);
