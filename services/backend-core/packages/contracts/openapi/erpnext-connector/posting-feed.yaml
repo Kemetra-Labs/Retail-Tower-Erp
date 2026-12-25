@@ -811,7 +811,10 @@ info:
     `books_not_empty: <text>` in `reason.message`, and nothing is written.
     The check runs only when the part would create a document, so an answer
     that was lost never blocks an opening that is in. A check that fails or
-    takes over 10 seconds is `failed_transient`, never a pass. ROLLOUT ORDER (Connector first): Backend-Core emits
+    takes over 10 seconds is `failed_transient`, never a pass. An
+    `opening_ledger` that already has some of its documents from an earlier
+    run is `reconciliation_required` instead, with the same text later in
+    `reason.message`: something of it is in the books. ROLLOUT ORDER (Connector first): Backend-Core emits
     the field only for a Connector that reports `emptyBooksCheck` in
     `supplier-balance-feed.yaml` 1.3.0-draft. An older one refuses the field
     it does not know, so nothing is posted unchecked.
