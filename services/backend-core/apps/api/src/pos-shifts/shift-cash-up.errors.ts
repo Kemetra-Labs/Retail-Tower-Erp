@@ -20,6 +20,7 @@ export type ShiftCashUpFailure =
   | "currency_mismatch"
   | "refund_ref_invalid"
   | "refund_ref_unsettled"
+  | "void_payout_invalid"
   | "cash_refunds_total_mismatch";
 
 const RESPONSES: Readonly<Record<ShiftCashUpFailure, { status: HttpStatus; message: string }>> = {
@@ -72,9 +73,14 @@ const RESPONSES: Readonly<Record<ShiftCashUpFailure, { status: HttpStatus; messa
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     message: "a refund reference is not settled in this shift",
   },
+  // RTV-101: a void cash payout, behind the same flag. One answer for every cause.
+  void_payout_invalid: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message: "a void payout cannot be claimed by this close",
+  },
   cash_refunds_total_mismatch: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
-    message: "the cash refunds total does not match the settled refunds",
+    message: "the cash refunds total does not match the settled refunds and void cash",
   },
 };
 

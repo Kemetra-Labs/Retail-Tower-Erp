@@ -31,6 +31,7 @@ import {
   type FrozenPolicyDbColumns,
   type RecordedFrozenPolicy,
 } from "../pos-shifts/shift-frozen-policy";
+import type { VoidCashFinding, VoidCashLineRow } from "../pos-shifts";
 import { formatMoney } from "../common/money/shift-money";
 
 // ---------------------------------------------------------------------------
@@ -117,6 +118,10 @@ export interface ShiftCloseReadRow extends FrozenPolicyDbColumns {
   readonly approval_missing: PolicyTriState;
   readonly verdict_status: string | null;
   readonly verdict_reason: string | null;
+  /** RTV-101: the close carried its void cash lists. */
+  readonly void_cash_reported: boolean;
+  /** RTV-101: at least one of its void cash lines is not a plainly claimed payout. */
+  readonly void_cash_to_check: boolean;
 }
 
 /** The detail adds the shift's opening and the recording actor. */
@@ -124,6 +129,8 @@ export interface ShiftCloseDetailRow extends ShiftCloseReadRow {
   readonly opened_at: Date;
   readonly opening_user_id: string;
   readonly recorded_by_user_id: string;
+  /** The terminal of the shift; never projected. */
+  readonly device_id: string;
 }
 
 export interface ShiftCashMovementReadRow {
@@ -165,6 +172,10 @@ export interface ShiftCloseSummary {
   readonly approvalRequiredByPolicy: PolicyTriState;
   readonly approvalMissing: PolicyTriState;
   readonly approverCheck: ApproverCheck;
+  /** RTV-101: false when the till was too old to report void cash: unknown, never "none". */
+  readonly voidCashReported: boolean;
+  /** RTV-101: void cash a manager has to look at. */
+  readonly voidCashToCheck: boolean;
 }
 
 export interface ShiftClosePage {
@@ -183,12 +194,38 @@ export interface ShiftCashMovement {
   readonly receivedAt: string;
 }
 
+/** One void cash line of a close, with what the server finds about it now (RTV-101). */
+interface ShiftVoidCashLine {
+  readonly kind: "payout" | "exception";
+  readonly amount: string;
+  /** The sale, when the server holds it in this store. */
+  readonly saleId: string | null;
+  readonly voidRef: string | null;
+  readonly outcome: "claimed" | "claimed_tenders_unknown" | "unresolved" | null;
+  readonly saleExternalId: string | null;
+  readonly reason: "void_refused" | "void_unconfirmed" | "payout_window_closed" | "none" | null;
+  readonly paidAt: string | null;
+  readonly approvalId: string | null;
+  readonly approvedByUserId: string | null;
+  readonly requestedByUserId: string | null;
+  readonly findings: readonly VoidCashFinding[];
+}
+
+/** A recorded line with the sale it resolves to and its findings, as the service worked them out. */
+export interface AssessedVoidCashLine {
+  readonly line: VoidCashLineRow;
+  readonly saleId: string | null;
+  readonly findings: readonly VoidCashFinding[];
+}
+
 export interface ShiftCloseDetail extends ShiftCloseSummary {
   readonly openedAt: string;
   readonly openingUserId: string;
   readonly recordedByUserId: string;
   readonly cashRefundReturnRefs: readonly string[];
   readonly cashMovements: readonly ShiftCashMovement[];
+  /** In the order the till sent them; empty also when `voidCashReported` is false. */
+  readonly voidCashLines: readonly ShiftVoidCashLine[];
 }
 
 function money(amount: string, currencyCode: string): string {
@@ -224,6 +261,40 @@ export function toShiftCloseSummary(row: ShiftCloseReadRow): ShiftCloseSummary {
       row.variance_approved_by_user_id,
       row.verdict_status === null ? null : { status: row.verdict_status, reason: row.verdict_reason },
     ),
+    voidCashReported: row.void_cash_reported,
+    voidCashToCheck: row.void_cash_to_check,
+  };
+}
+
+/** A void cash line in the close's currency; the fields of the other kind are null. */
+function toShiftVoidCashLine(assessed: AssessedVoidCashLine, currencyCode: string): ShiftVoidCashLine {
+  const { line, saleId, findings } = assessed;
+  const common = { amount: money(line.amount, currencyCode), saleId, findings: [...findings] };
+  if (line.kind === "payout") {
+    return {
+      ...common,
+      kind: line.kind,
+      voidRef: line.void_ref,
+      outcome: line.outcome,
+      saleExternalId: null,
+      reason: null,
+      paidAt: null,
+      approvalId: null,
+      approvedByUserId: null,
+      requestedByUserId: null,
+    };
+  }
+  return {
+    ...common,
+    kind: line.kind,
+    voidRef: null,
+    outcome: null,
+    saleExternalId: line.sale_external_id,
+    reason: line.reason,
+    paidAt: line.paid_at.toISOString(),
+    approvalId: line.approval_id,
+    approvedByUserId: line.approved_by_user_id,
+    requestedByUserId: line.requested_by_user_id,
   };
 }
 
@@ -241,11 +312,12 @@ export function toShiftCashMovement(row: ShiftCashMovementReadRow, currencyCode:
   };
 }
 
-/** The `ShiftCloseDetail`: the summary, the opening, the movements and the claimed returns. */
+/** The `ShiftCloseDetail`: the summary, the opening, the movements, the claimed returns and the void cash. */
 export function toShiftCloseDetail(input: {
   readonly row: ShiftCloseDetailRow;
   readonly movements: readonly ShiftCashMovementReadRow[];
   readonly refundReturnRefs: readonly string[];
+  readonly voidCashLines: readonly AssessedVoidCashLine[];
 }): ShiftCloseDetail {
   const { row } = input;
   return {
@@ -255,5 +327,6 @@ export function toShiftCloseDetail(input: {
     recordedByUserId: row.recorded_by_user_id,
     cashRefundReturnRefs: [...input.refundReturnRefs],
     cashMovements: input.movements.map((m) => toShiftCashMovement(m, row.currency_code)),
+    voidCashLines: input.voidCashLines.map((line) => toShiftVoidCashLine(line, row.currency_code)),
   };
 }

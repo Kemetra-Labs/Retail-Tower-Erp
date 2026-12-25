@@ -67,6 +67,8 @@ export const ShiftCloseListQuerySchema = z
     approval_required: z.enum(["yes", "no", "unknown"]).optional(),
     approval_missing: z.enum(["yes", "no", "unknown"]).optional(),
     approver_check: z.enum(["not_applicable", "verified", "unverified"]).optional(),
+    // RTV-101 (shift-closes 1.4.0-draft): a variance or void cash to check; `false` filters nothing.
+    needs_review: z.enum(["true", "false"]).optional(),
     cursor: z
       .string()
       .min(1)

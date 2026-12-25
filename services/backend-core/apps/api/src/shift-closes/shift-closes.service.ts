@@ -28,6 +28,11 @@
  *     join), the derived `approvalRequiredByPolicy` / `approvalMissing` and
  *     the persisted `approverCheck` (the verdict row, else the
  *     not_applicable / check_unavailable rule), and the list filters on them.
+ *   - RTV-101: every close says whether it reported its void cash and whether
+ *     any of it needs a look; `needs_review` lists those closes with the ones
+ *     that have a variance, because hidden missing cash looks exactly like a
+ *     zero variance. The detail lists each line with findings worked out on
+ *     every read (`shift-void-cash.reader.ts`).
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
@@ -39,6 +44,8 @@ import { callerStoreScope, inStoreScope, scopeStoreIds } from "../context/operat
 import type { StoreScope } from "../context/store-scope";
 import type { ResolvedContext } from "../context/types";
 import { FROZEN_POLICY_COLUMNS } from "../pos-shifts/shift-frozen-policy";
+import { SHIFT_REFUND_SETTLEMENTS, voidCashToCheckSql, type ShiftRefundSettlementReader } from "../pos-shifts";
+import { readAssessedVoidCash } from "./shift-void-cash.reader";
 import {
   CLOSED_AT_KEY_SQL,
   decodeShiftCloseCursor,
@@ -90,6 +97,8 @@ export interface ShiftCloseListFilters {
   readonly approvalRequired?: "yes" | "no" | "unknown";
   readonly approvalMissing?: "yes" | "no" | "unknown";
   readonly approverCheck?: "not_applicable" | "verified" | "unverified";
+  /** RTV-101: only closes with a variance or void cash to check. */
+  readonly needsReview?: boolean;
 }
 
 export interface ListShiftClosesInput extends ScopedReadInput {
@@ -98,6 +107,9 @@ export interface ListShiftClosesInput extends ScopedReadInput {
   readonly cursor: string | null;
   readonly limit: number;
 }
+
+/** RTV-101: the close has void cash a manager has to look at. */
+const VOID_CASH_TO_CHECK_SQL = voidCashToCheckSql("c");
 
 const CLOSE_COLUMNS = `
   c.shift_id, c.store_id, c.currency_code, c.closed_at,
@@ -109,6 +121,7 @@ const CLOSE_COLUMNS = `
   c.counted_cash::text AS counted_cash, c.variance::text AS variance,
   c.sale_count, c.received_at,
   c.approval_required_by_policy, c.approval_missing,
+  c.void_cash_reported, ${VOID_CASH_TO_CHECK_SQL} AS void_cash_to_check,
   v.status AS verdict_status, v.reason AS verdict_reason,
   ${FROZEN_POLICY_COLUMNS}`;
 
@@ -131,7 +144,9 @@ const APPROVER_CHECK_SQL = `CASE WHEN c.variance_approved_by_user_id IS NULL THE
  * $1 tenant, $2 scoped store ids (null = tenant-wide), $3 store filter,
  * $4 closed_from, $5 closed_to, $6 close kind, $7 min |variance|, $8 currency,
  * $9 approval, $10 / $11 keyset (closed_at, shift_id), $12 limit,
- * $13 approval_required, $14 approval_missing, $15 approver_check (RT-387).
+ * $13 approval_required, $14 approval_missing, $15 approver_check (RT-387),
+ * $16 needs_review (RTV-101; null = no filter). An approver approved the variance,
+ * not the void cash, so with $16 `not_approved` keeps a close with void cash to check.
  */
 const LIST_SQL = `
   SELECT ${CLOSE_COLUMNS}
@@ -145,10 +160,12 @@ const LIST_SQL = `
      AND ($7::numeric IS NULL OR abs(c.variance) >= $7::numeric)
      AND ($8::text IS NULL OR c.currency_code = $8::text)
      AND ($9::text IS NULL
-          OR ($9::text = 'approved') = (c.variance_approved_by_user_id IS NOT NULL))
+          OR ($9::text = 'approved') = (c.variance_approved_by_user_id IS NOT NULL)
+          OR ($9::text = 'not_approved' AND $16::boolean AND ${VOID_CASH_TO_CHECK_SQL}))
      AND ($13::text IS NULL OR c.approval_required_by_policy = $13::text)
      AND ($14::text IS NULL OR c.approval_missing = $14::text)
      AND ($15::text IS NULL OR ${APPROVER_CHECK_SQL} = $15::text)
+     AND ($16::boolean IS NULL OR c.variance <> 0 OR ${VOID_CASH_TO_CHECK_SQL})
      AND ($10::timestamptz IS NULL OR (c.closed_at, c.shift_id) < ($10::timestamptz, $11::uuid))
    ORDER BY c.closed_at DESC, c.shift_id DESC
    LIMIT $12`;
@@ -157,7 +174,7 @@ const LIST_SQL = `
 const DETAIL_SQL = `
   SELECT ${CLOSE_COLUMNS},
          s.opened_at, s.opening_cashier_user_id AS opening_user_id,
-         c.recorded_by_user_id
+         c.recorded_by_user_id, c.device_id
   ${CLOSE_FROM}
    WHERE c.shift_id = $1::uuid
      AND c.tenant_id = $2::uuid
@@ -168,6 +185,7 @@ export class ShiftClosesReadService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
+    @Inject(SHIFT_REFUND_SETTLEMENTS) private readonly sales: ShiftRefundSettlementReader,
   ) {}
 
   /**
@@ -199,6 +217,7 @@ export class ShiftClosesReadService {
         filters.approvalRequired ?? null,
         filters.approvalMissing ?? null,
         filters.approverCheck ?? null,
+        filters.needsReview === true ? true : null,
       ]);
       const rows = r.rows.slice(0, input.limit);
       const last = rows[rows.length - 1];
@@ -212,7 +231,8 @@ export class ShiftClosesReadService {
 
   /**
    * One recorded close with its opening, movements (oldest first by
-   * `occurred_at`, then id) and claimed refund returns (claim order). Absent,
+   * `occurred_at`, then id), claimed refund returns (claim order) and void
+   * cash lines (order sent). Absent,
    * foreign, out of scope or not closed → `ShiftCloseNotFoundError`.
    */
   async get(input: ScopedReadInput, shiftId: string): Promise<ShiftCloseDetail> {
@@ -240,6 +260,13 @@ export class ShiftClosesReadService {
         row,
         movements: movements.rows,
         refundReturnRefs: refs.rows.map((ref) => ref.return_id),
+        voidCashLines: await readAssessedVoidCash(client, this.sales, {
+          shiftId: row.shift_id,
+          tenantId: input.tenantId,
+          storeId: row.store_id,
+          deviceId: row.device_id,
+          currencyCode: row.currency_code,
+        }),
       });
     });
   }

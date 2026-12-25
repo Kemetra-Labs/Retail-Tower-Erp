@@ -411,9 +411,9 @@ const VALID_CLOSE = {
 // 1. Document, version, and the unchanged stuck-shift surface
 // ===========================================================================
 describe("pos-shifts — document and version", () => {
-  it("is an OpenAPI 3.1 document at version 1.7.0-draft (RT-1624; RT-592 was 1.6.0-draft)", () => {
+  it("is an OpenAPI 3.1 document at version 1.8.0-draft (RTV-101; RT-1624 was 1.7.0-draft)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.7.0-draft");
+    expect(doc.info?.version).toBe("1.8.0-draft");
   });
 
   it("carries an RT-384 version note: additive, [GATED], AD-CASH-001", () => {
@@ -757,6 +757,8 @@ describe("pos-shifts — request bodies", () => {
         "variance",
         "saleCount",
         "cashRefundReturnRefs",
+        "cashVoidPayouts",
+        "cashVoidExceptions",
         "varianceApprovedByUserId",
         "operatorUserId",
       ],
@@ -1672,9 +1674,10 @@ describe("pos-shifts — RT-742 manager forced close from any terminal (1.4.0-dr
     const body = [
       "closedAt", "closingUserId", "closeKind", "forcedReason", "openingFloat", "cashSalesTotal", "cashRefundsTotal",
       "payInTotal", "payOutTotal", "expectedCash", "countedCash", "variance", "saleCount", "cashRefundReturnRefs",
-      "varianceApprovedByUserId", "operatorUserId",
+      "cashVoidPayouts", "cashVoidExceptions", "varianceApprovedByUserId", "operatorUserId",
     ];
-    const required = body.filter((f) => !["forcedReason", "varianceApprovedByUserId", "operatorUserId"].includes(f));
+    const optional = ["forcedReason", "cashVoidPayouts", "cashVoidExceptions", "varianceApprovedByUserId", "operatorUserId"];
+    const required = body.filter((f) => !optional.includes(f));
     assertStrictObject("CloseShiftRequest", body, required);
     expect(op(CLOSE).security).toEqual([{ operatorAuthorization: [] }, { device: [] }]);
     expect(statusesOf(CLOSE)).toEqual(["200", "201", "400", "401", "403", "404", "409", "422", "425", "429", "500"]);
@@ -1844,7 +1847,7 @@ describe("pos-shifts — RT-1624 F-3 cutover, Option B strict, behind a flag (1.
     ]);
   });
 
-  it("adds no error code: the close 422 still names exactly the five codes", () => {
+  it("the close 422 names the RT-1624 codes and the one RTV-101 adds", () => {
     const text = flat(response(CLOSE, "422").description);
     const codes = [...text.matchAll(/`([a-z_]+)`/g)].map((m) => m[1] ?? "").filter((c) => c.includes("_"));
     expect([...new Set(codes)].sort()).toEqual([
@@ -1853,6 +1856,70 @@ describe("pos-shifts — RT-1624 F-3 cutover, Option B strict, behind a flag (1.
       "refund_ref_invalid",
       "refund_ref_unsettled",
       "shift_cashup_inconsistent",
+      "void_payout_invalid",
     ]);
+  });
+});
+
+// ===========================================================================
+// RTV-101 — void cash on close (1.8.0-draft)
+// ===========================================================================
+describe("pos-shifts — RTV-101 void cash on close (1.8.0-draft)", () => {
+  const flat = (text: string | undefined): string => (text ?? "").replace(/\s+/g, " ");
+  const ID = "0a000000-0000-4000-8000-000000000101";
+  const payout = { voidRef: ID, amount: "50.00" };
+  const exception = {
+    saleExternalId: "2026-10-05-0007",
+    amount: "50.00",
+    reason: "void_refused",
+    paidAt: "2026-10-05T12:00:00Z",
+    approvalId: ID,
+    approvedByUserId: ID,
+    requestedByUserId: ID,
+  };
+  const close = {
+    closedAt: "2026-10-05T20:00:00Z",
+    closingUserId: ID,
+    closeKind: "normal",
+    openingFloat: "500.00",
+    cashSalesTotal: "1000.00",
+    cashRefundsTotal: "100.00",
+    payInTotal: "0.00",
+    payOutTotal: "0.00",
+    expectedCash: "1400.00",
+    countedCash: "1400.00",
+    variance: "0.00",
+    saleCount: 7,
+    cashRefundReturnRefs: [],
+  };
+  const accepts = (over: Record<string, unknown>): boolean => validator("CloseShiftRequest")({ ...close, ...over }) as boolean;
+
+  it("notes the rollout order: revision 6 first, the cross-check flag after every till", () => {
+    const text = flat(doc.info?.description);
+    const parts = [
+      "RTV-101 (1.8.0-draft; [GATED: contract]): additive. VOID CASH ON CLOSE.",
+      "only once a heartbeat reply carried `pos_contract_revision` 6 or more",
+      "`POS_SHIFT_REFUND_CROSSCHECK_ENABLED` stays off until every till sends them",
+    ];
+    expect(parts.filter((part) => !text.includes(part))).toEqual([]);
+  });
+
+  it("takes both lists, empty or not, or neither; one without the other is a documented 400", () => {
+    expect(accepts({})).toBe(true);
+    expect(accepts({ cashVoidPayouts: [], cashVoidExceptions: [] })).toBe(true);
+    expect(accepts({ cashVoidPayouts: [payout], cashVoidExceptions: [exception] })).toBe(true);
+    // In words, not `dependentRequired`: oasdiff rates that keyword breaking even between two new fields.
+    expect(flat(op(CLOSE).description)).toContain("one without the other is 400 `validation_error`");
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a zero payout", { cashVoidPayouts: [{ ...payout, amount: "0.00" }], cashVoidExceptions: [] }],
+    ["an unknown key in a payout", { cashVoidPayouts: [{ ...payout, note: "x" }], cashVoidExceptions: [] }],
+    ["an unknown reason", { cashVoidPayouts: [], cashVoidExceptions: [{ ...exception, reason: "other" }] }],
+    ["an exception without its approval", { cashVoidPayouts: [], cashVoidExceptions: [{ ...exception, approvalId: undefined }] }],
+    ["51 exceptions", { cashVoidPayouts: [], cashVoidExceptions: Array.from({ length: 51 }, () => exception) }],
+    ["501 payouts", { cashVoidPayouts: Array.from({ length: 501 }, () => payout), cashVoidExceptions: [] }],
+  ])("refuses %s", (_label, over) => {
+    expect(accepts(JSON.parse(JSON.stringify(over)) as Record<string, unknown>)).toBe(false);
   });
 });
