@@ -5,3 +5,4 @@ consoleGetBooksCutover: cheapRead
 consoleSubmitBooksCutoverBatch: write
 consoleGetBooksStart: cheapRead
 consoleSetBooksStart: write
+consoleOfferOpeningPartsAgain: write

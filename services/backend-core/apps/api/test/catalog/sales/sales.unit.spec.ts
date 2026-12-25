@@ -37,6 +37,9 @@ jest.mock("@data-pulse-2/db", () => ({
   OUTBOX_EVENT_TYPES: { SALE_CAPTURED: "sale.captured" },
   // RT-427: the sales controller imports the position-event rules, which read this at load.
   INVENTORY_STATUSES: jest.requireActual("@data-pulse-2/db").INVENTORY_STATUSES,
+  // RTV-92: the transfer health SQL is built with these at load.
+  booksOpenedAtSql: jest.requireActual("@data-pulse-2/db").booksOpenedAtSql,
+  booksWaitSql: jest.requireActual("@data-pulse-2/db").booksWaitSql,
   emit: async (
     client: { query: jest.Mock },
     input: { eventType: string; payload: Record<string, unknown> },

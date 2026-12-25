@@ -29,6 +29,9 @@ jest.mock("@data-pulse-2/db", () => ({
   ) => fn({ query: clientQuery }),
   // RT-427: the sales controller imports the position-event rules, which read this at load.
   INVENTORY_STATUSES: jest.requireActual("@data-pulse-2/db").INVENTORY_STATUSES,
+  // RTV-92: the transfer health SQL is built with these at load.
+  booksOpenedAtSql: jest.requireActual("@data-pulse-2/db").booksOpenedAtSql,
+  booksWaitSql: jest.requireActual("@data-pulse-2/db").booksWaitSql,
 }));
 
 import {
