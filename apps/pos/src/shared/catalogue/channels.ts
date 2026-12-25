@@ -24,6 +24,8 @@ export const CATALOGUE_IPC_CHANNELS = {
   COUNTS: 'catalogue:counts',
   // RTV-20 — how current the price list is (no prices).
   PRICING_STATUS: 'catalogue:pricingStatus',
+  // RTV-20 — a manager lets the till trust the server's time again.
+  REPAIR_PRICE_CLOCK: 'catalogue:repairPriceClock',
 } as const;
 
 export type CatalogueIpcChannel =
