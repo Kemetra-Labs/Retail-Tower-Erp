@@ -66,6 +66,9 @@ export const erpnextPostingResolution = pgTable(
     trackingIdentityId: uuid("tracking_identity_id"),
     erpnextBatchRef: text("erpnext_batch_ref"),
     erpHoldCause: text("erp_hold_cause"),
+    // RTV-133 (0195): the product's VAT category at that moment, the store's
+    // override first. NULL = written before 0195, read as `unclassified`.
+    vatTreatment: text("vat_treatment"),
     resolvedBy: text("resolved_by").notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true })
       .notNull()
@@ -107,6 +110,10 @@ export const erpnextPostingResolution = pgTable(
     check(
       "erpnext_posting_resolution_tracking_consistent",
       sql`(${t.trackingIdentityId} IS NULL OR ${t.trackingMode} = 'batch') AND (${t.erpnextBatchRef} IS NULL OR ${t.trackingIdentityId} IS NOT NULL) AND (${t.erpHoldCause} IS NULL OR ${t.trackingIdentityId} IS NOT NULL) AND (${t.trackingIdentityId} IS NULL OR ${t.erpnextBatchRef} IS NOT NULL OR ${t.erpHoldCause} IS NOT NULL) AND (${t.erpHoldCause} IS DISTINCT FROM 'edge_map_missing' OR ${t.erpnextBatchRef} IS NULL)`,
+    ),
+    check(
+      "erpnext_posting_resolution_vat_treatment_valid",
+      sql`${t.vatTreatment} IS NULL OR ${t.vatTreatment} IN ('standard', 'zero_rated', 'exempt', 'other', 'unclassified')`,
     ),
     index("idx_erpnext_posting_resolution_tenant").on(t.tenantId),
   ],

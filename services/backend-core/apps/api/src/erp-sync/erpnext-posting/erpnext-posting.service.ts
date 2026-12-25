@@ -67,6 +67,7 @@ import {
 } from "./purchase-posting.port";
 import { sanitizeRejectionMessage } from "../../common/rejection-message";
 import { isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
+import { isVatLineTreatmentEnabled } from "./vat-line-treatment-gate";
 
 /**
  * Hard ceiling on a single pull page — the 012 contract `Limit.maximum` (500),
@@ -90,7 +91,7 @@ export const POSTING_RETRY_BUDGET = 5;
  * RT-418: every frozen line of the intent's current resolution version carries its payer's ERPNext Customer link (the
  * frozen branch of the credit-sale hold, `saleResponsibilityHoldSql`).
  */
-const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
+export const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
                             SELECT 1 FROM erpnext_posting_resolution fr
                              WHERE fr.intent_id = erpnext_posting_status.id
                                AND fr.resolution_version = erpnext_posting_status.current_resolution_version
@@ -631,7 +632,7 @@ export class ErpnextPostingService {
           payloadHash: row.payload_hash,
           sequence: row.sequence,
           currentResolutionVersion: row.current_resolution_version,
-        }, emitTracking);
+        }, emitTracking, isVatLineTreatmentEnabled());
         if (item) {
           items.push(item);
         } else {

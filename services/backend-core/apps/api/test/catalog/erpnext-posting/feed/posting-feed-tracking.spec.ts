@@ -64,7 +64,8 @@ import {
   POSTING_STATUS_FIXTURE_IDS,
   POST_A_PENDING,
   seedPostingStatusFixture,
-} from "../__support__/seed-posting-status";
+} from "../__support__/seed-posting-status";
+
 import { describePostingGuardCompared } from "../../../_helpers/posting-equivalence.assert";
 
 const TENANT_A = POSTING_STATUS_FIXTURE_IDS.tenantA;
@@ -429,6 +430,45 @@ describe("RT-451 S6: switching tracked selling on re-heads the held tracked inte
     const item = (await pull()).items.find((i) => i.workItemRef === POST_A_PENDING);
     expect(item).toBeDefined();
     expect(line(item!, trackedLine).erpnextBatchRef).toEqual({ doctype: "Batch", name: "BATCH-S6-A" });
+  });
+});
+
+describe("RTV-133: the feed sends each line's VAT category only while VAT per product is on", () => {
+  const VAT_GATE = "RT_VAT_LINE_TREATMENT_ENABLED";
+  afterEach(() => {
+    delete process.env[VAT_GATE];
+  });
+  const record = (lineId: string, treatment: string | null) =>
+    pg().admin.query(
+      `UPDATE erpnext_posting_resolution SET vat_treatment = $4
+        WHERE intent_id = $1 AND resolution_version = $2 AND sale_line_id = $3`,
+      [POST_A_PENDING, version, lineId, treatment],
+    );
+
+  it.each([undefined, "false", "TRUE", "1"])("off (%s): the item is byte for byte what it is with nothing recorded", async (value) => {
+    if (skip) return;
+    await trackedSelling(false, false);
+    await freeze(NONE, { mode: "batch" });
+    const before = JSON.stringify(await offered());
+    await record(untrackedLine, "standard");
+    await record(trackedLine, "other");
+    if (value !== undefined) process.env[VAT_GATE] = value;
+    expect(JSON.stringify(await offered())).toBe(before);
+    expect(before).not.toContain("vatTreatment");
+  });
+
+  it("on: every line carries it, a line never recorded as `unclassified`; the item matches the contract", async () => {
+    if (skip) return;
+    await trackedSelling(false, false);
+    await freeze(NONE, { mode: "batch" });
+    await record(untrackedLine, "zero_rated");
+    process.env[VAT_GATE] = "true";
+    const item = await offered();
+    expect(line(item!, untrackedLine).vatTreatment).toBe("zero_rated");
+    expect(line(item!, trackedLine).vatTreatment).toBe("unclassified");
+    const valid = validateWorkItem(JSON.parse(JSON.stringify(item)));
+    expect(validateWorkItem.errors ?? null).toBeNull();
+    expect(valid).toBe(true);
   });
 });
 

@@ -1,8 +1,15 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Reconciliation & Repair API
-  version: "1.11.0-draft"
+  version: "1.12.0-draft"
   description: >
+    **1.12.0-draft (RTV-133, additive; [GATED: contract]).** `repairPosting` and
+    `reResolvePosting` accept the optional `readVatTreatmentAgain`. Each sale line
+    keeps the VAT category its product had. While VAT per product is off
+    (`RT_VAT_LINE_TREATMENT_ENABLED`, off when unset) a category alone is not a
+    change: `reResolvePosting` still answers `409` when the mappings give the
+    same resolution. While it is on, a changed category is one.
+
     **1.11.0-draft (RTV-92, behaviour change; [GATED: contract]).** A posting row
     can be closed without having failed: a part of an opening balance batch that
     was replaced, or a document from before the day the books start. Such a row
@@ -923,6 +930,14 @@ components:
     # -----------------------------------------------------------------------
     # Repair requests (US2 + US3) — strict (§XII)
     # -----------------------------------------------------------------------
+    ReadVatTreatmentAgain:
+      type: boolean
+      description: >
+        RTV-133. A sale's new resolution version keeps a line's VAT category
+        when it can be posted (`standard`, `zero_rated`, `exempt`) and reads the
+        others again. `true` reads every line again, for a line recorded with a
+        wrong one; the audit row says so. Absent is `false`. No effect on a
+        reversal, which copies its sale, nor on a document that is not a sale.
     RepairPostingRequest:
       type: object
       additionalProperties: false
@@ -934,6 +949,8 @@ components:
         note:
           type: [string, "null"]
           maxLength: 1000
+        readVatTreatmentAgain:
+          $ref: "#/components/schemas/ReadVatTreatmentAgain"
     RepairStockRequest:
       type: object
       additionalProperties: false
@@ -962,6 +979,8 @@ components:
         note:
           type: [string, "null"]
           maxLength: 1000
+        readVatTreatmentAgain:
+          $ref: "#/components/schemas/ReadVatTreatmentAgain"
     TriggerRunRequest:
       type: object
       additionalProperties: false

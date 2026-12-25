@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core — Tenant VAT registration setting API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     Jira RT-1694 (W10 I-9b). The per-tenant "VAT registered" switch: the owner
     decision of RT-1685 (comment 19678), plan Confluence page 105807873,
@@ -91,6 +91,17 @@ info:
         provisioning tools. The site keeps its previous switch value.
     The status always refers to the LATEST revision: a newer publish
     supersedes an open request (see the provisioning feed).
+
+
+    **VAT per product (1.1.0-draft, RTV-133, additive).** Off unless the
+    deployment sets `RT_VAT_LINE_TREATMENT_ENABLED=true`; while it is off nothing
+    here changes. While it is on, the read and the publish answer carry
+    `lineTreatment`, and turning the switch ON is `409
+    vat_products_without_category` while a branch that is not deleted carries an
+    active product whose VAT category cannot be posted (undecided, or another
+    rate). A product without a price counts too. Sales still waiting to post are
+    counted and never block; that is provisional until an accountant confirms.
+    Turning the switch off is never refused for this.
 
 
     **Error envelope.** The canonical `{ error: { code, message, request_id }
@@ -190,7 +201,8 @@ paths:
         (`400 validation_error`; `accountantConfirmed` must be `true`); (5)
         under a lock on the tenant's setting, `expectedRevisionId` (`409
         vat_setting_changed_concurrently`), then the value (`422
-        vat_setting_unchanged`); (6) in one transaction: write the revision,
+        vat_setting_unchanged`), then, when turning it on while VAT per product
+        is on, the products (`409 vat_products_without_category`); (6) in one transaction: write the revision,
         and its `tenant_vat_setting.changed` audit row; answer `201` with the
         updated read, whose `apply.status` is `pending` (or
         `not_provisioned`). When the tenant has a provisioned site, the
@@ -400,6 +412,57 @@ components:
             - type: "null"
         apply:
           $ref: "#/components/schemas/VatApply"
+        lineTreatment:
+          $ref: "#/components/schemas/LineTreatmentReadiness"
+
+    LineTreatmentReadiness:
+      type: object
+      additionalProperties: false
+      required: [productsWithoutCategory, waitingSales]
+      description: >
+        RTV-133. What is still open for VAT per product. Present only while the
+        deployment has it on.
+      properties:
+        productsWithoutCategory:
+          type: object
+          additionalProperties: false
+          required: [undecided, otherRate]
+          description: >
+            Active products of the branches that are not deleted, by why their
+            category cannot be posted. A product can count in both, through two
+            branches. Turning the switch on needs both at 0.
+          properties:
+            undecided:
+              type: integer
+              minimum: 0
+            otherRate:
+              type: integer
+              minimum: 0
+              description: The category is `other`, another rate or schedule tax, which is not supported yet.
+        waitingSales:
+          type: object
+          additionalProperties: false
+          required: [total, needCategory, beforeBooksStart, creditHeld]
+          description: >
+            Sales not posted to ERPNext yet and not refused. They post after a
+            change of the switch, so they follow it. A sale can count under more
+            than one reason. They never block.
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            needCategory:
+              type: integer
+              minimum: 0
+              description: A line has no recorded VAT category that can be posted.
+            beforeBooksStart:
+              type: integer
+              minimum: 0
+              description: Dated before the day the tenant's books start.
+            creditHeld:
+              type: integer
+              minimum: 0
+              description: A credit sale that is held and not offered to the Connector.
 
     TenantVatSettingRevisionPage:
       type: object
@@ -521,6 +584,8 @@ components:
       description: >
         409, `error.code` one of: `vat_setting_changed_concurrently`
         (`expectedRevisionId` is not the latest revision; reload and retry);
+        `vat_products_without_category` (RTV-133: a branch carries a product
+        whose VAT category cannot be posted; `lineTreatment` has the numbers);
         `idempotency_key_conflict` (the same `Idempotency-Key` with a
         different body). Nothing is written.
       content:

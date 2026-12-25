@@ -26,6 +26,7 @@ import { lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db"
 
 import { PG_POOL } from "../../database";
 import { MembershipRepository } from "../../context/membership.repository";
+import { isVatLineTreatmentEnabled } from "../erpnext-posting/vat-line-treatment-gate";
 import { RepairNotFoundError, type RepairPostingInput } from "./erpnext-reconciliation.service";
 import { freezeOperatorResolution, insertAuditEvent, isStoreWritable } from "./posting-resolution.writer";
 
@@ -81,6 +82,7 @@ export class ErpnextPostingReResolutionService {
           kind: row.kind,
           saleId: row.sale_id,
           storeId: row.store_id,
+          readVatTreatmentAgain: input.readVatTreatmentAgain === true,
         });
         if (version === null) {
           throw new ReResolveConflictError("the current mappings do not resolve this posting intent");
@@ -128,7 +130,11 @@ export class ErpnextPostingReResolutionService {
       action: "erpnext_reconciliation.posting.re_resolved",
       targetType: "erpnext_posting_status",
       targetId: input.workItemRef,
-      metadata: { resolution_version: version, previous_resolution_version: previous },
+      metadata: {
+        resolution_version: version,
+        previous_resolution_version: previous,
+        ...(input.readVatTreatmentAgain === true ? { vat_treatment_read_again: true } : {}),
+      },
     });
     return {
       workItemRef: input.workItemRef,
@@ -169,9 +175,18 @@ async function assertNoReversalLineage(client: PoolClient, row: IntentRow): Prom
  * (`tracking_mode` NULL) compares as `none`, so re-resolving an untracked
  * intent only to add `none` is still "unchanged", while one that now freezes
  * `batch` is a change.
+ *
+ * RTV-133: the VAT category counts only while VAT per product is on. While it
+ * is off the Connector is not told the category, so nothing would post
+ * differently and the answer stays "unchanged". A line never recorded compares
+ * as `unclassified`, which is what the feed would send.
  */
 const RESOLUTION_COMPARED_COLUMNS =
   "sale_line_id, erpnext_item_ref, warehouse_ref, COALESCE(tracking_mode, 'none'), tracking_identity_id, erpnext_batch_ref, erp_hold_cause";
+const comparedColumns = (): string =>
+  isVatLineTreatmentEnabled()
+    ? `${RESOLUTION_COMPARED_COLUMNS}, COALESCE(vat_treatment, 'unclassified')`
+    : RESOLUTION_COMPARED_COLUMNS;
 
 async function assertResolutionChanged(
   client: PoolClient,
@@ -180,18 +195,19 @@ async function assertResolutionChanged(
   previous: number | null,
 ): Promise<void> {
   if (previous === null) return;
+  const columns = comparedColumns();
   const diff = await client.query<{ changed: boolean }>(
     `SELECT EXISTS (
-       (SELECT ${RESOLUTION_COMPARED_COLUMNS}
+       (SELECT ${columns}
           FROM erpnext_posting_resolution WHERE intent_id = $1 AND resolution_version = $2
         EXCEPT
-        SELECT ${RESOLUTION_COMPARED_COLUMNS}
+        SELECT ${columns}
           FROM erpnext_posting_resolution WHERE intent_id = $1 AND resolution_version = $3)
        UNION ALL
-       (SELECT ${RESOLUTION_COMPARED_COLUMNS}
+       (SELECT ${columns}
           FROM erpnext_posting_resolution WHERE intent_id = $1 AND resolution_version = $3
         EXCEPT
-        SELECT ${RESOLUTION_COMPARED_COLUMNS}
+        SELECT ${columns}
           FROM erpnext_posting_resolution WHERE intent_id = $1 AND resolution_version = $2)
      ) AS changed`,
     [intentId, version, previous],

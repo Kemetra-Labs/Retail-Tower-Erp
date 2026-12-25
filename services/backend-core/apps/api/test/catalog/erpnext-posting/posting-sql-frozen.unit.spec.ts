@@ -4,7 +4,8 @@
  * The owner chose a sales SQL fragment port for the two statements that must stay one statement (RT-1463 comment
  * 18321): the feed page query and the operator resolution freeze. Re-composing them from fragments must leave the text
  * Postgres receives unchanged, byte for byte, so behaviour cannot change. The frozen texts are in
- * `__support__/legacy/frozen-sql.ts` (origin/main da17c0d3). Docker-free: a recording client stands in for Postgres.
+ * `__support__/legacy/frozen-sql.ts` (origin/main da17c0d3; RTV-133 changed the freeze on purpose: it keeps each line's
+ * VAT category). Docker-free: a recording client stands in for Postgres.
  */
 import type { PoolClient } from "pg";
 
