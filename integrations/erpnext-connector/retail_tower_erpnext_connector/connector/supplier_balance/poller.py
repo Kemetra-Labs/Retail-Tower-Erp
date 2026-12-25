@@ -24,6 +24,7 @@ from dataclasses import replace
 
 import frappe
 
+from ..job_time_limit import end_job_at_time_limit, silent_after_time_limit
 from ..observability.sentry_client import capture_tick_error, report_unhandled
 from ..request_id import new_request_id
 from ..text import scrub
@@ -38,7 +39,8 @@ _SETTLED_KEY = "rt_supplier_balance_settled"
 _SETTLED_TTL_S = 24 * 3600
 # 425/503: the same body again after `Retry-After`, a few times. No repeat starts past the budget, so the job, with
 # up to three last 35 s calls (this body, the one with the balances alone, a typed failure), stays under the 300 s of
-# Frappe's default queue.
+# Frappe's default queue after a read of ordinary length. The read is not in the budget: past the 300 s the job ends
+# without a report (RTV-138), and the next tick reads again.
 _MAX_SENDS = 4
 _MAX_PAUSE_S = 30
 _TICK_BUDGET_S = 160
@@ -50,7 +52,7 @@ _clock = time.monotonic
 def run_supplier_balance_poll() -> None:
 	"""Scheduler entrypoint: pull, read ERPNext once, report."""
 	request_id = new_request_id()
-	with report_unhandled(job_name=_JOB, request_id=request_id):
+	with report_unhandled(job_name=_JOB, request_id=request_id), end_job_at_time_limit():
 		_run_tick(request_id)
 
 
@@ -180,7 +182,9 @@ def _build_client(correlation_id: str) -> SupplierBalanceClient:
 	from .. import auth_circuit_store  # the shared auth-backed transport, behind the RT-1429 auth circuit
 
 	settings = frappe.get_doc("Connector Settings")
-	transport = auth_circuit_store.guarded_transport(
-		settings, job_name=_JOB, request_id=correlation_id, may_probe=False
+	transport = silent_after_time_limit(
+		auth_circuit_store.guarded_transport(
+			settings, job_name=_JOB, request_id=correlation_id, may_probe=False
+		)
 	)
 	return SupplierBalanceClient(transport, correlation_id=correlation_id)

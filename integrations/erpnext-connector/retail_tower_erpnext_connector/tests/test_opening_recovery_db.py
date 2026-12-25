@@ -172,6 +172,18 @@ class TestOpeningRecoveryOnBench(OpeningBenchCase):
 		self._refused(self._ledger(), "party_conflict")  # the payable, which comes after the receivable
 		self._nothing_of_the_ledger(parties)
 
+	def test_a_first_document_that_a_site_rule_refuses_leaves_no_party(self):
+		self.assertEqual(self._post(self._stock_item())[0], "posted")
+		parties = self._parties()
+		rule = mock.patch(
+			"erpnext.accounts.doctype.sales_invoice.sales_invoice.SalesInvoice.validate",
+			side_effect=frappe.ValidationError("a site rule"),
+		)
+		with rule:
+			self.assertEqual(self._post(self._ledger())[0], "permanently_rejected")
+		self._nothing_of_the_ledger(parties)
+		self.assertEqual(self._post(self._ledger())[0], "posted")
+
 	def test_a_day_that_erpnext_would_refuse_stops_the_ledger_before_its_first_document(self):
 		self.assertEqual(self._post(self._stock_item())[0], "posted")
 		parties = self._parties()

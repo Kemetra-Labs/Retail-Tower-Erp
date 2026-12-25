@@ -52,6 +52,7 @@ from .purchase_flow import PurchaseItemFacts
 from .warehouse_policy import FrozenWarehouseRejected, assert_postable_warehouse
 
 _SAVEPOINT = "rt_opening_submit"
+_PARTIES_SAVEPOINT = "rt_opening_parties"
 _DEFAULT_SUPPLIER_GROUP = "All Supplier Groups"
 _PARTY = {
 	SALES_INVOICE: ("customer", "Customer", "rt_customer_ref"),
@@ -236,22 +237,27 @@ class FrappeOpeningPort:
 	def ensure_parties(self, company: str, parties: list[tuple[str, str, str]]) -> list[str]:
 		"""As a unit: a party left behind by a refused batch could take the name that the corrected file needs."""
 		mirrors: dict[tuple[str, str], str] = {}
-		frappe.db.savepoint(_SAVEPOINT)
+		frappe.db.savepoint(_PARTIES_SAVEPOINT)
 		try:
 			for doctype, party_ref, name in parties:
 				if (doctype, party_ref) not in mirrors:
 					mirrors[doctype, party_ref] = self._ensure(company, doctype, party_ref, name)
 			return [mirrors[doctype, party_ref] for doctype, party_ref, _ in parties]
 		except _transient_exceptions() as exc:
-			self._rollback()
+			self._rollback(_PARTIES_SAVEPOINT)
 			raise OpeningTransient(f"{type(exc).__name__}: {exc}") from exc
 		except _dup_provenance_exceptions() as exc:
 			# Two workers created the mirror at once (unique party ref): the next tick finds it.
-			self._rollback()
+			self._rollback(_PARTIES_SAVEPOINT)
 			raise OpeningTransient(f"party mirror race: {exc}") from exc
 		except BaseException:
-			self._rollback()
+			self._rollback(_PARTIES_SAVEPOINT)
 			raise
+
+	def undo_parties(self) -> None:
+		"""The first document was refused, so nothing is posted and the new parties go too: a later commit would keep
+		them. Only while no document of the ledger exists."""
+		self._rollback(_PARTIES_SAVEPOINT)
 
 	def _ensure(self, company: str, doctype: str, party_ref: str, name: str) -> str:
 		found = frappe.db.get_value(doctype, {_REF_FIELD[doctype]: party_ref}, "name")
@@ -417,9 +423,9 @@ class FrappeOpeningPort:
 		uom = frappe.db.get_single_value("Stock Settings", "stock_uom") or "Nos"
 		return {**payload, "items": [{"uom": uom, **row} for row in payload.get("items", [])]}
 
-	def _rollback(self) -> None:
+	def _rollback(self, save_point: str = _SAVEPOINT) -> None:
 		try:
-			frappe.db.rollback(save_point=_SAVEPOINT)
+			frappe.db.rollback(save_point=save_point)
 		except Exception:
 			frappe.db.rollback()  # a deadlock victim loses the savepoint with its transaction
 

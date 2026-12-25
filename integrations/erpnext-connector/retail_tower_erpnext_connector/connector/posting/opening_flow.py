@@ -174,6 +174,10 @@ class OpeningErpPort(Protocol):
 		A name that is taken and a party ERPNext would not post to are refused."""
 		...
 
+	def undo_parties(self) -> None:
+		"""Takes back what ``ensure_parties`` created, while no document of the ledger exists."""
+		...
+
 	def existing_documents(
 		self, doctype: str, source_system: str, external_id: str
 	) -> list[ExistingOpening]: ...
@@ -781,7 +785,12 @@ def post_opening_ledger(
 	to_create = [d for d in planned if d.decision.action == "proceed"]
 	_check_before_the_first_document(port, site, to_create)
 	for doc in to_create:
-		halted = _create(work_item, doc, port, body, site, acker)
+		try:
+			halted = _create(work_item, doc, port, body, site, acker)
+		except Exception:
+			if acker.created is None:
+				port.undo_parties()
+			raise
 		if halted is not None:
 			return halted
 	return _finish(work_item, acker, store, port, site, planned, first_part)  # type: ignore[arg-type]

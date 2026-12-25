@@ -9,6 +9,7 @@ The SQL of ``frappe_glue`` is proven on a bench (``tests/test_purchase_receipt_d
 from __future__ import annotations
 
 import importlib
+import signal
 import sys
 import types
 from datetime import UTC, datetime, timedelta
@@ -258,3 +259,28 @@ def test_a_backend_core_that_refuses_the_opening_documents_gets_the_balances_alo
 	first, second = bench.tick(("invalid", "x"), ("recorded",), wanted=request(**WITH_LOOK, **WITH_BOOKS))
 	assert first.pop("openingDocuments") == LOOK_WIRE and first.pop("books") == BOOKS_WIRE
 	assert second == first
+
+
+@pytest.mark.parametrize("part", ["open_documents", "books"])
+def test_the_job_time_limit_ends_the_tick_without_a_report(bench, part):
+	"""RTV-138: the limit is not a failed read, and nothing is sent after it."""
+
+	class QueueTimeout(Exception):
+		pass
+
+	def on_alarm(_signum, _frame):
+		raise QueueTimeout("the job's time is up")
+
+	def limit_reached(*_args):
+		signal.raise_signal(signal.SIGALRM)
+
+	setattr(bench.source, part, limit_reached)
+	before = signal.signal(signal.SIGALRM, on_alarm)
+	client = _Client([], request(**WITH_BOOKS))
+	bench._monkeypatch.setattr(bench.poller, "_build_client", lambda _rid: client)
+	try:
+		with pytest.raises(QueueTimeout):
+			bench.poller.run_supplier_balance_poll()
+	finally:
+		signal.signal(signal.SIGALRM, before)
+	assert client.sent == [] and bench.order == ["open", "close"]

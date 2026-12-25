@@ -48,6 +48,7 @@ class _Port:
 		self.history: set[str] = set()
 		self.docs: dict[tuple[str, str], list[of.ExistingOpening]] = {}
 		self.parties: dict[str, str] = {}  # party name -> party ref
+		self.parties_before: dict[str, str] = {}
 		self.conflict_party: str | None = None
 		self.to_balance = Decimal(0)
 		self.effects: dict[str, Decimal] = {}
@@ -111,13 +112,16 @@ class _Port:
 		self.bills = bills
 
 	def ensure_parties(self, company, parties):
-		before = dict(self.parties)
+		self.parties_before = before = dict(self.parties)
 		for _doctype, ref, name in parties:
 			if name == self.conflict_party or self.parties.get(name, ref) != ref:
 				self.parties = before
 				raise of.OpeningRefused("party_conflict", f"{name} belongs to another")
 			self.parties[name] = ref
 		return [name for _, _, name in parties]
+
+	def undo_parties(self):
+		self.parties = self.parties_before
 
 	def existing_documents(self, doctype, source_system, external_id):
 		return list(self.docs.get((doctype, external_id), []))
@@ -422,6 +426,19 @@ class TestOpeningLedger:
 			of.JOURNAL_ENTRY,
 		]
 		assert port.to_balance == 0
+
+	@pytest.mark.parametrize(
+		"error", [of.OpeningRefused("other", "a site rule"), RuntimeError("a site rule")]
+	)
+	def test_a_refused_first_document_leaves_no_new_party(self, error) -> None:
+		port = _posted_stock()
+
+		def refused(_payload):
+			raise error
+
+		port.submit = refused  # type: ignore[method-assign]
+		outcome, _, _ = _run(port, _item(ledger_wire()))
+		assert outcome == "permanently_rejected" and not port.parties
 
 	def test_a_taken_name_stops_the_batch_before_any_document_or_party(self) -> None:
 		port = _posted_stock()
