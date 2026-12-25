@@ -354,6 +354,26 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
     ),
   );
   await page.route("**/api/v1/system-status", (r) => r.fulfill(json(systemStatus())));
+  // RTV-82: no store is out of pattern. RTV-83: the morning summary email is off.
+  await page.route("**/api/v1/unusual-results**", (r) =>
+    r.fulfill(
+      json({
+        scope: "all_in_scope",
+        storeRef: null,
+        asOf: new Date().toISOString(),
+        completeness: "received_only",
+        weeks: 8,
+        minWeeks: 4,
+        storesInScope: 2,
+        storesNotJudged: 0,
+        truncated: false,
+        stores: [],
+      }),
+    ),
+  );
+  await page.route("**/api/v1/morning-briefing/email", (r) =>
+    r.fulfill(json({ enabled: false, locale: "en", sending: false })),
+  );
   // Count sessions already on: the "counts" source (RT-1733) leaves its row out, as for a live tenant.
   // RTV-30: no write-off waits, and none of the caller's expired.
   await page.route("**/api/inventory/v1/write-off-requests**", (r) =>

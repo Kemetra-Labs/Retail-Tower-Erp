@@ -8,6 +8,7 @@ import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
 import { Ic } from "../icons";
 import { AskSlot } from "../sales/AskSlot";
+import { EmailChoice } from "../today/EmailChoice";
 import { PostingSplit } from "../today/PostingSplit";
 import { Pulse } from "../today/Pulse";
 import { Queue } from "../today/Queue";
@@ -421,6 +422,7 @@ export default function TodayPage(): React.JSX.Element {
         <p className="d-caveat">{c.caveat}</p>
         <AskSlot slot={adapter.briefing} label={c.briefingLabel} />
         <Layout panel={panel} queue={queue} side={side} lower={lower} single={single} />
+        <EmailChoice c={c} locale={locale} />
       </div>
     </>
   );

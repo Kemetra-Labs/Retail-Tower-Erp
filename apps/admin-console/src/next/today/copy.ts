@@ -1,5 +1,6 @@
 import { RUNOUT_DAYS } from "@/attention/todayPanels";
 import { type Locale, useLocale } from "@/i18n";
+import type { UnusualKind } from "@/lib/unusual-results-queries";
 import { arForm, arMinutes } from "../arabicCount";
 import { fmtInt } from "./format";
 import type { QueueRow, Signal, SignalReason, SourceId, Tier, Unit, Waiting } from "./queue";
@@ -68,7 +69,18 @@ export interface TodayCopy {
   viewOnly: string;
   whoLabel: string;
   periodLabel: string;
-  period: Record<"7d" | "30d", string>;
+  period: Record<"day" | "7d" | "30d", string>;
+  /** RTV-82: what is out of pattern on a store's judged day (`day` is its business date). */
+  unusualKind: (kind: UnusualKind, day: string) => string;
+  /** The server's figure beside the usual one, the median of `weeks` same weekdays. */
+  againstUsual: (value: string, usual: string, weeks: number) => string;
+  tillNotHeard: string;
+  /** RTV-83: the member's own morning summary email. */
+  emailSummary: string;
+  emailSummaryNote: string;
+  /** The sender is switched off: the choice is kept and nothing is sent. */
+  emailNotSending: string;
+  emailNotSaved: string;
   unit: (u: Unit, n: number | undefined) => string;
   couldNot: string;
   requestId: string;
@@ -226,7 +238,18 @@ const ar: TodayCopy = {
   viewOnly: "للاطلاع فقط",
   whoLabel: "الجهة المسؤولة",
   periodLabel: "الفترة",
-  period: { "7d": "آخر 7 أيام", "30d": "آخر 30 يومًا" },
+  period: { day: "آخر يوم مكتمل", "7d": "آخر 7 أيام", "30d": "آخر 30 يومًا" },
+  unusualKind: (kind, day) => {
+    if (kind === "sales_below") return `مبيعات أقل من المعتاد · ${day}`;
+    if (kind === "sales_above") return `مبيعات أعلى من المعتاد · ${day}`;
+    return `إلغاءات ومرتجعات أكثر من المعتاد · ${day}`;
+  },
+  againstUsual: (value, usual, weeks) => `${value}، والمعتاد ${usual} (وسيط ${weeks} أسابيع)`,
+  tillNotHeard: "لم تصل إشارة من إحدى نقاط البيع، فقد تكون الأرقام ناقصة.",
+  emailSummary: "أرسل لي ملخصًا صباحيًا بالبريد",
+  emailSummaryNote: "رسالة واحدة على الأكثر يوميًا، بلغة الواجهة الحالية.",
+  emailNotSending: "الإرسال متوقف حاليًا. اختيارك محفوظ.",
+  emailNotSaved: "لم يُحفظ. حاول مرة أخرى.",
   waitingNote: ({ days, blocked }) => {
     const old = days === undefined || days === 0 ? "" : `أقدمها منذ ${arDays(days)}.`;
     const stuck = blocked > 0 ? `لا يمكن الموافقة على ${fmtInt(blocked)} منها.` : "";
@@ -366,6 +389,13 @@ const ar: TodayCopy = {
       who: "المالك أو مدير المؤسسة",
       target: "الحسابات › الاتصال بـ ERPNext",
       screen: "الاتصال بـ ERPNext",
+    },
+    unusual: {
+      title: "متاجر خارج المعتاد",
+      why: "آخر يوم مكتمل بعيد عن نفس يوم الأسبوع قبله. تُحسب فقط المبيعات التي وصلت إلى النظام.",
+      who: "المالك أو مسؤول النشاط أو مدير المتجر",
+      target: "المبيعات",
+      screen: "المبيعات",
     },
     writeoffs: {
       title: "طلبات مخزون تنتظر الموافقة",
@@ -580,7 +610,18 @@ const en: TodayCopy = {
   viewOnly: "view only",
   whoLabel: "Who can fix",
   periodLabel: "Period",
-  period: { "7d": "Last 7 days", "30d": "Last 30 days" },
+  period: { day: "The last full day", "7d": "Last 7 days", "30d": "Last 30 days" },
+  unusualKind: (kind, day) => {
+    if (kind === "sales_below") return `Sales below usual · ${day}`;
+    if (kind === "sales_above") return `Sales above usual · ${day}`;
+    return `More voids and returns than usual · ${day}`;
+  },
+  againstUsual: (value, usual, weeks) => `${value}; usually ${usual} (median of ${weeks} weeks)`,
+  tillNotHeard: "A till has not been heard from, so figures may be incomplete.",
+  emailSummary: "Email me a morning summary",
+  emailSummaryNote: "At most one email a day, in the language you use now.",
+  emailNotSending: "Sending is switched off for now. Your choice is kept.",
+  emailNotSaved: "Not saved. Try again.",
   waitingNote: ({ days, blocked }) => {
     const old =
       days === undefined || days === 0
@@ -720,6 +761,13 @@ const en: TodayCopy = {
       who: "Owner or tenant admin",
       target: "Books › Connection to ERPNext",
       screen: "Connection to ERPNext",
+    },
+    unusual: {
+      title: "Stores out of pattern",
+      why: "Their last full day is far from the same weekday before. Only sales the system has received are counted.",
+      who: "The owner, a tenant admin or a store manager",
+      target: "Sales & cash",
+      screen: "Sales",
     },
     writeoffs: {
       title: "Stock requests waiting for approval",

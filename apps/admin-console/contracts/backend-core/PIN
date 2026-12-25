@@ -36,6 +36,7 @@ file: console-sales-summary.openapi.yaml 1caab5b09d25e4651e8a1fa735cacd6e37401b6
 file: console-sales.openapi.yaml 50c65475451343944300bdeb765be2f198cd06cf
 file: console-system-status.openapi.yaml 15c3feeb68e94a649ea07762356d0512fee29ee4
 file: console-telemetry.openapi.yaml 3c28599418ec7a749641b214886c08c2cc49a1ba
+file: console-unusual-results.openapi.yaml e5a516df1be1c5adbd87b3c5e6e10534d1642b02
 file: context.openapi.yaml df5537f486afde62acf69ca554940d6a4d919a96
 file: devices.openapi.yaml 00e999747e20603f521537e2cc0c4a5f090038b4
 file: erpnext-connector/connector-health.yaml 1e13445d8f3923ab7d0861ed0905c9a6b1338c43
@@ -47,6 +48,7 @@ file: inventory/not-selling.yaml b42efe1254a22d428ab4e831170321ec5b41a586
 file: inventory/redistribution-proposals.yaml 3bb64bf55fe4f768a02b77724d8e321562033ab8
 file: inventory/reorder-suggestions.yaml 39f16d3940d2589f64371fbcd3d7b4975f5b7a7b
 file: memberships.openapi.yaml 6ad702cb326e502d59f213c4ade7fadea7bed614
+file: morning-briefing.openapi.yaml 03a6c4341312215a10476f0e119cc872a799579b
 file: offers.openapi.yaml 84af9bd90e35cc3893dc29f40ba8e3e2199a502c
 file: platform-support-sessions.openapi.yaml ce461d8195891b69b64453dc5520cf66c60fe3a6
 file: pos-device-health.openapi.yaml 2849150f7f481301734820168a63713de9c25f83

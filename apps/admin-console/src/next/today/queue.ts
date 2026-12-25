@@ -54,7 +54,8 @@ export type SourceId =
   | "low"
   | "counts"
   | "writeoffs"
-  | "writeoffsExpired";
+  | "writeoffsExpired"
+  | "unusual";
 export type Unit =
   | "sales"
   | "shifts"
@@ -79,7 +80,7 @@ export type SignalReason =
   | "transfers_delayed"
   | "postings_stuck"
   | "postings_need_attention";
-type Period = "now" | "7d" | "30d";
+type Period = "now" | "day" | "7d" | "30d";
 
 /** Backend-Core serves the count-activation readiness only to an all-store owner or tenant admin (RT-1730, D4). */
 export const readinessAudience = (c: Pick<Ctx, "role" | "access">): boolean =>
@@ -149,6 +150,15 @@ export const SOURCES: readonly SourceDef[] = [
     period: "now",
     canRead: (c) => canReadStockDiscrepancies(c.role),
     canFix: system,
+  },
+  // RTV-82: the server judges each store's last full day against the same weekday.
+  {
+    id: "unusual",
+    tier: "warn",
+    unit: "stores",
+    period: "day",
+    canRead: anyRole,
+    canFix: anyRole,
   },
   // RTV-30: a waiting request holds stock that is gone but still counted.
   {
