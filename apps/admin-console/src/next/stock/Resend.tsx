@@ -1,7 +1,7 @@
 import { useT } from "@/i18n";
 import {
   resendCauseKey,
-  resendOutcomeKey,
+  resendOutcomeText,
   useAnswerFocus,
   usePurchaseResend,
 } from "@/lib/purchaseResend";
@@ -23,7 +23,8 @@ interface Refused {
 export function useResend(tenantId: string, allowed: boolean) {
   const t = useT();
   const resend = usePurchaseResend(tenantId);
-  const [asking, setAsking] = useState<{ ref: string; posting: PostingState } | null>(null);
+  const [asking, setAsking] = useState<Refused | null>(null);
+  const [sent, setSent] = useState<Refused | null>(null);
   const waiting = useRateLimit().active;
   const busy = resend.pending !== undefined || waiting;
   const result = resend.outcome?.result;
@@ -42,10 +43,7 @@ export function useResend(tenantId: string, allowed: boolean) {
           supplier: doc.supplierName,
           date: doc.businessDate,
         })}
-        onClick={() => {
-          resend.reset();
-          setAsking({ ref: resendRef, posting: doc.posting });
-        }}
+        onClick={() => setAsking(doc)}
       >
         {t("postingRepair.action.send")}
       </Button>
@@ -57,7 +55,12 @@ export function useResend(tenantId: string, allowed: boolean) {
       {result ? (
         <output ref={holder} tabIndex={-1} className="d-stack d-stock-pad">
           <Note kind={result.variant === "success" || result.variant === "info" ? "info" : "warn"}>
-            {t(resendOutcomeKey(result), { ref: result.documentRef ?? "" })}
+            {sent ? (
+              <b>
+                <bdi>{sent.supplierName}</bdi> · <bdi dir="ltr">{sent.businessDate}</bdi>
+              </b>
+            ) : null}
+            {resendOutcomeText(t, result)}
             {result.requestId ? <bdi className="d-mono"> {result.requestId}</bdi> : null}
           </Note>
           {resend.canRetry ? (
@@ -79,9 +82,11 @@ export function useResend(tenantId: string, allowed: boolean) {
           cancelLabel={t("common.cancel")}
           onCancel={() => setAsking(null)}
           onConfirm={() => {
-            const { ref } = asking;
+            const { resendRef } = asking.posting;
             setAsking(null);
-            void resend.confirm(ref, ref);
+            if (!resendRef) return;
+            setSent(asking);
+            void resend.confirm(resendRef, resendRef);
           }}
         />
       ) : null}

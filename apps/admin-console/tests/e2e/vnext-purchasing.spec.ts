@@ -261,7 +261,9 @@ test.describe("VNext Stock: purchasing (owner)", () => {
     expect(keys).toHaveLength(0);
     await ask.locator(".d-btn--primary").click();
     await expect(send).toHaveCount(0);
-    await expect(page.locator("output .d-note")).toBeVisible();
+    const answer = page.locator("output:has(.d-note)");
+    await expect(answer).toContainText("Nile Foods");
+    await expect(answer).toBeFocused();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/resend-${appLocale}-sent.png` });
     expect(keys).toHaveLength(1);
     expect(keys[0]).toMatch(/^[\x21-\x7E]{16,128}$/);

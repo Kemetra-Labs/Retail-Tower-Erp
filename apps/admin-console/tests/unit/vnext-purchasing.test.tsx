@@ -1388,6 +1388,40 @@ describe("send a refused document again (RTV-79)", () => {
     expect(second).toEqual(first);
   });
 
+  test("a refused return is sent too, and the answer names it", async () => {
+    role = "owner";
+    api.listSupplierReturns.mockResolvedValue(
+      items([{ ...supplierReturn(), posting: { status: "rejected", resendRef: WORK_ITEM } }]),
+    );
+    repair.repairPosting.mockResolvedValue({
+      status: 200,
+      data: {
+        outcome: "no_op_echo",
+        resolvedDocumentRef: '{"doctype":"Purchase Receipt","name":"MAT-PRE-7"}',
+      },
+    });
+    mount(RETURNS);
+    const row = await screen.findByTestId("return-row");
+    fireEvent.click(within(row).getByRole("button", { name: /^Send to ERPNext again/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Posting this document did not complete.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
+    const note = await screen.findByText(/already posted to ERPNext as MAT-PRE-7\./);
+    expect(note.textContent).toContain("Nile Foods · 2026-12-10");
+  });
+
+  test("a 404 says nothing was sent and why it may be", async () => {
+    role = "tenant_admin";
+    api.listGoodsReceipts.mockResolvedValue(items([refused()]));
+    repair.repairPosting.mockResolvedValue({
+      status: 404,
+      error: { error: { code: "not_found" } },
+    });
+    await confirmSend();
+    expect(await screen.findByText(/a store you do not have access to/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   test("no button for a store manager, or for a document that cannot be sent", async () => {
     api.listGoodsReceipts.mockResolvedValue(items([refused()]));
     mount(RECEIPTS);

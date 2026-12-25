@@ -722,15 +722,12 @@ describe("paying", () => {
 
 describe("send a refused invoice again (RTV-79)", () => {
   test("the open invoice asks first, then sends its handle and says it is pending", async () => {
-    listSupplierInvoices.mockResolvedValue(
-      ok({
-        items: [
-          invoice(1, balance(), {
-            posting: { status: "rejected", reason: "closed_period", resendRef: "work-1" },
-          }),
-        ],
-      }),
-    );
+    const at = (posting: object) => ok({ items: [invoice(1, balance(), { posting })] });
+    listSupplierInvoices
+      .mockResolvedValueOnce(
+        at({ status: "rejected", reason: "closed_period", resendRef: "work-1" }),
+      )
+      .mockResolvedValue(at({ status: "pending" }));
     repairPosting.mockReset().mockResolvedValue(ok({ outcome: "eligible_again" }));
     show(<InvoicesTab />);
     fireEvent.click(await screen.findByRole("button", { name: "Open invoice INV-1" }));
@@ -742,5 +739,9 @@ describe("send a refused invoice again (RTV-79)", () => {
     expect(await within(drawer).findByText(/Sent again/)).toBeTruthy();
     expect(repairPosting).toHaveBeenCalledTimes(1);
     expect(repairPosting.mock.calls[0]?.[0]).toBe("work-1");
+    await waitFor(() =>
+      expect(within(drawer).queryByRole("button", { name: "Send to ERPNext again" })).toBeNull(),
+    );
+    expect(drawer.contains(document.activeElement)).toBe(true);
   });
 });

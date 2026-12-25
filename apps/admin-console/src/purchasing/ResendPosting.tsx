@@ -3,7 +3,7 @@ import { GatedButton } from "@/components/GatedButton";
 import { useT } from "@/i18n";
 import {
   resendCauseKey,
-  resendOutcomeKey,
+  resendOutcomeText,
   useAnswerFocus,
   usePurchaseResend,
 } from "@/lib/purchaseResend";
@@ -21,7 +21,7 @@ export function ResendPosting({
   const { resendRef } = posting;
   const busy = resend.pending !== undefined;
   const result = resend.outcome?.result;
-  const holder = useAnswerFocus<HTMLDivElement>(result);
+  const holder = useAnswerFocus<HTMLDivElement>(result, resendRef);
   const submit = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);
@@ -39,10 +39,7 @@ export function ResendPosting({
           ref={opener}
           className="btn-secondary"
           busy={busy}
-          onClick={() => {
-            resend.reset();
-            setConfirming(true);
-          }}
+          onClick={() => setConfirming(true)}
         >
           {t("postingRepair.action.send")}
         </GatedButton>
@@ -74,7 +71,7 @@ export function ResendPosting({
         <div ref={holder} tabIndex={-1}>
           <Banner
             variant={result.variant}
-            message={t(resendOutcomeKey(result), { ref: result.documentRef ?? "" })}
+            message={resendOutcomeText(t, result)}
             requestId={result.requestId}
             action={
               resend.canRetry ? (
