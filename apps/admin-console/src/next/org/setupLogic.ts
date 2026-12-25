@@ -46,12 +46,14 @@ export type StepState = "loading" | "done" | "todo" | "optional" | "unchecked";
 
 /** Why a step has its state, for the words under its title. `names` and `n` fill them in. */
 export type StepNote =
+  | "loading"
   | "done"
   | "failed"
   | "limited"
   | "optional"
   | "activationWait"
   | "activationAsked"
+  | "activationFirst"
   | "storeFirst"
   | "zoneUtc"
   | "zoneUnknown"
@@ -73,6 +75,8 @@ export interface Step {
   note: StepNote;
   names?: readonly string[];
   n?: number;
+  /** Still to do, but not by the shop: Retail Tower or ERPNext has the next move. */
+  waiting?: true;
   /** The store the step's link opens, when it is about one store. */
   storeId?: string;
 }
@@ -85,7 +89,7 @@ const LIMITED: Verdict = { state: "unchecked", note: "limited" };
 
 /** The step's verdict from its read; without an answer there is none to give. */
 function from<T>(read: Read<T>, judge: (data: T) => Verdict): Verdict {
-  if (read.kind === "loading") return { state: "loading", note: "todo" };
+  if (read.kind === "loading") return { state: "loading", note: "loading" };
   if (read.kind === "failed") return { state: "unchecked", note: "failed" };
   return judge(read.data);
 }
@@ -94,7 +98,11 @@ const activeOf = (stores: readonly Store[]): Store[] => stores.filter((s) => s.i
 
 function activation(a: TenantAccess): Verdict {
   if (!a.restricted) return DONE;
-  return { state: "todo", note: a.unlockRequested ? "activationAsked" : "activationWait" };
+  return {
+    state: "todo",
+    note: a.unlockRequested ? "activationAsked" : "activationWait",
+    waiting: true,
+  };
 }
 
 /** A new store starts on UTC, so UTC means nobody has set the shop's own zone yet. */
@@ -118,9 +126,9 @@ function vat(v: TenantVatSetting): Verdict {
     case "applied":
       return DONE;
     case "not_provisioned":
-      return { state: "todo", note: "vatNoErp" };
+      return { state: "todo", note: "vatNoErp", waiting: true };
     case "pending":
-      return { state: "todo", note: "vatPending" };
+      return { state: "todo", note: "vatPending", waiting: true };
     case "failed":
       return { state: "todo", note: "vatFailed" };
     default:
@@ -143,7 +151,8 @@ function warehouse(stores: readonly Store[], links: readonly ErpnextWarehouseMap
 function prices(p: { rows: readonly CatalogProduct[]; ended: boolean }): Verdict {
   if (p.rows.length === 0) return { state: "todo", note: "productsFirst" };
   const missing = p.rows.filter((r) => r.defaultPrice === null).length;
-  if (missing === p.rows.length) return { state: "todo", note: "pricesNone" };
+  // The server refuses a first price while the shop has none: Retail Tower loads those.
+  if (missing === p.rows.length) return { state: "todo", note: "pricesNone", waiting: true };
   if (missing > 0) return { state: "todo", note: "pricesMissing", n: missing };
   return p.ended ? DONE : { state: "unchecked", note: "pricesPartly", n: p.rows.length };
 }
@@ -152,6 +161,14 @@ function items({ counts }: ItemSetup): Verdict {
   const left = counts.waiting + counts.ready + counts.suggested + counts.needsDecision;
   if (left > 0) return { state: "todo", note: "itemsLeft", n: left };
   return counts.linked > 0 ? DONE : { state: "todo", note: "productsFirst" };
+}
+
+/** Pairing is refused until the organization is activated, so an unpaired till waits for that. */
+function till(paired: boolean, access: Read<TenantAccess>): Verdict {
+  if (paired) return DONE;
+  return access.kind === "ok" && access.data.restricted
+    ? { state: "todo", note: "activationFirst", waiting: true }
+    : TODO;
 }
 
 /** Two reads as one: failed when either failed, loading while either is. */
@@ -175,7 +192,7 @@ export function neededSteps(r: SetupReads, limited: boolean): Step[] {
     { id: "products", ...from(r.products, (p) => (p.rows.length > 0 ? DONE : TODO)) },
     { id: "prices", ...from(r.products, prices) },
     { id: "items", ...(limited ? LIMITED : from(r.items, items)) },
-    { id: "till", ...(limited ? LIMITED : from(r.till, (paired) => (paired ? DONE : TODO))) },
+    { id: "till", ...(limited ? LIMITED : from(r.till, (paired) => till(paired, r.access))) },
   ];
 }
 
@@ -190,11 +207,11 @@ export function optionalSteps(r: SetupReads): Step[] {
   ];
 }
 
-/** The first step the shop can act on; activation is Retail Tower's to do. */
+/** The first step the shop itself can act on. */
 export function nextStep(steps: readonly Step[]): Step | undefined {
   // While a read is on its way an earlier step may still turn out to be the next one.
   if (steps.some((s) => s.state === "loading")) return undefined;
-  return steps.find((s) => s.state === "todo" && s.id !== "activation");
+  return steps.find((s) => s.state === "todo" && !s.waiting);
 }
 
 export const countOf = (steps: readonly Step[], state: StepState): number =>
@@ -221,5 +238,6 @@ export function stepLink(step: Step, allowed: ReadonlySet<string>, limited: bool
   if (!target || !allowed.has(target[1])) return null;
   // Books does not offer Item setup to a member limited to some stores.
   if (step.id === "items" && limited) return null;
-  return step.storeId ? `${target[0]}/${encodeURIComponent(step.storeId)}` : target[0];
+  // The store list names every store, but a store outside this person's access does not open.
+  return step.storeId && !limited ? `${target[0]}/${encodeURIComponent(step.storeId)}` : target[0];
 }

@@ -110,6 +110,20 @@ describe("needed steps", () => {
     }
   });
 
+  test("steps that wait on Retail Tower or ERPNext stay open but are never called next", () => {
+    const over = {
+      access: EMPTY.access,
+      till: EMPTY.till,
+      vat: ok<never>(vat(true, "pending")),
+      products: ok<never>({ rows: [product(null)], ended: true }),
+    };
+    expect(step("till", over)).toMatchObject({ state: "todo", note: "activationFirst" });
+    expect(step("till", { till: EMPTY.till }).waiting).toBeUndefined();
+    expect(nextStep(neededSteps({ ...READY, ...over }, false))).toBeUndefined();
+    const unlinked = { ...READY, ...over, warehouses: EMPTY.warehouses };
+    expect(nextStep(neededSteps(unlinked, false))?.id).toBe("warehouse");
+  });
+
   test("activation says whether it was asked for", () => {
     const asked = ok<{ restricted: boolean; unlockRequested: boolean }>({
       restricted: true,
@@ -186,6 +200,7 @@ describe("optional steps and links", () => {
     const all = new Set(["/stores", "/erp-connection"]);
     const zone = step("timezone", { stores: ok([store("b", { timezone: "UTC" })]) });
     expect(stepLink(zone, all, false)).toBe("/next/network/stores/b");
+    expect(stepLink(zone, all, true)).toBe("/next/network/stores");
     expect(stepLink(zone, new Set(), false)).toBeNull();
     const items = step("items", {});
     expect(stepLink(items, all, false)).toBe("/next/books/setup");

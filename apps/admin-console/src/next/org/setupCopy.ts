@@ -24,7 +24,10 @@ export interface SetupListCopy {
   title: Record<StepId, string>;
   /** Why the step matters, under its title when its note adds nothing. */
   why: Record<StepId, string>;
-  note: Record<Exclude<StepNote, "done" | "todo" | "optional">, (f: NoteFill) => string>;
+  note: Record<
+    Exclude<StepNote, "loading" | "done" | "todo" | "optional">,
+    (f: NoteFill) => string
+  >;
   go: Record<Exclude<StepId, "activation">, string>;
   listSep: string;
 }
@@ -85,6 +88,7 @@ const en: SetupListCopy = {
       "Retail Tower activates the account. Until then, till pairing and posting to the books stay off.",
     activationAsked: () =>
       "Activation was requested and Retail Tower is reviewing it. Till pairing and posting stay off until then.",
+    activationFirst: () => "A till can be paired once Retail Tower activates the account.",
     storeFirst: () => "Add a store first.",
     zoneUtc: (f) => `Still on UTC, the starting value: ${f.names}.`,
     zoneUnknown: () => "A store's time zone did not come with its data.",
@@ -104,7 +108,7 @@ const en: SetupListCopy = {
   },
   go: {
     store: "Open Stores",
-    timezone: "Open Stores",
+    timezone: "Set the time zone",
     vat: "Open Tax",
     warehouse: "Open Links",
     products: "Import products",
@@ -142,8 +146,8 @@ const ar: SetupListCopy = {
     store: "إضافة متجر",
     timezone: "ضبط المنطقة الزمنية لكل متجر",
     vat: "اختيار إعداد ضريبة القيمة المضافة",
-    warehouse: "ربط كل متجر بمخزنه في ERPNext",
-    products: "إضافة المنتجات",
+    warehouse: "ربط كل متجر بمستودعه في ERPNext",
+    products: "إضافة الأصناف",
     prices: "تحديد الأسعار",
     items: "ربط المنتجات بأصناف ERPNext",
     till: "ربط نقطة بيع",
@@ -159,7 +163,7 @@ const ar: SetupListCopy = {
     vat: "اختير إعداد الضريبة وطبّقه النظام المحاسبي.",
     warehouse: "يصل المخزون والمبيعات إلى الحسابات عبر هذا الربط.",
     products: "لا تبيع نقاط البيع إلا ما هو موجود في الكتالوج.",
-    prices: "لا يمكن لنقطة البيع بيع منتج بلا سعر.",
+    prices: "لا يمكن لنقطة البيع بيع صنف بلا سعر.",
     items: "لا تصل المبيعات إلى الحسابات إلا للمنتجات المربوطة.",
     till: "يحتاج البيع إلى نقطة بيع واحدة على الأقل.",
     team: "امنح المديرين والموظفين حسابات خاصة بهم.",
@@ -175,6 +179,7 @@ const ar: SetupListCopy = {
       "يتولى Retail Tower تفعيل الحساب. حتى ذلك الحين يظل ربط نقاط البيع والترحيل إلى الحسابات متوقفين.",
     activationAsked: () =>
       "طُلب التفعيل ويراجعه Retail Tower. حتى ذلك الحين يظل ربط نقاط البيع والترحيل إلى الحسابات متوقفين.",
+    activationFirst: () => "يمكن ربط نقطة بيع بعد أن يفعّل Retail Tower الحساب.",
     storeFirst: () => "أضف متجرًا أولًا.",
     zoneUtc: (f) => `ما زالت على UTC، وهي القيمة الابتدائية: ${f.names}.`,
     zoneUnknown: () => "لم تصل المنطقة الزمنية لأحد المتاجر مع بياناته.",
@@ -184,19 +189,19 @@ const ar: SetupListCopy = {
     vatPending: () => "حُفظ الاختيار، وينتظر أن يطبّقه ERPNext.",
     vatFailed: () => "حُفظ الاختيار، لكن تعذّر على ERPNext تطبيقه. راجع قسم الضريبة.",
     warehouseMissing: (f) => `لم تُربط بعد: ${f.names}.`,
-    productsFirst: () => "أضف المنتجات أولًا.",
+    productsFirst: () => "أضف الأصناف إلى الكتالوج أولًا.",
     pricesNone: () =>
-      "لا يوجد سعر لأي منتج قُرئ هنا. يحمّل Retail Tower الأسعار الأولى للمؤسسة الجديدة، وبعدها تغيّرها من قسم الأصناف.",
-    pricesMissing: (f) => `المنتجات بلا سعر ضمن ما قُرئ هنا: ${f.n}.`,
-    pricesPartly: (f) => `لأول المنتجات في الكتالوج (العدد: ${f.n}) أسعار، ولم يُقرأ الباقي.`,
+      "لا يوجد سعر لأي صنف قُرئ هنا. يحمّل Retail Tower الأسعار الأولى للمؤسسة الجديدة، وبعدها تغيّرها من قسم الأصناف.",
+    pricesMissing: (f) => `الأصناف بلا سعر ضمن ما قُرئ هنا: ${f.n}.`,
+    pricesPartly: (f) => `لأول الأصناف في الكتالوج (العدد: ${f.n}) أسعار، ولم يُقرأ الباقي.`,
     itemsLeft: (f) => `المنتجات غير المربوطة بعد: ${f.n}.`,
   },
   go: {
     store: "فتح المتاجر",
-    timezone: "فتح المتاجر",
+    timezone: "ضبط المنطقة الزمنية",
     vat: "فتح الضريبة",
     warehouse: "فتح الروابط",
-    products: "استيراد المنتجات",
+    products: "استيراد الأصناف",
     prices: "فتح الأصناف",
     items: "فتح تجهيز الأصناف",
     till: "فتح رموز الربط",

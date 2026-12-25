@@ -131,6 +131,13 @@ test("shows what is done, marks the next step and links to its screen", async ()
   expect(row("Account activated").queryByRole("link")).toBeNull();
 });
 
+test("nothing is claimed while the reads are on their way", () => {
+  api.access.mockReturnValue(new Promise(() => {}));
+  mount();
+  expect(row("Account activated").getByText("Checking…")).toBeTruthy();
+  expect(screen.queryByText("Retail Tower has activated this organization.")).toBeNull();
+});
+
 test("a refused or broken read is not checked, and Check again reads it once more", async () => {
   api.vat.mockResolvedValue({ status: 500, error: {} });
   api.access.mockResolvedValue({ status: 404, error: {} });

@@ -31,7 +31,9 @@ interface Viewer {
   limited: boolean;
 }
 
-function noteOf(c: SetupListCopy, step: Step): string {
+function noteOf(c: SetupListCopy, step: Step): string | null {
+  // Nothing is claimed about a step before its read answers.
+  if (step.note === "loading") return null;
   if (step.note === "done" || step.note === "todo" || step.note === "optional") {
     return c.why[step.id];
   }
@@ -47,11 +49,12 @@ function StepRow({
   viewer,
 }: Readonly<{ c: SetupListCopy; step: Step; isNext: boolean; viewer: Viewer }>) {
   const to = stepLink(step, viewer.allowed, viewer.limited);
+  const note = noteOf(c, step);
   return (
     <li className="d-org-step" aria-current={isNext ? "step" : undefined}>
       <div className="d-org-step__what">
         <h3 className="d-org-askname">{c.title[step.id]}</h3>
-        <p className="d-muted">{noteOf(c, step)}</p>
+        {note ? <p className="d-muted">{note}</p> : null}
       </div>
       <Pill kind={PILL[step.state]}>{c.state[step.state]}</Pill>
       {to && step.id !== "activation" ? (
