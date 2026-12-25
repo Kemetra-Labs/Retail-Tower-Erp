@@ -120,7 +120,7 @@ export const erpnextPostingStatus = pgTable(
     // only on a `permanently_rejected` row; a repair re-offer clears it.
     // PII-suspect business text: never logged, audited or used as a label.
     rejectionMessage: text("rejection_message"),
-    // 0178 (RTV-92): why a finished row is no failure (history from before the
+    // 0188 (RTV-92): why a finished row is no failure (history from before the
     // books started, or a replaced opening part). NULL on every other row.
     closedReason: text("closed_reason"),
   },
@@ -168,7 +168,7 @@ export const erpnextPostingStatus = pgTable(
       "erpnext_posting_status_rejection_message_when_rejected",
       sql`${t.rejectionMessage} IS NULL OR ${t.status} = 'permanently_rejected'`,
     ),
-    // 0178 (RTV-92), NOT VALID then validated in SQL.
+    // 0188 (RTV-92), NOT VALID then validated in SQL.
     check(
       "erpnext_posting_status_closed_reason",
       sql`${t.closedReason} IS NULL

@@ -1,4 +1,4 @@
--- Rollback of 0179_supplier_balance_books_checks (RTV-92). Drops the two columns and their CHECK. Nothing is refused: the
+-- Rollback of 0189_supplier_balance_books_checks (RTV-92). Drops the two columns and their CHECK. Nothing is refused: the
 -- answer is a copy of what the Connector says, and the next supplier balance reading brings it back.
 -- Roll the API back first; the release that writes these columns fails without them.
 -- Re-runnable.

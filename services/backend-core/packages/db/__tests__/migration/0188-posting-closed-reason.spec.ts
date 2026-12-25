@@ -1,5 +1,5 @@
 /**
- * RTV-92: `0178_posting_closed_reason` on a real PostgreSQL, on top of every earlier migration with posting rows already
+ * RTV-92: `0188_posting_closed_reason` on a real PostgreSQL, on top of every earlier migration with posting rows already
  * present (the UPGRADE path):
  *   - the rows that were there carry no reason, except the parts of an opening that was already replaced;
  *   - a reason is accepted only on a refused row, and only the one that fits its kind; never on a purchase;
@@ -15,9 +15,9 @@ import { applyMigrationsBefore, asMigrationOwner, inRolledBackTx, runSqlFile, st
 import { startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0178_posting_closed_reason.sql";
+const UP_NAME = "0188_posting_closed_reason.sql";
 const UP = resolve(DRIZZLE_DIR, UP_NAME);
-const DOWN = resolve(DRIZZLE_DIR, "0178_posting_closed_reason.down.sql");
+const DOWN = resolve(DRIZZLE_DIR, "0188_posting_closed_reason.down.sql");
 
 const TENANT = "01780000-0000-7000-8000-00000000a001";
 const STORE = "01780000-0000-7000-8000-00000000a002";
@@ -42,21 +42,21 @@ beforeAll(async () => {
   await env.admin.query(
     `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date, source_system,
                         external_id, payload_hash, created_by)
-     VALUES ($1, $2, $3, 'EGP', 10, now(), current_date, 'pos-0178', 'sale', repeat('c', 64), $4)`,
+     VALUES ($1, $2, $3, 'EGP', 10, now(), current_date, 'pos-0188', 'sale', repeat('c', 64), $4)`,
     [SALE, TENANT, STORE, ACTOR],
   );
   await env.admin.query(
     `INSERT INTO ${TABLE} (id, tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash,
                            status, rejection_category)
-     VALUES (gen_random_uuid(), $1, $2, $3::uuid, 'sale_post', $3::uuid, 'pos-0178', 'sale', repeat('a', 64),
+     VALUES (gen_random_uuid(), $1, $2, $3::uuid, 'sale_post', $3::uuid, 'pos-0188', 'sale', repeat('a', 64),
              'permanently_rejected', 'validation'),
-            (gen_random_uuid(), $1, $2, NULL, 'opening_stock', gen_random_uuid(), 'pos-0178', 'opening', repeat('a', 64),
+            (gen_random_uuid(), $1, $2, NULL, 'opening_stock', gen_random_uuid(), 'pos-0188', 'opening', repeat('a', 64),
              'permanently_rejected', 'validation'),
-            (gen_random_uuid(), $1, $2, NULL, 'purchase_receipt', gen_random_uuid(), 'pos-0178', 'receipt', repeat('a', 64),
+            (gen_random_uuid(), $1, $2, NULL, 'purchase_receipt', gen_random_uuid(), 'pos-0188', 'receipt', repeat('a', 64),
              'permanently_rejected', 'validation'),
-            (gen_random_uuid(), $1, $2, NULL, 'transfer_dispatch', gen_random_uuid(), 'pos-0178', 'waiting', repeat('a', 64),
+            (gen_random_uuid(), $1, $2, NULL, 'transfer_dispatch', gen_random_uuid(), 'pos-0188', 'waiting', repeat('a', 64),
              'pending', NULL),
-            ($4, $1, $2, NULL, 'opening_stock', gen_random_uuid(), 'pos-0178', 'replaced', repeat('a', 64),
+            ($4, $1, $2, NULL, 'opening_stock', gen_random_uuid(), 'pos-0188', 'replaced', repeat('a', 64),
              'permanently_rejected', 'validation')`,
     [TENANT, STORE, SALE, REPLACED],
   );
@@ -99,7 +99,7 @@ const reasons = async (): Promise<Record<string, string | null>> => {
   return Object.fromEntries(r.rows.map((row) => [row.external_id, row.closed_reason]));
 };
 
-describe("0178_posting_closed_reason", () => {
+describe("0188_posting_closed_reason", () => {
   it("closes only the part of the replaced opening, leaves the other rows as they were, and validates the CHECK", async () => {
     if (env === null) return;
     expect(await reasons()).toEqual({ opening: null, receipt: null, replaced: "superseded", sale: null, waiting: null });

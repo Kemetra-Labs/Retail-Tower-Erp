@@ -100,7 +100,7 @@ END $$`);
  *   - both legs of a transfer by the dispatch day stored with the dispatch: the opening already holds goods that were on
  *     the way, whenever they arrive;
  *   - a stock count by the day it was cut.
- * Purchases are not here: their rows are never closed (migration 0178), and the submit refuses them.
+ * Purchases are not here: their rows are never closed (migration 0188), and the submit refuses them.
  */
 const HISTORY_SQL = `
   SELECT p.id, CASE WHEN p.kind = 'reversal' AND rev.own_date >= start.start_date THEN 'return_of_older_sale'

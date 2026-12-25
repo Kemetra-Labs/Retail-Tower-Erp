@@ -1,5 +1,5 @@
 /**
- * RTV-92 — a posting row closed without having failed (`closed_reason`, migration 0178), on a real PostgreSQL:
+ * RTV-92 — a posting row closed without having failed (`closed_reason`, migration 0188), on a real PostgreSQL:
  *   - it is in no failure count and no repair list, and a real failure beside it still is;
  *   - a repair answers `still_failing` and changes nothing;
  *   - a late answer of the Connector never opens it and never changes why it was refused. A document the answer names is

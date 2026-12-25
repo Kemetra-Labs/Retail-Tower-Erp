@@ -1,4 +1,4 @@
--- 0178_posting_closed_reason — Jira RTV-92 (RTV-31 slice 2b-2, part 1; `[GATED: migration]`). Why a posting row is closed
+-- 0188_posting_closed_reason — Jira RTV-92 (RTV-31 slice 2b-2, part 1; `[GATED: migration]`). Why a posting row is closed
 -- although nobody failed: it is history from before the books started, a return or void of such a sale, or a part of an
 -- opening balance batch that was replaced.
 --
@@ -18,7 +18,7 @@
 -- Locking: a nullable column without a default and a NOT VALID CHECK change only the catalog (ACCESS EXCLUSIVE, with
 -- lock_timeout). The backfill runs under that lock, but starts from the replaced batches, of which only lab and synthetic
 -- tenants have a few, and finds their rows by primary key. VALIDATE then scans under SHARE UPDATE EXCLUSIVE, which blocks neither reads nor writes.
--- Re-runnable. Rollback: 0178_posting_closed_reason.down.sql, refused while a row is closed as history.
+-- Re-runnable. Rollback: 0188_posting_closed_reason.down.sql, refused while a row is closed as history.
 
 BEGIN;
 
