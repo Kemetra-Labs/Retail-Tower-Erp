@@ -586,7 +586,7 @@ describe('RTV-59 at once', () => {
         const running = start();
         running.catch(() => undefined);
         started.push(running);
-        for (let i = 0; (await count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`)) < started.length; i += 1) {
+        for (let i = 0; (await count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`)) < started.length; i += 1) {
           if (i === 200) throw new Error('the work did not wait for a lock');
           await new Promise((r) => setTimeout(r, 25));
         }
