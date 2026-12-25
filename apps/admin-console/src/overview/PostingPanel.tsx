@@ -31,6 +31,7 @@ const PARTS: readonly { key: Part; label: MessageKey }[] = [
   { key: "pending", label: "metrics.part.pending" },
   { key: "failed", label: "metrics.part.failed" },
   { key: "unknown", label: "metrics.part.unknown" },
+  { key: "beforeBooksStart", label: "metrics.part.beforeBooksStart" },
 ];
 
 const RADIUS = 52;
@@ -101,7 +102,7 @@ function Legend({ split }: Readonly<{ split: PostingSplit }>) {
         </tr>
       </thead>
       <tbody>
-        {PARTS.map((p) => (
+        {PARTS.filter((p) => p.key !== "beforeBooksStart" || split[p.key] > 0).map((p) => (
           <tr key={p.key}>
             <th scope="row">
               <span

@@ -9,6 +9,7 @@ import { formatDateTime, formatNumber, useT } from "@/i18n";
 import type { BooksCutover } from "@/lib/books-cutover-queries";
 import { PersonRef } from "@/people/PersonRef";
 import { statusKey, storeStatusKey } from "./booksCutoverLogic";
+import { waitOf } from "./openingWait";
 
 const BADGES: Record<string, string> = {
   not_started: "badge badge--pending",
@@ -64,7 +65,9 @@ function StoreRows({
         <tr>
           <th scope="col">{t("booksCutover.stores.store")}</th>
           <th scope="col">{t("booksCutover.stores.status")}</th>
-          <th scope="col">{t("booksCutover.stores.held")}</th>
+          <th scope="col">
+            {t(waitOf(cutover) ? "booksCutover.stores.heldForOpening" : "booksCutover.stores.held")}
+          </th>
         </tr>
       </thead>
       <tbody>

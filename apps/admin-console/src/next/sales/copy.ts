@@ -101,6 +101,7 @@ export interface SalesCopy {
   erpPending: string;
   erpFailed: string;
   erpUnknown: string;
+  erpBeforeStart: string;
   noSalesTitle: string;
   /** RT-1813: By day's empty state names its window: `days` completed days and today. */
   noSalesBody: (days: number) => string;
@@ -262,6 +263,7 @@ const ar: SalesCopy = {
   erpPending: "بالانتظار",
   erpFailed: "فشل",
   erpUnknown: "غير مؤكد",
+  erpBeforeStart: "قبل بدء الدفاتر",
   noSalesTitle: "لم تصل أي مبيعات في هذه الفترة",
   noSalesBody: (days) =>
     `إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. يغطي هذا العرض آخر ${arDays(days)} واليوم؛ ولأي يوم آخر استخدم الإيصالات.`,
@@ -427,6 +429,7 @@ const en: SalesCopy = {
   erpPending: "Waiting",
   erpFailed: "Failed",
   erpUnknown: "Not confirmed",
+  erpBeforeStart: "Before the books start",
   noSalesTitle: "No sales were received in this period",
   noSalesBody: (days) =>
     `If tills were trading, their sales may still be queued on them. This view covers the last ${days} days and today; for any other day, use Receipts.`,

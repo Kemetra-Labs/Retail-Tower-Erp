@@ -187,6 +187,17 @@ describe("Books Sync", () => {
     expect(screen.queryByText("None recorded", { exact: false })).toBeNull();
   });
 
+  test("RTV-92: posting that waits for the opening balances is said on Sync", async () => {
+    erp.consoleGetSyncOpsSummary.mockResolvedValue(
+      ok({
+        domains: [domain({ domain: "posting", status: "ok", headlineCount: 0 })],
+        booksOpeningWaitSince: "2026-04-20T08:00:00.000Z",
+      }),
+    );
+    mount("/next/books/sync");
+    expect((await screen.findByTestId("opening-wait")).textContent).toMatch(/opening/i);
+  });
+
   test("RT-1810: an older server without latestRun claims no run; another domain reads its count", async () => {
     erp.consoleGetSyncOpsSummary.mockResolvedValue(
       ok({

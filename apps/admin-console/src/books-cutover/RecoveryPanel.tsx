@@ -10,90 +10,25 @@ import { DataTableScroll } from "@/components/DataTableScroll";
 import { GatedButton } from "@/components/GatedButton";
 import { formatDateTime, formatNumber, useT } from "@/i18n";
 import type { BooksCutover, BooksCutoverRecovery } from "@/lib/books-cutover-queries";
+import { LookAction } from "./LookAction";
 import {
-  askedTooEarly,
-  canLook,
   canSendAgain,
   documentAdviceKey,
   documentStateKey,
   isOver,
-  lookFailureKey,
-  lookMissed,
   nextStepKey,
   partNotice,
   reasonKey,
   recoveryOf,
   showsEarlierDoubt,
 } from "./openingRecovery";
-import {
-  type OpeningLook,
-  type OpeningPartRepair,
-  useOpeningLook,
-  useOpeningPartRepair,
-} from "./useOpeningRecovery";
+import { canOfferAll } from "./openingWait";
+import { type OpeningPartRepair, useOpeningPartRepair } from "./useOpeningRecovery";
 
 type StoreNames = ReadonlyMap<string, string>;
 
 function StoreName({ id, storeNames }: Readonly<{ id: string; storeNames: StoreNames }>) {
   return <bdi dir="auto">{storeNames.get(id) ?? id}</bdi>;
-}
-
-function LookNote({
-  look,
-  recovery,
-}: Readonly<{ look: OpeningLook; recovery: BooksCutoverRecovery }>) {
-  const t = useT();
-  if (look.awaited) {
-    return (
-      <Banner
-        variant="info"
-        message={t(
-          askedTooEarly(look.awaited, recovery)
-            ? "booksCutover.look.awaitedTooEarly"
-            : "booksCutover.look.awaited",
-        )}
-      />
-    );
-  }
-  // A check that ended since answers more than a press whose own answer was lost.
-  const failure = look.request && !look.ended ? lookFailureKey(look.request) : undefined;
-  if (failure) {
-    const requestId =
-      look.request && "requestId" in look.request ? look.request.requestId : undefined;
-    return <Banner variant="danger" message={t(failure)} requestId={requestId} />;
-  }
-  if (look.lost) return <Banner variant="warning" message={t("booksCutover.look.lost")} />;
-  // Another session's check may count since: then this one's miss says nothing any more.
-  const missed = look.ended?.missed && lookMissed(look.ended.requestedAt, recovery);
-  if (missed && canLook(recovery)) {
-    return <Banner variant="warning" message={t("booksCutover.look.missed")} />;
-  }
-  return null;
-}
-
-function LookAction({
-  tenantId,
-  recovery,
-}: Readonly<{ tenantId: string; recovery: BooksCutoverRecovery }>) {
-  const t = useT();
-  const look = useOpeningLook(tenantId);
-  return (
-    <>
-      <LookNote look={look} recovery={recovery} />
-      {canLook(recovery) ? (
-        <div className="books-cutover__look">
-          <GatedButton
-            type="button"
-            className={recovery.blockedBy === null ? "btn-secondary" : "btn-primary"}
-            busy={look.asking || look.awaited !== undefined}
-            onClick={look.ask}
-          >
-            {t("booksCutover.look.ask")}
-          </GatedButton>
-        </div>
-      ) : null}
-    </>
-  );
 }
 
 function Figures({ recovery }: Readonly<{ recovery: BooksCutoverRecovery }>) {
@@ -211,6 +146,36 @@ function FailedParts({
   );
 }
 
+/** One foreign document in ERPNext stops every part, so one press offers them all again (RTV-92). */
+function SendAll({
+  recovery,
+  batchId,
+  repair,
+}: Readonly<{
+  recovery: BooksCutoverRecovery;
+  batchId: string | null;
+  repair: OpeningPartRepair;
+}>) {
+  const t = useT();
+  const sendable = recovery.failedParts.some((p) => canSendAgain(p, recovery));
+  if (batchId === null || recovery.failedPartCount < 2 || !sendable) return null;
+  return (
+    <div>
+      <GatedButton
+        type="button"
+        className="btn-secondary"
+        busy={repair.pending === null}
+        disabled={typeof repair.pending === "string"}
+        onClick={() =>
+          repair.send({ workItemRef: null, batchId, lastChangedAt: recovery.lastChangedAt })
+        }
+      >
+        {t("booksCutover.parts.send")}
+      </GatedButton>
+    </div>
+  );
+}
+
 function Documents({
   recovery,
   storeNames,
@@ -272,7 +237,7 @@ function PartNotice({
   const t = useT();
   const { sent, pending } = repair;
   if (!sent || pending !== undefined || isOver(sent, cutover)) return null;
-  const { variant, key } = partNotice(sent.answer);
+  const { variant, key } = partNotice(sent);
   const requestId = "requestId" in sent.answer ? sent.answer.requestId : undefined;
   return (
     <>
@@ -320,7 +285,7 @@ export function RecoveryArea({
         <strong>{t("booksCutover.recovery.nextLabel")}</strong> {t(nextStepKey(recovery))}
       </p>
       <Figures recovery={recovery} />
-      {manage ? <LookAction tenantId={tenantId} recovery={recovery} /> : null}
+      {manage ? <LookAction tenantId={tenantId} cutover={cutover} /> : null}
       <Documents recovery={recovery} storeNames={storeNames} />
       <p>{t("booksCutover.recovery.ways")}</p>
       <FailedParts
@@ -329,6 +294,9 @@ export function RecoveryArea({
         storeNames={storeNames}
         repair={manage ? repair : undefined}
       />
+      {manage && canOfferAll(cutover) ? (
+        <SendAll recovery={recovery} batchId={cutover.latestBatchId} repair={repair} />
+      ) : null}
     </section>
   );
 }

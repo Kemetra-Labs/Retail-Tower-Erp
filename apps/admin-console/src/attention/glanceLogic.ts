@@ -15,7 +15,7 @@
  * received count, its named whole.
  */
 import type { SalesSummary } from "@/lib/sales-summary-queries";
-import type { SalesKpis } from "@/metrics/metricRegistry";
+import { type SalesKpis, beforeStartCount } from "@/metrics/metricRegistry";
 import { addDays } from "@/sales-core/dailyLogic";
 
 /** Business days of the trend's longest period, ending at today. */
@@ -168,12 +168,21 @@ export interface PostingSplit {
   failed: number;
   /** No posting record yet: never "not posted" (RT-956). */
   unknown: number;
+  /** Closed as history: dated before the books start (RTV-92). */
+  beforeBooksStart: number;
 }
 
-/** The contract's four ERP posting buckets for a day, as returned (they add up to `received`). */
+/** The contract's five ERP posting buckets for a day, as returned (they add up to `received`). */
 export function postingSplit(kpis: SalesKpis): PostingSplit {
   const { posted, pending, failed, unknown } = kpis.erpPosting;
-  return { received: kpis.receivedSales.count, posted, pending, failed, unknown };
+  return {
+    received: kpis.receivedSales.count,
+    posted,
+    pending,
+    failed,
+    unknown,
+    beforeBooksStart: beforeStartCount(kpis),
+  };
 }
 
 // --- Trend chart -----------------------------------------------------------------

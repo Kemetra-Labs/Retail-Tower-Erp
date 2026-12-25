@@ -75,14 +75,15 @@ const SUMMARY_SQL = `
          0 AS n, NULL::text AS amount
     FROM st
   UNION ALL
-  SELECT 'sale', s.store_id::text, NULL, s.business_date::text, s.currency_code::text, s.sync_status, p.status, NULL,
+  SELECT 'sale', s.store_id::text, NULL, s.business_date::text, s.currency_code::text, s.sync_status, p.status,
+         CASE WHEN p.closed_reason IS NOT NULL THEN 'closed' END,
          count(*)::int, sum(s.pos_total)::text
     FROM sales s
     JOIN st ON st.id = s.store_id
     LEFT JOIN erpnext_posting_status p
            ON p.tenant_id = s.tenant_id AND p.kind = 'sale_post' AND p.source_ref_id = s.id
    WHERE s.tenant_id = $1::uuid AND s.business_date BETWEEN $3::date AND $4::date
-   GROUP BY s.store_id, s.business_date, s.currency_code, s.sync_status, p.status
+   GROUP BY s.store_id, s.business_date, s.currency_code, s.sync_status, p.status, (p.closed_reason IS NOT NULL)
   UNION ALL
   SELECT 'void', v.store_id::text, NULL, v.business_date::text, s.currency_code::text, NULL, NULL, NULL,
          count(*)::int, sum(s.pos_total)::text

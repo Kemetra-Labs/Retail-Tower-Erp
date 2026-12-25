@@ -22,7 +22,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
-import { lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db";
+import { booksWaitSql, lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db";
 import {
   applyCountLineResults,
   CountAckLinesError,
@@ -32,6 +32,7 @@ import {
 } from "../../inventory/count-sessions/count-posting-ack";
 import { applyPostingSignalToEffects } from "../../inventory/effect-integration/effect-integration.transitions";
 import { isTrackedSellingEnabled, releaseTransferReceiptLegs } from "../../inventory";
+import { parseDocRef, sameDocument, serializeDocRef } from "./document-ref";
 import { transferErpAdapter } from "./transfer-erp.adapter";
 import { recordErpnextPostingReconciliation } from "../../observability/metrics/api.metrics";
 import {
@@ -109,6 +110,8 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
              SELECT b.id, b.cutover_date FROM books_cutover_batches b
               WHERE b.tenant_id = $5::uuid
                 AND NOT EXISTS (SELECT 1 FROM books_cutover_batches n WHERE n.replaces_batch_id = b.id)
+           ), bw AS (
+             SELECT ${booksWaitSql("$5::uuid")} AS on_
            )
            SELECT id, kind, sale_id, source_ref_id, source_system, external_id,
                   payload_hash, sequence::text AS sequence,
@@ -136,6 +139,7 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                          AND (tr.erp_hold_cause IS NOT NULL OR NOT (SELECT on_ FROM ts)))
                         OR (erpnext_posting_status.kind = 'sale_post'
                             AND tr.tracking_mode IS NULL AND tsl.tracking_class IS NOT NULL)))
+              AND (erpnext_posting_status.kind IN ('opening_stock', 'opening_ledger') OR NOT (SELECT on_ FROM bw))
               AND NOT EXISTS (
                 SELECT 1 FROM cb JOIN ${salesRelationSql("cs")} ON cs.id = erpnext_posting_status.sale_id
                  WHERE cs.business_date < cb.cutover_date)
@@ -272,27 +276,6 @@ export class AckValidationError extends Error {
   }
 }
 
-/** A posted document_ref is stored as canonical JSON text in the TEXT column. */
-function serializeDocRef(doc: AckDocumentRef): string {
-  return JSON.stringify({ doctype: doc.doctype, name: doc.name });
-}
-
-/** Parse a stored document_ref back to the structured wire shape (null-safe). */
-function parseDocRef(stored: string | null): AckDocumentRef | null {
-  if (stored === null) return null;
-  try {
-    const v = JSON.parse(stored) as Partial<AckDocumentRef>;
-    if (typeof v.doctype === "string" && typeof v.name === "string") {
-      return { doctype: v.doctype, name: v.name };
-    }
-  } catch {
-    // Legacy / non-JSON stored value (e.g. a bare fixture string) — wrap it so
-    // the echo still surfaces a structured ref rather than throwing.
-    return { doctype: "Sales Invoice", name: stored };
-  }
-  return { doctype: "Sales Invoice", name: stored };
-}
-
 export interface PullPostingsInput {
   readonly tenantId: string;
   /** Opaque cursor — the last `sequence` the connector saw. null = from start. */
@@ -416,7 +399,7 @@ export class ErpnextPostingService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     // RT-1325: this file reads the rejection message, so it writes to no log
-    // itself (RT-410 G4); the feed's unbuildable-row signals go through here.
+    // itself (RT-410 G4); the feed's unbuildable-row signals and a closed row's late document go through here.
     @Optional() private readonly feedReport?: PostingFeedReporter,
     // RT-1691: the purchasing side's inverted port; absent in a test module without purchasing, where a purchase row
     // is re-offered and dead-lettered (never offered, never silently passed).
@@ -754,9 +737,10 @@ export class ErpnextPostingService {
           current_resolution_version: number | null;
           reconciliation_document_ref: string | null;
           kind: string;
+          closed_reason: string | null;
         }>(
           `SELECT status, document_ref, rejection_category, retry_count, updated_at,
-                  current_resolution_version, reconciliation_document_ref, kind
+                  current_resolution_version, reconciliation_document_ref, kind, closed_reason
              FROM erpnext_posting_status
             WHERE id = $1
             FOR UPDATE`,
@@ -764,6 +748,9 @@ export class ErpnextPostingService {
         );
         const row = cur.rows[0];
         if (!row) throw new AckNotFoundError();
+
+        // --- RTV-92: closed as history, or a part of a replaced opening, while the Connector still held it. ---
+        if (row.closed_reason !== null) return this.closedAck(client, input, row);
 
         // --- RT-333: an attempt from a superseded resolution version (an
         // operator re-resolved the intent meanwhile) never changes the row. ---
@@ -794,9 +781,10 @@ export class ErpnextPostingService {
           await releaseTransferReceiptLegs(transferErpAdapter, client, input.tenantId, input.workItemRef);
         }
         // RT-1702: a posted opening stock part releases its store's held rows and, once the batch's stock is all
-        // posted, its ledger, in this same transaction under the feed sequence lock.
-        if (row.kind === "opening_stock" && recorded.outcome === "posted") {
-          await releaseAfterOpeningPosted(client, input.workItemRef);
+        // posted, its ledger; RTV-92: with a books start date, the ledger releases the whole tenant. In this same
+        // transaction under the feed sequence lock.
+        if (isOpeningPostingKind(row.kind) && recorded.outcome === "posted") {
+          await releaseAfterOpeningPosted(client, input.tenantId, input.workItemRef, row.kind);
         }
         // RTV-42: a payment's final outcome, whatever it is, releases the returns that waited for it, in this same
         // transaction under the feed sequence lock.
@@ -806,6 +794,30 @@ export class ErpnextPostingService {
         return { replayed: false, outcome: recorded };
       },
     );
+  }
+
+  /**
+   * RTV-92: a late answer about a closed row never opens it and never changes why it was refused. A document the answer
+   * names is kept as evidence, because ERPNext then holds something the opening balances already contain. The Connector
+   * gets the recorded refusal. An answer naming another document than the kept one is a contradiction (O-3), as for a
+   * `reconciliation_required` row.
+   */
+  private async closedAck(client: PoolClient, input: AckOutcomeInput, row: TerminalRow & { kind: string }): Promise<AckOutcomeResult> {
+    const outcome = this.project(input.workItemRef, row);
+    const named = input.outcome === "posted" || input.outcome === "reconciliation_required" ? input.documentRef : undefined;
+    if (!named) return { replayed: true, outcome };
+    if (row.reconciliation_document_ref !== null) {
+      if (!sameDocument(row.reconciliation_document_ref, named)) throw new AckConflictError();
+      return { replayed: true, outcome };
+    }
+    await client.query(`UPDATE erpnext_posting_status SET reconciliation_document_ref = $2 WHERE id = $1`, [
+      input.workItemRef,
+      serializeDocRef(named),
+    ]);
+    // The row is in no failure list, so say it here: somebody has to cancel that document in ERPNext.
+    recordErpnextPostingReconciliation();
+    this.feedReport?.documentOfClosedRow(input.workItemRef, row.kind);
+    return { replayed: false, outcome };
   }
 
   /**
@@ -1230,17 +1242,5 @@ function reportsReconciliation(
   return (
     input.outcome === "reconciliation_required" ||
     (input.outcome === "posted" && isStaleResolution(input, row))
-  );
-}
-
-/**
- * RT-332: the stored reconciliation evidence names the same document as the
- * incoming ack. No stored evidence (a row upgraded before 0039) accepts any.
- */
-function sameDocument(stored: string | null, incoming: AckDocumentRef | undefined): boolean {
-  const recorded = parseDocRef(stored);
-  if (recorded === null) return true;
-  return (
-    recorded.doctype === incoming?.doctype && recorded.name === incoming?.name
   );
 }

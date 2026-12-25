@@ -122,7 +122,7 @@ function batch(over: Partial<SubmitBooksCutoverBody> = {}): SubmitBooksCutoverBo
 }
 
 const submit = (body: SubmitBooksCutoverBody): Promise<unknown> =>
-  new BooksCutoverService(env!.app).submit({ tenantId: t.tenantId, actorUserId: t.actorId, requestId: null, body, now: new Date() });
+  new BooksCutoverService(env!.app, erp).submit({ tenantId: t.tenantId, actorUserId: t.actorId, requestId: null, body, now: new Date() });
 
 beforeAll(async () => {
   env = await startPgEnvOrSkip("RTV-81 books start");
@@ -209,6 +209,9 @@ describe("the conditions", () => {
   const CASES: readonly (readonly [code: string, blocks: boolean, arrange: () => Promise<unknown>])[] = [
     ["erp_history_exists", true, async () => void (erp.facts = { ...READY_FACTS, history: "present" })],
     ["erp_history_unknown", false, async () => void (erp.facts = { ...READY_FACTS, history: "unknown" })],
+    ["erp_immutable_ledger_on", false, async () => void (erp.facts = { ...READY_FACTS, immutableLedger: true })],
+    ["connector_update_needed", false, async () => void (erp.facts = { ...READY_FACTS, emptyBooksCheck: false })],
+    ["connector_update_needed", false, async () => void (erp.facts = { ...READY_FACTS, immutableLedger: null })],
     ["fiscal_year_missing", true, async () => void (erp.facts = { ...READY_FACTS, fiscalYear: "missing" })],
     ["fiscal_year_unknown", false, async () => void (erp.facts = { ...READY_FACTS, fiscalYear: "unknown" })],
     ["erp_document_exists", true, () => posting("permanently_rejected", "reconciliation_required")],

@@ -1,6 +1,6 @@
 /**
  * RTV-81: what must hold before a books start date is recorded or moved (`console-books-cutover.openapi.yaml`
- * 1.4.0-draft, `BooksStartUnmetCode`). The evidence is gathered here on the caller's client; the verdict is pure.
+ * 1.5.0-draft, `BooksStartUnmetCode`). The evidence is gathered here on the caller's client; the verdict is pure.
  *
  * A move is allowed while the Connector is down: it is blocked only by what makes ANY date wrong (`blocksMove`), because
  * the opening submit checks again.
@@ -27,12 +27,14 @@ const BLOCKS_MOVE = {
   erp_document_exists: true,
   erp_history_exists: true,
   erp_history_unknown: false,
+  erp_immutable_ledger_on: false,
   sale_effects_on: true,
   tracked_selling_on: true,
   no_stores: false,
   store_unmapped: false,
   store_time_zone_differs: false,
   opening_kinds_not_accepted: false,
+  connector_update_needed: false,
   connector_not_single: false,
   connector_not_seen: false,
   connector_version_unlisted: false,
@@ -69,15 +71,21 @@ function erpUnmet(erp: BooksStartErpFacts, dated: boolean): BooksStartUnmetCode[
   const out: BooksStartUnmetCode[] = [];
   if (erp.history === "present") out.push("erp_history_exists");
   if (erp.history === "unknown") out.push("erp_history_unknown");
+  if (erp.immutableLedger === true) out.push("erp_immutable_ledger_on");
+  if (erp.emptyBooksCheck === false || (erp.emptyBooksCheck === true && erp.immutableLedger === null)) out.push("connector_update_needed");
   if (dated && erp.fiscalYear === "missing") out.push("fiscal_year_missing");
   if (dated && erp.fiscalYear === "unknown") out.push("fiscal_year_unknown");
   return out;
 }
 
-async function storesUnmet(client: PoolClient, tenantId: string): Promise<BooksStartUnmetCode[]> {
+/** A store without a warehouse, or in another zone than ERPNext. `no_stores` when no store holds stock. */
+export async function storesUnmet(
+  client: PoolClient,
+  tenantId: string,
+): Promise<Array<"no_stores" | "store_unmapped" | "store_time_zone_differs">> {
   const stores = await stockHoldingStoreProfiles(client, tenantId, null);
   if (stores.length === 0) return ["no_stores"];
-  const out: BooksStartUnmetCode[] = [];
+  const out: Array<"store_unmapped" | "store_time_zone_differs"> = [];
   for (const store of stores) {
     // sequential: one PoolClient runs one query at a time.
     if ((await purchaseStoreWarehouseRef(client, store.id)) === null) {
@@ -87,6 +95,25 @@ async function storesUnmet(client: PoolClient, tenantId: string): Promise<BooksS
   }
   if (!(await zonesMatchErpSite(client, tenantId, stores.map((s) => s.timezone)))) out.push("store_time_zone_differs");
   return out;
+}
+
+/** The one Connector must take openings. */
+export async function openingConnectorUnmet(
+  client: PoolClient,
+  tenantId: string,
+): Promise<Array<"opening_kinds_not_accepted" | "connector_not_single">> {
+  const kinds = (await latestConnectorEvidence(client, tenantId)).acceptedKinds ?? [];
+  const single = (await countRecentConnectorRegistrations(client, tenantId, EVIDENCE_MAX_AGE_SECONDS)) <= 1;
+  return [
+    ...(OPENING_KINDS.every((k) => kinds.includes(k)) ? [] : (["opening_kinds_not_accepted"] as const)),
+    ...(single ? [] : (["connector_not_single"] as const)),
+  ];
+}
+
+/** The database clock now, not when the transaction began: read it after the locks. */
+export async function databaseNow(client: PoolClient): Promise<Date> {
+  const r = await client.query<{ now: Date }>(`SELECT clock_timestamp() AS now`);
+  return r.rows[0]!.now;
 }
 
 /** Every unmet condition at `now` (the database clock). The date's own conditions are judged only for a candidate. */
@@ -100,15 +127,13 @@ export async function booksStartConditions(
   const found = new Set<BooksStartUnmetCode>();
   if ((await latestCutoverBatch(client, tenantId)) !== null) found.add("opening_batch_exists");
   if (await mayHaveErpDocument(client, tenantId)) found.add("erp_document_exists");
-  const erp = await erpReader.read(client, tenantId, candidate?.date ?? null);
+  const erp = await erpReader.read(client, tenantId, candidate === null ? [] : [candidate.date]);
   for (const code of erpUnmet(erp, candidate !== null)) found.add(code);
   const switches = await stockEffectSwitches(client, tenantId);
   if (switches.saleEffects) found.add("sale_effects_on");
   if (switches.trackedSelling) found.add("tracked_selling_on");
   for (const code of await storesUnmet(client, tenantId)) found.add(code);
-  const kinds = (await latestConnectorEvidence(client, tenantId)).acceptedKinds ?? [];
-  if (!OPENING_KINDS.every((k) => kinds.includes(k))) found.add("opening_kinds_not_accepted");
-  if ((await countRecentConnectorRegistrations(client, tenantId, EVIDENCE_MAX_AGE_SECONDS)) > 1) found.add("connector_not_single");
+  for (const code of await openingConnectorUnmet(client, tenantId)) found.add(code);
   for (const code of await unmetPurchaseConnectorReadiness(client, tenantId, now)) {
     if (code !== "documents_recorded_unposted") found.add(code);
   }

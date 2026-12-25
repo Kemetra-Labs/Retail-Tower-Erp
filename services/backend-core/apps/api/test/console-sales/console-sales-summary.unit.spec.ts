@@ -96,7 +96,7 @@ describe("RT-649 summary — assembly", () => {
     const s1 = out.stores[0]!;
     expect(s1.days[0]!.kpis.receivedSales).toEqual({ count: 3, byCurrency: [{ currencyCode: "EGP", count: 3, total: "25.1000" }] });
     expect(s1.rangeTotals.receivedSales.byCurrency.map((c) => c.currencyCode)).toEqual(["EGP", "USD"]);
-    expect(s1.rangeTotals.erpPosting).toEqual({ posted: 2, pending: 1, failed: 0, unknown: 1 });
+    expect(s1.rangeTotals.erpPosting).toEqual({ posted: 2, pending: 1, failed: 0, unknown: 1, beforeBooksStart: 0 });
     expect(s1.rangeTotals.syncStatus).toEqual({ captured: 1, synced: 2, failedRetryable: 1, failedNeedsRepair: 0 });
     expect(out.scopeTotals.rangeTotals.receivedSales).toEqual({
       count: 5,
@@ -105,7 +105,7 @@ describe("RT-649 summary — assembly", () => {
         { currencyCode: "USD", count: 1, total: "3.0000" },
       ],
     });
-    expect(out.scopeTotals.days[1]!.kpis.erpPosting).toEqual({ posted: 0, pending: 1, failed: 1, unknown: 0 });
+    expect(out.scopeTotals.days[1]!.kpis.erpPosting).toEqual({ posted: 0, pending: 1, failed: 1, unknown: 0, beforeBooksStart: 0 });
   });
 
   it("counts closes by kind, variance and the approvalMissing tri-state", () => {

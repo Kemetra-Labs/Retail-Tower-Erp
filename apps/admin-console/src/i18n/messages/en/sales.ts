@@ -106,6 +106,7 @@ export const sales: MessagesOf<typeof ar> = {
   "sales.erp.posted": "Posted to ERPNext",
   "sales.erp.pending": "ERPNext posting pending",
   "sales.erp.failed": "ERPNext posting failed",
+  "sales.erp.beforeBooksStart": "Before the books start, not sent to ERPNext",
   "sales.erp.unknown": "ERPNext posting state unknown",
   "sales.tender.cash": "Cash",
   "sales.tender.card_external": "Card (external terminal)",

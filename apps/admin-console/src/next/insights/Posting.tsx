@@ -26,6 +26,7 @@ const VERDICT_KEY: Readonly<Record<PostingVerdict, MessageKey>> = {
   fullyPosted: "postingHealth.verdict.fullyPosted",
   needsAttention: "postingHealth.verdict.needsAttention",
   unknownRows: "postingHealth.verdict.unknownRows",
+  beforeBooksStart: "postingHealth.verdict.beforeBooksStart",
   noSales: "postingHealth.verdict.noSales",
   noData: "postingHealth.verdict.noData",
   running: "postingHealth.verdict.running",
@@ -40,22 +41,31 @@ const VERDICT_TONE: Readonly<Partial<Record<PostingVerdict, string>>> = {
 };
 
 const COUNTS = ["posted", "pending", "failed", "unknown"] as const;
-type CountKeyName = (typeof COUNTS)[number];
+type CountKeyName = (typeof COUNTS)[number] | "beforeBooksStart";
 const COL_KEY: Readonly<Record<CountKeyName, MessageKey>> = {
   posted: "postingHealth.col.posted",
   pending: "postingHealth.col.pending",
   failed: "postingHealth.col.failed",
   unknown: "postingHealth.col.unknown",
+  beforeBooksStart: "postingHealth.col.beforeBooksStart",
 };
 
-/** One row of the posting table: its header cell, the four served counts, and the verdict cell. */
+/** History has a column only where the range holds any (RTV-92): most businesses never have it. */
+function columnsOf(model: PostingHealthModel): readonly CountKeyName[] {
+  const history = model.rows.some((row) => (row.beforeBooksStart ?? 0) > 0);
+  return history ? [...COUNTS, "beforeBooksStart"] : COUNTS;
+}
+
+/** One row of the posting table: its header cell, the served counts, and the verdict cell. */
 function CountsRow({
+  columns,
   head,
   cell,
   tail,
   date,
   scope = "row",
 }: Readonly<{
+  columns: readonly CountKeyName[];
   head: React.ReactNode;
   cell: (key: CountKeyName) => React.ReactNode;
   tail: React.ReactNode;
@@ -66,7 +76,7 @@ function CountsRow({
   return (
     <tr data-date={date}>
       <th scope={scope}>{head}</th>
-      {COUNTS.map((k) => (
+      {columns.map((k) => (
         <Cell key={k} className="r" scope={scope === "col" ? "col" : undefined}>
           {cell(k)}
         </Cell>
@@ -114,6 +124,7 @@ function PostingTable({
   const t = useT();
   const title = t("postingHealth.table.caption");
   const hintId = useId();
+  const columns = columnsOf(model);
   return (
     <section className="d-panel" aria-labelledby="d-ins-posting-h">
       <div className="d-panel__h">
@@ -127,6 +138,7 @@ function PostingTable({
           <caption className="d-sr">{title}</caption>
           <thead>
             <CountsRow
+              columns={columns}
               head={t("postingHealth.col.day")}
               cell={(k) => t(COL_KEY[k])}
               tail={t("postingHealth.col.verdict")}
@@ -137,6 +149,7 @@ function PostingTable({
             {model.rows.map((row) => (
               <CountsRow
                 key={row.date}
+                columns={columns}
                 date={row.date}
                 head={<DayLabel date={row.date} state={row.state} locale={locale} />}
                 cell={(k) => <Count value={row[k]} />}
@@ -146,6 +159,7 @@ function PostingTable({
           </tbody>
           <tfoot>
             <CountsRow
+              columns={columns}
               head={t(model.partial ? "postingHealth.row.totalSoFar" : "postingHealth.row.total")}
               cell={(k) => <Count value={model.totals?.[k] ?? null} />}
               tail="—"

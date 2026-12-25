@@ -162,6 +162,8 @@ describe("buildCsv", () => {
       expect(r[col("received_sales_count")]).toBe("5");
       expect(r[col("received_sales_EGP_count")]).toBe("4");
       expect(r[col("erp_unknown")]).toBe("2");
+      // A server from before RTV-92 sends no such bucket: 0.
+      expect(r[col("erp_before_books_start")]).toBe("0");
       expect(r[col("shift_closes_approval_missing_unknown")]).toBe("1");
     });
 

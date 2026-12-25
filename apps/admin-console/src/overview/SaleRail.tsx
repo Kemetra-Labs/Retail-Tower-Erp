@@ -30,7 +30,7 @@ import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import { type MessageKey, useT } from "@/i18n";
 import { canReadDevices } from "@/lib/deviceLogic";
 import type { SalesSummary } from "@/lib/sales-summary-queries";
-import type { SalesKpis } from "@/metrics/metricRegistry";
+import { type SalesKpis, beforeStartCount } from "@/metrics/metricRegistry";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
 import { Link } from "react-router";
 import { PanelError, Unavailable } from "./PanelParts";
@@ -88,6 +88,7 @@ function erpNode(kpis: SalesKpis, t: T): Omit<PipelineRailNode, "id"> {
       ["metrics.part.pending", pending],
       ["metrics.part.failed", failed],
       ["metrics.part.unknown", unknown],
+      ["metrics.part.beforeBooksStart", beforeStartCount(kpis)],
     ]),
   ].join(" · ");
   return { status, fact };

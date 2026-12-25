@@ -70,7 +70,7 @@ const ZERO_KPIS = {
   returns: { count: 0, byCurrency: [] },
   legacyRefunds: { count: 0, byCurrency: [] },
   syncStatus: { captured: 0, synced: 0, failedRetryable: 0, failedNeedsRepair: 0 },
-  erpPosting: { posted: 0, pending: 0, failed: 0, unknown: 0 },
+  erpPosting: { posted: 0, pending: 0, failed: 0, unknown: 0, beforeBooksStart: 0 },
   shiftCloses: { count: 0, normal: 0, forced: 0, withVariance: 0, approvalMissing: { yes: 0, no: 0, unknown: 0 } },
 } as const;
 
@@ -86,7 +86,7 @@ const KPIS = {
   returns: { count: 0, byCurrency: [] },
   legacyRefunds: { count: 0, byCurrency: [] },
   syncStatus: { captured: 1, synced: 2, failedRetryable: 0, failedNeedsRepair: 0 },
-  erpPosting: { posted: 1, pending: 0, failed: 0, unknown: 2 },
+  erpPosting: { posted: 1, pending: 0, failed: 0, unknown: 2, beforeBooksStart: 0 },
   shiftCloses: { count: 1, normal: 1, forced: 0, withVariance: 1, approvalMissing: { yes: 0, no: 0, unknown: 1 } },
 } as const;
 
@@ -124,9 +124,9 @@ const SUMMARY = {
 // 1. Document + operation
 // ===========================================================================
 describe("console-sales-summary — document and operation", () => {
-  it("is an OpenAPI 3.1 document at version 1.0.0-draft", () => {
+  it("is an OpenAPI 3.1 document at version 1.1.0-draft", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.0.0-draft");
+    expect(doc.info?.version).toBe("1.1.0-draft");
   });
 
   it("declares exactly one read, outside the /api/v1/sales/{saleRef} template", () => {
@@ -277,8 +277,10 @@ describe("console-sales-summary — vocabulary shared with console-sales", () =>
     const sync = sales.schema("SyncStatus")["enum"] as string[];
     const camel = sync.map((v) => v.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()));
     expect(Object.keys(api.schema("SyncStatusCounts").properties!).sort()).toEqual(camel.sort());
-    const erp = sales.schema("ErpPostingState")["enum"] as string[];
-    expect(Object.keys(api.schema("ErpPostingCounts").properties!).sort()).toEqual([...erp].sort());
+    const erp = (sales.schema("ErpPostingState")["enum"] as string[]).map((v) =>
+      v.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()),
+    );
+    expect(Object.keys(api.schema("ErpPostingCounts").properties!).sort()).toEqual(erp.sort());
   });
 
   it("uses the same 31-day range bound as consoleListSales", () => {
@@ -364,7 +366,7 @@ describe("console-sales-summary — AJV fixtures", () => {
   });
 
   it.each([
-    ["a missing unknown bucket", { ...KPIS, erpPosting: { posted: 1, pending: 0, failed: 0 } }],
+    ["a missing unknown bucket", { ...KPIS, erpPosting: { posted: 1, pending: 0, failed: 0, beforeBooksStart: 0 } }],
     ["a null unknown", { ...KPIS, erpPosting: { ...KPIS.erpPosting, unknown: null } }],
     ["a negative count", { ...KPIS, syncStatus: { ...KPIS.syncStatus, captured: -1 } }],
     ["an extra figure", { ...KPIS, netSales: { count: 0, byCurrency: [] } }],

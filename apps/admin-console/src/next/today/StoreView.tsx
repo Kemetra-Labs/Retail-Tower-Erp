@@ -12,7 +12,14 @@ import { Panel, PanelSkeleton, ReadError } from "./parts";
  * here, never tenant-wide. The Posting column is system detail (owner, tenant admin).
  */
 const LEVEL_PILL = { online: "ok", stale: "warn", offline: "crit", unknown: "unknown" } as const;
-const POSTING_PILL = { posted: "ok", pending: "warn", failed: "crit", unknown: "unknown" } as const;
+const POSTING_PILL = {
+  posted: "ok",
+  pending: "warn",
+  failed: "crit",
+  unknown: "unknown",
+  // RTV-92: history, closed for good. Nothing to do.
+  before_books_start: "info",
+} as const;
 
 function timeIn(iso: string, zone: string): string {
   try {

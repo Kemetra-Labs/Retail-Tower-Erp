@@ -154,7 +154,7 @@ describe("D10 visibility gate — Home (SmartInsight & RecentSales)", () => {
         "2026-10-15": {
           ...EGP_USD_DAY,
           syncStatus: { captured: 0, synced: 10, failedRetryable: 0, failedNeedsRepair: 2 },
-          erpPosting: { posted: 8, pending: 0, failed: 3, unknown: 0 },
+          erpPosting: { posted: 8, pending: 0, failed: 3, unknown: 0, beforeBooksStart: 0 },
         },
       },
     ),

@@ -7,8 +7,8 @@
  *     on; the answer is stored with the open (an adopted audit row included) and no later change touches it;
  *   - each movement, and a counted difference, writes one posting row in its own transaction; a replay, a drawer that
  *     agrees and a force close write none; a fact whose posting row cannot be written is not recorded either;
- *   - the feed offers each as a valid contract item on the store-local day stored with the fact, holds it behind the
- *     store's opening stock, and never offers a body that differs from the stored hash;
+ *   - the feed offers each as a valid contract item on the store-local day stored with the fact, holds it until the
+ *     tenant's opening balances have posted, and never offers a body that differs from the stored hash;
  *   - a refused fact is sent again with the next version, unless its ERPNext entry or its body has to be looked at; the feed lock comes before the shift row lock; tenants stay apart;
  *   - switching on fails closed, switching off does not.
  *
@@ -110,8 +110,42 @@ async function switchTo(shop: Shop, on: boolean): Promise<void> {
   );
 }
 
-/** A shop whose new shifts post, and one till. */
+type OpeningKind = "opening_stock" | "opening_ledger";
+
+/** The shop's opening balances with these parts, not posted yet: the posting row of each. */
+const submitOpening = (shop: Shop, kinds: readonly OpeningKind[]): Promise<string[]> =>
+  inTenant(shop, async (c) => {
+    const batchId = randomUUID();
+    await insertCutoverBatch(c, {
+      id: batchId, tenantId: shop.tenantId, cutoverDate: START, currencyCode: "EGP", replacesBatchId: null,
+      stockPartCount: kinds.filter((k) => k === "opening_stock").length, receivableCount: 0, payableCount: 0, journalLineCount: 0,
+      accountantName: "Accountant", accountantSignedOn: START, accountantFileSha256: "b".repeat(64), submittedByUserId: shop.userId,
+    });
+    const rows: string[] = [];
+    for (const kind of kinds) {
+      const id = randomUUID();
+      const stock = kind === "opening_stock";
+      rows.push(await insertOpeningPart(c, {
+        id, tenantId: shop.tenantId, batchId, kind, storeId: stock ? shop.storeId : null, partIndex: stock ? 1 : null,
+        externalId: `${kind}:${id}`, sourceSystem: "retail-tower", body: { partRef: id, warehouseRef: "Stores - RT", lines: [] }, payloadHash: "a".repeat(64),
+      }));
+    }
+    return rows;
+  });
+
+const postOpening = (shop: Shop, workItemRef: string, doctype: string) =>
+  feed().ackOutcome({ tenantId: shop.tenantId, workItemRef, outcome: "posted", documentRef: { doctype, name: "OPEN-1" } });
+
+/** A shop whose new shifts post, whose opening balances are in ERPNext (RTV-92: nothing goes before them), and one till. */
 async function postingTill(): Promise<Till> {
+  const till = await waitingTill();
+  const [ledger] = await submitOpening(till, ["opening_ledger"]);
+  await postOpening(till, ledger!, "Journal Entry");
+  return till;
+}
+
+/** The same shop before its opening balances were submitted. */
+async function waitingTill(): Promise<Till> {
   const shop = await newShop();
   await booksStart(shop);
   await switchTo(shop, true);
@@ -167,7 +201,7 @@ async function answerOf(shiftId: string): Promise<boolean | null> {
 }
 
 async function postingKeys(shop: Shop): Promise<string[]> {
-  const r = await admin.query<{ k: string }>(`SELECT external_id AS k FROM erpnext_posting_status WHERE tenant_id = $1 ORDER BY sequence`, [shop.tenantId]);
+  const r = await admin.query<{ k: string }>(`SELECT external_id AS k FROM erpnext_posting_status WHERE tenant_id = $1 AND kind = 'drawer_cash' ORDER BY sequence`, [shop.tenantId]);
   return r.rows.map((x) => x.k);
 }
 
@@ -466,27 +500,23 @@ describe("the posting rows and the feed", () => {
     expect([n.rowCount, await postingKeys(till)]).toEqual([0, []]);
   });
 
-  it("is held behind the store's opening stock, then offered", async () => {
+  it("waits for the whole opening, its stock and then its ledger, and is offered after it in the order it had (RTV-92)", async () => {
     if (skipped()) return;
-    const till = await postingTill();
-    const batchId = randomUUID();
-    const partId = randomUUID();
-    const opening = await inTenant(till, async (c) => {
-      await insertCutoverBatch(c, {
-        id: batchId, tenantId: till.tenantId, cutoverDate: START, currencyCode: "EGP", replacesBatchId: null, stockPartCount: 1,
-        receivableCount: 0, payableCount: 0, journalLineCount: 0, accountantName: "Accountant", accountantSignedOn: START,
-        accountantFileSha256: "b".repeat(64), submittedByUserId: till.userId,
-      });
-      return insertOpeningPart(c, {
-        id: partId, tenantId: till.tenantId, batchId, kind: "opening_stock", storeId: till.storeId, partIndex: 1,
-        externalId: `opening_stock:${partId}`, sourceSystem: "retail-tower", body: { partRef: partId, warehouseRef: "Stores - RT", lines: [] }, payloadHash: "a".repeat(64),
-      });
-    });
+    const till = await waitingTill();
     const shiftId = await open(till);
-    await cashUp().recordCashMovement(till.ctx, shiftId, movement());
+    const [first, second] = [movement(), movement({ kind: "pay_in", reasonCode: "float_top_up" })];
+    await cashUp().recordCashMovement(till.ctx, shiftId, first);
+    await cashUp().recordCashMovement(till.ctx, shiftId, second);
+    const recorded = await postingKeys(till);
+    expect(recorded).toHaveLength(2);
+    expect(await pull(till)).toEqual([]);
+    const [stock, ledger] = await submitOpening(till, ["opening_stock", "opening_ledger"]);
     expect((await pull(till)).map((i) => i.kind)).toEqual(["opening_stock"]);
-    await feed().ackOutcome({ tenantId: till.tenantId, workItemRef: opening, outcome: "posted", documentRef: { doctype: "Stock Reconciliation", name: "SR-1" } });
-    expect((await pull(till)).map((i) => i.kind)).toEqual(["drawer_cash"]);
+    await postOpening(till, stock!, "Stock Reconciliation");
+    expect((await pull(till)).map((i) => i.kind)).toEqual(["opening_ledger"]);
+    await postOpening(till, ledger!, "Journal Entry");
+    expect((await pull(till)).map((i) => i.kind)).toEqual(["drawer_cash", "drawer_cash"]);
+    expect(await postingKeys(till)).toEqual(recorded);
   });
 
   it("never offers a body that differs from the stored hash: it is re-offered, then rejected, and a repair leaves it so", async () => {

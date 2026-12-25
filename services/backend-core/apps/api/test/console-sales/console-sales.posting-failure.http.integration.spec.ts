@@ -444,6 +444,56 @@ describe("RT-1061 erpPostingFailure — what the probe reads", () => {
 });
 
 // ===========================================================================
+// RTV-92: a posting row closed as history
+// ===========================================================================
+
+describe("RTV-92 before_books_start — a closed posting row on every console sale read", () => {
+  const DAY = { store_id: STORE_A_X, from: "2026-10-20", to: "2026-10-20" };
+  const setClosed = (reason: string | null): Promise<unknown> =>
+    http.env().admin.query(`UPDATE erpnext_posting_status SET closed_reason = $2 WHERE id = ANY($1::uuid[])`, [
+      [WI.sale, WI.voidReversal],
+      reason,
+    ]);
+  const listed = async (query: Record<string, string>): Promise<Map<string, string>> => {
+    const res = await http.get("/api/v1/sales", SES_OWNER_ALL, { ...DAY, page_size: 100, ...query });
+    expect(res.status).toBe(200);
+    expectValid(http.schema("ConsoleSalePage"), res.body);
+    return new Map((res.body.items as Array<{ saleRef: string; erpPostingState: string }>).map((i) => [i.saleRef, i.erpPostingState]));
+  };
+  const counts = async (): Promise<Record<string, number>> => {
+    const res = await http.get("/api/v1/sales-summary", SES_OWNER_ALL, DAY);
+    expect(res.status).toBe(200);
+    return res.body.scopeTotals.rangeTotals.erpPosting as Record<string, number>;
+  };
+
+  afterEach(async () => {
+    if (!skip()) await setClosed(null);
+  });
+
+  it("the detail, the list, its filters and the summary show it, and none of them as a failure", async () => {
+    if (skip()) return;
+    const before = await counts();
+    expect(before["beforeBooksStart"]).toBe(0);
+    await setClosed("before_books_start");
+
+    const sale = await detail(PF_SALE, SES_OWNER_ALL);
+    expect(sale).toMatchObject({ erpPosting: { sale: "before_books_start" }, summary: { erpPostingState: "before_books_start" } });
+    expect(sale.erpPostingFailure).toBeNull();
+    const voided = await detail(PF_VOID, SES_OWNER_ALL);
+    expect(voided.erpPosting).toMatchObject({ sale: "posted", reversal: "before_books_start" });
+    expect(voided.erpPostingFailure).toBeNull();
+
+    expect((await listed({})).get(PF_SALE)).toBe("before_books_start");
+    expect([...(await listed({ erp_posting_state: "before_books_start" })).keys()]).toEqual([PF_SALE]);
+    const failed = await listed({ erp_posting_state: "failed" });
+    expect(failed.has(PF_SALE)).toBe(false);
+    expect(failed.has(PF_RECON)).toBe(true);
+
+    expect(await counts()).toEqual({ ...before, failed: before["failed"]! - 1, beforeBooksStart: 1 });
+  });
+});
+
+// ===========================================================================
 // syncStatusVersion on the console reads, and audit
 // ===========================================================================
 

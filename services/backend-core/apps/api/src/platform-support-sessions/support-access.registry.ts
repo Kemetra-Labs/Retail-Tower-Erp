@@ -190,7 +190,7 @@ const NEVER: Handlers = {
   ShopSupportAccessController: ["approve", "closeReview", "decline", "markNoticeSeen", "stop"],
   AiEntitlementsController: ["optOut"],
   AnswerFeedbackController: ["rate"],
-  BooksCutoverController: ["submit"],
+  BooksCutoverController: ["offerAgain", "submit"],
   BooksStartController: ["set"],
   CashVariancePolicyConsoleController: ["storePublish", "tenantPublish"],
   CashierSuspensionsController: ["reactivate", "suspend"],

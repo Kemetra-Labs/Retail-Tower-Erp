@@ -26,7 +26,7 @@ export const postingHealth = {
   // --- Table ---------------------------------------------------------------
   "postingHealth.table.caption": "الترحيل حسب اليوم",
   "postingHealth.table.hint":
-    "عدد المبيعات المستلمة التي رُحّلت، والعالقة، والمرفوضة نهائيًا، وتلك التي لا صف ترحيل لها — لكل يوم عمل. «غير معروف» لا تعني «لم تُرحَّل».",
+    "عدد المبيعات المستلمة التي رُحّلت، والعالقة، والمرفوضة نهائيًا، وتلك التي لا صف ترحيل لها — لكل يوم عمل. «غير معروف» لا تعني «لم تُرحَّل». المبيعات من قبل بدء الدفاتر لا تُرحَّل ولا يُحسب يومها ضمن الأيام المكتملة.",
   "postingHealth.summary.days": "الأيام المكتملة المنتهية بترحيل كامل: {fully} من {total}.",
   "postingHealth.summary.failures": "أيام مكتملة بها ترحيلات مرفوضة: {days}.",
   "postingHealth.col.day": "اليوم",
@@ -34,6 +34,7 @@ export const postingHealth = {
   "postingHealth.col.pending": "عالقة",
   "postingHealth.col.failed": "مرفوضة",
   "postingHealth.col.unknown": "بلا صف",
+  "postingHealth.col.beforeBooksStart": "قبل بدء الدفاتر",
   "postingHealth.col.verdict": "الحكم",
   "postingHealth.row.total": "الإجمالي",
   "postingHealth.row.totalSoFar": "الإجمالي حتى الآن",
@@ -43,6 +44,7 @@ export const postingHealth = {
   "postingHealth.verdict.fullyPosted": "مُرحَّلة بالكامل",
   "postingHealth.verdict.needsAttention": "تحتاج انتباهًا",
   "postingHealth.verdict.unknownRows": "بلا صفوف ترحيل",
+  "postingHealth.verdict.beforeBooksStart": "قبل بدء الدفاتر",
   "postingHealth.verdict.noSales": "لا مبيعات",
   "postingHealth.verdict.noData": "غير معروف",
   "postingHealth.verdict.running": "جارٍ",

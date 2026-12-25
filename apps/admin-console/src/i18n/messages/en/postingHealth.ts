@@ -26,7 +26,7 @@ export const postingHealth: MessagesOf<typeof ar> = {
   // --- Table ---------------------------------------------------------------
   "postingHealth.table.caption": "Posting by day",
   "postingHealth.table.hint":
-    "Received sales posted, stuck, permanently rejected, and with no posting row — for each business day. “Unknown” never means “not posted”.",
+    "Received sales posted, stuck, permanently rejected, and with no posting row — for each business day. “Unknown” never means “not posted”. Sales from before the books start are never posted, and their day is left out of the completed days.",
   "postingHealth.summary.days": "Completed days fully posted: {fully} of {total}.",
   "postingHealth.summary.failures": "Completed days with failed postings: {days}.",
   "postingHealth.col.day": "Day",
@@ -34,6 +34,7 @@ export const postingHealth: MessagesOf<typeof ar> = {
   "postingHealth.col.pending": "Pending",
   "postingHealth.col.failed": "Failed",
   "postingHealth.col.unknown": "No row",
+  "postingHealth.col.beforeBooksStart": "Before the books start",
   "postingHealth.col.verdict": "Verdict",
   "postingHealth.row.total": "Total",
   "postingHealth.row.totalSoFar": "Total so far",
@@ -43,6 +44,7 @@ export const postingHealth: MessagesOf<typeof ar> = {
   "postingHealth.verdict.fullyPosted": "Fully posted",
   "postingHealth.verdict.needsAttention": "Needs attention",
   "postingHealth.verdict.unknownRows": "No posting rows",
+  "postingHealth.verdict.beforeBooksStart": "Before the books start",
   "postingHealth.verdict.noSales": "No sales",
   "postingHealth.verdict.noData": "Unknown",
   "postingHealth.verdict.running": "Running",

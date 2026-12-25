@@ -223,7 +223,7 @@ describe("what stands in the way", () => {
   test("a reason this version does not know still blocks", () => {
     const unknown = { ...base, blockedBy: "something_new" } as unknown as BooksCutoverRecovery;
     expect(nextStepKey(unknown)).toBe("booksCutover.recovery.next.unknown");
-    expect(sendBlockKey(unknown)).toBe("booksCutover.recovery.next.unknown");
+    expect(sendBlockKey(failedWith(unknown))).toBe("booksCutover.recovery.next.unknown");
   });
 
   test("an older server without `recovery`: no claim, and the send stays open", async () => {

@@ -80,6 +80,8 @@ export const erp = {
   "erp.summary.loadingNoun": "ملخص المزامنة",
   "erp.summary.loadFailed": "تعذّر تحميل ملخص المزامنة.",
   "erp.summary.empty": "لم يُرجع الخادم أي مجال في الملخص.",
+  "erp.summary.openingWait":
+    "لا يصل شيء إلى ERPNext قبل دخول الأرصدة الافتتاحية، منذ {at}. انتظار المستندات مقصود، وليس عطلًا في الاتصال.",
   "erp.summary.count": "العدد: {count}",
   "erp.domain.posting": "الترحيل إلى ERPNext",
   "erp.domain.reconciliation": "المطابقة",

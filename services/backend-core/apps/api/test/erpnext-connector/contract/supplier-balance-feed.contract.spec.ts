@@ -52,7 +52,7 @@ beforeAll(() => {
 describe("RTV-42 supplier balance feed — operations", () => {
   it("is a 3.1 draft with exactly the pull and the report, both served", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(asNode(doc.info).version).toBe("1.2.0-draft");
+    expect(asNode(doc.info).version).toBe("1.3.0-draft");
     expect(Object.keys(asNode(doc.paths))).toEqual([BASE, `${BASE}/{requestRef}/report`]);
     expect([pull().operationId, submit().operationId]).toEqual(["supplierBalancePullRequests", "supplierBalanceSubmitReport"]);
     for (const op of [pull(), submit()]) {

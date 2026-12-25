@@ -43,7 +43,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
     const { pool, statements } = fakePool([
       ACTIVE_TENANT,
       {
-        match: /FROM erpnext_posting_status s WHERE s\.tenant_id = \$1 AND s\.status = 'permanently_rejected' GROUP BY/,
+        match: /FROM erpnext_posting_status s WHERE s\.tenant_id = \$1 AND \(s\.status = 'permanently_rejected' AND s\.closed_reason IS NULL\) GROUP BY/,
         answer: () => ({
           rows: [
             { store_id: STORE_A, failure_count: 2 },

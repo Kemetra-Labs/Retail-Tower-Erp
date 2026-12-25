@@ -164,13 +164,14 @@ describe("trends against the previous business day", () => {
 });
 
 describe("postingSplit", () => {
-  test("the contract's four buckets as returned; unknown stays its own bucket", () => {
+  test("the contract's buckets as returned; unknown stays its own, history is 0 from an older server", () => {
     expect(postingSplit(EGP_USD_DAY)).toEqual({
       received: 5,
       posted: 2,
       pending: 1,
       failed: 0,
       unknown: 2,
+      beforeBooksStart: 0,
     });
   });
 });

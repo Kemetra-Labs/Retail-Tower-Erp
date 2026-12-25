@@ -229,6 +229,7 @@ function row(extra: Partial<ConsoleSaleRow> = {}): ConsoleSaleRow {
     voided: false,
     return_state: "none",
     erp_status: null,
+    erp_closed: false,
     receipt_sale_number: null,
     receipt_number: null,
     receipt_terminal_label: null,
@@ -286,13 +287,14 @@ describe("RT-562 console sales — page assembly", () => {
   });
 
   it("matches the ERP filter on the PROJECTED state (pending covers failed_transient; unknown covers no row)", () => {
-    const rows = [row({ erp_status: "failed_transient" }), row({ erp_status: "pending" }), row({ erp_status: null }), row({ erp_status: "posted" })];
-    const ids = (state: "pending" | "unknown" | "posted" | "failed") =>
+    const rows = [row({ erp_status: "failed_transient" }), row({ erp_status: "pending" }), row({ erp_status: null }), row({ erp_status: "posted" }), row({ erp_status: "permanently_rejected", erp_closed: true })];
+    const ids = (state: "pending" | "unknown" | "posted" | "failed" | "before_books_start") =>
       page(rows, 500, 50, { ...NO_FILTERS, erpPostingState: state }).items.map((i) => i.saleRef);
     expect(ids("pending")).toEqual([rows[0]!.sale_id, rows[1]!.sale_id]);
     expect(ids("unknown")).toEqual([rows[2]!.sale_id]);
     expect(ids("posted")).toEqual([rows[3]!.sale_id]);
     expect(ids("failed")).toEqual([]);
+    expect(ids("before_books_start")).toEqual([rows[4]!.sale_id]);
   });
 
   it("matches sale_number and sync_status on the projected row", () => {

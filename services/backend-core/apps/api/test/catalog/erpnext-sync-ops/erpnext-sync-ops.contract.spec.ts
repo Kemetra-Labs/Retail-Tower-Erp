@@ -242,7 +242,7 @@ describe("console-sync-ops.yaml — posting freshness (1.2.0-draft, RT-565 D1–
   });
   it("D6: SyncOpsSummary requires a top-level date-time asOf and postingFreshness", () => {
     const s = schema("SyncOpsSummary");
-    expect(s?.required?.slice().sort()).toEqual(["asOf", "domains", "postingFreshness"]);
+    expect(s?.required?.slice().sort()).toEqual(["asOf", "booksOpeningWaitSince", "domains", "postingFreshness"]);
     expect(prop("SyncOpsSummary", "asOf")).toMatchObject({ type: "string", format: "date-time" });
     expect(prop("SyncOpsSummary", "postingFreshness")?.$ref).toBe(
       "#/components/schemas/PostingFreshness",
@@ -366,10 +366,12 @@ describe("console-sync-ops.yaml — posting freshness instances (RT-565, schema-
 
   it("SyncOpsSummary rejects a body without asOf or postingFreshness", () => {
     const v = validator("SyncOpsSummary");
-    const ok = { domains: [], asOf: AT, postingFreshness: fresh({}) };
+    const ok = { domains: [], asOf: AT, postingFreshness: fresh({}), booksOpeningWaitSince: null };
     expect(v(ok)).toBe(true);
-    expect(v({ domains: [], postingFreshness: fresh({}) })).toBe(false);
-    expect(v({ domains: [], asOf: AT })).toBe(false);
+    expect(v({ ...ok, booksOpeningWaitSince: AT })).toBe(true);
+    expect(v({ ...ok, booksOpeningWaitSince: undefined })).toBe(false);
+    expect(v({ ...ok, asOf: undefined })).toBe(false);
+    expect(v({ ...ok, postingFreshness: undefined })).toBe(false);
     expect(v({ ...ok, asOf: "yesterday" })).toBe(false);
   });
 });
@@ -410,8 +412,8 @@ describe("console-sync-ops.yaml — structured tile fields (1.3.0-draft, RT-1404
   });
   const counts = { total: 2, stale: 1, neverSeen: 0 };
 
-  it("bumps the contract to 1.3.0-draft (additive minor)", () => {
-    expect(doc.info?.version).toBe("1.3.0-draft");
+  it("bumps the contract to 1.5.0-draft (RTV-92: closed rows left out, the wait for the opening)", () => {
+    expect(doc.info?.version).toBe("1.5.0-draft");
   });
   it("latestRun and instances are optional (not in DomainSummary.required)", () => {
     expect(schema("DomainSummary")?.required).not.toContain("latestRun");

@@ -195,6 +195,7 @@ const part = (over: Partial<CutoverPartState>): CutoverPartState => ({
   status: "pending",
   rejectionCategory: null,
   rejectionMessage: null,
+  documentToCheck: null,
   updatedAt: new Date("2026-12-24T10:00:00Z"),
   ...over,
 });

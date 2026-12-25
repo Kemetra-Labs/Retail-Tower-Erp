@@ -21,7 +21,7 @@ import type { Pool } from "pg";
 
 import { PG_POOL } from "../../database";
 import { SALE_ERP_PORT, type SaleErpPort } from "../sale-erp.port";
-import { toSaleHistoryItem, type SaleHistoryDetail, type SaleHistoryRow } from "./sale-history.projections";
+import { tillDetail, tillItem, toSaleHistoryItem, type SaleHistoryDetail, type SaleHistoryRow } from "./sale-history.projections";
 import { decodeSaleHistoryCursor, encodeSaleHistoryCursor } from "./sale-history.query";
 import { listQuery, loadDetail, SALE_SELECT_SQL, withSalePostingStates, type WithoutSalePosting } from "./sale-history.reads";
 import type {
@@ -89,7 +89,7 @@ export class SaleHistoryService {
       const last = page.at(-1);
       const more = read.rows.length > input.pageSize && last !== undefined;
       return {
-        items: page.map(toSaleHistoryItem),
+        items: page.map((row) => tillItem(toSaleHistoryItem(row))),
         nextCursor: more
           ? encodeSaleHistoryCursor({
               ...scope,
@@ -110,7 +110,7 @@ export class SaleHistoryService {
     return runWithTenantContext(this.pool, { tenantId: scope.tenantId, isPlatformAdmin: false }, async (client) => {
       const detail = await loadDetail(client, scope, saleRef, this.saleErp);
       if (detail === null) throw new SaleHistoryNotFoundError();
-      return detail.projection;
+      return tillDetail(detail.projection);
     });
   }
 

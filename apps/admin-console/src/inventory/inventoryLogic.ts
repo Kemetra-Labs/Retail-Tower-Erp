@@ -31,6 +31,14 @@ export {
 
 // --- Movement fields ----------------------------------------------------------
 
+/** States with no posting to colour. */
+const NEUTRAL_STATES: ReadonlySet<string> = new Set([
+  "not_posted",
+  "external",
+  "erp_absorbed",
+  "erp_neutral",
+]);
+
 /** The badge modifier an ERPNext posting state reads in; text always carries the meaning. */
 const INTEGRATION_TONES: Record<string, string> = {
   confirmed: "badge--success",
@@ -41,11 +49,11 @@ const INTEGRATION_TONES: Record<string, string> = {
 
 /**
  * RT-1016: the colour that reinforces a posting state's text. A state with no
- * posting to colour (not posted, from ERPNext, not recorded) stays neutral; a
+ * posting to colour (not posted, from ERPNext, not sent, not recorded) stays neutral; a
  * code this console does not know reads in the danger role, as Unknown does.
  */
 export function integrationTone(code: StockMovement["integrationState"]): string {
   if (code === null || code === undefined) return "";
-  if (code === "not_posted" || code === "external" || code === "erp_absorbed") return "";
+  if (NEUTRAL_STATES.has(code)) return "";
   return INTEGRATION_TONES[code] ?? "badge--danger";
 }

@@ -67,6 +67,9 @@ describe("transfer states and ERP legs", () => {
     expect(legStateTone("not_posted")).toBe("");
     expect(legStateTone("confirmed")).toBe("badge--success");
     expect(legStateTone("rejected")).toBe("badge--danger");
+    // RTV-92: closed as history before the books start; never a fault.
+    expect(legStateKey("erp_neutral")).toBe("transfers.leg.erp_neutral");
+    expect(legStateTone("erp_neutral")).not.toBe("badge--danger");
     expect(legStateTone("mystery")).toBe("badge--danger");
   });
 });

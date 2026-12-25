@@ -176,6 +176,7 @@ const ERP_PILLS: Readonly<Record<string, PillKind>> = {
   not_posted: "unknown",
   external: "unknown",
   erp_absorbed: "unknown",
+  erp_neutral: "unknown",
 };
 
 function erpPill(code: StockMovement["integrationState"]): PillKind {

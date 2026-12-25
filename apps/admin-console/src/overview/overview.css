@@ -468,6 +468,11 @@
   stroke: var(--color-viz-cat-3);
   background: var(--color-viz-cat-3);
 }
+.posting-ring__arc--beforeBooksStart,
+.posting-ring__swatch--beforeBooksStart {
+  stroke: var(--color-viz-cat-5);
+  background: var(--color-viz-cat-5);
+}
 .posting-ring__arc--unknown,
 .posting-ring__swatch--unknown {
   stroke: var(--color-viz-cat-4);

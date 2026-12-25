@@ -14,7 +14,7 @@
  * outside it is the contract's non-disclosing 404.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { runWithTenantContext } from "@data-pulse-2/db";
+import { postingFailedSql, readBooksWait, runWithTenantContext } from "@data-pulse-2/db";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
@@ -71,6 +71,8 @@ export interface SyncOpsSummaryBody {
   readonly asOf: string;
   /** RT-565: posting freshness facts for the same scope (no verdict, D5). */
   readonly postingFreshness: PostingFreshness;
+  /** RTV-92: since when every posting of the tenant waits for its opening balances; null when none does. */
+  readonly booksOpeningWaitSince: string | null;
 }
 
 /** The session context of a read; its store scope bounds the rows (RT-192). */
@@ -185,8 +187,8 @@ export class ErpnextSyncOpsReadModelService {
         // --- posting health: dead-letter backlog size (015) -----------------
         const posting = await client.query<{ count: string }>(
           `SELECT count(*)::text AS count
-             FROM erpnext_posting_status
-            WHERE status = 'permanently_rejected'
+             FROM erpnext_posting_status p
+            WHERE ${postingFailedSql("p")}
               AND ($1::uuid IS NULL OR store_id = $1::uuid)
               AND ($2::uuid[] IS NULL OR store_id = ANY($2::uuid[]))`,
           [storeId, scoped],
@@ -195,6 +197,8 @@ export class ErpnextSyncOpsReadModelService {
 
         // --- posting freshness (RT-565): one statement, its own asOf (D6) ---
         const freshness = await readPostingFreshness(client, freshnessStores(storeId, scoped));
+
+        const wait = await readBooksWait(client, input.tenantId);
 
         // --- reconciliation health: open mismatch count + latest run (017) --
         // Store-scoped via a JOIN to the run (the result table has no store_id;
@@ -288,7 +292,7 @@ export class ErpnextSyncOpsReadModelService {
           },
         ];
 
-        return { domains, ...freshness };
+        return { domains, ...freshness, booksOpeningWaitSince: wait?.waiting ? wait.since.toISOString() : null };
       },
     );
   }
@@ -318,12 +322,12 @@ export class ErpnextSyncOpsReadModelService {
         }>(
           `SELECT id, kind, source_system, external_id, rejection_category,
                   updated_at, sequence::text AS sequence
-             FROM erpnext_posting_status
-            WHERE status = 'permanently_rejected'
+             FROM erpnext_posting_status p
+            WHERE ${postingFailedSql("p")}
               AND ($1::bigint IS NULL OR sequence > $1::bigint)
               AND ($2::uuid IS NULL OR store_id = $2::uuid)
               AND ($4::uuid[] IS NULL OR store_id = ANY($4::uuid[]))
-            ORDER BY erpnext_posting_status.sequence -- not the ::text alias (RT-325)
+            ORDER BY p.sequence -- not the ::text alias (RT-325)
             LIMIT $3`,
           [
             input.cursor !== null ? input.cursor.toString() : null,

@@ -13,10 +13,14 @@ import type { PoolClient } from "pg";
 /** The DI token the ERP posting side provides `SaleErpPort` under. */
 export const SALE_ERP_PORT = "SALE_ERP_PORT";
 
-/** The ERP posting state of one originating row: its status and the ERPNext document reference. */
+/**
+ * The ERP posting state of one originating row: its status, the ERPNext document reference, and whether it is closed as
+ * history from before the books started (RTV-92), which is not a failure.
+ */
 export interface SalePostingState {
   readonly status: string;
   readonly documentRef: string | null;
+  readonly closed: boolean;
 }
 
 export interface SaleErpPort {

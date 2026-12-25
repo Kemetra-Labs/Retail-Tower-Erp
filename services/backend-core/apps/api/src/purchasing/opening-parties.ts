@@ -13,3 +13,19 @@ export async function supplierNames(client: Pick<PoolClient, "query">, ids: read
   );
   return new Map(r.rows.map((x) => [x.id, x.name] as const));
 }
+
+/**
+ * RTV-92: whether a purchase document dated before the day has an ERP posting. Its amounts are in the opening balances
+ * already, and a purchase posting can't be closed as history, so the opening is refused.
+ */
+export async function purchasePostedBefore(client: Pick<PoolClient, "query">, tenantId: string, day: string): Promise<boolean> {
+  const r = await client.query<{ found: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM goods_receipts WHERE tenant_id = $1 AND posting_status_id IS NOT NULL AND business_date < $2::date)
+         OR EXISTS (SELECT 1 FROM supplier_invoices WHERE tenant_id = $1 AND posting_status_id IS NOT NULL AND invoice_date < $2::date)
+         OR EXISTS (SELECT 1 FROM supplier_payments WHERE tenant_id = $1 AND posting_status_id IS NOT NULL AND business_date < $2::date)
+         OR EXISTS (SELECT 1 FROM supplier_returns WHERE tenant_id = $1 AND posting_status_id IS NOT NULL AND business_date < $2::date)
+         AS found`,
+    [tenantId, day],
+  );
+  return r.rows[0]?.found === true;
+}

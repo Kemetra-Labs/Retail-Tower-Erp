@@ -168,7 +168,7 @@ describe("sale history and console detail — RT-1571 SaleHistoryLine.discount",
   it.each([
     ["pos-sales/sale-history.yaml", () => history, "1.2.0-draft"],
     // RT-1837 moved console-sales to 1.5.0-draft (an additive request filter); the RT-1571 line shape is unchanged.
-    ["console-sales.openapi.yaml", () => consoleSales, "1.5.0-draft"],
+    ["console-sales.openapi.yaml", () => consoleSales, "1.6.0-draft"],
   ] as const)("%s is %s with an optional discount without the approver's user id", (_name, doc, version) => {
     expect(doc().info?.version).toBe(version);
     const line = schemaOf(doc(), "SaleHistoryLine");

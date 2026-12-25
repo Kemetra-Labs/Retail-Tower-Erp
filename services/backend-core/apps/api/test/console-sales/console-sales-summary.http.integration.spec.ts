@@ -175,7 +175,7 @@ describe("RT-649 sales summary — figures of one store", () => {
     expect(x.days[30]!.businessDate).toBe("2026-10-31");
     const empty = day(x, "2026-10-15");
     expect(empty.receivedSales).toEqual(NONE);
-    expect(empty.erpPosting).toEqual({ posted: 0, pending: 0, failed: 0, unknown: 0 });
+    expect(empty.erpPosting).toEqual({ posted: 0, pending: 0, failed: 0, unknown: 0, beforeBooksStart: 0 });
   });
 
   it("counts and sums the received sales exactly, by stored business date", async () => {
@@ -203,9 +203,9 @@ describe("RT-649 sales summary — figures of one store", () => {
   it("keeps unknown ERP posting apart: posted + pending + failed is not every sale", async () => {
     if (skip()) return;
     const x = store(await summary(SES_OWNER_ALL, { store_id: STORE_A_X, ...OCTOBER }), STORE_A_X);
-    expect(x.rangeTotals.erpPosting).toEqual({ posted: 2, pending: 1, failed: 1, unknown: 5 });
-    expect(day(x, "2026-10-03").erpPosting).toEqual({ posted: 0, pending: 1, failed: 1, unknown: 0 });
-    expect(day(x, "2026-10-04").erpPosting).toEqual({ posted: 0, pending: 0, failed: 0, unknown: 1 });
+    expect(x.rangeTotals.erpPosting).toEqual({ posted: 2, pending: 1, failed: 1, unknown: 5, beforeBooksStart: 0 });
+    expect(day(x, "2026-10-03").erpPosting).toEqual({ posted: 0, pending: 1, failed: 1, unknown: 0, beforeBooksStart: 0 });
+    expect(day(x, "2026-10-04").erpPosting).toEqual({ posted: 0, pending: 0, failed: 0, unknown: 1, beforeBooksStart: 0 });
     expect(x.rangeTotals.syncStatus).toEqual({ captured: 0, synced: 8, failedRetryable: 0, failedNeedsRepair: 1 });
   });
 

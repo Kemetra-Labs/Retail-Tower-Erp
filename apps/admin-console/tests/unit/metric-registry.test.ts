@@ -34,7 +34,7 @@ const KPIS: Kpis = {
   returns: { count: 1, byCurrency: [{ currencyCode: "EGP", count: 1, total: "20.0000" }] },
   legacyRefunds: { count: 0, byCurrency: [] },
   syncStatus: { captured: 1, synced: 2, failedRetryable: 0, failedNeedsRepair: 0 },
-  erpPosting: { posted: 1, pending: 0, failed: 0, unknown: 2 },
+  erpPosting: { posted: 1, pending: 0, failed: 0, unknown: 2, beforeBooksStart: 0 },
   shiftCloses: {
     count: 2,
     normal: 1,

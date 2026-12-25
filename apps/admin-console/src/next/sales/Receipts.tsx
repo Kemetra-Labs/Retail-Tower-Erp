@@ -5,6 +5,7 @@ import {
   emptyFilters,
   validateFilters,
 } from "@/sales-core/saleFilters";
+import { ERP_STATES } from "@/sales-core/saleFilters";
 import { erpStateKey } from "@/sales-core/saleLogic";
 import { salesInsightOf } from "@/sales-core/salesInsight";
 import { type SaleScope, useSaleList } from "@/sales-core/useSales";
@@ -47,6 +48,7 @@ const ERP_KIND: Record<string, PillKind> = {
   posted: "ok",
   pending: "info",
   failed: "crit",
+  before_books_start: "info",
 };
 
 function erpLabel(c: SalesCopy, state: string): string {
@@ -57,6 +59,8 @@ function erpLabel(c: SalesCopy, state: string): string {
       return c.erpPending;
     case "sales.erp.failed":
       return c.erpFailed;
+    case "sales.erp.beforeBooksStart":
+      return c.erpBeforeStart;
     default:
       return c.erpUnknown;
   }
@@ -102,7 +106,7 @@ function filtersOf(params: URLSearchParams, storeId: string, today: string): Sal
       "failed-retryable",
       "failed-needs-repair",
     ] as const),
-    erpState: pick("erp", ["posted", "pending", "failed", "unknown"] as const),
+    erpState: pick("erp", ERP_STATES),
     // RT-1838: the cashier exceptions drill-down; anything but a user id is ignored, never sent.
     operatorUserId: operatorOf(params),
   };
@@ -212,6 +216,7 @@ function SystemFilters({
           ["pending", c.erpPending],
           ["failed", c.erpFailed],
           ["unknown", c.erpUnknown],
+          ["before_books_start", c.erpBeforeStart],
         ]}
       />
     </>

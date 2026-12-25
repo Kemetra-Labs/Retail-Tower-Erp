@@ -120,6 +120,9 @@ export const erpnextPostingStatus = pgTable(
     // only on a `permanently_rejected` row; a repair re-offer clears it.
     // PII-suspect business text: never logged, audited or used as a label.
     rejectionMessage: text("rejection_message"),
+    // 0190 (RTV-92): why a finished row is no failure (history from before the
+    // books started, or a replaced opening part). NULL on every other row.
+    closedReason: text("closed_reason"),
   },
   (t) => [
     check(
@@ -164,6 +167,15 @@ export const erpnextPostingStatus = pgTable(
     check(
       "erpnext_posting_status_rejection_message_when_rejected",
       sql`${t.rejectionMessage} IS NULL OR ${t.status} = 'permanently_rejected'`,
+    ),
+    // 0190 (RTV-92), NOT VALID then validated in SQL.
+    check(
+      "erpnext_posting_status_closed_reason",
+      sql`${t.closedReason} IS NULL
+        OR (${t.status} = 'permanently_rejected'
+            AND ${t.closedReason} IN ('before_books_start', 'return_of_older_sale', 'superseded')
+            AND (${t.closedReason} = 'superseded') = (${t.kind} IN ('opening_stock', 'opening_ledger'))
+            AND ${t.kind} NOT IN ('purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return'))`,
     ),
     // 0037: composite target for erpnext_posting_resolution (same-tenant intent).
     uniqueIndex("UQ_idx_erpnext_posting_status_id_tenant").on(t.id, t.tenantId),
