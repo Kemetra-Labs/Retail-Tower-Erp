@@ -1,10 +1,14 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const role = vi.hoisted(() => ({ current: "owner", activeTenant: "t1" }));
+const role = vi.hoisted(() => ({ current: "owner", activeTenant: "t1", access: "all" }));
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
-    context: { active_tenant: { id: role.activeTenant }, active_role_code: role.current },
+    context: {
+      active_tenant: { id: role.activeTenant },
+      active_role_code: role.current,
+      memberships: [{ tenant_id: role.activeTenant, store_access_kind: role.access }],
+    },
   }),
 }));
 
@@ -55,6 +59,7 @@ describe("TenantPolicySection", () => {
   beforeEach(() => {
     role.current = "owner";
     role.activeTenant = "t1";
+    role.access = "all";
     get.mockReset();
     list.mockReset();
     publish.mockReset();
@@ -329,5 +334,18 @@ describe("TenantPolicySection", () => {
     expect(await screen.findByText("1,250.00 EGP")).toBeDefined();
     expect(field("الافتراضي الحالي").textContent).toContain("يلزم اعتماد عند تجاوز الفرق");
     expect(screen.getByRole("button", { name: "تطبيق الآن" })).toBeDefined();
+  });
+});
+
+describe("RTV-120: a store-limited tenant_admin", () => {
+  test("reads the default and why, with no form", async () => {
+    role.current = "tenant_admin";
+    role.access = "specific";
+    get.mockReset().mockResolvedValue({ status: 200, data: limitTenantRead });
+    list.mockReset().mockResolvedValue(emptyPage);
+    mount();
+    expect(await screen.findByText(/needs access to every store/)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
   });
 });

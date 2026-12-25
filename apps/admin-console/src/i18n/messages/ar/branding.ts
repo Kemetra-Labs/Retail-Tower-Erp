@@ -9,6 +9,8 @@ export const branding = {
   "branding.back": "العودة إلى صفحة المؤسسة",
   "branding.loadingNoun": "شعار المؤسسة",
   "branding.loadFailed": "تعذّر تحميل شعار المؤسسة.",
+  "branding.writeRefused":
+    "لم يتغيّر شيء. لا يمكنك تغيير الشعار. تغييره يحتاج صلاحية على كل المتاجر.",
   "branding.sessionExpired": "انتهت جلستك. سجّل الدخول مرة أخرى.",
   "branding.retry": "إعادة المحاولة",
 

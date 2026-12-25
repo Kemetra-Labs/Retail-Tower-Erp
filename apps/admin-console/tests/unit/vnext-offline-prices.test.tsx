@@ -21,6 +21,7 @@ const R2 = "0190f000-0000-7000-8000-0000000000c2";
 const ACTOR = "0190f000-0000-7000-8000-0000000007b1";
 
 let role = "owner";
+let access = "all";
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
@@ -28,7 +29,7 @@ vi.mock("@/context/ActiveContextProvider", () => ({
       active_tenant: { id: "t1", name: "Nile Mart" },
       active_store: null,
       active_role_code: role,
-      memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: "all" }],
+      memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: access }],
     },
   }),
 }));
@@ -166,6 +167,7 @@ async function send() {
 
 beforeEach(() => {
   role = "owner";
+  access = "all";
   limited = false;
   for (const fn of Object.values(api)) fn.mockReset();
   api.getTenantOfflineSettings.mockResolvedValue(ok(tenantData()));
@@ -485,5 +487,16 @@ describe("a store's offline prices", () => {
     await openSheet("اضبط لهذا المتجر");
     expect(screen.getByRole("radio", { name: "أوقف إضافة الأصناف" })).toBeTruthy();
     expect(screen.getAllByText(/تسري هذه الإعدادات فقط/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("RTV-120: a store-limited tenant_admin", () => {
+  test("reads the organization's value and why, with no change button", async () => {
+    role = "tenant_admin";
+    access = "specific";
+    mount(ORG);
+    expect(await screen.findByText("Organization setting")).toBeTruthy();
+    expect(screen.getByText(/needs access to every store/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change offline prices" })).toBeNull();
   });
 });

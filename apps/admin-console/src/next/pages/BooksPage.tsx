@@ -163,6 +163,8 @@ function useBooksFreshness(shown: string) {
 }
 
 interface BodyProps {
+  /** RTV-120: a store-limited member reads the transit warehouse but cannot change it. */
+  limited: boolean;
   c: BooksCopy;
   view: BooksView;
   item: string | undefined;
@@ -265,6 +267,7 @@ const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>
       storesState={p.storesState}
       params={p.params}
       set={p.set}
+      limited={p.limited}
     />
   ),
   setup: (p) =>
@@ -357,6 +360,7 @@ export default function BooksPage(): React.JSX.Element {
         <StaleBanners c={c} refresh={refresh} state={rs} />
         <BooksBody
           c={c}
+          limited={adapter.scope.limited}
           view={view}
           item={item}
           scope={scope}

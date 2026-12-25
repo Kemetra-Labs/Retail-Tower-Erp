@@ -1,5 +1,6 @@
+import { useStoreLimited } from "@/context/useStoreAccess";
 import type { PricingOfflineSettingsSchema } from "@/generated/schema";
-import { DateTime } from "@/i18n";
+import { DateTime, useT } from "@/i18n";
 import type { OfflineValue } from "@/lib/pricing-offline-settings-queries";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import {
@@ -150,10 +151,13 @@ export function OrgOfflinePrices({
   canEdit,
 }: Readonly<{ tenantId: string; tenantName: string; canEdit: boolean }>): React.JSX.Element {
   const c = useOfflineCopy();
+  const t = useT();
+  const limited = useStoreLimited();
+  const mayEdit = canEdit && !limited;
   const { read, isLoading, refetch, reread } = useTenantOffline(tenantId);
   const data = read?.kind === "ok" ? read.data : undefined;
   const last = useLastRead(data);
-  const shows = (v: string) => canEdit && v === ORG_PANEL;
+  const shows = (v: string) => mayEdit && v === ORG_PANEL;
   const panel = usePanel(ORG_FOCUS, shows);
   const draft = usePanelDraft(panel, shows);
   const toast = useToast();
@@ -169,14 +173,15 @@ export function OrgOfflinePrices({
           />
         ) : null}
       </Body>
-      {canEdit ? (
+      {canEdit && limited ? <p className="d-muted">{t("settings.needsAllStores")}</p> : null}
+      {mayEdit ? (
         <div className="d-org-actions">
           <Button id="d-offline-edit" disabled={!data} onClick={() => panel.open(ORG_PANEL)}>
             {c.changeOrg}
           </Button>
         </div>
       ) : null}
-      {canEdit && last && panel.panel === ORG_PANEL ? (
+      {mayEdit && last && panel.panel === ORG_PANEL ? (
         <OfflineSheet
           c={c}
           target={{ level: "tenant", tenantId }}

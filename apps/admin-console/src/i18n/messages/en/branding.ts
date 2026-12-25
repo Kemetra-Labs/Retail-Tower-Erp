@@ -7,6 +7,8 @@ export const branding: MessagesOf<typeof ar> = {
   "branding.back": "Back to the tenant",
   "branding.loadingNoun": "tenant logo",
   "branding.loadFailed": "The tenant logo could not be loaded.",
+  "branding.writeRefused":
+    "Nothing changed. You can't change the logo. Changing it needs access to every store.",
   "branding.sessionExpired": "Your session has ended. Sign in again.",
   "branding.retry": "Try again",
 

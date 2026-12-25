@@ -18,10 +18,18 @@ import {
  * mocked; the canvas is stubbed (jsdom has neither createImageBitmap nor a 2D
  * context), and the drawn size is asserted to be the server rendition's own.
  */
-const ctx = vi.hoisted(() => ({ role: "owner" as string, tenant: "" }));
+const ctx = vi.hoisted(() => ({
+  role: "owner" as string,
+  tenant: "",
+  access: "all" as "all" | "specific",
+}));
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
-    context: { active_tenant: { id: ctx.tenant }, active_role_code: ctx.role },
+    context: {
+      active_tenant: { id: ctx.tenant },
+      active_role_code: ctx.role,
+      memberships: [{ tenant_id: ctx.tenant, store_access_kind: ctx.access }],
+    },
   }),
 }));
 vi.mock("@/shell/useSignOut", () => ({ useSignOut: () => () => {} }));
@@ -54,6 +62,7 @@ beforeEach(() => {
   setLocale("ar");
   ctx.role = "owner";
   ctx.tenant = TENANT_ID;
+  ctx.access = "all";
   for (const fn of Object.values(api)) fn.mockReset();
   drawn.length = 0;
   resetRateLimit();
@@ -540,5 +549,32 @@ describe("429 rate_limited (Retry-After)", () => {
     fireEvent.click(saveButton());
     await waitFor(() => expect((saveButton() as HTMLButtonElement).disabled).toBe(true));
     expect(screen.getByText("كما سيظهر على أجهزة الكاشير")).toBeDefined();
+  });
+});
+
+describe("RTV-120: a store-limited member", () => {
+  test("sees the current logo and why it is read only, with no upload, replace or remove", async () => {
+    ctx.role = "tenant_admin";
+    ctx.access = "specific";
+    api.get.mockResolvedValue({ status: 200, data: brandingWithLogo() });
+    renderPage();
+    expect(await screen.findByRole("img", { name: "الشعار الحالي للمؤسسة" })).toBeDefined();
+    expect(screen.getByText(/يحتاج صلاحية على كل المتاجر/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "استبدال الشعار" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "إزالة الشعار" })).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  test("a save the server refuses stays on the page and says nothing changed", async () => {
+    api.get.mockResolvedValue({ status: 200, data: brandingEmpty() });
+    api.preview.mockResolvedValue({ status: 200, data: preview() });
+    api.put.mockResolvedValue(refusal(404, "not_found"));
+    renderPage();
+    await screen.findByRole("button", { name: "رفع شعار" });
+    choose(pngFile());
+    await screen.findByRole("img", { name: "شاشة التشغيل" });
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(/لم يتغيّر شيء/)).toBeDefined();
+    expect(screen.getByRole("heading", { name: "هوية المؤسسة" })).toBeDefined();
   });
 });

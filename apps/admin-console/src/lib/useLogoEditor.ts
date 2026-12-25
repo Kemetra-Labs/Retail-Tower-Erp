@@ -47,6 +47,8 @@ export type EditorNotice =
   | { kind: "removed" }
   | { kind: "conflict" }
   | { kind: "session" }
+  /** RTV-120: a save or removal answered with the non-disclosing 404. */
+  | { kind: "refused" }
   | { kind: "failed"; requestId?: string };
 
 export interface LogoEditor {
@@ -178,7 +180,8 @@ export function useLogoEditor(
     } else if (outcome.kind === "refused") {
       setPhase({ kind: "refused", file, messageKey: outcome.messageKey });
       resetForm();
-    } else common(outcome);
+    } else if (outcome.kind === "noAccess") setNotice({ kind: "refused" });
+    else common(outcome);
   };
 
   const remove = async () => {
@@ -201,7 +204,10 @@ export function useLogoEditor(
       setConfirmingRemove(false);
       onFocus("remove");
     }
-    common(outcome);
+    if (outcome.kind === "noAccess") {
+      setConfirmingRemove(false);
+      setNotice({ kind: "refused" });
+    } else common(outcome);
   };
 
   const cancel = () => {
