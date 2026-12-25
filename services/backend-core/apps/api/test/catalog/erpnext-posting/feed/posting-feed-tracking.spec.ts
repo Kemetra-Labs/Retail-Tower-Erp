@@ -64,8 +64,7 @@ import {
   POSTING_STATUS_FIXTURE_IDS,
   POST_A_PENDING,
   seedPostingStatusFixture,
-} from "../__support__/seed-posting-status";
-
+} from "../__support__/seed-posting-status";
 import { describePostingGuardCompared } from "../../../_helpers/posting-equivalence.assert";
 
 const TENANT_A = POSTING_STATUS_FIXTURE_IDS.tenantA;

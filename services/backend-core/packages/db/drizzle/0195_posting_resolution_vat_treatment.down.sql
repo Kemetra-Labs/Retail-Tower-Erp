@@ -1,7 +1,8 @@
 -- 0195_posting_resolution_vat_treatment.down.sql
 --
 -- RTV-133: rollback for 0195_posting_resolution_vat_treatment.sql. Drops the
--- CHECK and the column. Roll the api and the worker back first: they write it.
+-- CHECK and the column. Roll the api and the worker back first: they
+-- write it, and the posting feed fails without it, whatever the switch says.
 --
 -- It does not refuse while categories are recorded: the code before 0195 posts
 -- without them. They are lost, though, and a later UP reads every sale made

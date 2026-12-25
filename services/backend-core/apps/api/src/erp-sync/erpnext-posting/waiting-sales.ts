@@ -1,6 +1,6 @@
 /**
- * RTV-133: the sales that have not reached ERPNext yet, for the owner to see before turning VAT on: they post after the
- * change, so they follow the new setting. They inform and never block (provisional until an accountant confirms).
+ * RTV-133: the sales that have not reached ERPNext yet, for the owner to see before turning VAT on: the ones that post
+ * after the change follow the new setting. One dated before the books start is not sent at all. They inform and never block (provisional until an accountant confirms).
  */
 import type { PoolClient } from "pg";
 

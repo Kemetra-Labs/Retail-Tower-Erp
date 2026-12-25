@@ -833,12 +833,14 @@ info:
     product's own, kept with the resolution when the posting intent is created
     and never recomputed when the item is offered. A repair or a re-resolve
     keeps a category that can be posted and reads the others again. A reversal
-    carries what its sale has. It is not part of `payloadHash`. WHAT THE
+    carries what its sale had when the reversal's resolution was written. It is not part of `payloadHash`. WHAT THE
     CONNECTOR DOES with it is the next version's work: until then this feed
     does not carry it. ROLLOUT ORDER (Connector first): Backend-Core emits it
     only while `RT_VAT_LINE_TREATMENT_ENABLED=true` (off when unset), which
-    MUST NOT be set before the Connector accepts the field, because an older
-    one refuses a field it does not know. While it is on EVERY sale line
+    MUST NOT be set before the Connector acts on the field: an older one
+    ignores it WITHOUT ANY ERROR and posts every line as before, so an exempt
+    or undecided line would post at the standard rate, and a posted document is
+    final. While it is on EVERY sale line
     carries it, `unclassified` when nobody decided or nothing was recorded, so
     a line without it was built while it was off.
 

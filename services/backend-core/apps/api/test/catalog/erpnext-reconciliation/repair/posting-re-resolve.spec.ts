@@ -325,6 +325,25 @@ describe("RTV-133: the VAT category of a re-resolved sale", () => {
     expect(await lastAudit()).toMatchObject({ vat_treatment_read_again: true });
   });
 
+  it("reads the branch's own category before the product's, as the app role", async () => {
+    if (skip) return;
+    await given("ERP-ITEM-OLD", "unclassified", "standard");
+    const a = env!.admin;
+    await a.query(
+      `INSERT INTO store_product_overrides (id, tenant_id, store_id, product_id, tax_category, created_by, updated_by)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'exempt', $4, $4)`,
+      [TENANT_A, STORE_A_X, PRODUCT_A_ACTIVE, ACTOR_A],
+    );
+    try {
+      await reResolve();
+      expect(await current()).toEqual(["exempt"]);
+    } finally {
+      await a.query(`UPDATE store_product_overrides SET retired_at = now() WHERE product_id = $1 AND retired_at IS NULL`, [
+        PRODUCT_A_ACTIVE,
+      ]);
+    }
+  });
+
   it("a new category alone is a change only while VAT per product is on", async () => {
     if (skip) return;
     await given("ERP-ITEM-NEW", "unclassified", "standard");

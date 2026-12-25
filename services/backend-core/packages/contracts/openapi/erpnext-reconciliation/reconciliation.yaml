@@ -5,7 +5,8 @@ info:
   description: >
     **1.12.0-draft (RTV-133, additive; [GATED: contract]).** `repairPosting` and
     `reResolvePosting` accept the optional `readVatTreatmentAgain`. Each sale line
-    keeps the VAT category its product had. While VAT per product is off
+    keeps the VAT category its product had when the posting intent's resolution
+    was written. While VAT per product is off
     (`RT_VAT_LINE_TREATMENT_ENABLED`, off when unset) a category alone is not a
     change: `reResolvePosting` still answers `409` when the mappings give the
     same resolution. While it is on, a changed category is one.

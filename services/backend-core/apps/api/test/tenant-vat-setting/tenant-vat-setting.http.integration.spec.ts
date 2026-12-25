@@ -230,6 +230,7 @@ describe("RTV-133: while VAT per product is on", () => {
   const VAT_GATE = "RT_VAT_LINE_TREATMENT_ENABLED";
   const PRODUCT = "0a000000-0000-7000-8000-000001330001";
   const SALE = "0a000000-0000-7000-8000-000001330011";
+  const CREDIT_SALE = "0a000000-0000-7000-8000-000001330012";
   type Readiness = {
     productsWithoutCategory: { undecided: number; otherRate: number };
     waitingSales: { total: number; needCategory: number; beforeBooksStart: number; creditHeld: number };
@@ -282,6 +283,7 @@ describe("RTV-133: while VAT per product is on", () => {
     const s = await read();
     expect(s.lineTreatment!.productsWithoutCategory).toEqual({ undecided: 0, otherRate: 1 });
     expectError(await publish(TENANT_A, SES_OWNER_ALL, body(s.latestRevisionId, true)), 409, "vat_products_without_category");
+    // Switched off at the branch: it is not sold there.
     await a.query(`UPDATE store_product_overrides SET is_active = false WHERE product_id = $1`, [PRODUCT]);
     expect((await read()).lineTreatment!.productsWithoutCategory).toEqual({ undecided: 0, otherRate: 0 });
   });
@@ -292,15 +294,22 @@ describe("RTV-133: while VAT per product is on", () => {
     const before = (await read()).lineTreatment!.waitingSales;
     await a.query(
       `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date,
-                          source_system, external_id, payload_hash, created_by)
-       VALUES ($1, $2, $3, 'EGP', 10, '2026-01-10T10:00:00Z', '2026-01-10', 'pos-133', 'sale-133', repeat('c', 64), $4)`,
-      [SALE, TENANT_A, STORE_A_X, ACTOR_A],
+                          source_system, external_id, payload_hash, created_by, responsibility_count)
+       VALUES ($1, $2, $3, 'EGP', 10, '2026-01-10T10:00:00Z', '2026-01-10', 'pos-133', 'sale-133', repeat('c', 64), $4, 0),
+              ($5, $2, $3, 'EGP', 10, '2026-02-01T10:00:00Z', '2026-02-01', 'pos-133', 'credit-133', repeat('d', 64), $4, 1)`,
+      [SALE, TENANT_A, STORE_A_X, ACTOR_A, CREDIT_SALE],
     );
     await a.query(
       `INSERT INTO erpnext_posting_status
          (id, tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash, status)
-       VALUES (gen_random_uuid(), $1, $2, $3, 'sale_post', $3, 'pos-133', 'sale-133', repeat('a', 64), 'pending')`,
-      [TENANT_A, STORE_A_X, SALE],
+       SELECT gen_random_uuid(), $1, $2, s.id, 'sale_post', s.id, s.source_system, s.external_id, s.payload_hash, 'pending'
+         FROM sales s WHERE s.id = ANY($3::uuid[])`,
+      [TENANT_A, STORE_A_X, [SALE, CREDIT_SALE]],
+    );
+    const older = await a.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM erpnext_posting_status p JOIN sales s ON s.id = p.sale_id
+        WHERE p.tenant_id = $1 AND p.kind = 'sale_post' AND p.status = 'pending' AND s.business_date < '2026-02-01'`,
+      [TENANT_A],
     );
     await a.query(
       `INSERT INTO books_start_dates (id, tenant_id, start_date, recorded_by_user_id)
@@ -308,12 +317,12 @@ describe("RTV-133: while VAT per product is on", () => {
       [TENANT_A, USER_OWNER_ALL],
     );
     const s = await read();
-    expect(s.lineTreatment!.waitingSales).toMatchObject({
-      total: before.total + 1,
-      needCategory: before.needCategory + 1,
-      creditHeld: before.creditHeld,
+    expect(s.lineTreatment!.waitingSales).toEqual({
+      total: before.total + 2,
+      needCategory: before.needCategory + 2,
+      creditHeld: before.creditHeld + 1,
+      beforeBooksStart: older.rows[0]!.n,
     });
-    expect(s.lineTreatment!.waitingSales.beforeBooksStart).toBeGreaterThanOrEqual(1);
     const on = await publish(TENANT_A, SES_OWNER_ALL, body(s.latestRevisionId, true)).expect(201);
     h.conforms("TenantVatSetting", on.body);
     expect((on.body as Answer).vatRegistered).toBe(true);

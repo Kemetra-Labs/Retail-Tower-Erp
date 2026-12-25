@@ -31,7 +31,6 @@ export async function readVatTreatments(
   return (await client.query<{ treatments: string }>(VAT_TREATMENTS_SQL, args)).rows[0]!.treatments;
 }
 
-
 /** The categories a sale line can be posted with; `other` and `unclassified` are refused by the Connector. */
 const POSTABLE = `('standard', 'zero_rated', 'exempt')`;
 

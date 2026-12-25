@@ -444,9 +444,11 @@ components:
           additionalProperties: false
           required: [total, needCategory, beforeBooksStart, creditHeld]
           description: >
-            Sales not posted to ERPNext yet and not refused. They post after a
-            change of the switch, so they follow it. A sale can count under more
-            than one reason. They never block.
+            Sales not posted to ERPNext yet and not refused. The ones that post
+            after a change of the switch follow it. A sale dated before the
+            books start is not sent, and a held credit sale is sent only once
+            its hold is lifted. A sale can count under more than one reason.
+            They never block.
           properties:
             total:
               type: integer
@@ -458,7 +460,7 @@ components:
             beforeBooksStart:
               type: integer
               minimum: 0
-              description: Dated before the day the tenant's books start.
+              description: Dated before the day the tenant's books start, so it is not sent.
             creditHeld:
               type: integer
               minimum: 0

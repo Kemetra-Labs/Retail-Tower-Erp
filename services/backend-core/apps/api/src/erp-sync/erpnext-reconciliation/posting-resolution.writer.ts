@@ -146,7 +146,7 @@ export function freezeInputOf(
     kind: row.kind,
     saleId: row.sale_id,
     storeId: row.store_id,
-    readVatTreatmentAgain: request.readVatTreatmentAgain === true,
+    readVatTreatmentAgain: row.kind === "sale_post" && request.readVatTreatmentAgain === true,
   };
 }
 
