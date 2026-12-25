@@ -10,6 +10,7 @@ import { Drawer } from "@/components/Drawer";
 import { ListState } from "@/components/ListState";
 import { useT } from "@/i18n";
 import type { InventoryRecall, TrackingHold } from "@/lib/tracking-queries";
+import { useState } from "react";
 import { Machine, ReadError } from "../inventory/parts";
 import type { InventoryScope } from "../inventory/useInventory";
 import { IdentityLink } from "./HistoryPanels";
@@ -18,6 +19,7 @@ import { ActorName, HoldKindBadge, ProductName, ReasonLabel, When } from "./part
 import { canReleaseHold, holdKindKey } from "./trackingLogic";
 import { useRecall, useTrackingHold } from "./useTracking";
 import { useReleaseHold } from "./useTrackingWrites";
+import { buildReleaseCommand } from "./writeLogic";
 
 function Field({
   label,
@@ -92,6 +94,7 @@ export function HoldDrawer({
   const t = useT();
   const hold = useTrackingHold(scope, holdId);
   const release = useReleaseHold(holdId);
+  const [note, setNote] = useState("");
   const data = hold.data;
   const title = data
     ? t("tracking.hold.title", {
@@ -127,12 +130,18 @@ export function HoldDrawer({
                 write={release}
                 code={code ?? data.trackingIdentityId}
                 canRelease={canReleaseHold(scope.role)}
+                note={note}
+                onNote={setNote}
               />
             ) : null}
             {/* Outside the active branch: a recorded release re-reads the hold as released. */}
             <WriteResult
               outcome={release.outcome}
+              shown={!data.active}
               recorded={t("tracking.release.recorded", { code: code ?? data.trackingIdentityId })}
+              sameCommand={release.holds(buildReleaseCommand(note))}
+              checkPlace="tracking.write.check.release"
+              notFoundHint="tracking.write.hint.releaseNotFound"
             />
           </>
         ) : null}

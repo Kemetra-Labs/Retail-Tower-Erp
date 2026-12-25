@@ -170,7 +170,17 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.write.optional": "(optional)",
   "transfers.write.retry": "Send the same request again",
   "transfers.write.failed":
-    "No answer came back, so it is unknown whether the request was recorded. Send the same request again: it will not be recorded twice.",
+    "No confirmation arrived, so it is unknown whether the request was recorded. Send the same request again before you change anything or leave: it will not be recorded twice.",
+  "transfers.write.failedChanged.create":
+    "The details on screen are not the ones you sent. The transfer you sent may already be recorded, so look for it in the transfers list before you send this one.",
+  "transfers.write.failedChanged.action":
+    "The details on screen are not the ones you sent. The request you sent may already be recorded, so check this transfer's current state and receipts before you send this one. Close it and open it again to read them fresh.",
+  "transfers.write.earlier.create":
+    "An earlier request from this form may already be recorded: no confirmation of it arrived. Look for it in the transfers list.",
+  "transfers.write.earlier.action":
+    "An earlier request on this transfer may already be recorded: no confirmation of it arrived. Check the transfer's current state and receipts.",
+  "transfers.write.earlier.reopen":
+    "An earlier request on this transfer may already be recorded: no confirmation of it arrived. Check the transfer's current state and receipts: close it and open it again to read them fresh.",
   "transfers.write.error.validation":
     "The server rejected the request data. Check the fields, then try again.",
   "transfers.write.error.session": "Your session has ended. Sign in again.",

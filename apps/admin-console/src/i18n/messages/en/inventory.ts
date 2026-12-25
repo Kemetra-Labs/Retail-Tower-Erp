@@ -14,6 +14,8 @@ export const inventory: MessagesOf<typeof ar> = {
   "inventory.error.forbidden": "This section is not available to your role.",
   "inventory.error.rejected": "The server rejected this request.",
   "inventory.error.rateLimited": "Too many requests in a short time. Wait a moment, then retry.",
+  "inventory.error.keyConflict":
+    "This attempt's key was used for another command, so nothing was recorded. Check the details, then press the button again.",
   "inventory.error.rateLimitedFor": {
     one: "Too many requests in a short time. Retry in 1 second.",
     other: "Too many requests in a short time. Retry in {count} seconds.",
@@ -194,12 +196,26 @@ export const inventory: MessagesOf<typeof ar> = {
   "inventory.move.recorded":
     "Status move recorded. The quantities above are re-read from the server.",
   "inventory.move.note.physical":
-    "The server decides who may move stock and between which statuses; any refusal is shown as sent.",
+    "The server decides who may move stock and between which statuses; the reason for any refusal shows here.",
   "inventory.move.failed":
-    "No answer came back, so it is not known whether the move was recorded. Retrying the same move is safe: it cannot be recorded twice.",
+    "No confirmation arrived, so it is not known whether the move was recorded. Press the same button again before you change anything or leave: it will not be recorded twice.",
+  "inventory.move.failedChanged":
+    "The details on screen are not the ones you sent. The move you sent may already be recorded, so look for it in Stock movements before you send this one.",
+  "inventory.move.attemptRefused": "This attempt was refused",
+  "inventory.move.earlier":
+    "An earlier move from this form may already be recorded: no confirmation of it arrived. Look for it in Stock movements.",
   "inventory.move.rejected.title": "The status move was not recorded",
   "inventory.move.rejected.noBody":
     "The server refused the request (status {status}) without a reason.",
+  "inventory.move.refusal.tracked":
+    "This product is tracked by batch or serial number, and this form cannot move it yet.",
+  "inventory.move.refusal.erpTransfer":
+    "This move would change stock between ERPNext warehouses, which is not supported yet.",
+  "inventory.move.refusal.sensitive":
+    "Only the owner or a tenant admin can move stock out of this status.",
+  "inventory.move.refusal.forbidden": "This move is not available to your role.",
+  "inventory.move.refusal.notFound":
+    "The store, product or location was not found, or is not available to you.",
   "inventory.move.rejected.code": "Code: {code}",
   "inventory.move.reason.damage": "Damage",
   "inventory.move.reason.expiry": "Expiry",

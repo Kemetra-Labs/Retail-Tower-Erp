@@ -20,16 +20,11 @@ import {
   placeQualityHold,
   releaseTrackingHold,
 } from "@/lib/tracking-queries";
+import { WriteAttempts, withoutRefusal } from "@/lib/write-attempts";
 import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
-import {
-  type KeyedCommand,
-  type WriteOutcome,
-  classifyWrite,
-  isKeyConflict,
-  keyFor,
-} from "./writeLogic";
+import { type KeyedCommand, type WriteOutcome, classifyWrite, keyFor } from "./writeLogic";
 
 // RT-1752 the write timeout lives in lib, shared with the transfer writes and VNext Stock.
 export { WRITE_TIMEOUT_MS } from "@/lib/writeTimeout";
@@ -39,6 +34,9 @@ export interface GovernedWrite<C> {
   pending: boolean;
   /** Sends the command; resolves to the outcome it also stores. */
   submit: (command: C) => Promise<WriteOutcome>;
+  /** Whether `command` is the one whose result is unknown: only then is a resend the same command. */
+  holds: (command: C) => boolean;
+  /** Clears a refusal. An unknown result stays: the command may have been recorded. */
   reset: () => void;
 }
 
@@ -46,13 +44,12 @@ function useGovernedWrite<C>(
   send: (command: C, key: string, signal: AbortSignal) => Promise<ApiResult<unknown>>,
 ): GovernedWrite<C> {
   const qc = useQueryClient();
-  const held = useRef<KeyedCommand | null>(null);
+  const attempts = useRef(new WriteAttempts<KeyedCommand>());
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [pending, setPending] = useState(false);
   const submit = useCallback(
     async (command: C): Promise<WriteOutcome> => {
-      held.current = keyFor(held.current, command);
-      const key = held.current.key;
+      const { key } = attempts.current.next(JSON.stringify(command), () => keyFor(null, command));
       setPending(true);
       setOutcome(null);
       let result: WriteOutcome;
@@ -63,21 +60,25 @@ function useGovernedWrite<C>(
       } catch {
         result = { kind: "failed" };
       }
+      result = attempts.current.settle(result);
       setPending(false);
       setOutcome(result);
-      if (result.kind === "recorded") {
-        held.current = null;
-        void qc.invalidateQueries({ queryKey: ["tracking"] });
+      if (result.kind !== "rejected") {
+        // Recorded, or maybe recorded: the screens that would show it are read again. Not the
+        // summary: no command here changes it, and the page waits for it, which would close this
+        // form before its answer is read.
+        void qc.invalidateQueries({
+          predicate: ({ queryKey: k }) => k[0] === "tracking" && k[2] !== "summary",
+        });
         void qc.invalidateQueries({ queryKey: ["inventory"] });
-      } else if (isKeyConflict(result)) {
-        held.current = null;
       }
       return result;
     },
     [qc, send],
   );
-  const reset = useCallback(() => setOutcome(null), []);
-  return { outcome, pending, submit, reset };
+  const holds = useCallback((command: C) => attempts.current.holds(JSON.stringify(command)), []);
+  const reset = useCallback(() => setOutcome(withoutRefusal), []);
+  return { outcome, pending, submit, holds, reset };
 }
 
 const sendHold = (command: PlaceQualityHoldCommand, key: string, signal: AbortSignal) =>
