@@ -492,6 +492,8 @@ export const catalogImport: MessagesOf<typeof ar> = {
     "The name matches an existing product ({name}) with no identifier match. Decide: new product, or update the existing one.",
   "catalogImport.issue.gtin_check_digit":
     "The barcode's check digit is wrong. It may contain a typo.",
+  "catalogImport.issue.tax_category_unclear":
+    'The tax category in this row is not clear. A new product is saved as "Not decided yet"; an existing product keeps the category it has.',
   "catalogImport.issue.tax_category_unused":
     "This tax category has never been used in your organisation. Check the spelling.",
   "catalogImport.issue.store_scoped_same_product":

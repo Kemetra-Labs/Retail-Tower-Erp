@@ -117,13 +117,13 @@ test("S5: create a product from a pending item", async ({ page, t }) => {
   const drawer = page.getByRole("dialog", { name: t("unknownItems.drawer.title") });
   await drawer.getByRole("button", { name: t("unknownItems.create.action") }).click();
   await drawer.getByLabel(t("unknownItems.create.name")).fill("Sparkling water 1L");
-  await drawer.getByLabel(t("unknownItems.create.taxCategory")).fill("VAT14");
+  await drawer.getByLabel(t("unknownItems.create.taxCategory")).selectOption("standard");
   await expectNoAxeViolations(page, "create-product form");
   await drawer.getByRole("button", { name: t("unknownItems.create.submit") }).click();
 
   await expect(drawer).toHaveCount(0);
   await expect(page.getByText(t("unknownItems.create.success"))).toBeVisible();
-  expect(sent).toEqual({ name: "Sparkling water 1L", tax_category: "VAT14" });
+  expect(sent).toEqual({ name: "Sparkling water 1L", tax_category: "standard" });
 });
 
 test("S5b (RT-959): a pending create keeps its submit focused and busy", async ({ page, t }) => {
@@ -141,7 +141,7 @@ test("S5b (RT-959): a pending create keeps its submit focused and busy", async (
   const drawer = page.getByRole("dialog", { name: t("unknownItems.drawer.title") });
   await drawer.getByRole("button", { name: t("unknownItems.create.action") }).click();
   await drawer.getByLabel(t("unknownItems.create.name")).fill("Sparkling water 1L");
-  await drawer.getByLabel(t("unknownItems.create.taxCategory")).fill("VAT14");
+  await drawer.getByLabel(t("unknownItems.create.taxCategory")).selectOption("standard");
   const submit = drawer.getByRole("button", { name: t("unknownItems.create.submit") });
   await submit.click();
 

@@ -483,6 +483,8 @@ export const catalogImport = {
   "catalogImport.issue.possible_duplicate":
     "الاسم يطابق منتجًا موجودًا ({name}) دون تطابق معرّف. قرّر: منتج جديد أم تحديث الموجود.",
   "catalogImport.issue.gtin_check_digit": "رقم التحقق في الباركود غير صحيح. قد يكون به خطأ طباعة.",
+  "catalogImport.issue.tax_category_unclear":
+    "فئة الضريبة في هذا الصف غير واضحة. يُحفظ المنتج الجديد بفئة «لم تُحدد بعد»، ويبقى المنتج الموجود على فئته الحالية.",
   "catalogImport.issue.tax_category_unused":
     "فئة الضريبة لم تُستخدم من قبل في مؤسستك. تأكد أنها مكتوبة صحيحة.",
   "catalogImport.issue.store_scoped_same_product": "المعرّف مسجّل أيضًا لهذا المنتج على مستوى متجر.",

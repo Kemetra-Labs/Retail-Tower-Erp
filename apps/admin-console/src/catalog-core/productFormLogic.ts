@@ -6,7 +6,7 @@ import type { BannerVariant } from "@/components/Banner";
  *   PATCH  /products/{id}         `expectedUpdatedAt` plus the fields that changed
  *   POST   /products/{id}/retire  `expectedUpdatedAt`
  *
- * Decisions in force: D5 (the ends of name and tax category are trimmed, a
+ * Decisions in force: D5 (the ends of the name are trimmed, a
  * whitespace-only value is empty), D7 (an error summary on any blocked submit).
  * The client only prevents what is deterministic; permissions, the current
  * version and category availability stay with Backend-Core (UX-08 "Prevent
@@ -15,6 +15,7 @@ import type { BannerVariant } from "@/components/Banner";
  */
 import type { MessageKey } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
+import { type TaxCategory, taxCategoryOf } from "@/lib/tax-category";
 
 /** Roles the API lets write the catalog; `store_manager` reads only (RT-752 AC 1). */
 export const WRITE_ROLES = ["owner", "tenant_admin"] as const;
@@ -26,7 +27,6 @@ export function canWriteCatalog(role: string | null | undefined): boolean {
 
 export const NAME_MAX = 500;
 const DESCRIPTION_MAX = 2000;
-export const TAX_CATEGORY_MAX = 50;
 
 /** The form's `categoryId` when the product has none («بدون فئة»). */
 export const NO_CATEGORY = "";
@@ -40,7 +40,8 @@ export interface ProductFormValues {
   description: string;
   categoryId: string;
   brandId: string;
-  taxCategory: string;
+  /** RTV-125: one of the fixed list; text from before the list reads as `unclassified`. */
+  taxCategory: TaxCategory;
   isActive: boolean;
 }
 
@@ -51,7 +52,7 @@ export function formValuesOf(product: CatalogProductDetail): ProductFormValues {
     description: product.description ?? "",
     categoryId: summary.categoryId ?? NO_CATEGORY,
     brandId: summary.brandId ?? NO_BRAND,
-    taxCategory: summary.taxCategory,
+    taxCategory: taxCategoryOf(summary.taxCategory),
     isActive: summary.status === "active",
   };
 }
@@ -59,7 +60,7 @@ export function formValuesOf(product: CatalogProductDetail): ProductFormValues {
 // --- Validation: what the client may prevent --------------------------------------------
 
 /** The fields that can carry an error, in the order of the form. */
-export const FIELD_ORDER = ["name", "description", "categoryId", "brandId", "taxCategory"] as const;
+export const FIELD_ORDER = ["name", "description", "categoryId", "brandId"] as const;
 export type ProductField = (typeof FIELD_ORDER)[number];
 export type ProductFieldErrors = Partial<Record<ProductField, MessageKey>>;
 
@@ -67,12 +68,6 @@ function nameError(name: string): MessageKey | undefined {
   const trimmed = name.trim();
   if (trimmed === "") return "catalog.form.error.nameRequired";
   return trimmed.length > NAME_MAX ? "catalog.form.error.nameTooLong" : undefined;
-}
-
-function taxCategoryError(taxCategory: string): MessageKey | undefined {
-  const trimmed = taxCategory.trim();
-  if (trimmed === "") return "catalog.form.error.taxCategoryRequired";
-  return trimmed.length > TAX_CATEGORY_MAX ? "catalog.form.error.taxCategoryTooLong" : undefined;
 }
 
 function descriptionError(description: string): MessageKey | undefined {
@@ -84,7 +79,6 @@ export function validateProductForm(values: ProductFormValues): ProductFieldErro
   const found: ProductFieldErrors = {
     name: nameError(values.name),
     description: descriptionError(values.description),
-    taxCategory: taxCategoryError(values.taxCategory),
   };
   return Object.fromEntries(Object.entries(found).filter(([, key]) => key !== undefined));
 }
@@ -97,7 +91,7 @@ export interface ProductPatch {
   categoryId?: string | null;
   /** RT-1338: `null` clears the brand. */
   brandId?: string | null;
-  taxCategory?: string;
+  taxCategory?: TaxCategory;
   isActive?: boolean;
 }
 
@@ -110,7 +104,7 @@ function descriptionOf(raw: string): string | null {
  * The fields the person changed. A field counts as changed only when the input
  * differs from what was loaded, compared raw: a stored name with a trailing
  * space that is left alone is no edit, even though it would trim to something
- * else. A changed name or tax category is sent trimmed at the ends (D5). A
+ * else. A changed name is sent trimmed at the ends (D5). A
  * category that did not change is never sent: a retired current category would
  * be refused with 422. An empty patch means nothing is submitted.
  */
@@ -120,13 +114,13 @@ export function buildPatch(base: ProductFormValues, typed: ProductFormValues): P
     description: descriptionChange(base.description, typed.description),
     categoryId: typed.categoryId === base.categoryId ? undefined : idOrNull(typed.categoryId),
     brandId: typed.brandId === base.brandId ? undefined : idOrNull(typed.brandId),
-    taxCategory: trimmedChange(base.taxCategory, typed.taxCategory),
+    taxCategory: typed.taxCategory === base.taxCategory ? undefined : typed.taxCategory,
     isActive: typed.isActive === base.isActive ? undefined : typed.isActive,
   });
 }
 
 /**
- * The trimmed value to send for a name or tax category, or undefined when it is no edit.
+ * The trimmed value to send for a name, or undefined when it is no edit.
  * Spaces at the ends alone are no edit: sending the trimmed value would rewrite what is
  * stored for nothing (and send everyone else's open form into `stale_write`).
  */

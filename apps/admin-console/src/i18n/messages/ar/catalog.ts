@@ -177,8 +177,6 @@ export const catalog = {
   "catalog.override.availability.unavailable": "غير متاح",
   "catalog.override.availability.tenantHint": "توفر المؤسسة: {value}.",
   "catalog.override.taxCategory": "فئة الضريبة في هذا المتجر",
-  "catalog.override.taxCategoryHint":
-    "اتركها فارغة ليتبع المتجر فئة ضريبة المؤسسة، {tax}. حتى 50 حرفًا، وتُحذف المسافات في طرفيها.",
   "catalog.override.taxReadOnly":
     "فئة الضريبة في هذا المتجر: {tax}. لا يغيّرها إلا المالك أو مدير المؤسسة.",
   "catalog.override.priceKept": "لهذا المتجر سعر خاص به. يبقى كما هو ولا يُغيَّر من هنا.",
@@ -191,8 +189,6 @@ export const catalog = {
   "catalog.override.retire.confirmLabel": "تأكيد: إزالة تخصيص المتجر",
   "catalog.override.retire.prompt": "إزالة تخصيص {store}؟",
   "catalog.override.retire.confirm": "نعم، أزِل التخصيص",
-  "catalog.override.error.taxCategoryTooLong":
-    "يجب ألا تتجاوز فئة الضريبة 50 حرفًا. اختصرها أو اتركها فارغة.",
   "catalog.override.error.validation": "رفض الخادم هذه القيم. راجع فئة الضريبة ثم حاول مرة أخرى.",
   "catalog.override.error.taxForbidden": "لا يغيّر فئة ضريبة المتجر إلا المالك أو مدير المؤسسة.",
   "catalog.override.error.forbidden": "ليست لديك صلاحية تغيير قيم هذا المتجر.",
@@ -269,8 +265,14 @@ export const catalog = {
   "catalog.form.brandNone": "بدون علامة تجارية",
   "catalog.form.brandUnavailableOption": "{name} (غير متاحة)",
   "catalog.form.brandsFailed": "تعذّر تحميل العلامات التجارية. تبقى العلامة الحالية كما هي.",
+  "catalog.tax.standard": "14%",
+  "catalog.tax.zeroRated": "خاضع بسعر صفر",
+  "catalog.tax.exempt": "معفى",
+  "catalog.tax.other": "نسبة أخرى أو ضريبة جدول",
+  "catalog.tax.unclassified": "لم تُحدد بعد",
+  "catalog.tax.oldText": "النص المحفوظ: {text}",
   "catalog.form.taxCategory": "فئة الضريبة",
-  "catalog.form.taxCategoryHint": "رمز قصير حتى 50 حرفًا. يُحفظ كما كُتب، عدا المسافات في طرفيه.",
+  "catalog.form.taxCategoryHint": "اسأل محاسبك إن لم تكن متأكدًا. اختر «لم تُحدد بعد» بدل التخمين.",
   "catalog.form.availability": "متاح للبيع افتراضيًا",
   "catalog.form.availabilityHint": "يمكن للمتجر أن يحدد توفره بنفسه.",
   "catalog.form.price": "السعر",
@@ -278,8 +280,6 @@ export const catalog = {
   "catalog.form.error.nameRequired": "أدخل اسم الصنف.",
   "catalog.form.error.nameTooLong": "يجب ألا يتجاوز الاسم 500 حرف. اختصره.",
   "catalog.form.error.descriptionTooLong": "يجب ألا يتجاوز الوصف 2000 حرف. اختصره.",
-  "catalog.form.error.taxCategoryRequired": "أدخل فئة الضريبة.",
-  "catalog.form.error.taxCategoryTooLong": "يجب ألا تتجاوز فئة الضريبة 50 حرفًا. اختصرها.",
   "catalog.form.error.categoryUnavailable":
     "هذه الفئة لم تعد متاحة. اختر فئة أخرى أو اترك الصنف بدون فئة.",
 

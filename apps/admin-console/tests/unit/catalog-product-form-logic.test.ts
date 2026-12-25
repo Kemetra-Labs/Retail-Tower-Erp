@@ -80,19 +80,14 @@ describe("validateProductForm (what the client may prevent: D5)", () => {
     );
   });
 
-  test("tax category: required, whitespace-only is empty, at most 50 after trimming", () => {
-    expect(validateProductForm({ ...BASE, taxCategory: "" }).taxCategory).toBe(
-      "catalog.form.error.taxCategoryRequired",
-    );
-    expect(validateProductForm({ ...BASE, taxCategory: "  " }).taxCategory).toBe(
-      "catalog.form.error.taxCategoryRequired",
-    );
-    expect(
-      validateProductForm({ ...BASE, taxCategory: "x".repeat(50) }).taxCategory,
-    ).toBeUndefined();
-    expect(validateProductForm({ ...BASE, taxCategory: "x".repeat(51) }).taxCategory).toBe(
-      "catalog.form.error.taxCategoryTooLong",
-    );
+  test("tax category: one of the fixed list; text from before the list reads as undecided (RTV-125)", () => {
+    const stored = (taxCategory: string) => {
+      const product = detail();
+      return formValuesOf({ ...product, summary: { ...product.summary, taxCategory } }).taxCategory;
+    };
+    expect(stored("zero_rated")).toBe("zero_rated");
+    expect(stored("VAT14")).toBe("unclassified");
+    expect(stored("")).toBe("unclassified");
   });
 
   test("description: optional, at most 2000 characters", () => {
@@ -107,14 +102,13 @@ describe("validateProductForm (what the client may prevent: D5)", () => {
     const errors = validateProductForm({
       ...BASE,
       name: "",
-      taxCategory: "",
       description: "d".repeat(2001),
     });
-    expect(Object.keys(errors).sort()).toEqual(["description", "name", "taxCategory"]);
+    expect(Object.keys(errors).sort()).toEqual(["description", "name"]);
   });
 
   test("field order is the order of the form", () => {
-    expect(FIELD_ORDER).toEqual(["name", "description", "categoryId", "brandId", "taxCategory"]);
+    expect(FIELD_ORDER).toEqual(["name", "description", "categoryId", "brandId"]);
   });
 });
 
@@ -124,7 +118,9 @@ describe("buildPatch: only what changed (RT-752 AC 3)", () => {
   });
 
   test("sends only the changed fields", () => {
-    expect(buildPatch(BASE, { ...BASE, taxCategory: "zero" })).toEqual({ taxCategory: "zero" });
+    expect(buildPatch(BASE, { ...BASE, taxCategory: "zero_rated" })).toEqual({
+      taxCategory: "zero_rated",
+    });
     expect(buildPatch(BASE, { ...BASE, isActive: false })).toEqual({ isActive: false });
     expect(buildPatch(BASE, { ...BASE, name: "Water", isActive: false })).toEqual({
       name: "Water",
@@ -132,26 +128,21 @@ describe("buildPatch: only what changed (RT-752 AC 3)", () => {
     });
   });
 
-  test("a changed name or tax category is sent trimmed at the ends (D5)", () => {
+  test("a changed name is sent trimmed at the ends (D5)", () => {
     expect(buildPatch(BASE, { ...BASE, name: "  Water  " })).toEqual({ name: "Water" });
-    expect(buildPatch(BASE, { ...BASE, taxCategory: " zero " })).toEqual({ taxCategory: "zero" });
   });
 
   test("an edit that only adds spaces at the ends is no change: nothing is written", () => {
     expect(buildPatch(BASE, { ...BASE, name: "Mineral water 1.5L " })).toEqual({});
-    expect(buildPatch(BASE, { ...BASE, taxCategory: " standard" })).toEqual({});
   });
 
   test("trimming a stored value that had spaces at its ends is a change and is sent", () => {
-    const stored = { ...BASE, name: "Water ", taxCategory: " standard" };
-    expect(buildPatch(stored, { ...stored, name: "Water", taxCategory: "standard" })).toEqual({
-      name: "Water",
-      taxCategory: "standard",
-    });
+    const stored = { ...BASE, name: "Water " };
+    expect(buildPatch(stored, { ...stored, name: "Water" })).toEqual({ name: "Water" });
   });
 
   test("a loaded value with spaces at its ends is not a change when it is left alone", () => {
-    const stored = { ...BASE, name: "Water ", taxCategory: " standard" };
+    const stored = { ...BASE, name: "Water " };
     expect(buildPatch(stored, { ...stored })).toEqual({});
     expect(buildPatch(stored, { ...stored, description: "New" })).toEqual({ description: "New" });
   });
@@ -240,7 +231,7 @@ describe("mergeReload: typed values kept, untouched fields follow the server (st
   const fresh: ProductFormValues = {
     ...BASE,
     name: "Water (renamed by someone else)",
-    taxCategory: "reduced",
+    taxCategory: "other",
     isActive: false,
   };
 
@@ -254,12 +245,12 @@ describe("mergeReload: typed values kept, untouched fields follow the server (st
     const typed = { ...BASE, description: "My description" };
     const merged = mergeReload(BASE, typed, fresh);
     expect(merged.name).toBe("Water (renamed by someone else)");
-    expect(merged.taxCategory).toBe("reduced");
+    expect(merged.taxCategory).toBe("other");
     expect(merged.isActive).toBe(false);
   });
 
   test("the next patch is the typed fields that still differ from the fresh server values", () => {
-    const typed = { ...BASE, description: "My description", taxCategory: "reduced" };
+    const typed = { ...BASE, description: "My description", taxCategory: "other" as const };
     const merged = mergeReload(BASE, typed, fresh);
     // taxCategory was typed and now equals the server: nothing to send for it.
     expect(buildPatch(fresh, merged)).toEqual({ description: "My description" });

@@ -9,21 +9,22 @@ import {
   expectedUpdatedAtOf,
   mergeOverrideReload,
   overrideOf,
-  overrideTaxError,
+  overrideTaxChoices,
   overrideValuesOf,
 } from "@/catalog-core/storeOverrideLogic";
 import {
   useRetireStoreOverride,
   useUpsertStoreOverride,
 } from "@/catalog-core/useStoreOverrideWrites";
-import { type MessageKey, useT } from "@/i18n";
+import { useT } from "@/i18n";
 import type { CatalogProductDetail, CatalogStoreOverride } from "@/lib/catalog-queries";
+import { taxCategoryKey, taxCategoryOf } from "@/lib/tax-category";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { type MutableRefObject, useEffect, useId, useRef, useState } from "react";
 import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
 import { type DraftRef, useDraftForm } from "../panel/draft";
-import { DiscardDialog, useFocusFirstInvalid } from "../panel/formParts";
-import { Button, ConfirmDialog, Field, Segmented, TextInput } from "../ui";
+import { DiscardDialog, RefSelect } from "../panel/formParts";
+import { Button, ConfirmDialog, Segmented } from "../ui";
 import type { ProductsCopy } from "./copy";
 import { useReloadWrite } from "./formParts";
 import { Price } from "./parts";
@@ -139,7 +140,6 @@ function StoreFields({
   override,
   values,
   taxEditable,
-  taxError,
   disabled,
   onChange,
 }: Readonly<{
@@ -148,7 +148,6 @@ function StoreFields({
   override: CatalogStoreOverride | null;
   values: OverrideFormValues;
   taxEditable: boolean;
-  taxError: MessageKey | undefined;
   disabled: boolean;
   onChange: (update: (v: OverrideFormValues) => OverrideFormValues) => void;
 }>): React.JSX.Element {
@@ -177,29 +176,27 @@ function StoreFields({
         </p>
       </div>
       {taxEditable ? (
-        <Field
+        <RefSelect
           label={t("catalog.override.taxCategory")}
-          optionalLabel={c.optional}
-          hint={`${c.orgValue}: ${product.summary.taxCategory}. ${c.taxFollowHint}`}
-          error={taxError ? t(taxError) : undefined}
-        >
-          {(ids) => (
-            <TextInput
-              id={ids.id}
-              aria-describedby={ids.describedBy}
-              invalid={ids.invalid}
-              value={values.taxCategory}
-              disabled={disabled}
-              dir="ltr"
-              onChange={(e) => {
-                const taxCategory = e.target.value;
-                onChange((v) => ({ ...v, taxCategory }));
-              }}
-            />
-          )}
-        </Field>
+          value={values.taxCategory}
+          options={[
+            ["", c.taxFollow(t(taxCategoryKey(product.summary.taxCategory)))],
+            ...overrideTaxChoices(override).map((v) => [v, t(taxCategoryKey(v))] as const),
+          ]}
+          disabled={disabled}
+          onChange={(v) => {
+            const taxCategory = v === "" ? "" : taxCategoryOf(v);
+            onChange((prev) => ({ ...prev, taxCategory }));
+          }}
+        />
       ) : (
-        <p className="d-muted">{t("catalog.override.taxReadOnly")}</p>
+        <p className="d-muted">
+          {t("catalog.override.taxReadOnly", {
+            tax: override?.taxCategory
+              ? t(taxCategoryKey(override.taxCategory))
+              : c.taxFollow(t(taxCategoryKey(product.summary.taxCategory))),
+          })}
+        </p>
       )}
       <dl className="d-kv d-prod-kv">
         <dt>{c.storePrice}</dt>
@@ -226,7 +223,6 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
   const { c, product, storeId, role } = p;
   const t = useT();
   const formId = useId();
-  const focusInvalid = useFocusFirstInvalid(formId);
   const waiting = useRateLimit().active;
   const upsert = useUpsertStoreOverride(p.tenantId, product.summary.productId);
   const form = useDraftForm<StoreEditData>(p.draft, p.panel);
@@ -234,7 +230,6 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
   const [base, setBase] = useState<Base>(() => restored?.base ?? baseOf(product, storeId));
   const [values, setValues] = useState<OverrideFormValues>(() => restored?.values ?? base.values);
   const [notice, setNotice] = useState<WriteNotice | undefined>();
-  const [submitted, setSubmitted] = useState(false);
   // A form brought back by Back over a product found retired stays locked.
   const [locked, setLocked] = useState(() => product.summary.status === "retired");
   // The editor takes focus when it opens in place of the Change button that opened it.
@@ -253,7 +248,6 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
   form.sync({ storeId, base, values }, body !== null);
   const busy = upsert.isPending || removal.retire.isPending;
   const { canSave, retirable } = gatesOf(base, role, p.mayCreate, locked, busy || waiting);
-  const taxError = submitted ? overrideTaxError(values) : undefined;
 
   // What a discard leads to: closing the drawer when the drawer (or Back) asked, else the form only.
   const after = useRef<(() => void) | null>(form.restored && restored ? p.closePanel : null);
@@ -292,11 +286,6 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
   async function save(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
     if (!canSave) return;
-    setSubmitted(true);
-    if (overrideTaxError(values)) {
-      focusInvalid();
-      return;
-    }
     if (body === null) {
       setNotice({ kind: "info", messageKey: "catalog.edit.noChanges" });
       return;
@@ -345,7 +334,6 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
           override={base.override}
           values={values}
           taxEditable={taxEditable}
-          taxError={taxError}
           disabled={locked || busy}
           onChange={setValues}
         />

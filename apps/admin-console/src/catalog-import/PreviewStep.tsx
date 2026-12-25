@@ -12,6 +12,7 @@
 import { Banner } from "@/components/Banner";
 import { Drawer } from "@/components/Drawer";
 import { ListState } from "@/components/ListState";
+import { TaxCategoryLabel } from "@/components/TaxCategoryLabel";
 import { type MessageKey, formatNumber, useT } from "@/i18n";
 import type {
   CatalogImportBatch,
@@ -372,17 +373,20 @@ function FieldChangeLine({
 }: Readonly<{ field: string; before: string | null; after: string | null }>): React.JSX.Element {
   const t = useT();
   const label = changeFieldLabel(t, field);
-  const none = t("catalogImport.changes.none");
+  const shown = (value: string | null): React.ReactNode => {
+    if (value === null) return t("catalogImport.changes.none");
+    return field === "tax_category" ? <TaxCategoryLabel value={value} /> : value;
+  };
   return (
     <>
       <dt>{label}</dt>
       <dd>
         <span className="sr-only">{t("catalogImport.changes.before")}: </span>
-        {before ?? none}
+        {shown(before)}
       </dd>
       <dd>
         <span className="sr-only">{t("catalogImport.changes.after")}: </span>
-        {after ?? none}
+        {shown(after)}
       </dd>
     </>
   );

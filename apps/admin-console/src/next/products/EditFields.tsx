@@ -10,6 +10,7 @@ import { useCatalogBrands } from "@/catalog-core/useBrands";
 import { useCatalogCategories } from "@/catalog-core/useCatalog";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
+import { TAX_CATEGORIES, taxCategoryKey, taxCategoryOf } from "@/lib/tax-category";
 import { RefSelect } from "../panel/formParts";
 import { Field, Switch, TextInput } from "../ui";
 import type { ProductsCopy } from "./copy";
@@ -180,25 +181,15 @@ export function EditFields({
         disabled={disabled}
         onChange={(id) => onChange("brandId", id)}
       />
-      <Field
+      <RefSelect
         label={t("catalog.form.taxCategory")}
         required
         hint={t("catalog.form.taxCategoryHint")}
-        error={err(errors.taxCategory)}
-      >
-        {(ids) => (
-          <TextInput
-            id={ids.id}
-            aria-describedby={ids.describedBy}
-            aria-required
-            invalid={ids.invalid}
-            value={values.taxCategory}
-            disabled={disabled}
-            dir="ltr"
-            onChange={(e) => onChange("taxCategory", e.target.value)}
-          />
-        )}
-      </Field>
+        value={values.taxCategory}
+        options={TAX_CATEGORIES.map((v) => [v, t(taxCategoryKey(v))] as const)}
+        disabled={disabled}
+        onChange={(v) => onChange("taxCategory", taxCategoryOf(v))}
+      />
       <div className="d-field">
         <Switch
           label={c.enabled}

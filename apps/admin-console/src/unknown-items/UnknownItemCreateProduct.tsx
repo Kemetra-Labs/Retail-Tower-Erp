@@ -2,6 +2,7 @@ import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
 import { InlineError } from "@/components/InlineError";
 import { type MessageKey, useT } from "@/i18n";
+import { TAX_CATEGORIES, taxCategoryKey } from "@/lib/tax-category";
 import type {
   CreateProductFromUnknownItemRequest,
   ReviewQueueItem,
@@ -32,27 +33,20 @@ export interface UnknownItemCreateProductProps {
   onCancel: () => void;
 }
 
-/** One labelled text input with an optional hint and its inline error. */
-function TextField({
+/** One required field: its label, the control, an optional hint and the inline error. */
+function RequiredField({
   id,
   label,
   hint,
-  value,
-  onChange,
   error,
-  machine = false,
-  required = false,
+  children,
 }: Readonly<{
   id: string;
   label: string;
   hint?: string;
-  value: string;
-  onChange: (value: string) => void;
   error?: MessageKey;
-  /** A code rather than words: isolated LTR. */
-  machine?: boolean;
-  /** Announced to assistive technology; the form still validates itself (noValidate). */
-  required?: boolean;
+  /** The control, given its id and ARIA. The form still validates itself (noValidate). */
+  children: (control: { id: string } & React.AriaAttributes) => React.ReactNode;
 }>): React.JSX.Element {
   const t = useT();
   const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null]
@@ -61,17 +55,12 @@ function TextField({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        className="input"
-        dir={machine ? "ltr" : undefined}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-required={required ? "true" : undefined}
-        aria-invalid={error ? "true" : undefined}
-        aria-describedby={describedBy || undefined}
-        autoComplete="off"
-      />
+      {children({
+        id,
+        "aria-required": "true",
+        "aria-invalid": error ? "true" : undefined,
+        "aria-describedby": describedBy || undefined,
+      })}
       {hint ? (
         <span id={`${id}-hint`} className="field__hint">
           {hint}
@@ -105,7 +94,7 @@ interface FieldErrors {
   taxCategory?: MessageKey;
 }
 
-/** Both fields are required non-empty after trim; undefined when the body may be sent. */
+/** Both fields are required (the name non-empty after trim); undefined when the body may be sent. */
 function requiredFieldErrors(body: CreateProductFromUnknownItemRequest): FieldErrors | undefined {
   if (body.name && body.tax_category) return undefined;
   return {
@@ -128,7 +117,7 @@ export function UnknownItemCreateProduct({
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>): void {
     e.preventDefault();
-    const body = { name: name.trim(), tax_category: taxCategory.trim() };
+    const body = { name: name.trim(), tax_category: taxCategory };
     const errors = requiredFieldErrors(body);
     setFieldErrors(errors);
     if (errors) return; // client guard: nothing sent
@@ -148,24 +137,46 @@ export function UnknownItemCreateProduct({
         <legend className="unknown-item-form__legend">{t("unknownItems.create.legend")}</legend>
         <WriteError result={create.data} requestFailed={create.isError} />
 
-        <TextField
+        <RequiredField
           id="unknown-item-product-name"
           label={t("unknownItems.create.name")}
-          value={name}
-          onChange={setName}
           error={fieldErrors?.name}
-          required
-        />
-        <TextField
+        >
+          {(control) => (
+            <input
+              {...control}
+              className="input"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoComplete="off"
+            />
+          )}
+        </RequiredField>
+        <RequiredField
           id="unknown-item-tax-category"
           label={t("unknownItems.create.taxCategory")}
           hint={t("unknownItems.create.taxCategoryHint")}
-          value={taxCategory}
-          onChange={setTaxCategory}
           error={fieldErrors?.taxCategory}
-          machine
-          required
-        />
+        >
+          {(control) => (
+            <select
+              {...control}
+              className="input"
+              value={taxCategory}
+              onChange={(e) => setTaxCategory(e.target.value)}
+            >
+              {/* Nothing is chosen for the person: a new product's tax is theirs to say. */}
+              <option value="" disabled>
+                {t("unknownItems.create.taxCategoryChoose")}
+              </option>
+              {TAX_CATEGORIES.map((v) => (
+                <option key={v} value={v}>
+                  {t(taxCategoryKey(v))}
+                </option>
+              ))}
+            </select>
+          )}
+        </RequiredField>
       </fieldset>
       {/* RT-959: outside the disabled fieldset, so the busy submit keeps focus. */}
       <div className="unknown-item-detail__actions">

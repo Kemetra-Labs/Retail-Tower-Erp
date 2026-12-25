@@ -12,6 +12,7 @@ import {
   resolveStep,
   stepAfterValidate,
 } from "@/catalog-import/catalogImportLogic";
+import { RowIssues } from "@/catalog-import/importParts";
 import { ar } from "@/i18n/messages/ar";
 import type {
   CatalogImportBatch,
@@ -147,6 +148,7 @@ describe("every code has Arabic copy; the wire text is never used", () => {
     "store_scoped_conflict",
     "possible_duplicate",
     "gtin_check_digit",
+    "tax_category_unclear",
     "tax_category_unused",
     "store_scoped_same_product",
     "deactivates_product",
@@ -309,5 +311,24 @@ describe("ConflictList renders exactly the conflicts it is given", () => {
     expect(screen.getByText(/second SKU/)).toBeTruthy();
     expect(screen.getByText(/one row/)).toBeTruthy();
     expect(screen.getByText(/first 2 of 5/)).toBeTruthy();
+  });
+});
+
+describe("RTV-125 an unclear tax category", () => {
+  test("the row says what will be kept and shows the text it could not read", () => {
+    const row = {
+      cells: ["Tea", "0%"],
+      issues: [
+        {
+          code: "tax_category_unclear",
+          severity: "warning",
+          field: "tax_category",
+          columnNumber: 2,
+        },
+      ],
+    } as unknown as CatalogImportRow;
+    const { container } = render(<RowIssues row={row} />);
+    expect(container.textContent).toContain("Not decided yet");
+    expect(screen.getByText("0%")).toBeTruthy();
   });
 });

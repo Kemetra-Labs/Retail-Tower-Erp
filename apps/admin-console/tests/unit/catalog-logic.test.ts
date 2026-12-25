@@ -67,7 +67,7 @@ describe("catalog logic (RT-765)", () => {
     test("no parameters is the default: active products, no search, no category", () => {
       const filters = filtersFromSearch(new URLSearchParams());
       expect(filters).toEqual(defaultFilters());
-      expect(filters).toEqual({ q: "", status: "active", categoryId: "", brandId: "" });
+      expect(filters).toEqual({ q: "", status: "active", categoryId: "", brandId: "", tax: "" });
       expect(isDefaultFilters(filters)).toBe(true);
     });
 
@@ -77,10 +77,11 @@ describe("catalog logic (RT-765)", () => {
         status: "retired" as const,
         categoryId: CATEGORY_1,
         brandId: BRAND_1,
+        tax: "zero_rated" as const,
       };
       const search = filtersToSearch(filters);
       expect(search.toString()).toBe(
-        `q=0012&status=retired&category=${CATEGORY_1}&brand=${BRAND_1}`,
+        `q=0012&status=retired&category=${CATEGORY_1}&brand=${BRAND_1}&tax=zero_rated`,
       );
       expect(filtersFromSearch(search)).toEqual(filters);
       expect(filtersToSearch(defaultFilters()).toString()).toBe("");
@@ -90,6 +91,10 @@ describe("catalog logic (RT-765)", () => {
     test("the search text is kept verbatim: no trim, leading zeros and spaces stay", () => {
       const search = filtersToSearch({ ...defaultFilters(), q: "  0012 " });
       expect(filtersFromSearch(search).q).toBe("  0012 ");
+    });
+
+    test("a tax category outside the list is no filter", () => {
+      expect(filtersFromSearch(new URLSearchParams("tax=VAT14")).tax).toBe("");
     });
 
     test("an unknown status falls back to the default", () => {
@@ -125,13 +130,14 @@ describe("catalog logic (RT-765)", () => {
     test("sends q verbatim and the category and store when set", () => {
       expect(
         buildListQuery(
-          { q: " 007 ", status: "any", categoryId: CATEGORY_1, brandId: "" },
+          { q: " 007 ", status: "any", categoryId: CATEGORY_1, brandId: "", tax: "unclassified" },
           CAIRO_STORE,
         ),
       ).toEqual({
         q: " 007 ",
         status: "any",
         category_id: CATEGORY_1,
+        tax_category: "unclassified",
         store_id: CAIRO_STORE,
         limit: 50,
       });

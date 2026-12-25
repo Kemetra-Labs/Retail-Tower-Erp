@@ -9,6 +9,7 @@
 import type { MessageKey } from "@/i18n";
 import { UUID_PATTERN } from "@/lib/backend-envelope";
 import type { CatalogListQuery, CatalogProduct, CatalogStatusFilter } from "@/lib/catalog-queries";
+import { type TaxCategory, isTaxCategory } from "@/lib/tax-category";
 
 /** Roles the API lets read the catalog (RT-752 AC 1). */
 export const READ_ROLES = ["owner", "tenant_admin", "store_manager"] as const;
@@ -63,6 +64,8 @@ export interface CatalogFilters {
   categoryId: string;
   /** RT-1338: only products of this brand; "" for any. */
   brandId: string;
+  /** RTV-125: only products of this tax category; "" for any. */
+  tax: TaxCategory | "";
 }
 
 const STATUS_FILTERS = ["active", "inactive", "retired", "any"] as const;
@@ -70,7 +73,7 @@ const STATUS_FILTERS = ["active", "inactive", "retired", "any"] as const;
 const DEFAULT_STATUS: CatalogStatusFilter = "active";
 
 export function defaultFilters(): CatalogFilters {
-  return { q: "", status: DEFAULT_STATUS, categoryId: "", brandId: "" };
+  return { q: "", status: DEFAULT_STATUS, categoryId: "", brandId: "", tax: "" };
 }
 
 export function isDefaultFilters(filters: CatalogFilters): boolean {
@@ -78,7 +81,8 @@ export function isDefaultFilters(filters: CatalogFilters): boolean {
     filters.q === "" &&
     filters.status === DEFAULT_STATUS &&
     filters.categoryId === "" &&
-    filters.brandId === ""
+    filters.brandId === "" &&
+    filters.tax === ""
   );
 }
 
@@ -88,6 +92,11 @@ function statusOf(value: string | null): CatalogStatusFilter {
     : DEFAULT_STATUS;
 }
 
+/** A value outside the list is no filter, as with the status. */
+function taxFilterOf(value: string): TaxCategory | "" {
+  return isTaxCategory(value) ? value : "";
+}
+
 export function filtersFromSearch(search: URLSearchParams): CatalogFilters {
   return {
     q: search.get("q") ?? "",
@@ -95,6 +104,7 @@ export function filtersFromSearch(search: URLSearchParams): CatalogFilters {
     // The contract's id is case-insensitive; the form's options carry it lower case.
     categoryId: (search.get("category") ?? "").toLowerCase(),
     brandId: (search.get("brand") ?? "").toLowerCase(),
+    tax: taxFilterOf(search.get("tax") ?? ""),
   };
 }
 
@@ -105,6 +115,7 @@ export function filtersToSearch(filters: CatalogFilters): URLSearchParams {
   if (filters.status !== DEFAULT_STATUS) search.set("status", filters.status);
   if (filters.categoryId !== "") search.set("category", filters.categoryId);
   if (filters.brandId !== "") search.set("brand", filters.brandId);
+  if (filters.tax !== "") search.set("tax", filters.tax);
   return search;
 }
 
@@ -133,6 +144,7 @@ export function buildListQuery(
     status: filters.status,
     ...(filters.categoryId === "" ? {} : { category_id: filters.categoryId }),
     ...(filters.brandId === "" ? {} : { brand_id: filters.brandId }),
+    ...(filters.tax === "" ? {} : { tax_category: filters.tax }),
     ...(storeId ? { store_id: storeId } : {}),
     limit: CATALOG_PAGE_SIZE,
   };
