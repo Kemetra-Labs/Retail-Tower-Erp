@@ -18,6 +18,7 @@ const STATUS: PricingStatus = {
   checked: true,
   offline_mode: 'allow_cached',
   clock_state: 'anchored',
+  clock_repair: null,
   applied: { revision: 3, epoch: 0 },
   failure: null,
 };
@@ -37,6 +38,19 @@ describe('catalogue.pricingStatus', () => {
   it('has nothing to say where no price list is wired', async () => {
     const bridge = createCatalogueBridge({ getCurrentSession: () => SESSION });
     expect(await bridge.pricingStatus()).toEqual({ kind: 'ok', status: null });
+  });
+});
+
+describe('catalogue.repairPriceClock', () => {
+  it('is answered by the clock repair, and is not needed where none is wired', async () => {
+    const repairPriceClock = vi.fn(() => Promise.resolve({ kind: 'ok' as const }));
+    const getCurrentSession = (): OperatorSessionForCatalogue => SESSION;
+    const wired = createCatalogueBridge({ getCurrentSession, repairPriceClock });
+    expect(await wired.repairPriceClock()).toEqual({ kind: 'ok' });
+    expect(await createCatalogueBridge({ getCurrentSession }).repairPriceClock()).toEqual({
+      kind: 'refused',
+      reason: 'not_needed',
+    });
   });
 });
 

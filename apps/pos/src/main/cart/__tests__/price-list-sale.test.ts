@@ -20,7 +20,7 @@ import { createProductRepo } from '../../catalogue/product-repo.js';
 import { createCatalogueResolver } from '../../catalogue/resolve-item-ref.js';
 import type { OperatorSessionRecord } from '../../operator/session-manager.js';
 import { PriceList } from '../../pricing/price-list.js';
-import type { ClockSnapshot } from '../../trusted-clock/trusted-clock.js';
+import type { ClockSnapshot, ServerReading } from '../../trusted-clock/trusted-clock.js';
 import type { CartBridgeHandlers } from '../cart-bridge.js';
 import { CartPricing } from '../cart-pricing.js';
 import { bindCartStore } from '../cart-store.js';
@@ -39,6 +39,7 @@ const B = 'p-b';
 
 let db: SqlJsDatabase;
 let clock: ClockSnapshot;
+let refusedTime: ServerReading | null;
 let ready: boolean;
 let session: OperatorSessionRecord | null;
 let check: () => Promise<void>;
@@ -128,7 +129,11 @@ function open(): void {
   const handle = handleFor(db);
   prices = new PriceList({
     db: handle,
-    clock: { read: () => ((looks += 1), clock) },
+    clock: {
+      read: () => ((looks += 1), clock),
+      refused: () => refusedTime,
+      elapsedSince: () => 90_000,
+    },
     get ready() {
       return ready;
     },
@@ -206,6 +211,7 @@ beforeAll(initCatalogueSql);
 beforeEach(async () => {
   db = freshCatalogueDb();
   clock = anchored(NOW);
+  refusedTime = null;
   ready = true;
   check = () => Promise.resolve();
   soon = vi.fn<() => void>();
@@ -472,6 +478,7 @@ describe('what the cashier is told about the list', () => {
       checked: true,
       offline_mode: 'allow_cached',
       clock_state: 'anchored',
+      clock_repair: null,
       applied: { revision: 3, epoch: 0 },
       failure: null,
     });
@@ -501,6 +508,17 @@ describe('what the cashier is told about the list', () => {
     expect([60_000, 60_001].map(at)).toEqual([null, 'blocked']);
   });
 
+  it('that a manager can repair the clock, while the server time is refused and a stream runs', () => {
+    refusedTime = { serverMs: NOW, monoAtStartMs: 0, monoAtReceiptMs: 0, wallAtReceiptMs: NOW };
+    expect(prices.status(T)?.clock_repair).toEqual({
+      till_at: new Date(clock.lowerMs ?? clock.upperMs).toISOString(),
+      // The answer came a minute and a half ago.
+      server_at: new Date(NOW + 90_000).toISOString(),
+    });
+    ready = false;
+    expect(prices.status(T)?.clock_repair).toBeNull();
+  });
+
   it('that price changes are paused while the time is not proven, however fresh the list', () => {
     clock = untrusted('unverified', NOW);
     expect(notice()).toBe('paused');
@@ -525,6 +543,7 @@ describe('what the cashier is told about the list', () => {
       checked: false,
       offline_mode: 'allow_cached',
       clock_state: 'anchored',
+      clock_repair: null,
       applied: null,
       failure: null,
     });

@@ -1,4 +1,8 @@
-import type { PricingNotice, PricingStatus } from '../../../shared/catalogue/pricing-status';
+import type {
+  CatalogueRepairPriceClockResponse,
+  PricingNotice,
+  PricingStatus,
+} from '../../../shared/catalogue/pricing-status';
 
 /** RTV-20 (spec 043 §4.2, §7.3) — proposed copy, pending owner approval. */
 const PRICING_NOTICE_COPY: Readonly<Record<PricingNotice, string>> = {
@@ -33,6 +37,31 @@ export const PRICING_COPY = {
   clock: 'ساعة الجهاز',
   failure: 'آخر قائمة لم تُحفَظ',
 } as const;
+
+export const CLOCK_REPAIR_COPY = {
+  explain:
+    'الوقت المسجَّل على هذا الجهاز يسبق وقت الخادم، فلا تُقبَل أي مراجعة للأسعار. أعد ضبط الوقت لتعود الأسعار إلى التحديث.',
+  open: 'إعادة ضبط الوقت',
+  title: 'إعادة ضبط وقت الجهاز؟',
+  tillTime: 'الوقت المسجَّل على الجهاز:',
+  serverTime: 'وقت الخادم:',
+  body: 'إن كان وقت الخادم هو الخطأ فلا تكمل. عند إعادة الضبط يأخذ الجهاز وقت الخادم، ويُسجَّل ذلك باسمك. الأصناف الموجودة في السلال والفواتير السابقة لا تتغير أسعارها، فراجع السلال المفتوحة.',
+  cancel: 'رجوع',
+  confirm: 'إعادة الضبط',
+  done: 'تم ضبط الوقت. تُراجَع الأسعار الآن. إن ظلت العروض متوقفة فأعد تشغيل البرنامج.',
+} as const;
+
+type ClockRepairRefusal = Extract<CatalogueRepairPriceClockResponse, { kind: 'refused' }>['reason'];
+
+export const CLOCK_REPAIR_REFUSAL_COPY: Readonly<Record<ClockRepairRefusal, string>> = {
+  not_allowed: 'يحتاج هذا إلى مدير مسجَّل الدخول على هذا الجهاز.',
+  not_needed: 'وقت الجهاز سليم الآن، ولا حاجة إلى إعادة الضبط.',
+  not_confirmed:
+    'لم يتأكد الوقت من الخادم، فلم يتغير شيء. تأكد من الاتصال بالإنترنت، وانتظر قليلًا ثم حاول مرة أخرى.',
+  server_doubtful:
+    'ساعة الجهاز نفسه لا تتفق مع وقت الخادم، فلم يتغير شيء. تأكد من تاريخ ووقت الجهاز، فإن صححتهما فحاول مرة أخرى، وإن كانا صحيحين فاتصل بالدعم.',
+  failed: 'لم تُحفَظ إعادة الضبط، ولم يتغير شيء. حاول مرة أخرى.',
+};
 
 export const OFFLINE_MODE_COPY: Readonly<Record<PricingStatus['offline_mode'], string>> = {
   allow_cached: 'مسموح بآخر أسعار وصلت',

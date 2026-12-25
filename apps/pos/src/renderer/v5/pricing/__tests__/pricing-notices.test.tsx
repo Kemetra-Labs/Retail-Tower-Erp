@@ -1,5 +1,5 @@
 /** RTV-20 (spec 043 §7.3) — what the cashier and the manager see about the age of the prices. */
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +12,12 @@ import { formatHumanDateTime } from '../../../ui/format/human-format';
 import { PricingPanel } from '../../manager/diagnostics/DiagnosticsPanels';
 import { ReceiptPreview } from '../../manager/sales/ReceiptPreview';
 import { PricingBanner } from '../PricingNotices';
-import { PRICING_COPY, pricingNoticeText } from '../pricing-copy';
+import {
+  CLOCK_REPAIR_COPY,
+  CLOCK_REPAIR_REFUSAL_COPY,
+  PRICING_COPY,
+  pricingNoticeText,
+} from '../pricing-copy';
 import { pricingRefreshAsked, usePricingStatusStore } from '../pricing-status-store';
 
 const AT = '2026-12-24T10:00:00.000Z';
@@ -25,6 +30,7 @@ const status = (
   checked: true,
   offline_mode: 'allow_cached',
   clock_state: 'anchored',
+  clock_repair: null,
   applied: { revision: 3, epoch: 1 },
   failure: null,
   ...more,
@@ -186,5 +192,60 @@ describe('the diagnostics', () => {
     expect(panel).toHaveTextContent(PRICING_COPY.unknown);
     rerender(<PricingPanel status={null} />);
     expect(screen.queryByTestId('diagnostics-pricing')).toBeNull();
+  });
+});
+
+describe('the clock repair', () => {
+  const TIMES = { till_at: '2027-12-24T12:00:00.000Z', server_at: '2026-12-24T12:00:00.000Z' };
+  const repairPriceClock = vi.fn();
+  const press = (name: string): void => {
+    fireEvent.click(screen.getByRole('button', { name }));
+  };
+  beforeEach(() => {
+    repairPriceClock.mockReset();
+    (window as unknown as { api?: unknown }).api = {
+      catalogue: { pricingStatus, repairPriceClock },
+    };
+  });
+
+  it('is offered only while the server time is refused', () => {
+    render(<PricingPanel status={status('stale')} />);
+    expect(screen.queryByTestId('diagnostics-clock-repair')).toBeNull();
+  });
+
+  it('asks first, says why it did nothing, and says when it is done', async () => {
+    const { rerender, container } = render(
+      <PricingPanel status={status('stale', { clock_repair: TIMES })} />,
+    );
+    await expectNoAxeViolations(container);
+    screen.getByRole('button', { name: CLOCK_REPAIR_COPY.open }).focus();
+    press(CLOCK_REPAIR_COPY.open);
+    press(CLOCK_REPAIR_COPY.cancel);
+    expect(screen.getByRole('button', { name: CLOCK_REPAIR_COPY.open })).toHaveFocus();
+    press(CLOCK_REPAIR_COPY.open);
+    expect(repairPriceClock).not.toHaveBeenCalled();
+    const shown = Array.from(screen.getByRole('dialog').querySelectorAll('time'));
+    expect(shown.map((time) => time.dateTime)).toEqual([TIMES.till_at, TIMES.server_at]);
+
+    repairPriceClock.mockResolvedValueOnce({ kind: 'refused', reason: 'not_confirmed' });
+    press(CLOCK_REPAIR_COPY.confirm);
+    await screen.findByText(CLOCK_REPAIR_REFUSAL_COPY.not_confirmed);
+    repairPriceClock.mockRejectedValueOnce(new Error('gone'));
+    press(CLOCK_REPAIR_COPY.confirm);
+    await screen.findByText(CLOCK_REPAIR_REFUSAL_COPY.failed);
+
+    repairPriceClock.mockResolvedValueOnce({ kind: 'ok' });
+    press(CLOCK_REPAIR_COPY.confirm);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    // At once, before the status is read again, and with the focus the dialog had.
+    expect(screen.queryByTestId('diagnostics-clock-repair')).toBeNull();
+    expect(screen.getByText(CLOCK_REPAIR_COPY.done).closest('[tabindex="-1"]')).toHaveFocus();
+    rerender(<PricingPanel status={status(null)} />);
+    expect(screen.getByText(CLOCK_REPAIR_COPY.done)).toBeInTheDocument();
+    rerender(<PricingPanel status={status('stale', { clock_repair: TIMES })} />);
+    rerender(<PricingPanel status={status(null)} />);
+    expect(screen.queryByText(CLOCK_REPAIR_COPY.done)).toBeNull();
   });
 });

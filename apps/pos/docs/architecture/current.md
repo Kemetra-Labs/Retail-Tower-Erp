@@ -214,6 +214,8 @@ source of trusted time; it is used only to detect problems and to make data look
   or Windows resumed) and `suspect` (the Windows clock moved unexpectedly). Outside `anchored`, the
   trusted time stays frozen at the last trusted instant.
 - **Restarts:** its marks are sealed in the till database (migration 0079) and re-read at start.
+- **Repair:** a wrong server time from far ahead makes the clock refuse every right one. A manager can then
+  let it trust the server again from the diagnostics page (`clock-repair.ts`). It is audited.
 - **Users today:** offers, which use only their own last server reading plus the monotonic time since; the
   states and the frozen instant do not apply to them. Offline pricing is planned to use those and does
   not yet.

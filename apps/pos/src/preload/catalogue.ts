@@ -17,7 +17,10 @@ import type {
   CatalogueCountsResponse,
 } from '../shared/bridge-api.js';
 import { CATALOGUE_IPC_CHANNELS } from '../shared/catalogue/channels.js';
-import type { CataloguePricingStatusResponse } from '../shared/catalogue/pricing-status.js';
+import type {
+  CataloguePricingStatusResponse,
+  CatalogueRepairPriceClockResponse,
+} from '../shared/catalogue/pricing-status.js';
 
 /**
  * 009-product-search-and-barcode-lookup Slice S1 (T016) — `catalogue.*` preload
@@ -61,4 +64,8 @@ export const catalogue: CatalogueBridgeAPI = {
     ipcRenderer.invoke(
       CATALOGUE_IPC_CHANNELS.PRICING_STATUS,
     ) as Promise<CataloguePricingStatusResponse>,
+  repairPriceClock: () =>
+    ipcRenderer.invoke(
+      CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK,
+    ) as Promise<CatalogueRepairPriceClockResponse>,
 };

@@ -25,6 +25,7 @@ import {
 } from "../../src/inventory/shipment-transfers/shipment-transfers.service";
 import { SAME_ORIGIN } from "../_helpers/same-origin";
 import { ACME_ID, GLOBEX_ID, startHarness, USERS, type Harness } from "../_helpers/store-deletion-app";
+import { setNoWriteOffLimit } from "../purchasing/__older-return-route";
 
 const sid = (n: number): string => `40000000-aaaa-4aaa-8aaa-${String(n).padStart(12, "0")}`;
 const PRODUCT = "41000000-aaaa-4aaa-8aaa-000000000001";
@@ -95,7 +96,10 @@ beforeAll(async () => {
     `INSERT INTO tenant_inventory_settings (tenant_id, shipment_transfers_enabled, updated_by) VALUES ($1, true, $2)`,
     [ACME_ID, USERS.owner.id],
   );
-  const memberships = { findRoleCodeForUserInTenant: async () => "owner" } as unknown as MembershipRepository;
+  const memberships = {
+    findRoleCodeForUserInTenant: async () => "owner",
+    findActiveMembership: async () => ({ membershipId: "owner", storeAccessKind: "all" }),
+  } as unknown as MembershipRepository;
   svc = new ShipmentTransfersService(h.env.app, memberships, transferErpAdapter);
 }, 240_000);
 
@@ -236,6 +240,7 @@ describe("once every transfer is finished the delete works (RTV-73 AC2)", () => 
     if (skipped()) return;
     const [a, b] = pair();
     const t = await createInTransit(a, b);
+    await setNoWriteOffLimit(h.admin, caller().tenantId, caller().userId);
     await svc.close(caller(), t.id, "lost on the way");
     await expectDeleted(await h.signIn("owner"), a);
   });
@@ -343,6 +348,7 @@ describe("a transfer and a delete at the same time (RTV-73 AC3)", () => {
     const [a, b] = pair();
     const t = await createInTransit(a, b);
     await h.admin.query(`UPDATE stores SET deleted_at = now() WHERE id = $1`, [b]);
+    await setNoWriteOffLimit(h.admin, caller().tenantId, caller().userId);
     await svc.close(caller(), t.id, "destination closed");
     expect(await stateOf(t.id)).toBe("closed");
   });

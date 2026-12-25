@@ -33,7 +33,7 @@ import {
 } from './purchasing.base';
 import { CURRENCY_SCALE, QUANTITY_SCALE, COST_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
 import { returnBody } from './purchasing.projection';
-import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type ReceiptLineRow, type ReceiptRow } from './purchasing.store';
+import { loadReceiptLines, loadSupplier, lockReceipts, type ReceiptLineRow, type ReceiptRow } from './purchasing.store';
 import { paymentIntentsOfInvoice } from './supplier-balance.store';
 import { lockInvoices } from './supplier-invoices.store';
 import {
@@ -161,31 +161,9 @@ export class SupplierReturnService extends PurchasingBase {
     );
   }
 
-  async createReturn(caller: PurchasingCaller, storeId: string, input: CreateReturnInput): Promise<Body> {
-    const store = storeId.toLowerCase();
-    const requested = scaledLines(input);
-    return this.recordDocument(caller, async (client, on) => {
-      const timezone = await this.liveStore(client, caller, store);
-      const open = await this.openReceipt(client, caller.tenantId, input.receiptId, on);
-      if (open === null || open.receipt.store_id !== store) throw notFound();
-      if (await isFutureBusinessDate(client, timezone, input.businessDate)) throw invalid('businessDate must not be in the future.');
-      if (open.refusal !== null) throw returnRefused(open.refusal);
-      const drafts = this.drafts(open, requested);
-      if (drafts === null) throw returnRefused('return_exceeds_received');
-      const returnId = newId();
-      await this.record(client, open.receipt, drafts, {
-        tenantId: caller.tenantId,
-        returnId,
-        recordedBy: caller.userId,
-        actorId: caller.userId,
-        auditRequestId: caller.requestId,
-        businessDate: input.businessDate,
-        reason: input.reason,
-        note: input.note ?? null,
-        postingOn: on,
-      });
-      return (await this.bodies(client, [(await loadReturn(client, returnId))!]))[0]!;
-    });
+  /** One recorded return, as the contract's `SupplierReturn`. */
+  async body(client: PoolClient, returnId: string): Promise<Body> {
+    return (await this.bodies(client, [(await loadReturn(client, returnId))!]))[0]!;
   }
 
   /** Lock the receipt and the invoice that bills it, and read what a return is checked against. Null when there is none. */

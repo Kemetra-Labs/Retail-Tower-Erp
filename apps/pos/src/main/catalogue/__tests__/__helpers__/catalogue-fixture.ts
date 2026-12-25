@@ -46,6 +46,9 @@ export function freshCatalogueDb(): SqlJsDatabase {
   return cloneMigratedDb();
 }
 
+/** The databases with an open transaction. */
+const inTransaction = new WeakSet<SqlJsDatabase>();
+
 /**
  * Wrap a sql.js database in the production `DatabaseHandle` interface so the
  * repo runs unmodified under Vitest (sql.js is pure-JS WASM SQLite — it loads in
@@ -102,14 +105,20 @@ export function handleFor(db: SqlJsDatabase): DatabaseHandle {
     },
     transaction<T extends (...args: never[]) => unknown>(fn: T): T {
       return ((...args: unknown[]): unknown => {
-        db.run('BEGIN');
+        // Like better-sqlite3: a transaction inside another one is a savepoint.
+        const nested = inTransaction.has(db);
+        db.run(nested ? 'SAVEPOINT nested' : 'BEGIN');
+        inTransaction.add(db);
         try {
           const result = (fn as unknown as (...a: unknown[]) => unknown)(...args);
-          db.run('COMMIT');
+          db.run(nested ? 'RELEASE nested' : 'COMMIT');
           return result;
         } catch (err) {
-          db.run('ROLLBACK');
+          if (nested) db.run('ROLLBACK TO nested; RELEASE nested');
+          else db.run('ROLLBACK');
           throw err;
+        } finally {
+          if (!nested) inTransaction.delete(db);
         }
       }) as unknown as T;
     },
