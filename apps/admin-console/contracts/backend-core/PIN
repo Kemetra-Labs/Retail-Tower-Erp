@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: ee64f1da094e9eb30af6d833956682a6b720cfc2
+commit: 082edf921c97d0958b90a897026c899a4bf55d25
 source: services/backend-core/packages/contracts/openapi
 file: ai-answer-feedback.openapi.yaml 90708bf19612f0401f80fbc26bb7e153d14f2422
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
@@ -24,7 +24,7 @@ file: catalog/stock-levels.yaml 609c88da00a3d5d8d3946a0157c1873f2a442db9
 file: catalog/tracking-profile.yaml 3b6817dbaa477f0288553e5b257388694630c1d5
 file: catalog/unknown-items.yaml 9efb256d61440b31401a0aaba63b6ee427269462
 file: connector/connector-admin.yaml 8bd826ea3a5d391a37b60d119da4eb3bc6d8013e
-file: console-books-cutover.openapi.yaml 2260846e0d44ca13c42cc1aa0d57d00df7c17fc1
+file: console-books-cutover.openapi.yaml 3be706e31b78d3cbf4fc3052dd03564e433a0382
 file: console-cash-differences.openapi.yaml 63282c67a16e974c9602785ac8198fabeacfa316
 file: console-cashier-exceptions.openapi.yaml 15e4460e4a03afe8fa97fddfd0f37f2a9d0a0610
 file: console-force-actions.openapi.yaml b56b8e836cc23b2365f6da139862edcf5626f1cf
@@ -32,16 +32,16 @@ file: console-people.openapi.yaml e99a36ce1279a0fd0437feeca0a45c694a5a9444
 file: console-purchasing.openapi.yaml 45054a358019008da349739b8d312c9a3a860a2a
 file: console-sales-by-store.openapi.yaml 35d286353623b5040ddf0e80ab8f6b1eaa6ffeb8
 file: console-sales-change.openapi.yaml 471723533348374b53136a51a6beee9e2eb9f0a7
-file: console-sales-summary.openapi.yaml 97999c8a5412144dd83034865e2841843bd3fd73
-file: console-sales.openapi.yaml fd5c0a9b6b14715739f63396fd94dbe1a86b411d
+file: console-sales-summary.openapi.yaml 1caab5b09d25e4651e8a1fa735cacd6e37401b6a
+file: console-sales.openapi.yaml 50c65475451343944300bdeb765be2f198cd06cf
 file: console-system-status.openapi.yaml 15c3feeb68e94a649ea07762356d0512fee29ee4
 file: console-telemetry.openapi.yaml 3c28599418ec7a749641b214886c08c2cc49a1ba
 file: context.openapi.yaml df5537f486afde62acf69ca554940d6a4d919a96
 file: devices.openapi.yaml 00e999747e20603f521537e2cc0c4a5f090038b4
 file: erpnext-connector/connector-health.yaml 1e13445d8f3923ab7d0861ed0905c9a6b1338c43
-file: erpnext-reconciliation/reconciliation.yaml 689f37fd5f39794e2b91ae505ac41e1c662f7ba5
-file: erpnext-sync-ops/console-sync-ops.yaml ed429c7591b62cad81feb2a9ac4a787738abb4db
-file: inventory/inventory.yaml d0b9cd508bca8afdc1a95407864bc11cf5eb38f5
+file: erpnext-reconciliation/reconciliation.yaml aaab67995a888495df01ae2a993fff48a3e9015b
+file: erpnext-sync-ops/console-sync-ops.yaml def252b626e49d561a0487394116ab01d2416f8f
+file: inventory/inventory.yaml 80007cbcb945ccdbddd5c24843a6f8e4de3184a5
 file: inventory/low-stock.yaml ed1feeb2b4cb6f9699ae22358d7590755a4a95df
 file: inventory/not-selling.yaml b42efe1254a22d428ab4e831170321ec5b41a586
 file: inventory/redistribution-proposals.yaml 3bb64bf55fe4f768a02b77724d8e321562033ab8
