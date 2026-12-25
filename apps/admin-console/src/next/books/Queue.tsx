@@ -54,8 +54,19 @@ export interface QueueRowProps<T> {
   params: URLSearchParams;
 }
 
-/** A header cell: its text, and a class when it hides on a phone or aligns to the end. */
-export type HeadCell = string | readonly [string, string];
+/** A header cell: its text, with a class when it hides on a phone, or a control (a select-all). */
+export type HeadCell = string | readonly [string, string] | { key: string; control: ReactNode };
+
+function Head({ cell }: Readonly<{ cell: HeadCell }>) {
+  if (typeof cell === "string") return <th>{cell}</th>;
+  if ("control" in cell) return <th>{cell.control}</th>;
+  return <th className={cell[1]}>{cell[0]}</th>;
+}
+
+const headKey = (cell: HeadCell): string => {
+  if (typeof cell === "string") return cell;
+  return "control" in cell ? cell.key : cell[0];
+};
 
 export function QueueBody<T>({
   c,
@@ -93,15 +104,9 @@ export function QueueBody<T>({
           <caption className="d-sr">{caption}</caption>
           <thead>
             <tr>
-              {head.map((h) =>
-                typeof h === "string" ? (
-                  <th key={h}>{h}</th>
-                ) : (
-                  <th key={h[0]} className={h[1]}>
-                    {h[0]}
-                  </th>
-                ),
-              )}
+              {head.map((h) => (
+                <Head key={headKey(h)} cell={h} />
+              ))}
             </tr>
           </thead>
           <tbody>{list.rows.map(row)}</tbody>

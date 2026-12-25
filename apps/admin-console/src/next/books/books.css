@@ -280,3 +280,33 @@
 [dir="rtl"] [data-ui="vnext"] .d-books-backic {
   transform: none;
 }
+/* RTV-147 Item setup: the selected products' actions, and the checkbox's hit area. */
+[data-ui="vnext"] .d-books-bulk {
+  display: grid;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-bulk .d-books-actrow {
+  align-items: center;
+}
+[data-ui="vnext"] .d-books-check {
+  inline-size: 1%;
+}
+[data-ui="vnext"] .d-books-hit {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  cursor: pointer;
+}
+[data-ui="vnext"] .d-books-hit input {
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 0;
+  accent-color: var(--d-act);
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-books-hit {
+    min-inline-size: var(--d-size-touch);
+    min-block-size: var(--d-size-touch);
+  }
+}

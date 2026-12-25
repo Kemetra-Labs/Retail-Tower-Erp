@@ -186,6 +186,13 @@ export const erp = {
   "erp.map.error.unknownOutcome":
     "لم يصل رد واضح، فربما طُبِّق التغيير وربما لم يُطبَّق. تم تحديث القائمة: تحقّق منها قبل المحاولة مرة أخرى.",
   "erp.map.error.failed": "تعذّر تحميل الربط. حاول مرة أخرى.",
+  "erp.map.setup.never": "لم يُفحص بعد",
+  "erp.map.error.setupProductGone":
+    "أحد المنتجات المحددة لم يعد متاحًا، فلم يُسجَّل شيء. تم تحديث القائمة؛ حدّد المنتجات من جديد.",
+  "erp.map.error.setupCheckFirst":
+    "لم تُسجَّل الموافقة. يجب أن يكون التجهيز على «فحص فقط» وأن يرد ERPNext عن منتج واحد على الأقل أولًا.",
+  "erp.map.error.setupApprovalRefused":
+    "رفض الخادم الموافقة ولم يتغيّر شيء. الموافقة لمدير المنصة فقط.",
 
   "erp.map.state.suggested": "مقترح — غير مستخدم في الترحيل",
   "erp.map.state.confirmed": "مؤكَّد",

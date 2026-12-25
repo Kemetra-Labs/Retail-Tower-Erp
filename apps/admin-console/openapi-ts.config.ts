@@ -455,6 +455,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ErpnextItemMap",
     path: "services/backend-core/packages/contracts/openapi/catalog/erpnext-item-map.yaml",
   },
+  // Giving products their ERPNext Items (RTV-147): the setting, the numbers, the products and why
+  // one is held, plus the platform admin's approval of creating Items.
+  {
+    name: "ConsoleItemSetup",
+    path: "services/backend-core/packages/contracts/openapi/console-item-setup.openapi.yaml",
+  },
   {
     name: "ErpnextWarehouseMap",
     path: "services/backend-core/packages/contracts/openapi/catalog/erpnext-warehouse-map.yaml",

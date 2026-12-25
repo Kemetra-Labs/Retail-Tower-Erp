@@ -17,6 +17,7 @@ export interface BooksCopy {
   tRepair: string;
   tRefused: string;
   tLinks: string;
+  tSetup: string;
   tReconcile: string;
   classic: string;
   linkRecon: string;
@@ -135,6 +136,7 @@ const ar: BooksCopy = {
   tRepair: "إصلاح المبيعات",
   tRefused: "مبيعات لم تُرسَل",
   tLinks: "الروابط",
+  tSetup: "تجهيز الأصناف",
   tReconcile: "المطابقة",
   classic: "في الواجهة الكلاسيكية",
   linkRecon: "مطابقة الأصناف",
@@ -255,6 +257,7 @@ const en: BooksCopy = {
   tRepair: "Sales to repair",
   tRefused: "Sales a till could not send",
   tLinks: "Links",
+  tSetup: "Item setup",
   tReconcile: "Reconcile",
   classic: "In the classic console",
   linkRecon: "Product reconciliation",

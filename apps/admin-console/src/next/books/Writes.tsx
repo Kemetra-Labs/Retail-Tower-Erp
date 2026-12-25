@@ -164,6 +164,13 @@ export function WriteDialog({
   );
 }
 
+/** Moves focus to a section heading, which takes it only by script. */
+export function focusHeading(headingId: string): void {
+  const heading = document.getElementById(headingId);
+  if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+  heading?.focus({ preventScroll: true });
+}
+
 /**
  * After a dialog closes, focus goes back to its opener; when the answer removed the opener (the
  * record is no longer open or repairable), it goes to the actions heading instead of the page.
@@ -174,10 +181,7 @@ export function useFocusHeadingWhenLost(asking: boolean, headingId: string): voi
     if (was.current && !asking) {
       const active = document.activeElement;
       if (active === null || active === document.body) {
-        const heading = document.getElementById(headingId);
-        // A section heading takes focus only by script.
-        if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
-        heading?.focus({ preventScroll: true });
+        focusHeading(headingId);
       }
     }
     was.current = asking;

@@ -3,6 +3,7 @@ import { useSaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { Link, NavLink, useParams } from "react-router";
+import { ItemSetup } from "../books/ItemSetup";
 import { Links } from "../books/Links";
 import { Reconcile, RunResults } from "../books/Reconcile";
 import { Refused, RefusedBody, STATE_OPTIONS } from "../books/Refused";
@@ -42,7 +43,7 @@ import "../books/books.css";
  * chosen, else `?store=` (a malformed value is never sent). Reads happen on view load, filter change,
  * Load more, opening a record and Refresh: never on a timer. RT-1787 (B2) adds Links and Reconcile
  * (tenant-wide) and a run's results page; their writes come in W2 (RT-1789) and W3 (RT-1791).
- * Opening balances stay classic (D2).
+ * Opening balances stay classic (D2). RTV-147 adds Item setup (tenant-wide).
  */
 
 const LABEL: Readonly<Record<BooksView, keyof BooksCopy>> = {
@@ -50,6 +51,7 @@ const LABEL: Readonly<Record<BooksView, keyof BooksCopy>> = {
   repair: "tRepair",
   refused: "tRefused",
   links: "tLinks",
+  setup: "tSetup",
   reconcile: "tReconcile",
 };
 
@@ -265,6 +267,12 @@ const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>
       set={p.set}
     />
   ),
+  setup: (p) =>
+    p.scope.tenantId ? (
+      <ItemSetup c={p.c} tenantId={p.scope.tenantId} params={p.params} set={p.set} />
+    ) : (
+      <p className="d-muted">{p.c.notAvailable}</p>
+    ),
   reconcile: (p) => <Reconcile c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} />,
 };
 
@@ -302,12 +310,14 @@ export default function BooksPage(): React.JSX.Element {
       params.get("store"),
       params.get("state"),
       params.get("class"),
+      params.get("status"),
+      params.get("reason"),
     ].join("|"),
   );
   const rs = useRefreshState(readAt, fetching);
   const stores = adapter.useStores();
 
-  const access = booksAccess(scope.role);
+  const access = booksAccess(scope.role, adapter.scope.limited);
   const offered = BOOKS_VIEWS.filter((v) => access[v]);
   const view = booksViewOf(urlView);
   const readable = access[view];

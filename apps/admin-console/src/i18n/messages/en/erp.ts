@@ -183,6 +183,13 @@ export const erp: MessagesOf<typeof ar> = {
   "erp.map.error.unknownOutcome":
     "No clear answer came back, so the change may or may not have been applied. The list was refreshed: check it before trying again.",
   "erp.map.error.failed": "Couldn't load the mappings. Try again.",
+  "erp.map.setup.never": "Not checked yet",
+  "erp.map.error.setupProductGone":
+    "One of the selected products is no longer available, so nothing was recorded. The list was refreshed; select the products again.",
+  "erp.map.error.setupCheckFirst":
+    "The approval was not recorded. Item setup must be on Check only, and ERPNext must have answered about at least one product.",
+  "erp.map.error.setupApprovalRefused":
+    "The server refused the approval and nothing changed. Only a platform admin can approve.",
 
   "erp.map.state.suggested": "Suggested — not used for posting",
   "erp.map.state.confirmed": "Confirmed",

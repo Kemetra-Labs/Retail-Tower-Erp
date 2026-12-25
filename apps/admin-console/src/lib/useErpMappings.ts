@@ -13,7 +13,6 @@ import {
   type ErpnextTransitWarehouseMapping,
   type ErpnextWarehouseMapping,
   type ItemMappingState,
-  type MappingResult,
   tenantAdminConfirmErpnextItemMapping,
   tenantAdminGetErpnextTransitWarehouseMapping,
   tenantAdminListErpnextItemMappings,
@@ -25,6 +24,7 @@ import {
   tenantAdminSetErpnextWarehouseMapping,
   tenantAdminSuggestErpnextItemMapping,
 } from "@/lib/erp-mapping-queries";
+import type { MappingResult } from "@/lib/mapping-result";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type MappingFailure,
@@ -129,38 +129,36 @@ function listView<T>(
 /** Rows asked for per page of the item list (the contract allows 1 to 500). */
 const ITEM_PAGE_SIZE = 100;
 
-/** The rows of every loaded page, each id once: a keyset page never repeats a row. */
-function itemRows(pages: { items: ErpnextItemMapping[] }[] | undefined): ErpnextItemMapping[] {
-  const seen = new Set<string>();
-  const rows: ErpnextItemMapping[] = [];
-  for (const page of pages ?? []) {
-    for (const row of page.items) {
-      if (seen.has(row.id)) continue;
-      seen.add(row.id);
-      rows.push(row);
-    }
-  }
-  return rows;
+/** One page of a keyset list. A missing or null `nextCursor` is the last page. */
+interface KeysetPage<T> {
+  items: T[];
+  nextCursor?: string | null;
 }
 
-export function useItemMappings(
-  tenantId: string | null,
-  state: ItemMappingState | "",
-  enabled: boolean,
-): ListView<ErpnextItemMapping> {
-  const active = enabled && Boolean(tenantId);
+/** The rows of every loaded page, each id once: a keyset page never repeats a row. */
+function rowsOnce<T>(pages: KeysetPage<T>[] | undefined, idOf: (row: T) => string): T[] {
+  const rows = new Map<string, T>();
+  for (const page of pages ?? []) {
+    for (const row of page.items) if (!rows.has(idOf(row))) rows.set(idOf(row), row);
+  }
+  return [...rows.values()];
+}
+
+/** A keyset list read page by page: the item mappings, and the item setup products (RTV-147). */
+export function useKeysetList<T>(list: {
+  op: MappingOp;
+  queryKey: readonly unknown[];
+  enabled: boolean;
+  load: (cursor: string | undefined) => Promise<MappingResult<KeysetPage<T>>>;
+  idOf: (row: T) => string;
+}): ListView<T> {
+  const { op, queryKey, enabled, load, idOf } = list;
   const qc = useQueryClient();
   const query = useInfiniteQuery({
-    queryKey: mappingQueryKeys.items(tenantId, state),
-    enabled: active,
+    queryKey,
+    enabled,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      read("listItems", () =>
-        tenantAdminListErpnextItemMappings(state === "" ? undefined : state, {
-          cursor: pageParam,
-          limit: ITEM_PAGE_SIZE,
-        }),
-      ),
+    queryFn: ({ pageParam }) => read(op, () => load(pageParam)),
     // A missing or null `nextCursor` (the last page, or a server that does not page) ends the list.
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     retry: false,
@@ -170,21 +168,38 @@ export function useItemMappings(
   const continuationFailed = query.isFetchNextPageError && !query.isFetchingNextPage;
   const hasData = query.data !== undefined;
   return {
-    rows: itemRows(query.data?.pages),
-    isLoading: active && query.isLoading,
+    rows: rowsOnce(query.data?.pages, idOf),
+    isLoading: enabled && query.isLoading,
     hasMore: Boolean(query.hasNextPage),
     loadingMore: query.isFetchingNextPage,
     moreFailure: continuationFailed ? failure : undefined,
     loadMore: () => {
       if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
     },
-    reload: () =>
-      void qc.resetQueries({ queryKey: mappingQueryKeys.items(tenantId, state), exact: true }),
+    reload: () => void qc.resetQueries({ queryKey, exact: true }),
     failure: hasData ? undefined : failure,
     staleFailure: hasData && !continuationFailed ? failure : undefined,
     asOf: hasData ? query.dataUpdatedAt : undefined,
     retry: () => void query.refetch(),
   };
+}
+
+export function useItemMappings(
+  tenantId: string | null,
+  state: ItemMappingState | "",
+  enabled: boolean,
+): ListView<ErpnextItemMapping> {
+  return useKeysetList({
+    op: "listItems",
+    queryKey: mappingQueryKeys.items(tenantId, state),
+    enabled: enabled && Boolean(tenantId),
+    load: (cursor) =>
+      tenantAdminListErpnextItemMappings(state === "" ? undefined : state, {
+        cursor,
+        limit: ITEM_PAGE_SIZE,
+      }),
+    idOf: (row) => row.id,
+  });
 }
 
 export function useWarehouseMappings(
@@ -213,7 +228,7 @@ export interface MappingMutation<V, P> {
   reset: () => void;
 }
 
-function useMappingMutation<V, P>(
+export function useMappingMutation<V, P>(
   tenantId: string | null,
   op: MappingOp,
   call: (vars: V) => Promise<MappingResult<P>>,
@@ -287,9 +302,10 @@ export function useRetireWarehouseMapping(tenantId: string | null) {
 
 // --- Transit warehouse (RT-1574, RT-1648) ------------------------------------------------
 
-export interface TransitView {
-  /** The active transit mapping; null when the tenant has none; undefined until read. */
-  mapping: ErpnextTransitWarehouseMapping | null | undefined;
+/** One record read whole: the transit mapping, and the item setup setting (RTV-147). */
+export interface RecordView<P> {
+  /** Undefined until read. */
+  data: P | undefined;
   isLoading: boolean;
   /** A failure with nothing loaded. */
   failure?: MappingFailure;
@@ -299,24 +315,38 @@ export interface TransitView {
   retry: () => void;
 }
 
-export function useTransitWarehouseMapping(tenantId: string | null): TransitView {
-  const active = Boolean(tenantId);
-  const result = useQuery({
-    queryKey: mappingQueryKeys.transit(tenantId),
-    enabled: active,
-    queryFn: () => read("readTransit", tenantAdminGetErpnextTransitWarehouseMapping),
-    retry: false,
-  });
+export function useMappingRecord<P>(
+  op: MappingOp,
+  queryKey: readonly unknown[],
+  enabled: boolean,
+  load: () => Promise<MappingResult<P>>,
+): RecordView<P> {
+  const result = useQuery({ queryKey, enabled, queryFn: () => read(op, load), retry: false });
   const failure = failureOf(result.error);
   const hasData = result.data !== undefined;
   return {
-    mapping: hasData ? result.data.mapping : undefined,
-    isLoading: active && result.isLoading,
+    data: result.data,
+    isLoading: enabled && result.isLoading,
     failure: hasData ? undefined : failure,
     staleFailure: hasData ? failure : undefined,
     asOf: hasData ? result.dataUpdatedAt : undefined,
     retry: () => void result.refetch(),
   };
+}
+
+export interface TransitView extends Omit<RecordView<unknown>, "data"> {
+  /** The active transit mapping; null when the tenant has none; undefined until read. */
+  mapping: ErpnextTransitWarehouseMapping | null | undefined;
+}
+
+export function useTransitWarehouseMapping(tenantId: string | null): TransitView {
+  const { data, ...view } = useMappingRecord(
+    "readTransit",
+    mappingQueryKeys.transit(tenantId),
+    Boolean(tenantId),
+    tenantAdminGetErpnextTransitWarehouseMapping,
+  );
+  return { ...view, mapping: data?.mapping };
 }
 
 export function useSetTransitWarehouseMapping(tenantId: string | null) {

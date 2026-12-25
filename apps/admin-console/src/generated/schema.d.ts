@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ f19192cd0d3a06c9f3755cedbe71f1852cfe2b5c
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 4a3310b86cacb818035ef27c529bd9d6ce95a68b
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -28,6 +28,7 @@
 // - services/backend-core/packages/contracts/openapi/cash-variance-policy.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-telemetry.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/erpnext-item-map.yaml
+// - services/backend-core/packages/contracts/openapi/console-item-setup.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/erpnext-warehouse-map.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/product-reconciliation.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/tracking-profile.yaml
@@ -10910,6 +10911,549 @@ export namespace ErpnextItemMapSchema {
           };
         };
         429: components["responses"]["TooManyRequests"];
+      };
+    };
+  }
+}
+
+export namespace ConsoleItemSetupSchema {
+  export interface paths {
+    "/api/v1/tenants/{tenant_id}/item-setup": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      /**
+       * Read the setting, the last answer from ERPNext and the numbers.
+       * @description Roles `owner` and `tenant_admin`. A tenant that never chose reads `off`, and its numbers are still counted.
+       */
+      get: operations["consoleGetItemSetup"];
+      put?: never;
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/item-setup/mode": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      get?: never;
+      /**
+       * Switch the setting off, or to checking only.
+       * @description Roles `owner` and `tenant_admin`, with access to every store. `create` is refused here with 400. Setting the value in force changes nothing. From `create`, either value withdraws the approval.
+       */
+      put: operations["consoleSetItemSetupMode"];
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/item-setup/products": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      /**
+       * List the products and where each one stands.
+       * @description Active products by name, keyset paged. Roles `owner` and `tenant_admin`.
+       */
+      get: operations["consoleListItemSetupProducts"];
+      put?: never;
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/item-setup/products/ask-again": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      get?: never;
+      put?: never;
+      /**
+       * Look the products up in ERPNext again.
+       * @description For use after something was settled in ERPNext. It also releases a product whose link a person retired, which is otherwise never asked about again. A product that has a link keeps it. Repeating is safe. One id that is not a live product of the tenant is 404, and nothing is written.
+       */
+      post: operations["consoleAskItemSetupAgain"];
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/item-setup/products/unit": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      get?: never;
+      /**
+       * Choose the unit of products that have no stock record yet.
+       * @description A product needs a unit before its Item can be created. The unit of its stock records is used when it has any, whatever is chosen here. Repeating is safe. One id that is not a live product of the tenant is 404, and nothing is written.
+       */
+      put: operations["consoleChooseItemSetupUnit"];
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/platform/tenants/{tenant_id}/item-setup/creation-approval": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      get?: never;
+      /**
+       * Approve creating Items for a tenant, or withdraw it (platform admin).
+       * @description `approved: true` moves the setting from `check` to `create` and keeps who approved it and when. It is 409 `check_first` unless the setting is `check` and ERPNext has answered about at least one product. `approved: false` moves `create` back to `check`. The value in force changes nothing. A caller who is not a platform admin is 403 `forbidden`.
+       */
+      put: operations["platformSetItemCreationApproval"];
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+  }
+  export type webhooks = Record<string, never>;
+  export interface components {
+    schemas: {
+      /** @enum {string} */
+      ItemSetupMode: "off" | "check" | "create";
+      /** @enum {string} */
+      ItemSetupStatus: "waiting" | "ready" | "suggested" | "linked" | "needs_decision";
+      /**
+       * @description `unit_unknown`: no stock record has a unit, and nobody chose one. `units_differ`: stores keep the product in different units. `too_many_codes`: the product has more than 200 barcodes and SKUs, more than one look can search. `serial_tracked`: products tracked by serial number are not supported. `link_retired`: a person removed the link; asking again releases it. `tracking_changed`: the product's batch or expiry setting changed after its Item was created. `several_matches`: more than one Item has its barcode or SKU. `name_match_only`: only the name matches. `barcode_other_unit`: the barcode belongs to another unit of the Item, for example a carton. `item_linked_elsewhere`: the Item belongs to another product. `item_not_usable`: the Item is disabled, a template, a fixed asset or not a stock Item. `tracking_differs`: the Item tracks batches, expiry or serial numbers differently. `unit_changed`: the product's unit is no longer the one its Item was created with. The rest are the Connector's (`item-setup-feed.yaml`, `HeldResult`).
+       * @enum {string}
+       */
+      NeedsDecisionReason: "unit_unknown" | "units_differ" | "too_many_codes" | "serial_tracked" | "link_retired" | "tracking_changed" | "several_matches" | "name_match_only" | "barcode_other_unit" | "item_linked_elsewhere" | "item_not_usable" | "tracking_differs" | "unit_changed" | "unit_not_listed" | "unit_ambiguous" | "no_item_group" | "item_group_has_tax" | "batches_not_enabled" | "barcode_not_accepted" | "item_code_taken" | "refused_by_erpnext";
+      ItemSetup: {
+        mode: components["schemas"]["ItemSetupMode"];
+        /**
+         * Format: date-time
+         * @description When creation was approved; `null` unless `mode` is `create`.
+         */
+        creationApprovedAt: string | null;
+        /** @description The Connector's newest answer, or `null` when it never answered. */
+        lastReport: components["schemas"]["ItemSetupLastReport"] | null;
+        counts: components["schemas"]["ItemSetupCounts"];
+        /** @description The products that need a decision, by reason, most first. */
+        reasons: {
+          reason: components["schemas"]["NeedsDecisionReason"];
+          count: number;
+        }[];
+      };
+      ItemSetupLastReport: {
+        /** Format: date-time */
+        at: string;
+        /** @enum {string} */
+        outcome: "completed" | "failed";
+        /**
+         * @description `not_ready`: the ERPNext site still misses the product reference field. `read_failed`: ERPNext could not be read. `null` when `outcome` is `completed`.
+         * @enum {string|null}
+         */
+        failureCode: "not_ready" | "read_failed" | null;
+      };
+      ItemSetupCounts: {
+        waiting: number;
+        ready: number;
+        suggested: number;
+        linked: number;
+        needsDecision: number;
+      };
+      FoundItem: {
+        itemCode: string;
+        itemName: string;
+        /** @description `reference`: the Item carries this product's own reference. */
+        matchedBy: ("reference" | "barcode" | "sku" | "name")[];
+      };
+      ItemSetupProduct: {
+        /** Format: uuid */
+        productId: string;
+        name: string;
+        status: components["schemas"]["ItemSetupStatus"];
+        /** @description Set when `status` is `needs_decision`, else `null`. */
+        reason: components["schemas"]["NeedsDecisionReason"] | null;
+        /** @description The Item of its link, suggested or confirmed. */
+        itemCode: string | null;
+        /** @description The units of its stock records, or the chosen one when it has none. Empty for a product that has a link or a serial number. */
+        units: string[];
+        /** @description The unit a person chose here. */
+        chosenUnit: string | null;
+        /** @description The Items the last answer named. */
+        foundItems: components["schemas"]["FoundItem"][];
+        /**
+         * Format: date-time
+         * @description When ERPNext last answered about it.
+         */
+        checkedAt: string | null;
+      };
+      ItemSetupProductPage: {
+        items: components["schemas"]["ItemSetupProduct"][];
+        /** @description Opaque cursor for the next page; `null` on the last page. */
+        nextCursor: string | null;
+      };
+      SetItemSetupMode: {
+        /** @enum {string} */
+        mode: "off" | "check";
+      };
+      ProductIds: string[];
+      ItemSetupProducts: {
+        productIds: components["schemas"]["ProductIds"];
+      };
+      ItemSetupUnitChoice: {
+        productIds: components["schemas"]["ProductIds"];
+        /** @description The unit's name, as stock records write it. Outer spaces are dropped. */
+        unit: string;
+      };
+      SetItemCreationApproval: {
+        approved: boolean;
+      };
+      ItemCreationApproval: {
+        mode: components["schemas"]["ItemSetupMode"];
+        /** Format: date-time */
+        creationApprovedAt: string | null;
+      };
+      /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing. */
+      Error: {
+        error: {
+          /** @description Stable machine-readable error code. */
+          code: string;
+          /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+          message: string;
+          /**
+           * Format: uuid
+           * @description Server-side correlation id.
+           */
+          request_id?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description 400 `validation_error`: a malformed path id, body or query, an unknown key, or a cursor the server cannot decode. Nothing is written. */
+      ValidationFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 401 `unauthorized`: no human dashboard session. A bearer-only request (`dashboard_api` included) is refused. Non-disclosing. */
+      Unauthorized: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 403, `error.code` one of: `origin_rejected` (RT-430: a missing or disallowed `Origin`); `forbidden` (the platform route: the caller is not a platform admin). Nothing is written. */
+      WriteForbidden: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 404 `not_found`, non-disclosing: identical for another tenant, a role outside the operation's list, a write by a caller limited to some stores, and an unknown product. */
+      NotFound: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409 `check_first`: the setting is not `check`, or ERPNext has not answered yet. Nothing is written. */
+      CheckFirst: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 500 `internal_error`: an unexpected server error, recorded server-side under `request_id` and never returned. */
+      SystemFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. Honour `Retry-After`; never auto-retry a mutation. A 429 is not a 401. */
+      TooManyRequests: {
+        headers: {
+          "Retry-After": components["headers"]["ConsoleRetryAfter"];
+          /** @description Always `no-store` on a 429. */
+          "Cache-Control": "no-store";
+          /** @description The request id, equal to `error.request_id` in the body. */
+          "X-Request-Id": string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+    parameters: {
+      /** @description The session's tenant; on the platform route, any tenant. */
+      TenantId: string;
+      /** @description Only products that stand here. */
+      Status: components["schemas"]["ItemSetupStatus"];
+      /** @description Only products held for this reason. Needs `status=needs_decision`, else 400. */
+      Reason: components["schemas"]["NeedsDecisionReason"];
+      /** @description Opaque keyset cursor from a prior page's `nextCursor`; omit it for the first page. A value the server did not issue is 400 `validation_error`. */
+      Cursor: string;
+      /** @description Maximum products per page. */
+      PageSize: number;
+    };
+    requestBodies: never;
+    headers: {
+      /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600. */
+      ConsoleRetryAfter: number;
+    };
+    pathItems: never;
+  }
+  export type $defs = Record<string, never>;
+  export interface operations {
+    consoleGetItemSetup: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The setting and the numbers. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ItemSetup"];
+          };
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleSetItemSetupMode: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SetItemSetupMode"];
+        };
+      };
+      responses: {
+        /** @description The setting in force and the numbers. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ItemSetup"];
+          };
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["WriteForbidden"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleListItemSetupProducts: {
+      parameters: {
+        query?: {
+          /** @description Only products that stand here. */
+          status?: components["parameters"]["Status"];
+          /** @description Only products held for this reason. Needs `status=needs_decision`, else 400. */
+          reason?: components["parameters"]["Reason"];
+          /** @description Opaque keyset cursor from a prior page's `nextCursor`; omit it for the first page. A value the server did not issue is 400 `validation_error`. */
+          cursor?: components["parameters"]["Cursor"];
+          /** @description Maximum products per page. */
+          page_size?: components["parameters"]["PageSize"];
+        };
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description One page of products. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ItemSetupProductPage"];
+          };
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleAskItemSetupAgain: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ItemSetupProducts"];
+        };
+      };
+      responses: {
+        /** @description Recorded. The products are asked about at the next pull. */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["WriteForbidden"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleChooseItemSetupUnit: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ItemSetupUnitChoice"];
+        };
+      };
+      responses: {
+        /** @description Recorded. The products are looked up again. */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["WriteForbidden"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    platformSetItemCreationApproval: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The session's tenant; on the platform route, any tenant. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SetItemCreationApproval"];
+        };
+      };
+      responses: {
+        /** @description The setting in force. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ItemCreationApproval"];
+          };
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["WriteForbidden"];
+        404: components["responses"]["NotFound"];
+        409: components["responses"]["CheckFirst"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
       };
     };
   }
@@ -36377,6 +36921,6 @@ export namespace PricingOfflineSettingsSchema {
   }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & ConsoleUnusualResultsSchema.paths & MorningBriefingSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & NotSellingSchema.paths & CashierExceptionsSchema.paths & CashDifferencesSchema.paths & PricingOfflineSettingsSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & ConsoleUnusualResultsSchema.components & MorningBriefingSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & NotSellingSchema.components & CashierExceptionsSchema.components & CashDifferencesSchema.components & PricingOfflineSettingsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & ConsoleUnusualResultsSchema.operations & MorningBriefingSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & NotSellingSchema.operations & CashierExceptionsSchema.operations & CashDifferencesSchema.operations & PricingOfflineSettingsSchema.operations;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & ConsoleUnusualResultsSchema.paths & MorningBriefingSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ConsoleItemSetupSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & NotSellingSchema.paths & CashierExceptionsSchema.paths & CashDifferencesSchema.paths & PricingOfflineSettingsSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & ConsoleUnusualResultsSchema.components & MorningBriefingSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ConsoleItemSetupSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & NotSellingSchema.components & CashierExceptionsSchema.components & CashDifferencesSchema.components & PricingOfflineSettingsSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & ConsoleUnusualResultsSchema.operations & MorningBriefingSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ConsoleItemSetupSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & NotSellingSchema.operations & CashierExceptionsSchema.operations & CashDifferencesSchema.operations & PricingOfflineSettingsSchema.operations;

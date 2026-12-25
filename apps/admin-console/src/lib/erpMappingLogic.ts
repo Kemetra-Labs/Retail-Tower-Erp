@@ -13,8 +13,8 @@ import type {
   ErpnextItemMapping,
   ErpnextWarehouseMapping,
   ItemMappingState,
-  MappingResult,
 } from "@/lib/erp-mapping-queries";
+import type { MappingResult } from "@/lib/mapping-result";
 
 export { canReadErpStatus as canManageMappings } from "./erpStatusLogic";
 
@@ -29,7 +29,14 @@ export type MappingOp =
   | "retireWarehouse"
   | "readTransit"
   | "setTransit"
-  | "retireTransit";
+  | "retireTransit"
+  // RTV-147, item setup.
+  | "readSetup"
+  | "listSetup"
+  | "setSetupMode"
+  | "askSetupAgain"
+  | "chooseSetupUnit"
+  | "approveCreation";
 
 export type MappingFailure =
   /** 400: the server rejected the values (or, on a read, the filter). */
@@ -51,7 +58,15 @@ export type MappingFailure =
   /** A read that failed for any other reason (5xx, no answer, undocumented status). */
   | { kind: "failed"; requestId?: string };
 
-const READS: readonly MappingOp[] = ["listItems", "listWarehouses", "readTransit"];
+type ReadOp = "listItems" | "listWarehouses" | "readTransit" | "readSetup" | "listSetup";
+
+const READS: readonly MappingOp[] = [
+  "listItems",
+  "listWarehouses",
+  "readTransit",
+  "readSetup",
+  "listSetup",
+] satisfies ReadOp[];
 
 export function isRead(op: MappingOp): boolean {
   return READS.includes(op);
@@ -119,7 +134,7 @@ const READ_KEYS: Readonly<Partial<Record<Kind, MessageKey>>> = {
   "not-found": "erp.map.error.unavailable",
 };
 
-type WriteOp = Exclude<MappingOp, "listItems" | "listWarehouses" | "readTransit">;
+type WriteOp = Exclude<MappingOp, ReadOp>;
 
 /** A mutation's 409 and 404 name what it addressed. */
 const WRITE_KEYS: Readonly<Record<WriteOp, Partial<Record<Kind, MessageKey>>>> = {
@@ -136,6 +151,14 @@ const WRITE_KEYS: Readonly<Record<WriteOp, Partial<Record<Kind, MessageKey>>>> =
   retireWarehouse: { conflict: "erp.map.error.retireConflict" },
   setTransit: { conflict: "erp.map.error.transitSetConflict" },
   retireTransit: { conflict: "erp.map.error.retireConflict" },
+  setSetupMode: { "not-found": "erp.map.error.unavailable" },
+  askSetupAgain: { "not-found": "erp.map.error.setupProductGone" },
+  chooseSetupUnit: { "not-found": "erp.map.error.setupProductGone" },
+  approveCreation: {
+    conflict: "erp.map.error.setupCheckFirst",
+    origin: "erp.map.error.setupApprovalRefused",
+    "not-found": "erp.map.error.unavailable",
+  },
 };
 
 /** The message a failure reads as for `op`. A rate limit with a wait has its own key. */
