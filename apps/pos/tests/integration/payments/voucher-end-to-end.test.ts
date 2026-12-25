@@ -432,6 +432,7 @@ describe('T296 — voucher end-to-end integration', () => {
       tenderLineFsm: lineFsm,
       auditEmitter,
       reverseVoucher,
+      releaseVoucher: vi.fn(),
       networkRestoreSignal,
       logger: makeLogger(),
       clock: () => new Date('2026-05-25T10:05:30.000Z'),

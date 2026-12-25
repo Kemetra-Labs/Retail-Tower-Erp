@@ -49,11 +49,12 @@ the safe side. The key is
 
 ### 3.2 One place asks: the voucher redeemer
 
-`voucher-redeemer.ts` is the only code that sends a redeem. Confirm and the resolver both use it. It
-keeps one ask in flight per line: a second caller waits for the same answer. Just before it sends, with
+`voucher-redeemer.ts` is the only code that sends a redeem. Only confirm uses it (the cashier's and
+manager recovery's). It keeps one ask in flight per line: a second caller waits for the same answer. Just before it sends, with
 no await in between, it reads the line again and writes the marker. A line never sent goes only while it
 is `applied` on a `started` payment, so a voucher the cancel has closed is never used. A line already
-marked goes while it is `applied` or `reversal_pending`. The answer is applied once, to the line as it
+marked is asked for again only while it is `applied` (RTV-141): a pending one may have been released, and
+a released token must never be redeemed. The answer is applied once, to the line as it
 is by then:
 
 | Answer | Result |
@@ -87,8 +88,8 @@ cancel answer already has `reversal_pending_tender_line_ids`. A replay is rebuil
 `<key>:rev:<line>`, which nothing rewrites, so it stays the same after the resolver has run.
 After the commit the handler starts the resolver.
 
-Fault 1 is then: cancel moves the line to `reversal_pending`; the late redeem answer stores the id on
-it; the settle is refused; the resolver reverses it.
+Fault 1 is then: cancel moves the line to `reversal_pending`; the resolver gives the voucher back, by
+its token while no id is known and by the id once it is (§3.5); the settle is refused.
 
 ### 3.4 `tender.reverse` on a voucher line
 
@@ -99,17 +100,18 @@ given back (§3.2). No screen calls this today.
 
 ### 3.5 The resolver
 
-- A pending line with no redemption id but a marker goes through the redeemer (§3.2), then is reversed
-  if it was used. If the answer is unknown it stays pending and is logged.
-- It asks at once, not after the token's 240 s. That can use a voucher only to give it back, but a
-  later ask may find the cashier signed out.
+- A pending line with no redemption id but a marker is released by its intent token (RTV-141,
+  `vouchers.release`): the server gives the voucher back if it was used and closes the token if it was
+  not. No cashier is needed. If no answer comes it stays pending and is logged. Until RTV-141 the
+  resolver repeated the redeem here.
+- A released token is never redeemed again: the redeemer refuses a line that is not `applied`.
 - Lines are re-read before each step; one that is no longer pending is skipped.
 - It runs at app start, after a confirm or cancel that left something pending, and every 5 minutes. A
   run asked for during a run is repeated, not dropped.
 - An `applied` line is never touched, so a settled sale's voucher is never given back.
 
 The redeemer is not built in production, because wiring is out of scope. Whoever wires it gives the
-same object to both confirm handlers (cashier and manager recovery) and to the resolver.
+same object to both confirm handlers (cashier and manager recovery).
 
 ### 3.6 Manager recovery and updates
 
@@ -135,13 +137,11 @@ be used. With nothing due it names both ways on: confirm again, or cancel and ha
 
 ## 5. Not solved here
 
-- **A used voucher whose id is lost for good.** The server fails between its commit and storing the
-  answer, the till is off for more than 72 h, or it is paired again as a new device. The line stays pending and logged.
-- **A request that never arrived, and the cashier has signed out.** The voucher was never used, so the
-  customer can still spend it, but every ask gets a 403 until that cashier signs in on this till. The
-  line stays pending until then.
-- Both need a server-side release, by the line's own token, that asks for no cashier. RTV-141 holds its
-  design. It is a contract change with its own gate, and must land before vouchers are switched on.
+RTV-141 closed two cases that this design left open: a used voucher whose id is lost for good, and a
+request that never arrived with its cashier signed out. Both now end in a release (§3.5).
+
+- **A till that never comes back, or is paired to another store.** The server cannot know whether it
+  sold offline with the voucher, so a person decides.
 - **The till waits for its cashier.** A payment left open with only a voucher on it needs its cashier or
   a manager, like any payment with an applied voucher today.
 - Wiring the voucher clients and switching the flag on.
@@ -160,7 +160,7 @@ be used. With nothing due it names both ways on: confirm again, or cancel and ha
 ## 7. Tests
 
 Real SQLite, scripted server: the three faults; cancel before, during and after the redeem; lost
-answer then confirm, cancel or restart; two confirms at once; confirm and resolver at once; request never
+answer then confirm, cancel or restart; two confirms at once; release before the redeem is decided; request never
 arrived with the cashier signed out; a second confirm after a refused or failed settle; two
 vouchers with the second refused; cancel during the first of two vouchers; session lost during the redeem; `tender.reverse` offline and then a
 confirm; cancel replay after the resolver ran; manager completion with and without a redeemed voucher; a

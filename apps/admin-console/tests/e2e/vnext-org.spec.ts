@@ -1,6 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { aiPlanCopyFor } from "../../src/next/org/aiPlanCopy";
 import { orgCopyFor } from "../../src/next/org/copy";
+import { setupListCopyFor } from "../../src/next/org/setupCopy";
 import { orgWriteCopyFor } from "../../src/next/org/writeCopy";
 import { writeOffLimitCopyFor } from "../../src/next/org/writeOffLimitCopy";
 import { expectNoAxeViolations } from "./axe";
@@ -241,6 +242,17 @@ const SETTINGS: Array<[RegExp, unknown]> = [
   ],
   [/\/api\/v1\/tenants\/t1\/vat-setting$/, VAT],
   [/\/api\/v1\/tenants\/t1\/logo$/, LOGO],
+  [
+    /\/api\/v1\/tenants\/t1\/item-setup$/,
+    {
+      mode: "check",
+      creationApprovedAt: null,
+      lastReport: null,
+      counts: { waiting: 0, ready: 2, suggested: 1, linked: 9, needsDecision: 0 },
+      reasons: [],
+    },
+  ],
+  [/\/api\/v1\/tenants\/t1\/members$/, []],
   [/\/api\/v1\/tenants\/t1\/pricing-offline-settings$/, offlineTenant],
   [
     /\/api\/inventory\/v1\/settings\/tracked-selling$/,
@@ -326,6 +338,7 @@ const SETTING_VIEWS = [
   // Appended: the screenshot test indexes the views above.
   "/next/org/offline-prices",
   "/next/org/write-offs",
+  "/next/org/setup",
 ] as const;
 
 test.describe("VNext Organization (owner)", () => {
@@ -396,6 +409,63 @@ test.describe("VNext Organization (owner)", () => {
       // Each of the view's reads once, the bar's read once, and no other view's settings.
       expect([...settingsReads].sort(), path).toEqual([bar, ...reads].sort());
     }
+  });
+
+  test("Shop setup (RTV-151): states, next step, axe clean in light and dark, Next opens its screen", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = setupListCopyFor(appLocale);
+    await mockOrg(page);
+    const shop = (id: string, name: string, timezone: string) => ({
+      ...STORES[0],
+      id,
+      name,
+      timezone,
+    });
+    const replies: Array<[RegExp, unknown]> = [
+      [
+        /\/api\/v1\/stores$/,
+        [shop(storeId(0), "Maadi", "UTC"), shop(storeId(1), "Zamalek", "UTC")],
+      ],
+      [/\/access-entitlement$/, { tenant_id: "t1", state: "unrestricted" }],
+      [/\/erpnext-warehouse-mappings$/, { items: [] }],
+      [
+        /\/api\/v1\/catalog\/products\?/,
+        { items: [{ productId: storeId(5), name: "Tea", defaultPrice: null }], nextCursor: null },
+      ],
+      [/\/api\/v1\/devices\?/, { items: [], nextCursor: null }],
+      [/\/api\/v1\/tenants\/t1\/members$/, []],
+    ];
+    for (const [pattern, body] of replies) {
+      await page.route(pattern, (r) => r.fulfill(json(body)));
+    }
+    // Item setup is refused: its step is not checked, never done.
+    await page.route(/item-setup/, (r) => r.fulfill(json({ error: { code: "x" } }, 500)));
+    await page.goto("/next/org/setup");
+    await expect(page.getByText(`${c.next}: ${c.title.timezone}`)).toBeVisible();
+    await expect(page.getByText(`${c.done(4, 9)} · ${c.unchecked(1)}`)).toBeVisible();
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((v) => window.localStorage.setItem("rt.theme.v1:user:u1", v), theme);
+      await page.reload();
+      await expect(page.getByText(`${c.next}: ${c.title.timezone}`)).toBeVisible();
+      for (const [width, height] of [
+        [1280, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await expectNoAxeViolations(page, `shop setup ${appLocale} ${theme} ${width}`);
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+        if (width === 390) expect(await smallTargets(page)).toEqual([]);
+        if (SHOTS)
+          await page.screenshot({
+            path: `${SHOTS}/setup-${appLocale}-${theme}-${width}.png`,
+            fullPage: true,
+          });
+      }
+    }
+    await page.locator('[aria-current="step"]').getByRole("link").click();
+    await expect(page).toHaveURL(new RegExp(`/next/network/stores/${storeId(0)}$`));
   });
 
   for (const width of [1280, 390]) {

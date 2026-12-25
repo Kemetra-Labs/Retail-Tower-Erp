@@ -141,7 +141,11 @@ const BUSINESS_CLASS_COLUMNS: ReadonlyArray<{
     // RT-448 (0045): identity → opaque ERPNext Batch / Serial No name.
     name: 'erpnext_tracking_map',
     table: erpnextTrackingMap,
-    columns: ['id', 'tenant_id', 'tracking_identity_id', 'kind', 'erpnext_ref', 'created_at'],
+    // 0193 (RTV-131): ERPNext's last read date of the batch, when and by which store.
+    columns: [
+      'id', 'tenant_id', 'tracking_identity_id', 'kind', 'erpnext_ref', 'created_at',
+      'erp_expiry_date', 'erp_expiry_read_at', 'erp_expiry_store_id',
+    ],
   },
   {
     // RT-425 (0042): the mutable per-effect ERP integration state. Codes,

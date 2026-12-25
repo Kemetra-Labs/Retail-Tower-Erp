@@ -59,6 +59,10 @@ describe('voucher redeemer — nothing is sent', () => {
     ['a line that is not a voucher', { tender_type: 'cash' }],
     ['a voucher already taken off', { state: 'reversed' }],
     ['a voucher never sent, once the payment let it go', { state: 'reversal_pending' }],
+    [
+      'a voucher sent and now on its way back: its token may be released (RTV-141)',
+      { state: 'reversal_pending', voucher_redeem_operator_user_id: CASHIER },
+    ],
     ['a voucher with no intent token', { voucher_redemption_intent_token: null }],
   ])('for %s', async (_name, line) => {
     const h = setup(line);

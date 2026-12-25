@@ -1,8 +1,19 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Purchasing API
-  version: "1.5.0-draft"
+  version: "1.6.0-draft"
   description: >
+    **1.6.0-draft (RTV-80, behaviour change; [GATED: contract]).** While
+    purchase posting is on, a `basis: receipts` invoice bills what was
+    received less what was already returned. A `supplierTotal` that still
+    includes the returned goods is 422 `returned_goods_billed`, and a receipt
+    returned in full is 422 `receipt_not_billable`. A receipt with a return of
+    goods that already left, still waiting for approval, is 422
+    `return_waiting_approval`. While posting is off
+    nothing changes. This rule is provisional until an accountant confirms it,
+    before posting is switched on. Where a rule below differs, this holds.
+
+
     **1.5.0-draft (RTV-46, behaviour change; [GATED: contract]).**
     `consoleCreateSupplierReturn` holds the tenant's write-off limit: a return
     that would have to wait for a second person is refused with 409
@@ -82,10 +93,11 @@ info:
     the receipts, `update_stock = 0`) or receives and bills in one document
     (`basis: direct`, for a small shop with no separate delivery; ERPNext
     Purchase Invoice with `update_stock = 1`, so it also moves stock at the
-    named store). A receipt is billed at most once, in full: a receipt that
+    named store). A receipt is billed at most once: a receipt that
     is already billed, of another supplier, or not yet posted is 422
     `receipt_not_billable`. In this version the invoice bills the receipt
-    lines at their received cost; a price difference between the receipt and
+    lines at their received cost, and while posting is on only the quantity
+    not yet returned; a price difference between the receipt and
     the invoice is not accepted (422 `total_mismatch`): price variance
     handling is an accountant item and is added later.
 
@@ -112,8 +124,8 @@ info:
 
 
     **Posting status.** Every document carries `posting`: `not_enabled`
-    (purchase posting is not active for the tenant yet; the event is kept
-    and is posted once it is enabled), `pending`, `posted` (with the ERPNext
+    (purchase posting was not active for the tenant; the event is kept here
+    and is never sent to ERPNext), `pending`, `posted` (with the ERPNext
     document name), `failed` (a transient failure; the Connector retries) or
     `rejected` (a typed permanent refusal that needs attention). Until
     purchase posting is live for a tenant, the P&L marks gross margin
@@ -172,7 +184,13 @@ info:
         With `vatApplies: false`, `supplierTotal` must equal the net amount
         within 0.01 per line (422 `total_mismatch`).
       * A `receipts` invoice bills every line of each receipt at its
-        received quantity and cost.
+        received cost. While posting is off it bills the received quantity and
+        the balance subtracts the returns. While posting is on it bills the
+        received quantity less what was already returned (RTV-80): a line with
+        nothing left is left out, and a receipt with nothing left is 422
+        `receipt_not_billable`. A later return of billed goods is a debit note.
+        A total nearer the unreturned net than the returned one is refused even
+        inside the tolerance.
       * An invoice or a payment without a store has no time zone of its
         own: its date is in the future only when it is after today in
         UTC+14. A `direct` invoice and a `cash` payment use their store's
@@ -2213,7 +2231,10 @@ components:
       type: object
       additionalProperties: false
       required: [basis, supplierId, supplierInvoiceNumber, invoiceDate, dueDate, vatApplies, supplierTotal, receiptIds]
-      description: Bills earlier goods receipts of the same supplier, at their received cost.
+      description: >
+        Bills earlier goods receipts of the same supplier, at their received
+        cost. While purchase posting is on, what was already returned is not
+        billed (RTV-80).
       properties:
         basis:
           type: string
@@ -2237,7 +2258,10 @@ components:
           description: True when the supplier charges VAT on this invoice.
         supplierTotal:
           $ref: "#/components/schemas/NonNegativeAmount"
-          description: The total printed on the supplier's invoice, VAT included.
+          description: >
+            The total printed on the supplier's invoice, VAT included. While
+            purchase posting is on it must not include returned goods (422
+            `returned_goods_billed`).
         receiptIds:
           type: array
           minItems: 1
@@ -2901,7 +2925,8 @@ components:
                 generic 401 refusal). RTV-42 adds:
                 balance_unavailable | invoice_updating |
                 invoice_blocked_by_return | credit_not_available |
-                posting_off. RTV-59 adds: purchase_orders_off |
+                posting_off. RTV-80 adds: returned_goods_billed |
+                return_waiting_approval. RTV-59 adds: purchase_orders_off |
                 purchase_orders_open | order_not_open | order_has_receipts |
                 order_mismatch | receipt_exceeds_order. RTV-46 adds:
                 adjustment_approval_required.
@@ -3055,7 +3080,10 @@ components:
         its way to ERPNext is then `invoice_updating`, no longer
         `invoice_not_payable`. RTV-59 adds: `purchase_orders_off`,
         `order_not_open`, `order_has_receipts`, `order_mismatch` and
-        `receipt_exceeds_order` (with `error.details`).
+        `receipt_exceeds_order` (with `error.details`). RTV-80 adds:
+        `returned_goods_billed` (the `supplierTotal` of a `receipts` invoice
+        includes goods already returned, while purchase posting is on) and
+        `return_waiting_approval`.
       content:
         application/json:
           schema:

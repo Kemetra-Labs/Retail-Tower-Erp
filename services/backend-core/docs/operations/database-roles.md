@@ -1080,6 +1080,9 @@ never run by step 2.
   correction, whose privileges the 0072 step already grants. Without the grants
   the API refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must
   hold no privilege on the four new tables (`AUTH_LOOKUP_FORBIDDEN_GRANTS`).
+  Migration `0193_erpnext_batch_reported_expiry` (RTV-131) adds three columns to
+  `erpnext_tracking_map`: run the same script again after it. It also grants the
+  domain role `UPDATE` on those three columns only.
   0103 creates four new, empty tables and widens the
   `erpnext_reconciliation_result` class CHECK with `tracking_mismatch` (`NOT
   VALID`, then `VALIDATE` under SHARE UPDATE EXCLUSIVE after the commit); it

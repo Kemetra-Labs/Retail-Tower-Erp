@@ -9,10 +9,10 @@
  * response (the refusal may itself be wrong; manual incident response
  * decides).
  *
- * RTV-102 (design 33 §3.5): a pending line may have no redemption id, because a cancel overtook the
- * redeem or its answer was lost. Then the redeemer asks again with the same key first; the voucher is
- * given back only if it was used. An `applied` line is never touched, so a settled sale keeps its
- * voucher.
+ * RTV-141: a pending line may have no redemption id, because a cancel overtook the redeem or its
+ * answer was lost. Then `vouchers.release` names its intent token instead: the authority gives the
+ * voucher back if it was used and closes the token if it was not, with no cashier signed in. An
+ * `applied` line is never touched, so a settled sale keeps its voucher (RTV-102).
  *
  * Triggers (per `contracts/bridge-api.md` §"Deferred reversal" + research §R-13):
  *
@@ -36,6 +36,8 @@
  *   timeline.
  *
  * IDEMPOTENCY:
+ *   A release takes a new key every time: it is safe to repeat under any key, and a stored or stuck
+ *   answer must not hold the line (RTV-141).
  *   The resolver uses a deterministic per-line `action_id` of the
  *   form `${tender_line_id}:resolver:retry`. V-A `vouchers.reverse`
  *   is idempotent under the same `Idempotency-Key`, and the local
@@ -47,10 +49,12 @@
  *
  * SECURITY:
  *   - The redemption_id passed to V-A is opaque (FR-017 allow-list).
- *   - No voucher_redemption_intent_token is ever logged or forwarded
- *     (FR-017 / F-A4B-004).
+ *   - The voucher_redemption_intent_token goes to V-A only, in a release. It is never
+ *     logged (FR-017 / F-A4B-004).
  *   - The resolver runs main-process-only; no renderer surface.
  */
+
+import { randomUUID } from 'node:crypto';
 
 import type {
   PaymentTenderLinesRepository,
@@ -59,14 +63,16 @@ import type {
 import type { PaymentAttemptsRepository } from './repositories/payment-attempts.repository.js';
 import type { TenderLineFsm } from './fsm/tender-line-fsm.js';
 import type { PaymentAuditEmitter } from './audit-emitter.js';
-import type { VoucherRedeemer } from './voucher-redeemer.js';
-import { mayBeRedeemed } from './voucher-lines.js';
 import type {
   ReverseVoucherInput,
   ReverseVoucherOutcome,
 } from './voucher-authority-client/reverse.js';
+import type {
+  ReleaseVoucherInput,
+  ReleaseVoucherOutcome,
+} from './voucher-authority-client/release.js';
 
-/** RTV-102 — a line stays pending while the server is away or its cashier is signed out. */
+/** RTV-102 — a line stays pending while the server is away. */
 const RETRY_EVERY_MS = 5 * 60 * 1000;
 
 export interface ResolverLogger {
@@ -102,8 +108,11 @@ export interface DeferredReversalResolverDeps {
     input: ReverseVoucherInput,
     options: { idempotencyKey: string },
   ) => Promise<ReverseVoucherOutcome>;
-  /** RTV-102 — the same instance as confirm's; absent while vouchers are off. */
-  voucherRedeemer?: VoucherRedeemer | undefined;
+  /** RTV-141 — V-A `vouchers.release`, for a line whose redeem was never answered. */
+  releaseVoucher: (
+    input: ReleaseVoucherInput,
+    options: { idempotencyKey: string },
+  ) => Promise<ReleaseVoucherOutcome>;
   networkRestoreSignal?: NetworkRestoreSignal;
   logger: ResolverLogger;
   clock: () => Date;
@@ -129,7 +138,7 @@ export function createDeferredReversalResolver(
     tenderLineFsm,
     auditEmitter,
     reverseVoucher,
-    voucherRedeemer,
+    releaseVoucher,
     networkRestoreSignal,
     logger,
     clock,
@@ -141,53 +150,48 @@ export function createDeferredReversalResolver(
   let runsAsked = 0;
 
   /**
-   * The line with its redemption id, or null when there is nothing to reverse now: the redeem is
-   * still unanswered, or its answer closed the line (the voucher was never used).
+   * Asks the authority to give the line's voucher back; null when the line names nothing to give
+   * back. A redeem still on its way needs no wait: the authority serialises the two per voucher.
    */
-  async function withRedemptionId(
+  async function giveBack(
     line: PaymentTenderLineRow,
-  ): Promise<(PaymentTenderLineRow & { voucher_authority_redemption_id: string }) | null> {
-    const { voucher_authority_redemption_id: known } = line;
-    if (known !== null) return { ...line, voucher_authority_redemption_id: known };
-    const context = {
-      tender_line_id: line.tender_line_id,
-      payment_attempt_id: line.payment_attempt_id,
-    };
-    if (voucherRedeemer === undefined || !mayBeRedeemed(line)) {
-      logger.warn(
-        { ...context, reason: 'missing_voucher_authority_redemption_id' },
-        'deferred_reversal_resolver:skipped_malformed_row',
+    action_id: string,
+  ): Promise<ReverseVoucherOutcome | ReleaseVoucherOutcome | null> {
+    const { voucher_authority_redemption_id, voucher_redemption_intent_token } = line;
+    if (voucher_authority_redemption_id !== null) {
+      return await reverseVoucher(
+        { redemption_id: voucher_authority_redemption_id },
+        { idempotencyKey: action_id },
       );
-      return null;
     }
-    const answer = await voucherRedeemer.redeem(line.tender_line_id, null);
-    if (answer.kind === 'redeemed') {
-      return { ...line, voucher_authority_redemption_id: answer.redemption_id };
-    }
-    logger.warn({ ...context, outcome: answer.kind }, 'deferred_reversal_resolver:not_redeemed');
-    return null;
+    if (voucher_redemption_intent_token === null) return null;
+    return await releaseVoucher(
+      {
+        payment_attempt_id: line.payment_attempt_id,
+        redemption_intent_token: voucher_redemption_intent_token,
+      },
+      { idempotencyKey: `${line.tender_line_id}:release:${randomUUID()}` },
+    );
   }
 
   async function processLine(scanned: PaymentTenderLineRow): Promise<void> {
     // Read again: the line may have been closed since the scan, by an answer that came meanwhile.
-    const current = linesRepo.findByLineId(scanned.tender_line_id);
-    if (current?.state !== 'reversal_pending') return;
-    const attempt = attemptsRepo.findById(current.payment_attempt_id);
+    const line = linesRepo.findByLineId(scanned.tender_line_id);
+    if (line?.state !== 'reversal_pending') return;
+    const attempt = attemptsRepo.findById(line.payment_attempt_id);
     // A settled sale keeps its voucher (RTV-102). Neither can happen: the settle refuses a pending
     // line, a settled line cannot be reversed, and the attempt is a foreign key.
     if (attempt === undefined || attempt.state === 'settled') {
       logger.warn(
         {
-          tender_line_id: current.tender_line_id,
-          payment_attempt_id: current.payment_attempt_id,
+          tender_line_id: line.tender_line_id,
+          payment_attempt_id: line.payment_attempt_id,
           reason: attempt === undefined ? 'orphan_line_attempt_missing' : 'attempt_settled',
         },
         'deferred_reversal_resolver:skipped_orphan',
       );
       return;
     }
-    const line = await withRedemptionId(current);
-    if (line === null) return;
     if (line.reversal_pending_since === null) {
       // Same defence-in-depth posture for the timestamp — the FSM
       // transition always stamps it, but a corrupted row would lack it.
@@ -202,10 +206,18 @@ export function createDeferredReversalResolver(
       return;
     }
     const action_id = `${line.tender_line_id}:resolver:retry`;
-    const outcome = await reverseVoucher(
-      { redemption_id: line.voucher_authority_redemption_id },
-      { idempotencyKey: action_id },
-    );
+    const outcome = await giveBack(line, action_id);
+    if (outcome === null) {
+      logger.warn(
+        {
+          tender_line_id: line.tender_line_id,
+          payment_attempt_id: line.payment_attempt_id,
+          reason: 'no_redemption_id_and_no_intent_token',
+        },
+        'deferred_reversal_resolver:skipped_malformed_row',
+      );
+      return;
+    }
     if (outcome.kind === 'authority_unreachable') {
       logger.warn(
         {

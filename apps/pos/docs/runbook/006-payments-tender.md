@@ -249,7 +249,7 @@ Nothing payment-related runs at boot.
 
 ## 6. Ops — deferred-reversal resolver
 
-The resolver gives back the vouchers whose line is in `state='reversal_pending'`. A line with a redemption id is reversed at V-A. A line without one was asked for and never answered (RTV-102): the resolver first repeats the redeem with the same key, then reverses it if it was used, or closes the line if V-A proves it was not. An `applied` line is never touched. It runs:
+The resolver gives back the vouchers whose line is in `state='reversal_pending'`. A line with a redemption id is reversed at V-A. A line without one was asked for and never answered (RTV-102): the resolver sends its intent token to `vouchers.release` (RTV-141), which gives the voucher back if it was used and closes the token if it was not. That needs the paired terminal only, no cashier. An `applied` line is never touched. It runs:
 
 - **App start** (every time the Electron main process boots): one full sweep.
 - **Network-restore signal** (when 003's network monitor reports recovery): one sweep per signal.
@@ -259,7 +259,7 @@ The resolver gives back the vouchers whose line is in `state='reversal_pending'`
 
 | V-A response | Action taken | Audit row |
 |:--|:--|:--|
-| `reversed` (success) | FSM transitions `reversal_pending` → `reversed`. | `tender.reversed` emitted with original `reversal_pending_since` for incident reconstruction (T231). |
+| `reversed`, or `never_used` from a release (success) | FSM transitions `reversal_pending` → `reversed`. | `tender.reversed` emitted with original `reversal_pending_since` for incident reconstruction (T231). |
 | `authority_unreachable` | Line stays in `reversal_pending`. | None — the original `tender.reversal_pending` already narrates the state. |
 | `refused` (e.g., `redemption_not_found`) | Line stays pending. | None — structured refusal reason logged at WARN level for ops triage. |
 
@@ -270,8 +270,9 @@ The resolver gives back the vouchers whose line is in `state='reversal_pending'`
 | Lines stuck in `reversal_pending` for hours / days | V-A unreachable persistently | Check network; the resolver asks again every five minutes and at app start. If V-A is permanently down, ops decides whether to mark lines `reversed` administratively or wait. |
 | Lines transition to `reversed` on app start | Normal recovery from prior outage | Expected behaviour. No action. |
 | WARN log `fsm_refused_transition` | Resolver raced another caller (e.g. a second resolver pass somehow fired concurrently). Idempotent — no harm done. | No action. |
-| WARN log `missing_voucher_authority_redemption_id` | A pending line with no redemption id on a terminal where vouchers are off, or one V-A was never asked for (a corrupted row). | Vouchers off: the line waits until they are on. Otherwise investigate the row. |
-| WARN log `not_redeemed` | V-A has not yet said whether the voucher was used, or (`outcome: never_used`) it was not and the line was closed. | None, unless `unknown` repeats while V-A is reachable: then check the voucher at Backend-Core. |
+| WARN log `no_redemption_id_and_no_intent_token` | A pending line that names nothing to give back (a corrupted row). | Investigate the row. |
+| WARN log `retry_refused` with `redemption_consumed_by_sale` | A sale at Backend-Core pays with this voucher. | Do not close the line by hand. Find the sale; only voiding it gives the voucher back. |
+| WARN log `retry_refused` with `intent_token_not_found` | The terminal is now paired to another store, or V-A does not know the token. | Check the voucher at Backend-Core; a person decides. |
 | WARN log `redemption_not_found` from V-A | The V-A side has lost the redemption record. | Ops triages: either V-A data loss (escalate) or the redemption was already reversed manually (mark line `reversed`). |
 
 ### Resolver behaviour during force-fail

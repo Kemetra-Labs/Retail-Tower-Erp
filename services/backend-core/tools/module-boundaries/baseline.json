@@ -1079,7 +1079,7 @@
     "apps/api/src/inventory/tracked-selling/tracked-selling-preconditions.ts :: erp_stock_import_runs": 1,
     "apps/api/src/inventory/tracked-selling/tracked-selling-preconditions.ts :: erpnext_reconciliation_run": 1,
     "apps/api/src/inventory/tracked-selling/tracked-selling-preconditions.ts :: erpnext_warehouse_map": 1,
-    "apps/api/src/inventory/tracked-selling/tracked-selling-preconditions.ts :: stores": 6,
+    "apps/api/src/inventory/tracked-selling/tracked-selling-preconditions.ts :: stores": 5,
     "apps/api/src/inventory/tracked-selling/tracked-selling-setting.service.ts :: erpnext_posting_resolution": 1,
     "apps/api/src/inventory/tracked-selling/tracked-selling-setting.service.ts :: erpnext_posting_status": 1,
     "apps/api/src/inventory/tracking-resolution/tracking-resolution.service.ts :: erpnext_tracking_map": 1,

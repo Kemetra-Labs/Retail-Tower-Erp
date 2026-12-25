@@ -28,6 +28,7 @@ import { HttpException } from '@nestjs/common';
 import { Pool } from 'pg';
 
 import type { MembershipRepository, ResolvedContext } from '../../src/context';
+import { purchasePostingSource } from '../../src/purchasing/purchase-posting.bodies';
 import { atScale } from '../../src/purchasing/purchasing.money';
 import {
   goodsReceiptExternalId,
@@ -39,6 +40,7 @@ import {
 import { PurchasingService, type PurchasingCaller } from '../../src/purchasing/purchasing.service';
 import { SupplierInvoiceService, type CreateInvoiceInput } from '../../src/purchasing/supplier-invoices.service';
 import { SupplierPaymentService, type CreatePaymentInput } from '../../src/purchasing/supplier-payments.service';
+import { olderReturnRoute, setNoWriteOffLimit } from './__older-return-route';
 import { startPgEnvOrSkip } from '../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
 import { PRODUCT_A_ACTIVE, STORE_A_X, TENANT_A, TENANT_B, seedCatalogIsolationFixture } from '../catalog/__support__/isolation-harness';
@@ -64,6 +66,7 @@ const memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unkn
 const purchasing = (): PurchasingService => new PurchasingService(env!.app, memberships);
 const invoices = (): SupplierInvoiceService => new SupplierInvoiceService(env!.app, memberships);
 const payments = (): SupplierPaymentService => new SupplierPaymentService(env!.app, memberships);
+const returns = () => olderReturnRoute(env!.app, memberships);
 
 async function errorOf(work: Promise<unknown>): Promise<{ status: number; code: string | undefined }> {
   const err = await work.then(
@@ -173,6 +176,25 @@ async function readBalance(externalId: string, amount: string): Promise<void> {
   );
 }
 
+/** Return `quantity` of the only line of a receipt to its supplier. */
+async function returnGoods(receiptId: string, quantity: string): Promise<void> {
+  const line = await admin.query<{ id: string }>(`SELECT id::text AS id FROM goods_receipt_lines WHERE receipt_id = $1`, [receiptId]);
+  await setNoWriteOffLimit(admin, TENANT_A, OWNER_A);
+  await returns().createReturn(callerA(), STORE_A_X, {
+    receiptId,
+    businessDate: TODAY,
+    reason: 'damaged',
+    lines: [{ receiptLineRef: line.rows[0]!.id, quantity }],
+  });
+}
+
+/** A posted goods receipt of 2 x 5.25, with purchase posting on. */
+async function postedReceipt(supplierId: string): Promise<string> {
+  const r = await newReceipt(supplierId);
+  await markPosted(goodsReceiptExternalId(r));
+  return r;
+}
+
 const DOC_COUNTS = `SELECT (SELECT count(*) FROM supplier_invoices) + (SELECT count(*) FROM supplier_invoice_lines)
   + (SELECT count(*) FROM supplier_payments) + (SELECT count(*) FROM supplier_payment_allocations)
   + (SELECT count(*) FROM goods_receipts WHERE invoice_id IS NOT NULL)
@@ -202,15 +224,20 @@ afterEach(async () => {
     `DELETE FROM erpnext_supplier_balance_requests`,
     `DELETE FROM supplier_payment_allocations`,
     `DELETE FROM supplier_payments`,
+    // RTV-46: the request behind a return is append-only.
+    `SET session_replication_role = replica; DELETE FROM supplier_return_request_lines; DELETE FROM supplier_return_requests; DELETE FROM write_off_request_lines; DELETE FROM write_off_requests; SET session_replication_role = DEFAULT`,
+    `DELETE FROM supplier_return_lines`,
+    `DELETE FROM supplier_returns`,
+    `DELETE FROM tenant_inventory_settings`,
     `DELETE FROM supplier_invoice_lines`,
     `UPDATE goods_receipts SET invoice_id = NULL`,
     `DELETE FROM supplier_invoices`,
     `DELETE FROM goods_receipt_lines`,
     `DELETE FROM goods_receipts`,
     `DELETE FROM suppliers`,
-    `DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE event_type = 'purchase_receipt')`,
-    `DELETE FROM stock_movements WHERE event_type = 'purchase_receipt'`,
-    `DELETE FROM erpnext_posting_status WHERE kind IN ('purchase_receipt', 'purchase_invoice', 'supplier_payment')`,
+    `DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE event_type IN ('purchase_receipt', 'purchase_return'))`,
+    `DELETE FROM stock_movements WHERE event_type IN ('purchase_receipt', 'purchase_return')`,
+    `DELETE FROM erpnext_posting_status WHERE kind IN ('purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return')`,
     `DELETE FROM erpnext_item_map WHERE erpnext_item_ref LIKE 'RT1691D-%'`,
     `DELETE FROM erpnext_warehouse_map WHERE erpnext_warehouse_ref LIKE 'RT1691D-%'`,
     `DELETE FROM tenant_purchasing_settings`,
@@ -409,6 +436,110 @@ describe('RT-1691 supplier invoices — posting on', () => {
       [invoiceId],
     );
     expect(effects.rows).toEqual([{ state: 'pending', posting_status_id: row.posting_status_id }]);
+  });
+});
+
+describe('RTV-80 goods returned before the bill', () => {
+  async function ready(): Promise<string> {
+    const supplierId = await newSupplier();
+    await setPosting(true);
+    await mapErp();
+    return supplierId;
+  }
+
+  it('bills what was received less what was returned, and posts that quantity', async () => {
+    if (skipped()) return;
+    const supplierId = await ready();
+    const r = await postedReceipt(supplierId);
+    await returnGoods(r, '1');
+    const body = await invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r], { supplierTotal: '5.25' }));
+    expect(body).toMatchObject({
+      netAmount: '5.250000',
+      supplierTotal: '5.250000',
+      lines: [{ quantity: '1.0000', unitCost: '5.250000', lineCost: '5.250000' }],
+    });
+    const intent = await admin.query<{ payload_hash: string }>(
+      `SELECT payload_hash FROM erpnext_posting_status WHERE external_id = $1`,
+      [supplierInvoiceExternalId(body['invoiceId'] as string)],
+    );
+    const rebuilt = await purchasePostingSource(admin, 'purchase_invoice', body['invoiceId'] as string);
+    expect(rebuilt!.body).toMatchObject({ supplierTotal: '5.25', lines: [{ quantity: '1.0000' }] });
+    expect(intent.rows[0]!.payload_hash).toBe(rebuilt!.payloadHash);
+  });
+
+  it('refuses a bill for the full received amount and records nothing', async () => {
+    if (skipped()) return;
+    const supplierId = await ready();
+    const r = await postedReceipt(supplierId);
+    await returnGoods(r, '1');
+    const before = await n(DOC_COUNTS);
+    expect(await errorOf(invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r])))).toEqual({
+      status: 422,
+      code: 'returned_goods_billed',
+    });
+    // Any other wrong total is still a mismatch.
+    expect(await errorOf(invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r], { supplierTotal: '8.00' })))).toEqual({
+      status: 422,
+      code: 'total_mismatch',
+    });
+    expect(await n(DOC_COUNTS)).toBe(before);
+  });
+
+  it('leaves a receipt returned in full out: it cannot be billed, alone or with others', async () => {
+    if (skipped()) return;
+    const supplierId = await ready();
+    const gone = await postedReceipt(supplierId);
+    const kept = await postedReceipt(supplierId);
+    await returnGoods(gone, '2');
+    for (const [ids, total] of [[[gone], '0.00'], [[gone, kept], '10.50']] as const) {
+      expect(await errorOf(invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [...ids], { supplierTotal: total })))).toEqual({
+        status: 422,
+        code: 'receipt_not_billable',
+      });
+    }
+    await invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [kept]));
+  });
+
+  it('refuses a full bill even when the return fits inside the tolerance', async () => {
+    if (skipped()) return;
+    const supplierId = await ready();
+    const r = await postedReceipt(supplierId);
+    // 0.001 x 5.25 is 0.01 returned: the full 10.50 is within 0.01 of the net, and still bills it.
+    await returnGoods(r, '0.001');
+    expect(await errorOf(invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r])))).toEqual({
+      status: 422,
+      code: 'returned_goods_billed',
+    });
+    await invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r], { supplierTotal: '10.49' }));
+  });
+
+  it('waits for a return of goods that already left to be approved or rejected', async () => {
+    if (skipped()) return;
+    const supplierId = await ready();
+    const r = await postedReceipt(supplierId);
+    const line = await admin.query<{ id: string }>(`SELECT id::text AS id FROM goods_receipt_lines WHERE receipt_id = $1`, [r]);
+    // The starting write-off limit: every return waits.
+    const asked = await returns().create(callerA(), STORE_A_X, {
+      receiptId: r,
+      businessDate: TODAY,
+      reason: 'damaged',
+      lines: [{ receiptLineRef: line.rows[0]!.id, quantity: '1' }],
+      goodsLeft: true,
+    });
+    expect(asked.state).toBe('pending');
+    expect(await errorOf(invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r])))).toEqual({
+      status: 422,
+      code: 'return_waiting_approval',
+    });
+  });
+
+  it('while posting is off, bills in full and the balance subtracts the return', async () => {
+    if (skipped()) return;
+    const supplierId = await newSupplier();
+    const r = await newReceipt(supplierId);
+    await returnGoods(r, '1');
+    const body = await invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r]));
+    expect(body).toMatchObject({ netAmount: '10.500000', outstandingAmount: '5.250000', lines: [{ quantity: '2.0000' }] });
   });
 });
 

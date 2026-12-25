@@ -74,8 +74,8 @@ export interface PaymentsConfirmHandlerDeps {
   idempotency: IdempotencyHelper;
   /**
    * RTV-102 — redeems the applied vouchers before the settle. Absent (vouchers are off): a voucher
-   * line that still has to be redeemed refuses `dependency_unavailable`. The same instance as the
-   * deferred-reversal resolver's, or an ask in flight is not shared.
+   * line that still has to be redeemed refuses `dependency_unavailable`. The cashier's confirm
+   * and manager recovery's need the same instance, or an ask in flight is not shared.
    */
   voucherRedeemer?: VoucherRedeemer | undefined;
   /** RTV-102 — starts the resolver: a voucher answered after a cancel is on its way back. */

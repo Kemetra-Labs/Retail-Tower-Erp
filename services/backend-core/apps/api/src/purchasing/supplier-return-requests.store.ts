@@ -114,6 +114,15 @@ export async function returnRequestIdsOfReceipt(client: Q, receiptId: string): P
   return r.rows.map((row) => row.id);
 }
 
+/** The requests of these receipts whose goods already left; which of them still wait is inventory's to say. */
+export async function goodsLeftRequestIds(client: Q, receiptIds: readonly string[]): Promise<string[]> {
+  const r = await client.query<{ id: string }>(
+    `SELECT request_id::text AS id FROM supplier_return_requests WHERE receipt_id = ANY($1::uuid[]) AND goods_left`,
+    [receiptIds],
+  );
+  return r.rows.map((row) => row.id);
+}
+
 /** Today's date in the store's time zone. */
 export async function storeToday(client: Q, timezone: string): Promise<string> {
   const r = await client.query<{ today: string }>(`SELECT (now() AT TIME ZONE $1)::date::text AS today`, [timezone]);

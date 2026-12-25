@@ -16,8 +16,10 @@ import {
   type GoodsLineDraft,
   type InvoiceField,
   type LineErrors,
+  billableCost,
   buildInvoice,
   defaultDueDate,
+  isReturnedInFull,
   sumDecimals,
   todayDate,
 } from "@/lib/purchasingLogic";
@@ -45,6 +47,7 @@ import {
   WriteDrawer,
   useActiveSuppliers,
 } from "./PurchasingParts";
+import { ResendPosting } from "./ResendPosting";
 import { DocumentLines, useStoreChoice } from "./documentParts";
 import { useBalanceReading } from "./useBalanceReading";
 import { purchasingKeys, useFormErrors, usePagedList, usePurchasingWrite } from "./usePurchasing";
@@ -81,25 +84,27 @@ function UnbilledReceipts({
     body = <p className="content__sub">{t("purchasing.invoices.pickFirst")}</p>;
   else if (list.isLoading)
     body = <ListState state="loading" label={t("purchasing.receipts.noun")} />;
-  else if (list.rows.length === 0) {
+  else if (list.rows.every(isReturnedInFull)) {
     body = <ListState state="empty" emptyMessage={t("purchasing.invoices.noUnbilled")} />;
   } else {
     body = (
       <ul className="purchasing__choices">
-        {list.rows.map((r) => (
-          <li key={r.receiptId}>
-            <label className="purchasing__choice">
-              <input
-                type="checkbox"
-                checked={chosen.includes(r.receiptId)}
-                onChange={() => onToggle(r)}
-              />
-              <bdi dir="ltr">{r.businessDate}</bdi>
-              <Money amount={r.totalCost} currency={r.currencyCode} />
-              {r.supplierDeliveryNote ? <bdi dir="ltr">{r.supplierDeliveryNote}</bdi> : null}
-            </label>
-          </li>
-        ))}
+        {list.rows
+          .filter((r) => !isReturnedInFull(r))
+          .map((r) => (
+            <li key={r.receiptId}>
+              <label className="purchasing__choice">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(r.receiptId)}
+                  onChange={() => onToggle(r)}
+                />
+                <bdi dir="ltr">{r.businessDate}</bdi>
+                <Money amount={billableCost(r)} currency={r.currencyCode} />
+                {r.supplierDeliveryNote ? <bdi dir="ltr">{r.supplierDeliveryNote}</bdi> : null}
+              </label>
+            </li>
+          ))}
       </ul>
     );
   }
@@ -262,7 +267,7 @@ function InvoiceDrawer({
             <p className="purchasing__total">
               {t("purchasing.invoices.chosenTotal")}:{" "}
               <Money
-                amount={sumDecimals(chosen.map((r) => r.totalCost))}
+                amount={sumDecimals(chosen.map(billableCost))}
                 currency={chosen[0]?.currencyCode}
               />
             </p>
@@ -424,6 +429,7 @@ export function InvoicesTab(): React.JSX.Element {
           </p>
           <InvoiceBalanceLines inv={open} />
           <PostingBadge status={open.posting.status} />
+          <ResendPosting key={open.invoiceId} tenantId={scope.tenantId} posting={open.posting} />
         </Drawer>
       ) : null}
     </DocumentSection>

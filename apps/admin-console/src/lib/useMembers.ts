@@ -77,7 +77,12 @@ export function useMembers(activeTenantId: string | null) {
       return { kind: "rows", rows: toMemberRows((res.data as RawMember[] | undefined) ?? []) };
     },
   });
-  return { result: query.data, isLoading: query.isLoading, refetch: () => void query.refetch() };
+  return {
+    result: query.data,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: () => void query.refetch(),
+  };
 }
 
 /** Invalidate the active tenant's member list after a mutation (re-fetch). */
