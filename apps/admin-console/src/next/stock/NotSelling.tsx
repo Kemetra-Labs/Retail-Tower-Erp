@@ -32,9 +32,9 @@ import { EmptyState, Note } from "../ui";
 import { useStoreAccess } from "../useStoreAccess";
 import { NearExpiry } from "./NearExpiry";
 import type { StockCopy } from "./copy";
-import { PagedFoot, PanelReadError } from "./countParts";
+import { PagedFoot, pagedFirstRead } from "./countParts";
 import { countsPath } from "./countsLogic";
-import { DraftButton, Loading } from "./parts";
+import { DraftButton } from "./parts";
 import { Qty } from "./quantity";
 import { countSeedLink } from "./reorderDrafts";
 
@@ -263,10 +263,8 @@ function Body({
   locale: Locale;
 }>): React.JSX.Element | null {
   const t = useT();
-  if (list.isLoading) return <Loading c={c} height={260} />;
-  if (list.error) {
-    return <PanelReadError c={c} error={list.error} keys={READ_KEYS} retry={list.retry} />;
-  }
+  const waiting = pagedFirstRead(c, list, READ_KEYS);
+  if (waiting) return waiting;
   const first = list.rows[0];
   // Each page is computed afresh: the latest one names the stores that could not be judged.
   const latest = list.rows.at(-1);

@@ -45,6 +45,7 @@ const LIVE_READ_CODES = [
   "catalog.snapshot.read",
   // RT-1053: the console sales by store.
   "console_sales.by_store_read",
+  "console_sales.change_read",
   "console_sales.detail_read",
   "console_sales.listed",
   // RT-649: the console sales summary.

@@ -31,6 +31,7 @@ import {
   isRefundSettleBeforePostEnabled,
   isReturnStatusReadEnabled,
 } from "../../src/sales/refund-gates";
+import { isSalesChangeEnabled } from "../../src/console-sales/console-sales-change.gate";
 import { isPosReturnsEnabled } from "../../src/sales/returns-gate";
 import { isShiftRefundCrossCheckEnabled } from "../../src/pos-shifts/shift-refund-refs";
 import {
@@ -241,6 +242,7 @@ describe("RT-984 production compose passes every API env setting", () => {
       ["POS_SALE_VOUCHER_TENDER_ENABLED", isPosSaleVoucherTenderEnabled],
       ["POS_TRACKED_SELLING_ENABLED", isTrackedSellingEnabled],
       ["POS_RETURNS_ENABLED", isPosReturnsEnabled],
+      ["CONSOLE_SALES_CHANGE_ENABLED", isSalesChangeEnabled],
       ["POS_REFUND_SETTLE_BEFORE_POST_ENABLED", isRefundSettleBeforePostEnabled],
       ["POS_LEGACY_REFUND_ENABLED", isLegacyRefundEnabled],
       ["POS_RETURN_STATUS_READ_ENABLED", isReturnStatusReadEnabled],

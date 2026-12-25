@@ -151,6 +151,8 @@ services:
       # the CORS origin list (RT-336 same origin, CORS stays off) and
       # ERPNEXT_FEED_RESPONSIBILITIES_ENABLED (until the RT-419 hold lift).
       POS_RETURNS_ENABLED: ${POS_RETURNS_ENABLED:-false}
+      # RTV-145: "why did this branch's sales fall". Off by default; only the exact string true turns it on.
+      CONSOLE_SALES_CHANGE_ENABLED: ${CONSOLE_SALES_CHANGE_ENABLED:-false}
       POS_REFUND_SETTLE_BEFORE_POST_ENABLED: ${POS_REFUND_SETTLE_BEFORE_POST_ENABLED:-false}
       POS_LEGACY_REFUND_ENABLED: ${POS_LEGACY_REFUND_ENABLED:-false}
       # RT-1548: the affirmative return status read. Off by default; see

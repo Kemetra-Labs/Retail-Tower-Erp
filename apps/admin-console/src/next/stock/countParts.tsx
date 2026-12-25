@@ -16,7 +16,7 @@ import { Mono } from "../panel/Mono";
 import { shortRef } from "../today/format";
 import { Pill, type PillKind } from "../ui";
 import type { StockCopy } from "./copy";
-import { LoadMore } from "./parts";
+import { LoadMore, Loading } from "./parts";
 
 /**
  * RT-1753 (W1) the small parts the VNext count pages share. Every refusal, state and error reads
@@ -244,6 +244,17 @@ export function PanelReadError({
       <CountReadError error={error} keys={keys} retry={retry} retryLabel={c.retry} />
     </div>
   );
+}
+
+/** What a keyset-paged list shows instead of rows: its first read running or failed, else null. */
+export function pagedFirstRead(
+  c: StockCopy,
+  list: PagedState<unknown>,
+  keys: ReadKeys,
+): React.JSX.Element | null {
+  if (list.isLoading) return <Loading c={c} height={260} />;
+  if (!list.error) return null;
+  return <PanelReadError c={c} error={list.error} keys={keys} retry={list.retry} />;
 }
 
 /** Under a keyset-paged list: a failed later read (the loaded rows stay), then Load more. */

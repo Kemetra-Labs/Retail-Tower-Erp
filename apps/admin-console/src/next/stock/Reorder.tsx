@@ -28,8 +28,8 @@ import { Panel } from "../today/parts";
 import { EmptyState, Note, Pill } from "../ui";
 import { SalesOffNote, StockWhyPanel, WhyButton, type WhyTarget } from "./StockWhyPanel";
 import type { StockCopy } from "./copy";
-import { PagedFoot, PanelReadError } from "./countParts";
-import { DraftButton, Loading } from "./parts";
+import { PagedFoot, pagedFirstRead } from "./countParts";
+import { DraftButton } from "./parts";
 import { Qty } from "./quantity";
 import { countDraftLink, orderDraftLink } from "./reorderDrafts";
 import {
@@ -482,10 +482,8 @@ function Body({
 }>): React.JSX.Element {
   const t = useT();
   const [why, setWhy] = useState<WhyTarget | null>(null);
-  if (list.isLoading) return <Loading c={c} height={260} />;
-  if (list.error) {
-    return <PanelReadError c={c} error={list.error} keys={READ_KEYS} retry={list.retry} />;
-  }
+  const waiting = pagedFirstRead(c, list, READ_KEYS);
+  if (waiting) return waiting;
   if (list.rows.length === 0 && !list.hasMore) {
     return (
       <>
