@@ -132,11 +132,14 @@ const STATUS_SQL: Readonly<Record<ProductStatusFilter, string>> = {
 /** RTV-123: nobody decided on the category; text stored before the list counts too. */
 const UNDECIDED_TAX_SQL = `tp.tax_category NOT IN (${DECIDED_TAX_CATEGORIES.map((c) => `'${c}'`).join(", ")})`;
 
-/** The tax category predicate of the filter (static SQL: the value is one of the list, never user text). */
-function taxCategorySql(filter: TaxCategory | null): string {
-  if (filter === null) return "TRUE";
-  return filter === "unclassified" ? UNDECIDED_TAX_SQL : `tp.tax_category = '${filter}'`;
-}
+/** The tax category predicate per filter value (static SQL, never user text). */
+const TAX_CATEGORY_SQL: Readonly<Record<TaxCategory, string>> = {
+  standard: "tp.tax_category = 'standard'",
+  zero_rated: "tp.tax_category = 'zero_rated'",
+  exempt: "tp.tax_category = 'exempt'",
+  other: "tp.tax_category = 'other'",
+  unclassified: UNDECIDED_TAX_SQL,
+};
 
 /** $1 tenant. */
 const TAX_CATEGORY_COUNTS_SQL = `
@@ -217,7 +220,7 @@ function listSql(status: ProductStatusFilter, taxCategory: TaxCategory | null, w
          AND ${STATUS_SQL[status]}
          AND ($4::uuid IS NULL OR tp.category_id = $4::uuid)
          AND ($10::uuid IS NULL OR tp.brand_id = $10::uuid)
-         AND ${taxCategorySql(taxCategory)}
+         AND ${taxCategory === null ? "TRUE" : TAX_CATEGORY_SQL[taxCategory]}
     ),
     page AS (
       SELECT c.id, c.name, c.match_rank
