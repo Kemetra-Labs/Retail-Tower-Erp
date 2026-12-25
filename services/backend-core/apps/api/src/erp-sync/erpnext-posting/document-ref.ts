@@ -19,3 +19,18 @@ export function parseDocRef(stored: string | null): StoredDocumentRef | null {
   }
   return { doctype: "Sales Invoice", name: stored };
 }
+
+/** A posted document_ref is stored as canonical JSON text in the TEXT column. */
+export function serializeDocRef(doc: StoredDocumentRef): string {
+  return JSON.stringify({ doctype: doc.doctype, name: doc.name });
+}
+
+/**
+ * RT-332: the stored reconciliation evidence names the same document as the
+ * incoming ack. No stored evidence (a row upgraded before 0039) accepts any.
+ */
+export function sameDocument(stored: string | null, incoming: StoredDocumentRef | undefined): boolean {
+  const recorded = parseDocRef(stored);
+  if (recorded === null) return true;
+  return recorded.doctype === incoming?.doctype && recorded.name === incoming?.name;
+}

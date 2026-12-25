@@ -32,7 +32,7 @@ import {
 } from "../../inventory/count-sessions/count-posting-ack";
 import { applyPostingSignalToEffects } from "../../inventory/effect-integration/effect-integration.transitions";
 import { isTrackedSellingEnabled, releaseTransferReceiptLegs } from "../../inventory";
-import { parseDocRef } from "./document-ref";
+import { parseDocRef, sameDocument, serializeDocRef } from "./document-ref";
 import { transferErpAdapter } from "./transfer-erp.adapter";
 import { recordErpnextPostingReconciliation } from "../../observability/metrics/api.metrics";
 import {
@@ -274,11 +274,6 @@ export class AckValidationError extends Error {
     super(message);
     this.name = "AckValidationError";
   }
-}
-
-/** A posted document_ref is stored as canonical JSON text in the TEXT column. */
-function serializeDocRef(doc: AckDocumentRef): string {
-  return JSON.stringify({ doctype: doc.doctype, name: doc.name });
 }
 
 export interface PullPostingsInput {
@@ -1247,17 +1242,5 @@ function reportsReconciliation(
   return (
     input.outcome === "reconciliation_required" ||
     (input.outcome === "posted" && isStaleResolution(input, row))
-  );
-}
-
-/**
- * RT-332: the stored reconciliation evidence names the same document as the
- * incoming ack. No stored evidence (a row upgraded before 0039) accepts any.
- */
-function sameDocument(stored: string | null, incoming: AckDocumentRef | undefined): boolean {
-  const recorded = parseDocRef(stored);
-  if (recorded === null) return true;
-  return (
-    recorded.doctype === incoming?.doctype && recorded.name === incoming?.name
   );
 }
