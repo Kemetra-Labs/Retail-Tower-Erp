@@ -89,6 +89,17 @@ connector:
       _OPENING_KEY: OpeningDocument/properties/externalId
     local: {}
 
+  # RTV-147: item setup (consumes item-setup-feed.yaml).
+  - module: integrations/erpnext-connector/retail_tower_erpnext_connector/connector/item_setup/contracts.py
+    contract: erpnext-connector/item-setup-feed.yaml
+    enums:
+      HELD_REASONS: HeldResult/properties/reason
+      FAILURE_CODES: FailedItemSetupReport/properties/failureCode
+      _TRACKING_MODES: TrackingMode
+    patterns:
+      _ITEM_CODE: CreateLine/properties/itemCode
+    local: {}
+
   # RTV-119: the Connector's renewal of its own credential (consumes credential-renewal.yaml).
   - module: integrations/erpnext-connector/retail_tower_erpnext_connector/connector/health/renewal.py
     contract: erpnext-connector/credential-renewal.yaml

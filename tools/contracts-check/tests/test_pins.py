@@ -376,6 +376,7 @@ CONNECTOR = CONNECTOR_APP / "connector"
 # `../provisioner/feed_client.py` (RT-1359) is the tenant provisioner's client for provisioning-feed.yaml.
 CONNECTOR_TRANSPORTS = ("posting/transport.py", "bin_view/transport.py", "health/heartbeat.py",
                         "health/renewal.py", "stock_import/transport.py", "supplier_balance/transport.py",
+                        "item_setup/transport.py",
                         "../provisioner/feed_client.py")
 # The one module allowed to import an HTTP library: `RequestsTransport`, the HttpTransport the
 # transports above call through `self._transport` (shared since RT-1218). It takes the path as an
