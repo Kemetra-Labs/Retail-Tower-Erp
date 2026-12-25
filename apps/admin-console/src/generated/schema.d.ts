@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 8f73707615a30cf94387c1946a189956368255ac
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 21c7fa3cc1a38dfe6479f26f54f54257a135248f
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -5072,6 +5072,10 @@ export namespace ShiftClosesSchema {
                 approvalRequiredByPolicy?: components["schemas"]["PolicyTriState"];
                 approvalMissing?: components["schemas"]["PolicyTriState"];
                 approverCheck?: components["schemas"]["ApproverCheck"];
+                /** @description RTV-101. The close reported the cash handed back for voided sales (even if there was none). `false`: the till was too old to say, so it is unknown. */
+                voidCashReported?: boolean;
+                /** @description RTV-101. The close has void cash a manager has to look at: an exception, an `unresolved` payout, or a payout of a sale sent without its tenders (`claimed_tenders_unknown`). */
+                voidCashToCheck?: boolean;
             } & (components["schemas"]["ApproverCheckMatchesApprover"] & components["schemas"]["ApprovalMissingMatches"]);
             /** @description A keyset page of recorded closes, newest first. */
             ShiftClosePage: {
@@ -5142,6 +5146,12 @@ export namespace ShiftClosesSchema {
                 approvalRequiredByPolicy?: components["schemas"]["PolicyTriState"];
                 approvalMissing?: components["schemas"]["PolicyTriState"];
                 approverCheck?: components["schemas"]["ApproverCheck"];
+                /** @description RTV-101. The close reported the cash handed back for voided sales (even if there was none). `false`: the till was too old to say, so it is unknown. */
+                voidCashReported?: boolean;
+                /** @description RTV-101. The close has void cash a manager has to look at: an exception, an `unresolved` payout, or a payout of a sale sent without its tenders (`claimed_tenders_unknown`). */
+                voidCashToCheck?: boolean;
+                /** @description RTV-101. The void cash the close reported, in the order the POS sent it: the payouts, then the exceptions. Empty when there was none and when `voidCashReported` is `false`. */
+                voidCashLines?: components["schemas"]["ShiftVoidCashLine"][];
             } & (components["schemas"]["ApproverCheckMatchesApprover"] & components["schemas"]["ApprovalMissingMatches"]);
             /** @description The frozen policy value (AD-CASH-001 D-1). `none`: the cashier always closes alone. `limit`: approval is required exactly when `|variance| > limitAmount`. */
             CashVariancePolicyValue: {
@@ -5179,6 +5189,47 @@ export namespace ShiftClosesSchema {
                 policyRevisionId: string | null;
                 policyValue: components["schemas"]["CashVariancePolicyValue"];
                 policyFlags: components["schemas"]["PolicyFlag"][];
+            };
+            /** @description RTV-101. One line of a close's void cash. A `payout` was paid against a void the server had accepted: it has `voidRef` and `outcome`. An `exception` left the drawer on a manager's word: it has `saleExternalId`, `reason`, `paidAt` and the approval, as the POS stated them. The keys of the other kind are `null`. */
+            ShiftVoidCashLine: {
+                /** @enum {string} */
+                kind: "payout" | "exception";
+                amount: components["schemas"]["PositiveDecimalAmount"];
+                /**
+                 * Format: uuid
+                 * @description The sale, when the server holds it in this store; else `null`.
+                 */
+                saleId: string | null;
+                /**
+                 * Format: uuid
+                 * @description The server's void id the POS named (`payout`).
+                 */
+                voidRef: string | null;
+                /**
+                 * @description What became of a `payout` when the close was recorded. `claimed`: it held, and the void is this shift's. `claimed_tenders_unknown`: the same, but the sale came without its tenders, so the amount was only checked against the sale's total. `unresolved`: it did not hold, or another shift had the void.
+                 * @enum {string|null}
+                 */
+                outcome: "claimed" | "claimed_tenders_unknown" | "unresolved" | null;
+                /** @description The till's id of the sale (`exception`). */
+                saleExternalId: string | null;
+                /**
+                 * @description Why there was no confirmed void (`exception`).
+                 * @enum {string|null}
+                 */
+                reason: "void_refused" | "void_unconfirmed" | "payout_window_closed" | "none" | null;
+                /**
+                 * Format: date-time
+                 * @description When the cash was handed over, on the POS clock (`exception`).
+                 */
+                paidAt: string | null;
+                /** Format: uuid */
+                approvalId: string | null;
+                /** Format: uuid */
+                approvedByUserId: string | null;
+                /** Format: uuid */
+                requestedByUserId: string | null;
+                /** @description What the server finds about the line at this read; a sale or a void that arrives after the close changes it. `sale_unknown`: no such sale in this store. `void_missing`: no such void, or the sale is not voided, so it still counts as sold. `void_already_paid`: a shift's close (for a `payout`, another shift's) already claimed the void. `other_terminal`: another terminal made the sale. `currency_differs`, `amount_differs`: from the sale's currency or cash. `tenders_unknown`: the sale came without its tenders. `approver_unverified`: the approver is not an active manager of the store today. `approval_reused`: another void cash line carries the same approval. */
+                findings: ("sale_unknown" | "void_missing" | "void_already_paid" | "other_terminal" | "currency_differs" | "amount_differs" | "tenders_unknown" | "approver_unverified" | "approval_reused")[];
             };
             /** @description A recorded pay-in or pay-out, in the shift's currency (the close's `currencyCode`). `note` is `null` when none was recorded. */
             ShiftCashMovement: {
@@ -5289,7 +5340,7 @@ export namespace ShiftClosesSchema {
             MinAbsVariance: components["schemas"]["NonNegativeDecimalAmount"];
             /** @description Only closes in this currency. */
             CurrencyCodeQuery: components["schemas"]["CurrencyCode"];
-            /** @description `approved`: closes that recorded a `varianceApprovedByUserId`. `not_approved`: closes that did not (including zero-variance closes; combine with `min_abs_variance` to find unapproved variances). Whether the recorded approver was verified is the separate `approver_check` filter (RT-384, accepted from RT-387). */
+            /** @description `approved`: closes that recorded a `varianceApprovedByUserId`. `not_approved`: closes that did not (including zero-variance closes; combine with `min_abs_variance` to find unapproved variances, or with `needs_review` to also keep closes with void cash to check). Whether the recorded approver was verified is the separate `approver_check` filter (RT-384, accepted from RT-387). */
             ApprovalQuery: "approved" | "not_approved";
             /** @description RT-384, accepted from RT-387 (until then an unknown query key is 400 `validation_error`). Only closes whose `approvalRequiredByPolicy` is this value. */
             ApprovalRequiredQuery: "yes" | "no" | "unknown";
@@ -5297,6 +5348,8 @@ export namespace ShiftClosesSchema {
             ApprovalMissingQuery: "yes" | "no" | "unknown";
             /** @description RT-384, accepted from RT-387 (until then an unknown query key is 400 `validation_error`). Only closes whose persisted `approverCheck.status` is this value. */
             ApproverCheckQuery: "not_applicable" | "verified" | "unverified";
+            /** @description RTV-101. `true`: only closes with a variance other than zero OR with `voidCashToCheck`. `false` filters nothing. Send it instead of `min_abs_variance`: the two combine with AND, and a floor hides a close whose drawer agrees only because of void cash nobody checked. With `approval=not_approved`, a close with `voidCashToCheck` is listed even when it recorded an approver: that person approved the variance, not the void cash. */
+            NeedsReviewQuery: boolean;
             /** @description Opaque keyset cursor from a prior page's `nextCursor`. Do not decode or construct it; omit it for the first page. Reuse it only with the same filters. A value the server did not issue, or cannot decode, is 400 `validation_error`. */
             Cursor: string;
             /** @description Maximum items per page (bounded). The server MAY return fewer. */
@@ -5326,7 +5379,7 @@ export namespace ShiftClosesSchema {
                     min_abs_variance?: components["parameters"]["MinAbsVariance"];
                     /** @description Only closes in this currency. */
                     currency_code?: components["parameters"]["CurrencyCodeQuery"];
-                    /** @description `approved`: closes that recorded a `varianceApprovedByUserId`. `not_approved`: closes that did not (including zero-variance closes; combine with `min_abs_variance` to find unapproved variances). Whether the recorded approver was verified is the separate `approver_check` filter (RT-384, accepted from RT-387). */
+                    /** @description `approved`: closes that recorded a `varianceApprovedByUserId`. `not_approved`: closes that did not (including zero-variance closes; combine with `min_abs_variance` to find unapproved variances, or with `needs_review` to also keep closes with void cash to check). Whether the recorded approver was verified is the separate `approver_check` filter (RT-384, accepted from RT-387). */
                     approval?: components["parameters"]["ApprovalQuery"];
                     /** @description RT-384, accepted from RT-387 (until then an unknown query key is 400 `validation_error`). Only closes whose `approvalRequiredByPolicy` is this value. */
                     approval_required?: components["parameters"]["ApprovalRequiredQuery"];
@@ -5334,6 +5387,8 @@ export namespace ShiftClosesSchema {
                     approval_missing?: components["parameters"]["ApprovalMissingQuery"];
                     /** @description RT-384, accepted from RT-387 (until then an unknown query key is 400 `validation_error`). Only closes whose persisted `approverCheck.status` is this value. */
                     approver_check?: components["parameters"]["ApproverCheckQuery"];
+                    /** @description RTV-101. `true`: only closes with a variance other than zero OR with `voidCashToCheck`. `false` filters nothing. Send it instead of `min_abs_variance`: the two combine with AND, and a floor hides a close whose drawer agrees only because of void cash nobody checked. With `approval=not_approved`, a close with `voidCashToCheck` is listed even when it recorded an approver: that person approved the variance, not the void cash. */
+                    needs_review?: components["parameters"]["NeedsReviewQuery"];
                     /** @description Opaque keyset cursor from a prior page's `nextCursor`. Do not decode or construct it; omit it for the first page. Reuse it only with the same filters. A value the server did not issue, or cannot decode, is 400 `validation_error`. */
                     cursor?: components["parameters"]["Cursor"];
                     /** @description Maximum items per page (bounded). The server MAY return fewer. */
@@ -5409,7 +5464,7 @@ export namespace ConnectorAdminSchema {
             put?: never;
             /**
              * Register a connector instance.
-             * @description Creates a `connector_registration` for the session tenant. At most one active registration per `(tenant, environment, erpnext_site_ref)`; a duplicate is `409 conflict`. `tenant_id` + actor are server-resolved (§XII); they MUST NOT appear in the body. No credential is issued here.
+             * @description Creates a `connector_registration` for the session tenant. At most one active registration per `(tenant, environment, erpnext_site_ref)`; a duplicate is `409 conflict`. `tenant_id` + actor are server-resolved (§XII); they MUST NOT appear in the body. No credential is issued here. Also needs access to every store (RTV-97); else the same 404 as a wrong role.
              */
             post: operations["tenantAdminRegisterConnectorInstance"];
             delete?: never;
@@ -5429,7 +5484,7 @@ export namespace ConnectorAdminSchema {
             put?: never;
             /**
              * Disable a connector instance (logical).
-             * @description Sets `disabled_at`/`disabled_by` on the addressed instance. All of its credentials immediately become unusable at the connector guard. No row is deleted (history retained for audit). Idempotent: re-disabling an already-disabled instance is a no-op success. Cross-tenant / out-of-scope ids are non-disclosing `404`s.
+             * @description Sets `disabled_at`/`disabled_by` on the addressed instance. All of its credentials immediately become unusable at the connector guard. No row is deleted (history retained for audit). Idempotent: re-disabling an already-disabled instance is a no-op success. Cross-tenant / out-of-scope ids are non-disclosing `404`s. Also needs access to every store (RTV-97); else the same 404 as a wrong role.
              */
             post: operations["tenantAdminDisableConnectorInstance"];
             delete?: never;
@@ -5449,7 +5504,7 @@ export namespace ConnectorAdminSchema {
             put?: never;
             /**
              * Issue a machine credential for a connector instance.
-             * @description Mints a `connector`-scoped credential for the addressed (non-disabled) registration. The raw secret is in the `201` body EXACTLY ONCE and is never retrievable again. Optional `expires_in_days` (server default 90, capped at a server ceiling; a credential is never minted without a bounded expiry). Issuing for a disabled instance is rejected.
+             * @description Mints a `connector`-scoped credential for the addressed (non-disabled) registration. The raw secret is in the `201` body EXACTLY ONCE and is never retrievable again. Optional `expires_in_days` (server default 90, capped at a server ceiling; a credential is never minted without a bounded expiry). Issuing for a disabled instance is rejected. Also needs access to every store (RTV-97); else the same 404 as a wrong role.
              */
             post: operations["tenantAdminIssueConnectorCredential"];
             delete?: never;
@@ -5471,7 +5526,7 @@ export namespace ConnectorAdminSchema {
              * Rotate a connector credential (atomic immediate-revoke).
              * @description In ONE atomic operation: revoke the instance's currently-active credential and issue a new one for the SAME registration; the new raw secret is in the `201` body ONCE. At most one active (unrevoked) credential per registration, beside a replacement the Connector asked for itself and has not presented yet (RTV-119, `credential-renewal.yaml`); this operation revokes both. If issuing the new credential fails, the previous one stays active (no lockout). Requires an `Idempotency-Key`.
              *
-             *     Non-replayable (RT-82 K3): the raw secret is never stored for idempotent replay. A retry with the SAME `Idempotency-Key` for the same instance does not rotate again and does not return the secret; it is answered `409 idempotency_key_conflict`. A client that lost the `201` body rotates again with a NEW key, which revokes the lost credential. The key is scoped to the instance `{id}` (RT-82 K1), so the same key on a different instance is an independent rotation.
+             *     Non-replayable (RT-82 K3): the raw secret is never stored for idempotent replay. A retry with the SAME `Idempotency-Key` for the same instance does not rotate again and does not return the secret; it is answered `409 idempotency_key_conflict`. A client that lost the `201` body rotates again with a NEW key, which revokes the lost credential. The key is scoped to the instance `{id}` (RT-82 K1), so the same key on a different instance is an independent rotation. Also needs access to every store (RTV-97); else the same 404 as a wrong role.
              */
             post: operations["tenantAdminRotateConnectorCredential"];
             delete?: never;
@@ -5491,7 +5546,7 @@ export namespace ConnectorAdminSchema {
             put?: never;
             /**
              * Revoke one connector credential.
-             * @description Revokes the addressed credential (sets its revoked timestamp). The connector instance stays registered and active. Idempotent: revoking an already-revoked credential is a no-op success. Revoking the current credential also revokes a replacement the Connector asked for itself (RTV-119). Requires an `Idempotency-Key`. Cross-tenant / out-of-scope ids are non-disclosing `404`s.
+             * @description Revokes the addressed credential (sets its revoked timestamp). The connector instance stays registered and active. Idempotent: revoking an already-revoked credential is a no-op success. Revoking the current credential also revokes a replacement the Connector asked for itself (RTV-119). Requires an `Idempotency-Key`. Cross-tenant / out-of-scope ids are non-disclosing `404`s. Also needs access to every store (RTV-97); else the same 404 as a wrong role.
              */
             post: operations["tenantAdminRevokeConnectorCredential"];
             delete?: never;
@@ -9166,7 +9221,7 @@ export namespace CashVariancePolicySchema {
              * Publish a new tenant default (Apply Now).
              * @description Appends a tenant-scope revision with the given value and `reason`. Roles `owner` / `tenant_admin`. A tenant may choose `none` (DR-3). The new default applies from each terminal's next cash-session open; where it is stricter than an active store override, it wins that store's resolution (the info description).
              *
-             *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404`); (2) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (3) the body (`400 validation_error`); (4) under a lock on the tenant's policy scope, the currency (`422 policy_currency_unsupported`); (5) `expectedRevisionId` (`409 cash_variance_policy_changed_concurrently`); (6) write the revision and its `cash_variance_policy.changed` audit row in one transaction and answer `201` with the updated tenant read.
+             *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404`); (2) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (3) the body (`400 validation_error`); (4) under a lock on the tenant's policy scope, the currency (`422 policy_currency_unsupported`); (5) `expectedRevisionId` (`409 cash_variance_policy_changed_concurrently`); (6) write the revision and its `cash_variance_policy.changed` audit row in one transaction and answer `201` with the updated tenant read. Also needs access to every store (RTV-113); else the same 404 as a wrong role.
              */
             post: operations["consolePublishTenantCashVariancePolicy"];
             delete?: never;
@@ -10505,7 +10560,7 @@ export namespace ErpnextWarehouseMapSchema {
             put?: never;
             /**
              * Set a manual mapping (store → ERPNext Warehouse).
-             * @description Creates a MANUAL mapping (OQ-3 manual admin-set; no suggest-engine, no import worker). `purpose` defaults server-side to `stock` in v1 (OQ-2 forward-compat). At most ONE active mapping per `(store_id, purpose)` (OQ-2 1:1 in v1); a second active set for the same store is `409 conflict`. `tenant_id` + actor are server-resolved (§XII); they MUST NOT appear in the body.
+             * @description Creates a MANUAL mapping (OQ-3 manual admin-set; no suggest-engine, no import worker). `purpose` defaults server-side to `stock` in v1 (OQ-2 forward-compat). At most ONE active mapping per `(store_id, purpose)` (OQ-2 1:1 in v1); a second active set for the same store is `409 conflict`. `tenant_id` + actor are server-resolved (§XII); they MUST NOT appear in the body. Also needs access to that store (RTV-97); else the same non-disclosing 404.
              */
             post: operations["tenantAdminSetErpnextWarehouseMapping"];
             delete?: never;
@@ -10525,7 +10580,7 @@ export namespace ErpnextWarehouseMapSchema {
             put?: never;
             /**
              * Retire (or re-point) a mapping — append-only.
-             * @description Sets `retired_at` on the addressed active mapping (append-only: the row is preserved as history; a re-point is a retire here followed by a fresh `tenantAdminSetErpnextWarehouseMapping`, never an in-place identity rewrite). Carries the expected `version` (§III optimistic concurrency); a mismatch is `409 conflict`. Cross-tenant / out-of-scope ids are non-disclosing 404s, and so is the tenant transit warehouse's id (RT-1574: it is retired with `tenantAdminRetireErpnextTransitWarehouseMapping`).
+             * @description Sets `retired_at` on the addressed active mapping (append-only: the row is preserved as history; a re-point is a retire here followed by a fresh `tenantAdminSetErpnextWarehouseMapping`, never an in-place identity rewrite). Carries the expected `version` (§III optimistic concurrency); a mismatch is `409 conflict`. Cross-tenant / out-of-scope ids are non-disclosing 404s, and so is the tenant transit warehouse's id (RT-1574: it is retired with `tenantAdminRetireErpnextTransitWarehouseMapping`). Also needs access to that store (RTV-97); else the same non-disclosing 404.
              */
             post: operations["tenantAdminRetireErpnextWarehouseMapping"];
             delete?: never;
@@ -10549,7 +10604,7 @@ export namespace ErpnextWarehouseMapSchema {
             put?: never;
             /**
              * Set the tenant's ERPNext transit warehouse mapping.
-             * @description RT-1574. Maps the tenant's goods-in-transit ERPNext Warehouse (a Warehouse of type Transit; its type is not checked here, the Connector meets it when it posts). At most ONE active transit mapping per tenant: a second is `409 conflict`; re-point is a retire followed by a fresh set. A Warehouse already held by any active mapping of the tenant is also `409 conflict` (RT-433). `tenant_id` and the actor are server-resolved (§XII).
+             * @description RT-1574. Maps the tenant's goods-in-transit ERPNext Warehouse (a Warehouse of type Transit; its type is not checked here, the Connector meets it when it posts). At most ONE active transit mapping per tenant: a second is `409 conflict`; re-point is a retire followed by a fresh set. A Warehouse already held by any active mapping of the tenant is also `409 conflict` (RT-433). `tenant_id` and the actor are server-resolved (§XII). Also needs access to every store (RTV-97); else the same 404 as a wrong role.
              */
             post: operations["tenantAdminSetErpnextTransitWarehouseMapping"];
             delete?: never;
@@ -10569,7 +10624,7 @@ export namespace ErpnextWarehouseMapSchema {
             put?: never;
             /**
              * Retire the tenant's ERPNext transit warehouse mapping — append-only.
-             * @description RT-1574. Sets `retired_at` on the tenant's active transit mapping (append-only, §III optimistic `version`). Any other id (a store mapping, another tenant's row, an unknown id) is a non-disclosing 404. While no transit mapping is active, shipment transfers cannot be switched on.
+             * @description RT-1574. Sets `retired_at` on the tenant's active transit mapping (append-only, §III optimistic `version`). Any other id (a store mapping, another tenant's row, an unknown id) is a non-disclosing 404. While no transit mapping is active, shipment transfers cannot be switched on. Also needs access to every store (RTV-97); else the same 404 as a wrong role.
              */
             post: operations["tenantAdminRetireErpnextTransitWarehouseMapping"];
             delete?: never;
@@ -20982,13 +21037,13 @@ export namespace TenantBrandingSchema {
             get: operations["consoleGetTenantLogo"];
             /**
              * Save or replace the tenant logo.
-             * @description Runs under a per-tenant transaction lock (a `pg_advisory_xact_lock` that every logo write takes; RT-473 S2), so two first uploads at revision `0` cannot both pass. Order of checks, each stopping the call: (1) re-run the full pipeline on the body (`422` on failure); (2) the computed version must equal `preview_version` (`409 logo_preview_mismatch`); (3) idempotent replay — the stored version already equals the computed version → `200`, no audit; (4) `expected_revision` mismatch → `409 logo_changed_concurrently`; (5) upsert master and renditions, increment `revision` and write `tenant.logo.replaced`, in one transaction. A replay never skips body validation.
+             * @description Runs under a per-tenant transaction lock (a `pg_advisory_xact_lock` that every logo write takes; RT-473 S2), so two first uploads at revision `0` cannot both pass. Order of checks, each stopping the call: (1) re-run the full pipeline on the body (`422` on failure); (2) the computed version must equal `preview_version` (`409 logo_preview_mismatch`); (3) idempotent replay — the stored version already equals the computed version → `200`, no audit; (4) `expected_revision` mismatch → `409 logo_changed_concurrently`; (5) upsert master and renditions, increment `revision` and write `tenant.logo.replaced`, in one transaction. A replay never skips body validation. Also needs access to every store (RTV-113); else the same 404 as a wrong role.
              */
             put: operations["consolePutTenantLogo"];
             post?: never;
             /**
              * Remove the tenant logo.
-             * @description Runs under the same per-tenant transaction lock. Order of checks: (1) no logo stored → `200` with the current branding, no audit; (2) `expected_revision` mismatch → `409 logo_changed_concurrently`; (3) delete the record and its renditions, increment `revision`, write `tenant.logo.removed` and return the branding with `logo: null` and the new `revision`, so the Console can chain its next write. The POS then falls back to the tenant name.
+             * @description Runs under the same per-tenant transaction lock. Order of checks: (1) no logo stored → `200` with the current branding, no audit; (2) `expected_revision` mismatch → `409 logo_changed_concurrently`; (3) delete the record and its renditions, increment `revision`, write `tenant.logo.removed` and return the branding with `logo: null` and the new `revision`, so the Console can chain its next write. The POS then falls back to the tenant name. Also needs access to every store (RTV-113); else the same 404 as a wrong role.
              */
             delete: operations["consoleDeleteTenantLogo"];
             options?: never;
@@ -33242,10 +33297,10 @@ export namespace BooksCutoverSchema {
                 accountant: components["schemas"]["AccountantSignOffInput"];
             };
             /**
-             * @description `opening_batch_exists` an opening batch was already submitted, a failed one included; `erp_document_exists` ERPNext holds, or may hold, a document Retail Tower sent; `erp_history_exists` / `erp_history_unknown` the ERPNext Company has live entries, or that was not reported; `sale_effects_on` / `tracked_selling_on` sales already change stock; `no_stores` no store holds stock; `store_unmapped` a stock-holding store has no ERPNext warehouse; `store_time_zone_differs` a store and the ERPNext site do not keep the same local time, or the site's zone was not reported lately; `opening_kinds_not_accepted` the Connector does not accept `opening_stock` and `opening_ledger`; `connector_not_seen`, `connector_version_unlisted`, `erp_back_dated_role_unverified` and `supplier_balance_not_read` the Connector is not ready for purchase posting; `documents_dated_from_start` a sale, return or void is already dated on or after the start (on a move: the earlier of the old and the new date); `fiscal_year_missing` / `fiscal_year_unknown` ERPNext has no fiscal year for the date, or that was not reported. The last three depend on the date, so only `consoleSetBooksStart` reports them.
+             * @description `opening_batch_exists` an opening batch was already submitted, a failed one included; `erp_document_exists` ERPNext holds, or may hold, a document Retail Tower sent; `erp_history_exists` / `erp_history_unknown` the ERPNext Company has live entries, or that was not reported, or an empty Company was not reported lately (15 minutes, as for a supplier balance reading); `sale_effects_on` / `tracked_selling_on` sales already change stock; `no_stores` no store holds stock; `store_unmapped` a stock-holding store has no ERPNext warehouse; `store_time_zone_differs` a store and the ERPNext site do not keep the same local time, or the site's zone was not reported lately; `opening_kinds_not_accepted` the Connector does not accept `opening_stock` and `opening_ledger`; `connector_not_single` more than one Connector registration is active, or was within the last 15 minutes, so ERPNext's answers may come from another site; `connector_not_seen`, `connector_version_unlisted`, `erp_back_dated_role_unverified` and `supplier_balance_not_read` the Connector is not ready for purchase posting; `documents_dated_from_start` a sale, return or void is already dated on or after the start (on a move: the earlier of the old and the new date); `fiscal_year_missing` / `fiscal_year_unknown` ERPNext has no fiscal year for the date, or that was not reported, or a year that fits was not reported lately. ERPNext creates the next year by itself only in the last days of the current one; before that a person creates it there. The last three depend on the date, so only `consoleSetBooksStart` reports them.
              * @enum {string}
              */
-            BooksStartUnmetCode: "opening_batch_exists" | "erp_document_exists" | "erp_history_exists" | "erp_history_unknown" | "sale_effects_on" | "tracked_selling_on" | "no_stores" | "store_unmapped" | "store_time_zone_differs" | "opening_kinds_not_accepted" | "connector_not_seen" | "connector_version_unlisted" | "erp_back_dated_role_unverified" | "supplier_balance_not_read" | "documents_dated_from_start" | "fiscal_year_missing" | "fiscal_year_unknown";
+            BooksStartUnmetCode: "opening_batch_exists" | "erp_document_exists" | "erp_history_exists" | "erp_history_unknown" | "sale_effects_on" | "tracked_selling_on" | "no_stores" | "store_unmapped" | "store_time_zone_differs" | "opening_kinds_not_accepted" | "connector_not_single" | "connector_not_seen" | "connector_version_unlisted" | "erp_back_dated_role_unverified" | "supplier_balance_not_read" | "documents_dated_from_start" | "fiscal_year_missing" | "fiscal_year_unknown";
             BooksStartUnmet: {
                 code: components["schemas"]["BooksStartUnmetCode"];
                 /** @description Whether it also stops moving a recorded date. A move stays possible while the Connector is down. */
@@ -33268,7 +33323,7 @@ export namespace BooksCutoverSchema {
                 recordedAt: string | null;
                 /** Format: uuid */
                 recordedByUserId: string | null;
-                /** @description Whether this version can record a date at all; `false` in `1.2.0-draft`. */
+                /** @description Whether this version can record a date at all; `false` in this version. */
                 recordingEnabled: boolean;
                 /** @description The recorded day has begun somewhere on Earth, so the date can no longer change. */
                 fixed: boolean;
@@ -35176,7 +35231,7 @@ export namespace PricingOfflineSettingsSchema {
              * Publish new tenant offline pricing settings.
              * @description Appends a tenant revision. Roles `owner` / `tenant_admin`. Stores without an active override follow it.
              *
-             *     Order of checks, each stopping the call: (1) session, `Origin` and role (`401` / `403` / `404`); (2) the `Idempotency-Key`; (3) the path id and the body (`400 validation_error`); (4) the path tenant (`404`); (5) under a lock on the tenant's settings, `expectedRevisionId` (`409`); (6) no active override becomes looser (`422 store_overrides_looser_than_tenant`); (7) write the revision and its audit row in one transaction and answer `201` with the updated read.
+             *     Order of checks, each stopping the call: (1) session, `Origin` and role (`401` / `403` / `404`); (2) the `Idempotency-Key`; (3) the path id and the body (`400 validation_error`); (4) the path tenant (`404`); (5) under a lock on the tenant's settings, `expectedRevisionId` (`409`); (6) no active override becomes looser (`422 store_overrides_looser_than_tenant`); (7) write the revision and its audit row in one transaction and answer `201` with the updated read. Also needs access to every store (RTV-113); else the same 404 as a wrong role. Checked before the Stores rule, so no Store id is disclosed.
              */
             post: operations["consolePublishTenantPricingOfflineSettings"];
             delete?: never;
