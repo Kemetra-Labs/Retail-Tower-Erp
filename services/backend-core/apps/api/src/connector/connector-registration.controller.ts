@@ -9,6 +9,8 @@
  * Plus `TenantContextGuard` to publish `request.context`. NOT `DashboardAuthGuard`
  * (it allows dashboard_api bearers — forbidden here).
  *
+ * RTV-97: every write also needs `AllStoreAccessGuard`; the connection serves the whole company.
+ *
  * Tenant + actor are resolved server-side from the session (§XII), never the
  * body. Cross-tenant / disabled / absent addresses are non-disclosing 404s.
  * US2 (rotate/revoke) + US3 (disable) add routes to this controller.
@@ -35,6 +37,7 @@ import { RolesGuard } from "../auth/roles.guard";
 import { SessionOnlyAdminGuard } from "../auth/session-only-admin.guard";
 import { Idempotent } from "../idempotency/idempotent.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { AllStoreAccessGuard } from "../context";
 import { TenantContextGuard } from "../context/tenant-context.guard";
 import type { TenantContextRequest } from "../context/types";
 import {
@@ -79,7 +82,7 @@ export class ConnectorRegistrationController {
   /** POST — register a connector instance. Duplicate (env, site_ref) → 409. */
   @Post("api/v1/connector/instances")
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
   @Roles("owner", "tenant_admin")
   // RT-619 (RT-574 D3): tenantAdminRegisterConnectorInstance.
   @ConsoleRateLimit("onboarding")
@@ -108,7 +111,7 @@ export class ConnectorRegistrationController {
   @Post("api/v1/connector/instances/:id/credentials")
   @HttpCode(HttpStatus.CREATED)
   @Header("Cache-Control", "no-store")
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
   @Roles("owner", "tenant_admin")
   // RT-619 (RT-574 D3): tenantAdminIssueConnectorCredential.
   @ConsoleRateLimit("onboarding")
@@ -142,7 +145,7 @@ export class ConnectorRegistrationController {
   /** POST :id/disable — logically disable an instance (US3). Idempotent. */
   @Post("api/v1/connector/instances/:id/disable")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
   @Roles("owner", "tenant_admin")
   // RT-619 (RT-574 D3): tenantAdminDisableConnectorInstance.
   @ConsoleRateLimit("incidentControl")
@@ -164,7 +167,7 @@ export class ConnectorRegistrationController {
   @Post("api/v1/connector/instances/:id/credentials/rotate")
   @HttpCode(HttpStatus.CREATED)
   @Header("Cache-Control", "no-store")
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
   @Roles("owner", "tenant_admin")
   // RT-82 K3: the body carries the raw secret, so it is never stored or
   // replayed; only `credential_id` is kept. A same-key retry answers 409.
@@ -188,7 +191,7 @@ export class ConnectorRegistrationController {
   /** POST /credentials/:credentialId/revoke — revoke one credential (US2). */
   @Post("api/v1/connector/credentials/:credentialId/revoke")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
   @Roles("owner", "tenant_admin")
   @Idempotent("required")
   // RT-619 (RT-574 D3): tenantAdminRevokeConnectorCredential.

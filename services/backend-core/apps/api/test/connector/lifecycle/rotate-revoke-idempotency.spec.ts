@@ -88,7 +88,7 @@ class FakeMarker {
 class ContextGuard implements CanActivate {
   canActivate(ctx: ExecutionContext): boolean {
     const req = ctx.switchToHttp().getRequest<{ context?: ResolvedContext; principal?: { userId?: string } }>();
-    req.context = { userId: ACTOR_A, tenantId: TENANT_A, storeId: null, isPlatformAdmin: false, source: "session" };
+    req.context = { userId: ACTOR_A, tenantId: TENANT_A, storeId: null, isPlatformAdmin: false, storeAccess: { kind: "all" }, source: "session" };
     req.principal = { userId: ACTOR_A };
     return true;
   }
