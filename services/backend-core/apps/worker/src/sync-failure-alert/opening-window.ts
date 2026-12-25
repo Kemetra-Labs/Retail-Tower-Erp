@@ -3,7 +3,8 @@
  * one lock and from a fresh read, so the two are never open together and a stale observation opens nothing.
  *
  *   * A refusal is sent once. A part offered again and refused again (a new place in the feed), or a new batch, is a new
- *     refusal and opens a new window, also when no sweep ran in between. Another part of the same attempt does not.
+ *     refusal and opens a new window, also when no sweep ran in between. Another part refused while one already sent is
+ *     still refused does not.
  *   * "Late" is sent once per start date: a refusal that hid it for a while does not make it new.
  *
  * It writes only the alert's own window table, on the CALLER's client (its transaction and tenant GUC).
@@ -46,7 +47,9 @@ function sameAttempt(open: OpenRow, current: OpeningFailure): boolean {
   if (current.condition === "opening_late") return open.attempt?.startDate === current.startDate;
   if (open.attempt?.batch !== current.attempt.batch) return false;
   const sent = open.attempt.parts ?? {};
-  return Object.entries(current.attempt.parts).every(([part, place]) => (sent[part] ?? place) === place);
+  const parts = Object.entries(current.attempt.parts);
+  // Still refused at the same place: what was sent still stands. None offered again and refused again.
+  return parts.some(([part, place]) => sent[part] === place) && parts.every(([part, place]) => (sent[part] ?? place) === place);
 }
 
 /** What the window remembers: every part it has stood for, so a later refusal of one of them is recognised. */

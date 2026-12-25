@@ -783,6 +783,11 @@ describe("RT-1034 sync-failure alert (PostgreSQL)", () => {
     expect(await openingWindows()).toMatchObject([{ condition_key: "opening_refused", window_seq: 1, failure_count: 1 }]);
     expect((await windows()).filter((w) => w.store_id !== null)).toEqual([]);
     expect(await sweep(processor)).toMatchObject({ fired: 0, delivered: 0 });
+    const fired = await admin().query(
+      `SELECT count(*)::int AS n FROM (${ALERT_AUDIT_SQL}) x
+        WHERE x.action = 'sync_failure_alert.fired' AND x.metadata->>'condition_key' = 'opening_refused'`,
+    );
+    expect(fired.rows[0].n).toBeGreaterThan(0);
   });
 
   it("RTV-93: offering the opening again clears the notice, and a second refusal sends a new one", async () => {
@@ -844,6 +849,22 @@ describe("RT-1034 sync-failure alert (PostgreSQL)", () => {
     expect(await sweep(processor)).toMatchObject({ fired: 1, cleared: 1, delivered: 2 });
     expect((await openingWindows()).map((w) => w.window_seq)).toEqual([1, 2, 3]);
     expect(adapter.sent).toHaveLength(6);
+  });
+
+  it("RTV-93: a ledger refused after the refused stock part posted, between two sweeps, sends a new email", async () => {
+    if (SKIP()) return;
+    await seedStart("2026-11-20");
+    const batch = await seedOpening("pending", "permanently_rejected");
+    const { processor, adapter } = makeProcessor(alertPool!);
+    expect(await sweep(processor)).toMatchObject({ fired: 1, delivered: 2 });
+    await admin().query(
+      `UPDATE erpnext_posting_status SET status = 'posted', rejection_category = NULL, document_ref = 'SR-1'
+        WHERE id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1 AND kind = 'opening_stock')`,
+      [batch],
+    );
+    await setParts(batch, "opening_ledger", "permanently_rejected");
+    expect(await sweep(processor)).toMatchObject({ fired: 1, cleared: 1, delivered: 2 });
+    expect(adapter.sent).toHaveLength(4);
   });
 
   it("RTV-93: late is sent once per start date, however often a refusal hides it", async () => {

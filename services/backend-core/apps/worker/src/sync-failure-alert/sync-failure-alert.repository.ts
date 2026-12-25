@@ -190,7 +190,10 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
       const live = new Set(observed.map((o) => keyOf(o.storeId, o.condition)));
       const cleared = await this.closeCleared(client, tenantId, live, now);
       const opening = await reconcileOpeningWindow(client, tenantId, now, newId);
-      if (opening.window !== null) windows.push(opening.window);
+      if (opening.window !== null) {
+        if (opening.window.justOpened) await this.auditFired(client, tenantId, opening.window);
+        windows.push(opening.window);
+      }
       return { windows, cleared: cleared + opening.cleared };
     });
   }
@@ -223,17 +226,21 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
        RETURNING window_seq`,
       [windowId, tenantId, o.storeId, o.condition, o.failureCount, now],
     );
-    const windowSeq = seq.rows[0]!.window_seq;
+    const window = { ...o, windowId, windowSeq: seq.rows[0]!.window_seq, justOpened: true };
+    await this.auditFired(client, tenantId, window);
+    return window;
+  }
+
+  private async auditFired(client: PoolClient, tenantId: string, window: OpenWindow): Promise<void> {
     await this.audit(client, {
-      id: auditFactId("fired", windowId),
+      id: auditFactId("fired", window.windowId),
       tenantId,
-      storeId: o.storeId,
+      storeId: window.storeId,
       action: SYNC_FAILURE_ALERT_AUDIT_ACTIONS.fired,
       targetType: "sync_failure_alert_window",
-      targetId: windowId,
-      metadata: { condition_key: o.condition, window_seq: windowSeq, failure_count: o.failureCount },
+      targetId: window.windowId,
+      metadata: this.windowMetadata(window),
     });
-    return { ...o, windowId, windowSeq, justOpened: true };
   }
 
   /**
