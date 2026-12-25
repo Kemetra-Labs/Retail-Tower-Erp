@@ -25,6 +25,7 @@ const s = settingsCopyFor("en");
 
 let role = "owner";
 let storeId: string | null = null;
+let access: "all" | "specific" = "all";
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
@@ -32,6 +33,7 @@ vi.mock("@/context/ActiveContextProvider", () => ({
       active_tenant: { id: "t1", name: "Nile Demo Retail" },
       active_store: storeId ? { id: storeId, name: "Maadi" } : null,
       active_role_code: role,
+      memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: access }],
     },
   }),
 }));
@@ -225,6 +227,7 @@ const settingsReads = () => [
 ];
 
 beforeEach(() => {
+  access = "all";
   setLocale("en");
   window.matchMedia = ((query: string) => ({
     matches: false,
@@ -451,5 +454,23 @@ describe("Organization settings views (O2)", () => {
     mount("/next/org/tax");
     expect(await screen.findByText(s.settingsNoAccess)).toBeTruthy();
     onlyReads();
+  });
+});
+
+describe("RTV-120: a store-limited tenant_admin", () => {
+  test("Shift variance policy: the value and why, with no change button", async () => {
+    role = "tenant_admin";
+    access = "specific";
+    mount("/next/org/cash-policy");
+    expect(await screen.findByText(/needs access to every store/)).toBeTruthy();
+    expect(document.getElementById("d-org-publish")).toBeNull();
+  });
+
+  test("Brand: the reason in place of the change link", async () => {
+    role = "tenant_admin";
+    access = "specific";
+    mount("/next/org/brand");
+    expect(await screen.findByText(/needs access to every store/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /classic console/ })).toBeNull();
   });
 });

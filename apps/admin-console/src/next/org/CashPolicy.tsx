@@ -1,3 +1,4 @@
+import { useStoreLimited } from "@/context/useStoreAccess";
 import { DateTime, type MessageKey, useT } from "@/i18n";
 import type {
   CashVariancePolicyRevision,
@@ -261,6 +262,8 @@ export function CashPolicy({
 }>) {
   const s = useSettingsCopy();
   const c = useOrgCopy();
+  const t = useT();
+  const limited = useStoreLimited();
   const read = useTenantPolicy({ tenantId });
   const issue = policyIssue(read.isLoading, read.result);
   const policy = read.result?.kind === "ok" ? read.result.data : undefined;
@@ -283,11 +286,12 @@ export function CashPolicy({
             </p>
           </>
         ) : null}
+        {canPublish && limited ? <p className="d-muted">{t("settings.needsAllStores")}</p> : null}
         <Publish
           tenantId={tenantId}
           tenantName={tenantName}
           policy={policy}
-          canPublish={canPublish}
+          canPublish={canPublish && !limited}
         />
       </SettingsPanel>
       {policy ? <History tenantId={tenantId} /> : null}

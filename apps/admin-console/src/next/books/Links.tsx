@@ -64,6 +64,8 @@ export interface LinksProps {
   storesState?: "loading" | "ready" | "error";
   params: URLSearchParams;
   set: SetParams;
+  /** RTV-120: a store-limited member; the transit warehouse is read only. */
+  limited?: boolean;
 }
 
 type ItemAsk = { kind: "confirm" | "retire"; row: ErpnextItemMapping };
@@ -297,6 +299,7 @@ export function Links({
   stores,
   storesState = "ready",
   params,
+  limited = false,
   set,
 }: Readonly<LinksProps>): React.JSX.Element {
   const panel = usePanel({
@@ -315,7 +318,7 @@ export function Links({
         storesState={storesState}
         panel={panel}
       />
-      <Transit c={c} tenantId={tenantId} panel={panel} />
+      <Transit c={c} tenantId={tenantId} panel={panel} limited={limited} />
     </div>
   );
 }
