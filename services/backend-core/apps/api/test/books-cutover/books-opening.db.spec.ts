@@ -2,8 +2,9 @@
  * RTV-92 (RTV-31 slice 2b-2): the opening of a tenant with a books start date, against real Postgres (every migration, the
  * NOBYPASSRLS `app_test` pool). Each test has its own tenant; what only ERPNext knows is injected.
  *
- *   - the wait: nothing but the opening is offered until its ledger has posted, then everything in the order it had, also
- *     past the Connector's cursor, after a refusal and after a replacement; other tenants are untouched;
+ *   - the wait: nothing but the opening is offered until its ledger has posted, then everything in the order of its
+ *     documents' dates (RTV-126), also past the Connector's cursor, after a refusal and after a replacement; other tenants
+ *     are untouched;
  *   - the submit: every condition alone, and all of them in one answer;
  *   - closing: each kind before the start, in each state; what is dated from the start on stays; a late answer opens nothing;
  *   - offering every refused part again.
@@ -105,6 +106,16 @@ async function oneOfEach(day: string, tenant = t): Promise<string[]> {
   return ids;
 }
 
+/**
+ * The order `oneOfEach` leaves in once the opening posts (RTV-126): the count and the refund at noon; the receipt before
+ * the sale at the end of that day, then the return and void; last the rows with no document here, dated when they were
+ * written. `later` sales written after it join the first sale.
+ */
+function inDocumentOrder(ids: readonly string[], ...later: string[]): string[] {
+  const [payment, sale, ret, voided, refund, count, receipt, invoice, purchaseReturn] = ids as string[];
+  return [count!, refund!, receipt!, sale!, ...later, ret!, voided!, payment!, invoice!, purchaseReturn!];
+}
+
 describe("the wait", () => {
   it("offers nothing without an opening, whatever the kind, and says so; another tenant is untouched", async () => {
     if (skipped()) return;
@@ -117,7 +128,7 @@ describe("the wait", () => {
     expect((await service().read(other.tenantId)).wait).toBeNull();
   });
 
-  it("offers the opening alone, then everything in the order it had, past the Connector's cursor", async () => {
+  it("offers the opening alone, then everything in date order, past the Connector's cursor", async () => {
     if (skipped()) return;
     const waiting = await oneOfEach(AFTER);
     await submit();
@@ -139,12 +150,12 @@ describe("the wait", () => {
     expect((await read()).stores.find((s) => s.storeId === t.storeB)).toMatchObject({ status: "posted", heldSalesCount: 1 });
     const cursor = (await admin.query<{ s: string }>(`SELECT max(sequence)::text AS s FROM erpnext_posting_status WHERE tenant_id = $1`, [t.tenantId])).rows[0]!.s;
     await erpnext().post(ledger!.workItemRef);
-    expect(await erpnext().page(cursor)).toEqual(waiting);
+    expect(await erpnext().page(cursor)).toEqual(inDocumentOrder(waiting));
     expect(await read()).toMatchObject({ status: "posted", wait: { waiting: false, waitingCount: 0, unmet: [], transfersOnTheWay: [] } });
     expect((await read()).stores.map((s) => s.heldSalesCount)).toEqual([0, 0]);
   });
 
-  it("goes on through a refused ledger and a replacement, and keeps the order", async () => {
+  it("goes on through a refused ledger and a replacement, and still releases in date order", async () => {
     if (skipped()) return;
     const waiting = await oneOfEach(AFTER);
     const first = await submit();
@@ -165,7 +176,7 @@ describe("the wait", () => {
     const [ledger, ...rest] = await erpnext().openings();
     expect([ledger!.kind, rest]).toEqual(["opening_ledger", []]);
     await erpnext().post(ledger!.workItemRef);
-    expect(await erpnext().page()).toEqual([...waiting, later]);
+    expect(await erpnext().page()).toEqual(inDocumentOrder(waiting, later));
   });
 
   it("a repair during the wait keeps waiting", async () => {
@@ -444,7 +455,8 @@ describe("closing what is from before the start", () => {
     );
     expect(sessions.rows).toEqual([{ state: "needs_attention", n: 1 }, { state: "posting", n: 1 }]);
     await erpnext().postOpening();
-    expect(await erpnext().page()).toEqual([kept[0], kept[2], kept[3]]);
+    // The count at noon, then the sale and its return at the end of that day.
+    expect(await erpnext().page()).toEqual([kept[3], kept[0], kept[2]]);
   });
 
   it("a closed row is not repaired, and a late answer opens nothing but keeps the document it names", async () => {
