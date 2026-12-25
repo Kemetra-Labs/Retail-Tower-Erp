@@ -60,8 +60,13 @@ export async function readBooksWait(client: Queryable, tenantId: string): Promis
  * The opening is in: put every waiting posting of the tenant back in the feed, past the Connector's cursor, one after
  * another in the order they had. `sequence` is an identity, so only the database can give the new numbers, in the order
  * in which it visits the rows. One UPDATE is three times as fast as one per row (50,000 rows: under 3 seconds, not 8,
- * while the feed lock is held), but SQL does not promise its order. So the plan is held to the one that follows the
- * list, the result is checked, and a wrong order is put right row by row.
+ * while the feed lock is held), but SQL does not promise its order. So the plan is held to a hash join that reads the
+ * list from first to last and looks each id up among the tenant's rows:
+ *   - no nested loop: while the statistics still show a tenant with few postings, the planner expects one row, loops
+ *     over the list inside the rows and takes a minute or more for 20,000 (RTV-92);
+ *   - the list is padded with NULLs, which match nothing, so that it is always the larger side and never the hashed one;
+ *   - enough `work_mem` that the hash stays in one batch, because batches lose the order.
+ * The result is still checked, and a wrong order is put right row by row.
  * A `DO` block takes no parameters: the tenant is the one of the transaction's RLS context. The caller holds the
  * tenant's feed sequence lock.
  */
@@ -73,14 +78,16 @@ DECLARE
      WHERE tenant_id = current_setting('app.current_tenant')::uuid AND status = 'pending'
        AND kind NOT IN ('opening_stock', 'opening_ledger')
      ORDER BY sequence);
-  hashjoin text := current_setting('enable_hashjoin');
+  padded uuid[] := waiting || array_fill(NULL::uuid, ARRAY[10 * cardinality(waiting)]);
+  nestloop text := current_setting('enable_nestloop');
   mergejoin text := current_setting('enable_mergejoin');
+  memory text := current_setting('work_mem');
   one uuid;
 BEGIN
-  PERFORM set_config('enable_hashjoin', 'off', true), set_config('enable_mergejoin', 'off', true);
+  PERFORM set_config('enable_nestloop', 'off', true), set_config('enable_mergejoin', 'off', true),
+          set_config('work_mem', '128MB', true);
   UPDATE erpnext_posting_status p SET sequence = DEFAULT
-    FROM unnest(waiting) WITH ORDINALITY w(id, n) WHERE p.id = w.id;
-  PERFORM set_config('enable_hashjoin', hashjoin, true), set_config('enable_mergejoin', mergejoin, true);
+    FROM unnest(padded) WITH ORDINALITY w(id, n) WHERE p.id = w.id;
   IF EXISTS (SELECT 1 FROM (SELECT p.sequence, lag(p.sequence) OVER (ORDER BY w.n) AS before
                               FROM unnest(waiting) WITH ORDINALITY w(id, n) JOIN erpnext_posting_status p ON p.id = w.id) x
               WHERE x.before > x.sequence) THEN
@@ -88,6 +95,8 @@ BEGIN
       UPDATE erpnext_posting_status SET sequence = DEFAULT WHERE id = one;
     END LOOP;
   END IF;
+  PERFORM set_config('enable_nestloop', nestloop, true), set_config('enable_mergejoin', mergejoin, true),
+          set_config('work_mem', memory, true);
 END $$`);
 }
 
@@ -146,6 +155,11 @@ export async function closeBooksHistory(
   tenantId: string,
   postingStatusIds: readonly string[] | null = null,
 ): Promise<ClosedPosting[]> {
+  // All of them at once is a join of large lists. With statistics from when the tenant had few postings, the planner
+  // expects one row and nests the loops, which reads one list once for every row of the other (RTV-92). The given ids of
+  // the one-row callers keep their index lookups.
+  const all = postingStatusIds === null;
+  if (all) await client.query("SET LOCAL enable_nestloop = off");
   const r = await client.query<ClosedPosting>(
     `WITH history AS (${HISTORY_SQL})
      UPDATE erpnext_posting_status p
@@ -156,17 +170,21 @@ export async function closeBooksHistory(
       RETURNING p.id::text AS id, p.kind, p.closed_reason AS reason`,
     [tenantId, postingStatusIds],
   );
-  if (r.rows.length === 0) return [];
+  if (r.rows.length > 0) await settleEffectsOfClosed(client, tenantId, r.rows);
+  if (all) await client.query("SET LOCAL enable_nestloop = on");
+  return r.rows;
+}
+
+async function settleEffectsOfClosed(client: Queryable, tenantId: string, closed: readonly ClosedPosting[]): Promise<void> {
   await client.query(
     `UPDATE inventory_effect_integration i
         SET state = 'erp_neutral', posting_status_id = NULL, erp_document_ref = NULL, erp_confirmed_at = NULL,
             state_reason = p.closed_reason, updated_at = now()
        FROM erpnext_posting_status p
       WHERE i.tenant_id = $1::uuid AND p.id = i.posting_status_id AND p.id = ANY($2::uuid[])`,
-    [tenantId, r.rows.map((x) => x.id)],
+    [tenantId, closed.map((x) => x.id)],
   );
   await settleReceiptsOfClosedDispatches(client, tenantId, null);
-  return r.rows;
 }
 
 /**

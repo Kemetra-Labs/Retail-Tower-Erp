@@ -21,6 +21,8 @@ Repo docs are authoritative. Read `services/backend-core/docs/idempotency/strate
 ## Tenancy (RLS)
 - All tenant data access goes through `withTenant(db, tenantId)`. Raw clients set `set_config('app.current_tenant', $1, true)` (plus `app.is_platform_admin`) inside the transaction. Bootstrap and CLI lookups need RLS context too.
 
+**Large statements on a tenant's backlog (RTV-92):** with stale statistics the planner expects one row for the tenant, picks a tenant index even for a join on `id`, and nests the loops: seconds become minutes, and CI shows it as a timing flake. Test such a statement with `autovacuum_enabled = false` and `ANALYZE` run before the backlog is inserted (`books-opening.db.spec.ts`).
+
 ## Outbox / workers
 - Size pools for nested queries. A consumer can hold one transaction client while a view opens a second, and lease renewals need a free connection. Claim limit = `floor((poolMax - 1) / connectionsPerClaim)`.
 - Extract the OTel `traceContext` carrier **before** Zod `safeParse`, because Zod strips unknown keys. Prove it with a test that captures `traceId` inside the collaborator, not "process() resolves".
