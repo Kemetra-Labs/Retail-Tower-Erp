@@ -758,7 +758,9 @@ never run by step 2.
   drawer cash is ever sent, and nothing reports it. So roll the API back only as
   far as a version that knows 0187. 0188 builds one partial unique index
   `CONCURRENTLY`. The down migration of 0187 refuses while any shift that posts
-  its drawer cash, or any drawer cash posting row, exists.
+  its drawer cash, or any drawer cash posting row, exists. The down migration of 0188
+  runs first and has no such guard: if 0187 then refuses, run `migrate up` at once,
+  because without the index every new drawer cash fact fails.
 
 - **Migration `0179_books_start_dates` (RTV-81).** Run the same
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
