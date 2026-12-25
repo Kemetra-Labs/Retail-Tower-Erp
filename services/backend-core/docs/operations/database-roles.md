@@ -737,6 +737,29 @@ never run by step 2.
   `goods_receipt_lines` under `lock_timeout` 5s; it needs no maintenance window.
   Its down migration refuses while a purchase order exists.
 
+- **Migrations `0187_drawer_cash_posting` and `0188_drawer_cash_posting_unique_idx` (RTV-111).** Run
+  [`sql/drawer-cash-domain-grants.sql`](sql/drawer-cash-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT`, `INSERT` and
+  `UPDATE` on `tenant_drawer_cash_settings`. Never grant `DELETE` or `TRUNCATE`.
+  Without the grants the API refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The
+  auth lookup role must hold no privilege on the table
+  (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0187 adds nullable columns to
+  `shifts`, `shift_cash_movements` and `shift_closes`, and a trigger to the last
+  two, one table at a time under `lock_timeout` 2s: reads and writes of that
+  table can wait up to 2 seconds per step. It then swaps two CHECK constraints of
+  `erpnext_posting_status` (added `NOT VALID`, then validated) under
+  `lock_timeout` 5s: sales and the posting feed can wait up to 5 seconds. If a
+  step fails, the ones before it stay, so run it again at a quiet moment. Once a shop's shifts post, an API older
+  than 0187 is refused when it records a movement or a difference on such a shift
+  (55000): the till keeps the fact and tries again, and its later shift facts
+  wait behind it. A shift OPENED by such an API is not protected: none of its
+  drawer cash is ever sent, and nothing reports it. So roll the API back only as
+  far as a version that knows 0187. 0188 builds one partial unique index
+  `CONCURRENTLY`. The down migration of 0187 refuses while any shift that posts
+  its drawer cash, or any drawer cash posting row, exists.
+
 - **Migration `0179_books_start_dates` (RTV-81).** Run the same
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
   after `migrate up` and before the API starts. It also grants the domain role
