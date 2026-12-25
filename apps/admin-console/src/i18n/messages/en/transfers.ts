@@ -32,6 +32,7 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.leg.confirmed": "Confirmed by ERPNext",
   "transfers.leg.rejected": "Rejected by ERPNext",
   "transfers.leg.reconciliation_required": "Needs reconciliation",
+  "transfers.leg.erp_neutral": "Not sent to ERPNext: before the books start",
   "transfers.leg.notDispatched": "Not dispatched yet",
 
   "transfers.filter.legend": "Filter transfers",

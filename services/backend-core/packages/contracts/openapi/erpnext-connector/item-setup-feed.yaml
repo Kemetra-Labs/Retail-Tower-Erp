@@ -1,0 +1,809 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — ERPNext Connector Item Setup Feed
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-147 (`[GATED: OpenAPI]`), contract-first. The Backend-Core ↔
+    ERPNext-Connector boundary by which a Retail Tower product gets its
+    ERPNext Item: the Connector looks for one, and creates one only when it is
+    asked to. The owner accepted Item creation on 2026-12-25 ("creating
+    only"): an existing Item is never changed. The rules of the Connector side
+    are in `integrations/erpnext-connector/docs/decisions/item-creation.md`.
+
+
+    **Transport.** The pull and report shape of `supplier-balance-feed.yaml`:
+    Backend-Core makes NO outbound call; it EXPOSES these endpoints and the
+    Connector CALLS them.
+
+      1. `itemSetupPullRequests`: the Connector asks whether work is wanted.
+      2. `itemSetupSubmitReport`: the Connector reports, for that
+         `{requestRef}`, one result per product or a typed failure, once.
+
+
+    **Two kinds of request.** `look` never writes in ERPNext. `create` may
+    insert Items and nothing else. Backend-Core sends `create` only for a
+    tenant whose creation was approved on the platform side, with the person
+    and the time recorded, and only for a product whose last look found no
+    Item. A tenant's own users cannot approve it.
+
+
+    **Backend-Core decides, the Connector reports facts.** The Connector never
+    says that an Item belongs to a product: it lists what it found and by
+    which key. Backend-Core decides what that means, including whether an Item
+    is already linked to another product, and does so again when it records the
+    report. A match by barcode or SKU can become a suggested link that a
+    person confirms. A match by name only is never suggested. Only an Item
+    that carries the product's own reference can be linked without a person.
+
+
+    **Which products are asked about.** Backend-Core keeps one state per
+    product, so a product is asked about again only after something that
+    matters changed or a person asked. It never asks to create for a product
+    whose link a person retired, until a person releases it; for a retired
+    product; for a product tracked by serial number; or for one whose unit
+    nobody has recorded or chosen. It may `look` for products that are already
+    linked, for example after ERPNext was restored from a backup.
+
+
+    **The offer is fixed.** The lines of a request never change. When a
+    product was edited, retired or linked by hand after the request was made,
+    Backend-Core compares the product with what it offered when it records the
+    report, and does not confirm a link that no longer fits.
+
+
+    **Connector rules (normative).** It searches in this order: the Item that
+    carries `productRef`; Items with one of the barcodes, or whose code is one
+    of the SKUs; Items with the same name. It repeats the search immediately
+    before each insert, and creates only when nothing was found. Each insert
+    stands alone: one that fails leaves nothing behind and does not stop the
+    others. It starts no line after `expiresAt`, and reports a line it did not
+    start as `not_reached`. It writes no price, opening stock, cost or tax.
+
+
+    **Repeating is safe.** The product reference is unique in ERPNext. After a
+    crash or a lost report, the next request finds the Item that was already
+    created and reports it as `own_item`.
+
+
+    **Life of a request.** A tenant has at most one open request. It expires
+    at `expiresAt`, and a new one may then be opened. A report that arrives
+    after that is still accepted when the request was never reported.
+
+
+    **Tenant binding.** Scope comes from the connector principal only. A
+    `requestRef` of another tenant is the non-disclosing 404. There is no
+    `tenant_id` in any body.
+
+
+    **Idempotency.** `Idempotency-Key` is REQUIRED on the report, always
+    `itemsetup-{requestRef}`, and the shared `IdempotencyInterceptor`
+    fingerprints the whole body. A same-key, same-body retry replays the
+    stored answer with `Idempotent-Replayed: true`. A different body under the
+    same key is 409 `idempotency_key_conflict`; the Connector then stops
+    working on this request.
+
+
+    **Posture.** `[GATED]`, contract only: no route, migration, Connector or
+    Console change comes with this file, and nothing is switched on. When the
+    Connector ships first, a 404 on the pull means Backend-Core does not serve
+    the feed yet. Loaded by
+    `apps/api/test/erpnext-connector/contract/item-setup-feed.contract.spec.ts`
+    with an explicit `dir`, because the production loader is non-recursive.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: erpnext-connector
+    description: >
+      ERPNext Connector item setup feed: pull the wanted look or creation,
+      report one result per product (RTV-147).
+
+paths:
+  /api/connector/v1/erpnext/item-setup-requests:
+    get:
+      summary: Ask whether products need an ERPNext Item looked up or created.
+      operationId: itemSetupPullRequests
+      x-runtime-status: contract-only
+      x-runtime-note: >
+        RTV-147 slice 1: contract only. No route is registered until slice 2.
+      tags: [erpnext-connector]
+      security:
+        - connectorBearer: []
+      description: >
+        The open, unexpired request of the connector principal's tenant, or an
+        empty list. Pulling does not close the request; pulling again returns
+        the same one until it is reported or expires.
+      responses:
+        "200":
+          description: The wanted work, or none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemSetupRequestList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/connector/v1/erpnext/item-setup-requests/{requestRef}/report:
+    post:
+      summary: Report one result per product, or a typed failure, for a pulled request.
+      operationId: itemSetupSubmitReport
+      x-runtime-status: contract-only
+      x-runtime-note: >
+        RTV-147 slice 1: contract only. No route is registered until slice 2.
+      x-idempotency: required
+      tags: [erpnext-connector]
+      security:
+        - connectorBearer: []
+      description: >
+        Either outcome closes the request. A completed report holds exactly
+        one result for every line of the request and for nothing else. A
+        second report for a closed request, other than an idempotent replay,
+        is 409 `request_already_settled`. `requestRef` is a path parameter so
+        it cannot be body-forged.
+      parameters:
+        - $ref: "#/components/parameters/RequestRef"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ItemSetupReport"
+      responses:
+        "200":
+          description: >
+            Idempotent replay of the report already recorded under this key,
+            with `Idempotent-Replayed: true`. The shared interceptor replays
+            the original status, so a client treats 200 and 201 alike.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordedItemSetupReport"
+        "201":
+          description: Recorded for the first time.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordedItemSetupReport"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    connectorBearer:
+      type: http
+      scheme: bearer
+      description: >
+        OPAQUE, REVOCABLE service bearer token (`Authorization: Bearer
+        <token>`) of the dedicated, tenant-scoped, revocable connector
+        MACHINE principal, as on `posting-feed.yaml` and `stock-view.yaml`.
+        Not a human session. Verified at the API edge; fail-closed.
+
+  parameters:
+    RequestRef:
+      name: requestRef
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: >
+        A pulled `requestRef`. Resolves only within the connector principal's
+        tenant; anything else is the non-disclosing 404.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED. 16 to 128 printable ASCII characters with no whitespace.
+        Keyed on `(method, route, connector principal, key)`. Always
+        `itemsetup-{requestRef}`.
+
+  headers:
+    IdempotentReplayed:
+      description: Present and `true` on a 200 idempotent replay. Absent on a fresh 201.
+      schema:
+        type: boolean
+
+  schemas:
+    # -------------------------------------------------------------------
+    # Shared primitives
+    # -------------------------------------------------------------------
+    ProductRef:
+      type: string
+      format: uuid
+      description: >
+        The Retail Tower product. The Connector keeps it on the Item it
+        creates, in a field that is unique in ERPNext.
+    ItemCode:
+      type: string
+      minLength: 1
+      maxLength: 140
+      description: An ERPNext Item code, which is also the Item's name (its key).
+    UnitName:
+      type: string
+      minLength: 1
+      maxLength: 140
+      description: A Retail Tower unit name, as on `posting-feed.yaml` lines. Free text.
+
+    # -------------------------------------------------------------------
+    # The wanted work (Backend-Core → Connector)
+    # -------------------------------------------------------------------
+    ItemSetupRequestList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/ItemSetupRequest"
+    ItemSetupRequest:
+      description: One request, selected by `kind`.
+      oneOf:
+        - $ref: "#/components/schemas/LookRequest"
+        - $ref: "#/components/schemas/CreateRequest"
+      discriminator:
+        propertyName: kind
+        mapping:
+          look: "#/components/schemas/LookRequest"
+          create: "#/components/schemas/CreateRequest"
+    LookRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, requestRef, requestedAt, expiresAt, lines]
+      properties:
+        kind:
+          type: string
+          const: look
+        requestRef:
+          type: string
+          format: uuid
+          description: Echoed as the path parameter of the report.
+        requestedAt:
+          type: string
+          format: date-time
+          description: Backend-Core database clock.
+        expiresAt:
+          type: string
+          format: date-time
+          description: The Connector starts no line after this.
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Each product appears once.
+          items:
+            $ref: "#/components/schemas/LookLine"
+    CreateRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, requestRef, requestedAt, expiresAt, lines]
+      properties:
+        kind:
+          type: string
+          const: create
+        requestRef:
+          type: string
+          format: uuid
+          description: Echoed as the path parameter of the report.
+        requestedAt:
+          type: string
+          format: date-time
+          description: Backend-Core database clock.
+        expiresAt:
+          type: string
+          format: date-time
+          description: The Connector starts no line after this.
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Each product appears once.
+          items:
+            $ref: "#/components/schemas/CreateLine"
+    LookLine:
+      type: object
+      additionalProperties: false
+      required: [productRef, name, identifiers, trackingMode, expiryRequired]
+      properties:
+        productRef:
+          $ref: "#/components/schemas/ProductRef"
+        name:
+          $ref: "#/components/schemas/ProductName"
+        identifiers:
+          $ref: "#/components/schemas/Identifiers"
+        trackingMode:
+          $ref: "#/components/schemas/TrackingMode"
+        expiryRequired:
+          $ref: "#/components/schemas/ExpiryRequired"
+        unit:
+          $ref: "#/components/schemas/LineUnit"
+          description: >
+            Left out when nobody has recorded or chosen the product's unit.
+            The look then checks everything else.
+    CreateLine:
+      type: object
+      additionalProperties: false
+      required: [productRef, name, identifiers, trackingMode, expiryRequired, unit, itemCode]
+      properties:
+        productRef:
+          $ref: "#/components/schemas/ProductRef"
+        name:
+          $ref: "#/components/schemas/ProductName"
+        identifiers:
+          $ref: "#/components/schemas/Identifiers"
+        trackingMode:
+          $ref: "#/components/schemas/TrackingMode"
+        expiryRequired:
+          $ref: "#/components/schemas/ExpiryRequired"
+        unit:
+          $ref: "#/components/schemas/LineUnit"
+        itemCode:
+          type: string
+          pattern: '^RT-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(-([2-9]|[1-9][0-9]))?$'
+          description: >
+            The code of the new Item: `RT-` and the product reference in lower
+            case. A number is added only for a replacement, after a person
+            retired an Item with a wrong unit and cleared its product
+            reference. The Connector uses it as it is, also on a site that
+            names Items by a series.
+    ProductName:
+      type: string
+      minLength: 1
+      maxLength: 500
+      description: >
+        The product's name. ERPNext holds 140 characters, so the Connector
+        cuts a longer one and keeps the whole name in the description. It
+        compares names in the same cut form, and leaves out Items that carry
+        another product's reference: two products may have the same name.
+    Identifiers:
+      type: array
+      maxItems: 200
+      description: >
+        Every active barcode and SKU of the product, those of a single store
+        included. All are searched; only the tenant-wide barcodes are copied
+        to a new Item.
+      items:
+        $ref: "#/components/schemas/Identifier"
+    Identifier:
+      type: object
+      additionalProperties: false
+      required: [type, value, tenantWide]
+      properties:
+        type:
+          type: string
+          enum: [barcode, sku]
+        value:
+          type: string
+          minLength: 1
+          maxLength: 200
+        tenantWide:
+          type: boolean
+          description: False when the identifier belongs to one store only.
+    TrackingMode:
+      type: string
+      enum: [none, batch]
+      description: >
+        The product's tracking. A product tracked by serial number is never
+        sent, because posting does not support it.
+    ExpiryRequired:
+      type: boolean
+      description: Only with `trackingMode` `batch`.
+    LineUnit:
+      type: object
+      additionalProperties: false
+      required: [name, sameAs]
+      description: >
+        The product's stock unit. The Connector turns names into ERPNext units
+        with its own signed list (`docs/decisions/mapping-uom.md`) and never
+        guesses.
+      properties:
+        name:
+          $ref: "#/components/schemas/UnitName"
+          description: Must be in the Connector's list, else `unit_not_listed`.
+        sameAs:
+          type: array
+          maxItems: 50
+          description: >
+            Other names that later documents may use for the same unit, for
+            example every name for one piece. Those that are in the list must
+            all lead to the ERPNext unit of `name`, else `unit_ambiguous`.
+            Those that are not in the list are ignored. Empty when there is
+            none.
+          items:
+            $ref: "#/components/schemas/UnitName"
+
+    # -------------------------------------------------------------------
+    # The report (Connector → Backend-Core). Strict.
+    # -------------------------------------------------------------------
+    ItemSetupReport:
+      description: Exactly one outcome per report, selected by `outcome`.
+      oneOf:
+        - $ref: "#/components/schemas/CompletedItemSetupReport"
+        - $ref: "#/components/schemas/FailedItemSetupReport"
+      discriminator:
+        propertyName: outcome
+        mapping:
+          completed: "#/components/schemas/CompletedItemSetupReport"
+          failed: "#/components/schemas/FailedItemSetupReport"
+    CompletedItemSetupReport:
+      type: object
+      additionalProperties: false
+      required: [outcome, observedAt, lines]
+      properties:
+        outcome:
+          type: string
+          const: completed
+        observedAt:
+          $ref: "#/components/schemas/ObservedAt"
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Exactly one result for every line of the request.
+          items:
+            $ref: "#/components/schemas/LineResult"
+    FailedItemSetupReport:
+      type: object
+      additionalProperties: false
+      required: [outcome, failureCode, observedAt]
+      properties:
+        outcome:
+          type: string
+          const: failed
+        failureCode:
+          type: string
+          enum: [not_ready, read_failed]
+          description: >
+            `not_ready`: the product reference field on Item, or its unique
+            index, is missing, so nothing was searched or created; only this
+            feed pauses. `read_failed`: ERPNext could not be read before any
+            line was started. A Connector that never reports is not a code
+            here.
+        observedAt:
+          $ref: "#/components/schemas/ObservedAt"
+    ObservedAt:
+      type: string
+      format: date-time
+      description: Connector clock, kept in UTC to the millisecond; never a security clock.
+    LineResult:
+      description: >
+        One result per product, selected by `result`. When several apply, the
+        first of `own_item`, `candidates`, `held` is reported, so a problem
+        never hides an Item that exists.
+      oneOf:
+        - $ref: "#/components/schemas/OwnItemResult"
+        - $ref: "#/components/schemas/CandidatesResult"
+        - $ref: "#/components/schemas/HeldResult"
+        - $ref: "#/components/schemas/NoneResult"
+        - $ref: "#/components/schemas/NotReachedResult"
+      discriminator:
+        propertyName: result
+        mapping:
+          own_item: "#/components/schemas/OwnItemResult"
+          candidates: "#/components/schemas/CandidatesResult"
+          held: "#/components/schemas/HeldResult"
+          none: "#/components/schemas/NoneResult"
+          not_reached: "#/components/schemas/NotReachedResult"
+    OwnItemResult:
+      type: object
+      additionalProperties: false
+      required: [productRef, result, createdNow, item]
+      description: The Item that carries this product's reference, saved in ERPNext.
+      properties:
+        productRef:
+          $ref: "#/components/schemas/ProductRef"
+        result:
+          type: string
+          const: own_item
+        createdNow:
+          type: boolean
+          description: >
+            True when this request inserted it. Always false for a `look`. For
+            the record only: an Item found again after a lost report counts
+            the same.
+        item:
+          $ref: "#/components/schemas/ItemFacts"
+    CandidatesResult:
+      type: object
+      additionalProperties: false
+      required: [productRef, result, candidates, more]
+      description: Items that may already be this product. Nothing was created.
+      properties:
+        productRef:
+          $ref: "#/components/schemas/ProductRef"
+        result:
+          type: string
+          const: candidates
+        candidates:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Each Item once, those found by barcode or SKU first.
+          items:
+            $ref: "#/components/schemas/Candidate"
+        more:
+          type: boolean
+          description: True when more than ten Items were found.
+    Candidate:
+      type: object
+      additionalProperties: false
+      required: [matchedBy, item]
+      properties:
+        matchedBy:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [barcode, sku, name]
+        barcodeUnit:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: >
+            The ERPNext unit on the matched barcode row, when it names one: a
+            carton's barcode can belong to an Item that is stocked by the
+            piece.
+        item:
+          $ref: "#/components/schemas/ItemFacts"
+    ItemFacts:
+      type: object
+      additionalProperties: false
+      required:
+        - itemCode
+        - itemName
+        - stockUnit
+        - disabled
+        - isStockItem
+        - isTemplate
+        - isFixedAsset
+        - hasBatchNo
+        - hasSerialNo
+        - hasExpiryDate
+        - itemProductRef
+      description: What ERPNext holds. No price, cost, quantity or account.
+      properties:
+        itemCode:
+          $ref: "#/components/schemas/ItemCode"
+        itemName:
+          type: string
+          maxLength: 140
+        stockUnit:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: ERPNext's stock unit, not a Retail Tower unit name.
+        disabled:
+          type: boolean
+        isStockItem:
+          type: boolean
+        isTemplate:
+          type: boolean
+          description: An Item with variants, which cannot be sold itself.
+        isFixedAsset:
+          type: boolean
+        hasBatchNo:
+          type: boolean
+        hasSerialNo:
+          type: boolean
+        hasExpiryDate:
+          type: boolean
+        itemProductRef:
+          type: [string, "null"]
+          format: uuid
+          description: The product reference on the Item, or null when it has none.
+    HeldResult:
+      type: object
+      additionalProperties: false
+      required: [productRef, result, reason]
+      description: Nothing was created, and a person must settle the reason first.
+      properties:
+        productRef:
+          $ref: "#/components/schemas/ProductRef"
+        result:
+          type: string
+          const: held
+        reason:
+          type: string
+          enum:
+            - unit_not_listed
+            - unit_ambiguous
+            - no_item_group
+            - item_group_has_tax
+            - batches_not_enabled
+            - barcode_not_accepted
+            - item_code_taken
+            - refused_by_erpnext
+          description: >
+            `unit_not_listed`: the unit is not in the Connector's list, or
+            leads to an ERPNext unit that does not exist. `unit_ambiguous`:
+            names for the same unit lead to different ERPNext units.
+            `no_item_group`: the site has no usable Item Group.
+            `item_group_has_tax`: the group, or one above it, sets a tax that
+            ERPNext would use for the Item. `batches_not_enabled`: batches are
+            switched off in the site's Stock Settings. `barcode_not_accepted`:
+            a barcode is too long for ERPNext, or ERPNext refused it.
+            `item_code_taken`: an Item without this product's reference has
+            the code. `refused_by_erpnext`: any other refusal by ERPNext's own
+            checks; the cause is in the Connector's log.
+    NoneResult:
+      type: object
+      additionalProperties: false
+      required: [productRef, result]
+      description: Only for a `look`. No Item was found and nothing stands in the way of creating one.
+      properties:
+        productRef:
+          $ref: "#/components/schemas/ProductRef"
+        result:
+          type: string
+          const: none
+    NotReachedResult:
+      type: object
+      additionalProperties: false
+      required: [productRef, result]
+      description: >
+        The line was not finished: time ran out, or ERPNext was busy. Nothing
+        was created for it as far as the Connector knows. It is asked again.
+      properties:
+        productRef:
+          $ref: "#/components/schemas/ProductRef"
+        result:
+          type: string
+          const: not_reached
+    RecordedItemSetupReport:
+      type: object
+      additionalProperties: false
+      required: [requestRef, outcome, recordedAt]
+      properties:
+        requestRef:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [completed, failed]
+        recordedAt:
+          type: string
+          format: date-time
+          description: Backend-Core server clock.
+
+    # -------------------------------------------------------------------
+    # Canonical Error envelope (as posting-feed.yaml / stock-view.yaml)
+    # -------------------------------------------------------------------
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: >
+                Closed set on this surface: validation_error |
+                idempotency_key_conflict | request_already_settled |
+                not_found | forbidden | system_failure (plus the generic 401
+                refusal).
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id; the cause is recorded server-side.
+
+  responses:
+    ValidationFailure:
+      description: >
+        `validation_error` (400): an unknown key, `outcome` or `result`, a
+        product that is missing, listed twice or not in the request, a `none`
+        for a `create` request, a `createdNow` that is true for a `look`, an
+        `own_item` whose `itemProductRef` is not the product, or a `tenant_id`
+        or other server-owned field. Nothing is recorded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Generic refusal (401) for a missing, invalid or revoked connector
+        bearer, or one with no tenant binding. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: >
+        `forbidden` (403): the connector registration's environment does not
+        match this deployment (RT-134). Deterministic; nothing is claimed or
+        recorded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        `not_found` (404), non-disclosing and identical for a `requestRef` of
+        another tenant and an unknown one. On the pull it means this
+        Backend-Core does not serve the feed yet.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: >
+        Deterministic, no side effects:
+
+          * `idempotency_key_conflict` (409): the same `Idempotency-Key` with
+            a different body.
+          * `request_already_settled` (409): the request was already reported,
+            and this is not a replay of that report.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: >
+        425 `idempotency_in_progress`: a report with the same
+        `Idempotency-Key` is still being processed. Retry after `Retry-After`
+        seconds with the same key and body, and stop when the request expires.
+        The body is the shared
+        `IdempotencyInterceptor`'s, not the canonical envelope.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error, retryAfterSec]
+            properties:
+              error:
+                type: string
+                const: idempotency_in_progress
+              retryAfterSec:
+                type: integer
+                minimum: 1
+    SystemFailure:
+      description: >
+        `system_failure` (500): unexpected server error, recorded server-side
+        under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

@@ -136,13 +136,15 @@ describe("opening stock", () => {
   });
 });
 
+const upTo = (cutoverDate: string) => ({ cutoverDate, beforeIt: false });
+
 describe("receivables and payables", () => {
   const header = "party_id,invoice_number,posting_date,due_date,outstanding_amount";
 
   test("a clean invoice becomes the contract's row", () => {
     const parsed = parseInvoices(
       `${header}\n${PARTY},INV-1,2026-04-01,2026-06-01,150.50`,
-      "2026-05-01",
+      upTo("2026-05-01"),
     );
     expect(parsed).toEqual({
       errors: [],
@@ -160,7 +162,7 @@ describe("receivables and payables", () => {
 
   test("an invoice after the cutover date, a bad date and a zero amount are refused", () => {
     const csv = `${header}\n${PARTY},INV-2,2026-05-02,2026-13-01,0`;
-    expect(parseInvoices(csv, "2026-05-01").errors).toEqual([
+    expect(parseInvoices(csv, upTo("2026-05-01")).errors).toEqual([
       { line: 2, column: "posting_date", key: "booksCutover.csv.afterCutover" },
       { line: 2, column: "due_date", key: "booksCutover.csv.badDate" },
       { line: 2, column: "outstanding_amount", key: "booksCutover.csv.badPositive" },
@@ -360,11 +362,24 @@ describe("the Trial Balance's size (RTV-91)", () => {
   });
 });
 
+test("with a books start date an invoice of the start day itself is named; without one it may be (RTV-92)", () => {
+  const read = (posting: string, beforeIt: boolean) =>
+    parseInvoices(
+      `party_id,invoice_number,posting_date,due_date,outstanding_amount\n${PARTY},A,${posting},2026-06-01,5`,
+      { cutoverDate: "2026-05-01", beforeIt },
+    ).errors;
+  const named = [{ line: 2, column: "posting_date", key: "booksCutover.csv.fromStart" }];
+  expect(read("2026-05-01", true)).toEqual(named);
+  expect(read("2026-05-02", true)).toEqual(named);
+  expect(read("2026-04-30", true)).toEqual([]);
+  expect(read("2026-05-01", false)).toEqual([]);
+});
+
 test("an invoice due before it was issued is named (RTV-90)", () => {
   const file = (due: string) =>
     parseInvoices(
       `party_id,invoice_number,posting_date,due_date,outstanding_amount\n${PARTY},A,2026-04-02,${due},5`,
-      "2026-05-01",
+      upTo("2026-05-01"),
     ).errors;
   expect(file("2026-04-02")).toEqual([]);
   expect(file("2026-04-01")).toEqual([

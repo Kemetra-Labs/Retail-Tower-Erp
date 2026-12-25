@@ -85,7 +85,8 @@ connector:
   - module: integrations/erpnext-connector/retail_tower_erpnext_connector/connector/supplier_balance/contracts.py
     contract: erpnext-connector/supplier-balance-feed.yaml
     enums: {}
-    patterns: {}
+    patterns:
+      _OPENING_KEY: OpeningDocument/properties/externalId
     local: {}
 
   # RTV-119: the Connector's renewal of its own credential (consumes credential-renewal.yaml).

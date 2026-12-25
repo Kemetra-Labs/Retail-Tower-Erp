@@ -23,6 +23,7 @@ import {
   METRIC_IDS,
   type MetricId,
   type SalesKpis,
+  beforeStartCount,
   isSystemMetric,
   metricDefinition,
 } from "@/metrics/metricRegistry";
@@ -98,6 +99,7 @@ const SYSTEM_STATUS_COLUMNS: readonly Column[] = [
   { name: "erp_pending", read: (k) => String(k.erpPosting.pending) },
   { name: "erp_failed", read: (k) => String(k.erpPosting.failed) },
   { name: "erp_unknown", read: (k) => String(k.erpPosting.unknown) },
+  { name: "erp_before_books_start", read: (k) => String(beforeStartCount(k)) },
 ];
 
 const SHIFT_COLUMNS: readonly Column[] = [

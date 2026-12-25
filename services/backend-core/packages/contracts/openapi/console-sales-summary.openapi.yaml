@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Sales Summary Read API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     Jira RT-649 (BC-009-1, RT-642 D0 follow-up P3): the deterministic sales
     summary that Admin-Console spec 009 P-6 (Overview sales KPIs, OD-009-1)
@@ -16,6 +16,13 @@ info:
     Every figure is computed by Backend-Core in SQL over recorded facts. A
     client, and any model, presents the figures as given and never derives a
     total by summing list pages (AI-13; spec 009 §6.3 / AC-9).
+
+
+    **1.1.0-draft (RTV-92, additive to a response; `[GATED: contract]`).**
+    `erpPosting` gains `beforeBooksStart`: sales from before the day the
+    tenant's books start, which its opening balances already contain. They were
+    never posted and are not failures. Always 0 until recording a start date is
+    switched on.
 
 
     **Posture.** `1.0.0-draft`, implemented. `[GATED]` contract approved by
@@ -419,12 +426,13 @@ components:
     ErpPostingCounts:
       type: object
       additionalProperties: false
-      required: [posted, pending, failed, unknown]
+      required: [posted, pending, failed, unknown, beforeBooksStart]
       description: >
         The received sales of the bucket by their projected `erpPostingState`
         at `asOf` (the `console-sales` mapping: `posted`; `pending` and
         `failed_transient` → `pending`; `permanently_rejected` → `failed`; no
-        posting row → `unknown`). The four add up to `receivedSales.count`.
+        posting row → `unknown`; closed as history from before the books started
+        → `beforeBooksStart`). The five add up to `receivedSales.count`.
         `unknown` NEVER means "not posted". Operational state only, never a
         tax or fiscal claim (OD-534-5).
       properties:
@@ -435,6 +443,8 @@ components:
         failed:
           $ref: "#/components/schemas/Count"
         unknown:
+          $ref: "#/components/schemas/Count"
+        beforeBooksStart:
           $ref: "#/components/schemas/Count"
 
     ApprovalMissingCounts:

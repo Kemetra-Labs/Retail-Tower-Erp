@@ -9,13 +9,15 @@ import type { SaleErpPort, SalePostingState } from "../../sales";
 export const saleErpAdapter: SaleErpPort = {
   async postingStatesBySource(client, tenantId, kind, sourceRefIds) {
     if (sourceRefIds.length === 0) return new Map<string, SalePostingState>();
-    const r = await client.query<{ source_ref_id: string; status: string; document_ref: string | null }>(
-      `SELECT p.source_ref_id::text AS source_ref_id, p.status, p.document_ref
+    const r = await client.query<{ source_ref_id: string; status: string; document_ref: string | null; closed_reason: string | null }>(
+      `SELECT p.source_ref_id::text AS source_ref_id, p.status, p.document_ref, p.closed_reason
          FROM erpnext_posting_status p
         WHERE p.tenant_id = $1 AND p.kind = $2 AND p.source_ref_id = ANY($3::uuid[])`,
       [tenantId, kind, [...sourceRefIds]],
     );
-    return new Map(r.rows.map((x) => [x.source_ref_id, { status: x.status, documentRef: x.document_ref }] as const));
+    return new Map(
+      r.rows.map((x) => [x.source_ref_id, { status: x.status, documentRef: x.document_ref, closed: x.closed_reason !== null }] as const),
+    );
   },
 
   async identitiesWithEdgeMap(client, tenantId, identityIds) {

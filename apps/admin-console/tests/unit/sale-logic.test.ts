@@ -58,6 +58,12 @@ describe("sale filters: URL round trip (FR-007)", () => {
     );
   });
 
+  test("receipts from before the books start can be listed (RTV-92)", () => {
+    expect(filtersFromSearch(new URLSearchParams("erp=before_books_start")).erpState).toBe(
+      "before_books_start",
+    );
+  });
+
   test("unknown enum values in a hand-edited URL are dropped, never sent", () => {
     const filters = filtersFromSearch(
       new URLSearchParams("sync=lost&voided=maybe&returns=most&erp=fiscal"),
@@ -186,6 +192,9 @@ describe("labels and gates", () => {
     expect(syncStatusKey({ syncStatus: "other" })).toBe("sales.sync.unknownCode");
     expect(returnStateKey({ returnState: "full" })).toBe("sales.returns.full");
     expect(erpStateKey({ erpPostingState: "unknown" })).toBe("sales.erp.unknown");
+    expect(erpStateKey({ erpPostingState: "before_books_start" })).toBe(
+      "sales.erp.beforeBooksStart",
+    );
     expect(erpStateKey({ erpPostingState: "weird" })).toBe("sales.erp.unknown");
     expect(tenderMethodKey({ method: "card_external" })).toBe("sales.tender.card_external");
     expect(tenderMethodKey({ method: "voucher" })).toBe("sales.tender.voucher");

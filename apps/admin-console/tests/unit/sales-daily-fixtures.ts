@@ -41,7 +41,7 @@ export const EGP_USD_DAY: SalesKpis = {
   },
   voids: { count: 1, byCurrency: [{ currencyCode: "EGP", count: 1, total: "30.0000" }] },
   syncStatus: { captured: 1, synced: 3, failedRetryable: 1, failedNeedsRepair: 0 },
-  erpPosting: { posted: 2, pending: 1, failed: 0, unknown: 2 },
+  erpPosting: { posted: 2, pending: 1, failed: 0, unknown: 2, beforeBooksStart: 0 },
   shiftCloses: {
     count: 2,
     normal: 1,
@@ -61,7 +61,7 @@ export const RANGE_TOTALS: SalesKpis = {
       { currencyCode: "USD", count: 7, total: "321.0000" },
     ],
   },
-  erpPosting: { posted: 70, pending: 3, failed: 1, unknown: 3 },
+  erpPosting: { posted: 70, pending: 3, failed: 1, unknown: 3, beforeBooksStart: 0 },
 };
 
 const DEFAULT_RANGE = { from: "2026-10-16", to: "2026-10-23" };

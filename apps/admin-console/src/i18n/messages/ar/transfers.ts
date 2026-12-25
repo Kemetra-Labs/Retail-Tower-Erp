@@ -41,6 +41,7 @@ export const transfers = {
   "transfers.leg.confirmed": "أكّده ERPNext",
   "transfers.leg.rejected": "رفضه ERPNext",
   "transfers.leg.reconciliation_required": "تحتاج إلى مطابقة",
+  "transfers.leg.erp_neutral": "لا يُرسل إلى ERPNext: قبل بدء الدفاتر",
   "transfers.leg.notDispatched": "لم يُشحن بعد",
 
   "transfers.filter.legend": "فلاتر التحويلات",

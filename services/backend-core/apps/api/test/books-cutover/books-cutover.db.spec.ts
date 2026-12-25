@@ -53,6 +53,7 @@ import {
   TENANT_B,
 } from "../catalog/__support__/isolation-harness";
 import { lookInErpnext } from "./__support__/look-in-erpnext";
+import { erpReader } from "./__support__/ready-tenant";
 import { SALE_A_Y, SALES_SOURCE_SYSTEM } from "../catalog/sales/__support__/seed-sales";
 
 const id = (n: string): string => `0a000000-0000-7000-8000-0000170200${n}`;
@@ -71,7 +72,7 @@ const onContract = workItemValidator();
 let env: PgTestEnv | null = null;
 let admin: Pool;
 const skipped = (): boolean => env === null;
-const service = (): BooksCutoverService => new BooksCutoverService(env!.app);
+const service = (): BooksCutoverService => new BooksCutoverService(env!.app, erpReader());
 const feed = (): ErpnextPostingService => new ErpnextPostingService(env!.app);
 
 function batch(over: Partial<SubmitBooksCutoverBody> = {}): SubmitBooksCutoverBody {
@@ -217,6 +218,7 @@ describe("before any batch", () => {
       preCutoverSalesCount: 0,
       stores: [],
       recovery: null,
+      wait: null,
     });
     expect(await offeredIds()).toEqual(expect.arrayContaining([POST_A_PENDING, POST_A_REVERSAL, POST_OLD, POST_A_Y]));
   });
@@ -312,6 +314,8 @@ describe("a balanced submit", () => {
       payable_count: 1,
       journal_line_count: 1,
       accountant_file_sha256: "b".repeat(64),
+      closed_posting_count: 0,
+      counted_transfer_ids: [],
     });
   });
 
@@ -461,14 +465,14 @@ describe("a failed batch and its replacement (tenant B)", () => {
     );
     expect(audit.rows.map((r) => r.metadata.replaces_batch_id)).toEqual([null, first]);
     // The replaced batch's held ledger is closed, so no pending row lingers that the feed will never offer.
-    const closed = await admin.query<{ kind: string; status: string; rejection_category: string | null }>(
-      `SELECT s.kind, s.status, s.rejection_category FROM books_cutover_parts p
+    const closed = await admin.query<{ kind: string; status: string; rejection_category: string | null; closed_reason: string | null }>(
+      `SELECT s.kind, s.status, s.rejection_category, s.closed_reason FROM books_cutover_parts p
          JOIN erpnext_posting_status s ON s.id = p.posting_status_id WHERE p.batch_id = $1 ORDER BY s.kind`,
       [first],
     );
     expect(closed.rows).toEqual([
-      { kind: "opening_ledger", status: "permanently_rejected", rejection_category: "superseded" },
-      { kind: "opening_stock", status: "permanently_rejected", rejection_category: "validation" },
+      { kind: "opening_ledger", status: "permanently_rejected", rejection_category: "superseded", closed_reason: "superseded" },
+      { kind: "opening_stock", status: "permanently_rejected", rejection_category: "validation", closed_reason: "superseded" },
     ]);
     // The 0158 chain indexes: a second replacement of the same batch, or a second first batch, cannot be written.
     for (const replaces of [first, null]) {

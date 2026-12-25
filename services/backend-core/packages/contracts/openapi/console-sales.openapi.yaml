@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Sales Read API
-  version: "1.5.0-draft"
+  version: "1.6.0-draft"
   description: >
     Jira RT-561 (RT-556 F1): the operator-facing read of received sales that
     Admin-Console spec 012 (Sales search and sale detail, RT-556) consumes.
@@ -216,6 +216,15 @@ info:
     exception summary (`console-cashier-exceptions.openapi.yaml`). It is an
     SQL predicate, bound into the cursor like every filter; the store scope
     and the non-disclosing 404 are unchanged. No other wire change.
+
+
+    **1.6.0-draft (RTV-92, additive to a response enum and to a query enum,
+    `[GATED: contract]`).** `ErpPostingState` gains `before_books_start`: the
+    sale is from before the day the tenant's books start, so its opening
+    balances already contain it and it is never posted. A void of such a sale
+    has the same state, also when the void itself is later: ERPNext holds no
+    sale to reverse. It is not a failure: `erpPostingFailure` has no entry for it. No tenant has such a sale
+    until recording a start date is switched on.
 
 servers:
   - url: https://api.example.com
@@ -549,14 +558,16 @@ components:
         left to return. `full`: every line is fully returned.
     ErpPostingState:
       type: string
-      enum: [posted, pending, failed, unknown]
+      enum: [posted, pending, failed, unknown, before_books_start]
       description: >
         Read-only operational ERP posting state (OD-534-5), NOT a tax or
         fiscal compliance claim. Mapped from `erpnext_posting_status`:
         `posted` -> posted; `pending` and `failed_transient` -> pending;
         `permanently_rejected` -> failed; no posting row (including a tenant
         without ERP, or a sale stranded before its posting intent) -> unknown.
-        `unknown` never means "not posted".
+        `unknown` never means "not posted". 1.6.0-draft: a posting row closed
+        because the sale is from before the books started, or reverses such a
+        sale -> before_books_start; nothing failed and nothing will be posted.
     NameSource:
       type: string
       enum: [snapshot, current, unavailable]

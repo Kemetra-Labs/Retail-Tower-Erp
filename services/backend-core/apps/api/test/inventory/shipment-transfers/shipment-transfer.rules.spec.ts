@@ -230,6 +230,7 @@ describe('leg integration state (G2-3, DC-3)', () => {
     [['confirmed', 'pending'], 'pending'],
     [['pending', 'rejected'], 'rejected'],
     [['confirmed', 'reconciliation_required'], 'reconciliation_required'],
+    [['erp_neutral', 'erp_neutral'], 'erp_neutral'],
   ])('%j -> %s', (states, expected) => {
     expect(aggregateLegState(states)).toBe(expected);
   });

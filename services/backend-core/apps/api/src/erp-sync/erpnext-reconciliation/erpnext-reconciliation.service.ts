@@ -30,6 +30,7 @@ import type { Pool, PoolClient } from "pg";
 import {
   createStockReconciliationRun,
   lockPostingFeedSequence,
+  postingFailedSql,
   runWithTenantContext,
   STOCK_RECONCILIATION_RUN_COLUMNS,
   type StockReconciliationRunRow,
@@ -52,7 +53,7 @@ import { tenantProductsRelationSql } from "../../catalog";
 import { binViewReportDefaults } from "../erpnext-bin-view/erpnext-bin-view.service";
 import {
   isOpeningPostingKind,
-  OPENING_SUPERSEDED_CATEGORY,
+  offerOpeningPartsAgain,
   openingPartReplaced,
   type OpeningPostingKind,
 } from "../books-cutover/books-cutover.store";
@@ -243,13 +244,13 @@ export class ErpnextReconciliationService {
                   source_system, external_id, updated_at,
                   reconciliation_document_ref, rejection_message,
                   sequence::text AS sequence
-             FROM erpnext_posting_status
-            WHERE status = 'permanently_rejected'
+             FROM erpnext_posting_status p
+            WHERE ${postingFailedSql("p")}
               AND ($1::bigint IS NULL OR sequence > $1::bigint)
               AND ($2::uuid IS NULL OR store_id = $2::uuid)
               AND ($3::text IS NULL OR rejection_category = $3::text)
               AND ($5::uuid[] IS NULL OR store_id = ANY($5::uuid[]))
-            ORDER BY erpnext_posting_status.sequence -- not the ::text alias (RT-325)
+            ORDER BY p.sequence -- not the ::text alias (RT-325)
             LIMIT $4`,
           [
             input.cursor !== null ? input.cursor.toString() : null,
@@ -307,9 +308,10 @@ export class ErpnextReconciliationService {
           source_ref_id: string;
           external_id: string;
           payload_hash: string;
+          closed_reason: string | null;
         }>(
           `SELECT status, document_ref, reconciliation_document_ref, sale_id, store_id, kind, rejection_category,
-                  source_ref_id, external_id, payload_hash
+                  source_ref_id, external_id, payload_hash, closed_reason
              FROM erpnext_posting_status
             WHERE id = $1
             FOR UPDATE`,
@@ -332,6 +334,11 @@ export class ErpnextReconciliationService {
         if (row.status === "pending") {
           // A concurrent repair already re-offered it; do NOT re-head again.
           return this.recordRepair(client, input, "no_op_echo", null, true);
+        }
+
+        // RTV-92: history from before the books started is in the opening balances already; it is never offered again.
+        if (row.closed_reason !== null) {
+          return this.recordRepair(client, input, "still_failing", null, false);
         }
 
         // RTV-111: a drawer cash fact has no sale to resolve.
@@ -369,22 +376,16 @@ export class ErpnextReconciliationService {
       document_ref: string | null;
       reconciliation_document_ref: string | null;
       store_id: string | null;
-      rejection_category: string | null;
+      closed_reason: string | null;
     },
   ): Promise<RepairResult> {
     await this.requireRepairScope(client, input, row.store_id);
     if (row.status === "posted") return this.recordRepair(client, input, "no_op_echo", row.document_ref, true);
     if (row.status === "pending") return this.recordRepair(client, input, "no_op_echo", null, true);
-    if (row.rejection_category === OPENING_SUPERSEDED_CATEGORY || (await openingPartReplaced(client, input.workItemRef))) {
+    if (row.closed_reason !== null || (await openingPartReplaced(client, input.workItemRef))) {
       return this.recordRepair(client, input, "still_failing", null, false);
     }
-    await client.query(
-      `UPDATE erpnext_posting_status
-          SET status = 'pending', sequence = DEFAULT, rejection_message = NULL, reconciliation_document_ref = NULL,
-              retry_count = $2, updated_at = now()
-        WHERE id = $1`,
-      [input.workItemRef, REPAIR_RESET_RETRY_COUNT],
-    );
+    await offerOpeningPartsAgain(client, [input.workItemRef]);
     const named = row.reconciliation_document_ref;
     return this.recordRepair(client, input, "eligible_again", null, false, named === null ? {} : { reconciliation_document_ref: named });
   }

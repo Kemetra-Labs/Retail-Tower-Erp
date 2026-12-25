@@ -243,6 +243,103 @@ describe("activation preconditions (decision 3)", () => {
   });
 });
 
+describe("a tenant with a books start date (RTV-92)", () => {
+  const START = "2026-05-01";
+  const DAY_BEFORE = "2026-04-30";
+
+  /** One store with stock, a start date, and the ledger of its opening in the given state (null: no opening). */
+  async function dated(ledger: "pending" | "posted" | null): Promise<Fixture> {
+    const f = await seedTenant([{}, {}]);
+    const a = pg().admin;
+    await a.query(`INSERT INTO books_start_dates (id, tenant_id, start_date, recorded_by_user_id) VALUES (gen_random_uuid(), $1, $2, $3)`, [
+      f.tenantId,
+      START,
+      ACTOR,
+    ]);
+    if (ledger === null) return f;
+    const [batch, row] = [uuid(), uuid()];
+    await a.query(
+      `INSERT INTO books_cutover_batches (id, tenant_id, cutover_date, currency_code, stock_part_count, receivable_count, payable_count,
+                                          journal_line_count, accountant_name, accountant_signed_on, accountant_file_sha256, submitted_by_user_id)
+       VALUES ($1, $2, $3, 'EGP', 0, 0, 0, 2, 'X', $3, repeat('d', 64), $4)`,
+      [batch, f.tenantId, START, ACTOR],
+    );
+    await a.query(
+      `INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id, payload_hash, status, document_ref)
+       VALUES ($1::uuid, $2, NULL, 'opening_ledger', $1::uuid, 'retail-tower', 'opening_ledger:' || $1::text, repeat('d', 64), $3::text, CASE WHEN $3::text = 'posted' THEN '{"name":"JV"}'::jsonb END)`,
+      [row, f.tenantId, ledger],
+    );
+    await a.query(
+      `INSERT INTO books_cutover_parts (id, tenant_id, batch_id, kind, posting_status_id, part_index, body, payload_hash)
+       VALUES (gen_random_uuid(), $1, $2, 'opening_ledger', $3, NULL, '{}', repeat('d', 64))`,
+      [f.tenantId, batch, row],
+    );
+    return f;
+  }
+  const activate = (f: Fixture) => asTenant(f, (c) => activateSaleEffects(c, { tenantId: f.tenantId, actorId: ACTOR }));
+  const refusedWith = (code: string) => ({ kind: "refused", refusal: { code, storeIds: [] } });
+
+  /** A Transfer that was dispatched on the day; `received` ones are no longer open. */
+  async function transfer(f: Fixture, day: string, state: "in_transit" | "partially_received" | "received"): Promise<void> {
+    const [id, row] = [uuid(), uuid()];
+    const a = pg().admin;
+    await a.query(
+      `INSERT INTO shipment_transfers (id, tenant_id, source_store_id, destination_store_id, state, created_by, approved_by, approved_at,
+                                       reservation_expires_at, dispatched_by, dispatched_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $6, now(), now(), $6, now())`,
+      [id, f.tenantId, f.storeIds[0], f.storeIds[1], state, ACTOR],
+    );
+    await a.query(
+      `INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id, payload_hash, status, document_ref, posted_at)
+       VALUES ($1, $2, $3, 'transfer_dispatch', $4::uuid, 'retail-tower', 'transfer_dispatch:' || $4::text, repeat('d', 64), 'posted', '{"name":"STE"}', '2020-01-01')`,
+      [row, f.tenantId, f.storeIds[0], id],
+    );
+    await a.query(
+      `INSERT INTO transfer_postings (intent_id, tenant_id, transfer_id, source_warehouse_ref, transit_warehouse_ref, posting_datetime, business_date)
+       VALUES ($1, $2, $3, 'W', 'T', '2026-04-30T09:00:00.000000Z', $4)`,
+      [row, f.tenantId, id, day],
+    );
+  }
+
+  it("is refused until its opening has posted", async () => {
+    if (skip()) return;
+    for (const ledger of [null, "pending"] as const) {
+      const f = await dated(ledger);
+      expect(await activate(f)).toEqual(refusedWith("books_opening_unfinished"));
+      expect(await counts(f)).toEqual([0, 0, false]);
+    }
+  });
+
+  it("is refused while a row without a store waits, which no store precondition sees", async () => {
+    if (skip()) return;
+    const waiting = async (f: Fixture) =>
+      pg().admin.query(
+        `INSERT INTO erpnext_posting_status (tenant_id, store_id, kind, source_ref_id, source_system, external_id, payload_hash, status)
+         VALUES ($1, NULL, 'supplier_payment', gen_random_uuid(), 'retail-tower', 'payment-1', repeat('d', 64), 'pending')`,
+        [f.tenantId],
+      );
+    const f = await dated("posted");
+    await waiting(f);
+    expect(await activate(f)).toEqual(refusedWith("postings_in_flight"));
+    const undated = await seedTenant([{}]);
+    await waiting(undated);
+    expect((await activate(undated)).kind).toBe("activated");
+  });
+
+  it("is refused while a Transfer from before the start is open, and allowed after", async () => {
+    if (skip()) return;
+    for (const state of ["in_transit", "partially_received"] as const) {
+      const f = await dated("posted");
+      await transfer(f, DAY_BEFORE, state);
+      expect(await activate(f)).toEqual(refusedWith("transfers_across_start_open"));
+    }
+    const f = await dated("posted");
+    await transfer(f, DAY_BEFORE, "received");
+    await transfer(f, START, "in_transit");
+    expect((await activate(f)).kind).toBe("activated");
+  });
+});
+
 describe("activation", () => {
   it("anchors every store from its snapshot, sets the flag, backfills nothing; a second run is refused", async () => {
     if (skip()) return;

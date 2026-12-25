@@ -17,14 +17,18 @@
 import { historyLineDiscountField, type DiscountRow, type SaleLineDiscountProjection } from "../sale-line-discount";
 import type { SaleSyncStatus } from "../sale-sync-status";
 
-export type ErpPostingState = "posted" | "pending" | "failed" | "unknown";
+export type ErpPostingState = "posted" | "pending" | "failed" | "unknown" | "before_books_start";
 export type NameSource = "snapshot" | "current" | "unavailable";
 export type ReturnState = "none" | "partial" | "full";
 export type ReprintMark = "voided" | "returned";
 export type DuplicateEligibility = "allowed" | "unavailable_incomplete" | "unavailable_voided";
 
-/** Q-4: `erpnext_posting_status.status` -> the read-only ERP posting state. */
-export function erpPostingStateOf(status: string | null): ErpPostingState {
+/**
+ * Q-4: `erpnext_posting_status.status` -> the read-only ERP posting state. RTV-92: a row `closed` as history from before
+ * the books started is refused in the table, but nothing failed.
+ */
+export function erpPostingStateOf(status: string | null, closed = false): ErpPostingState {
+  if (closed) return "before_books_start";
   switch (status) {
     case "posted":
       return "posted";
@@ -38,6 +42,24 @@ export function erpPostingStateOf(status: string | null): ErpPostingState {
       return "unknown";
   }
 }
+
+/**
+ * The state as the till's contract (`sale-history.yaml`) knows it: a till refuses a value it does not know, so a sale from
+ * before the books started is `unknown` there. The Console shows it by name.
+ */
+const tillState = <S extends ErpPostingState | null>(state: S): S | "unknown" => (state === "before_books_start" ? "unknown" : state);
+
+export const tillItem = (item: SaleHistoryItem): SaleHistoryItem => ({ ...item, erpPostingState: tillState(item.erpPostingState) });
+
+export const tillDetail = (detail: SaleHistoryDetail): SaleHistoryDetail => ({
+  ...detail,
+  summary: tillItem(detail.summary),
+  erpPosting: {
+    ...detail.erpPosting,
+    sale: tillState(detail.erpPosting.sale),
+    reversal: tillState(detail.erpPosting.reversal),
+  },
+});
 
 /** The void approver roles (RT-530); any other current role is not shown. */
 const APPROVER_ROLES = new Set(["owner", "tenant_admin", "store_manager"]);
@@ -79,6 +101,8 @@ export interface SaleHistoryRow extends ReceiptSnapshotColumns {
   readonly return_state: ReturnState;
   /** The sale_post posting status, null when there is no posting row. */
   readonly erp_status: string | null;
+  /** RTV-92: the row is closed as history from before the books started. */
+  readonly erp_closed: boolean;
 }
 
 export interface SaleHistoryDetailRow extends SaleHistoryRow {
@@ -118,6 +142,7 @@ export interface DetailVoidRow {
   readonly approver_role: string | null;
   readonly reversal_status: string | null;
   readonly reversal_document_ref: string | null;
+  readonly reversal_closed: boolean;
 }
 
 export interface DetailReturnRow {
@@ -275,7 +300,7 @@ export function toSaleHistoryItem(row: SaleHistoryRow): SaleHistoryItem {
     syncStatus: row.sync_status,
     voided: row.voided,
     returnState: row.return_state,
-    erpPostingState: erpPostingStateOf(row.erp_status),
+    erpPostingState: erpPostingStateOf(row.erp_status, row.erp_closed),
   };
 }
 
@@ -334,11 +359,11 @@ function saleDocumentRefOf(sale: SaleHistoryDetailRow, state: ErpPostingState): 
 }
 
 function erpPostingViewOf(sale: SaleHistoryDetailRow, voidRow: DetailVoidRow | null): SaleHistoryDetail["erpPosting"] {
-  const saleState = erpPostingStateOf(sale.erp_status);
+  const saleState = erpPostingStateOf(sale.erp_status, sale.erp_closed);
   if (voidRow === null) {
     return { sale: saleState, saleDocumentRef: saleDocumentRefOf(sale, saleState), reversal: null, reversalDocumentRef: null };
   }
-  const reversal = erpPostingStateOf(voidRow.reversal_status);
+  const reversal = erpPostingStateOf(voidRow.reversal_status, voidRow.reversal_closed);
   return {
     sale: saleState,
     saleDocumentRef: saleDocumentRefOf(sale, saleState),

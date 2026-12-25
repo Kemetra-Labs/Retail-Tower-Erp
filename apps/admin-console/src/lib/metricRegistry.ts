@@ -158,3 +158,12 @@ export function deltaTone(
   if (!buckets.includes(bucket) || (trend !== "up" && trend !== "down")) return "neutral";
   return trend === direction ? "good" : "bad";
 }
+
+/**
+ * Sales closed as history because they are from before the books start (RTV-92). A server that
+ * does not send the count yet closes nothing, so it reads as 0.
+ */
+export function beforeStartCount(kpis: SalesKpis): number {
+  const { beforeBooksStart }: { beforeBooksStart?: number } = kpis.erpPosting;
+  return beforeBooksStart ?? 0;
+}

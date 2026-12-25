@@ -13,9 +13,11 @@ import type {
   BooksCutover,
   BooksCutoverRecovery,
   OpeningPostedPartDetails,
+  OpeningUnmetCode,
   UnsettledOpeningDocument,
 } from "@/lib/books-cutover-queries";
 import { type CommonWriteAnswer, commonWriteAnswer, leavesDoubt } from "@/lib/write-answer";
+import { waitOf } from "./openingWait";
 
 type RecoveryBlock = NonNullable<BooksCutoverRecovery["blockedBy"]>;
 
@@ -47,23 +49,34 @@ export function nextStepKey(recovery: BooksCutoverRecovery): MessageKey {
     : "booksCutover.recovery.next.unknown";
 }
 
-/** Why the corrected opening cannot be sent yet; undefined when the server allows it. */
-export function sendBlockKey(recovery: BooksCutoverRecovery | null): MessageKey | undefined {
-  if (!recovery || recovery.blockedBy === null) return undefined;
+/** Why the opening cannot be sent yet; undefined when the server allows it. */
+export function sendBlockKey(cutover: BooksCutover): MessageKey | undefined {
+  const recovery = recoveryOf(cutover);
+  if (!recovery || recovery.blockedBy === null) {
+    return unmetOf(cutover).length > 0 ? "booksCutover.wait.block" : undefined;
+  }
   return Object.hasOwn(BLOCK_KEYS, recovery.blockedBy)
     ? BLOCK_KEYS[recovery.blockedBy]
     : "booksCutover.recovery.next.unknown";
 }
 
-/** While these hold, only time or the Connector moves the batch, so the page reads it again by itself. */
+function unmetOf(cutover: BooksCutover): readonly OpeningUnmetCode[] {
+  return waitOf(cutover)?.unmet ?? [];
+}
+
+/**
+ * While these hold, only time, the Connector or work on another page moves the
+ * batch, so the page reads it again by itself.
+ */
 export function waitsOnServer(cutover: BooksCutover): boolean {
   if (cutover.status === "submitted" || cutover.status === "posting") return true;
+  if (unmetOf(cutover).length > 0) return true;
   const blockedBy = recoveryOf(cutover)?.blockedBy;
   return blockedBy === "parts_waiting" || blockedBy === "connector_not_single";
 }
 
 /** A look answers nothing while a part still waits, or while it is unclear which site would answer. */
-export function canLook(recovery: BooksCutoverRecovery): boolean {
+function canLook(recovery: BooksCutoverRecovery): boolean {
   return recovery.blockedBy !== "parts_waiting" && recovery.blockedBy !== "connector_not_single";
 }
 
@@ -71,6 +84,7 @@ export function canLook(recovery: BooksCutoverRecovery): boolean {
 
 const REASON_KEYS: Record<string, MessageKey> = {
   account_not_allowed: "booksCutover.reason.accountNotAllowed",
+  books_not_empty: "booksCutover.reason.booksNotEmpty",
   bill_number_repeated: "booksCutover.reason.billNumberRepeated",
   closed_period: "booksCutover.reason.closedPeriod",
   control_account_in_journal: "booksCutover.reason.controlAccount",
@@ -170,8 +184,25 @@ export function askedTooEarly(requestedAt: string, recovery: BooksCutoverRecover
 }
 
 /** Whether the check asked for at `requestedAt` ended without an answer that counts. */
-export function lookMissed(requestedAt: string, recovery: BooksCutoverRecovery): boolean {
+function lookMissed(requestedAt: string, recovery: BooksCutoverRecovery): boolean {
   return recovery.lookedAt === null || Date.parse(recovery.lookedAt) < Date.parse(requestedAt);
+}
+
+/** Whether a check of ERPNext can move this cutover now. */
+export function lookHelps(cutover: BooksCutover): boolean {
+  const recovery = recoveryOf(cutover);
+  if (recovery) return canLook(recovery);
+  // A first opening: also with nothing unmet, for a fiscal year only an old invoice needs.
+  return waitOf(cutover) !== null && !unmetOf(cutover).includes("connector_not_single");
+}
+
+/** Whether the check asked for at `requestedAt` left open what it was asked for. */
+export function lookUnanswered(requestedAt: string, cutover: BooksCutover): boolean {
+  const recovery = recoveryOf(cutover);
+  if (recovery) return lookMissed(requestedAt, recovery);
+  return unmetOf(cutover).some(
+    (code) => code === "erp_history_unknown" || code === "fiscal_year_unknown",
+  );
 }
 
 export type LookRequest = { kind: "asked" } | CommonWriteAnswer;
@@ -228,9 +259,28 @@ export function classifyPartAnswer(res: {
   return commonWriteAnswer(res, errorCodeStringOf(res.error), requestIdStringOf(res.error));
 }
 
-/** The answer to one press: for which part, and the state of the batch it was pressed on. */
+/** Every refused part at once: the answer is the updated cutover, a replay included. */
+export function classifyOfferAll(res: {
+  status: number;
+  data?: BooksCutover;
+  error?: unknown;
+  retryAfter?: number;
+}): PartAnswer {
+  if (res.status === 200 && res.data) {
+    const offered =
+      res.data.status !== "failed" || recoveryOf(res.data)?.blockedBy === "parts_waiting";
+    return { kind: offered ? "queued" : "unchanged" };
+  }
+  const code = errorCodeStringOf(res.error);
+  if (res.status === 409 && code === "books_cutover_changed_concurrently") {
+    return { kind: "stillFailing" };
+  }
+  return commonWriteAnswer(res, code, requestIdStringOf(res.error));
+}
+
+/** The answer to one press: for which part (null: all), and the state of the batch it was pressed on. */
 export interface PartSent {
-  workItemRef: string;
+  workItemRef: string | null;
   batchId: string | null;
   lastChangedAt: string;
   answer: PartAnswer;
@@ -276,8 +326,21 @@ const PART_NOTICES: Record<
   failed: { variant: "warning", key: "booksCutover.part.unknown" },
 };
 
-export function partNotice(answer: PartAnswer) {
-  return PART_NOTICES[answer.kind];
+const ALL_KEYS: Partial<Record<PartAnswer["kind"], MessageKey>> = {
+  queued: "booksCutover.parts.queued",
+  unchanged: "booksCutover.parts.unchanged",
+  stillFailing: "booksCutover.parts.stillFailing",
+  unavailable: "booksCutover.parts.unavailable",
+  inProgress: "booksCutover.parts.unknown",
+  rateLimited: "booksCutover.parts.rateLimited",
+  rejected: "booksCutover.parts.rejected",
+  failed: "booksCutover.parts.unknown",
+};
+
+export function partNotice({ answer, workItemRef }: Pick<PartSent, "answer" | "workItemRef">) {
+  const notice = PART_NOTICES[answer.kind];
+  if (workItemRef !== null) return notice;
+  return { variant: notice.variant, key: ALL_KEYS[answer.kind] ?? notice.key };
 }
 
 /** Whether to add that an earlier send may have worked: not beside an answer that says so itself. */

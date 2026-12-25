@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core — Books cutover (opening balances) API
-  version: "1.4.0-draft"
+  version: "1.5.0-draft"
   description: >
     Jira RT-1701 (W10 RT-1684 slice I-a). How a tenant's previous books
     enter ERPNext on one cutover date: counted opening stock per store,
@@ -63,9 +63,26 @@ info:
     Tower never cancels one.
 
 
+    **The wait for the opening (`1.5.0-draft`, RTV-92, RTV-31 slice 2b-2).**
+    While a tenant has a start date and its opening ledger has not posted,
+    NOTHING of the tenant goes to ERPNext except the opening itself; when
+    the ledger posts, everything that waited goes in the order it had. A
+    submit for such a tenant checks everything it needs and lists all that
+    is unmet (`409 opening_preconditions_unmet`). Goods that were on the way
+    between two stores when the books started must be counted in the
+    receiving store's opening stock, and the owner names each such Transfer
+    in `countedTransfers`. The submit also closes, for good, every posting
+    of a document from before the start: it is in the opening balances and
+    never goes to ERPNext. `wait` shows all of this. (3) A third way to
+    recover: `consoleOfferOpeningPartsAgain` offers every refused part of
+    the latest batch again at once, for example after a person removed a
+    foreign document that stopped them all. A tenant with no start date is
+    unchanged.
+
+
     **Surfaces.** `consoleGetBooksCutover`,
-    `consoleSubmitBooksCutoverBatch`, `consoleGetBooksStart` and
-    `consoleSetBooksStart`. They accept the human `cookieAuth`
+    `consoleSubmitBooksCutoverBatch`, `consoleOfferOpeningPartsAgain`,
+    `consoleGetBooksStart` and `consoleSetBooksStart`. They accept the human `cookieAuth`
     session only (`SessionOnlyAdminGuard` → `TenantContextGuard` →
     `RolesGuard`): a bearer-only request, `dashboard_api` included, is
     `401`. The tenant comes from the session; a `{tenant_id}` that is not
@@ -74,8 +91,9 @@ info:
     `Origin` check (`403 origin_rejected`). No POS surface.
 
 
-    **Who.** Reading is `owner` and `tenant_admin`. Submitting a batch and
-    recording or moving the start date are `owner` ONLY: a `tenant_admin` gets `403 owner_required`.
+    **Who.** Reading is `owner` and `tenant_admin`. Submitting a batch,
+    offering its refused parts again and recording or moving the start date
+    are `owner` ONLY: a `tenant_admin` gets `403 owner_required`.
 
 
     **The cutover rule (plan section 4).** All opening documents post on
@@ -112,6 +130,9 @@ info:
     `books_cutover.batch_submitted`, in the same transaction, with the
     actor, the tenant, the batch id, the cutover date, the counts and the
     accountant file digest. No amounts or party names in the audit row.
+    Offering refused parts again writes one
+    `books_cutover.parts_offered_again` row with the number of parts and the
+    ERPNext documents named for them.
     Recording or moving the start date writes one `books_start.recorded` row
     the same way, with the record, the record it replaces, and the old and
     the new date.
@@ -189,9 +210,12 @@ paths:
         batch per tenant, RT-1703 review), then, only when the tenant has a
         books start date, a `cutoverDate` that is not that date (`409
         books_start_mismatch`) or an opening invoice dated on or after it
-        (`400 validation_error`); (6) the parties, the Connector,
+        (`400 validation_error`), then everything the opening needs, all of
+        it in one answer (`409 opening_preconditions_unmet`, listed in
+        `error.details`); (6) the parties, the Connector,
         the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its
-        work items and its audit row; answer `201` with the updated read,
+        work items and its audit row, and for a tenant with a books start
+        date close the postings of documents from before it; answer `201` with the updated read,
         status `submitted`. A batch that is `failed` may be replaced by a
         new batch naming it in `expectedBatchId` when `recovery.blockedBy`
         is `null`. A stock part ERPNext already holds stays: each of its
@@ -230,6 +254,69 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/books-cutover/parts/offer-again:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      summary: Offer every refused part of the latest batch again (owner only).
+      operationId: consoleOfferOpeningPartsAgain
+      x-audit-action: books_cutover.parts_offered_again
+      x-idempotency: required
+      tags: [books-cutover-console]
+      security:
+        - cookieAuth: []
+      description: >
+        RTV-92. For a batch whose content is right: puts every part ERPNext
+        refused back in the queue with its content unchanged and a new retry
+        budget. A ledger refused with `stock_part_cancelled` is left out,
+        because only a replacement batch can help it. With no part to offer
+        it changes nothing and answers `200`. Role `owner` only.
+
+
+        Order of checks, each stopping the call: (1) session, `Origin`,
+        deployment switch and role (`401` / `403 origin_rejected` / `404`);
+        (2) a `tenant_admin` (`403 owner_required`); (3) the
+        `Idempotency-Key`; (4) the body (`400 validation_error`), then a
+        `{tenant_id}` that is not the session's tenant (`404`); (5)
+        `expectedBatchId` is not the latest batch (`409
+        books_cutover_changed_concurrently`).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferOpeningPartsAgainRequest"
+      responses:
+        "200":
+          description: >
+            Offered, or nothing to offer: the updated read. A same-key retry
+            replays this `200` with `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BooksCutover"
+        "400":
+          $ref: "#/components/responses/BooksStartValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WriteForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/OfferAgainConflict"
         "425":
           $ref: "#/components/responses/IdempotencyInProgress"
         "429":
@@ -351,7 +438,7 @@ components:
     IdempotentReplayed:
       description: >
         Present and `true` on a same-`Idempotency-Key` replay, which carries
-        the stored status (`201`, or `200` for `consoleSetBooksStart`). Absent on a first-time publish.
+        the stored status (`201`, or `200` for `consoleSetBooksStart` and `consoleOfferOpeningPartsAgain`). Absent on a first-time publish.
       schema:
         type: boolean
     RetryAfterInProgress:
@@ -438,7 +525,10 @@ components:
         heldSalesCount:
           type: integer
           minimum: 0
-          description: Sales from the cutover date whose ERP posting waits for this store's opening stock.
+          description: >
+            Sales from the cutover date whose ERP posting waits for this
+            store's opening stock; for a tenant with a books start date, for
+            the whole opening.
         failureCode:
           type: [string, "null"]
           maxLength: 100
@@ -447,7 +537,7 @@ components:
     BooksCutover:
       type: object
       additionalProperties: false
-      required: [tenantId, status, cutoverDate, latestBatchId, submittedAt, submittedByUserId, failureCode, preCutoverSalesCount, stores, recovery]
+      required: [tenantId, status, cutoverDate, latestBatchId, submittedAt, submittedByUserId, failureCode, preCutoverSalesCount, stores, recovery, wait]
       properties:
         tenantId:
           type: string
@@ -489,6 +579,226 @@ components:
           oneOf:
             - $ref: "#/components/schemas/BooksCutoverRecovery"
             - type: "null"
+        wait:
+          description: What the books start date means for the opening; `null` for a tenant without one.
+          oneOf:
+            - $ref: "#/components/schemas/BooksOpeningWait"
+            - type: "null"
+
+    OpeningUnmetCode:
+      type: string
+      enum:
+        - start_day_not_begun
+        - store_unmapped
+        - store_time_zone_differs
+        - connector_not_single
+        - opening_kinds_not_accepted
+        - connector_update_needed
+        - erp_history_unknown
+        - erp_history_exists
+        - fiscal_year_unknown
+        - fiscal_year_missing
+        - sale_effects_on
+        - tracked_selling_on
+        - purchases_before_start
+        - transfers_on_the_way
+      description: >
+        `start_day_not_begun` the start day has not begun yet in every store
+        that holds stock; `store_unmapped`, `store_time_zone_differs`,
+        `connector_not_single`, `opening_kinds_not_accepted`,
+        `sale_effects_on` and `tracked_selling_on` as in
+        `BooksStartUnmetCode`; `connector_update_needed` the Connector cannot
+        check that the books are empty just before it writes;
+        `erp_history_unknown` / `erp_history_exists` only for a first batch:
+        ERPNext did not say within the last 15 minutes that the Company has
+        no live entries, or it has some (for a replacement `recovery` judges
+        the documents); `fiscal_year_unknown` / `fiscal_year_missing` ERPNext
+        did not say lately that it has a fiscal year for every day of the
+        opening, or it has none for the start or for the date of an old
+        invoice; `purchases_before_start` a purchase from before the start is
+        meant for ERPNext, which must be settled first;
+        `transfers_on_the_way` `countedTransfers` does not name exactly the
+        Transfers on the way at the start, or a receiving store's opening
+        stock holds less than was on the way to it.
+
+    TransferOnTheWay:
+      type: object
+      additionalProperties: false
+      required: [transferId, sourceStoreId, destinationStoreId, dispatchedAt, lines]
+      description: A Transfer dispatched before the start, with what had not arrived, and was not closed short, by then.
+      properties:
+        transferId:
+          type: string
+          format: uuid
+        sourceStoreId:
+          type: string
+          format: uuid
+        destinationStoreId:
+          type: string
+          format: uuid
+        dispatchedAt:
+          type: string
+          format: date-time
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, unit, quantity]
+            properties:
+              productId:
+                type: string
+                format: uuid
+              unit:
+                type: string
+              quantity:
+                $ref: "#/components/schemas/Quantity"
+
+    BooksOpeningWait:
+      type: object
+      additionalProperties: false
+      required: [startDate, since, waiting, waitingCount, closedCount, returnsOfOlderSalesCount, unmet, transfersOnTheWay, documentsBeforeStartCount, documentsBeforeStart]
+      properties:
+        startDate:
+          type: string
+          format: date
+        since:
+          type: string
+          format: date-time
+          description: When the first start date was recorded.
+        waiting:
+          type: boolean
+          description: Nothing but the opening goes to ERPNext, until its ledger has posted.
+        waitingCount:
+          type: integer
+          minimum: 0
+          description: Postings that wait for the opening; 0 when `waiting` is false.
+        closedCount:
+          type: integer
+          minimum: 0
+          description: Postings that never go to ERPNext because their document is from before the start.
+        returnsOfOlderSalesCount:
+          type: integer
+          minimum: 0
+          description: >
+            How many of those are a return, refund or void made on or after
+            the start of a sale from before it. ERPNext has no sale to
+            reverse, so the accountant records the money by hand.
+        unmet:
+          type: array
+          maxItems: 14
+          description: >
+            What a submit now would refuse and that does not depend on its
+            content; empty while no batch can be submitted. The transfers are
+            in `transfersOnTheWay`, not here.
+          items:
+            $ref: "#/components/schemas/OpeningUnmetCode"
+        transfersOnTheWay:
+          type: array
+          maxItems: 1000
+          description: The Transfers `countedTransfers` must name; empty while no batch can be submitted.
+          items:
+            $ref: "#/components/schemas/TransferOnTheWay"
+        documentsBeforeStartCount:
+          type: integer
+          minimum: 0
+          description: How many ERPNext documents belong to closed postings; `documentsBeforeStart` lists the first 50.
+        documentsBeforeStart:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/DocumentBeforeStart"
+    DocumentBeforeStart:
+      type: object
+      additionalProperties: false
+      required: [doctype, name, kind, storeId]
+      description: >
+        A document ERPNext may hold although it is from before the start. Its
+        figures are in the opening balances too, so a person cancels it there.
+      properties:
+        doctype:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          description: The posting kind, for example `sale_post`.
+        storeId:
+          type: [string, "null"]
+          format: uuid
+
+    OpeningPreconditionDetails:
+      type: object
+      additionalProperties: false
+      required: [unmet, fiscalYearMissingDays, transfersOnTheWay, shortStock]
+      description: Everything that stopped the submit.
+      properties:
+        unmet:
+          type: array
+          minItems: 1
+          maxItems: 14
+          items:
+            $ref: "#/components/schemas/OpeningUnmetCode"
+        fiscalYearMissingDays:
+          type: array
+          maxItems: 50
+          description: Days of the opening for which ERPNext has no fiscal year, the first 50.
+          items:
+            type: string
+            format: date
+        transfersOnTheWay:
+          type: array
+          maxItems: 1000
+          description: The Transfers `countedTransfers` must name; empty when it names exactly them.
+          items:
+            $ref: "#/components/schemas/TransferOnTheWay"
+        shortStock:
+          type: array
+          maxItems: 50
+          description: The first 50 products whose opening stock in the receiving store is less than was on the way to it.
+          items:
+            type: object
+            additionalProperties: false
+            required: [storeId, productId, onTheWay, opening]
+            properties:
+              storeId:
+                type: string
+                format: uuid
+              productId:
+                type: string
+                format: uuid
+              onTheWay:
+                type: string
+              opening:
+                type: string
+
+    OfferOpeningPartsAgainRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedBatchId]
+      properties:
+        expectedBatchId:
+          type: string
+          format: uuid
+          description: The read's `latestBatchId`.
+
+    OfferAgainConflictError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [books_cutover_changed_concurrently, idempotency_key_conflict]
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
 
     BooksCutoverRecovery:
       type: object
@@ -649,7 +959,7 @@ components:
     BooksCutoverConflictError:
       type: object
       required: [error]
-      description: The canonical envelope; `details` only with `opening_posted_part_changed`.
+      description: The canonical envelope; `details` only with `opening_posted_part_changed` and `opening_preconditions_unmet`.
       properties:
         error:
           type: object
@@ -661,6 +971,7 @@ components:
                 - books_cutover_changed_concurrently
                 - books_cutover_already_posted
                 - books_start_mismatch
+                - opening_preconditions_unmet
                 - opening_look_needed
                 - opening_documents_unsettled
                 - opening_posted_part_changed
@@ -671,7 +982,9 @@ components:
               type: string
               format: uuid
             details:
-              $ref: "#/components/schemas/OpeningPostedPartDetails"
+              oneOf:
+                - $ref: "#/components/schemas/OpeningPostedPartDetails"
+                - $ref: "#/components/schemas/OpeningPreconditionDetails"
 
     OpeningStockLineInput:
       type: object
@@ -828,6 +1141,18 @@ components:
             $ref: "#/components/schemas/OpeningJournalLineInput"
         accountant:
           $ref: "#/components/schemas/AccountantSignOffInput"
+        countedTransfers:
+          type: array
+          maxItems: 1000
+          description: >
+            RTV-92, only for a tenant with a books start date: exactly the
+            Transfers of `wait.transfersOnTheWay`, by which the owner says
+            that their goods are counted in the receiving stores' `stock`.
+            Leaving it out is the same as an empty list. For a tenant without
+            a start date it is `400 validation_error`.
+          items:
+            type: string
+            format: uuid
 
     BooksStartUnmetCode:
       type: string
@@ -836,12 +1161,14 @@ components:
         - erp_document_exists
         - erp_history_exists
         - erp_history_unknown
+        - erp_immutable_ledger_on
         - sale_effects_on
         - tracked_selling_on
         - no_stores
         - store_unmapped
         - store_time_zone_differs
         - opening_kinds_not_accepted
+        - connector_update_needed
         - connector_not_single
         - connector_not_seen
         - connector_version_unlisted
@@ -856,13 +1183,17 @@ components:
         hold, a document Retail Tower sent; `erp_history_exists` /
         `erp_history_unknown` the ERPNext Company has live entries, or that
         was not reported, or an empty Company was not reported lately (15
-        minutes, as for a supplier balance reading); `sale_effects_on` / `tracked_selling_on` sales
+        minutes, as for a supplier balance reading); `erp_immutable_ledger_on`
+        ERPNext keeps an immutable ledger, so a wrong opening could never be
+        taken back; `sale_effects_on` / `tracked_selling_on` sales
         already change stock; `no_stores` no store holds stock;
         `store_unmapped` a stock-holding store has no ERPNext warehouse;
         `store_time_zone_differs` a store and the ERPNext site do not keep
         the same local time, or the site's zone was not reported lately;
         `opening_kinds_not_accepted` the Connector does not accept
-        `opening_stock` and `opening_ledger`; `connector_not_single` more
+        `opening_stock` and `opening_ledger`; `connector_update_needed` the
+        Connector cannot check that the books are empty just before it writes
+        an opening document; `connector_not_single` more
         than one Connector registration is active, or was within the last 15
         minutes, so ERPNext's answers may come from another site; `connector_not_seen`,
         `connector_version_unlisted`, `erp_back_dated_role_unverified` and
@@ -1025,7 +1356,7 @@ components:
         a duplicate store or product, a journal line with both or neither of
         `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`,
         a `cutoverDate` in the future, an invoice `postingDate` after
-        `cutoverDate` (on or after it when the tenant has a books start date), a `partyId` that is not a customer (receivables) or
+        `cutoverDate` (on or after it when the tenant has a books start date), `countedTransfers` without a books start date, a `partyId` that is not a customer (receivables) or
         supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s
         `idempotency_key_required` / `idempotency_key_malformed`. Nothing is
         written.
@@ -1100,12 +1431,23 @@ components:
         yet, see `recovery`); `opening_posted_part_changed` (ERPNext already
         holds a part and the body no longer matches it; `error.details` says
         where); `books_start_mismatch` (the tenant has a books start date
-        and `cutoverDate` is another day); `idempotency_key_conflict` (the same `Idempotency-Key`
+        and `cutoverDate` is another day); `opening_preconditions_unmet` (such
+        a tenant, and `error.details` lists everything that is unmet);
+        `idempotency_key_conflict` (the same `Idempotency-Key`
         with a different body). Nothing is written.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/BooksCutoverConflictError"
+    OfferAgainConflict:
+      description: >
+        409, `error.code` one of: `books_cutover_changed_concurrently`
+        (`expectedBatchId` is not the latest batch; reload);
+        `idempotency_key_conflict`. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OfferAgainConflictError"
     Unprocessable:
       description: >
         422, `error.code` one of: `opening_batch_unbalanced` (the stock

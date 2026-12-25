@@ -1,5 +1,5 @@
 /**
- * Zod schema of `supplierBalanceSubmitReport` (`erpnext-connector/supplier-balance-feed.yaml` 1.2.0-draft, RTV-42, RTV-87, RTV-90).
+ * Zod schema of `supplierBalanceSubmitReport` (`erpnext-connector/supplier-balance-feed.yaml` 1.3.0-draft, RTV-42, RTV-87, RTV-90, RTV-92).
  * `.strict()` everywhere: an unknown key or a body-supplied `tenant_id` is a 400. Amounts are exact-decimal strings.
  * The rules that need the pulled request (its currency and `maxRows`) live in the service; a document or a supplier
  * listed twice is refused here.
@@ -37,6 +37,9 @@ const Books = z
   .object({
     history: z.enum(["none", "present"]),
     fiscalYears: z.array(z.object({ startDate: CalendarDay, endDate: CalendarDay }).strict()).max(100),
+    /** RTV-92: an older Connector leaves both out. */
+    immutableLedger: z.boolean().optional(),
+    emptyBooksCheck: z.boolean().optional(),
   })
   .strict();
 

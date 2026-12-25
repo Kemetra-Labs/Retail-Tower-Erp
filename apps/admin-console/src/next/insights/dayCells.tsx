@@ -1,5 +1,10 @@
 import { type Locale, type MessageKey, useT } from "@/i18n";
-import { type MetricId, type SalesKpis, isSystemMetric } from "@/lib/metricRegistry";
+import {
+  type MetricId,
+  type SalesKpis,
+  beforeStartCount,
+  isSystemMetric,
+} from "@/lib/metricRegistry";
 import type { DayState } from "@/sales-core/dailyLogic";
 import { Amt } from "../sales/parts";
 import { fmtInt, shortDate } from "../today/format";
@@ -93,7 +98,11 @@ const POSTING_PARTS: ReadonlyArray<readonly [MessageKey, keyof Posting]> = [
 /** The served parts of a status figure, in the classic order. */
 function partsOf(metric: MetricId, kpis: SalesKpis): readonly Part[] {
   if (metric === "syncStatus") return SYNC_PARTS.map(([k, f]) => [k, kpis.syncStatus[f]]);
-  if (metric === "erpPosting") return POSTING_PARTS.map(([k, f]) => [k, kpis.erpPosting[f]]);
+  if (metric === "erpPosting") {
+    const parts: Part[] = POSTING_PARTS.map(([k, f]) => [k, kpis.erpPosting[f]]);
+    const history = beforeStartCount(kpis);
+    return history > 0 ? [...parts, ["metrics.part.beforeBooksStart", history]] : parts;
+  }
   const { normal, forced, withVariance, approvalMissing: a } = kpis.shiftCloses;
   return [
     ["metrics.part.normal", normal],

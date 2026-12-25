@@ -17,6 +17,7 @@
  */
 import {
   erpPostingStateOf,
+  tillDetail,
   toSaleHistoryDetail,
   toSaleHistoryItem,
   type DetailLineRow,
@@ -72,6 +73,7 @@ function sale(extra: Partial<SaleHistoryDetailRow> = {}): SaleHistoryDetailRow {
     voided: false,
     return_state: "none",
     erp_status: "posted",
+    erp_closed: false,
     erp_document_ref: "ACC-SINV-0001",
     ...SNAPSHOT,
     ...extra,
@@ -120,6 +122,28 @@ describe("ERP posting state (OD-534-5, Q-4)", () => {
     ["some_future_status", "unknown"],
   ])("%s -> %s", (status, state) => {
     expect(erpPostingStateOf(status)).toBe(state);
+  });
+
+  it("RTV-92: a posting closed as history is before_books_start, and unknown to a till", () => {
+    const voidRow: DetailVoidRow = {
+      voided_at: new Date("2026-10-15T10:00:00.000Z"),
+      void_business_date: "2026-10-15",
+      approved: true,
+      approver_role: "owner",
+      reversal_status: "permanently_rejected",
+      reversal_document_ref: null,
+      reversal_closed: true,
+    };
+    const d = detail({ sale: { erp_status: "permanently_rejected", erp_closed: true, erp_document_ref: null, voided: true }, voidRow });
+    const none = { saleDocumentRef: null, reversalDocumentRef: null };
+    expect(d.erpPosting).toEqual({ sale: "before_books_start", reversal: "before_books_start", ...none });
+    expect(d.summary.erpPostingState).toBe("before_books_start");
+
+    const till = tillDetail(d);
+    expect(till.erpPosting).toEqual({ sale: "unknown", reversal: "unknown", ...none });
+    expect(till.summary).toEqual({ ...d.summary, erpPostingState: "unknown" });
+    // Every other state is the till's own word already, and a sale without a void has no reversal state.
+    expect(tillDetail(detail({}))).toEqual(detail({}));
   });
 
   it("shows the document id only when the sale is posted", () => {
@@ -282,6 +306,7 @@ describe("detail: receipt facts (RT-537 D-6) and reprint eligibility (OD-534-3/8
       approver_role: "store_manager",
       reversal_status: "failed_transient",
       reversal_document_ref: null,
+      reversal_closed: false,
     };
     const d = detail({ sale: { voided: true }, voidRow });
     expect(d.void).toEqual({
@@ -303,6 +328,7 @@ describe("detail: receipt facts (RT-537 D-6) and reprint eligibility (OD-534-3/8
       approver_role: null,
       reversal_status: "posted",
       reversal_document_ref: "ACC-SINV-0001-RET",
+      reversal_closed: false,
     };
     const d = detail({ sale: { voided: true }, voidRow });
     expect(d.void).toMatchObject({ approved: false, approverRole: null, voidBusinessDate: null });
@@ -317,6 +343,7 @@ describe("detail: receipt facts (RT-537 D-6) and reprint eligibility (OD-534-3/8
       approver_role: "store_staff",
       reversal_status: null,
       reversal_document_ref: null,
+      reversal_closed: false,
     };
     const d = detail({ sale: { voided: true }, voidRow });
     expect(d.void?.approverRole).toBeNull();

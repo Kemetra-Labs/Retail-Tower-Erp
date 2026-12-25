@@ -67,6 +67,7 @@ export const metrics = {
   "metrics.part.posted": "مرحَّلة",
   "metrics.part.pending": "قيد الترحيل",
   "metrics.part.failed": "فشل الترحيل",
+  "metrics.part.beforeBooksStart": "قبل بدء الدفاتر",
   "metrics.part.unknown": "غير معروف",
   "metrics.part.normal": "عادية",
   "metrics.part.forced": "قسرية",

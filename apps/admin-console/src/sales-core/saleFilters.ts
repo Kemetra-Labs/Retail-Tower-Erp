@@ -43,7 +43,13 @@ export const SYNC_STATUSES: readonly SyncStatus[] = [
   "failed-needs-repair",
 ];
 export const RETURN_STATES: readonly ReturnState[] = ["none", "partial", "full"];
-export const ERP_STATES: readonly ErpPostingState[] = ["posted", "pending", "failed", "unknown"];
+export const ERP_STATES: readonly ErpPostingState[] = [
+  "posted",
+  "pending",
+  "failed",
+  "unknown",
+  "before_books_start",
+];
 const VOIDED_VALUES: readonly string[] = ["true", "false"];
 
 export function emptyFilters(): SaleFilters {

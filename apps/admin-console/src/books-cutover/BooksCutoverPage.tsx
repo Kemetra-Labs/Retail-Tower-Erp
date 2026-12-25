@@ -1,7 +1,7 @@
 /**
  * RT-1704: the books cutover page at `/books-cutover`
  * (`consoleGetBooksCutover` / `consoleSubmitBooksCutoverBatch`,
- * `console-books-cutover.openapi.yaml` 1.4.0-draft). Lab and synthetic
+ * `console-books-cutover.openapi.yaml` 1.5.0-draft). Lab and synthetic
  * tenants only: for every other tenant the server answers the
  * non-disclosing 404 and the page says the cutover is not available.
  *
@@ -29,6 +29,8 @@ import { ChangedLines } from "./ChangedLines";
 import { CutoverForm } from "./CutoverForm";
 import { CutoverStatus } from "./CutoverStatus";
 import { RecoveryArea } from "./RecoveryPanel";
+import { UnmetDetails } from "./UnmetDetails";
+import { WaitPanel } from "./WaitPanel";
 import {
   type BooksCutoverRead,
   type BooksCutoverView,
@@ -37,7 +39,8 @@ import {
   booksCutoverViewFor,
   canSubmit,
 } from "./booksCutoverLogic";
-import { recoveryOf, sendBlockKey, showsEarlierDoubt, waitsOnServer } from "./openingRecovery";
+import { sendBlockKey, showsEarlierDoubt, waitsOnServer } from "./openingRecovery";
+import { waitOf } from "./openingWait";
 import { useBooksCutoverQuery, useBooksCutoverSubmit } from "./useBooksCutover";
 import "../shell/surface.css";
 import "./books-cutover.css";
@@ -57,6 +60,8 @@ function plain(outcome: SubmitOutcome): {
       return { variant: "warning", key: outcome.key };
     case "postedPartChanged":
       return { variant: "danger", key: "booksCutover.submit.postedPartChanged" };
+    case "preconditionsUnmet":
+      return { variant: "warning", key: "booksCutover.submit.preconditionsUnmet" };
     case "unprocessable":
       return { variant: "danger", key: outcome.key };
     case "ownerRequired":
@@ -129,11 +134,13 @@ function ManageArea({
   cutover,
   view,
   tenantId,
+  storeNames,
   onOutcome,
 }: Readonly<{
   cutover: BooksCutover;
   view: BooksCutoverView;
   tenantId: string;
+  storeNames: ReadonlyMap<string, string>;
   onOutcome: (outcome: SettledSubmit) => void;
 }>) {
   const t = useT();
@@ -160,7 +167,10 @@ function ManageArea({
         <CutoverForm
           key={cutover.latestBatchId ?? "first"}
           expectedBatchId={cutover.latestBatchId}
-          blockedKey={sendBlockKey(recoveryOf(cutover))}
+          blockedKey={sendBlockKey(cutover)}
+          wait={waitOf(cutover)}
+          tenantId={tenantId}
+          storeNames={storeNames}
           pending={submit.pending}
           onSubmit={(body: SubmitBooksCutoverBody) => void submit.submit(body).then(onOutcome)}
         />
@@ -174,7 +184,9 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
   const query = useBooksCutoverQuery(tenantId);
   const storeNames = useStoreNames(tenantId);
   // The outcome lives above the read's states, so it survives a re-read.
-  const [outcome, setOutcome] = useState<SettledSubmit | undefined>();
+  const [settled, setSettled] = useState<
+    { outcome: SettledSubmit; batchId: string | null | undefined } | undefined
+  >();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const read = query.data;
   const retry = (): void => void query.refetch();
@@ -184,8 +196,13 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
   if (read?.kind === "ok") lastOk.current = read.cutover;
   const cutover = read?.kind === "ok" || read?.kind === "error" ? lastOk.current : undefined;
 
+  // Once another batch is in, what stopped the earlier try no longer matters.
+  const outdated =
+    settled?.outcome.kind === "preconditionsUnmet" && settled.batchId !== cutover?.latestBatchId;
+  const outcome = outdated ? undefined : settled?.outcome;
+
   function settle(result: SettledSubmit): void {
-    setOutcome(result);
+    setSettled({ outcome: result, batchId: cutover?.latestBatchId });
     // The form may give way to the status: the heading owns focus (UX-11.8).
     requestAnimationFrame(() => headingRef.current?.focus());
   }
@@ -212,11 +229,20 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
       {outcome?.kind === "postedPartChanged" && outcome.details ? (
         <ChangedLines details={outcome.details} storeNames={storeNames} />
       ) : null}
+      {outcome?.kind === "preconditionsUnmet" && outcome.details ? (
+        <UnmetDetails details={outcome.details} tenantId={tenantId} storeNames={storeNames} />
+      ) : null}
       {!read ? <ListState state="loading" label={t("booksCutover.loadingNoun")} /> : null}
       {read?.kind === "error" ? <ReadFailed read={read} onRetry={retry} /> : null}
       {cutover ? (
         <PeopleNames ids={[cutover.submittedByUserId]}>
           <CutoverStatus cutover={cutover} storeNames={storeNames} />
+          <WaitPanel
+            cutover={cutover}
+            tenantId={tenantId}
+            storeNames={storeNames}
+            manage={view === "manage"}
+          />
           <RecoveryArea
             cutover={cutover}
             tenantId={tenantId}
@@ -224,7 +250,13 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
             manage={view === "manage"}
             onAnswered={keepFocus}
           />
-          <ManageArea cutover={cutover} view={view} tenantId={tenantId} onOutcome={settle} />
+          <ManageArea
+            cutover={cutover}
+            view={view}
+            tenantId={tenantId}
+            storeNames={storeNames}
+            onOutcome={settle}
+          />
         </PeopleNames>
       ) : null}
     </section>

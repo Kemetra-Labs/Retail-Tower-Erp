@@ -72,6 +72,8 @@ export const erp: MessagesOf<typeof ar> = {
   "erp.summary.loadingNoun": "sync summary",
   "erp.summary.loadFailed": "Couldn't load the sync summary.",
   "erp.summary.empty": "The server returned no domains in the summary.",
+  "erp.summary.openingWait":
+    "Nothing goes to ERPNext until the opening balances are in, since {at}. Documents wait on purpose; it is not a broken connection.",
   "erp.summary.count": "Count: {count}",
   "erp.domain.posting": "ERPNext posting",
   "erp.domain.reconciliation": "Reconciliation",

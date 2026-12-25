@@ -6,7 +6,7 @@
  * verbatim and direction-isolated; it is never parsed or translated.
  */
 import { ListState } from "@/components/ListState";
-import { formatNumber, useT } from "@/i18n";
+import { formatDateTime, formatNumber, useT } from "@/i18n";
 import type { DomainSummary } from "@/lib/erp-status-queries";
 import { domainKey, domainStatusView } from "./erpStatusLogic";
 import { AsOf, Panel, PanelError, StaleError, StatusPill } from "./parts";
@@ -61,10 +61,17 @@ function SummaryBody({ state }: Readonly<{ state: SummaryState }>): React.JSX.El
 
 export function SyncSummary({ state }: Readonly<{ state: SummaryState }>): React.JSX.Element {
   const t = useT();
+  // RTV-92: documents that wait for the opening are not a broken connection.
+  const waitSince = state.summary?.booksOpeningWaitSince;
   return (
     <Panel id="erp-summary" title={t("erp.summary.title")} index={2}>
       <p className="content__sub">{t("erp.summary.note")}</p>
       <StaleError panel={state} />
+      {waitSince ? (
+        <p data-testid="opening-wait">
+          {t("erp.summary.openingWait", { at: formatDateTime(waitSince) })}
+        </p>
+      ) : null}
       <SummaryBody state={state} />
       <AsOf at={state.asOf} />
     </Panel>

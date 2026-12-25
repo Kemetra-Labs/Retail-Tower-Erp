@@ -303,7 +303,10 @@ function DomainTile({
 
 function Summary({ c, state }: Readonly<{ c: BooksCopy; state: SummaryState }>) {
   const t = useT();
+  const locale = useLocale();
   const domains = state.summary?.domains ?? [];
+  // RTV-92: documents that wait for the opening are not a broken connection.
+  const waitSince = state.summary?.booksOpeningWaitSince;
   let body: React.ReactNode = null;
   if (state.isLoading) body = <Loading c={c} />;
   else if (!state.error && domains.length === 0)
@@ -319,6 +322,11 @@ function Summary({ c, state }: Readonly<{ c: BooksCopy; state: SummaryState }>) 
   return (
     <BooksPanel id="d-books-sum-h" title={c.summaryTitle} note={c.summaryNote}>
       <PanelFailure c={c} state={state} />
+      {waitSince ? (
+        <p className="d-books-note" data-testid="opening-wait">
+          {t("erp.summary.openingWait", { at: dateTimeLabel(waitSince, locale) })}
+        </p>
+      ) : null}
       {body}
     </BooksPanel>
   );

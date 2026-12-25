@@ -66,6 +66,7 @@ export const metrics: MessagesOf<typeof ar> = {
   "metrics.part.posted": "Posted",
   "metrics.part.pending": "Pending",
   "metrics.part.failed": "Failed",
+  "metrics.part.beforeBooksStart": "Before the books start",
   "metrics.part.unknown": "Unknown",
   "metrics.part.normal": "Normal",
   "metrics.part.forced": "Forced",

@@ -24,6 +24,7 @@ import addFormats from "ajv-formats";
 import { load as parseYaml } from "js-yaml";
 
 import { BOOKS_START_UNMET_CODES } from "../../src/books-cutover/books-start.conditions";
+import { OPENING_UNMET_CODES } from "../../src/books-cutover/books-opening.conditions";
 import { loadOpenApiContracts } from "../../src/openapi/loader";
 import { CONTRACTS_DIR, yamlFiles } from "../_helpers/openapi-routes";
 
@@ -34,6 +35,7 @@ const FEED_ID = "posting-feed";
 const CONSOLE_OPS = [
   "consoleGetBooksCutover",
   "consoleSubmitBooksCutoverBatch",
+  "consoleOfferOpeningPartsAgain",
   "consoleGetBooksStart",
   "consoleSetBooksStart",
 ] as const;
@@ -83,7 +85,7 @@ describe("RT-1701 books cutover console contract — structure", () => {
   it("is an OpenAPI 3.1 draft citing the lab-only owner decision", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
     const info = asNode(consoleDoc.info);
-    expect(info.version).toBe("1.4.0-draft");
+    expect(info.version).toBe("1.5.0-draft");
     expect(String(info.description)).toContain("RT_BOOKS_CUTOVER_TENANT_ALLOWLIST");
     expect(String(info.description)).toContain("comment 19798");
     expect(String(info.description)).toContain("LAB AND SYNTHETIC TENANTS ONLY");
@@ -148,6 +150,20 @@ describe("RT-1701 books cutover console contract — structure", () => {
     const code = asNode(asNode(asNode(consoleDoc.components).schemas).BooksStartUnmetCode);
     expect(code.enum).toEqual(BOOKS_START_UNMET_CODES);
   });
+
+  it("RTV-92: names exactly the conditions of the submit, and room for all of them", () => {
+    const schemas = asNode(asNode(consoleDoc.components).schemas);
+    expect(asNode(schemas.OpeningUnmetCode).enum).toEqual(OPENING_UNMET_CODES);
+    for (const name of ["BooksOpeningWait", "OpeningPreconditionDetails"]) {
+      expect(asNode(asNode(asNode(schemas[name]).properties).unmet).maxItems).toBe(OPENING_UNMET_CODES.length);
+    }
+  });
+
+  it("RTV-92: offering the refused parts again is idempotent, audited and has no 422", () => {
+    const { method, op } = ops(consoleDoc).find((o) => o.op.operationId === "consoleOfferOpeningPartsAgain")!;
+    expect([method, op["x-idempotency"], op["x-audit-action"]]).toEqual(["post", "required", "books_cutover.parts_offered_again"]);
+    expect(Object.keys(asNode(op.responses)).sort()).toEqual(["200", "400", "401", "403", "404", "409", "425", "429", "500"]);
+  });
 });
 
 describe("RT-1701 / RT-1703 posting feed — opening kinds", () => {
@@ -157,9 +173,9 @@ describe("RT-1701 / RT-1703 posting feed — opening kinds", () => {
     opening_ledger: ["openingLedger", "OpeningLedgerPosting"],
   };
 
-  it("bumps the feed (now 1.24.0-draft, RTV-111) with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
+  it("bumps the feed (now 1.25.0-draft, RTV-92) with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
     const info = asNode(feedDoc.info);
-    expect(info.version).toBe("1.24.0-draft");
+    expect(info.version).toBe("1.25.0-draft");
     const text = String(info.description);
     expect(text).toContain("RT-1701 (1.20.0-draft");
     expect(text).toContain("RT-1703 (1.21.0-draft");
@@ -252,8 +268,26 @@ describe("RT-1701 instances", () => {
       preCutoverSalesCount: 4,
       stores: [{ storeId: U1, status: "waiting", heldSalesCount: 2, failureCode: null }],
       recovery: null,
+      wait: null,
     };
     expect(read(value)).toBe(true);
+    const wait = {
+      startDate: "2027-01-01",
+      since: "2026-12-20T08:00:00Z",
+      waiting: true,
+      waitingCount: 7,
+      closedCount: 2,
+      returnsOfOlderSalesCount: 1,
+      unmet: ["start_day_not_begun"],
+      transfersOnTheWay: [
+        { transferId: U1, sourceStoreId: U2, destinationStoreId: U3, dispatchedAt: "2026-12-31T08:00:00Z", lines: [{ productId: U1, unit: "kg", quantity: "2.5" }] },
+      ],
+      documentsBeforeStartCount: 1,
+      documentsBeforeStart: [{ doctype: "Sales Invoice", name: "SINV-1", kind: "sale_post", storeId: U1 }],
+    };
+    expect(read({ ...value, wait })).toBe(true);
+    expect(read({ ...value, wait: { ...wait, unmet: ["maybe"] } })).toBe(false);
+    expect(read({ ...value, wait: undefined })).toBe(false);
     expect(read({ ...value, status: "done" })).toBe(false);
     const recovery = {
       blockedBy: "documents_unsettled",
@@ -297,6 +331,8 @@ describe("RT-1701 instances", () => {
     expect(stockItem({ ...stock, externalId: `opening_ledger:${U2}` })).toBe(false);
     expect(postingItem(stock)).toBe(true);
     expect(postingItem({ ...stock, externalId: `opening_ledger:${U2}` })).toBe(false);
+    expect(postingItem({ ...stock, openingStock: { ...stock.openingStock, requireEmptyBooks: true } })).toBe(true);
+    expect(postingItem({ ...stock, openingStock: { ...stock.openingStock, requireEmptyBooks: false } })).toBe(false);
 
     const ledger = {
       workItemRef: U2,
@@ -321,6 +357,7 @@ describe("RT-1701 instances", () => {
     expect(ledgerItem(ledger)).toBe(true);
     expect(ledgerItem({ ...ledger, kind: "opening_stock" })).toBe(false);
     expect(postingItem(ledger)).toBe(true);
+    expect(postingItem({ ...ledger, openingLedger: { ...ledger.openingLedger, requireEmptyBooks: true } })).toBe(true);
     expect(postingItem({ ...ledger, openingStock: stock.openingStock })).toBe(false);
     expect(postingItem({ ...ledger, kind: "opening_stock" })).toBe(false);
     expect(journalLine({ lineRef: U1, accountRef: "Cash - RT", debit: "5.00", credit: "5.00" })).toBe(false);

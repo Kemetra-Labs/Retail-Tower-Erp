@@ -13,9 +13,10 @@ import { Banner } from "@/components/Banner";
 import { FormField } from "@/components/FormField";
 import { GatedButton } from "@/components/GatedButton";
 import { type MessageKey, formatMoney, useT } from "@/i18n";
-import type { SubmitBooksCutoverBody } from "@/lib/books-cutover-queries";
+import type { BooksOpeningWait, SubmitBooksCutoverBody } from "@/lib/books-cutover-queries";
 import { readText } from "@/lib/read-file";
 import { useCallback, useMemo, useState } from "react";
+import { GoodsOnTheWay, type StoreNames } from "./GoodsOnTheWay";
 import { NAME_MAX, sha256Hex, todayIso } from "./booksCutoverLogic";
 import {
   type BatchTotals,
@@ -34,6 +35,7 @@ import {
   parseJournal,
   parseStock,
 } from "./cutoverCsv";
+import { countedOf } from "./openingWait";
 import { useLatestRead } from "./useLatestRead";
 
 const SHOWN_ERRORS = 10;
@@ -163,6 +165,8 @@ interface Draft {
   /** Sections whose chosen file is still being read, or could not be read. */
   reading: Partial<Record<Section, boolean>>;
   zeroConfirmed: boolean;
+  /** `goodsKey` of the Transfers whose goods the owner says are in the receiving store's opening stock (RTV-92). */
+  counted: ReadonlySet<string>;
   accountantName: string;
   signedOn: string;
   fileSha256: string | null;
@@ -174,6 +178,7 @@ const EMPTY: Draft = {
   texts: {},
   reading: {},
   zeroConfirmed: false,
+  counted: new Set(),
   accountantName: "",
   signedOn: "",
   fileSha256: null,
@@ -186,27 +191,37 @@ type ParsedBatch = {
   journal: Parsed<JournalLine> | undefined;
 };
 
-function parseAll({ texts, cutoverDate }: Draft): ParsedBatch {
+function parseAll({ texts, cutoverDate }: Draft, wait: BooksOpeningWait | null): ParsedBatch {
+  const last = { cutoverDate, beforeIt: wait !== null };
   const read = <T,>(text: string | undefined, parse: (text: string) => T) =>
     text === undefined ? undefined : parse(text);
   return {
     stock: read(texts.stock, parseStock),
-    receivables: read(texts.receivables, (x) => parseInvoices(x, cutoverDate)),
-    payables: read(texts.payables, (x) => parseInvoices(x, cutoverDate)),
+    receivables: read(texts.receivables, (x) => parseInvoices(x, last)),
+    payables: read(texts.payables, (x) => parseInvoices(x, last)),
     journal: read(texts.journal, parseJournal),
   };
 }
 
 /** Why the batch cannot be sent yet, as catalog keys (empty when it can). */
-function blockersFor(draft: Draft, parsed: ParsedBatch, totals: BatchTotals): MessageKey[] {
+function blockersFor(
+  draft: Draft,
+  parsed: ParsedBatch,
+  totals: BatchTotals,
+  wait: BooksOpeningWait | null,
+): MessageKey[] {
   const name = draft.accountantName.trim();
+  const badDate = !isIsoDate(draft.cutoverDate) || draft.cutoverDate > todayIso();
+  const uncounted = (wait?.transfersOnTheWay.length ?? 0) > countedOf(wait, draft.counted).length;
   const checks: [boolean, MessageKey][] = [
-    [!isIsoDate(draft.cutoverDate) || draft.cutoverDate > todayIso(), "booksCutover.block.date"],
+    // A recorded start date is not the owner's to choose here; the server says when its day has begun.
+    [wait === null && badDate, "booksCutover.block.date"],
     [!/^[A-Z]{3}$/.test(draft.currencyCode), "booksCutover.block.currency"],
     [SECTIONS.some((s) => draft.reading[s] === true), "booksCutover.block.reading"],
     [SECTIONS.some((s) => (parsed[s]?.errors.length ?? 0) > 0), "booksCutover.block.rows"],
     [SECTIONS.every((s) => (parsed[s]?.rows.length ?? 0) === 0), "booksCutover.block.empty"],
     [(parsed.stock?.zeroCostLines ?? 0) > 0 && !draft.zeroConfirmed, "booksCutover.block.zeroCost"],
+    [uncounted, "booksCutover.block.transfers"],
     [!totals.balanced, "booksCutover.block.unbalanced"],
     [name.length < 1 || name.length > NAME_MAX, "booksCutover.block.accountantName"],
     [!isIsoDate(draft.signedOn), "booksCutover.block.signedOn"],
@@ -216,24 +231,27 @@ function blockersFor(draft: Draft, parsed: ParsedBatch, totals: BatchTotals): Me
 }
 
 /** Every file read, the totals, and why the batch cannot be sent yet. */
-function useBatch(draft: Draft) {
+function useBatch(chosen: Draft, wait: BooksOpeningWait | null) {
   return useMemo(() => {
-    const parsed = parseAll(draft);
+    const draft = wait ? { ...chosen, cutoverDate: wait.startDate } : chosen;
+    const parsed = parseAll(draft, wait);
     const totals = batchTotals(
       parsed.stock?.rows ?? [],
       parsed.receivables?.rows ?? [],
       parsed.payables?.rows ?? [],
       parsed.journal?.rows ?? [],
     );
-    return { parsed, totals, blockers: blockersFor(draft, parsed, totals) };
-  }, [draft]);
+    return { draft, parsed, totals, blockers: blockersFor(draft, parsed, totals, wait) };
+  }, [chosen, wait]);
 }
 
 function toBody(
   draft: Draft,
   parsed: ParsedBatch,
   expectedBatchId: string | null,
+  wait: BooksOpeningWait | null,
 ): SubmitBooksCutoverBody {
+  const countedTransfers = [...countedOf(wait, draft.counted)];
   return {
     expectedBatchId,
     cutoverDate: draft.cutoverDate,
@@ -242,6 +260,8 @@ function toBody(
     receivables: parsed.receivables?.rows ?? [],
     payables: parsed.payables?.rows ?? [],
     journalLines: parsed.journal?.rows ?? [],
+    // A server without a start date for this tenant refuses the field.
+    ...(countedTransfers.length > 0 ? { countedTransfers } : {}),
     accountant: {
       name: draft.accountantName.trim(),
       signedOn: draft.signedOn,
@@ -341,23 +361,59 @@ function ZeroCostConfirm({
   );
 }
 
+function DateField({
+  value,
+  fixed,
+  update,
+}: Readonly<{ value: string; fixed: boolean; update: (patch: Partial<Draft>) => void }>) {
+  const t = useT();
+  return (
+    <FormField
+      id="books-cutover-date"
+      label={t("booksCutover.form.cutoverDate")}
+      hint={t(fixed ? "booksCutover.form.startDateHint" : "booksCutover.form.cutoverDateHint")}
+      required
+    >
+      {(aria) => (
+        <input
+          id="books-cutover-date"
+          className="input"
+          type="date"
+          max={fixed ? undefined : todayIso()}
+          readOnly={fixed}
+          value={value}
+          onChange={(e) => update({ cutoverDate: e.target.value })}
+          {...aria}
+        />
+      )}
+    </FormField>
+  );
+}
+
 export function CutoverForm({
   expectedBatchId,
   blockedKey,
+  wait,
+  tenantId,
+  storeNames,
   pending,
   onSubmit,
 }: Readonly<{
   expectedBatchId: string | null;
   /** Why the server would refuse a replacement now; the files stay, the send waits. */
   blockedKey: MessageKey | undefined;
+  /** What the recorded books start date asks for; null without one. */
+  wait: BooksOpeningWait | null;
+  tenantId: string;
+  storeNames: StoreNames;
   pending: boolean;
   onSubmit: (body: SubmitBooksCutoverBody) => void;
 }>) {
   const t = useT();
-  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [chosen, setDraft] = useState<Draft>(EMPTY);
   const [tried, setTried] = useState(false);
   const update = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
-  const { parsed, totals, blockers } = useBatch(draft);
+  const { draft, parsed, totals, blockers } = useBatch(chosen, wait);
   const counts: Record<Section, number> = {
     stock: parsed.stock?.rows.reduce((n, s) => n + s.lines.length, 0) ?? 0,
     receivables: parsed.receivables?.rows.length ?? 0,
@@ -369,7 +425,7 @@ export function CutoverForm({
     if (blockedKey) return;
     setTried(true);
     if (blockers.length > 0) return;
-    onSubmit(toBody(draft, parsed, expectedBatchId));
+    onSubmit(toBody(draft, parsed, expectedBatchId, wait));
   }
 
   return (
@@ -387,24 +443,7 @@ export function CutoverForm({
           expectedBatchId ? "booksCutover.form.replaceBody" : "booksCutover.form.warnBody",
         )}
       />
-      <FormField
-        id="books-cutover-date"
-        label={t("booksCutover.form.cutoverDate")}
-        hint={t("booksCutover.form.cutoverDateHint")}
-        required
-      >
-        {(aria) => (
-          <input
-            id="books-cutover-date"
-            className="input"
-            type="date"
-            max={todayIso()}
-            value={draft.cutoverDate}
-            onChange={(e) => update({ cutoverDate: e.target.value })}
-            {...aria}
-          />
-        )}
-      </FormField>
+      <DateField value={draft.cutoverDate} fixed={wait !== null} update={update} />
       <FormField id="books-cutover-currency" label={t("booksCutover.form.currency")} required>
         {(aria) => (
           <input
@@ -429,13 +468,29 @@ export function CutoverForm({
               ...d,
               texts: { ...d.texts, [section]: text },
               reading: { ...d.reading, [section]: unsettled },
-              // A new stock file needs its zero-cost lines confirmed again.
+              // A new stock file needs its zero-cost lines and the goods on the way confirmed again.
               zeroConfirmed: section === "stock" ? false : d.zeroConfirmed,
+              counted: section === "stock" ? EMPTY.counted : d.counted,
             }))
           }
         />
       ))}
       <ZeroCostConfirm lines={parsed.stock?.zeroCostLines ?? 0} draft={draft} update={update} />
+      <GoodsOnTheWay
+        transfers={wait?.transfersOnTheWay ?? []}
+        tenantId={tenantId}
+        storeNames={storeNames}
+        confirm={{
+          confirmed: draft.counted,
+          onChange: (goods, counted) =>
+            setDraft((d) => {
+              const next = new Set(d.counted);
+              if (counted) next.add(goods);
+              else next.delete(goods);
+              return { ...d, counted: next };
+            }),
+        }}
+      />
       <Totals totals={totals} currency={draft.currencyCode || "EGP"} />
       <AccountantFields draft={draft} update={update} />
       {tried && blockers.length > 0 ? (

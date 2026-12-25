@@ -150,7 +150,7 @@ export interface TodayCopy {
   till: (n: number) => string;
   seen: (seconds: number) => string;
   liveness: Record<"online" | "stale" | "offline" | "unknown", string>;
-  posting: Record<"posted" | "pending" | "failed" | "unknown", string>;
+  posting: Record<"posted" | "pending" | "failed" | "unknown" | "before_books_start", string>;
   panelClose: string;
   what: string;
   count: string;
@@ -547,7 +547,13 @@ const ar: TodayCopy = {
     offline: "لا يرسل بيانات",
     unknown: "لم يبدأ الإرسال بعد",
   },
-  posting: { posted: "مُرحَّل", pending: "قيد الترحيل", failed: "متعثر", unknown: "لم يتأكد بعد" },
+  posting: {
+    posted: "مُرحَّل",
+    pending: "قيد الترحيل",
+    failed: "متعثر",
+    unknown: "لم يتأكد بعد",
+    before_books_start: "قبل بدء الدفاتر",
+  },
   panelClose: "إغلاق",
   what: "ماذا حدث",
   count: "العدد",
@@ -907,7 +913,13 @@ const en: TodayCopy = {
     offline: "Not sending data",
     unknown: "Not started yet",
   },
-  posting: { posted: "Posted", pending: "Waiting", failed: "Failed", unknown: "Not confirmed" },
+  posting: {
+    posted: "Posted",
+    pending: "Waiting",
+    failed: "Failed",
+    unknown: "Not confirmed",
+    before_books_start: "Before the books start",
+  },
   panelClose: "Close",
   what: "What happened",
   count: "Count",

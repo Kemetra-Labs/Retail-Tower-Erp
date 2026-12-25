@@ -120,6 +120,7 @@ export const sales = {
   "sales.erp.posted": "مُرحَّلة إلى ERPNext",
   "sales.erp.pending": "قيد الترحيل إلى ERPNext",
   "sales.erp.failed": "فشل الترحيل إلى ERPNext",
+  "sales.erp.beforeBooksStart": "قبل بدء الدفاتر، لا تُرسل إلى ERPNext",
   "sales.erp.unknown": "حالة الترحيل إلى ERPNext غير معروفة",
   "sales.tender.cash": "نقدًا",
   "sales.tender.card_external": "بطاقة (جهاز دفع خارجي)",

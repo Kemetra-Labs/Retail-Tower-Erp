@@ -74,10 +74,34 @@ describe("Insights › Posting by day", () => {
       ok(
         scopeSummary([cairo], {
           days: {
-            "2026-10-16": day(5, { posted: 5, pending: 0, failed: 0, unknown: 0 }),
-            "2026-10-17": day(5, { posted: 3, pending: 0, failed: 0, unknown: 2 }),
-            "2026-10-18": day(5, { posted: 3, pending: 1, failed: 1, unknown: 0 }),
-            "2026-10-19": day(0, { posted: 0, pending: 0, failed: 0, unknown: 0 }),
+            "2026-10-16": day(5, {
+              posted: 5,
+              pending: 0,
+              failed: 0,
+              unknown: 0,
+              beforeBooksStart: 0,
+            }),
+            "2026-10-17": day(5, {
+              posted: 3,
+              pending: 0,
+              failed: 0,
+              unknown: 2,
+              beforeBooksStart: 0,
+            }),
+            "2026-10-18": day(5, {
+              posted: 3,
+              pending: 1,
+              failed: 1,
+              unknown: 0,
+              beforeBooksStart: 0,
+            }),
+            "2026-10-19": day(0, {
+              posted: 0,
+              pending: 0,
+              failed: 0,
+              unknown: 0,
+              beforeBooksStart: 0,
+            }),
           },
         }),
       ),
@@ -98,6 +122,35 @@ describe("Insights › Posting by day", () => {
     expect(screen.getByRole("link", { name: /need/i }).getAttribute("href")).toBe(
       "/next/books/repair",
     );
+  });
+
+  test("sales from before the books start have a column only where there are any (RTV-92)", async () => {
+    consoleGetSalesSummary.mockResolvedValue(
+      ok(
+        scopeSummary([cairo], {
+          days: {
+            "2026-10-16": day(5, {
+              posted: 0,
+              pending: 0,
+              failed: 0,
+              unknown: 0,
+              beforeBooksStart: 5,
+            }),
+          },
+        }),
+      ),
+    );
+    mountInsights(RANGE, pathsFor("owner"));
+    const t = await table();
+    expect(within(t).getByRole("columnheader", { name: "Before the books start" })).toBeTruthy();
+    const cells = [...rowOf(t, "2026-10-16").querySelectorAll("td")].map((td) => td.textContent);
+    expect(cells).toEqual(["0", "0", "0", "0", "5", "Before the books start"]);
+    cleanup();
+    consoleGetSalesSummary.mockResolvedValue(ok(scopeSummary([cairo])));
+    mountInsights(RANGE, pathsFor("owner"));
+    expect(
+      within(await table()).queryByRole("columnheader", { name: "Before the books start" }),
+    ).toBeNull();
   });
 
   test("a day missing from the read is Unknown, never 0", async () => {

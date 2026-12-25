@@ -61,7 +61,7 @@ describe("worker erp-sync port", () => {
     const c = client([{ store_id: STORE, failure_count: 3 }]);
     expect(await postingFailureCounts(c, TENANT)).toEqual([{ storeId: STORE, failureCount: 3 }]);
     const sql = c.sql()[0]!;
-    expect(sql).toContain("FROM erpnext_posting_status s WHERE s.tenant_id = $1 AND s.status = 'permanently_rejected'");
+    expect(sql).toContain("FROM erpnext_posting_status s WHERE s.tenant_id = $1 AND (s.status = 'permanently_rejected' AND s.closed_reason IS NULL)");
     expect(sql).toMatch(/ORDER BY s\.store_id$/);
     expect(sql).not.toMatch(/\bstores\b|\b(INSERT|UPDATE|DELETE)\b/);
   });
