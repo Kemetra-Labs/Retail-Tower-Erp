@@ -1,4 +1,4 @@
--- 0187_supplier_balance_opening_documents — Jira RTV-90 (RTV-31 slice 2b-1, `[GATED: migration]`). The opening balance
+-- 0189_supplier_balance_opening_documents — Jira RTV-90 (RTV-31 slice 2b-1, `[GATED: migration]`). The opening balance
 -- documents ERPNext holds for a tenant, kept on the supplier balance request that asked for them: reference, type, name
 -- and state. Contract erpnext-connector/supplier-balance-feed.yaml 1.2.0-draft. A failed opening batch is replaced only
 -- after a recent answer. Lab and synthetic tenants only, as every opening balance.
@@ -12,7 +12,7 @@
 -- Locking: adding a nullable column without a default changes only the catalog; the CHECK scans this small table (at
 -- most a week of requests per tenant) under ACCESS EXCLUSIVE, with lock_timeout.
 -- Re-runnable: ADD COLUMN IF NOT EXISTS, and the CHECK is dropped IF EXISTS first.
--- Rollback: 0187_supplier_balance_opening_documents.down.sql. It never refuses: the next reading brings the answer back.
+-- Rollback: 0189_supplier_balance_opening_documents.down.sql. It never refuses: the next reading brings the answer back.
 
 BEGIN;
 

@@ -1,5 +1,5 @@
 /**
- * RTV-90: `0187_supplier_balance_opening_documents` on a real PostgreSQL, on top of every earlier migration with a closed reading
+ * RTV-90: `0189_supplier_balance_opening_documents` on a real PostgreSQL, on top of every earlier migration with a closed reading
  * already present (the UPGRADE path):
  *   - the reading that was there is unchanged and carries no answer;
  *   - an answer is a list, an empty one included, and only on a reported request;
@@ -15,14 +15,14 @@ import { applyMigrationsBefore, asApp, asMigrationOwner, errorCode, startPgEnvOr
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0187_supplier_balance_opening_documents.sql";
+const UP_NAME = "0189_supplier_balance_opening_documents.sql";
 const upSql = readFileSync(resolve(DRIZZLE_DIR, UP_NAME), "utf8");
-const downSql = readFileSync(resolve(DRIZZLE_DIR, "0187_supplier_balance_opening_documents.down.sql"), "utf8");
+const downSql = readFileSync(resolve(DRIZZLE_DIR, "0189_supplier_balance_opening_documents.down.sql"), "utf8");
 
-const TENANT_A = "01870000-0000-7000-8000-00000000a001";
-const TENANT_B = "01870000-0000-7000-8000-00000000b001";
-const OLD = "01870000-0000-7000-8000-00000000a101";
-const OPEN = "01870000-0000-7000-8000-00000000a102";
+const TENANT_A = "01890000-0000-7000-8000-00000000a001";
+const TENANT_B = "01890000-0000-7000-8000-00000000b001";
+const OLD = "01890000-0000-7000-8000-00000000a101";
+const OPEN = "01890000-0000-7000-8000-00000000a102";
 const REQUESTS = "erpnext_supplier_balance_requests";
 const DOCUMENTS = JSON.stringify([
   { externalId: `opening_stock:${OLD}`, doctype: "Stock Reconciliation", name: "MAT-RECO-1", state: "submitted" },
@@ -60,7 +60,7 @@ const columns = async (): Promise<number> =>
     await env!.admin.query(`SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = 'opening_documents'`, [REQUESTS])
   ).rowCount ?? 0;
 
-describe("0187_supplier_balance_opening_documents", () => {
+describe("0189_supplier_balance_opening_documents", () => {
   it("leaves an existing reading as it was, without an answer", async () => {
     if (env === null) return;
     const r = await env.admin.query(`SELECT status, is_current, opening_documents FROM ${REQUESTS} WHERE id = $1`, [OLD]);
