@@ -5,7 +5,9 @@
  *
  * Before it goes on: the Connector that posts a line by its category (RTV-134), the Console part (RTV-135) and an
  * accountant's review. An older Connector ignores the field without an error and posts every line at the standard rate,
- * and a posted document is final. Read per request.
+ * and a posted document is final. Then run the Connector's VAT step (`ensure_vat`) on every site whose VAT is on and
+ * check that its `lineTemplates` is empty: nothing brings a site that already took its last VAT revision up to date by
+ * itself, and there the first zero-rated or exempt sale would hold all posting. Read per request.
  */
 export function isVatLineTreatmentEnabled(): boolean {
   return process.env["RT_VAT_LINE_TREATMENT_ENABLED"] === "true";

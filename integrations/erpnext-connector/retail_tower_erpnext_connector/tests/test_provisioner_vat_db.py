@@ -178,6 +178,16 @@ class TestProvisionerVat(unittest.TestCase):
 		self.assertIn(o.exempt_template, str(caught.exception))
 		self.assertFalse(self._state()["registered"])
 
+	def test_a_retitled_template_does_not_keep_vat_from_going_off(self):
+		self._ensure(True)
+		o = self.ops.observe_vat(self.company)
+		for name in (o.zero_template, o.exempt_template):
+			frappe.db.set_value("Item Tax Template", name, "title", f"Edited {name}")
+		applied = self._ensure(False)["applied"]
+		self.assertFalse(self._state()["registered"])
+		failed = [a for a in applied if a.startswith("failed:") and a.endswith(":DuplicateEntryError")]
+		self.assertEqual(len(failed), 2, applied)
+
 	# --- RT-1694: the fenced switch ------------------------------------------------------------------
 
 	REV_1 = "01900000-0000-7000-8000-000000000001"

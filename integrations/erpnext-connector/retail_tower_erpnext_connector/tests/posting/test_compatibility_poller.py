@@ -112,6 +112,20 @@ def _wire(monkeypatch, poller, *, profile_ok):
 class TestHeldPage:
 	"""RTV-134: a page that cannot be taxed right yet is neither posted nor answered."""
 
+	def test_every_page_of_a_run_goes_through_the_hold(self, load_poller, monkeypatch):
+		poller = load_poller(_Frappe())
+		calls = _wire(monkeypatch, poller, profile_ok=True)
+		pull, shown = poller.worker.process_page, []
+
+		def _page(client, *args, **kwargs):
+			client.before_page(("an item",))
+			return pull(client, *args, **kwargs)
+
+		monkeypatch.setattr(poller.worker, "process_page", _page)
+		monkeypatch.setattr(poller, "_hold_page", shown.append)
+		poller.run_posting_poll()
+		assert calls["pages"] == 1 and shown == [("an item",)]
+
 	def test_the_cursor_stays_and_one_hold_is_reported_once(self, load_poller, monkeypatch):
 		fake = _Frappe()
 		saved, reports = [], []

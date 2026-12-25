@@ -1066,7 +1066,8 @@ def _vat_try_line_template(company: str, action: vat.Action) -> str:
 	frappe.db.savepoint("rt_vat_line_template")
 	try:
 		_VAT_APPLY[action.kind](company, observe_vat(company))
-	except frappe.ValidationError as exc:
+	# NameError: a template whose title was edited still holds the name (DuplicateEntryError is not a ValidationError).
+	except (frappe.ValidationError, frappe.NameError) as exc:
 		frappe.db.rollback(save_point="rt_vat_line_template")
 		return f"failed:{action}:{type(exc).__name__}"
 	return str(action)

@@ -492,8 +492,12 @@ class TestVatPostingOnBench(unittest.TestCase):
 		sale = self._post(self._sell("1360", "standard", "exempt"))
 		self.assertEqual(self._line_taxes(sale), [self.STANDARD, self.EXEMPT])
 		# an invoice that exists is answered for, whatever the feed says of its category now
-		outcome, _ = self._offer(self._sell("1360", "standard", "unclassified"))
-		self.assertEqual(outcome, "posted")
+		undecided = self._sell("1360", "standard", "unclassified")
+		self.assertEqual(self._offer(undecided)[0], "posted")
+		# ... also when the run stopped before the Posting Log had it
+		frappe.db.delete("Posting Log", {"external_id": "POS-1688-1360"})
+		self.assertEqual(self._offer(undecided)[0], "posted")
+		self.assertEqual(frappe.db.count("Sales Invoice", {"rt_external_id": "POS-1688-1360"}), 1)
 
 	def test_with_vat_off_the_category_changes_nothing(self):
 		self._switch(False)
@@ -516,6 +520,28 @@ class TestVatPostingOnBench(unittest.TestCase):
 		self.treatments = {}
 		again = self._work_item("16880000-0000-4000-8000-000000001370", "sale_post", "POS-1688-1370")
 		self.assertEqual(self._offer(again)[0], "posted")
+
+	def test_a_replayed_credit_note_must_be_taxed_as_its_sale(self):
+		self._switch(True)
+		self._post(self._sell("1380", "standard", "exempt"))
+		self._post(self._sell("1385", "standard", "exempt"))
+		notes = (
+			self._refund(1381, "1380", "RT1688-A", "1", "10.49"),
+			self._void("16880000-0000-4000-8000-000000001386", "POS-1688-1385"),
+		)
+		for work_item in notes:
+			with self.subTest(kind=work_item.reversal_of.reversal_kind):
+				note = self._post(work_item)
+				self.assertEqual(self._offer(work_item)[0], "posted")
+				frappe.db.set_value(
+					"Sales Invoice Item", note.items[0].name, "item_tax_rate", self._other_rate()
+				)
+				outcome, client = self._offer(work_item)
+				self.assertEqual(outcome, "reconciliation_required", client.acks)
+				self.assertIn("line 1 VAT rate", client.acks[-1]["reason"]["message"])
+
+	def _other_rate(self):
+		return frappe.as_json({self._vat_account(): 5})
 
 	def test_a_page_waits_while_the_site_cannot_tax_it(self):
 		from retail_tower_erpnext_connector.connector.posting import frappe_glue
