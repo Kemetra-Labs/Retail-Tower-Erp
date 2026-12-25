@@ -21,6 +21,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
 import type { StoreScope } from '../context';
+import { liveApprovalRequestIds } from '../inventory';
 import { tenantCurrencyCode } from '../tenants';
 import {
   PurchasingBase,
@@ -45,6 +46,7 @@ import { COST_SCALE, CURRENCY_SCALE, QUANTITY_SCALE, atScale, fromScaled, lineCo
 import { invoiceBody } from './purchasing.projection';
 import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type SupplierRow } from './purchasing.store';
 import { invoiceBalances, type InvoicePayment } from './supplier-balance.store';
+import { goodsLeftRequestIds } from './supplier-return-requests.store';
 import {
   freezeInvoiceWarehouse,
   insertInvoice,
@@ -93,19 +95,27 @@ interface InvoicePlan {
 
 const duplicateNumber = (): Error => conflict('duplicate_supplier_invoice', 'This supplier already has an invoice with this number.');
 
-/** Whether `supplierTotal` is `netAmount` (plus 14% VAT) within 0.01 per line. */
-function totalsMatch(netAmount: string, supplierTotal: string, vatApplies: boolean, lineCount: number): boolean {
+/** How far `supplierTotal` is from `netAmount` (plus 14% VAT), at the cost scale. */
+function distance(netAmount: string, supplierTotal: string, vatApplies: boolean): bigint {
   const net = toScaled(netAmount, COST_SCALE)!;
   const expected = vatApplies ? (net * VAT_FACTOR_PERCENT) / 100n : net;
   const total = toScaled(supplierTotal, COST_SCALE)!;
-  const diff = total > expected ? total - expected : expected - total;
-  return diff <= CENT_AT_COST_SCALE * BigInt(lineCount);
+  return total > expected ? total - expected : expected - total;
+}
+
+/** Whether `supplierTotal` is `netAmount` (plus 14% VAT) within 0.01 per line. */
+function totalsMatch(netAmount: string, supplierTotal: string, vatApplies: boolean, lineCount: number): boolean {
+  return distance(netAmount, supplierTotal, vatApplies) <= CENT_AT_COST_SCALE * BigInt(lineCount);
 }
 
 /** 422 `total_mismatch`, or `returned_goods_billed` when the total is that of the goods before their return (RTV-80). */
 function checkSupplierTotal(plan: InvoicePlan, supplierTotal: string, vatApplies: boolean): void {
-  if (totalsMatch(plan.netAmount, supplierTotal, vatApplies, plan.lines.length)) return;
-  if (plan.beforeReturns !== null && totalsMatch(plan.beforeReturns, supplierTotal, vatApplies, plan.lines.length)) {
+  const fits = (net: string): boolean => totalsMatch(net, supplierTotal, vatApplies, plan.lines.length);
+  // A small return can sit inside the tolerance of many lines: a total nearer the unreturned net still bills it.
+  const billsReturns =
+    plan.beforeReturns !== null && distance(plan.beforeReturns, supplierTotal, vatApplies) < distance(plan.netAmount, supplierTotal, vatApplies);
+  if (fits(plan.netAmount) && !billsReturns) return;
+  if (billsReturns && fits(plan.beforeReturns!)) {
     throw unprocessable(
       'returned_goods_billed',
       'supplierTotal includes goods already returned to the supplier. Bill what was received less what was returned.',
@@ -227,6 +237,13 @@ export class SupplierInvoiceService extends PurchasingBase {
       isSettled(r.posting_status_id, r.posting_status_id === null ? undefined : states.get(r.posting_status_id), on);
     if (!receipts.every(billable)) {
       throw unprocessable('receipt_not_billable', 'A receipt is already billed, of another supplier, or not posted yet.');
+    }
+    // RTV-80: goods that already left but still wait for a second person would be billed, then never credited.
+    if (on && (await liveApprovalRequestIds(client, await goodsLeftRequestIds(client, ids))).length > 0) {
+      throw unprocessable(
+        'return_waiting_approval',
+        'A return of goods that already left is waiting for approval. Approve or reject it, then record the bill.',
+      );
     }
     const order = new Map(ids.map((id, i) => [id, i]));
     const lines = (await loadReceiptLines(client, ids)).sort(

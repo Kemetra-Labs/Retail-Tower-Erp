@@ -7,7 +7,9 @@ info:
     purchase posting is on, a `basis: receipts` invoice bills what was
     received less what was already returned. A `supplierTotal` that still
     includes the returned goods is 422 `returned_goods_billed`, and a receipt
-    returned in full is 422 `receipt_not_billable`. While posting is off
+    returned in full is 422 `receipt_not_billable`. A receipt with a return of
+    goods that already left, still waiting for approval, is 422
+    `return_waiting_approval`. While posting is off
     nothing changes. This rule is provisional until an accountant confirms it,
     before posting is switched on. Where a rule below differs, this holds.
 
@@ -187,6 +189,8 @@ info:
         received quantity less what was already returned (RTV-80): a line with
         nothing left is left out, and a receipt with nothing left is 422
         `receipt_not_billable`. A later return of billed goods is a debit note.
+        A total nearer the unreturned net than the returned one is refused even
+        inside the tolerance.
       * An invoice or a payment without a store has no time zone of its
         own: its date is in the future only when it is after today in
         UTC+14. A `direct` invoice and a `cash` payment use their store's
@@ -2921,7 +2925,8 @@ components:
                 generic 401 refusal). RTV-42 adds:
                 balance_unavailable | invoice_updating |
                 invoice_blocked_by_return | credit_not_available |
-                posting_off. RTV-80 adds: returned_goods_billed. RTV-59 adds: purchase_orders_off |
+                posting_off. RTV-80 adds: returned_goods_billed |
+                return_waiting_approval. RTV-59 adds: purchase_orders_off |
                 purchase_orders_open | order_not_open | order_has_receipts |
                 order_mismatch | receipt_exceeds_order. RTV-46 adds:
                 adjustment_approval_required.
@@ -3077,7 +3082,8 @@ components:
         `order_not_open`, `order_has_receipts`, `order_mismatch` and
         `receipt_exceeds_order` (with `error.details`). RTV-80 adds:
         `returned_goods_billed` (the `supplierTotal` of a `receipts` invoice
-        includes goods already returned, while purchase posting is on).
+        includes goods already returned, while purchase posting is on) and
+        `return_waiting_approval`.
       content:
         application/json:
           schema:

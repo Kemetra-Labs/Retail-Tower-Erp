@@ -645,6 +645,7 @@ const CODE_KEY: Record<string, MessageKey> = {
   invoice_not_payable: "purchasing.errors.invoice_not_payable",
   total_mismatch: "purchasing.errors.total_mismatch",
   returned_goods_billed: "purchasing.errors.returned_goods_billed",
+  return_waiting_approval: "purchasing.errors.return_waiting_approval",
   vat_not_registered: "purchasing.errors.vat_not_registered",
   over_allocated: "purchasing.errors.over_allocated",
   receipt_not_posted: "purchasing.errors.receipt_not_posted",

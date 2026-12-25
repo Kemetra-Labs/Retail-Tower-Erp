@@ -20,6 +20,7 @@ export function olderReturnRoute(pool: Pool, memberships: MembershipRepository) 
   const documents = new SupplierReturnService(pool, memberships);
   const requests = new SupplierReturnRequestsService(pool, reaching, documents, null);
   return {
+    create: requests.create.bind(requests),
     createReturn: requests.createReturn.bind(requests),
     listReturns: documents.listReturns.bind(documents),
   };

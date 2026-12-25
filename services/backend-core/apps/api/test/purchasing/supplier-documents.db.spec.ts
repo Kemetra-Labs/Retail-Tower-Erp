@@ -500,6 +500,39 @@ describe('RTV-80 goods returned before the bill', () => {
     await invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [kept]));
   });
 
+  it('refuses a full bill even when the return fits inside the tolerance', async () => {
+    if (skipped()) return;
+    const supplierId = await ready();
+    const r = await postedReceipt(supplierId);
+    // 0.001 x 5.25 is 0.01 returned: the full 10.50 is within 0.01 of the net, and still bills it.
+    await returnGoods(r, '0.001');
+    expect(await errorOf(invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r])))).toEqual({
+      status: 422,
+      code: 'returned_goods_billed',
+    });
+    await invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r], { supplierTotal: '10.49' }));
+  });
+
+  it('waits for a return of goods that already left to be approved or rejected', async () => {
+    if (skipped()) return;
+    const supplierId = await ready();
+    const r = await postedReceipt(supplierId);
+    const line = await admin.query<{ id: string }>(`SELECT id::text AS id FROM goods_receipt_lines WHERE receipt_id = $1`, [r]);
+    // The starting write-off limit: every return waits.
+    const asked = await returns().create(callerA(), STORE_A_X, {
+      receiptId: r,
+      businessDate: TODAY,
+      reason: 'damaged',
+      lines: [{ receiptLineRef: line.rows[0]!.id, quantity: '1' }],
+      goodsLeft: true,
+    });
+    expect(asked.state).toBe('pending');
+    expect(await errorOf(invoices().createInvoice(callerA(), receiptsInvoice(supplierId, [r])))).toEqual({
+      status: 422,
+      code: 'return_waiting_approval',
+    });
+  });
+
   it('while posting is off, bills in full and the balance subtracts the return', async () => {
     if (skipped()) return;
     const supplierId = await newSupplier();
