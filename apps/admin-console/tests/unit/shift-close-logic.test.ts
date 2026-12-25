@@ -1,12 +1,12 @@
 import { formatMoney, formatSignedMoney } from "@/i18n/format";
 import { zonedDayStartIso } from "@/shift-closes/shiftCloseDates";
 import {
-  MIN_NONZERO_VARIANCE,
   PAGE_SIZE,
   buildListQuery,
   chosenMinVariance,
   filtersFromSearch,
   filtersToSearch,
+  notApprovedKey,
   validateFilters,
 } from "@/shift-closes/shiftCloseFilters";
 import {
@@ -145,6 +145,17 @@ describe("filters ⇄ URL", () => {
     });
   });
 
+  test("RTV-101: the floor that old links carry is read as no minimum", () => {
+    const read = (min: string) => filtersFromSearch(new URLSearchParams({ min }));
+    // `?from=…&min=0.0001&approval=not_approved` is what the Overview and Today linked to.
+    expect(read("0.0001").minVariance).toBe("");
+    expect(buildListQuery({ filters: read("0.0001"), timeZone: "UTC" })).toEqual({
+      needs_review: true,
+      page_size: PAGE_SIZE,
+    });
+    for (const kept of ["0.0010", "1.0001", "25"]) expect(read(kept).minVariance).toBe(kept);
+  });
+
   test("round-trips, omitting blanks", () => {
     const filters = {
       storeId: "0190f000-0000-7000-8000-0000000000a1",
@@ -231,7 +242,7 @@ describe("validateFilters", () => {
 });
 
 describe("chosenMinVariance (RT-1015 band fact)", () => {
-  test("a blank or zero minimum is the default floor, not a choice", () => {
+  test("a blank or zero minimum is the default, not a choice", () => {
     for (const minVariance of ["", "0", "0.0", "0.0000", ".0"]) {
       expect(chosenMinVariance({ ...NONE, minVariance }), minVariance).toBeUndefined();
     }
@@ -247,27 +258,27 @@ describe("chosenMinVariance (RT-1015 band fact)", () => {
   });
 });
 
+test("RTV-101: the not-approved filter names void cash only while it is listed", () => {
+  expect(notApprovedKey(NONE)).toBe("shift.filter.approvalNotApprovedOrVoid");
+  expect(notApprovedKey({ ...NONE, minVariance: "25" })).toBe("shift.filter.approvalNotApproved");
+});
+
 describe("buildListQuery", () => {
-  test("with no filters it still asks the server for non-zero variance only", () => {
+  test("with no filters it asks the server for the closes that need a look", () => {
     expect(buildListQuery({ filters: NONE, timeZone: "UTC" })).toEqual({
-      min_abs_variance: MIN_NONZERO_VARIANCE,
+      needs_review: true,
       page_size: PAGE_SIZE,
     });
-    expect(MIN_NONZERO_VARIANCE).toBe("0.0001");
   });
 
-  test("a zero or blank minimum is raised to the floor; a larger one is kept", () => {
-    expect(
-      buildListQuery({ filters: { ...NONE, minVariance: "0" }, timeZone: "UTC" }).min_abs_variance,
-    ).toBe("0.0001");
-    expect(
-      buildListQuery({ filters: { ...NONE, minVariance: "0.0000" }, timeZone: "UTC" })
-        .min_abs_variance,
-    ).toBe("0.0001");
-    expect(
-      buildListQuery({ filters: { ...NONE, minVariance: "25.50" }, timeZone: "UTC" })
-        .min_abs_variance,
-    ).toBe("25.50");
+  test("RTV-101: a chosen minimum replaces needs_review; a zero or blank one never sends a floor", () => {
+    const query = (minVariance: string) =>
+      buildListQuery({ filters: { ...NONE, minVariance }, timeZone: "UTC" });
+    // A floor would hide a zero-variance close with void cash to check.
+    for (const blank of ["", "0", "0.0000"]) {
+      expect(query(blank), blank).toEqual({ needs_review: true, page_size: PAGE_SIZE });
+    }
+    expect(query("25.50")).toEqual({ min_abs_variance: "25.50", page_size: PAGE_SIZE });
   });
 
   test("maps every filter to the generated client's query keys", () => {

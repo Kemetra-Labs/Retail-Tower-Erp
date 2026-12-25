@@ -1,20 +1,14 @@
 /**
  * RT-18 filters: parsed from and written to the URL, validated, and turned into
- * the list request. "Exception" means non-zero variance, asked of the server by
- * a floor on `min_abs_variance` and never applied to loaded rows.
+ * the list request. A close is listed when it needs a look: a non-zero variance or
+ * void cash to check (RTV-101). The server applies it (`needs_review`), never the
+ * page, so cursor pages and the empty state stay truthful.
  */
 import type { MessageKey } from "@/i18n";
 import type { ApprovalFilter, CloseKind, ShiftCloseListQuery } from "@/lib/shift-close-queries";
 import { dayAfter, isCalendarDate, zonedDayStartIso } from "./shiftCloseDates";
 
 export const PAGE_SIZE = 25;
-
-/**
- * `min_abs_variance` is inclusive over `numeric(19,4)`, so this floor excludes
- * exactly the zero-variance closes. Cursor pages and the dataset-empty state
- * stay truthful because the server, not the page, applies it.
- */
-export const MIN_NONZERO_VARIANCE = "0.0001";
 
 export interface ShiftCloseFilters {
   storeId: string;
@@ -29,6 +23,18 @@ export interface ShiftCloseFilters {
 const CLOSE_KINDS: ReadonlySet<string> = new Set(["normal", "forced"]);
 const APPROVALS: ReadonlySet<string> = new Set(["approved", "not_approved"]);
 
+/**
+ * The floor every link carried until RTV-101, meaning "any variance". Read as no
+ * minimum: a saved link would otherwise keep hiding a close whose drawer agrees
+ * only because of void cash to check.
+ */
+const RETIRED_FLOOR = /^0*\.0001$/;
+
+function minimumFrom(search: URLSearchParams): string {
+  const value = search.get("min") ?? "";
+  return RETIRED_FLOOR.test(value) ? "" : value;
+}
+
 export function filtersFromSearch(search: URLSearchParams): ShiftCloseFilters {
   const kind = search.get("kind") ?? "";
   const approval = search.get("approval") ?? "";
@@ -41,7 +47,7 @@ export function filtersFromSearch(search: URLSearchParams): ShiftCloseFilters {
     fromDate: date("from"),
     toDate: date("to"),
     closeKind: CLOSE_KINDS.has(kind) ? (kind as CloseKind) : "",
-    minVariance: search.get("min") ?? "",
+    minVariance: minimumFrom(search),
     currency: search.get("currency") ?? "",
     approval: APPROVALS.has(approval) ? (approval as ApprovalFilter) : "",
   };
@@ -114,7 +120,7 @@ export interface ListRequest {
  */
 export function buildListQuery({ filters, timeZone }: ListRequest): ShiftCloseListQuery {
   return {
-    min_abs_variance: minAbsVariance(filters),
+    ...reviewFilter(filters),
     page_size: PAGE_SIZE,
     ...attributeFilters(filters),
     ...dateBounds({ filters, timeZone }),
@@ -123,16 +129,30 @@ export function buildListQuery({ filters, timeZone }: ListRequest): ShiftCloseLi
 
 /**
  * The minimum a person asked for, or undefined when the field is blank or zero
- * (the default floor is not a choice, so nothing states it as one).
+ * (the default is not a choice, so nothing states it as one).
  */
 export function chosenMinVariance(filters: ShiftCloseFilters): string | undefined {
   const typed = filters.minVariance;
   return typed === "" || ZERO_AMOUNT.test(typed) ? undefined : typed;
 }
 
-/** A blank or zero minimum is raised to the non-zero floor. */
-function minAbsVariance(filters: ShiftCloseFilters): string {
-  return chosenMinVariance(filters) ?? MIN_NONZERO_VARIANCE;
+/**
+ * "Not approved" in the words of what is listed: without a chosen minimum the server
+ * also keeps a close with void cash to check, whose approver approved only the variance.
+ */
+export function notApprovedKey(filters: ShiftCloseFilters): MessageKey {
+  return chosenMinVariance(filters) === undefined
+    ? "shift.filter.approvalNotApprovedOrVoid"
+    : "shift.filter.approvalNotApproved";
+}
+
+/**
+ * A minimum the person chose replaces `needs_review`: the two combine with AND, and
+ * the minimum alone already says "variance of at least this".
+ */
+function reviewFilter(filters: ShiftCloseFilters): ShiftCloseListQuery {
+  const minimum = chosenMinVariance(filters);
+  return minimum === undefined ? { needs_review: true } : { min_abs_variance: minimum };
 }
 
 function attributeFilters(filters: ShiftCloseFilters): ShiftCloseListQuery {

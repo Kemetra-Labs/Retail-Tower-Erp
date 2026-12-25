@@ -215,5 +215,5 @@ export const sales = {
   "sales.erpFailure.evidence": "{field}: {state}",
 
   // --- Related -----------------------------------------------------------------
-  "sales.related.shiftCloses": "استثناءات إقفال الوردية (فرق غير صفري) في ذلك اليوم",
+  "sales.related.shiftCloses": "إقفالات الورديات التي تحتاج مراجعة في ذلك اليوم",
 } satisfies Messages;
