@@ -307,6 +307,11 @@ describe("category and brand (OD-3), tax category", () => {
     expect(codes(r!)).toContain("tax_category_unclear");
   });
 
+  it("a cell that says not decided never undoes the product's category (RTV-123)", () => {
+    const [r] = run("update", map, [["A1", "Tea", "غير محدد", null, null]], catalogue({ products: [teaOfA1] }));
+    expect(r?.status).toBe("unchanged");
+  });
+
   it("another spelling of the product's category is no change, and a clear one is converted (RTV-123)", () => {
     const l = catalogue({ products: [teaOfA1] });
     expect(run("update", map, [["A1", "Tea", "14%", null, null]], l)[0]?.status).toBe("unchanged");

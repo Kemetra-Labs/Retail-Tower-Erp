@@ -431,9 +431,10 @@ describe("the tax category list (RTV-123)", () => {
     const { admin } = h.env();
     const clear = await seedProductA(admin, { name: `RT1507 Old1 ${u}`, sku: `OL1-${u}` });
     const unclear = await seedProductA(admin, { name: `RT1507 Old2 ${u}`, sku: `OL2-${u}` });
-    const batch = await c.validated(`SKU,Name,Tax Category\nOL1-${u},RT1507 Old1 ${u},exempt\nOL2-${u},RT1507 Old2 ${u},exempt\n`);
+    const undecided = await seedProductA(admin, { name: `RT1507 Old3 ${u}`, sku: `OL3-${u}` });
+    const batch = await c.validated(`SKU,Name,Tax Category\nOL1-${u},RT1507 Old1 ${u},exempt\nOL2-${u},RT1507 Old2 ${u},exempt\nOL3-${u},RT1507 Old3 ${u},exempt\n`);
     // What the validate of an older server stored: the cell's own text.
-    for (const [row, text] of [[2, "معفى"], [3, "exmpt?"]] as const) {
+    for (const [row, text] of [[2, "معفى"], [3, "exmpt?"], [4, "غير محدد"]] as const) {
       const r = await admin.query(
         `UPDATE catalog_import_rows SET outcome = jsonb_set(outcome, '{fieldChanges,0,after}', to_jsonb($3::text)) WHERE batch_id = $1 AND row_number = $2`,
         [batch.batchId, row, text],
@@ -443,6 +444,7 @@ describe("the tax category list (RTV-123)", () => {
     await c.publish(SES_OWNER_ALL, batch.batchId, bodyOf(batch)).expect(200);
     expect(await taxOf(clear)).toBe("exempt");
     expect(await taxOf(unclear)).toBe("standard");
+    expect(await taxOf(undecided)).toBe("standard");
   });
 });
 

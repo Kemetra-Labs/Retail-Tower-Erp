@@ -71,8 +71,9 @@ info:
     code is added, `tax_category_unclear` (a warning); no operation, field
     or status is changed. A `tax_category` cell is converted to the list of
     `catalog/console-catalog.yaml` (**Tax category**), so `fieldChanges`
-    names the value that will be stored. Unclear text never blocks a row,
-    and never changes the category of an existing product. The publish
+    names the value that will be stored. Unclear text never blocks a row.
+    Neither it nor a cell that says "not decided" changes the category of
+    an existing product. The publish
     converts again, so a batch validated before this version is converted
     too. `tax_category_unused` is no longer raised.
 

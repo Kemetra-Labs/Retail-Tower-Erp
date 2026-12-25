@@ -4,7 +4,7 @@
  */
 import type { PoolClient } from "pg";
 
-import { clearTaxCategoryOf } from "../tax-category";
+import { importedTaxCategoryOf } from "../tax-category";
 import type { BatchRow } from "./catalog-import.projections";
 import { loadRowCells, type LoadedPlanRow } from "./catalog-import.publish-repository";
 import type { ColumnMapping } from "./import-mapping";
@@ -33,7 +33,7 @@ export async function explicitValues(client: PoolClient, tenantId: string, batch
     if (p.description !== null) values["description"] = p.description.value;
     if (p.category !== null) values["category"] = p.category.value;
     if (p.brand !== null) values["brand"] = p.brand.value;
-    const taxCategory = p.taxCategory === null ? null : clearTaxCategoryOf(p.taxCategory.value);
+    const taxCategory = p.taxCategory === null ? null : importedTaxCategoryOf(p.taxCategory.value);
     if (taxCategory !== null) values["tax_category"] = taxCategory;
     if (p.isActive !== null) values["is_active"] = String(p.isActive.value);
     explicit.set(p.rowNumber, values);

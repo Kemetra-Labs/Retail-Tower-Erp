@@ -13,7 +13,7 @@
  *   - Store-scoped identifiers are checked only for a value the row would ADD (free tenant-wide).
  *   - One pass over the rows with set lookups: linear in the rows and the identifiers.
  */
-import { clearTaxCategoryOf } from "../tax-category";
+import { clearTaxCategoryOf, importedTaxCategoryOf } from "../tax-category";
 import { makeIssue, type ProductRef, type ReviewReason, type RowIssue } from "./import-issues";
 import { MAX_NAME_MATCHES, type CatalogLookups, type ProductFacts } from "./import-lookups";
 import type { ColumnMapping, ImportMode } from "./import-mapping";
@@ -313,7 +313,7 @@ export function computeFieldChanges(row: ParsedRow, product: ProductFacts, categ
   consider("category", row.category !== null && categories.has(row.category.value) ? row.category.value : null, product.categoryName);
   consider("brand", brandToCreate ?? row.brand?.value ?? null, product.brandName);
   // RTV-123: unclear text never replaces what the product has.
-  consider("tax_category", row.taxCategory === null ? null : clearTaxCategoryOf(row.taxCategory.value), product.taxCategory);
+  consider("tax_category", row.taxCategory === null ? null : importedTaxCategoryOf(row.taxCategory.value), product.taxCategory);
   consider("is_active", row.isActive === null ? null : String(row.isActive.value), String(product.isActive));
   return changes;
 }

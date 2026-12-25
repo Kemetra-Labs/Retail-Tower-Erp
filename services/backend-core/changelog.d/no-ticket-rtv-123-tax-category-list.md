@@ -5,5 +5,5 @@
   from an unknown item still take free text and convert it; unclear text
   (`0%` included) is left undecided, and an import never changes an existing
   product's category because of it. The product list gets a `tax_category`
-  filter and counts of undecided and `other` products. No sale, posting or
+  filter, and without a search it counts undecided and `other` products. No sale, posting or
   price changes; older stored text is left as it is.

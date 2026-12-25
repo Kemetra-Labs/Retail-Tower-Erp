@@ -38,7 +38,7 @@ import {
   type ProductUpdate,
 } from "../console-catalog/console-catalog.domain";
 import { CatalogProductNotFoundError } from "../console-catalog/console-catalog.service";
-import { clearTaxCategoryOf, storedTaxCategoryOf } from "../tax-category";
+import { importedTaxCategoryOf, storedTaxCategoryOf } from "../tax-category";
 import { toBatchBody, type BatchRow, type CatalogImportBatchBody } from "./catalog-import.projections";
 import {
   activeIdsByName,
@@ -147,7 +147,7 @@ function patchOf(update: PlannedUpdate, categoryIds: ReadonlyMap<string, string>
     else if (c.field === "description") patch["description"] = c.after;
     // RTV-123: converted again, so a batch validated before the list is converted too; unclear text changes nothing.
     else if (c.field === "tax_category") {
-      const taxCategory = c.after === null ? null : clearTaxCategoryOf(c.after);
+      const taxCategory = c.after === null ? null : importedTaxCategoryOf(c.after);
       if (taxCategory !== null) patch["taxCategory"] = taxCategory;
     }
     else if (c.field === "is_active") patch["isActive"] = c.after === "true";

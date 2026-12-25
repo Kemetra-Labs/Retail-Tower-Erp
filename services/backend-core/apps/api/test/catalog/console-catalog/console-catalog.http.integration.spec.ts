@@ -365,11 +365,11 @@ describe("RT-730 console catalog — search and filters", () => {
     expect(await ids(SES_OWNER_ALL, { category_id: CAT_B })).toEqual([]);
   });
 
-  it("filters by tax category, an older text counting as undecided, and counts on the first page only (RTV-123)", async () => {
+  it("filters by tax category, an older text counting as undecided, and counts on the first page of a plain list only (RTV-123)", async () => {
     if (skip()) return;
     const ids = [1, 2, 3, 4, 5].map((n) => `0a000000-0000-7000-8000-00000123000${n}`);
     const taxes = ["unclassified", "old text", "other", "exempt", "old text"];
-    const before = (await page(SES_OWNER_ALL, { ...FIXTURE })).taxCategoryCounts!;
+    const before = (await page(SES_OWNER_ALL, {})).taxCategoryCounts!;
     await env!.admin.query(
       `INSERT INTO tenant_products (id, tenant_id, name, tax_category, retired_at, created_by, updated_by)
        SELECT x.id, $1, 'RTV123 ' || x.n, x.tax, CASE WHEN x.n = 5 THEN now() END, $1, $1
@@ -384,10 +384,13 @@ describe("RT-730 console catalog — search and filters", () => {
       expect(await of("exempt")).toEqual([ids[3]]);
       expect(await of("standard")).toEqual([]);
       const first = await page(SES_OWNER_ALL, { q: "RTV123", tax_category: "unclassified", limit: 1 });
-      expect(first.taxCategoryCounts).toEqual({ undecided: before.undecided + 2, other: before.other + 1 });
+      expect(first).not.toHaveProperty("taxCategoryCounts"); // a search does not count
+      const plain = await page(SES_OWNER_ALL, { tax_category: "unclassified", limit: 1 });
+      expect(plain.taxCategoryCounts).toEqual({ undecided: before.undecided + 2, other: before.other + 1 });
       const second = await page(SES_OWNER_ALL, { q: "RTV123", tax_category: "unclassified", limit: 1, cursor: first.nextCursor! });
       expect(second.items.map((i) => i.productId)).toEqual([ids[1]]);
       expect(second).not.toHaveProperty("taxCategoryCounts");
+      expect(await page(SES_OWNER_ALL, { tax_category: "unclassified", limit: 1, cursor: plain.nextCursor! })).not.toHaveProperty("taxCategoryCounts");
       await expectValidationError(await get(LIST, SES_OWNER_ALL, { q: "RTV123", tax_category: "other", limit: 1, cursor: first.nextCursor! }));
       await expectValidationError(await get(LIST, SES_OWNER_ALL, { tax_category: "14%" }));
     } finally {

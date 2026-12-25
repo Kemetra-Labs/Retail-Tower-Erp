@@ -278,8 +278,8 @@ info:
     14% rate), `zero_rated`, `exempt`, `other` (another rate or a schedule
     tax, not supported yet) and `unclassified` (nobody has decided). The
     request still takes free text and converts it: text that clearly names a
-    category, in English or Arabic, becomes it (`14%` is `standard`), and any
-    other text becomes `unclassified`. `0%` is unclear, because it can mean
+    category, in English or Arabic, becomes it (`14%` is `standard`, another
+    percentage above 0 is `other`), and any other text becomes `unclassified`. `0%` is unclear, because it can mean
     zero-rated or exempt. A response, and the audit row, carry the stored
     value; a product last written before `1.4.0-draft` still shows its old
     text, which counts as undecided. The category changes no price, sale or
@@ -287,7 +287,7 @@ info:
 
     On `consoleListCatalogProducts`: the `tax_category` filter (the tenant's
     category, not a store's; `unclassified` also matches old text) and, on
-    the first page, `taxCategoryCounts`.
+    the first page of a list without a search, `taxCategoryCounts`.
 
 
     **Default price (RTV-124; `1.3.0-draft`, additive).** One interim write,
@@ -1282,6 +1282,7 @@ components:
             does not by itself mean the POS sells it (it also needs a price).
         effectiveTaxCategory:
           type: string
+          description: A `TaxCategory`, or a text stored before RTV-123, which counts as undecided.
         hasOverride:
           type: boolean
           description: True when the store has an active override row for the product.
@@ -1377,7 +1378,7 @@ components:
             `null` ends the walk.
         taxCategoryCounts:
           $ref: "#/components/schemas/TaxCategoryCounts"
-          description: RTV-123. Present only on the first page (a request without `cursor`).
+          description: RTV-123. Present only on the first page of a list without a search (no `cursor`, no `q`).
 
     TaxCategoryCounts:
       type: object
@@ -1434,6 +1435,7 @@ components:
           type: [boolean, "null"]
         taxCategory:
           type: [string, "null"]
+          description: A `TaxCategory`, or a text stored before RTV-123, which counts as undecided.
         updatedAt:
           type: string
           format: date-time

@@ -16,6 +16,8 @@ export const DECIDED_TAX_CATEGORIES = ["standard", "zero_rated", "exempt", "othe
 
 const ARABIC_MARKS = /[\u{064B}-\u{065F}\u{0670}\u{0640}\u{200E}\u{200F}\u{061C}]/gu;
 const ARABIC_DIGITS = /[\u{0660}-\u{0669}\u{06F0}-\u{06F9}]/gu;
+/** A spreadsheet stores a cell shown as 14% as the fraction, with its binary rounding (0.14000000000000001). */
+const FRACTION = /^0?\.\d+$/;
 const PERCENTAGE = /^(\d{1,3}(?:\.\d{1,4})?) ?%$/;
 
 /** Case, spacing, Arabic spelling variants and digit scripts never change the meaning. */
@@ -42,7 +44,6 @@ const WORDS: Readonly<Record<TaxCategory, readonly string[]>> = {
     "standard rate",
     "standard rated",
     "14",
-    "0.14",
     "vat 14",
     "vat 14%",
     "14% vat",
@@ -83,7 +84,17 @@ function ofPercentage(text: string): TaxCategory | null {
 /** The category `text` clearly names, or null when it is unclear. */
 export function clearTaxCategoryOf(text: string): TaxCategory | null {
   const key = normalize(text);
+  if (FRACTION.test(key) && Math.abs(Number(key) - 0.14) < 1e-9) return "standard";
   return BY_WORD.get(key) ?? ofPercentage(key);
+}
+
+/**
+ * The category an import gives a product that already exists, or null to leave
+ * the product's own: a cell that says "not decided" is no reason to undo a decision.
+ */
+export function importedTaxCategoryOf(text: string): TaxCategory | null {
+  const category = clearTaxCategoryOf(text);
+  return category === "unclassified" ? null : category;
 }
 
 /** What a write stores for `text`: unclear text is `unclassified`. */

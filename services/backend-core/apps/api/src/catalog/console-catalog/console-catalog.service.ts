@@ -347,7 +347,8 @@ export class ConsoleCatalogReadService {
       const r = await client.query<ListRow>(listSql(status, taxCategory, storeId !== null), listParams(input, scope, keyset));
       const rows = storeId === null ? r.rows : await priceRowsUnderAuthority(this.pricing, client, input.tenantId, storeId, r.rows);
       const page = toPage(rows, input, binding);
-      if (input.cursor !== null) return page;
+      // The counts are the whole tenant's, so a search or a later page does not pay for them.
+      if (input.cursor !== null || input.filters.q !== null) return page;
       const counts = await client.query<TaxCategoryCounts>(TAX_CATEGORY_COUNTS_SQL, [input.tenantId]);
       return { ...page, taxCategoryCounts: counts.rows[0] as TaxCategoryCounts };
     });
