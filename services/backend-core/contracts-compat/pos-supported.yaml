@@ -7,10 +7,9 @@
 schema: retail-tower/pos-compat@1
 fleet_baseline:
   source: lab devices table, active (not revoked, not retired) devices and the build each till reported (RT-719); no pilot or production terminals
-  # 2026-12-13 re-observation (RT-713 comment 20389): read-only query on lab-02 as postgres in a
-  # READ ONLY transaction (SSM command b7a7b8c8-e091-4357-b30b-c5ad07443511, profile rt-readonly),
-  # for the RT-1815 Backend-Core release, under the owner's delegation of 2026-12-13.
-  # Same fleet as the 2026-12-03 observation (comment 19525): one device is active (not revoked,
+  # 2026-12-25 re-observation (RTV-14 comment 21168): read-only query on lab-02 as postgres in a
+  # READ ONLY transaction (SSM command 6db810a0-3fb6-4d74-8338-6ca5d6f9947c, profile rt-readonly).
+  # Same fleet as the 2026-12-13 observation (RT-713 comment 20389): one device is active (not revoked,
   # not retired), Pilot-office (e80ae79e) on the synthetic lab tenant, last seen 2026-12-02, and it
   # has never reported a build (reported_build_commit, app version and contract pin all NULL;
   # RT-719). An unreported build cannot be matched to a snapshot, so nothing is recorded as
@@ -18,8 +17,8 @@ fleet_baseline:
   # never green); its expiry condition (a till reporting a build) has not been met. The inactive
   # tills of the earlier observations (comments 17418, 18819) are unchanged; their `supported`
   # entries stay (dropping one is its own reviewed change).
-  captured_at: 2026-12-13T11:46:54Z
-  evidence: https://rahmaqanater.atlassian.net/browse/RT-713?focusedCommentId=20389
+  captured_at: 2026-12-25T17:14:12Z
+  evidence: https://rahmaqanater.atlassian.net/browse/RTV-14?focusedCommentId=21168
   installed: []
 bootstrap_exception:
   approved_by: owner (Ahmed Shaaban), answer in the Claude Code chat on 2026-11-17, recorded on RT-713 comment 17418
@@ -189,6 +188,64 @@ supported:
     snapshot_sha256: 825c218c80768fb620db366794d294fb83527325a44864b651635f16997d5fed
     status: supported
     added_by: RT-1465 (lab POS build with #637 and #638)
+  - kind: build
+    build_id: 379cd403277e212bb4a5c3acb20b56fc30b8ed08
+    device_label: lab release pos/v0.1.8 (planned)
+    # RTV-14: the POS build the next lab manifest pins for the sales-only till checks. It is the last
+    # commit on main that changed apps/pos. Not observed on any till yet: it is registered for the
+    # release gate (G5) only, so no `installed` entry is added and the bootstrap_exception above
+    # still applies.
+    pos_pin:
+      repo: Kemetra-Labs/Retail-Tower-Erp
+      path: apps/pos/contracts/backend-core/PIN
+      blob: 67c0687e833d8f6c052a26da259e353851214f3d
+      bc_commit: ae02585867a58025dd6f208968e872e7ada3506a
+    contract_ref:
+      repo: Kemetra-Labs/Retail-Tower-Erp
+      commit: ae02585867a58025dd6f208968e872e7ada3506a
+      root: services/backend-core/packages/contracts/openapi
+      files:
+        - path: cash-variance-policy.openapi.yaml
+          blob: 0af127c7d43cb5bc87306dae6367960a428cacfb
+        - path: catalog/lost-demand.yaml
+          blob: 8c540022cdc2feab30dd226a3b1b77d8bea5f6bd
+        - path: catalog/read-down.yaml
+          blob: bfcfafe9ba85c529163a95b7c9ea6e66b481ea89
+        - path: inventory/inventory-safety-feed.yaml
+          blob: bfe6ad9a8feeb98164379730e3cccba9b3b08f98
+        - path: inventory/pos-availability.yaml
+          blob: de4236e3ce6a7d3174913f67a70f588d3027e937
+        - path: offers.openapi.yaml
+          blob: 84af9bd90e35cc3893dc29f40ba8e3e2199a502c
+        - path: pos-audit-events.openapi.yaml
+          blob: ab45839a09fec3d64eac7cee53081216ee094905
+        - path: pos-cashier-admissions.openapi.yaml
+          blob: 861ae4eeda70f4dafd26106fee02de8d4d58f7de
+        - path: pos-device-health.openapi.yaml
+          blob: 2849150f7f481301734820168a63713de9c25f83
+        - path: pos-operators.openapi.yaml
+          blob: b23920f90376a77705f595fd89c018cc0d048b92
+        - path: pos-payments/vouchers.yaml
+          blob: e34b5ecbbd32ad456d44b4d9056ac98c3b9ebb08
+        - path: pos-sales/sale-history.yaml
+          blob: e5eb3ab1f20a9741ccdd316b7f5cc5cdf94d76a5
+        - path: pos-sales/sale-quarantine.yaml
+          blob: 032f24f174e9c3cf6b18053e156c76d5f9707878
+        - path: pos-sales/sales.yaml
+          blob: bf6f0989384c06ac0ec166b535d15f64596d905e
+        - path: pos-sales/tracked-lines.yaml
+          blob: c89a2a9294869e7ec7c14cd0550c4c0350b3a83d
+        - path: pos-shifts.openapi.yaml
+          blob: 09fb4c7a30c6195c21a793ba3a05e8922f77d518
+        - path: pos-telemetry.openapi.yaml
+          blob: a3a7cafbc673d88dfa8a5680c779885293aac783
+        - path: pos-terminal-pairing.openapi.yaml
+          blob: 67b3935b099c5f8ad449434edbbe013a20c7274d
+        - path: pricing/pos-pricing.yaml
+          blob: e3be301c5aab85a3f09ffcafd913376c21984c6f
+    snapshot_sha256: 83e6059bcf7edeb58db79c328842e8903e81ec4e129c2b44e475558399851fdc
+    status: supported
+    added_by: RTV-14 (lab POS build for the sales-only till checks)
 # Test-only probes that prove the harness itself: they never count as real-client
 # compatibility. A deliberately breaking candidate must fail; a compatible one must pass.
 synthetic_snapshots:
