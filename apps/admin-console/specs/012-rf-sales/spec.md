@@ -412,9 +412,9 @@ The later implementation is accepted when:
   received…" empty state appears only for `items: []` with `nextCursor: null`; an empty
   page with a non-null `nextCursor` shows "load more" instead and never claims there are
   no sales.
-- **AC-14.** A receivable row opens its sale detail. The link labelled "shift-close
-  exceptions (non-zero variance) that day" opens that store and day on the shift-close
-  exception list.
+- **AC-14.** A receivable row opens its sale detail. The link labelled "Shift closes that
+  need a look that day" opens that store and day on the shift-close exception list
+  (a non-zero variance, or void cash to check: RTV-101).
 - **AC-15.** Network traces show only Backend-Core console routes; no `/api/pos/v1/**`,
   ERPNext or Connector requests.
 - **AC-16.** Opening a sale writes one detail-read audit event, and a list request
