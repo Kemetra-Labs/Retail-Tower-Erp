@@ -129,3 +129,8 @@ export async function buildDrawerCashWorkItem(
     drawerCash: source.body,
   };
 }
+
+/** A `posted` answer to a drawer cash row. It is right whichever offer it answers: every offer carries the same body. */
+export function saysDrawerCashPosted(ack: { readonly outcome: string }, row: { readonly kind?: string }): boolean {
+  return row.kind === DRAWER_CASH_KIND && ack.outcome === "posted";
+}

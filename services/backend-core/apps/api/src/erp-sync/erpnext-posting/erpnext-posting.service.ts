@@ -55,11 +55,7 @@ import {
 } from "./posting-work-item.projection";
 import { buildOpeningWorkItem, OpeningWorkItemNotBuildableError } from "../books-cutover/opening-work-item";
 import { isOpeningPostingKind, releaseAfterOpeningPosted, type OpeningPostingKind } from "../books-cutover/books-cutover.store";
-import {
-  DRAWER_CASH_KIND,
-  DrawerCashWorkItemNotBuildableError,
-  buildDrawerCashWorkItem,
-} from "../drawer-cash/drawer-cash-work-item";
+import { buildDrawerCashWorkItem, DRAWER_CASH_KIND, DrawerCashWorkItemNotBuildableError, saysDrawerCashPosted } from "../drawer-cash/drawer-cash-work-item";
 import { PostingFeedReporter } from "./posting-feed-reporter";
 import {
   PURCHASE_FEED_PORT,
@@ -826,7 +822,7 @@ export class ErpnextPostingService {
     input: AckOutcomeInput,
     row: TerminalRow,
   ): Promise<AckOutcomeResult> {
-    if (isLatePostedDrawerCash(input, row)) {
+    if (row.status === "permanently_rejected" && saysDrawerCashPosted(input, row)) {
       return await this.lateDrawerCashPosted(client, input, row);
     }
     if (reportsReconciliation(input, row) && row.status === "permanently_rejected") {
@@ -1199,16 +1195,12 @@ function isStaleResolution(
   input: AckOutcomeInput,
   row: { current_resolution_version: number | null; kind?: string },
 ): boolean {
-  if (row.kind === DRAWER_CASH_KIND && input.outcome === "posted") return false;
+  if (saysDrawerCashPosted(input, row)) return false;
   return (
     input.resolutionVersion !== undefined &&
     row.current_resolution_version !== null &&
     input.resolutionVersion !== row.current_resolution_version
   );
-}
-
-function isLatePostedDrawerCash(input: AckOutcomeInput, row: { status: string; kind?: string }): boolean {
-  return row.kind === DRAWER_CASH_KIND && input.outcome === "posted" && row.status === "permanently_rejected";
 }
 
 /**
