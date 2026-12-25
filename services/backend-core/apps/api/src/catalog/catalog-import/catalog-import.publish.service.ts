@@ -38,6 +38,7 @@ import {
   type ProductUpdate,
 } from "../console-catalog/console-catalog.domain";
 import { CatalogProductNotFoundError } from "../console-catalog/console-catalog.service";
+import { clearTaxCategoryOf, storedTaxCategoryOf } from "../tax-category";
 import { toBatchBody, type BatchRow, type CatalogImportBatchBody } from "./catalog-import.projections";
 import {
   activeIdsByName,
@@ -144,12 +145,22 @@ function patchOf(update: PlannedUpdate, categoryIds: ReadonlyMap<string, string>
   for (const c of update.changes) {
     if (c.field === "name") patch["name"] = c.after;
     else if (c.field === "description") patch["description"] = c.after;
-    else if (c.field === "tax_category") patch["taxCategory"] = c.after;
+    // RTV-123: converted again, so a batch validated before the list is converted too; unclear text changes nothing.
+    else if (c.field === "tax_category") {
+      const taxCategory = c.after === null ? null : clearTaxCategoryOf(c.after);
+      if (taxCategory !== null) patch["taxCategory"] = taxCategory;
+    }
     else if (c.field === "is_active") patch["isActive"] = c.after === "true";
     else if (c.field === "category") patch["categoryId"] = idOf(categoryIds, c.after);
     else patch["brandId"] = idOf(brandIds, c.after);
   }
   return patch;
+}
+
+/** The patch, or none when nothing is left to change (the row's identifiers only). */
+function patchOrNone(update: PlannedUpdate, categoryIds: ReadonlyMap<string, string>, brandIds: ReadonlyMap<string, string>): ProductUpdate["patch"] {
+  const patch = patchOf(update, categoryIds, brandIds);
+  return Object.keys(patch).length === 0 ? undefined : patch;
 }
 
 /** The id of an active category or brand the stale re-check confirmed; a vanished one is a stale validation. */
@@ -230,7 +241,7 @@ export class CatalogImportPublishService {
       description: c.parsed.description?.value ?? null,
       categoryId: idOf(categoryIds, c.parsed.category?.value ?? null),
       brandId: idOf(brandIds, c.parsed.brand?.value ?? null),
-      taxCategory: c.parsed.taxCategory?.value as string,
+      taxCategory: storedTaxCategoryOf(c.parsed.taxCategory?.value as string),
       isActive: c.parsed.isActive?.value ?? true,
       provenance: provenance(c.rowNumber),
     }));
@@ -241,7 +252,7 @@ export class CatalogImportPublishService {
       plan.updates.map((u) => ({
         productId: u.productId,
         expectedUpdatedAt: Number(u.matchedMs),
-        patch: u.changes.length === 0 ? undefined : patchOf(u, categoryIds, brandIds),
+        patch: patchOrNone(u, categoryIds, brandIds),
         provenance: provenance(u.rowNumbers[0] as number),
       })),
     );

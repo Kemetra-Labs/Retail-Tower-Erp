@@ -266,7 +266,7 @@ describe("price and currency (OD-2): recognised, never interpreted", () => {
 
 describe("category and brand (OD-3), tax category", () => {
   const map = mapOf("sku", "name", "tax_category", "category", "brand");
-  const lookups = catalogue({ categories: ["Drinks"], brands: ["Acme"], usedTax: ["standard"] });
+  const lookups = catalogue({ categories: ["Drinks"], brands: ["Acme"] });
 
   it("a category must exist, by exact name: otherwise category_not_found (OD-3 A)", () => {
     expect(run("create", map, [["A1", "Tea", "standard", "Drinks", null]], lookups)[0]?.status).toBe("ready_create");
@@ -292,10 +292,27 @@ describe("category and brand (OD-3), tax category", () => {
     expect(codes(r!)).not.toContain("brand_created");
   });
 
-  it("a tax category the tenant never used is a warning, not an error", () => {
-    const [r] = run("create", map, [["A1", "Tea", "stnadard", null, null]], lookups);
+  it("an unclear tax category is a warning on its column, not an error (RTV-123)", () => {
+    const [r] = run("create", map, [["A1", "Tea", "0%", null, null]], lookups);
     expect(r?.status).toBe("ready_create");
-    expect(r?.issues.map((i) => [i.code, i.severity])).toEqual([["tax_category_unused", "warning"]]);
+    expect(r?.issues.map((i) => [i.code, i.severity, i.columnNumber])).toEqual([["tax_category_unclear", "warning", 3]]);
+  });
+
+  const teaOfA1 = { id: P1, name: "Tea", sku: "A1", tax: "standard" };
+
+  it("an unclear tax category never replaces the product's own (RTV-123)", () => {
+    const l = catalogue({ products: [teaOfA1] });
+    const [r] = run("update", map, [["A1", "Tea", "0%", null, null]], l);
+    expect(r?.status).toBe("unchanged");
+    expect(codes(r!)).toContain("tax_category_unclear");
+  });
+
+  it("another spelling of the product's category is no change, and a clear one is converted (RTV-123)", () => {
+    const l = catalogue({ products: [teaOfA1] });
+    expect(run("update", map, [["A1", "Tea", "14%", null, null]], l)[0]?.status).toBe("unchanged");
+    expect(run("update", map, [["A1", "Tea", "معفاة", null, null]], l)[0]?.outcome.fieldChanges).toEqual([
+      { field: "tax_category", before: "standard", after: "exempt" },
+    ]);
   });
 });
 
@@ -373,14 +390,14 @@ describe("matching (spec 049 section 7.1) and the modes (section 7.2)", () => {
   it("an update lists the fields that differ, before and after; a blank cell is unchanged (OD-5)", () => {
     const l = catalogue({ products: [{ ...A, description: "old", tax: "standard", category: "Drinks", brand: "Acme" }], categories: ["Drinks", "Food"], brands: ["Acme", "Nova"] });
     const m = mapOf("sku", "name", "description", "tax_category", "category", "brand", "is_active");
-    const [changed] = run("update", m, [["A1", "Green tea", "new", "reduced", "Food", "Nova", "false"]], catalogue({ products: [{ ...A, description: "old", tax: "standard", category: "Drinks", brand: "Acme" }], categories: ["Drinks", "Food"], brands: ["Acme", "Nova"], usedTax: ["standard", "reduced"] }));
+    const [changed] = run("update", m, [["A1", "Green tea", "new", "exempt", "Food", "Nova", "false"]], catalogue({ products: [{ ...A, description: "old", tax: "standard", category: "Drinks", brand: "Acme" }], categories: ["Drinks", "Food"], brands: ["Acme", "Nova"] }));
     expect(changed?.status).toBe("ready_update");
     expect(changed?.outcome.fieldChanges).toEqual([
       { field: "name", before: "Tea", after: "Green tea" },
       { field: "description", before: "old", after: "new" },
       { field: "category", before: "Drinks", after: "Food" },
       { field: "brand", before: "Acme", after: "Nova" },
-      { field: "tax_category", before: "standard", after: "reduced" },
+      { field: "tax_category", before: "standard", after: "exempt" },
       { field: "is_active", before: "true", after: "false" },
     ]);
     const [blank] = run("update", m, [["A1", null, null, null, null, null, null]], l);
@@ -557,7 +574,7 @@ describe("every row has exactly one status (decision 419) and the preview hash i
 });
 
 describe("collectLookupKeys", () => {
-  it("lists each identifier, name, category, brand and tax category once", () => {
+  it("lists each identifier, name, category and brand once", () => {
     const m = mapOf("sku", "barcode", "name", "tax_category", "category", "brand");
     const rows = parseRows(m, [
       { rowNumber: 2, cells: ["S1", "10000001", "Tea", "standard", "Drinks", "Acme"] },
@@ -565,7 +582,7 @@ describe("collectLookupKeys", () => {
     ]);
     const keys = collectLookupKeys(rows);
     expect(keys.identifierTypes.map((t, i) => `${t}:${keys.identifierValues[i]}`)).toEqual(["sku:S1", "barcode:10000001", "barcode:10000002"]);
-    expect([keys.names, keys.categories, keys.brands, keys.taxCategories]).toEqual([["Tea"], ["Drinks"], ["Acme"], ["standard"]]);
+    expect([keys.names, keys.categories, keys.brands]).toEqual([["Tea"], ["Drinks"], ["Acme"]]);
   });
 });
 

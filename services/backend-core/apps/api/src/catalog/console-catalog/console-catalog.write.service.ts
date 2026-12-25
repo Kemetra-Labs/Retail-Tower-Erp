@@ -89,6 +89,7 @@ import type {
   UpsertStoreOverrideBody,
 } from "./console-catalog.write-bodies";
 import { findCallerRoleCode } from "../../context";
+import { storedTaxCategoryOf } from "../tax-category";
 
 // RT-1507: the refusals moved to `console-catalog.refusal.ts` (shared with the domain functions); same names.
 export { CatalogWriteRefusedError };
@@ -185,7 +186,7 @@ export class ConsoleCatalogWriteService {
           description: body.description ?? null,
           categoryId: body.categoryId ?? null,
           brandId: body.brandId ?? null,
-          taxCategory: body.taxCategory,
+          taxCategory: storedTaxCategoryOf(body.taxCategory),
           isActive: body.isActive ?? true,
         },
       ]);
@@ -248,6 +249,7 @@ export class ConsoleCatalogWriteService {
     const { productId } = target;
     return await this.write(input, async (client) => {
       const { expectedUpdatedAt, ...patch } = body;
+      if (patch.taxCategory !== undefined) patch.taxCategory = storedTaxCategoryOf(patch.taxCategory);
       await updateProductsIn(client, input, [{ productId, expectedUpdatedAt, patch }]);
       return this.reads.detailIn(client, input, productId);
     });
@@ -369,6 +371,8 @@ export class ConsoleCatalogWriteService {
       requireOverrideExpected(current, body);
       const before: OverrideFields = { isActive: current?.is_active ?? null, taxCategory: current?.tax_category ?? null };
       const { expectedUpdatedAt: _precondition, ...patch } = body;
+      // RTV-123: the server stores a value of the list; null clears the override.
+      if (typeof patch.taxCategory === "string") patch.taxCategory = storedTaxCategoryOf(patch.taxCategory);
       const after = applyPatch(before, patch);
       requireNotEmpty(after, current);
 

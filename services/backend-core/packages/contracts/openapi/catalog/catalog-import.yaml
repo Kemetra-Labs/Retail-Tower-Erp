@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core Catalog — Console product import (CSV / XLSX)
-  version: "1.0.7-draft"
+  version: "1.0.8-draft"
   description: >
     Jira RT-1502 (spec 049 slice S1). A merchant onboards or refreshes the
     Tenant Catalogue from a spreadsheet: **Upload → Map → Validate → Review →
@@ -11,7 +11,7 @@ info:
     decision OD-1..OD-17 on 2026-11-19 (RT-1489 comment 17790).
 
 
-    **Posture.** `1.0.7-draft`, `[GATED]` contract-first. An operation
+    **Posture.** `1.0.8-draft`, `[GATED]` contract-first. An operation
     without a runtime carries `x-runtime-status: contract-only`: the batch
     tables ship in RT-1503 (S2) and the routes in RT-1505 (S4: the upload and
     the batch read are served since part A; the mapping, validate and the row
@@ -65,6 +65,16 @@ info:
     selection rule and its tie-break, the validation rules below, the answer
     of the row list to a batch whose rows were purged, and the 422
     `mapping_invalid` of a `saveProfileName` that no column can carry.
+
+
+    **1.0.8-draft (RTV-123: the tax category is a fixed list).** One issue
+    code is added, `tax_category_unclear` (a warning); no operation, field
+    or status is changed. A `tax_category` cell is converted to the list of
+    `catalog/console-catalog.yaml` (**Tax category**), so `fieldChanges`
+    names the value that will be stored. Unclear text never blocks a row,
+    and never changes the category of an existing product. The publish
+    converts again, so a batch validated before this version is converted
+    too. `tax_category_unused` is no longer raised.
 
 
     **1.0.7-draft (RT-1537 spec 049 S5c: the file replace, the error report and
@@ -1300,7 +1310,8 @@ components:
         200 characters, no control character, byte-exact). `name` (1 to 500),
         `description` (1 to 2000), `category` (exact name of an active
         category), `brand` (exact name of an active brand, else created,
-        OD-3 B), `tax_category` (1 to 50), `is_active`. `price` and
+        OD-3 B), `tax_category` (1 to 50, converted to the fixed list of
+        `catalog/console-catalog.yaml`, RTV-123), `is_active`. `price` and
         `currency` are recognised and never written (OD-2 A).
     MappingTarget:
       description: A canonical field, or `ignore` (the column is confirmed as not imported).
@@ -1352,6 +1363,7 @@ components:
         - possible_duplicate
         # warnings
         - gtin_check_digit
+        - tax_category_unclear
         - tax_category_unused
         - store_scoped_same_product
         - deactivates_product
@@ -1379,7 +1391,11 @@ components:
         `store_scoped_conflict`, `possible_duplicate` (a create whose exact
         name equals an active product's, with no identifier match; a hint,
         never a match). Warnings: `gtin_check_digit` (OD-16 A),
-        `tax_category_unused` (a tax category the tenant never used),
+        `tax_category_unclear` (RTV-123; the text names no tax category
+        clearly: a new product is stored as `unclassified`, an existing one
+        keeps the category it has; the text is the row's cell at
+        `columnNumber`), `tax_category_unused` (a tax category the tenant
+        never used; since RTV-123 only on rows validated before it),
         `store_scoped_same_product`, `deactivates_product` (OD-17 A).
         Notices: `price_not_imported` (OD-2 A), `whitespace_trimmed`
         (OD-10 A), `formula_cached_value`, `brand_created` (OD-3 B).

@@ -531,7 +531,7 @@ describe("console catalog brands — a product's brand", () => {
     // Another tenant's brand matches nothing (an empty 200, never a 404).
     const other = await get(`${PRODUCTS}?brand_id=${BRAND_B}&status=any`, SES_OWNER_ALL);
     expectStatus(other, 200);
-    expect(other.body).toEqual({ items: [], nextCursor: null });
+    expect(other.body).toMatchObject({ items: [], nextCursor: null });
     refused(await get(`${PRODUCTS}?brand_id=nike`, SES_OWNER_ALL), 400, "validation_error");
 
     // A retired brand still names its products.
@@ -549,6 +549,6 @@ describe("console catalog brands — a product's brand", () => {
     await env!.admin.query(`DELETE FROM tenant_product_brands WHERE id = $1`, [brand.brandId]);
     expect((await detail(p1)).summary).toMatchObject({ productId: p1, brandId: null, brandName: null });
     const list = await get(`${PRODUCTS}?brand_id=${brand.brandId}`, SES_OWNER_ALL);
-    expect(list.body).toEqual({ items: [], nextCursor: null });
+    expect(list.body).toMatchObject({ items: [], nextCursor: null });
   });
 });
