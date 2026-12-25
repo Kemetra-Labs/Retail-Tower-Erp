@@ -209,6 +209,14 @@ contain the guard are protected: an older image starts without any check. So the
 guard ships in at least one release before the cutover tooling (spec 044 §14.5 C2)
 reaches the lab.
 
+**Shift closes and tills (RTV-101).** A till with RTV-101 names the cash of
+voided sales in every shift close, and only a Backend-Core whose heartbeat reply
+says `pos_contract_revision` 6 or more takes those fields. Deploy that
+Backend-Core, with no older API instance left running, before any such till is
+released. While such tills are in use, never roll the images back below revision
+6: a till holds its closes once an older API tells it so, but a close it sends
+before that is refused for good and blocks that till's later shift records.
+
 Step 2 needs a `psql` client on the deploy host. It reads the connection from
 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and `PGSSLMODE` in
 `deploy/grants.env`, which uses the same migration-owner credential as

@@ -43,6 +43,11 @@
  * frozen value (`unknown` without one), the rule the 0050 close guard
  * enforces, and the 201 carries the awaited approver verdict, persisted in
  * `shift_close_approver_checks` (a failed check keeps the placeholder).
+ *
+ * The cash of voided sales (RTV-101). A close may name it (`cashVoidPayouts`,
+ * `cashVoidExceptions`). Each line is recorded whatever it says, and a payout
+ * that passes every rule claims its void; only with the refund cross-check on
+ * does a payout that fails one refuse the close (`shift-void-cash.ts`).
  */
 import { createHash } from "node:crypto";
 
@@ -88,6 +93,15 @@ import { frozenPolicyHashForm, type RecordedFrozenPolicy } from "./shift-frozen-
 import { isShiftRefundCrossCheckEnabled, refundRefFailure, refundSettlementFailure } from "./shift-refund-refs";
 import type { ShiftRefundSettlementReader } from "./shift-refund-settlements.port";
 import { ShiftStoreUserReader } from "./shift-store-user";
+import {
+  payoutOutcomes,
+  voidCashFitsCurrency,
+  voidCashOf,
+  voidCashTotal,
+  type VoidCash,
+  type VoidPayoutOutcome,
+} from "./shift-void-cash";
+import { claimVoids, insertVoidLines, readVoidClaims } from "./shift-void-cash.repository";
 import { canonicalInstant, fitsCurrencyPrecision, formatMoney } from "../common/money/shift-money";
 
 /** Which credential admitted the request (the guard decided it). */
@@ -214,8 +228,8 @@ export class ShiftCashUpService {
    * again; 403 for an envelope closer who is not a store user; 409
    * `shift_payload_conflict` for a different close of a closed shift; 422
    * `shift_cashup_inconsistent`, `refund_ref_invalid` or `currency_mismatch`,
-   * then (RT-1624, flag on) `refund_ref_unsettled` or
-   * `cash_refunds_total_mismatch`. A refusal records nothing; a ref claimed
+   * then (RT-1624, flag on) `refund_ref_unsettled`, `void_payout_invalid`
+   * (RTV-101) or `cash_refunds_total_mismatch`. A refusal records nothing; a ref claimed
    * concurrently rolls the whole close back. A first record (201) then has its approver's standing
    * checked (`checkApprover`), which never changes the answer.
    */
@@ -322,7 +336,10 @@ export class ShiftCashUpService {
     const { ctx, fact } = request;
     const shift = await this.lockShift(client, { scope: ctx.scope, shiftId: request.shiftId });
     refuseForceClosed(shift);
-    if (!closeFitsCurrency({ totals: fact, currencyCode: shift.currencyCode })) {
+    const fits =
+      closeFitsCurrency({ totals: fact, currencyCode: shift.currencyCode }) &&
+      voidCashFitsCurrency(voidCashOf(fact), shift.currencyCode);
+    if (!fits) {
       throw new ShiftCashUpError("validation_error");
     }
     const hash = closeHash(shift, fact);
@@ -330,14 +347,15 @@ export class ShiftCashUpService {
     if (replay !== null) return replay;
     await this.requireStatedUser(client, { ctx, userId: fact.closingUserId });
     if (shift.lifecycleState !== "open") throw new ShiftCashUpError("shift_payload_conflict");
-    await this.checkClose(client, { shift, fact });
+    const crossCheck = isShiftRefundCrossCheckEnabled();
+    const voidCash = await this.checkClose(client, { shift, fact, crossCheck });
     const approval = deriveCloseApproval({
       frozen: shift.frozenPolicy?.policyValue ?? null,
       variance: fact.variance,
       approverUserId: fact.varianceApprovedByUserId ?? null,
     });
     const record = toCloseRecord(fact, { recordedByUserId: ctx.actorUserId, payloadHash: hash, approval });
-    return this.recordClose(client, { shift, fact, record });
+    return this.recordClose(client, { shift, fact, record, voidCash, crossCheck });
   }
 
   private inTenant<T>(ctx: ShiftWriteContext, work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -387,8 +405,12 @@ export class ShiftCashUpService {
     return { created: false, projection: toShiftProjection(candidate.shift, close) };
   }
 
-  /** The close's own rules: arithmetic (422), the approver (400), the refund refs (422). */
-  private async checkClose(client: PoolClient, close: OpenShiftClose): Promise<void> {
+  /**
+   * The close's own rules: arithmetic (422), the approver (400), the refund
+   * refs and, with the cross-check on, the settlement and void cash (422).
+   * Returns the void cash to record; null when the close reports none.
+   */
+  private async checkClose(client: PoolClient, close: OpenShiftClose): Promise<AssessedVoidCash | null> {
     const { shift, fact } = close;
     if (!isCashUpConsistent(fact, shift.openingFloat)) throw new ShiftCashUpError("shift_cashup_inconsistent");
     const approver = fact.varianceApprovedByUserId;
@@ -398,23 +420,51 @@ export class ShiftCashUpService {
     const rows = await this.repo.readRefundRefs(client, shift, fact.cashRefundReturnRefs);
     const refusal = refundRefFailure(rows, { refs: fact.cashRefundReturnRefs, currencyCode: shift.currencyCode });
     if (refusal !== null) throw new ShiftCashUpError(refusal);
-    if (isShiftRefundCrossCheckEnabled()) await this.checkRefundSettlement(client, close);
+    const voidCash = await this.assessVoidCash(client, close);
+    if (close.crossCheck) await this.checkRefundSettlement(client, close, voidCash);
+    return voidCash;
+  }
+
+  /** RTV-101: what each payout of the close may claim, from the voids' sales and the claims so far. */
+  private async assessVoidCash(client: PoolClient, close: OpenShiftClose): Promise<AssessedVoidCash | null> {
+    const voids = voidCashOf(close.fact);
+    if (voids === null) return null;
+    const { shift } = close;
+    const refs = voids.payouts.map((payout) => payout.voidRef);
+    if (refs.length === 0) return { voids, outcomes: [] };
+    const sales = await this.settlementReader().readVoidedSales(client, shift, refs);
+    const claimed = new Set((await readVoidClaims(client, shift.tenantId, refs)).keys());
+    return { voids, outcomes: payoutOutcomes(voids.payouts, { sales, claimed }, shift) };
+  }
+
+  /** The `sales` adapter; a service built without one fails closed. */
+  private settlementReader(): ShiftRefundSettlementReader {
+    if (this.settlements === undefined) throw new Error("the refund settlement reader is not wired");
+    return this.settlements;
   }
 
   /**
    * RT-1624 (RT-1545 F-3, Option B): every claimed non-zero `recordReturn`
    * return fully settled in this shift (422 `refund_ref_unsettled`), then
-   * `cashRefundsTotal` equal to the settled and credit-sale refunds (422
-   * `cash_refunds_total_mismatch`). Runs after the refund-ref checks, under the
+   * every void payout valid (422 `void_payout_invalid`, RTV-101), then
+   * `cashRefundsTotal` equal to the settled and credit-sale refunds plus the
+   * void cash (422 `cash_refunds_total_mismatch`). Runs after the refund-ref checks, under the
    * shift row lock, and never on a replay (answered before `checkClose`).
    */
-  private async checkRefundSettlement(client: PoolClient, close: OpenShiftClose): Promise<void> {
+  private async checkRefundSettlement(
+    client: PoolClient,
+    close: OpenShiftClose,
+    voidCash: AssessedVoidCash | null,
+  ): Promise<void> {
     const { shift, fact } = close;
-    if (this.settlements === undefined) throw new Error("the refund settlement reader is not wired");
-    const rows = await this.settlements.readRefundSettlements(client, shift, fact.cashRefundReturnRefs);
+    const rows = await this.settlementReader().readRefundSettlements(client, shift, fact.cashRefundReturnRefs);
     const refusal = refundSettlementFailure(rows, {
       refs: fact.cashRefundReturnRefs,
       cashRefundsTotal: fact.cashRefundsTotal,
+      voidCash:
+        voidCash === null
+          ? null
+          : { payoutsValid: !voidCash.outcomes.includes("unresolved"), total: voidCashTotal(voidCash.voids) },
     });
     if (refusal !== null) throw new ShiftCashUpError(refusal);
   }
@@ -428,7 +478,26 @@ export class ShiftCashUpService {
       if (err instanceof RefundRefAlreadyClaimedError) throw new ShiftCashUpError("refund_ref_invalid");
       throw err;
     }
+    if (close.voidCash !== null) await this.recordVoidCash(client, close.shift, { ...close.voidCash, crossCheck: close.crossCheck });
     return { created: true, projection: toShiftProjection(closedShift(close.shift, close.fact), recorded) };
+  }
+
+  /**
+   * RTV-101: claims the payouts' voids and records every line. A void another
+   * close claimed meanwhile makes its line `unresolved`; with the cross-check
+   * on it rolls the whole close back as 422 `void_payout_invalid`.
+   */
+  private async recordVoidCash(
+    client: PoolClient,
+    shift: CashUpShiftRow,
+    assessed: AssessedVoidCash & { readonly crossCheck: boolean },
+  ): Promise<void> {
+    const { voids, outcomes } = assessed;
+    const wanted = voids.payouts.filter((_, i) => outcomes[i] !== "unresolved").map((payout) => payout.voidRef);
+    const got = await claimVoids(client, shift, wanted);
+    if (assessed.crossCheck && got.size !== wanted.length) throw new ShiftCashUpError("void_payout_invalid");
+    const settled = outcomes.map((outcome, i) => (got.has(voids.payouts[i]?.voidRef ?? "") ? outcome : "unresolved"));
+    await insertVoidLines(client, shift, { voids, outcomes: settled });
   }
 
   /**
@@ -556,11 +625,21 @@ interface CloseCandidate {
 interface OpenShiftClose {
   readonly shift: CashUpShiftRow;
   readonly fact: CloseShiftFact;
+  /** `isShiftRefundCrossCheckEnabled()`, read once for the whole close. */
+  readonly crossCheck: boolean;
+}
+
+/** RTV-101: a close's void cash and what each payout may claim (in the payouts' order). */
+interface AssessedVoidCash {
+  readonly voids: VoidCash;
+  readonly outcomes: ReadonlyArray<VoidPayoutOutcome>;
 }
 
 /** A checked close and the record to write. */
 interface CloseToRecord extends OpenShiftClose {
   readonly record: ShiftCloseFact;
+  /** Null when the close reports none. */
+  readonly voidCash: AssessedVoidCash | null;
 }
 
 /** A stated opener / closer and the write it is stated on. */

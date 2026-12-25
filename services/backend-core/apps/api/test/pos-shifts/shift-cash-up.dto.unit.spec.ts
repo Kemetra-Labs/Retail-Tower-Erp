@@ -122,6 +122,51 @@ const CLOSE = {
   cashRefundReturnRefs: [UUID],
 };
 
+const PAYOUT = { voidRef: UUID, amount: "50.00" };
+const EXCEPTION = {
+  saleExternalId: "pos-pulse:sale-1",
+  amount: "50.00",
+  reason: "void_refused",
+  paidAt: "2026-10-05T15:00:00Z",
+  approvalId: UUID,
+  approvedByUserId: UUID_V4,
+  requestedByUserId: UUID_V4,
+};
+const voids = (payouts: unknown, exceptions: unknown) => ({ cashVoidPayouts: payouts, cashVoidExceptions: exceptions });
+
+describe("CloseShiftRequestSchema, void cash (RTV-101)", () => {
+  it.each([
+    ["neither list", {}],
+    ["both empty", voids([], [])],
+    ["a payout and an exception", voids([PAYOUT], [EXCEPTION])],
+    ["two exceptions alike (stored, a manager sees them)", voids([], [EXCEPTION, EXCEPTION])],
+    ["a 64-character sale id", voids([], [{ ...EXCEPTION, saleExternalId: "x".repeat(64) }])],
+  ])("accepts %s", (_label, overrides) => {
+    expect(accepts({ schema: CloseShiftRequestSchema, base: CLOSE, overrides })).toBe(true);
+  });
+
+  it.each([
+    ["payouts alone", { cashVoidPayouts: [] }],
+    ["exceptions alone", { cashVoidExceptions: [] }],
+    ["null lists", voids(null, null)],
+    ["a void named twice, in two spellings", voids([PAYOUT, { ...PAYOUT, voidRef: UUID.toUpperCase() }], [])],
+    ["a zero payout", voids([{ ...PAYOUT, amount: "0.00" }], [])],
+    ["a zero exception", voids([], [{ ...EXCEPTION, amount: "0" }])],
+    ["an unknown payout key", voids([{ ...PAYOUT, saleId: UUID }], [])],
+    ["an unknown exception key", voids([], [{ ...EXCEPTION, note: "x" }])],
+    ["an unknown reason", voids([], [{ ...EXCEPTION, reason: "other" }])],
+    ["an empty sale id", voids([], [{ ...EXCEPTION, saleExternalId: "" }])],
+    ["a 65-character sale id", voids([], [{ ...EXCEPTION, saleExternalId: "x".repeat(65) }])],
+    ["a sale id with a NUL", voids([], [{ ...EXCEPTION, saleExternalId: "a\u0000b" }])],
+    ["a year Postgres refuses", voids([], [{ ...EXCEPTION, paidAt: "0000-10-05T15:00:00Z" }])],
+    ["an offset Postgres refuses", voids([], [{ ...EXCEPTION, paidAt: "2026-10-05T15:00:00+16:00" }])],
+    ["501 payouts", voids(Array(501).fill(PAYOUT), [])],
+    ["51 exceptions", voids([], Array(51).fill(EXCEPTION))],
+  ])("rejects %s", (_label, overrides) => {
+    expect(accepts({ schema: CloseShiftRequestSchema, base: CLOSE, overrides })).toBe(false);
+  });
+});
+
 describe("CloseShiftRequestSchema", () => {
   it.each([
     ["the contract example", {}],

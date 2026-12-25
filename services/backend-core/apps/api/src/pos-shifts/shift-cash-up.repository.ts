@@ -145,6 +145,8 @@ export interface ShiftCloseFact {
    */
   readonly approvalRequiredByPolicy?: PolicyTriState;
   readonly approvalMissing?: PolicyTriState;
+  /** RTV-101: the close carried its void cash lists. False (or absent): it does not say. */
+  readonly voidCashReported?: boolean;
 }
 
 /** The persisted post-commit verdict on the close's approver (`shift_close_approver_checks`). */
@@ -698,10 +700,10 @@ export class ShiftCashUpRepository {
           close_kind, forced_reason, opening_float, cash_sales_total, cash_refunds_total,
           pay_in_total, pay_out_total, expected_cash, counted_cash, variance, sale_count,
           variance_approved_by_user_id, recorded_by_user_id, received_at, payload_hash,
-          approval_required_by_policy, approval_missing)
+          approval_required_by_policy, approval_missing, void_cash_reported)
        VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8, $9, $10::numeric, $11::numeric,
                $12::numeric, $13::numeric, $14::numeric, $15::numeric, $16::numeric,
-               $17::numeric, $18, $19, $20, now(), $21, $22, $23)
+               $17::numeric, $18, $19, $20, now(), $21, $22, $23, $24)
        RETURNING ${CLOSE_COLUMNS}`,
       [
         shift.shiftId,
@@ -727,6 +729,7 @@ export class ShiftCashUpRepository {
         close.payloadHash,
         close.approvalRequiredByPolicy ?? "unknown",
         close.approvalMissing ?? "unknown",
+        close.voidCashReported ?? false,
       ],
     );
     const row = r.rows[0] as CloseDbRow;

@@ -33,6 +33,25 @@ export interface SettlementShift {
   readonly storeId: string;
 }
 
+/**
+ * One till sale as the void cash rules need it (RTV-101). Amounts are exact `numeric(19,4)` text.
+ */
+export interface VoidCashSaleRow {
+  readonly saleId: string;
+  /** The till's `externalId`, as captured. */
+  readonly externalId: string;
+  /** The terminal that made the sale; null when the capture did not record one. */
+  readonly deviceId: string | null;
+  readonly currencyCode: string;
+  readonly posTotal: string;
+  /** False when the till sent the sale without its tenders: the cash it took is unknown. */
+  readonly tendersKnown: boolean;
+  /** The sum of its cash tenders (0 when none, and when `tendersKnown` is false). */
+  readonly cashTenderAmount: string;
+  /** The sale's void (at most one); null when the server holds none. */
+  readonly voidId: string | null;
+}
+
 export interface ShiftRefundSettlementReader {
   /**
    * The settlement of the given returns of `shift`'s tenant and store. Only executions with
@@ -44,6 +63,23 @@ export interface ShiftRefundSettlementReader {
     shift: SettlementShift,
     returnIds: ReadonlyArray<string>,
   ): Promise<RefundSettlementRow[]>;
+
+  /**
+   * RTV-101: the voided sales of `scope` whose void is one of `voidIds`. Another tenant's or store's
+   * void, and an unknown id, are absent. Runs on the caller's client, as above.
+   */
+  readVoidedSales(
+    client: PoolClient,
+    scope: Pick<SettlementShift, "tenantId" | "storeId">,
+    voidIds: ReadonlyArray<string>,
+  ): Promise<VoidCashSaleRow[]>;
+
+  /** RTV-101: the till sales of `scope` captured under `externalIds`, voided or not; an unknown id is absent. */
+  readTillSales(
+    client: PoolClient,
+    scope: Pick<SettlementShift, "tenantId" | "storeId">,
+    externalIds: ReadonlyArray<string>,
+  ): Promise<VoidCashSaleRow[]>;
 }
 
 export const SHIFT_REFUND_SETTLEMENTS = Symbol("SHIFT_REFUND_SETTLEMENTS");

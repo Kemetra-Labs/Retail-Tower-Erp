@@ -51,13 +51,15 @@ export function isShiftRefundCrossCheckEnabled(): boolean {
   return isEnvFlagOn("POS_SHIFT_REFUND_CROSSCHECK_ENABLED");
 }
 
-export type RefundSettlementFailure = "refund_ref_unsettled" | "cash_refunds_total_mismatch";
+export type RefundSettlementFailure = "refund_ref_unsettled" | "void_payout_invalid" | "cash_refunds_total_mismatch";
 
 /** The refs a close claims (already past `refundRefFailure`) and its stated cash refunds total. */
 export interface RefundSettlementClaim {
   readonly refs: ReadonlyArray<string>;
   /** Exact-decimal string, as sent. */
   readonly cashRefundsTotal: string;
+  /** RTV-101: the close's void cash; null from a till too old to report it. */
+  readonly voidCash: { readonly payoutsValid: boolean; readonly total: bigint } | null;
 }
 
 /**
@@ -78,7 +80,8 @@ function contribution(row: RefundSettlementRow | undefined): bigint | null {
  * The refusal for a close's refund settlement, or null when it holds. Every
  * claimed return is checked for settlement before the total is compared, so
  * `refund_ref_unsettled` always outranks `cash_refunds_total_mismatch`
- * (contract order). Each return counts once, whatever the refs list says.
+ * (contract order); an invalid void payout (RTV-101) comes between the two,
+ * and the void cash is part of the total. Each return counts once, whatever the refs list says.
  * Exact decimal throughout (scaled BigInt), never a JS number.
  */
 export function refundSettlementFailure(
@@ -92,5 +95,7 @@ export function refundSettlementFailure(
     if (amount === null) return "refund_ref_unsettled";
     total += amount;
   }
+  if (claim.voidCash?.payoutsValid === false) return "void_payout_invalid";
+  total += claim.voidCash?.total ?? 0n;
   return total === scaled(claim.cashRefundsTotal) ? null : "cash_refunds_total_mismatch";
 }

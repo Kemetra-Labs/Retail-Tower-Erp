@@ -17,6 +17,20 @@ import {
   type ShiftLifecycleState,
 } from "./shift-cash-up.repository";
 import { canonicalInstant, formatMoney } from "../common/money/shift-money";
+import { voidCashOf, type VoidCash } from "./shift-void-cash";
+
+/** RTV-101: both lists in the order sent, amounts and instants in canonical form. */
+function voidCashHashForm(voids: VoidCash, currencyCode: string): Record<string, unknown> {
+  const amountOf = (line: { readonly amount: string }): string => formatMoney({ amount: line.amount, currencyCode });
+  return {
+    cashVoidPayouts: voids.payouts.map((line) => ({ ...line, amount: amountOf(line) })),
+    cashVoidExceptions: voids.exceptions.map((line) => ({
+      ...line,
+      amount: amountOf(line),
+      paidAt: canonicalInstant(line.paidAt),
+    })),
+  };
+}
 
 /**
  * sha256 of the canonical close: amounts at the shift currency's minor unit
@@ -25,6 +39,7 @@ import { canonicalInstant, formatMoney } from "../common/money/shift-money";
  * The caller has checked the precision, so formatting never throws.
  */
 export function closeHash(shift: CashUpShiftRow, fact: CloseShiftFact): Buffer {
+  const voids = voidCashOf(fact);
   const amounts = Object.fromEntries(
     CASH_UP_AMOUNT_FIELDS.map((field) => [field, formatMoney({ amount: fact[field], currencyCode: shift.currencyCode })]),
   );
@@ -38,6 +53,8 @@ export function closeHash(shift: CashUpShiftRow, fact: CloseShiftFact): Buffer {
     saleCount: fact.saleCount,
     cashRefundReturnRefs: fact.cashRefundReturnRefs,
     varianceApprovedByUserId: fact.varianceApprovedByUserId ?? null,
+    // RTV-101: present only when sent, so a close recorded before 1.8.0 keeps its hash.
+    ...(voids === null ? {} : voidCashHashForm(voids, shift.currencyCode)),
   };
   return createHash("sha256").update(canonicalJson(canonical)).digest();
 }
@@ -57,6 +74,7 @@ export function toCloseRecord(fact: CloseShiftFact, provenance: CloseProvenance)
     varianceApprovedByUserId: fact.varianceApprovedByUserId ?? null,
     recordedByUserId: provenance.recordedByUserId,
     payloadHash: provenance.payloadHash,
+    voidCashReported: voidCashOf(fact) !== null,
     ...provenance.approval,
   };
 }

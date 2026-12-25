@@ -11,7 +11,12 @@
  */
 import type { PoolClient } from "pg";
 
-import type { RefundSettlementRow, SettlementShift, ShiftRefundSettlementReader } from "../pos-shifts";
+import type {
+  RefundSettlementRow,
+  SettlementShift,
+  ShiftRefundSettlementReader,
+  VoidCashSaleRow,
+} from "../pos-shifts";
 
 interface SettlementDbRow {
   return_id: string;
@@ -73,6 +78,63 @@ export async function readShiftRefundSettlements(
   }));
 }
 
+/** The `sourceSystem` every till captures its sales with. */
+const TILL_SOURCE_SYSTEM = "pos-pulse";
+
+interface VoidCashSaleDbRow {
+  sale_id: string;
+  external_id: string;
+  device_id: string | null;
+  currency_code: string;
+  pos_total: string;
+  tenders_known: boolean;
+  cash_tender_amount: string;
+  void_id: string | null;
+}
+
+/** RTV-101. $1 tenant, $2 store; `where` narrows on $3. */
+const voidCashSalesSql = (where: string): string => `
+  SELECT s.id AS sale_id, s.external_id, s.device_id, s.currency_code,
+         s.pos_total::text AS pos_total,
+         s.tender_count > 0 AS tenders_known,
+         COALESCE((SELECT SUM(t.amount) FROM sale_tenders t
+                    WHERE t.sale_id = s.id
+                      AND t.tenant_id = s.tenant_id
+                      AND t.method = 'cash'), 0)::numeric(19,4)::text AS cash_tender_amount,
+         v.id AS void_id
+    FROM sales s
+    LEFT JOIN sale_voids v
+      ON v.sale_id = s.id AND v.tenant_id = s.tenant_id AND v.store_id = s.store_id
+   WHERE s.tenant_id = $1
+     AND s.store_id = $2
+     AND ${where}`;
+
+const VOIDED_SALES_SQL = voidCashSalesSql("v.id = ANY($3::uuid[])");
+const TILL_SALES_SQL = voidCashSalesSql(`s.source_system = '${TILL_SOURCE_SYSTEM}' AND s.external_id = ANY($3::text[])`);
+
+type StoreScope = Pick<SettlementShift, "tenantId" | "storeId">;
+
+async function readVoidCashSales(
+  client: PoolClient,
+  sql: string,
+  query: { readonly scope: StoreScope; readonly keys: ReadonlyArray<string> },
+): Promise<VoidCashSaleRow[]> {
+  if (query.keys.length === 0) return [];
+  const r = await client.query<VoidCashSaleDbRow>(sql, [query.scope.tenantId, query.scope.storeId, [...query.keys]]);
+  return r.rows.map((row) => ({
+    saleId: row.sale_id,
+    externalId: row.external_id,
+    deviceId: row.device_id,
+    currencyCode: row.currency_code,
+    posTotal: row.pos_total,
+    tendersKnown: row.tenders_known,
+    cashTenderAmount: row.cash_tender_amount,
+    voidId: row.void_id,
+  }));
+}
+
 export const shiftRefundSettlementReader: ShiftRefundSettlementReader = {
   readRefundSettlements: readShiftRefundSettlements,
+  readVoidedSales: (client, scope, voidIds) => readVoidCashSales(client, VOIDED_SALES_SQL, { scope, keys: voidIds }),
+  readTillSales: (client, scope, externalIds) => readVoidCashSales(client, TILL_SALES_SQL, { scope, keys: externalIds }),
 };
