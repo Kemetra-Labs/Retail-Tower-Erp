@@ -1,32 +1,23 @@
 /** What staff inviting a shop's first owner and restoring a lost one have in common (RTV-58). */
 import { generateRawToken, hashToken } from "@data-pulse-2/auth";
-import { runWithTenantContext } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
-import { ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
-import type { Principal } from "../auth";
-import type { MembershipRepository } from "../context";
+import { withStaffTenantCtx, type StaffCaller } from "../platform-support-sessions";
 import { isStaffAddress, markOwnerInvitation, tenantStatus, type OwnerInvitationKind } from "./first-owner.store";
 import type { InvitationsRepository } from "./invitations.repository";
-import { INVITATION_TTL_MS, platformTenantCtx } from "./invitations.service";
-
-export async function requireStaff(memberships: MembershipRepository, principal: Principal | undefined): Promise<string> {
-  if (principal?.kind !== "session") throw new UnauthorizedException("Unauthorized");
-  if (!(await memberships.isPlatformAdmin(principal.userId))) {
-    throw new ForbiddenException({ code: "forbidden", message: "Platform admin required" });
-  }
-  return principal.userId;
-}
+import { INVITATION_TTL_MS } from "./invitations.service";
 
 /** Staff's transaction in one tenant; `requireReady` refuses while a table is missing. */
 export function inTenantAsStaff<T>(
   pool: Pool,
+  staff: StaffCaller,
   tenantId: string,
   requireReady: (client: PoolClient) => Promise<void>,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  return runWithTenantContext(pool, platformTenantCtx(tenantId), async (client) => {
+  return withStaffTenantCtx(pool, staff, tenantId, async (client) => {
     await requireReady(client);
     return work(client);
   });

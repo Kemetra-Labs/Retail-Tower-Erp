@@ -2,6 +2,7 @@ import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { DateTime, type MessageKey, useT } from "@/i18n";
 import type { ShipmentTransfer, StockLocation } from "@/lib/inventory-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
+import { isUnresolved } from "@/lib/write-attempts";
 import type { WriteOffRequest } from "@/lib/write-off-queries";
 import { useStockLocations } from "@/stock-core/inventoryRead";
 import { inventoryStatusKey, locationKindKey } from "@/stock-core/inventoryReadLogic";
@@ -43,7 +44,7 @@ import { ConfirmDialog, Field } from "../ui";
 import { ApproveStock } from "./ApproveStock";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
-import { ErrorLine, QuantityInput, TransferOutcome } from "./transferParts";
+import { ErrorLine, QuantityInput, TransferOutcome, useOpenedWith } from "./transferParts";
 import { asksFirst } from "./transfersLogic";
 
 /**
@@ -617,8 +618,8 @@ function ActionSheet({
   const formId = useId();
   const qc = useQueryClient();
   const write = writeOf(action, writes);
-  const [openedWith] = useState(write.outcome);
   const form = useDraftForm<ActionValues>(draft, panel);
+  const openedWith = useOpenedWith(write, Boolean(form.restored));
   const [values, setValues] = useState<ActionValues>(
     () => form.restored ?? initialValues(transfer),
   );
@@ -631,7 +632,7 @@ function ActionSheet({
   // The Transfer moved on (another tab, or a refusal re-read it): this action no longer applies.
   const stale = !recorded && !offered.includes(action);
   const busy = write.pending;
-  const retry = write.outcome?.kind === "failed" && write.holds(input);
+  const retry = isUnresolved(write.outcome) && write.holds(input);
   // The shared Retry-After window after a 429: nothing is sent until it ends (classic GatedButton).
   const waiting = useRateLimit().active;
 
@@ -667,8 +668,9 @@ function ActionSheet({
           buildFor(action, values, transfer, Boolean(locations)),
         );
         setAsking(false);
-        if (outcome.kind === "rejected") {
-          // A refusal may mean the Transfer moved on: read it again, so the conflict shows.
+        if (outcome.kind !== "recorded") {
+          // A refusal, or an unknown result, may mean the Transfer moved on: read it again, so the
+          // conflict shows.
           void qc.invalidateQueries({ queryKey: ["transfers"] });
         }
         if (outcome.kind !== "recorded") return false;
@@ -710,7 +712,7 @@ function ActionSheet({
         productName={`${names.source} → ${names.destination}`}
         initialFocus={FOCUS[action]}
         formId={formId}
-        submitLabel={retry ? t("transfers.write.retry") : t(words.submit)}
+        submitLabel={retry && !stale ? t("transfers.write.retry") : t(words.submit)}
         submitDisabled={stale || waiting}
         submitVariant={words.destructive ? "danger" : "primary"}
       >
@@ -726,7 +728,7 @@ function ActionSheet({
             disabled={busy}
             edit={edit}
           />
-          <TransferOutcome write={write} input={input} openedWith={openedWith} />
+          <TransferOutcome write={write} input={input} openedWith={openedWith} movedOn={stale} />
         </form>
       </FormSheet>
       {asking && !stale ? (

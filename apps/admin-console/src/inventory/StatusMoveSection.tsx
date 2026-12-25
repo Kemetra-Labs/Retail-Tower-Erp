@@ -3,8 +3,8 @@
  * (Sellable -> Damaged, Return inspection -> Sellable / Damaged, and so on),
  * against RT-435 `createStatusMove`. The console owns no inventory rules: it
  * offers the choices the contract allows, sends one strict command with an
- * Idempotency-Key, and shows every backend refusal exactly as sent (message,
- * code and request id), never reworded. Physical on-hand is unchanged by a
+ * Idempotency-Key, and shows every backend refusal with its code and
+ * request id, in the console's words where it has them, else as sent. Physical on-hand is unchanged by a
  * status move; after a recorded move the on-hand is re-read, not edited.
  *
  * Locations stay hidden in the simple-retailer UX (decision 967): the
@@ -13,7 +13,7 @@
  *
  * Permission: the page mounts this only for the roles the operation accepts
  * (`canMoveStock`); the API remains the authority (a store_manager outside its
- * store scope is refused by it, and the refusal is shown verbatim).
+ * store scope is refused by it, and the refusal is shown).
  *
  * RT-1016 (v4.0): restyle only. The section is a numbered panel, and the
  * outcome (recorded, rejected, no answer) now reads above the submit button,
@@ -26,6 +26,7 @@ import { GatedButton } from "@/components/GatedButton";
 import { InlineError } from "@/components/InlineError";
 import { useT } from "@/i18n";
 import type { InventoryReasonCode, OnHand, StockLocation } from "@/lib/inventory-queries";
+import { type Doubts, WriteAttempts, doubtReferences, withoutRefusal } from "@/lib/write-attempts";
 import { useRef, useState } from "react";
 import { inventoryStatusKey, locationKindKey } from "./inventoryLogic";
 import { Machine, Unknown } from "./parts";
@@ -37,8 +38,8 @@ import {
   NOTE_MAX_LENGTH,
   buildCommand,
   fromStatusesFor,
-  isKeyConflict,
   keyFor,
+  moveRefusalKey,
   noteRequired,
   reasonKey,
   reasonsFor,
@@ -62,16 +63,38 @@ function activeLocations(locations: readonly StockLocation[] | undefined): Stock
   return (locations ?? []).filter((l) => l.isActive);
 }
 
+/** Besides the last answer: an earlier move of this form may have been recorded. */
+function EarlierMove({
+  earlier,
+}: Readonly<{ earlier: Doubts | undefined }>): React.JSX.Element | null {
+  const t = useT();
+  if (!earlier) return null;
+  return (
+    <Banner
+      variant="warning"
+      message={t("inventory.move.earlier")}
+      requestId={doubtReferences(earlier)}
+    />
+  );
+}
+
 function Rejection({ outcome }: Readonly<{ outcome: Extract<MoveOutcome, { kind: "rejected" }> }>) {
   const t = useT();
-  // The server's words are shown verbatim; only a body-less failure gets console copy.
+  // The console's own words when it has them, else the server's, so no reason is hidden.
+  const key = moveRefusalKey(outcome);
+  const explained =
+    outcome.status === 429 && outcome.retryAfter
+      ? t("inventory.error.rateLimitedFor", { count: outcome.retryAfter })
+      : key && t(key);
   const message =
-    outcome.message ?? t("inventory.move.rejected.noBody", { status: outcome.status });
+    explained ?? outcome.message ?? t("inventory.move.rejected.noBody", { status: outcome.status });
   return (
     <div data-testid="move-rejection">
       <Banner
         variant="danger"
-        title={t("inventory.move.rejected.title")}
+        title={t(
+          outcome.earlier ? "inventory.move.attemptRefused" : "inventory.move.rejected.title",
+        )}
         message={message}
         requestId={outcome.requestId}
       />
@@ -80,7 +103,36 @@ function Rejection({ outcome }: Readonly<{ outcome: Extract<MoveOutcome, { kind:
           {t.rich("inventory.move.rejected.code", { code: <Machine value={outcome.code} /> })}
         </p>
       ) : null}
+      <EarlierMove earlier={outcome.earlier} />
     </div>
+  );
+}
+
+/** The last answer. An unknown one asks for the same move again, or warns once it was changed. */
+function MoveResult({
+  outcome,
+  sameMove,
+}: Readonly<{ outcome: MoveOutcome | null; sameMove: boolean }>): React.JSX.Element | null {
+  const t = useT();
+  if (!outcome) return null;
+  if (outcome.kind === "recorded") {
+    return (
+      <>
+        <Banner variant="success" message={t("inventory.move.recorded")} />
+        <EarlierMove earlier={outcome.earlier} />
+      </>
+    );
+  }
+  if (outcome.kind === "rejected") return <Rejection outcome={outcome} />;
+  return (
+    <>
+      <Banner
+        variant="danger"
+        message={t(sameMove ? "inventory.move.failed" : "inventory.move.failedChanged")}
+        requestId={outcome.requestId}
+      />
+      <EarlierMove earlier={outcome.earlier} />
+    </>
   );
 }
 
@@ -88,7 +140,7 @@ export function StatusMoveSection({ scope, storeId, productId, onHand, index }: 
   const t = useT();
   const locations = useStockLocations({ scope, storeId });
   const move = useStatusMove(storeId);
-  const held = useRef<KeyedCommand | null>(null);
+  const attempts = useRef(new WriteAttempts<KeyedCommand>());
 
   const fromChoices = fromStatusesFor(scope.role);
   const [from, setFrom] = useState<DispositionStatus>(fromChoices[0] ?? "sellable");
@@ -116,34 +168,31 @@ export function StatusMoveSection({ scope, storeId, productId, onHand, index }: 
     setReason(reasonsFor(from, next)[0] ?? "");
   };
 
+  const draft = { productId, from, to, reason, quantity, note, locationId, stockingUnit };
+  // The key follows the command, so only the unchanged command is a resend of the same move.
+  const sameMove = attempts.current.holds(JSON.stringify(buildCommand(draft)));
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setOutcome(null);
-    const draft = { productId, from, to, reason, quantity, note, locationId, stockingUnit };
+    // An unknown result stays on screen until a new answer: the move may have been recorded.
+    setOutcome(withoutRefusal);
     const found = validateMove(draft);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
+    setOutcome(null);
     const command = buildCommand(draft);
-    held.current = keyFor(held.current, command);
+    const { key } = attempts.current.next(JSON.stringify(command), () => keyFor(null, command));
     let result: MoveOutcome;
     try {
-      result = await move.mutateAsync({
-        command,
-        idempotencyKey: held.current.key,
-      });
+      result = await move.mutateAsync({ command, idempotencyKey: key });
     } catch {
-      // No response at all (offline, aborted): the result is unknown. Keep the
-      // held key so a retry of the same command cannot record it twice.
-      setOutcome({ kind: "failed" });
-      return;
+      // No response at all (offline, aborted): the result is unknown.
+      result = { kind: "failed" };
     }
-    setOutcome(result);
+    setOutcome(attempts.current.settle(result));
     if (result.kind === "recorded") {
-      held.current = null;
       setQuantity("");
       setNote("");
-    } else if (isKeyConflict(result)) {
-      held.current = null;
     }
   };
 
@@ -268,13 +317,7 @@ export function StatusMoveSection({ scope, storeId, productId, onHand, index }: 
             />
             <InlineError message={errors.note ? t(errors.note) : undefined} />
           </div>
-          {outcome?.kind === "recorded" ? (
-            <Banner variant="success" message={t("inventory.move.recorded")} />
-          ) : null}
-          {outcome?.kind === "rejected" ? <Rejection outcome={outcome} /> : null}
-          {outcome?.kind === "failed" ? (
-            <Banner variant="danger" message={t("inventory.move.failed")} />
-          ) : null}
+          <MoveResult outcome={outcome} sameMove={sameMove} />
           <div className="inventory__move-submit">
             <GatedButton type="submit" className="btn-primary" disabled={move.isPending}>
               {move.isPending ? t("common.loading") : t("inventory.move.submit")}

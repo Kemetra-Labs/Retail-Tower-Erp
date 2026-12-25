@@ -4,6 +4,7 @@ import type { CatalogProduct } from "@/lib/catalog-queries";
 import type { CreateShipmentTransferCommand, TrackingIdentity } from "@/lib/inventory-queries";
 import { trimQuantity } from "@/lib/quantity";
 import { useRateLimit } from "@/lib/useRateLimit";
+import { isUnresolved } from "@/lib/write-attempts";
 import type { InventoryScope } from "@/stock-core/inventoryRead";
 import {
   type AddRefusal,
@@ -31,7 +32,7 @@ import type { StockCopy } from "./copy";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
 import { Qty } from "./quantity";
-import { ErrorLine, QuantityInput, TransferOutcome } from "./transferParts";
+import { ErrorLine, QuantityInput, TransferOutcome, useOpenedWith } from "./transferParts";
 import type { TransferProposal } from "./transferProposal";
 
 /**
@@ -458,9 +459,9 @@ export function TransferCreateSheet({
   const scope = useOverviewSession();
   const mine = useSourceStores(scope.activeStoreId);
   const form = useDraftForm<Draft>(draft, panel);
+  const openedWith = useOpenedWith(write, Boolean(form.restored));
   const [start] = useState(() => startOf(form.restored ? form.restored.from : proposal));
   const { values, errors, setErrors, edit } = useCreateForm(write, start, form.restored);
-  const [openedWith] = useState(write.outcome);
   const source = values.source || (mine.rows.length === 1 ? (mine.rows[0]?.id ?? "") : "");
   const destinations = useTransferDestinations(scope.tenantId, source);
   const stocks = useLineStocks(
@@ -469,7 +470,7 @@ export function TransferCreateSheet({
     values.lines.map((l) => l.productId),
   );
   const input = operatorInput({ ...values, source });
-  const retry = write.outcome?.kind === "failed" && write.holds(input);
+  const retry = isUnresolved(write.outcome) && write.holds(input);
   const dirty = isDirty(values, start, retry);
   form.sync(values, dirty);
   const waiting = useRateLimit().active;
@@ -646,7 +647,7 @@ export function TransferCreateSheet({
           )}
         </Field>
         <p className="d-muted">{t("transfers.create.effect")}</p>
-        <TransferOutcome write={write} input={input} openedWith={openedWith} />
+        <TransferOutcome write={write} input={input} openedWith={openedWith} creating />
       </form>
     </FormSheet>
   );

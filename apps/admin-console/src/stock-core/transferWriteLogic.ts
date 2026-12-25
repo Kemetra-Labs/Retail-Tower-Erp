@@ -23,10 +23,11 @@ import type {
   DispatchShipmentTransferCommand,
 } from "@/lib/inventory-queries";
 import { MOVE_ROLES, NOTE_MAX_LENGTH, POSITIVE_QUANTITY } from "@/lib/statusMoveLogic";
-import { type KeyedCommand, classifyWrite, isKeyConflict, keyFor } from "@/lib/trackingWriteLogic";
+import { type KeyedCommand, classifyWrite, keyFor } from "@/lib/trackingWriteLogic";
 import type { WriteOutcome } from "@/lib/trackingWriteLogic";
+import type { Doubts } from "@/lib/write-attempts";
 
-export { classifyWrite, isKeyConflict };
+export { classifyWrite };
 export type { WriteOutcome };
 
 /** Roles the write operations accept (the API still decides, store scope included). */
@@ -283,6 +284,34 @@ export function holdFor<C>(
 ): HeldWrite<C> {
   const keyed = keyFor(held, input);
   return held && keyed === held ? held : { ...keyed, command: build() };
+}
+
+// --- Unknown result --------------------------------------------------------------------
+
+/**
+ * The copy for a result that is unknown. The same request can be sent again safely; another one
+ * could record twice, so it says where to check first: a new Transfer in the list, an action on
+ * the Transfer itself.
+ */
+export function unknownResultKey(sameRequest: boolean, creating: boolean): MessageKey {
+  if (sameRequest) return "transfers.write.failed";
+  return creating ? "transfers.write.failedChanged.create" : "transfers.write.failedChanged.action";
+}
+
+/** What both layouts' "earlier request" line takes. */
+export type EarlierRequestProps = Readonly<{
+  earlier: Doubts | undefined;
+  creating?: boolean;
+  reopen?: boolean;
+}>;
+
+/**
+ * The copy for an earlier request in doubt, beside the last answer. `reopen` also says how to read
+ * the Transfer fresh; never beside a resend, because closing drops the key that makes it safe.
+ */
+export function earlierRequestKey(creating = false, reopen = false): MessageKey {
+  if (creating) return "transfers.write.earlier.create";
+  return reopen ? "transfers.write.earlier.reopen" : "transfers.write.earlier.action";
 }
 
 // --- Refusals -------------------------------------------------------------------------
