@@ -1,9 +1,10 @@
 import type { Deviation, StoreDeviations } from "@/catalog-core/catalogDetailLogic";
+import { TaxCategoryLabel } from "@/components/TaxCategoryLabel";
 import { type MutableRefObject, type ReactNode, useEffect, useRef, useState } from "react";
 import { Sheet } from "../panel/Sheet";
 import { Button } from "../ui";
 import type { ProductsCopy } from "./copy";
-import { Availability, Price, TaxCode } from "./parts";
+import { Availability, Price } from "./parts";
 
 /**
  * RT-1740 (Products S2, RT-1734 "store value drawer") the store values drawer, view only. It shows,
@@ -33,7 +34,7 @@ function DeviationValue({
 }: Readonly<{ c: ProductsCopy; d: Deviation; side: "override" | "tenant" }>) {
   if (d.field === "availability") return <Availability c={c} enabled={d[side]} />;
   if (d.field === "price") return <Price c={c} money={d[side]} />;
-  return <TaxCode code={d[side]} />;
+  return <TaxCategoryLabel value={d[side]} />;
 }
 
 function StoreBlock({

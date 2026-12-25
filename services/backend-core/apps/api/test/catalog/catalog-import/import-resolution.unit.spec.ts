@@ -39,7 +39,6 @@ function lookups(products: ProductFacts[], over: Partial<CatalogLookups> = {}): 
     products: new Map(products.map((p) => [p.id, p])),
     categories: new Set(),
     brands: new Set(),
-    usedTaxCategories: new Set(["standard"]),
     productsByName: new Map(),
     ...over,
   };

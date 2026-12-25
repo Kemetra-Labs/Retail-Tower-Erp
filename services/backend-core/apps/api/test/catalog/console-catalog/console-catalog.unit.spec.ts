@@ -27,7 +27,7 @@ const BRAND = "0a000000-0000-7000-8000-00000000b4a1";
 
 const BINDING: CatalogCursorBinding = {
   tenantId: TENANT,
-  filters: { q: "water", status: "active", categoryId: null, brandId: null, storeId: STORE },
+  filters: { q: "water", status: "active", categoryId: null, brandId: null, taxCategory: null, storeId: STORE },
 };
 const KEYSET: CatalogProductKeyset = { matchRank: 1, name: "Water 1.5L", productId: PRODUCT };
 
@@ -48,7 +48,7 @@ describe("console catalog — list query schema", () => {
     expect(r.success && r.data.category_id).toBe(STORE);
     expect(r.success && r.data.brand_id).toBe(BRAND);
     expect(r.success && catalogFiltersOf(r.data).brandId).toBe(BRAND);
-    expect(catalogFiltersOf({})).toEqual({ q: null, status: "active", categoryId: null, brandId: null, storeId: null });
+    expect(catalogFiltersOf({})).toEqual({ q: null, status: "active", categoryId: null, brandId: null, taxCategory: null, storeId: null });
   });
 
   it.each([

@@ -295,7 +295,7 @@ describe("T630 / 005-WAVE2-CREATE-HAPPY — tenant admin creates product from un
 
       const res = await http()
         .post(CREATE_URL(UNK_T630_HAPPY))
-        .send({ name: "Widget T630", tax_category: "standard" });
+        .send({ name: "Widget T630", tax_category: "14%" });
 
       // Per OpenAPI L478: 201 Created with UnknownItem body.
       expect(res.status).toBe(201);

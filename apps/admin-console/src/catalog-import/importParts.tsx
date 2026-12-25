@@ -111,7 +111,7 @@ function IssueLine({
         name: issue.relatedProduct?.name ?? "",
         row: issue.relatedRowNumber ?? "",
       })}
-      {issue.severity === "error" && cell ? (
+      {(issue.severity === "error" || issue.code === "tax_category_unclear") && cell ? (
         <span className="import-cellvalue">
           {" "}
           {t.rich("catalogImport.issue.cellValue", { value: <bdi dir="ltr">{cell}</bdi> })}

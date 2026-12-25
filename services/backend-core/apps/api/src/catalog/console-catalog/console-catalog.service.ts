@@ -33,6 +33,8 @@
  *   - No audit write (O-6).
  *   - RT-1334: a product's brand (`brandId` / `brandName`, the name also of a
  *     retired brand), the `brand_id` filter, and the tenant's active brands.
+ *   - RTV-123: the `tax_category` filter and, on the first page, how many of
+ *     the tenant's products nobody decided on or that are `other`.
  *   - Pricing bundle B (spec 044 §6.1): with a `store_id`, the `storeView`
  *     price follows the tenant's pricing authority exactly as the read-down
  *     does (parity): legacy serves the COALESCE, `pricing` overlays the
@@ -51,6 +53,7 @@ import { MembershipRepository } from "../../context/membership.repository";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../../context/operator-store-scope";
 import type { StoreScope } from "../../context/store-scope";
 import type { ResolvedContext } from "../../context/types";
+import { DECIDED_TAX_CATEGORIES, type TaxCategory } from "../tax-category";
 import { priceRowsUnderAuthority } from "../store-resolution/sell-path-pricing.overlay";
 import {
   SELL_PATH_PRICING_PORT,
@@ -73,6 +76,7 @@ import {
   type ConsoleCatalogBrand,
   type ConsoleCatalogCategory,
   type ConsoleCatalogProductDetail,
+  type TaxCategoryCounts,
   type ConsoleCatalogProductPage,
   type IdentifierRow,
   type OverrideRow,
@@ -125,6 +129,25 @@ const STATUS_SQL: Readonly<Record<ProductStatusFilter, string>> = {
   any: "TRUE",
 };
 
+/** RTV-123: nobody decided on the category; text stored before the list counts too. */
+const UNDECIDED_TAX_SQL = `tp.tax_category NOT IN (${DECIDED_TAX_CATEGORIES.map((c) => `'${c}'`).join(", ")})`;
+
+/** The tax category predicate per filter value (static SQL, never user text). */
+const TAX_CATEGORY_SQL: Readonly<Record<TaxCategory, string>> = {
+  standard: "tp.tax_category = 'standard'",
+  zero_rated: "tp.tax_category = 'zero_rated'",
+  exempt: "tp.tax_category = 'exempt'",
+  other: "tp.tax_category = 'other'",
+  unclassified: UNDECIDED_TAX_SQL,
+};
+
+/** $1 tenant. */
+const TAX_CATEGORY_COUNTS_SQL = `
+    SELECT count(*) FILTER (WHERE ${UNDECIDED_TAX_SQL})::int AS undecided,
+           count(*) FILTER (WHERE tp.tax_category = 'other')::int AS other
+      FROM tenant_products tp
+     WHERE tp.tenant_id = $1::uuid AND tp.retired_at IS NULL`;
+
 /**
  * The store `column` names is live (not soft-deleted) in tenant `$1`. A
  * soft-deleted store is absent on this surface for every scope, tenant-wide
@@ -176,7 +199,7 @@ const TAXONOMY_JOIN_SQL = `
  * page), $9 limit, $10 brand (RT-1334), $11 the `storeView` store (only with
  * `withStore`).
  */
-function listSql(status: ProductStatusFilter, withStore: boolean): string {
+function listSql(status: ProductStatusFilter, taxCategory: TaxCategory | null, withStore: boolean): string {
   return `
     WITH exact AS (
       SELECT DISTINCT pa.product_id
@@ -197,6 +220,7 @@ function listSql(status: ProductStatusFilter, withStore: boolean): string {
          AND ${STATUS_SQL[status]}
          AND ($4::uuid IS NULL OR tp.category_id = $4::uuid)
          AND ($10::uuid IS NULL OR tp.brand_id = $10::uuid)
+         AND ${taxCategory === null ? "TRUE" : TAX_CATEGORY_SQL[taxCategory]}
     ),
     page AS (
       SELECT c.id, c.name, c.match_rank
@@ -316,16 +340,20 @@ export class ConsoleCatalogReadService {
   async list(input: ListCatalogProductsInput): Promise<ConsoleCatalogProductPage> {
     const binding: CatalogCursorBinding = { tenantId: input.tenantId, filters: input.filters };
     const keyset = input.cursor === null ? null : decodeCatalogCursor(binding, input.cursor);
-    const { status, storeId } = input.filters;
+    const { status, taxCategory, storeId } = input.filters;
     return await this.inTenant(input, async (client) => {
       const scope = await callerStoreScope(client, this.memberships, input);
       if (storeId !== null) {
         await this.requireStoreInScope(client, input.tenantId, scope, storeId);
         await pinOverrideStore(client, storeId);
       }
-      const r = await client.query<ListRow>(listSql(status, storeId !== null), listParams(input, scope, keyset));
+      const r = await client.query<ListRow>(listSql(status, taxCategory, storeId !== null), listParams(input, scope, keyset));
       const rows = storeId === null ? r.rows : await priceRowsUnderAuthority(this.pricing, client, input.tenantId, storeId, r.rows);
-      return toPage(rows, input, binding);
+      const page = toPage(rows, input, binding);
+      // The counts are the whole tenant's, so a search or a later page does not pay for them.
+      if (input.cursor !== null || input.filters.q !== null) return page;
+      const counts = await client.query<TaxCategoryCounts>(TAX_CATEGORY_COUNTS_SQL, [input.tenantId]);
+      return { ...page, taxCategoryCounts: counts.rows[0] as TaxCategoryCounts };
     });
   }
 

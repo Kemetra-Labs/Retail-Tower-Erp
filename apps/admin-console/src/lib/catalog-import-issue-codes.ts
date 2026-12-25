@@ -18,6 +18,7 @@ export const CATALOG_IMPORT_ISSUE_CODES = [
   "store_scoped_conflict",
   "possible_duplicate",
   "gtin_check_digit",
+  "tax_category_unclear",
   "tax_category_unused",
   "store_scoped_same_product",
   "deactivates_product",

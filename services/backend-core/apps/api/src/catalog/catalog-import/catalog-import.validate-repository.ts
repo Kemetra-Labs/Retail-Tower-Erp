@@ -190,17 +190,12 @@ export async function loadCatalogLookups(client: PoolClient, tenantId: string, k
     for (const row of same.rows) productsByName.set(row.name, [...(productsByName.get(row.name) ?? []), row.id]);
   }
   const productIds = new Set<string>([...tenantWide.values(), ...[...storeScoped.values()].flat(), ...[...productsByName.values()].flat()]);
-  const usedTax = keys.taxCategories.length === 0 ? { rows: [] as Array<{ tax_category: string }> } : await client.query<{ tax_category: string }>(
-    `SELECT DISTINCT tax_category FROM tenant_products WHERE tenant_id = $1 AND tax_category = ANY($2::text[])`,
-    [tenantId, keys.taxCategories],
-  );
   return {
     tenantWide,
     storeScoped,
     products: await loadProducts(client, tenantId, [...productIds]),
     categories: await existingNames(client, "tenant_product_categories", tenantId, keys.categories),
     brands: await existingNames(client, "tenant_product_brands", tenantId, keys.brands),
-    usedTaxCategories: new Set(usedTax.rows.map((row) => row.tax_category)),
     productsByName,
   };
 }

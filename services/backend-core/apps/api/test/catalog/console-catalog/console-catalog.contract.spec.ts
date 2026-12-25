@@ -133,9 +133,9 @@ const DETAIL = {
 // 1. Document + operations
 // ===========================================================================
 describe("console-catalog — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.3.0-draft (RTV-124 default price, additive)", () => {
+  it("is an OpenAPI 3.1 document at version 1.4.0-draft (RTV-123 tax category list, additive)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.3.0-draft");
+    expect(doc.info?.version).toBe("1.4.0-draft");
   });
 
   it("declares the four reads as the only GET operations (the writes are pinned in console-catalog-writes.contract.spec.ts)", () => {
@@ -209,9 +209,9 @@ describe("console-catalog — auth and read scope", () => {
 // 3. List filters, cursor and page bounds
 // ===========================================================================
 describe("console-catalog — list parameters", () => {
-  it("declares exactly q, status, category_id, brand_id, store_id, cursor and limit, all optional", () => {
+  it("declares exactly q, status, category_id, brand_id, tax_category, store_id, cursor and limit, all optional", () => {
     const params = api.params(LIST_PATH);
-    expect(params.map((p) => p.name).sort()).toEqual(["brand_id", "category_id", "cursor", "limit", "q", "status", "store_id"]);
+    expect(params.map((p) => p.name).sort()).toEqual(["brand_id", "category_id", "cursor", "limit", "q", "status", "store_id", "tax_category"]);
     for (const p of params) {
       expect(p.in).toBe("query");
       expect(p.required).toBe(false);
@@ -285,6 +285,7 @@ describe("console-catalog — projections", () => {
     expect(page({ items: [SUMMARY], nextCursor: null })).toBe(true);
     expect(page({ items: [{ ...SUMMARY, storeView: STORE_VIEW }], nextCursor: "bmV4dA" })).toBe(true);
     expect(page({ items: [], nextCursor: null })).toBe(true);
+    expect(page({ items: [], nextCursor: null, taxCategoryCounts: { undecided: 2, other: 0 } })).toBe(true);
   });
 
   it("accepts a product with no category, brand, price or identifiers", () => {

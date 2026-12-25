@@ -86,6 +86,7 @@ import {
   CreateProductFromUnknownItemRequestSchema,
   type CreateProductFromUnknownItemRequestDto,
 } from "./dto/create-product-request.dto";
+import { storedTaxCategoryOf } from "../tax-category";
 import { ReconciliationService } from "./reconciliation.service";
 
 // ---------------------------------------------------------------------------
@@ -298,7 +299,7 @@ export class ReconciliationController {
       // The Zod schema already trims; the .min(1) check guarantees the
       // trimmed string is non-empty.
       name: body.name.trim(),
-      taxCategory: body.tax_category.trim(),
+      taxCategory: storedTaxCategoryOf(body.tax_category),
       categoryId: body.category_id ?? null,
     });
 

@@ -32,7 +32,6 @@ export interface FixtureCatalogue {
   readonly storeScoped?: ReadonlyArray<{ readonly type: "sku" | "barcode" | "plu"; readonly value: string; readonly productId: string }>;
   readonly categories?: readonly string[];
   readonly brands?: readonly string[];
-  readonly usedTax?: readonly string[];
 }
 
 const key = (type: string, value: string): string => `${type}\u{0}${value}`;
@@ -72,7 +71,6 @@ export function catalogue(c: FixtureCatalogue = {}): CatalogLookups {
     products,
     categories: new Set(c.categories ?? []),
     brands: new Set(c.brands ?? []),
-    usedTaxCategories: new Set(c.usedTax ?? ["standard"]),
     productsByName,
   };
 }

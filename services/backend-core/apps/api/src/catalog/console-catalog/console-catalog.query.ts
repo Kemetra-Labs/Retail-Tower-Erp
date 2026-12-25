@@ -23,13 +23,15 @@
  *
  * RT-1334 added the `brand_id` filter. It joins the filter digest only when it
  * is set, so a cursor issued before the filter existed (or without it) keeps
- * its digest and stays valid across the deploy.
+ * its digest and stays valid across the deploy. RTV-123 added `tax_category`
+ * the same way.
  */
 import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
 import { InvalidCursorError } from "../../common/cursor/opaque-cursor";
+import { TAX_CATEGORIES, type TaxCategory } from "../tax-category";
 import { codePointLength, hasNoNul, maxCodePoints, NO_NUL_MESSAGE, wellFormedText } from "../../common/text-validation";
 
 export const LIMIT_DEFAULT = 50;
@@ -57,6 +59,7 @@ export const CatalogProductListQuerySchema = z
     status: z.enum(PRODUCT_STATUS_FILTERS).optional(),
     category_id: UuidSchema.optional(),
     brand_id: UuidSchema.optional(),
+    tax_category: z.enum(TAX_CATEGORIES).optional(),
     store_id: UuidSchema.optional(),
     cursor: z
       .string()
@@ -86,6 +89,8 @@ export interface CatalogProductFilters {
   readonly categoryId: string | null;
   /** Lower case. RT-1334. */
   readonly brandId: string | null;
+  /** RTV-123. The tenant's category; `unclassified` is every product nobody decided on. */
+  readonly taxCategory: TaxCategory | null;
   /** Lower case. */
   readonly storeId: string | null;
 }
@@ -96,6 +101,7 @@ export function catalogFiltersOf(query: CatalogProductListQuery): CatalogProduct
     status: query.status ?? "active",
     categoryId: query.category_id ?? null,
     brandId: query.brand_id ?? null,
+    taxCategory: query.tax_category ?? null,
     storeId: query.store_id ?? null,
   };
 }
@@ -139,6 +145,7 @@ function digestOf(filters: CatalogProductFilters): Buffer {
   const ordered: (string | null)[] = [OPERATION, filters.q, filters.status, filters.categoryId, filters.storeId];
   // Appended only when set: a cursor without it keeps its pre-RT-1334 digest.
   if (typeof filters.brandId === "string") ordered.push("brand_id", filters.brandId);
+  if (typeof filters.taxCategory === "string") ordered.push("tax_category", filters.taxCategory);
   return createHash("sha256").update(JSON.stringify(ordered), "utf8").digest().subarray(0, DIGEST_BYTES);
 }
 

@@ -2,7 +2,7 @@
  * apps/api/test/catalog/catalog-import/catalog-import.contract.spec.ts
  *
  * RT-1502 (spec 049 slice S1): the Console product import contract,
- * `catalog/catalog-import.yaml` 1.0.7-draft. `[GATED]` contract-first; an
+ * `catalog/catalog-import.yaml` 1.0.8-draft. `[GATED]` contract-first; an
  * operation is `x-runtime-status: contract-only` until its runtime (RT-1505 part A
  * serves the upload and the batch read; part B the mapping, validate and the row list; RT-1507 the review decision, the preview, the publish and the cancel; RT-1537 the file replace, the error report and the template). Owner decisions OD-1..OD-17 accepted (RT-1489 comment 17790).
  *
@@ -204,9 +204,9 @@ function rowFixture() {
 }
 
 describe("catalog-import contract — operations (RT-1502, spec 049 S1)", () => {
-  it("declares OpenAPI 3.1 at version 1.0.7-draft", () => {
+  it("declares OpenAPI 3.1 at version 1.0.8-draft", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.0.7-draft");
+    expect(doc.info?.version).toBe("1.0.8-draft");
   });
 
   it("declares exactly the twelve operations", () => {

@@ -177,8 +177,6 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.override.availability.unavailable": "Not available",
   "catalog.override.availability.tenantHint": "Tenant availability: {value}.",
   "catalog.override.taxCategory": "Tax category in this store",
-  "catalog.override.taxCategoryHint":
-    "Leave it empty to follow the tenant tax category, {tax}. Up to 50 characters; spaces at the ends are removed.",
   "catalog.override.taxReadOnly":
     "Tax category in this store: {tax}. Only owners and tenant admins can change it.",
   "catalog.override.priceKept": "This store has its own price. It is kept and is not changed here.",
@@ -192,8 +190,6 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.override.retire.confirmLabel": "Confirm: remove the store deviation",
   "catalog.override.retire.prompt": "Remove the deviation of {store}?",
   "catalog.override.retire.confirm": "Yes, remove",
-  "catalog.override.error.taxCategoryTooLong":
-    "The tax category can be at most 50 characters. Shorten it, or leave it empty.",
   "catalog.override.error.validation":
     "The server rejected these values. Check the tax category, then try again.",
   "catalog.override.error.taxForbidden":
@@ -276,9 +272,16 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.form.brandNone": "No brand",
   "catalog.form.brandUnavailableOption": "{name} (unavailable)",
   "catalog.form.brandsFailed": "Brands could not be loaded. The current brand stays as it is.",
+  "catalog.tax.standard": "14%",
+  "catalog.tax.zeroRated": "Zero-rated",
+  "catalog.tax.exempt": "Exempt",
+  "catalog.tax.other": "Another rate or schedule tax",
+  "catalog.tax.unclassified": "Not decided yet",
+  "catalog.tax.savedText": "The saved text is “{text}”.",
+  "catalog.tax.oldText": "saved text: {text}",
   "catalog.form.taxCategory": "Tax category",
   "catalog.form.taxCategoryHint":
-    "A short code, up to 50 characters, for example standard. It is kept as typed, apart from spaces at the ends.",
+    'Ask your accountant if you are not sure. Choose "Not decided yet" rather than guess.',
   "catalog.form.availability": "Available for sale by default",
   "catalog.form.availabilityHint": "A store can still set its own availability.",
   "catalog.form.price": "Price",
@@ -287,9 +290,6 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.form.error.nameTooLong": "The name can be at most 500 characters. Shorten it.",
   "catalog.form.error.descriptionTooLong":
     "The description can be at most 2000 characters. Shorten it.",
-  "catalog.form.error.taxCategoryRequired": "Enter the tax category.",
-  "catalog.form.error.taxCategoryTooLong":
-    "The tax category can be at most 50 characters. Shorten it.",
   "catalog.form.error.categoryUnavailable":
     "This category is no longer available. Choose another category, or no category.",
 

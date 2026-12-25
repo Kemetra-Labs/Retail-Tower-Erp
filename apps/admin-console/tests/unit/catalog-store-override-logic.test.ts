@@ -9,7 +9,7 @@ import {
   mapOverrideWriteError,
   mergeOverrideReload,
   overrideOf,
-  overrideTaxError,
+  overrideTaxChoices,
   overrideValuesOf,
 } from "@/catalog-core/storeOverrideLogic";
 import type { CatalogStoreOverride } from "@/lib/catalog-queries";
@@ -43,8 +43,9 @@ describe("the availability tri-state", () => {
   });
 
   test("an override reads as its raw fields, its precondition is its updatedAt", () => {
-    const o = ov({ isActive: false, taxCategory: "zero" });
-    expect(overrideValuesOf(o)).toEqual({ availability: "unavailable", taxCategory: "zero" });
+    const o = ov({ isActive: false, taxCategory: "zero_rated" });
+    expect(overrideValuesOf(o)).toEqual({ availability: "unavailable", taxCategory: "zero_rated" });
+    expect(overrideValuesOf(ov({ taxCategory: "VAT14" })).taxCategory).toBe("unclassified");
     expect(expectedUpdatedAtOf(o)).toBe("2026-10-05T09:00:00Z");
   });
 
@@ -109,25 +110,25 @@ describe("the upsert body: expectedUpdatedAt plus only what changed", () => {
     });
   });
 
-  test("a tax category is sent trimmed at the ends (D5); spaces alone are no edit", () => {
-    const base = { availability: "inherit", taxCategory: "zero" } as const;
-    expect(buildOverrideBody(NONE, { ...NONE, taxCategory: "  reduced " }, null, true)).toEqual({
+  test("a chosen tax category is sent; the same one is no edit", () => {
+    const base = { availability: "inherit", taxCategory: "exempt" } as const;
+    expect(buildOverrideBody(NONE, { ...NONE, taxCategory: "other" }, null, true)).toEqual({
       expectedUpdatedAt: null,
-      taxCategory: "reduced",
+      taxCategory: "other",
     });
-    expect(buildOverrideBody(base, { ...base, taxCategory: " zero " }, "t0", true)).toBeNull();
+    expect(buildOverrideBody(base, { ...base }, "t0", true)).toBeNull();
   });
 
-  test("an emptied tax category clears it with null (the store follows the tenant)", () => {
-    const base = { availability: "inherit", taxCategory: "zero" } as const;
-    expect(buildOverrideBody(base, { ...base, taxCategory: "   " }, "t0", true)).toEqual({
+  test("following the tenant again clears it with null", () => {
+    const base = { availability: "inherit", taxCategory: "exempt" } as const;
+    expect(buildOverrideBody(base, { ...base, taxCategory: "" }, "t0", true)).toEqual({
       expectedUpdatedAt: "t0",
       taxCategory: null,
     });
   });
 
   test("a role that may not set tax never sends the key, even if the value changed", () => {
-    const typed = { availability: "unavailable", taxCategory: "zero" } as const;
+    const typed = { availability: "unavailable", taxCategory: "zero_rated" } as const;
     const body = buildOverrideBody(NONE, typed, null, false);
     expect(body).toEqual({ expectedUpdatedAt: null, isActive: false });
     expect(body && "taxCategory" in body).toBe(false);
@@ -136,7 +137,7 @@ describe("the upsert body: expectedUpdatedAt plus only what changed", () => {
   test("the body never carries a price", () => {
     const body = buildOverrideBody(
       NONE,
-      { availability: "available", taxCategory: "x" },
+      { availability: "available", taxCategory: "exempt" },
       null,
       true,
     );
@@ -147,12 +148,11 @@ describe("the upsert body: expectedUpdatedAt plus only what changed", () => {
     ]);
   });
 
-  test("a tax category over 50 characters is prevented; empty is allowed", () => {
-    expect(overrideTaxError({ ...NONE, taxCategory: "x".repeat(51) })).toBe(
-      "catalog.override.error.taxCategoryTooLong",
-    );
-    expect(overrideTaxError({ ...NONE, taxCategory: ` ${"x".repeat(50)} ` })).toBeUndefined();
-    expect(overrideTaxError(NONE)).toBeUndefined();
+  test("a store is offered decided categories; undecided only when it already holds that", () => {
+    const decided = ["standard", "zero_rated", "exempt", "other"];
+    expect(overrideTaxChoices(null)).toEqual(decided);
+    expect(overrideTaxChoices(ov({ taxCategory: "exempt" }))).toEqual(decided);
+    expect(overrideTaxChoices(ov({ taxCategory: "VAT14" }))).toEqual([...decided, "unclassified"]);
   });
 });
 
@@ -160,21 +160,11 @@ describe("stale write: the reload keeps what the person changed", () => {
   test("a changed field keeps the typed value; an untouched one takes the fresh value", () => {
     const oldBase = { availability: "inherit", taxCategory: "" } as const;
     const typed = { availability: "unavailable", taxCategory: "" } as const;
-    const fresh = { availability: "available", taxCategory: "reduced" } as const;
+    const fresh = { availability: "available", taxCategory: "other" } as const;
     expect(mergeOverrideReload(oldBase, typed, fresh)).toEqual({
       availability: "unavailable",
-      taxCategory: "reduced",
+      taxCategory: "other",
     });
-  });
-
-  test("a tax category that differs only by spaces at its ends is no edit: it takes the fresh value (D5)", () => {
-    const oldBase = { availability: "inherit", taxCategory: "zero" } as const;
-    const typed = { availability: "inherit", taxCategory: " zero " } as const;
-    const fresh = { availability: "inherit", taxCategory: "reduced" } as const;
-    const merged = mergeOverrideReload(oldBase, typed, fresh);
-    expect(merged.taxCategory).toBe("reduced");
-    // So the next Save sends nothing and cannot put back "zero" over the other change.
-    expect(buildOverrideBody(fresh, merged, "t1", true)).toBeNull();
   });
 });
 

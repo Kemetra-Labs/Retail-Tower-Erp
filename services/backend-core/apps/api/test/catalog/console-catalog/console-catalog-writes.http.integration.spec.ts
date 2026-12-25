@@ -336,6 +336,59 @@ describe("console catalog writes — auth, origin and roles", () => {
 });
 
 // ===========================================================================
+// RTV-123: the tax category is one of a fixed list
+// ===========================================================================
+describe("console catalog writes — tax category (RTV-123)", () => {
+  async function storedTax(productId: ProductId): Promise<string> {
+    const r = await env!.admin.query<{ tax_category: string }>(`SELECT tax_category FROM tenant_products WHERE id = $1`, [productId]);
+    return r.rows[0]!.tax_category;
+  }
+
+  it.each([
+    ["14%", "standard"],
+    ["معفاة", "exempt"],
+    ["zero_rated", "zero_rated"],
+    ["5%", "other"],
+    ["0%", "unclassified"],
+  ])("a create with %j stores, answers and audits %s", async (text, stored) => {
+    if (skip()) return;
+    seq += 1;
+    const body = { name: `RTV123 ${seq}`, taxCategory: text };
+    const created = await ok(await send("post", PRODUCTS, SES_OWNER_ALL, body).set("Idempotency-Key", key()), 201);
+    const id = created.summary.productId as ProductId;
+    expect(created.summary.taxCategory).toBe(stored);
+    expect(await storedTax(id)).toBe(stored);
+    expect((await audits(id))[0]!.metadata).toMatchObject({ new: { taxCategory: stored } });
+  });
+
+  it("an edit converts the text; an edit of another field leaves an older stored text alone", async () => {
+    if (skip()) return;
+    const id = await seedProduct();
+    await env!.admin.query(`UPDATE tenant_products SET tax_category = 'old text' WHERE id = $1`, [id]);
+    const renamed = await ok(await send("patch", product(id), SES_OWNER_ALL, { expectedUpdatedAt: await updatedAt(id), name: "RTV123 renamed" }), 200);
+    expect(renamed.summary.taxCategory).toBe("old text");
+    const changed = await ok(
+      await send("patch", product(id), SES_OWNER_ALL, { expectedUpdatedAt: renamed.summary.updatedAt, taxCategory: "Zero-Rated" }),
+      200,
+    );
+    expect(changed.summary.taxCategory).toBe("zero_rated");
+    expect(await storedTax(id)).toBe("zero_rated");
+  });
+
+  it("a store override converts the text, and null still clears it", async () => {
+    if (skip()) return;
+    const id = await seedProduct({ price: "5.0000" });
+    const set = await ok(await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: null, isActive: true, taxCategory: "VAT exempt" }), 200);
+    expect(set.storeOverrides[0]).toMatchObject({ taxCategory: "exempt" });
+    const cleared = await ok(
+      await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: await overrideUpdatedAt(id, STORE_A_Y), taxCategory: null }),
+      200,
+    );
+    expect(cleared.storeOverrides[0]).toMatchObject({ taxCategory: null });
+  });
+});
+
+// ===========================================================================
 // Create
 // ===========================================================================
 describe("console catalog writes — create (consoleCreateCatalogProduct)", () => {
@@ -627,7 +680,7 @@ describe("console catalog writes — store overrides", () => {
     ]);
     const at = set.storeOverrides[0]!.updatedAt;
     refused(
-      await send("put", override(id, STORE_A_X), SES_MANAGER, { expectedUpdatedAt: at, taxCategory: "zero" }),
+      await send("put", override(id, STORE_A_X), SES_MANAGER, { expectedUpdatedAt: at, taxCategory: "zero_rated" }),
       403,
       "tax_override_forbidden",
     );
@@ -660,12 +713,12 @@ describe("console catalog writes — store overrides", () => {
       409,
       "stale_write",
     );
-    const set = await ok(await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: null, taxCategory: "zero" }), 200);
+    const set = await ok(await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: null, taxCategory: "zero_rated" }), 200);
     refused(await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: null, isActive: false }), 409, "stale_write");
     const at = set.storeOverrides[0]!.updatedAt;
     refused(await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: at, taxCategory: null }), 422, "override_empty");
     const both = await ok(await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: at, isActive: false }), 200);
-    expect(both.storeOverrides[0]).toMatchObject({ isActive: false, taxCategory: "zero" });
+    expect(both.storeOverrides[0]).toMatchObject({ isActive: false, taxCategory: "zero_rated" });
     expect(Date.parse(both.storeOverrides[0]!.updatedAt)).toBeGreaterThan(Date.parse(at));
     refused(await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: at, isActive: true }), 409, "stale_write");
     refused(await send("put", override(id, STORE_A_Y), SES_OWNER_ALL, { expectedUpdatedAt: null }), 400, "validation_error");
@@ -744,10 +797,10 @@ describe("RT-1470: a platform admin with no membership decides as an owner", () 
     );
     expect(edited.summary).toMatchObject({ name: "RT1470 Renamed" });
     const set = await ok(
-      await send("put", override(id, STORE_A_Y), SES_PA, { expectedUpdatedAt: null, taxCategory: "zero" }),
+      await send("put", override(id, STORE_A_Y), SES_PA, { expectedUpdatedAt: null, taxCategory: "zero_rated" }),
       200,
     );
-    expect(set.storeOverrides).toEqual([expect.objectContaining({ storeId: STORE_A_Y, taxCategory: "zero" })]);
+    expect(set.storeOverrides).toEqual([expect.objectContaining({ storeId: STORE_A_Y, taxCategory: "zero_rated" })]);
   });
 
   it("still cannot reach another tenant's product (the identical 404)", async () => {

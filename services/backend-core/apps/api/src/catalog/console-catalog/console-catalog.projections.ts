@@ -41,9 +41,17 @@ export interface ConsoleCatalogProductSummary {
   readonly storeView?: StoreView;
 }
 
+/** RTV-123: the tenant's products not retired that cannot be posted with their own VAT, by reason. */
+export interface TaxCategoryCounts {
+  readonly undecided: number;
+  readonly other: number;
+}
+
 export interface ConsoleCatalogProductPage {
   readonly items: ConsoleCatalogProductSummary[];
   readonly nextCursor: string | null;
+  /** First page only (a request without a cursor). */
+  readonly taxCategoryCounts?: TaxCategoryCounts;
 }
 
 export interface ProductIdentifier {

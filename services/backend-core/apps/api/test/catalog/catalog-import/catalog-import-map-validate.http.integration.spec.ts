@@ -427,7 +427,7 @@ const SCENARIO = [
   "NEW-2,,,Nice,Nonexistent cat,,standard,,", // 9 error: category_not_found
   "NEW-3,,,RT730 Water,,,standard,,", // 10 needs_review: possible_duplicate
   ",,,Anon,,,standard,,", // 11 needs_review: no_identifier
-  "NEW-4,,,Odd tax,,,exotic,,", // 12 ready_create + tax_category_unused
+  "NEW-4,,,Odd tax,,,exotic,,", // 12 ready_create + tax_category_unclear
   "  NEW-6  ,,,  Spaces  ,,,standard,,", // 13 ready_create, two trims
   "NEW-7,,4242,Plu thing,,,standard,,", // 14 needs_review: store_scoped_conflict (Water's PLU at store Y)
   "NEW-8,555000,,Deleted store barcode,,,standard,,", // 15 ready_create: a deleted store's identifier is absent
@@ -504,7 +504,7 @@ describe("validate against a real catalogue (mode upsert)", () => {
     expect(byNumber(rows, 9).issues.map((i) => [i.code, i.field, i.columnNumber])).toEqual([["category_not_found", "category", 5]]);
     expect(byNumber(rows, 10)).toMatchObject({ reviewReason: "possible_duplicate", issues: [{ code: "possible_duplicate", relatedProduct: { productId: P_WATER, name: "RT730 Water" } }] });
     expect(byNumber(rows, 11)).toMatchObject({ reviewReason: "no_identifier" });
-    expect(byNumber(rows, 12).issues.map((i) => [i.code, i.severity])).toEqual([["tax_category_unused", "warning"]]);
+    expect(byNumber(rows, 12).issues.map((i) => [i.code, i.severity])).toEqual([["tax_category_unclear", "warning"]]);
     expect(byNumber(rows, 12).status).toBe("ready_create");
     expect(byNumber(rows, 13).issues.map((i) => [i.code, i.field, i.columnNumber])).toEqual([
       ["whitespace_trimmed", "sku", 1],
@@ -529,7 +529,7 @@ describe("validate against a real catalogue (mode upsert)", () => {
     expect(written[0]).toMatchObject({ actor_user_id: OWNER_A_USER, target_id: batch.batchId });
     const meta = written[0]!.metadata as { counts: unknown; issue_counts: Record<string, number>; version: number };
     expect(meta).toMatchObject({ batch_id: batch.batchId, version: 3, mode: "upsert", data_row_count: 18, column_count: 9, counts: body.counts });
-    expect(meta.issue_counts).toMatchObject({ category_not_found: 2, price_not_imported: 1, whitespace_trimmed: 2, brand_created: 1, gtin_check_digit: 1, tax_category_unused: 1 });
+    expect(meta.issue_counts).toMatchObject({ category_not_found: 2, price_not_imported: 1, whitespace_trimmed: 2, brand_created: 1, gtin_check_digit: 1, tax_category_unclear: 1 });
     expect(JSON.stringify(written[0]!.metadata)).not.toMatch(/Fresh Tea|RT1505|Brand Fresh|4006381333931/);
   });
 

@@ -1156,9 +1156,11 @@ components:
           minLength: 1
           maxLength: 64
           description: >
-            Tax category identifier for the new product. Non-empty
-            after trim. Mirrors `tenant_products.tax_category` in
-            003 §5.
+            Tax category for the new product. Non-empty after trim.
+            RTV-123: converted before it is stored to one of `standard`,
+            `zero_rated`, `exempt`, `other` and `unclassified`
+            (`catalog/console-catalog.yaml`, **Tax category**); unclear
+            text becomes `unclassified`.
         category_id:
           type: [string, "null"]
           format: uuid

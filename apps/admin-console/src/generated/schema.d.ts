@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 4a3310b86cacb818035ef27c529bd9d6ce95a68b
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 222d21ad58d528500d3bc2d0a42de7d6868572c6
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -3029,7 +3029,7 @@ export namespace UnknownItemsSchema {
       CreateProductFromUnknownItemRequest: {
         /** @description Human-readable product name. Non-empty after trim. Mirrors the `tenant_products.name` NOT NULL constraint in 003 §5. */
         name: string;
-        /** @description Tax category identifier for the new product. Non-empty after trim. Mirrors `tenant_products.tax_category` in 003 §5. */
+        /** @description Tax category for the new product. Non-empty after trim. RTV-123: converted before it is stored to one of `standard`, `zero_rated`, `exempt`, `other` and `unclassified` (`catalog/console-catalog.yaml`, **Tax category**); unclear text becomes `unclassified`. */
         tax_category: string;
         /**
          * Format: uuid
@@ -19703,6 +19703,7 @@ export namespace ConsoleCatalogSchema {
         effectivePrice: components["schemas"]["Money"] | null;
         /** @description The resolved `is_active`, and false for a retired product. True does not by itself mean the POS sells it (it also needs a price). */
         effectiveActive: boolean;
+        /** @description A `TaxCategory`, or a text stored before RTV-123, which counts as undecided. */
         effectiveTaxCategory: string;
         /** @description True when the store has an active override row for the product. */
         hasOverride: boolean;
@@ -19731,7 +19732,7 @@ export namespace ConsoleCatalogSchema {
         primaryBarcode: string | null;
         /** @description The tenant default price; null when the product has none. */
         defaultPrice: components["schemas"]["Money"] | null;
-        /** @description The tenant tax category. */
+        /** @description The tenant tax category: a `TaxCategory`, or a text stored before RTV-123, which counts as undecided. */
         taxCategory: string;
         trackingMode: components["schemas"]["TrackingMode"];
         /** Format: date-time */
@@ -19744,6 +19745,15 @@ export namespace ConsoleCatalogSchema {
         items: components["schemas"]["ConsoleCatalogProductSummary"][];
         /** @description Opaque cursor for the next page; `null` on the last page. A non-null cursor may come with fewer than `limit` items; only `null` ends the walk. */
         nextCursor: string | null;
+        /** @description RTV-123. Present only on the first page of a list without a search (no `cursor`, no `q`). */
+        taxCategoryCounts?: components["schemas"]["TaxCategoryCounts"];
+      };
+      /** @description RTV-123. How many of the tenant's products that are not retired have no usable tax category, whatever the list filters are. */
+      TaxCategoryCounts: {
+        /** @description Nobody has decided (`unclassified`, or a text stored before the list). */
+        undecided: number;
+        /** @description Another rate or a schedule tax, not supported yet. */
+        other: number;
       };
       ProductIdentifier: {
         identifierType: components["schemas"]["IdentifierType"];
@@ -19765,6 +19775,7 @@ export namespace ConsoleCatalogSchema {
         storeId: string;
         price: components["schemas"]["Money"] | null;
         isActive: boolean | null;
+        /** @description A `TaxCategory`, or a text stored before RTV-123, which counts as undecided. */
         taxCategory: string | null;
         /** Format: date-time */
         updatedAt: string;
@@ -19816,8 +19827,13 @@ export namespace ConsoleCatalogSchema {
       ProductName: string;
       /** @description 1 to 2000 characters with no NUL, stored as sent; `null` for none. */
       ProductDescription: string | null;
-      /** @description A tax category, 1 to 50 characters with at least one that is not whitespace, and no NUL. Stored as sent. */
+      /** @description A tax category, 1 to 50 characters with at least one that is not whitespace, and no NUL. Converted to a `TaxCategory` before it is stored (see **Tax category**). */
       TaxCategoryValue: string;
+      /**
+       * @description RTV-123. `standard` (14%), `zero_rated`, `exempt`, `other` (another rate or a schedule tax, not supported yet), `unclassified` (nobody has decided).
+       * @enum {string}
+       */
+      TaxCategory: "standard" | "zero_rated" | "exempt" | "other" | "unclassified";
       /**
        * Format: date-time
        * @description The `updatedAt` the caller last read; compared at millisecond precision. Not the current value → 409 `stale_write`.
@@ -20134,6 +20150,8 @@ export namespace ConsoleCatalogSchema {
       CategoryIdQuery: string;
       /** @description RT-1334. Only products of this brand (also a retired brand's products). Case insensitive. A brand the tenant does not have matches nothing (an empty 200). */
       BrandIdQuery: string;
+      /** @description RTV-123. Only products with this TENANT tax category (not a store's override). `unclassified` matches every product nobody has decided on, a text stored before the list included. */
+      TaxCategoryQuery: components["schemas"]["TaxCategory"];
       /** @description Adds each item's `storeView` for this store, and limits store-scoped identifiers in the `q` match to this store. It does not filter the products: a product the store does not sell is listed with `storeView.effectiveActive: false`. Validated against the caller's store scope: a store outside it, soft-deleted, or of another tenant, is the non-disclosing 404. Case insensitive. */
       StoreIdQuery: string;
       /** @description Opaque keyset cursor from a prior page's `nextCursor`, bound to the operation, the tenant and every filter (`q`, `status`, `category_id`, `brand_id`, `store_id`). Do not decode or construct it; omit it for the first page. Its keyset position includes the last product's name (up to 500 characters), so it can be up to 4096 characters long. A value the server did not issue, cannot decode, or that is reused with other filters is 400 `validation_error`. The caller's store scope is checked on every request and is never carried by the cursor. The cursor carries only a keyset position and a digest of the filters; its position is ANDed with the tenant and the filters and never replaces them. It is never used to look a product up. */
@@ -20175,6 +20193,8 @@ export namespace ConsoleCatalogSchema {
           category_id?: components["parameters"]["CategoryIdQuery"];
           /** @description RT-1334. Only products of this brand (also a retired brand's products). Case insensitive. A brand the tenant does not have matches nothing (an empty 200). */
           brand_id?: components["parameters"]["BrandIdQuery"];
+          /** @description RTV-123. Only products with this TENANT tax category (not a store's override). `unclassified` matches every product nobody has decided on, a text stored before the list included. */
+          tax_category?: components["parameters"]["TaxCategoryQuery"];
           /** @description Adds each item's `storeView` for this store, and limits store-scoped identifiers in the `q` match to this store. It does not filter the products: a product the store does not sell is listed with `storeView.effectiveActive: false`. Validated against the caller's store scope: a store outside it, soft-deleted, or of another tenant, is the non-disclosing 404. Case insensitive. */
           store_id?: components["parameters"]["StoreIdQuery"];
           /** @description Opaque keyset cursor from a prior page's `nextCursor`, bound to the operation, the tenant and every filter (`q`, `status`, `category_id`, `brand_id`, `store_id`). Do not decode or construct it; omit it for the first page. Its keyset position includes the last product's name (up to 500 characters), so it can be up to 4096 characters long. A value the server did not issue, cannot decode, or that is reused with other filters is 400 `validation_error`. The caller's store scope is checked on every request and is never carried by the cursor. The cursor carries only a keyset position and a digest of the filters; its position is ANDed with the tenant and the filters and never replaces them. It is never used to look a product up. */
@@ -27809,7 +27829,7 @@ export namespace CatalogImportSchema {
       /** @enum {string} */
       FileKind: "csv" | "xlsx";
       /**
-       * @description Spec 049 §5. `sku`, `barcode`, `plu`: tenant-wide identifiers (1 to 200 characters, no control character, byte-exact). `name` (1 to 500), `description` (1 to 2000), `category` (exact name of an active category), `brand` (exact name of an active brand, else created, OD-3 B), `tax_category` (1 to 50), `is_active`. `price` and `currency` are recognised and never written (OD-2 A).
+       * @description Spec 049 §5. `sku`, `barcode`, `plu`: tenant-wide identifiers (1 to 200 characters, no control character, byte-exact). `name` (1 to 500), `description` (1 to 2000), `category` (exact name of an active category), `brand` (exact name of an active brand, else created, OD-3 B), `tax_category` (1 to 50, converted to the fixed list of `catalog/console-catalog.yaml`, RTV-123), `is_active`. `price` and `currency` are recognised and never written (OD-2 A).
        * @enum {string}
        */
       CanonicalField: "sku" | "barcode" | "plu" | "name" | "description" | "category" | "brand" | "tax_category" | "is_active" | "price" | "currency";
@@ -27826,10 +27846,10 @@ export namespace CatalogImportSchema {
        */
       IssueSeverity: "error" | "review" | "warning" | "notice";
       /**
-       * @description Spec 049 §5–§7. Errors: `required_field_missing` (create needs `name` and `tax_category`), `value_invalid` (a cell breaks its field's rule; `field` names it), `identifier_numeric_cell` (an XLSX identifier stored as a number: format the column as Text), `identifier_formula_cell`, `identifier_non_ascii_digits` (Arabic-Indic digits in a `barcode` or `plu`, OD-15 A), `identifier_invisible_char` (NBSP or any Unicode format character, category Cf, in an identifier: a bidi mark, an embedding or isolate control, a zero-width character, the BOM), `formula_without_value` (a formula with no cached value), `duplicate_in_file` (two rows share an identifier; both rows), `category_not_found` (OD-3 A), `product_retired`, `already_exists` (mode `create`, matched), `not_found` (mode `update`, unmatched). Review: `ambiguous` (the row's identifiers resolve to two or more products), `no_identifier` (create / upsert row with no identifier), `sku_mismatch`, `store_scoped_conflict`, `possible_duplicate` (a create whose exact name equals an active product's, with no identifier match; a hint, never a match). Warnings: `gtin_check_digit` (OD-16 A), `tax_category_unused` (a tax category the tenant never used), `store_scoped_same_product`, `deactivates_product` (OD-17 A). Notices: `price_not_imported` (OD-2 A), `whitespace_trimmed` (OD-10 A), `formula_cached_value`, `brand_created` (OD-3 B).
+       * @description Spec 049 §5–§7. Errors: `required_field_missing` (create needs `name` and `tax_category`), `value_invalid` (a cell breaks its field's rule; `field` names it), `identifier_numeric_cell` (an XLSX identifier stored as a number: format the column as Text), `identifier_formula_cell`, `identifier_non_ascii_digits` (Arabic-Indic digits in a `barcode` or `plu`, OD-15 A), `identifier_invisible_char` (NBSP or any Unicode format character, category Cf, in an identifier: a bidi mark, an embedding or isolate control, a zero-width character, the BOM), `formula_without_value` (a formula with no cached value), `duplicate_in_file` (two rows share an identifier; both rows), `category_not_found` (OD-3 A), `product_retired`, `already_exists` (mode `create`, matched), `not_found` (mode `update`, unmatched). Review: `ambiguous` (the row's identifiers resolve to two or more products), `no_identifier` (create / upsert row with no identifier), `sku_mismatch`, `store_scoped_conflict`, `possible_duplicate` (a create whose exact name equals an active product's, with no identifier match; a hint, never a match). Warnings: `gtin_check_digit` (OD-16 A), `tax_category_unclear` (RTV-123; the text names no tax category clearly: a new product is stored as `unclassified`, an existing one keeps the category it has; the text is the row's cell at `columnNumber`), `tax_category_unused` (a tax category the tenant never used; since RTV-123 only on rows validated before it), `store_scoped_same_product`, `deactivates_product` (OD-17 A). Notices: `price_not_imported` (OD-2 A), `whitespace_trimmed` (OD-10 A), `formula_cached_value`, `brand_created` (OD-3 B).
        * @enum {string}
        */
-      RowIssueCode: "required_field_missing" | "value_invalid" | "identifier_numeric_cell" | "identifier_formula_cell" | "identifier_non_ascii_digits" | "identifier_invisible_char" | "formula_without_value" | "duplicate_in_file" | "category_not_found" | "product_retired" | "already_exists" | "not_found" | "ambiguous" | "no_identifier" | "sku_mismatch" | "store_scoped_conflict" | "possible_duplicate" | "gtin_check_digit" | "tax_category_unused" | "store_scoped_same_product" | "deactivates_product" | "price_not_imported" | "whitespace_trimmed" | "formula_cached_value" | "brand_created";
+      RowIssueCode: "required_field_missing" | "value_invalid" | "identifier_numeric_cell" | "identifier_formula_cell" | "identifier_non_ascii_digits" | "identifier_invisible_char" | "formula_without_value" | "duplicate_in_file" | "category_not_found" | "product_retired" | "already_exists" | "not_found" | "ambiguous" | "no_identifier" | "sku_mismatch" | "store_scoped_conflict" | "possible_duplicate" | "gtin_check_digit" | "tax_category_unclear" | "tax_category_unused" | "store_scoped_same_product" | "deactivates_product" | "price_not_imported" | "whitespace_trimmed" | "formula_cached_value" | "brand_created";
       /** @enum {string} */
       ReviewReason: "ambiguous" | "no_identifier" | "sku_mismatch" | "store_scoped_conflict" | "possible_duplicate";
       /**
