@@ -53,6 +53,11 @@ export const offers: MessagesOf<typeof ar> = {
   "offers.page.newTitle": "New offer",
   "offers.page.subtitle":
     "An automatic offer in {tenant}'s stores. Results are worked out by the server, not on this screen.",
+  "offers.seed.title": "Filled in from Not selling",
+  "offers.seed.skipped": "The form wasn't filled in: you can't choose that store here.",
+  "offers.seed.storesFailed": "Couldn't load your stores, so the form can't be filled in.",
+  "offers.seed.note":
+    "This offer is \"buy some, get some at a discount\", so a single piece doesn't get cheaper. We don't check whether the price is below cost. Nothing is saved or published until you do it.",
   "offers.page.back": "Back to offers",
   "offers.page.loadingNoun": "offer",
   "offers.page.loadFailed": "Couldn't load the offer.",

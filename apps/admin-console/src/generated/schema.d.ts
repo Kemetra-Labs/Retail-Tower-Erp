@@ -58,6 +58,7 @@
 // - services/backend-core/packages/contracts/openapi/console-books-cutover.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/lost-demand.yaml
 // - services/backend-core/packages/contracts/openapi/inventory/reorder-suggestions.yaml
+// - services/backend-core/packages/contracts/openapi/inventory/not-selling.yaml
 // - services/backend-core/packages/contracts/openapi/console-cashier-exceptions.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-cash-differences.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/pricing/pricing-offline-settings.yaml
@@ -34373,6 +34374,276 @@ export namespace ReorderSuggestionsSchema {
     }
 }
 
+export namespace NotSellingSchema {
+    export interface paths {
+        "/api/v1/inventory/not-selling": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Stock with no net sale in the last 60 days, per (store, product), the longest waiting first.
+             * @description One page of the pairs of the caller's scope (or of `store_id`) that held sellable stock when the window started, still hold it and did not sell in it. Read only; computed by the server over what it had received by `asOf` (see the API description for every rule). Not proof that the goods are on the shelf, and not a price, transfer or purchase suggestion.
+             */
+            get: operations["consoleListNotSellingStock"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description A non-negative exact-decimal quantity as a STRING with four fractional digits, in the pair's stocking unit. */
+            Quantity: string;
+            /**
+             * Format: date
+             * @description A store-local calendar day (`YYYY-MM-DD`).
+             */
+            IsoDate: string;
+            DateWindow: {
+                from: components["schemas"]["IsoDate"];
+                to: components["schemas"]["IsoDate"];
+            };
+            NotSellingRow: {
+                /** Format: uuid */
+                storeId: string;
+                /** @description The store's current name. */
+                storeName: string;
+                /**
+                 * @description A soft-deleted store is never evaluated.
+                 * @enum {string}
+                 */
+                storeStatus: "active" | "inactive";
+                /** Format: uuid */
+                productId: string;
+                /** @description The Tenant Catalog product name (`tenant_products.name`). */
+                productName: string;
+                /**
+                 * @description The first that applies: `retired` in the Tenant Catalog; `inactive` there; `not_at_store`, switched off by the store's override; otherwise `active`.
+                 * @enum {string}
+                 */
+                catalogStatus: "active" | "not_at_store" | "inactive" | "retired";
+                /** @enum {string} */
+                trackingMode: "none" | "batch" | "serial";
+                /** @description The unit of the pair's stock movements, the unit of every quantity in this row. */
+                stockingUnit: string;
+                /** @description The recorded `sellable` on-hand, above zero. Trusted or not; see `trust`. */
+                sellableOnHand: components["schemas"]["Quantity"];
+                /**
+                 * @description `no_sale`: no net sale of the pair in the window. `cannot_tell`: none in the stocking unit, but there are lines in another unit.
+                 * @enum {string}
+                 */
+                salesState: "no_sale" | "cannot_tell";
+                /** @description Sold minus returned in the window, in the stocking unit only; zero, or negative when more came back than was sold. */
+                unitsSold: string;
+                /** @description Sale lines of the window in the stocking unit, voided sales excluded. Above zero: the product was sold, and `unitsSold` is zero or below because it came back. */
+                soldLines: number;
+                /** @description Sale and return lines of the window in another unit; counted, never summed. */
+                unitMismatchLines: number;
+                /** @description The window of the pair's store, from its first day to today, both included. */
+                window: components["schemas"]["DateWindow"];
+                /** @description The pair's latest arrival into sellable stock, always before the window; null when none is on record (unknown, not "never"). */
+                lastArrival: {
+                    /**
+                     * Format: date-time
+                     * @description When the goods arrived, as the movement records it.
+                     */
+                    at: string;
+                    /** @enum {string} */
+                    source: "supplier" | "transfer" | "manufactured" | "manual_entry";
+                } | null;
+                /** @description Product lost-demand records of the window at the store. */
+                askedButUnavailable: {
+                    events: number;
+                    quantityRequested: number;
+                };
+                trust: components["schemas"]["StockTrust"];
+            };
+            /** @description Whether the recorded stock of the pair can be trusted, and why not. */
+            StockTrust: {
+                /** @enum {string} */
+                state: "trusted" | "not_trusted";
+                /**
+                 * @description The first reason that applies; null exactly when `state` is `trusted`.
+                 * @enum {string|null}
+                 */
+                reason: "tracked_product" | "last_count_not_applied" | "count_waiting_for_approval" | "never_counted" | "sales_do_not_lower_stock" | "sales_not_in_stock" | "sale_held_back" | "sales_waiting_on_till" | "erp_movement_not_in_stock" | "count_unclear" | "stock_below_zero" | null;
+                /** @description True when the tenant has activated sale inventory effects. False: the shop's sales do not lower its recorded stock. */
+                salesLowerStock: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the goods were first counted in the last count that was applied to the figure; null when never counted.
+                 */
+                lastCountedAt: string | null;
+            };
+            StoreNotEvaluated: {
+                /** Format: uuid */
+                storeId: string;
+                storeName: string;
+                /**
+                 * @description `opened_recently`: created in the window or later. `no_sales_in_window`: no sale line of a product received for the window, so it was closed or its tills were silent.
+                 * @enum {string}
+                 */
+                reason: "opened_recently" | "no_sales_in_window";
+            };
+            ConsoleNotSellingList: {
+                /** @description One page in contract order (see "Order and paging"). */
+                rows: components["schemas"]["NotSellingRow"][];
+                /** @description The `cursor` of the next page; null on the last page. */
+                nextCursor: string | null;
+                /**
+                 * Format: date-time
+                 * @description Server time of the read's snapshot: every figure covers what had been received by then, and no sale still queued on a terminal.
+                 */
+                asOf: string;
+                /**
+                 * @description The complete days of the window; today so far comes on top.
+                 * @constant
+                 */
+                windowDays: 60;
+                /** @description The window, from its first day to today. When the scoped stores are in different time zones, the span of their windows (earliest first day to latest last day); each row carries its store's own. With no store in scope, the UTC calendar. */
+                window: components["schemas"]["DateWindow"];
+                /**
+                 * @description Always `received_only`: every figure excludes what is still queued on a terminal, so it is never presented as complete.
+                 * @constant
+                 */
+                completeness: "received_only";
+                /** @description The known gaps of every figure. */
+                gaps: "terminals_may_hold_unsent_sales"[];
+                /** @description `StockTrust.salesLowerStock` of the tenant, for a list without a row too. */
+                salesLowerStock: boolean;
+                /** @description The stores of the scope that have no row because they cannot be judged, by `storeId`; on every page. */
+                storesNotEvaluated: components["schemas"]["StoreNotEvaluated"][];
+            };
+            /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id; the cause is recorded server-side.
+                     */
+                    request_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description validation_error (400): a malformed query value, an unknown query key, a query key given more than once, a `store_id` that is not a UUID, a `limit` outside 1..100, or a `cursor` this query did not issue. Checked after the guards and before any figure is read. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated (401): a missing or invalid session cookie, or a non-cookie credential without a valid session cookie. Non-disclosing. Owned by 028 (G10). */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found (404), non-disclosing: a role outside `owner` / `tenant_admin` / `store_manager`, or a `store_id` outside the caller's store scope, soft-deleted or of another tenant. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description system_failure (500): unexpected server error; the cause is recorded server-side under `request_id`. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message (no budget, class or window); its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`. A 429 is not a 401: it never means the session ended. The console limit is server-configured and may not be enforced, so a client must handle a 429 but must not expect one. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description Limits the read to this store. Validated against the caller's store scope: a store outside it, soft-deleted, or of another tenant, is the non-disclosing 404. Absent: every store of the scope. */
+            StoreIdQuery: string;
+            /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
+            Limit: number;
+            /** @description The `nextCursor` of the previous page, opaque. Valid only with the same `store_id`; any other token is 400 `validation_error`. */
+            Cursor: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200: the body carries the tenant's stock and sales figures, so no shared or browser cache keeps them. */
+            CacheControlNoStore: "no-store";
+            /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleListNotSellingStock: {
+            parameters: {
+                query?: {
+                    /** @description Limits the read to this store. Validated against the caller's store scope: a store outside it, soft-deleted, or of another tenant, is the non-disclosing 404. Absent: every store of the scope. */
+                    store_id?: components["parameters"]["StoreIdQuery"];
+                    /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description The `nextCursor` of the previous page, opaque. Valid only with the same `store_id`; any other token is 400 `validation_error`. */
+                    cursor?: components["parameters"]["Cursor"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of stock that is not selling. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConsoleNotSellingList"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
 export namespace CashierExceptionsSchema {
     export interface paths {
         "/api/v1/cashier-exceptions/summary": {
@@ -35342,6 +35613,6 @@ export namespace PricingOfflineSettingsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths & CashDifferencesSchema.paths & PricingOfflineSettingsSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components & CashDifferencesSchema.components & PricingOfflineSettingsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations & CashDifferencesSchema.operations & PricingOfflineSettingsSchema.operations;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & NotSellingSchema.paths & CashierExceptionsSchema.paths & CashDifferencesSchema.paths & PricingOfflineSettingsSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & NotSellingSchema.components & CashierExceptionsSchema.components & CashDifferencesSchema.components & PricingOfflineSettingsSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & NotSellingSchema.operations & CashierExceptionsSchema.operations & CashDifferencesSchema.operations & PricingOfflineSettingsSchema.operations;

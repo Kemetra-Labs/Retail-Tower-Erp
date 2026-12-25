@@ -17,7 +17,7 @@ import { RefSelect } from "../panel/formParts";
 import { fmtQty } from "../quantity";
 import { Button, Field, TextInput } from "../ui";
 import { BatchChoice } from "./TransferCreateSheet";
-import { WriteOffBatches } from "./WriteOffBatches";
+import { KeptBatch, WriteOffBatches } from "./WriteOffBatches";
 import { ErrorLine, QuantityInput } from "./transferParts";
 import type { WriteOffsCopy } from "./writeOffsCopy";
 
@@ -249,7 +249,8 @@ export function WriteOffLine({
               line={{ ...line, unit: undefined }}
               error={undefined}
               disabled={disabled}
-              onChoose={(identityId) => onChange({ identityId })}
+              onChoose={(identityId, identityCode) => onChange({ identityId, identityCode })}
+              kept={(complete) => <KeptBatch c={c} complete={complete} code={line.identityCode} />}
             />
           ) : (
             <WriteOffBatches

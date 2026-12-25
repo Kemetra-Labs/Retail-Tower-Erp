@@ -43,6 +43,7 @@ file: erpnext-reconciliation/reconciliation.yaml ad07ee0f3cb29beb8b9847b42c537ee
 file: erpnext-sync-ops/console-sync-ops.yaml ed429c7591b62cad81feb2a9ac4a787738abb4db
 file: inventory/inventory.yaml c761bc03d3f178fe3eec9c4867b0b2fbca78e973
 file: inventory/low-stock.yaml ed1feeb2b4cb6f9699ae22358d7590755a4a95df
+file: inventory/not-selling.yaml b42efe1254a22d428ab4e831170321ec5b41a586
 file: inventory/redistribution-proposals.yaml 3bb64bf55fe4f768a02b77724d8e321562033ab8
 file: inventory/reorder-suggestions.yaml 39f16d3940d2589f64371fbcd3d7b4975f5b7a7b
 file: memberships.openapi.yaml 6ad702cb326e502d59f213c4ade7fadea7bed614

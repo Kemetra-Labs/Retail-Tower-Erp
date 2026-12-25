@@ -19,7 +19,7 @@ import {
   requestPath,
 } from "@/stock-core/writeOffLogic";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Mono } from "../panel/Mono";
 import { usePanelDraft } from "../panel/draft";
@@ -37,6 +37,7 @@ import type { StockCopy } from "./copy";
 import { LoadMore, Loading } from "./parts";
 import { useKindCopy } from "./requestKindsCopy";
 import { ProductName, ReadFailed, RequestPill, ValueText, Who } from "./writeOffParts";
+import { writeOffSeedDraft } from "./writeOffSeed";
 import { type WriteOffsCopy, useWriteOffsCopy } from "./writeOffsCopy";
 import "./writeoffs.css";
 
@@ -256,6 +257,11 @@ function CreatePanel({
     />
   );
   const frozen = useFrozen(write);
+  // RTV-143: a batch handed over by Not selling, read once: the panel's entry holds it. Forward can
+  // reopen the entry after the active store changed: a batch of another store is then not filled in.
+  const location = useLocation();
+  const [held] = useState(() => writeOffSeedDraft(location.state));
+  const seeded = scope.activeStoreId && held?.storeId !== scope.activeStoreId ? null : held;
   // A request with no answer is shown as it was sent, whatever the URL asks to copy.
   if (frozen) {
     return (
@@ -269,7 +275,7 @@ function CreatePanel({
       />
     );
   }
-  if (!source) return sheet(EMPTY_DRAFT);
+  if (!source) return sheet(seeded ?? EMPTY_DRAFT);
   return <CopiedSheet c={c} s={s} scope={scope} source={source} render={sheet} />;
 }
 
