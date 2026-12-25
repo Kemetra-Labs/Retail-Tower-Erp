@@ -34,6 +34,7 @@ import { inventory } from "./en/inventory";
 import { lostDemand } from "./en/lostDemand";
 import { metrics } from "./en/metrics";
 import { money } from "./en/money";
+import { notSelling } from "./en/notSelling";
 import { offers } from "./en/offers";
 import { operators } from "./en/operators";
 import { overview } from "./en/overview";
@@ -126,6 +127,7 @@ export const EN_MODULES = {
   cashDifferences,
   cashierExceptions,
   reorder,
+  notSelling,
   stockWhy,
 };
 
@@ -189,5 +191,6 @@ export const en: MessagesOf<typeof ar> = {
   ...cashDifferences,
   ...cashierExceptions,
   ...reorder,
+  ...notSelling,
   ...stockWhy,
 };

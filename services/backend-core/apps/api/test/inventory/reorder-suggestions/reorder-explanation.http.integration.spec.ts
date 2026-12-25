@@ -1372,7 +1372,8 @@ describe("RTV-54 figures", () => {
 
   it("counts a line sold under another name for one piece like the list, and trusts the figure it lowered (RTV-107)", async () => {
     const p = await counted();
-    const s = await sale(p, "2", { ago: "1 hour", unit: "unit" });
+    // Today's sale, which the figure leaves out. `day` keeps it today in the hour after the store's midnight.
+    const s = await sale(p, "2", { ago: "1 hour", unit: "unit", day: 0 });
     expect((await drain(s)).skipped).toEqual([]);
     await sale(p, "3", { ago: "5 days", unit: "unit" });
     const body = await expectTrusted(p);

@@ -72,6 +72,8 @@ export interface WriteOffLineDraft {
   name: string;
   trackingMode: "none" | "batch";
   identityId: string | null;
+  /** The code of a batch the form arrived with; never sent. */
+  identityCode?: string;
   quantity: string;
   status: InventoryStatus;
   /** Empty means the store's primary location (the field is left out). */
@@ -107,6 +109,27 @@ export const EMPTY_DRAFT: WriteOffDraft = {
 };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
+
+/** A line as it is first added: nothing typed yet. */
+export function newLine(
+  id: number,
+  product: Readonly<{ productId: string; name: string }>,
+  trackingMode: WriteOffLineDraft["trackingMode"],
+): WriteOffLineDraft {
+  return {
+    id,
+    productId: product.productId,
+    name: product.name,
+    trackingMode,
+    identityId: null,
+    quantity: "",
+    status: "sellable",
+    locationId: "",
+    kind: "event",
+    reason: null,
+    at: null,
+  };
+}
 
 /** An instant as the device's own `datetime-local` value, to the minute. */
 export function localInput(date: Date): string {

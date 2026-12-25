@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Admin Shift-Close Read API
-  version: "1.3.0-draft"
+  version: "1.4.0-draft"
   description: >
     Jira RT-383 (AD-CASH-001 follow-up 4): the admin-facing read of recorded
     shift closes that Admin-Console RT-18 (shift / cash variance exception
@@ -116,6 +116,15 @@ info:
     operation, status, parameter or required property changes. A client that
     validates `policyFlags` against a closed list must add the value.
 
+
+    **1.4.0-draft (RTV-101, additive; [GATED: contract]).** The cash handed
+    back for voided sales (`pos-shifts.openapi.yaml` 1.8.0-draft, Void cash).
+    Each close gains `voidCashReported` and `voidCashToCheck`, the detail gains
+    `voidCashLines`, and the list gains the `needs_review` filter. A close with
+    hidden missing cash has a zero variance, so a list filtered on the variance
+    never shows it. A shift a manager force-closed as not counted has no
+    recorded close and is not listed here: its void cash is unknown. No
+    existing field, filter or default changes.
 servers:
   - url: https://api.example.com
 
@@ -150,6 +159,7 @@ paths:
         - $ref: "#/components/parameters/ApprovalRequiredQuery"
         - $ref: "#/components/parameters/ApprovalMissingQuery"
         - $ref: "#/components/parameters/ApproverCheckQuery"
+        - $ref: "#/components/parameters/NeedsReviewQuery"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -294,7 +304,8 @@ components:
       description: >
         `approved`: closes that recorded a `varianceApprovedByUserId`.
         `not_approved`: closes that did not (including zero-variance closes;
-        combine with `min_abs_variance` to find unapproved variances). Whether
+        combine with `min_abs_variance` to find unapproved variances, or with
+        `needs_review` to also keep closes with void cash to check). Whether
         the recorded approver was verified is the separate `approver_check`
         filter (RT-384, accepted from RT-387).
     ApprovalRequiredQuery:
@@ -331,6 +342,20 @@ components:
         RT-384, accepted from RT-387 (until then an unknown query key is 400
         `validation_error`). Only closes whose persisted `approverCheck.status`
         is this value.
+    NeedsReviewQuery:
+      name: needs_review
+      in: query
+      required: false
+      schema:
+        type: boolean
+      description: >
+        RTV-101. `true`: only closes with a variance other than zero OR with
+        `voidCashToCheck`. `false` filters nothing. Send it instead of
+        `min_abs_variance`: the two combine with AND, and a floor hides a
+        close whose drawer agrees only because of void cash nobody checked.
+        With `approval=not_approved`, a close with `voidCashToCheck` is listed
+        even when it recorded an approver: that person approved the variance,
+        not the void cash.
     Cursor:
       name: cursor
       in: query
@@ -509,6 +534,18 @@ components:
           $ref: "#/components/schemas/PolicyTriState"
         approverCheck:
           $ref: "#/components/schemas/ApproverCheck"
+        voidCashReported:
+          type: boolean
+          description: >
+            RTV-101. The close reported the cash handed back for voided sales
+            (even if there was none). `false`: the till was too old to say, so
+            it is unknown.
+        voidCashToCheck:
+          type: boolean
+          description: >
+            RTV-101. The close has void cash a manager has to look at: an
+            exception, an `unresolved` payout, or a payout of a sale sent
+            without its tenders (`claimed_tenders_unknown`).
 
     ShiftClosePage:
       type: object
@@ -672,6 +709,27 @@ components:
           $ref: "#/components/schemas/PolicyTriState"
         approverCheck:
           $ref: "#/components/schemas/ApproverCheck"
+        voidCashReported:
+          type: boolean
+          description: >
+            RTV-101. The close reported the cash handed back for voided sales
+            (even if there was none). `false`: the till was too old to say, so
+            it is unknown.
+        voidCashToCheck:
+          type: boolean
+          description: >
+            RTV-101. The close has void cash a manager has to look at: an
+            exception, an `unresolved` payout, or a payout of a sale sent
+            without its tenders (`claimed_tenders_unknown`).
+        voidCashLines:
+          type: array
+          maxItems: 550
+          items:
+            $ref: "#/components/schemas/ShiftVoidCashLine"
+          description: >
+            RTV-101. The void cash the close reported, in the order the POS
+            sent it: the payouts, then the exceptions. Empty when there was
+            none and when `voidCashReported` is `false`.
 
     # -----------------------------------------------------------------------
     # RT-384: the shift variance policy on the close (AD-CASH-001 D-1 / D-7).
@@ -908,6 +966,99 @@ components:
           uniqueItems: true
           items:
             $ref: "#/components/schemas/PolicyFlag"
+
+    ShiftVoidCashLine:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - amount
+        - saleId
+        - voidRef
+        - outcome
+        - saleExternalId
+        - reason
+        - paidAt
+        - approvalId
+        - approvedByUserId
+        - requestedByUserId
+        - findings
+      description: >
+        RTV-101. One line of a close's void cash. A `payout` was paid against
+        a void the server had accepted: it has `voidRef` and `outcome`. An
+        `exception` left the drawer on a manager's word: it has
+        `saleExternalId`, `reason`, `paidAt` and the approval, as the POS
+        stated them. The keys of the other kind are `null`.
+      properties:
+        kind:
+          type: string
+          enum: [payout, exception]
+        amount:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+        saleId:
+          type: [string, "null"]
+          format: uuid
+          description: The sale, when the server holds it in this store; else `null`.
+        voidRef:
+          type: [string, "null"]
+          format: uuid
+          description: The server's void id the POS named (`payout`).
+        outcome:
+          type: [string, "null"]
+          enum: [claimed, claimed_tenders_unknown, unresolved, null]
+          description: >
+            What became of a `payout` when the close was recorded. `claimed`:
+            it held, and the void is this shift's. `claimed_tenders_unknown`:
+            the same, but the sale came without its tenders, so the amount was
+            only checked against the sale's total. `unresolved`: it did not
+            hold, or another shift had the void.
+        saleExternalId:
+          type: [string, "null"]
+          description: The till's id of the sale (`exception`).
+        reason:
+          type: [string, "null"]
+          enum: [void_refused, void_unconfirmed, payout_window_closed, none, null]
+          description: Why there was no confirmed void (`exception`).
+        paidAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the cash was handed over, on the POS clock (`exception`).
+        approvalId:
+          type: [string, "null"]
+          format: uuid
+        approvedByUserId:
+          type: [string, "null"]
+          format: uuid
+        requestedByUserId:
+          type: [string, "null"]
+          format: uuid
+        findings:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - sale_unknown
+              - void_missing
+              - void_already_paid
+              - other_terminal
+              - currency_differs
+              - amount_differs
+              - tenders_unknown
+              - approver_unverified
+              - approval_reused
+          description: >
+            What the server finds about the line at this read; a sale or a
+            void that arrives after the close changes it. `sale_unknown`: no
+            such sale in this store. `void_missing`: no such void, or the sale
+            is not voided, so it still counts as sold. `void_already_paid`: a
+            shift's close (for a `payout`, another shift's) already claimed
+            the void. `other_terminal`: another terminal made the sale.
+            `currency_differs`, `amount_differs`: from the sale's currency or
+            cash. `tenders_unknown`: the sale came without its tenders.
+            `approver_unverified`: the approver is not an active manager of the
+            store today. `approval_reused`: another void cash line carries the
+            same approval.
 
     ShiftCashMovement:
       type: object

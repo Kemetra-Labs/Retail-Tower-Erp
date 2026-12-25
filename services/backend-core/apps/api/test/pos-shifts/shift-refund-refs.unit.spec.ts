@@ -72,10 +72,11 @@ interface SettlementCase {
   readonly rows: RefundSettlementRow[];
   readonly refs: string[];
   readonly total: string;
+  readonly voidCash?: { readonly payoutsValid: boolean; readonly total: bigint };
 }
 
 const settlementFailureOf = (c: SettlementCase) =>
-  refundSettlementFailure(c.rows, { refs: c.refs, cashRefundsTotal: c.total });
+  refundSettlementFailure(c.rows, { refs: c.refs, cashRefundsTotal: c.total, voidCash: c.voidCash ?? null });
 
 describe("refundSettlementFailure (RT-1624)", () => {
   it.each<[string, SettlementCase, string | null]>([
@@ -102,6 +103,10 @@ describe("refundSettlementFailure (RT-1624)", () => {
       refs: [R1, R2, R3],
       total: "26.0000",
     }, null],
+    ["RTV-101: void cash is part of the total", { rows: [settlement(R1)], refs: [R1], total: "75.00", voidCash: { payoutsValid: true, total: 500_000n } }, null],
+    ["RTV-101: void cash the total leaves out", { rows: [settlement(R1)], refs: [R1], total: "25.00", voidCash: { payoutsValid: true, total: 500_000n } }, "cash_refunds_total_mismatch"],
+    ["RTV-101: an invalid payout outranks a mismatch", { rows: [], refs: [], total: "1.00", voidCash: { payoutsValid: false, total: 0n } }, "void_payout_invalid"],
+    ["RTV-101: an unsettled return outranks an invalid payout", { rows: [], refs: [R1], total: "0.00", voidCash: { payoutsValid: false, total: 0n } }, "refund_ref_unsettled"],
     ["a ref listed twice counts once", { rows: [settlement(R1)], refs: [R1, R1], total: "25.00" }, null],
   ])("%s → %s", (_label, c, failure) => {
     expect(settlementFailureOf(c)).toBe(failure);
@@ -109,8 +114,8 @@ describe("refundSettlementFailure (RT-1624)", () => {
 
   it("never loses precision past a JS number (exact BigInt arithmetic)", () => {
     const big = settlement(R1, { settledAmount: "999999999999999.9999" });
-    expect(refundSettlementFailure([big], { refs: [R1], cashRefundsTotal: "999999999999999.9999" })).toBeNull();
-    expect(refundSettlementFailure([big], { refs: [R1], cashRefundsTotal: "999999999999999.9998" })).toBe(
+    expect(refundSettlementFailure([big], { refs: [R1], cashRefundsTotal: "999999999999999.9999", voidCash: null })).toBeNull();
+    expect(refundSettlementFailure([big], { refs: [R1], cashRefundsTotal: "999999999999999.9998", voidCash: null })).toBe(
       "cash_refunds_total_mismatch",
     );
   });

@@ -296,3 +296,56 @@
 [data-ui="vnext"] .d-today-body > .d-sales-ask {
   min-inline-size: 0;
 }
+
+/* RTV-143 Not selling: one row per store and product; three columns, one on a phone. */
+[data-ui="vnext"] .d-ns-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-ns-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: var(--d-4) var(--d-5);
+  padding: var(--d-4) var(--d-5);
+  border-block-start: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-ns-row h3,
+[data-ui="vnext"] .d-ns-row p,
+[data-ui="vnext"] .d-ns-facts,
+[data-ui="vnext"] .d-ns-facts dd {
+  margin: 0;
+}
+[data-ui="vnext"] .d-ns-row h3 {
+  font-size: var(--d-t-md);
+}
+[data-ui="vnext"] .d-ns-head,
+[data-ui="vnext"] .d-ns-facts,
+[data-ui="vnext"] .d-ns-next {
+  display: grid;
+  align-content: start;
+  gap: var(--d-2);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-ns-facts dt {
+  font-size: var(--d-t-sm);
+  color: var(--d-ink-2);
+}
+[data-ui="vnext"] .d-ns-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-ns-next .d-reorder-draft,
+[data-ui="vnext"] .d-ns-next > .d-btn {
+  justify-self: start;
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-ns-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+[data-ui="vnext"] .d-stock-pad > p + .d-note {
+  margin-top: var(--d-3);
+}

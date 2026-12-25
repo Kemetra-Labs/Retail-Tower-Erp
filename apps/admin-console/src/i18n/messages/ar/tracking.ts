@@ -87,6 +87,9 @@ export const tracking = {
   "tracking.check.untracked_effect_on_tracked_product": "حركة بلا هوية على صنف متتبَّع",
   "tracking.check.serial_position_out_of_range": "كمية رقم تسلسلي خارج المدى",
   "tracking.check.profile_erp_flag_mismatch": "ملف التتبع لا يطابق إعداد ERPNext",
+  "tracking.check.expiry_differs_from_erp": "تاريخ الانتهاء يختلف عن ERPNext",
+  "tracking.expiryDiffers.dates": "الانتهاء هنا: {here} · في ERPNext: {erpnext}",
+  "tracking.expiryDiffers.none": "بلا تاريخ",
 
   // --- Active holds -----------------------------------------------------------------
   "tracking.active.caption": "الحجوزات النشطة على الدفعات والأرقام التسلسلية",
@@ -327,6 +330,8 @@ export const tracking = {
   "tracking.write.hint.holdActive":
     "على هذه الدفعة حجز نشط من النوع نفسه، فلم يُسجَّل شيء. افتح الحجز القائم من قائمة الحجوزات النشطة.",
   "tracking.write.hint.expiryUnchanged": "هذا هو تاريخ الانتهاء الحالي، فلم يُسجَّل تصحيح.",
+  "tracking.write.hint.expiryLaterThanErp":
+    "لم يُسجَّل شيء: لهذه الدفعة في ERPNext تاريخ انتهاء أقرب. صحّح التاريخ في ERPNext أولًا، ثم ابدأ عملية مطابقة المخزون أو انتظر العملية التالية. إن لم يتغير التاريخ هنا بعد ذلك فصحّحه هنا.",
   "tracking.write.cancel": "إلغاء",
   "tracking.write.close": "إغلاق",
   "tracking.placeHold.open": "وضع حجز جودة",

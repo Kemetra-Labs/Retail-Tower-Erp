@@ -33,9 +33,14 @@ export interface CountSeed {
 /** "Open a count session" for a row whose figure a count would fix, or null. */
 export function countDraftLink(row: ReorderSuggestion) {
   if (row.storeStatus !== "active" || !COUNTABLE.has(row.trust.reason ?? "")) return null;
-  const seed: CountSeed = { productId: row.productId, name: row.productName };
+  return countSeedLink(row.storeId, row.productId, row.productName);
+}
+
+/** The "Open a count session" form of a store with one product filled in (also RTV-143). */
+export function countSeedLink(storeId: string, productId: string, name: string) {
+  const seed: CountSeed = { productId, name };
   return {
-    to: `${countsPath(row.storeId)}?panel=${OPEN_PANEL}`,
+    to: `${countsPath(storeId)}?panel=${OPEN_PANEL}`,
     state: { [PANEL_DATA]: seed },
   };
 }

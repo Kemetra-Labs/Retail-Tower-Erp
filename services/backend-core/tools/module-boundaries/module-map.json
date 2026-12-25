@@ -474,6 +474,8 @@
         "shift_close_approver_checks",
         "shift_forced_closes",
         "shift_refund_claims",
+        "shift_void_claims",
+        "shift_void_lines",
         "shifts"
       ]
     },

@@ -25,3 +25,10 @@ export { firstResponsibilityPayerRefSql, saleLinesRelationSql, saleResponsibilit
 export { SALE_ERP_PORT, type SaleErpPort, type SalePostingState } from "./sale-erp.port";
 // RT-1463: the pre-cutover sales count the books cutover reads (moved from its store).
 export { preCutoverSalesCount, salesDocumentsFrom } from "./sale-counts";
+
+export {
+  firstSaleDate,
+  readStoreSalesPeriods,
+  type StoreSalesFactRow,
+  type StoreSalesLineRow,
+} from "./store-sales-change";

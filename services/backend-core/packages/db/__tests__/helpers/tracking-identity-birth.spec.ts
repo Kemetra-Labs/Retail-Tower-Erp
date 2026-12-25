@@ -443,6 +443,139 @@ describe("expiry evidence order (review: an older read never rolls the expiry ba
   });
 });
 
+describe("a person's correction against a later ERPNext read (RTV-121)", () => {
+  const evidence = (expiryDate: string | null, item = "ITEM-EXP"): Entry[] => [
+    { item, quantity: "6", tracking: TRACKED([{ name: "B-1", quantity: "6", expiryDate }]) },
+  ];
+  const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
+  /** A read made after everything recorded so far. */
+  const later = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+
+  /** A person's governed correction, as IdentityExpiryService writes it. */
+  async function correct(
+    f: Fixture,
+    product: string,
+    from: string | null,
+    to: string | null,
+    fill: string,
+    /** Runs once this correction's transaction has begun, before it writes. */
+    meanwhile: () => Promise<void> = async () => {},
+  ): Promise<void> {
+    const id = await identityId(f, "B-1");
+    await asTenant(f, async (c) => {
+      await meanwhile();
+      await c.query(
+        `INSERT INTO tracking_identity_expiry_corrections
+           (tenant_id, tracking_identity_id, tenant_product_ref, old_expiry_date, new_expiry_date, reason_code,
+            command_fingerprint, created_by)
+         VALUES ($1, $2, $3, $4::date, $5::date, 'label_misprint', repeat($6, 64), $7)`,
+        [f.tenantId, id, product, from, to, fill, ACTOR],
+      );
+      await c.query(`UPDATE tracking_identities SET expiry_date = $2::date WHERE id = $1`, [id, to]);
+      const revision = await c.query<{ revision: string }>(
+        `INSERT INTO tenant_inventory_safety_revisions (tenant_id, revision) VALUES ($1, 1)
+         ON CONFLICT (tenant_id) DO UPDATE SET revision = tenant_inventory_safety_revisions.revision + 1
+         RETURNING revision::text AS revision`,
+        [f.tenantId],
+      );
+      await c.query(
+        `INSERT INTO inventory_safety_changes
+           (tenant_id, revision, kind, tracking_identity_id, tenant_product_ref, created_by)
+         VALUES ($1, $2, 'expiry_corrected', $3, $4, $5)`,
+        [f.tenantId, revision.rows[0]!.revision, id, product, ACTOR],
+      );
+    });
+  }
+  const expiry = async (f: Fixture): Promise<string | null> => (await identities(f))[0]!.expiry;
+
+  it("keeps an earlier date a person set, however many later reads still carry ERPNext's later date", async () => {
+    if (skip()) return;
+    const f = await seedTenant();
+    await master(f, await seedRun(f, evidence("2027-06-30"), { readAt: ago(30) }));
+    await correct(f, f.products.EXP, "2027-06-30", "2026-12-20", "c");
+    for (const minutes of [1, 2]) {
+      const summary = await master(f, await seedRun(f, evidence("2027-06-30"), { readAt: later(minutes) }));
+      expect(summary.expiryCorrected).toBe(0);
+      expect(summary.refused).toEqual([{ erpnextBatchRef: "B-1", reason: "earlier_expiry_kept" }]);
+      expect(await expiry(f)).toBe("2026-12-20");
+    }
+  });
+
+  it("goes by the correction recorded last, not the one whose transaction began last", async () => {
+    if (skip()) return;
+    const f = await seedTenant();
+    await master(f, await seedRun(f, evidence("2027-06-30"), { readAt: ago(30) }));
+    // The shortening begins first; another person's later date is recorded in between.
+    await correct(f, f.products.EXP, "2027-05-31", "2026-12-20", "a", () =>
+      correct(f, f.products.EXP, "2027-06-30", "2027-05-31", "b"),
+    );
+    await master(f, await seedRun(f, evidence("2027-04-30"), { readAt: later(1) }));
+    expect(await expiry(f)).toBe("2026-12-20");
+  });
+
+  it("keeps it too when ERPNext carries no expiry (an optional one)", async () => {
+    if (skip()) return;
+    const f = await seedTenant();
+    await master(f, await seedRun(f, evidence(null, "ITEM-LOT"), { readAt: ago(30) }));
+    await correct(f, f.products.LOT, null, "2026-12-20", "d");
+    await master(f, await seedRun(f, evidence(null, "ITEM-LOT"), { readAt: later(1) }));
+    expect(await expiry(f)).toBe("2026-12-20");
+  });
+
+  it("takes ERPNext's earlier date over a person's later one, or over a cleared one", async () => {
+    if (skip()) return;
+    const f = await seedTenant();
+    await master(f, await seedRun(f, evidence("2026-12-20"), { readAt: ago(30) }));
+    await correct(f, f.products.EXP, "2026-12-20", "2027-12-20", "e");
+    expect((await master(f, await seedRun(f, evidence("2026-12-20"), { readAt: later(1) }))).expiryCorrected).toBe(1);
+    expect(await expiry(f)).toBe("2026-12-20");
+
+    const g = await seedTenant();
+    await master(g, await seedRun(g, evidence("2027-03-31", "ITEM-LOT"), { readAt: ago(30) }));
+    await correct(g, g.products.LOT, "2027-03-31", null, "f");
+    await master(g, await seedRun(g, evidence("2027-03-31", "ITEM-LOT"), { readAt: later(1) }));
+    expect(await expiry(g)).toBe("2027-03-31");
+  });
+
+  it("never extends past the person's date in two steps, and follows ERPNext up to it", async () => {
+    if (skip()) return;
+    const f = await seedTenant();
+    await master(f, await seedRun(f, evidence("2027-06-30"), { readAt: ago(30) }));
+    await correct(f, f.products.EXP, "2027-06-30", "2027-05-31", "1");
+    await master(f, await seedRun(f, evidence("2027-04-30"), { readAt: later(1) }));
+    expect(await expiry(f)).toBe("2027-04-30");
+    const summary = await master(f, await seedRun(f, evidence("2027-08-31"), { readAt: later(2) }));
+    expect(summary.refused).toEqual([{ erpnextBatchRef: "B-1", reason: "earlier_expiry_kept" }]);
+    expect(await expiry(f)).toBe("2027-04-30");
+    await master(f, await seedRun(f, evidence("2027-05-31"), { readAt: later(3) }));
+    expect(await expiry(f)).toBe("2027-05-31");
+  });
+
+  it("follows a later ERPNext date up to the later date a person set (the RTV-118 flow)", async () => {
+    if (skip()) return;
+    const f = await seedTenant();
+    await master(f, await seedRun(f, evidence("2026-12-20"), { readAt: ago(30) }));
+    await correct(f, f.products.EXP, "2026-12-20", "2027-12-20", "3");
+    await master(f, await seedRun(f, evidence("2026-12-20"), { readAt: later(1) }));
+    expect(await expiry(f)).toBe("2026-12-20");
+    await master(f, await seedRun(f, evidence("2027-12-20"), { readAt: later(2) }));
+    expect(await expiry(f)).toBe("2027-12-20");
+  });
+
+  it("still keeps a person's date after ERPNext confirmed it and then moved later (fail-safe)", async () => {
+    if (skip()) return;
+    const f = await seedTenant();
+    await master(f, await seedRun(f, evidence("2027-06-30"), { readAt: ago(30) }));
+    await correct(f, f.products.EXP, "2027-06-30", "2027-05-31", "2");
+    await master(f, await seedRun(f, evidence("2027-05-31"), { readAt: later(1) }));
+    expect(await expiry(f)).toBe("2027-05-31");
+    // The confirmation is not recorded, so a later date still waits for a person.
+    const summary = await master(f, await seedRun(f, evidence("2027-08-31"), { readAt: later(2) }));
+    expect(summary.refused).toEqual([{ erpnextBatchRef: "B-1", reason: "earlier_expiry_kept" }]);
+    expect(await expiry(f)).toBe("2027-05-31");
+  });
+});
+
 describe("cross-tenant isolation", () => {
   it("births per tenant (the same Batch name is two identities) and one tenant never sees the other's", async () => {
     if (skip()) return;

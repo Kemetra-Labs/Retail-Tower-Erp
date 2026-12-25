@@ -417,6 +417,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ConsoleSalesByStore",
     path: "services/backend-core/packages/contracts/openapi/console-sales-by-store.openapi.yaml",
   },
+  // Why a store's sales changed (RTV-145, slices 1 and 2): `consoleGetSalesChange`.
+  // Read-only consumption; no YAML authored here.
+  {
+    name: "ConsoleSalesChange",
+    path: "services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml",
+  },
   // Shift variance policy (RT-384 contract #778 / RT-387 runtime #797; RT-389):
   // the tenant default and store override reads, revision lists and publishes.
   // The POS device read in the same document is not wrapped here.
@@ -685,6 +691,14 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
   {
     name: "ReorderSuggestions",
     path: "services/backend-core/packages/contracts/openapi/inventory/reorder-suggestions.yaml",
+  },
+  // Stock that is not selling (RTV-143 contract and runtime): the one Console read
+  // `consoleListNotSellingStock`, wrapped in src/lib/not-selling-queries.ts for the VNext
+  // Stock › Not selling view. Read only; consume-only; no YAML authored here. NEW SOURCE at
+  // the repin to e539271d.
+  {
+    name: "NotSelling",
+    path: "services/backend-core/packages/contracts/openapi/inventory/not-selling.yaml",
   },
   // Cashier exception summary (RT-1837 contract and runtime, #1168): the one Console read
   // `consoleGetCashierExceptionSummary`, wrapped in src/lib/cashier-exceptions-queries.ts for the

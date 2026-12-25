@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Shifts API
-  version: "1.7.0-draft"
+  version: "1.8.0-draft"
   description: >
     POS-Pulse 004 Backend shift-lifecycle surface. Wave 4.1b (stuck-shift
     discovery).
@@ -238,6 +238,22 @@ info:
     Turn it on only after the POS F-5 close ordering (RT-1623) is on every
     till. No operation, status, `error.code`, request field, schema or
     required property changes.
+
+
+    RTV-101 (1.8.0-draft; [GATED: contract]): additive. VOID CASH ON CLOSE.
+    The till adds the cash it handed back for voided sales to
+    `cashRefundsTotal`, and nothing in the close named it, so with the
+    refund cross-check on an honest shift with a cash void was 422
+    `cash_refunds_total_mismatch`. `CloseShiftRequest` gains two optional
+    lists, `cashVoidPayouts` and `cashVoidExceptions`, sent together or not
+    at all, and the existing 422 gains the `error.code`
+    `void_payout_invalid` (see `closeShift`, Void cash). A close without
+    them is answered exactly as in 1.7.0-draft. ROLLOUT ORDER: a POS sends
+    them only once a heartbeat reply carried `pos_contract_revision` 6 or
+    more (an older Backend-Core refuses the unknown keys with a 400), and
+    `POS_SHIFT_REFUND_CROSSCHECK_ENABLED` stays off until every till sends
+    them. No operation, status, response schema or required property
+    changes.
 servers:
   - url: https://api.example.com
 tags:
@@ -674,6 +690,33 @@ paths:
         deployment flag `POS_SHIFT_REFUND_CROSSCHECK_ENABLED` is on (off by
         default); it is turned on only after the POS F-5 close ordering
         (RT-1623) is on every till. While it is off, neither 422 is answered.
+
+
+        **Void cash** (RTV-101). `cashRefundsTotal` also holds the cash the
+        till handed back for voided sales. A till that can names it in two
+        lists, both sent (empty when there is none) or both absent; one
+        without the other is 400 `validation_error`. Absent means the till is
+        too old to say, never that there was none. Every line is recorded as
+        sent, whatever it says, and shown to a manager
+        (`shift-closes.openapi.yaml`).
+        1. `cashVoidPayouts`: the server accepted the void, then the cash was
+           paid. A payout holds when its `voidRef` is a void of the caller's
+           tenant and store, of a sale this device made, in the shift's
+           currency, that no other shift's close has claimed, and its `amount`
+           is the sale's cash tenders. For a sale the till sent without
+           tenders the server cannot know the cash, so an `amount` up to the
+           sale's `posTotal` holds and is shown for a check. A payout that
+           holds claims its void, whether the flag below is on or off: a void
+           is paid out by at most one shift. One that does not hold claims
+           nothing.
+        2. `cashVoidExceptions`: a manager attested that cash left without a
+           confirmed void. Never refused for its content, claims nothing, and
+           always shown for a check.
+        With `POS_SHIFT_REFUND_CROSSCHECK_ENABLED` on, a payout that does not
+        hold is 422 `void_payout_invalid` (one answer for every cause, naming
+        none), and rule 2 of the refund cross-check adds every line of both
+        lists to its sum. With it off, neither is answered. A close without
+        the lists is checked as before.
 
 
         **Forced close.** `closeKind: forced` closes a shift the cashier could
@@ -1407,6 +1450,28 @@ components:
             offline close), else 400 `validation_error`; the manager role
             is re-checked for the read-side flag only, and never refuses the
             close.
+        cashVoidPayouts:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/CashVoidPayout"
+          description: >
+            OPTIONAL (RTV-101, 1.8.0-draft). The voids the server accepted
+            whose cash was then paid from this drawer during the shift, at
+            most one entry for a `voidRef` (else 400); may be empty. Sent
+            together with `cashVoidExceptions` or not at all, and only once a
+            heartbeat reply carried `pos_contract_revision` 6 or more. See
+            `closeShift`, Void cash.
+        cashVoidExceptions:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CashVoidException"
+          description: >
+            OPTIONAL (RTV-101, 1.8.0-draft). The cash a manager attested left
+            this drawer during the shift for a sale whose void the server had
+            not accepted; may be empty. Sent together with `cashVoidPayouts`
+            or not at all.
         operatorUserId:
           type: string
           format: uuid
@@ -1420,6 +1485,65 @@ components:
             for this user covers the fact's time and the cashier is still
             eligible (see the info description), else the generic 403
             `refused`. Not part of the fact's payload hash.
+
+    CashVoidPayout:
+      type: object
+      additionalProperties: false
+      required: [voidRef, amount]
+      description: >
+        Cash paid from the drawer for a void the server accepted (RTV-101).
+      properties:
+        voidRef:
+          type: string
+          format: uuid
+          description: >
+            The server's void id, as the void's answer returned it. Case
+            insensitive.
+        amount:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+    CashVoidException:
+      type: object
+      additionalProperties: false
+      required:
+        [saleExternalId, amount, reason, paidAt, approvalId, approvedByUserId, requestedByUserId]
+      description: >
+        Cash a manager attested left the drawer without an accepted void
+        (RTV-101). Everything here is the till's statement: it is recorded as
+        sent and never refused for what it says.
+      properties:
+        saleExternalId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >
+            The `externalId` the till sent for the sale in `captureSale`, not
+            its local sale id. The sale may not have reached the server yet.
+        amount:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+        reason:
+          type: string
+          enum: [void_refused, void_unconfirmed, payout_window_closed, none]
+          description: >
+            Why there was no confirmed void to pay against. `void_refused`:
+            the server refused it. `void_unconfirmed`: its answer had not
+            arrived. `payout_window_closed`: it was accepted, but too late to
+            pay on the usual path. `none`: the till recorded no reason.
+        paidAt:
+          type: string
+          format: date-time
+          description: When the cash was handed over, on the POS clock (RFC 3339).
+        approvalId:
+          type: string
+          format: uuid
+          description: The till's id of the manager approval.
+        approvedByUserId:
+          type: string
+          format: uuid
+          description: The `users.id` of the manager who approved it.
+        requestedByUserId:
+          type: string
+          format: uuid
+          description: The `users.id` of the cashier who asked for it.
 
     # -----------------------------------------------------------------------
     # RT-17 cash-up: projections (explicit wire shapes, never DB rows)
@@ -2428,13 +2552,16 @@ components:
         close; the same answer for each case); from the F-3 runtime (RT-490,
         R-9) `refund_ref_unsettled` (a claimed non-zero `recordReturn`
         return is not fully settled by cash refund executions in this
-        shift) and
+        shift), `void_payout_invalid` (RTV-101: a `cashVoidPayouts` entry does
+        not hold; the same answer for each cause) and
         `cash_refunds_total_mismatch` (`cashRefundsTotal` is not the sum of
         the claimed returns' settled cash executions in this shift plus the
-        claimed credit-sale returns' cash refund tenders). Order:
+        claimed credit-sale returns' cash refund tenders and the void cash
+        the close names). Order:
         `shift_cashup_inconsistent`, then `refund_ref_invalid` /
         `currency_mismatch`, then `refund_ref_unsettled`, then
-        `cash_refunds_total_mismatch`. Deterministic; nothing is recorded.
+        `void_payout_invalid`, then `cash_refunds_total_mismatch`.
+        Deterministic; nothing is recorded.
       content:
         application/json:
           schema:

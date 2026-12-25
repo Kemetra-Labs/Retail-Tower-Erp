@@ -17,6 +17,7 @@
 import type { MessageKey, Params } from "@/i18n";
 import { normalizeLevel } from "@/lib/levelInput";
 import type { OfferDefinition, OfferOfflinePolicy } from "@/lib/offer-queries";
+import type { OfferSeed } from "@/lib/offerSeed";
 
 const NAME_MAX = 120;
 export const QUANTITY_MAX = 1000;
@@ -103,6 +104,17 @@ export function emptyOfferForm(tenantWide: boolean): OfferFormValues {
     endsAt: "",
     offlinePolicy: "allow_cached",
     scheduleWasAbsolute: false,
+  };
+}
+
+/** RTV-143: a new offer with one product included, at one store; everything else as a blank one. */
+export function seededOfferForm(tenantWide: boolean, seed: OfferSeed): OfferFormValues {
+  const blank = emptyOfferForm(tenantWide);
+  return {
+    ...blank,
+    include: { ...blank.include, productIds: [seed.productId] },
+    scope: "stores",
+    storeIds: [seed.storeId],
   };
 }
 

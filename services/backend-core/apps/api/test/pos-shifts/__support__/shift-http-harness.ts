@@ -539,6 +539,76 @@ export async function seedReturn(seed: ReturnSeed): Promise<string> {
   return returnId;
 }
 
+/** RT-1624: allocates `returnId`'s cash tender and records one settled execution of `amount` bound to `shiftRef`. */
+export async function settleReturn(returnId: string, shiftRef: string, amount: string): Promise<void> {
+  await admin().query(
+    `UPDATE sale_return_tenders SET allocation_ref = gen_random_uuid()
+      WHERE return_id = $1 AND allocation_ref IS NULL`,
+    [returnId],
+  );
+  await admin().query(
+    `INSERT INTO refund_executions
+       (execution_ref, return_id, allocation_id, sale_id, tenant_id, store_id, allocation_ref, amount,
+        outcome, evidence_method, paid_at, shift_ref, source_system, external_id, payload_hash, created_by)
+     SELECT gen_random_uuid(), r.id, a.id, r.sale_id, r.tenant_id, r.store_id, a.allocation_ref, $3::numeric,
+            'settled', 'drawer', now(), $2, 'pos', gen_random_uuid()::text, $4, r.created_by
+       FROM sale_returns r JOIN sale_return_tenders a ON a.return_id = r.id
+      WHERE r.id = $1`,
+    [returnId, shiftRef, amount, "d".repeat(64)],
+  );
+}
+
+/** RTV-101: a till sale to seed, 50.00 EGP paid in cash and voided unless told otherwise. */
+export interface VoidedSaleSeed {
+  readonly at: FixtureDevice;
+  readonly currency?: string;
+  /** Its cash tender; null seeds the sale without any tender, as a till with a bad clock sends it. */
+  readonly cash?: string | null;
+  /** A card tender beside the cash. */
+  readonly card?: string;
+  readonly posTotal?: string;
+  readonly voided?: boolean;
+}
+
+export interface SeededVoid {
+  readonly saleId: string;
+  readonly externalId: string;
+  readonly voidId: string;
+}
+
+/** Seeds a sale of `seed.at` and its void; `voidId` names no row when `voided` is false. */
+export async function seedVoidedSale(seed: VoidedSaleSeed): Promise<SeededVoid> {
+  const [saleId, voidId] = [randomUUID(), randomUUID()];
+  const externalId = `pos-pulse:${saleId}`;
+  const creator = seed.at.tenant === TENANT_B ? CASHIER_B.id : CASHIER.id;
+  const cash = seed.cash === undefined ? "50" : seed.cash;
+  const tenders = [["cash", cash], ["card_external", seed.card ?? null]].filter(([, amount]) => amount !== null);
+  const scope = [seed.at.tenant, seed.at.store];
+  await admin().query(
+    `INSERT INTO sales
+       (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date,
+        source_system, external_id, payload_hash, created_by, device_id, tender_count)
+     VALUES ($1, $2, $3, $4, $5, now(), current_date, 'pos-pulse', $6, $7, $8, $9, $10)`,
+    [saleId, ...scope, seed.currency ?? "EGP", seed.posTotal ?? "50", externalId, "b".repeat(64), creator, seed.at.id, tenders.length],
+  );
+  for (const [method, amount] of tenders) {
+    await admin().query(
+      `INSERT INTO sale_tenders (id, sale_id, tenant_id, store_id, method, amount, currency_code)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [randomUUID(), saleId, ...scope, method, amount, seed.currency ?? "EGP"],
+    );
+  }
+  if (seed.voided ?? true) {
+    await admin().query(
+      `INSERT INTO sale_voids
+         (id, sale_id, tenant_id, store_id, business_date, source_system, external_id, payload_hash, created_by)
+       VALUES ($1, $2, $3, $4, current_date, 'pos-pulse', $5, $6, $7)`,
+      [voidId, saleId, ...scope, `void-${voidId}`, "c".repeat(64), creator],
+    );
+  }
+  return { saleId, externalId, voidId };
+}
+
 /** RT-742: a legacy (audit-ingest) open shift on `d`, opened `minutes` ago by `user`; returns its id. */
 export async function seedLegacyShift(d: FixtureDevice, spec: { user?: string; minutes?: number } = {}): Promise<string> {
   const shiftId = randomUUID();
