@@ -83,7 +83,7 @@ describe("RT-1701 books cutover console contract — structure", () => {
   it("is an OpenAPI 3.1 draft citing the lab-only owner decision", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
     const info = asNode(consoleDoc.info);
-    expect(info.version).toBe("1.2.0-draft");
+    expect(info.version).toBe("1.3.0-draft");
     expect(String(info.description)).toContain("RT_BOOKS_CUTOVER_TENANT_ALLOWLIST");
     expect(String(info.description)).toContain("comment 19798");
     expect(String(info.description)).toContain("LAB AND SYNTHETIC TENANTS ONLY");

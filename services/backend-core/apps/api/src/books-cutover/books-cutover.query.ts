@@ -1,5 +1,5 @@
 /**
- * Zod schemas for `console-books-cutover.openapi.yaml` 1.2.0-draft (RT-1702). Strict: the tenant comes from the path
+ * Zod schemas for `console-books-cutover.openapi.yaml` 1.3.0-draft (RT-1702). Strict: the tenant comes from the path
  * and the session, never the body (§XII), so an unknown key is a 400 `validation_error` before any read. The rules the
  * schema cannot express (duplicates, dates, the zero-cost confirmation) are `books-cutover.rules.ts`.
  */

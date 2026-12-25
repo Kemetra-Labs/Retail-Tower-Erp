@@ -1,12 +1,13 @@
 /**
  * RTV-81: what must hold before a books start date is recorded or moved (`console-books-cutover.openapi.yaml`
- * 1.2.0-draft, `BooksStartUnmetCode`). The evidence is gathered here on the caller's client; the verdict is pure.
+ * 1.3.0-draft, `BooksStartUnmetCode`). The evidence is gathered here on the caller's client; the verdict is pure.
  *
  * A move is allowed while the Connector is down: it is blocked only by what makes ANY date wrong (`blocksMove`), because
  * the opening submit checks again.
  */
 import type { PoolClient } from "pg";
 
+import { countRecentConnectorRegistrations } from "../connector";
 import { latestConnectorEvidence } from "../connector-health";
 import { latestCutoverBatch, mayHaveErpDocument, purchaseStoreWarehouseRef } from "../erp-sync";
 import { stockEffectSwitches, zonesMatchErpSite } from "../inventory";
@@ -14,6 +15,9 @@ import { unmetPurchaseConnectorReadiness } from "../purchasing";
 import { salesDocumentsFrom } from "../sales";
 import { stockHoldingStoreProfiles } from "../stores";
 import type { BooksStartErpFacts, BooksStartErpReader } from "./books-start.settings";
+
+/** How old the Connector evidence behind a first date may be: heartbeat, role, time zone, balances and books alike. */
+const EVIDENCE_MAX_AGE_SECONDS = 15 * 60;
 
 const OPENING_KINDS = ["opening_stock", "opening_ledger"] as const;
 
@@ -29,6 +33,7 @@ const BLOCKS_MOVE = {
   store_unmapped: false,
   store_time_zone_differs: false,
   opening_kinds_not_accepted: false,
+  connector_not_single: false,
   connector_not_seen: false,
   connector_version_unlisted: false,
   erp_back_dated_role_unverified: false,
@@ -103,6 +108,7 @@ export async function booksStartConditions(
   for (const code of await storesUnmet(client, tenantId)) found.add(code);
   const kinds = (await latestConnectorEvidence(client, tenantId)).acceptedKinds ?? [];
   if (!OPENING_KINDS.every((k) => kinds.includes(k))) found.add("opening_kinds_not_accepted");
+  if ((await countRecentConnectorRegistrations(client, tenantId, EVIDENCE_MAX_AGE_SECONDS)) > 1) found.add("connector_not_single");
   for (const code of await unmetPurchaseConnectorReadiness(client, tenantId, now)) {
     if (code !== "documents_recorded_unposted") found.add(code);
   }

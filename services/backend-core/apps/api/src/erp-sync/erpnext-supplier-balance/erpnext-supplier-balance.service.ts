@@ -1,9 +1,10 @@
 /**
  * ErpnextSupplierBalanceService — RTV-42, the Backend-Core side of
- * `erpnext-connector/supplier-balance-feed.yaml` 1.0.0-draft. Backend-Core makes no outbound call (§IX): the Connector
+ * `erpnext-connector/supplier-balance-feed.yaml` 1.1.0-draft. Backend-Core makes no outbound call (§IX): the Connector
  * pulls the wanted reading and reports it once.
  *
  *   - `pull`: the tenant's open, unexpired request, or none; the first pull is recorded.
+ *     It always asks for the books too (RTV-87); a Connector that does not know them leaves them out.
  *   - `report`: closes the request. A completed reading replaces the one in use, whole, unless that one has a newer
  *     request (`applied: false`). A failure keeps the reading in use. An expired request still accepts its report.
  *
@@ -28,6 +29,7 @@ export interface SupplierBalanceRequestWire {
   readonly expiresAt: string;
   readonly currencyCode: string;
   readonly maxRows: number;
+  readonly includeBooks: true;
 }
 
 /** Contract `RecordedSupplierBalanceReport`. */
@@ -70,6 +72,7 @@ export class ErpnextSupplierBalanceService {
         expiresAt: x.expires_at.toISOString(),
         currencyCode: x.currency_code,
         maxRows: x.max_rows,
+        includeBooks: true,
       }));
     });
   }
@@ -97,7 +100,7 @@ export class ErpnextSupplierBalanceService {
       const r = await client.query<{ reported_at: Date }>(
         `UPDATE erpnext_supplier_balance_requests
             SET status = $2, reported_at = now(), observed_at = $3::timestamptz, failure_code = $4, report_hash = $5,
-                applied = $6, is_current = $6
+                applied = $6, is_current = $6, books_history = $7, books_fiscal_years = $8::jsonb
           WHERE id = $1
           RETURNING reported_at`,
         [
@@ -107,6 +110,8 @@ export class ErpnextSupplierBalanceService {
           body.outcome === "failed" ? body.failureCode : null,
           hash,
           applied,
+          body.books?.history ?? null,
+          body.books === undefined ? null : JSON.stringify(body.books.fiscalYears),
         ],
       );
       return { replayed: false, view: viewOf(requestRef, body.outcome, applied, r.rows[0]!.reported_at) };

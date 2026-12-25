@@ -1,5 +1,5 @@
 /**
- * BooksCutoverController — RT-1702: `console-books-cutover.openapi.yaml` 1.2.0-draft on the HUMAN `cookieAuth` session
+ * BooksCutoverController — RT-1702: `console-books-cutover.openapi.yaml` 1.3.0-draft on the HUMAN `cookieAuth` session
  * (`SessionOnlyAdminGuard`). The deployment gate (`BooksCutoverGateGuard`, lab and synthetic tenants only) runs before
  * the role, so a tenant it does not admit gets the non-disclosing 404 whatever its role. `{tenant_id}` must be the
  * session's own tenant (any other is the 404). The owner and the tenant admin read; only the owner (or a session

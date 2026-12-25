@@ -1,6 +1,6 @@
 /**
  * BooksStartService — RTV-81 (RTV-31 slice 2a): the one day a tenant's books start in ERPNext, shared by the opening
- * balances and, later, the purchases (`console-books-cutover.openapi.yaml` 1.2.0-draft). Every call runs in ONE
+ * balances and, later, the purchases (`console-books-cutover.openapi.yaml` 1.3.0-draft). Every call runs in ONE
  * transaction under the session tenant (RLS).
  *
  * The date is always a future day everywhere on Earth (`latestToday`, UTC+14), so nothing already entered can be dated on

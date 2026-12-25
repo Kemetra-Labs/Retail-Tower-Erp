@@ -91,6 +91,18 @@ describe("as shipped", () => {
     }
   });
 
+  it("the read uses what ERPNext last reported (RTV-87)", async () => {
+    if (h.skipped()) return;
+    await h.env().admin.query(
+      `UPDATE erpnext_supplier_balance_requests SET books_history = 'present', books_fiscal_years = '[]' WHERE tenant_id = $1`,
+      [TENANT_A],
+    );
+    const res = await h.get(path(TENANT_A), SES_OWNER_ALL).expect(200);
+    h.conforms("BooksStart", res.body);
+    const codes = (res.body as { unmet: { code: string }[] }).unmet.map((u) => u.code);
+    expect([codes.includes("erp_history_exists"), codes.includes("erp_history_unknown")]).toEqual([true, false]);
+  });
+
   it("is 404 for store staff, another tenant and a closed gate; 401 without a session", async () => {
     if (h.skipped()) return;
     expectError(h, await h.get(path(TENANT_A), SES_STAFF), 404, "not_found");

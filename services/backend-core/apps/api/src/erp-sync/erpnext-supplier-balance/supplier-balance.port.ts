@@ -16,7 +16,7 @@ const SUPPLIER_BALANCE_MAX_AGE_SECONDS = 15 * 60;
 const REQUEST_TTL_SECONDS = 5 * 60;
 /** The contract's ceiling of rows in one reading. */
 const REQUEST_MAX_ROWS = 10_000;
-/** Closed requests older than this are deleted when a new one is opened (never the reading in use). */
+/** Closed requests older than this are deleted when a new one is opened (never the reading in use, nor the books in use). */
 const REQUEST_RETENTION_DAYS = 7;
 
 /** The reading in use: `id`, `requested_at`; no row when there has never been one. */
@@ -111,7 +111,31 @@ export async function requestSupplierBalanceReading(client: Queryable, tenantId:
   if ((opened.rowCount ?? 0) === 0) return;
   await client.query(
     `DELETE FROM erpnext_supplier_balance_requests
-      WHERE tenant_id = $1 AND status <> 'open' AND NOT is_current AND requested_at < now() - make_interval(days => $2)`,
+      WHERE tenant_id = $1 AND status <> 'open' AND NOT is_current AND requested_at < now() - make_interval(days => $2)
+        AND id IS DISTINCT FROM (SELECT id FROM erpnext_supplier_balance_requests
+                                  WHERE tenant_id = $1 AND books_history IS NOT NULL
+                                  ORDER BY requested_at DESC, id DESC LIMIT 1)`,
     [tenantId, REQUEST_RETENTION_DAYS],
   );
+}
+
+/** RTV-87: what the newest request that carries ERPNext's answer says about the books (contract `Books`). */
+export interface ErpBooksReport {
+  readonly history: "none" | "present";
+  readonly fiscalYears: readonly { readonly startDate: string; readonly endDate: string }[];
+  /** Asked for at most 15 minutes ago, judged when this is read and not when the transaction began. */
+  readonly fresh: boolean;
+}
+
+/** Null when ERPNext never answered. A later report without the books does not replace an earlier answer. */
+export async function latestErpBooksReport(client: Queryable, tenantId: string): Promise<ErpBooksReport | null> {
+  const r = await client.query<ErpBooksReport>(
+    `SELECT books_history AS history, books_fiscal_years AS "fiscalYears",
+            requested_at >= clock_timestamp() - make_interval(secs => $2) AS fresh
+       FROM erpnext_supplier_balance_requests
+      WHERE tenant_id = $1 AND books_history IS NOT NULL
+      ORDER BY requested_at DESC, id DESC LIMIT 1`,
+    [tenantId, SUPPLIER_BALANCE_MAX_AGE_SECONDS],
+  );
+  return r.rows[0] ?? null;
 }
