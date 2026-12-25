@@ -314,3 +314,28 @@ describe("Books > a run's results", () => {
     expect(await screen.findByText("brand_new")).toBeTruthy();
   });
 });
+
+describe("RTV-120: a store-limited member's transit warehouse", () => {
+  const mountLimited = () =>
+    wrap(
+      <Links c={c()} tenantId="t1" stores={[]} params={new URLSearchParams()} set={set} limited />,
+    );
+
+  test("a linked warehouse is shown with the reason and no retire button", async () => {
+    maps.tenantAdminGetErpnextTransitWarehouseMapping.mockResolvedValue(
+      ok({ mapping: whRow({ erpnext_warehouse_ref: "Transit - NS" }) }),
+    );
+    mountLimited();
+    const value = await screen.findByText("Transit - NS");
+    const panel = value.closest("section") as HTMLElement;
+    expect(within(panel).getByText(/needs access to every store/)).toBeTruthy();
+    expect(within(panel).queryByRole("button")).toBeNull();
+  });
+
+  test("with none linked there is no set button", async () => {
+    mountLimited();
+    const none = await screen.findByText(c().transitNone);
+    const panel = none.closest("section") as HTMLElement;
+    expect(within(panel).queryByRole("button")).toBeNull();
+  });
+});

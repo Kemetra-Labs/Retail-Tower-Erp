@@ -17,6 +17,7 @@ import { ListState } from "@/components/ListState";
 import { PageHeader } from "@/components/PageHeader";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
+import { useStoreLimited } from "@/context/useStoreAccess";
 import { useT } from "@/i18n";
 import type { TenantBranding } from "@/lib/tenant-branding-queries";
 import { useSignOut } from "@/shell/useSignOut";
@@ -63,6 +64,8 @@ function NoticeBanner({
       );
     case "session":
       return <Banner variant="danger" message={t("branding.sessionExpired")} />;
+    case "refused":
+      return <Banner variant="danger" message={t("branding.writeRefused")} />;
     case "failed":
       return (
         <Banner
@@ -99,77 +102,25 @@ function EditorActions({ editor }: Readonly<{ editor: LogoEditor }>): React.JSX.
   );
 }
 
-function BrandingEditor({
-  tenantId,
-  branding,
-  onReload,
+/** The file input, the upload field, the two previews and save / cancel. */
+function LogoChange({
+  editor,
+  hasLogo,
+  inputRef,
+  controlRef,
 }: Readonly<{
-  tenantId: string;
-  branding: TenantBranding;
-  onReload: () => void;
+  editor: LogoEditor;
+  hasLogo: boolean;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  controlRef: React.RefObject<HTMLButtonElement | null>;
 }>): React.JSX.Element {
   const t = useT();
-  const signOut = useSignOut();
-  const [focusTarget, setFocusTarget] = useState<EditorFocus | null>(null);
-  const editor = useLogoEditor(
-    tenantId,
-    branding.revision,
-    useStoreBranding(tenantId),
-    setFocusTarget,
-  );
-  const inputRef = useRef<HTMLInputElement>(null);
-  const controlRef = useRef<HTMLButtonElement>(null);
-  const replaceRef = useRef<HTMLButtonElement>(null);
-  const removeRef = useRef<HTMLButtonElement>(null);
-  const noticeRef = useRef<HTMLDivElement>(null);
-  const { phase, notice } = editor;
+  const { phase } = editor;
   const file = phase.kind === "idle" ? null : phase.file;
   const refusal = phase.kind === "refused" ? phase.messageKey : null;
-  const hasLogo = branding.logo !== null;
-
-  // A save or removal ends the flow: focus moves to its outcome line.
-  useEffect(() => {
-    if (notice?.kind === "saved" || notice?.kind === "removed") noticeRef.current?.focus();
-  }, [notice]);
-
-  // The focused control left the page (replace hid, actions closed, confirm
-  // closed): focus goes to the control that now owns the flow (UX-11.8).
-  useEffect(() => {
-    if (!focusTarget || editor.busy) return;
-    const entry = replaceRef.current ?? controlRef.current;
-    const target = { control: controlRef.current, entry, remove: removeRef.current }[focusTarget];
-    target?.focus();
-    setFocusTarget(null);
-  }, [focusTarget, editor.busy]);
-
-  if (editor.noAccess) return <NoAccess onSignOut={signOut} />;
-
   const openPicker = () => inputRef.current?.click();
-
   return (
     <>
-      <div ref={noticeRef} tabIndex={-1} className="logo-notices">
-        <NoticeBanner
-          notice={notice}
-          onReload={() => {
-            editor.clearConflict();
-            onReload();
-          }}
-        />
-      </div>
-
-      <CurrentLogo
-        logo={branding.logo}
-        editing={file !== null}
-        confirmingRemove={editor.confirmingRemove}
-        removing={editor.busy === "remove"}
-        onReplace={openPicker}
-        replaceRef={replaceRef}
-        removeRef={removeRef}
-        onAskRemove={editor.askRemove}
-        onRemove={() => void editor.remove()}
-      />
-
       <form key={editor.formKey} className="sr-only" onSubmit={(e) => e.preventDefault()}>
         <input
           ref={inputRef}
@@ -213,6 +164,87 @@ function BrandingEditor({
       ) : null}
 
       {file ? <EditorActions editor={editor} /> : null}
+    </>
+  );
+}
+
+function BrandingEditor({
+  tenantId,
+  branding,
+  onReload,
+}: Readonly<{
+  tenantId: string;
+  branding: TenantBranding;
+  onReload: () => void;
+}>): React.JSX.Element {
+  const t = useT();
+  const signOut = useSignOut();
+  const limited = useStoreLimited();
+  const [focusTarget, setFocusTarget] = useState<EditorFocus | null>(null);
+  const editor = useLogoEditor(
+    tenantId,
+    branding.revision,
+    useStoreBranding(tenantId),
+    setFocusTarget,
+  );
+  const inputRef = useRef<HTMLInputElement>(null);
+  const controlRef = useRef<HTMLButtonElement>(null);
+  const replaceRef = useRef<HTMLButtonElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const { phase, notice } = editor;
+  const file = phase.kind === "idle" ? null : phase.file;
+  const hasLogo = branding.logo !== null;
+
+  // A save or removal ends the flow: focus moves to its outcome line.
+  useEffect(() => {
+    if (notice?.kind === "saved" || notice?.kind === "removed") noticeRef.current?.focus();
+  }, [notice]);
+
+  // The focused control left the page (replace hid, actions closed, confirm
+  // closed): focus goes to the control that now owns the flow (UX-11.8).
+  useEffect(() => {
+    if (!focusTarget || editor.busy) return;
+    const entry = replaceRef.current ?? controlRef.current;
+    const target = { control: controlRef.current, entry, remove: removeRef.current }[focusTarget];
+    target?.focus();
+    setFocusTarget(null);
+  }, [focusTarget, editor.busy]);
+
+  if (editor.noAccess) return <NoAccess onSignOut={signOut} />;
+
+  const openPicker = () => inputRef.current?.click();
+
+  return (
+    <>
+      <div ref={noticeRef} tabIndex={-1} className="logo-notices">
+        <NoticeBanner
+          notice={notice}
+          onReload={() => {
+            editor.clearConflict();
+            onReload();
+          }}
+        />
+      </div>
+
+      <CurrentLogo
+        logo={branding.logo}
+        readOnly={limited}
+        editing={file !== null}
+        confirmingRemove={editor.confirmingRemove}
+        removing={editor.busy === "remove"}
+        onReplace={openPicker}
+        replaceRef={replaceRef}
+        removeRef={removeRef}
+        onAskRemove={editor.askRemove}
+        onRemove={() => void editor.remove()}
+      />
+
+      {limited ? (
+        <p className="content__sub">{t("settings.needsAllStores")}</p>
+      ) : (
+        <LogoChange editor={editor} hasLogo={hasLogo} inputRef={inputRef} controlRef={controlRef} />
+      )}
     </>
   );
 }

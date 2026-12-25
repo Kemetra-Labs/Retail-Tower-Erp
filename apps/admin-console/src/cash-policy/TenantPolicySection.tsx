@@ -8,6 +8,7 @@
  */
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
+import { useStoreLimited } from "@/context/useStoreAccess";
 import { useT } from "@/i18n";
 import { useState } from "react";
 import { PolicyForm } from "./PolicyForm";
@@ -26,6 +27,7 @@ function TenantHistory({ tenantId }: Readonly<{ tenantId: string }>): React.JSX.
 
 function TenantPolicyBody({ tenantId }: Readonly<{ tenantId: string }>): React.JSX.Element {
   const t = useT();
+  const limited = useStoreLimited();
   const read = useTenantPolicy({ tenantId });
   const publisher = usePublishTenant({ tenantId });
   const [notice, setNotice] = useState<Notice | undefined>();
@@ -75,25 +77,31 @@ function TenantPolicyBody({ tenantId }: Readonly<{ tenantId: string }>): React.J
             ) : null}
           </dl>
 
-          <PolicyNotice
-            notice={notice}
-            onRefresh={() => {
-              setNotice(undefined);
-              void read.refetch();
-            }}
-          />
+          {limited ? (
+            <p className="content__sub">{t("settings.needsAllStores")}</p>
+          ) : (
+            <>
+              <PolicyNotice
+                notice={notice}
+                onRefresh={() => {
+                  setNotice(undefined);
+                  void read.refetch();
+                }}
+              />
 
-          <PolicyForm
-            key={formKey}
-            idPrefix="cash-policy-tenant"
-            titleKey="cashPolicy.form.tenantTitle"
-            initial={{
-              mode: tenantDefault.policyValue.mode,
-              limitAmount: amountForInput(tenantDefault.policyValue.limitAmount),
-            }}
-            pending={publisher.pending}
-            onSubmit={(draft) => void onSubmit(draft)}
-          />
+              <PolicyForm
+                key={formKey}
+                idPrefix="cash-policy-tenant"
+                titleKey="cashPolicy.form.tenantTitle"
+                initial={{
+                  mode: tenantDefault.policyValue.mode,
+                  limitAmount: amountForInput(tenantDefault.policyValue.limitAmount),
+                }}
+                pending={publisher.pending}
+                onSubmit={(draft) => void onSubmit(draft)}
+              />
+            </>
+          )}
 
           <TenantHistory tenantId={tenantId} />
         </>

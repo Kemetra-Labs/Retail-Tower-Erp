@@ -203,7 +203,7 @@ export function Warehouses({
 function ActiveTransit({
   mapping,
   onRetire,
-}: Readonly<{ mapping: ErpnextTransitWarehouseMapping; onRetire: () => void }>) {
+}: Readonly<{ mapping: ErpnextTransitWarehouseMapping; onRetire: (() => void) | null }>) {
   const t = useT();
   return (
     <>
@@ -217,11 +217,13 @@ function ActiveTransit({
           <When none="erp.map.notYet" at={mapping.set_at} />
         </dd>
       </dl>
-      <div className="d-books-actrow">
-        <Button size="sm" onClick={onRetire}>
-          {t("erp.map.wh.retire.action")}
-        </Button>
-      </div>
+      {onRetire ? (
+        <div className="d-books-actrow">
+          <Button size="sm" onClick={onRetire}>
+            {t("erp.map.wh.retire.action")}
+          </Button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -230,7 +232,7 @@ function TransitBody({
   c,
   view,
   onRetire,
-}: Readonly<{ c: BooksCopy; view: TransitView; onRetire: () => void }>) {
+}: Readonly<{ c: BooksCopy; view: TransitView; onRetire: (() => void) | null }>) {
   if (view.isLoading) return <Loading c={c} />;
   if (view.failure) return <FailureBlock c={c} failure={view.failure} retry={view.retry} />;
   if (view.mapping === undefined) return null;
@@ -253,7 +255,14 @@ export function Transit({
   c,
   tenantId,
   panel,
-}: Readonly<{ c: BooksCopy; tenantId: string | null; panel: LinksPanel }>): React.JSX.Element {
+  limited = false,
+}: Readonly<{
+  c: BooksCopy;
+  tenantId: string | null;
+  panel: LinksPanel;
+  /** RTV-120: a store-limited member reads this company-wide record only. */
+  limited?: boolean;
+}>): React.JSX.Element {
   const t = useT();
   const view = useTransitWarehouseMapping(tenantId);
   const setWrite = useLinkWrite("setTransit", useSetTransitWarehouseMapping(tenantId));
@@ -261,7 +270,7 @@ export function Transit({
   const [asking, setAsking] = useState<ErpnextTransitWarehouseMapping | null>(null);
   const [draft, setDraft] = useState("");
   useFocusHeadingWhenLost(asking !== null, TRANSIT_H);
-  const canSet = view.mapping === null;
+  const canSet = !limited && view.mapping === null;
   const sheet =
     panel.panel === LINK_TRANSIT && (canSet || setWrite.pending || isFinal(setWrite.outcome));
   return (
@@ -288,11 +297,16 @@ export function Transit({
       <TransitBody
         c={c}
         view={view}
-        onRetire={() => {
-          retire.reset();
-          setAsking(view.mapping ?? null);
-        }}
+        onRetire={
+          limited
+            ? null
+            : () => {
+                retire.reset();
+                setAsking(view.mapping ?? null);
+              }
+        }
       />
+      {limited ? <p className="d-muted">{t("settings.needsAllStores")}</p> : null}
       {asking ? (
         <LinkDialog
           c={c}

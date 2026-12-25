@@ -13,6 +13,8 @@ import { renditionFor } from "./brandingLogic";
 
 export interface CurrentLogoProps {
   logo: TenantLogo | null;
+  /** RTV-120: show the logo with no replace or remove. */
+  readOnly?: boolean;
   /** A file is chosen: replace and remove step aside for the new logo's flow. */
   editing: boolean;
   confirmingRemove: boolean;
@@ -51,6 +53,7 @@ function RemoveConfirm({
 
 export function CurrentLogo({
   logo,
+  readOnly = false,
   editing,
   confirmingRemove,
   removing,
@@ -95,10 +98,10 @@ export function CurrentLogo({
         <p className="content__sub">{t("branding.current.empty")}</p>
       )}
 
-      {logo && !editing && confirmingRemove ? (
+      {logo && !readOnly && !editing && confirmingRemove ? (
         <RemoveConfirm removing={removing} onRemove={onRemove} onCancel={closeConfirm} />
       ) : null}
-      {logo && !editing && !confirmingRemove ? (
+      {logo && !readOnly && !editing && !confirmingRemove ? (
         <div className="surface__actions">
           <GatedButton ref={replaceRef} className="btn-secondary" onClick={onReplace}>
             {t("branding.replace")}
