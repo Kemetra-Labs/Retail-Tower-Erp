@@ -1,12 +1,13 @@
 /**
  * RT-1704: the books cutover page at `/books-cutover`
  * (`consoleGetBooksCutover` / `consoleSubmitBooksCutoverBatch`,
- * `console-books-cutover.openapi.yaml` 1.1.0-draft). Lab and synthetic
+ * `console-books-cutover.openapi.yaml` 1.4.0-draft). Lab and synthetic
  * tenants only: for every other tenant the server answers the
  * non-disclosing 404 and the page says the cutover is not available.
  *
  * - Owner: the status, and the batch form while there is no batch or the
- *   latest one failed (a failed batch is replaced by naming it). 409, 422
+ *   latest one failed (a failed batch is replaced by naming it, once the
+ *   server says nothing blocks it: RTV-91, `RecoveryPanel`). 409, 422
  *   and 403 are explained and the read is fetched again; a retry after no
  *   answer, a 425 or a 429 reuses the Idempotency-Key.
  * - tenant_admin: the status only.
@@ -24,8 +25,10 @@ import type { BooksCutover, SubmitBooksCutoverBody } from "@/lib/books-cutover-q
 import { PeopleNames } from "@/people/PersonRef";
 import { useStoreList } from "@/stores/useStoreQueries";
 import { useMemo, useRef, useState } from "react";
+import { ChangedLines } from "./ChangedLines";
 import { CutoverForm } from "./CutoverForm";
 import { CutoverStatus } from "./CutoverStatus";
+import { RecoveryArea } from "./RecoveryPanel";
 import {
   type BooksCutoverRead,
   type BooksCutoverView,
@@ -33,6 +36,7 @@ import {
   booksCutoverViewFor,
   canSubmit,
 } from "./booksCutoverLogic";
+import { recoveryOf, sendBlockKey, waitsOnServer } from "./openingRecovery";
 import { useBooksCutoverQuery, useBooksCutoverSubmit } from "./useBooksCutover";
 import "../shell/surface.css";
 import "./books-cutover.css";
@@ -48,6 +52,10 @@ function plain(outcome: SubmitOutcome): {
       return { variant: "warning", key: "booksCutover.submit.changed" };
     case "alreadyPosted":
       return { variant: "warning", key: "booksCutover.submit.alreadyPosted" };
+    case "notYet":
+      return { variant: "warning", key: outcome.key };
+    case "postedPartChanged":
+      return { variant: "danger", key: "booksCutover.submit.postedPartChanged" };
     case "unprocessable":
       return { variant: "danger", key: outcome.key };
     case "ownerRequired":
@@ -124,15 +132,34 @@ function ManageArea({
 }>) {
   const t = useT();
   const submit = useBooksCutoverSubmit(tenantId);
+  /** The batch the form was last open for. */
+  const formOf = useRef<string | null>(null);
   if (view !== "manage") return <p className="content__sub">{t("booksCutover.sub.view")}</p>;
-  if (!canSubmit(cutover)) return <p className="content__sub">{t("booksCutover.corrections")}</p>;
+  const open = canSubmit(cutover);
+  if (open) formOf.current = cutover.latestBatchId;
+  // Sending a refused part again closes the form for a while; the chosen files stay for a new refusal.
+  const waiting =
+    cutover.latestBatchId !== null &&
+    formOf.current === cutover.latestBatchId &&
+    waitsOnServer(cutover);
+  // Until everything has posted a refusal is still possible, and its way out is not an adjusting entry.
+  const closedKey =
+    cutover.status === "posted" ? "booksCutover.corrections" : "booksCutover.stillPosting";
+  const closed = <p className="content__sub">{t(closedKey)}</p>;
+  if (!open && !waiting) return closed;
   return (
-    <CutoverForm
-      key={cutover.latestBatchId ?? "first"}
-      expectedBatchId={cutover.latestBatchId}
-      pending={submit.pending}
-      onSubmit={(body: SubmitBooksCutoverBody) => void submit.submit(body).then(onOutcome)}
-    />
+    <>
+      {open ? null : closed}
+      <div hidden={!open}>
+        <CutoverForm
+          key={cutover.latestBatchId ?? "first"}
+          expectedBatchId={cutover.latestBatchId}
+          blockedKey={sendBlockKey(recoveryOf(cutover))}
+          pending={submit.pending}
+          onSubmit={(body: SubmitBooksCutoverBody) => void submit.submit(body).then(onOutcome)}
+        />
+      </div>
+    </>
   );
 }
 
@@ -157,6 +184,11 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
     requestAnimationFrame(() => headingRef.current?.focus());
   }
 
+  /** The pressed button may be gone with its part; focus must not fall to the page (UX-11.8). */
+  function keepFocus(): void {
+    if (document.activeElement === document.body) headingRef.current?.focus();
+  }
+
   if (read?.kind === "unavailable") {
     return <Banner variant="warning" message={t("booksCutover.unavailable")} />;
   }
@@ -171,11 +203,21 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
         {t("booksCutover.statusTitle")}
       </h2>
       <OutcomeNotice outcome={outcome} />
+      {outcome?.kind === "postedPartChanged" && outcome.details ? (
+        <ChangedLines details={outcome.details} storeNames={storeNames} />
+      ) : null}
       {!read ? <ListState state="loading" label={t("booksCutover.loadingNoun")} /> : null}
       {read?.kind === "error" ? <ReadFailed read={read} onRetry={retry} /> : null}
       {cutover ? (
         <PeopleNames ids={[cutover.submittedByUserId]}>
           <CutoverStatus cutover={cutover} storeNames={storeNames} />
+          <RecoveryArea
+            cutover={cutover}
+            tenantId={tenantId}
+            storeNames={storeNames}
+            manage={view === "manage"}
+            onAnswered={keepFocus}
+          />
           <ManageArea cutover={cutover} view={view} tenantId={tenantId} onOutcome={settle} />
         </PeopleNames>
       ) : null}

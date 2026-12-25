@@ -71,7 +71,7 @@ function StoreRows({
         {cutover.stores.map((s) => {
           const key = storeStatusKey(s.status);
           return (
-            <tr key={s.storeId}>
+            <tr key={s.storeId} className="data-table__row data-table__row--static">
               <td>
                 <bdi dir="auto">{storeNames.get(s.storeId) ?? s.storeId}</bdi>
               </td>

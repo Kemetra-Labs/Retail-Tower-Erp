@@ -23,6 +23,8 @@ export const booksCutover = {
   "booksCutover.statusTitle": "الحالة",
   "booksCutover.corrections":
     "أُرسلت الأرصدة الافتتاحية. أي تصحيح بعد ذلك قيد تسوية يسجّله المحاسب في نظام المحاسبة، وليس دفعة ثانية.",
+  "booksCutover.stillPosting":
+    "أُرسلت الأرصدة الافتتاحية. انتظر ترحيل كل الأجزاء قبل أي تصحيح. وإذا رُفض جزء فمعالجته من هذه الصفحة.",
 
   "booksCutover.status.not_started": "لم تُرسل بعد",
   "booksCutover.status.submitted": "أُرسلت، بانتظار الترحيل",
@@ -57,6 +59,139 @@ export const booksCutover = {
   "booksCutover.form.cutoverDateHint": "اليوم الأول للدفاتر في نظام المحاسبة؛ اليوم أو قبله.",
   "booksCutover.form.currency": "عملة الشركة",
   "booksCutover.form.submit": "إرسال الأرصدة الافتتاحية",
+
+  "booksCutover.form.replaceTitle": "أرسل الأرصدة المصحّحة كاملة",
+  "booksCutover.form.replaceBody":
+    "الأرصدة المصحّحة تحل محل المرفوضة. أرسل كل الملفات من جديد بتوقيع جديد من المحاسب، وليس الجزء المرفوض وحده. المخزون الذي رُحّل لا يُرحَّل مرتين.",
+  "booksCutover.form.submitCorrected": "إرسال الأرصدة المصحّحة",
+
+  "booksCutover.recovery.title": "معالجة الأرصدة المرفوضة",
+  "booksCutover.recovery.nextLabel": "الخطوة التالية:",
+  "booksCutover.recovery.next.partsWaiting":
+    "انتظر. ما زال جزء بانتظار نظام المحاسبة. تتحدّث هذه الصفحة وحدها.",
+  "booksCutover.recovery.next.connectorNotSingle":
+    "أبقِ اتصالًا نشطًا واحدًا فقط بنظام المحاسبة، ثم انتظر 15 دقيقة. قبل ذلك لا يُعرف يقينًا أي موقع يجيب.",
+  "booksCutover.recovery.next.lookNeeded":
+    "افحص نظام المحاسبة (ERPNext). يسري الفحص 15 دقيقة، وبشرط أن يُطلب بعد آخر تغيير في أي جزء.",
+  "booksCutover.recovery.next.documentsUnsettled":
+    "عالج المستندات المذكورة أدناه في ERPNext، ثم أعد الفحص. لا يلغيها Retail Tower.",
+  "booksCutover.recovery.next.ready": "لا يوجد ما يمنع. يمكن للمالك إرسال الأرصدة المصحّحة الآن.",
+  "booksCutover.recovery.next.unknown":
+    "لا يمكن استبدال الأرصدة بعد، لسبب لا تعرفه هذه النسخة. أعد تحميل الصفحة.",
+  "booksCutover.recovery.block.partsWaiting":
+    "الإرسال متوقف: ما زال جزء بانتظار نظام المحاسبة. تبقى ملفاتك هنا.",
+  "booksCutover.recovery.block.connectorNotSingle":
+    "الإرسال متوقف: لا يُعرف يقينًا أي موقع محاسبة يجيب. تبقى ملفاتك هنا.",
+  "booksCutover.recovery.block.lookNeeded":
+    "الإرسال متوقف حتى يُفحص نظام المحاسبة. تبقى ملفاتك هنا.",
+  "booksCutover.recovery.block.documentsUnsettled":
+    "الإرسال متوقف حتى تُعالَج المستندات أعلاه ويُعاد الفحص. تبقى ملفاتك هنا.",
+  "booksCutover.recovery.ways":
+    "إذا كانت كل الملفات صحيحة، فأصلح السبب في نظام المحاسبة ثم أعد إرسال الجزء المرفوض. وإذا كان ملف منها خاطئًا، أو أُلغي مستند من هذا الجزء، فأرسل الأرصدة المصحّحة كاملة بدلًا من ذلك.",
+  "booksCutover.recovery.listed": "المعروض أول {listed} من {total}.",
+
+  "booksCutover.look.ask": "فحص ERPNext",
+  "booksCutover.look.awaited": "جارٍ الفحص. يصل الرد عادةً خلال دقيقة أو دقيقتين.",
+  "booksCutover.look.awaitedTooEarly":
+    "يوجد فحص جارٍ، لكنه طُلب قبل آخر تغيير فلن يُحتسب. انتظر انتهاءه (5 دقائق على الأكثر)، ثم أعد الفحص.",
+  "booksCutover.look.missed":
+    "انتهى آخر فحص بلا رد يُحتسب. أعد الفحص؛ وإن تكرر ذلك فراجع الاتصال بنظام المحاسبة.",
+  "booksCutover.look.lost": "تعذّر معرفة هل انتهى الفحص. أعد الفحص.",
+  "booksCutover.look.failed": "تعذّر طلب الفحص. حاول مرة أخرى.",
+  "booksCutover.look.rateLimited": "طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد قليل.",
+  "booksCutover.look.lookedAt": "وقت الفحص: {at}",
+  "booksCutover.look.keptWrong":
+    "إن كان المخزون المُرحَّل نفسه خاطئًا، ولم يُسجَّل بعده في ERPNext أي بيع أو استلام أو نقل في ذلك المتجر، فألغِ مستنده هناك ثم أعد الفحص؛ عندها ترسله الأرصدة المصحّحة من جديد. وإلا فلا تلغِه: اترك أسطره كما هي واطلب من المحاسب تصحيحه.",
+  "booksCutover.look.kept": {
+    zero: "لا يبقى أي جزء مخزون مُرحَّل.",
+    one: "يبقى جزء مخزون مُرحَّل واحد. اترك أسطره وتاريخ البدء والعملة كما هي في الملف المصحّح.",
+    two: "يبقى جزءا مخزون مُرحَّلان. اترك أسطرهما وتاريخ البدء والعملة كما هي في الملف المصحّح.",
+    few: "تبقى {count} أجزاء مخزون مُرحَّلة. اترك أسطرها وتاريخ البدء والعملة كما هي في الملف المصحّح.",
+    many: "يبقى {count} جزء مخزون مُرحَّلًا. اترك أسطرها وتاريخ البدء والعملة كما هي في الملف المصحّح.",
+    other: "يبقى {count} جزء مخزون مُرحَّل. اترك أسطرها وتاريخ البدء والعملة كما هي في الملف المصحّح.",
+  },
+  "booksCutover.look.gone": {
+    zero: "لم يختفِ أي جزء مخزون مُرحَّل.",
+    one: "جزء مخزون مُرحَّل واحد لم يعد في نظام المحاسبة. ترسل الأرصدة المصحّحة مخزونه من جديد.",
+    two: "جزءا مخزون مُرحَّلان لم يعودا في نظام المحاسبة. ترسل الأرصدة المصحّحة مخزونهما من جديد.",
+    few: "{count} أجزاء مخزون مُرحَّلة لم تعد في نظام المحاسبة. ترسل الأرصدة المصحّحة مخزونها من جديد.",
+    many: "{count} جزء مخزون مُرحَّلًا لم تعد في نظام المحاسبة. ترسل الأرصدة المصحّحة مخزونها من جديد.",
+    other: "{count} جزء مخزون مُرحَّل لم تعد في نظام المحاسبة. ترسل الأرصدة المصحّحة مخزونها من جديد.",
+  },
+
+  "booksCutover.part.caption": "الأجزاء المرفوضة",
+  "booksCutover.part.part": "الجزء",
+  "booksCutover.part.reason": "السبب",
+  "booksCutover.part.action": "الإجراء",
+  "booksCutover.part.stock": "المخزون الافتتاحي:",
+  "booksCutover.part.ledger": "الفواتير وميزان المراجعة",
+  "booksCutover.part.send": "إعادة إرسال هذا الجزء",
+  "booksCutover.part.queued": "أُعيد إرسال الجزء، وهو بانتظار نظام المحاسبة.",
+  "booksCutover.part.unchanged": "هذا الجزء مُرحَّل أو بانتظار الترحيل بالفعل. لم يُرسَل شيء من جديد.",
+  "booksCutover.part.stillFailing": "لم يُرسَل الجزء: استُبدلت هذه الأرصدة. حُمّلت الحالة الحالية.",
+  "booksCutover.part.unavailable": "لم تعد إعادة إرسال هذا الجزء متاحة. حُمّلت الحالة الحالية.",
+  "booksCutover.part.rateLimited":
+    "طلبات كثيرة في وقت قصير. لم يُرسَل الجزء. حاول مرة أخرى بعد قليل.",
+  "booksCutover.part.rejected": "رفض الخادم إعادة إرسال هذا الجزء. لم يتغير شيء.",
+  "booksCutover.part.unknown":
+    "لم يصل رد واضح، فلا يُعرف إن كان الجزء أُرسل من جديد. إعادة إرساله آمنة.",
+
+  "booksCutover.reason.accountNotAllowed":
+    "حساب في ميزان المراجعة لا يقبل رصيدًا افتتاحيًا، أو أنه مجمّد.",
+  "booksCutover.reason.billNumberRepeated": "رقم فاتورة مورد مكرر، ونظام المحاسبة لا يسمح بذلك.",
+  "booksCutover.reason.closedPeriod": "التاريخ في فترة مغلقة أو خارج كل السنوات المالية.",
+  "booksCutover.reason.controlAccount":
+    "في ميزان المراجعة حساب ذمم مدينة أو دائنة أو مخزون؛ مكانها الملفات الأخرى.",
+  "booksCutover.reason.costPrecision": "مبلغ كسوره العشرية أكثر مما يحفظه النظام.",
+  "booksCutover.reason.currencyMismatch": "العملة ليست عملة الشركة.",
+  "booksCutover.reason.invalidShape": "تعذّر على نظام المحاسبة قبول بيانات هذا الجزء.",
+  "booksCutover.reason.notAStockItem": "صنف لا يُحفظ له مخزون.",
+  "booksCutover.reason.notSubmitted": "لم يُكمل ERPNext تسجيل مستند في الحال.",
+  "booksCutover.reason.stockNotFirst": "صنف له حركات مخزون سابقة في مستودع هذا المتجر.",
+  "booksCutover.reason.partyConflict": "اسم عميل أو مورد مستخدم لطرف آخر.",
+  "booksCutover.reason.partyNotAllowed": "عميل أو مورد موقوف.",
+  "booksCutover.reason.quantityPrecision": "كمية كسورها العشرية أكثر مما يحفظه النظام.",
+  "booksCutover.reason.reconciliationRequired":
+    "قد يكون جزء منه موجودًا في نظام المحاسبة، أو أُلغي مستند منه هناك. راجعه أولًا.",
+  "booksCutover.reason.retryBudgetExhausted": "تعذّر ترحيله بعد عدة محاولات. راجع ERPNext.",
+  "booksCutover.reason.stockPartCancelled":
+    "أُلغي مستند مخزون مُرحَّل من هذه الأرصدة. أرسل الأرصدة المصحّحة كاملة، حتى لو لم تتغير الملفات.",
+  "booksCutover.reason.stockValueRounding": "يقرّب النظام قيمة المخزون بطريقة مختلفة.",
+  "booksCutover.reason.temporaryOpeningNotZero": "حساب الافتتاح المؤقت لا ينتهي إلى صفر.",
+  "booksCutover.reason.tooManyRows": "المستند فيه أكثر من 100 سطر.",
+  "booksCutover.reason.trackedItem":
+    "صنف متتبَّع بدفعات أو أرقام تسلسلية، ولا تدعمه الأرصدة الافتتاحية.",
+  "booksCutover.reason.unmappedAccount": "حساب غير موجود أو معطّل أو حساب تجميعي.",
+  "booksCutover.reason.unmappedWarehouse": "مستودع المتجر غير موجود أو لا يمكن استخدامه.",
+  "booksCutover.reason.unmappedItem": "صنف غير موجود أو لا يقبل مخزونًا افتتاحيًا.",
+  "booksCutover.reason.uomMismatch": "وحدة لا تطابق وحدة مخزون الصنف.",
+  "booksCutover.reason.other": "رفضها نظام المحاسبة.",
+
+  "booksCutover.document.caption": "مستندات تحتاج معالجة في ERPNext",
+  "booksCutover.document.document": "المستند",
+  "booksCutover.document.state": "الحالة",
+  "booksCutover.document.todo": "المطلوب",
+  "booksCutover.document.submitted": "مسجّل",
+  "booksCutover.document.draft": "مسودة («مشروع» في ERPNext)",
+  "booksCutover.document.inProgress": "قيد التنفيذ",
+  "booksCutover.document.advice.wait": "انتظر حتى ينتهي منه ERPNext، ثم أعد الفحص.",
+  "booksCutover.document.advice.draft":
+    "إن كان صحيحًا فسجّله في ERPNext ثم أعد إرسال جزئه من هنا. وإن كان خاطئًا فاحذفه هناك.",
+  "booksCutover.document.advice.draftLedger":
+    "إذا كانت كل الملفات صحيحة فسجّله في ERPNext ثم أعد إرسال جزء الفواتير وميزان المراجعة من هنا. وإن كان في الملفات أي خطأ فاحذفه وألغِ كل المستندات الأخرى لهذا الجزء.",
+  "booksCutover.document.advice.draftLeftover": "احذفه في ERPNext.",
+  "booksCutover.document.advice.submitted":
+    "إن كان صحيحًا فأعد إرسال جزئه من هنا. وإن كان خاطئًا فألغِه في ERPNext.",
+  "booksCutover.document.advice.submittedLedger":
+    "إذا كانت كل الملفات صحيحة فأعد إرسال جزء الفواتير وميزان المراجعة من هنا. وإن كان في الملفات أي خطأ فألغِ كل مستندات هذا الجزء في ERPNext، وليس هذا المستند وحده.",
+  "booksCutover.document.advice.submittedLeftover": "ألغِه في ERPNext.",
+
+  "booksCutover.changed.header": "يبقى المخزون المُرحَّل بالتاريخ والعملة اللذين رُحّل بهما:",
+  "booksCutover.changed.caption": "الأسطر التي لم تعد مطابقة",
+  "booksCutover.changed.item": "الصنف في ERPNext",
+  "booksCutover.changed.posted": "المُرحَّل (الكمية × التكلفة)",
+  "booksCutover.changed.sent": "في الملف المرسل",
+  "booksCutover.changed.missing": "لا سطر لهذا الصنف",
 
   "booksCutover.file.stock": "المخزون الافتتاحي (CSV)",
   "booksCutover.file.receivables": "الذمم المدينة: فواتير العملاء المفتوحة (CSV)",
@@ -94,11 +229,14 @@ export const booksCutover = {
   "booksCutover.csv.badText": "القيمة مطلوبة (حتى 140 حرفًا).",
   "booksCutover.csv.badDate": "التاريخ يجب أن يُكتب سنة-شهر-يوم بالأرقام (مثل 2026-05-01).",
   "booksCutover.csv.afterCutover": "تاريخ الفاتورة بعد تاريخ بدء الدفاتر.",
+  "booksCutover.csv.dueBeforePosting": "تاريخ الاستحقاق قبل تاريخ الفاتورة.",
   "booksCutover.csv.duplicateProduct": "الصنف مكرر في المتجر نفسه.",
   "booksCutover.csv.oneSide": "يجب أن يكون أحد الجانبين (مدين أو دائن) فقط أكبر من صفر.",
   "booksCutover.csv.tooManyStores": "عدد المتاجر أكثر من 200.",
   "booksCutover.csv.tooManyLines": "أحد المتاجر فيه أكثر من 5000 سطر.",
   "booksCutover.csv.tooManyRows": "عدد الأسطر أكثر من الحد المسموح.",
+  "booksCutover.csv.tooManyJournalRows":
+    "يحتاج ميزان المراجعة إلى أكثر من 100 سطر في نظام المحاسبة (يُضاف سطر إذا اختلف المدين عن الدائن). ادمج بعض الحسابات.",
 
   "booksCutover.zeroCost.confirm": {
     zero: "لا أسطر بتكلفة صفرية.",
@@ -140,7 +278,7 @@ export const booksCutover = {
   "booksCutover.submit.changed":
     "تغيّرت الأرصدة الافتتاحية من جلسة أخرى. حُمّلت الحالة الحالية؛ لم يُسجَّل شيء.",
   "booksCutover.submit.alreadyPosted":
-    "لهذه المؤسسة دفعة أُرسلت أو رُحّلت. التصحيح قيد تسوية في نظام المحاسبة. لم يُسجَّل شيء.",
+    "دفعة هذه المؤسسة رُحّلت، أو ما زال جزء منها بانتظار الترحيل. انتظر الحالة أدناه. بعد ترحيل كل الأجزاء فقط يكون التصحيح قيد تسوية في نظام المحاسبة. لم يُسجَّل شيء.",
   "booksCutover.submit.unbalanced": "رفض الخادم الدفعة لأنها غير متوازنة. لم يُسجَّل شيء.",
   "booksCutover.submit.productUnmapped":
     "صنف في المخزون الافتتاحي ليس له صنف في نظام المحاسبة بعد. اربطه أولًا. لم يُسجَّل شيء.",
@@ -148,6 +286,16 @@ export const booksCutover = {
     "متجر في المخزون الافتتاحي ليس له مستودع في نظام المحاسبة بعد. اربطه أولًا. لم يُسجَّل شيء.",
   "booksCutover.submit.connectorNotReady":
     "موصّل نظام المحاسبة لا يقبل الأرصدة الافتتاحية بعد. حدّثه ثم أعد الإرسال. لم يُسجَّل شيء.",
+  "booksCutover.submit.itemRepeated":
+    "صنفان في متجر واحد مربوطان بالصنف نفسه في نظام المحاسبة. صحّح الربط أو ادمج السطرين. لم يُسجَّل شيء.",
+  "booksCutover.submit.lookNeeded":
+    "لم يعد آخر فحص لنظام المحاسبة ساريًا. أعد فحص ERPNext ثم أرسل. لم يُسجَّل شيء.",
+  "booksCutover.submit.documentsUnsettled":
+    "ما زالت في نظام المحاسبة مستندات تجب معالجتها أولًا. لم يُسجَّل شيء.",
+  "booksCutover.submit.startMismatch":
+    "تاريخ بدء الدفاتر ليس التاريخ المسجّل لهذه المؤسسة. استخدم التاريخ المسجّل. لم يُسجَّل شيء.",
+  "booksCutover.submit.postedPartChanged":
+    "الملف المرسل لا يطابق مخزونًا رُحّل بالفعل. إما أن سطرًا تغيّر، أو أن صنفًا أو متجرًا رُبط بغير ما كان. أعد السطر أو الربط كما كان. وإن كان المخزون المُرحَّل نفسه خاطئًا، فألغِ مستنده في ERPNext ثم أعد الفحص، بشرط ألا يكون قد سُجّل بعده هناك أي بيع أو استلام أو نقل في ذلك المتجر؛ وإلا يصححه المحاسب. لم يُسجَّل شيء.",
   "booksCutover.submit.ownerRequired": "يرسل الأرصدة الافتتاحية المالك فقط. لم يُسجَّل شيء.",
   "booksCutover.submit.forbidden": "رُفض الطلب. لم يُسجَّل شيء.",
   "booksCutover.submit.inProgress":

@@ -24,10 +24,21 @@ import {
   classifySubmit,
   keepsKey,
 } from "./booksCutoverLogic";
+import { waitsOnServer } from "./openingRecovery";
 
-const cutoverKey = (tenantId: string) => ["books-cutover", tenantId] as const;
+export const cutoverKey = (tenantId: string) => ["books-cutover", tenantId] as const;
+
+/** While only the Connector or time moves the batch, the status is read again by itself. */
+const WAITING_POLL_MS = 30_000;
+
+/** Whether a failed read may be a passing fault, so that waiting goes on through it. */
+function isPassing(read: BooksCutoverRead): boolean {
+  return read.kind === "error" && (read.status === 0 || read.status === 429 || read.status >= 500);
+}
 
 export function useBooksCutoverQuery(tenantId: string) {
+  // The last good read's word: a passing fault must not stop a page that says it updates by itself.
+  const waiting = useRef(false);
   return useQuery({
     queryKey: cutoverKey(tenantId),
     queryFn: async (): Promise<BooksCutoverRead> => {
@@ -39,6 +50,11 @@ export function useBooksCutoverQuery(tenantId: string) {
     },
     retry: false,
     staleTime: 30_000,
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.kind === "ok") waiting.current = waitsOnServer(data.cutover);
+      else if (data && !isPassing(data)) waiting.current = false;
+      return waiting.current ? WAITING_POLL_MS : false;
+    },
   });
 }
 

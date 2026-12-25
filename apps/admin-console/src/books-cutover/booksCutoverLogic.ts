@@ -8,9 +8,14 @@
  */
 import type { MessageKey } from "@/i18n";
 import { errorCodeStringOf, requestIdStringOf } from "@/lib/backend-envelope";
-import type { BooksCutover, BooksCutoverStatus } from "@/lib/books-cutover-queries";
+import type {
+  BooksCutover,
+  BooksCutoverStatus,
+  OpeningPostedPartDetails,
+} from "@/lib/books-cutover-queries";
 import { readBytes } from "@/lib/read-file";
 import { type CommonWriteAnswer, commonWriteAnswer, keepsWriteKey } from "@/lib/write-answer";
+import { postedPartDetailsOf } from "./openingRecovery";
 
 // --- Roles ----------------------------------------------------------------------
 
@@ -84,9 +89,10 @@ export function storeStatusKey(status: string): MessageKey | undefined {
 }
 
 /**
- * Whether the owner may send a batch now: none yet, or the latest one failed
- * (a failed batch is replaced by naming it). Submitted, posting and posted
- * batches are corrected by the accountant in ERPNext, never by a second batch.
+ * Whether the owner's form is open: no batch yet, or the latest one failed (a
+ * failed batch is replaced by naming it, once `recovery.blockedBy` is null).
+ * Submitted, posting and posted batches are corrected by the accountant in
+ * ERPNext, never by a second batch.
  */
 export function canSubmit(cutover: BooksCutover): boolean {
   return cutover.status === "not_started" || cutover.status === "failed";
@@ -99,11 +105,12 @@ const UNPROCESSABLE_KEYS: Record<string, MessageKey> = {
   opening_product_unmapped: "booksCutover.submit.productUnmapped",
   opening_store_unmapped: "booksCutover.submit.storeUnmapped",
   opening_connector_not_ready: "booksCutover.submit.connectorNotReady",
+  opening_item_repeated: "booksCutover.submit.itemRepeated",
 };
 
 /**
- * What a submit came back as. `changed` and `alreadyPosted` (409) and
- * `unprocessable` (422) wrote nothing; the read is fetched again.
+ * What a submit came back as. `changed`, `alreadyPosted`, `notYet` and
+ * `postedPartChanged` (409) and `unprocessable` (422) wrote nothing; the read is fetched again.
  * `inProgress` (425), `rateLimited` (429) and `failed` (no answer, a 5xx) may
  * be retried with the same key, so the server replays instead of writing twice.
  */
@@ -111,17 +118,36 @@ export type SubmitOutcome =
   | { kind: "saved"; cutover: BooksCutover }
   | { kind: "changed"; requestId?: string }
   | { kind: "alreadyPosted"; requestId?: string }
+  | { kind: "notYet"; key: MessageKey; requestId?: string }
+  | { kind: "postedPartChanged"; details?: OpeningPostedPartDetails; requestId?: string }
   | { kind: "unprocessable"; key: MessageKey; requestId?: string }
   | { kind: "ownerRequired"; requestId?: string }
   | { kind: "forbidden"; requestId?: string }
   | CommonWriteAnswer;
 
-function classifyRefusal(status: number, code: string | undefined, requestId?: string) {
+const NOT_YET_KEYS: Record<string, MessageKey> = {
+  opening_look_needed: "booksCutover.submit.lookNeeded",
+  opening_documents_unsettled: "booksCutover.submit.documentsUnsettled",
+  books_start_mismatch: "booksCutover.submit.startMismatch",
+};
+
+function classifyRefusal(
+  status: number,
+  code: string | undefined,
+  requestId: string | undefined,
+  error: unknown,
+) {
   if (status === 409 && code === "books_cutover_changed_concurrently") {
     return { kind: "changed", requestId } as const;
   }
   if (status === 409 && code === "books_cutover_already_posted") {
     return { kind: "alreadyPosted", requestId } as const;
+  }
+  if (status === 409 && code === "opening_posted_part_changed") {
+    return { kind: "postedPartChanged", details: postedPartDetailsOf(error), requestId } as const;
+  }
+  if (status === 409 && code !== undefined && Object.hasOwn(NOT_YET_KEYS, code)) {
+    return { kind: "notYet", key: NOT_YET_KEYS[code] as MessageKey, requestId } as const;
   }
   if (status === 422 && code !== undefined && Object.hasOwn(UNPROCESSABLE_KEYS, code)) {
     return {
@@ -145,7 +171,10 @@ export function classifySubmit(res: {
   const requestId = requestIdStringOf(res.error);
   const code = errorCodeStringOf(res.error);
   if (res.status === 201 && isCutover(res.data)) return { kind: "saved", cutover: res.data };
-  return classifyRefusal(res.status, code, requestId) ?? commonWriteAnswer(res, code, requestId);
+  return (
+    classifyRefusal(res.status, code, requestId, res.error) ??
+    commonWriteAnswer(res, code, requestId)
+  );
 }
 
 /** Whether a retry of the same batch must reuse the key (the first attempt may have landed). */

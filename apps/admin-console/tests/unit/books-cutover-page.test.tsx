@@ -188,12 +188,19 @@ describe("who sees the page", () => {
     expect(screen.queryByTestId("books-cutover-form")).toBeNull();
   });
 
-  test("owner with a batch already sent: corrections go to the accountant, no form", async () => {
+  test("owner with a batch still posting: wait, no accountant entry yet, no form", async () => {
     getCutover.mockResolvedValue({ status: 200, data: submitted });
     renderPage();
     await screen.findByTestId("books-cutover-status");
-    expect(screen.getByText(/adjusting entry the accountant records/)).toBeTruthy();
+    expect(screen.getByText(/Wait until every part is posted/)).toBeTruthy();
+    expect(screen.queryByText(/adjusting entry/)).toBeNull();
     expect(screen.queryByTestId("books-cutover-form")).toBeNull();
+  });
+
+  test("owner once everything posted: corrections go to the accountant", async () => {
+    getCutover.mockResolvedValue({ status: 200, data: { ...submitted, status: "posted" } });
+    renderPage();
+    expect(await screen.findByText(/adjusting entry the accountant records/)).toBeTruthy();
   });
 
   test("owner with a failed batch: the refusal codes and a form that replaces it", async () => {
@@ -205,7 +212,7 @@ describe("who sees the page", () => {
     expect(screen.getByTestId("books-cutover-stores").textContent).toContain("(uom_mismatch)");
     await fillBatch();
     submitBatch.mockResolvedValue({ status: 201, data: { ...submitted, latestBatchId: OMAR } });
-    send();
+    fireEvent.click(screen.getByRole("button", { name: "Send the corrected opening" }));
     await waitFor(() => expect(submitBatch).toHaveBeenCalled());
     expect((submitBatch.mock.calls[0]?.[1] as { expectedBatchId: string }).expectedBatchId).toBe(
       BATCH,
@@ -300,7 +307,7 @@ describe("submit outcomes", () => {
 
   test.each([
     [409, "books_cutover_changed_concurrently", /changed in another session/],
-    [409, "books_cutover_already_posted", /already has a batch sent or posted/],
+    [409, "books_cutover_already_posted", /batch is posted, or part of it is still waiting/],
     [422, "opening_connector_not_ready", /connector does not accept opening balances yet/],
     [422, "opening_store_unmapped", /no warehouse in the accounting system yet/],
     [403, "owner_required", /Only the tenant owner sends the opening balances/],
@@ -366,7 +373,7 @@ describe("Arabic (RTL default copy)", () => {
       );
       expect(screen.getByText("الأرصدة الافتتاحية وبدء الدفاتر")).toBeTruthy();
       expect(screen.getByTestId("books-cutover-statements").textContent).toContain("لم تُفتح بعد");
-      expect(screen.getByRole("button", { name: "إرسال الأرصدة الافتتاحية" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "إرسال الأرصدة المصحّحة" })).toBeTruthy();
     } finally {
       setLocale("en");
     }
