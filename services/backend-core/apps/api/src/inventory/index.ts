@@ -113,3 +113,30 @@ export {
   establishedUnitsOfStore,
   linkPurchaseEffects,
 } from "./purchase-movements";
+/**
+ * RTV-46: a return to a supplier waits for a second person in inventory's list of approval requests. Purchasing asks with
+ * these, each on its own client and in its own transaction, and provides `SUPPLIER_RETURN_REQUESTS` from a `@Global()` module
+ * that only `app.module.ts` imports.
+ */
+export {
+  assertStillReachesStore as assertRequesterReachesStore,
+  linesAtPrimary,
+  lockRequestGates as lockApprovalRequestGates,
+  recordRequest as recordApprovalRequest,
+} from "./write-off-approvals/approval-request";
+export { lockStock as lockRequestedStock } from "./write-off-approvals/write-off-locks";
+export { liveRequestIds as liveApprovalRequestIds } from "./write-off-approvals/write-off-request.store";
+export {
+  SUPPLIER_RETURN_REQUESTS,
+  type PreparedReturn,
+  type ReturnRefusal,
+  type SupplierReturnDetails,
+  type SupplierReturnRequests,
+} from "./supplier-return-requests.port";
+/** RTV-81: the stock switches, their lock and the site time zone check, for the books start date (`books-cutover`). */
+export { lockInventorySettingsExclusive, stockEffectSwitches, zonesMatchErpSite } from "./books-start-readiness";
+/**
+ * RTV-128: the stock effects of a posting follow its operator re-offer after an ERPNext restore (confirmed back to
+ * pending), on the caller's client, in the transaction that re-offers the posting.
+ */
+export { applyPostingSignalToEffects } from "./effect-integration/effect-integration.transitions";

@@ -12,5 +12,6 @@ consoleRenameCatalogBrand: write
 consoleRetireCatalogProduct: write
 consoleRetireProductIdentifier: write
 consoleRetireStoreOverride: write
+consoleSetProductDefaultPrice: write
 consoleUpdateCatalogProduct: write
 consoleUpsertStoreOverride: write

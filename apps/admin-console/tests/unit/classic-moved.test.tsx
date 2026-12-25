@@ -84,4 +84,20 @@ describe("registered report addresses", () => {
       "/next/insights/cashier-exceptions?from=2026-12-01&to=2026-12-07",
     );
   });
+
+  test("RTV-144: /cash-differences opens VNext Insights › Cash differences with its query", () => {
+    const router = createMemoryRouter(
+      createRoutesFromElements(
+        <Route path="/">
+          {saleRoutes}
+          <Route path="*" element={<Where />} />
+        </Route>,
+      ),
+      { initialEntries: ["/cash-differences?from=2026-12-01&to=2026-12-07"] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "/next/insights/cash-differences?from=2026-12-01&to=2026-12-07",
+    );
+  });
 });

@@ -4,12 +4,14 @@ import { usePayerStores } from "@/payers/usePayerStores";
 
 // The classic tabs import the shared purchasing hooks through here (RT-1759 moved them to `lib`).
 export {
+  ANSWER_LIMIT_MS,
   type PagedList,
   type ReadError,
   purchasingKeys,
   useFormErrors,
   usePagedList,
   usePurchasingWrite,
+  useRefreshWhile,
   useUnclearWrite,
   type WriteState,
 } from "@/lib/usePurchasing";

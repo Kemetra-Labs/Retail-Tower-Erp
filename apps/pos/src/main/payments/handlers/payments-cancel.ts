@@ -13,16 +13,16 @@
  */
 
 import { attemptActionPayload } from '../action-payload.js';
+import { auditCancelledAttempt } from './cancelled-attempt-audit.js';
+import { mayBeRedeemed } from '../voucher-lines.js';
 import { requireOperatorSession } from '../require-operator-session.js';
 import type { OperatorSessionForPayments } from '../require-operator-session.js';
 import type { PaymentAttemptFsm } from '../fsm/payment-attempt-fsm.js';
 import type { IdempotencyHelper } from '../idempotency.js';
 import type { PaymentAuditEmitter } from '../audit-emitter.js';
 import type { PaymentAttemptsRepository } from '../repositories/payment-attempts.repository.js';
-import type {
-  PaymentTenderLineRow,
-  PaymentTenderLinesRepository,
-} from '../repositories/payment-tender-lines.repository.js';
+import type { PaymentActionOutboxRepository } from '../repositories/payment-action-outbox.repository.js';
+import type { PaymentTenderLinesRepository } from '../repositories/payment-tender-lines.repository.js';
 import type { PaymentsCancelRequest, PaymentsCancelResponse } from '../../../shared/bridge-api.js';
 
 export interface PaymentsCancelHandlerDeps {
@@ -31,7 +31,14 @@ export interface PaymentsCancelHandlerDeps {
   linesRepo: Pick<PaymentTenderLinesRepository, 'findByAttempt'>;
   paymentAttemptFsm: Pick<PaymentAttemptFsm, 'cancel'>;
   idempotency: IdempotencyHelper;
-  auditEmitter: Pick<PaymentAuditEmitter, 'emitTenderReversed' | 'emitPaymentCancelled'>;
+  /** RTV-102 — which lines this cancel took off, for a replay after the resolver has run. */
+  outboxRepo: Pick<PaymentActionOutboxRepository, 'findByActionId'>;
+  auditEmitter: Pick<
+    PaymentAuditEmitter,
+    'emitTenderReversed' | 'emitTenderReversalPending' | 'emitPaymentCancelled'
+  >;
+  /** RTV-102 — starts the resolver, which gives a used voucher back at the authority. */
+  releaseVouchers?: (() => void) | undefined;
   clock: () => Date;
 }
 
@@ -44,6 +51,7 @@ export function createPaymentsCancelHandler(
     getCurrentSession,
     attemptsRepo,
     linesRepo,
+    outboxRepo,
     paymentAttemptFsm,
     idempotency,
     auditEmitter,
@@ -97,23 +105,23 @@ export function createPaymentsCancelHandler(
       // reversed_tender_line_ids list is rebuilt from the lines repo, sorted
       // LIFO (apply_order DESC) to match the FSM's original sweep order.
       //
-      // Only lines THIS cancel reversed belong in the answer: the FSM stamps
-      // each one with the derived action id `<cancel key>:rev:<line id>`, so a
+      // Only lines THIS cancel took off belong in the answer: the FSM records
+      // each one under the derived action id `<cancel key>:rev:<line id>`, so a
       // line a cashier reversed manually beforehand (its own action id) is
       // left out, exactly as in the original response (RT-304 review).
+      // RTV-102: read from the outbox, which nothing rewrites; the resolver
+      // moves a pending line on, and the first answer said pending.
       if (row.state === 'cancelled' && row.cancelled_at !== null) {
-        const sweepPrefix = `${req.idempotency_key}:rev:`;
-        const lines = linesRepo
+        const taken = linesRepo
           .findByAttempt(req.payment_attempt_id)
-          .filter((l) => l.last_action_id.startsWith(sweepPrefix));
-        const reversed: string[] = lines
-          .filter((l) => l.state === 'reversed')
-          .sort((a, b) => b.apply_order - a.apply_order)
-          .map((l) => l.tender_line_id);
-        const pending: string[] = lines
-          .filter((l) => l.state === 'reversal_pending')
-          .sort((a, b) => b.apply_order - a.apply_order)
-          .map((l) => l.tender_line_id);
+          .filter(
+            (l) =>
+              outboxRepo.findByActionId(`${req.idempotency_key}:rev:${l.tender_line_id}`) !==
+              undefined,
+          )
+          .sort((a, b) => b.apply_order - a.apply_order);
+        const reversed = taken.filter((l) => !mayBeRedeemed(l)).map((l) => l.tender_line_id);
+        const pending = taken.filter(mayBeRedeemed).map((l) => l.tender_line_id);
         return await Promise.resolve({
           kind: 'ok',
           cancelled_at: row.cancelled_at,
@@ -139,49 +147,19 @@ export function createPaymentsCancelHandler(
       return await Promise.resolve({ kind: 'refused', reason: fsmOutcome.reason });
     }
 
-    // Per-line audits in LIFO order (matches FSM sweep). The handler reads
+    // Per-line audits in LIFO order (matches FSM sweep), then the attempt's own. The handler reads
     // the lines AFTER the FSM transaction so each line's state reflects the
-    // committed `reversed` transition (or `reversal_pending` for Slice-4
-    // voucher paths, which Slice 3 does not exercise on cancel).
-    const linesAfter: readonly PaymentTenderLineRow[] = linesRepo.findByAttempt(
-      req.payment_attempt_id,
-    );
-    const lineById = new Map(linesAfter.map((l) => [l.tender_line_id, l]));
-    for (const tender_line_id of fsmOutcome.reversed_tender_line_ids) {
-      const line = lineById.get(tender_line_id);
-      if (line === undefined) continue; // defence — FSM returned an unknown id
-      auditEmitter.emitTenderReversed({
-        tender_line_id,
-        payment_attempt_id: req.payment_attempt_id,
-        tender_type: line.tender_type,
-        reversed_at: fsmOutcome.cancelled_at,
-        attribution_operator_id: row.acting_operator_id,
-        tenant_id: row.tenant_id,
-        branch_id: row.branch_id,
-        originating_terminal_id: row.terminal_id,
-        session_id: session.operator_session_id,
-        // FR-008 / contract §"payments.cancel" — external_card_terminal
-        // reversal cannot push the void to the terminal hardware itself,
-        // so the cashier-facing UX needs the manual-void reminder. Cash
-        // reversal carries no till-impact event in Slice 3 (AD-9 / OQ-DRW
-        // deferred).
-        manual_void_required: line.tender_type === 'external_card_terminal',
-      });
-    }
-
-    // Attempt-level audit fires last so the audit log records every line
-    // transition before the attempt terminal-state.
-    auditEmitter.emitPaymentCancelled({
-      payment_attempt_id: req.payment_attempt_id,
-      cart_id: row.envelope_cart_id,
-      handoff_action_id: row.envelope_handoff_action_id,
+    // committed transition.
+    auditCancelledAttempt({
+      auditEmitter,
+      row,
+      linesAfter: linesRepo.findByAttempt(req.payment_attempt_id),
+      reversed_tender_line_ids: fsmOutcome.reversed_tender_line_ids,
+      reversal_pending_tender_line_ids: fsmOutcome.reversal_pending_tender_line_ids,
       cancelled_at: fsmOutcome.cancelled_at,
-      attribution_operator_id: row.acting_operator_id,
-      tenant_id: row.tenant_id,
-      branch_id: row.branch_id,
-      originating_terminal_id: row.terminal_id,
       session_id: session.operator_session_id,
     });
+    if (fsmOutcome.reversal_pending_tender_line_ids.length > 0) deps.releaseVouchers?.();
 
     return await Promise.resolve({
       kind: 'ok',

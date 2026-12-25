@@ -20,6 +20,7 @@ import { Mono } from "../panel/Mono";
 import { fmtQty } from "../quantity";
 import { Button, ConfirmDialog } from "../ui";
 import { useStoreAccess } from "../useStoreAccess";
+import { useKindCopy } from "./requestKindsCopy";
 import { Overlaps, ProductName, ValueText } from "./writeOffParts";
 import type { WriteOffsCopy } from "./writeOffsCopy";
 
@@ -28,9 +29,13 @@ import type { WriteOffsCopy } from "./writeOffsCopy";
  * that may already be counted), then one call each with every row's result on the page.
  */
 
-/** The products of a request in one line, for a checkbox's name. */
-const productsOf = (c: WriteOffsCopy, r: WriteOffRequest): string =>
-  r.lines.map((l) => (l.tenantProductRef ? (l.productName ?? "") : c.noProduct)).join(", ");
+/** A request in one line, for a checkbox's name: its products, and what it is when no write-off. */
+function productsOf(c: WriteOffsCopy, r: WriteOffRequest): string {
+  const products = r.lines
+    .map((l) => (l.tenantProductRef ? (l.productName ?? "") : c.noProduct))
+    .join(", ");
+  return r.kind === "write_off" ? products : `${c.requestKind[r.kind]}, ${products}`;
+}
 
 export interface Selection {
   /** Null when the list offers no ticking (another state, or a person who cannot approve). */
@@ -74,6 +79,37 @@ function RowBox({
   );
 }
 
+/** What may already be counted for one request, with its tick, in that kind's own words. */
+function OverlapCheck({
+  request,
+  storeName,
+  repeats,
+  checked,
+  onChange,
+}: Readonly<{
+  request: WriteOffRequest;
+  storeName: string;
+  /** Another selected request may be the same loss. */
+  repeats: boolean;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}>) {
+  const c = useKindCopy(request.kind);
+  return (
+    <fieldset className="d-wo-check">
+      <legend>
+        <bdi>{storeName}</bdi>: {productsOf(c, request)}
+      </legend>
+      <Overlaps c={c} request={request} />
+      {repeats ? <p className="d-wo-flag">{c.mayRepeat}</p> : null}
+      <label className="d-check">
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+        <span>{c.tick}</span>
+      </label>
+    </fieldset>
+  );
+}
+
 function Confirm({
   c,
   chosen,
@@ -105,26 +141,19 @@ function Confirm({
             {total.value ? <ValueText c={c} value={total.value} /> : c.unknownCount(total.unknown)}
           </p>
           {needed.map((r) => (
-            <fieldset key={r.id} className="d-wo-check">
-              <legend>
-                <bdi>{stores.get(r.storeId) ?? c.nameUnknown}</bdi>: {productsOf(c, r)}
-              </legend>
-              <Overlaps c={c} request={r} />
-              {mutual.has(r.id) ? <p className="d-wo-flag">{c.mayRepeat}</p> : null}
-              <label className="d-check">
-                <input
-                  type="checkbox"
-                  checked={ticked.has(tickOf(r))}
-                  onChange={(e) => {
-                    const next = new Set(ticked);
-                    if (e.target.checked) next.add(tickOf(r));
-                    else next.delete(tickOf(r));
-                    setTicked(next);
-                  }}
-                />
-                <span>{c.tick}</span>
-              </label>
-            </fieldset>
+            <OverlapCheck
+              key={r.id}
+              request={r}
+              storeName={stores.get(r.storeId) ?? c.nameUnknown}
+              repeats={mutual.has(r.id)}
+              checked={ticked.has(tickOf(r))}
+              onChange={(on) => {
+                const next = new Set(ticked);
+                if (on) next.add(tickOf(r));
+                else next.delete(tickOf(r));
+                setTicked(next);
+              }}
+            />
           ))}
         </div>
       }
@@ -158,6 +187,7 @@ function ResultRow({
       <Link className="d-count-rowlink" to={requestPath(row.request.storeId, row.request.id)}>
         <bdi>{storeName}</bdi>
       </Link>
+      {row.request.kind === "write_off" ? null : <span>{c.requestKind[row.request.kind]}</span>}
       {row.request.lines.map((l) => (
         <span key={l.lineNo}>
           <ProductName c={c} line={l} /> <Mono value={`${fmtQty(l.quantity)} ${l.stockingUnit}`} />

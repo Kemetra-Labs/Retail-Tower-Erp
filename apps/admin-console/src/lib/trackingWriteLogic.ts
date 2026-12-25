@@ -10,7 +10,8 @@ import { errorBodyOf } from "@/lib/backend-envelope";
  * the contract already refuses: the fixed reason list (`SafetyReasonCodeInput`)
  * with «أخرى» needing a note (checked after trimming, as the runtime does), the
  * note and reference lengths, 1 to 100 distinct identities, and an `effectiveAt`
- * that is not in the future. A refusal that does get through is shown as sent.
+ * that is not in the future. A refusal that does get through reads in
+ * the console's words where it has them ({@link refusalHint}), else as sent.
  *
  * Until RT-453 writes identities every command answers 404: the outcome is a
  * refusal, never a success (owner, comment 15245).
@@ -24,6 +25,8 @@ import type {
   ReleaseTrackingHoldCommand,
   SafetyReasonCodeInput,
 } from "@/lib/tracking-queries";
+import type { Doubts } from "@/lib/write-attempts";
+import { isUnknownResult } from "@/lib/write-outcome";
 import { REASON_CODES } from "./trackingReasonCodes";
 
 export const NOTE_MAX_LENGTH = 500;
@@ -148,7 +151,8 @@ export function buildRecallCommand(draft: RecallDraft): CreateInventoryRecallCom
   const at = instantOf(draft.effectiveAt);
   return {
     tenantProductRef: draft.productId,
-    trackingIdentityIds: [...new Set(draft.identityIds)],
+    // Sorted: the same batches ticked in another order are the same command.
+    trackingIdentityIds: [...new Set(draft.identityIds)].sort(),
     reasonCode: draft.reason as SafetyReasonCodeInput,
     reference: draft.reference.trim(),
     ...noteOf(draft.note),
@@ -250,9 +254,9 @@ export function keyFor(held: KeyedCommand | null, command: unknown): KeyedComman
 // --- Outcome ----------------------------------------------------------------------
 
 export type WriteOutcome =
-  | { kind: "recorded" }
-  /** No response at all: whether it was recorded is unknown. */
-  | { kind: "failed" }
+  | { kind: "recorded"; earlier?: Doubts }
+  /** No response, or one that does not say: whether it was recorded is unknown. */
+  | { kind: "failed"; requestId?: string; earlier?: Doubts }
   | {
       kind: "rejected";
       status: number;
@@ -260,9 +264,13 @@ export type WriteOutcome =
       code?: string;
       requestId?: string;
       retryAfter?: number;
+      /** RTV-121 ERPNext's date for the batch, on `expiry_later_than_erp`. */
+      erpnextExpiryDate?: string;
+      /** The attempts whose result is still unknown. */
+      earlier?: Doubts;
     };
 
-/** Only a 200 / 201 with a body is a success; everything else is the server's refusal. */
+/** Only a 200 / 201 with a body is a success; a refusal is an answer that says so (a 4xx). */
 export function classifyWrite(result: {
   status: number;
   data?: unknown;
@@ -271,6 +279,9 @@ export function classifyWrite(result: {
 }): WriteOutcome {
   if ((result.status === 200 || result.status === 201) && result.data) return { kind: "recorded" };
   const body = errorBodyOf(result.error);
+  if (isUnknownResult(result.status)) return { kind: "failed", requestId: body?.request_id };
+  const details = (body as { details?: { erpnextExpiryDate?: unknown } } | undefined)?.details;
+  const erpnextExpiryDate = details?.erpnextExpiryDate;
   return {
     kind: "rejected",
     status: result.status,
@@ -278,17 +289,15 @@ export function classifyWrite(result: {
     code: body?.code,
     requestId: body?.request_id,
     retryAfter: result.retryAfter,
+    ...(typeof erpnextExpiryDate === "string" ? { erpnextExpiryDate } : {}),
   };
 }
 
-/** A conflict on the key itself: the next attempt needs a fresh key. */
-export function isKeyConflict(outcome: WriteOutcome): boolean {
-  return outcome.kind === "rejected" && outcome.code === "idempotency_key_conflict";
-}
-
 const CODE_HINTS: Record<string, MessageKey> = {
+  idempotency_key_conflict: "inventory.error.keyConflict",
   hold_already_active: "tracking.write.hint.holdActive",
   expiry_unchanged: "tracking.write.hint.expiryUnchanged",
+  expiry_later_than_erp: "tracking.write.hint.expiryLaterThanErp",
   tracking_resolution_identity_mismatch: "tracking.write.hint.resolutionMismatch",
   tracking_resolution_identity_held: "tracking.write.hint.resolutionHeld",
   tracking_resolution_identity_expired: "tracking.write.hint.resolutionExpired",
@@ -296,16 +305,23 @@ const CODE_HINTS: Record<string, MessageKey> = {
 };
 
 /**
- * A line the console adds under a refusal (the server's own words stay as sent):
- * the known 409 codes, and the 404 every command answers until RT-453.
+ * The console's own line for a refusal, shown instead of the server's words:
+ * the known 409 codes, a 404, a role refusal and a rate limit. Undefined when
+ * the console cannot explain it, or would lose what the server says (ERPNext's
+ * date, when the details lack it). A 403 with its own code (a support session, a
+ * refused origin) is not about the role.
  */
 export function refusalHint(
   outcome: WriteOutcome,
   notFound: MessageKey = "tracking.write.hint.notFound",
 ): MessageKey | undefined {
   if (outcome.kind !== "rejected") return undefined;
+  if (outcome.code === "expiry_later_than_erp" && !outcome.erpnextExpiryDate) return undefined;
   if (outcome.code && Object.hasOwn(CODE_HINTS, outcome.code)) return CODE_HINTS[outcome.code];
   if (outcome.status === 404) return notFound;
-  if (outcome.status === 403) return "tracking.write.hint.forbidden";
+  if (outcome.status === 403 && (outcome.code ?? "forbidden") === "forbidden") {
+    return "tracking.write.hint.forbidden";
+  }
+  if (outcome.status === 429) return "inventory.error.rateLimited";
   return undefined;
 }

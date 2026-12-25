@@ -4,6 +4,8 @@
  * Callers keep their own payload shape, schema, tenant check and error class; only the
  * encode, parse and validate steps live here.
  */
+import { createHash } from "node:crypto";
+
 import { z, type ZodType } from "zod";
 
 /**
@@ -68,4 +70,9 @@ export const KEY_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
  */
 export function namesRealInstant(key: string): boolean {
   return !key.startsWith("0000") && isCalendarInstant(key);
+}
+
+/** A short digest of a query's filters, in the given order: what a cursor is bound to besides the tenant. */
+export function filterDigest(ordered: readonly unknown[]): string {
+  return createHash("sha256").update(JSON.stringify(ordered), "utf8").digest("base64url").slice(0, 22);
 }

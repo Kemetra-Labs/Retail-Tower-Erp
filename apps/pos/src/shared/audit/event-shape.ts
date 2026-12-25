@@ -87,6 +87,12 @@ export const AUDIT_ACTION_CATEGORIES = [
   'cart.held_cancelled_by_manager',
   'payment.recovery_completed',
   'payment.recovery_cancelled',
+  // RTV-116 — a sale with an unrecorded card charge is set aside, opened again by its operator, or
+  // closed by a manager. POS-local; ids, minor units and closed codes only. Main-only. Open-set at
+  // the SQL layer (0004: no CHECK).
+  'payment.set_aside',
+  'payment.set_aside_resumed',
+  'payment.set_aside_closed',
   // RT-440 (PK-2, spec 024 K6) — Park v1. Local only (RT-160 D-2). Payloads
   // carry ids, counts and closed values: NEVER the park label. Open-set at
   // the SQL layer (0004); recorded in migration 0050's header.

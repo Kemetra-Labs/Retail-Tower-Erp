@@ -15,6 +15,7 @@ import {
   hasErrors,
   isOwnerOrAdmin,
   localInput,
+  newLine,
   validateDraft,
 } from "@/stock-core/writeOffLogic";
 import { useQueryClient } from "@tanstack/react-query";
@@ -209,22 +210,6 @@ function lineRefusal(
       ) : null}
     </>
   );
-}
-
-function newLine(id: number, p: CatalogProduct, mode: "none" | "batch"): WriteOffLineDraft {
-  return {
-    id,
-    productId: p.productId,
-    name: p.name,
-    trackingMode: mode,
-    identityId: null,
-    quantity: "",
-    status: "sellable",
-    locationId: "",
-    kind: "event",
-    reason: null,
-    at: null,
-  };
 }
 
 /** The active store, else the chosen one, else the only one. */
@@ -428,7 +413,12 @@ export function WriteOffCreateSheet({
           edit((v) => ({
             ...v,
             storeId: id,
-            lines: v.lines.map((l) => ({ ...l, locationId: "", identityId: null })),
+            lines: v.lines.map((l) => ({
+              ...l,
+              locationId: "",
+              identityId: null,
+              identityCode: undefined,
+            })),
           }))
         }
       />

@@ -11,13 +11,13 @@ An Ask answers a shop only when all three are true:
 | A plan in force (`ai-plan grant`) | One shop, until its end date | none | A platform admin, on the owner's yes |
 | The shop owner's opt-out | One Ask in one shop | not opted out | The shop's owner, in the Console: Organization > Features > AI plan |
 
-The plan `ai_preview@2` holds the Sales, Shifts, Catalogue and Operations Asks, 500 answers each per shop per calendar
-month. They use no language model, so they cost nothing per question. Store managers get Sales, Shifts and Catalogue;
+The plan `ai_preview@3` holds the Sales, Shifts, Catalogue, Operations and Stock Asks, 500 answers each per shop per calendar
+month. They use no language model, so they cost nothing per question. Store managers get Sales, Shifts, Catalogue and Stock;
 Operations is for the owner and tenant admins.
 
 ## Before the first shop in an environment
 
-1. The deployed release contains migration `0166`, and `migrate` has run.
+1. The deployed release contains migration `0184`, and `migrate` has run.
 2. The AI entitlement grants are applied. They are a separate owner decision per environment: see "AI entitlements"
    in [`database-roles.md`](database-roles.md). Without them the command fails and every Ask stays closed.
 3. The owner has said yes to this shop, this environment and this end date. Write it on the Jira issue.
@@ -41,7 +41,7 @@ nothing. A new `--until` moves the end date.
 3. Only if the environment is still off: set `AI_GATEWAY_ENABLED="true"` in `deploy/prod.env` and recreate the api
    ([`deploy/README.md`](../../deploy/README.md)). Shops without a plan stay closed.
 4. Check: `ai-plan.js show` prints `"inForce":true`. Then sign in to the Console as the shop's owner,
-   not as a platform admin (platform admins never see the Asks), and ask one question in each of the four. The
+   not as a platform admin (platform admins never see the Asks), and ask one question in each of the five. The
    shop sees its plan and end date in Organization > Features > AI plan, once the environment runs a Console release
    that contains RTV-69. A shop without a plan sees no such panel.
 
@@ -72,4 +72,4 @@ Exit 1 with "only a platform admin may change AI entitlements" means `--actor` i
 "the entitlement changed since it was read" means someone else changed it at the same moment: run `show`, then decide. After any other exit 1 the change may or
 may not have been saved: run `show`, or run the same line again, which never applies it twice.
 
-After a grant, migration `0166` can't be rolled back (its down refuses). To undo a grant, revoke it.
+After a grant, migration `0184` can't be rolled back (its down refuses). To undo a grant, revoke it.

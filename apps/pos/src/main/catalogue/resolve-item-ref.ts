@@ -35,6 +35,7 @@
  */
 
 import type { ItemRefResolver } from '../cart/cart-bridge.js';
+import type { Prices } from '../pricing/price-list.js';
 import type { ProductRepo } from './product-repo.js';
 
 /**
@@ -50,45 +51,52 @@ export interface CatalogueResolverDeps {
   repo: ProductRepo;
   /** The current session's tenant id (P17). Bound at the composition root. */
   getTenantId: () => string;
+  /** RTV-20 — whether units may be added now under the Store's offline pricing setting. */
+  prices?: Pick<Prices, 'admits'>;
 }
 
 type ResolvedSeam = Awaited<ReturnType<ItemRefResolver>>;
 
 /**
- * Build the production `ItemRefResolver`. The returned function is async to
- * satisfy the seam (005's `ItemRefResolver` returns a `Promise`), even though
- * the underlying SQL read is synchronous.
+ * Build the production `ItemRefResolver`. It waits only for a price
+ * check a Store asked for (`online_only`); the SQL read itself is synchronous.
  */
 export function createCatalogueResolver(deps: CatalogueResolverDeps): ItemRefResolver {
-  const { repo, getTenantId } = deps;
+  const { repo, getTenantId, prices } = deps;
 
-  return (item_ref: string): Promise<ResolvedSeam> => {
+  return async (item_ref: string): Promise<ResolvedSeam> => {
+    // First, because it may wait: the price below is read after it, in one go with the add.
+    if (prices !== undefined && !(await prices.admits(getTenantId()))) {
+      return { kind: 'refused', reason: 'pricing_out_of_date' };
+    }
     const result = repo.resolveForSeam(getTenantId(), item_ref);
 
     if (result.kind === 'not_found') {
-      return Promise.resolve({ kind: 'refused', reason: 'unknown_item' });
+      return { kind: 'refused', reason: 'unknown_item' };
     }
     if (result.kind === 'unavailable') {
       // Local/offline lookup has no `no_connection` use; an unavailable
       // catalogue is a resolution failure → generic (reason logged upstream).
-      return Promise.resolve({ kind: 'refused', reason: 'generic' });
+      return { kind: 'refused', reason: 'generic' };
     }
 
     const { product } = result;
     if (!product.active) {
-      return Promise.resolve({ kind: 'refused', reason: 'disabled' });
+      return { kind: 'refused', reason: 'disabled' };
     }
+    if (product.price_minor === null) return { kind: 'refused', reason: 'no_price' };
     // Money guard (FR-19 / AD-5): a corrupt read-model price never becomes a
     // cart line. The migration CHECK(price_minor >= 0) does not bound the upper
     // end; `Number.isSafeInteger` is the load-bearing guard on the resolve path.
     if (!Number.isSafeInteger(product.price_minor)) {
-      return Promise.resolve({ kind: 'refused', reason: 'generic' });
+      return { kind: 'refused', reason: 'generic' };
     }
 
-    return Promise.resolve({
+    return {
       kind: 'ok',
       display_name: product.name_ar,
       unit_price_minor: product.price_minor,
-    });
+      ...(product.pricing === undefined ? {} : { pricing: product.pricing }),
+    };
   };
 }

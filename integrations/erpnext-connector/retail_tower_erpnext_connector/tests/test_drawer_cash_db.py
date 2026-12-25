@@ -456,20 +456,20 @@ class TestDrawerCashOnBench(unittest.TestCase):
 
 	def test_a_lost_connection_or_the_time_limit_ends_the_run_without_an_answer(self):
 		from erpnext.accounts.doctype.journal_entry.journal_entry import JournalEntry
-		from rq.timeouts import JobTimeoutException
 
+		from retail_tower_erpnext_connector.connector.job_time_limit import JobTimeLimit
 		from retail_tower_erpnext_connector.connector.posting.drawer_cash_flow import DrawerCashUnanswered
 
 		lost = [frappe.db.OperationalError(code, "x") for code in (1053, 1927, 2006, 2013)]
 		wire = self._wire(reason="other")
-		for error in (*lost, frappe.db.InterfaceError(0, ""), JobTimeoutException("x")):
+		for error in (*lost, frappe.db.InterfaceError(0, ""), JobTimeLimit("x")):
 			for target, name in ((JournalEntry, "on_submit"), (frappe, "get_all")):
 				with self.subTest(error=repr(error), at=name):
 					with (
 						mock.patch.object(target, name, side_effect=error),
 						mock.patch.object(_Client, "ack_outcome") as ack,
 					):
-						with self.assertRaises(DrawerCashUnanswered):
+						with self.assertRaises((DrawerCashUnanswered, JobTimeLimit)):
 							self._post(wire)
 					ack.assert_not_called()
 					self.assertEqual(self._entries(wire), [])

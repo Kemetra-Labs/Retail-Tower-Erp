@@ -18,6 +18,7 @@ import { useId, useState } from "react";
 import { ShiftAnswerView } from "./ShiftAnswerView";
 import {
   type DayChoice,
+  MANAGER_SHIFT_FEATURE_ID,
   SHIFT_NEXT,
   SHIFT_REFUSAL_COPY,
   type ShiftChoice,
@@ -28,6 +29,7 @@ import {
   type StoreOption,
   buildShiftRequest,
   chipsFor,
+  followUpShift,
   openShiftsAllowed,
   shiftUnavailableView,
   validateShiftAsk,
@@ -212,6 +214,7 @@ export function ShiftAskPanel({
   return (
     <AskFrame
       uid={uid}
+      featureId={MANAGER_SHIFT_FEATURE_ID}
       copy={FRAME_COPY}
       scope={
         shift ? (
@@ -232,6 +235,15 @@ export function ShiftAskPanel({
       onChoice={setChoice}
       choiceError={errors.choice}
       next={SHIFT_NEXT}
+      follow={
+        shift
+          ? undefined
+          : (words) => {
+              const step = followUpShift(words, controls, stores, tenantWide);
+              if (step === null || "hint" in step) return step;
+              return { move: () => set(step.patch), ask: step.ask };
+            }
+      }
       state={state}
       sentQuestion={sentQuestion}
       onSubmit={submit}

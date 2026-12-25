@@ -8,7 +8,8 @@ import { errorBodyOf } from "@/lib/backend-envelope";
  * which (from, to) pair, who may move stock out of a sensitive status, tracked
  * products, ERP netting. The filtering below only keeps the operator from
  * building a command the contract already says is refused; a refusal that does
- * get through is shown exactly as the server sent it (`message` + `code`).
+ * get through reads in the console's words where it has them
+ * ({@link moveRefusalKey}), else exactly as the server sent it.
  *
  * RT-399: helpers return catalog message keys, never copy.
  */
@@ -18,6 +19,8 @@ import type {
   InventoryReasonCode,
   InventoryStatus,
 } from "@/lib/inventory-queries";
+import type { Doubts } from "@/lib/write-attempts";
+import { isUnknownResult } from "@/lib/write-outcome";
 
 /** Roles the status-move operation accepts (store_manager only inside its store scope). */
 export const MOVE_ROLES = ["owner", "tenant_admin", "store_manager"] as const;
@@ -161,17 +164,19 @@ export function keyFor(held: KeyedCommand | null, command: CreateStatusMoveComma
 // --- Outcome -------------------------------------------------------------------------
 
 export type MoveOutcome =
-  | { kind: "recorded" }
-  /** The request got no response at all: whether it was recorded is unknown. */
-  | { kind: "failed" }
+  | { kind: "recorded"; earlier?: Doubts }
+  /** No response, or one that does not say: whether it was recorded is unknown. */
+  | { kind: "failed"; requestId?: string; earlier?: Doubts }
   | {
       kind: "rejected";
       status: number;
-      /** The server's own words, shown verbatim. */
+      /** The server's own words, shown when the console has none. */
       message?: string;
       code?: string;
       requestId?: string;
       retryAfter?: number;
+      /** The attempts whose result is still unknown. */
+      earlier?: Doubts;
     };
 
 export function classifyMoveResult(result: {
@@ -179,8 +184,10 @@ export function classifyMoveResult(result: {
   error?: unknown;
   retryAfter?: number;
 }): MoveOutcome {
+  // The body is not used: a 201, or the 200 of a replay, says by itself that it was recorded.
   if (result.status === 200 || result.status === 201) return { kind: "recorded" };
   const body = errorBodyOf(result.error);
+  if (isUnknownResult(result.status)) return { kind: "failed", requestId: body?.request_id };
   return {
     kind: "rejected",
     status: result.status,
@@ -191,7 +198,24 @@ export function classifyMoveResult(result: {
   };
 }
 
-/** A conflict on the key itself: the next attempt must use a fresh key. */
-export function isKeyConflict(outcome: MoveOutcome): boolean {
-  return outcome.kind === "rejected" && outcome.code === "idempotency_key_conflict";
+const REFUSAL_KEYS: Record<string, MessageKey> = {
+  tracking_identity_required: "inventory.move.refusal.tracked",
+  erp_transfer_intent_required: "inventory.move.refusal.erpTransfer",
+  sensitive_move_forbidden: "inventory.move.refusal.sensitive",
+  forbidden: "inventory.move.refusal.forbidden",
+  not_found: "inventory.move.refusal.notFound",
+  rate_limited: "inventory.error.rateLimited",
+  idempotency_key_conflict: "inventory.error.keyConflict",
+};
+
+/**
+ * The console's own line for a refusal, shown instead of the server's words.
+ * Undefined when it has none: a 400 names its cause only in the message, and a
+ * 403 with another code (a refused origin) is not about the role.
+ */
+export function moveRefusalKey(
+  outcome: Extract<MoveOutcome, { kind: "rejected" }>,
+): MessageKey | undefined {
+  const { code } = outcome;
+  return code && Object.hasOwn(REFUSAL_KEYS, code) ? REFUSAL_KEYS[code] : undefined;
 }

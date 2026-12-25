@@ -93,6 +93,9 @@ function detailRow(overrides: Partial<ShiftCloseDetailRow> = {}): ShiftCloseDeta
     frozen_policy_limit_amount: null,
     frozen_policy_currency_code: null,
     frozen_policy_flags: null,
+    void_cash_reported: false,
+    void_cash_to_check: false,
+    device_id: SHIFT,
     ...overrides,
   };
 }
@@ -191,7 +194,9 @@ describe("shift-close projections", () => {
           received_at: new Date("2026-10-03T06:00:01.000Z"),
         },
       ],
+      voidCashLines: [],
     });
+    expect(detail).not.toHaveProperty("device_id");
     expect(detail).toMatchObject({
       closeKind: "forced",
       forcedReason: "Left early",

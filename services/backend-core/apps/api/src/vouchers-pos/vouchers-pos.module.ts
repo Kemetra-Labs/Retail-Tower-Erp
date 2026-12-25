@@ -1,6 +1,6 @@
 /**
  * VouchersPosModule — RT-1112 (RT-1098 slice R-3): the V-A routes
- * (`pos-payments/vouchers.yaml`): validate, redeem and reverse.
+ * (`pos-payments/vouchers.yaml`): validate, redeem, reverse and release.
  *
  * Imports:
  *   - `AuthModule`        — `PG_POOL`, `AUTH_LOOKUP_POOL` and `RateLimiter`.

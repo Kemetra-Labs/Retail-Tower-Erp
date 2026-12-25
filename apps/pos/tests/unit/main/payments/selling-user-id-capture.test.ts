@@ -89,9 +89,7 @@ function confirmWith(
     linesRepo: makeLinesRepoDouble([
       makeLineRow({ tender_line_id: 'tl-1', amount_applied_minor: 1500 }),
     ]),
-    paymentAttemptFsm: makePaymentAttemptFsmDouble(),
     idempotency: makeIdempotencyHelperDouble(),
-    auditEmitter,
     clock: () => new Date('2026-05-23T11:00:05.000Z'),
   });
   return { auditEmitter, handler };

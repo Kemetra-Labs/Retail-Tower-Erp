@@ -6,7 +6,8 @@
  *   still In transit on each line is written off as an approved loss and stays
  *   out of both stores, so the form lists each line's remaining quantity before
  *   anything is sent and a reason (1 to 500 characters) is required. Offered
- *   to owner and tenant_admin only (the discrepancy approval); the API decides.
+ *   to owner and tenant_admin only here; the API decides. When the shop's
+ *   rule asks for a second person it waits, and nothing changes yet (RTV-46).
  *
  * Nothing is edited locally: after a recorded close the Transfer is read again.
  */
@@ -14,34 +15,36 @@ import { type MessageKey, useT } from "@/i18n";
 import type { ShipmentTransfer } from "@/lib/inventory-queries";
 import {
   buildCloseCommand,
+  buildShortCloseCommand,
   inTransitLines,
   shortCloseReasonError,
 } from "@/stock-core/transferReceiveLogic";
-import type { TransferWrite } from "@/stock-core/useTransferWrites";
+import type { TransferActionWrites } from "@/stock-core/useTransferWrites";
 import { useState } from "react";
 import { Machine, Quantity } from "../parts";
 import { NoteField } from "./TransferNoteField";
 import { SubmitRow, WriteNotice } from "./TransferWriteParts";
 
-type CloseWrite = TransferWrite<ReturnType<typeof buildCloseCommand>>;
-
 interface Props {
-  write: CloseWrite;
   onRecorded: () => void;
   onClose: () => void;
 }
 
-export function CloseForm({ write, onRecorded, onClose }: Readonly<Props>): React.JSX.Element {
+export function CloseForm({
+  write,
+  onRecorded,
+  onClose,
+}: Readonly<Props & { write: TransferActionWrites["close"] }>): React.JSX.Element {
   const t = useT();
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const { outcome } = await write.submit({ close: true }, () => buildCloseCommand(null));
+    const { outcome } = await write.submit({ close: true }, buildCloseCommand);
     if (outcome.kind === "recorded") onRecorded();
   };
   return (
     <form className="surface__form transfers__action-form" onSubmit={submit} noValidate>
       <p>{t("transfers.close.confirm")}</p>
-      <WriteNotice outcome={write.outcome} />
+      <WriteNotice outcome={write.outcome} sameRequest={write.holds({ close: true })} />
       <SubmitRow
         label={t("transfers.close.submit")}
         sameRequest={write.holds({ close: true })}
@@ -58,7 +61,13 @@ export function ShortCloseForm({
   write,
   onRecorded,
   onClose,
-}: Readonly<Props & { transfer: ShipmentTransfer }>): React.JSX.Element {
+}: Readonly<
+  Omit<Props, "onRecorded"> & {
+    transfer: ShipmentTransfer;
+    write: TransferActionWrites["shortClose"];
+    onRecorded: (waiting: boolean) => void;
+  }
+>): React.JSX.Element {
   const t = useT();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<MessageKey | undefined>();
@@ -68,14 +77,15 @@ export function ShortCloseForm({
     const found = shortCloseReasonError(reason);
     setError(found);
     if (found) return;
-    const { outcome } = await write.submit({ shortClose: reason.trim() }, () =>
-      buildCloseCommand(reason),
+    const { outcome, saved } = await write.submit({ shortClose: reason.trim() }, () =>
+      buildShortCloseCommand(reason),
     );
-    if (outcome.kind === "recorded") onRecorded();
+    if (outcome.kind === "recorded") onRecorded(saved?.state === "pending");
   };
   return (
     <form className="surface__form transfers__action-form" onSubmit={submit} noValidate>
       <p>{t("transfers.shortClose.intro")}</p>
+      <p>{t("transfers.shortClose.mayWait")}</p>
       <ul className="transfers__lines" aria-label={t("transfers.shortClose.listLabel")}>
         {remaining.map((line) => (
           <li key={line.id} className="transfers__line" data-testid="transfer-short-close-line">
@@ -100,7 +110,10 @@ export function ShortCloseForm({
           if (error) setError(shortCloseReasonError(value));
         }}
       />
-      <WriteNotice outcome={write.outcome} />
+      <WriteNotice
+        outcome={write.outcome}
+        sameRequest={write.holds({ shortClose: reason.trim() })}
+      />
       <SubmitRow
         label={t("transfers.shortClose.submit")}
         className="btn-destructive"

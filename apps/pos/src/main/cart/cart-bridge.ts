@@ -46,7 +46,7 @@ import { MAX_SALE_LINES } from '../../shared/cart/limits.js';
 import type { CartRefusalReason } from '../../shared/cart/refusal.js';
 import { computeLineSubtotal, LineSubtotalError } from './line-subtotal.js';
 import { requireOperatorSession } from './require-operator-session.js';
-import type { CartStore, DiscountPlaceholderWrite } from './cart-store.js';
+import type { CartLineRow, CartStore, DiscountPlaceholderWrite } from './cart-store.js';
 import { manualDiscountApprovalSubject } from './discount-approval.js';
 import {
   discountAuditPayload,
@@ -65,6 +65,8 @@ import type { CartPaymentStatus } from '../payments/repositories/payment-attempt
 import type { ReleaseCheckoutPayment } from '../payments/checkout-return-guard.js';
 import type { ProductAwarenessFlags } from '../catalogue/product-repo.js';
 import type { ManagerApprovalService } from '../operator/manager-approval-service.js';
+import type { LinePricing } from '../pricing/price-list.js';
+import { joinLinePricing, type CartPricing, type UnitPrice } from './cart-pricing.js';
 import {
   ApprovalRefused,
   approvedReasonHolds,
@@ -140,11 +142,18 @@ interface InMemoryCartRecord {
  * inject a fixture resolver. A production resolver lands when the
  * future item-catalogue feature ships (T053).
  */
-export type ItemRefResolver = (
-  item_ref: string,
-) => Promise<
-  | { kind: 'ok'; display_name: string; unit_price_minor: number }
-  | { kind: 'refused'; reason: 'unknown_item' | 'disabled' | 'no_connection' | 'generic' }
+export type ItemRefResolver = (item_ref: string) => Promise<
+  | { kind: 'ok'; display_name: string; unit_price_minor: number; pricing?: LinePricing }
+  | {
+      kind: 'refused';
+      reason:
+        | 'unknown_item'
+        | 'disabled'
+        | 'no_connection'
+        | 'generic'
+        | 'no_price'
+        | 'pricing_out_of_date';
+    }
 >;
 
 const DEFAULT_ITEM_REF_RESOLVER: ItemRefResolver = () =>
@@ -192,6 +201,11 @@ export interface CartBridgeHandlersDeps {
    * `promotionPreview`. Optional: absent, no offer applies and a sale is what it was before.
    */
   planPromotions?: (lines: readonly PlanLine[]) => PromotionPreview;
+  /**
+   * RTV-20 — lines under the price list. Optional: absent, every line is priced
+   * from the catalogue, as before. Production always supplies it.
+   */
+  pricing?: CartPricing;
   /** Optional clock for testability. Defaults to `() => new Date()`. */
   clock?: () => Date;
   /**
@@ -242,6 +256,30 @@ export interface CartBridgeHandlersDeps {
 
 // RT-1227: moved to cart-bridge-helpers.ts; re-exported so post-handoff-approval.ts is unchanged.
 export { postHandoffApprovalSubject } from './cart-bridge-helpers.js';
+
+type Resolved = Awaited<ReturnType<ItemRefResolver>>;
+type Priced = Omit<Extract<Resolved, { kind: 'ok' }>, 'kind'>;
+
+/**
+ * RTV-20: the two price refusals tell the cashier what to do. The bridge contract has no other
+ * per-resolver reason; collapse those to generic.
+ */
+function refuseUnresolved(reason: Extract<Resolved, { kind: 'refused' }>['reason']) {
+  const named = reason === 'no_price' || reason === 'pricing_out_of_date';
+  return refuse(named ? reason : 'wrong_owner');
+}
+
+function unitPriceOf({ unit_price_minor, pricing }: Priced): UnitPrice {
+  return { unitPriceMinor: unit_price_minor, ...(pricing === undefined ? {} : { pricing }) };
+}
+
+/** A quantity change that passed every check. */
+interface LineUpdatePlan extends MutableCartContext {
+  readonly kind: 'write';
+  readonly line: CartLineRow;
+  readonly quantity: number;
+  readonly subtotal: number;
+}
 
 export class CartBridgeHandlers {
   /** S1 fallback — used only when deps.cartStore is omitted. */
@@ -368,10 +406,7 @@ export class CartBridgeHandlers {
     const afterResolve = this.recheckAfterResolve(req, gated);
     if (afterResolve !== null) return afterResolve;
 
-    if (resolved.kind !== 'ok') {
-      // The bridge contract has no per-resolver reason; collapse to generic.
-      return refuse('wrong_owner');
-    }
+    if (resolved.kind !== 'ok') return refuseUnresolved(resolved.reason);
 
     // RT-113 P2 — while the session is latched, an EMPTY cart is a safe point,
     // not the start of a new sale: refuse. The current non-empty sale may grow.
@@ -384,11 +419,43 @@ export class CartBridgeHandlers {
     }
 
     // Q4 merge path — application-layer uniqueness on (cart_id, item_ref) among active lines.
-    const existing = store.findActiveLineByItemRef(req.cart_id, req.item_ref);
+    // RTV-20: under the price list only at the same price, so a unit scanned after a change is a new line.
+    const existing = this.lineToJoin(req, store, resolved);
     const now = this.clock().toISOString();
 
-    if (existing !== undefined) return this.mergeLineOnAdd(req, gated, existing, now);
-    return this.insertNewLine(req, gated, resolved, now);
+    const added =
+      existing === undefined
+        ? this.insertNewLine(req, gated, resolved, now)
+        : this.mergeLineOnAdd(req, gated, { existing, pricing: resolved.pricing }, now);
+    return this.withUnsellable(gated, added);
+  }
+
+  private lineToJoin(
+    req: CartLinesAddRequest,
+    store: CartStore,
+    resolved: Priced,
+  ): CartLineRow | undefined {
+    const { pricing } = this.deps;
+    if (pricing === undefined) return store.findActiveLineByItemRef(req.cart_id, req.item_ref);
+    return pricing.lineToJoin(
+      store.getActiveLines(req.cart_id),
+      req.item_ref,
+      unitPriceOf(resolved),
+    );
+  }
+
+  /** RTV-20 (spec 043 §8.2) — each scan also names the lines that can no longer be sold. */
+  private withUnsellable(
+    ctx: MutableCartContext,
+    added: CartLinesAddResponse,
+  ): CartLinesAddResponse {
+    if (added.kind !== 'ok') return added;
+    const lines = this.unsellableLines(ctx.store, ctx.cart);
+    return lines.length === 0 ? added : { ...added, unsellable_line_ids: lines };
+  }
+
+  private unsellableLines(store: CartStore, cart: StoredCart): readonly string[] {
+    return this.deps.pricing?.unsellable(cart.tenant_id, store.getActiveLines(cart.cart_id)) ?? [];
   }
 
   /** Replay path for linesAdd — returns the previously-applied result. */
@@ -423,9 +490,10 @@ export class CartBridgeHandlers {
   private mergeLineOnAdd(
     req: CartLinesAddRequest,
     ctx: MutableCartContext,
-    existing: NonNullable<ReturnType<CartStore['findActiveLineByItemRef']>>,
+    join: { existing: CartLineRow; pricing: LinePricing | undefined },
     now: string,
   ): CartLinesAddResponse {
+    const { existing } = join;
     // RT-854 (OD-28-7): a re-scan would change a discounted line's quantity.
     if (lineHasDiscount(ctx.store, req.cart_id, existing.line_id)) return refuse('line_discounted');
     const newQuantity = existing.quantity + req.quantity;
@@ -461,6 +529,9 @@ export class CartBridgeHandlers {
         ),
         applied_at: now,
       },
+      () => {
+        this.joinPricing(existing.line_id, join.pricing);
+      },
     );
     if (!merged) return refuse('frozen');
     return {
@@ -475,11 +546,20 @@ export class CartBridgeHandlers {
     };
   }
 
+  /** RTV-20 — keep the least trusted record of the units a line now holds. */
+  private joinPricing(line_id: string, added: LinePricing | undefined): void {
+    const { pricing } = this.deps;
+    const before = pricing?.pricingOf(line_id) ?? null;
+    if (added !== undefined && before !== null) {
+      pricing?.record(line_id, joinLinePricing(before, added));
+    }
+  }
+
   /** New-line path for linesAdd. */
   private insertNewLine(
     req: CartLinesAddRequest,
     ctx: MutableCartContext,
-    resolved: { display_name: string; unit_price_minor: number },
+    resolved: Priced,
     now: string,
   ): CartLinesAddResponse {
     // RT-1052: never build a sale Backend-Core would refuse at sync (capture `lines` maxItems).
@@ -520,6 +600,9 @@ export class CartBridgeHandlers {
         ),
         applied_at: now,
       },
+      () => {
+        if (resolved.pricing !== undefined) this.deps.pricing?.record(line_id, resolved.pricing);
+      },
     );
     if (!inserted) return refuse('frozen');
     return {
@@ -536,39 +619,76 @@ export class CartBridgeHandlers {
 
   // ── cart.lines.update ───────────────────────────────────────────────
 
-  // eslint-disable-next-line @typescript-eslint/require-await
   async linesUpdate(req: CartLinesUpdateRequest): Promise<CartLinesUpdateResponse> {
+    const plan = this.planLineUpdate(req);
+    if (plan.kind === 'answered') return plan.response;
+    const { cart, line } = plan;
+    const { pricing } = this.deps;
+    const raises = plan.quantity > line.quantity;
+    if (!raises || pricing?.isPriceListLine(cart.tenant_id, line) !== true) {
+      return this.writeLineUpdate(req, plan);
+    }
+
+    // RTV-20: more units are sold at the price in effect now, so they are resolved like a scan.
+    const resolver = this.deps.resolveItemRef ?? DEFAULT_ITEM_REF_RESOLVER;
+    const resolved = await resolver(line.item_ref);
+    // The wait may have changed everything: a sign-out, a handoff, another edit, the price list.
+    if (!this.isSessionStillLive(plan.session)) return refuse('no_session');
+    const again = this.planLineUpdate(req);
+    if (again.kind === 'answered') return again.response;
+    if (resolved.kind !== 'ok') return refuseUnresolved(resolved.reason);
+    const joined = pricing.raise(again.line, unitPriceOf(resolved));
+    if (joined === null) return refuse('price_changed');
+    return this.writeLineUpdate(req, again, () => {
+      pricing.record(again.line.line_id, joined);
+    });
+  }
+
+  /** Every check of `cart.lines.update`, up to the write. A removal is carried out here. */
+  private planLineUpdate(
+    req: CartLinesUpdateRequest,
+  ): { kind: 'answered'; response: CartLinesUpdateResponse } | LineUpdatePlan {
+    const answered = (
+      response: CartLinesUpdateResponse,
+    ): { kind: 'answered'; response: CartLinesUpdateResponse } => ({ kind: 'answered', response });
     const gated = this.resolveMutableCart(req.cart_id);
-    if (gated.kind !== 'ok') return gated;
-    const { session, store } = gated;
+    if (gated.kind !== 'ok') return answered(gated);
+    const { session, store, cart } = gated;
 
     // Idempotency replay (mirrors linesAdd).
     const replayed = this.lineUpdateReplay(store, req);
-    if (replayed !== undefined) return replayed;
+    if (replayed !== undefined) return answered(replayed);
 
     const line = store.getLine(req.cart_id, req.line_id);
-    if (line === undefined) return refuse('wrong_owner');
-    if (line.removed_at !== null) return refuse('wrong_owner');
-    if (line.version !== req.version) return refuse('stale_version');
+    if (line === undefined) return answered(refuse('wrong_owner'));
+    if (line.removed_at !== null) return answered(refuse('wrong_owner'));
+    if (line.version !== req.version) return answered(refuse('stale_version'));
 
     const qty = guardDiscountedQuantity(store, req, computeUpdatedQuantity(req, line.quantity));
-    if (qty.kind === 'refused') return qty;
+    if (qty.kind === 'refused') return answered(qty);
     if (qty.kind === 'remove') {
       // set(0) / decrement-past-zero → delegate to remove (FR-016).
       const r = this.removeLineInternal(req, session);
-      if (r.kind !== 'ok') return r;
-      return { kind: 'ok', version: line.version + 1 };
+      return answered(r.kind === 'ok' ? { kind: 'ok', version: line.version + 1 } : r);
     }
 
-    const newSubtotal = subtotalOrNull(qty.newQuantity, line.unit_price_minor);
-    if (newSubtotal === null) return refuse('stale_version');
+    const subtotal = subtotalOrNull(qty.newQuantity, line.unit_price_minor);
+    if (subtotal === null) return answered(refuse('stale_version'));
+    return { kind: 'write', session, store, cart, line, quantity: qty.newQuantity, subtotal };
+  }
 
+  private writeLineUpdate(
+    req: CartLinesUpdateRequest,
+    plan: LineUpdatePlan,
+    onWritten?: () => void,
+  ): CartLinesUpdateResponse {
+    const { session, store, line, quantity, subtotal } = plan;
     const now = this.clock().toISOString();
     store.updateLineQuantityAndOutbox(
       {
         line_id: req.line_id,
-        quantity: qty.newQuantity,
-        line_subtotal_minor: newSubtotal,
+        quantity,
+        line_subtotal_minor: subtotal,
         last_action_id: req.idempotency_key,
         updated_at: now,
       },
@@ -580,11 +700,10 @@ export class CartBridgeHandlers {
         acting_operator_id: session.operator_id,
         attribution_operator_id: null,
         operator_session_id: session.id,
-        payload_json: JSON.stringify(
-          scrubPayloadForOutbox({ op: req.op, new_quantity: qty.newQuantity }),
-        ),
+        payload_json: JSON.stringify(scrubPayloadForOutbox({ op: req.op, new_quantity: quantity })),
         applied_at: now,
       },
+      onWritten,
     );
     return { kind: 'ok', version: line.version + 1 };
   }
@@ -674,7 +793,12 @@ export class CartBridgeHandlers {
     const replay = store.getOutboxRow(req.idempotency_key);
     if (replay !== undefined) return replayUndo(req, replay);
 
-    const plan = planUndo(store, cart, req);
+    const plan = planUndo(
+      store,
+      cart,
+      req,
+      (line) => this.deps.pricing?.isPriceListLine(cart.tenant_id, line) === true,
+    );
     if (plan.kind !== 'ok') return plan;
 
     // RT-113 P2 — same safe-point rule as `linesAdd`: a latched session (or,
@@ -1489,6 +1613,13 @@ export class CartBridgeHandlers {
     // envelope would carry must be manager-authorised (`discount-trust.ts`).
     if (hasUntrustedDiscountPlaceholder(store, cart)) return refuse('unauthorized_discount');
 
+    // Step 5b — RTV-20 (spec 043 §8.2): under the price list, an item with no
+    // price in effect any more cannot be tendered; its line must be removed.
+    const lines = store.getActiveLines(req.cart_id);
+    const seen = new Set(req.per_line_versions.map((l) => l.line_id));
+    const unpriced = this.deps.pricing?.tenderRefusal(cart.tenant_id, lines, seen) ?? null;
+    if (unpriced !== null) return refuse(unpriced);
+
     const now = this.clock().toISOString();
     const handoff_action_id = req.idempotency_key;
 
@@ -1634,6 +1765,9 @@ export class CartBridgeHandlers {
         : { paid: false, envelope: null };
     if (payable === null) return Promise.resolve(refuse('not_implemented'));
     const { paid, envelope } = payable;
+    // A handed-off or cancelled cart is past the check: only an open one can still lose a price.
+    const open = state === CartState.empty || state === CartState.editing;
+    const unsellable = open ? this.unsellableLines(store, cart) : [];
 
     this.deps.logger?.info({ event: 'cart.snapshot.ok', cart_id: cart.cart_id }, 'cart.snapshot');
     return Promise.resolve({
@@ -1650,6 +1784,7 @@ export class CartBridgeHandlers {
           note: line.note,
           version: line.version,
           ...this.lineFlags(cart.tenant_id, line.item_ref),
+          ...(unsellable.includes(line.line_id) ? { unsellable: true as const } : {}),
         })),
         discount_placeholders: store
           .getDiscountPlaceholdersForCart(cart.cart_id)

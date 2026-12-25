@@ -5,6 +5,7 @@ import type { WriteOffRequest, WriteOffRequestLine } from "@/lib/write-off-queri
 import type { InventoryError } from "@/stock-core/inventoryRead";
 import { inventoryStatusKey } from "@/stock-core/inventoryReadLogic";
 import type { WriteOffAnswer } from "@/stock-core/useWriteOffs";
+import { isWriteOffLine } from "@/stock-core/writeOffLogic";
 import { Mono } from "../panel/Mono";
 import { fmtQty } from "../quantity";
 import { Button, Pill, type PillKind } from "../ui";
@@ -43,6 +44,16 @@ export function ValueText({
   return <Mono value={`${money(value)} ${POLICY_CURRENCY}`} />;
 }
 
+/** One labelled figure of the request. */
+export const Fact = (
+  p: Readonly<{ label: string; children: React.ReactNode }>,
+): React.JSX.Element => (
+  <div className="d-wo-fact">
+    <dt>{p.label}</dt>
+    <dd>{p.children}</dd>
+  </div>
+);
+
 /** A person by name, "You" for the reader; never a raw id. */
 export function Who({
   c,
@@ -67,13 +78,17 @@ export function ProductName({
   return <bdi dir="auto">{line.tenantProductRef ? line.productName : c.noProduct}</bdi>;
 }
 
-/** One line: what, how much, from which stock, why, when and its value. */
+/**
+ * One line: what, how much, from which stock, why, when and its value. A return and a short close
+ * say why and when once, for the whole request; goods that never arrived have no stock either.
+ */
 export function LineFacts({
   c,
   line,
   location,
 }: Readonly<{ c: WriteOffsCopy; line: WriteOffRequestLine; location?: string }>) {
   const t = useT();
+  const { kind } = line;
   return (
     <li className="d-wo-line">
       <p className="d-wo-linehead">
@@ -81,10 +96,12 @@ export function LineFacts({
         <Mono value={`${fmtQty(line.quantity)} ${line.stockingUnit}`} />
       </p>
       <dl className="d-stock-meta">
-        <div>
-          <dt>{c.status}</dt>
-          <dd>{t(inventoryStatusKey(line.inventoryStatus))}</dd>
-        </div>
+        {kind === "short_close" ? null : (
+          <div>
+            <dt>{c.status}</dt>
+            <dd>{t(inventoryStatusKey(line.inventoryStatus))}</dd>
+          </div>
+        )}
         {line.trackingCode ? (
           <div>
             <dt>{c.batch}</dt>
@@ -93,7 +110,7 @@ export function LineFacts({
             </dd>
           </div>
         ) : null}
-        {location ? (
+        {location && kind !== "short_close" ? (
           <div>
             <dt>{c.location}</dt>
             <dd>
@@ -101,22 +118,26 @@ export function LineFacts({
             </dd>
           </div>
         ) : null}
-        <div>
-          <dt>{c.kind}</dt>
-          <dd>{c.kinds[line.kind]}</dd>
-        </div>
-        <div>
-          <dt>{c.reason}</dt>
-          <dd>
-            <bdi dir="auto">{line.reason}</bdi>
-          </dd>
-        </div>
-        <div>
-          <dt>{c.lostAt}</dt>
-          <dd>
-            <DateTime value={line.occurredAt} />
-          </dd>
-        </div>
+        {isWriteOffLine(kind) ? (
+          <>
+            <div>
+              <dt>{c.kind}</dt>
+              <dd>{c.kinds[kind]}</dd>
+            </div>
+            <div>
+              <dt>{c.reason}</dt>
+              <dd>
+                <bdi dir="auto">{line.reason}</bdi>
+              </dd>
+            </div>
+            <div>
+              <dt>{c.lostAt}</dt>
+              <dd>
+                <DateTime value={line.occurredAt} />
+              </dd>
+            </div>
+          </>
+        ) : null}
         <div>
           <dt>{c.value}</dt>
           <dd>
@@ -135,7 +156,7 @@ export function Overlaps({
   request,
 }: Readonly<{ c: WriteOffsCopy; request: WriteOffRequest }>): React.JSX.Element | null {
   if (request.overlaps.length === 0) return null;
-  return (
+  const list = (
     <ul className="d-wo-overlaps">
       {request.overlaps.map((o) => {
         const line = request.lines.find((l) => l.lineNo === o.lineNo);
@@ -154,6 +175,12 @@ export function Overlaps({
         );
       })}
     </ul>
+  );
+  return (
+    <>
+      {list}
+      {c.overlapNote ? <p className="d-wo-flag">{c.overlapNote}</p> : null}
+    </>
   );
 }
 

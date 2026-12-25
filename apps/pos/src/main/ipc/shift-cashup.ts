@@ -15,7 +15,8 @@
  * The renderer is untrusted input. Each request is validated here before the
  * bridge runs, and anything outside the closed shape is `invalid_input`:
  *
- *   • `open`: exactly `{ openingFloatMinor }`, a safe integer ≥ 0;
+ *   • `open`: exactly `{ openingFloatMinor, heldCashExcluded? }`, a safe
+ *     integer ≥ 0 and an optional boolean (RTV-100);
  *   • `payIn` / `payOut`: exactly `{ amountMinor, reasonCode, note? }` — a
  *     safe integer ≥ 1, a reason in the contract's closed set, and an
  *     optional note of 1–200 characters with no control character (an
@@ -81,7 +82,7 @@ import { closed } from './validation.js';
 const INVALID = { kind: 'refused', reason: 'invalid_input' } as const;
 const PRINTABLE = /^[^\p{Cc}]+$/u;
 
-const OPEN_KEYS = ['openingFloatMinor'] as const;
+const OPEN_KEYS = ['openingFloatMinor', 'heldCashExcluded'] as const;
 const MOVEMENT_KEYS = ['amountMinor', 'reasonCode', 'note'] as const;
 const CLOSE_KEYS = ['countedCashMinor', 'approver'] as const;
 const ABANDON_KEYS = ['countedCashMinor'] as const;
@@ -109,11 +110,14 @@ function readNote(value: unknown): { note?: string } | null {
   return isNote(value) ? { note: value } : null;
 }
 
-/** `{ openingFloatMinor }` exactly, or null. */
+/** `{ openingFloatMinor, heldCashExcluded? }` exactly, or null. */
 export function readOpenRequest(value: unknown): ShiftOpenRequest | null {
   if (!closed(value, OPEN_KEYS)) return null;
-  const { openingFloatMinor } = value;
-  return isMinorFrom(openingFloatMinor, 0) ? { openingFloatMinor } : null;
+  const { openingFloatMinor, heldCashExcluded } = value;
+  if (!isMinorFrom(openingFloatMinor, 0)) return null;
+  if (heldCashExcluded === undefined) return { openingFloatMinor };
+  if (typeof heldCashExcluded !== 'boolean') return null;
+  return { openingFloatMinor, heldCashExcluded };
 }
 
 /** A positive amount and a known reason, with `note` (already read), or null. */

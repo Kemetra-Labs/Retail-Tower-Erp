@@ -23,10 +23,11 @@ import type {
   DispatchShipmentTransferCommand,
 } from "@/lib/inventory-queries";
 import { MOVE_ROLES, NOTE_MAX_LENGTH, POSITIVE_QUANTITY } from "@/lib/statusMoveLogic";
-import { type KeyedCommand, classifyWrite, isKeyConflict, keyFor } from "@/lib/trackingWriteLogic";
+import { type KeyedCommand, classifyWrite, keyFor } from "@/lib/trackingWriteLogic";
 import type { WriteOutcome } from "@/lib/trackingWriteLogic";
+import type { Doubts } from "@/lib/write-attempts";
 
-export { classifyWrite, isKeyConflict };
+export { classifyWrite };
 export type { WriteOutcome };
 
 /** Roles the write operations accept (the API still decides, store scope included). */
@@ -233,26 +234,32 @@ export function buildDispatchCommand(note: string): DispatchShipmentTransferComm
 
 export type TransferAction = "approve" | "cancel" | "dispatch" | "receive" | "close" | "shortClose";
 
-/** A short-close writes a loss off, so it is the discrepancy approval: owner or tenant_admin only. */
-const SHORT_CLOSE_ROLES = ["owner", "tenant_admin"] as const;
-
-export function canShortClose(role: string | null | undefined): boolean {
-  return (SHORT_CLOSE_ROLES as readonly string[]).includes(role ?? "");
+/**
+ * Who may ask to write off what never arrives (RTV-46): an owner or tenant_admin, and a store
+ * manager of the destination, whose request always waits for one of them.
+ */
+export function canShortClose(role: string | null | undefined, atDestination = false): boolean {
+  return role === "owner" || role === "tenant_admin" || (role === "store_manager" && atDestination);
 }
 
 /**
  * The actions a Transfer in `state` offers a role: approve only a draft, cancel a
  * draft or approved Transfer, dispatch only an approved one; receive while goods
  * are on the road (in transit or partially received), with a short-close of what
- * never arrives for owner and tenant_admin only; close a fully received
- * Transfer; nothing after that. A navigation convenience; the API decides.
+ * never arrives (`canShortClose`); close a fully received Transfer; nothing
+ * after that. A navigation convenience; the API decides.
  */
-export function actionsFor(state: string, role: string | null | undefined): TransferAction[] {
+export function actionsFor(
+  state: string,
+  role: string | null | undefined,
+  /** The caller reaches the destination store. */
+  atDestination = false,
+): TransferAction[] {
   if (!canWriteTransfers(role)) return [];
   if (state === "draft") return ["approve", "cancel"];
   if (state === "approved") return ["dispatch", "cancel"];
   if (state === "in_transit" || state === "partially_received") {
-    return canShortClose(role) ? ["receive", "shortClose"] : ["receive"];
+    return canShortClose(role, atDestination) ? ["receive", "shortClose"] : ["receive"];
   }
   if (state === "received") return ["close"];
   return [];
@@ -277,6 +284,34 @@ export function holdFor<C>(
 ): HeldWrite<C> {
   const keyed = keyFor(held, input);
   return held && keyed === held ? held : { ...keyed, command: build() };
+}
+
+// --- Unknown result --------------------------------------------------------------------
+
+/**
+ * The copy for a result that is unknown. The same request can be sent again safely; another one
+ * could record twice, so it says where to check first: a new Transfer in the list, an action on
+ * the Transfer itself.
+ */
+export function unknownResultKey(sameRequest: boolean, creating: boolean): MessageKey {
+  if (sameRequest) return "transfers.write.failed";
+  return creating ? "transfers.write.failedChanged.create" : "transfers.write.failedChanged.action";
+}
+
+/** What both layouts' "earlier request" line takes. */
+export type EarlierRequestProps = Readonly<{
+  earlier: Doubts | undefined;
+  creating?: boolean;
+  reopen?: boolean;
+}>;
+
+/**
+ * The copy for an earlier request in doubt, beside the last answer. `reopen` also says how to read
+ * the Transfer fresh; never beside a resend, because closing drops the key that makes it safe.
+ */
+export function earlierRequestKey(creating = false, reopen = false): MessageKey {
+  if (creating) return "transfers.write.earlier.create";
+  return reopen ? "transfers.write.earlier.reopen" : "transfers.write.earlier.action";
 }
 
 // --- Refusals -------------------------------------------------------------------------
@@ -307,6 +342,8 @@ const CODE_KEYS: Record<string, MessageKey> = {
   idempotency_key_conflict: "transfers.write.error.keyConflict",
   over_receipt_requires_approval: "transfers.write.error.overReceipt",
   short_close_reason_required: "transfers.write.error.shortCloseReason",
+  short_close_needs_destination: "transfers.write.error.shortCloseStore",
+  short_close_already_requested: "transfers.write.error.shortCloseWaiting",
 };
 
 const STATUS_CODES: Record<number, string> = {

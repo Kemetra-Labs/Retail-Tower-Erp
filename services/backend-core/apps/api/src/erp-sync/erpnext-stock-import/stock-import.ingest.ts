@@ -32,8 +32,10 @@
  *   5. The Item maps to no single confirmed product → finding `unknown_item`.
  *   6. Zero quantity → `zero_quantity`; more than 4 fractional digits → finding
  *      `quantity_precision` (the journal keeps 4; never rounded silently).
- *   7. `stockUom` differs from the product's established unit at the store →
- *      finding `uom_mismatch`.
+ *   7. `stockUom` neither equals the product's established unit at the store nor
+ *      is what the Connector's unit list maps it to → finding `uom_mismatch`.
+ *      The effect is written in the product's own unit (RTV-108): one product has
+ *      one stocking unit per store (0016).
  *   8. Tracking: a batch-tracked product needs a Batch whose edge-map identity
  *      is of the same product. An unknown Batch births its identity from this
  *      row (RT-453, G7-3) when the product requires no expiry (the row carries
@@ -67,9 +69,11 @@ import type { PoolClient } from "pg";
 import {
   birthBatchIdentity,
   emit,
+  listMapsUnit,
   lockIdentityBirth,
   OUTBOX_EVENT_TYPES,
   recordIdentityBirth,
+  type UnitMap,
 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 
@@ -120,6 +124,8 @@ export interface IngestContext {
   readonly primaryLocationId: string;
   /** `stock_movements.created_by`: the connector registration that reported. */
   readonly actorId: string;
+  /** RTV-108: the unit list the Connector sent with this page; undefined from an older Connector. */
+  readonly unitMap: UnitMap | undefined;
 }
 
 export interface IngestSummary {
@@ -139,6 +145,8 @@ interface Decision {
   readonly identityId: string | null;
   readonly eventType?: ErpInventoryEventType;
   readonly quantity?: string;
+  /** The unit the effect is written in (`importUnit`). */
+  readonly stockingUnit?: string;
   /** The original effect a cancellation's reverse row compensates (DC-6). */
   readonly compensates?: string | null;
   /** RT-453: the identity this row birthed (its birth is recorded after the row). */
@@ -319,9 +327,9 @@ async function decide(
   if (isZeroQuantity(row.actualQty)) return { outcome: "zero_quantity", ...withProduct, identityId: null };
   const quantity = journalQuantity(row.actualQty);
   if (quantity === null) return finding("quantity_precision", withProduct, { actualQty: row.actualQty });
-  const unit = await establishedUnit(client, ctx.storeId, product.id);
-  if (unit !== null && unit !== row.stockUom) {
-    return finding("uom_mismatch", withProduct, { stockUom: row.stockUom, establishedUnit: unit });
+  const unit = await importUnit(client, ctx, product.id, row.stockUom);
+  if (unit.mismatch) {
+    return finding("uom_mismatch", withProduct, { stockUom: row.stockUom, establishedUnit: unit.established });
   }
   const tracking = await resolveTracking(client, ctx, product, row);
   if (tracking.kind === "mismatch") return finding("tracking_mismatch", withProduct, { reason: tracking.reason });
@@ -342,6 +350,7 @@ async function decide(
     identityId: tracking.identityId,
     eventType,
     quantity,
+    stockingUnit: unit.stockingUnit,
     compensates: original?.effectId ?? null,
     ...(born === undefined ? {} : { born }),
   };
@@ -373,25 +382,49 @@ async function resolveProduct(client: PoolClient, item: string): Promise<Product
 
 /**
  * The unit the product's quantity at the store is already counted in: its
- * movements' unit (0016), or, before any movement, the ERP stock UOM of the
- * store's current anchor line (the anchor quantity the first effect adds to).
- * Null when neither exists.
+ * movements' unit (`ledger`, 0016) and the ERP stock UOM of the store's current
+ * anchor line (`anchor`, the quantity the first effect adds to). The anchor's
+ * counts only before any movement. Null where there is none.
  */
-async function establishedUnit(client: PoolClient, storeId: string, productId: string): Promise<string | null> {
-  const r = await client.query<{ unit: string | null }>(
-    `SELECT COALESCE(
-              (SELECT stocking_unit FROM stock_movements
-                WHERE store_id = $1 AND tenant_product_ref = $2
-                LIMIT 1),
-              (SELECT l.erp_stock_uom
-                 FROM inventory_anchor_lines l
-                WHERE l.tenant_product_ref = $2
-                  AND l.anchor_id = (SELECT a.id FROM inventory_anchors a
-                                      WHERE a.store_id = $1
-                                      ORDER BY a.generation DESC LIMIT 1))) AS unit`,
+async function establishedUnit(
+  client: PoolClient,
+  storeId: string,
+  productId: string,
+): Promise<{ readonly ledger: string | null; readonly anchor: string | null }> {
+  const r = await client.query<{ ledger: string | null; anchor: string | null }>(
+    `SELECT (SELECT stocking_unit FROM stock_movements
+              WHERE store_id = $1 AND tenant_product_ref = $2
+              LIMIT 1) AS ledger,
+            (SELECT l.erp_stock_uom
+               FROM inventory_anchor_lines l
+              WHERE l.tenant_product_ref = $2
+                AND l.anchor_id = (SELECT a.id FROM inventory_anchors a
+                                    WHERE a.store_id = $1
+                                    ORDER BY a.generation DESC LIMIT 1)) AS anchor`,
     [storeId, productId],
   );
-  return r.rows[0]?.unit ?? null;
+  return r.rows[0] ?? { ledger: null, anchor: null };
+}
+
+type ImportUnit =
+  | { readonly mismatch: false; readonly stockingUnit: string }
+  | { readonly mismatch: true; readonly established: string };
+
+/**
+ * Step 7: the unit an imported quantity is written in, or the established unit
+ * it does not match. Only a unit from Retail Tower's own movements is looked up
+ * in the Connector's list: the anchor's is already an ERPNext name.
+ */
+async function importUnit(
+  client: PoolClient,
+  ctx: Pick<IngestContext, "storeId" | "unitMap">,
+  productId: string,
+  stockUom: string,
+): Promise<ImportUnit> {
+  const { ledger, anchor } = await establishedUnit(client, ctx.storeId, productId);
+  if (ledger !== null && listMapsUnit(ctx.unitMap, ledger, stockUom)) return { mismatch: false, stockingUnit: ledger };
+  const established = ledger ?? anchor ?? stockUom;
+  return established === stockUom ? { mismatch: false, stockingUnit: stockUom } : { mismatch: true, established };
 }
 
 type Tracking =
@@ -696,9 +729,9 @@ async function resolveOne(
   // A newer anchor whose Bin read may or may not hold it (RT-1630): left for review, never imported.
   if (row.watermark === "boundary") return findingOf("anchor_boundary", boundaryDetail(ctx, row.creation));
   // The unit may have been established since the row was recorded (step 7 again).
-  const unit = await establishedUnit(client, ctx.storeId, row.tenant_product_ref);
-  if (unit !== null && unit !== row.stock_uom) {
-    return findingOf("uom_mismatch", { stockUom: row.stock_uom, establishedUnit: unit });
+  const unit = await importUnit(client, ctx, row.tenant_product_ref, row.stock_uom);
+  if (unit.mismatch) {
+    return findingOf("uom_mismatch", { stockUom: row.stock_uom, establishedUnit: unit.established });
   }
   // The key was fixed when the row was recorded (its own key, or its original's `cancel` key); what
   // is left is whether the original it pairs with moved stock in Retail Tower's books by now.
@@ -713,7 +746,7 @@ async function resolveOne(
   const effectId = await writeEffect(
     client,
     ctx,
-    { voucherType: row.voucher_type, voucherNo: row.voucher_no, creation: row.creation, stockUom: row.stock_uom },
+    { voucherType: row.voucher_type, voucherNo: row.voucher_no, creation: row.creation },
     row.id,
     {
       outcome: "imported",
@@ -722,6 +755,7 @@ async function resolveOne(
       identityId: row.identity_id,
       eventType: row.event_type,
       quantity,
+      stockingUnit: unit.stockingUnit,
       compensates,
     },
   );
@@ -747,7 +781,7 @@ async function landingStatus(client: PoolClient, identityId: string | null): Pro
 async function writeEffect(
   client: PoolClient,
   ctx: IngestContext,
-  row: Pick<StockImportRowInput, "voucherType" | "voucherNo" | "creation" | "stockUom">,
+  row: Pick<StockImportRowInput, "voucherType" | "voucherNo" | "creation">,
   rowId: string,
   d: Decision,
 ): Promise<string | null> {
@@ -774,7 +808,7 @@ async function writeEffect(
       ctx.storeId,
       isNegativeQuantity(d.quantity!) ? "outbound" : "inbound",
       d.quantity,
-      row.stockUom,
+      d.stockingUnit!,
       d.productId,
       `ERP ${row.voucherType} ${row.voucherNo}`.slice(0, 500),
       row.creation,

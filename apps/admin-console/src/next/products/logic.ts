@@ -28,6 +28,8 @@ export const productPath = (productId: string): string =>
 export const STORE_VALUES_VALUE = "stores";
 /** RT-1741 (S3a) the product edit sheet: the same param, so one panel is open at a time. */
 export const EDIT_VALUE = "edit";
+/** RTV-124 the default price sheet. */
+export const PRICE_VALUE = "price";
 /** RT-1741 (S3b) `?panel=codes`: the add-code sheet. */
 export const CODES_VALUE = "codes";
 

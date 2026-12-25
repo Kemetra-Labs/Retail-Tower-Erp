@@ -46,3 +46,27 @@ export async function insertBatchSubmittedAudit(client: PoolClient, a: BatchSubm
     },
   });
 }
+
+/** RTV-81: `books_start.recorded`, one row per recorded or moved start date, in the write's transaction. */
+export interface BooksStartRecordedAudit {
+  readonly tenantId: string;
+  readonly actorUserId: string;
+  readonly requestId: string | null;
+  readonly recordId: string;
+  readonly replacesRecordId: string | null;
+  readonly oldStartDate: string | null;
+  readonly newStartDate: string;
+}
+
+export async function insertBooksStartRecordedAudit(client: PoolClient, a: BooksStartRecordedAudit): Promise<void> {
+  await insertAuditRowInTransaction(client, {
+    tenantId: a.tenantId,
+    actorUserId: a.actorUserId,
+    storeId: null,
+    action: "books_start.recorded",
+    targetType: "books_start_date",
+    targetId: a.recordId,
+    requestId: a.requestId,
+    metadata: { replaces_record_id: a.replacesRecordId, old_start_date: a.oldStartDate, new_start_date: a.newStartDate },
+  });
+}

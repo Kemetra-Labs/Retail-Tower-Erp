@@ -117,6 +117,20 @@ function evaluatePurchaseReadiness(e: PurchaseReadinessEvidence): UnmetPurchaseR
   return BOUNDARIES.filter(([, met]) => !met(e)).map(([code, , message]) => ({ code, message }));
 }
 
+/**
+ * RTV-81: the Connector boundaries alone, for the books start date. `documents_recorded_unposted` is left out on purpose:
+ * a document recorded before the start is history, so it never needs an intent.
+ */
+export async function unmetPurchaseConnectorReadiness(client: PoolClient, tenantId: string, now: Date): Promise<PurchaseReadinessCode[]> {
+  const evidence: PurchaseReadinessEvidence = {
+    now,
+    unpostedDocuments: 0,
+    supplierBalanceRead: (await supplierBalanceReadingState(client)).usable,
+    connector: await latestConnectorEvidence(client, tenantId),
+  };
+  return evaluatePurchaseReadiness(evidence).map((u) => u.code);
+}
+
 interface SwitchRow {
   readonly posting_enabled: boolean;
   readonly posting_changed_at: Date | null;

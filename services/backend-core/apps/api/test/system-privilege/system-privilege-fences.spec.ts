@@ -95,12 +95,25 @@ const TENANT_LISTING_FILES = [
   "apps/worker/src/ai-usage/reservation-sweep.repository.ts",
   "apps/worker/src/catalog/catalog-import/import-retention.repository.ts",
   "apps/worker/src/platform-support-sessions/support-notice.repository.ts",
+  "apps/worker/src/morning-briefing/morning-briefing.repository.ts",
   "apps/worker/src/pos-cashier-admissions/replay-purge.repository.ts",
   "apps/worker/src/sync-failure-alert/sync-failure-alert.repository.ts",
   "apps/worker/src/tenants/index.ts",
   "packages/db/src/helpers/all-tenant-ids.ts",
   "packages/db/src/helpers/pricing-startup-guard.ts",
   "packages/db/src/index.ts",
+];
+
+/**
+ * RTV-58: the only files whose code may name the door that opens a tenant as platform admin for a checked staff
+ * member, or its wrapper in `memberships`. The ratchet above sees only the file that holds the door.
+ */
+const STAFF_TENANT_DOOR_FILES = [
+  "apps/api/src/memberships/first-owner-invitation.service.ts",
+  "apps/api/src/memberships/owner-invitation.ts",
+  "apps/api/src/memberships/owner-recovery.service.ts",
+  "apps/api/src/platform-support-sessions/index.ts",
+  "apps/api/src/platform-support-sessions/support-session.lifecycle.ts",
 ];
 
 describe("system privilege fences (RT-1389)", () => {
@@ -158,6 +171,11 @@ describe("system privilege fences (RT-1389)", () => {
   it("only the listed files name the all-tenants listing in code (RTV-21)", () => {
     const users = files.map(rel).filter((f) => /\blistAllTenantIds\b/.test(code(f))).sort();
     expect(users).toEqual([...TENANT_LISTING_FILES].sort());
+  });
+
+  it("only the listed files name the staff door into a tenant in code (RTV-58)", () => {
+    const users = files.map(rel).filter((f) => /\b(withStaffTenantCtx|inTenantAsStaff)\b/.test(code(f))).sort();
+    expect(users).toEqual([...STAFF_TENANT_DOOR_FILES].sort());
   });
 
   it("no privilege path uses the provisioner context", () => {

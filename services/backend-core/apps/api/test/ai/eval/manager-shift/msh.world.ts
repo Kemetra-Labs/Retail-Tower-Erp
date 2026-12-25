@@ -113,6 +113,9 @@ function close(tenantId: string, shiftId: string, storeId: string, o: Partial<Sh
     recordedByUserId: RECORDER,
     cashRefundReturnRefs: [],
     cashMovements: [],
+    voidCashReported: false,
+    voidCashToCheck: false,
+    voidCashLines: [],
     ...o,
   };
 }

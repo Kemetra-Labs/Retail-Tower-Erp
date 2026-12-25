@@ -31,6 +31,7 @@ import frappe
 from ..schema import index_present
 from .frappe_count_port import _reads, classify_submit_failure
 from .frappe_exceptions import _dup_provenance_exceptions, _transient_exceptions
+from .frappe_refusals import failure_comment
 from .index_guard import OPENING_INDEXES
 from .opening_flow import (
 	JOURNAL_ENTRY,
@@ -51,12 +52,6 @@ from .purchase_flow import PurchaseItemFacts
 from .warehouse_policy import FrozenWarehouseRejected, assert_postable_warehouse
 
 _SAVEPOINT = "rt_opening_submit"
-_CLOSED_MARKERS = (
-	"books have been closed",
-	"accounting period",
-	"not in any active fiscal year",
-	"fiscal year",
-)
 _DEFAULT_SUPPLIER_GROUP = "All Supplier Groups"
 _PARTY = {
 	SALES_INVOICE: ("customer", "Customer", "rt_customer_ref"),
@@ -198,12 +193,16 @@ class FrappeOpeningPort:
 		)
 
 	def _guarded(self, call) -> str:
+		"""As a unit, like ``submit``: a half-written party must not be saved with the documents before it."""
+		frappe.db.savepoint(_SAVEPOINT)
 		try:
 			return call()
 		except _transient_exceptions() as exc:
+			self._rollback()
 			raise OpeningTransient(f"{type(exc).__name__}: {exc}") from exc
 		except _dup_provenance_exceptions() as exc:
 			# Two workers created the mirror at once (unique party ref): the next tick finds it.
+			self._rollback()
 			raise OpeningTransient(f"party mirror race: {exc}") from exc
 
 	def _ensure(self, doctype: str, ref_field: str, party_ref: str, name: str, build) -> str:
@@ -276,7 +275,7 @@ class FrappeOpeningPort:
 			posting_time=posting_time,
 			signature=signature,
 			in_flight=draft and bool(frappe.get_doc(doctype, name).is_locked),
-			failure=self._failure_comment(doctype, name) if draft else None,
+			failure=failure_comment(doctype, name) if draft else None,
 		)
 
 	def _signature(self, doctype: str, name: str) -> tuple[str, tuple]:
@@ -315,20 +314,6 @@ class FrappeOpeningPort:
 			(party_ref, str(head["posting_date"]), str(head["due_date"]), _dec(head["grand_total"])),
 		)
 
-	def _failure_comment(self, doctype: str, name: str) -> str | None:
-		rows = frappe.get_all(
-			"Comment",
-			filters={
-				"reference_doctype": doctype,
-				"reference_name": name,
-				"content": ["like", "%Action Failed%"],
-			},
-			fields=["content"],
-			order_by="creation desc",
-			limit=1,
-		)
-		return rows[0]["content"] if rows else None
-
 	# -- The Temporary Opening ledger ----------------------------------------------------------------
 
 	@_reads
@@ -356,6 +341,8 @@ class FrappeOpeningPort:
 				doc = frappe.get_doc(payload)
 				doc.insert()
 				doc.submit()
+			if doc.docstatus != 1:  # ERPNext moved it to a background job: undone, never reported as posted
+				raise OpeningRefused("not_submitted", f"ERPNext did not submit the {doc.doctype} at once")
 			return doc.name
 		except BaseException as exc:
 			self._rollback()
@@ -383,9 +370,6 @@ class FrappeOpeningPort:
 		if isinstance(exc, _dup_provenance_exceptions()):
 			return OpeningDuplicateProvenance(str(exc))
 		if isinstance(exc, Exception):
-			text = f"{type(exc).__name__}: {exc}"
-			if any(marker in text.lower() for marker in _CLOSED_MARKERS):
-				return OpeningRefused("closed_period", text)
 			return classify_submit_failure(exc)
 		return exc
 

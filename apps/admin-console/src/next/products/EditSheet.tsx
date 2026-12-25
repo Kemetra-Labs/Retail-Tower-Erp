@@ -19,12 +19,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Sheet } from "../panel/Sheet";
 import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
-import { type DraftRef, useDraftForm } from "../panel/draft";
+import { useDraftForm } from "../panel/draft";
 import { DiscardDialog, useFocusFirstInvalid } from "../panel/formParts";
 import { Button } from "../ui";
 import { EditFields, type Refused } from "./EditFields";
-import type { ProductsCopy } from "./copy";
-import { useReloadWrite } from "./formParts";
+import { type ProductSheetProps, useReloadWrite } from "./formParts";
 
 /** What the server last said the product is: every patch is measured against it. */
 interface Baseline {
@@ -45,20 +44,6 @@ interface EditData {
   values: ProductFormValues;
 }
 
-interface Props {
-  c: ProductsCopy;
-  product: CatalogProductDetail;
-  tenantId: string;
-  reload: () => Promise<CatalogProductDetail | undefined>;
-  draft: DraftRef;
-  /** The panel value the sheet is open under. */
-  panel: string;
-  /** Close the sheet (the page's panel). */
-  onClose: () => void;
-  /** Saved: the cache already holds the server's answer. */
-  onSaved: () => void;
-}
-
 /**
  * RT-1741 (S3a) the product edit sheet, on the existing PATCH and the shared catalog rules: it
  * sends `expectedUpdatedAt` and only the fields that changed (`buildPatch`), and the page's detail
@@ -76,7 +61,7 @@ export function EditSheet({
   panel,
   onClose,
   onSaved,
-}: Readonly<Props>): React.JSX.Element {
+}: Readonly<ProductSheetProps>): React.JSX.Element {
   const t = useT();
   const qc = useQueryClient();
   const formId = useId();

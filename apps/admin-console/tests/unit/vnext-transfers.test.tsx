@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page as catalogPage, product } from "./catalog-fixtures";
+import { R1, writeOff } from "./write-off-fixtures";
 
 /**
  * RT-1755 (W3a) Stock > Transfers in VNext: the tenant's Transfers with a state filter, one
@@ -63,6 +64,7 @@ const api = vi.hoisted(() => ({
   dispatchShipmentTransfer: vi.fn(),
   recordShipmentTransferReceipt: vi.fn(),
   closeShipmentTransfer: vi.fn(),
+  requestTransferShortClose: vi.fn(),
 }));
 vi.mock("@/lib/inventory-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/inventory-queries")>()),
@@ -715,11 +717,12 @@ describe("New transfer (RT-1755)", () => {
     await mountSheet();
     await fillReady();
     fireEvent.click(sendButton());
-    expect(await within(dialog()).findByText(/No answer came back/)).toBeTruthy();
+    expect(await within(dialog()).findByText(/No confirmation arrived/)).toBeTruthy();
     fireEvent.change(within(dialog()).getByLabelText(/^Reason for the transfer/), {
       target: { value: "restock" },
     });
-    expect(within(dialog()).getByText(/No answer came back/)).toBeTruthy();
+    // Now another request: the warning says the first may be recorded, and where to look.
+    expect(within(dialog()).getByText(/look for it in the transfers list/)).toBeTruthy();
   });
 
   test("the same request again needs no new stock read (the held command is resent)", async () => {
@@ -727,7 +730,7 @@ describe("New transfer (RT-1755)", () => {
     await mountSheet();
     await fillReady();
     fireEvent.click(sendButton());
-    expect(await within(dialog()).findByText(/No answer came back/)).toBeTruthy();
+    expect(await within(dialog()).findByText(/No confirmation arrived/)).toBeTruthy();
     // The source's stock can no longer be read: the line's unit is unknown again.
     api.getOnHand.mockResolvedValue({ status: 503, error: {} });
     await act(async () => {
@@ -775,6 +778,25 @@ describe("New transfer (RT-1755)", () => {
     fireEvent.click(screen.getByRole("button", { name: "New transfer" }));
     await screen.findByRole("dialog");
     expect(within(dialog()).queryByTestId("transfer-write-refusal")).toBeNull();
+  });
+
+  test("a request still in doubt is named again on a fresh sheet, before a second one", async () => {
+    api.createShipmentTransfer.mockResolvedValueOnce(refused(503, "internal_error"));
+    mount(LIST);
+    fireEvent.click(await screen.findByRole("button", { name: "New transfer" }));
+    await fillReady();
+    fireEvent.click(sendButton());
+    await within(dialog()).findByTestId("transfer-write-unknown");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "New transfer" }));
+    await screen.findByRole("dialog");
+    expect(within(dialog()).getByTestId("transfer-write-unknown").textContent).toContain(
+      "look for it in the transfers list",
+    );
   });
 
   test("a failed product search offers Try again, and says when more products exist", async () => {
@@ -825,6 +847,10 @@ const inTransit = (over: Record<string, unknown> = {}) =>
   });
 
 /** Opens the record page on `state` and the action's sheet from its button. */
+/** What asking for a short-close answers: the request, recorded at once or waiting (RTV-46). */
+const shortCloseRequest = (state: string) =>
+  writeOff({ kind: "transfer_short_close", storeId: ALEX, state });
+
 async function openAction(row: ReturnType<typeof transfer>, button: string) {
   api.getShipmentTransfer.mockResolvedValue(ok(row));
   const router = mount(RECORD);
@@ -1025,7 +1051,7 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     const ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("These quantities leave the source store now:");
     fireEvent.click(within(ask).getByRole("button", { name: "Confirm dispatch" }));
-    expect(await within(sheet).findByText(/No answer came back/)).toBeTruthy();
+    expect(await within(sheet).findByText(/No confirmation arrived/)).toBeTruthy();
     // The same request again was already confirmed: it resends without a second ask.
     submitIn(sheet, "Send the same request again");
     await waitFor(() => expect(api.dispatchShipmentTransfer).toHaveBeenCalledTimes(2));
@@ -1073,7 +1099,7 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
         name: "Record receipt",
       }),
     );
-    expect(await within(sheet).findByText(/No answer came back/)).toBeTruthy();
+    expect(await within(sheet).findByText(/No confirmation arrived/)).toBeTruthy();
     // The server did record it: a re-read shows only 2 still in transit.
     const moved = inTransit();
     moved.lines[0] = { ...moved.lines[0], receivedQuantity: "8.0000", inTransitQuantity: "2.0000" };
@@ -1118,7 +1144,7 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
   });
 
   test("short-close (owner) lists what is written off, needs a reason, and asks first", async () => {
-    api.closeShipmentTransfer.mockResolvedValue(ok(inTransit({ state: "closed" })));
+    api.requestTransferShortClose.mockResolvedValue(ok(shortCloseRequest("recorded")));
     const { sheet } = await openAction(inTransit(), "Short-close");
     const remaining = await within(sheet).findByTestId("transfer-short-close-line");
     expect(remaining.textContent).toContain("Olive oil: 6 kg");
@@ -1133,14 +1159,78 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     const ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("written off");
     fireEvent.click(within(ask).getByRole("button", { name: "Confirm short-close" }));
-    await waitFor(() => expect(api.closeShipmentTransfer).toHaveBeenCalledTimes(1));
-    expect(api.closeShipmentTransfer.mock.calls[0][1]).toEqual({
-      shortCloseReason: "lost on the road",
-    });
+    await waitFor(() => expect(api.requestTransferShortClose).toHaveBeenCalledTimes(1));
+    expect(api.requestTransferShortClose.mock.calls[0][1]).toEqual({ reason: "lost on the road" });
+    expect(api.closeShipmentTransfer).not.toHaveBeenCalled();
+    // Recorded at once: the sheet closes here, on the transfer.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe(RECORD);
   });
 
-  test("a store manager can receive but is not offered short-close", async () => {
+  test("a short-close that waits opens its request, and is not called recorded", async () => {
+    api.requestTransferShortClose.mockResolvedValue(ok(shortCloseRequest("pending"), 201));
+    const { sheet } = await openAction(inTransit(), "Short-close");
+    expect(within(sheet).getByText(/may ask for a second person/)).toBeTruthy();
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for the short-close/), {
+      target: { value: "lost on the road" },
+    });
+    submitIn(sheet, "Confirm short-close");
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("nothing changes until a second person approves");
+    fireEvent.click(within(ask).getByRole("button", { name: "Confirm short-close" }));
+    await waitFor(() => expect(where()).toBe(`/next/stock/writeoffs/${ALEX}/${R1}`));
+  });
+
+  test("a waiting short-close without the destination store is not blamed on the role", async () => {
+    api.requestTransferShortClose.mockResolvedValue({
+      status: 403,
+      error: { error: { code: "short_close_needs_destination", message: "server words" } },
+    });
+    const { sheet } = await openAction(inTransit(), "Short-close");
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for the short-close/), {
+      target: { value: "lost" },
+    });
+    submitIn(sheet, "Confirm short-close");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm short-close",
+      }),
+    );
+    expect(await within(dialog()).findByText(/access to the destination store/)).toBeTruthy();
+    expect(within(dialog()).queryByText(/Your role does not allow/)).toBeNull();
+  });
+
+  test("one already waiting is said, and the sheet stays", async () => {
+    api.requestTransferShortClose.mockResolvedValue({
+      status: 409,
+      error: { error: { code: "short_close_already_requested", message: "server words" } },
+    });
+    const { sheet } = await openAction(inTransit(), "Short-close");
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for the short-close/), {
+      target: { value: "lost" },
+    });
+    submitIn(sheet, "Confirm short-close");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm short-close",
+      }),
+    );
+    expect(await within(dialog()).findByText(/is already waiting\. Find it under/)).toBeTruthy();
+  });
+
+  test("a store manager of the destination may ask for a short-close", async () => {
     role = "store_manager";
+    allowed = navigatorNav("store_manager", { storeAccess: "specific" }).flatMap((g) =>
+      g.entries.map((e) => e.to),
+    );
+    api.getShipmentTransfer.mockResolvedValue(ok(inTransit()));
+    mount(RECORD);
+    expect(await screen.findByRole("button", { name: "Short-close" })).toBeTruthy();
+  });
+
+  test("a store manager of the source only can receive but is not offered short-close", async () => {
+    role = "store_manager";
+    mine = [{ id: CAIRO, name: "Cairo Festival" }];
     allowed = navigatorNav("store_manager", { storeAccess: "specific" }).flatMap((g) =>
       g.entries.map((e) => e.to),
     );
@@ -1203,5 +1293,168 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "تأكيد الشحن" }));
     const ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("تخرج هذه الكميات من المتجر المصدر الآن:");
+  });
+});
+
+describe("a server failure: the result is unknown (RTV-137)", () => {
+  const down = {
+    status: 503,
+    error: {
+      error: { code: "internal_error", message: "server words", request_id: REQUEST_ID },
+    },
+  };
+  const type = (label: RegExp, value: string) => (sheet: HTMLElement) =>
+    fireEvent.change(within(sheet).getByLabelText(label), { target: { value } });
+
+  /** Sends, answering the confirm step when the action asks first. */
+  async function send(sheet: HTMLElement, submit: string, asks: boolean): Promise<void> {
+    submitIn(sheet, submit);
+    if (!asks) return;
+    const ask = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ask).getByRole("button", { name: submit }));
+  }
+
+  test.each([
+    {
+      name: "approve",
+      call: api.approveShipmentTransfer,
+      row: () => transfer(),
+      open: "Approve transfer",
+      submit: "Approve",
+      asks: true,
+      edit: type(/^Reservation window/, "7"),
+    },
+    {
+      name: "cancel",
+      call: api.cancelShipmentTransfer,
+      row: () => transfer(),
+      open: "Cancel transfer",
+      fill: type(/^Reason for cancelling/, "wrong store"),
+      submit: "Confirm cancellation",
+      asks: false,
+      edit: type(/^Reason for cancelling/, "closed"),
+    },
+    {
+      name: "dispatch",
+      call: api.dispatchShipmentTransfer,
+      row: () => transfer({ state: "approved" }),
+      open: "Dispatch transfer",
+      submit: "Confirm dispatch",
+      asks: true,
+      edit: type(/^Dispatch note/, "two pallets"),
+    },
+    {
+      name: "receive",
+      call: api.recordShipmentTransferReceipt,
+      row: () => inTransit(),
+      open: "Receive goods",
+      fill: type(/^Quantity received, line 1/, "2"),
+      submit: "Record receipt",
+      asks: true,
+      edit: type(/^Quantity received, line 1/, "3"),
+    },
+    {
+      name: "short-close",
+      call: api.requestTransferShortClose,
+      row: () => inTransit(),
+      open: "Short-close",
+      fill: type(/^Reason for the short-close/, "lost"),
+      submit: "Confirm short-close",
+      asks: true,
+      edit: type(/^Reason for the short-close/, "stolen"),
+    },
+    {
+      name: "close",
+      call: api.closeShipmentTransfer,
+      row: () => transfer({ state: "received" }),
+      open: "Close transfer",
+      submit: "Confirm close",
+      asks: false,
+    },
+  ])("$name", async ({ call, row, open, fill, submit, asks, edit }) => {
+    call.mockResolvedValue(down);
+    const { sheet } = await openAction(row(), open);
+    fill?.(sheet);
+    await send(sheet, submit, asks);
+    const line = await within(sheet).findByTestId("transfer-write-unknown");
+    expect(line.textContent).toMatch(/unknown whether the request was recorded/);
+    expect(line.textContent).toContain(REQUEST_ID);
+    expect(within(sheet).queryByTestId("transfer-write-refusal")).toBeNull();
+    submitIn(sheet, "Send the same request again");
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2));
+    const [first, second] = call.mock.calls;
+    expect(second[2]).toBe(first[2]);
+    expect(second[1]).toEqual(first[1]);
+    if (!edit) return;
+    await within(sheet).findByRole("button", { name: "Send the same request again" });
+    edit(sheet);
+    const warned = within(sheet).getByTestId("transfer-write-unknown");
+    expect(warned.textContent).toMatch(/check this transfer's current state and receipts/);
+    expect(warned.textContent).toContain(REQUEST_ID);
+  });
+
+  test("create", async () => {
+    api.createShipmentTransfer.mockResolvedValue(down);
+    await mountSheet();
+    await fillReady();
+    fireEvent.click(sendButton());
+    const line = await within(dialog()).findByTestId("transfer-write-unknown");
+    expect(line.textContent).toContain(REQUEST_ID);
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(api.createShipmentTransfer).toHaveBeenCalledTimes(2));
+    const [first, second] = api.createShipmentTransfer.mock.calls;
+    expect(second[1]).toBe(first[1]);
+  });
+
+  test("receive: another receipt recorded, the one still unknown stays on the page", async () => {
+    api.recordShipmentTransferReceipt
+      .mockResolvedValueOnce(down)
+      .mockResolvedValue({ status: 201, data: inTransit() });
+    const { sheet } = await openAction(inTransit(), "Receive goods");
+    type(/^Quantity received, line 1/, "2")(sheet);
+    await send(sheet, "Record receipt", true);
+    await within(sheet).findByTestId("transfer-write-unknown");
+    type(/^Quantity received, line 1/, "3")(sheet);
+    await send(sheet, "Record receipt", true);
+    const line = await screen.findByTestId("transfer-still-in-doubt");
+    expect(line.textContent).toMatch(/An earlier request on this transfer may already be recorded/);
+    expect(line.textContent).toContain(REQUEST_ID);
+  });
+
+  test("a dispatch that was recorded after all: the conflict shows it, not «send again»", async () => {
+    api.dispatchShipmentTransfer.mockImplementation(async () => {
+      api.getShipmentTransfer.mockResolvedValue(ok(inTransit()));
+      return down;
+    });
+    const { sheet } = await openAction(transfer({ state: "approved" }), "Dispatch transfer");
+    await send(sheet, "Confirm dispatch", true);
+    expect(await within(sheet).findByTestId("transfer-conflict")).toBeTruthy();
+    // The person's own request may be why it moved on: said, with its reference.
+    const line = within(sheet).getByTestId("transfer-write-unknown");
+    expect(line.textContent).toMatch(/An earlier request on this transfer may already be recorded/);
+    expect(line.textContent).toContain(REQUEST_ID);
+    expect(within(sheet).queryByText(/Send the same request again/)).toBeNull();
+  });
+
+  test("create: a restored draft that is then edited warns, and the list is read again", async () => {
+    api.createShipmentTransfer.mockResolvedValue(down);
+    const router = mount(LIST);
+    fireEvent.click(await screen.findByRole("button", { name: "New transfer" }));
+    await fillReady();
+    const reads = api.listShipmentTransfers.mock.calls.length;
+    fireEvent.click(sendButton());
+    await within(dialog()).findByTestId("transfer-write-unknown");
+    await waitFor(() => expect(api.listShipmentTransfers.mock.calls.length).toBeGreaterThan(reads));
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep editing" }),
+    );
+    await within(dialog()).findByLabelText(/^Quantity \(kg\)/);
+    type(/^Quantity \(kg\)/, "3")(dialog());
+    expect(within(dialog()).getByTestId("transfer-write-unknown").textContent).toMatch(
+      /look for it in the transfers list/,
+    );
   });
 });

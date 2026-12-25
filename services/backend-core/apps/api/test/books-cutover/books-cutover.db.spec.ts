@@ -37,6 +37,7 @@ import { MembershipRepository } from "../../src/context/membership.repository";
 import type { FeedWorkItem } from "../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import { canonicalJson } from "../../src/common/hashing/canonical-json";
 import { startPgEnvOrSkip } from "../_helpers/device-module-app";
+import { workItemValidator } from "../_helpers/posting-feed-validator";
 import { stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { POST_A_PENDING, POST_A_REVERSAL, seedPostingStatusFixture } from "../catalog/erpnext-posting/__support__/seed-posting-status";
 import {
@@ -65,6 +66,7 @@ const CUTOVER = "2026-05-01";
 const OPENING = ["opening_stock", "opening_ledger"];
 const ALL_KINDS = ["sale_post", "reversal", "inventory_count", "transfer_dispatch", "transfer_receive", ...OPENING];
 
+const onContract = workItemValidator();
 let env: PgTestEnv | null = null;
 let admin: Pool;
 const skipped = (): boolean => env === null;
@@ -126,7 +128,13 @@ async function offeredIds(): Promise<string[]> {
 
 async function openingItems(): Promise<FeedWorkItem[]> {
   const page = await feed().pullPostings<FeedWorkItem>({ tenantId: TENANT_A, since: null, limit: 500 });
-  return page.items.filter((i) => OPENING.includes(i.kind));
+  const items = page.items.filter((i) => OPENING.includes(i.kind));
+  // What the Connector reads, not only what was frozen: an item outside the contract is refused there, every time.
+  for (const item of items) {
+    onContract(item);
+    expect(onContract.errors ?? []).toEqual([]);
+  }
+  return items;
 }
 
 async function ackPosted(workItemRef: string, doctype: string): Promise<void> {
@@ -506,5 +514,44 @@ describe("a failed batch and its replacement (tenant B)", () => {
       [replacedStock.rows[0]!.id],
     );
     expect(after.rows).toEqual([{ status: "permanently_rejected", rejection_category: "validation" }]);
+  });
+
+  it("a replacement without a store's stock puts every waiting row of that store past the Connector's cursor", async () => {
+    if (skipped()) return;
+    const held = "0b000000-0000-7000-8000-0000170200e9";
+    await admin.query(
+      `INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id,
+                                           payload_hash, status)
+       VALUES ($1, $2, $3, 'purchase_receipt', $1, 'retail-tower', 'purchase_receipt:rtv31', $4, 'pending')`,
+      [held, TENANT_B, STORE_B_X, "c".repeat(64)],
+    );
+    const pageB = (since: string | null) =>
+      runWithTenantContext(env!.app, { tenantId: TENANT_B, isPlatformAdmin: false }, async (client) => {
+        const r = await client.query<{ id: string; sequence: string }>(POSTING_FEED_PAGE_SQL, [since, 500, false, false, TENANT_B]);
+        return r.rows;
+      });
+    const page = await pageB(null);
+    expect(page.map((r) => r.id)).not.toContain(held);
+    // The Connector's cursor passes the held row: another row of the page was offered after it.
+    const last = await admin.query<{ s: string }>(`SELECT max(sequence)::text AS s FROM erpnext_posting_status`);
+    const [stock] = await offeredB();
+    await feed().ackOutcome({
+      tenantId: TENANT_B,
+      workItemRef: stock!.workItemRef,
+      outcome: "permanently_rejected",
+      reason: { category: "validation", message: "opening_stock_not_first: the item has movements" },
+    });
+    const live = (await service().read(TENANT_B)).latestBatchId;
+    await submitB(
+      bBatch({
+        expectedBatchId: live,
+        stock: [],
+        journalLines: [
+          { accountRef: "Cash - B", debit: "10", credit: "0" },
+          { accountRef: "Capital Stock - B", debit: "0", credit: "10" },
+        ],
+      }),
+    );
+    expect((await pageB(last.rows[0]!.s)).map((r) => r.id)).toContain(held);
   });
 });

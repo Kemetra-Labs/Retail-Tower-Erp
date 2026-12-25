@@ -51,10 +51,58 @@ export function coverOptions(current: number): number[] {
   return [...new Set([...COVER_PRESETS, current])].sort((a, b) => a - b);
 }
 
+/**
+ * RTV-86: the person's two assumptions for the read, 0 unless chosen. `lead`: days a delivery
+ * takes. `change`: how much more or less they expect to sell, in percent. Both stay in the URL only.
+ */
+export interface ReorderAssumptions {
+  lead: number;
+  change: number;
+}
+
+const ASSUMPTIONS = {
+  lead: { min: 0, max: 60, presets: [0, 1, 2, 3, 5, 7, 14, 21, 30] },
+  change: { min: -50, max: 200, presets: [-25, 0, 10, 25, 50, 75, 100] },
+} as const;
+
+type Assumption = keyof typeof ASSUMPTIONS;
+
+function assumption(search: URLSearchParams, key: Assumption): number {
+  const raw = search.get(key);
+  if (raw === null || !/^-?\d{1,3}$/.test(raw)) return 0;
+  const n = Number(raw);
+  return n >= ASSUMPTIONS[key].min && n <= ASSUMPTIONS[key].max ? n : 0;
+}
+
+export const assumptionsFromSearch = (search: URLSearchParams): ReorderAssumptions => ({
+  lead: assumption(search, "lead"),
+  change: assumption(search, "change"),
+});
+
+export function assumptionToSearch(
+  search: URLSearchParams,
+  key: Assumption,
+  value: number,
+): URLSearchParams {
+  const next = new URLSearchParams(search);
+  if (value === 0) next.delete(key);
+  else next.set(key, String(value));
+  return next;
+}
+
+export const assumptionOptions = (key: Assumption, current: number): number[] =>
+  [...new Set([...ASSUMPTIONS[key].presets, current])].sort((a, b) => a - b);
+
 /** The query sent: the active store when one is set (no picker for others), else the whole scope. */
-export function buildReorderQuery(days: number, storeId: string | null): ReorderQuery {
+export function buildReorderQuery(
+  days: number,
+  storeId: string | null,
+  { lead, change }: ReorderAssumptions = { lead: 0, change: 0 },
+): ReorderQuery {
   return {
     ...(days === DEFAULT_COVER_DAYS ? {} : { target_cover_days: days }),
+    ...(lead === 0 ? {} : { lead_time_days: lead }),
+    ...(change === 0 ? {} : { demand_change_percent: change }),
     ...(storeId ? { store_id: storeId } : {}),
   };
 }

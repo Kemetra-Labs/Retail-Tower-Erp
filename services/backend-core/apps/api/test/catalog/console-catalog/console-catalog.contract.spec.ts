@@ -133,9 +133,9 @@ const DETAIL = {
 // 1. Document + operations
 // ===========================================================================
 describe("console-catalog — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.2.0-draft (RT-1334 brands, additive)", () => {
+  it("is an OpenAPI 3.1 document at version 1.3.0-draft (RTV-124 default price, additive)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.2.0-draft");
+    expect(doc.info?.version).toBe("1.3.0-draft");
   });
 
   it("declares the four reads as the only GET operations (the writes are pinned in console-catalog-writes.contract.spec.ts)", () => {

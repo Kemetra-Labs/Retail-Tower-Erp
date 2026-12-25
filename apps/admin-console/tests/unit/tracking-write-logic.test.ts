@@ -4,7 +4,6 @@ import {
   buildRecallCommand,
   buildReleaseCommand,
   classifyWrite,
-  isKeyConflict,
   keyFor,
   refusalHint,
   validateExpiry,
@@ -141,10 +140,25 @@ describe("idempotency and outcome", () => {
   test("success only on 200 / 201 with a body", () => {
     expect(classifyWrite({ status: 201, data: { hold: {} } })).toEqual({ kind: "recorded" });
     expect(classifyWrite({ status: 200, data: { hold: {} } })).toEqual({ kind: "recorded" });
-    expect(classifyWrite({ status: 201 }).kind).toBe("rejected");
+    expect(classifyWrite({ status: 409 }).kind).toBe("rejected");
+    // The first try is still running: unknown, never «nothing was recorded».
+    expect(classifyWrite({ status: 425, error: { error: "idempotency_in_progress" } })).toEqual({
+      kind: "failed",
+    });
   });
 
-  test("the 404 until RT-453 is a refusal with the server's words and a console hint", () => {
+  test("an answer that does not say if it was recorded is unknown, with its request id", () => {
+    const error = { error: { code: "internal_error", message: "x", request_id: "req-5" } };
+    for (const status of [500, 502, 503, 504]) {
+      expect(classifyWrite({ status, error })).toEqual({ kind: "failed", requestId: "req-5" });
+    }
+    // A gateway page has no envelope; a lost body on a success was recorded or not, nobody knows.
+    expect(classifyWrite({ status: 502, error: "<html>" })).toEqual({ kind: "failed" });
+    expect(classifyWrite({ status: 408 })).toEqual({ kind: "failed" });
+    expect(classifyWrite({ status: 201 })).toEqual({ kind: "failed" });
+  });
+
+  test("the 404 until RT-453 is a refusal that keeps the server's words and has a console line", () => {
     const outcome = classifyWrite({
       status: 404,
       error: { error: { code: "not_found", message: "Not found", request_id: "req-1" } },
@@ -160,13 +174,28 @@ describe("idempotency and outcome", () => {
     expect(refusalHint(outcome)).toBe("tracking.write.hint.notFound");
   });
 
-  test("known 409 codes, 403, a key conflict, and no hint otherwise", () => {
+  test("known 409 codes, 403, and no hint otherwise", () => {
     const conflict = (code: string) => classifyWrite({ status: 409, error: { error: { code } } });
     expect(refusalHint(conflict("hold_already_active"))).toBe("tracking.write.hint.holdActive");
     expect(refusalHint(conflict("expiry_unchanged"))).toBe("tracking.write.hint.expiryUnchanged");
-    expect(isKeyConflict(conflict("idempotency_key_conflict"))).toBe(true);
     expect(refusalHint(classifyWrite({ status: 403 }))).toBe("tracking.write.hint.forbidden");
+    expect(refusalHint(classifyWrite({ status: 429 }))).toBe("inventory.error.rateLimited");
     expect(refusalHint(classifyWrite({ status: 400 }))).toBeUndefined();
     expect(refusalHint({ kind: "failed" })).toBeUndefined();
+  });
+
+  test("the ERPNext date refusal is explained only when its date came with it", () => {
+    const refused = (details?: unknown) =>
+      classifyWrite({ status: 409, error: { error: { code: "expiry_later_than_erp", details } } });
+    const withDate = refused({ erpnextExpiryDate: "2027-06-30" });
+    expect(withDate).toMatchObject({ erpnextExpiryDate: "2027-06-30" });
+    expect(refusalHint(withDate)).toBe("tracking.write.hint.expiryLaterThanErp");
+    expect(refusalHint(refused())).toBeUndefined();
+  });
+
+  test("a 403 is about the role only with the generic code", () => {
+    const refused = (code: string) => classifyWrite({ status: 403, error: { error: { code } } });
+    expect(refusalHint(refused("forbidden"))).toBe("tracking.write.hint.forbidden");
+    expect(refusalHint(refused("origin_rejected"))).toBeUndefined();
   });
 });

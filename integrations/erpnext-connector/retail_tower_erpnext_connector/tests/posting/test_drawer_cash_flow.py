@@ -15,6 +15,7 @@ from decimal import Decimal
 import pytest
 
 from retail_tower_erpnext_connector.connector.drawer_cash_map import DrawerAccountFacts, DrawerCompany
+from retail_tower_erpnext_connector.connector.job_time_limit import JobTimeLimit
 from retail_tower_erpnext_connector.connector.posting import contracts as c
 from retail_tower_erpnext_connector.connector.posting import drawer_cash_flow as f
 from retail_tower_erpnext_connector.connector.posting.idempotency import key_for
@@ -25,10 +26,6 @@ from .test_purchase_flow import _Client, _Store
 
 _JE = "ACC-JV-2026-00007"
 _CASH, _SAFE, _PETTY, _OTHER, _OVER = "Cash - RT", "Safe - RT", "Petty - RT", "Other - RT", "Over - RT"
-
-
-class _TimeLimit(Exception):
-	"""Stands for RQ's, which is a plain Exception too."""
 
 
 class _Answers(_Client):
@@ -127,9 +124,6 @@ class _Port:
 		if self.commit_error is not None:
 			raise self.commit_error
 		self.commits += 1
-
-	def ends_the_run(self, exc):
-		return isinstance(exc, _TimeLimit)
 
 	def log_undecided(self, message):
 		self.logged.append(message)
@@ -245,7 +239,7 @@ class TestPosting:
 			store.record_posted = lambda key, ref: (_ for _ in ()).throw(RuntimeError("gone away"))
 		self._unanswered(port, store)
 
-	@pytest.mark.parametrize("error", [_TimeLimit(), f.DrawerCashUnanswered("gone away")])
+	@pytest.mark.parametrize("error", [JobTimeLimit("up"), f.DrawerCashUnanswered("gone away")])
 	@pytest.mark.parametrize("where, undone", [("lookup", 0), ("submit", 0), ("effect", 1)])
 	def test_a_time_limit_or_a_lost_connection_ends_the_run_without_an_answer(self, where, undone, error):
 		port = _Port()
@@ -275,7 +269,7 @@ class TestPosting:
 	@pytest.mark.parametrize(
 		"errors, sent",
 		[
-			([_TimeLimit()], ["posted"]),
+			([JobTimeLimit("up")], ["posted"]),
 			([AckConflict("409")], ["posted"]),
 			([TimeoutError("x")] * 3, ["posted", "posted", "failed_transient"]),
 		],
@@ -395,10 +389,10 @@ class TestRefusals:
 
 class TestTransient:
 	@pytest.mark.parametrize(
-		"error, outcome", [(RuntimeError("x"), "failed_transient"), (_TimeLimit(), None)]
+		"error, outcome", [(RuntimeError("x"), "failed_transient"), (f.DrawerCashUnanswered("x"), None)]
 	)
 	def test_a_refusal_looks_again_first(self, error, outcome):
-		"""A second look that fails is never a refusal, and the time limit is never swallowed."""
+		"""A second look that fails is never a refusal, and a lost connection is never swallowed."""
 		port, client = _Port(), _Client()
 		port.rows, looks = [], iter([[], error])
 
@@ -411,7 +405,7 @@ class TestTransient:
 		port.existing_entries = look
 		item = c.PostingWorkItem.from_wire(movement_wire())
 		if outcome is None:
-			with pytest.raises(_TimeLimit):
+			with pytest.raises(f.DrawerCashUnanswered):
 				f.post_drawer_cash_work_item(item, client=client, store=_Store(), port=port)
 			assert client.acks == []
 		else:

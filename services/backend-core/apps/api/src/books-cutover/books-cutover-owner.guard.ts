@@ -1,7 +1,7 @@
 /**
- * The owner gate of `consoleSubmitBooksCutoverBatch` (RT-1702, `WriteForbidden`). Runs after `RolesGuard`
+ * The owner gate of `consoleSubmitBooksCutoverBatch` (RT-1702, `WriteForbidden`) and `consoleSetBooksStart` (RTV-81). Runs after `RolesGuard`
  * (`@Roles("owner", "tenant_admin")`): an owner (or a session platform admin acting for the session's tenant, RT-1470)
- * is admitted, a tenant_admin is 403 `owner_required` (they read the cutover, only the owner submits opening balances),
+ * is admitted, a tenant_admin is 403 `owner_required` (they read the cutover, only the owner changes it),
  * anyone else the non-disclosing 404. The role is read in the caller's own tenant context (RLS).
  */
 import {
@@ -20,7 +20,7 @@ import { MembershipRepository, type TenantContextRequest } from "../context";
 import { PG_POOL } from "../database";
 import { BOOKS_CUTOVER_NOT_FOUND } from "./books-cutover.gate";
 
-const OWNER_REQUIRED = { code: "owner_required", message: "Only the tenant owner can submit opening balances." } as const;
+const OWNER_REQUIRED = { code: "owner_required", message: "Only the tenant owner can change how the books start." } as const;
 
 @Injectable()
 export class BooksCutoverOwnerGuard implements CanActivate {

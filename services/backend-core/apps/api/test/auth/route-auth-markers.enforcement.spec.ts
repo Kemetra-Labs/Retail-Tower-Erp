@@ -239,6 +239,7 @@ describe("route auth markers are enforced at the route (RT-129 / A9)", () => {
       // RT-1112: the V-A voucher authority (device bearer only; validate and
       // redeem verify a live cashier claim, reverse takes none).
       "VouchersPosController.redeem",
+      "VouchersPosController.release",
       "VouchersPosController.reverse",
       "VouchersPosController.validate",
     ]);

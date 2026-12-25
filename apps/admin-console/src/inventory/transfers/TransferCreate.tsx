@@ -160,10 +160,8 @@ export function TransferCreateDrawer({
     const found = validateCreate(draft);
     setErrors(found);
     if (hasCreateErrors(found)) return;
-    const { outcome, transfer } = await write.submit(operatorInput, () =>
-      buildCreateCommand(draft),
-    );
-    if (outcome.kind === "recorded" && transfer) onCreated(transfer.id);
+    const { outcome, saved } = await write.submit(operatorInput, () => buildCreateCommand(draft));
+    if (outcome.kind === "recorded" && saved) onCreated(saved.id);
   };
 
   return (
@@ -267,7 +265,7 @@ export function TransferCreateDrawer({
           <InlineError message={errors.reason ? t(errors.reason) : undefined} />
         </div>
         <p className="inventory__note">{t("transfers.create.effect")}</p>
-        <WriteNotice outcome={write.outcome} />
+        <WriteNotice outcome={write.outcome} sameRequest={write.holds(operatorInput)} creating />
         <SubmitRow
           label={t("transfers.create.submit")}
           sameRequest={write.holds(operatorInput)}

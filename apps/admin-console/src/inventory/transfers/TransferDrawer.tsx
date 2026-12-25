@@ -24,15 +24,15 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { DateTime, useT } from "@/i18n";
 import type { ShipmentTransfer, ShipmentTransferReceipt } from "@/lib/inventory-queries";
 import { type ReceiptRow, receiptRowsOf, timelineOf } from "@/stock-core/transferLogic";
-import type { TransferAction } from "@/stock-core/transferWriteLogic";
 import { type TransferActionWrites, useTransferActionWrites } from "@/stock-core/useTransferWrites";
 import { useShipmentTransfer, useShipmentTransferReceipts } from "@/stock-core/useTransfers";
 import { useState } from "react";
 import { inventoryStatusKey } from "../inventoryLogic";
 import { LoadMore, Machine, Quantity, StaleError } from "../parts";
 import type { InventoryScope, PagedState } from "../useInventory";
-import { TransferActions } from "./TransferActions";
+import { TransferActions, type TransferNotice } from "./TransferActions";
 import { CaptionedTable, LegBadge, StateBadge, StoreName, TransferError } from "./TransferParts";
+import { EarlierRequest } from "./TransferWriteParts";
 
 type StoreNames = ReadonlyMap<string, string>;
 
@@ -323,10 +323,14 @@ function Detail({
   const t = useT();
   const showSystem = canSeeSystemDetail(scope.role);
   const receipts = useShipmentTransferReceipts(scope, transfer.id);
-  const [notice, setNotice] = useState<TransferAction | null>(null);
+  const [notice, setNotice] = useState<TransferNotice | null>(null);
   return (
     <>
       {notice ? <Banner variant="success" message={t(`transfers.recorded.${notice}`)} /> : null}
+      {/* Only a receipt can really be recorded twice: the other actions move the Transfer on. */}
+      {writes.receive.outcome?.kind === "recorded" ? (
+        <EarlierRequest earlier={writes.receive.outcome.earlier} />
+      ) : null}
       <Summary transfer={transfer} names={names} showSystem={showSystem} />
       <TransferActions scope={scope} transfer={transfer} writes={writes} onRecorded={setNotice} />
       <section className="transfers__section" aria-labelledby="transfer-lines">

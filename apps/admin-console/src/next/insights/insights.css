@@ -443,3 +443,10 @@
 [data-ui="vnext"] .d-cx-table td .d-cx-sub {
   white-space: nowrap;
 }
+
+/* Why sales changed (RTV-145): its tables keep the panel's own side space. */
+[data-ui="vnext"] .d-ins-change {
+  display: grid;
+  gap: var(--d-3);
+  min-inline-size: 0;
+}

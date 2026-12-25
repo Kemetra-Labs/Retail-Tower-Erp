@@ -127,4 +127,7 @@ export const purchaseOrders: MessagesOf<typeof ar> = {
     one: "1 overdue",
     other: "{count} overdue",
   },
+  "purchaseOrders.proposal.title": "Filled from a reorder suggestion",
+  "purchaseOrders.proposal.check":
+    "Check the quantity, then choose the supplier and the expected cost. Nothing is recorded until you save.",
 };

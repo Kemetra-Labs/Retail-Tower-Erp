@@ -28,7 +28,7 @@ const CASHIER_EXCEPTIONS_PAGE_SIZE_MAX = 200;
 const DAY_MS = 86_400_000;
 
 /** `to >= from` and at most 92 business days (`to - from <= 91`); never truncated. */
-function refineExceptionRange(q: { readonly from: string; readonly to: string }, ctx: z.RefinementCtx): void {
+export function refineExceptionRange(q: { readonly from: string; readonly to: string }, ctx: z.RefinementCtx): void {
   const days = (Date.parse(`${q.to}T00:00:00Z`) - Date.parse(`${q.from}T00:00:00Z`)) / DAY_MS;
   if (days < 0) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["to"], message: "to must not be before from" });
@@ -38,7 +38,7 @@ function refineExceptionRange(q: { readonly from: string; readonly to: string },
 }
 
 /** Lower case: the one value that is scope-checked, cursor-bound and queried. */
-const StoreRefSchema = z.string().uuid().transform((id) => id.toLowerCase());
+export const StoreRefSchema = z.string().uuid().transform((id) => id.toLowerCase());
 
 export const CashierExceptionQuerySchema = z
   .object({

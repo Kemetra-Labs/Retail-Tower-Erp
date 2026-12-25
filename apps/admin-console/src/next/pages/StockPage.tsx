@@ -18,6 +18,7 @@ import { Counts } from "../stock/Counts";
 import { DifferenceStore } from "../stock/DifferenceStore";
 import { Differences } from "../stock/Differences";
 import { LowStock } from "../stock/LowStock";
+import { NotSelling } from "../stock/NotSelling";
 import { OnHandRoutes, OnHandStores } from "../stock/OnHand";
 import { Purchasing } from "../stock/Purchasing";
 import { Redistribution } from "../stock/Redistribution";
@@ -31,7 +32,7 @@ import { type StockCopy, useStockCopy } from "../stock/copy";
 import { type CountsAudience, countsAudience } from "../stock/logic";
 import { sectionOf } from "../stock/purchasingPaths";
 import { canSeeTransfers } from "../stock/transfersLogic";
-import { isFetchingStock, useStockFreshness } from "../stock/useStockReads";
+import { isFetchingStock, isRefreshedAside, useStockFreshness } from "../stock/useStockReads";
 import { useWriteOffsCopy } from "../stock/writeOffsCopy";
 import { timeLabel } from "../today/format";
 import type { ScopeStores } from "../types";
@@ -47,7 +48,7 @@ import "../stock/stock.css";
 
 /**
  * RT-1733 the Stock workspace (RT-1724 design record). Three views on existing Backend-Core reads and
- * the existing permissions: Low stock, (RT-1841) Reorder, Differences, Counts, (RT-1755) Transfers and (RT-1758)
+ * the existing permissions: Low stock, (RT-1841) Reorder, (RTV-143) Not selling, Differences, Counts, (RT-1755) Transfers and (RT-1758)
  * Redistribution. The page header (the one `<h1>`) lives
  * here. The tab in the URL always wins; with none, Low stock opens for everyone (D1). The ledger,
  * transfers, purchasing invoices and payments, rebalance, recalls and count review stay on the
@@ -58,6 +59,7 @@ import "../stock/stock.css";
 const VIEWS = [
   "low",
   "reorder",
+  "not-selling",
   "onhand",
   "diff",
   "counts",
@@ -75,6 +77,7 @@ function viewOf(urlView: string | undefined): View {
 interface Access {
   low: boolean;
   reorder: boolean;
+  "not-selling": boolean;
   onhand: boolean;
   diff: boolean;
   counts: boolean;
@@ -94,6 +97,7 @@ function Tabs({
   const tabs: ReadonlyArray<readonly [View, string, boolean]> = [
     ["low", c.tLow, access.low],
     ["reorder", c.tReorder, access.reorder],
+    ["not-selling", c.tNotSelling, access["not-selling"]],
     ["onhand", c.tOnHand, access.onhand],
     ["diff", c.tDiff, access.diff],
     ["counts", c.tCounts, access.counts],
@@ -272,6 +276,37 @@ function WriteOffsView({ c, item, sub }: Readonly<BodyProps>): React.JSX.Element
   );
 }
 
+/** The views that are one list of products: Low stock, Reorder and (RTV-143) Not selling. */
+const LIST_VIEWS: ReadonlySet<View> = new Set(["low", "reorder", "not-selling"]);
+
+function ProductListView(p: Readonly<BodyProps>): React.JSX.Element {
+  const { c, locale } = p;
+  const counts = p.access.counts && p.allowed.has("/inventory");
+  if (p.view === "reorder") {
+    return (
+      <Reorder
+        c={c}
+        locale={locale}
+        purchasing={p.access.purchasing}
+        transfers={p.access.transfers}
+        counts={counts}
+      />
+    );
+  }
+  if (p.view === "not-selling") {
+    return (
+      <NotSelling
+        c={c}
+        locale={locale}
+        counts={counts}
+        writeOffs={p.access.writeoffs}
+        allowed={p.allowed}
+      />
+    );
+  }
+  return <LowStock c={c} productsLink={p.allowed.has("/catalog/products")} />;
+}
+
 function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   const { c, view, item, locale } = p;
   if (p.denied) {
@@ -295,17 +330,7 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   if (view === "purchasing") {
     return <PurchasingView c={c} item={item} stores={p.stores} manage={p.bills} />;
   }
-  if (view === "low") return <LowStock c={c} productsLink={p.allowed.has("/catalog/products")} />;
-  if (view === "reorder") {
-    return (
-      <Reorder
-        c={c}
-        locale={locale}
-        purchasing={p.access.purchasing}
-        transfers={p.access.transfers}
-      />
-    );
-  }
+  if (LIST_VIEWS.has(view)) return <ProductListView {...p} />;
   if (view === "onhand") return <OnHandView {...p} />;
   return view === "diff" ? <DiffView {...p} /> : <CountsView {...p} />;
 }
@@ -338,6 +363,8 @@ function useAccess(allowed: ReadonlySet<string>) {
     low: canReadLowStock(role),
     // RT-1841: the reorder read's roles (owner, tenant_admin, store_manager), as Low stock.
     reorder: canReadReorderSuggestions(role),
+    // RTV-143: the not-selling read has the reorder read's roles.
+    "not-selling": canReadReorderSuggestions(role),
     // RT-1806 S-B1: the inventory read roles, where the shell offers the classic inventory screens.
     onhand: canReadInventory(role) && allowed.has("/inventory"),
     diff: canSeeSystemDetail(role),
@@ -383,6 +410,7 @@ export default function StockPage(): React.JSX.Element {
   const label = {
     low: c.tLow,
     reorder: c.tReorder,
+    "not-selling": c.tNotSelling,
     onhand: c.tOnHand,
     diff: c.tDiff,
     counts: c.tCounts,
@@ -398,7 +426,9 @@ export default function StockPage(): React.JSX.Element {
   if (!readable) return <NoAccess c={c} title={c.noAccessTitle} body={c.noAccessBody} />;
 
   const refresh = () =>
-    void qc.invalidateQueries({ predicate: (q) => isFetchingStock(q.queryKey) });
+    void qc.invalidateQueries({
+      predicate: (q) => isFetchingStock(q.queryKey) || isRefreshedAside(q.queryKey, q.state.status),
+    });
   const askPage = access[view] ? askPageOf(view, item, sub, stores) : null;
   const links = classicLinks(c, allowed, bills);
 

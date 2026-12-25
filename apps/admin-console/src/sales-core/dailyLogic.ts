@@ -16,8 +16,8 @@ import {
   salesSummaryRangeProblem,
 } from "@/lib/sales-summary-queries";
 import { isCalendarDate } from "@/lib/shiftCloseDates";
+import { latestToday } from "@/lib/shiftCloseDates";
 import type { SalesKpis } from "@/metrics/metricRegistry";
-import { todayIn } from "@/sales-core/saleFilters";
 
 export interface DailyRange {
   from: string;
@@ -52,8 +52,7 @@ export function datesInRange({ from, to }: DailyRange): string[] {
  * latest of the stores' todays, so every store's current day is in range.
  */
 export function defaultRange(zones: readonly string[], now: Date = new Date()): DailyRange {
-  const todays = (zones.length > 0 ? zones : ["UTC"]).map((zone) => todayIn(zone, now));
-  const to = todays.reduce((latest, day) => (day > latest ? day : latest), todays[0]);
+  const to = latestToday(zones, now);
   return { from: addDays(to, -DEFAULT_COMPLETED_DAYS), to };
 }
 

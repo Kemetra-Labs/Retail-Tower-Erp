@@ -92,7 +92,10 @@ function publish(qc: QueryClient, request: WriteOffRequest): void {
 
 /** After anything changed stock or a request: what shows it is read again. */
 export function invalidateAfterWrite(qc: QueryClient): void {
-  for (const key of [WRITE_OFFS_KEY, "inventory", "overview", "stock-discrepancies", REORDER_KEY]) {
+  // An approval can also record a return or close a transfer (RTV-46).
+  const documents = ["transfers", "purchasing"];
+  const stock = ["inventory", "overview", "stock-discrepancies", REORDER_KEY];
+  for (const key of [WRITE_OFFS_KEY, ...documents, ...stock]) {
     void qc.invalidateQueries({ queryKey: [key] });
   }
 }

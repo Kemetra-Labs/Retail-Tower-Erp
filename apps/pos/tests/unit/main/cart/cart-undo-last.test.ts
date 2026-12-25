@@ -868,7 +868,7 @@ describe('cart.undoLast — race, restart', () => {
           line_id: a.line_id,
           target: 'r-1',
           version: 2,
-          inverse: { kind: 'restore' },
+          inverse: { kind: 'restore', besideOtherPrice: false },
           kind: 'cart.line.restore',
         }),
       ).toBe(false);
@@ -884,7 +884,7 @@ describe('cart.undoLast — race, restart', () => {
           line_id: a.line_id,
           target: 'a-1',
           version: 1,
-          inverse: { kind: 'restore' },
+          inverse: { kind: 'restore', besideOtherPrice: false },
           kind: 'cart.line.restore',
         }),
       ).toBe(false);

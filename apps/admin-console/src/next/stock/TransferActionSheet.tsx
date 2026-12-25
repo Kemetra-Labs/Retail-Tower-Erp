@@ -2,6 +2,8 @@ import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { DateTime, type MessageKey, useT } from "@/i18n";
 import type { ShipmentTransfer, StockLocation } from "@/lib/inventory-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
+import { isUnresolved } from "@/lib/write-attempts";
+import type { WriteOffRequest } from "@/lib/write-off-queries";
 import { useStockLocations } from "@/stock-core/inventoryRead";
 import { inventoryStatusKey, locationKindKey } from "@/stock-core/inventoryReadLogic";
 import { transferStateKey } from "@/stock-core/transferLogic";
@@ -12,6 +14,7 @@ import {
   type ReceiveLineDraft,
   buildCloseCommand,
   buildReceiveCommand,
+  buildShortCloseCommand,
   hasReceiveErrors,
   inTransitLines,
   receiveOperatorInput,
@@ -24,7 +27,6 @@ import {
   type ExpiryDays,
   REASON_MAX_LENGTH,
   type TransferAction,
-  actionsFor,
   buildApproveCommand,
   buildCancelCommand,
   buildDispatchCommand,
@@ -42,7 +44,7 @@ import { ConfirmDialog, Field } from "../ui";
 import { ApproveStock } from "./ApproveStock";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
-import { ErrorLine, QuantityInput, TransferOutcome } from "./transferParts";
+import { ErrorLine, QuantityInput, TransferOutcome, useOpenedWith } from "./transferParts";
 import { asksFirst } from "./transfersLogic";
 
 /**
@@ -51,7 +53,7 @@ import { asksFirst } from "./transfersLogic";
  * reservation window), dispatch (an optional note; the whole approved quantity leaves), receive (a
  * quantity per line still in transit, its stock status and, with more than one active location at
  * the destination, the location), close, short-close (a required reason; what is still in transit
- * is written off) and cancel (a required reason). An action that moves, holds or writes off stock
+ * is written off, at once or after a second person approves, RTV-46) and cancel (a required reason). An action that moves, holds or writes off stock
  * asks first, naming the Transfer, its stores and the quantities (W3b-1).
  *
  * The page holds each action's write, so a retry after no answer, also after Back and the restored
@@ -367,6 +369,7 @@ function Remaining({
   return (
     <>
       <p className="d-muted">{t("transfers.shortClose.intro")}</p>
+      <p className="d-muted">{t("transfers.shortClose.mayWait")}</p>
       <ul className="d-transfer-remaining" aria-label={t("transfers.shortClose.listLabel")}>
         {inTransitLines(transfer).map((l) => (
           <li key={l.id} data-testid="transfer-short-close-line">
@@ -465,9 +468,11 @@ function ConfirmBody({
 
 // --- The sheet ------------------------------------------------------------------------------
 
-function writeOf(action: TransferAction, writes: TransferActionWrites): TransferWrite<unknown> {
-  if (action === "shortClose") return writes.close as TransferWrite<unknown>;
-  return writes[action] as TransferWrite<unknown>;
+function writeOf(
+  action: TransferAction,
+  writes: TransferActionWrites,
+): TransferWrite<unknown, ShipmentTransfer | WriteOffRequest> {
+  return writes[action] as TransferWrite<unknown, ShipmentTransfer | WriteOffRequest>;
 }
 
 function buildFor(
@@ -479,8 +484,8 @@ function buildFor(
   if (action === "approve") return () => buildApproveCommand(v.days, new Date());
   if (action === "cancel") return () => buildCancelCommand(v.text);
   if (action === "dispatch") return () => buildDispatchCommand(v.text);
-  if (action === "close") return () => buildCloseCommand(null);
-  if (action === "shortClose") return () => buildCloseCommand(v.text);
+  if (action === "close") return buildCloseCommand;
+  if (action === "shortClose") return () => buildShortCloseCommand(v.text);
   return () => buildReceiveCommand(liveReceive(v, transfer), multiLocation);
 }
 
@@ -510,7 +515,10 @@ type SheetProps = Readonly<{
   draft: DraftRef;
   panel: string;
   onClose: () => void;
-  onDone: () => void;
+  /** The actions the Transfer offers this caller now. */
+  offered: readonly TransferAction[];
+  /** `waiting`: a short-close that needs a second person first. */
+  onDone: (waiting?: WriteOffRequest) => void;
 }>;
 
 const FOCUS: Readonly<Record<TransferAction, string>> = {
@@ -601,17 +609,17 @@ function ActionSheet({
   draft,
   panel,
   onClose,
+  offered,
   onDone,
   locations,
 }: SheetProps & Readonly<{ locations: StockLocation[] | null }>): React.JSX.Element {
   const t = useT();
   const c = useCountsCopy();
   const formId = useId();
-  const scope = useOverviewSession();
   const qc = useQueryClient();
   const write = writeOf(action, writes);
-  const [openedWith] = useState(write.outcome);
   const form = useDraftForm<ActionValues>(draft, panel);
+  const openedWith = useOpenedWith(write, Boolean(form.restored));
   const [values, setValues] = useState<ActionValues>(
     () => form.restored ?? initialValues(transfer),
   );
@@ -622,9 +630,9 @@ function ActionSheet({
   form.sync(values, dirty);
   const input = actionInput(action, values);
   // The Transfer moved on (another tab, or a refusal re-read it): this action no longer applies.
-  const stale = !recorded && !actionsFor(transfer.state, scope.role).includes(action);
+  const stale = !recorded && !offered.includes(action);
   const busy = write.pending;
-  const retry = write.outcome?.kind === "failed" && write.holds(input);
+  const retry = isUnresolved(write.outcome) && write.holds(input);
   // The shared Retry-After window after a 429: nothing is sent until it ends (classic GatedButton).
   const waiting = useRateLimit().active;
 
@@ -655,19 +663,20 @@ function ActionSheet({
   async function sendNow(): Promise<void> {
     await form.track(
       async () => {
-        const { outcome } = await write.submit(
+        const { outcome, saved } = await write.submit(
           input,
           buildFor(action, values, transfer, Boolean(locations)),
         );
         setAsking(false);
-        if (outcome.kind === "rejected") {
-          // A refusal may mean the Transfer moved on: read it again, so the conflict shows.
+        if (outcome.kind !== "recorded") {
+          // A refusal, or an unknown result, may mean the Transfer moved on: read it again, so the
+          // conflict shows.
           void qc.invalidateQueries({ queryKey: ["transfers"] });
         }
         if (outcome.kind !== "recorded") return false;
         setRecorded(true);
         form.settle();
-        onDone();
+        onDone(saved?.state === "pending" ? saved : undefined);
         return true;
       },
       () => setAsking(false),
@@ -703,7 +712,7 @@ function ActionSheet({
         productName={`${names.source} → ${names.destination}`}
         initialFocus={FOCUS[action]}
         formId={formId}
-        submitLabel={retry ? t("transfers.write.retry") : t(words.submit)}
+        submitLabel={retry && !stale ? t("transfers.write.retry") : t(words.submit)}
         submitDisabled={stale || waiting}
         submitVariant={words.destructive ? "danger" : "primary"}
       >
@@ -719,7 +728,7 @@ function ActionSheet({
             disabled={busy}
             edit={edit}
           />
-          <TransferOutcome write={write} input={input} openedWith={openedWith} />
+          <TransferOutcome write={write} input={input} openedWith={openedWith} movedOn={stale} />
         </form>
       </FormSheet>
       {asking && !stale ? (

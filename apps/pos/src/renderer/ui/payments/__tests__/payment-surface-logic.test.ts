@@ -47,6 +47,7 @@ function backInput(overrides: Partial<BackInput> = {}): BackInput {
     tenderTouched: false,
     tenderReversed: false,
     cardVoidRequired: false,
+    cardHeld: false,
     busy: false,
     entryOpen: false,
     ...overrides,

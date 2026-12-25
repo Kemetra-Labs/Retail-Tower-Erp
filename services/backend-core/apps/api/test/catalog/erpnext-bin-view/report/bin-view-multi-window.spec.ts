@@ -72,6 +72,7 @@ const RUN = {
   supersedeCap: { runId: "0a000000-0000-7000-8000-00000e1750ab" },
   lockHeld: { runId: "0a000000-0000-7000-8000-00000e1750ac" },
   lockFree: { runId: "0a000000-0000-7000-8000-00000e1750ad" },
+  unitMap: { runId: "0a000000-0000-7000-8000-00000e1750ae" },
 } as const;
 
 /** Identifies one seeded reconciliation run. */
@@ -111,6 +112,7 @@ type ReportBody = {
   entries: Entry[];
   window?: { attemptRef: string; windowSeq: number; isFinal: boolean };
   readAt: string;
+  unitMap?: Array<{ retailUnit: string; erpnextUom: string }>;
 };
 
 // RT-688: every run here is on STORE_A_X, so all refs bind to its one active
@@ -200,6 +202,7 @@ interface StoredReport {
   windows: Array<{ windowSeq: number; entryCount: number; isFinal: boolean; recordedAt: string }>;
   entries: Array<{ erpnextItemRef: string; tenant_product_ref: string | null; quantity: string; stockUom: string }>;
   supersededAttemptRefs: string[];
+  unitMap?: Record<string, string>;
 }
 
 async function stored({ runId }: RunKey): Promise<StoredReport | undefined> {
@@ -275,6 +278,31 @@ async function settlesWithin({ p, ms }: RaceSpec): Promise<"done" | "pending"> {
   clearTimeout(timer);
   return outcome;
 }
+
+describe("RTV-108 — the attempt's unit list (stock-view 1.6)", () => {
+  const each = { retailUnit: "each", erpnextUom: "Nos" };
+  const unit = { retailUnit: "unit", erpnextUom: "Nos" };
+  const w0 = (attemptRef: string, unitMap?: ReportBody["unitMap"]): ReportBody => ({
+    ...win({ entries: items({ prefix: "ERP-UM", count: 1 }), attemptRef, seq: 0, isFinal: false }),
+    ...(unitMap === undefined ? {} : { unitMap }),
+  });
+
+  it("window 0's list is kept through the later windows, and is part of the replay identity", async () => {
+    if (skip) return;
+    const run = RUN.unitMap;
+    await report({ ...run, body: w0(ATTEMPT_A, [each, unit]) });
+    // The same list in another order is the same report; another list, or none, is not.
+    expect((await report({ ...run, body: w0(ATTEMPT_A, [unit, each]) })).replayed).toBe(true);
+    await expect(report({ ...run, body: w0(ATTEMPT_A, [each]) })).rejects.toBeInstanceOf(BinViewConflictError);
+    await expect(report({ ...run, body: w0(ATTEMPT_A) })).rejects.toBeInstanceOf(BinViewConflictError);
+    // A new attempt starts with its own list.
+    await report({ ...run, body: w0(ATTEMPT_B, [each]) });
+    const w1 = win({ entries: items({ prefix: "ERP-UN", count: 1 }), attemptRef: ATTEMPT_B, seq: 1, isFinal: true });
+    await report({ ...run, body: w1 });
+    expect((await report({ ...run, body: w1 })).replayed).toBe(true);
+    expect((await stored(run))!).toMatchObject({ complete: true, unitMap: { each: "Nos" } });
+  });
+});
 
 describe("RT-175 — multi-window bin-view report (stock-view 1.2)", () => {
   it("AC1/AC2: 500/500/37 attempt records 1,037 entries; only the final window emits, exactly once", async () => {

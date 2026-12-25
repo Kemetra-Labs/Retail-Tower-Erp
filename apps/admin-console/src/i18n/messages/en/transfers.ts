@@ -102,6 +102,8 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.receipts.empty": "No receipt has been recorded for this transfer yet.",
   "transfers.receipts.loadMore": "Load later receipts",
 
+  "transfers.note.writesAll":
+    "Here you can draft, approve, cancel, dispatch and receive transfers, and close them. Owners, organization admins and managers of the destination store can short-close a missing quantity.",
   "transfers.note.writes":
     "Here you can draft, approve, cancel, dispatch and receive transfers, and close them. Short-closing a missing quantity is for owners and organization admins.",
 
@@ -168,7 +170,17 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.write.optional": "(optional)",
   "transfers.write.retry": "Send the same request again",
   "transfers.write.failed":
-    "No answer came back, so it is unknown whether the request was recorded. Send the same request again: it will not be recorded twice.",
+    "No confirmation arrived, so it is unknown whether the request was recorded. Send the same request again before you change anything or leave: it will not be recorded twice.",
+  "transfers.write.failedChanged.create":
+    "The details on screen are not the ones you sent. The transfer you sent may already be recorded, so look for it in the transfers list before you send this one.",
+  "transfers.write.failedChanged.action":
+    "The details on screen are not the ones you sent. The request you sent may already be recorded, so check this transfer's current state and receipts before you send this one. Close it and open it again to read them fresh.",
+  "transfers.write.earlier.create":
+    "An earlier request from this form may already be recorded: no confirmation of it arrived. Look for it in the transfers list.",
+  "transfers.write.earlier.action":
+    "An earlier request on this transfer may already be recorded: no confirmation of it arrived. Check the transfer's current state and receipts.",
+  "transfers.write.earlier.reopen":
+    "An earlier request on this transfer may already be recorded: no confirmation of it arrived. Check the transfer's current state and receipts: close it and open it again to read them fresh.",
   "transfers.write.error.validation":
     "The server rejected the request data. Check the fields, then try again.",
   "transfers.write.error.session": "Your session has ended. Sign in again.",
@@ -199,6 +211,10 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.write.error.overReceipt":
     "A line cannot receive more than is In transit, and nothing was recorded on the transfer. The excess is not recorded here: it is handled outside the transfer as an approved stock adjustment.",
   "transfers.write.error.shortCloseReason": "Short-closing the missing quantity needs a reason.",
+  "transfers.write.error.shortCloseStore":
+    "This short-close needs a second person's approval, and only somebody with access to the destination store can ask for that.",
+  "transfers.write.error.shortCloseWaiting":
+    "A request to short-close this transfer is already waiting. Find it under Stock, Write-offs.",
   "transfers.write.error.generic": "The server could not complete the request. Try again shortly.",
   "transfers.write.error.code": "Error code: {code}",
 
@@ -207,7 +223,7 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.confirm.dispatch": "These quantities leave the source store now:",
   "transfers.confirm.receive": "These quantities are added to the destination store:",
   "transfers.confirm.shortClose":
-    "These quantities are written off as a loss and leave both stores:",
+    "If the shop's write-off rule allows it, these quantities are written off as a loss at once. Otherwise nothing changes until a second person approves:",
   "transfers.confirm.line": "{product}: {quantity} {unit}",
   "transfers.confirm.receiveLine": "{product}: {quantity} {unit}, {status}",
   "transfers.confirm.keep": "Go back",
@@ -273,6 +289,8 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.shortClose.open": "Short-close",
   "transfers.shortClose.intro":
     "The quantity still In transit on each line below is written off as an approved loss and stays out of both stores. It is not received into the destination store. A reason is required.",
+  "transfers.shortClose.mayWait":
+    "The shop's write-off rule may ask for a second person. Then nothing changes until somebody approves it.",
   "transfers.shortClose.listLabel": "Quantity to write off, by line",
   "transfers.shortClose.line": "Line {seq}: {product}, {quantity} {unit} still In transit",
   "transfers.shortClose.reason": "Reason for the short-close",
@@ -281,6 +299,8 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.recorded.receive": "The receipt was recorded.",
   "transfers.recorded.close": "The close was recorded.",
   "transfers.recorded.shortClose": "The short-close was recorded.",
+  "transfers.recorded.shortCloseWaiting":
+    "Sent for approval. The transfer does not change until a second person approves it under Stock, Write-offs.",
 
   // RT-1550 follow-up: the shipment-Transfer switch (owner and tenant_admin).
   "transfers.activation.title": "Stock transfers switch",

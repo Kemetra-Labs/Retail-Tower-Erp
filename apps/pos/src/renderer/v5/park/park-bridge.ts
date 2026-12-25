@@ -1,5 +1,6 @@
 import type { CartBridgeAPI, PreloadBridgeAPI } from '../../../shared/bridge-api';
 import type { CartParkBridgeAPI } from '../../../shared/cart/park-types';
+import type { PaymentsBridgeAPI } from '../../../shared/payments/types';
 
 /**
  * RT-445 — the renderer's only way to the PK-2 park bridge
@@ -17,6 +18,14 @@ export function windowCartBridge(): CartBridgeAPI | null {
 /** The park namespace of a cart bridge, or null when this build has none. */
 export function parkBridgeOf(cart: CartBridgeAPI | null | undefined): CartParkBridgeAPI | null {
   return cart?.parked ?? null;
+}
+
+/** RTV-116 — the sales set aside with an unrecorded card charge: listed and opened again. */
+export type SetAsideBridge = Pick<PaymentsBridgeAPI, 'listSetAside' | 'resumeSetAside'>;
+
+export function windowSetAsideBridge(): SetAsideBridge | null {
+  const api = (window as unknown as { api?: Partial<PreloadBridgeAPI> }).api;
+  return api?.payments ?? null;
 }
 
 /**

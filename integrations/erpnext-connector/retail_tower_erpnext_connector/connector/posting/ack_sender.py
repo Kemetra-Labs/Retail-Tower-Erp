@@ -30,6 +30,9 @@ FindDocuments = Callable[[], Iterable[tuple[str, str, int]]]
 class AckSender:
 	"""Sends the acks of one work item in one run. The base of each leg's ``_Acker``."""
 
+	# The errors of a leg after which nothing may be said about the item in this run.
+	ends_the_run: tuple[type[Exception], ...] = ()
+
 	def __init__(
 		self, client: PostingFeedClient, work_item: PostingWorkItem, find_documents: FindDocuments
 	) -> None:
@@ -42,19 +45,15 @@ class AckSender:
 	def reconcile(self, ref: ErpnextDocumentRef, message: str) -> str:
 		raise NotImplementedError
 
-	def _ends_the_run(self, exc: Exception) -> bool:
-		"""A leg that must stop, and say nothing, on some errors (the job's time limit) names them here."""
-		return False
-
 	def _unless_unposted(self, message: str) -> str | None:
 		"""The outcome sent in place of "nothing was posted", or ``None`` when no document of this item exists.
 
 		Every port rolls a failed submit back, so what is found here is committed."""
 		try:
 			found = list(self._find_documents())
-		except Exception as exc:
-			if self._ends_the_run(exc):
-				raise
+		except self.ends_the_run:
+			raise
+		except Exception:
 			return self.transient()  # unknown: never a guess
 		if not found:
 			return None
@@ -73,8 +72,6 @@ class AckSender:
 				self._client.ack_outcome(self._item.work_item_ref, ack, idempotency_key=key)
 				return outcome
 			except Exception as exc:
-				if self._ends_the_run(exc):
-					raise
 				if outcome == "failed_transient":
 					# No answer: the run ends and the item stays waiting. A 409: Backend-Core did store the first
 					# answer and only its reply was lost; the worker isolates it.

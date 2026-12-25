@@ -757,6 +757,8 @@ describe('a late sale, and a later count of the product', () => {
     return { sessionId, resolve: () => compensation.resolve(as(APPROVER), STORE_A_X, sessionId, finding.id, 'reason') };
   }
   const refusalOf = (p: Promise<unknown>) => p.then(() => null, (e: { getResponse(): unknown }) => e.getResponse());
+  /** What refuses it once no later count does: a till sale is never compensated (RTV-57). */
+  const TILL_SALE = { code: 'compensation_link_invalid', message: expect.stringContaining('till') };
   const LATER = { code: 'compensation_link_invalid', message: expect.stringContaining('later count') };
 
   it('compensating the old session is refused while a later count covers the product, and judged as before once that is cancelled', async () => {
@@ -765,18 +767,17 @@ describe('a late sale, and a later count of the product', () => {
     const later = (await counts.createSession(as(COUNTER), STORE_A_X, [P], null)).id;
     expect(await refusalOf(s.resolve())).toMatchObject(LATER);
     await counts.cancel(as(COUNTER), STORE_A_X, later, 'mistake');
-    // No ledger evidence is seeded here, so the original conditions refuse it: the point is that they are reached.
-    expect(await refusalOf(s.resolve())).not.toMatchObject(LATER);
+    expect(await refusalOf(s.resolve())).toMatchObject(TILL_SALE);
   });
 
-  it('a later count that was approved without the product settles nothing, so the old session can still be compensated', async () => {
+  it('a later count that was approved without the product settles nothing, so it is not what refuses the old session', async () => {
     if (skipped()) return;
     const s = await lateSale();
     const later = await submitted({ [P]: '6' });
     expect(await refusalOf(s.resolve())).toMatchObject(LATER);
     await admin.query(`UPDATE count_sessions SET state = 'needs_attention', approved_at = now(), approved_by = $2, approval_policy = 'strict_separation', self_approved = false WHERE id = $1`, [later, APPROVER]);
     await admin.query(`UPDATE count_session_lines SET refusal_code = 'count_line_movement_unclear' WHERE session_id = $1`, [later]);
-    expect(await refusalOf(s.resolve())).not.toMatchObject(LATER);
+    expect(await refusalOf(s.resolve())).toMatchObject(TILL_SALE);
   });
 
   it('a session opened at the same moment is seen: the compensation waits for it', async () => {
@@ -834,6 +835,16 @@ describe('a late sale, and a later count of the product', () => {
     await answer(next, 'adjusted');
     expect(await settledBy(sessionId)).toEqual([next]);
     expect(await sent(await counted('6'))).toEqual([]);
+  });
+
+  it.each([['before', true], ['after', false]])('RTV-43: a later count with no snapshot at all knows a movement that arrived %s its cut: %s', async (_when, known) => {
+    if (skipped()) return;
+    const { sessionId } = await lateSale();
+    const next = await counted('6');
+    await answer(next, 'adjusted');
+    await admin.query(`UPDATE count_sessions SET submit_snapshot = NULL, cut_snapshot = NULL WHERE id = $1`, [next]);
+    if (!known) await admin.query(`UPDATE stock_movements SET received_at = now() + interval '1 minute' WHERE event_type = 'sale'`);
+    expect(await settledBy(sessionId)).toEqual([known ? next : null]);
   });
 
   it('RTV-43: the approver sees the open late event as the reason, with no amount: ERPNext is not known to be right', async () => {
@@ -1001,13 +1012,13 @@ const booked = (effectId: string) =>
   admin.query(`UPDATE inventory_effect_integration SET state = 'confirmed', erp_document_ref = '{"name":"SINV"}', erp_confirmed_at = clock_timestamp() WHERE effect_id = $1`, [effectId]);
 
 /** What the real stock reconciliation says of the product when ERPNext holds `bin` (null: no entry). */
-async function reconcile(bin: string | null, o: { readAt?: Date; uom?: string } = {}): Promise<{ cls: string; reasons: string[]; difference: number } | undefined> {
+async function reconcile(bin: string | null, o: { readAt?: Date; uom?: string; unitMap?: Record<string, string> } = {}): Promise<{ cls: string; reasons: string[]; difference: number } | undefined> {
   const at = (o.readAt ?? new Date()).toISOString();
   const entries = bin === null ? [] : [{ erpnextItemRef: `ITEM-${P}`, tenant_product_ref: P, quantity: bin, stockUom: o.uom ?? 'each' }];
   const run = await admin.query(
     `INSERT INTO erpnext_reconciliation_run (id, tenant_id, store_id, kind, trigger, status, actor_user_id, summary)
      VALUES (gen_random_uuid(), $1, $2, 'stock', 'on_demand', 'running', $3, $4::jsonb) RETURNING id`,
-    [TENANT_A, STORE_A_X, COUNTER, JSON.stringify({ bin_view_report: { runRef: 'r', erpnextWarehouseRef: 'Stores - CR', readAt: at, recordedAt: at, complete: true, entries } })],
+    [TENANT_A, STORE_A_X, COUNTER, JSON.stringify({ bin_view_report: { runRef: 'r', erpnextWarehouseRef: 'Stores - CR', readAt: at, recordedAt: at, complete: true, entries, unitMap: o.unitMap } })],
   );
   const app = env!.app as never;
   const res = await new ReconciliationRunProcessor(app, new ReportBackedBinView(app)).process({ runId: run.rows[0].id, tenantId: TENANT_A });
@@ -1253,6 +1264,30 @@ describe('stock that already differed when sale effects were switched on (RTV-40
     await anchor(20);
     expect((await reconcile('20', { uom: 'box' }))!.cls).toBe('uom_mismatch');
     expect((await linesOf(await submitted({ [P]: '2' })))[0]!.refusal).toMatchObject({ code: 'count_line_uom_mismatch' });
+  });
+
+  it("RTV-108: a unit the connector's list pairs is counted and sent; an unlisted one is refused with its cause", async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    expect((await reconcile('10', { uom: 'Nos' }))!.cls).toBe('uom_mismatch');
+    const id = await submitted({ [P]: '9' });
+    expect((await linesOf(id))[0]!.refusal!.message).toContain("connector's unit list");
+    expect(await reconcile('10', { uom: 'Nos', unitMap: { each: 'Nos' } })).toEqual(MATCH); // the operator listed the pair
+    expect((await linesOf(id))[0]).toMatchObject({ refusal: null, flags: [] });
+    expect(await sent(await approve(id))).toEqual([9]);
+  });
+
+  it("RTV-108: subtracts quantities in listed units on the results list", async () => {
+    if (skipped()) return;
+    await bothHold('10');
+    await anchor(10);
+    await reconcile('12', { uom: 'Nos', unitMap: { each: 'Nos' } });
+    const service = new ErpnextReconciliationService(env!.app as unknown as Pool, memberships);
+    const context = { userId: COUNTER, tenantId: TENANT_A, storeId: null, storeAccess: { kind: 'all' }, isPlatformAdmin: true, source: 'session' } as never;
+    const run = (await admin.query(`SELECT run_id FROM erpnext_reconciliation_result WHERE source_ref_id = $1`, [P])).rows[0].run_id as string;
+    const { items } = await service.listResults({ tenantId: TENANT_A, runId: run, limit: 50, context } as never);
+    expect(items.map((i) => [i.mismatchClass, Number(i.differenceQuantity)])).toEqual([['quantity_divergence', 2]]);
   });
 
   it('a batch product cannot be counted, so it is not marked; the amount is still shown', async () => {

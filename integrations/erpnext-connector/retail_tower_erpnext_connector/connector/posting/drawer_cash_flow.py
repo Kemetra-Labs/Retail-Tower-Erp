@@ -20,9 +20,9 @@ guarantees (design version 3, 2026-12-24):
   - whatever goes wrong between the write and its commit, the entry is taken back first. "Try later" therefore means
     that this run left nothing behind, or that Backend-Core did not confirm the answer about a committed entry
     (``ack_sender``): the next offer finds it and answers again;
-  - when the Posting Log, the commit or the taking back fails, when the connection to the database is lost, and at the
-    job's own time limit, the leg says nothing and the error ends the run (as in the sale legs): the item stays pending,
-    and the next offer finds the entry or posts it.
+  - when the Posting Log, the commit or the taking back fails, and when the connection to the database is lost, the leg
+    says nothing and the error ends the run (as in the sale legs): the item stays pending, and the next offer finds the
+    entry or posts it. The job's time limit does the same for every leg (``job_time_limit``).
 """
 
 from __future__ import annotations
@@ -116,10 +116,6 @@ class DrawerCashPort(Protocol):
 	def ledger_effect(self, name: str) -> dict[str, Decimal]: ...
 
 	def commit(self) -> None: ...
-
-	def ends_the_run(self, exc: Exception) -> bool:
-		"""True for a lost connection and for the job's time limit: no later item could do better."""
-		...
 
 	def log_undecided(self, message: str) -> None: ...
 
@@ -216,9 +212,7 @@ class _DrawerAcker(_Acker):
 	"""An answer that Backend-Core refused is not a failure of the entry. It leaves the leg, as in the sale legs."""
 
 	answering = False
-
-	def _ends_the_run(self, exc: Exception) -> bool:
-		return isinstance(exc, DrawerCashUnanswered) or self._port.ends_the_run(exc)  # type: ignore[attr-defined]
+	ends_the_run = (DrawerCashUnanswered,)
 
 	def _send(self, ack: OutcomeAckRequest, outcome: str, *, commit: bool = False) -> str:
 		if commit:
@@ -262,7 +256,7 @@ def post_drawer_cash_work_item(
 	except DrawerCashRefused as exc:
 		return acker.rejected(_ACK_CATEGORY.get(exc.code, "validation"), f"{exc.code}: {exc.message}")
 	except Exception as exc:
-		if acker.answering or port.ends_the_run(exc):
+		if acker.answering:
 			raise
 		# Terminal-outcome invariant (as the other legs): an unclassified failure never escapes to abort the page.
 		message = f"{type(exc).__name__}: {exc}"
@@ -323,8 +317,6 @@ def _lookup(work_item: PostingWorkItem, port: DrawerCashPort) -> list[ExistingEn
 	except DrawerCashTransient, DrawerCashUnanswered:
 		raise
 	except Exception as exc:
-		if port.ends_the_run(exc):
-			raise
 		raise DrawerCashTransient(f"existing entries could not be read: {type(exc).__name__}") from exc
 
 

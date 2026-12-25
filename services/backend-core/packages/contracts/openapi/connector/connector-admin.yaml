@@ -119,6 +119,7 @@ paths:
         active registration per `(tenant, environment, erpnext_site_ref)`; a
         duplicate is `409 conflict`. `tenant_id` + actor are server-resolved
         (§XII); they MUST NOT appear in the body. No credential is issued here.
+        Also needs access to every store (RTV-97); else the same 404 as a wrong role.
       requestBody:
         required: true
         content:
@@ -175,6 +176,7 @@ paths:
         is deleted (history retained for audit). Idempotent: re-disabling an
         already-disabled instance is a no-op success. Cross-tenant / out-of-scope
         ids are non-disclosing `404`s.
+        Also needs access to every store (RTV-97); else the same 404 as a wrong role.
       parameters:
         - $ref: "#/components/parameters/InstanceId"
       responses:
@@ -219,6 +221,7 @@ paths:
         never retrievable again. Optional `expires_in_days` (server default 90,
         capped at a server ceiling; a credential is never minted without a
         bounded expiry). Issuing for a disabled instance is rejected.
+        Also needs access to every store (RTV-97); else the same 404 as a wrong role.
       parameters:
         - $ref: "#/components/parameters/InstanceId"
       requestBody:
@@ -284,8 +287,11 @@ paths:
         In ONE atomic operation: revoke the instance's currently-active
         credential and issue a new one for the SAME registration; the new raw
         secret is in the `201` body ONCE. At most one active (unrevoked)
-        credential per registration. If issuing the new credential fails, the
-        previous one stays active (no lockout). Requires an `Idempotency-Key`.
+        credential per registration, beside a replacement the Connector asked
+        for itself and has not presented yet (RTV-119,
+        `credential-renewal.yaml`); this operation revokes both. If issuing
+        the new credential fails, the previous one stays active (no lockout).
+        Requires an `Idempotency-Key`.
 
 
         Non-replayable (RT-82 K3): the raw secret is never stored for
@@ -295,6 +301,7 @@ paths:
         body rotates again with a NEW key, which revokes the lost credential.
         The key is scoped to the instance `{id}` (RT-82 K1), so the same key on
         a different instance is an independent rotation.
+        Also needs access to every store (RTV-97); else the same 404 as a wrong role.
       parameters:
         - $ref: "#/components/parameters/InstanceId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -348,9 +355,11 @@ paths:
       description: >
         Revokes the addressed credential (sets its revoked timestamp). The
         connector instance stays registered and active. Idempotent: revoking an
-        already-revoked credential is a no-op success. Requires an
-        `Idempotency-Key`. Cross-tenant / out-of-scope ids are non-disclosing
-        `404`s.
+        already-revoked credential is a no-op success. Revoking the
+        current credential also revokes a replacement the Connector asked for
+        itself (RTV-119). Requires an `Idempotency-Key`. Cross-tenant /
+        out-of-scope ids are non-disclosing `404`s.
+        Also needs access to every store (RTV-97); else the same 404 as a wrong role.
       parameters:
         - $ref: "#/components/parameters/CredentialId"
         - $ref: "#/components/parameters/IdempotencyKey"

@@ -4,8 +4,8 @@ import {
   canMoveStock,
   classifyMoveResult,
   fromStatusesFor,
-  isKeyConflict,
   keyFor,
+  moveRefusalKey,
   noteRequired,
   reasonKey,
   reasonsFor,
@@ -181,18 +181,40 @@ describe("status move outcome (RT-436)", () => {
       requestId: "r-1",
       retryAfter: undefined,
     });
-    expect(isKeyConflict(outcome)).toBe(false);
   });
 
-  test("an idempotency_key_conflict is recognised so the next try uses a new key", () => {
-    const outcome = classifyMoveResult({
-      status: 409,
-      error: { error: { code: "idempotency_key_conflict", message: "m" } },
-    });
-    expect(isKeyConflict(outcome)).toBe(true);
+  test("each code the server sends has the console's own line; any other has none", () => {
+    const key = (status: number, code?: string) =>
+      moveRefusalKey({ kind: "rejected", status, code });
+    expect(key(409, "tracking_identity_required")).toBe("inventory.move.refusal.tracked");
+    expect(key(409, "erp_transfer_intent_required")).toBe("inventory.move.refusal.erpTransfer");
+    expect(key(403, "sensitive_move_forbidden")).toBe("inventory.move.refusal.sensitive");
+    expect(key(403, "forbidden")).toBe("inventory.move.refusal.forbidden");
+    expect(key(404, "not_found")).toBe("inventory.move.refusal.notFound");
+    expect(key(429, "rate_limited")).toBe("inventory.error.rateLimited");
+    expect(key(409, "idempotency_key_conflict")).toBe("inventory.error.keyConflict");
+    expect(key(400, "validation_error")).toBeUndefined();
+    expect(key(403, "origin_rejected")).toBeUndefined();
+    expect(key(502)).toBeUndefined();
   });
 
-  test("a body-less failure still reports its status", () => {
-    expect(classifyMoveResult({ status: 502 })).toMatchObject({ kind: "rejected", status: 502 });
+  test("425: the first try is still running, so the result is unknown", () => {
+    expect(
+      classifyMoveResult({ status: 425, error: { error: "idempotency_in_progress" } }),
+    ).toEqual({ kind: "failed" });
+  });
+
+  test("a server failure is unknown, with its request id when it sent one", () => {
+    expect(classifyMoveResult({ status: 502 })).toEqual({ kind: "failed" });
+    expect(
+      classifyMoveResult({
+        status: 500,
+        error: { error: { code: "internal_error", message: "x", request_id: "req-5" } },
+      }),
+    ).toEqual({ kind: "failed", requestId: "req-5" });
+  });
+
+  test("a body-less refusal still reports its status", () => {
+    expect(classifyMoveResult({ status: 400 })).toMatchObject({ kind: "rejected", status: 400 });
   });
 });

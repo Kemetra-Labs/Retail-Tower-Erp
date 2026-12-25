@@ -9,6 +9,11 @@
  * response (the refusal may itself be wrong; manual incident response
  * decides).
  *
+ * RTV-102 (design 33 §3.5): a pending line may have no redemption id, because a cancel overtook the
+ * redeem or its answer was lost. Then the redeemer asks again with the same key first; the voucher is
+ * given back only if it was used. An `applied` line is never touched, so a settled sale keeps its
+ * voucher.
+ *
  * Triggers (per `contracts/bridge-api.md` §"Deferred reversal" + research §R-13):
  *
  *   (a) **App start** — `start()` calls `runOnce()` immediately so a
@@ -18,6 +23,8 @@
  *       callback that calls `runOnce()` whenever the signal fires.
  *   (c) **Explicit cashier retry** — `runOnce()` is exported so a
  *       manual-retry bridge surface (Wave 5+) can drive it.
+ *   (d) **RTV-102** — `kick()`, after a cancel or a confirm that left something pending, and every
+ *       five minutes.
  *
  * AUDIT (T231):
  *   The resolver forwards the original `reversal_pending_since`
@@ -52,10 +59,15 @@ import type {
 import type { PaymentAttemptsRepository } from './repositories/payment-attempts.repository.js';
 import type { TenderLineFsm } from './fsm/tender-line-fsm.js';
 import type { PaymentAuditEmitter } from './audit-emitter.js';
+import type { VoucherRedeemer } from './voucher-redeemer.js';
+import { mayBeRedeemed } from './voucher-lines.js';
 import type {
   ReverseVoucherInput,
   ReverseVoucherOutcome,
 } from './voucher-authority-client/reverse.js';
+
+/** RTV-102 — a line stays pending while the server is away or its cashier is signed out. */
+const RETRY_EVERY_MS = 5 * 60 * 1000;
 
 export interface ResolverLogger {
   info(payload: Record<string, unknown>, message: string): void;
@@ -90,6 +102,8 @@ export interface DeferredReversalResolverDeps {
     input: ReverseVoucherInput,
     options: { idempotencyKey: string },
   ) => Promise<ReverseVoucherOutcome>;
+  /** RTV-102 — the same instance as confirm's; absent while vouchers are off. */
+  voucherRedeemer?: VoucherRedeemer | undefined;
   networkRestoreSignal?: NetworkRestoreSignal;
   logger: ResolverLogger;
   clock: () => Date;
@@ -100,7 +114,9 @@ export interface DeferredReversalResolver {
   start(): Promise<void>;
   /** Single-shot scan-and-retry. Used by the cashier-initiated path. */
   runOnce(): Promise<void>;
-  /** Unsubscribe from the network-restore signal (test/teardown hook). */
+  /** RTV-102 — `runOnce` for a caller that does not wait; a failure is logged. */
+  readonly kick: () => void;
+  /** Stop the timer and unsubscribe from the network-restore signal. */
   stop(): void;
 }
 
@@ -113,32 +129,65 @@ export function createDeferredReversalResolver(
     tenderLineFsm,
     auditEmitter,
     reverseVoucher,
+    voucherRedeemer,
     networkRestoreSignal,
     logger,
     clock,
   } = deps;
 
   let unsubscribeSignal: (() => void) | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
   let running = false;
+  let runsAsked = 0;
 
-  async function processLine(line: PaymentTenderLineRow): Promise<void> {
-    if (line.voucher_authority_redemption_id === null) {
-      // Defence-in-depth — a `reversal_pending` voucher line without a
-      // persisted V-A redemption_id is impossible under T261 / T262
-      // (both paths only mark `reversal_pending` AFTER a redemption_id
-      // was stamped). But the column is nullable, so a corrupted row
-      // could appear in the scan; refuse to send a malformed V-A
-      // request and log for triage.
+  /**
+   * The line with its redemption id, or null when there is nothing to reverse now: the redeem is
+   * still unanswered, or its answer closed the line (the voucher was never used).
+   */
+  async function withRedemptionId(
+    line: PaymentTenderLineRow,
+  ): Promise<(PaymentTenderLineRow & { voucher_authority_redemption_id: string }) | null> {
+    const { voucher_authority_redemption_id: known } = line;
+    if (known !== null) return { ...line, voucher_authority_redemption_id: known };
+    const context = {
+      tender_line_id: line.tender_line_id,
+      payment_attempt_id: line.payment_attempt_id,
+    };
+    if (voucherRedeemer === undefined || !mayBeRedeemed(line)) {
+      logger.warn(
+        { ...context, reason: 'missing_voucher_authority_redemption_id' },
+        'deferred_reversal_resolver:skipped_malformed_row',
+      );
+      return null;
+    }
+    const answer = await voucherRedeemer.redeem(line.tender_line_id, null);
+    if (answer.kind === 'redeemed') {
+      return { ...line, voucher_authority_redemption_id: answer.redemption_id };
+    }
+    logger.warn({ ...context, outcome: answer.kind }, 'deferred_reversal_resolver:not_redeemed');
+    return null;
+  }
+
+  async function processLine(scanned: PaymentTenderLineRow): Promise<void> {
+    // Read again: the line may have been closed since the scan, by an answer that came meanwhile.
+    const current = linesRepo.findByLineId(scanned.tender_line_id);
+    if (current?.state !== 'reversal_pending') return;
+    const attempt = attemptsRepo.findById(current.payment_attempt_id);
+    // A settled sale keeps its voucher (RTV-102). Neither can happen: the settle refuses a pending
+    // line, a settled line cannot be reversed, and the attempt is a foreign key.
+    if (attempt === undefined || attempt.state === 'settled') {
       logger.warn(
         {
-          tender_line_id: line.tender_line_id,
-          payment_attempt_id: line.payment_attempt_id,
-          reason: 'missing_voucher_authority_redemption_id',
+          tender_line_id: current.tender_line_id,
+          payment_attempt_id: current.payment_attempt_id,
+          reason: attempt === undefined ? 'orphan_line_attempt_missing' : 'attempt_settled',
         },
-        'deferred_reversal_resolver:skipped_malformed_row',
+        'deferred_reversal_resolver:skipped_orphan',
       );
       return;
     }
+    const line = await withRedemptionId(current);
+    if (line === null) return;
     if (line.reversal_pending_since === null) {
       // Same defence-in-depth posture for the timestamp — the FSM
       // transition always stamps it, but a corrupted row would lack it.
@@ -149,19 +198,6 @@ export function createDeferredReversalResolver(
           reason: 'missing_reversal_pending_since',
         },
         'deferred_reversal_resolver:skipped_malformed_row',
-      );
-      return;
-    }
-    const attempt = attemptsRepo.findById(line.payment_attempt_id);
-    if (attempt === undefined) {
-      // FK violation — defence-in-depth.
-      logger.warn(
-        {
-          tender_line_id: line.tender_line_id,
-          payment_attempt_id: line.payment_attempt_id,
-          reason: 'orphan_line_attempt_missing',
-        },
-        'deferred_reversal_resolver:skipped_orphan',
       );
       return;
     }
@@ -251,64 +287,72 @@ export function createDeferredReversalResolver(
   }
 
   async function runOnce(): Promise<void> {
-    if (running) {
-      // Reentrancy guard — a network-restore signal landing while an
-      // app-start sweep is still in flight should not double-sweep.
-      // The in-flight sweep will pick up new pending lines naturally
-      // (the scan is re-issued at the start of the next call).
-      return;
-    }
+    runsAsked += 1;
+    // Never two sweeps at once. RTV-102: a line may have become pending after the running sweep's
+    // scan, so that run sweeps once more for this ask.
+    if (running) return;
     running = true;
     try {
-      const pending = linesRepo.findReversalPendingLines();
-      for (const line of pending) {
-        // Per-line try/catch (CR-2): a thrown error from one line — e.g., a
-        // V-A transport rejection in `reverseVoucher` or an unexpected FSM
-        // throw — must NOT abort the sweep. Other pending lines in the
-        // same pass still deserve their retry. The error is logged with
-        // the line id for triage; the line stays in `reversal_pending`
-        // and will be picked up on the next sweep (app-restart / network-
-        // restore signal / cashier retry).
-        try {
-          await processLine(line);
-        } catch (err: unknown) {
-          logger.error(
-            {
-              tender_line_id: line.tender_line_id,
-              payment_attempt_id: line.payment_attempt_id,
-              error: err instanceof Error ? err.message : String(err),
-            },
-            'deferred_reversal_resolver:line_threw',
-          );
-        }
-      }
+      let answered: number;
+      do {
+        answered = runsAsked;
+        await sweep();
+      } while (answered !== runsAsked);
     } finally {
       running = false;
     }
   }
 
+  async function sweep(): Promise<void> {
+    for (const line of linesRepo.findReversalPendingLines()) {
+      // Per-line try/catch (CR-2): a thrown error from one line — e.g., a
+      // V-A transport rejection in `reverseVoucher` or an unexpected FSM
+      // throw — must NOT abort the sweep. Other pending lines in the
+      // same pass still deserve their retry. The error is logged with
+      // the line id for triage; the line stays in `reversal_pending`
+      // and will be picked up on the next sweep.
+      try {
+        await processLine(line);
+      } catch (err: unknown) {
+        logger.error(
+          {
+            tender_line_id: line.tender_line_id,
+            payment_attempt_id: line.payment_attempt_id,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          'deferred_reversal_resolver:line_threw',
+        );
+      }
+    }
+  }
+
+  function kick(): void {
+    void runOnce().catch((err: unknown) => {
+      logger.error(
+        { error: err instanceof Error ? err.message : String(err) },
+        'deferred_reversal_resolver:run_failed',
+      );
+    });
+  }
+
   async function start(): Promise<void> {
+    timer ??= setInterval(kick, RETRY_EVERY_MS);
     if (networkRestoreSignal !== undefined) {
-      unsubscribeSignal = networkRestoreSignal.subscribe(() => {
-        // Fire-and-forget — surface failures via the logger but never
-        // throw into the signal source.
-        void runOnce().catch((err: unknown) => {
-          logger.error(
-            { error: err instanceof Error ? err.message : String(err) },
-            'deferred_reversal_resolver:run_failed',
-          );
-        });
-      });
+      unsubscribeSignal = networkRestoreSignal.subscribe(kick);
     }
     await runOnce();
   }
 
   function stop(): void {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
     if (unsubscribeSignal !== null) {
       unsubscribeSignal();
       unsubscribeSignal = null;
     }
   }
 
-  return { start, runOnce, stop };
+  return { start, runOnce, kick, stop };
 }

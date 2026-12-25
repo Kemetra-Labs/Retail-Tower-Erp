@@ -47,6 +47,9 @@ const OPERATION_IDS = ["consoleGetShiftClose", "consoleListShiftCloses"] as cons
 /** RT-384: optional on the wire until the RT-387 runtime emits them on every close. */
 const CONTRACT_AHEAD_OF_RUNTIME = ["frozenPolicy", "approvalRequiredByPolicy", "approvalMissing", "approverCheck"] as const;
 
+/** RTV-101: always sent, but not required, so the bump stays additive for a client pinned to 1.3.0-draft. */
+const VOID_CASH_KEYS = ["voidCashReported", "voidCashToCheck", "voidCashLines"] as const;
+
 /** The RT-383 required lists, pinned so the RT-384 bump stays strictly additive. */
 const RT383_SUMMARY_REQUIRED = [
   "shiftId",
@@ -231,9 +234,9 @@ function without<T extends object>(value: T, key: keyof T): Omit<T, typeof key> 
 // 1. Document + operations
 // ===========================================================================
 describe("shift-closes — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.3.0-draft (RT-592, on RT-620 and RT-384)", () => {
+  it("is an OpenAPI 3.1 document at version 1.4.0-draft (RTV-101, on RT-592)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.3.0-draft");
+    expect(doc.info?.version).toBe("1.4.0-draft");
   });
 
   it("carries an RT-384 note: additive, [GATED], non-breaking for Admin-Console RT-18", () => {
@@ -303,7 +306,7 @@ describe("shift-closes — auth and scope", () => {
 // 3. List filters and paging
 // ===========================================================================
 describe("shift-closes — list filters and paging", () => {
-  it("declares the RT-383 filters plus the RT-384 ones, all optional query parameters", () => {
+  it("declares the RT-383 filters plus the RT-384 and RTV-101 ones, all optional query parameters", () => {
     const names = params(LIST_PATH).map((p) => p.name);
     expect(names.sort()).toEqual(
       [
@@ -317,6 +320,7 @@ describe("shift-closes — list filters and paging", () => {
         "currency_code",
         "cursor",
         "min_abs_variance",
+        "needs_review",
         "page_size",
         "store_id",
       ].sort(),
@@ -393,12 +397,12 @@ describe("shift-closes — list filters and paging", () => {
 describe("shift-closes — projections", () => {
   const PROJECTIONS: SchemaName[] = ["ShiftCloseSummary", "ShiftClosePage", "ShiftCloseDetail", "ShiftCashMovement"];
 
-  it("is strict, and every key is required except the RT-384 fields ahead of the runtime", () => {
-    const ahead: readonly string[] = CONTRACT_AHEAD_OF_RUNTIME;
+  it("is strict, and every key is required except the RT-384 and RTV-101 fields", () => {
+    const optional: readonly string[] = [...CONTRACT_AHEAD_OF_RUNTIME, ...VOID_CASH_KEYS];
     for (const name of PROJECTIONS) {
       const s = schema(name);
       expect(s.additionalProperties).toBe(false);
-      const expected = Object.keys(s.properties ?? {}).filter((k) => !ahead.includes(k));
+      const expected = Object.keys(s.properties ?? {}).filter((k) => !optional.includes(k));
       expect([...(s.required ?? [])].sort()).toEqual(expected.sort());
     }
   });
@@ -422,6 +426,23 @@ describe("shift-closes — projections", () => {
       expect(props["approverCheck"]).toEqual({ $ref: "#/components/schemas/ApproverCheck" });
     }
     expect(doc.components!.schemas!["PolicyTriState"]!["enum"]).toEqual(["yes", "no", "unknown"]);
+  });
+
+  it("RTV-101: both projections say what the close reported, the detail lists every line", () => {
+    for (const name of ["ShiftCloseSummary", "ShiftCloseDetail"] as const) {
+      const props = schema(name).properties!;
+      for (const key of ["voidCashReported", "voidCashToCheck"]) expect(props[key]).toMatchObject({ type: "boolean" });
+    }
+    expect(Object.keys(schema("ShiftCloseSummary").properties!)).not.toContain("voidCashLines");
+    // The request's two maximums together (500 payouts, 50 exceptions).
+    expect(schema("ShiftCloseDetail").properties!["voidCashLines"]).toMatchObject({
+      type: "array",
+      maxItems: 550,
+      items: { $ref: "#/components/schemas/ShiftVoidCashLine" },
+    });
+    const line = doc.components!.schemas!["ShiftVoidCashLine"] as Record<string, unknown>;
+    expect(line["additionalProperties"]).toBe(false);
+    expect([...(line["required"] as string[])].sort()).toEqual(Object.keys(line["properties"] as object).sort());
   });
 
   it("carries no tenant id, device id, payload hash or credential", () => {

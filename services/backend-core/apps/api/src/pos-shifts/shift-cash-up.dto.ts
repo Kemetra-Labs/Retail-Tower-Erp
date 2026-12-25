@@ -123,6 +123,41 @@ const MAX_SALE_COUNT = 2_147_483_647;
 /** The most refund refs one close may claim (contract `maxItems`). */
 const MAX_REFUND_REFS = 1000;
 
+/** RTV-101: the most void cash lines one close may carry (contract `maxItems`). */
+const MAX_VOID_PAYOUTS = 500;
+const MAX_VOID_EXCEPTIONS = 50;
+
+/** `CashVoidPayout`: a void the server confirmed, then paid out. */
+const cashVoidPayout = z.object({ voidRef: uuid, amount: positiveAmount }).strict();
+
+/**
+ * An instant Postgres can store: it refuses year 0000 and offsets beyond
+ * ±15:59. An exception is never refused for its content, so what cannot be
+ * stored is a 400 here, not a 500 later.
+ */
+const storableInstant = instant.refine(
+  (value) => !value.startsWith("0000") && !/[+-](?:1[6-9]|2\d):\d{2}$/.test(value),
+  "must be a year after 0000 with an offset between -15:59 and +15:59",
+);
+
+/** `CashVoidException`: a manager attested that cash left without a confirmed void. */
+const cashVoidException = z
+  .object({
+    /** The `externalId` the till sent in `captureSale`. */
+    saleExternalId: z
+      .string()
+      .min(1)
+      .max(64)
+      .refine((text) => !text.includes("\u0000"), "must not contain NUL"),
+    amount: positiveAmount,
+    reason: z.enum(["void_refused", "void_unconfirmed", "payout_window_closed", "none"]),
+    paidAt: storableInstant,
+    approvalId: uuid,
+    approvedByUserId: uuid,
+    requestedByUserId: uuid,
+  })
+  .strict();
+
 /**
  * `CloseShiftRequest`. The service checks what depends on the recorded
  * shift: the amounts' precision against its currency (400), the arithmetic
@@ -150,6 +185,14 @@ export const CloseShiftRequestSchema = z
       z.array(uuid).refine((refs) => new Set(refs).size === refs.length, "must not repeat a return"),
     ),
     varianceApprovedByUserId: uuid.optional(),
+    /** RTV-101 (1.8.0-draft): both lists or neither; absent is a till too old to say. */
+    cashVoidPayouts: boundedArray(
+      MAX_VOID_PAYOUTS,
+      z
+        .array(cashVoidPayout)
+        .refine((lines) => new Set(lines.map((line) => line.voidRef)).size === lines.length, "must not repeat a void"),
+    ).optional(),
+    cashVoidExceptions: boundedArray(MAX_VOID_EXCEPTIONS, z.array(cashVoidException)).optional(),
     operatorUserId,
   })
   .strict()
@@ -159,6 +202,13 @@ export const CloseShiftRequestSchema = z
         code: z.ZodIssueCode.custom,
         path: ["forcedReason"],
         message: "is required for a forced close and absent otherwise",
+      });
+    }
+    if ((body.cashVoidPayouts === undefined) !== (body.cashVoidExceptions === undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [body.cashVoidPayouts === undefined ? "cashVoidPayouts" : "cashVoidExceptions"],
+        message: "cashVoidPayouts and cashVoidExceptions are sent together or not at all",
       });
     }
   });

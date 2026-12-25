@@ -38,8 +38,10 @@ info:
     **Who.** The human `cookieAuth` session only (Console). Writes: `owner` /
     `tenant_admin`. Reads: also `store_manager`, whose membership reads are
     limited to its own Stores. Store Managers have no price authoring rights
-    in V1 (Q-B2, owner-ratified). A resource of another tenant, out of scope
-    or absent, and a role outside an operation's list, are the same
+    in V1 (Q-B2, owner-ratified). Books and Zones belong to the whole tenant,
+    so every write also needs access to every store (RTV-96). A resource of
+    another tenant, out of scope or absent, a role outside an operation's
+    list, and a write without access to every store, are the same
     non-disclosing `404` (§II, §XII). Every unsafe request is subject to the
     RT-430 `Origin` check.
 
@@ -791,8 +793,9 @@ components:
     NotFound:
       description: >
         404 `not_found`, non-disclosing: identical for a resource of another
-        tenant, a Store outside the caller's scope, an absent id and a role
-        outside the operation's list.
+        tenant, a Store outside the caller's scope, an absent id, a role
+        outside the operation's list, and a write by a caller limited to
+        specific stores (RTV-96).
       content:
         application/json:
           schema:

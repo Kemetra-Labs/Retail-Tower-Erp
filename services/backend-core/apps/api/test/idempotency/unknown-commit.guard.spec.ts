@@ -19,6 +19,7 @@ it('only the reviewed routes keep their claim', () => {
     'consoleCreateGoodsReceipt',
     'consoleCreateSupplierPayment',
     'consoleCreateSupplierReturn',
+    'consoleRequestSupplierReturn',
     'createStockMovement',
     'createWriteOffRequest',
     'issue', // vouchers

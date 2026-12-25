@@ -220,10 +220,10 @@ function parseSegment(value: unknown, productId: string, sellUnit: string): Pric
   };
 }
 
-/** Whether the price is a whole number of the currency's minor units (`12.5000` EGP is). */
-function isPayable(amount: string, currencyCode: string): boolean {
+/** The price in minor units, or null when it is not a whole number of them (`12.5000` EGP is). */
+export function minorUnitsOf(amount: string, currencyCode: string): number | null {
   const shortest = amount.includes('.') ? amount.replace(/\.?0+$/, '') : amount;
-  return decimalStringToMinorUnits(shortest, exponentFor(currencyCode)) !== null;
+  return decimalStringToMinorUnits(shortest, exponentFor(currencyCode));
 }
 
 /**
@@ -261,7 +261,7 @@ export class ProjectionCheck {
     if (!sameEntry) this.entries += 1;
     if (sameEntry && (before.to === null || before.to > s.from)) return false;
     if (before !== null && before.currencyCode !== s.currencyCode) return false;
-    return s.pricingRevision === this.revision && isPayable(s.amount, s.currencyCode);
+    return s.pricingRevision === this.revision && minorUnitsOf(s.amount, s.currencyCode) !== null;
   }
 
   /** Call once, after the last segment. */

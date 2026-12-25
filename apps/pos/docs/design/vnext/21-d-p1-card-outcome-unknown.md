@@ -1,7 +1,15 @@
 # 21 — D-P1: external-card outcome input and UNKNOWN recovery (RT-250)
 
-**Status:** PROPOSED planning contract for owner review. Nothing here is implemented, and no
-implementation is authorized by this document.
+**Status:** SUPERSEDED in part (2026-12-24) by [32-card-charge-held.md](32-card-charge-held.md). Never
+approved, and nothing here is implemented.
+
+> **Do not build the cashier outcome choice.** On 2026-11-03 the owner rejected any screen where the
+> cashier declares a card charge paid, not paid or not sure (RT1044-OD-9, legacy RT-1044 c15252 and
+> c15436; reason in [rt-1044-flow-v05-evaluation.md](../rt-1044-flow-v05-evaluation.md) §7.3: a wrong
+> "not paid" offers payment again and charges the customer twice). This covers the outcome selector
+> (§1, §3.3, §5.1, §5.2), the cashier resolving an UNKNOWN (§4.1, §4.2, §5.3), decisions D-P1-1, D-P1-2
+> and D-P1-8, the copy rows M-P19, M-P20 and M-P24, and slices P1-A and P1-B as written. The storage
+> choice (§3.1, an `applying` card line) and the facts in §2 are carried into document 32.
 
 **Work Mode:** Planning (payment-state contract). **Repo:** `Kemetra/POS`.
 **Jira:** RT-250 (parent RT-2, W2). **Authority:** RT-10 (tender contract) and RT-24 (cashier

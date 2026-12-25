@@ -39,7 +39,7 @@
  */
 import { createHash } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import { readSaleEffectsActivation, runWithTenantContext } from "@data-pulse-2/db";
+import { readSaleEffectsActivation, runWithTenantContext, unitMapOf } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
@@ -113,6 +113,8 @@ export interface StockImportRequestWire {
   readonly settleSeconds: number;
   readonly overlapSeconds: number;
   readonly maxRows: number;
+  /** 1.2.0-draft: this Backend-Core takes `unitMap` on the report. */
+  readonly acceptsUnitMap: true;
   readonly itemCursor: string;
 }
 
@@ -237,6 +239,7 @@ export class ErpnextStockImportService {
           // The overlap applies to page 0's `after` only (contract: 0 on later pages and when `after` is null).
           overlapSeconds: row.page_seq === 0 && row.after_key !== null ? row.overlap_seconds : 0,
           maxRows: row.max_rows,
+          acceptsUnitMap: true,
           itemCursor: row.page_id,
         }),
       );
@@ -432,6 +435,7 @@ export class ErpnextStockImportService {
         settleSeconds: page.settle_seconds,
         primaryLocationId: anchor.primaryLocationId,
         actorId: input.actorId,
+        unitMap: unitMapOf(body.unitMap),
       },
       body.rows,
     );

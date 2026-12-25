@@ -151,6 +151,8 @@ services:
       # the CORS origin list (RT-336 same origin, CORS stays off) and
       # ERPNEXT_FEED_RESPONSIBILITIES_ENABLED (until the RT-419 hold lift).
       POS_RETURNS_ENABLED: ${POS_RETURNS_ENABLED:-false}
+      # RTV-145: "why did this branch's sales fall". Off by default; only the exact string true turns it on.
+      CONSOLE_SALES_CHANGE_ENABLED: ${CONSOLE_SALES_CHANGE_ENABLED:-false}
       POS_REFUND_SETTLE_BEFORE_POST_ENABLED: ${POS_REFUND_SETTLE_BEFORE_POST_ENABLED:-false}
       POS_LEGACY_REFUND_ENABLED: ${POS_LEGACY_REFUND_ENABLED:-false}
       # RT-1548: the affirmative return status read. Off by default; see
@@ -173,6 +175,9 @@ services:
       CONSOLE_RATE_LIMIT_TIMEOUT_MS: ${CONSOLE_RATE_LIMIT_TIMEOUT_MS:-}
       SUPPORT_ACCESS_MODE: ${SUPPORT_ACCESS_MODE:-}
       SUPPORT_NOTICES_ENABLED: ${SUPPORT_NOTICES_ENABLED:-}
+      MORNING_BRIEFING_EMAIL_ENABLED: ${MORNING_BRIEFING_EMAIL_ENABLED:-}
+      CONNECTOR_SELF_RENEWAL_ENABLED: ${CONNECTOR_SELF_RENEWAL_ENABLED:-}
+      CONNECTOR_SELF_RENEWAL_LEAD_DAYS: ${CONNECTOR_SELF_RENEWAL_LEAD_DAYS:-}
       PREAUTH_RATE_LIMIT_MODE: ${PREAUTH_RATE_LIMIT_MODE:-}
       PREAUTH_RATE_LIMIT_LIMIT: ${PREAUTH_RATE_LIMIT_LIMIT:-}
       PREAUTH_RATE_LIMIT_WINDOW_MS: ${PREAUTH_RATE_LIMIT_WINDOW_MS:-}
@@ -266,14 +271,16 @@ services:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
       # The audit retention sweep's own role, audit_retention_worker (RT-353).
       AUDIT_RETENTION_DATABASE_URL: ${AUDIT_RETENTION_DATABASE_URL:?AUDIT_RETENTION_DATABASE_URL required (audit retention role)}
+      # RTV-128: "true" emails the owner and managers when ERPNext refuses a sale or a sale needs repair
+      # (RT-1034). Off by default. Turn it on only after the next line's role exists.
+      SYNC_FAILURE_ALERT_ENABLED: ${SYNC_FAILURE_ALERT_ENABLED:-}
       # The sync-failure alert sweep's own role (RT-1556). No `:?` on purpose: the alert is off by
-      # default, so a deployment that has not turned it on needs no role. With
-      # SYNC_FAILURE_ALERT_ENABLED=true and this empty the worker refuses to boot.
-      # Compose does not forward SYNC_FAILURE_ALERT_ENABLED yet: the enable switch is a
-      # separate owner step, after the role exists.
+      # default, so a deployment that has not turned it on needs no role. With the switch on and
+      # this empty the worker refuses to boot.
       SYNC_FAILURE_ALERT_DATABASE_URL: ${SYNC_FAILURE_ALERT_DATABASE_URL:-}
       # RTV-58: "true" emails the support access notices. Off by default.
       SUPPORT_NOTICES_ENABLED: ${SUPPORT_NOTICES_ENABLED:-}
+      MORNING_BRIEFING_EMAIL_ENABLED: ${MORNING_BRIEFING_EMAIL_ENABLED:-}
       REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       NODE_ENV: production

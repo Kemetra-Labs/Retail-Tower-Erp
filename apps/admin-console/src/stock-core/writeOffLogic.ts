@@ -62,12 +62,18 @@ export const isOwnerOrAdmin = (role: string | null | undefined): boolean =>
 
 export type LineKind = "event" | "counted_shortage";
 
+/** A write-off's own line; a return's and a short close's lines have nothing to edit or copy. */
+export const isWriteOffLine = (kind: WriteOffRequestLine["kind"]): kind is LineKind =>
+  kind === "event" || kind === "counted_shortage";
+
 export interface WriteOffLineDraft {
   id: number;
   productId: string;
   name: string;
   trackingMode: "none" | "batch";
   identityId: string | null;
+  /** The code of a batch the form arrived with; never sent. */
+  identityCode?: string;
   quantity: string;
   status: InventoryStatus;
   /** Empty means the store's primary location (the field is left out). */
@@ -103,6 +109,27 @@ export const EMPTY_DRAFT: WriteOffDraft = {
 };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
+
+/** A line as it is first added: nothing typed yet. */
+export function newLine(
+  id: number,
+  product: Readonly<{ productId: string; name: string }>,
+  trackingMode: WriteOffLineDraft["trackingMode"],
+): WriteOffLineDraft {
+  return {
+    id,
+    productId: product.productId,
+    name: product.name,
+    trackingMode,
+    identityId: null,
+    quantity: "",
+    status: "sellable",
+    locationId: "",
+    kind: "event",
+    reason: null,
+    at: null,
+  };
+}
 
 /** An instant as the device's own `datetime-local` value, to the minute. */
 export function localInput(date: Date): string {
@@ -229,7 +256,10 @@ export function buildCreate(
 /** A new form's copy of an old request's lines, with their own times and reasons. */
 export function draftFrom(request: WriteOffRequest, replaces: string | null): WriteOffDraft {
   const lines = request.lines
-    .filter((l): l is WriteOffRequestLine & { tenantProductRef: string } => !!l.tenantProductRef)
+    .filter(
+      (l): l is WriteOffRequestLine & { tenantProductRef: string; kind: LineKind } =>
+        !!l.tenantProductRef && isWriteOffLine(l.kind),
+    )
     .map(
       (l, index): WriteOffLineDraft => ({
         id: index + 1,
@@ -281,9 +311,16 @@ const NONE: Actions = {
   recordAgain: false,
 };
 
-/** Goods with no product cannot be recorded from this form, so copying would drop them. */
+/**
+ * What the write-off form cannot record: goods with no product, which copying would drop, and
+ * (RTV-46) a return or a short close, which starts again from its receipt or its transfer.
+ */
 export const hasUncopiable = (request: WriteOffRequest): boolean =>
-  request.lines.some((l) => !l.tenantProductRef);
+  request.kind !== "write_off" || request.lines.some((l) => !l.tenantProductRef);
+
+/** A deleted store has no stock to take from, but a transfer on its way there can still be closed. */
+const deletedStoreStops = (request: WriteOffRequest, storeDeleted: boolean): boolean =>
+  storeDeleted && request.kind !== "transfer_short_close";
 
 export function actionsOf(
   request: WriteOffRequest,
@@ -299,8 +336,11 @@ export function actionsOf(
   if (request.state === "pending") {
     return {
       ...NONE,
-      approve: request.callerMayApprove && request.blocks.length === 0 && !storeDeleted,
-      reject: request.callerMayApprove,
+      approve:
+        request.callerMayApprove &&
+        request.blocks.length === 0 &&
+        !deletedStoreStops(request, storeDeleted),
+      reject: request.callerMayReject,
       cancel: own ? "cancel" : null,
     };
   }
@@ -335,6 +375,8 @@ export function onePersonWay(
       (l) => l.inventoryStatus === "quality_hold" || l.inventoryStatus === "recall_hold",
     );
   if (request.approvalCause === "held_stock" || held) return "person";
+  // Closing short takes an owner or admin on one side, whatever the limit says.
+  if (request.kind === "transfer_short_close" && !isOwnerOrAdmin(recorderRole)) return "person";
   return request.lines.some((l) => l.unknownValueCause) ? "noLimit" : "limit";
 }
 
@@ -354,7 +396,7 @@ export function notTickable(
 ): NotTickable | null {
   if (!request.callerMayApprove) return "refused";
   if (request.blocks.length > 0) return "blocked";
-  if (storeDeleted) return "deleted";
+  if (deletedStoreStops(request, storeDeleted)) return "deleted";
   return shownInFull ? null : "partial";
 }
 
@@ -394,4 +436,12 @@ export function totalOf(requests: readonly WriteOffRequest[]): { value?: string;
   }, 0n);
   const digits = String(sum).padStart(5, "0");
   return { value: `${digits.slice(0, -4)}.${digits.slice(-4)}`, unknown: 0 };
+}
+
+/** A quantity text (up to 4 decimals) in ten-thousandths, for exact comparison without `Number()`. */
+export function scaled(value: string): bigint | null {
+  const found = /^(-?)(\d+)(?:\.(\d{1,4})\d*)?$/.exec(value);
+  if (!found) return null;
+  const n = BigInt(`${found[2]}${(found[3] ?? "").padEnd(4, "0")}`);
+  return found[1] ? -n : n;
 }

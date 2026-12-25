@@ -10,7 +10,7 @@
  *   rev 1 (legacy_import)  book P1 100.0000 from 2030-01-01Z (absolute)
  *                          book P4  50.0000 from 2030-01-01T00:00 (store_local)
  *
- * Authors: OWNER (owner, `all`), ADMIN (tenant_admin), SPEC (owner, `specific`): three users.
+ * Authors: OWNER (owner), ADMIN (tenant_admin), PUBLISHER (owner): three users, each with every store.
  *
  * What this proves (`pricing/price-change-sets.yaml` submit, approve, reject, publish; spec 042
  * §3, §7, §8, §10; spec 041 data-model §2.3–§2.6):
@@ -66,8 +66,9 @@ import { seedConsoleMember } from "../_helpers/console-members";
 import { allContracts, contractDocument } from "../_helpers/openapi-contract";
 import { APP_ROLE_NAME, applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { PRODUCT_A_ACTIVE, PRODUCT_A_RETIRED, STORE_A_X, STORE_A_Y, TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
-import { bootScopedApp, SES_ADMIN_SPEC, SES_OWNER_ALL, SES_OWNER_SPEC } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
+import { bootScopedApp, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import { SES_MANAGER, seedConsoleSalesFixture } from "../console-sales/__support__/console-sales-fixture";
+import { seedAllStorePeople, SES_ADMIN_ALL, SES_PUBLISHER_ALL, USER_ADMIN_ALL } from "./__support__/all-store-people";
 
 type Session = string;
 
@@ -79,7 +80,6 @@ const a = (tag: string): string => `0a000000-0000-7000-8000-${tag.padStart(12, "
 const b = (tag: string): string => `0b000000-0000-7000-8000-${tag.padStart(12, "0")}`;
 /** The users behind the shared sessions (read-store-scope.ts). */
 const USER_OWNER_ALL = "0a000000-0000-7000-8000-0000019202a3";
-const USER_ADMIN_SPEC = "0a000000-0000-7000-8000-0000019202a2";
 const SES_OWNER_B = b("15b5a2");
 const ACTOR = a("15b5e2");
 const BOOK = a("15b5b0");
@@ -286,6 +286,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedConsoleSalesFixture(env);
+  await seedAllStorePeople(env.admin);
   await restrictToPricingGrants(env.admin);
   await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rt1484-publish-actor@example.test')`, [ACTOR]);
   await seedConsoleMember(env.admin, {
@@ -386,7 +387,7 @@ const ALL_ACKS = ["replaces", "invalidates_dependent"];
 async function approved(body: Record<string, unknown>): Promise<ChangeSet> {
   const set = await submitted(body);
   return ok(
-    await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, {
+    await send(op(set.header.id, "approve"), SES_ADMIN_ALL, {
       expectedVersion: set.header.version,
       previewHash: set.header.previewHash,
       acknowledgedFindings: ALL_ACKS,
@@ -426,13 +427,13 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     // Approve: four eyes, the bound preview, the acknowledgements.
     const approveBody = { expectedVersion: 1, previewHash: pending.header.previewHash, acknowledgedFindings: ["replaces"] };
     refused(await send(op(set.header.id, "approve"), SES_OWNER_ALL, approveBody), 403, "self_approval_forbidden");
-    refused(await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, { ...approveBody, previewHash: `sha256:${"b".repeat(64)}` }), 409, "preview_changed");
-    const noAck = await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, { ...approveBody, acknowledgedFindings: [] });
+    refused(await send(op(set.header.id, "approve"), SES_ADMIN_ALL, { ...approveBody, previewHash: `sha256:${"b".repeat(64)}` }), 409, "preview_changed");
+    const noAck = await send(op(set.header.id, "approve"), SES_ADMIN_ALL, { ...approveBody, acknowledgedFindings: [] });
     refused(noAck, 422, "acknowledgement_required");
     expect((noAck.body as { error: { message: string } }).error.message).toContain("replaces");
     refused(await publish(pending), 409, "change_set_invalid_state");
-    const approvedSet = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, approveBody));
-    expect(approvedSet.header).toMatchObject({ state: "approved", approved: { userId: USER_ADMIN_SPEC } });
+    const approvedSet = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_ALL, approveBody));
+    expect(approvedSet.header).toMatchObject({ state: "approved", approved: { userId: USER_ADMIN_ALL } });
 
     // Publish.
     refused(await publish({ ...approvedSet, header: { ...approvedSet.header, version: 2 } }), 409, "version_conflict");
@@ -525,7 +526,7 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
       "pricing.change_set.approved",
       "pricing.change_set.published",
     ]);
-    expect(audit.rows[4]!.metadata).toMatchObject({ revision_no: before + 1, kind: "standard", emergency: false, approved_by_user_id: USER_ADMIN_SPEC });
+    expect(audit.rows[4]!.metadata).toMatchObject({ revision_no: before + 1, kind: "standard", emergency: false, approved_by_user_id: USER_ADMIN_ALL });
     expect(await scalar(`SELECT count(*)::text AS v FROM audit_events WHERE target_id = $1 AND action = 'pricing.change_set.superseded'`, [CS_LEGACY])).toBe("1");
 
     // The revision is immutable: even the superuser cannot edit or delete it.
@@ -579,11 +580,11 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
 
   it("emergency: an owner or tenant_admin starts it; without an independent second approver it never publishes", async () => {
     if (skip()) return;
-    const set = await validated({ kind: "emergency", reason: "Recall", items: [bookPrice(P6, "9", "2040-01-01T00:00:00Z")] }, SES_ADMIN_SPEC);
-    const pending = await ok(await send(op(set.header.id, "submit"), SES_ADMIN_SPEC, { expectedVersion: 1 }));
+    const set = await validated({ kind: "emergency", reason: "Recall", items: [bookPrice(P6, "9", "2040-01-01T00:00:00Z")] }, SES_ADMIN_ALL);
+    const pending = await ok(await send(op(set.header.id, "submit"), SES_ADMIN_ALL, { expectedVersion: 1 }));
     expect(pending.header.state).toBe("pending_approval");
-    refused(await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, { expectedVersion: 1, previewHash: pending.header.previewHash, acknowledgedFindings: ALL_ACKS }), 403, "self_approval_forbidden");
-    refused(await publish(pending, SES_ADMIN_SPEC), 409, "change_set_invalid_state");
+    refused(await send(op(set.header.id, "approve"), SES_ADMIN_ALL, { expectedVersion: 1, previewHash: pending.header.previewHash, acknowledgedFindings: ALL_ACKS }), 403, "self_approval_forbidden");
+    refused(await publish(pending, SES_ADMIN_ALL), 409, "change_set_invalid_state");
     // An approval by its own author (written outside the API) is refused at publish too, writing nothing.
     await env!.admin.query(
       `UPDATE change_sets SET state = 'approved', approved_by_user_id = created_by_user_id, approved_at = now() WHERE id = $1`,
@@ -596,8 +597,8 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     // With an independent approver it publishes as an emergency revision, audited as one.
     const second = await validated({ kind: "emergency", reason: "Recall 2", items: [bookPrice(P6, "8", "2041-01-01T00:00:00Z")] });
     const sub = await ok(await send(op(second.header.id, "submit"), SES_OWNER_ALL, { expectedVersion: 1 }));
-    const appr = await ok(await send(op(second.header.id, "approve"), SES_ADMIN_SPEC, { expectedVersion: 1, previewHash: sub.header.previewHash, acknowledgedFindings: ALL_ACKS }));
-    const res = await publish(appr, SES_OWNER_SPEC);
+    const appr = await ok(await send(op(second.header.id, "approve"), SES_ADMIN_ALL, { expectedVersion: 1, previewHash: sub.header.previewHash, acknowledgedFindings: ALL_ACKS }));
+    const res = await publish(appr, SES_PUBLISHER_ALL);
     status(res, 200);
     const revisionNo = (res.body as { revisionNo: number }).revisionNo;
     expect(await scalar(`SELECT kind AS v FROM pricing_revisions WHERE tenant_id = $1 AND revision_no = $2`, [TENANT_A, revisionNo])).toBe("emergency");
@@ -627,7 +628,7 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     refused(await send(op(set.header.id, "approve"), SES_OWNER_ALL, approveBody), 403, "self_approval_forbidden");
     refused(await publish(set), 409, "change_set_invalid_state");
     expect(await head()).toBe(before);
-    const appr = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, approveBody));
+    const appr = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_ALL, approveBody));
     const res = await publish(appr);
     status(res, 200);
     const { revisionNo } = res.body as { revisionNo: number };
@@ -646,18 +647,18 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
   it("reject returns a pending set to draft at version + 1 with lastRejection; blocking findings refuse submit", async () => {
     if (skip()) return;
     const pending = await submitted({ items: [bookPrice(P3, "30", "2042-01-01T00:00:00Z")] });
-    refused(await send(op(pending.header.id, "reject"), SES_ADMIN_SPEC, { expectedVersion: 1 }), 400, "validation_error");
-    const rejected = await ok(await send(op(pending.header.id, "reject"), SES_ADMIN_SPEC, { expectedVersion: 1, reason: "Too deep" }));
+    refused(await send(op(pending.header.id, "reject"), SES_ADMIN_ALL, { expectedVersion: 1 }), 400, "validation_error");
+    const rejected = await ok(await send(op(pending.header.id, "reject"), SES_ADMIN_ALL, { expectedVersion: 1, reason: "Too deep" }));
     expect(rejected.header).toMatchObject({
       state: "draft",
       version: 2,
       previewHash: null,
       validatedAtRevision: null,
       submitted: null,
-      lastRejection: { userId: USER_ADMIN_SPEC, reason: "Too deep" },
+      lastRejection: { userId: USER_ADMIN_ALL, reason: "Too deep" },
     });
     expect(rejected.summary).toBeNull();
-    refused(await send(op(pending.header.id, "reject"), SES_ADMIN_SPEC, { expectedVersion: 2, reason: "Again" }), 409, "change_set_invalid_state");
+    refused(await send(op(pending.header.id, "reject"), SES_ADMIN_ALL, { expectedVersion: 2, reason: "Again" }), 409, "change_set_invalid_state");
     refused(await send(op(pending.header.id, "submit"), SES_OWNER_ALL, { expectedVersion: 2 }), 409, "change_set_invalid_state");
     const audit = await scalar(`SELECT metadata::text AS v FROM audit_events WHERE target_id = $1 AND action = 'pricing.change_set.rejected'`, [pending.header.id]);
     expect(audit).not.toContain("Too deep");
@@ -808,14 +809,14 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     const pending = await submitted({ items: [bookPrice(P.late, "5", "2047-01-01T00:00:00Z")] });
     const toApprove = await submitted({ items: [bookPrice(P.late, "6", "2047-06-01T00:00:00Z", "2047-09-01T00:00:00Z")] });
     const ready = await ok(
-      await send(op(pending.header.id, "approve"), SES_ADMIN_SPEC, { expectedVersion: 1, previewHash: pending.header.previewHash, acknowledgedFindings: ALL_ACKS }),
+      await send(op(pending.header.id, "approve"), SES_ADMIN_ALL, { expectedVersion: 1, previewHash: pending.header.previewHash, acknowledgedFindings: ALL_ACKS }),
     );
     const before = await head();
     service.clock = () => Date.parse("2047-07-01T00:00:00Z");
     try {
       refused(await publish(ready), 409, "stale_validation");
       refused(
-        await send(op(toApprove.header.id, "approve"), SES_ADMIN_SPEC, { expectedVersion: 1, previewHash: toApprove.header.previewHash, acknowledgedFindings: ALL_ACKS }),
+        await send(op(toApprove.header.id, "approve"), SES_ADMIN_ALL, { expectedVersion: 1, previewHash: toApprove.header.previewHash, acknowledgedFindings: ALL_ACKS }),
         409,
         "stale_validation",
       );
@@ -1130,7 +1131,7 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     const set = await validated({ kind: "emergency", reason: "Recall", items: [bookPrice(P.pEmergency, "10", "2071-01-01T00:00:00Z")] });
     await at2("2071-06-01T00:00:00Z", async () => {
       const sub = await ok(await send(op(set.header.id, "submit"), SES_OWNER_ALL, { expectedVersion: 1 }));
-      const appr = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, approveOf(sub)));
+      const appr = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_ALL, approveOf(sub)));
       status(await publish(appr), 200);
     });
     expect(await staleRows(set.header.id)).toEqual([]);
@@ -1154,17 +1155,17 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     // One minute before the first Store's activation the set approves; one minute after it (other
     // Stores still ahead) it is stale.
     await at2(new Date(earliest - 60_000).toISOString(), async () => {
-      expect((await ok(await send(op(early.header.id, "approve"), SES_ADMIN_SPEC, approveOf(early)))).header.state).toBe("approved");
+      expect((await ok(await send(op(early.header.id, "approve"), SES_ADMIN_ALL, approveOf(early)))).header.state).toBe("approved");
     });
     await at2(new Date(earliest + 60_000).toISOString(), async () => {
-      refused(await send(op(late.header.id, "approve"), SES_ADMIN_SPEC, approveOf(late)), 409, "stale_validation");
+      refused(await send(op(late.header.id, "approve"), SES_ADMIN_ALL, approveOf(late)), 409, "stale_validation");
     });
     expect(await scalar(`SELECT state || ':' || version AS v FROM change_sets WHERE id = $1`, [late.header.id])).toBe("draft:2");
     expect(await staleRows(late.header.id)).toEqual([expect.objectContaining({ previous_state: "pending_approval" })]);
 
     const move = await submitted({ items: [{ op: "move_store_zone", storeId: STORE_A_X, zoneId: ZONE_NORTH, effectiveFrom: "2073-01-01T00:00:00Z" }] });
     await at2("2073-01-01T00:00:01Z", async () => {
-      refused(await send(op(move.header.id, "approve"), SES_ADMIN_SPEC, approveOf(move)), 409, "stale_validation");
+      refused(await send(op(move.header.id, "approve"), SES_ADMIN_ALL, approveOf(move)), 409, "stale_validation");
     });
     expect(await scalar(`SELECT state || ':' || version AS v FROM change_sets WHERE id = $1`, [move.header.id])).toBe("draft:2");
     expect(await staleRows(move.header.id)).toEqual([
@@ -1177,10 +1178,10 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     const set = await submitted({ items: [bookPrice(P.m3, "13", "2074-01-01T00:00:00Z")] });
     const earliest = (set.summary as { earliestEffectiveAt: string }).earliestEffectiveAt;
     expect(earliest).toBeTruthy();
-    await ok(await send(op(set.header.id, "reject"), SES_ADMIN_SPEC, { expectedVersion: 1, reason: "Again" }));
+    await ok(await send(op(set.header.id, "reject"), SES_ADMIN_ALL, { expectedVersion: 1, reason: "Again" }));
     const again = await ok(await send(op(set.header.id, "validate"), SES_OWNER_ALL, { expectedVersion: 2 }));
     const sub = await ok(await send(op(set.header.id, "submit"), SES_OWNER_ALL, { expectedVersion: 2 }));
-    const appr = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, approveOf(sub)));
+    const appr = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_ALL, approveOf(sub)));
     status(await publish(appr), 200);
     const audit = await env!.admin.query<{ action: string; metadata: Record<string, unknown> }>(
       `SELECT action, metadata FROM audit_events WHERE target_id = $1 ORDER BY occurred_at, id`,

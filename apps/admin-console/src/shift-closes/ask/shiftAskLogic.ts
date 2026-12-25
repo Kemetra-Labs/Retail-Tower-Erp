@@ -6,7 +6,8 @@
  *  - NO ARITHMETIC ON FIGURES. A figure is the string or integer the server returned; a variance is
  *    shown signed exactly as recorded, with the direction label the server read from the sign.
  *  - SCOPE FROM CONTROLS ONLY. Stores and the day come from the panel's controls, the shift from
- *    the page route; the question text only selects a template and is never parsed here.
+ *    the page route; the question text only selects a template. A refused text that is only a day
+ *    or a store of the caller moves the controls themselves (RTV-114), and is not sent as scope.
  *
  * The server stays the authority: any store outside the caller's scope is its non-disclosing 404,
  * and open shifts for a caller who may not read them are its refusal. The client rules below only
@@ -35,6 +36,7 @@ import type {
   ShiftTableCell,
   ShiftTemplateId,
 } from "@/lib/ai-manager-shift-queries";
+import { type NamedPeriod, periodRange, storeNamed, todayOf } from "@/lib/ask-follow-up";
 
 // --- Access ---------------------------------------------------------------------
 
@@ -177,6 +179,46 @@ export function validateShiftAsk(
   if (controls.day === "date" && !ISO_DATE.test(controls.date))
     errors.date = "aiManagerShift.error.date";
   return errors;
+}
+
+/** The open shifts questions: always as of now, never of a day. */
+const OPEN_NOW: readonly ShiftTemplateId[] = OPEN_CHIPS.map((chip) => chip.id);
+
+/** What a follow-up asks: the controls to move and the question to ask with them, or a reason. */
+type ShiftStep = { patch: Partial<ShiftControls>; ask: ShiftTemplateId } | { hint: MessageKey };
+
+function dayStep(period: NamedPeriod, last: ShiftTemplateId, today: string): ShiftStep {
+  if (OPEN_NOW.includes(last)) return { hint: "aiManagerShift.followUp.openNow" };
+  if (period === "today" || period === "yesterday") return { patch: { day: period }, ask: last };
+  if (period !== "day_before_yesterday") return { hint: "aiManagerShift.followUp.oneDay" };
+  const { from: date } = periodRange(period, today);
+  return { patch: { day: "date", date }, ask: last };
+}
+
+function storeStep(
+  store: string,
+  last: ShiftTemplateId,
+  stores: readonly StoreOption[],
+  tenantWide: boolean,
+): ShiftStep {
+  const openNow = OPEN_NOW.includes(last);
+  if (store !== "all") return { patch: { pickedStoreIds: [store] }, ask: openNow ? "T-S6" : last };
+  const ask = openNow ? "T-S5" : last;
+  const scopeWide = tenantWide && SCOPE_WIDE.includes(ask);
+  return { patch: { pickedStoreIds: scopeWide ? [] : stores.map((s) => s.id) }, ask };
+}
+
+/** RTV-114: what a short follow-up asks of the last answer; null when its words name nothing here. */
+export function followUpShift(
+  { said, period, last }: { said: string; period: NamedPeriod | undefined; last: ShiftTemplateId },
+  controls: ShiftControls,
+  stores: readonly StoreOption[],
+  tenantWide: boolean,
+  now?: Date,
+): ShiftStep | null {
+  if (period) return dayStep(period, last, todayOf(stores, controls.pickedStoreIds, now));
+  const store = storeNamed(said, stores);
+  return store === undefined ? null : storeStep(store, last, stores, tenantWide);
 }
 
 function dateRefOf(controls: ShiftControls): ShiftDateRef {

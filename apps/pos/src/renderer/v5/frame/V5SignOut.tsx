@@ -7,9 +7,16 @@ const SIGN_OUT_ERROR = 'تعذّر تسجيل الخروج — حاول مرة �
 const PAYMENT_OPEN_HINT = 'أكمل الدفع أو ألغِه أولاً';
 // RT-298 — a force-failed attempt with live tender: only a manager can move on.
 const PAYMENT_HELD_HINT = 'اطلب من المدير مراجعة الدفع أولاً';
+// RTV-116 — an unrecorded card charge cannot be cancelled here.
+const PAYMENT_UNCERTAIN_HINT = 'سجّل البطاقة أو علّق البيع أولاً';
 // RT-444 (RT-116 §3.4) — main refused: the session holds a payment with live tender.
 const PAYMENT_IN_PROGRESS = 'يوجد دفع جارٍ. أكمل الدفع أو ألغِه قبل تسجيل الخروج.';
 const HINT_ID = 'v5-sign-out-hint';
+const BLOCK_HINT = {
+  open: PAYMENT_OPEN_HINT,
+  uncertain: PAYMENT_UNCERTAIN_HINT,
+  held: PAYMENT_HELD_HINT,
+} as const;
 
 function signOutThroughMain(): Promise<SignOutResponse> {
   const api = (window as unknown as { api?: PreloadBridgeAPI }).api;
@@ -121,7 +128,7 @@ function SignOutButton({ flow }: Readonly<{ flow: SignOutFlow }>): JSX.Element {
       </button>
       {paymentOpen && (
         <span id={HINT_ID} className="v5-frame__sign-out-hint">
-          {block === 'held' ? PAYMENT_HELD_HINT : PAYMENT_OPEN_HINT}
+          {BLOCK_HINT[block]}
         </span>
       )}
     </div>

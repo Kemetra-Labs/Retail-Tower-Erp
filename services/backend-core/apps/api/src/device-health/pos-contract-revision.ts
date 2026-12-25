@@ -31,5 +31,9 @@
  *      void, cashier void and return bodies accept `deviceSeq`. A POS sends
  *      them only once a reply carried revision 5 or more: an older
  *      Backend-Core refuses the unknown keys with a 400.
+ *   6  RTV-101: `closeShift` accepts `cashVoidPayouts` and `cashVoidExceptions`.
+ *      A POS records both in every close and holds that close until a reply
+ *      carried revision 6 or more: an older Backend-Core refuses the unknown
+ *      keys with a 400.
  */
-export const POS_CONTRACT_REVISION = 5;
+export const POS_CONTRACT_REVISION = 6;

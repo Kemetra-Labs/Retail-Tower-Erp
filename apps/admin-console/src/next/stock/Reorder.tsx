@@ -1,8 +1,13 @@
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type Locale, useT } from "@/i18n";
 import { trimQuantity } from "@/lib/quantity";
+import { ramadanReminder } from "@/lib/ramadan";
 import type { ReorderEntry, ReorderSuggestion } from "@/lib/reorder-suggestions-queries";
 import {
+  type ReorderAssumptions,
+  assumptionOptions,
+  assumptionToSearch,
+  assumptionsFromSearch,
   coverFromSearch,
   coverOptions,
   coverToSearch,
@@ -11,20 +16,22 @@ import {
   understateReasons,
 } from "@/lib/reorderSuggestionsLogic";
 import { rowReasonKey } from "@/lib/stockWhyLogic";
+import { useOrdersSwitch } from "@/lib/usePurchaseOrders";
 import type { PagedState } from "@/stock-core/inventoryRead";
 import { useReorderSuggestions } from "@/stock-core/useReorderSuggestions";
 import { useId, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { ScrollRegion } from "../table";
 import { dateTimeYearLabel, fmtInt, shortDate } from "../today/format";
 import { Panel } from "../today/parts";
-import { Button, EmptyState, Note, Pill } from "../ui";
+import { EmptyState, Note, Pill } from "../ui";
 import { SalesOffNote, StockWhyPanel, WhyButton, type WhyTarget } from "./StockWhyPanel";
 import type { StockCopy } from "./copy";
-import { CountReadError } from "./countParts";
-import { LoadMore, Loading } from "./parts";
+import { PagedFoot, pagedFirstRead } from "./countParts";
+import { DraftButton } from "./parts";
 import { Qty } from "./quantity";
+import { countDraftLink, orderDraftLink } from "./reorderDrafts";
 import {
   PROPOSAL_HREF,
   type TransferProposal,
@@ -36,8 +43,8 @@ import {
 /**
  * RT-1841 Stock › Reorder (RT-1824 slice 2): the server's reorder proposals
  * (`consoleListReorderSuggestions`, RT-1840) for the scope header's store, or for the whole scope.
- * Read-only: it orders, reserves and sends nothing, and links to Purchasing and Transfers only
- * where the member may open them. The target cover is in the URL (`?cover=`, the contract default
+ * It orders, reserves and sends nothing, and links to Purchasing and Transfers only
+ * where the member may open them. RTV-86: a row may also open "New order" or a count, filled in. The target cover is in the URL (`?cover=`, the contract default
  * 14 stays out of it). Every figure is the server's, in the server's order: a null is the word
  * Unknown, never 0, and nothing is computed here (UX-13.5). The figures are what the tills have
  * sent (`received_only`), so the notice saying so is always shown.
@@ -50,38 +57,102 @@ const PURCHASING_PATH = "/next/stock/purchasing/receipts";
 const TRANSFERS_PATH = "/next/stock/transfers";
 const READ_KEYS = { failed: "reorder.error.failed", notFound: "reorder.error.notFound" } as const;
 
-/** The target selector: writes the URL at once (one new read from the first page). */
-function CoverOptions({
-  cover,
+/** One selector that writes the URL at once. */
+function Choice({
+  label,
+  value,
+  options,
+  word,
   onChange,
-}: Readonly<{ cover: number; onChange: (days: number) => void }>): React.JSX.Element {
-  const t = useT();
+}: Readonly<{
+  label: string;
+  value: number;
+  options: readonly number[];
+  word: (n: number) => string;
+  onChange: (n: number) => void;
+}>): React.JSX.Element {
   const id = useId();
+  return (
+    <label className="d-field" htmlFor={id}>
+      <span className="lbl">{label}</span>
+      <span className="d-input">
+        <select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+          {options.map((n) => (
+            <option key={n} value={n}>
+              {word(n)}
+            </option>
+          ))}
+        </select>
+      </span>
+    </label>
+  );
+}
+
+/** The target and the person's two assumptions, each in the URL (one new read from page one). */
+function ReorderOptions({
+  cover,
+  assumed,
+  search,
+  setSearch,
+}: Readonly<{
+  cover: number;
+  assumed: ReorderAssumptions;
+  search: URLSearchParams;
+  setSearch: (next: URLSearchParams) => void;
+}>): React.JSX.Element {
+  const t = useT();
+  const days = (n: number) => t("reorder.days", { count: n });
   return (
     <form
       className="d-panel d-stock-pad d-reorder-options"
       aria-label={t("reorder.options")}
       onSubmit={(e) => e.preventDefault()}
-      // The target writes the URL; it is not unsaved work for the shell's leave guard.
+      // These write the URL; they are not unsaved work for the shell's leave guard.
       data-dirty-guard="off"
     >
-      <label className="d-field" htmlFor={`${id}-cover`}>
-        <span className="lbl">{t("reorder.cover.label")}</span>
-        <span className="d-input">
-          <select
-            id={`${id}-cover`}
-            value={cover}
-            onChange={(e) => onChange(Number(e.target.value))}
-          >
-            {coverOptions(cover).map((d) => (
-              <option key={d} value={d}>
-                {t("reorder.days", { count: d })}
-              </option>
-            ))}
-          </select>
-        </span>
-      </label>
+      <Choice
+        label={t("reorder.cover.label")}
+        value={cover}
+        options={coverOptions(cover)}
+        word={days}
+        onChange={(n) => setSearch(coverToSearch(search, n))}
+      />
+      <Choice
+        label={t("reorder.lead.label")}
+        value={assumed.lead}
+        options={assumptionOptions("lead", assumed.lead)}
+        word={days}
+        onChange={(n) => setSearch(assumptionToSearch(search, "lead", n))}
+      />
+      <Choice
+        label={t("reorder.change.label")}
+        value={assumed.change}
+        options={assumptionOptions("change", assumed.change)}
+        word={(n) =>
+          n === 0
+            ? t("reorder.change.same")
+            : t(n > 0 ? "reorder.change.more" : "reorder.change.less", { percent: Math.abs(n) })
+        }
+        onChange={(n) => setSearch(assumptionToSearch(search, "change", n))}
+      />
     </form>
+  );
+}
+
+/** Ramadan in the days to cover but not in the sales period, or the other way round. */
+function RamadanNote({
+  entry,
+  horizon,
+}: Readonly<{ entry: ReorderEntry | undefined; horizon: number }>): React.JSX.Element | null {
+  const t = useT();
+  if (!entry) return null;
+  const { window, asOf } = entry.page;
+  const which = ramadanReminder(window.from, 28, Date.parse(asOf), horizon);
+  if (!which) return null;
+  return (
+    <Note kind="warn" title={t("reorder.ramadan.title")}>
+      <p>{t(which === "ahead" ? "reorder.ramadan.ahead" : "reorder.ramadan.after")}</p>
+    </Note>
   );
 }
 
@@ -154,6 +225,18 @@ function OnHand({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Elemen
           })}
         </span>
       )}
+      {isZeroQuantity(row.onOrder) ? null : (
+        <span className="d-reorder-sub d-muted">
+          {t.rich("reorder.onOrder", {
+            qty: (
+              <bdi dir="ltr" className="d-num">
+                {trimQuantity(row.onOrder)}
+              </bdi>
+            ),
+            unit: <span className="d-muted">{row.stockingUnit ?? ""}</span>,
+          })}
+        </span>
+      )}
     </>
   );
 }
@@ -207,52 +290,82 @@ function Notes({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element
   return lines.length > 0 ? <ul className="d-reorder-notes">{lines}</ul> : null;
 }
 
-/**
- * Opens "New transfer" filled in from this row; the person reviews and saves it there. A button, not a
- * link: what it carries is not in the address, so a new tab would open an empty form.
- */
-function DraftButton({ proposal }: Readonly<{ proposal: TransferProposal }>): React.JSX.Element {
+/** The forms a row may open: a transfer, a purchase order, or a count that would fix its figure. */
+interface RowDrafts {
+  transfer: TransferProposal | null;
+  order: ReturnType<typeof orderDraftLink> | null;
+  count: ReturnType<typeof countDraftLink>;
+}
+
+function Drafts({
+  row,
+  drafts,
+}: Readonly<{ row: ReorderSuggestion; drafts: RowDrafts }>): React.JSX.Element {
   const t = useT();
-  const navigate = useNavigate();
-  const { productName: product, storeName: store } = proposal;
+  const names = { product: row.productName, store: row.storeName };
+  const { transfer, order, count } = drafts;
   return (
-    <span className="d-reorder-draft">
-      <Button
-        size="sm"
-        aria-label={t("reorder.draft.openFor", { product, store })}
-        onClick={() => void navigate(PROPOSAL_HREF, { state: proposalState(proposal) })}
-      >
-        {t("reorder.draft.open")}
-      </Button>
-    </span>
+    <>
+      {transfer ? (
+        <DraftButton
+          label={t("reorder.draft.open")}
+          name={t("reorder.draft.openFor", names)}
+          to={PROPOSAL_HREF}
+          state={proposalState(transfer)}
+        />
+      ) : null}
+      {order ? (
+        <DraftButton
+          label={t("reorder.draft.order")}
+          name={t("reorder.draft.orderFor", names)}
+          {...order}
+        />
+      ) : null}
+      {count ? (
+        <DraftButton
+          label={t("reorder.draft.count")}
+          name={t("reorder.draft.countFor", names)}
+          {...count}
+        />
+      ) : null}
+    </>
   );
 }
 
-/** Which rows may open a draft: none without the Transfers tab. */
-type DraftOf = (row: ReorderSuggestion) => TransferProposal | null;
+type DraftsOf = (row: ReorderSuggestion) => RowDrafts;
 
 /** `scopedAway`: a selected store can only send from itself, so its shortage is drafted unscoped. */
 function useDrafts(
-  transfers: boolean,
+  may: Readonly<{ transfers: boolean; purchasing: boolean; counts: boolean }>,
   entries: readonly ReorderEntry[],
-): { draftOf: DraftOf; scopedAway: boolean } {
-  const { activeStoreId } = useOverviewSession();
+): { draftsOf: DraftsOf; scopedAway: boolean } {
+  const { activeStoreId, tenantId } = useOverviewSession();
   const mine = useShell().adapter.useStores().rows;
+  // Asked only where the member has Purchasing; off or unread offers no order.
+  const ordersOn = useOrdersSwitch(may.purchasing ? tenantId : null).state === "on";
   const from = (row: ReorderSuggestion, active: string | null) =>
-    transfers && canSendInto(row.storeId, active, mine) ? proposalOf(row) : null;
+    may.transfers && canSendInto(row.storeId, active, mine) ? proposalOf(row) : null;
+  const orderOf = (row: ReorderSuggestion) => {
+    const proposal = ordersOn ? proposalOf(row) : null;
+    return proposal ? orderDraftLink(proposal) : null;
+  };
   return {
-    draftOf: (row) => from(row, activeStoreId),
+    draftsOf: (row) => ({
+      transfer: from(row, activeStoreId),
+      order: orderOf(row),
+      count: may.counts ? countDraftLink(row) : null,
+    }),
     scopedAway: activeStoreId !== null && entries.some(({ row }) => from(row, null) !== null),
   };
 }
 
 function Row({
   row,
-  draft,
+  drafts,
   onWhy,
 }: Readonly<{
   row: ReorderSuggestion;
-  draft: TransferProposal | null;
+  drafts: RowDrafts;
   onWhy: (target: WhyTarget) => void;
 }>): React.JSX.Element {
   const t = useT();
@@ -286,7 +399,18 @@ function Row({
       </td>
       <td className="r em">
         <Qty value={row.coveredDays === 0 ? null : row.suggestedQuantity} unit={row.stockingUnit} />
-        {draft ? <DraftButton proposal={draft} /> : null}
+        {row.reorderLevel === null ? null : (
+          <span className="d-reorder-sub d-muted">
+            {t.rich("reorder.level", {
+              qty: (
+                <bdi dir="ltr" className="d-num">
+                  {trimQuantity(row.reorderLevel)}
+                </bdi>
+              ),
+            })}
+          </span>
+        )}
+        <Drafts row={row} drafts={drafts} />
       </td>
     </tr>
   );
@@ -294,11 +418,11 @@ function Row({
 
 function Table({
   entries,
-  draftOf,
+  draftsOf,
   onWhy,
 }: Readonly<{
   entries: readonly ReorderEntry[];
-  draftOf: DraftOf;
+  draftsOf: DraftsOf;
   onWhy: (target: WhyTarget) => void;
 }>): React.JSX.Element {
   const t = useT();
@@ -333,7 +457,7 @@ function Table({
             <Row
               key={`${row.storeId}/${row.productId}`}
               row={row}
-              draft={draftOf(row)}
+              drafts={draftsOf(row)}
               onWhy={onWhy}
             />
           ))}
@@ -346,31 +470,20 @@ function Table({
 function Body({
   c,
   list,
-  draftOf,
+  draftsOf,
   cover,
   locale,
 }: Readonly<{
   c: StockCopy;
   list: PagedState<ReorderEntry>;
-  draftOf: DraftOf;
+  draftsOf: DraftsOf;
   cover: number;
   locale: Locale;
 }>): React.JSX.Element {
   const t = useT();
   const [why, setWhy] = useState<WhyTarget | null>(null);
-  if (list.isLoading) return <Loading c={c} height={260} />;
-  if (list.error) {
-    return (
-      <div className="d-stock-pad">
-        <CountReadError
-          error={list.error}
-          keys={READ_KEYS}
-          retry={list.retry}
-          retryLabel={c.retry}
-        />
-      </div>
-    );
-  }
+  const waiting = pagedFirstRead(c, list, READ_KEYS);
+  if (waiting) return waiting;
   if (list.rows.length === 0 && !list.hasMore) {
     return (
       <>
@@ -383,19 +496,9 @@ function Body({
     <>
       <Context entry={list.rows[0]} cover={cover} locale={locale} />
       <SalesOffNote salesLowerStock={list.rows[0].page.salesLowerStock} />
-      <Table entries={list.rows} draftOf={draftOf} onWhy={setWhy} />
+      <Table entries={list.rows} draftsOf={draftsOf} onWhy={setWhy} />
       {why ? <StockWhyPanel target={why} onClose={() => setWhy(null)} /> : null}
-      {list.inlineError ? (
-        <div className="d-stock-pad">
-          <CountReadError
-            error={list.inlineError}
-            keys={READ_KEYS}
-            retry={list.retry}
-            retryLabel={c.retry}
-          />
-        </div>
-      ) : null}
-      <LoadMore c={c} list={list} label={t("reorder.loadMore")} />
+      <PagedFoot c={c} list={list} keys={READ_KEYS} label={t("reorder.loadMore")} />
     </>
   );
 }
@@ -429,9 +532,12 @@ export function Reorder({
   locale,
   purchasing,
   transfers,
+  counts,
 }: Readonly<{
   c: StockCopy;
   locale: Locale;
+  /** The member may open Stock › Counts (the workspace's own tab gate). */
+  counts: boolean;
   /** The member may open Stock › Purchasing (the workspace's own tab gate). */
   purchasing: boolean;
   /** The member may open Stock › Transfers (the workspace's own tab gate). */
@@ -441,19 +547,22 @@ export function Reorder({
   const session = useOverviewSession();
   const [search, setSearch] = useSearchParams();
   const cover = coverFromSearch(search);
-  const list = useReorderSuggestions(session, cover);
-  const { draftOf, scopedAway } = useDrafts(transfers, list.rows);
+  const assumed = assumptionsFromSearch(search);
+  const list = useReorderSuggestions(session, cover, assumed);
+  const may = { transfers, purchasing, counts };
+  const { draftsOf, scopedAway } = useDrafts(may, list.rows);
   return (
     <>
-      <CoverOptions cover={cover} onChange={(d) => setSearch(coverToSearch(search, d))} />
+      <ReorderOptions cover={cover} assumed={assumed} search={search} setSearch={setSearch} />
       <ProposalNotice />
+      <RamadanNote entry={list.rows[0]} horizon={cover + assumed.lead} />
       <Panel
         id={LIST_H}
         title={t("reorder.title")}
         aside={list.rows.length > 0 ? t("reorder.shown", { count: list.rows.length }) : undefined}
       >
         <p className="d-stock-pad">{t("reorder.lead")}</p>
-        <Body c={c} list={list} draftOf={draftOf} cover={cover} locale={locale} />
+        <Body c={c} list={list} draftsOf={draftsOf} cover={cover} locale={locale} />
         {scopedAway ? <p className="d-stock-foot d-muted">{t("reorder.draft.allStores")}</p> : null}
         <NextSteps purchasing={purchasing} transfers={transfers} />
       </Panel>

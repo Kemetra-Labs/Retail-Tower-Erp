@@ -106,6 +106,9 @@ function makeBridge(
   } = {},
 ): { payments: PaymentsBridgeAPI; tender: TenderBridgeAPI } {
   const payments: PaymentsBridgeAPI = {
+    setAside: vi.fn<PaymentsBridgeAPI['setAside']>(),
+    resumeSetAside: vi.fn<PaymentsBridgeAPI['resumeSetAside']>(),
+    listSetAside: vi.fn<PaymentsBridgeAPI['listSetAside']>(),
     start:
       o.payments?.start ??
       vi.fn<(req: PaymentsStartRequest) => Promise<PaymentsStartResponse>>(

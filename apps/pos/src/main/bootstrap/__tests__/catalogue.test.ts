@@ -16,7 +16,7 @@ const m = vi.hoisted(() => {
     bridge: { marker: 'bridge' },
     client: { fetchSnapshot: vi.fn(), fetchDeltas: vi.fn() },
     writer: { marker: 'writer' },
-    driver: { marker: 'driver', start: vi.fn(), stop: vi.fn() },
+    driver: { marker: 'driver', start: vi.fn(), stop: vi.fn(), runTickOnce: vi.fn() },
     observedFetch: { marker: 'observed-fetch' },
     createProductRepo: vi.fn(),
     createCatalogueSyncStateRepo: vi.fn(),
@@ -61,7 +61,11 @@ vi.mock('../offers.js', () => ({
 }));
 // RTV-20 B4: the price list download has its own test (`pricing-stream.test.ts`).
 const registerPricingStream = vi.hoisted(() => vi.fn());
-vi.mock('../pricing-stream.js', () => ({ registerPricingStream }));
+vi.mock('../pricing-stream.js', () => ({
+  registerPricingStream,
+  createPriceList: vi.fn(() => 'price-list'),
+  PRICING_STREAM_READY: false,
+}));
 // RTV-20 B4: the trusted clock wiring has its own test (`trusted-clock.test.ts`).
 const registerTrustedClock = vi.hoisted(() => vi.fn());
 vi.mock('../trusted-clock.js', () => ({ registerTrustedClock }));
@@ -112,6 +116,7 @@ interface Harness {
   workerRegister: ReturnType<typeof vi.fn>;
   getCurrent: ReturnType<typeof vi.fn>;
   info: ReturnType<typeof vi.fn>;
+  warn: ReturnType<typeof vi.fn>;
   backendFetch: ReturnType<typeof vi.fn>;
   detector: { observe: ReturnType<typeof vi.fn> };
   readToken: ReturnType<typeof vi.fn>;
@@ -126,6 +131,7 @@ function makeHarness(status: unknown, runStartersOnRegister = false): Harness {
   const workerRegister = vi.fn();
   const getCurrent = vi.fn((): unknown => null);
   const info = vi.fn();
+  const warn = vi.fn();
   const backendFetch = vi.fn();
   const detector = { observe: vi.fn() };
   const readToken = vi.fn((): Promise<string | null> => Promise.resolve('device-token'));
@@ -151,7 +157,7 @@ function makeHarness(status: unknown, runStartersOnRegister = false): Harness {
     },
     operatorSessionManager: { getCurrent },
     workerRegistry: { register: workerRegister },
-    mainLogger: { info },
+    mainLogger: { info, warn },
     backendFetch,
     deviceAuthDetector: detector,
     readSendableDeviceToken: readToken,
@@ -163,6 +169,7 @@ function makeHarness(status: unknown, runStartersOnRegister = false): Harness {
     workerRegister,
     getCurrent,
     info,
+    warn,
     backendFetch,
     detector,
     readToken,
@@ -216,6 +223,8 @@ beforeEach(() => {
     m.syncStateRepo.read,
     m.driver.start,
     m.driver.stop,
+    m.driver.runTickOnce,
+    registerPricingStream,
   ]) {
     fn.mockClear();
   }
@@ -269,7 +278,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
       'driver.start',
       'registerOffers',
     ]);
-    expect(registerPricingStream).toHaveBeenCalledWith(h.deps);
+    expect(registerPricingStream).toHaveBeenCalledWith(h.deps, expect.any(Function));
     expect(registerTrustedClock).toHaveBeenCalledWith(
       expect.objectContaining({
         db: h.db,
@@ -309,7 +318,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
     expect(m.registerCatalogueHandlers).toHaveBeenCalledWith(h.deps.guardedIpcMain, {
       bridge: m.bridge,
     });
-    expect(m.createProductRepo).toHaveBeenCalledWith(h.db);
+    expect(m.createProductRepo).toHaveBeenCalledWith(h.db, 'price-list');
     expect(m.createCatalogueSyncStateRepo).toHaveBeenCalledWith(h.db);
   });
 
@@ -387,7 +396,28 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
         baseUrl: 'https://api.example.test',
         fetch: m.observedFetch,
         getDeviceToken: h.readToken,
+        pricingCapable: false,
       });
+    });
+
+    it('logs why a tick failed and lets the pricing stream start one', async () => {
+      const h = makeHarness(UNPAIRED);
+      await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
+      const refresh = callArg(registerPricingStream, 1) as () => void;
+      refresh(); // not paired: there is nothing to refresh
+      expect(m.driver.runTickOnce).not.toHaveBeenCalled();
+      starterOf(h)(PAIRED);
+      refresh();
+      expect(m.driver.runTickOnce).toHaveBeenCalledTimes(1);
+
+      const { onFailure } = callArg(m.createReadDownDriver, 0) as {
+        onFailure: (category: string) => void;
+      };
+      onFailure('price-list-pending');
+      expect(h.warn).toHaveBeenCalledWith(
+        { category: 'price-list-pending' },
+        'read_down_driver:tick_failed',
+      );
     });
 
     it('resolves the API base URL once, before the starter runs', async () => {

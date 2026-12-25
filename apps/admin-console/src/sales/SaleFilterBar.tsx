@@ -9,6 +9,7 @@
  */
 import { FilterBar, type FilterChip, FilterField, isolate, ltr } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
+import { todayIn } from "@/lib/shiftCloseDates";
 import {
   ERP_STATES,
   type FilterErrors,
@@ -17,7 +18,6 @@ import {
   SYNC_STATUSES,
   type SaleFilters,
   emptyFilters,
-  todayIn,
   validateFilters,
 } from "@/sales-core/saleFilters";
 import { erpStateKey, returnStateKey, syncStatusKey } from "@/sales-core/saleLogic";

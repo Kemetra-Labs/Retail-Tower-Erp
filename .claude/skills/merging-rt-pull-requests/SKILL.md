@@ -236,6 +236,8 @@ A re-run reuses the original `pull_request` event, including its base SHA. When 
    really missing go in a small follow-up PR (cherry-pick onto a fresh branch from `origin/main`).
 2. `gh run list --commit <merge-sha> --event push --limit 100`. Without `--event push` and the
    higher limit, the many gate `workflow_run` entries hide the push runs.
+   A product push run shown as `pending` is waiting for the previous merge's run (one at a time per
+   workflow, RTV-16). It will run: do not cancel or re-trigger it.
 3. Reverts: a commit reverts the PR when its body has `This reverts commit <sha>` matching the
    merge SHA or any PR commit (prefix match). Do not grep the word "revert".
 4. A red push run: report it on the PR and the Jira issue; fix-forward or revert only when authorized.

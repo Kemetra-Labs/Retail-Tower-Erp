@@ -31,13 +31,16 @@ import { ConnectorAdoptionController } from "./connector-adoption.controller";
 import { ConnectorAdoptionService } from "./connector-adoption.service";
 import { ConnectorRegistrationController } from "./connector-registration.controller";
 import { ConnectorRegistrationService } from "./connector-registration.service";
+import { ConnectorRenewalController } from "./connector-renewal.controller";
+import { ConnectorRenewalService } from "./connector-renewal.service";
 
 // RT-1557: `ConnectorAdoptionController` is the platform-admin adopt route (path tenant, not behind
-// `TenantContextGuard`); `PlatformAdminGuard` needs `MembershipRepository` from `ContextModule`.
+// `TenantContextGuard`); `PlatformAdminGuard` needs `MembershipRepository` from `ContextModule`. RTV-119:
+// `ConnectorRenewalController` is the machine route a Connector renews its own credential on.
 @Module({
   imports: [AuthModule, AuditModule, ContextModule],
-  controllers: [ConnectorRegistrationController, ConnectorAdoptionController],
-  providers: [ConnectorRegistrationService, ConnectorAdoptionService, PlatformAdminGuard],
+  controllers: [ConnectorRegistrationController, ConnectorAdoptionController, ConnectorRenewalController],
+  providers: [ConnectorRegistrationService, ConnectorAdoptionService, ConnectorRenewalService, PlatformAdminGuard],
   exports: [ConnectorRegistrationService],
 })
 export class ConnectorModule {}

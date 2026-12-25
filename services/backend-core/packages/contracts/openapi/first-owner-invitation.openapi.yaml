@@ -1,0 +1,354 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — First Owner Invitation API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-58 (design RTV-50, owner decisions 2026-12-23). Platform staff invite
+    the FIRST owner of a tenant that never had a member. After that the shop
+    invites its own people through `memberships.openapi.yaml`.
+
+
+    **Posture.** `[GATED]` contract. A server without the
+    `support_owner_invitations` table, or without permission to read it, answers every
+    operation with 503 `first_owner_unavailable`. While inviting is paused by taking away the
+    permission to insert, only inviting does; reading and cancelling still work. No other contract changes: in
+    particular an ordinary invitation still works as before.
+
+
+    **Who.** A user whose `users.is_platform_admin` is true, with the dashboard
+    session cookie. Bearer tokens are rejected (401). Any staff member may replace
+    or cancel an invitation another one sent.
+
+
+    **When.** Only while the tenant is active and has no membership at all: a
+    revoked, deleted or staff membership also counts as one, so the answer never
+    changes back to "allowed" after somebody joined.
+
+
+    **One at a time.** A tenant has at most one pending first-owner invitation.
+    Sending another revokes the one before, which is how a wrong address is
+    corrected or an undelivered email is sent again. The email holds a single-use
+    link, valid for 7 days, and goes out after the change is saved.
+
+
+    **Accepting.** The invitee uses `POST /api/v1/invitations/accept`. For an
+    invitation made here the server checks again, at that moment, that the tenant
+    is active and still has no membership and that the invitee is not a staff
+    account; otherwise the answer is the usual 400 for an unusable invitation.
+    As for any invitation, it also stops working when the staff member who sent it
+    stops being staff, although it still reads `pending`; any staff member can send another.
+
+
+    **Audit.** `platform.first_owner.invited` and `platform.first_owner.cancelled`,
+    with `tenant_id` = the shop, `actor_user_id` = the staff member, `target_id` =
+    the invitation and `FirstOwnerAuditMetadata`. The address is never copied into it.
+
+
+    **Cross-site requests.** POST and DELETE need a trusted `Origin` (RT-430);
+    otherwise 403 `origin_rejected`.
+servers:
+  - url: https://api.example.com
+tags:
+  - name: first-owner
+    description: Platform staff inviting a tenant's first owner (RTV-58).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/platform/tenants/{tenant_id}/first-owner-invitation:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: Read whether a first owner can be invited, and the last invitation.
+      operationId: getFirstOwnerInvitation
+      tags: [first-owner]
+      description: >
+        `allowed` with its `reason` when not, and the newest first-owner invitation of
+        the tenant in any state, or null.
+      responses:
+        "200":
+          description: The current state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirstOwnerState"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/TenantNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+    post:
+      summary: Invite the first owner, replacing a pending invitation.
+      operationId: createFirstOwnerInvitation
+      tags: [first-owner]
+      description: >
+        Invites `email` as `owner` of all stores. After a lost response, read the state
+        before sending again: a second call sends a second email and revokes the first link.
+        Writes `platform.first_owner.invited`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FirstOwnerInvitationCreate"
+      responses:
+        "201":
+          description: Invited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirstOwnerState"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/TenantNotFound"
+        "409":
+          $ref: "#/components/responses/NotInvitable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+    delete:
+      summary: Cancel the pending invitation.
+      operationId: cancelFirstOwnerInvitation
+      tags: [first-owner]
+      description: >
+        Revokes it, so its link stops working. With nothing pending it changes nothing
+        and writes no audit row. Writes `platform.first_owner.cancelled`.
+      responses:
+        "200":
+          description: Nothing is pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirstOwnerState"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformAdminRequired"
+        "404":
+          $ref: "#/components/responses/TenantNotFound"
+        "409":
+          $ref: "#/components/responses/AlreadyAccepted"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie. The only accepted credential.
+
+  parameters:
+    TenantId:
+      in: path
+      name: tenant_id
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    FirstOwnerInvitationCreate:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: The owner's own address. Trimmed and lower-cased; never a staff account's.
+
+    FirstOwnerState:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, allowed, reason, invitation]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        allowed:
+          type: boolean
+          description: Whether an invitation can be sent now.
+        reason:
+          type: [string, "null"]
+          enum: [tenant_not_active, shop_has_members, null]
+          description: Why not; null when `allowed`.
+        invitation:
+          oneOf:
+            - $ref: "#/components/schemas/FirstOwnerInvitation"
+            - type: "null"
+
+    FirstOwnerInvitation:
+      type: object
+      additionalProperties: false
+      required: [id, email, status, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        status:
+          type: string
+          enum: [pending, accepted, expired, revoked]
+          description: "`expired` follows from the clock."
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+
+    FirstOwnerAuditMetadata:
+      type: object
+      additionalProperties: false
+      required: [replaced]
+      properties:
+        replaced:
+          type: boolean
+          description: Whether a pending invitation was revoked to make room for this one; always false on a cancel.
+    Error:
+      type: object
+      required: [error]
+      description: Canonical error envelope.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data.
+            request_id:
+              type: string
+              format: uuid
+
+
+  responses:
+    ValidationFailure:
+      description: >
+        `validation_error` (400): a missing or unknown key, or a value outside its rule.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, or a non-cookie
+        credential.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PlatformAdminRequired:
+      description: >
+        `forbidden` (403): the session user is not a platform admin. Also
+        `origin_rejected` on a POST or DELETE without a trusted `Origin`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TenantNotFound:
+      description: >
+        `not_found` (404): no such tenant, or it was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotInvitable:
+      description: >
+        409. `tenant_not_active`; `shop_has_members` (the shop has, or had, a member);
+        `staff_account_not_allowed` (the address is a staff account's; staff and shop
+        logins are separate); `invitation_already_pending` (an ordinary invitation to
+        that address is waiting); `owner_role_missing` (the tenant's roles were never set up).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AlreadyAccepted:
+      description: >
+        `invitation_accepted` (409): the invitation was accepted; nothing to cancel.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        `system_failure` (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unavailable:
+      description: >
+        `first_owner_unavailable` (503): this feature is not available on the server.
+        Nothing was changed, and nothing else is affected.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`; never auto-retry a mutation. A 429 is not a 401: it
+        never means the session ended. The console limit is
+        server-configured and may not be enforced, so a client must handle a
+        429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  headers:
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600; it is not the POS
+        `RetryAfter` header.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600

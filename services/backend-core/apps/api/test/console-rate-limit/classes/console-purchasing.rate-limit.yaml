@@ -20,6 +20,8 @@ consoleCreateGoodsReceipt: write
 consoleCreateSupplierInvoice: write
 consoleCreateSupplierPayment: write
 consoleCreateSupplierReturn: write
+# RTV-46: records the return, or sends it for approval.
+consoleRequestSupplierReturn: write
 # RTV-42: at most one open request per tenant.
 consoleRequestSupplierBalanceReading: write
 # RTV-59: purchase orders; paged like the other lists, and each write records one order or its end.

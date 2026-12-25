@@ -652,6 +652,11 @@ never run by step 2.
   operator command writes such revisions through the domain role, so it needs the AI entitlement grants file above.
   Runbook: [`ai-switch-on.md`](ai-switch-on.md).
 
+- **Migration `0184_ai_preview_catalog_v3` (RTV-74).** As `0166`: no grant and no superuser step. It inserts the
+  catalogue version `ai_preview@3`, the four Asks of version 2 plus Ask about stock, and grants no tenant anything.
+  Its down refuses (23503) once any entitlement revision named `ai_preview@3`. `ai-plan grant` uses this version from
+  the same release on; a shop already on `ai_preview@2` keeps it until a new grant.
+
 - **Migration `0151_lost_demand_events` (RT-1695).** Run
   [`sql/lost-demand-events-domain-grants.sql`](sql/lost-demand-events-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
@@ -732,6 +737,15 @@ never run by step 2.
   `goods_receipt_lines` under `lock_timeout` 5s; it needs no maintenance window.
   Its down migration refuses while a purchase order exists.
 
+- **Migration `0179_books_start_dates` (RTV-81).** Run the same
+  [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
+  after `migrate up` and before the API starts. It also grants the domain role
+  `SELECT` and `INSERT` on `books_start_dates` (append-only: never `UPDATE`,
+  `DELETE` or `TRUNCATE`). Without the grants the API refuses to boot. The auth
+  lookup role must hold no privilege on the table. 0179 creates one empty table
+  and needs no maintenance window. Its down migration refuses while a start date
+  exists.
+
 - **Migrations `0158_books_cutover` and `0159_opening_posting_unique_idx` (RT-1702).** Run
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
@@ -778,6 +792,20 @@ never run by step 2.
   (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0070 holds `shifts` and `devices` for its
   two UNIQUE builds (well under a second at pilot volume); run it with no POS
   sync in flight.
+
+- **Migration `0185_shift_void_cash` (RTV-101).** Run
+  [`sql/shift-void-cash-domain-grants.sql`](sql/shift-void-cash-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `shift_void_claims` and `shift_void_lines`: `closeShift` records the cash of
+  voided sales, and the admin shift-close reads show it. Append-only: never
+  grant `UPDATE`, `DELETE` or `TRUNCATE`. The new
+  `shift_closes.void_cash_reported` column is covered by the table's grants.
+  Without the grants the API refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The
+  auth lookup role must hold no privilege on either
+  (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). The down migration refuses while any close
+  reported its void cash.
 
 - **Migration `0078_product_stock_levels` (RT-1066).** Run
   [`sql/product-stock-levels-domain-grants.sql`](sql/product-stock-levels-domain-grants.sql)
@@ -847,7 +875,7 @@ never run by step 2.
   `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
   `voucher_redemption_intents` and `voucher_redemptions`, plus column-level
   `UPDATE` only: `voucher_redemption_intents (consumed_at)` (redeem consumes
-  the intent) and `voucher_redemptions (reversed_at, reversed_by_device_id)`
+  the intent; a release closes it) and `voucher_redemptions (reversed_at, reversed_by_device_id)`
   (reverse). The boot check reads the columns from `domainRequiredColumns`. No
   `DELETE` policy on either table: never grant `DELETE` or `TRUNCATE`, nor a
   wider `UPDATE`. Without the grants the API refuses to boot
@@ -1216,6 +1244,22 @@ never run by step 2.
   nothing has changed and it can be run again. Its down migration refuses while a request, a record or a chosen limit
   is stored. **Once the runtime that reads it is deployed, every tenant starts
   with a limit of zero: every manual write-off needs a second person.**
+
+- **Migration `0183_approval_request_kinds` (RTV-46).** Run
+  [`sql/approval-request-kinds-domain-grants.sql`](sql/approval-request-kinds-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `supplier_return_requests`, `supplier_return_request_lines` and
+  `transfer_short_close_requests`. 0183 triggers refuse `UPDATE`, `DELETE` and
+  `TRUNCATE` for every role: never grant them. Without the grants the API
+  refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no
+  privilege on them (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0183 creates three new,
+  empty tables and widens the checks of the 0167 tables, with no backfill;
+  `lock_timeout` is 2s, and after a timeout nothing has changed and it can be
+  run again. Its down migration refuses while a request of a new kind is stored.
+  An API image older than 0183 cannot approve a request of a new kind: its
+  transaction fails and nothing changes.
 
 - **Migration `0123_price_change_set_items_lines` (RT-1151, RT-282 PR-05).** Run
   [`sql/price-change-set-content-domain-grants.sql`](sql/price-change-set-content-domain-grants.sql)

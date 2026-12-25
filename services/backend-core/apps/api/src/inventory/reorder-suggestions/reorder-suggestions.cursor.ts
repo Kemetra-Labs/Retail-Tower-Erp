@@ -12,11 +12,9 @@
  * Every page is computed afresh from the data committed by then, so the walk is stable (no row twice, none skipped) while
  * the underlying figures do not change; a row whose figures change between two pages moves to its new position.
  */
-import { createHash } from "node:crypto";
-
 import { z } from "zod";
 
-import { InvalidCursorError, decodeOpaque, encodeOpaque } from "../../common/cursor/opaque-cursor";
+import { InvalidCursorError, decodeOpaque, encodeOpaque, filterDigest } from "../../common/cursor/opaque-cursor";
 import { UUID_RE as LOWER_UUID } from "../../common/ids";
 
 export class ReorderSuggestionsCursorError extends InvalidCursorError {
@@ -60,8 +58,7 @@ const CursorPayload = z
 type CursorPayload = z.infer<typeof CursorPayload>;
 
 function digestOf(binding: ReorderCursorBinding): string {
-  const ordered = [binding.storeId?.toLowerCase() ?? null, binding.targetCoverDays];
-  return createHash("sha256").update(JSON.stringify(ordered), "utf8").digest("base64url").slice(0, 22);
+  return filterDigest([binding.storeId?.toLowerCase() ?? null, binding.targetCoverDays]);
 }
 
 export function encodeReorderCursor(binding: ReorderCursorBinding, keyset: ReorderKeyset): string {

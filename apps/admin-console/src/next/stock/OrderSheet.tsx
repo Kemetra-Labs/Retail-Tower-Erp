@@ -13,17 +13,21 @@ import {
   expectedTotal,
   todayDate,
 } from "@/lib/purchasingLogic";
+import { trimQuantity } from "@/lib/quantity";
 import { usePurchasingWrite } from "@/lib/usePurchasing";
 import { useState } from "react";
+import { useLocation } from "react-router";
 import { DateEcho } from "../DateEcho";
 import { useShell } from "../frame/context";
 import type { DraftRef } from "../panel/draft";
 import type { usePanel } from "../panel/usePanel";
+import { Note } from "../ui";
 import { CreateSheetFrame, TextField, WriteBanner, useCreateForm } from "./PurchasingForm";
 import { AddProduct, LineList, SupplierSelect, type SuppliersRead, newLine } from "./ReceiptSheet";
 import { useCountsCopy } from "./countsCopy";
 import { ORDER_NEW_PANEL } from "./purchasingPaths";
 import { ErrorLine } from "./transferParts";
+import { type TransferProposal, proposalFrom } from "./transferProposal";
 
 /**
  * RTV-59 "New order" (`?panel=order-new`): a supplier, the order date, an optional expected date and
@@ -46,6 +50,21 @@ const blank = (): Draft => ({
   lines: [],
   nextId: 1,
 });
+
+/** RTV-86: a Reorder row's product and quantity as the first line; the rest is the person's. */
+function startOf(proposal: TransferProposal | null): Draft {
+  if (!proposal) return blank();
+  const { productId, productName, quantity, unit } = proposal;
+  const line = {
+    key: "line-1",
+    productId,
+    productName,
+    quantity: trimQuantity(quantity),
+    unit,
+    unitCost: "",
+  };
+  return { ...blank(), lines: [line], nextId: 2 };
+}
 
 const isDirty = (v: Draft): boolean =>
   Boolean(v.supplierId || v.expectedDate || v.lines.length > 0 || v.orderDate !== todayDate());
@@ -87,11 +106,14 @@ export function OrderSheet({
     `order:${userId}:${storeId}`,
   );
   const [lineErrors, setLineErrors] = useState<Record<string, LineErrors>>({});
+  const carried = proposalFrom(useLocation().state);
+  // Another store's proposal never fills this store's order.
+  const proposal = carried?.storeId === storeId ? carried : null;
   const f = useCreateForm<Draft, CreatePurchaseOrderRequest>({
     write,
     draft,
     panel: ORDER_NEW_PANEL,
-    blank,
+    blank: () => startOf(proposal),
     dirtyOf: isDirty,
     onDone: () => {
       note(t("purchaseOrders.added"));
@@ -128,6 +150,11 @@ export function OrderSheet({
         confirmLabel: t("purchaseOrders.confirm.record"),
       })}
     >
+      {proposal ? (
+        <Note kind="info" title={t("purchaseOrders.proposal.title")}>
+          <p>{t("purchaseOrders.proposal.check")}</p>
+        </Note>
+      ) : null}
       <p className="d-muted">{t("purchaseOrders.plain.notSent")}</p>
       <p className="d-muted">{t("purchaseOrders.plain.noEffect")}</p>
       <div className="d-prod-editfields">

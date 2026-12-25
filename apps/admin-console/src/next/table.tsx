@@ -179,6 +179,26 @@ export function ScrollRegion({
   );
 }
 
+/** A captioned table in a scroll region; `head` is the header cells, `children` the body rows. */
+export function DocTable({
+  caption,
+  className,
+  head,
+  children,
+}: Readonly<{ caption: string; className?: string; head: ReactNode; children: ReactNode }>) {
+  return (
+    <ScrollRegion caption={caption}>
+      <table className={className ? `d-table ${className}` : "d-table"}>
+        <caption className="d-sr">{caption}</caption>
+        <thead>
+          <tr>{head}</tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </ScrollRegion>
+  );
+}
+
 export function DataTable<R>({
   caption,
   columns,

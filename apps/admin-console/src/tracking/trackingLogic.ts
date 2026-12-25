@@ -21,6 +21,8 @@ import type {
 
 // RT-1752 the reason list lives in lib, shared with the transfer and VNext Stock writes.
 export { REASON_CODES } from "@/lib/trackingReasonCodes";
+// RTV-143 the expiry day count lives in lib, shared with VNext Stock › Not selling.
+export { daysUntilExpiry } from "@/lib/expiry";
 
 // --- Roles --------------------------------------------------------------------
 
@@ -112,6 +114,7 @@ const CHECK_KEYS: Record<string, MessageKey> = {
   untracked_effect_on_tracked_product: "tracking.check.untracked_effect_on_tracked_product",
   serial_position_out_of_range: "tracking.check.serial_position_out_of_range",
   profile_erp_flag_mismatch: "tracking.check.profile_erp_flag_mismatch",
+  expiry_differs_from_erp: "tracking.check.expiry_differs_from_erp",
 };
 
 export function checkKey(code: string): MessageKey {
@@ -187,42 +190,6 @@ export function groupFindings(findings: readonly SafetyFinding[]): FindingGroups
     else if (finding.kind === "tracking_consistency") groups.consistency.push(finding);
   }
   return groups;
-}
-
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-function utcDay(value: string): number | null {
-  const match = ISO_DATE.exec(value);
-  if (!match) return null;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const ms = Date.UTC(year, month - 1, day);
-  const date = new Date(ms);
-  // Refuse a date that rolls over (2026-02-30), so a bad value is Unknown, never a count.
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return ms / 86_400_000;
-}
-
-/**
- * Whole days from the store's business date (the date the server judged the
- * lot at) to the lot's expiry date: 0 on the expiry day. Null when either date
- * is missing or not a calendar date, so the cell says Unknown, never a number.
- * Computed from the finding itself, never from this browser's clock.
- */
-export function daysUntilExpiry(
-  expiryDate: string | null | undefined,
-  storeBusinessDate: string | null | undefined,
-): number | null {
-  if (!expiryDate || !storeBusinessDate) return null;
-  const expiry = utcDay(expiryDate);
-  const today = utcDay(storeBusinessDate);
-  if (expiry === null || today === null) return null;
-  return expiry - today;
 }
 
 /** Distinct ids, in first-seen order, without blanks. */

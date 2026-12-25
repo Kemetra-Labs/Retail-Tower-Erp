@@ -74,6 +74,8 @@ import { TrackingIdentitiesController } from "./tracking-identities.controller";
 import { TrackingResolutionController } from "./tracking-resolution/tracking-resolution.controller";
 import { TrackingResolutionService } from "./tracking-resolution/tracking-resolution.service";
 import { TrackingIdentityReadsService } from "./tracking-identity-reads.service";
+import { ApprovalRequestReads } from "./write-off-approvals/approval-request-reads";
+import { ShortCloseRequestsService } from "./write-off-approvals/short-close-requests.service";
 import { WriteOffApprovalsController } from "./write-off-approvals/write-off-approvals.controller";
 import { WriteOffLimitSettingService } from "./write-off-approvals/write-off-limit-setting.service";
 import { WriteOffRequestsService } from "./write-off-approvals/write-off-requests.service";
@@ -174,6 +176,8 @@ function bindRedistributionAllowlist(): RedistributionAllowlist {
     CountLateCompensationService,
     CountSessionsSettingService,
     WriteOffRequestsService,
+    ShortCloseRequestsService,
+    ApprovalRequestReads,
     WriteOffLimitSettingService,
     WriteOffBatchesService,
     // RT-1513: the shipment Transfer service and its activation switch (the switch has no HTTP surface yet, RT-1517).

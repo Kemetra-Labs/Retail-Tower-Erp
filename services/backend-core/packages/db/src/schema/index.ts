@@ -74,6 +74,8 @@ export * from "./ai-entitlements";
 export * from "./platform-support-sessions";
 export * from "./support-access-grants";
 export * from "./support-access-notices";
+export * from "./support-owner-invitations";
+export * from "./support-owner-recoveries";
 export * from "./tenant-branding";
 export * from "./tenant-vat-setting";
 export * from "./vouchers/vouchers";

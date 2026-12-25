@@ -29,6 +29,7 @@ from contextlib import contextmanager
 from datetime import UTC
 
 from .auth_circuit import AuthCircuitOpen, AuthRefused
+from .job_time_limit import JobTimeLimit
 
 # The words a summary may carry (``stopped_by`` and outcome names): short lower-case identifiers.
 _WORD = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -57,6 +58,16 @@ def rq_enqueued_at() -> float | None:
 		return enqueued.timestamp()
 	except Exception:
 		return None
+
+
+def in_rq_job() -> bool:
+	"""Whether this process is running a queued job, which has a time limit. A bench console has none."""
+	try:
+		from rq import get_current_job
+
+		return get_current_job() is not None
+	except Exception:
+		return True
 
 
 def queue_wait_seconds(enqueued_at: float | None, started_at: float) -> float | None:
@@ -101,6 +112,9 @@ class TickSummary:
 			raise
 		except AuthRefused:
 			self.stop("auth_refused")
+			raise
+		except JobTimeLimit:
+			self.stop("time_limit")
 			raise
 		except Exception:
 			self.stop("error")

@@ -60,8 +60,9 @@ import { seedConsoleMember } from "../_helpers/console-members";
 import { allContracts, contractDocument } from "../_helpers/openapi-contract";
 import { APP_ROLE_NAME, applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { STORE_A_X, STORE_A_Y, TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
-import { bootScopedApp, SES_ADMIN_SPEC, SES_OWNER_ALL, SES_OWNER_SPEC } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
+import { bootScopedApp, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import { SES_MANAGER, seedConsoleSalesFixture } from "../console-sales/__support__/console-sales-fixture";
+import { seedAllStorePeople, SES_ADMIN_ALL, SES_PUBLISHER_ALL, USER_ADMIN_ALL } from "./__support__/all-store-people";
 
 type Session = string;
 
@@ -72,7 +73,6 @@ const CONTRACT = "price-change-sets";
 const a = (tag: string): string => `0a000000-0000-7000-8000-${tag.padStart(12, "0")}`;
 const b = (tag: string): string => `0b000000-0000-7000-8000-${tag.padStart(12, "0")}`;
 const USER_OWNER_ALL = "0a000000-0000-7000-8000-0000019202a3";
-const USER_ADMIN_SPEC = "0a000000-0000-7000-8000-0000019202a2";
 const SES_OWNER_B = b("16b5a2");
 const ACTOR = a("16b5e2");
 const BOOK = a("16b5b0");
@@ -279,6 +279,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedConsoleSalesFixture(env);
+  await seedAllStorePeople(env.admin);
   await restrictToPricingGrants(env.admin);
   await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rt1484-rollback-actor@example.test')`, [ACTOR]);
   await seedConsoleMember(env.admin, {
@@ -385,7 +386,7 @@ async function approvedSet(created: ChangeSet, author: Session = SES_OWNER_ALL):
   const v = ok(await send(op(created.header.id, "validate"), author, { expectedVersion: created.header.version }));
   const s = ok(await send(op(v.header.id, "submit"), author, { expectedVersion: v.header.version }));
   return ok(
-    await send(op(s.header.id, "approve"), SES_ADMIN_SPEC, {
+    await send(op(s.header.id, "approve"), SES_ADMIN_ALL, {
       expectedVersion: s.header.version,
       previewHash: s.header.previewHash,
       acknowledgedFindings: ["replaces", "invalidates_dependent"],
@@ -483,9 +484,9 @@ describe("RT-1484 PR-6 price Change Set rollback over HTTP", () => {
     const approveBody = { expectedVersion: 1, previewHash: s.header.previewHash, acknowledgedFindings: ["replaces"] };
     refused(await send(op(rb.header.id, "approve"), SES_OWNER_ALL, approveBody), 403, "self_approval_forbidden");
     refused(await publish(s), 409, "change_set_invalid_state");
-    const appr = ok(await send(op(rb.header.id, "approve"), SES_ADMIN_SPEC, approveBody));
+    const appr = ok(await send(op(rb.header.id, "approve"), SES_ADMIN_ALL, approveBody));
     const before = await head();
-    const pub = await publish(appr, SES_OWNER_SPEC);
+    const pub = await publish(appr, SES_PUBLISHER_ALL);
     status(pub, 200);
     expectValid("PublishPriceChangeSetResponse", pub.body);
     const body = pub.body as { revisionNo: number; changeSet: ChangeSet };

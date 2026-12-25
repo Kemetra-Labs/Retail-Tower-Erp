@@ -5,7 +5,7 @@
  */
 import type { PoolClient } from "pg";
 
-import { openingPartSource, type OpeningPostingKind } from "./books-cutover.store";
+import { openingPartSource, type OpeningPostingKind, type OpeningStockBody } from "./books-cutover.store";
 
 export type OpeningWorkItem = {
   readonly workItemRef: string;
@@ -27,6 +27,15 @@ export class OpeningWorkItemNotBuildableError extends Error {
     super(`posting ${workItemRef}: opening work item not buildable (${reason})`);
     this.name = "OpeningWorkItemNotBuildableError";
   }
+}
+
+/** The frozen part holds ERPNext names; `posting-feed.yaml` carries each as a typed reference. */
+function stockOnTheWire(body: OpeningStockBody): object {
+  return {
+    ...body,
+    warehouseRef: { doctype: "Warehouse", name: body.warehouseRef },
+    lines: body.lines.map((l) => ({ ...l, erpnextItemRef: { doctype: "Item", name: l.erpnextItemRef } })),
+  };
 }
 
 export async function buildOpeningWorkItem(
@@ -51,6 +60,8 @@ export async function buildOpeningWorkItem(
     payloadHash: row.payloadHash,
     businessDate: source.cutoverDate,
     itemCursor: row.sequence,
-    [row.kind === "opening_stock" ? "openingStock" : "openingLedger"]: source.body,
+    ...(row.kind === "opening_stock"
+      ? { openingStock: stockOnTheWire(source.body as OpeningStockBody) }
+      : { openingLedger: source.body }),
   };
 }

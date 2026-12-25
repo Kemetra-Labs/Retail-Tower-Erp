@@ -1,11 +1,11 @@
 /**
- * BooksCutoverService — RT-1702 (W10 RT-1684 slice II): the runtime of `console-books-cutover.openapi.yaml` 1.1.0-draft.
+ * BooksCutoverService — RT-1702 (W10 RT-1684 slice II): the runtime of `console-books-cutover.openapi.yaml` 1.2.0-draft.
  * Every call runs in ONE transaction under the session tenant (`runWithTenantContext` on the NOBYPASSRLS domain pool):
  * RLS bounds every statement to that tenant, which comes from the session, never the request (§II, §XII).
  *
  * A submit takes the tenant's posting feed sequence lock first (the lock on the tenant's cutover: it serializes
  * submits, and the feed reads the cutover holds under the same lock, so a pull never sees half a batch), checks the
- * concurrency token and the live batch (409), the parties (400), the Connector, the mappings and the balance (422),
+ * concurrency token and the live batch (409), the recorded start date if any (409, RTV-81), the parties (400), the Connector, the mappings and the balance (422),
  * then writes the batch, one `opening_stock` work item per store part, one `opening_ledger` work item and the audit
  * row. What ERPNext does with them is the Connector's (RT-1703); the holds on the feed are `POSTING_FEED_PAGE_SQL`.
  */
@@ -22,6 +22,7 @@ import {
   cutoverPartStates,
   insertCutoverBatch,
   insertOpeningPart,
+  latestBooksStart,
   latestCutoverBatch,
   purchaseItemRefs,
   purchaseStoreWarehouseRef,
@@ -34,7 +35,7 @@ import { supplierNames } from "../purchasing";
 import { payerAccountNames } from "../settlement";
 import { insertBatchSubmittedAudit } from "./books-cutover.audit";
 import type { SubmitBooksCutoverBody } from "./books-cutover.query";
-import { batchImbalance, checkBatchRules, OpeningBatchInvalidError, planStockParts, scaled } from "./books-cutover.rules";
+import { batchImbalance, checkBatchRules, checkInvoicesBeforeStart, OpeningBatchInvalidError, planStockParts, scaled } from "./books-cutover.rules";
 import { batchView, type BooksCutoverStatus, type StoreOpeningStatus } from "./books-cutover.status";
 
 const SOURCE_SYSTEM = "retail-tower";
@@ -43,6 +44,7 @@ const OPENING_KINDS = ["opening_stock", "opening_ledger"] as const;
 export type BooksCutoverRefusal =
   | "books_cutover_changed_concurrently"
   | "books_cutover_already_posted"
+  | "books_start_mismatch"
   | "opening_batch_unbalanced"
   | "opening_product_unmapped"
   | "opening_store_unmapped"
@@ -56,7 +58,7 @@ export class BooksCutoverRefusedError extends Error {
   }
 
   get status(): 409 | 422 {
-    return this.code.startsWith("books_cutover_") ? 409 : 422;
+    return this.code.startsWith("books_cutover_") || this.code === "books_start_mismatch" ? 409 : 422;
   }
 }
 
@@ -134,6 +136,14 @@ async function checkLiveBatch(client: PoolClient, tenantId: string, expectedBatc
   return latest.id;
 }
 
+/** RTV-81: a batch must open the books on the recorded start date. No date recorded: the batch names its own, as before. */
+async function checkStartDate(client: PoolClient, tenantId: string, body: SubmitBooksCutoverBody): Promise<void> {
+  const start = await latestBooksStart(client, tenantId);
+  if (start === null) return;
+  if (body.cutoverDate !== start.startDate) throw new BooksCutoverRefusedError("books_start_mismatch");
+  checkInvoicesBeforeStart(body, start.startDate);
+}
+
 /** Throws 400 unless every party named by `rows` is in `names` (the tenant's parties of that kind). */
 function requireParties(rows: ReadonlyArray<{ partyId: string }>, names: Map<string, string>, what: string): void {
   if (rows.some((r) => !names.has(r.partyId))) {
@@ -178,6 +188,7 @@ export class BooksCutoverService {
     return runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, async (client) => {
       await lockPostingFeedSequence(client, tenantId);
       const replaces = await checkLiveBatch(client, tenantId, body.expectedBatchId);
+      await checkStartDate(client, tenantId, body);
       const customers = await payerAccountNames(client, [...new Set(body.receivables.map((r) => r.partyId))]);
       requireParties(body.receivables, customers, "customer");
       const suppliers = await supplierNames(client, [...new Set(body.payables.map((r) => r.partyId))]);

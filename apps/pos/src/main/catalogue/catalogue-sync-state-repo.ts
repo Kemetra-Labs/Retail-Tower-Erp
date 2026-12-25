@@ -40,6 +40,8 @@ export interface CatalogueSyncStateRow {
   source_snapshot_id: string | null;
   last_attempt_at: string | null;
   last_outcome: CatalogueSyncOutcome | null;
+  /** RTV-20: the authority of the promoted snapshot; `null` counts as `legacy`. */
+  pricing_authority: 'legacy' | 'pricing' | null;
 }
 
 /** Inputs for a successful promote's bookkeeping (written inside the promote tx). */
@@ -57,6 +59,8 @@ export interface RecordSuccessInput {
    * promote). Defaults to `'succeeded'` when omitted.
    */
   outcome?: Extract<CatalogueSyncOutcome, 'succeeded' | 'skipped_with_rejections'>;
+  /** RTV-20: what a snapshot was served under. Omitted (a delta, or not known): the stored one stays. */
+  pricingAuthority?: 'legacy' | 'pricing' | undefined;
 }
 
 /** Inputs for a (success-or-fail) attempt's diagnostics (written outside any tx). */
@@ -95,7 +99,7 @@ export function createCatalogueSyncStateRepo(db: DatabaseHandle): CatalogueSyncS
   function read(tenantId: string): CatalogueSyncStateRow | null {
     const stmt = db.prepare(`
       SELECT tenant_id, branch_id, last_success_at, source_snapshot_id,
-             last_attempt_at, last_outcome
+             last_attempt_at, last_outcome, pricing_authority
       FROM catalogue_sync_state
       WHERE tenant_id = ?
     `) as PrepareGet<CatalogueSyncStateRow>;
@@ -113,15 +117,24 @@ export function createCatalogueSyncStateRepo(db: DatabaseHandle): CatalogueSyncS
     const outcome = input.outcome ?? 'succeeded';
     const stmt = db.prepare(`
       INSERT INTO catalogue_sync_state
-        (tenant_id, branch_id, last_success_at, source_snapshot_id, last_outcome)
-      VALUES (?, ?, ?, ?, ?)
+        (tenant_id, branch_id, last_success_at, source_snapshot_id, last_outcome,
+         pricing_authority)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(tenant_id) DO UPDATE SET
         branch_id          = excluded.branch_id,
         last_success_at    = excluded.last_success_at,
         source_snapshot_id = excluded.source_snapshot_id,
-        last_outcome       = excluded.last_outcome
+        last_outcome       = excluded.last_outcome,
+        pricing_authority  = COALESCE(excluded.pricing_authority, pricing_authority)
     `) as PrepareRun;
-    stmt.run(input.tenantId, input.branchId, input.lastSuccessAt, input.sourceSnapshotId, outcome);
+    stmt.run(
+      input.tenantId,
+      input.branchId,
+      input.lastSuccessAt,
+      input.sourceSnapshotId,
+      outcome,
+      input.pricingAuthority ?? null,
+    );
   }
 
   function recordAttempt(input: RecordAttemptInput): void {

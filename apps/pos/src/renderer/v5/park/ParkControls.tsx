@@ -1,18 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 
 import type { CartParkBridgeAPI } from '../../../shared/cart/park-types';
+import type { PaymentsListSetAsideResponse } from '../../../shared/payments/types';
 import { Notice } from '../foundation/Notice';
 import { Icon } from '../../icons/Icon';
-import { callPark } from './park-bridge';
+import { callPark, type SetAsideBridge } from './park-bridge';
 import { PARK_COPY } from './park-copy';
 import { ParkDialog } from './ParkDialog';
 import './park.css';
 
+const NO_CARD_SALES: PaymentsListSetAsideResponse = { kind: 'ok', sales: [] };
+
 /**
  * OD-4: the badge counts this cashier's own parked sales (`listParked`).
  * Unknown (not read yet, or refused) shows no number rather than a guess.
+ * RTV-116: the sales set aside with an unrecorded card charge wait in the same list.
  */
-export function useParkedCount(bridge: CartParkBridgeAPI | null): {
+export function useParkedCount(
+  bridge: CartParkBridgeAPI | null,
+  setAside: SetAsideBridge | null = null,
+): {
   count: number | null;
   reload: () => void;
 } {
@@ -22,11 +29,15 @@ export function useParkedCount(bridge: CartParkBridgeAPI | null): {
     if (bridge === null) return;
     ticket.current += 1;
     const mine = ticket.current;
-    void callPark(() => bridge.listParked()).then((answer) => {
+    void Promise.all([
+      callPark(() => bridge.listParked()),
+      setAside === null ? NO_CARD_SALES : callPark(() => setAside.listSetAside()),
+    ]).then(([parked, card]) => {
       if (mine !== ticket.current) return;
-      setCount(answer.kind === 'parked_sales' ? answer.items.length : null);
+      const known = parked.kind === 'parked_sales' && card.kind === 'ok';
+      setCount(known ? parked.items.length + card.sales.length : null);
     });
-  }, [bridge]);
+  }, [bridge, setAside]);
   useEffect(reload, [reload]);
   return { count, reload };
 }

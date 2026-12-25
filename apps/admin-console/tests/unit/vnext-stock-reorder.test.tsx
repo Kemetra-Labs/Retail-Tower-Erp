@@ -38,6 +38,12 @@ vi.mock("@/lib/reorder-suggestions-queries", async (orig) => ({
   consoleListReorderSuggestions: (...a: unknown[]) => reorderRead(...a),
 }));
 
+const ordersSetting = vi.fn();
+vi.mock("@/lib/purchase-order-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/purchase-order-queries")>()),
+  getPurchaseOrdersSetting: (...a: unknown[]) => ordersSetting(...a),
+}));
+
 const tenant: ScopeInfo = {
   storeId: null,
   storeName: null,
@@ -66,8 +72,10 @@ function adapter(allowed: readonly string[]): VNextAdapter {
   };
 }
 
+let carried: unknown = null;
 function Where(): React.JSX.Element {
   const l = useLocation();
+  carried = l.state;
   return <output data-testid="where">{`${l.pathname}${l.search}`}</output>;
 }
 
@@ -174,6 +182,8 @@ beforeEach(() => {
     { id: OTHER_STORE, name: "Maadi" },
   ];
   reorderRead.mockReset();
+  ordersSetting.mockReset();
+  ordersSetting.mockResolvedValue({ status: 200, data: { enabled: true } });
 });
 afterEach(() => {
   cleanup();
@@ -474,6 +484,83 @@ describe("a suggestion to a draft transfer (RTV-65)", () => {
     mount();
     await screen.findByText("Rice 5kg");
     expect(screen.queryByText(/^To draft a transfer into this store/)).toBeNull();
+  });
+});
+
+describe("lead time and expected sales (RTV-86)", () => {
+  test("go to the server and stay in the address", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    mount("/next/stock/reorder?lead=7&change=25");
+    await screen.findByText("Olive oil 1L");
+    expect(reorderRead).toHaveBeenCalledWith({
+      lead_time_days: 7,
+      demand_change_percent: 25,
+    });
+    fireEvent.change(screen.getByLabelText("Delivery takes"), { target: { value: "0" } });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).not.toContain("lead=7"));
+  });
+
+  test("open orders and the reorder level are shown under the figures they change", async () => {
+    reorderRead.mockResolvedValue(page([row({ onOrder: "6.0000", reorderLevel: "12.0000" })]));
+    mount();
+    await screen.findByText("Olive oil 1L");
+    expect(rowOf("Olive oil 1L").textContent).toContain("On order");
+    expect(rowOf("Olive oil 1L").textContent).toContain("Reorder level: 12");
+  });
+});
+
+describe("a suggestion to a draft order or count (RTV-86)", () => {
+  const ORDER = "Draft a purchase order of Olive oil 1L for Nasr City";
+  const COUNT = "Open a count of Olive oil 1L at Nasr City";
+
+  test("New order gets the suggestion for the person to check", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    mount("/next/stock/reorder", ["/inventory", "/purchasing"]);
+    fireEvent.click(await screen.findByRole("button", { name: ORDER }));
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe(
+        `/next/stock/purchasing/orders?store=${STORE}&panel=order-new`,
+      ),
+    );
+    expect(JSON.stringify(carried)).toContain('"quantity":"14.0000"');
+  });
+
+  test("no order button while orders are off", async () => {
+    ordersSetting.mockResolvedValue({ status: 200, data: { enabled: false } });
+    reorderRead.mockResolvedValue(page([row()]));
+    mount("/next/stock/reorder", ["/inventory", "/purchasing"]);
+    await screen.findByText("Olive oil 1L");
+    await waitFor(() => expect(ordersSetting).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: ORDER })).toBeNull();
+  });
+
+  test("a figure a count can fix opens a new count with the product", async () => {
+    reorderRead.mockResolvedValue(
+      page([
+        row({
+          suggestedQuantity: null,
+          trust: {
+            state: "not_trusted",
+            reason: "never_counted",
+            salesLowerStock: true,
+            lastCountedAt: null,
+          },
+        }),
+      ]),
+    );
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: COUNT }));
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toContain("panel=count-new"),
+    );
+    expect(JSON.stringify(carried)).toContain('"name":"Olive oil 1L"');
+  });
+
+  test("no count button for a trusted figure", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    mount();
+    await screen.findByText("Olive oil 1L");
+    expect(screen.queryByRole("button", { name: COUNT })).toBeNull();
   });
 });
 

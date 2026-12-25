@@ -6,6 +6,8 @@ import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
 
+import type { PoolClient } from 'pg';
+
 import { CountSessionsService } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { reportSiteZone } from '../count-sessions/__support__/seed-site-zone';
 import { lockStock } from '../../../src/inventory/write-off-approvals/write-off-locks';
@@ -33,20 +35,6 @@ async function created(who: Person, lines: LineBody[], more: object = {}) {
 
 const limitOf = (limitAmount: string) => ({ mode: 'limit', limitAmount, reason: 'our shop' });
 const codeOf = (res: { status: number; body: { error?: { code?: string } } }) => [res.status, res.body.error?.code];
-
-async function setRole(who: Person, roleCode: string): Promise<void> {
-  await t.db.query(
-    `UPDATE memberships SET role_id = (SELECT id FROM roles WHERE tenant_id = $1 AND code = $3) WHERE tenant_id = $1 AND user_id = $2`,
-    [TENANT_A, who.userId, roleCode],
-  );
-}
-
-async function setRevoked(who: Person, revoked: boolean): Promise<void> {
-  await t.db.query(
-    `UPDATE memberships SET revoked_at = CASE WHEN $3 THEN now() END WHERE tenant_id = $1 AND user_id = $2`,
-    [TENANT_A, who.userId, revoked],
-  );
-}
 
 async function setActiveStore(who: Person, storeId: string | null): Promise<void> {
   await t.db.query(`UPDATE sessions SET active_store_id = $2 WHERE id = $1`, [who.session, storeId]);
@@ -214,11 +202,11 @@ describe('who may approve', () => {
 
   it('reads the recorder\'s role when it is approved: a demoted owner no longer covers expired goods', async () => {
     const request = await created(OWNER_2, [t.line(await t.product(), { inventoryStatus: 'expired' })]);
-    await setRole(OWNER_2, 'store_manager');
+    await t.setRole(OWNER_2, 'store_manager');
     try {
       expect(codeOf(await t.approve(MANAGER, request.id))).toEqual([403, 'write_off_approval_forbidden']);
     } finally {
-      await setRole(OWNER_2, 'owner');
+      await t.setRole(OWNER_2, 'owner');
     }
     expect((await t.approve(MANAGER, request.id)).status).toBe(200);
   });
@@ -246,13 +234,13 @@ describe('what changed while the request waited', () => {
       await lockStock(tx, STORE_A_X, [product]);
       const waiting = t.approve(MANAGER_2, request.id).then((r) => r);
       await waitForLock(t.db, tx);
-      await setRevoked(MANAGER_2, true);
+      await t.setRevoked(MANAGER_2, true);
       await tx.query('COMMIT');
       expect(codeOf(await waiting)).toEqual([403, 'write_off_approval_forbidden']);
       expect(await t.onHand(product)).toBe(100);
     } finally {
       tx.release(true);
-      await setRevoked(MANAGER_2, false);
+      await t.setRevoked(MANAGER_2, false);
     }
   });
 
@@ -265,14 +253,22 @@ describe('what changed while the request waited', () => {
       await lockStock(tx, STORE_A_X, [product]);
       const waiting = t.create(MANAGER_2, [t.line(product)]).then((r) => r);
       await waitForLock(t.db, tx);
-      await setRevoked(MANAGER_2, true);
+      await t.setRevoked(MANAGER_2, true);
       await tx.query('COMMIT');
       expect((await waiting).status).toBe(404);
       expect(await t.onHand(product)).toBe(100);
     } finally {
       tx.release(true);
-      await setRevoked(MANAGER_2, false);
+      await t.setRevoked(MANAGER_2, false);
     }
+  });
+
+  it('a person who loses their role while their write-off waits for the stock no longer records it', async () => {
+    expect((await t.setLimit(OWNER, { mode: 'none', reason: 'our shop' })).status).toBe(200);
+    const product = await t.product();
+    const lock = (tx: PoolClient) => lockStock(tx, STORE_A_X, [product]);
+    expect((await t.demotedWhileWaiting(MANAGER_2, lock, () => t.create(MANAGER_2, [t.line(product)]))).status).toBe(404);
+    expect(await t.onHand(product)).toBe(100);
   });
 
   it('an approval waits for a deletion of the store that is under way, and then writes nothing', async () => {
@@ -481,11 +477,54 @@ describe('what happened after the request', () => {
       expect(codeOf(res)).toEqual(superseded);
       expect(res.body.error.details).toEqual({ blocks: [{ lineNo: 1, cause: 'counted' }] });
     }
+    const beforeCount = new Date(Date.now() - 60_000).toISOString();
+    // RTV-43: the manual route too, although the limit now lets the write-off pass.
+    expect(codeOf(await t.direct(MANAGER, product, { occurredAt: beforeCount }))).toEqual(superseded);
     expect(await t.onHand(product)).toBe(100);
     expect((await created(MANAGER, [t.line(product, { occurredAt: new Date().toISOString() })])).state).toBe('recorded');
     expect(await t.onHand(product)).toBe(99);
     expect((await counts.listLateEventFindings(counter!, STORE_A_X, id, null, 10)).items).toEqual([]);
     expect((await counts.getSession(counter!, STORE_A_X, id)).state).toBe('confirmed');
+    // The manual route takes a loss from after the count, and one from before it when the count skipped the product.
+    expect((await t.direct(MANAGER, product)).status).toBe(201);
+    await t.db.query(`UPDATE count_session_lines SET refusal_code = 'count_line_movement_unclear' WHERE session_id = $1`, [id]);
+    expect((await t.direct(MANAGER, product, { occurredAt: beforeCount })).status).toBe(201);
+    expect(await t.onHand(product)).toBe(97);
+  });
+
+  it('RTV-43: a manual write-off that waits for the approval of a count sees that count', async () => {
+    const product = await t.product();
+    const session = randomUUID();
+    await t.setLimit(OWNER, { mode: 'none', reason: 'our shop' });
+    const at = new Date();
+    const tx = await t.db.connect();
+    try {
+      await tx.query('BEGIN');
+      await lockStock(tx, STORE_A_X, [product]);
+      const waiting = t.direct(MANAGER, product, { occurredAt: at.toISOString() }).then((r) => r);
+      await waitForLock(t.db, tx);
+      await tx.query(
+        `INSERT INTO count_sessions (id, tenant_id, store_id, scope_product_ids, opened_by, state, cut_at, cut_watermark, cut_taken_by, cut_snapshot,
+                                     submitted_by, submitted_at, approved_by, approved_at, approval_policy, self_approved)
+         VALUES ($1, $2, $3, ARRAY[$4::uuid], $5, 'confirmed', now(), 'w', $5, pg_current_snapshot(), $5, now(), $5, now(), 'strict_separation', false)`,
+        [session, TENANT_A, STORE_A_X, product, OWNER.userId],
+      );
+      await tx.query(`INSERT INTO count_session_lines (session_id, tenant_id, store_id, tenant_product_ref) VALUES ($1, $2, $3, $4)`, [
+        session, TENANT_A, STORE_A_X, product,
+      ]);
+      // Counted at the very moment of the loss: that is not later than the count.
+      await tx.query(
+        `INSERT INTO count_observations (id, session_id, tenant_id, store_id, tenant_product_ref, location_id, inventory_status, counted_quantity,
+                                         stocking_unit, counted_by, counted_at)
+         SELECT gen_random_uuid(), $1, $2, $3::uuid, $4, id, 'sellable', 100, 'ea', $5, $6 FROM stock_locations WHERE store_id = $3 AND kind = 'primary'`,
+        [session, TENANT_A, STORE_A_X, product, OWNER.userId, at],
+      );
+      await tx.query('COMMIT');
+      expect(codeOf(await waiting)).toEqual(superseded);
+      expect(await t.onHand(product)).toBe(100);
+    } finally {
+      tx.release(true);
+    }
   });
 
   it.each([

@@ -1,5 +1,5 @@
 /**
- * Zod schemas for `console-books-cutover.openapi.yaml` 1.1.0-draft (RT-1702). Strict: the tenant comes from the path
+ * Zod schemas for `console-books-cutover.openapi.yaml` 1.2.0-draft (RT-1702). Strict: the tenant comes from the path
  * and the session, never the body (§XII), so an unknown key is a 400 `validation_error` before any read. The rules the
  * schema cannot express (duplicates, dates, the zero-cost confirmation) are `books-cutover.rules.ts`.
  */
@@ -72,3 +72,8 @@ export const SubmitBooksCutoverSchema = z
   .strict();
 
 export type SubmitBooksCutoverBody = z.infer<typeof SubmitBooksCutoverSchema>;
+
+/** RTV-81: record or move the books start date. */
+export const SetBooksStartSchema = z.object({ expectedRecordId: Id.nullable(), startDate: IsoDate }).strict();
+
+export type SetBooksStartBody = z.infer<typeof SetBooksStartSchema>;

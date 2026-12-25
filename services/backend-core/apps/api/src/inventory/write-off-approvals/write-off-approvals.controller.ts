@@ -1,5 +1,6 @@
 /**
- * Write-off requests and the tenant's write-off limit: Jira RTV-28 (contract `inventory/inventory.yaml` 1.34.0-draft).
+ * Write-off requests, the decisions on every approval request, and the tenant's limit: Jira RTV-28, RTV-46 (contract
+ * `inventory/inventory.yaml`).
  *
  *   POST /api/inventory/v1/stores/{storeId}/write-off-requests                      -> createWriteOffRequest
  *   GET  /api/inventory/v1/write-off-requests                                       -> listWriteOffRequests
@@ -7,6 +8,7 @@
  *   POST /api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/approve  -> approveWriteOffRequest
  *   POST /api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/reject   -> rejectWriteOffRequest
  *   POST /api/inventory/v1/stores/{storeId}/write-off-requests/{requestId}/cancel   -> cancelWriteOffRequest
+ *   POST /api/inventory/v1/shipment-transfers/{transferId}/short-close-requests     -> requestTransferShortClose
  *   GET  /api/inventory/v1/settings/write-off-limit                                 -> getWriteOffLimit
  *   PUT  /api/inventory/v1/settings/write-off-limit                                 -> setWriteOffLimit
  *
@@ -41,7 +43,9 @@ import { TenantContextGuard, type TenantContextRequest } from '../../context';
 import { WriteOffLimitSettingService, type WriteOffLimitSettingBody } from './write-off-limit-setting.service';
 import type { WriteOffRequestBody } from './write-off-request.projection';
 import { REQUEST_STATES } from './write-off-request.store';
-import { WriteOffRequestsService, type RequestCaller, type WriteOffRequestListBody } from './write-off-requests.service';
+import type { RequestCaller } from './approval-request';
+import { ShortCloseRequestsService } from './short-close-requests.service';
+import { WriteOffRequestsService, type WriteOffRequestListBody } from './write-off-requests.service';
 
 const UuidSchema = z.string().uuid();
 const ReasonSchema = z.string().trim().min(1).max(500);
@@ -79,6 +83,9 @@ const RejectSchema = z.object({ reason: ReasonSchema }).strict();
 /** Contract `CancelWriteOffRequestCommand`. */
 const CancelSchema = z.object({ reason: ReasonSchema.nullable().optional() }).strict();
 
+/** Contract `RequestTransferShortCloseCommand`. */
+const ShortCloseSchema = z.object({ reason: ReasonSchema }).strict();
+
 /** Contract `SetWriteOffLimitCommand`: `none` is its own choice, never a missing amount. */
 const SetLimitSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('none'), reason: ReasonSchema }).strict(),
@@ -109,6 +116,7 @@ export class WriteOffApprovalsController {
   constructor(
     private readonly requests: WriteOffRequestsService,
     private readonly limits: WriteOffLimitSettingService,
+    private readonly shortCloses: ShortCloseRequestsService,
   ) {}
 
   @Post(BASE)
@@ -200,6 +208,19 @@ export class WriteOffApprovalsController {
     @Body(new ZodValidationPipe(CancelSchema)) body: z.infer<typeof CancelSchema>,
   ): Promise<WriteOffRequestBody> {
     return await this.requests.cancel(callerOf(request), storeId, requestId, body.reason ?? null);
+  }
+
+  /** The service authorizes the caller through the Transfer: either of its stores, or the destination for a store manager. */
+  @Post('api/inventory/v1/shipment-transfers/:transferId/short-close-requests')
+  @HttpCode(HttpStatus.CREATED)
+  @Roles(...ROLES, { denyAs: 403 })
+  @Idempotent('required')
+  async requestTransferShortClose(
+    @Req() request: TenantContextRequest,
+    @Param('transferId', new ZodValidationPipe(UuidSchema)) transferId: string,
+    @Body(new ZodValidationPipe(ShortCloseSchema)) body: z.infer<typeof ShortCloseSchema>,
+  ): Promise<WriteOffRequestBody> {
+    return await this.shortCloses.create(callerOf(request), transferId, body.reason);
   }
 
   @Get(LIMIT)

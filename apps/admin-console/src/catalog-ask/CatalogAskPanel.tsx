@@ -28,6 +28,7 @@ import {
   type CatalogOutcome,
   type CatalogPage,
   type CatalogScope,
+  MANAGER_CATALOG_FEATURE_ID,
   type Period,
   buildCatalogRequest,
   catalogChipsFor,
@@ -172,6 +173,7 @@ export function CatalogAskPanel({
   return (
     <AskFrame
       uid={uid}
+      featureId={MANAGER_CATALOG_FEATURE_ID}
       copy={FRAME_COPY}
       scope={
         <>

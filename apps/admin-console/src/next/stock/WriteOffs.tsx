@@ -14,11 +14,12 @@ import {
   daysBetween,
   draftFrom,
   isApproverRole,
+  isWriteOffLine,
   listStateOf,
   requestPath,
 } from "@/stock-core/writeOffLogic";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Mono } from "../panel/Mono";
 import { usePanelDraft } from "../panel/draft";
@@ -28,12 +29,15 @@ import { type PanelFocus, pushedPanelState, usePanel } from "../panel/usePanel";
 import { fmtQty } from "../quantity";
 import { Panel } from "../today/parts";
 import { Button, ConfirmDialog } from "../ui";
+import { RequestReason, RowKindFacts, peopleOf } from "./RequestKindFacts";
 import { useStoreNames } from "./Transfers";
 import { WriteOffCreateSheet, WriteOffFrozenSheet } from "./WriteOffCreateSheet";
 import { useSelection } from "./WriteOffsApprove";
 import type { StockCopy } from "./copy";
 import { LoadMore, Loading } from "./parts";
+import { useKindCopy } from "./requestKindsCopy";
 import { ProductName, ReadFailed, RequestPill, ValueText, Who } from "./writeOffParts";
+import { writeOffSeedDraft } from "./writeOffSeed";
 import { type WriteOffsCopy, useWriteOffsCopy } from "./writeOffsCopy";
 import "./writeoffs.css";
 
@@ -50,7 +54,7 @@ const SHOWN_LINES = 3;
 interface RowProps {
   c: WriteOffsCopy;
   row: WriteOffRequest;
-  storeName: string;
+  stores: ReadonlyMap<string, string>;
   me: string;
   names: ReadonlyMap<string, string>;
   /** Every product of the row is on screen. */
@@ -59,10 +63,14 @@ interface RowProps {
   box: React.ReactNode;
 }
 
-function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<RowProps>) {
+function Row({ c, row, stores, me, names, all, onShowAll, box }: Readonly<RowProps>) {
+  const storeName = stores.get(row.storeId) ?? c.nameUnknown;
+  const kind = useKindCopy(row.kind);
   const lines = all ? row.lines : row.lines.slice(0, SHOWN_LINES);
-  const reasons = [...new Set(row.lines.map((l) => l.reason))];
-  const lost = row.lines.map((l) => l.occurredAt).sort(compareCodeUnits)[0];
+  const lost = row.lines
+    .filter((l) => isWriteOffLine(l.kind))
+    .map((l) => l.occurredAt)
+    .sort(compareCodeUnits)[0];
   const unknown = [...new Set(row.lines.flatMap((l) => l.unknownValueCause ?? []))];
   return (
     <li className="d-wo-row">
@@ -71,6 +79,7 @@ function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<Row
         <Link className="d-count-rowlink" to={requestPath(row.storeId, row.id)}>
           <bdi>{storeName}</bdi> · <DateTime value={row.createdAt} />
         </Link>
+        <span className="d-muted">{c.requestKind[row.kind]}</span>
         <RequestPill c={c} state={row.state} />
       </p>
       <ul className="d-wo-products">
@@ -78,7 +87,10 @@ function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<Row
           <li key={l.lineNo}>
             <ProductName c={c} line={l} />
             <Mono value={`${fmtQty(l.quantity)} ${l.stockingUnit}`} />
-            <StatusAndBatch status={l.inventoryStatus} code={l.trackingCode} />
+            <StatusAndBatch
+              status={l.kind === "short_close" ? null : l.inventoryStatus}
+              code={l.trackingCode}
+            />
           </li>
         ))}
       </ul>
@@ -91,7 +103,7 @@ function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<Row
         <div>
           <dt>{c.reason}</dt>
           <dd>
-            <bdi dir="auto">{reasons.join(" · ")}</bdi>
+            <RequestReason request={row} />
           </dd>
         </div>
         <div>
@@ -109,6 +121,7 @@ function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<Row
             <Who c={c} id={row.createdBy} me={me} names={names} />
           </dd>
         </div>
+        <RowKindFacts c={c} request={row} me={me} people={names} stores={stores} />
         {lost ? (
           <div>
             <dt>{c.lostAt}</dt>
@@ -119,7 +132,7 @@ function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<Row
         ) : null}
       </dl>
       {row.blocks.length > 0 ? <p className="d-wo-flag">{c.blocked}</p> : null}
-      {row.overlaps.length > 0 ? <p className="d-wo-flag">{c.overlaps}</p> : null}
+      {row.overlaps.length > 0 ? <p className="d-wo-flag">{kind.overlaps}</p> : null}
     </li>
   );
 }
@@ -127,14 +140,14 @@ function Row({ c, row, storeName, me, names, all, onShowAll, box }: Readonly<Row
 function StatusAndBatch({
   status,
   code,
-}: Readonly<{ status: string; code: string | null }>): React.JSX.Element {
+}: Readonly<{ status: string | null; code: string | null }>): React.JSX.Element {
   const t = useT();
   return (
     <span className="d-muted">
-      {t(inventoryStatusKey(status))}
+      {status ? t(inventoryStatusKey(status)) : null}
       {code ? (
         <>
-          {" · "}
+          {status ? " · " : null}
           <Mono value={code} />
         </>
       ) : null}
@@ -244,6 +257,11 @@ function CreatePanel({
     />
   );
   const frozen = useFrozen(write);
+  // RTV-143: a batch handed over by Not selling, read once: the panel's entry holds it. Forward can
+  // reopen the entry after the active store changed: a batch of another store is then not filled in.
+  const location = useLocation();
+  const [held] = useState(() => writeOffSeedDraft(location.state));
+  const seeded = scope.activeStoreId && held?.storeId !== scope.activeStoreId ? null : held;
   // A request with no answer is shown as it was sent, whatever the URL asks to copy.
   if (frozen) {
     return (
@@ -257,7 +275,7 @@ function CreatePanel({
       />
     );
   }
-  if (!source) return sheet(EMPTY_DRAFT);
+  if (!source) return sheet(seeded ?? EMPTY_DRAFT);
   return <CopiedSheet c={c} s={s} scope={scope} source={source} render={sheet} />;
 }
 
@@ -275,6 +293,8 @@ function CopiedSheet({
   render: (start: WriteOffDraft) => React.JSX.Element;
 }>) {
   const read = useWriteOff(scope, source);
+  // A pasted link to a return or a short close has nothing this form could copy.
+  if (read.data && read.data.kind !== "write_off") return render(EMPTY_DRAFT);
   if (read.data) return render(draftFrom(read.data, source.replaces ? read.data.id : null));
   if (read.error) {
     return <ReadFailed c={c} error={read.error} retry={read.retry} />;
@@ -385,7 +405,7 @@ function ListBody({
 }>) {
   const scope = useOverviewSession();
   const stores = useStoreNames(scope.tenantId);
-  const names = usePeopleNames(list.rows.map((r) => r.createdBy));
+  const names = usePeopleNames(list.rows.flatMap((r) => [r.createdBy, ...peopleOf(r)]));
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const inFull = (row: WriteOffRequest) => row.lines.length <= SHOWN_LINES || expanded.has(row.id);
   const selection = useSelection({
@@ -419,7 +439,7 @@ function ListBody({
               key={row.id}
               c={c}
               row={row}
-              storeName={stores.get(row.storeId) ?? c.nameUnknown}
+              stores={stores}
               me={me}
               names={names}
               all={inFull(row)}

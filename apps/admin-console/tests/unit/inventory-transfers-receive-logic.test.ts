@@ -3,6 +3,7 @@ import {
   type ReceiveDraft,
   buildCloseCommand,
   buildReceiveCommand,
+  buildShortCloseCommand,
   compareDecimal,
   hasInTransit,
   hasReceiveErrors,
@@ -146,12 +147,9 @@ describe("receipt command", () => {
 });
 
 describe("close command", () => {
-  test("a full close sends a null reason; a short-close sends the trimmed reason", () => {
-    expect(buildCloseCommand(null)).toEqual({ shortCloseReason: null });
-    expect(buildCloseCommand("   ")).toEqual({ shortCloseReason: null });
-    expect(buildCloseCommand("  Lost in transit ")).toEqual({
-      shortCloseReason: "Lost in transit",
-    });
+  test("a full close sends a null reason; asking for a short-close sends the trimmed reason", () => {
+    expect(buildCloseCommand()).toEqual({ shortCloseReason: null });
+    expect(buildShortCloseCommand("  Lost in transit ")).toEqual({ reason: "Lost in transit" });
   });
 
   test("a short-close reason is required, 1 to 500 characters", () => {

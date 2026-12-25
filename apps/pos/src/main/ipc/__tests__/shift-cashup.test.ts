@@ -110,6 +110,8 @@ describe('valid payloads reach the bridge unchanged', () => {
   it.each<[string, keyof ReturnType<typeof setup>['bridge'], unknown]>([
     [OPEN, 'open', { openingFloatMinor: 0 }],
     [OPEN, 'open', { openingFloatMinor: Number.MAX_SAFE_INTEGER }],
+    // RTV-100: the float excludes the cash of an unfinished payment.
+    [OPEN, 'open', { openingFloatMinor: 1, heldCashExcluded: true }],
     [PAY_IN, 'payIn', MOVEMENT],
     [PAY_OUT, 'payOut', { amountMinor: 250, reasonCode: 'petty_expense', note: NOTE_MAX }],
     [PAY_OUT, 'payOut', { amountMinor: 1, reasonCode: 'other', note: 'مصروف نثري' }],
@@ -173,6 +175,9 @@ describe('anything outside the closed shapes is invalid_input, before the bridge
     [OPEN, {}],
     ...BAD_MINOR.map((v): [string, unknown] => [OPEN, { openingFloatMinor: v }]),
     [OPEN, { openingFloatMinor: 1, currencyCode: 'USD' }],
+    [OPEN, { openingFloatMinor: 1, heldCashExcluded: 'true' }],
+    [OPEN, { openingFloatMinor: 1, heldCashExcluded: null }],
+    [OPEN, { heldCashExcluded: true }],
     ...NOT_RECORDS.map((p): [string, unknown] => [PAY_IN, p]),
     [PAY_IN, { reasonCode: 'other' }],
     [PAY_IN, { amountMinor: 1 }],

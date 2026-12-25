@@ -21,6 +21,7 @@
  * mock does not reach `cart-bridge.ts`.
  */
 
+import { LEGACY_PRICES } from '../../../../src/main/pricing/__tests__/legacy-prices.js';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import initSqlJs, { type Database as SqlJsDatabase, type SqlJsStatic } from 'sql.js';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -165,6 +166,7 @@ function world(): World {
       productionResolver: resolver,
       cartPaymentStatus: bindCartPaymentStatus(handle),
       // No payment attempt exists in this script, so the guard only reads.
+      prices: LEGACY_PRICES,
       releaseCheckoutPayment: bindCheckoutReturnGuard({
         db: handle,
         paymentAttemptFsm: { cancel: unexpected('payment cancel') },

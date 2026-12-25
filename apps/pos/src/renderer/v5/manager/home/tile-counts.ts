@@ -29,7 +29,8 @@ function counted(figure: number, forms: ArabicPluralForms): TileCount | null {
 export function recoveryTileCount(view: RecoveryHeldView | null): TileCount | null {
   if (view === null) return null;
   if (view.stuck !== null) return counted(1, HOME_COPY.counts.stuckPayment);
-  return counted(view.held.length, HOME_COPY.counts.heldSales);
+  // RTV-116: a sale set aside with an unrecorded card charge is a held sale too.
+  return counted(view.held.length + view.set_aside.length, HOME_COPY.counts.heldSales);
 }
 
 export function stuckShiftsTileCount(answer: ListStuckShiftsResponse): TileCount | null {

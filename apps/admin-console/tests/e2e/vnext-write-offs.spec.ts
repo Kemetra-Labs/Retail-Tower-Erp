@@ -15,6 +15,8 @@ const INV = "/api/inventory/v1";
 const R1 = "0190f000-0000-7000-8000-00000000e001";
 const R_NEW = "0190f000-0000-7000-8000-00000000e0ff";
 const R2 = "0190f000-0000-7000-8000-00000000e002";
+const R_RETURN = "0190f000-0000-7000-8000-00000000e003";
+const R_SHORT = "0190f000-0000-7000-8000-00000000e004";
 const P1 = "0190f000-0000-7000-8000-0000000009b1";
 const LOC = "0190f000-0000-7000-8000-0000000007d1";
 const ME = "0190f000-0000-7000-8000-0000000000a1";
@@ -26,6 +28,8 @@ const SCREENS = [
   { name: "list", path: LIST },
   { name: "request", path: DETAIL },
   { name: "record", path: NEW },
+  { name: "return", path: `${LIST}/${STORE}/${R_RETURN}` },
+  { name: "short-close", path: `${LIST}/${STORE}/${R_SHORT}` },
 ];
 
 const json = (body: unknown, status = 200) => ({
@@ -94,10 +98,51 @@ function writeOff(id: string, over: Record<string, unknown> = {}) {
     confirmedOverlapIds: [],
     callerMayApprove: true,
     callerRefusal: null,
+    callerMayReject: true,
     someoneElseCanApprove: true,
+    kind: "write_off",
+    supplierReturn: null,
+    shortClose: null,
     ...over,
   };
 }
+
+/** RTV-46: a return to a supplier and a transfer closed short wait in the same list. */
+const OTHER_KINDS = [
+  writeOff(R_RETURN, {
+    kind: "supplier_return",
+    approvalCause: "always",
+    lines: [{ ...writeOff(R1).lines[0], kind: "supplier_return", reason: "damaged" }],
+    supplierReturn: {
+      receiptId: "0190f000-0000-7000-8000-00000000c001",
+      supplierId: "0190f000-0000-7000-8000-00000000c002",
+      supplierName: "Nile Foods",
+      invoiceId: "0190f000-0000-7000-8000-00000000c003",
+      businessDate: "2026-12-19",
+      reason: "damaged",
+      goodsLeft: false,
+      currencyCode: "EGP",
+      totalCost: "1250.000000",
+      returnId: null,
+    },
+  }),
+  writeOff(R_SHORT, {
+    kind: "transfer_short_close",
+    callerMayApprove: false,
+    callerRefusal: "dispatched_transfer",
+    someoneElseCanApprove: false,
+    lines: [{ ...writeOff(R1).lines[0], kind: "short_close", reason: "Fell off the van" }],
+    shortClose: {
+      transferId: "0190f000-0000-7000-8000-00000000a001",
+      sourceStoreId: STORE,
+      destinationStoreId: STORE,
+      reason: "Fell off the van",
+      dispatchedBy: ME,
+      dispatchedAt: "2026-12-18T09:00:00Z",
+      receivedBy: [SAMI],
+    },
+  }),
+];
 
 type Call = { path: string; body: string | null; key: string | null };
 
@@ -199,6 +244,7 @@ async function mockWriteOffs(page: Page, more: Record<string, unknown>[] = []): 
         decidedBy: ME,
         decidedAt: "2026-12-21T10:00:00Z",
         callerMayApprove: false,
+        callerMayReject: false,
       };
       rows.set(id, done);
       return r.fulfill(json(done));
@@ -304,7 +350,7 @@ test.describe("VNext Stock: write-offs", () => {
   });
 
   test("no sideways scroll and 44px targets at 390", async ({ page, appLocale }) => {
-    await mockWriteOffs(page);
+    await mockWriteOffs(page, OTHER_KINDS);
     await page.setViewportSize({ width: 390, height: 844 });
     for (const { name, path } of SCREENS) {
       await page.goto(path);
@@ -318,7 +364,7 @@ test.describe("VNext Stock: write-offs", () => {
 
   for (const theme of ["light", "dark"] as const) {
     test(`axe finds nothing, ${theme}`, async ({ page, appLocale }) => {
-      await mockWriteOffs(page);
+      await mockWriteOffs(page, OTHER_KINDS);
       await page.addInitScript((t) => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:0190f000-0000-7000-8000-0000000000a1", t);
