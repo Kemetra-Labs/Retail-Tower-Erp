@@ -1,4 +1,4 @@
-/** RTV-111: the tenant's drawer cash posting switch (`tenant_drawer_cash_settings`, migration 0187). No row reads off. */
+/** RTV-111: the tenant's drawer cash posting switch (`tenant_drawer_cash_settings`, migration 0186). No row reads off. */
 import type { PoolClient } from "pg";
 
 type Queryable = Pick<PoolClient, "query">;

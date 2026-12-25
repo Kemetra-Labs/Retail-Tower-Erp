@@ -9,7 +9,7 @@ import { insertPostingIntentOnce } from "../erpnext-posting/posting-intent-inser
 import { DRAWER_CASH_KIND, DRAWER_CASH_SOURCE_SYSTEM, drawerCashExternalId, drawerCashSource } from "./drawer-cash-work-item";
 import { readDrawerCashSwitch } from "./drawer-cash.store";
 
-/** The exact list of the partial unique index of migration 0188. A code constant, never caller input. */
+/** The exact list of the partial unique index of migration 0187. A code constant, never caller input. */
 const DRAWER_CASH_KINDS_SQL = "('drawer_cash')";
 
 export class ErpShiftDrawerPostings implements ShiftDrawerPostings {

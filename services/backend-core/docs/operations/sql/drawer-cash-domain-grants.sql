@@ -1,6 +1,6 @@
--- Domain-role grants for drawer cash posting (RTV-111, migration 0187). See docs/operations/database-roles.md.
+-- Domain-role grants for drawer cash posting (RTV-111, migration 0186). See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0187 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0186 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on this table). This file holds NO credential. Give psql
 -- the connection through libpq environment variables

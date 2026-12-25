@@ -433,7 +433,7 @@ describe("the posting rows and the feed", () => {
               CASE WHEN $4::boolean THEN false END FROM shifts WHERE shift_id = $1`,
       [shift, till.userId, day, flag],
     );
-    await expect(insert(shiftId, false)).rejects.toMatchObject({ code: "55000" }); // an API older than 0187
+    await expect(insert(shiftId, false)).rejects.toMatchObject({ code: "55000" }); // an API older than 0186
     await expect(insert(silent, true)).rejects.toMatchObject({ code: "55000" });
     await expect(insert(shiftId, true, false)).rejects.toMatchObject({ code: "55000" });
     await expect(insert(shiftId, true)).resolves.toBeDefined();

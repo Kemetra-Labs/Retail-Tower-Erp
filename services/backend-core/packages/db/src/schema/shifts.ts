@@ -81,8 +81,8 @@ export const shifts = pgTable(
     frozenPolicyLimitAmount: numeric("frozen_policy_limit_amount", { precision: 19, scale: 4 }),
     frozenPolicyCurrencyCode: char("frozen_policy_currency_code", { length: 3 }),
     frozenPolicyFlags: text("frozen_policy_flags").array(),
-    // 0187 (RTV-111): whether the shift sends its drawer cash facts to ERPNext, decided once at its first record or
-    // adoption, never after. NULL is a no: a legacy row, or a shift recorded before 0187.
+    // 0186 (RTV-111): whether the shift sends its drawer cash facts to ERPNext, decided once at its first record or
+    // adoption, never after. NULL is a no: a legacy row, or a shift recorded before 0186.
     postsDrawerCash: boolean("posts_drawer_cash"),
   },
   (t) => [

@@ -1,4 +1,4 @@
--- 0188_drawer_cash_posting_unique_idx — Jira RTV-111 (follows 0187): the unique key of a drawer cash work item, UNIQUE
+-- 0187_drawer_cash_posting_unique_idx — Jira RTV-111 (follows 0186): the unique key of a drawer cash work item, UNIQUE
 -- (tenant, external_id) over the kind `drawer_cash`. `external_id` is the fact's provenance key
 -- (`drawer_cash:movement:<movementId>` or `drawer_cash:variance:<shiftId>`, posting-feed.yaml 1.24.0-draft), so a fact's
 -- posting intent can exist once. A dedicated single-statement CONCURRENTLY migration (precedents 0155, 0159), so building

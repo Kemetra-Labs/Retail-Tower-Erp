@@ -1,5 +1,5 @@
 /**
- * RTV-111: `0187_drawer_cash_posting` and `0188_drawer_cash_posting_unique_idx`, on a real PostgreSQL with every earlier
+ * RTV-111: `0186_drawer_cash_posting` and `0187_drawer_cash_posting_unique_idx`, on a real PostgreSQL with every earlier
  * migration and shifts already recorded (the UPGRADE path):
  *   - an existing shift reads no answer, and neither it nor a legacy row can be given one later;
  *   - an adoption of a legacy row may set the answer; a recorded cash-up shift never changes it;
@@ -18,12 +18,12 @@ import { applyMigrationsBefore, asApp, asMigrationOwner, errorCode } from "../_h
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0187_drawer_cash_posting.sql";
+const UP_NAME = "0186_drawer_cash_posting.sql";
 const sqlOf = (name: string): string => readFileSync(resolve(DRIZZLE_DIR, name), "utf8");
 const UP = sqlOf(UP_NAME);
-const DOWN = sqlOf("0187_drawer_cash_posting.down.sql");
-const INDEX_UP = sqlOf("0188_drawer_cash_posting_unique_idx.sql");
-const INDEX_DOWN = sqlOf("0188_drawer_cash_posting_unique_idx.down.sql");
+const DOWN = sqlOf("0186_drawer_cash_posting.down.sql");
+const INDEX_UP = sqlOf("0187_drawer_cash_posting_unique_idx.sql");
+const INDEX_DOWN = sqlOf("0187_drawer_cash_posting_unique_idx.down.sql");
 
 const id = (n: string): string => `0a000000-0000-7000-8000-000001110${n}`;
 const TENANT_A = id("a01");
@@ -78,7 +78,7 @@ async function answerOf(shiftId: string): Promise<boolean | null> {
   return r.rows[0]!.p;
 }
 
-/** A close as an API older than 0187 writes it: no posting day. */
+/** A close as an API older than 0186 writes it: no posting day. */
 const oldClose = (shiftId: string, variance: number): Promise<unknown> =>
   pg().admin.query(
     `INSERT INTO shift_closes (shift_id, tenant_id, store_id, device_id, currency_code, closed_at, closing_user_id, close_kind, opening_float,
@@ -155,7 +155,7 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-describe("0187 the answer stored on a shift", () => {
+describe("0186 the answer stored on a shift", () => {
   it("a shift recorded before the migration has none, and never gets one", async () => {
     if (skip()) return;
     expect(await answerOf(oldShift)).toBeNull();
@@ -174,7 +174,7 @@ describe("0187 the answer stored on a shift", () => {
   });
 });
 
-describe("0187 a close without its posting day", () => {
+describe("0186 a close without its posting day", () => {
   it("is refused on a shift that posts, unless its drawer agreed", async () => {
     if (skip()) return;
     const shiftId = await legacyShift();
@@ -188,7 +188,7 @@ describe("0187 a close without its posting day", () => {
   });
 });
 
-describe("0187 tenant_drawer_cash_settings", () => {
+describe("0186 tenant_drawer_cash_settings", () => {
   const insert = `INSERT INTO tenant_drawer_cash_settings (tenant_id, posting_enabled, posting_changed_at, posting_changed_by)
                   VALUES ($1, false, now(), $2)`;
 
@@ -215,7 +215,7 @@ describe("0187 tenant_drawer_cash_settings", () => {
   });
 });
 
-describe("0187 and 0188: drawer_cash posting rows", () => {
+describe("0186 and 0187: drawer_cash posting rows", () => {
   it("carry a store and no sale, once per external id and tenant; an unknown kind stays refused", async () => {
     if (skip()) return;
     await insertPosting({ externalId: "drawer_cash:movement:1" });
@@ -226,7 +226,7 @@ describe("0187 and 0188: drawer_cash posting rows", () => {
   });
 });
 
-describe("0187 down", () => {
+describe("0186 down", () => {
   it("refuses while a posting row exists, also as a non-superuser owner", async () => {
     if (skip()) return;
     expect(await runDown()).toBe("P0001");

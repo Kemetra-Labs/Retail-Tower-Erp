@@ -96,7 +96,7 @@ export const shiftCloses = pgTable(
     // 0185 (RTV-101): the close carried its void cash lists. False is an older
     // till: it does not say, which is never "no void cash".
     voidCashReported: boolean("void_cash_reported").notNull().default(false),
-    // 0187 (RTV-111): the store-local day the variance posts on in ERPNext; NULL when it does not post.
+    // 0186 (RTV-111): the store-local day the variance posts on in ERPNext; NULL when it does not post.
     postingDate: date("posting_date"),
     postingDateCorrected: boolean("posting_date_corrected"),
   },
@@ -252,7 +252,7 @@ export const shiftCashMovements = pgTable(
       .references(() => users.id, { onDelete: "restrict" }),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
     payloadHash: bytea("payload_hash").notNull(),
-    // 0187 (RTV-111): the store-local day the movement posts on in ERPNext; NULL when it does not post.
+    // 0186 (RTV-111): the store-local day the movement posts on in ERPNext; NULL when it does not post.
     postingDate: date("posting_date"),
     postingDateCorrected: boolean("posting_date_corrected"),
   },

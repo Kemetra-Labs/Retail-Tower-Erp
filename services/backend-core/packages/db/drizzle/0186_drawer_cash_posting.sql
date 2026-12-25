@@ -1,4 +1,4 @@
--- 0187_drawer_cash_posting — Jira RTV-111 slice A4 (`[GATED: migration]`). Posting kind `drawer_cash` of
+-- 0186_drawer_cash_posting — Jira RTV-111 slice A4 (`[GATED: migration]`). Posting kind `drawer_cash` of
 -- posting-feed.yaml 1.24.0-draft: each cash movement of a shift, and the difference found when its drawer is counted,
 -- becomes one ERPNext Journal Entry.
 --
@@ -16,17 +16,17 @@
 --      posting_date_corrected beside it: true when that is not the local day of the till's time (its clock was wrong).
 --   4. erpnext_posting_status: `kind` gains `drawer_cash`, in the "no sale, no count columns" arm of the shape CHECK. Its
 --      store is always present (`erpnext_posting_status_store_required` is unchanged). The unique (tenant, external_id)
---      key is migration 0188 (built CONCURRENTLY).
+--      key is migration 0187 (built CONCURRENTLY).
 --
 --   5. shift_cash_movements, shift_closes: a trigger that refuses a fact without its posting day on a shift that posts,
---      and one with a day on a shift that does not. An API older than 0187 would otherwise record it and never send it.
+--      and one with a day on a shift that does not. An API older than 0186 would otherwise record it and never send it.
 --
 -- Locking: each till table is changed in a short transaction of its own, for metadata only (nullable columns, no scan, the
 -- new CHECK NOT VALID), so no two of them are locked at once. While a change waits for its ACCESS EXCLUSIVE lock,
 -- new reads and writes of that table queue behind it, for lock_timeout at most (2s, 5s for posting). Then it fails; what was applied stays, and
 -- the file is run again. The posting CHECKs are swapped NOT VALID, and all are validated in the last transaction under
 -- SHARE UPDATE EXCLUSIVE. Every existing row already satisfies them.
--- Re-runnable. Rollback: 0187_drawer_cash_posting.down.sql, after 0188 down.
+-- Re-runnable. Rollback: 0186_drawer_cash_posting.down.sql, after 0187 down.
 
 BEGIN;
 

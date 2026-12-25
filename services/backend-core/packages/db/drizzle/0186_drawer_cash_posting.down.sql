@@ -1,4 +1,4 @@
--- Rollback of 0187_drawer_cash_posting (RTV-111). Run 0188 down first (the runner does, in reverse order).
+-- Rollback of 0186_drawer_cash_posting (RTV-111). Run 0187 down first (the runner does, in reverse order).
 --
 -- REFUSES (SQLSTATE P0001) while any shift is recorded as posting its drawer cash, or any drawer cash posting row
 -- exists: the columns are the only record of which facts belong in ERPNext and on which day. Back them up and remove
@@ -36,7 +36,7 @@ BEGIN
     rows_found := rows_found + n;
   END LOOP;
   IF rows_found > 0 THEN
-    RAISE EXCEPTION '0187 down refused: % shift(s) that post drawer cash or drawer cash posting row(s) exist; back up and remove them explicitly first', rows_found;
+    RAISE EXCEPTION '0186 down refused: % shift(s) that post drawer cash or drawer cash posting row(s) exist; back up and remove them explicitly first', rows_found;
   END IF;
 END
 $$;
@@ -62,7 +62,7 @@ BEGIN
       PERFORM set_config('app.current_tenant', t::text, true);
       EXECUTE 'SELECT count(*) FROM shifts WHERE tenant_id = $1 AND posts_drawer_cash' INTO n USING t;
       IF n > 0 THEN
-        RAISE EXCEPTION '0187 down refused: % shift(s) that post drawer cash were opened during the rollback', n;
+        RAISE EXCEPTION '0186 down refused: % shift(s) that post drawer cash were opened during the rollback', n;
       END IF;
     END LOOP;
   END IF;

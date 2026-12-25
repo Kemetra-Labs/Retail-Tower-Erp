@@ -64,7 +64,7 @@ export interface CashUpShiftRow {
   readonly notCounted?: boolean;
   /**
    * RTV-111: whether the shift's movements and variance post to ERPNext. Decided when the shift was first recorded and
-   * never changed. False (or absent) for every shift recorded before migration 0187.
+   * never changed. False (or absent) for every shift recorded before migration 0186.
    */
   readonly postsDrawerCash?: boolean;
   /** RTV-111: the tenant's books start date, set by the service on a locked shift that posts its drawer cash. */
