@@ -52,6 +52,7 @@ connector:
       DRAWER_CASH_FACTS: DrawerCashPosting/properties/fact
       DRAWER_CASH_DIRECTIONS: DrawerCashPosting/properties/direction
       DRAWER_CASH_REASONS: DrawerCashPosting/properties/reasonCode
+      VAT_TREATMENTS: SaleLine/properties/vatTreatment
     patterns:
       _NON_NEGATIVE_DECIMAL_RE: NonNegativeDecimalAmount
       _POSITIVE_DECIMAL_RE: PositiveDecimalAmount

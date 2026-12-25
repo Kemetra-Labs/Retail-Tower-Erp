@@ -109,6 +109,32 @@ def _wire(monkeypatch, poller, *, profile_ok):
 	return calls
 
 
+class TestHeldPage:
+	"""RTV-134: a page that cannot be taxed right yet is neither posted nor answered."""
+
+	def test_the_cursor_stays_and_one_hold_is_reported_once(self, load_poller, monkeypatch):
+		fake = _Frappe()
+		saved, reports = [], []
+		fake.log_error = lambda **kw: reports.append(kw)
+		fake.cache = lambda: types.SimpleNamespace(
+			get_value=fake._cache.get, set_value=lambda k, v, **_: fake._cache.__setitem__(k, v)
+		)
+		poller = load_poller(fake)
+		_wire(monkeypatch, poller, profile_ok=True)
+
+		def _held(*args, **kwargs):
+			raise poller.PageHeld("a line has no VAT category")
+
+		monkeypatch.setattr(poller.worker, "process_page", _held)
+		monkeypatch.setattr(poller, "_save_cursor", saved.append)
+		poller.run_posting_poll()
+		poller.run_posting_poll()
+		assert saved == []
+		assert len(reports) == 1 and "a line has no VAT category" in reports[0]["message"]
+		held = [r for r in fake._logger.records if r.get("event") == "posting.page.held"]
+		assert len(held) == 2  # the log says it on every run
+
+
 class TestComposition:
 	def test_a_compatible_site_pulls_pages(self, load_poller, monkeypatch):
 		poller = load_poller(_Frappe())
