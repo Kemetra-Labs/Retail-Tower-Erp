@@ -71,6 +71,7 @@ APPROVED_SETTINGS_FIELDS = frozenset(
 		"warehouse_map",
 		"store_customer_map",
 		"tender_mode_map",
+		"drawer_cash_accounts",
 		"posting_currency",
 		"compatibility_status",
 		"compatibility_checked_at",
@@ -79,6 +80,7 @@ APPROVED_SETTINGS_FIELDS = frozenset(
 		"posting_feed_cursor",
 		"bin_view_feed_cursor",
 		"bin_view_retry_state",
+		"posting_waiting_items",
 	}
 )
 

@@ -110,6 +110,12 @@ export interface SaleVoidPayoutRepository {
   recordKick(input: { readonly voidId: string; readonly outcome: KickResult }): boolean;
   /** Claims of this terminal with no record yet: payouts whose drawer may be open. */
   countOpenClaims(scope: VoidScope): number;
+  /** RTV-101: payouts started in the shift (each may become one line of its close). */
+  countShiftClaims(shiftId: string): number;
+  /** RTV-101: cash exceptions recorded in the shift. */
+  countShiftExceptions(shiftId: string): number;
+  /** RTV-101: another void of this sale has a started payout with no record yet. */
+  hasOtherOpenClaim(input: { readonly saleId: string; readonly voidId: string }): boolean;
   /** True once a `payout_not_made` mismatch audit exists for the void (the flag is audit-only). */
   hasUnpaidFlag(voidId: string): boolean;
   /**
@@ -336,6 +342,31 @@ class SqlSaleVoidPayoutRepository implements SaleVoidPayoutRepository {
       scope.terminalId,
     ) as { n: number };
     return row.n;
+  }
+
+  countShiftClaims(shiftId: string): number {
+    return this.count(
+      'SELECT COUNT(*) AS n FROM sale_void_payout_claims WHERE shift_id = ?',
+      shiftId,
+    );
+  }
+
+  countShiftExceptions(shiftId: string): number {
+    return this.count(
+      "SELECT COUNT(*) AS n FROM sale_void_payouts WHERE shift_id = ? AND kind = 'exception'",
+      shiftId,
+    );
+  }
+
+  hasOtherOpenClaim({ saleId, voidId }: { saleId: string; voidId: string }): boolean {
+    const sql = `SELECT COUNT(*) AS n FROM sale_void_payout_claims c
+      WHERE c.sale_id = ? AND c.void_id <> ?
+        AND NOT EXISTS (SELECT 1 FROM sale_void_payouts p WHERE p.void_id = c.void_id)`;
+    return this.count(sql, saleId, voidId) > 0;
+  }
+
+  private count(sql: string, ...ids: string[]): number {
+    return ((this.db.prepare(sql) as Stmt).get(...ids) as { n: number }).n;
   }
 
   hasUnpaidFlag(voidId: string): boolean {

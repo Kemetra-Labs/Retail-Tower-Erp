@@ -537,6 +537,11 @@ components:
             Server time after the read's snapshot: every figure covers the
             facts received and committed by then, and no fact still queued on
             a terminal.
+        salesChangeAvailable:
+          type: boolean
+          description: >
+            True when this deployment serves `consoleGetSalesChange`
+            (`console-sales-change.openapi.yaml`, RTV-145). Absent means false.
         completeness:
           type: string
           const: received_only

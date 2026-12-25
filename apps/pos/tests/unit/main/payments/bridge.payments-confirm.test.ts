@@ -70,9 +70,7 @@ function setup(opts: { attemptRow?: ReturnType<typeof makeAttemptRow> } = {}) {
     getCurrentSession: sessionSource.getCurrentSession,
     attemptsRepo,
     linesRepo,
-    paymentAttemptFsm: fsm,
     idempotency,
-    auditEmitter,
     clock,
   });
   return {
@@ -97,9 +95,7 @@ describe('T101 — payments.confirm bridge handler', () => {
       getCurrentSession: makeSessionSource(null).getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble(),
       linesRepo: makeLinesRepoDouble(),
-      paymentAttemptFsm: makePaymentAttemptFsmDouble(),
       idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter: makeAuditEmitterDouble(),
       clock: () => new Date('2026-05-23T11:00:05.000Z'),
     });
     expect(await handler(validRequest())).toEqual({ kind: 'refused', reason: 'no_session' });
@@ -142,9 +138,7 @@ describe('T101 — payments.confirm bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([]),
       linesRepo: makeLinesRepoDouble(),
-      paymentAttemptFsm: makePaymentAttemptFsmDouble(),
       idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter: makeAuditEmitterDouble(),
       clock: () => new Date('2026-05-23T11:00:05.000Z'),
     });
     expect(await handler(validRequest())).toEqual({
@@ -170,9 +164,7 @@ describe('T101 — payments.confirm bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo,
       linesRepo: makeLinesRepoDouble(),
-      paymentAttemptFsm: fsm,
       idempotency: makeIdempotencyHelperDouble({ kind: 'replay' }),
-      auditEmitter: makeAuditEmitterDouble(),
       clock: () => new Date('2026-05-23T11:00:05.000Z'),
     });
     const result = await handler(validRequest());
@@ -188,9 +180,7 @@ describe('T101 — payments.confirm bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([makeAttemptRow()]),
       linesRepo: makeLinesRepoDouble(),
-      paymentAttemptFsm: fsm,
       idempotency: makeIdempotencyHelperDouble({ kind: 'mismatch' }),
-      auditEmitter: makeAuditEmitterDouble(),
       clock: () => new Date('2026-05-23T11:00:05.000Z'),
     });
     expect(await handler(validRequest())).toEqual({
@@ -249,9 +239,7 @@ describe('T101 — payments.confirm bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo,
       linesRepo,
-      paymentAttemptFsm: fsm,
       idempotency: makeIdempotencyHelperDouble(),
-      auditEmitter,
       clock: () => new Date('2026-05-23T11:00:05.000Z'),
     });
     const result = await handler(validRequest());

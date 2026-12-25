@@ -146,7 +146,11 @@ function harness(repoState: RepoState, users: UserState = {}) {
     isStoreUser: jest.fn(async () => users.storeUser ?? true),
     isTenantUser: jest.fn(async () => users.tenantUser ?? true),
   };
-  const settlements = { readRefundSettlements: jest.fn(async () => repoState.settlements ?? [settledRef()]) };
+  const settlements = {
+    readRefundSettlements: jest.fn(async () => repoState.settlements ?? [settledRef()]),
+    readVoidedSales: jest.fn(async () => []),
+    readTillSales: jest.fn(async () => []),
+  };
   const service = new ShiftCashUpService(
     pool,
     repo as unknown as ShiftCashUpRepository,
@@ -204,6 +208,10 @@ describe("closeShift — a first close", () => {
     const { service, recorded } = harness({ shifts: [shiftRow("open")] });
     const result = await service.closeShift(ENVELOPE, SHIFT_ID, { ...FACT, closeKind: "forced", forcedReason: "left" });
     expect([result.projection.close?.closeKind, recorded[0]?.forcedReason]).toEqual(["forced", "left"]);
+  });
+
+  it("RTV-101: a close without void cash keeps the hash recorded before 1.8.0-draft, so its resend is a replay", async () => {
+    expect((await recordedHash()).toString("hex")).toBe("529d275a50c5512021a385e498a35c4994290c5978744e167a35fa31e84c29fd");
   });
 
   it("the hash ignores amount and instant spelling", async () => {

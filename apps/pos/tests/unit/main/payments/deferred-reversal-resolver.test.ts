@@ -504,7 +504,7 @@ describe('T230 — deferred-reversal resolver', () => {
 
   // ── Reentrancy guard ─────────────────────────────────────────────────────
 
-  it('reentrancy guard: a second runOnce() during an in-flight sweep is a no-op', async () => {
+  it('reentrancy guard: a second runOnce() never sweeps beside the first; it repeats it after (RTV-102)', async () => {
     const linesRepo = makeLinesRepoForResolver([PENDING_LINE()]);
     const attemptsRepo = makeAttemptsRepoDouble([makeAttemptRow()]);
     const tenderLineFsm = makeTenderLineFsmDouble();
@@ -532,8 +532,8 @@ describe('T230 — deferred-reversal resolver', () => {
       clock: () => new Date('2026-05-25T10:05:00.000Z'),
     });
     const firstRun = resolver.runOnce();
-    // Second runOnce while the first hasn't resolved its V-A call — must be
-    // a no-op (the guard prevents a double sweep).
+    // Second runOnce while the first hasn't resolved its V-A call — must not
+    // start a sweep beside it (the guard prevents a double sweep).
     await resolver.runOnce();
     expect(linesRepo.findReversalPendingLines).toHaveBeenCalledTimes(1);
     expect(reverseVoucher).toHaveBeenCalledTimes(1);
@@ -545,6 +545,8 @@ describe('T230 — deferred-reversal resolver', () => {
       reversed_at: '2026-05-25T10:05:00.000Z',
     });
     await firstRun;
+    // A line may have become pending after the first scan, so the list is read again.
+    expect(linesRepo.findReversalPendingLines).toHaveBeenCalledTimes(2);
   });
 
   // ── Error from runOnce inside the signal subscription is caught ─────────
@@ -618,6 +620,60 @@ describe('T230 — deferred-reversal resolver', () => {
     const callsBefore = linesRepo.findReversalPendingLines.mock.calls.length;
     await networkRestoreSignal.fire();
     expect(linesRepo.findReversalPendingLines.mock.calls).toHaveLength(callsBefore);
+  });
+
+  // ── RTV-102: what it must leave alone ───────────────────────────────────
+
+  it.each([
+    ['a line closed since the scan', 'reversed', 'cancelled'],
+    ['a line back in use since the scan', 'applied', 'started'],
+    ['a line of a settled sale', 'reversal_pending', 'settled'],
+  ] as const)('asks nothing for %s', async (_name, lineState, attemptState) => {
+    const linesRepo = {
+      findReversalPendingLines: vi.fn(() => [PENDING_LINE()]),
+      findByLineId: vi.fn(() => PENDING_LINE({ state: lineState })),
+    };
+    const tenderLineFsm = makeTenderLineFsmDouble();
+    const reverseVoucher = makeReverseVoucherDouble();
+    const resolver = createDeferredReversalResolver({
+      linesRepo,
+      attemptsRepo: makeAttemptsRepoDouble([makeAttemptRow({ state: attemptState })]),
+      tenderLineFsm,
+      auditEmitter: makeAuditEmitterDouble(),
+      reverseVoucher,
+      logger: makeLogger(),
+      clock: () => new Date('2026-05-25T10:05:00.000Z'),
+    });
+    await resolver.runOnce();
+    expect(reverseVoucher).not.toHaveBeenCalled();
+    expect(tenderLineFsm.confirmReversed).not.toHaveBeenCalled();
+  });
+
+  // ── RTV-102: the five-minute timer ───────────────────────────────────────
+
+  it('start() looks again every five minutes until stop()', async () => {
+    vi.useFakeTimers();
+    try {
+      const linesRepo = makeLinesRepoForResolver([]);
+      const resolver = createDeferredReversalResolver({
+        linesRepo,
+        attemptsRepo: makeAttemptsRepoDouble([makeAttemptRow()]),
+        tenderLineFsm: makeTenderLineFsmDouble(),
+        auditEmitter: makeAuditEmitterDouble(),
+        reverseVoucher: makeReverseVoucherDouble(),
+        logger: makeLogger(),
+        clock: () => new Date('2026-05-25T10:05:00.000Z'),
+      });
+      await resolver.start();
+      expect(linesRepo.findReversalPendingLines).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(linesRepo.findReversalPendingLines).toHaveBeenCalledTimes(3);
+      resolver.stop();
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(linesRepo.findReversalPendingLines).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // ── CR-2: per-line throw isolation ───────────────────────────────────────

@@ -44,7 +44,7 @@ export function CloseForm({
   return (
     <form className="surface__form transfers__action-form" onSubmit={submit} noValidate>
       <p>{t("transfers.close.confirm")}</p>
-      <WriteNotice outcome={write.outcome} />
+      <WriteNotice outcome={write.outcome} sameRequest={write.holds({ close: true })} />
       <SubmitRow
         label={t("transfers.close.submit")}
         sameRequest={write.holds({ close: true })}
@@ -110,7 +110,10 @@ export function ShortCloseForm({
           if (error) setError(shortCloseReasonError(value));
         }}
       />
-      <WriteNotice outcome={write.outcome} />
+      <WriteNotice
+        outcome={write.outcome}
+        sameRequest={write.holds({ shortClose: reason.trim() })}
+      />
       <SubmitRow
         label={t("transfers.shortClose.submit")}
         className="btn-destructive"

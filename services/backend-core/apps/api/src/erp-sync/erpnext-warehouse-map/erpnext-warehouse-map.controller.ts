@@ -21,7 +21,9 @@
  * the body (§XII; strict Zod DTOs reject smuggled fields with 400). Every
  * response is the `toErpnextWarehouseMapping` projection (no raw DB entity,
  * §IV). Conflicts (409) carry `error.code = "conflict"`; absent / out-of-scope
- * ids are non-disclosing 404s. Happy-path audit subjects are emitted by the
+ * ids are non-disclosing 404s. RTV-97: a store mapping is written only inside the caller's store
+ * access, and the company's transit warehouse only with access to every store; else the same 404.
+ * Happy-path audit subjects are emitted by the
  * `@Auditable` decorator + AuditEmitterInterceptor.
  */
 import {
@@ -45,6 +47,7 @@ import { DashboardAuthGuard } from "../../auth/dashboard-auth.guard";
 import { Roles } from "../../auth/roles.decorator";
 import { RolesGuard } from "../../auth/roles.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
+import { AllStoreAccessGuard, inStoreScope, resolveStoreScope, type StoreScope } from "../../context";
 import { TenantContextGuard } from "../../context/tenant-context.guard";
 import type { TenantContextRequest } from "../../context/types";
 import {
@@ -83,6 +86,14 @@ export class ErpnextWarehouseMapController {
     return { tenantId: ctx.tenantId, userId: ctx.userId };
   }
 
+  /**
+   * The stores whose mapping the caller may write. Both write routes are `owner` / `tenant_admin`,
+   * whom the active store does not narrow (RT-51 D6).
+   */
+  private storeScope(request: TenantContextRequest): StoreScope {
+    return resolveStoreScope({ ...request.context!, storeId: null });
+  }
+
   /** GET — list the tenant's active mappings. */
   @Get("api/v1/catalog/erpnext-warehouse-mappings")
   @UseGuards(RolesGuard)
@@ -107,6 +118,9 @@ export class ErpnextWarehouseMapController {
     body: SetErpnextWarehouseMappingRequestDto,
   ): Promise<ErpnextWarehouseMappingBody> {
     const { tenantId, userId } = this.requireContext(request);
+    if (!inStoreScope(this.storeScope(request), body.store_id)) {
+      throw new NotFoundException("Not Found");
+    }
     const result = await this.service.set({
       tenantId,
       storeId: body.store_id,
@@ -152,6 +166,14 @@ export class ErpnextWarehouseMapController {
     body: VersionedMutationRequestDto,
   ): Promise<ErpnextWarehouseMappingBody> {
     const { tenantId, userId } = this.requireContext(request);
+    // Before the version check, so another store's mapping never answers 409.
+    const scope = this.storeScope(request);
+    if (scope.kind !== "tenant") {
+      const storeId = await this.service.storeOf({ tenantId, id });
+      if (storeId === null || !inStoreScope(scope, storeId)) {
+        throw new NotFoundException("Not Found");
+      }
+    }
     const result = await this.service.retire({
       tenantId,
       id,
@@ -187,7 +209,7 @@ export class ErpnextWarehouseMapController {
   /** RT-1574: POST — set the tenant's transit warehouse (no store; one active per tenant). */
   @Post("api/v1/catalog/erpnext-transit-warehouse-mapping")
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
   @Roles("owner", "tenant_admin")
   @Auditable("erpnext_warehouse_map.set")
   async setTransit(
@@ -216,7 +238,7 @@ export class ErpnextWarehouseMapController {
   /** RT-1574: POST :id/retire — retire the tenant's transit warehouse mapping (optimistic version). */
   @Post("api/v1/catalog/erpnext-transit-warehouse-mapping/:id/retire")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
   @Roles("owner", "tenant_admin")
   @Auditable("erpnext_warehouse_map.retired")
   async retireTransit(

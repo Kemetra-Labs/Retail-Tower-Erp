@@ -14,7 +14,7 @@ import { readStockTrust } from '../../../src/inventory/stock-trust/stock-trust';
 import { reportSiteZone } from '../count-sessions/__support__/seed-site-zone';
 import { day, kindTools, type KindTools, type Receipt } from './__approval-kind-fixtures';
 import {
-  ADMIN, MANAGER, MANAGER_2, MANAGER_Y, OWNER, OWNER_2, OWNER_B, PLATFORM, STAFF, STORE_A_X, STORE_A_Y, TENANT_A,
+  ADMIN, conforms, MANAGER, MANAGER_2, MANAGER_Y, OWNER, OWNER_2, OWNER_B, PLATFORM, STAFF, STORE_A_X, STORE_A_Y, TENANT_A,
   startHarness, stopHarness, tools, type Harness, type Person, type Tools,
 } from './__http-harness';
 
@@ -35,6 +35,7 @@ beforeEach(async () => {
 
 const codeOf = (res: { status: number; body: { error?: { code?: string } } }) => [res.status, res.body.error?.code];
 const NOTHING = { returns: 0, quantity: 0, movements: 0 };
+const noLimit = () => t.setLimit(OWNER, { mode: 'none', reason: 'our shop' }).expect(200);
 
 /** A return that must wait; the id of its request. */
 async function waiting(who: Person, receipt: Receipt, options: Parameters<KindTools['requestReturn']>[2] = {}): Promise<string> {
@@ -246,7 +247,8 @@ describe('what is left on the receipt', () => {
   it('a return recorded in between leaves room for one of two that wait, not for both', async () => {
     const receipt = await k.receipt([await t.product()]);
     const [small, large] = [await waiting(MANAGER, receipt, { quantity: '1' }), await waiting(MANAGER, receipt, { quantity: '3' })];
-    expect((await k.directReturn(OWNER, receipt, { quantity: '3' })).status).toBe(201);
+    // No route records more while they wait, so write what a return from before the older route counted them would have left.
+    await t.db.query(`UPDATE goods_receipt_lines SET returned_quantity = 3 WHERE id = $1`, [receipt.lineRefs[0]]);
     expect([await blocksOf(small), await blocksOf(large)]).toEqual([[], impossible]);
     expect((await t.list(OWNER)).body).toMatchObject({ waitingCount: 2, blockedCount: 1 });
     const refused = await t.approve(OWNER, large);
@@ -267,7 +269,9 @@ describe('what is left on the receipt', () => {
   it('an approval beside a return on the older route: both are recorded when there is room', async () => {
     for (let i = 0; i < 5; i++) {
       const receipt = await k.receipt([await t.product(), await t.product()]);
+      await t.setLimit(OWNER, { mode: 'limit', limitAmount: '0', reason: 'our shop' }).expect(200);
       const id = await waiting(MANAGER, receipt);
+      await noLimit();
       const answers = await Promise.all([t.approve(OWNER, id), k.directReturn(OWNER_2, receipt)]);
       expect(answers.map((r) => r.status)).toEqual([200, 201]);
       expect(await k.returned(receipt)).toEqual({ returns: 2, quantity: 8, movements: 4 });
@@ -302,6 +306,55 @@ describe('what is left on the receipt', () => {
     expect((await t.approve(OWNER, id)).status).toBe(200);
     const { beforeBooksStart } = await k.ok(t.read(OWNER, `/api/v1/purchasing/suppliers/${receipt.supplierId}/balance`));
     expect([Number(beforeBooksStart.owedAmount), Number(beforeBooksStart.creditAmount)]).toEqual([0, 8]);
+  });
+});
+
+describe('the older route holds the same limit', () => {
+  const refused = {
+    code: 'adjustment_approval_required',
+    message: 'This return to the supplier needs a second person. Send it as a supplier return request.',
+  };
+  const kept = async (receipt: Receipt) =>
+    (
+      await t.db.query(
+        `SELECT r.state FROM supplier_return_requests s JOIN write_off_requests r ON r.id = s.request_id WHERE s.receipt_id = $1`,
+        [receipt.id],
+      )
+    ).rows;
+
+  it('at the starting limit one person records nothing by it, also on a retry', async () => {
+    const receipt = await k.receipt([await t.product()]);
+    const key = randomUUID();
+    for (let i = 0; i < 2; i++) {
+      const res = await k.directReturn(OWNER, receipt, { key });
+      expect(res.status).toBe(409);
+      conforms('SupplierReturn', 'Error', 'console-purchasing.openapi')(res);
+      expect(res.body.error).toMatchObject(refused);
+    }
+    expect(await k.returned(receipt)).toEqual(NOTHING);
+    expect(await kept(receipt)).toEqual([]);
+  });
+
+  it('with no limit it records the return at once, keeps the evidence, and leaves what others wait for', async () => {
+    const receipt = await k.receipt([await t.product()]);
+    await waiting(MANAGER, receipt, { quantity: '3' });
+    await t.setLimit(OWNER, { mode: 'none', reason: 'our shop' }).expect(200);
+    expect(codeOf(await k.directReturn(OWNER, receipt, { quantity: '3' }))).toEqual([422, 'return_exceeds_received']);
+    const res = await k.directReturn(OWNER, receipt, { quantity: '2' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ receiptId: receipt.id });
+    expect(await kept(receipt)).toEqual(expect.arrayContaining([{ state: 'recorded' }]));
+    expect(await k.returned(receipt)).toEqual({ returns: 1, quantity: 2, movements: 1 });
+  });
+
+  it('counts what the same person already returned in the last day against an amount', async () => {
+    const receipt = await k.receipt([await t.product()]);
+    await t.setLimit(OWNER, { mode: 'limit', limitAmount: '30', reason: 'our shop' }).expect(200);
+    expect((await k.directReturn(MANAGER, receipt, { quantity: '2' })).status).toBe(201);
+    const res = await k.directReturn(MANAGER, receipt, { quantity: '2' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatchObject(refused);
+    expect((await k.returned(receipt)).quantity).toBe(2);
   });
 });
 
@@ -460,6 +513,7 @@ describe('with purchase posting on', () => {
     const receipt = await postedReceipt();
     const id = await waiting(MANAGER, receipt);
     expect(await intentOf(id)).toEqual([]);
+    await noLimit();
     const answers = await Promise.all([t.approve(OWNER, id), k.directReturn(OWNER_2, receipt)]);
     expect(answers.map((r) => r.status)).toEqual([200, 201]);
     expect(await intentOf(id)).toEqual([{ kind: 'purchase_return', status: 'pending' }]);

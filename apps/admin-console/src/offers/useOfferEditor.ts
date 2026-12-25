@@ -68,6 +68,8 @@ function publishHintOf(
 
 export interface OfferEditorOptions {
   offer: Offer | undefined;
+  /** RTV-143: what a new form starts filled with; it counts as unsaved against the blank one. */
+  prefill?: OfferFormValues;
   access: OfferAccess;
   writes: OfferWrites;
   onNotice: (notice: OfferNotice | undefined) => void;
@@ -79,6 +81,7 @@ export interface OfferEditorOptions {
 
 export function useOfferEditor({
   offer,
+  prefill,
   access,
   writes,
   onNotice,
@@ -87,7 +90,7 @@ export function useOfferEditor({
 }: Readonly<OfferEditorOptions>) {
   const navigate = useNavigate();
   const baseline = baselineOf(offer, access.tenantWide);
-  const [values, setValues] = useState<OfferFormValues>(baseline);
+  const [values, setValues] = useState<OfferFormValues>(prefill ?? baseline);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState<"save" | "preview" | "publish" | null>(null);
   const [preview, setPreview] = useState<{ revision: number; data: OfferPreview } | null>(null);

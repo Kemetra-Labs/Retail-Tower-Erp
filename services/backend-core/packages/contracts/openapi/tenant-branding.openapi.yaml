@@ -157,6 +157,7 @@ paths:
         logo_changed_concurrently`; (5) upsert master and renditions, increment
         `revision` and write `tenant.logo.replaced`, in one transaction. A
         replay never skips body validation.
+        Also needs access to every store (RTV-113); else the same 404 as a wrong role.
       parameters:
         - $ref: "#/components/parameters/PreviewVersion"
         - $ref: "#/components/parameters/ExpectedRevision"
@@ -201,6 +202,7 @@ paths:
         `tenant.logo.removed` and return the branding with `logo: null` and the
         new `revision`, so the Console can chain its next write. The POS then
         falls back to the tenant name.
+        Also needs access to every store (RTV-113); else the same 404 as a wrong role.
       parameters:
         - $ref: "#/components/parameters/ExpectedRevision"
       responses:

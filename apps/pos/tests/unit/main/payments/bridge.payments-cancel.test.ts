@@ -37,6 +37,7 @@ import {
   makeIdempotencyHelperDouble,
   makeLineRow,
   makeLinesRepoDouble,
+  makeOutboxRepoDouble,
   makePaymentAttemptFsmDouble,
   makeSession,
   makeSessionSource,
@@ -72,6 +73,7 @@ function setup() {
     getCurrentSession: sessionSource.getCurrentSession,
     attemptsRepo,
     linesRepo,
+    outboxRepo: makeOutboxRepoDouble(),
     paymentAttemptFsm: fsm,
     idempotency,
     auditEmitter,
@@ -86,6 +88,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       getCurrentSession: makeSessionSource(null).getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble(),
       linesRepo: makeLinesRepoDouble(),
+      outboxRepo: makeOutboxRepoDouble(),
       paymentAttemptFsm: makePaymentAttemptFsmDouble(),
       idempotency: makeIdempotencyHelperDouble(),
       auditEmitter: makeAuditEmitterDouble(),
@@ -100,6 +103,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([]),
       linesRepo: makeLinesRepoDouble(),
+      outboxRepo: makeOutboxRepoDouble(),
       paymentAttemptFsm: makePaymentAttemptFsmDouble(),
       idempotency: makeIdempotencyHelperDouble(),
       auditEmitter: makeAuditEmitterDouble(),
@@ -118,6 +122,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([row]),
       linesRepo: makeLinesRepoDouble(),
+      outboxRepo: makeOutboxRepoDouble(),
       paymentAttemptFsm: makePaymentAttemptFsmDouble(),
       idempotency: makeIdempotencyHelperDouble(),
       auditEmitter: makeAuditEmitterDouble(),
@@ -136,6 +141,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([row]),
       linesRepo: makeLinesRepoDouble(),
+      outboxRepo: makeOutboxRepoDouble(),
       paymentAttemptFsm: makePaymentAttemptFsmDouble(),
       idempotency: makeIdempotencyHelperDouble(),
       auditEmitter: makeAuditEmitterDouble(),
@@ -158,9 +164,10 @@ describe('T102 — payments.cancel bridge handler', () => {
     // in the replay reconstruction path (Slice-4 voucher reversal_pending may
     // co-occur with Slice-3 reversed lines after S4 ships; testing the mixed
     // case here keeps the replay reconstruction honest).
-    // The sweep stamps every line it reverses with `<cancel key>:rev:<line id>`;
+    // The sweep records every line it takes off under `<cancel key>:rev:<line id>`;
     // only those belong in the replayed answer. `tl-manual` was reversed by a
-    // cashier before the cancel (its own action id) and must stay out.
+    // cashier before the cancel (its own action id) and must stay out. The
+    // resolver has finished `tl-4` since; the first answer said pending (RTV-102).
     const sweep = (id: string) => `idem-cancel-1:rev:${id}`;
     const linesRepo = makeLinesRepoDouble([
       makeLineRow({
@@ -185,8 +192,18 @@ describe('T102 — payments.cancel bridge handler', () => {
         tender_line_id: 'tl-3',
         state: 'reversal_pending',
         apply_order: 3,
+        tender_type: 'internal_voucher',
+        voucher_authority_redemption_id: 'redemption-3',
         reversal_pending_since: '2026-05-23T10:59:50.000Z',
         last_action_id: sweep('tl-3'),
+      }),
+      makeLineRow({
+        tender_line_id: 'tl-4',
+        state: 'reversed',
+        apply_order: 4,
+        tender_type: 'internal_voucher',
+        voucher_redeem_operator_user_id: 'user-1',
+        last_action_id: 'tl-4:resolver:retry',
       }),
     ]);
     const fsm = makePaymentAttemptFsmDouble();
@@ -194,6 +211,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([persistedRow]),
       linesRepo,
+      outboxRepo: makeOutboxRepoDouble(['tl-1', 'tl-2', 'tl-3', 'tl-4'].map(sweep)),
       paymentAttemptFsm: fsm,
       idempotency: makeIdempotencyHelperDouble({ kind: 'replay' }),
       auditEmitter: makeAuditEmitterDouble(),
@@ -205,7 +223,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       cancelled_at: '2026-05-23T10:59:50.000Z',
       // LIFO replay — ids sorted by apply_order DESC within each bucket.
       reversed_tender_line_ids: ['tl-2', 'tl-1'],
-      reversal_pending_tender_line_ids: ['tl-3'],
+      reversal_pending_tender_line_ids: ['tl-4', 'tl-3'],
     });
     expect(fsm.cancel).not.toHaveBeenCalled();
   });
@@ -216,6 +234,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([makeAttemptRow()]),
       linesRepo: makeLinesRepoDouble(),
+      outboxRepo: makeOutboxRepoDouble(),
       paymentAttemptFsm: makePaymentAttemptFsmDouble(),
       idempotency: makeIdempotencyHelperDouble({ kind: 'mismatch' }),
       auditEmitter: makeAuditEmitterDouble(),
@@ -295,8 +314,12 @@ describe('T102 — payments.cancel bridge handler', () => {
       reversed_tender_line_ids: ['tl-2'],
       reversal_pending_tender_line_ids: ['tl-1'],
     });
-    // Only tl-2 produces a tender.reversed event; tl-1's reversal_pending
-    // emission is a Slice-4 path (voucher) and not exercised here.
+    expect(auditEmitter.captured.map((e) => e.action_category)).toEqual([
+      'tender.reversed',
+      'tender.reversal_pending',
+      'payment.cancelled',
+    ]);
+    // Only tl-2 produces a tender.reversed event.
     const reversed = auditEmitter.captured.filter((e) => e.action_category === 'tender.reversed');
     expect(reversed).toHaveLength(1);
     expect(reversed[0]?.payload).toMatchObject({ tender_line_id: 'tl-2' });
@@ -315,6 +338,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([row]),
       linesRepo: makeLinesRepoDouble(),
+      outboxRepo: makeOutboxRepoDouble(),
       paymentAttemptFsm: makePaymentAttemptFsmDouble(),
       idempotency: makeIdempotencyHelperDouble({ kind: 'replay' }),
       auditEmitter: makeAuditEmitterDouble(),
@@ -342,6 +366,7 @@ describe('T102 — payments.cancel bridge handler', () => {
       getCurrentSession: sessionSource.getCurrentSession,
       attemptsRepo: makeAttemptsRepoDouble([row]),
       linesRepo,
+      outboxRepo: makeOutboxRepoDouble(),
       paymentAttemptFsm: fsm,
       idempotency: makeIdempotencyHelperDouble(),
       auditEmitter,

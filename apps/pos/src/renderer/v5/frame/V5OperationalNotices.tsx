@@ -8,6 +8,7 @@ import { useBannerState } from '../../ui/receipts/useBannerState';
 import { DrawerNoticeBanner, useDrawerNoticeFeed } from '../../ui/receipts/DrawerNotice';
 import { ShiftNotice } from '../shift/ShiftNotice';
 import { SaleVoidNotice } from '../void/SaleVoidNotice';
+import { PricingBanner } from '../pricing/PricingNotices';
 import { PrinterChoicePrompt } from '../printer/PrinterChoicePrompt';
 import {
   OfflineBanner,
@@ -68,6 +69,8 @@ function useRecoveryAction(action: RecoveryAction): (saleId: string) => void {
  * offline (M-O1, moved here from the frame's 007 banner), then printer,
  * drawer, shift and void as before.
  *
+ * RTV-20: old prices, or price changes that are paused, follow the offline banner.
+ *
  * RT-886 (RT-839 Q1): the once-only, non-blocking printer prompt follows the
  * printer banner. It shows only on the Sale screen, while no printer was ever
  * chosen.
@@ -94,6 +97,7 @@ export function V5OperationalNotices(): JSX.Element {
         />
       )}
       {status.offline && <OfflineBanner />}
+      <PricingBanner />
       <PrinterFailureBanner printFailure={printFailure} onReprint={reprint} />
       <PrinterChoicePrompt />
       <DrawerNoticeBanner now={new Date().toISOString()} onManualOverride={manualOverride} />

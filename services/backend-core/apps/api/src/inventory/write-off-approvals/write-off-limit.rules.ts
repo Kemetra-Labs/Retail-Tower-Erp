@@ -12,7 +12,7 @@
  *   - A transfer is closed short with an owner or tenant admin of the tenant as the one who asks or the one who approves,
  *     and whoever dispatched the goods never approves it.
  */
-import type { InventoryStatus } from '@data-pulse-2/db';
+import { isPieceUnit, type InventoryStatus } from '@data-pulse-2/db';
 
 import { isSensitiveMove } from '../position-events/position-event.rules';
 
@@ -60,10 +60,10 @@ export type WriteOffValue =
   | { readonly known: true; readonly value: bigint }
   | { readonly known: false; readonly cause: UnknownValueCause };
 
-/** Prices are per piece and the stocking unit is free text, so only a unit that means one piece can be valued. */
-const PIECE_UNITS: ReadonlySet<string> = new Set(['each', 'ea', 'piece', 'pcs', 'pc', 'unit', 'nos']);
-
-/** The selling value of a write-off of `quantity` (either sign, as a decimal with up to 4 decimals). */
+/**
+ * The selling value of a write-off of `quantity` (either sign, as a decimal with up to 4 decimals). Prices are per piece
+ * and the stocking unit is free text, so only a unit that means one piece can be valued.
+ */
 export function writeOffValue(input: {
   readonly tenantProductRef: string | null;
   readonly quantity: string;
@@ -71,7 +71,7 @@ export function writeOffValue(input: {
   readonly price: { readonly amount: string; readonly currencyCode: string } | null;
 }): WriteOffValue {
   if (input.tenantProductRef === null) return { known: false, cause: 'no_product' };
-  if (!PIECE_UNITS.has(input.stockingUnit.trim().toLowerCase())) return { known: false, cause: 'unit' };
+  if (!isPieceUnit(input.stockingUnit)) return { known: false, cause: 'unit' };
   if (input.price === null) return { known: false, cause: 'no_price' };
   if (input.price.currencyCode !== 'EGP') return { known: false, cause: 'currency' };
   const price = scaled(input.price.amount, 4);

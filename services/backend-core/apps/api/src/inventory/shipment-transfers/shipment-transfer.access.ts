@@ -84,6 +84,26 @@ export async function readAccess(client: PoolClient, memberships: MembershipRepo
   return { role, scope };
 }
 
+/**
+ * `readAccess` with the membership's store grants as they are now, for a check after a lock wait: the grants on the
+ * request's context were read before it.
+ */
+export async function readAccessNow(client: PoolClient, memberships: MembershipRepository, caller: TransferCaller): Promise<Access> {
+  const { tenantId, userId, context } = caller;
+  if (context.isPlatformAdmin) return await readAccess(client, memberships, caller);
+  const membership = await memberships.findActiveMembership(userId, tenantId, client);
+  if (membership === null) throw new NotFoundException('Not Found');
+  const { membershipId, storeAccessKind } = membership;
+  if (context.storeId !== null && !(await memberships.canAccessStore(membershipId, tenantId, context.storeId, storeAccessKind, client))) {
+    throw new NotFoundException('Not Found');
+  }
+  const storeAccess =
+    storeAccessKind === 'specific'
+      ? { kind: storeAccessKind, storeIds: await memberships.listGrantedStoreIds(membershipId, tenantId, client) }
+      : { kind: storeAccessKind };
+  return await readAccess(client, memberships, { ...caller, context: { ...context, storeAccess } });
+}
+
 /** The Transfer when the caller reaches either of its stores; otherwise the non-disclosing 404. */
 export function visibleOr404(row: TransferRow | null, a: Access): TransferRow {
   if (!row) throw new NotFoundException('Not Found');

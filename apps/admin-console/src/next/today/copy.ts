@@ -447,8 +447,8 @@ const ar: TodayCopy = {
       screen: "الورديات المفتوحة",
     },
     variance: {
-      title: "ورديات أُغلقت بفرق نقدي",
-      why: "فرق نقدي لم يُعتمد بعد.",
+      title: "ورديات أُغلقت وتحتاج مراجعة",
+      why: "فرق نقدي لم يُعتمد بعد، أو نقد إلغاءات يحتاج مراجعة.",
       who: "مدير المتجر",
       target: "المبيعات والنقدية › الورديات والنقدية",
       screen: "الورديات والنقدية",
@@ -813,8 +813,8 @@ const en: TodayCopy = {
       screen: "Open shifts",
     },
     variance: {
-      title: "Shifts closed with a cash variance",
-      why: "A cash variance that is not approved yet.",
+      title: "Closed shifts that need a look",
+      why: "A cash variance that is not approved yet, or void cash to check.",
       who: "Store manager",
       target: "Sales & cash › Shifts & cash",
       screen: "Shifts & cash",

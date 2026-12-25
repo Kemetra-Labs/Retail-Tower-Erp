@@ -12,9 +12,10 @@ import { SavedToast, useToast } from "../panel/Toast";
 import { usePanelDraft } from "../panel/draft";
 import { PANEL_PARAM } from "../panel/param";
 import { type PanelFocus, isPushedPanel, usePanel } from "../panel/usePanel";
+import { DocTable } from "../table";
 import { Panel } from "../today/parts";
 import { Button, Check, Pill } from "../ui";
-import { DocTable, ListFoot, ListState } from "./PurchasingParts";
+import { ListFoot, ListState } from "./PurchasingParts";
 import { CreateSupplierSheet, EditSupplierSheet } from "./SupplierSheet";
 import type { StockCopy } from "./copy";
 import {

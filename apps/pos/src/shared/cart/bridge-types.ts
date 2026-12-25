@@ -35,6 +35,8 @@ export type CartLinesAddResponse =
       readonly line_subtotal_minor: number;
       /** Bridge-confirmed quantity after add/merge. */
       readonly quantity: number;
+      /** RTV-20 — the sale's lines whose item has no price in effect any more. Absent: none. */
+      readonly unsellable_line_ids?: readonly string[];
     }
   | CartRefusal;
 
@@ -299,6 +301,8 @@ export interface CartSnapshotLine {
    */
   readonly controlled_substance: boolean;
   readonly prescription_required: boolean;
+  /** RTV-20 — the item has no price in effect any more: remove the line before handoff. */
+  readonly unsellable?: true;
 }
 
 /** Opaque discount placeholder reference (no magnitude, no attribution). */
@@ -340,7 +344,7 @@ export interface CartBridgeAPI {
   /** Creates a new draft cart bound to the current operator session. */
   create(req: CartCreateRequest): Promise<CartCreateResponse>;
   lines: {
-    /** Adds a line item; merges if same item_ref exists (Q4). */
+    /** Adds a line item; merges if same item_ref exists (Q4), under the price list only at the same price. */
     add(req: CartLinesAddRequest): Promise<CartLinesAddResponse>;
     /** Changes quantity of an existing line. */
     update(req: CartLinesUpdateRequest): Promise<CartLinesUpdateResponse>;

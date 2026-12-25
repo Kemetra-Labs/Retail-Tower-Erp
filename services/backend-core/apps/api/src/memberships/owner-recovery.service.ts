@@ -25,6 +25,7 @@ import {
   recoveryUnavailable,
   requireOwnerRecovery,
   staffActor,
+  StaffCaller,
   staffRecoveryBodies,
   startOwnerRecovery,
   SupportNoticeLiveness,
@@ -35,7 +36,7 @@ import {
 import { REDIS_CLIENT } from "../redis";
 import { firstOwnerTable, ownersToName, revokeOwnerInvitations, tenantStatus, wasMember, type NamedOwner } from "./first-owner.store";
 import { InvitationsRepository } from "./invitations.repository";
-import { conflict, createOwnerInvitation, inTenantAsStaff, lockTenant, requireNotStaffAddress, requireStaff } from "./owner-invitation";
+import { conflict, createOwnerInvitation, inTenantAsStaff, lockTenant, requireNotStaffAddress } from "./owner-invitation";
 import type { StartOwnerRecoveryInput } from "./owner-recovery.dto";
 
 @Injectable()
@@ -58,13 +59,13 @@ export class OwnerRecoveryService {
     tenantId: string,
     requestId: string | null,
   ): Promise<{ readonly items: readonly OwnerRecoveryBody[]; readonly owners: readonly NamedOwner[] }> {
-    const staffUserId = await requireStaff(this.memberships, principal);
-    return inTenantAsStaff(this.pool, tenantId, requireEndable, async (client) => {
+    const staff = await StaffCaller.check(this.memberships, principal);
+    return inTenantAsStaff(this.pool, staff, tenantId, requireEndable, async (client) => {
       // Before the status, so that a recovery started after a reactivation is not read as suspended.
       const open = await lockOwnerRecovery(client, tenantId, "open");
       const status = await tenantStatus(client, tenantId, "none");
       if (status === null) throw new NotFoundException("Not Found");
-      if (open !== null) await this.endIfOver(client, open, status, staffUserId, requestId);
+      if (open !== null) await this.endIfOver(client, open, status, staff.userId, requestId);
       const owners = (await supportRequestRecipients(client, tenantId)).map((person) => person.userId);
       return {
         items: await staffRecoveryBodies(client, await listOwnerRecoveries(client, tenantId)),
@@ -79,7 +80,7 @@ export class OwnerRecoveryService {
     input: StartOwnerRecoveryInput,
     requestId: string | null,
   ): Promise<OwnerRecoveryBody> {
-    const staffUserId = await requireStaff(this.memberships, principal);
+    const staff = await StaffCaller.check(this.memberships, principal);
     // Before the transaction: Redis must not hold a database connection.
     if (!(await this.notices.isAlive())) {
       throw new ServiceUnavailableException({
@@ -87,14 +88,14 @@ export class OwnerRecoveryService {
         message: "Notices are not being sent at the moment, so nothing was started",
       });
     }
-    return inTenantAsStaff(this.pool, tenantId, requireReady, async (client) => {
+    return inTenantAsStaff(this.pool, staff, tenantId, requireReady, async (client) => {
       const status = await lockTenant(client, tenantId, "no key update");
       if (status !== "active") throw conflict("tenant_not_active", "The tenant is not active");
-      if (!(await hasShownName(client, staffUserId))) {
+      if (!(await hasShownName(client, staff.userId))) {
         throw conflict("staff_name_required", "Set a display name on your account first");
       }
       const open = await lockOwnerRecovery(client, tenantId, "open");
-      if (open !== null && !(await this.endIfOver(client, open, status, staffUserId, requestId))) {
+      if (open !== null && !(await this.endIfOver(client, open, status, staff.userId, requestId))) {
         throw conflict("owner_recovery_already_open", "This shop already has an open recovery");
       }
       const ownerIds = (await supportRequestRecipients(client, tenantId)).map((person) => person.userId);
@@ -108,7 +109,7 @@ export class OwnerRecoveryService {
         client,
         {
           tenantId,
-          staffUserId,
+          staffUserId: staff.userId,
           lostOwnerUserId: input.lost_owner_user_id,
           newOwnerEmail: input.new_owner_email,
           reason: input.reason,
@@ -132,12 +133,12 @@ export class OwnerRecoveryService {
     id: string,
     requestId: string | null,
   ): Promise<OwnerRecoveryBody> {
-    const staffUserId = await requireStaff(this.memberships, principal);
-    const done = await inTenantAsStaff(this.pool, tenantId, requireReady, async (client) => {
+    const staff = await StaffCaller.check(this.memberships, principal);
+    const done = await inTenantAsStaff(this.pool, staff, tenantId, requireReady, async (client) => {
       const status = await lockTenant(client, tenantId, "no key update");
       const recovery = await lockOpen(client, tenantId, id);
       // Returned, not thrown: the ending is committed.
-      if (await this.endIfOver(client, recovery, status, staffUserId, requestId)) return null;
+      if (await this.endIfOver(client, recovery, status, staff.userId, requestId)) return null;
       const email = recovery.new_owner_email;
       if (recovery.status === "waiting" || email === null) {
         throw conflict("owner_recovery_not_ready", "The wait is not over yet");
@@ -147,10 +148,10 @@ export class OwnerRecoveryService {
       const { invitationId, rawToken } = await createOwnerInvitation(client, this.invitations, {
         tenantId,
         email,
-        staffUserId,
+        staffUserId: staff.userId,
         kind: "lost_owner",
       });
-      const completed = await completeOwnerRecovery(client, recovery, { staffUserId, invitationId, requestId });
+      const completed = await completeOwnerRecovery(client, recovery, { staffUserId: staff.userId, invitationId, requestId });
       return { email, rawToken, body: await staffBody(client, completed) };
     });
     if (done === null) throw recoveryClosed();
@@ -165,11 +166,11 @@ export class OwnerRecoveryService {
     id: string,
     requestId: string | null,
   ): Promise<OwnerRecoveryBody> {
-    const staffUserId = await requireStaff(this.memberships, principal);
-    return inTenantAsStaff(this.pool, tenantId, requireEndable, async (client) => {
+    const staff = await StaffCaller.check(this.memberships, principal);
+    return inTenantAsStaff(this.pool, staff, tenantId, requireEndable, async (client) => {
       const recovery = await lockOpen(client, tenantId, id);
       if (recovery.lapsed) throw recoveryClosed();
-      return staffBody(client, await endOwnerRecovery(client, recovery, "cancelled_by_staff", staffActor(staffUserId, requestId)));
+      return staffBody(client, await endOwnerRecovery(client, recovery, "cancelled_by_staff", staffActor(staff.userId, requestId)));
     });
   }
 

@@ -25,6 +25,7 @@
   "warehouse_map",
   "store_customer_map",
   "tender_mode_map",
+  "drawer_cash_accounts",
   "compatibility_section",
   "posting_currency",
   "compatibility_status",
@@ -34,7 +35,8 @@
   "feed_state_section",
   "posting_feed_cursor",
   "bin_view_feed_cursor",
-  "bin_view_retry_state"
+  "bin_view_retry_state",
+  "posting_waiting_items"
  ],
  "fields": [
   {
@@ -165,6 +167,13 @@
    "description": "RT-78 / RT-10 D5: maps each POS tender method to an ERPNext Mode of Payment (with a company account). A sale carrying tenders posts as a paid Sales Invoice; an unmapped method fails closed → validation. May stay empty while sales are tender-unknown (they post unpaid, as before)."
   },
   {
+   "fieldname": "drawer_cash_accounts",
+   "fieldtype": "Table",
+   "options": "RT Drawer Cash Account Row",
+   "label": "Drawer Cash Accounts",
+   "description": "RTV-111: the ERPNext account that takes the other side of each drawer cash fact (cash put in, cash taken out, over or short at close). May stay empty while drawer cash posting is off; a reason without a row is refused, and sales are never affected."
+  },
+  {
    "fieldname": "compatibility_section",
    "fieldtype": "Section Break",
    "label": "Compatibility Profile (RT-379)"
@@ -229,11 +238,18 @@
    "label": "Bin-View Retry State",
    "read_only": 1,
    "description": "RT-883 (read-only, written by the bin-view poller): the RT-176 retry set as JSON. Persisted with the cursor, which passes a failed request only once the retry set holds it."
+  },
+  {
+   "fieldname": "posting_waiting_items",
+   "fieldtype": "Long Text",
+   "label": "Posting Waiting Items",
+   "read_only": 1,
+   "description": "RTV-140 (read-only, written by the posting poller): the documents that wait while the others go on, as JSON. Reason slow: cut off by the job's time limit; refused: Backend-Core refused the answer; behind: belongs to a waiting document. Nothing here is refused."
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-27 00:00:01.000000",
+ "modified": "2026-12-25 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Connector",
  "name": "Connector Settings",

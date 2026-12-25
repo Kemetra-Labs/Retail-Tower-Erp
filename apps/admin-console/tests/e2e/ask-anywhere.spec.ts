@@ -1,9 +1,10 @@
 import { join } from "node:path";
 import { copyFor } from "../../src/next/copy";
 import { catalogAnswerBody } from "../unit/ai-manager-catalog-fixtures";
+import { STORE_A, STORE_B, answerBody } from "../unit/ai-manager-sales-fixtures";
 import { stockAnswerBody } from "../unit/ai-manager-stock-fixtures";
 import { expectNoAxeViolations } from "./axe";
-import { LONG_NAME, LONG_TENANT, mockRealisticApi } from "./compact-shell-data";
+import { LONG_NAME, LONG_TENANT, mockRealisticApi, store } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
 
 /**
@@ -25,7 +26,8 @@ const json = (body: unknown) => ({
 const UNREAD = { kind: "refusal", code: "unsupported_question", locale: "en" };
 
 /** What was asked, in order: the area's path part and the request. */
-type Sent = Array<{ area: string; body: { question?: string; templateId?: string } }>;
+type Asked = { question?: string; templateId?: string; from?: string; to?: string };
+type Sent = Array<{ area: string; body: Asked & { storeIds?: string[] } }>;
 
 async function mockApp(page: Page, features: readonly string[]): Promise<Sent> {
   const sent: Sent = [];
@@ -48,7 +50,13 @@ async function mockApp(page: Page, features: readonly string[]): Promise<Sent> {
       json({ features: features.map((featureId) => ({ featureId, availability: "available" })) }),
     ),
   );
-  const answers: Record<string, (asked: string | undefined) => unknown> = {
+  const answers: Record<string, (question: string | undefined, body: Asked) => unknown> = {
+    "manager-sales": (question, { from = "", to = "" }) => {
+      if (question === undefined) return answerBody({ period: { from, to } });
+      return question.includes("امبارح")
+        ? { ...UNREAD, followUp: { period: "yesterday" } }
+        : UNREAD;
+    },
     "manager-stock": (question) => (question ? UNREAD : stockAnswerBody()),
     "manager-catalog": () => catalogAnswerBody(),
   };
@@ -56,7 +64,7 @@ async function mockApp(page: Page, features: readonly string[]): Promise<Sent> {
     const area = new URL(r.request().url()).pathname.split("/").at(-2) ?? "";
     const body = r.request().postDataJSON() as Sent[number]["body"];
     sent.push({ area, body });
-    return r.fulfill(json(answers[area]?.(body.question) ?? UNREAD));
+    return r.fulfill(json(answers[area]?.(body.question, body) ?? UNREAD));
   });
   await page.route("**/api/v1/ai/answer-feedback", (r) => r.fulfill({ status: 204 }));
   return sent;
@@ -178,3 +186,74 @@ test("a link in an answer leaves the sheet and lands on its screen", async ({
   await expect(page.getByRole("button", { name: c.askQuestion })).toBeVisible();
   await expect(sheet).toBeHidden();
 });
+
+for (const [name, width] of [
+  ["phone", 390],
+  ["desktop", 1280],
+] as const) {
+  test(`${name}: a conversation about sales, by day and by store (RTV-114)`, async ({
+    page,
+    t,
+    appLocale,
+  }) => {
+    const c = copyFor(appLocale);
+    await page.setViewportSize({ width, height: 844 });
+    const sent = await mockApp(page, FEATURES);
+    const stores = [
+      { ...store, id: STORE_A, code: "MAD", name: "فرع المعادي" },
+      { ...store, id: STORE_B, code: "NSR", name: "فرع مدينة نصر" },
+    ];
+    await page.route("**/api/v1/stores", (r) => r.fulfill(json(stores)));
+    await page.goto("/next/stock");
+    await page.getByRole("button", { name: c.askQuestion }).click();
+    const sheet = page.getByRole("dialog", { name: c.askQuestion });
+    await sheet.getByRole("button", { name: t("briefing.line.sales"), exact: true }).click();
+    await sheet.getByRole("button", { name: t("aiManagerSales.chip.T04"), exact: true }).click();
+    await sheet.getByRole("button", { name: t("aiManagerSales.ask"), exact: true }).click();
+    await expect(sheet.getByRole("table")).toBeVisible();
+
+    const question = sheet.getByLabel(t("aiManagerSales.question.label"));
+    const note = (said: string) =>
+      sheet.getByText(
+        t("askAnywhere.readFrom", {
+          said: `\u2068${said}\u2069`,
+          question: t("aiManagerSales.chip.T04"),
+        }),
+      );
+    await question.fill("طب وامبارح؟");
+    await question.press("Enter");
+    await expect(note("طب وامبارح؟")).toBeInViewport();
+    await question.fill("طب والمعادي؟");
+    await question.press("Enter");
+    await expect(note("طب والمعادي؟")).toBeInViewport();
+    expect(sent.map(({ body }) => body.templateId ?? body.question)).toEqual([
+      "T-04",
+      "طب وامبارح؟",
+      "T-04",
+      "طب والمعادي؟",
+      "T-04",
+    ]);
+    const [first, , day, , one] = sent.map(({ body }) => body);
+    expect(day?.from).toBe(day?.to);
+    expect(String(day?.to) < String(first?.to)).toBe(true);
+    // The second follow-up keeps the day of the first.
+    expect([one?.from, one?.to]).toEqual([day?.from, day?.to]);
+    expect(one?.storeIds).toEqual([STORE_A]);
+
+    const dir = process.env.RTV114_SHOTS_DIR;
+    if (dir) await page.screenshot({ path: join(dir, `follow-up-${name}-${appLocale}.png`) });
+    const earlier = sheet.getByText(t("askAnywhere.earlier"), { exact: true });
+    await earlier.press("Enter");
+    await expect(sheet.getByRole("table")).toHaveCount(3);
+    if (dir) {
+      await earlier.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(dir, `earlier-${name}-${appLocale}.png`) });
+    }
+    const wide = await page.evaluate(() => {
+      const body = document.querySelector('[role="dialog"] .d-insp__b') as Element;
+      return [document.documentElement, body].map((el) => el.scrollWidth - el.clientWidth);
+    });
+    expect(Math.max(...wide)).toBeLessThanOrEqual(0);
+    await expectNoAxeViolations(page, `ask conversation ${name} ${appLocale}`);
+  });
+}

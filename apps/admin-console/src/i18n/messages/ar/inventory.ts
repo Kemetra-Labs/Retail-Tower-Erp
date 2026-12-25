@@ -23,6 +23,8 @@ export const inventory = {
   "inventory.error.forbidden": "هذا القسم غير متاح لدورك.",
   "inventory.error.rejected": "رفض الخادم هذا الطلب.",
   "inventory.error.rateLimited": "طلبات كثيرة في وقت قصير. انتظر قليلًا ثم أعد المحاولة.",
+  "inventory.error.keyConflict":
+    "استُخدم مفتاح هذه المحاولة لأمر آخر، فلم يُسجَّل شيء. راجع البيانات ثم اضغط الزر مرة أخرى.",
   "inventory.error.rateLimitedFor": {
     zero: "طلبات كثيرة في وقت قصير. أعد المحاولة بعد صفر ثانية.",
     one: "طلبات كثيرة في وقت قصير. أعد المحاولة بعد ثانية واحدة.",
@@ -204,11 +206,23 @@ export const inventory = {
   "inventory.move.submit": "سجّل نقل الحالة",
   "inventory.move.recorded": "سُجّل نقل الحالة. تُعاد قراءة الكميات أعلاه من الخادم.",
   "inventory.move.note.physical":
-    "الخادم هو الذي يقرّر من يحق له نقل المخزون وبين أي حالات؛ ويُعرض أي رفض كما ورد.",
+    "الخادم هو الذي يقرّر من يحق له نقل المخزون وبين أي حالات؛ ويظهر هنا سبب أي رفض.",
   "inventory.move.failed":
-    "لم يصل أي رد، فلا يُعرف إن كان النقل قد سُجّل. إعادة المحاولة بالنقل نفسه آمنة: لن يُسجَّل مرتين.",
+    "لم يصل تأكيد، فلا يُعرف إن كان النقل قد سُجّل. اضغط الزر نفسه مرة أخرى قبل أن تغيّر أي شيء أو تغادر: لن يُسجَّل مرتين.",
+  "inventory.move.failedChanged":
+    "البيانات على الشاشة ليست التي أرسلتها. ربما سُجّل النقل الذي أرسلته بالفعل، فابحث عنه في «حركات المخزون» قبل إرسال هذا.",
+  "inventory.move.attemptRefused": "رُفضت هذه المحاولة",
+  "inventory.move.earlier":
+    "ربما سُجّل نقل سابق من هذا النموذج: لم يصل تأكيد له. ابحث عنه في «حركات المخزون».",
   "inventory.move.rejected.title": "لم يُسجَّل نقل الحالة",
   "inventory.move.rejected.noBody": "رفض الخادم الطلب (الحالة {status}) دون ذكر سبب.",
+  "inventory.move.refusal.tracked":
+    "هذا الصنف متتبَّع بالدفعة أو الرقم التسلسلي، ولا يدعم هذا النموذج نقله بعد.",
+  "inventory.move.refusal.erpTransfer":
+    "تنفيذ هذا الطلب ينقل المخزون بين مستودعات ERPNext، وهو غير مدعوم بعد.",
+  "inventory.move.refusal.sensitive": "إخراج المخزون من هذه الحالة متاح للمالك ومدير المؤسسة فقط.",
+  "inventory.move.refusal.forbidden": "هذا النقل غير متاح لدورك.",
+  "inventory.move.refusal.notFound": "المتجر أو الصنف أو الموقع غير موجود، أو غير متاح لك.",
   "inventory.move.rejected.code": "الرمز: {code}",
   "inventory.move.reason.damage": "تلف",
   "inventory.move.reason.expiry": "انتهاء الصلاحية",

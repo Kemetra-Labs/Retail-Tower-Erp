@@ -339,6 +339,7 @@
         "books_cutover_batches",
         "books_cutover_parts",
         "books_start_dates",
+        "tenant_drawer_cash_settings",
         "erp_stock_import_findings",
         "erp_stock_import_pages",
         "erp_stock_import_row_resolutions",
@@ -474,6 +475,8 @@
         "shift_close_approver_checks",
         "shift_forced_closes",
         "shift_refund_claims",
+        "shift_void_claims",
+        "shift_void_lines",
         "shifts"
       ]
     },

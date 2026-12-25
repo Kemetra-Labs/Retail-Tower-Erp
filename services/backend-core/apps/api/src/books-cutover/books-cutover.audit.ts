@@ -16,6 +16,8 @@ export interface BatchSubmittedAudit {
   readonly cutoverDate: string;
   readonly storeCount: number;
   readonly stockPartCount: number;
+  /** Of these, the parts ERPNext already held (RTV-90). */
+  readonly keptPartCount: number;
   readonly stockLineCount: number;
   readonly receivableCount: number;
   readonly payableCount: number;
@@ -38,6 +40,7 @@ export async function insertBatchSubmittedAudit(client: PoolClient, a: BatchSubm
       cutover_date: a.cutoverDate,
       store_count: a.storeCount,
       stock_part_count: a.stockPartCount,
+      kept_part_count: a.keptPartCount,
       stock_line_count: a.stockLineCount,
       receivable_count: a.receivableCount,
       payable_count: a.payableCount,

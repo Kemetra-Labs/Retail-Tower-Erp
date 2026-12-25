@@ -11,7 +11,6 @@
  */
 import type { MessageKey } from "@/i18n";
 import type { SubmitBooksCutoverBody } from "@/lib/books-cutover-queries";
-import { trimTrailingZeros } from "@/lib/quantity";
 
 type StockInput = SubmitBooksCutoverBody["stock"][number];
 type StockLine = StockInput["lines"][number];
@@ -26,7 +25,7 @@ const NON_NEGATIVE = /^\d{1,15}(\.\d{1,4})?$/;
 const POSITIVE = /^(?!0+(?:\.0+)?$)\d{1,15}(\.\d{1,4})?$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-const LIMITS = { stores: 200, linesPerStore: 5000, invoices: 1000, journal: 500 } as const;
+const LIMITS = { stores: 200, linesPerStore: 5000, invoices: 1000, journal: 100 } as const;
 
 /** A calendar date as the contract writes it (`YYYY-MM-DD`), and a real one. */
 export function isIsoDate(value: string): boolean {
@@ -277,7 +276,11 @@ function invoiceRow(line: number, r: Row, cutoverDate: string, errors: RowError[
       "booksCutover.csv.afterCutover",
     );
   }
-  check(errors, line, "due_date", isIsoDate(r.due_date ?? ""), "booksCutover.csv.badDate");
+  const due = r.due_date ?? "";
+  if (check(errors, line, "due_date", isIsoDate(due), "booksCutover.csv.badDate")) {
+    const early = isIsoDate(posting) && due < posting;
+    check(errors, line, "due_date", !early, "booksCutover.csv.dueBeforePosting");
+  }
   check(
     errors,
     line,
@@ -290,7 +293,7 @@ function invoiceRow(line: number, r: Row, cutoverDate: string, errors: RowError[
     partyId: (r.party_id as string).toLowerCase(),
     legacyInvoiceNumber: number,
     postingDate: posting,
-    dueDate: r.due_date as string,
+    dueDate: due,
     outstandingAmount: r.outstanding_amount as string,
   };
 }
@@ -359,7 +362,11 @@ export function parseJournal(text: string): Parsed<JournalLine> {
     const parsed = journalRow(line, r, errors);
     if (parsed) rows.push(parsed);
   }
-  if (rows.length > LIMITS.journal) errors.push({ line: 1, key: "booksCutover.csv.tooManyRows" });
+  // ERPNext holds one more row when the sides differ (Temporary Opening takes the rest).
+  const postedRows = rows.length + (journalNet(rows) === 0n ? 0 : 1);
+  if (postedRows > LIMITS.journal) {
+    errors.push({ line: 1, key: "booksCutover.csv.tooManyJournalRows" });
+  }
   return { rows, errors };
 }
 
@@ -371,6 +378,20 @@ const SCALE = 10;
 function scaled(value: string, places = SCALE): bigint {
   const [int = "0", frac = ""] = value.split(".");
   return BigInt(int + frac.padEnd(places, "0").slice(0, places));
+}
+
+function journalNet(rows: readonly JournalLine[]): bigint {
+  return rows.reduce((n, l) => n + scaled(l.debit) - scaled(l.credit), 0n);
+}
+
+/** A stock line's value as ERPNext books it and the server adds it up: 2 decimals, half to even. */
+function lineValue(line: StockLine): bigint {
+  const cent = 10n ** BigInt(SCALE - 2);
+  const exact = scaled(line.quantity, 6) * scaled(line.unitCost, 4);
+  const cents = exact / cent;
+  const twice = (exact % cent) * 2n;
+  const up = twice > cent || (twice === cent && cents % 2n === 1n);
+  return (up ? cents + 1n : cents) * cent;
 }
 
 function isZero(value: string): boolean {
@@ -388,14 +409,6 @@ function toAmount(value: bigint): string {
   return negative && rounded !== 0n ? `-${out}` : out;
 }
 
-/** A scale-10 integer exactly, with at least 4 places, so a tiny remainder never reads as zero. */
-function toExact(value: bigint): string {
-  const negative = value < 0n;
-  const text = (negative ? -value : value).toString().padStart(SCALE + 1, "0");
-  const frac = trimTrailingZeros(text.slice(-SCALE)).padEnd(4, "0");
-  return `${negative ? "-" : ""}${text.slice(0, -SCALE)}.${frac}`;
-}
-
 export interface BatchTotals {
   stock: string;
   receivables: string;
@@ -406,28 +419,26 @@ export interface BatchTotals {
   balanced: boolean;
 }
 
-/** The balance the server checks, computed exactly, for the preview. */
+/** The balance the server checks, for the preview: each stock line rounded first, then exact. */
 export function batchTotals(
   stock: readonly StockInput[],
   receivables: readonly OpeningInvoice[],
   payables: readonly OpeningInvoice[],
   journal: readonly JournalLine[],
 ): BatchTotals {
-  const stockValue = stock
-    .flatMap((s) => s.lines)
-    .reduce((sum, l) => sum + scaled(l.quantity, 6) * scaled(l.unitCost, 4), 0n);
+  const stockValue = stock.flatMap((s) => s.lines).reduce((sum, l) => sum + lineValue(l), 0n);
   const sum = (rows: readonly OpeningInvoice[]) =>
     rows.reduce((n, r) => n + scaled(r.outstandingAmount), 0n);
   const ar = sum(receivables);
   const ap = sum(payables);
-  const net = journal.reduce((n, l) => n + scaled(l.debit) - scaled(l.credit), 0n);
+  const net = journalNet(journal);
   const difference = stockValue + ar - ap + net;
   return {
     stock: toAmount(stockValue),
     receivables: toAmount(ar),
     payables: toAmount(ap),
     journal: toAmount(net),
-    difference: toExact(difference),
+    difference: toAmount(difference),
     balanced: difference === 0n,
   };
 }

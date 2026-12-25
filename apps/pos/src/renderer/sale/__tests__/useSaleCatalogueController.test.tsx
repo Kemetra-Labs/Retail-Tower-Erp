@@ -34,6 +34,8 @@ function bridges() {
     refresh: vi.fn(),
     freshness: vi.fn(),
     counts: vi.fn(),
+    pricingStatus: vi.fn(),
+    repairPriceClock: vi.fn(),
   };
   return { cart, catalogue, create, search, lookupBarcode };
 }

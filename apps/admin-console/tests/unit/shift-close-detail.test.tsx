@@ -25,6 +25,12 @@ vi.mock("@/lib/rf2-queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rf2-queries")>();
   return { ...actual, readStore: (...a: unknown[]) => readStore(...a) };
 });
+/** Like the real hook: names only for the ids the screen asked about. */
+const knownNames = new Map<string, string>();
+vi.mock("@/people/usePeopleNames", () => ({
+  usePeopleNames: (ids: readonly (string | null | undefined)[]) =>
+    new Map([...knownNames].filter(([id]) => ids.includes(id))),
+}));
 const activeContext = vi.fn();
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => activeContext(),
@@ -177,6 +183,7 @@ describe("ShiftCloseDetail (RT-18)", () => {
     expect(screen.getByText(/has not been verified/i)).toBeDefined();
     expect(within(variance()).getByText("-40.00 EGP")).toBeDefined();
     expect(document.body.textContent).not.toMatch(/\bverified by\b|\bmatched\b|\bresolved\b/i);
+    expect(screen.getByText(/A difference is something to review/)).toBeDefined();
   });
 
   test("no recorded approver is stated plainly", async () => {
@@ -269,6 +276,7 @@ describe("ShiftCloseDetail (RT-18)", () => {
     const figure = variance();
     expect(within(figure).getByText("0.00 EGP")).toBeDefined();
     expect(within(figure).getByText("No variance")).toBeDefined();
+    expect(screen.queryByText(/something to review/)).toBeNull();
   });
 
   test("the uniform 404 renders as not available, with a way back", async () => {
@@ -360,21 +368,159 @@ describe("ShiftCloseDetail (RT-18)", () => {
     expect(screen.queryByText("Close kind", { selector: "dt" })).toBeNull();
   });
 
-  test("RT-1015: the five sections carry their index badges in reading order, beside the title", async () => {
+  test("RT-1015: the six sections carry their index badges in reading order, beside the title", async () => {
     renderDetail();
     await screen.findByText("Shift summary");
     const badges = [...document.querySelectorAll(".section-index")];
-    expect(badges.map((b) => b.textContent)).toEqual(["01", "02", "03", "04", "05"]);
+    expect(badges.map((b) => b.textContent)).toEqual(["01", "02", "03", "04", "05", "06"]);
     for (const badge of badges) expect(badge.getAttribute("aria-hidden")).toBe("true");
     const order = [
       "Shift summary",
       "Cash reconciliation",
       "Cash movements",
+      "Void cash",
       "Variance approval",
       "Returns refunded in cash",
     ];
     const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(titles).toEqual(order);
+  });
+
+  describe("RTV-101: void cash", () => {
+    const SALE = "0190f000-0000-7000-8000-0000000000e1";
+    const VOID = "0190f000-0000-7000-8000-0000000000e2";
+    const APPROVAL = "0190f000-0000-7000-8000-0000000000e3";
+    const payout = {
+      kind: "payout",
+      amount: "50.0000",
+      saleId: SALE,
+      voidRef: VOID,
+      outcome: "claimed",
+      saleExternalId: null,
+      reason: null,
+      paidAt: null,
+      approvalId: null,
+      approvedByUserId: null,
+      requestedByUserId: null,
+      findings: [],
+    };
+    const exception = {
+      ...payout,
+      kind: "exception",
+      amount: "12.5000",
+      saleId: null,
+      voidRef: null,
+      outcome: null,
+      saleExternalId: "2026-10-07-0042",
+      reason: "void_refused",
+      paidAt: "2026-10-07T12:00:00Z",
+      approvalId: APPROVAL,
+      approvedByUserId: USER_B,
+      requestedByUserId: USER_C,
+      findings: ["sale_unknown", "approver_unverified"],
+    };
+    const show = async (over: Record<string, unknown>): Promise<HTMLElement> => {
+      consoleGetShiftClose.mockResolvedValue({ status: 200, data: detail(over) });
+      renderDetail();
+      return screen.findByRole("region", { name: "Void cash" });
+    };
+
+    test.each([
+      ["an older till", { voidCashReported: false, voidCashToCheck: false, voidCashLines: [] }],
+      ["an older API", {}],
+    ])("%s: unknown, never none", async (_label, over) => {
+      const section = await show(over);
+      expect(section.textContent).toContain("Unknown: the POS terminal did not report void cash");
+      expect(screen.queryByText("Void cash to check")).toBeNull();
+    });
+
+    test("a till that reported none says none", async () => {
+      const section = await show({
+        voidCashReported: true,
+        voidCashToCheck: false,
+        voidCashLines: [],
+      });
+      expect(section.textContent).toContain("reported no cash handed back for voided sales");
+    });
+
+    test("a payout whose void the server does not find shows the void's id as a void's, with no link", async () => {
+      const section = await show({
+        voidCashReported: true,
+        voidCashToCheck: true,
+        voidCashLines: [
+          { ...payout, saleId: null, outcome: "unresolved", findings: ["void_missing"] },
+        ],
+      });
+      expect(within(section).getAllByRole("cell")[1].textContent).toBe(`Void ${VOID}`);
+      expect(within(section).queryByRole("link")).toBeNull();
+      expect(headerStatus("Void cash").textContent).toContain("Void cash to check");
+    });
+
+    test("the approver and the requester are named", async () => {
+      const APPROVER = "0190f000-0000-7000-8000-0000000000f1";
+      const REQUESTER = "0190f000-0000-7000-8000-0000000000f2";
+      knownNames.set(APPROVER, "Mona Hassan").set(REQUESTER, "Omar Adel");
+      const section = await show({
+        voidCashReported: true,
+        voidCashToCheck: true,
+        voidCashLines: [{ ...exception, approvedByUserId: APPROVER, requestedByUserId: REQUESTER }],
+      });
+      knownNames.clear();
+      expect(within(section).getByText("Mona Hassan")).toBeDefined();
+      expect(within(section).getByText("Omar Adel")).toBeDefined();
+    });
+
+    test("each line shows its sale, amount, reason, people and what the server found", async () => {
+      const section = await show({
+        voidCashReported: true,
+        voidCashToCheck: true,
+        voidCashLines: [
+          payout,
+          { ...payout, outcome: "unresolved" },
+          exception,
+          { ...exception, reason: "later_code", findings: ["later_code"] },
+        ],
+      });
+      expect(screen.getByText("Void cash to check")).toBeDefined();
+      const cells = within(section)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) =>
+          within(r)
+            .getAllByRole("cell")
+            .map((c) => c.textContent),
+        );
+      expect(cells[0]).toEqual([
+        "Paid against a void",
+        SALE,
+        "50.00 EGP",
+        "",
+        "",
+        "",
+        "",
+        "Nothing to report",
+      ]);
+      expect(cells[1][7]).toBe("Not accepted when the close was recorded");
+      expect(cells[2].slice(0, 4)).toEqual([
+        "Manager approval, not confirmed",
+        "2026-10-07-0042",
+        "12.50 EGP",
+        "The server refused the void",
+      ]);
+      // 12:00Z in Dubai (+4).
+      expect(cells[2][4]).toContain("16:00");
+      expect([cells[2][5], cells[2][6]]).toEqual([USER_B, USER_C]);
+      expect(cells[2][7]).toBe(
+        "The sale is not in this storeThe approver is not an active manager of the store now",
+      );
+      // A code this build does not know is worded, never shown raw.
+      expect([cells[3][3], cells[3][7]]).toEqual(["Unknown reason", "Unknown finding"]);
+      expect(
+        within(section)
+          .getAllByRole("link")
+          .map((a) => a.getAttribute("href")),
+      ).toEqual([`/sales/${SALE}`, `/sales/${SALE}`]);
+    });
   });
 
   test("RT-1015: the receipt card shows the served variance and every ledger figure as served", async () => {

@@ -153,9 +153,13 @@ function paymentStack(db: ReturnType<typeof handleFor>) {
         auditEmitter: shared.auditEmitter,
       }),
       getCurrentSession,
-      paymentAttemptFsm,
     }),
-    cancel: createPaymentsCancelHandler({ ...shared, getCurrentSession, paymentAttemptFsm }),
+    cancel: createPaymentsCancelHandler({
+      ...shared,
+      getCurrentSession,
+      paymentAttemptFsm,
+      outboxRepo: outbox,
+    }),
   });
   const closeUncertainSale = createUncertainSaleCloser({
     ...shared,
@@ -948,6 +952,83 @@ describe('recovery.completeAttempt — refusals and failures', () => {
   });
 });
 
+// RTV-102 (docs/design/vnext/33-voucher-payment-safe.md §3.6): vouchers are off, so nothing here asks a
+// server; what a manager may do is decided from what the line says.
+describe('recovery of a payment with a voucher', () => {
+  type Voucher = { state?: string; redemption?: string | null; askedBy?: string | null };
+  /** The rest of the sale, paid by voucher. */
+  function addVoucher({ state = 'applied', redemption = null, askedBy = null }: Voucher): void {
+    raw.run(
+      `INSERT INTO payment_tender_lines (tender_line_id, payment_attempt_id, tender_type,
+         amount_applied_minor, state, applied_at, reversal_pending_since,
+         voucher_redemption_intent_token, voucher_authority_redemption_id,
+         voucher_redeem_operator_user_id, attribution_operator_id, apply_order, last_action_id)
+       VALUES ('tl-voucher', ?, 'internal_voucher', ?, ?, ?, ?, 'intent', ?, ?, ?, 9, 'k-voucher')`,
+      [
+        attemptId,
+        TOTAL - PAID,
+        state,
+        NOW,
+        state === 'reversal_pending' ? NOW : null,
+        redemption,
+        askedBy,
+        CASHIER_OP,
+      ],
+    );
+  }
+  const lineStates = (): unknown[][] =>
+    raw.exec('SELECT tender_type, state FROM payment_tender_lines ORDER BY apply_order')[0]
+      ?.values ?? [];
+
+  it.each<[string, Voucher]>([
+    ['not redeemed', {}],
+    ['redeemed for all we know', { askedBy: 'user-1' }],
+    ['on its way back', { state: 'reversal_pending', redemption: 'red-1' }],
+  ])('a voucher %s stops the completion: no approval spent, no cash taken', async (_l, voucher) => {
+    addVoucher(voucher);
+    const before = lineStates();
+    const approval_id = await approve('recovery.complete_attempt', attemptId);
+    await expect(
+      recovery.completeAttempt({ payment_attempt_id: attemptId, approval_id, ...PAYING }),
+    ).resolves.toEqual(refusedWith('payment_refused'));
+    expect(lineStates()).toEqual(before);
+    expect(attemptState()).toBe('started');
+    expect(
+      value('SELECT consumed_at FROM manager_approvals WHERE approval_id = ?', [approval_id]),
+    ).toBeNull();
+  });
+
+  it('a redeemed voucher completes, and stays used', async () => {
+    addVoucher({ redemption: 'red-1' });
+    await expect(runAttempt('complete')).resolves.toEqual({
+      kind: 'completed',
+      change_due_minor: 0,
+    });
+    expect(attemptState()).toBe('settled');
+    expect(lineStates()).toEqual([
+      ['cash', 'applied'],
+      ['internal_voucher', 'applied'],
+    ]);
+  });
+
+  it('a voucher on its way back is not money paid', () => {
+    addVoucher({ state: 'reversal_pending', redemption: 'red-1' });
+    expect(recovery.listHeld()).toMatchObject({
+      stuck: { cash_minor: PAID, voucher_minor: 0, remaining_minor: TOTAL - PAID },
+    });
+  });
+
+  it('cancelling leaves a used voucher to be given back, and audits it so', async () => {
+    addVoucher({ redemption: 'red-1' });
+    await expect(runAttempt('cancel', { extra: RETURNED })).resolves.toEqual({ kind: 'cancelled' });
+    expect(lineStates()).toEqual([
+      ['cash', 'reversed'],
+      ['internal_voucher', 'reversal_pending'],
+    ]);
+    expect(paymentAudit.map((e) => e.action_category)).toContain('tender.reversal_pending');
+  });
+});
+
 describe('recovery.cancelAttempt — confirmations and failures', () => {
   it('needs the card-void confirmation when card is live', async () => {
     await payByCard(2_000);
@@ -1485,6 +1566,27 @@ describe('closing a set-aside sale with an unrecorded card charge', () => {
     expect(recovery.listHeld()).toMatchObject({ set_aside: [], held: [] });
     // The manager signed in to work, not to recover: their session goes on.
     expect(endRecoverySession).not.toHaveBeenCalled();
+  });
+
+  it('leaves a used voucher on the sale to be given back, and audits it so (RTV-102)', async () => {
+    raw.run(
+      `INSERT INTO payment_tender_lines (tender_line_id, payment_attempt_id, tender_type,
+         amount_applied_minor, state, applied_at, voucher_redemption_intent_token,
+         voucher_authority_redemption_id, attribution_operator_id, apply_order, last_action_id)
+       VALUES ('tl-voucher', ?, 'internal_voucher', 100, 'applied', ?, 'intent', 'red-1', ?, 9, 'k-v')`,
+      [attemptId, NOW, CASHIER_OP],
+    );
+    const releaseVouchers = vi.fn();
+    const service = buildRecovery({ releaseVouchers });
+    const approval_id = await approve('recovery.cancel_attempt', attemptId);
+    await expect(
+      service.cancelAttempt({ payment_attempt_id: attemptId, approval_id, ...VOIDED }),
+    ).resolves.toEqual({ kind: 'cancelled' });
+    expect(releaseVouchers).toHaveBeenCalledTimes(1);
+    expect(tender()).toContainEqual(['internal_voucher', 'reversal_pending', 100, null]);
+    expect(
+      paymentAudit.filter((e) => e.action_category === 'tender.reversal_pending'),
+    ).toHaveLength(1);
   });
 
   it('its cash holds the shift until a manager closes it (RTV-100)', async () => {

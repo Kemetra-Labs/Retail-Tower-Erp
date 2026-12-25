@@ -55,12 +55,14 @@ function fakeBridge(over: Partial<CatalogueBridge> = {}): CatalogueBridge {
       Promise.resolve({ kind: 'ok' as const, last_success_at: null, is_empty: true }),
     ),
     counts: vi.fn(() => Promise.resolve({ kind: 'ok' as const, products: 0, barcodes: 0 })),
+    pricingStatus: vi.fn(() => Promise.resolve({ kind: 'ok' as const, status: null })),
+    repairPriceClock: vi.fn(() => Promise.resolve({ kind: 'ok' as const })),
     ...over,
   };
 }
 
 describe('registerCatalogueHandlers', () => {
-  it('registers all seven catalogue channels', () => {
+  it('registers all nine catalogue channels', () => {
     const { ipcMain, channels } = fakeIpcMain();
     registerCatalogueHandlers(ipcMain, { bridge: fakeBridge() });
     expect(channels().sort()).toEqual(
@@ -72,6 +74,8 @@ describe('registerCatalogueHandlers', () => {
         CATALOGUE_IPC_CHANNELS.REFRESH,
         CATALOGUE_IPC_CHANNELS.FRESHNESS,
         CATALOGUE_IPC_CHANNELS.COUNTS,
+        CATALOGUE_IPC_CHANNELS.PRICING_STATUS,
+        CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK,
       ].sort(),
     );
   });
@@ -100,6 +104,21 @@ describe('registerCatalogueHandlers', () => {
     const r = await invoke(CATALOGUE_IPC_CHANNELS.FRESHNESS, {});
     expect(freshness).toHaveBeenCalledOnce();
     expect(r).toEqual({ kind: 'ok', last_success_at: '2026-06-07T10:00:00.000Z', is_empty: false });
+  });
+
+  it('pricingStatus delegates to the bridge', async () => {
+    const { ipcMain, invoke } = fakeIpcMain();
+    registerCatalogueHandlers(ipcMain, { bridge: fakeBridge() });
+    expect(await invoke(CATALOGUE_IPC_CHANNELS.PRICING_STATUS, {})).toEqual({
+      kind: 'ok',
+      status: null,
+    });
+  });
+
+  it('repairPriceClock delegates to the bridge', async () => {
+    const { ipcMain, invoke } = fakeIpcMain();
+    registerCatalogueHandlers(ipcMain, { bridge: fakeBridge() });
+    expect(await invoke(CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK, {})).toEqual({ kind: 'ok' });
   });
 
   it('refresh delegates to the bridge', async () => {

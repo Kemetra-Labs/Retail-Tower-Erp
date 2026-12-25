@@ -44,7 +44,10 @@ export const where = () => screen.getByTestId("where").textContent ?? "";
 
 export const LIST = "/next/stock/writeoffs";
 
-export function mount(path: string, allowed: string[] = ["/inventory"]) {
+export function mount(
+  path: string | { pathname: string; search: string; state: unknown },
+  allowed: string[] = ["/inventory"],
+) {
   window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,

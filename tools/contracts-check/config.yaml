@@ -49,6 +49,9 @@ connector:
       WORK_ITEM_KINDS: PostingWorkItem/properties/kind
       REVERSAL_KINDS: ReversalRef/properties/reversalKind
       TENDER_METHODS: SaleTender/properties/method
+      DRAWER_CASH_FACTS: DrawerCashPosting/properties/fact
+      DRAWER_CASH_DIRECTIONS: DrawerCashPosting/properties/direction
+      DRAWER_CASH_REASONS: DrawerCashPosting/properties/reasonCode
     patterns:
       _NON_NEGATIVE_DECIMAL_RE: NonNegativeDecimalAmount
       _POSITIVE_DECIMAL_RE: PositiveDecimalAmount
@@ -81,6 +84,13 @@ connector:
   # RTV-42: the supplier balance reader (consumes supplier-balance-feed.yaml).
   - module: integrations/erpnext-connector/retail_tower_erpnext_connector/connector/supplier_balance/contracts.py
     contract: erpnext-connector/supplier-balance-feed.yaml
+    enums: {}
+    patterns: {}
+    local: {}
+
+  # RTV-119: the Connector's renewal of its own credential (consumes credential-renewal.yaml).
+  - module: integrations/erpnext-connector/retail_tower_erpnext_connector/connector/health/renewal.py
+    contract: erpnext-connector/credential-renewal.yaml
     enums: {}
     patterns: {}
     local: {}

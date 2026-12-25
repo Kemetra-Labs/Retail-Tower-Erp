@@ -69,7 +69,18 @@ export type CartRefusalReason =
    * distinct lines. A new item is refused; a re-scan of an item already in
    * the sale still merges. Nothing was written.
    */
-  | 'line_limit';
+  | 'line_limit'
+  /**
+   * RTV-20 (spec 043) — only under the price list. `no_price`: the item has no price in effect.
+   * `pricing_out_of_date`: the Store's offline setting does not allow a sale from a list this old, or
+   * the till has no usable list. `price_changed`: the price in effect is no longer this line's price, so
+   * another unit must be scanned. `line_unsellable`: at handoff, a line's item has no price in effect any
+   * more and must be removed first. Nothing was written.
+   */
+  | 'no_price'
+  | 'pricing_out_of_date'
+  | 'price_changed'
+  | 'line_unsellable';
 
 export interface CartRefusal {
   readonly kind: 'refused';

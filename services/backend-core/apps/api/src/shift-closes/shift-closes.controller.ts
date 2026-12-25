@@ -96,6 +96,7 @@ export class ShiftClosesController {
           ...(query.approval_required !== undefined ? { approvalRequired: query.approval_required } : {}),
           ...(query.approval_missing !== undefined ? { approvalMissing: query.approval_missing } : {}),
           ...(query.approver_check !== undefined ? { approverCheck: query.approver_check } : {}),
+          ...(query.needs_review === "true" ? { needsReview: true } : {}),
         },
       });
     } catch (err) {
@@ -107,7 +108,7 @@ export class ShiftClosesController {
     }
   }
 
-  /** GET — one recorded close with its opening, movements and claimed returns. */
+  /** GET — one recorded close with its opening, movements, claimed returns and void cash. */
   @Get("api/v1/shift-closes/:shiftId")
   @UseGuards(RolesGuard)
   @Roles("owner", "tenant_admin", "store_manager")

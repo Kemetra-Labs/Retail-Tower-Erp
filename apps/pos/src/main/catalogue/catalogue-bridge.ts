@@ -31,6 +31,11 @@ import type {
   CatalogueFreshnessResponse,
   CatalogueCountsResponse,
 } from '../../shared/bridge-api.js';
+import type {
+  CataloguePricingStatusResponse,
+  CatalogueRepairPriceClockResponse,
+  PricingStatus,
+} from '../../shared/catalogue/pricing-status.js';
 import {
   requireCatalogueSession,
   type OperatorSessionForCatalogue,
@@ -104,6 +109,12 @@ export interface CatalogueBridgeDependencies {
    * the lookup's response never depends on it, and a throw is swallowed.
    */
   onBarcodeNotFound?: (barcode: string, session: OperatorSessionForCatalogue) => void;
+  /** RTV-20 — how current the price list is. Absent: prices come from the catalogue. */
+  pricingStatus?: (tenantId: string) => PricingStatus | null;
+  /** RTV-20 — a manual refresh also asks for a check of the price list. Nobody waits for it. */
+  onRefresh?: () => void;
+  /** RTV-20 — has its own gate: a manager of this terminal, not locked (`clock-repair.ts`). */
+  repairPriceClock?: CatalogueBridge['repairPriceClock'];
 }
 
 /** RT-1490 — notify the unknown-item reporter; never affects the lookup. */
@@ -204,6 +215,7 @@ export function createCatalogueBridge(deps: CatalogueBridgeDependencies): Catalo
     async refresh(): Promise<CatalogueRefreshResponse> {
       const gate = requireCatalogueSession(getCurrentSession());
       if (gate.kind === 'refused') return gate;
+      deps.onRefresh?.();
       // No driver wired (e.g. live-client deferred on #349): refuse rather than
       // claim a tick we cannot start. Generic refusal, never a fake `started`.
       // NOTE: the `no_session` reason here is a CONVENIENCE reuse of the generic
@@ -264,6 +276,17 @@ export function createCatalogueBridge(deps: CatalogueBridgeDependencies): Catalo
         products: freshness.countProducts(tenantId),
         barcodes: freshness.countBarcodes(tenantId),
       });
+    },
+
+    async pricingStatus(): Promise<CataloguePricingStatusResponse> {
+      const gate = requireCatalogueSession(getCurrentSession());
+      if (gate.kind === 'refused') return gate;
+      const status = deps.pricingStatus?.(gate.session.tenant_id) ?? null;
+      return await Promise.resolve({ kind: 'ok', status });
+    },
+
+    async repairPriceClock(): Promise<CatalogueRepairPriceClockResponse> {
+      return (await deps.repairPriceClock?.()) ?? { kind: 'refused', reason: 'not_needed' };
     },
   };
 }

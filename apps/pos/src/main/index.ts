@@ -1221,11 +1221,11 @@ singleInstanceReady
     };
     const { bootPairing } = await registerCatalogue(deviceReadDownDeps, safeStorage, powerMonitor);
     registerBranding(deviceReadDownDeps);
-    registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService }); // RT-1312 P1 heartbeat
+    const heartbeatRef = registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService }); // RT-1312
 
     // RT-1219 — `payments.*` / `tender.*` IPC, manager recovery and the deferred voucher-reversal
     // resolver, after the catalogue/branding IPC as before (see `bootstrap/payments-cart.ts`).
-    registerPayments(paymentsCartDeps, paymentsCore);
+    registerPayments({ ...paymentsCartDeps, workerRegistry }, paymentsCore);
 
     // ── Shared receipt printer + drawer ports (RT-15 S4: hoisted so the return payout reuses the
     // same instances) and the RT-886 `printer.*` IPC (RT-1219, see `bootstrap/receipt-printer.ts`).
@@ -1360,22 +1360,13 @@ singleInstanceReady
 
     // RT-17 slices 3-4: shift sync and IPC, flag-gated, off by default (`bootstrap/shift.ts`).
     registerShift({
-      guardedIpcMain,
-      db,
-      pairingStore,
-      pairedWorkersLatch,
-      workerRegistry,
-      operatorSessionManager,
-      operatorEnvelopeHolder,
-      mainLogger,
-      backendFetch,
-      deviceAuthDetector,
-      readSendableDeviceToken,
+      ...deviceReadDownDeps,
       safeStorage,
       managerPins,
       updateService,
       shiftSyncDrainNowRef,
       connectionMonitor: terminalStatus.monitor,
+      heartbeatRef,
     });
 
     // RT-772: after the last IPC registration, so a download that completes at once

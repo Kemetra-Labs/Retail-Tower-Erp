@@ -21,6 +21,7 @@ import { Panel } from "../today/parts";
 import { Button } from "../ui";
 import { TransferActionSheet, type TransferNames } from "./TransferActionSheet";
 import type { StockCopy } from "./copy";
+import { StillInDoubt } from "./transferParts";
 import { actionOfPanel, actionPanel } from "./transfersLogic";
 
 /**
@@ -97,6 +98,8 @@ export function TransferActions({
             ))}
           </div>
         ) : null}
+        {/* Every action has its own write; only a receipt can really be recorded twice. */}
+        <StillInDoubt write={writes.receive} />
         <p className="d-muted">{s.transferActionsClassic}</p>
         <p>
           <Link className="d-btn d-btn--sm" to="/inventory/transfers">

@@ -18,4 +18,6 @@ export type { StoreScope } from "./store-scope";
 // RTV-58: who is told about support access to a shop.
 export { supportAlertRecipients, supportRequestRecipients, type SupportNoticeRecipient } from "./support-notice-recipients";
 export { TenantContextGuard } from "./tenant-context.guard";
+// RTV-97 / RTV-113: company-wide writes need access to every store.
+export { AllStoreAccessGuard } from "./all-store-access.guard";
 export type { ResolvedContext, TenantContextRequest } from "./types";

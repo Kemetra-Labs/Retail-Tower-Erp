@@ -214,6 +214,8 @@ source of trusted time; it is used only to detect problems and to make data look
   or Windows resumed) and `suspect` (the Windows clock moved unexpectedly). Outside `anchored`, the
   trusted time stays frozen at the last trusted instant.
 - **Restarts:** its marks are sealed in the till database (migration 0079) and re-read at start.
+- **Repair:** a wrong server time from far ahead makes the clock refuse every right one. A manager can then
+  let it trust the server again from the diagnostics page (`clock-repair.ts`). It is audited.
 - **Users today:** offers, which use only their own last server reading plus the monotonic time since; the
   states and the frozen instant do not apply to them. Offline pricing is planned to use those and does
   not yet.
@@ -288,6 +290,13 @@ sale with reason `payload_divergence` (`sale_sync_state.last_error_category`) an
 it. The sale is counted in the sync-status `deadLetter` and `payloadDivergence` counts and logged
 as `sale_sync:payload_divergence` with only the `externalId` and a closed-set error code. A 409
 with a malformed body or another code is treated the same way (fail closed).
+
+A shift close always names the cash of voided sales inside its refund total, in `cashVoidPayouts` and
+`cashVoidExceptions` (RTV-101). Backend-Core takes these fields from `pos_contract_revision` 6, so the
+shift outbox holds such a close, with no time bound and no change to its bytes, until a heartbeat
+reply of this app run says 6 or more or, before any reply, until an earlier close with the fields was
+accepted from this terminal (`shift-void-cash-hold.ts`). The manager's shift screen counts it apart.
+Do not run Backend-Core below revision 6 once tills with this build are in use.
 
 A capture 425 `idempotency_in_progress` is never a rejection (RT-194). Backend-Core sends it,
 with `Retry-After`, while an earlier request with the same Idempotency-Key is still in flight —

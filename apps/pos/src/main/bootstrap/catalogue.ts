@@ -8,6 +8,11 @@ import { createProductRepo } from '../catalogue/product-repo.js';
 import { createReadDownClient } from '../catalogue/read-down/read-down-client.js';
 import { createReadDownDriver } from '../catalogue/read-down/read-down-driver.js';
 import { createReadDownWriter } from '../catalogue/read-down/read-down-writer.js';
+import { AuditEmitter } from '../audit/audit-emitter.js';
+import { bindAuditEventsStoreDb } from '../audit/audit-events-store.js';
+import { createClockRepair } from '../trusted-clock/clock-repair.js';
+import { trustedClock } from '../trusted-clock/runtime.js';
+import { priceChecks } from '../pricing/price-checks.js';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { PairedWorkers } from '../app/paired-workers.js';
 import { getBakedLaneConfig } from '../config/lane-config.js';
@@ -24,7 +29,7 @@ import { registerAvailability } from './availability.js';
 import { registerInventorySafety } from './inventory-safety.js';
 import { registerTrackedLines } from './tracked-lines.js';
 import { registerOffers } from './offers.js';
-import { PRICING_STREAM_READY, registerPricingStream } from './pricing-stream.js';
+import { createPriceList, PRICING_STREAM_READY, registerPricingStream } from './pricing-stream.js';
 import { registerTrustedClock, type TrustedClockWiringDeps } from './trusted-clock.js';
 import { registerUnknownItemCapture } from './unknown-item-capture.js';
 import { registerLostDemandCapture } from './lost-demand-capture.js';
@@ -101,7 +106,8 @@ export async function registerCatalogue(
   // runs a background snapshot pull on an interval. When paired, `refresh` admits
   // a real tick; when unpaired, the driver is omitted and `refresh` still refuses
   // (never a fake "started"). The freshness reads below are independent of all this.
-  const catalogueRepo = createProductRepo(db);
+  const prices = createPriceList(db);
+  const catalogueRepo = createProductRepo(db, prices);
   const catalogueSyncStateRepo = createCatalogueSyncStateRepo(db);
 
   const catalogueApiBaseUrl = resolveApiBaseUrl();
@@ -158,6 +164,24 @@ export async function registerCatalogue(
     // owned here at the root.
     getReadDownDriver: () => readDownDriver,
     onBarcodeNotFound,
+    pricingStatus: (tenantId) => prices.status(tenantId),
+    onRefresh: () => {
+      priceChecks.afresh();
+    },
+    repairPriceClock: createClockRepair({
+      db,
+      clock: trustedClock,
+      checks: priceChecks,
+      getSession: () => operatorSessionManager.getCurrent(),
+      getTerminalId: () => pairingStore.getCurrentTerminalId(),
+      pricesFromList: (tenantId) => prices.authority(tenantId) === 'pricing',
+      audit: {
+        emit: (event) => {
+          new AuditEmitter(bindAuditEventsStoreDb(db)).emit(event);
+        },
+      },
+      logger: mainLogger,
+    }),
   });
   registerCatalogueHandlers(guardedIpcMain, { bridge: catalogueBridge });
 

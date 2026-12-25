@@ -2,6 +2,10 @@ import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 import { CATALOGUE_IPC_CHANNELS } from '../../shared/catalogue/channels.js';
 import type {
+  CataloguePricingStatusResponse,
+  CatalogueRepairPriceClockResponse,
+} from '../../shared/catalogue/pricing-status.js';
+import type {
   CatalogueLookupBarcodeRequest,
   CatalogueLookupSkuRequest,
   CatalogueSearchRequest,
@@ -131,4 +135,14 @@ export function registerCatalogueHandlers(ipcMain: IpcMain, deps: CatalogueHandl
   ipcMain.handle(CATALOGUE_IPC_CHANNELS.COUNTS, async (): Promise<CatalogueCountsResponse> => {
     return bridge.counts({});
   });
+
+  ipcMain.handle(
+    CATALOGUE_IPC_CHANNELS.PRICING_STATUS,
+    (): Promise<CataloguePricingStatusResponse> => bridge.pricingStatus(),
+  );
+
+  ipcMain.handle(
+    CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK,
+    (): Promise<CatalogueRepairPriceClockResponse> => bridge.repairPriceClock(),
+  );
 }

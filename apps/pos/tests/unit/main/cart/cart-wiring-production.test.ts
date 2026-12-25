@@ -1,3 +1,4 @@
+import { LEGACY_PRICES } from '../../../../src/main/pricing/__tests__/legacy-prices.js';
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import initSqlJs, { type Database as SqlJsDatabase, type SqlJsStatic } from 'sql.js';
 import { readFileSync } from 'node:fs';
@@ -74,12 +75,13 @@ function makeTestAuditEmitter(): AuditEmitter {
 // and none of the three is ever reached.
 const PAYMENT_DEPS = {
   cartPaymentStatus: () => 'none',
+  prices: LEGACY_PRICES,
   releaseCheckoutPayment: () => ({ kind: 'blocked' }),
   checkoutReturnAllowed: () => false,
   approvals: { consume: () => ({ kind: 'refused', reason: 'approval_invalid' }) },
 } satisfies Pick<
   CartHandlersDeps,
-  'cartPaymentStatus' | 'releaseCheckoutPayment' | 'checkoutReturnAllowed' | 'approvals'
+  'cartPaymentStatus' | 'releaseCheckoutPayment' | 'checkoutReturnAllowed' | 'approvals' | 'prices'
 >;
 
 function freshDb(): SqlJsDatabase {

@@ -88,7 +88,7 @@ describe('the value of a write-off', () => {
     expect(writeOffValue(input)).toEqual({ known: false, cause });
   });
 
-  it.each(['each', 'EA', ' Piece ', 'pcs', 'PC', 'unit', 'Nos'])('is known for the unit "%s"', (stockingUnit) => {
+  it.each(['each', 'EA', ' Piece ', 'pcs', 'PC', 'unit', 'Nos', 'قطعة', 'قطعه'])('is known for the unit "%s"', (stockingUnit) => {
     expect(writeOffValue({ ...base, stockingUnit })).toEqual({ known: true, value: 600_000_000n });
   });
 });

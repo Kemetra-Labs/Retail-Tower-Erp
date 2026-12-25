@@ -185,7 +185,8 @@ export interface ReturnCartToSaleInput {
 export type UndoInverse =
   | { readonly kind: 'soft_remove' }
   | { readonly kind: 'decrement'; readonly quantity: number; readonly line_subtotal_minor: number }
-  | { readonly kind: 'restore' };
+  /** RTV-20: under the price list the item may have another active line, at another price. */
+  | { readonly kind: 'restore'; readonly besideOtherPrice: boolean };
 
 /** The facts the Undo was decided on; the write commits only while they all still hold. */
 export interface UndoLastInput {
@@ -234,11 +235,24 @@ export interface CartStore {
    * RT-347 — the add paths re-prove, inside the write transaction, that the
    * cart is still mutable (the bridge awaits the item resolver between its
    * gate and this call; a handoff or void may commit in between). Return
-   * `false` with nothing written when it no longer is.
+   * `false` with nothing written when it no longer is. `onWritten` runs inside
+   * the same transaction (RTV-20: the record of a price-list price).
    */
-  insertLineAndOutbox(line: InsertCartLineInput, outbox: InsertOutboxInput): boolean;
-  mergeLineAndOutbox(update: UpdateCartLineQtyInput, outbox: InsertOutboxInput): boolean;
-  updateLineQuantityAndOutbox(update: UpdateCartLineQtyInput, outbox: InsertOutboxInput): void;
+  insertLineAndOutbox(
+    line: InsertCartLineInput,
+    outbox: InsertOutboxInput,
+    onWritten?: () => void,
+  ): boolean;
+  mergeLineAndOutbox(
+    update: UpdateCartLineQtyInput,
+    outbox: InsertOutboxInput,
+    onWritten?: () => void,
+  ): boolean;
+  updateLineQuantityAndOutbox(
+    update: UpdateCartLineQtyInput,
+    outbox: InsertOutboxInput,
+    onWritten?: () => void,
+  ): void;
   setLineNoteAndOutbox(update: UpdateCartLineNoteInput, outbox: InsertOutboxInput): void;
   softRemoveLineAndOutbox(remove: SoftRemoveCartLineInput, outbox: InsertOutboxInput): void;
   /**
@@ -452,7 +466,7 @@ export function bindCartStore(db: DatabaseHandle): CartStore {
   ) as PrepareRun;
   // Restore clears `removed_at` on the SAME row: line id, price snapshot,
   // note and attached placeholders are untouched. Q4 (one active line per
-  // item_ref) is re-proved here because it is application-layer only.
+  // item_ref, or per item_ref and price: RTV-20) is re-proved here because it is application-layer only.
   const undoRestoreStmt = db.prepare(
     `UPDATE cart_lines
         SET removed_at = NULL, last_action_id = ?, updated_at = ?, version = version + 1
@@ -460,6 +474,7 @@ export function bindCartStore(db: DatabaseHandle): CartStore {
         AND NOT EXISTS (SELECT 1 FROM cart_lines AS twin
                          WHERE twin.cart_id = cart_lines.cart_id
                            AND twin.item_ref = cart_lines.item_ref
+                           AND (? = 0 OR twin.unit_price_minor = cart_lines.unit_price_minor)
                            AND twin.removed_at IS NULL
                            AND twin.line_id <> cart_lines.line_id)`,
   ) as PrepareRun;
@@ -567,9 +582,27 @@ export function bindCartStore(db: DatabaseHandle): CartStore {
         ...match,
       );
     } else {
-      result = undoRestoreStmt.run(undo_action_id, now, ...match);
+      result = undoRestoreStmt.run(undo_action_id, now, ...match, inverse.besideOtherPrice ? 1 : 0);
     }
     return result.changes === 1;
+  }
+
+  /** Call inside a transaction. */
+  function writeQuantity(
+    update: UpdateCartLineQtyInput,
+    outbox: InsertOutboxInput,
+    onWritten: (() => void) | undefined,
+  ): void {
+    writeOutbox(outbox);
+    updateLineQty.run(
+      update.quantity,
+      update.line_subtotal_minor,
+      update.last_action_id,
+      update.updated_at,
+      update.line_id,
+    );
+    recomputeSubtotal(outbox.cart_id, update.updated_at, update.last_action_id);
+    onWritten?.();
   }
 
   function recomputeSubtotal(cart_id: string, updated_at: string, last_action_id: string): number {
@@ -599,7 +632,7 @@ export function bindCartStore(db: DatabaseHandle): CartStore {
       })();
     },
 
-    insertLineAndOutbox(line, outbox): boolean {
+    insertLineAndOutbox(line, outbox, onWritten): boolean {
       return db.transaction((): boolean => {
         if (mutableCartGuardStmt.get(line.cart_id) === undefined) return false;
         writeOutbox(outbox);
@@ -620,38 +653,23 @@ export function bindCartStore(db: DatabaseHandle): CartStore {
         // Cart transitions empty → editing on the first add. The guard above
         // keeps this from ever reviving a frozen or cancelled cart.
         setCartStateStmt.run('editing', line.created_at, line.last_action_id, line.cart_id);
+        onWritten?.();
         return true;
       })();
     },
 
-    mergeLineAndOutbox(update, outbox): boolean {
+    mergeLineAndOutbox(update, outbox, onWritten): boolean {
       return db.transaction((): boolean => {
         // Caller guarantees outbox.cart_id matches the line's cart_id.
         if (mutableCartGuardStmt.get(outbox.cart_id) === undefined) return false;
-        writeOutbox(outbox);
-        updateLineQty.run(
-          update.quantity,
-          update.line_subtotal_minor,
-          update.last_action_id,
-          update.updated_at,
-          update.line_id,
-        );
-        recomputeSubtotal(outbox.cart_id, update.updated_at, update.last_action_id);
+        writeQuantity(update, outbox, onWritten);
         return true;
       })();
     },
 
-    updateLineQuantityAndOutbox(update, outbox): void {
+    updateLineQuantityAndOutbox(update, outbox, onWritten): void {
       db.transaction(() => {
-        writeOutbox(outbox);
-        updateLineQty.run(
-          update.quantity,
-          update.line_subtotal_minor,
-          update.last_action_id,
-          update.updated_at,
-          update.line_id,
-        );
-        recomputeSubtotal(outbox.cart_id, update.updated_at, update.last_action_id);
+        writeQuantity(update, outbox, onWritten);
       })();
     },
 

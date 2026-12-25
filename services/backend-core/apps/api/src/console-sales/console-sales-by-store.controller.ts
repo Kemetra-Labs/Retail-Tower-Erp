@@ -40,6 +40,7 @@ import { ConsoleRateLimit } from "../console-rate-limit/console-rate-limit.decor
 import { TenantContextGuard } from "../context/tenant-context.guard";
 import type { TenantContextRequest } from "../context/types";
 import type { ConsoleSalesByStore } from "./console-sales-by-store.projections";
+import { isSalesChangeEnabled } from "./console-sales-change.gate";
 import {
   ConsoleSalesByStoreQuerySchema,
   ScopeTooLargeError,
@@ -74,7 +75,7 @@ export class ConsoleSalesByStoreController {
   async byStore(
     @Req() request: TenantContextRequest,
     @Query(new ZodValidationPipe(ConsoleSalesByStoreQuerySchema)) query: ConsoleSalesByStoreQuery,
-  ): Promise<ConsoleSalesByStore> {
+  ): Promise<ConsoleSalesByStore & { salesChangeAvailable: boolean }> {
     const ctx = request.context;
     if (!ctx || ctx.tenantId === null) throw new UnauthorizedException("Unauthorized");
     let body: ConsoleSalesByStore;
@@ -94,6 +95,6 @@ export class ConsoleSalesByStoreController {
       throw err;
     }
     annotateAudit(request, byStoreAuditOf(query, body.stores.length));
-    return body;
+    return { ...body, salesChangeAvailable: isSalesChangeEnabled() };
   }
 }

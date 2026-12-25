@@ -206,10 +206,10 @@ describe("batchTotals", () => {
       receivables: "50.0000",
       payables: "20.0001",
       journal: "-30.9989",
-      difference: "0.000999",
+      difference: "0.0010",
       balanced: false,
     });
-    // 0.999999 + 50 − 20.0001 − 30.9989 = 0.000999: the stock shows as 1.0000, the difference is exact.
+    // 0.999999 is booked as 1.00 (RTV-91): 1.00 + 50 − 20.0001 − 30.9989 = 0.001.
   });
 
   test("a balanced batch", () => {
@@ -226,12 +226,25 @@ describe("batchTotals", () => {
     expect(totals.difference).toBe("0.0000");
   });
 
-  test("a remainder below four places still shows", () => {
-    const stock = parseStock(
-      `store_id,product_id,quantity,unit,unit_cost\n${STORE},${PRODUCT},0.333333,Kg,3`,
-    ).rows;
-    const totals = batchTotals(stock, [], [], [{ accountRef: "Capital", debit: "0", credit: "1" }]);
-    expect(totals).toMatchObject({ difference: "-0.000001", balanced: false });
+  // RTV-91: ERPNext books each stock line at 2 decimals, half to even, and the server adds up the same.
+  test.each([
+    [["0.335,1"], "0.3400"],
+    [["0.345,1"], "0.3400"],
+    [["0.335,1", "0.335,1"], "0.6800"],
+    [["0.345001,1"], "0.3500"],
+    [["0.004,1"], "0.0000"],
+  ])("stock lines %j are worth %s", (lines, worth) => {
+    const rows = lines.map((l, i) => {
+      const [quantity, cost] = l.split(",");
+      return `${STORE},${i === 0 ? PRODUCT : PRODUCT_2},${quantity},Kg,${cost}`;
+    });
+    const parsed = parseStock(`store_id,product_id,quantity,unit,unit_cost\n${rows.join("\n")}`);
+    expect(batchTotals(parsed.rows, [], [], []).stock).toBe(worth);
+  });
+
+  test("a difference in the fourth place still shows", () => {
+    const totals = batchTotals([], [], [], [{ accountRef: "Cash", debit: "0.0001", credit: "0" }]);
+    expect(totals).toMatchObject({ difference: "0.0001", balanced: false });
   });
 });
 
@@ -330,4 +343,31 @@ describe("sha256Hex", () => {
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
     );
   });
+});
+
+describe("the Trial Balance's size (RTV-91)", () => {
+  const journal = (lines: string[]) =>
+    parseJournal(["account,debit,credit", ...lines].join("\n")).errors.map((e) => e.key);
+  const pairs = (n: number) => Array.from({ length: n }, (_, i) => [`D${i},1,`, `C${i},,1`]).flat();
+
+  test("100 rows when it balances by itself, else 99", () => {
+    expect(journal(pairs(50))).toEqual([]);
+    expect(journal([...pairs(49), "Extra,5,"])).toEqual([]);
+    expect(journal([...pairs(49), "Extra,5,", "More,5,"])).toEqual([
+      "booksCutover.csv.tooManyJournalRows",
+    ]);
+    expect(journal([...pairs(50), "Extra,5,"])).toEqual(["booksCutover.csv.tooManyJournalRows"]);
+  });
+});
+
+test("an invoice due before it was issued is named (RTV-90)", () => {
+  const file = (due: string) =>
+    parseInvoices(
+      `party_id,invoice_number,posting_date,due_date,outstanding_amount\n${PARTY},A,2026-04-02,${due},5`,
+      "2026-05-01",
+    ).errors;
+  expect(file("2026-04-02")).toEqual([]);
+  expect(file("2026-04-01")).toEqual([
+    { line: 2, column: "due_date", key: "booksCutover.csv.dueBeforePosting" },
+  ]);
 });

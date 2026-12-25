@@ -52,6 +52,7 @@ import {
   TENANT_A,
   TENANT_B,
 } from "../catalog/__support__/isolation-harness";
+import { lookInErpnext } from "./__support__/look-in-erpnext";
 import { SALE_A_Y, SALES_SOURCE_SYSTEM } from "../catalog/sales/__support__/seed-sales";
 
 const id = (n: string): string => `0a000000-0000-7000-8000-0000170200${n}`;
@@ -215,6 +216,7 @@ describe("before any batch", () => {
       failureCode: null,
       preCutoverSalesCount: 0,
       stores: [],
+      recovery: null,
     });
     expect(await offeredIds()).toEqual(expect.arrayContaining([POST_A_PENDING, POST_A_REVERSAL, POST_OLD, POST_A_Y]));
   });
@@ -304,6 +306,7 @@ describe("a balanced submit", () => {
       cutover_date: CUTOVER,
       store_count: 1,
       stock_part_count: 1,
+      kept_part_count: 0,
       stock_line_count: 1,
       receivable_count: 1,
       payable_count: 1,
@@ -392,6 +395,8 @@ describe("a failed batch and its replacement (tenant B)", () => {
     feed()
       .pullPostings<FeedWorkItem>({ tenantId: TENANT_B, since: null, limit: 500 })
       .then((p) => p.items.filter((i) => OPENING.includes(i.kind)));
+  /** ERPNext lists the opening documents it holds: none. Without it a failed batch is not replaced (RTV-90). */
+  const lookB = () => lookInErpnext(env!, TENANT_B, []);
   let first = "";
 
   beforeAll(async () => {
@@ -442,6 +447,8 @@ describe("a failed batch and its replacement (tenant B)", () => {
   it("is replaced by a batch naming it, whose parts alone are offered; the chain takes one replacement", async () => {
     if (skipped()) return;
     expect(await refusal(submitB(bBatch()))).toBe("books_cutover_changed_concurrently");
+    expect(await refusal(submitB(bBatch({ expectedBatchId: first })))).toBe("opening_look_needed");
+    await lookB();
     const second = await submitB(bBatch({ expectedBatchId: first, cutoverDate: "2026-05-02" }));
     expect([second.status, second.cutoverDate]).toEqual(["submitted", "2026-05-02"]);
     expect(second.latestBatchId).not.toBe(first);
@@ -542,6 +549,7 @@ describe("a failed batch and its replacement (tenant B)", () => {
       reason: { category: "validation", message: "opening_stock_not_first: the item has movements" },
     });
     const live = (await service().read(TENANT_B)).latestBatchId;
+    await lookB();
     await submitB(
       bBatch({
         expectedBatchId: live,

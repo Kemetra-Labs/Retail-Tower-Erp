@@ -390,7 +390,7 @@ describe("SaleDetail (RT-587, spec 012 J2)", () => {
     renderDetail();
     await loaded();
     const link = screen.getByRole("link", {
-      name: "Shift-close exceptions (non-zero variance) that day",
+      name: "Shift closes that need a look that day",
     });
     expect(link.getAttribute("href")).toBe(
       `/shift-closes?store=${CAIRO_STORE}&from=2026-10-07&to=2026-10-07`,

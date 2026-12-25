@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Supplier Balance Feed
-  version: "1.0.0-draft"
+  version: "1.2.0-draft"
   description: >
     Jira RTV-42 (`[GATED: OpenAPI]`, design version 3, approved 2026-12-23),
     contract-first. The Backend-Core ↔ ERPNext-Connector boundary by which
@@ -84,8 +84,37 @@ info:
     with nothing recorded; the Connector then reports `result_too_large`.
 
 
-    **Posture.** `1.0.0-draft`, served by Backend-Core and read by the
-    Connector since RTV-42. The Connector may ship
+    **The books (`1.1.0-draft`, RTV-87, RTV-31).** A request with
+    `includeBooks: true` also asks two questions about the site's default
+    Company, for the day a tenant's books start
+    (`console-books-cutover.openapi.yaml`): does it already have live
+    entries, and which fiscal years does ERPNext accept for it. The answer is
+    `books`, on a completed AND on a failed report. The Connector sends it
+    ONLY when it was asked, because a Backend-Core of `1.0.0-draft` refuses
+    an unknown field. `books` never decides the outcome of the reading: the
+    Connector reads it after the balances, with a time limit, and leaves it
+    out when it could not be read whole. It never reports `none` or an empty
+    list for something it could not read. Backend-Core keeps the answer of
+    the newest REQUEST that has one, and dates it like the reading.
+
+
+    **The opening documents (`1.2.0-draft`, RTV-90, RTV-31 slice 2b-1).** A
+    request with `openingSourceSystem` also asks which opening balance
+    documents of Retail Tower ERPNext holds, so that a failed opening batch
+    (`console-books-cutover.openapi.yaml`) is never sent again on a guess.
+    The answer is `openingDocuments`, on a completed AND on a failed report,
+    under the rules of `books`: sent only when asked, read after the balances
+    with a time limit, never deciding the outcome. The Connector searches the
+    WHOLE site and not only the pinned Company, because the references are
+    unique on the site. It lists every document, or leaves the field out when
+    there are more than 5000 or one could not be read. An empty list
+    therefore means that ERPNext holds none. Backend-Core uses the answer of
+    the newest REQUEST that has one, and only when that request was made
+    after the last change to any part of the batch.
+
+
+    **Posture.** Served by Backend-Core and read by the Connector since
+    RTV-42; `1.1.0-draft` and `1.2.0-draft` are optional on both sides. The Connector may ship
     first: a 404 on the pull means Backend-Core does not serve the feed yet,
     and the Connector waits for its next tick. Loaded by
     `apps/api/test/erpnext-connector/contract/supplier-balance-feed.contract.spec.ts`
@@ -326,6 +355,15 @@ components:
           description: >
             The most rows the reading may hold, counting `openDocuments`,
             `cancelledDocuments` and `suppliers` together.
+        includeBooks:
+          type: boolean
+          description: Whether the report should also carry `books`. Absent means no.
+        openingSourceSystem:
+          allOf:
+            - $ref: "#/components/schemas/SourceSystem"
+          description: >
+            Present when the report should also carry `openingDocuments`: the
+            `sourceSystem` those documents were posted with. Absent means no.
 
     # -------------------------------------------------------------------
     # The report (Connector → Backend-Core). Strict.
@@ -383,6 +421,10 @@ components:
             has a total of zero.
           items:
             $ref: "#/components/schemas/SupplierTotal"
+        books:
+          $ref: "#/components/schemas/Books"
+        openingDocuments:
+          $ref: "#/components/schemas/OpeningDocuments"
     OpenDocument:
       type: object
       additionalProperties: false
@@ -447,6 +489,85 @@ components:
           type: string
           format: date-time
           description: Connector clock, kept in UTC to the millisecond; never a security clock.
+        books:
+          $ref: "#/components/schemas/Books"
+        openingDocuments:
+          $ref: "#/components/schemas/OpeningDocuments"
+    Books:
+      type: object
+      additionalProperties: false
+      required: [history, fiscalYears]
+      description: >
+        Two facts about the site's default Company, read whole or not sent.
+      properties:
+        history:
+          type: string
+          enum: [none, present]
+          description: >
+            `present`: the Company has at least one `GL Entry` or `Stock
+            Ledger Entry` that is not cancelled, or a submitted `POS Invoice`
+            that is not consolidated yet (its entries come later). Entries of
+            Retail Tower's own opening documents count too. With ERPNext's
+            immutable ledger a cancelled document keeps live entries, so it
+            still counts.
+        fiscalYears:
+          type: array
+          maxItems: 100
+          description: >
+            Every fiscal year ERPNext accepts for the Company: not disabled,
+            and either for all companies or listing this one. Above 100 the
+            newest. Empty means there is none.
+          items:
+            $ref: "#/components/schemas/FiscalYear"
+    FiscalYear:
+      type: object
+      additionalProperties: false
+      required: [startDate, endDate]
+      properties:
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+          description: The last day of the year, itself included.
+    OpeningDocuments:
+      type: array
+      maxItems: 5000
+      description: >
+        Every submitted document and every draft on the site that carries the
+        asked `sourceSystem` and an opening reference, from any batch.
+        Cancelled documents are not listed: they hold nothing. No party name
+        and no amount.
+      items:
+        $ref: "#/components/schemas/OpeningDocument"
+    OpeningDocument:
+      type: object
+      additionalProperties: false
+      required: [externalId, doctype, name, state]
+      properties:
+        externalId:
+          type: string
+          maxLength: 200
+          pattern: '^(opening_stock:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|opening_ledger:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}#(receivable:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|payable:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|journal))$'
+          description: >
+            The reference on the document: `opening_stock:<partRef>`, or
+            `opening_ledger:<batchRef>` followed by `#receivable:<rowRef>`,
+            `#payable:<rowRef>` or `#journal`.
+        doctype:
+          type: string
+          enum: [Stock Reconciliation, Sales Invoice, Purchase Invoice, Journal Entry]
+        name:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The ERPNext document name, so a person can find it there.
+        state:
+          type: string
+          enum: [submitted, draft, in_progress]
+          description: >
+            `in_progress` is a draft that an ERPNext background job is still
+            working on; `draft` is one that nothing is working on.
     RecordedSupplierBalanceReport:
       type: object
       additionalProperties: false

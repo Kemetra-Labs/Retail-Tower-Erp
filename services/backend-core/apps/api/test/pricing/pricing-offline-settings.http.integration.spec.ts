@@ -255,6 +255,8 @@ describe("publishes", () => {
     const cases: [string, object, string][] = [
       [tenantPath(TENANT_A), settings(STRICT), SES_MANAGER], [tenantPath(TENANT_A), settings(STRICT), SES_STAFF],
       [tenantPath(TENANT_B), settings(STRICT), SES_OWNER_ALL], [storePath(STORE_A_X), override(STRICT), SES_ADMIN_SPEC],
+      // RTV-113: a company-wide publish needs access to every store.
+      [tenantPath(TENANT_A), settings(STRICT), SES_ADMIN_SPEC], [tenantPath(TENANT_A), settings(STRICT), SES_OWNER_SPEC],
       [storePath(STORE_A_X), override(STRICT), SES_MANAGER], [storePath(STORE_A_Y), override(STRICT), SES_OWNER_SPEC],
       [storePath(S_DELETED), override(STRICT), SES_OWNER_SPEC], [storePath(STORE_B_X), override(STRICT), SES_OWNER_ALL],
     ];
@@ -268,8 +270,8 @@ describe("publishes", () => {
       .set("Cookie", "dp2_session=not-a-session").set("Idempotency-Key", newKey()).send(settings(STRICT));
     refused(noOrigin, 403, "origin_rejected");
     expect(await counts()).toEqual({ revisions: 0, audits: 0 });
-    // And the callers who may: a tenant_admin at tenant level, an owner limited to this Store, a platform admin's session.
-    const token = await published("tenant", tenantPath(TENANT_A), settings(SYSTEM), SES_ADMIN_SPEC);
+    // And the callers who may: an all-store owner at tenant level, an owner limited to this Store, a platform admin's session.
+    const token = await published("tenant", tenantPath(TENANT_A), settings(SYSTEM), SES_OWNER_ALL);
     await published("tenant", tenantPath(TENANT_A), settings(LOOSE, token), SES_PLATFORM);
     await published("store", storePath(STORE_A_X), override(STRICT), SES_OWNER_SPEC);
   });
@@ -303,8 +305,9 @@ describe("a Store may only be stricter", () => {
     await env!.admin.query(`UPDATE stores SET deleted_at = now() WHERE id = $1`, [S_DELETED]);
     await env!.admin.query(`UPDATE stores SET is_active = false WHERE id = $1`, [STORE_A_Y]);
     try {
-      // The caller's own scope is STORE_A_X only.
-      const res = await post(tenantPath(TENANT_A), settings(STRICT, tenant), SES_ADMIN_SPEC);
+      // RTV-113: a store-limited caller is refused before the check that names other Stores.
+      expect((await post(tenantPath(TENANT_A), settings(STRICT, tenant), SES_ADMIN_SPEC)).body.error.details).toBeUndefined();
+      const res = await post(tenantPath(TENANT_A), settings(STRICT, tenant), SES_OWNER_ALL);
       refused(res, 422, "store_overrides_looser_than_tenant");
       expectShape("StoreOverridesLooserError", res.body);
       expect([...res.body.error.details.storeIds].sort()).toEqual([STORE_A_X, STORE_A_Y].sort());

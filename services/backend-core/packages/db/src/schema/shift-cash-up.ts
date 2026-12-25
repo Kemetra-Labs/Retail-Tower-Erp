@@ -19,14 +19,17 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   char,
   check,
   customType,
+  date,
   foreignKey,
   index,
   integer,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -34,6 +37,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { devices } from "./devices";
 import { saleReturns } from "./sales/sale-returns";
+import { saleVoids } from "./sales/sale-terminal-events";
 import { shifts } from "./shifts";
 import { stores } from "./stores";
 import { tenants } from "./tenants";
@@ -89,6 +93,12 @@ export const shiftCloses = pgTable(
     // close guard ties them to the shift's frozen policy.
     approvalRequiredByPolicy: text("approval_required_by_policy").notNull().default("unknown"),
     approvalMissing: text("approval_missing").notNull().default("unknown"),
+    // 0185 (RTV-101): the close carried its void cash lists. False is an older
+    // till: it does not say, which is never "no void cash".
+    voidCashReported: boolean("void_cash_reported").notNull().default(false),
+    // 0186 (RTV-111): the store-local day the variance posts on in ERPNext; NULL when it does not post.
+    postingDate: date("posting_date"),
+    postingDateCorrected: boolean("posting_date_corrected"),
   },
   (t) => [
     foreignKey({
@@ -242,6 +252,9 @@ export const shiftCashMovements = pgTable(
       .references(() => users.id, { onDelete: "restrict" }),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
     payloadHash: bytea("payload_hash").notNull(),
+    // 0186 (RTV-111): the store-local day the movement posts on in ERPNext; NULL when it does not post.
+    postingDate: date("posting_date"),
+    postingDateCorrected: boolean("posting_date_corrected"),
   },
   (t) => [
     foreignKey({
@@ -272,17 +285,18 @@ export const shiftCashMovements = pgTable(
   ],
 );
 
+/** The close a claimed refund or void cash row belongs to (tied to it by the composite foreign key). */
+const closeScopeColumns = () => ({
+  shiftId: uuid("shift_id").notNull(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "restrict" }),
+  storeId: uuid("store_id").notNull().references(() => stores.id, { onDelete: "restrict" }),
+});
+
 export const shiftRefundClaims = pgTable(
   "shift_refund_claims",
   {
     returnId: uuid("return_id").primaryKey().notNull(),
-    shiftId: uuid("shift_id").notNull(),
-    tenantId: uuid("tenant_id")
-      .notNull()
-      .references(() => tenants.id, { onDelete: "restrict" }),
-    storeId: uuid("store_id")
-      .notNull()
-      .references(() => stores.id, { onDelete: "restrict" }),
+    ...closeScopeColumns(),
     ordinal: integer("ordinal").notNull(),
   },
   (t) => [
@@ -301,6 +315,82 @@ export const shiftRefundClaims = pgTable(
   ],
 );
 
+/** 0185 (RTV-101): a void's cash is paid out by at most one shift. */
+export const shiftVoidClaims = pgTable(
+  "shift_void_claims",
+  {
+    voidId: uuid("void_id")
+      .primaryKey()
+      .notNull()
+      .references(() => saleVoids.id, { onDelete: "restrict" }),
+    ...closeScopeColumns(),
+  },
+  (t) => [
+    foreignKey({
+      name: "fk_shift_void_claims_close",
+      columns: [t.shiftId, t.tenantId, t.storeId],
+      foreignColumns: [shiftCloses.shiftId, shiftCloses.tenantId, shiftCloses.storeId],
+    }).onDelete("restrict"),
+    index("idx_shift_void_claims_shift").on(t.tenantId, t.shiftId),
+  ],
+);
+
+/** 0185 (RTV-101): every void cash line a close carried, as received, with what became of it. */
+export const shiftVoidLines = pgTable(
+  "shift_void_lines",
+  {
+    ...closeScopeColumns(),
+    position: integer("position").notNull(),
+    kind: text("kind").notNull(),
+    amount: money("amount").notNull(),
+    voidRef: uuid("void_ref"),
+    outcome: text("outcome"),
+    saleExternalId: text("sale_external_id"),
+    reason: text("reason"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    approvalId: uuid("approval_id"),
+    approvedByUserId: uuid("approved_by_user_id"),
+    requestedByUserId: uuid("requested_by_user_id"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shiftId, t.position] }),
+    foreignKey({
+      name: "fk_shift_void_lines_close",
+      columns: [t.shiftId, t.tenantId, t.storeId],
+      foreignColumns: [shiftCloses.shiftId, shiftCloses.tenantId, shiftCloses.storeId],
+    }).onDelete("restrict"),
+    check("shift_void_lines_position_non_negative", sql`${t.position} >= 0`),
+    check("shift_void_lines_kind_valid", sql`${t.kind} IN ('payout', 'exception')`),
+    check("shift_void_lines_amount_positive", sql`${t.amount} > 0 AND ${t.amount} <> 'NaN'::numeric`),
+    check(
+      "shift_void_lines_outcome_valid",
+      sql`${t.outcome} IS NULL OR ${t.outcome} IN ('claimed', 'claimed_tenders_unknown', 'unresolved')`,
+    ),
+    check(
+      "shift_void_lines_reason_valid",
+      sql`${t.reason} IS NULL OR ${t.reason} IN ('void_refused', 'void_unconfirmed', 'payout_window_closed', 'none')`,
+    ),
+    check(
+      "shift_void_lines_sale_external_id_length",
+      sql`${t.saleExternalId} IS NULL OR char_length(${t.saleExternalId}) BETWEEN 1 AND 64`,
+    ),
+    check(
+      "shift_void_lines_payout_fields",
+      sql`num_nonnulls(${t.voidRef}, ${t.outcome}) = CASE ${t.kind} WHEN 'payout' THEN 2 ELSE 0 END`,
+    ),
+    check(
+      "shift_void_lines_exception_fields",
+      sql`num_nonnulls(${t.saleExternalId}, ${t.reason}, ${t.paidAt}, ${t.approvalId}, ${t.approvedByUserId}, ${t.requestedByUserId}) = CASE ${t.kind} WHEN 'exception' THEN 6 ELSE 0 END`,
+    ),
+    index("idx_shift_void_lines_to_check")
+      .on(t.tenantId, t.shiftId)
+      .where(sql`${t.outcome} IS DISTINCT FROM 'claimed'`),
+    index("idx_shift_void_lines_approval")
+      .on(t.tenantId, t.approvalId)
+      .where(sql`${t.approvalId} IS NOT NULL`),
+  ],
+);
+
 export type ShiftCloseDbRow = typeof shiftCloses.$inferSelect;
 export type NewShiftCloseDbRow = typeof shiftCloses.$inferInsert;
 export type ShiftCashMovementDbRow = typeof shiftCashMovements.$inferSelect;
@@ -309,3 +399,5 @@ export type ShiftRefundClaimDbRow = typeof shiftRefundClaims.$inferSelect;
 export type NewShiftRefundClaimDbRow = typeof shiftRefundClaims.$inferInsert;
 export type ShiftCloseApproverCheckDbRow = typeof shiftCloseApproverChecks.$inferSelect;
 export type NewShiftCloseApproverCheckDbRow = typeof shiftCloseApproverChecks.$inferInsert;
+export type ShiftVoidClaimDbRow = typeof shiftVoidClaims.$inferSelect;
+export type ShiftVoidLineDbRow = typeof shiftVoidLines.$inferSelect;

@@ -178,7 +178,6 @@ function boot() {
     confirm: createPaymentsConfirmHandler({
       ...shared,
       linesRepo: lines,
-      paymentAttemptFsm,
       settlement: createSettlementCommitter({
         db: handle,
         paymentAttemptFsm,

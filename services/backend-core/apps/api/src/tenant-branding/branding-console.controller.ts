@@ -12,6 +12,7 @@
  * is 403 `origin_rejected`, RT-430), then `TenantContextGuard`, then
  * `RolesGuard` (`owner` / `tenant_admin`, default deny → 404). A `{tenant_id}`
  * that is not the session's tenant is the same non-disclosing 404 (§II, §XII).
+ * RTV-113: save and remove also need access to every store.
  *
  * The upload body is read in the handler, after the guards (`readLogoBody`).
  * No `@Idempotent`: the contract declares no Idempotency-Key; replays are
@@ -44,6 +45,7 @@ import { RolesGuard } from "../auth/roles.guard";
 import { SessionOnlyAdminGuard } from "../auth/session-only-admin.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ConsoleRateLimit } from "../console-rate-limit/console-rate-limit.decorator";
+import { AllStoreAccessGuard } from "../context";
 import { TenantContextGuard } from "../context/tenant-context.guard";
 import type { TenantContextRequest } from "../context/types";
 import {
@@ -105,6 +107,7 @@ export class TenantBrandingConsoleController {
   }
 
   @Put(LOGO)
+  @UseGuards(AllStoreAccessGuard)
   @ConsoleRateLimit("jobOrPreview")
   async save(
     @Req() request: UploadRequest,
@@ -118,6 +121,7 @@ export class TenantBrandingConsoleController {
   }
 
   @Delete(LOGO)
+  @UseGuards(AllStoreAccessGuard)
   remove(
     @Req() request: TenantContextRequest,
     @Param("tenant_id") tenantId: string,

@@ -218,7 +218,7 @@ describe("status move submit (RT-436)", () => {
     expect(api.createStatusMove).not.toHaveBeenCalled();
   });
 
-  test("a backend refusal is shown verbatim with its code and request id", async () => {
+  test("a known refusal reads in the console's words, with its code and request id", async () => {
     api.createStatusMove.mockResolvedValue({
       status: 409,
       error: {
@@ -233,42 +233,116 @@ describe("status move submit (RT-436)", () => {
     await fillDamage();
     fireEvent.click(screen.getByRole("button", { name: "Record status move" }));
     const box = await screen.findByTestId("move-rejection");
-    expect(box.textContent).toContain(
-      "This product is tracked; tracked moves are not supported yet.",
-    );
+    expect(box.textContent).toContain("this form cannot move it yet");
+    expect(box.textContent).not.toContain("tracked moves are not supported yet");
     expect(box.textContent).toContain("tracking_identity_required");
     expect(box.textContent).toContain(REQUEST_ID);
     expect(screen.queryByText(/Status move recorded/)).toBeNull();
   });
 
-  test("a 403 body is shown as sent, not reworded", async () => {
+  test("a refusal the console cannot explain keeps the server's words", async () => {
     api.createStatusMove.mockResolvedValue({
-      status: 403,
-      error: { error: { code: "forbidden", message: "Not allowed for this store." } },
+      status: 400,
+      error: { error: { code: "validation_error", message: "the stock location is inactive" } },
     });
     renderProduct();
     await fillDamage();
     fireEvent.click(screen.getByRole("button", { name: "Record status move" }));
     expect((await screen.findByTestId("move-rejection")).textContent).toContain(
-      "Not allowed for this store.",
+      "the stock location is inactive",
     );
   });
 
+  test("a key conflict asks to press again (new key); a 425 is unknown (same key)", async () => {
+    api.createStatusMove.mockResolvedValueOnce({
+      status: 409,
+      error: { error: { code: "idempotency_key_conflict", message: "server words" } },
+    });
+    api.createStatusMove.mockResolvedValueOnce({
+      status: 425,
+      error: { error: "idempotency_in_progress" },
+    });
+    renderProduct();
+    await fillDamage();
+    const submit = screen.getByRole("button", { name: "Record status move" });
+    fireEvent.click(submit);
+    expect(await screen.findByText(/then press the button again/)).toBeDefined();
+    fireEvent.click(submit);
+    expect(await screen.findByText(/No confirmation arrived/)).toBeDefined();
+    expect(screen.queryByTestId("move-rejection")).toBeNull();
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.createStatusMove).toHaveBeenCalledTimes(3));
+    const [first, second, third] = api.createStatusMove.mock.calls.map((call) => call[2]);
+    expect(second).not.toBe(first);
+    expect(third).toBe(second);
+  });
+
   test("a retry of the same command reuses its key; an edit gets a new one", async () => {
-    api.createStatusMove.mockResolvedValue({ status: 502 });
+    api.createStatusMove.mockResolvedValue({
+      status: 502,
+      error: { error: { code: "internal_error", message: "x", request_id: REQUEST_ID } },
+    });
     renderProduct();
     await fillDamage();
     const submit = screen.getByRole("button", { name: "Record status move" });
     fireEvent.click(submit);
     await waitFor(() => expect(api.createStatusMove).toHaveBeenCalledTimes(1));
-    await screen.findByTestId("move-rejection");
+    // A server failure may have come after the commit: unknown, never "not recorded".
+    expect(await screen.findByText(/Press the same button again before you change/)).toBeDefined();
+    expect(screen.getByText(REQUEST_ID)).toBeDefined();
+    expect(screen.queryByTestId("move-rejection")).toBeNull();
     fireEvent.click(submit);
     await waitFor(() => expect(api.createStatusMove).toHaveBeenCalledTimes(2));
+    await screen.findByText(/Press the same button again before you change/);
     expect(api.createStatusMove.mock.calls[1][2]).toBe(api.createStatusMove.mock.calls[0][2]);
+    // Another move could record twice: the warning says where to look, and the reference stays.
+    type(/^Quantity/, "0");
+    expect(screen.getByText(/look for it in Stock movements/)).toBeDefined();
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(submit.closest("form")?.querySelector("[aria-invalid]")).toBeTruthy(),
+    );
+    expect(screen.getByText(/look for it in Stock movements/)).toBeDefined();
+    expect(screen.getByText(REQUEST_ID)).toBeDefined();
+    expect(api.createStatusMove).toHaveBeenCalledTimes(2);
     type(/^Quantity/, "3");
     fireEvent.click(submit);
     await waitFor(() => expect(api.createStatusMove).toHaveBeenCalledTimes(3));
     expect(api.createStatusMove.mock.calls[2][2]).not.toBe(api.createStatusMove.mock.calls[0][2]);
+  });
+
+  test("a refused resend never says the move was not recorded: the first may have been", async () => {
+    api.createStatusMove
+      .mockResolvedValueOnce({ status: 503 })
+      .mockResolvedValue({ status: 429, error: { error: { code: "rate_limited", message: "x" } } });
+    renderProduct();
+    await fillDamage();
+    const submit = screen.getByRole("button", { name: "Record status move" });
+    fireEvent.click(submit);
+    await screen.findByText(/Press the same button again before you change/);
+    fireEvent.click(submit);
+    const box = await screen.findByTestId("move-rejection");
+    expect(box.textContent).toContain("This attempt was refused");
+    expect(box.textContent).not.toContain("The status move was not recorded");
+    expect(box.textContent).toContain("An earlier move from this form may already be recorded");
+  });
+
+  test("another move recorded: the one still unknown stays named beside the success", async () => {
+    api.createStatusMove.mockResolvedValueOnce({
+      status: 503,
+      error: { error: { code: "internal_error", message: "x", request_id: REQUEST_ID } },
+    });
+    renderProduct();
+    await fillDamage();
+    const submit = screen.getByRole("button", { name: "Record status move" });
+    fireEvent.click(submit);
+    await screen.findByText(/Press the same button again before you change/);
+    type(/^Quantity/, "3");
+    fireEvent.click(submit);
+    expect(await screen.findByText(/An earlier move from this form may already/)).toBeDefined();
+    expect(screen.getByText(REQUEST_ID)).toBeDefined();
+    expect(screen.queryByTestId("move-rejection")).toBeNull();
+    expect(api.createStatusMove).toHaveBeenCalledTimes(2);
   });
 });
 

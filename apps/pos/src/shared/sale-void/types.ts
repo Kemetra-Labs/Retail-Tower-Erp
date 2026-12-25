@@ -104,6 +104,8 @@ export const LOCAL_VOID_REFUSALS = [
   'payout_drawer_in_progress',
   /** RT-1403 S2 (M1): another payout (a return's or a void's) holds the terminal's one drawer. */
   'another_payout_in_progress',
+  /** RTV-101: this shift's close already names as much void cash as it can be sent with. */
+  'payout_shift_limit',
 ] as const;
 export type LocalVoidRefusal = (typeof LOCAL_VOID_REFUSALS)[number];
 

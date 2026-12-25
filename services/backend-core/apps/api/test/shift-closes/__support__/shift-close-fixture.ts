@@ -80,7 +80,8 @@ const SALE_X3 = "0a000000-0000-7000-8000-0000038307b1";
 export const CASHIER_A = "0a000000-0000-7000-8000-0000038302c1";
 export const APPROVER_A = "0a000000-0000-7000-8000-0000038302c2";
 const CASHIER_B = "0b000000-0000-7000-8000-0000038302c1";
-const USER_MANAGER = "0a000000-0000-7000-8000-0000038302a1";
+/** A store_manager of STORE_A_X and STORE_A_Y. */
+export const USER_MANAGER = "0a000000-0000-7000-8000-0000038302a1";
 const USER_STAFF = "0a000000-0000-7000-8000-0000038302a2";
 const USER_ADMIN_EMPTY = "0a000000-0000-7000-8000-0000038302a3";
 
@@ -146,6 +147,8 @@ export interface SeedClose {
   readonly refundRefs?: ReadonlyArray<string>;
   /** RT-387: the policy frozen with the open (the close's derived values follow from it). */
   readonly frozenPolicy?: RecordedFrozenPolicy;
+  /** RTV-101: the close carried its void cash lists. */
+  readonly voidCashReported?: boolean;
   /** RT-387: the persisted approver verdict (null reason = verified); absent = no row. */
   readonly verdict?: { readonly reason: "approver_is_closer" | "inactive_membership" | "not_manager" | "no_store_access" | null };
 }
@@ -198,6 +201,7 @@ export async function seedClose(app: Pool, seed: SeedClose): Promise<void> {
       cashRefundsTotal: cents(a.refunds),
       payInTotal: cents(a.payIn),
       payOutTotal: cents(a.payOut),
+      voidCashReported: seed.voidCashReported ?? false,
       expectedCash: cents(expected),
       countedCash: cents(a.counted),
       variance: cents(a.counted - expected),

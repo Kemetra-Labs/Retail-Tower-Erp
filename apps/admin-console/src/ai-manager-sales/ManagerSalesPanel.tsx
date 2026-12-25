@@ -27,6 +27,7 @@ import {
   type StoreOption,
   TEMPLATE_CHIPS,
   buildExplainRequest,
+  followUpControls,
   validateAsk,
 } from "./managerSalesLogic";
 import { useManagerSalesAsk } from "./useManagerSalesAsk";
@@ -208,6 +209,10 @@ export function ManagerSalesPanel({
       onChoice={setChoice}
       choiceError={errors.choice}
       next={SALES_NEXT}
+      follow={(words) => {
+        const patch = followUpControls(words, controls, stores);
+        return patch && { move: () => set(patch), ask: words.last };
+      }}
       state={state}
       sentQuestion={sentQuestion}
       onSubmit={submit}

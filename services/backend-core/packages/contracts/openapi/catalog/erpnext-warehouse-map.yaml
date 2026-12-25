@@ -126,6 +126,7 @@ paths:
         (OQ-2 1:1 in v1); a second active set for the same store is
         `409 conflict`. `tenant_id` + actor are server-resolved (§XII); they
         MUST NOT appear in the body.
+        Also needs access to that store (RTV-97); else the same non-disclosing 404.
       requestBody:
         required: true
         content:
@@ -193,6 +194,7 @@ paths:
         non-disclosing 404s, and so is the tenant transit warehouse's id
         (RT-1574: it is retired with
         `tenantAdminRetireErpnextTransitWarehouseMapping`).
+        Also needs access to that store (RTV-97); else the same non-disclosing 404.
       parameters:
         - $ref: "#/components/parameters/MappingId"
       requestBody:
@@ -284,6 +286,7 @@ paths:
         set. A Warehouse already held by any active mapping of the tenant is
         also `409 conflict` (RT-433). `tenant_id` and the actor are
         server-resolved (§XII).
+        Also needs access to every store (RTV-97); else the same 404 as a wrong role.
       requestBody:
         required: true
         content:
@@ -341,6 +344,7 @@ paths:
         mapping, another tenant's row, an unknown id) is a non-disclosing 404.
         While no transit mapping is active, shipment transfers cannot be
         switched on.
+        Also needs access to every store (RTV-97); else the same 404 as a wrong role.
       parameters:
         - $ref: "#/components/parameters/MappingId"
       requestBody:

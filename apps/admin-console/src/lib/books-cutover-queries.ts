@@ -1,6 +1,6 @@
 /**
  * RT-1704 data layer: typed wrappers over the generated `apiClient` for the
- * tenant's books cutover (`console-books-cutover.openapi.yaml` 1.1.0-draft):
+ * tenant's books cutover (`console-books-cutover.openapi.yaml` 1.4.0-draft):
  *
  *   - `consoleGetBooksCutover`: the cutover status, the latest batch (its
  *     concurrency token), each store's opening stock status and the number of
@@ -22,6 +22,9 @@ type Schemas = BooksCutoverSchema.components["schemas"];
 
 export type BooksCutover = Schemas["BooksCutover"];
 export type BooksCutoverStatus = Schemas["BooksCutoverStatus"];
+export type BooksCutoverRecovery = Schemas["BooksCutoverRecovery"];
+export type UnsettledOpeningDocument = Schemas["UnsettledOpeningDocument"];
+export type OpeningPostedPartDetails = Schemas["OpeningPostedPartDetails"];
 export type SubmitBooksCutoverBody = Schemas["SubmitBooksCutoverBatchRequest"];
 
 /** GET /api/v1/tenants/{tenant_id}/books-cutover (owner / tenant_admin). */

@@ -21,6 +21,7 @@ import {
   type ApproverRefusal,
   type WriteOffLimit,
   type WriteOffValue,
+  type RequestKind,
 } from './write-off-limit.rules';
 
 /** Contract `WriteOffLimitValue`. */
@@ -109,7 +110,14 @@ export function roleOf(deciders: ReadonlyArray<Pick<StoreDecider, 'userId' | 'ro
   return deciders.find((d) => d.userId === userId.toLowerCase())?.roleCode ?? null;
 }
 
-export type ApprovalRoute = 'write_off_request' | 'count_session';
+export type ApprovalRoute = 'write_off_request' | 'count_session' | 'short_close_request';
+
+/** What each route's 409 says: what it is about, and where to send it when somebody else can approve it. */
+const REFUSAL_WORDS: Readonly<Record<ApprovalRoute, { readonly what: string; readonly next: string }>> = {
+  write_off_request: { what: 'write-off', next: 'Send it as a write-off request.' },
+  count_session: { what: 'write-off', next: 'Count it in a Count Session.' },
+  short_close_request: { what: 'short close', next: 'Send it as a short close request.' },
+};
 
 /** 409 `adjustment_approval_required`: nothing is written, and the body says what to do next. */
 export async function refuseWithoutApproval(
@@ -124,23 +132,31 @@ export async function refuseWithoutApproval(
     readonly route: ApprovalRoute;
     /** The count's shortage, as a positive quantity. */
     readonly shortage?: string;
+    /** `write_off` unless the route is for another kind of request. */
+    readonly kind?: RequestKind;
+    /** Whoever dispatched a transfer never approves its short close. */
+    readonly barredApproverId?: string | null;
   },
 ): Promise<never> {
   const storeId = input.storeId.toLowerCase();
   const deciders = (await storeDeciders(client, input.tenantId, [storeId])).get(storeId) ?? [];
   const canBeApproved = someoneElseCanApprove(
-    { kind: 'write_off', recorderId: input.userId, barredApproverId: null, statuses: input.statuses },
+    {
+      kind: input.kind ?? 'write_off',
+      recorderId: input.userId,
+      barredApproverId: input.barredApproverId ?? null,
+      statuses: input.statuses,
+    },
     deciders,
   );
+  const words = REFUSAL_WORDS[input.route];
   const next =
-    input.route === 'count_session'
-      ? 'Count it in a Count Session.'
-      : canBeApproved
-        ? 'Send it as a write-off request.'
-        : 'No other person can approve it now: the owner can add one, or change the limit.';
+    input.route === 'count_session' || canBeApproved
+      ? words.next
+      : 'No other person can approve it now: the owner can add one, or change the limit.';
   throw new ConflictException({
     code: 'adjustment_approval_required',
-    message: `This write-off needs a second person. ${next}`,
+    message: `This ${words.what} needs a second person. ${next}`,
     details: {
       cause: input.cause,
       limit: limitBody(input.limit),

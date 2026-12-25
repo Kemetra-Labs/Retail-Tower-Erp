@@ -16,7 +16,7 @@ import { Body, Controller, Get, Header, Param, Post, Query, Req, UseGuards } fro
 
 import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../../auth";
 import { ConsoleRateLimit } from "../../console-rate-limit";
-import { TenantContextGuard, type TenantContextRequest } from "../../context";
+import { AllStoreAccessGuard, TenantContextGuard, type TenantContextRequest } from "../../context";
 import { Idempotent } from "../../idempotency";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { parsePathId, sessionReader, sessionWriter } from "../pricing-query";
@@ -51,6 +51,8 @@ export class OfflineSettingsController {
 
   @Post(`${TENANT}/revisions`)
   @Roles("owner", "tenant_admin")
+  // RTV-113: refused before the looser-than-tenant check, which names the company's Stores.
+  @UseGuards(AllStoreAccessGuard)
   @Idempotent("required")
   @Header("Cache-Control", "no-store")
   @ConsoleRateLimit("write")

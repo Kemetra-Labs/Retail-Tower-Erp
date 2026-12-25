@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
  * against mocked contract answers. Covers role gating (the owner binds, a
  * tenant_admin sees the action recessed, a store_manager gets the count only,
  * OD-9), the bind flow with its reason, always-required note and confirm step,
- * the server's refusals shown as sent, and the loading, empty and error states
+ * the refusals shown, and the loading, empty and error states
  * (an unknown count is «—», never zero). Nothing here is a success unless the
  * server answered one.
  */
@@ -337,9 +337,9 @@ describe("bind flow (owner)", () => {
     await fillBind(form);
     fireEvent.click(within(form).getByRole("button", { name: "Review binding" }));
     fireEvent.click(within(form).getByRole("button", { name: "Confirm binding" }));
-    expect(await within(form).findByText("The identity is held.")).toBeTruthy();
+    expect(await within(form).findByText(/active hold now/)).toBeTruthy();
+    expect(within(form).queryByText("The identity is held.")).toBeNull();
     expect(within(form).getByText(/tracking_resolution_identity_held/)).toBeTruthy();
-    expect(within(form).getByText(/active hold now/)).toBeTruthy();
     expect(within(form).queryByText(/The binding was recorded/)).toBeNull();
   });
 
@@ -359,8 +359,28 @@ describe("bind flow (owner)", () => {
     await fillBind(form);
     fireEvent.click(within(form).getByRole("button", { name: "Review binding" }));
     fireEvent.click(within(form).getByRole("button", { name: "Confirm binding" }));
-    expect(await within(form).findByText(/No answer arrived/)).toBeTruthy();
+    expect(await within(form).findByText(/No confirmation arrived/)).toBeTruthy();
     expect(within(form).getByRole("button", { name: "Review binding" })).toBeTruthy();
+  });
+
+  test("a server failure is unknown: the same binding keeps its key, a changed one warns", async () => {
+    api.bindTrackingResolution.mockResolvedValue(failure(503));
+    const form = await openBind();
+    await fillBind(form);
+    const send = () => {
+      fireEvent.click(within(form).getByRole("button", { name: "Review binding" }));
+      fireEvent.click(within(form).getByRole("button", { name: "Confirm binding" }));
+    };
+    send();
+    expect(await within(form).findByText(/Press the same button again/)).toBeTruthy();
+    expect(within(form).queryByText("Nothing was recorded")).toBeNull();
+    send();
+    await waitFor(() => expect(api.bindTrackingResolution).toHaveBeenCalledTimes(2));
+    const [first, second] = api.bindTrackingResolution.mock.calls.map((call) => call[2]);
+    expect(second).toBe(first);
+    await within(form).findByText(/Press the same button again/);
+    fireEvent.change(within(form).getByLabelText(/^Note/), { target: { value: "Another note" } });
+    expect(within(form).getByText(/in the Resolution queue under Bound/)).toBeTruthy();
   });
 
   test("a sale with two lines asks for an identity per line", async () => {

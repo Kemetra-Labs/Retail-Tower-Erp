@@ -97,6 +97,16 @@ export const INSIGHTS_CARDS: readonly InsightsCard[] = [
     to: "/next/insights/cashier-exceptions",
     where: "insights",
   },
+  {
+    // RTV-144: no classic screen; `/cash-differences` is the navigator entry that carries its role rule.
+    id: "cash-differences",
+    group: "review",
+    title: "cashDifferences.title",
+    question: "cashDifferences.q",
+    gate: "/cash-differences",
+    to: "/next/insights/cash-differences",
+    where: "insights",
+  },
 ];
 
 export const CARD_GROUPS: readonly CardGroup[] = ["sales", "books", "review"];
@@ -114,6 +124,7 @@ export const INSIGHTS_VIEWS = [
   "posting",
   "lost-demand",
   "cashier-exceptions",
+  "cash-differences",
 ] as const;
 export type InsightsView = (typeof INSIGHTS_VIEWS)[number];
 
@@ -131,4 +142,5 @@ export const VIEW_GATE: Readonly<Record<Exclude<InsightsView, "home">, string>> 
   posting: "/erp-connection",
   "lost-demand": "/lost-demand",
   "cashier-exceptions": "/cashier-exceptions",
+  "cash-differences": "/cash-differences",
 };

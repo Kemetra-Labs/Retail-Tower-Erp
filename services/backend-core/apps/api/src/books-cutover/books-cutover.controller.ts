@@ -1,5 +1,5 @@
 /**
- * BooksCutoverController — RT-1702: `console-books-cutover.openapi.yaml` 1.2.0-draft on the HUMAN `cookieAuth` session
+ * BooksCutoverController — RT-1702: `console-books-cutover.openapi.yaml` 1.4.0-draft on the HUMAN `cookieAuth` session
  * (`SessionOnlyAdminGuard`). The deployment gate (`BooksCutoverGateGuard`, lab and synthetic tenants only) runs before
  * the role, so a tenant it does not admit gets the non-disclosing 404 whatever its role. `{tenant_id}` must be the
  * session's own tenant (any other is the 404). The owner and the tenant admin read; only the owner (or a session
@@ -38,6 +38,11 @@ const REFUSAL_MESSAGES: Readonly<Record<BooksCutoverRefusedError["code"], string
   books_cutover_changed_concurrently: "The books cutover changed since it was read. Reload and retry.",
   books_cutover_already_posted:
     "This tenant already has an opening balance batch. Correct posted balances with an adjusting Journal Entry in ERPNext.",
+  opening_look_needed: "Read the supplier balances from ERPNext again first: it also shows which opening documents exist there.",
+  opening_documents_unsettled: "ERPNext holds opening documents that must be finished or cancelled there first.",
+  opening_posted_part_changed:
+    "ERPNext already holds part of this stock, and the file or a product or store mapping no longer matches it.",
+  opening_item_repeated: "Two lines lead to the same ERPNext Item in the same warehouse.",
   opening_batch_unbalanced: "The opening balances do not balance.",
   opening_product_unmapped: "A product has no ERPNext Item yet.",
   opening_store_unmapped: "A store has no ERPNext warehouse yet.",
@@ -84,7 +89,7 @@ async function mapErrors<T>(work: () => Promise<T>): Promise<T> {
   } catch (err) {
     if (err instanceof OpeningBatchInvalidError) throw new BadRequestException({ code: "validation_error", message: err.message });
     if (err instanceof BooksCutoverRefusedError) {
-      throw new HttpException({ code: err.code, message: REFUSAL_MESSAGES[err.code] }, err.status);
+      throw new HttpException({ code: err.code, message: REFUSAL_MESSAGES[err.code], ...(err.details && { details: err.details }) }, err.status);
     }
     throw err;
   }

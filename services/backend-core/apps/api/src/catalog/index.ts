@@ -14,6 +14,7 @@ export { catalogChangeLogHead, changeLogPairsSince, legacyPriceHistoryCount, liv
 export { lockProductProfiles } from "./tracking-profile/tracking-profile-lock";
 export { readStoreProductTracking, type StoreProductTracking } from "./store-resolution/store-product-tracking";
 export { productNamesByIds, productTrackingProfiles, tenantProductVisible } from "./product-lookups";
+export { productsWithCategories, type ProductCategoryName } from "./product-lookups";
 export { PRODUCT_SALE_LINES_PORT, type ProductSaleLinesPort } from "./tracking-profile/product-sale-lines.port";
 /**
  * RT-1577: one keyset page of a store's sellable catalogue with each product's low-stock level, read by the POS
@@ -46,6 +47,8 @@ export { tenantProductsRelationSql } from "./product-sql";
  * carries (the low-stock evaluated-pair rule) with their names, and the product lost demand over a window of business days.
  */
 export { availableStoreProducts } from "./store-resolution/available-store-products";
+// RTV-143: the catalog facts of pairs that hold stock, withdrawn products included.
+export { storeProductStatuses, type StoreProductStatus } from "./store-resolution/store-product-status";
 export { lostProductDemandInWindows } from "./lost-demand/lost-demand-window";
 /** Pricing bundle B: the read-down's emitted amount rendering, for the equivalence sweep's wire-amount check. */
 export { normalizeAmount } from "./read-down/read-down.toBody";

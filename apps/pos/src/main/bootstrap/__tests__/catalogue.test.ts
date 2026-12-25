@@ -61,7 +61,15 @@ vi.mock('../offers.js', () => ({
 }));
 // RTV-20 B4: the price list download has its own test (`pricing-stream.test.ts`).
 const registerPricingStream = vi.hoisted(() => vi.fn());
-vi.mock('../pricing-stream.js', () => ({ registerPricingStream, PRICING_STREAM_READY: false }));
+const PRICE_LIST = vi.hoisted(() => ({
+  status: vi.fn((tenantId: string) => `status:${tenantId}`),
+  authority: vi.fn((): string => 'pricing'),
+}));
+vi.mock('../pricing-stream.js', () => ({
+  registerPricingStream,
+  createPriceList: vi.fn(() => PRICE_LIST),
+  PRICING_STREAM_READY: false,
+}));
 // RTV-20 B4: the trusted clock wiring has its own test (`trusted-clock.test.ts`).
 const registerTrustedClock = vi.hoisted(() => vi.fn());
 vi.mock('../trusted-clock.js', () => ({ registerTrustedClock }));
@@ -79,7 +87,12 @@ vi.mock('../unknown-item-capture.js', () => ({ registerUnknownItemCapture }));
 const registerLostDemandCapture = vi.hoisted(() => vi.fn());
 vi.mock('../lost-demand-capture.js', () => ({ registerLostDemandCapture }));
 
+import type { AuditEvent } from '../../../shared/audit/event-shape.js';
+import { AuditEmitter } from '../../audit/audit-emitter.js';
 import { setBakedLaneConfig } from '../../config/lane-config.js';
+import { priceChecks } from '../../pricing/price-checks.js';
+import { trustedClock } from '../../trusted-clock/runtime.js';
+import type { ServerReading } from '../../trusted-clock/trusted-clock.js';
 import { registerCatalogue } from '../catalogue.js';
 import type { CatalogueDeps } from '../catalogue.js';
 
@@ -199,6 +212,7 @@ function starterOf(h: Harness): Starter {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setBakedLaneConfig(null);
 });
 
@@ -314,7 +328,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
     expect(m.registerCatalogueHandlers).toHaveBeenCalledWith(h.deps.guardedIpcMain, {
       bridge: m.bridge,
     });
-    expect(m.createProductRepo).toHaveBeenCalledWith(h.db);
+    expect(m.createProductRepo).toHaveBeenCalledWith(h.db, PRICE_LIST);
     expect(m.createCatalogueSyncStateRepo).toHaveBeenCalledWith(h.db);
   });
 
@@ -364,6 +378,64 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
     expect(bridge.freshness.readSyncState('t1')).toBe('sync:t1');
     expect(bridge.freshness.countProducts('t1')).toBe('count:t1');
     expect(bridge.freshness.countBarcodes('t1')).toBe('barcodes:t1');
+  });
+
+  it("gives the bridge the till's own price list, checks, clock, session and terminal (RTV-20)", async () => {
+    const NOW = Date.parse('2026-12-24T12:00:00.000Z');
+    const reading = (serverMs: number, mono: number): ServerReading => ({
+      serverMs,
+      monoAtStartMs: mono,
+      monoAtReceiptMs: mono,
+      wallAtReceiptMs: NOW,
+    });
+    const answers = [reading(NOW, 1_000), reading(NOW + 5, 1_005)];
+    vi.spyOn(trustedClock, 'refused').mockImplementation(() => answers.shift() ?? null);
+    vi.spyOn(trustedClock, 'read').mockReturnValue({
+      state: 'unverified',
+      lowerMs: NOW + 86_400_000,
+      upperMs: NOW + 86_400_000,
+      untrustedEpisode: 1,
+    });
+    const accept = vi.spyOn(trustedClock, 'acceptRefused').mockImplementation((_reading, save) => {
+      save(() => undefined);
+      return true;
+    });
+    const now = vi.spyOn(priceChecks, 'now').mockResolvedValue(undefined);
+    const afresh = vi.spyOn(priceChecks, 'afresh').mockReturnValue(undefined);
+    const emit = vi.spyOn(AuditEmitter.prototype, 'emit').mockReturnValue(undefined);
+    const run = vi.fn();
+    const h = makeHarness(UNPAIRED);
+    Object.assign(h.db, { transaction: (fn: () => void) => fn, prepare: () => ({ run }) });
+    Object.assign(h.deps.pairingStore, { getCurrentTerminalId: () => 'terminal-1' });
+    await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
+    const bridge = callArg(m.createCatalogueBridge, 0) as {
+      pricingStatus: (tenantId: string) => unknown;
+      onRefresh: () => void;
+      repairPriceClock: () => Promise<unknown>;
+    };
+
+    expect(bridge.pricingStatus('t1')).toBe('status:t1');
+    bridge.onRefresh();
+    expect(afresh).toHaveBeenCalledTimes(1);
+
+    const session = { id: 'sess-1', operator_id: 'op-1', tenant_id: 't1', lock_state: 'active' };
+    h.getCurrent.mockReturnValue({ ...session, role: 'cashier' });
+    expect(await bridge.repairPriceClock()).toEqual({ kind: 'refused', reason: 'not_allowed' });
+    expect(now).not.toHaveBeenCalled();
+
+    h.getCurrent.mockReturnValue({ ...session, role: 'manager' });
+    expect(await bridge.repairPriceClock()).toEqual({ kind: 'ok' });
+    expect(now).toHaveBeenCalledTimes(1);
+    expect(PRICE_LIST.authority).toHaveBeenCalledWith('t1');
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining<Partial<AuditEvent>>({
+        action_category: 'terminal.trusted_clock.repaired',
+        originating_terminal_id: 'terminal-1',
+        acting_operator_id: 'op-1',
+      }),
+    );
   });
 
   it('resolves the read-down driver lazily: undefined until the paired starter has run', async () => {

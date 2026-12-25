@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core — Books cutover (opening balances) API
-  version: "1.2.0-draft"
+  version: "1.4.0-draft"
   description: >
     Jira RT-1701 (W10 RT-1684 slice I-a). How a tenant's previous books
     enter ERPNext on one cutover date: counted opening stock per store,
@@ -40,9 +40,27 @@ info:
     fixed. While a tenant has one, its opening batch must use it. Recording
     is switched off in the code in this version, the lab included
     (`recordingEnabled: false`, and `consoleSetBooksStart` is the
-    non-disclosing `404`): the ERPNext facts it needs are not reported yet
-    and no posting honours the date yet. A tenant with no start date is
+    non-disclosing `404`): no posting honours the date yet. Since
+    `1.3.0-draft` (RTV-87) the ERPNext facts it needs come with the supplier
+    balance reading (`erpnext-connector/supplier-balance-feed.yaml`
+    1.1.0-draft). A tenant with no start date is
     unchanged.
+
+
+    **Recovering a failed batch (`1.4.0-draft`, RTV-90, RTV-31 slice 2b-1).**
+    A batch goes to ERPNext in parts, so one can fail after another has
+    posted. Two ways lead on. (1) The content is right and the cause is fixed
+    in ERPNext: offer the failed part again with the existing posting repair
+    (`erpnext-reconciliation/reconciliation.yaml`), which for opening parts
+    also accepts one that ended `reconciliation_required`. (2) The content is
+    wrong: send the WHOLE corrected opening again, signed again. Backend-Core
+    keeps the stock parts ERPNext already holds and queues only the rest.
+    Before (2) somebody must look in ERPNext: ask for a supplier balance
+    reading (`consoleRequestSupplierBalanceReading`,
+    `console-purchasing.openapi.yaml`), which also lists every opening
+    document there. `recovery` says what it found and what still stands in
+    the way. A wrong document is cancelled by a person in ERPNext; Retail
+    Tower never cancels one.
 
 
     **Surfaces.** `consoleGetBooksCutover`,
@@ -82,8 +100,9 @@ info:
 
 
     **Validation before anything is written.** Every amount is an exact
-    decimal string. The batch must balance: stock value (Σ quantity ×
-    `unitCost`) + Σ receivables − Σ payables + Σ (`debit` − `credit`) = 0,
+    decimal string. The batch must balance: stock value (Σ of quantity ×
+    `unitCost`, each line rounded to 2 decimals, half to even, as ERPNext
+    values it) + Σ receivables − Σ payables + Σ (`debit` − `credit`) = 0,
     else `422 opening_batch_unbalanced`. Every product needs an ERPNext Item
     and every store an ERPNext warehouse (`422 opening_product_unmapped`,
     `422 opening_store_unmapped`).
@@ -173,10 +192,12 @@ paths:
         (`400 validation_error`); (6) the parties, the Connector,
         the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its
         work items and its audit row; answer `201` with the updated read,
-        status `submitted`. A batch that ended `failed` before any document
-        posted may be replaced by a new batch naming it in
-        `expectedBatchId`, once none of its stock parts is still waiting
-        for the Connector.
+        status `submitted`. A batch that is `failed` may be replaced by a
+        new batch naming it in `expectedBatchId` when `recovery.blockedBy`
+        is `null`. A stock part ERPNext already holds stays: each of its
+        lines must be in the new body with the same quantity, unit and cost,
+        and the `cutoverDate` and `currencyCode` must be the same (`409
+        opening_posted_part_changed`).
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -426,7 +447,7 @@ components:
     BooksCutover:
       type: object
       additionalProperties: false
-      required: [tenantId, status, cutoverDate, latestBatchId, submittedAt, submittedByUserId, failureCode, preCutoverSalesCount, stores]
+      required: [tenantId, status, cutoverDate, latestBatchId, submittedAt, submittedByUserId, failureCode, preCutoverSalesCount, stores, recovery]
       properties:
         tenantId:
           type: string
@@ -463,6 +484,194 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/StoreOpening"
+        recovery:
+          description: What a `failed` batch needs before it can be replaced; `null` in every other status.
+          oneOf:
+            - $ref: "#/components/schemas/BooksCutoverRecovery"
+            - type: "null"
+
+    BooksCutoverRecovery:
+      type: object
+      additionalProperties: false
+      required: [blockedBy, lookedAt, lastChangedAt, keptPartCount, gonePartCount, documentCount, documents, failedPartCount, failedParts]
+      properties:
+        blockedBy:
+          type: [string, "null"]
+          enum: [parts_waiting, connector_not_single, look_needed, documents_unsettled, null]
+          description: >
+            The first reason the batch cannot be replaced yet, `null` when it
+            can. `parts_waiting` a part still waits for the Connector;
+            `connector_not_single` not exactly one Connector registration is
+            active, or was within the last 15 minutes, so it is not certain
+            which ERPNext site answered; `look_needed` ERPNext has not
+            listed its opening documents within the last 15 minutes and
+            since the last change to a part; `documents_unsettled` ERPNext
+            holds opening documents listed in `documents`.
+        lookedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the answer that counts was asked for; `null` when none counts, and then the other figures from ERPNext are 0.
+        lastChangedAt:
+          type: string
+          format: date-time
+          description: >
+            The last change to a part. A reading asked for before it does not
+            count, so when one is still open, wait for it (at most 5 minutes)
+            and ask again.
+        keptPartCount:
+          type: integer
+          minimum: 0
+          description: Posted stock parts that ERPNext still holds; a replacement keeps them.
+        gonePartCount:
+          type: integer
+          minimum: 0
+          description: Posted stock parts that ERPNext no longer holds (cancelled, or lost with a restored backup); a replacement sends their stock again.
+        documentCount:
+          type: integer
+          minimum: 0
+          description: How many documents must be dealt with; `documents` lists the first 50.
+        documents:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/UnsettledOpeningDocument"
+        failedPartCount:
+          type: integer
+          minimum: 1
+          description: How many parts failed; `failedParts` lists the first 50.
+        failedParts:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/FailedOpeningPart"
+    UnsettledOpeningDocument:
+      type: object
+      additionalProperties: false
+      required: [doctype, name, state, storeId, workItemRef]
+      description: >
+        An opening document in ERPNext that no posted stock part of the batch
+        accounts for. If its content is right, submit a draft there and offer
+        its part again; else cancel or delete it there.
+      properties:
+        doctype:
+          type: string
+          enum: [Stock Reconciliation, Sales Invoice, Purchase Invoice, Journal Entry]
+        name:
+          type: string
+          maxLength: 140
+          description: The ERPNext document name.
+        state:
+          type: string
+          enum: [submitted, draft, in_progress]
+          description: "`in_progress` ERPNext is still working on it, so wait and look again."
+        storeId:
+          type: [string, "null"]
+          format: uuid
+        workItemRef:
+          type: [string, "null"]
+          format: uuid
+          description: The part to offer again; `null` for a leftover of an earlier batch, which can only be cancelled.
+    FailedOpeningPart:
+      type: object
+      additionalProperties: false
+      required: [workItemRef, kind, storeId, failureCode]
+      properties:
+        workItemRef:
+          type: string
+          format: uuid
+          description: What the posting repair names.
+        kind:
+          type: string
+          enum: [opening_stock, opening_ledger]
+        storeId:
+          type: [string, "null"]
+          format: uuid
+          description: "`null` for the ledger."
+        failureCode:
+          type: [string, "null"]
+          maxLength: 100
+
+    OpeningPostedPartDetails:
+      type: object
+      additionalProperties: false
+      required: [cutoverDate, currencyCode, changedLineCount, changedLines]
+      description: What ERPNext already holds and the body no longer matches.
+      properties:
+        cutoverDate:
+          type: string
+          format: date
+          description: The date the kept parts were posted on; the new body must use it.
+        currencyCode:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        changedLineCount:
+          type: integer
+          minimum: 0
+          description: 0 when only the date or the currency differs. `changedLines` lists the first 50.
+        changedLines:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ChangedOpeningLine"
+    ChangedOpeningLine:
+      type: object
+      additionalProperties: false
+      required: [storeId, warehouseRef, erpnextItemRef, posted, sent]
+      description: >
+        Either the body changed the line, or the product or the store leads
+        to another ERPNext Item or warehouse than when it was posted.
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        warehouseRef:
+          type: string
+        erpnextItemRef:
+          type: string
+        posted:
+          $ref: "#/components/schemas/OpeningLineFigures"
+        sent:
+          description: "`null` when the body has no line for this Item in this store."
+          oneOf:
+            - $ref: "#/components/schemas/OpeningLineFigures"
+            - type: "null"
+    OpeningLineFigures:
+      type: object
+      additionalProperties: false
+      required: [quantity, unit, unitCost]
+      properties:
+        quantity:
+          type: string
+        unit:
+          type: string
+        unitCost:
+          type: string
+    BooksCutoverConflictError:
+      type: object
+      required: [error]
+      description: The canonical envelope; `details` only with `opening_posted_part_changed`.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - books_cutover_changed_concurrently
+                - books_cutover_already_posted
+                - books_start_mismatch
+                - opening_look_needed
+                - opening_documents_unsettled
+                - opening_posted_part_changed
+                - idempotency_key_conflict
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+            details:
+              $ref: "#/components/schemas/OpeningPostedPartDetails"
 
     OpeningStockLineInput:
       type: object
@@ -499,7 +708,7 @@ components:
           type: array
           minItems: 1
           maxItems: 5000
-          description: One line per product counted at the cutover. Backend-Core splits a store into parts of 500 lines.
+          description: One line per product counted at the cutover. Backend-Core splits a store into parts of 100 lines, at most 2000 parts for the whole batch, kept ones included.
           items:
             $ref: "#/components/schemas/OpeningStockLineInput"
 
@@ -523,6 +732,7 @@ components:
         dueDate:
           type: string
           format: date
+          description: On or after `postingDate` (`400 validation_error`).
         outstandingAmount:
           $ref: "#/components/schemas/PositiveDecimal"
 
@@ -610,6 +820,10 @@ components:
         journalLines:
           type: array
           maxItems: 500
+          description: >
+            At most 100 rows in ERPNext, counting one more when debits and
+            credits differ (`400 validation_error`): ERPNext posts a longer
+            entry in a background job, which cannot be checked.
           items:
             $ref: "#/components/schemas/OpeningJournalLineInput"
         accountant:
@@ -628,6 +842,7 @@ components:
         - store_unmapped
         - store_time_zone_differs
         - opening_kinds_not_accepted
+        - connector_not_single
         - connector_not_seen
         - connector_version_unlisted
         - erp_back_dated_role_unverified
@@ -640,19 +855,25 @@ components:
         failed one included; `erp_document_exists` ERPNext holds, or may
         hold, a document Retail Tower sent; `erp_history_exists` /
         `erp_history_unknown` the ERPNext Company has live entries, or that
-        was not reported; `sale_effects_on` / `tracked_selling_on` sales
+        was not reported, or an empty Company was not reported lately (15
+        minutes, as for a supplier balance reading); `sale_effects_on` / `tracked_selling_on` sales
         already change stock; `no_stores` no store holds stock;
         `store_unmapped` a stock-holding store has no ERPNext warehouse;
         `store_time_zone_differs` a store and the ERPNext site do not keep
         the same local time, or the site's zone was not reported lately;
         `opening_kinds_not_accepted` the Connector does not accept
-        `opening_stock` and `opening_ledger`; `connector_not_seen`,
+        `opening_stock` and `opening_ledger`; `connector_not_single` more
+        than one Connector registration is active, or was within the last 15
+        minutes, so ERPNext's answers may come from another site; `connector_not_seen`,
         `connector_version_unlisted`, `erp_back_dated_role_unverified` and
         `supplier_balance_not_read` the Connector is not ready for purchase
         posting; `documents_dated_from_start` a sale, return or void is
         already dated on or after the start (on a move: the earlier of the
         old and the new date); `fiscal_year_missing` / `fiscal_year_unknown`
-        ERPNext has no fiscal year for the date, or that was not reported.
+        ERPNext has no fiscal year for the date, or that was not reported,
+        or a year that fits was not reported lately. ERPNext creates the next
+        year by itself only in the last days of the current one; before that
+        a person creates it there.
         The last three depend on the date, so only `consoleSetBooksStart`
         reports them.
 
@@ -693,7 +914,7 @@ components:
           format: uuid
         recordingEnabled:
           type: boolean
-          description: Whether this version can record a date at all; `false` in `1.2.0-draft`.
+          description: Whether this version can record a date at all; `false` in this version.
         fixed:
           type: boolean
           description: The recorded day has begun somewhere on Earth, so the date can no longer change.
@@ -872,21 +1093,27 @@ components:
         409, `error.code` one of: `books_cutover_changed_concurrently`
         (`expectedBatchId` is not the latest batch; reload and retry);
         `books_cutover_already_posted` (a batch of this tenant is submitted,
-        posting or posted; corrections are an adjusting Journal Entry in ERPNext, not a
-        new batch); `books_start_mismatch` (the tenant has a books start date
+        posting or posted, or a part of a failed one still waits for the
+        Connector; corrections of a posted batch are an adjusting Journal
+        Entry in ERPNext, not a new batch); `opening_look_needed`,
+        `opening_documents_unsettled` (the failed batch cannot be replaced
+        yet, see `recovery`); `opening_posted_part_changed` (ERPNext already
+        holds a part and the body no longer matches it; `error.details` says
+        where); `books_start_mismatch` (the tenant has a books start date
         and `cutoverDate` is another day); `idempotency_key_conflict` (the same `Idempotency-Key`
         with a different body). Nothing is written.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/Error"
+            $ref: "#/components/schemas/BooksCutoverConflictError"
     Unprocessable:
       description: >
         422, `error.code` one of: `opening_batch_unbalanced` (the stock
         value, plus receivables, minus payables, plus the journal debits
         minus credits, is not zero); `opening_product_unmapped` (a product
         has no ERPNext Item yet); `opening_store_unmapped` (a store has no
-        ERPNext warehouse yet); `opening_connector_not_ready` (RT-1702: the
+        ERPNext warehouse yet); `opening_item_repeated` (two lines lead to
+        the same ERPNext Item in the same warehouse); `opening_connector_not_ready` (RT-1702: the
         tenant's latest Connector heartbeat does not list both
         `opening_stock` and `opening_ledger`, so nothing could post). The
         body names no amount. Nothing is written.

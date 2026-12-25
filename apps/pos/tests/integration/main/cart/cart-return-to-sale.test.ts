@@ -19,6 +19,7 @@
  *   - fail-closed wiring and atomic rollback.
  */
 
+import { LEGACY_PRICES } from '../../../../src/main/pricing/__tests__/legacy-prices.js';
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import initSqlJs, { type Database as SqlJsDatabase, type SqlJsStatic } from 'sql.js';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -167,6 +168,7 @@ interface PaymentCore {
   tenderLineFsm: ReturnType<typeof createTenderLineFsm>;
   paymentAuditEmitter: ReturnType<typeof createPaymentAuditEmitter>;
   idempotency: ReturnType<typeof createIdempotencyHelper>;
+  outbox: ReturnType<typeof bindPaymentActionOutboxRepository>;
 }
 
 /** Repositories, FSMs and the payment audit emitter, as main wires them. */
@@ -183,6 +185,7 @@ function buildPaymentCore(handle: DatabaseHandle, paymentAudit: PaymentAuditEven
       sink: { write: (evt) => paymentAudit.push(evt) },
     }),
     idempotency: createIdempotencyHelper({ outbox }),
+    outbox,
   };
 }
 
@@ -243,9 +246,12 @@ function buildPaymentHandlers(
         lines: core.lines,
         auditEmitter: core.paymentAuditEmitter,
       }),
-      paymentAttemptFsm,
     }),
-    cancel: createPaymentsCancelHandler({ ...writeDeps, paymentAttemptFsm }),
+    cancel: createPaymentsCancelHandler({
+      ...writeDeps,
+      paymentAttemptFsm,
+      outboxRepo: core.outbox,
+    }),
     // RT-700: card tender flag on — these cases use the card terminal.
     apply: createTenderApplyHandler({
       ...writeDeps,
@@ -282,6 +288,7 @@ function buildStack(session: OperatorSessionRecord = operator({ id: 'sess-1' }))
     cartPaymentStatus: bindCartPaymentStatus(handle),
     checkoutReturnAllowed: bindCheckoutReturnAllowed(handle),
     approvals: { consume: () => ({ kind: 'refused', reason: 'approval_invalid' }) },
+    prices: LEGACY_PRICES,
     releaseCheckoutPayment: bindCheckoutReturnGuard({
       db: handle,
       paymentAttemptFsm: core.paymentAttemptFsm,
@@ -985,6 +992,7 @@ describe('RT-26 cart.returnToSale — replay, stale and gates', () => {
       cartPaymentStatus: bindCartPaymentStatus(s.handle),
       checkoutReturnAllowed: bindCheckoutReturnAllowed(s.handle),
       approvals: { consume: () => ({ kind: 'refused', reason: 'approval_invalid' }) },
+      prices: LEGACY_PRICES,
       releaseCheckoutPayment: bindCheckoutReturnGuard({
         db: s.handle,
         paymentAttemptFsm: s.paymentAttemptFsm,

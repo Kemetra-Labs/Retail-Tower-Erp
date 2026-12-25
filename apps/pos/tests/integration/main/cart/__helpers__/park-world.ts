@@ -123,7 +123,7 @@ export function createParkWorld(options: { wireParkLimit?: boolean } = {}): Park
     getCurrentSession: () => world.session,
     getTerminalId: () => world.terminal,
     auditEmitter: { emit: (e) => world.audit.push(e) },
-    prices: (_tenant, item) =>
+    prices: () => (item) =>
       world.catalogue.get(item) ?? { kind: 'price', unit_price_minor: FIXTURE_PRICES[item] ?? 0 },
     ...(options.wireParkLimit === false ? {} : { parkLimit: () => world.parkLimit }),
     clock: () => world.now,

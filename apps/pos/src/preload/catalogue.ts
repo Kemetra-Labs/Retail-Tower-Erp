@@ -17,6 +17,10 @@ import type {
   CatalogueCountsResponse,
 } from '../shared/bridge-api.js';
 import { CATALOGUE_IPC_CHANNELS } from '../shared/catalogue/channels.js';
+import type {
+  CataloguePricingStatusResponse,
+  CatalogueRepairPriceClockResponse,
+} from '../shared/catalogue/pricing-status.js';
 
 /**
  * 009-product-search-and-barcode-lookup Slice S1 (T016) — `catalogue.*` preload
@@ -56,4 +60,12 @@ export const catalogue: CatalogueBridgeAPI = {
   // 010 diagnostics — pure read of tenant-scoped local read-model counts.
   counts: (req: CatalogueCountsRequest) =>
     ipcRenderer.invoke(CATALOGUE_IPC_CHANNELS.COUNTS, req) as Promise<CatalogueCountsResponse>,
+  pricingStatus: () =>
+    ipcRenderer.invoke(
+      CATALOGUE_IPC_CHANNELS.PRICING_STATUS,
+    ) as Promise<CataloguePricingStatusResponse>,
+  repairPriceClock: () =>
+    ipcRenderer.invoke(
+      CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK,
+    ) as Promise<CatalogueRepairPriceClockResponse>,
 };

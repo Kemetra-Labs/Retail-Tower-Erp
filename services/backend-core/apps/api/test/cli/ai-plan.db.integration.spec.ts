@@ -1,10 +1,10 @@
 /**
- * RTV-62: the `ai-plan` command against real Postgres (every migration, so the real `ai_preview@2` catalogue;
+ * RTV-62: the `ai-plan` command against real Postgres (every migration, so the real `ai_preview@3` catalogue;
  * the NOBYPASSRLS `app_test` role with only the RT-664 grants), through the real entitlement service, checker,
  * tenant view and AI gateway.
  *
  *   - default deny: before a grant every Ask is refused;
- *   - a grant opens exactly the four Asks, for that shop only, and writes one audit row;
+ *   - a grant opens exactly the five Asks, for that shop only, and writes one audit row;
  *   - every Ask closes by itself at the end date, and at once on a revoke: the check, the reservation, the
  *     Console's availability read and the gateway all refuse, and the gateway reads no shop data;
  *   - a revoke also stops a grant scheduled for later;
@@ -28,13 +28,14 @@ import { managerCatalogFeature } from "../../src/ai/manager-catalog/mcx.feature"
 import { managerOpsFeature } from "../../src/ai/manager-ops/mox.feature";
 import { managerSalesFeature } from "../../src/ai/manager-sales/msx.feature";
 import { managerShiftFeature } from "../../src/ai/manager-shift/msh.feature";
+import { managerStockFeature } from "../../src/ai/manager-stock/mst.feature";
 import { connectFromEnv } from "../../src/cli/ai-plan";
 import { AI_PLAN, EXIT, runAiPlanCli } from "../../src/cli/ai-plan/cli";
 import { MembershipRepository } from "../../src/context/membership.repository";
 import { ctxFor, key, newTenant, PLATFORM_ADMIN, startAiDb, stopAiDb, type AiTenant } from "../ai-entitlements/__support__/ai-fixture";
 import { APP_ROLE_NAME, APP_ROLE_PASSWORD, type PgTestEnv } from "../_helpers/postgres-container";
 
-const FEATURES = [managerSalesFeature, managerShiftFeature, managerCatalogFeature, managerOpsFeature];
+const FEATURES = [managerSalesFeature, managerShiftFeature, managerCatalogFeature, managerOpsFeature, managerStockFeature];
 const ASKS = FEATURES.map((f) => f.featureId);
 const RUNTIME = { isEnabled: () => true, isProduction: () => false };
 
@@ -103,7 +104,7 @@ async function gates(t: AiTenant): Promise<Record<string, unknown>> {
 }
 const all = (state: string) => Object.fromEntries(ASKS.map((id) => [id, state]));
 
-it("the plan holds exactly the four Asks, and no shop has it without a grant", async () => {
+it("the plan holds exactly the five Asks, and no shop has it without a grant", async () => {
   if (skip()) return;
   const r = await env!.admin.query<{ feature_id: string }>(
     `SELECT feature_id FROM ai_plan_catalog_features WHERE plan_code = $1 AND catalog_version = $2`,
@@ -115,7 +116,7 @@ it("the plan holds exactly the four Asks, and no shop has it without a grant", a
   expect((await cli(t, "show")).body).toMatchObject({ inForce: false, state: "none" });
 });
 
-it("a grant opens the four Asks for that shop only, a revoke closes them at once, and each writes one audit row", async () => {
+it("a grant opens the five Asks for that shop only, a revoke closes them at once, and each writes one audit row", async () => {
   if (skip()) return;
   const [t, other] = [await newTenant(env!.admin), await newTenant(env!.admin)];
   const until = inFuture(14 * DAY);

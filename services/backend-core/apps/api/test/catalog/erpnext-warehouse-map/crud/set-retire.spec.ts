@@ -115,6 +115,7 @@ class ConfigurableContextGuard implements CanActivate {
       tenantId: this.tenantId,
       storeId: this.storeId,
       isPlatformAdmin: false,
+      storeAccess: { kind: "all" },
       source: "session",
     };
     req.principal = { userId: this.userId };

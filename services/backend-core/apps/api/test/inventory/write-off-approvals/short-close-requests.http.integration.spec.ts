@@ -8,7 +8,7 @@ import type { PoolClient } from 'pg';
 
 import { kindTools, type KindTools } from './__approval-kind-fixtures';
 import {
-  ADMIN, MANAGER, MANAGER_2, MANAGER_Y, OWNER, OWNER_2, OWNER_B, PLATFORM, STAFF, STORE_A_X, STORE_A_Y, TENANT_A,
+  ADMIN, conforms, MANAGER, MANAGER_2, MANAGER_Y, OWNER, OWNER_2, OWNER_B, PLATFORM, STAFF, STORE_A_X, STORE_A_Y, TENANT_A,
   startHarness, stopHarness, tools, waitForLock, type Harness, type Person, type Tools,
 } from './__http-harness';
 
@@ -191,6 +191,41 @@ describe('who decides', () => {
       await access('all');
     }
   });
+
+  it.each(['directClose', 'requestShortClose'] as const)(
+    'a store access taken away while %s waits no longer counts',
+    async (route) => {
+      const membership = `SELECT id, tenant_id, $2::uuid FROM memberships WHERE tenant_id = $1 AND user_id = $3`;
+      const transfer = await k.transfer([await t.product()]);
+      await noLimit();
+      await t.db.query(`UPDATE memberships SET store_access_kind = 'specific' WHERE tenant_id = $1 AND user_id = $2`, [TENANT_A, ADMIN.userId]);
+      await t.db.query(
+        `INSERT INTO store_access (membership_id, tenant_id, store_id) ${membership} ON CONFLICT DO NOTHING`,
+        [TENANT_A, STORE_A_X, ADMIN.userId],
+      );
+      const tx = await t.db.connect();
+      try {
+        await tx.query('BEGIN');
+        await tx.query(
+          `SELECT pg_advisory_xact_lock(hashtextextended('write_off_recorder:' || $1::uuid || ':' || $2::uuid || ':' || $3::uuid, 0))`,
+          [TENANT_A, STORE_A_Y, ADMIN.userId],
+        );
+        const closing = k[route](ADMIN, transfer, 'gone').then((res) => res);
+        await waitForLock(t.db, tx);
+        await t.db.query(
+          `DELETE FROM store_access WHERE (membership_id, tenant_id, store_id) IN (${membership})`,
+          [TENANT_A, STORE_A_X, ADMIN.userId],
+        );
+        await tx.query('COMMIT');
+        expect((await closing).status).toBe(404);
+        expect(await k.transferState(transfer)).not.toBe('closed');
+      } finally {
+        await tx.query('ROLLBACK');
+        tx.release();
+        await t.db.query(`UPDATE memberships SET store_access_kind = 'all' WHERE tenant_id = $1 AND user_id = $2`, [TENANT_A, ADMIN.userId]);
+      }
+    },
+  );
 });
 
 describe('the limit', () => {
@@ -221,6 +256,39 @@ describe('the limit', () => {
     expect((await k.requestShortClose(OWNER_2, await k.transfer([product]))).body.state).toBe('recorded');
     expect((await t.create(OWNER_2, [t.line(product)], {}, STORE_A_Y)).body).toMatchObject({ state: 'pending', approvalCause: 'over_limit' });
     expect((await t.create(OWNER_2, [t.line(product)], {}, STORE_A_X)).body.state).toBe('recorded');
+  });
+});
+
+describe('the older route holds the same limit', () => {
+  const refused = (cause: string) => ({ code: 'adjustment_approval_required', details: { cause, route: 'short_close_request' } });
+  const kept = async (transfer: Transfer) =>
+    (
+      await t.db.query(
+        `SELECT r.state, r.created_by AS by FROM transfer_short_close_requests s JOIN write_off_requests r ON r.id = s.request_id
+          WHERE s.transfer_id = $1`,
+        [transfer['id']],
+      )
+    ).rows;
+
+  it('at the starting limit one person closes nothing short by it', async () => {
+    const transfer = await k.transfer([await t.product()]);
+    const res = await k.directClose(OWNER, transfer, 'gone');
+    expect(res.status).toBe(409);
+    conforms('ShipmentTransfer', 'ShortCloseApprovalError')(res);
+    expect(res.body.error).toMatchObject(refused('always'));
+    expect([await k.transferState(transfer), (await lost(transfer)).quantity]).toEqual(['in_transit', 0]);
+    expect(await kept(transfer)).toEqual([]);
+  });
+
+  it('with no limit an owner closes it short and the evidence is kept; Retail Tower staff still cannot alone', async () => {
+    const transfer = await k.transfer([await t.product()]);
+    await noLimit();
+    const staff = await k.directClose(PLATFORM, transfer, 'gone');
+    expect(staff.status).toBe(409);
+    expect(staff.body.error).toMatchObject(refused('needs_owner_or_admin'));
+    expect((await k.directClose(OWNER, transfer, 'gone')).status).toBe(200);
+    expect(await kept(transfer)).toEqual([{ state: 'recorded', by: OWNER.userId }]);
+    expect(await lost(transfer)).toEqual({ closedBy: OWNER.userId, quantity: 10 });
   });
 });
 
@@ -274,6 +342,7 @@ describe('goods that still arrive', () => {
   it('closed on the older route meanwhile: the request is refused', async () => {
     const transfer = await k.transfer([await t.product()]);
     const { id } = await waiting(MANAGER_Y, transfer);
+    await noLimit();
     expect((await k.directClose(OWNER, transfer, 'gone')).status).toBe(200);
     expect(codeOf(await approve(OWNER_2, id))).toEqual(changed);
     expect(codeOf(await k.requestShortClose(OWNER_2, transfer))[0]).toBe(409);

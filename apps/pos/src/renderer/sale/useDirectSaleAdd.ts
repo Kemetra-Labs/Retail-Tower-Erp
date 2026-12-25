@@ -16,6 +16,7 @@ import {
   SCAN_AMBIGUOUS_MESSAGE,
   SCAN_CATALOGUE_UNAVAILABLE_MESSAGE,
   SCAN_SALE_COMPLETE_MESSAGE,
+  priceRefusalMessage,
   scanNotFoundMessage,
 } from '../scan/scan-messages';
 
@@ -80,6 +81,7 @@ function addedLine(res: Extract<CartLinesAddResponse, { kind: 'ok' }>): AddedLin
     quantity: res.quantity,
     version: res.version,
     merged: res.merged,
+    unsellable_line_ids: res.unsellable_line_ids ?? [],
   };
 }
 
@@ -117,7 +119,7 @@ function addRefusedMessage(res: CartLinesAddResponse | null): string {
   if (res?.kind !== 'refused') return SALE_ADD_FAILED_MESSAGE;
   if (res.reason === 'line_discounted') return SALE_LINE_DISCOUNTED_MESSAGE;
   if (res.reason === 'line_limit') return SALE_LINE_LIMIT_MESSAGE;
-  return SALE_ADD_FAILED_MESSAGE;
+  return priceRefusalMessage(res.reason) ?? SALE_ADD_FAILED_MESSAGE;
 }
 
 /** `cart.lines.add` of one unit; `null` for a failed transport. */

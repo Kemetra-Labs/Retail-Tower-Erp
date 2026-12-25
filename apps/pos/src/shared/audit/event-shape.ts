@@ -211,6 +211,10 @@ export const AUDIT_ACTION_CATEGORIES = [
   // (0004: no CHECK); recorded in migration 0057's header.
   'terminal.printer.selected',
   'terminal.printer.test_printed',
+  // RTV-20 (spec 043 §4) — a manager let the till trust the server's time again, after a wrong server
+  // time had pushed its trusted time far ahead. Local only. Payload: the two instants. Main-only.
+  // Open-set at the SQL layer (0004: no CHECK); no migration.
+  'terminal.trusted_clock.repaired',
   // RT-906 (RT-905 decision) — the approver role of a held discount line,
   // resolved from the approver's PIN record and frozen before the sale's first
   // capture (migration 0058). System-attributed (SYSTEM_DEVICE_ACTOR_ID), the

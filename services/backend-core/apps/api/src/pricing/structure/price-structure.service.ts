@@ -323,6 +323,7 @@ export class PriceStructureService {
   /** consoleCreatePriceBook — the tenant's retail Book and its default Zone, under the pricing lock. */
   createBook(input: StructureWriteInput, body: CreatePriceBookBody): Promise<PriceBookBody> {
     return this.inTenant(input, async (client) => {
+      await this.requireEveryStore(client, input);
       await lockPricingPublish(client, input.tenantId);
       const existing = await client.query<{ active: boolean }>(
         `SELECT (pricing_context = 'retail' AND retired_at IS NULL) AS active, code = $2 AS same_code
@@ -371,6 +372,7 @@ export class PriceStructureService {
   /** consoleCreatePriceZone — a new, empty, non-default Zone of a non-retired Book. */
   createZone(input: StructureWriteInput, bookId: string, body: CreatePriceZoneBody): Promise<PriceZoneBody> {
     return this.inTenant(input, async (client) => {
+      await this.requireEveryStore(client, input);
       const book = await this.bookOf(client, input.tenantId, bookId, true);
       if (book.retired_at !== null) throw new PriceStructureConflictError("price_book_retired");
       const taken = await client.query(
@@ -411,6 +413,7 @@ export class PriceStructureService {
     body: RetirePriceZoneBody,
   ): Promise<PriceZoneBody> {
     return this.inTenant(input, async (client) => {
+      await this.requireEveryStore(client, input);
       await lockPricingPublish(client, input.tenantId);
       const zone = await this.zoneOf(client, input.tenantId, target, true);
       if (zone.is_default) throw new PriceStructureConflictError("default_price_zone_immutable");
@@ -442,6 +445,12 @@ export class PriceStructureService {
   /** One transaction under the caller's tenant (RLS, FORCE). */
   private inTenant<T>(input: StructureReadInput, fn: (client: PoolClient) => Promise<T>): Promise<T> {
     return runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, fn);
+  }
+
+  /** RTV-96: Books and Zones belong to the whole tenant, so writing one needs access to every store; else the 404 of a wrong role. */
+  private async requireEveryStore(client: PoolClient, input: StructureWriteInput): Promise<void> {
+    const scope = await callerStoreScope(client, this.memberships, input);
+    if (scope.kind !== "tenant") throw new PriceStructureNotFoundError();
   }
 
   private async bookOf(client: PoolClient, tenantId: string, bookId: string, lock: boolean): Promise<PriceBookRow> {

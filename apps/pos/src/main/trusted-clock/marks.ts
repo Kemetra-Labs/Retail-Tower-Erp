@@ -16,7 +16,7 @@ export interface UntrustedEpisode {
 }
 
 export interface ClockMarks {
-  /** `hwm_trusted`: raised only from server-anchored time, never from the wall clock. */
+  /** `hwm_trusted`: raised only from server-anchored time, never from the wall clock. Only a repair lowers it. */
   readonly trustedFloorMs: number | null;
   /** `wall_seen`: detects a rollback only; never used as a time. */
   readonly wallSeenMs: number | null;

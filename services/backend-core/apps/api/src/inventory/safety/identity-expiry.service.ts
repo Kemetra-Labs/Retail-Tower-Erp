@@ -11,14 +11,18 @@
  *
  * Refusals, all before the first write: another tenant's identity (a
  * non-disclosing 404), the current expiry again (409 `expiry_unchanged`), an
- * expiry before the identity's manufacture date (400).
+ * expiry before the identity's manufacture date (400), and a later expiry than
+ * the one ERPNext last reported (409 `expiry_later_than_erp`, RTV-121): tills
+ * would sell a batch that ERPNext calls expired until the next stock run sets
+ * the date back. The date is corrected in ERPNext first. Shortening always
+ * passes, and so does a batch whose ERPNext date is unknown.
  *
  * Replay: the fingerprint is SHA-256 over (actor, Idempotency-Key), UNIQUE
  * per tenant; the same command returns the recorded correction and its
  * revision.
  */
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { runWithTenantContext } from '@data-pulse-2/db';
+import { lastReportedErpExpiry, outlives, runWithTenantContext, type ErpBatchExpiry } from '@data-pulse-2/db';
 import type { Pool, PoolClient } from 'pg';
 
 import { PG_POOL } from '../../database';
@@ -109,6 +113,11 @@ export class IdentityExpiryService {
       const identity = await this.lockIdentity(client, input.trackingIdentityId);
       if (!identity) throw new NotFoundException('Not Found');
       assertCorrectable(identity, expiryDate);
+      // Under the safety lock, which a stock run also takes to apply ERPNext's dates. Only an extension pays for the read.
+      if (outlives(expiryDate, identity.expiry_date)) {
+        const erp = await lastReportedErpExpiry(client, { tenantId: input.tenantId, identityId: identity.id });
+        assertNotLaterThanErp(expiryDate, erp);
+      }
 
       const revision = await bumpSafetyRevision(client, input.tenantId);
       const correction = await this.insertCorrection(client, input, {
@@ -246,6 +255,16 @@ function assertCorrectable(identity: IdentityRow, expiryDate: string | null): vo
   if (identity.manufactured_on !== null && expiryDate < identity.manufactured_on) {
     throw new BadRequestException('expiryDate must not be before the identity was manufactured');
   }
+}
+
+/** A correction never extends the expiry past the date ERPNext last reported (409, RTV-121). */
+function assertNotLaterThanErp(expiryDate: string | null, erp: ErpBatchExpiry | undefined): void {
+  if (erp === undefined || !outlives(expiryDate, erp.expiryDate)) return;
+  throw new ConflictException({
+    code: 'expiry_later_than_erp',
+    message: `ERPNext's expiry date for this batch is ${erp.expiryDate}. Correct it in ERPNext first, then start a stock run or wait for the next one.`,
+    details: { erpnextExpiryDate: erp.expiryDate },
+  });
 }
 
 /** Clearing the expiry is refused when the product's tracking profile requires one. */

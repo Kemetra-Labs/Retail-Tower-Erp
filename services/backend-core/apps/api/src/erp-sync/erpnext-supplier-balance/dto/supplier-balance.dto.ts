@@ -1,5 +1,5 @@
 /**
- * Zod schema of `supplierBalanceSubmitReport` (`erpnext-connector/supplier-balance-feed.yaml` 1.0.0-draft, RTV-42).
+ * Zod schema of `supplierBalanceSubmitReport` (`erpnext-connector/supplier-balance-feed.yaml` 1.2.0-draft, RTV-42, RTV-87, RTV-90).
  * `.strict()` everywhere: an unknown key or a body-supplied `tenant_id` is a 400. Amounts are exact-decimal strings.
  * The rules that need the pulled request (its currency and `maxRows`) live in the service; a document or a supplier
  * listed twice is refused here.
@@ -31,6 +31,34 @@ const documentShape = {
 
 const unique = (values: readonly string[]): boolean => new Set(values).size === values.length;
 
+/** RTV-87: judged for shape only. A year that ends before it starts covers no date, so it needs no refusal here. */
+const CalendarDay = z.string().date();
+const Books = z
+  .object({
+    history: z.enum(["none", "present"]),
+    fiscalYears: z.array(z.object({ startDate: CalendarDay, endDate: CalendarDay }).strict()).max(100),
+  })
+  .strict();
+
+/** RTV-90: no document may be missing, so a longer list is never sent in part. */
+const MAX_OPENING_DOCUMENTS = 5_000;
+const OPENING_KEY = /^(opening_stock:UUID|opening_ledger:UUID#(receivable:UUID|payable:UUID|journal))$/.source.replaceAll(
+  "UUID",
+  "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+);
+const OpeningDocuments = z
+  .array(
+    z
+      .object({
+        externalId: z.string().max(200).regex(new RegExp(OPENING_KEY)),
+        doctype: z.enum(["Stock Reconciliation", "Sales Invoice", "Purchase Invoice", "Journal Entry"]),
+        name: text(140),
+        state: z.enum(["submitted", "draft", "in_progress"]),
+      })
+      .strict(),
+  )
+  .max(MAX_OPENING_DOCUMENTS);
+
 const CompletedReport = z
   .object({
     outcome: z.literal("completed"),
@@ -39,6 +67,8 @@ const CompletedReport = z
     openDocuments: z.array(z.object({ ...documentShape, outstandingAmount: NonZeroAmount }).strict()).max(MAX_ROWS),
     cancelledDocuments: z.array(z.object(documentShape).strict()).max(MAX_ROWS),
     suppliers: z.array(z.object({ supplierRef: z.string().uuid(), ledgerBalance: NonZeroAmount }).strict()).max(MAX_ROWS),
+    books: Books.optional(),
+    openingDocuments: OpeningDocuments.optional(),
   })
   .strict();
 
@@ -47,6 +77,8 @@ const FailedReport = z
     outcome: z.literal("failed"),
     failureCode: z.enum(["result_too_large", "read_failed"]),
     observedAt: Instant,
+    books: Books.optional(),
+    openingDocuments: OpeningDocuments.optional(),
   })
   .strict();
 

@@ -1,5 +1,5 @@
 /**
- * BooksStartController — RTV-81: the books start date of `console-books-cutover.openapi.yaml` 1.2.0-draft, on the same
+ * BooksStartController — RTV-81: the books start date of `console-books-cutover.openapi.yaml` 1.4.0-draft, on the same
  * session, deployment gate and roles as the books cutover. The owner and the tenant admin read; only the owner (or a
  * session platform admin) records or moves it, and only while recording is switched on, which no deployment can do in
  * this release (`BooksStartRecordingGuard`, the non-disclosing 404 before the role).

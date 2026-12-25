@@ -1,7 +1,7 @@
 import type { PaymentAttemptRendererView, RefusalReason } from '../../../shared/payments/types.js';
 import { SHIFT_COPY } from '../../v5/shift/shift-copy.js';
 import { appliedNetMinor } from './applied-sum.js';
-import { settleVoucherRefusalCopy } from './voucher-refusal-copy.js';
+import { settleVoucherRefusalCopy, VOUCHER_REFUSAL_GENERIC_COPY } from './voucher-refusal-copy.js';
 
 /**
  * RT-340 / RT-341 — the payment lines Checkout shows after main has been read
@@ -10,6 +10,13 @@ import { settleVoucherRefusalCopy } from './voucher-refusal-copy.js';
 
 /** A settle refused for a reason a retry may clear (main still holds the attempt open). */
 export const CONFIRM_RETRY_COPY = 'تعذّر إتمام عملية الدفع. يرجى المحاولة مرة أخرى.';
+
+/**
+ * RTV-102 — main has no answer about a voucher that covers the sale. It may be used, so nothing is
+ * said about it; asking again is safe, and a cancel gives it back.
+ */
+export const VOUCHER_UNANSWERED_COPY =
+  'لم يصل رد خدمة القسائم. اضغط «تأكيد الدفع» مرة أخرى، أو اضغط «إلغاء» وأعد للعميل ما دفعه.';
 
 /** RT-340 — the attempt ended without settling (cancelled, failed or force-failed elsewhere). */
 export const CONFIRM_ENDED_COPY =
@@ -123,6 +130,10 @@ export function confirmRefusalCopy(reason: RefusalReason | null, stillDue: boole
   // RT-1331: V-A refused the redeem. Say which voucher problem it was; a retry cannot help.
   const voucherCopy = settleVoucherRefusalCopy(reason);
   if (voucherCopy !== null) return voucherCopy;
+  // RTV-102: main answers this only about a voucher. With money due it was taken off the sale.
+  if (reason === 'dependency_unavailable') {
+    return stillDue ? VOUCHER_REFUSAL_GENERIC_COPY : VOUCHER_UNANSWERED_COPY;
+  }
   // RT-998: a retry cannot help until a shift is open, so it is not the retry line.
   if (reason === 'shift_not_open') return SHIFT_COPY.settleNeedsShift;
   if (reason !== null && SESSION_REFUSALS.has(reason)) return CONFIRM_NOT_ALLOWED_COPY;

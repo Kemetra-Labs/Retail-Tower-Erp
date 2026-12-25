@@ -30,6 +30,8 @@ export type AuditActionKind = (typeof AUDIT_ACTION_KINDS)[number];
 
 /** `read` codes whose `@Auditable` route still exists. Sorted. */
 const LIVE_READ_CODES = [
+  // RTV-144: the cash differences of the stores in scope.
+  "cash_differences.read",
   "cash_variance_policy.device_read",
   "cash_variance_policy.store_read",
   "cash_variance_policy.store_revisions_listed",
@@ -43,6 +45,7 @@ const LIVE_READ_CODES = [
   "catalog.snapshot.read",
   // RT-1053: the console sales by store.
   "console_sales.by_store_read",
+  "console_sales.change_read",
   "console_sales.detail_read",
   "console_sales.listed",
   // RT-649: the console sales summary.

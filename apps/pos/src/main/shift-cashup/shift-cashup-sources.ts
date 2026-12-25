@@ -30,7 +30,8 @@
  * Void payouts (RT-530, RT-1403 S2): `sale_void_payouts` rows (migration 0069) whose
  * `paid_at` is in the window: the cash a void handed back out of the drawer, a gated
  * payout of a confirmed void or a manager-attested exception. A void REQUEST counts
- * nothing; only the payout record does.
+ * nothing; only the payout record does. RTV-101: each row also carries what the close
+ * names it by (the server's void id, the sale's handoff id, the exception's approval).
  *
  * `pendingDrawerActivity` (review P2-2) counts the scope's drawer cash still
  * in flight, which the cash-up cannot read yet:
@@ -63,9 +64,8 @@
  *                       drawer cash. `force_failed` and `failed` are left out on
  *                       purpose: they are final, so they could never be cleared.
  *                       No current build force-fails an attempt that holds tender
- *                       (RT-441, RT-1232). A voucher the server refuses can leave
- *                       cash on a `failed` attempt: RTV-102 must fix that before
- *                       vouchers go on.
+ *                       (RT-441, RT-1232). Nor does a refused voucher end a
+ *                       payment (RTV-102).
  *
  * Instants are compared as instants (`julianday`), never as strings.
  */
@@ -172,8 +172,15 @@ const REFUNDS_SQL = `
   ORDER BY p.paid_at, j.return_id`;
 
 const VOIDS_SQL = `
-  SELECT p.amount_minor AS amountMinor, p.currency_code AS currencyCode
+  SELECT p.amount_minor AS amountMinor, p.currency_code AS currencyCode, p.kind AS kind,
+         v.void_ref AS voidRef, s.envelope_handoff_action_id AS saleHandoffActionId,
+         p.mismatch_reason AS mismatchReason, p.paid_at AS paidAt,
+         p.exception_approval_id AS approvalId,
+         p.exception_approver_user_id AS approverUserId,
+         p.exception_requester_user_id AS requesterUserId
   FROM sale_void_payouts p
+  LEFT JOIN sale_void_journal v ON v.void_id = p.void_id
+  LEFT JOIN sales s ON s.sale_id = p.sale_id
   WHERE p.tenant_id = ? AND p.branch_id = ? AND p.terminal_id = ?
     AND ${inWindow('p.paid_at')}
   ORDER BY p.paid_at, p.payout_id`;

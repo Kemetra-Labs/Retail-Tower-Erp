@@ -423,7 +423,7 @@ export class PurchasingController {
     @IdParam('storeId') storeId: string,
     @Body(new ZodValidationPipe(CreateReturnSchema)) body: z.infer<typeof CreateReturnSchema>,
   ): Promise<Record<string, unknown>> {
-    return this.returns.createReturn(sessionCaller(request), storeId, body);
+    return this.returnRequests.createReturn(sessionCaller(request), storeId, body);
   }
 
   /** RTV-46: the return is recorded at once when the tenant's limit allows it, and otherwise waits for a second person. */

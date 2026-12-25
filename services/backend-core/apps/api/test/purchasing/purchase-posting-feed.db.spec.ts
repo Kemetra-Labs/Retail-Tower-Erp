@@ -32,7 +32,7 @@ import { purchasePayloadHash } from '../../src/purchasing/purchasing.posting';
 import { PurchasingService, type PurchasingCaller } from '../../src/purchasing/purchasing.service';
 import { SupplierInvoiceService } from '../../src/purchasing/supplier-invoices.service';
 import { SupplierPaymentService } from '../../src/purchasing/supplier-payments.service';
-import { SupplierReturnService } from '../../src/purchasing/supplier-returns.service';
+import { olderReturnRoute, setNoWriteOffLimit } from './__older-return-route';
 import { workItemValidator } from '../_helpers/posting-feed-validator';
 import { startPgEnvOrSkip } from '../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
@@ -89,7 +89,7 @@ const memberships = {
 const purchasing = (): PurchasingService => new PurchasingService(env!.app, memberships);
 const invoices = (): SupplierInvoiceService => new SupplierInvoiceService(env!.app, memberships);
 const payments = (): SupplierPaymentService => new SupplierPaymentService(env!.app, memberships);
-const returns = (): SupplierReturnService => new SupplierReturnService(env!.app, memberships);
+const returns = () => olderReturnRoute(env!.app, memberships);
 const activation = (): PurchasePostingActivationService =>
   new PurchasePostingActivationService(env!.app, memberships);
 const feed = (): ErpnextPostingService =>
@@ -207,6 +207,7 @@ beforeAll(async () => {
     `INSERT INTO users (id, email, password_hash) VALUES ($1, 'rt1691f-a@fixture.invalid', NULL) ON CONFLICT DO NOTHING`,
     [OWNER_A],
   );
+  await setNoWriteOffLimit(admin, TENANT_A, OWNER_A);
 }, 240_000);
 
 afterAll(async () => {
@@ -221,6 +222,8 @@ afterEach(async () => {
     `DELETE FROM erpnext_supplier_balance_documents`,
     `DELETE FROM erpnext_supplier_balance_requests`,
     `DELETE FROM erpnext_posting_waits`,
+    // RTV-46: the request behind a return is append-only.
+    `SET session_replication_role = replica; DELETE FROM supplier_return_request_lines; DELETE FROM supplier_return_requests; DELETE FROM write_off_request_lines; DELETE FROM write_off_requests; SET session_replication_role = DEFAULT`,
     `DELETE FROM supplier_return_lines`,
     `DELETE FROM supplier_returns`,
     `DELETE FROM supplier_payment_allocations`,
@@ -640,7 +643,7 @@ describe('RTV-79: a refused purchase document is sent again', () => {
       businessDate: TODAY,
       reason: 'damaged',
       lines: [{ receiptLineRef: lineRef, quantity: '1' }],
-    } as Parameters<SupplierReturnService['createReturn']>[2]);
+    } as Parameters<ReturnType<typeof returns>['createReturn']>[2]);
     const ret = await next();
     await refuse(ret);
     expect(await repair(ret.workItemRef)).toBe('eligible_again');

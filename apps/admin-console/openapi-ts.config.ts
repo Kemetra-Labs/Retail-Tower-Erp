@@ -417,6 +417,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ConsoleSalesByStore",
     path: "services/backend-core/packages/contracts/openapi/console-sales-by-store.openapi.yaml",
   },
+  // Why a store's sales changed (RTV-145, slices 1 and 2): `consoleGetSalesChange`.
+  // Read-only consumption; no YAML authored here.
+  {
+    name: "ConsoleSalesChange",
+    path: "services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml",
+  },
   // Unusual results (RTV-82): the stores whose last full day is out of pattern,
   // for Today. `consoleListUnusualResults`, read-only.
   {
@@ -697,6 +703,14 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ReorderSuggestions",
     path: "services/backend-core/packages/contracts/openapi/inventory/reorder-suggestions.yaml",
   },
+  // Stock that is not selling (RTV-143 contract and runtime): the one Console read
+  // `consoleListNotSellingStock`, wrapped in src/lib/not-selling-queries.ts for the VNext
+  // Stock › Not selling view. Read only; consume-only; no YAML authored here. NEW SOURCE at
+  // the repin to e539271d.
+  {
+    name: "NotSelling",
+    path: "services/backend-core/packages/contracts/openapi/inventory/not-selling.yaml",
+  },
   // Cashier exception summary (RT-1837 contract and runtime, #1168): the one Console read
   // `consoleGetCashierExceptionSummary`, wrapped in src/lib/cashier-exceptions-queries.ts for the
   // VNext Insights view (RT-1838). Read only; consume-only; no YAML authored here. NEW SOURCE at
@@ -704,6 +718,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
   {
     name: "CashierExceptions",
     path: "services/backend-core/packages/contracts/openapi/console-cashier-exceptions.openapi.yaml",
+  },
+  // Cash differences (RTV-144): the one Console read `consoleGetCashDifferences`, wrapped in
+  // src/lib/cash-differences-queries.ts for the VNext Insights view. Read only; no YAML authored here.
+  {
+    name: "CashDifferences",
+    path: "services/backend-core/packages/contracts/openapi/console-cash-differences.openapi.yaml",
   },
   // Offline price settings (`pricing.offline`, RTV-20 B6; routes in src/pricing/offline-settings):
   // the tenant value and each store's override. Source added at the existing pin (no re-pin).

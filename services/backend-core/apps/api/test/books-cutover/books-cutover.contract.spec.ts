@@ -83,7 +83,7 @@ describe("RT-1701 books cutover console contract — structure", () => {
   it("is an OpenAPI 3.1 draft citing the lab-only owner decision", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
     const info = asNode(consoleDoc.info);
-    expect(info.version).toBe("1.2.0-draft");
+    expect(info.version).toBe("1.4.0-draft");
     expect(String(info.description)).toContain("RT_BOOKS_CUTOVER_TENANT_ALLOWLIST");
     expect(String(info.description)).toContain("comment 19798");
     expect(String(info.description)).toContain("LAB AND SYNTHETIC TENANTS ONLY");
@@ -157,9 +157,9 @@ describe("RT-1701 / RT-1703 posting feed — opening kinds", () => {
     opening_ledger: ["openingLedger", "OpeningLedgerPosting"],
   };
 
-  it("bumps the feed (now 1.23.0-draft, RTV-70) with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
+  it("bumps the feed (now 1.24.0-draft, RTV-111) with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
     const info = asNode(feedDoc.info);
-    expect(info.version).toBe("1.23.0-draft");
+    expect(info.version).toBe("1.24.0-draft");
     const text = String(info.description);
     expect(text).toContain("RT-1701 (1.20.0-draft");
     expect(text).toContain("RT-1703 (1.21.0-draft");
@@ -251,9 +251,24 @@ describe("RT-1701 instances", () => {
       failureCode: null,
       preCutoverSalesCount: 4,
       stores: [{ storeId: U1, status: "waiting", heldSalesCount: 2, failureCode: null }],
+      recovery: null,
     };
     expect(read(value)).toBe(true);
     expect(read({ ...value, status: "done" })).toBe(false);
+    const recovery = {
+      blockedBy: "documents_unsettled",
+      lookedAt: "2027-01-01T08:00:00Z",
+      lastChangedAt: "2027-01-01T07:55:00Z",
+      keptPartCount: 1,
+      gonePartCount: 0,
+      documentCount: 1,
+      documents: [{ doctype: "Stock Reconciliation", name: "MAT-RECO-1", state: "draft", storeId: U1, workItemRef: U2 }],
+      failedPartCount: 1,
+      failedParts: [{ workItemRef: U2, kind: "opening_stock", storeId: U1, failureCode: "uom_mismatch" }],
+    };
+    expect(read({ ...value, status: "failed", recovery })).toBe(true);
+    expect(read({ ...value, recovery: { ...recovery, blockedBy: null, documents: [{ ...recovery.documents[0], workItemRef: null }] } })).toBe(true);
+    expect(read({ ...value, recovery: { ...recovery, blockedBy: "maybe" } })).toBe(false);
   });
 
   it("the opening work items carry their provenance key and exact-decimal money, flat and on PostingWorkItem", () => {

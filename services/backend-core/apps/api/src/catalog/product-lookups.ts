@@ -113,3 +113,28 @@ export async function purchaseProductFacts(
   );
   return new Map(r.rows.map((x) => [x.id, { name: x.name, live: x.live, trackingMode: x.tracking_mode }] as const));
 }
+
+/** A product's name and its category (null = none), retired ones included. */
+export interface ProductCategoryName {
+  readonly product_ref: string;
+  readonly name: string;
+  readonly category_ref: string | null;
+  readonly category_name: string | null;
+}
+
+/** RTV-145: the name and category of each of `productIds` that is the tenant's. */
+export async function productsWithCategories(
+  client: Pick<PoolClient, "query">,
+  tenantId: string,
+  productIds: readonly string[],
+): Promise<ProductCategoryName[]> {
+  if (productIds.length === 0) return [];
+  const r = await client.query<ProductCategoryName>(
+    `SELECT p.id::text AS product_ref, p.name, c.id::text AS category_ref, c.name AS category_name
+       FROM tenant_products p
+       LEFT JOIN tenant_product_categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
+      WHERE p.tenant_id = $1::uuid AND p.id = ANY($2::uuid[])`,
+    [tenantId, productIds],
+  );
+  return r.rows;
+}

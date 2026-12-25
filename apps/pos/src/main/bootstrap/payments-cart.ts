@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { IpcMain } from 'electron';
 import type { Logger } from 'pino';
+import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { AuditEmitter, AuditEventsStore } from '../audit/audit-emitter.js';
+import { CartPricing } from '../cart/cart-pricing.js';
 import { bindCartStore } from '../cart/cart-store.js';
 import { createParkResume } from '../cart/park/park-resume.js';
 import { bindParkStore } from '../cart/park/park-store.js';
@@ -30,7 +32,10 @@ import {
   bindCheckoutReturnAllowed,
   bindCheckoutReturnGuard,
 } from '../payments/checkout-return-guard.js';
-import { createDeferredReversalResolver } from '../payments/deferred-reversal-resolver.js';
+import {
+  createDeferredReversalResolver,
+  type DeferredReversalResolver,
+} from '../payments/deferred-reversal-resolver.js';
 import {
   createPaymentAttemptFsm,
   type PaymentAttemptFsm,
@@ -51,7 +56,10 @@ import {
   bindPaymentAttemptsRepository,
   type PaymentAttemptsRepository,
 } from '../payments/repositories/payment-attempts.repository.js';
-import { bindPaymentActionOutboxRepository } from '../payments/repositories/payment-action-outbox.repository.js';
+import {
+  bindPaymentActionOutboxRepository,
+  type PaymentActionOutboxRepository,
+} from '../payments/repositories/payment-action-outbox.repository.js';
 import {
   bindPaymentTenderLinesRepository,
   type PaymentTenderLinesRepository,
@@ -77,6 +85,7 @@ import {
 } from '../recovery/manager-recovery.js';
 import type { SaleAuditEvent } from '../sales/audit-emitter.js';
 import type { ActionCategory as Audit004ActionCategory } from '../../shared/audit/event-shape.js';
+import { createPriceList } from './pricing-stream.js';
 
 /**
  * RT-1219 (RT-893 extraction 7) — the payments + cart wiring, moved verbatim out of the
@@ -133,12 +142,15 @@ export interface PaymentsDeps extends CartDeps {
    * approval service is built before this call and reads it).
    */
   recoveryRef: { current: ManagerRecovery | null };
+  /** Stops the voucher resolver's timer before the database closes (RTV-102). */
+  workerRegistry: Pick<WorkerRegistry, 'register'>;
 }
 
 /** The payments core  builds;  and later steps reuse it. */
 export interface PaymentsCore {
   paymentsAttemptsRepo: PaymentAttemptsRepository;
   paymentsLinesRepo: PaymentTenderLinesRepository;
+  paymentsOutboxRepo: PaymentActionOutboxRepository;
   paymentAttemptFsm: PaymentAttemptFsm;
   tenderLineFsm: TenderLineFsm;
   paymentsIdempotency: IdempotencyHelper;
@@ -147,6 +159,8 @@ export interface PaymentsCore {
   settledAuditReconciler: SettledAuditReconciler;
   /** Forwards a payment or sale audit event into the 004 `audit_events` table. */
   forwardAuditEvent: (evt: PaymentAuditEvent | SaleAuditEvent) => void;
+  /** RTV-20: whether a unit added to a cart still waits for a price check. */
+  unitsWaiting: () => boolean;
 }
 
 /**
@@ -174,8 +188,10 @@ export function registerCart(deps: CartDeps): PaymentsCore {
   // supplies only `{ item_ref }`), tenant-scoped to the live session (P17).
   // The dev fixture still wins in an unpackaged build with the fixture flag
   // set (see wire-cart-handlers.ts precedence); this is the production path.
+  const prices = createPriceList(db);
   const catalogueResolver = createCatalogueResolver({
-    repo: createProductRepo(db),
+    repo: createProductRepo(db, prices),
+    prices,
     // `linesAdd` gates `no_session` before the resolver runs, so a null
     // session never reaches here; coalesce defensively so the closure's
     // `string` return is total and never throws.
@@ -267,6 +283,7 @@ export function registerCart(deps: CartDeps): PaymentsCore {
     checkoutReturnAllowed: bindCheckoutReturnAllowed(db),
     // RT-443 — a cashier's post-handoff cancel consumes a manager approval.
     approvals: managerApprovals,
+    prices,
   });
   registerCartHandlers(guardedIpcMain, { handlers: cartBridgeHandlers });
 
@@ -282,7 +299,8 @@ export function registerCart(deps: CartDeps): PaymentsCore {
       getCurrentSession: () => operatorSessionManager.getCurrent(),
       getTerminalId: () => pairingStore.getCurrentTerminalId(),
       auditEmitter,
-      prices: createCataloguePriceLookup(createProductRepo(db)),
+      prices: createCataloguePriceLookup(createProductRepo(db, prices), prices),
+      linePricing: new CartPricing(db, prices),
       logger: mainLogger,
     }),
   });
@@ -290,12 +308,14 @@ export function registerCart(deps: CartDeps): PaymentsCore {
   return {
     paymentsAttemptsRepo,
     paymentsLinesRepo,
+    paymentsOutboxRepo,
     paymentAttemptFsm,
     tenderLineFsm,
     paymentsIdempotency,
     paymentAuditEmitter,
     settledAuditReconciler,
     forwardAuditEvent,
+    unitsWaiting: () => prices.checking(),
   };
 }
 
@@ -315,10 +335,12 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
     mainLogger,
     operatorSignOutHandler,
     recoveryRef,
+    workerRegistry,
   } = deps;
   const {
     paymentsAttemptsRepo,
     paymentsLinesRepo,
+    paymentsOutboxRepo,
     paymentAttemptFsm,
     tenderLineFsm,
     paymentsIdempotency,
@@ -338,6 +360,11 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
   const paymentsClock = (): Date => new Date();
   const paymentsUuid = (): string => randomUUID();
 
+  // Built before the handlers, which start it when they leave a voucher to give back (RTV-102);
+  // it runs from the last step below. The redeemer is not built while vouchers are off: whoever
+  // wires it gives the SAME instance to the resolver and to both confirm handlers.
+  const voucherResolver = createVoucherResolver(deps, core, paymentsClock);
+
   // Shared dependency bundles for the payments/tender handler factories —
   // each factory destructures only the keys it declares.
   const paymentsReadDeps = {
@@ -351,6 +378,7 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
     auditEmitter: paymentAuditEmitter,
     clock: paymentsClock,
     cashShiftGate: bindCashShiftGate(db), // RT-998: cash needs an open shift (apply + settle)
+    releaseVouchers: voucherResolver.kick,
   };
 
   const paymentsStart = createPaymentsStartHandler({
@@ -377,13 +405,13 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
   const paymentsConfirm = createPaymentsConfirmHandler({
     ...paymentsWriteDeps,
     ...paymentsSettleDeps,
-    paymentAttemptFsm,
     // RT-309 D9: a conflict lock during the voucher redeem await fences the settle.
     isAuthorityConflictLocked: () =>
       operatorSessionManager.getCurrent()?.lock_cause === 'authority_conflict',
   });
   const paymentsCancel = createPaymentsCancelHandler({
     ...paymentsWriteDeps,
+    outboxRepo: paymentsOutboxRepo,
     paymentAttemptFsm,
   });
   const paymentsSubscribe = createPaymentsSubscribeHandler(paymentsReadDeps);
@@ -413,7 +441,11 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
     tenderReverse,
     tenderRead,
     getCurrentSession: paymentsSessionAdapter,
-    uncertainSales: createUncertainCardSales({ db, auditEmitter }),
+    uncertainSales: createUncertainCardSales({
+      db,
+      auditEmitter,
+      unitsWaiting: core.unitsWaiting,
+    }),
     logger: mainLogger,
   });
 
@@ -440,9 +472,12 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
         confirm: createPaymentsConfirmHandler({
           ...scoped,
           ...paymentsSettleDeps,
+        }),
+        cancel: createPaymentsCancelHandler({
+          ...scoped,
+          outboxRepo: paymentsOutboxRepo,
           paymentAttemptFsm,
         }),
-        cancel: createPaymentsCancelHandler({ ...scoped, paymentAttemptFsm }),
       };
     }),
     // RTV-116: a sale with an unrecorded card charge is closed with its approval, in one transaction.
@@ -453,6 +488,7 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
       paymentAttemptFsm,
       auditEmitter: paymentAuditEmitter,
     }),
+    releaseVouchers: voucherResolver.kick,
     auditEmitter,
     endRecoverySession: () => operatorSignOutHandler.signOut(),
     logger: mainLogger,
@@ -465,18 +501,23 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
   // closed and a live-tender attempt is held for its owner by the held-cart
   // lifecycle (`payments/held-attempts.ts`); nothing runs at boot (§6).
 
-  startDeferredReversalResolver(deps, core, paymentsClock);
+  workerRegistry.register('voucher reversal resolver', () => {
+    voucherResolver.stop();
+  });
+  void voucherResolver.start().catch((err: unknown) => {
+    mainLogger.error(
+      { error: err instanceof Error ? err.message : String(err) },
+      'deferred_reversal_resolver:start_failed',
+    );
+  });
 }
 
-/**
- * The last step of `registerPayments`, in the same position: starts the 006 T271 deferred
- * voucher-reversal resolver on the payments clock.
- */
-function startDeferredReversalResolver(
+/** The 006 T271 deferred voucher-reversal resolver, on the payments clock. Not started here. */
+function createVoucherResolver(
   deps: PaymentsDeps,
   core: PaymentsCore,
   paymentsClock: () => Date,
-): void {
+): DeferredReversalResolver {
   const { mainLogger, apiBaseUrl, backendFetch, readSendableDeviceToken } = deps;
   const { paymentsLinesRepo, paymentsAttemptsRepo, tenderLineFsm, paymentAuditEmitter } = core;
 
@@ -485,7 +526,8 @@ function startDeferredReversalResolver(
   // The resolver scans `payment_tender_lines` for `reversal_pending`
   // voucher lines and retries `vouchers.reverse` against V-A. It runs
   // on (a) app start, (b) future 003 network-restore signal, (c)
-  // explicit cashier retry (no bridge surface yet).
+  // explicit cashier retry (no bridge surface yet), (d) RTV-102: when a
+  // handler leaves a voucher to give back, and every five minutes.
   //
   // **Production wiring (PR #222 fixup — CR-1).** The V-A reverse
   // client is wired here using the same `apiBaseUrl` + `fetch` seam
@@ -520,7 +562,7 @@ function startDeferredReversalResolver(
       getDeviceToken: readSendableDeviceToken,
     });
   };
-  const deferredReversalResolver = createDeferredReversalResolver({
+  return createDeferredReversalResolver({
     linesRepo: paymentsLinesRepo,
     attemptsRepo: paymentsAttemptsRepo,
     tenderLineFsm,
@@ -538,11 +580,5 @@ function startDeferredReversalResolver(
       },
     },
     clock: paymentsClock,
-  });
-  void deferredReversalResolver.start().catch((err: unknown) => {
-    mainLogger.error(
-      { error: err instanceof Error ? err.message : String(err) },
-      'deferred_reversal_resolver:start_failed',
-    );
   });
 }

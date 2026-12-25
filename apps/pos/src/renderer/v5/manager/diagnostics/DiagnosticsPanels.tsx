@@ -1,6 +1,7 @@
 import { useId, type JSX, type ReactNode } from 'react';
 
 import { formatHumanCount, formatHumanMoney } from '../../../ui/format/human-format';
+import { NO_PRICE_LABEL } from '../../../scan/scan-messages';
 import { DIAGNOSTICS_COPY } from './diagnostics-copy';
 import {
   formatSyncTime,
@@ -15,6 +16,14 @@ import type {
   CatalogueFreshnessResponse,
   CatalogueRefreshResponse,
 } from '../../../../shared/bridge-api';
+import type { PricingStatus } from '../../../../shared/catalogue/pricing-status';
+import { ClockRepair } from '../../pricing/ClockRepair';
+import {
+  CLOCK_STATE_COPY,
+  OFFLINE_MODE_COPY,
+  PRICING_COPY,
+  pricingNoticeText,
+} from '../../pricing/pricing-copy';
 import '../manager.css';
 
 /**
@@ -127,6 +136,53 @@ export function SyncPanel(props: Readonly<SyncPanelProps>): JSX.Element {
   );
 }
 
+/** RTV-20 (spec 043 §7.3) — the price list the till holds. Shown only while prices come from one. */
+export function PricingPanel({
+  status,
+}: Readonly<{ status: PricingStatus | null }>): JSX.Element | null {
+  if (status === null) return null;
+  const { applied, failure, last_check_at: at } = status;
+  return (
+    <Panel heading={PRICING_COPY.heading} testId="diagnostics-pricing">
+      <dl className="v5-manager-facts">
+        <dt>{PRICING_COPY.state}</dt>
+        <dd>
+          {status.notice === null ? PRICING_COPY.current : pricingNoticeText(status, status.notice)}
+        </dd>
+        <dt>{PRICING_COPY.lastCheck}</dt>
+        <dd>
+          {at === null ? (
+            PRICING_COPY[status.checked ? 'unknown' : 'never']
+          ) : (
+            <time dateTime={at}>{formatSyncTime(at)}</time>
+          )}
+        </dd>
+        <dt>{PRICING_COPY.applied}</dt>
+        <dd>
+          {applied === null ? (
+            PRICING_COPY.none
+          ) : (
+            <Num>{`${String(applied.revision)} / ${String(applied.epoch)}`}</Num>
+          )}
+        </dd>
+        <dt>{PRICING_COPY.mode}</dt>
+        <dd>{OFFLINE_MODE_COPY[status.offline_mode]}</dd>
+        <dt>{PRICING_COPY.clock}</dt>
+        <dd>{CLOCK_STATE_COPY[status.clock_state]}</dd>
+        {failure !== null && (
+          <>
+            <dt>{PRICING_COPY.failure}</dt>
+            <dd>
+              <bdi className="v5-manager-ltr">{`${String(failure.revision)} · ${failure.code}`}</bdi>
+            </dd>
+          </>
+        )}
+      </dl>
+      <ClockRepair times={status.clock_repair} />
+    </Panel>
+  );
+}
+
 export function CountsPanel({
   counts,
 }: Readonly<{ counts: CatalogueCountsResponse | null }>): JSX.Element {
@@ -184,8 +240,11 @@ function MatchRow({ product }: Readonly<{ product: ProductSnapshotDisplay }>): J
           </span>
         )}
       </div>
-      <span className="v5-diagnostics-hit__price" dir="ltr">
-        {formatHumanMoney(product.price_minor)}
+      <span
+        className="v5-diagnostics-hit__price"
+        dir={product.price_minor === null ? undefined : 'ltr'}
+      >
+        {product.price_minor === null ? NO_PRICE_LABEL : formatHumanMoney(product.price_minor)}
       </span>
     </li>
   );

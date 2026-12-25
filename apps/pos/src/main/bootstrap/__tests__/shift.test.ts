@@ -95,6 +95,7 @@ function makeHarness(): Harness {
     updateService: { notifyShiftClosed },
     shiftSyncDrainNowRef: drainRef,
     connectionMonitor: { snapshot: () => ({ connection: connection.state }) },
+    heartbeatRef: { current: null },
   } as unknown as ShiftDeps;
   return {
     deps,
@@ -181,6 +182,31 @@ describe('registerShift, flag off (the default)', () => {
 describe('registerShift, flag on', () => {
   beforeEach(() => {
     vi.stubEnv(FLAG, 'true');
+  });
+
+  it('RTV-101: holds void cash by the heartbeat revision, and asks for a beat only while unknown', () => {
+    const h = makeHarness();
+    registerShift(h.deps);
+    pairedStarter(h)({ tenant_id: 'tenant-1', branch_id: 'branch-1', terminal_id: 'terminal-1' });
+    const start = m.startShiftSync.mock.calls[0]?.[0] as {
+      voidCashAccepted: (scope: object) => boolean;
+      onVoidCashHeld: () => void;
+    };
+    // No heartbeat yet: nothing to ask.
+    start.onVoidCashHeld();
+    let revision: number | null = null;
+    const requestBeat = vi.fn();
+    h.deps.heartbeatRef.current = { lastRevision: () => revision, requestBeat };
+    start.onVoidCashHeld();
+    expect(requestBeat).toHaveBeenCalledTimes(1);
+    revision = 5;
+    start.onVoidCashHeld();
+    expect(requestBeat).toHaveBeenCalledTimes(1);
+    expect(start.voidCashAccepted({})).toBe(false);
+    revision = 6;
+    expect(start.voidCashAccepted({})).toBe(true);
+    // The status uses the same rule.
+    expect(ipcDeps().voidCashAccepted).toBe(start.voidCashAccepted);
   });
 
   it('registers the paired-only shift-sync starter, without starting the engine yet', () => {

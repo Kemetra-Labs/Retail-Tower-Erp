@@ -4,6 +4,7 @@ import type { CatalogProduct } from "@/lib/catalog-queries";
 import type { CreateShipmentTransferCommand, TrackingIdentity } from "@/lib/inventory-queries";
 import { trimQuantity } from "@/lib/quantity";
 import { useRateLimit } from "@/lib/useRateLimit";
+import { isUnresolved } from "@/lib/write-attempts";
 import type { InventoryScope } from "@/stock-core/inventoryRead";
 import {
   type AddRefusal,
@@ -31,7 +32,7 @@ import type { StockCopy } from "./copy";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
 import { Qty } from "./quantity";
-import { ErrorLine, QuantityInput, TransferOutcome } from "./transferParts";
+import { ErrorLine, QuantityInput, TransferOutcome, useOpenedWith } from "./transferParts";
 import type { TransferProposal } from "./transferProposal";
 
 /**
@@ -177,35 +178,51 @@ export function BatchChoice({
   error,
   disabled,
   onChoose,
+  kept,
 }: Readonly<{
   scope: InventoryScope;
   line: LineDraft;
   error: MessageKey | undefined;
   disabled: boolean;
-  onChoose: (identityId: string) => void;
+  onChoose: (identityId: string, code: string) => void;
+  /**
+   * RTV-143: what names a chosen batch that is not among the listed ones, so that it is never sent
+   * unseen. `complete`: the whole list was read, so it is not merely on a later page.
+   */
+  kept?: (complete: boolean) => React.ReactNode;
 }>) {
   const t = useT();
   const list = useTransferIdentities(scope, line.productId);
+  const batches = list.rows.filter((i) => i.kind === "batch");
+  const unlisted =
+    kept !== undefined && line.identityId && !batches.some((i) => i.id === line.identityId);
   const note = identityNote(list);
   return (
     <fieldset className="d-count-results" disabled={disabled}>
       <legend>{t("transfers.create.identity")}</legend>
-      {note ? <p className="d-muted">{t(note)}</p> : null}
-      {list.rows
-        .filter((i) => i.kind === "batch")
-        .map((i) => (
-          <label key={i.id} className="d-check">
-            <input
-              type="radio"
-              name={`d-transfer-batch-${line.id}`}
-              checked={line.identityId === i.id}
-              onChange={() => onChoose(i.id)}
-            />
-            <span>
-              <Mono value={i.code} />
-            </span>
-          </label>
-        ))}
+      {/* "No batch is recorded" would contradict the kept one. */}
+      {note && !(unlisted && note === "transfers.create.identitiesEmpty") ? (
+        <p className="d-muted">{t(note)}</p>
+      ) : null}
+      {batches.map((i) => (
+        <label key={i.id} className="d-check">
+          <input
+            type="radio"
+            name={`d-transfer-batch-${line.id}`}
+            checked={line.identityId === i.id}
+            onChange={() => onChoose(i.id, i.code)}
+          />
+          <span>
+            <Mono value={i.code} />
+          </span>
+        </label>
+      ))}
+      {unlisted ? (
+        <label className="d-check">
+          <input type="radio" name={`d-transfer-batch-${line.id}`} checked readOnly />
+          <span>{kept(!list.isLoading && !list.error && !list.inlineError && !list.hasMore)}</span>
+        </label>
+      ) : null}
       {list.inlineError ? <ErrorLine text={t("transfers.create.identitiesFailed")} /> : null}
       {(list.error && list.error.kind !== "not-found") || list.inlineError ? (
         <Button size="sm" onClick={list.retry}>
@@ -442,9 +459,9 @@ export function TransferCreateSheet({
   const scope = useOverviewSession();
   const mine = useSourceStores(scope.activeStoreId);
   const form = useDraftForm<Draft>(draft, panel);
+  const openedWith = useOpenedWith(write, Boolean(form.restored));
   const [start] = useState(() => startOf(form.restored ? form.restored.from : proposal));
   const { values, errors, setErrors, edit } = useCreateForm(write, start, form.restored);
-  const [openedWith] = useState(write.outcome);
   const source = values.source || (mine.rows.length === 1 ? (mine.rows[0]?.id ?? "") : "");
   const destinations = useTransferDestinations(scope.tenantId, source);
   const stocks = useLineStocks(
@@ -453,7 +470,7 @@ export function TransferCreateSheet({
     values.lines.map((l) => l.productId),
   );
   const input = operatorInput({ ...values, source });
-  const retry = write.outcome?.kind === "failed" && write.holds(input);
+  const retry = isUnresolved(write.outcome) && write.holds(input);
   const dirty = isDirty(values, start, retry);
   form.sync(values, dirty);
   const waiting = useRateLimit().active;
@@ -630,7 +647,7 @@ export function TransferCreateSheet({
           )}
         </Field>
         <p className="d-muted">{t("transfers.create.effect")}</p>
-        <TransferOutcome write={write} input={input} openedWith={openedWith} />
+        <TransferOutcome write={write} input={input} openedWith={openedWith} creating />
       </form>
     </FormSheet>
   );
