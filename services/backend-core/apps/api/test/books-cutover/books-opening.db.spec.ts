@@ -183,28 +183,80 @@ describe("the wait", () => {
 
   it("releases 50,000 rows in the order they had, within 5 seconds", async () => {
     if (skipped()) return;
+    await releaseBacklog();
+  }, 120_000);
+});
+
+/** 50,000 purchases wait; the opening posts; they are offered after it, in their order, and fast. */
+async function releaseBacklog(): Promise<void> {
+  await admin.query(
+    `INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id, payload_hash, status, retry_count)
+     SELECT gen_random_uuid(), $1, NULL, 'purchase_invoice', gen_random_uuid(), 'retail-tower', 'bulk:' || n, repeat('c', 64), 'pending', 0
+       FROM generate_series(1, 50000) n ORDER BY n`,
+    [t.tenantId],
+  );
+  // Far above the usual second: the plan this guards against takes a minute.
+  expect(await secondsOf(() => submit())).toBeLessThan(20);
+  for (const item of await erpnext().openings()) await erpnext().post(item.workItemRef);
+  const [ledger] = await erpnext().openings();
+  const seconds = await secondsOf(() => erpnext().post(ledger!.workItemRef));
+  const r = await admin.query<{ out_of_order: number; n: number; lowest: string; opening: string }>(
+    `SELECT count(*) FILTER (WHERE external_id <> 'bulk:' || rn)::int AS out_of_order, count(*)::int AS n, min(sequence)::text AS lowest,
+            (SELECT max(sequence)::text FROM erpnext_posting_status WHERE tenant_id = $1 AND kind LIKE 'opening_%') AS opening
+       FROM (SELECT external_id, sequence, row_number() OVER (ORDER BY sequence) AS rn FROM erpnext_posting_status
+              WHERE tenant_id = $1 AND kind = 'purchase_invoice') x`,
+    [t.tenantId],
+  );
+  expect(r.rows[0]).toMatchObject({ out_of_order: 0, n: 50_000 });
+  expect(BigInt(r.rows[0]!.lowest)).toBeGreaterThan(BigInt(r.rows[0]!.opening));
+  expect(seconds).toBeLessThan(5);
+}
+
+async function secondsOf(work: () => Promise<unknown>): Promise<number> {
+  const started = Date.now();
+  await work();
+  return (Date.now() - started) / 1000;
+}
+
+/**
+ * Statistics taken while this shop had no posting at all, and kept that way: the planner then expects one row for it
+ * however many it gets, as it did on CI when autovacuum had looked between two specs.
+ */
+describe("with statistics from before the shop's backlog", () => {
+  const TABLES = ["erpnext_posting_status", "sales"] as const;
+  beforeEach(async () => {
+    if (skipped()) return;
+    await oneOfEach(AFTER, await seedOpeningTenant(admin));
+    for (const table of TABLES) {
+      await admin.query(`ALTER TABLE ${table} SET (autovacuum_enabled = false)`);
+      await admin.query(`ANALYZE ${table}`);
+    }
+  });
+  afterEach(async () => {
+    if (skipped()) return;
+    for (const table of TABLES) await admin.query(`ALTER TABLE ${table} RESET (autovacuum_enabled)`);
+  });
+
+  it("releases 50,000 rows in the same time and order", async () => {
+    if (skipped()) return;
+    await releaseBacklog();
+  }, 120_000);
+
+  it("closes 10,000 sales from before the start without reading them once for every one", async () => {
+    if (skipped()) return;
     await admin.query(
-      `INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id, payload_hash, status, retry_count)
-       SELECT gen_random_uuid(), $1, NULL, 'purchase_invoice', gen_random_uuid(), 'retail-tower', 'bulk:' || n, repeat('c', 64), 'pending', 0
-         FROM generate_series(1, 50000) n ORDER BY n`,
-      [t.tenantId],
+      `WITH s AS (
+         INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date, source_system, external_id, payload_hash, created_by)
+         SELECT gen_random_uuid(), $1, $2, 'EGP', 5, now(), $3, 'pos', 'history:' || n, repeat('c', 64), $4 FROM generate_series(1, 10000) n
+         RETURNING id)
+       INSERT INTO erpnext_posting_status (id, tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash, status, retry_count)
+       SELECT gen_random_uuid(), $1, $2, id, 'sale_post', id, 'pos', 'sale:' || id, repeat('c', 64), 'pending', 0 FROM s`,
+      [t.tenantId, t.storeId, BEFORE, t.actorId],
     );
-    await submit();
-    for (const item of await erpnext().openings()) await erpnext().post(item.workItemRef);
-    const [ledger] = await erpnext().openings();
-    const started = Date.now();
-    await erpnext().post(ledger!.workItemRef);
-    const seconds = (Date.now() - started) / 1000;
-    const r = await admin.query<{ out_of_order: number; n: number; lowest: string; opening: string }>(
-      `SELECT count(*) FILTER (WHERE external_id <> 'bulk:' || rn)::int AS out_of_order, count(*)::int AS n, min(sequence)::text AS lowest,
-              (SELECT max(sequence)::text FROM erpnext_posting_status WHERE tenant_id = $1 AND kind LIKE 'opening_%') AS opening
-         FROM (SELECT external_id, sequence, row_number() OVER (ORDER BY sequence) AS rn FROM erpnext_posting_status
-                WHERE tenant_id = $1 AND kind = 'purchase_invoice') x`,
-      [t.tenantId],
-    );
-    expect(r.rows[0]).toMatchObject({ out_of_order: 0, n: 50_000 });
-    expect(BigInt(r.rows[0]!.lowest)).toBeGreaterThan(BigInt(r.rows[0]!.opening));
-    expect(seconds).toBeLessThan(5);
+    let closed: BooksCutoverBody | undefined;
+    // About a second here; over half a minute with the nested loops.
+    expect(await secondsOf(async () => (closed = await submit()))).toBeLessThan(15);
+    expect(closed!.wait).toMatchObject({ closedCount: 10_000, waitingCount: 0 });
   }, 120_000);
 });
 
