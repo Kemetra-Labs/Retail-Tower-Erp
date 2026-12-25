@@ -62,6 +62,13 @@ export interface CashUpShiftRow {
    * `shift_closes` row). Read by `findShift` only; absent elsewhere.
    */
   readonly notCounted?: boolean;
+  /**
+   * RTV-111: whether the shift's movements and variance post to ERPNext. Decided when the shift was first recorded and
+   * never changed. False (or absent) for every shift recorded before migration 0186.
+   */
+  readonly postsDrawerCash?: boolean;
+  /** RTV-111: the tenant's books start date, set by the service on a locked shift that posts its drawer cash. */
+  readonly drawerBooksStart?: string | null;
 }
 
 /** The ShiftOpened fact to record; scope comes from the `DeviceScope`. */
@@ -79,6 +86,11 @@ export interface NewCashUpShift {
   readonly payloadHash: Buffer;
   /** RT-387: recorded verbatim with its accept-and-flag findings; null (or absent) for an open without one. */
   readonly frozenPolicy?: RecordedFrozenPolicy | null;
+  /**
+   * RTV-111: the first store-local day whose shifts post their drawer cash to ERPNext; null (or absent) when none does.
+   * The shift stores a yes when its own business date is on or after it.
+   */
+  readonly drawerPostsFrom?: string | null;
 }
 
 export type InsertShiftOutcome =
@@ -203,7 +215,7 @@ export const OPEN_DEVICE_INDEX = "uq_shifts_cash_up_open_device";
 const SHIFT_COLUMNS = `
   shift_id, tenant_id, store_id, opening_device_id, opening_cashier_user_id, opened_at,
   lifecycle_state, currency_code, opening_float::text AS opening_float,
-  business_date::text AS business_date, received_at, recorded_by_user_id, payload_hash,
+  business_date::text AS business_date, received_at, recorded_by_user_id, payload_hash, posts_drawer_cash,
   ${FROZEN_POLICY_COLUMNS}`;
 
 const MOVEMENT_COLUMNS = `
@@ -223,35 +235,48 @@ const CLOSE_COLUMNS = `
  * $1 shift, $2 tenant, $3 store, $4 device, $5 opening user, $6 openedAt,
  * $7 currency, $8 opening float, $9 recording actor, $10 payload hash,
  * $11-$16 the frozen policy (source, revision, mode, limit, currency, flags;
- * all null for an open without one, RT-387).
+ * all null for an open without one, RT-387), $17 the first day whose shifts
+ * post their drawer cash (null: none, RTV-111).
  *
  * The store zone is read `FOR SHARE` here and in the adoption below (spec
  * 038 FR-007): a store time zone change holds the store row `FOR UPDATE`
  * across its open-shift check and write, so an open that races it either
  * waits and takes the new zone, or commits first and blocks the change.
  */
+const STORE_DAY_SQL = `
+  WITH store AS MATERIALIZED (
+    SELECT ($6::timestamptz AT TIME ZONE s.timezone)::date AS local_day, (now() AT TIME ZONE s.timezone)::date AS today
+      FROM stores s WHERE s.id = $3::uuid AND s.tenant_id = $2::uuid FOR SHARE)
+  SELECT (SELECT local_day FROM store) AS local_day, (SELECT today FROM store) AS today`;
+
+/**
+ * RTV-111: whether the shift posts its drawer cash. Received on or after the start day too: a till clock that is ahead
+ * must not send cash that the opening balances still count, and from that day on the start date can no longer move.
+ */
+const POSTS_SQL = `COALESCE(day.local_day >= $17::date AND day.today >= $17::date, false)`;
+
 const INSERT_SHIFT_SQL = `
   INSERT INTO shifts
     (shift_id, tenant_id, store_id, opening_device_id, opening_cashier_user_id, opened_at,
      source, currency_code, opening_float, business_date, received_at, recorded_by_user_id,
      payload_hash, frozen_policy_source, frozen_policy_revision_id, frozen_policy_mode,
-     frozen_policy_limit_amount, frozen_policy_currency_code, frozen_policy_flags)
-  VALUES ($1, $2, $3, $4, $5, $6::timestamptz, 'cash_up', $7, $8::numeric,
-          (SELECT ($6::timestamptz AT TIME ZONE s.timezone)::date
-             FROM stores s WHERE s.id = $3 AND s.tenant_id = $2 FOR SHARE),
-          now(), $9, $10, $11, $12::uuid, $13, $14::numeric, $15, $16::text[])
+     frozen_policy_limit_amount, frozen_policy_currency_code, frozen_policy_flags, posts_drawer_cash)
+  WITH day AS MATERIALIZED (${STORE_DAY_SQL})
+  SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::timestamptz, 'cash_up', $7, $8::numeric, day.local_day,
+         now(), $9::uuid, $10::bytea, $11, $12::uuid, $13, $14::numeric, $15, $16::text[],
+         ${POSTS_SQL}
+    FROM day
   ON CONFLICT (shift_id) DO NOTHING
   RETURNING ${SHIFT_COLUMNS}`;
 
 /** Same parameters: adopt an open legacy row of this scope, opened_at and opening user. */
 const ADOPT_LEGACY_SHIFT_SQL = `
+  WITH day AS MATERIALIZED (${STORE_DAY_SQL})
   UPDATE shifts
      SET source = 'cash_up',
          currency_code = $7,
          opening_float = $8::numeric,
-         business_date = (SELECT (shifts.opened_at AT TIME ZONE s.timezone)::date
-                            FROM stores s WHERE s.id = shifts.store_id AND s.tenant_id = shifts.tenant_id
-                             FOR SHARE),
+         business_date = day.local_day,
          received_at = now(),
          recorded_by_user_id = $9,
          payload_hash = $10,
@@ -260,7 +285,9 @@ const ADOPT_LEGACY_SHIFT_SQL = `
          frozen_policy_mode = $13,
          frozen_policy_limit_amount = $14::numeric,
          frozen_policy_currency_code = $15,
-         frozen_policy_flags = $16::text[]
+         frozen_policy_flags = $16::text[],
+         posts_drawer_cash = ${POSTS_SQL}
+    FROM day
    WHERE shift_id = $1
      AND tenant_id = $2
      AND store_id = $3
@@ -270,6 +297,35 @@ const ADOPT_LEGACY_SHIFT_SQL = `
      AND source = 'legacy'
      AND lifecycle_state = 'open'
   RETURNING ${SHIFT_COLUMNS}`;
+
+interface PostingDayParams {
+  /** The condition under which the fact posts; when it does not hold, both columns are null. */
+  readonly when: string;
+  readonly instant: string;
+  readonly store: string;
+  readonly tenant: string;
+  readonly booksStart: string;
+  readonly shiftDay: string;
+}
+/**
+ * RTV-111: the store-local day a drawer fact posts on, stored with the fact so that a later zone change cannot move it.
+ * No lock on the store: the caller holds the open shift's row, and a zone change is refused while a shift is open.
+ *
+ * A shift that posts was opened AND received on or after the books start (`POSTS_SQL`), so a fact dated before it carries
+ * a till clock that was set back. It posts on the shift's day, or on today when the shift's own clock was ahead; neither
+ * is before the books start. `occurred_at` keeps what the till said, and `corrected` says that the day was moved.
+ */
+const postingDaySql = (p: PostingDayParams): string =>
+  `WITH posting AS (
+     SELECT CASE WHEN d.day >= ${p.booksStart}::date THEN d.day ELSE LEAST(${p.shiftDay}::date, d.today) END AS day,
+            d.day < ${p.booksStart}::date AS corrected
+       FROM stores s,
+            LATERAL (SELECT (${p.instant}::timestamptz AT TIME ZONE s.timezone)::date AS day,
+                            (now() AT TIME ZONE s.timezone)::date AS today) d
+      WHERE s.id = ${p.store}::uuid AND s.tenant_id = ${p.tenant}::uuid AND ${p.when})`;
+
+/** `posting_date, posting_date_corrected` of an INSERT that `postingDaySql` opens. */
+const POSTING_DAY_COLUMNS_SQL = "(SELECT day FROM posting), (SELECT corrected FROM posting)";
 
 interface ShiftDbRow extends FrozenPolicyDbColumns {
   shift_id: string;
@@ -285,6 +341,7 @@ interface ShiftDbRow extends FrozenPolicyDbColumns {
   received_at: Date;
   recorded_by_user_id: string;
   payload_hash: Buffer;
+  posts_drawer_cash: boolean | null;
 }
 
 interface MovementDbRow {
@@ -340,6 +397,7 @@ function toShift(row: ShiftDbRow): CashUpShiftRow {
     recordedByUserId: row.recorded_by_user_id,
     payloadHash: row.payload_hash,
     frozenPolicy: toRecordedFrozenPolicy(row),
+    postsDrawerCash: row.posts_drawer_cash === true,
   };
 }
 
@@ -521,6 +579,7 @@ export class ShiftCashUpRepository {
       shift.recordedByUserId,
       shift.payloadHash,
       ...frozenPolicyParams(shift.frozenPolicy ?? null),
+      shift.drawerPostsFrom ?? null,
     ];
     await client.query("SAVEPOINT shift_cash_up_open");
     let outcome: InsertShiftOutcome;
@@ -582,10 +641,13 @@ export class ShiftCashUpRepository {
     movement: NewCashMovement,
   ): Promise<CashMovementRow | null> {
     const r = await client.query<MovementDbRow>(
-      `INSERT INTO shift_cash_movements
+      `${postingDaySql({ when: "$14::boolean", instant: "$11", store: "$4", tenant: "$3", booksStart: "$15", shiftDay: "$16" })}
+       INSERT INTO shift_cash_movements
          (id, shift_id, tenant_id, store_id, device_id, currency_code, kind, amount, reason_code,
-          note, occurred_at, recorded_by_user_id, received_at, payload_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10, $11::timestamptz, $12, now(), $13)
+          note, occurred_at, recorded_by_user_id, received_at, payload_hash, posting_date,
+          posting_date_corrected)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10, $11::timestamptz, $12, now(), $13,
+               ${POSTING_DAY_COLUMNS_SQL})
        ON CONFLICT (id) DO NOTHING
        RETURNING ${MOVEMENT_COLUMNS}`,
       [
@@ -602,6 +664,9 @@ export class ShiftCashUpRepository {
         movement.occurredAt,
         movement.recordedByUserId,
         movement.payloadHash,
+        shift.postsDrawerCash === true,
+        shift.drawerBooksStart ?? null,
+        shift.businessDate,
       ],
     );
     const row = r.rows[0];
@@ -695,15 +760,17 @@ export class ShiftCashUpRepository {
     close: ShiftCloseFact,
   ): Promise<ShiftCloseRow> {
     const r = await client.query<CloseDbRow>(
-      `INSERT INTO shift_closes
+      `${postingDaySql({ when: "$24::boolean AND $17::numeric <> 0", instant: "$6", store: "$3", tenant: "$2", booksStart: "$25", shiftDay: "$26" })}
+       INSERT INTO shift_closes
          (shift_id, tenant_id, store_id, device_id, currency_code, closed_at, closing_user_id,
           close_kind, forced_reason, opening_float, cash_sales_total, cash_refunds_total,
           pay_in_total, pay_out_total, expected_cash, counted_cash, variance, sale_count,
           variance_approved_by_user_id, recorded_by_user_id, received_at, payload_hash,
-          approval_required_by_policy, approval_missing, void_cash_reported)
+          approval_required_by_policy, approval_missing, void_cash_reported, posting_date, posting_date_corrected)
        VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8, $9, $10::numeric, $11::numeric,
                $12::numeric, $13::numeric, $14::numeric, $15::numeric, $16::numeric,
-               $17::numeric, $18, $19, $20, now(), $21, $22, $23, $24)
+               $17::numeric, $18, $19, $20, now(), $21, $22, $23, $27,
+               ${POSTING_DAY_COLUMNS_SQL})
        RETURNING ${CLOSE_COLUMNS}`,
       [
         shift.shiftId,
@@ -729,6 +796,9 @@ export class ShiftCashUpRepository {
         close.payloadHash,
         close.approvalRequiredByPolicy ?? "unknown",
         close.approvalMissing ?? "unknown",
+        shift.postsDrawerCash === true,
+        shift.drawerBooksStart ?? null,
+        shift.businessDate,
         close.voidCashReported ?? false,
       ],
     );

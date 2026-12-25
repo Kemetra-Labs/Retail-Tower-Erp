@@ -16,6 +16,7 @@
  * ADOPTED once (legacy → cash_up, setting only the cash-up columns). Policies, CHECKs and triggers live in the SQL migrations.
  */
 import {
+  boolean,
   char,
   check,
   customType,
@@ -80,6 +81,9 @@ export const shifts = pgTable(
     frozenPolicyLimitAmount: numeric("frozen_policy_limit_amount", { precision: 19, scale: 4 }),
     frozenPolicyCurrencyCode: char("frozen_policy_currency_code", { length: 3 }),
     frozenPolicyFlags: text("frozen_policy_flags").array(),
+    // 0186 (RTV-111): whether the shift sends its drawer cash facts to ERPNext, decided once at its first record or
+    // adoption, never after. NULL is a no: a legacy row, or a shift recorded before 0186.
+    postsDrawerCash: boolean("posts_drawer_cash"),
   },
   (t) => [
     check("shifts_lifecycle_state_check", sql`${t.lifecycleState} IN ('open', 'closed', 'closed_forced')`),
@@ -155,6 +159,10 @@ export const shifts = pgTable(
     check(
       "shifts_frozen_policy_currency_code_format",
       sql`${t.frozenPolicyCurrencyCode} IS NULL OR ${t.frozenPolicyCurrencyCode} ~ '^[A-Z]{3}$'`,
+    ),
+    check(
+      "shifts_posts_drawer_cash_cash_up_only",
+      sql`${t.source} = 'cash_up' OR ${t.postsDrawerCash} IS NULL`,
     ),
     // Composite FK targets for the 0036 fact tables.
     unique("uq_shifts_cash_up_movement_target").on(

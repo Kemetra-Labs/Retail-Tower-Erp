@@ -3,7 +3,7 @@ import { type Page, expect, overviewHeading, test } from "./fixtures";
 
 /**
  * RT-18 shift-close variance review E2E against mocked Backend-Core (C-5).
- * S1: role-gated nav → list (non-zero variance floor sent, signed variance, store
+ * S1: role-gated nav → list (needs_review sent, signed variance, store
  * time zone) → detail (cash reconciliation, recorded approver as attribution).
  * S2: a failed continuation page keeps the loaded rows and retries.
  * S3: cashier — no nav entry. S4: uniform 404 on the list and on a detail.
@@ -14,6 +14,7 @@ const DUBAI = "0190f000-0000-7000-8000-0000000000a1";
 const SHIFT_1 = "0190f000-0000-7000-8000-0000000000b1";
 const SHIFT_2 = "0190f000-0000-7000-8000-0000000000b2";
 const USER = "0190f000-0000-7000-8000-0000000000c1";
+const SALE = "0190f000-0000-7000-8000-0000000000e1";
 const CLOSED_AT = "2026-10-07T20:30:00Z";
 
 function ctx(role: string) {
@@ -94,7 +95,7 @@ async function mockBase(page: Page, role: string): Promise<void> {
   await page.route(`**/api/v1/stores/${DUBAI}`, (r) => r.fulfill(json(store)));
 }
 
-test("S1: owner → list (floor, signed variance, store zone) → detail", async ({
+test("S1: owner → list (needs_review, signed variance, store zone) → detail", async ({
   page,
   t,
   appLocale,
@@ -113,10 +114,11 @@ test("S1: owner → list (floor, signed variance, store zone) → detail", async
   await page.getByRole("link", { name: t("shell.nav.shiftCloses") }).click();
   await expect(page.getByRole("heading", { name: t("shift.list.title") })).toBeVisible();
 
-  // Exception = non-zero variance: the server is asked for it, the page does not filter.
+  // The server is asked for the closes that need a look, the page does not filter.
   const row = page.getByRole("row", { name: /Dubai Mall/ });
   await expect(row).toBeVisible();
-  expect(queries[0].get("min_abs_variance")).toBe("0.0001");
+  expect(queries[0].get("needs_review")).toBe("true");
+  expect(queries[0].has("min_abs_variance")).toBe(false);
   await expect(row.getByText("-40.00 EGP")).toBeVisible();
   await expect(row.getByText(t("shift.variance.short"))).toBeVisible();
   // 20:30Z is the next day, 00:30, in Dubai (+4).
@@ -134,6 +136,58 @@ test("S1: owner → list (floor, signed variance, store zone) → detail", async
 
   await page.getByRole("link", { name: t("shift.detail.back") }).click();
   await expect(page.getByRole("heading", { name: t("shift.list.title") })).toBeVisible();
+});
+
+test("S5 (RTV-101): a close with no variance but void cash to check is listed and explained", async ({
+  page,
+  t,
+}) => {
+  await mockBase(page, "store_manager");
+  const flagged = { variance: "0.0000", voidCashReported: true, voidCashToCheck: true };
+  const payout = {
+    kind: "payout",
+    amount: "50.0000",
+    saleId: SALE,
+    voidRef: "0190f000-0000-7000-8000-0000000000e2",
+    outcome: "claimed",
+    saleExternalId: null,
+    reason: null,
+    paidAt: null,
+    approvalId: null,
+    approvedByUserId: null,
+    requestedByUserId: null,
+    findings: [],
+  };
+  const exception = {
+    ...payout,
+    kind: "exception",
+    amount: "12.5000",
+    saleId: null,
+    voidRef: null,
+    outcome: null,
+    saleExternalId: "pos-pulse:2026-10-07-0042",
+    reason: "void_refused",
+    paidAt: "2026-10-07T12:00:00Z",
+    approvalId: "0190f000-0000-7000-8000-0000000000e3",
+    approvedByUserId: USER,
+    requestedByUserId: USER,
+    findings: ["sale_unknown", "approver_unverified"],
+  };
+  await page.route("**/api/v1/shift-closes?**", (r) =>
+    r.fulfill(json({ items: [summary(SHIFT_1, flagged)], nextCursor: null })),
+  );
+  await page.route(`**/api/v1/shift-closes/${SHIFT_1}`, (r) =>
+    r.fulfill(json({ ...detail, ...flagged, voidCashLines: [payout, exception] })),
+  );
+
+  await page.goto("/shift-closes");
+  const row = page.getByRole("row", { name: /Dubai Mall/ });
+  await expect(row.getByText(t("shift.voidCash.toCheck"))).toBeVisible();
+  await row.click();
+  const section = page.getByRole("region", { name: t("shift.voidCash.title") });
+  await expect(section.getByText(t("shift.voidCash.reason.void_refused"))).toBeVisible();
+  await expect(section.getByText(t("shift.voidCash.finding.approver_unverified"))).toBeVisible();
+  await expect(section.getByRole("link", { name: SALE })).toHaveAttribute("href", `/sales/${SALE}`);
 });
 
 test("S2: a failed continuation keeps the loaded rows and retries", async ({ page, t }) => {

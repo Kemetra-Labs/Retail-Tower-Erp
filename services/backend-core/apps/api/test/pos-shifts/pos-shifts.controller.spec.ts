@@ -37,6 +37,7 @@ import {
   type OperatorTokenVerifier,
 } from "../../src/auth/operator-token-verifier";
 import { PosShiftsModule } from "../../src/pos-shifts/pos-shifts.module";
+import { ShiftDrawerPostingsModule } from "../../src/erp-sync/shift-drawer-postings.module";
 import { ShiftRefundSettlementsModule } from "../../src/sales/shift-refund-settlements.module";
 import { PosShiftsService } from "../../src/pos-shifts/pos-shifts.service";
 import { PG_POOL } from "../../src/database";
@@ -251,7 +252,7 @@ beforeAll(async () => {
     ]);
 
     const moduleRef = await Test.createTestingModule({
-      imports: [PosShiftsModule, ShiftRefundSettlementsModule],
+      imports: [PosShiftsModule, ShiftRefundSettlementsModule, ShiftDrawerPostingsModule],
     })
       .overrideProvider(PG_POOL)
       .useValue(pool)

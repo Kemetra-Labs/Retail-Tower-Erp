@@ -317,7 +317,7 @@ The sales screens link out. They never re-render another screen's data.
 | --- | --- | --- | --- |
 | Receivables list row | Sale detail | `Receivable.saleRef` → `/sales/:saleRef` | Available once 012 ships (receivables already carry `saleRef`). |
 | Sale detail | Receivables for this sale | `/receivables?sale=<saleRef>` | **Blocked** on proposed issue 3 (no `sale_ref` filter today). Hidden until then. |
-| Sale detail | Shift-close exceptions for the store and day | `/shift-closes?store=<storeId>&from=<businessDate>&to=<businessDate>` (keys `ShiftCloseList` already reads) | Available. Labelled "shift-close exceptions (non-zero variance) that day": RT-18's `buildListQuery` always sends `min_abs_variance >= 0.0001`, so balanced closes are not listed. Sales carry no shift id, so it is not "this sale's shift", and a shift that crosses midnight may close the next day. A link to *all* closes that day needs an all-closes URL key on `ShiftCloseList` (console dependency, not this slice). |
+| Sale detail | Shift-close exceptions for the store and day | `/shift-closes?store=<storeId>&from=<businessDate>&to=<businessDate>` (keys `ShiftCloseList` already reads) | Available. Labelled "shift-close exceptions (non-zero variance) that day": RT-18's `buildListQuery` always sends `min_abs_variance >= 0.0001`, so balanced closes are not listed. (Since RTV-101 it sends `needs_review`, so a balanced close is listed when it has void cash to check.) Sales carry no shift id, so it is not "this sale's shift", and a shift that crosses midnight may close the next day. A link to *all* closes that day needs an all-closes URL key on `ShiftCloseList` (console dependency, not this slice). |
 | Sale detail | Audit search | `/audit` filtered by store, date and the console sales audit actions (`console_sales.listed`, `console_sales.detail_read`) plus `sale_history.` / `sale.` | **Blocked.** `AuditSearch` keeps no filter state in the URL and the audit API has no `saleRef` filter. Needs URL filter state in spec 006 (dependency, not this slice). |
 | Sale detail | Sync repair | — | Not linked. Repair is the sale-sync-ops repair surface (not yet specified; see spec 016 §10), `owner`/`tenant_admin` only. |
 
@@ -412,9 +412,9 @@ The later implementation is accepted when:
   received…" empty state appears only for `items: []` with `nextCursor: null`; an empty
   page with a non-null `nextCursor` shows "load more" instead and never claims there are
   no sales.
-- **AC-14.** A receivable row opens its sale detail. The link labelled "shift-close
-  exceptions (non-zero variance) that day" opens that store and day on the shift-close
-  exception list.
+- **AC-14.** A receivable row opens its sale detail. The link labelled "Shift closes that
+  need a look that day" opens that store and day on the shift-close exception list
+  (a non-zero variance, or void cash to check: RTV-101).
 - **AC-15.** Network traces show only Backend-Core console routes; no `/api/pos/v1/**`,
   ERPNext or Connector requests.
 - **AC-16.** Opening a sale writes one detail-read audit event, and a list request

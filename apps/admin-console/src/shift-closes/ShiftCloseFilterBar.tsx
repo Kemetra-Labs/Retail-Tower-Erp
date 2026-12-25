@@ -5,7 +5,7 @@
  * recorded behind «فلاتر إضافية». Apply, a ghost Clear. A date is read in the
  * selected store's zone, else UTC, and the bar says which: in the note and, since
  * RT-1299, in each date field's own label. The bar never offers
- * a zero-variance view: "exception" is non-zero variance only, set in the query.
+ * a view of the closes that need no look: `needs_review` is set in the query.
  */
 import { FilterBar, type FilterChip, FilterField, isolate, ltr } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
@@ -14,6 +14,7 @@ import {
   type FilterErrors,
   type ShiftCloseFilters,
   filtersFromSearch,
+  notApprovedKey,
   validateFilters,
 } from "./shiftCloseFilters";
 import type { StoreInfo } from "./useShiftCloses";
@@ -156,7 +157,7 @@ function ValueFields({ draft, set, errors }: Readonly<FieldsProps>): React.JSX.E
         >
           <option value="">{t("shift.filter.approvalAny")}</option>
           <option value="approved">{t("shift.filter.approvalApproved")}</option>
-          <option value="not_approved">{t("shift.filter.approvalNotApproved")}</option>
+          <option value="not_approved">{t(notApprovedKey(draft))}</option>
         </select>
       </Field>
     </>
@@ -212,7 +213,7 @@ function useChips(
   if (applied.approval) {
     chips.push({
       key: "approval",
-      label: `${t("shift.filter.approval")}: ${isolate(t(applied.approval === "approved" ? "shift.filter.approvalApproved" : "shift.filter.approvalNotApproved"))}`,
+      label: `${t("shift.filter.approval")}: ${isolate(t(applied.approval === "approved" ? "shift.filter.approvalApproved" : notApprovedKey(applied)))}`,
       onRemove: remove({ approval: "" }),
     });
   }

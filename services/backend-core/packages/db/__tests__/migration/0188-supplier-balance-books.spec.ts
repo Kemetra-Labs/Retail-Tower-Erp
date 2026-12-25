@@ -1,5 +1,5 @@
 /**
- * RTV-87: `0186_supplier_balance_books` on a real PostgreSQL, on top of every earlier migration with a closed reading
+ * RTV-87: `0188_supplier_balance_books` on a real PostgreSQL, on top of every earlier migration with a closed reading
  * already present (the UPGRADE path):
  *   - the reading that was there is unchanged and carries no answer;
  *   - an answer is whole, only on a reported request, `none` or `present`, with a list of years;
@@ -15,14 +15,14 @@ import { applyMigrationsBefore, asApp, asMigrationOwner, errorCode, startPgEnvOr
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0186_supplier_balance_books.sql";
+const UP_NAME = "0188_supplier_balance_books.sql";
 const upSql = readFileSync(resolve(DRIZZLE_DIR, UP_NAME), "utf8");
-const downSql = readFileSync(resolve(DRIZZLE_DIR, "0186_supplier_balance_books.down.sql"), "utf8");
+const downSql = readFileSync(resolve(DRIZZLE_DIR, "0188_supplier_balance_books.down.sql"), "utf8");
 
-const TENANT_A = "01860000-0000-7000-8000-00000000a001";
-const TENANT_B = "01860000-0000-7000-8000-00000000b001";
-const OLD = "01860000-0000-7000-8000-00000000a101";
-const OPEN = "01860000-0000-7000-8000-00000000a102";
+const TENANT_A = "01880000-0000-7000-8000-00000000a001";
+const TENANT_B = "01880000-0000-7000-8000-00000000b001";
+const OLD = "01880000-0000-7000-8000-00000000a101";
+const OPEN = "01880000-0000-7000-8000-00000000a102";
 const REQUESTS = "erpnext_supplier_balance_requests";
 const YEARS = JSON.stringify([{ startDate: "2027-01-01", endDate: "2027-12-31" }]);
 
@@ -58,7 +58,7 @@ const columns = async (): Promise<number> =>
     await env!.admin.query(`SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name LIKE 'books_%'`, [REQUESTS])
   ).rowCount ?? 0;
 
-describe("0186_supplier_balance_books", () => {
+describe("0188_supplier_balance_books", () => {
   it("leaves an existing reading as it was, without an answer", async () => {
     if (env === null) return;
     const r = await env.admin.query(`SELECT status, is_current, books_history, books_fiscal_years FROM ${REQUESTS} WHERE id = $1`, [OLD]);

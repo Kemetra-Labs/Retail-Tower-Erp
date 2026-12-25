@@ -48,12 +48,18 @@
  * `cashVoidExceptions`). Each line is recorded whatever it says, and a payout
  * that passes every rule claims its void; only with the refund cross-check on
  * does a payout that fails one refuse the close (`shift-void-cash.ts`).
+ *
+ * Drawer cash to ERPNext (RTV-111). An open stores once whether its shift
+ * posts. For such a shift, the first record of a movement, and of a close
+ * with a difference, writes its posting row in the same transaction, after
+ * taking the tenant's posting feed lock ahead of the shift row lock. A
+ * replay and a force close write none.
  */
 import { createHash } from "node:crypto";
 
 import { UnauthorizedException } from "@nestjs/common";
 
-import { runWithTenantContext } from "@data-pulse-2/db";
+import { lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db";
 import type { Logger } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
@@ -91,6 +97,7 @@ import {
 } from "./shift-close-approver";
 import { frozenPolicyHashForm, type RecordedFrozenPolicy } from "./shift-frozen-policy";
 import { isShiftRefundCrossCheckEnabled, refundRefFailure, refundSettlementFailure } from "./shift-refund-refs";
+import type { DrawerCashFactRef, ShiftDrawerPostings } from "./shift-drawer-postings.port";
 import type { ShiftRefundSettlementReader } from "./shift-refund-settlements.port";
 import { ShiftStoreUserReader } from "./shift-store-user";
 import {
@@ -162,6 +169,8 @@ export class ShiftCashUpService {
     private readonly logger?: Pick<Logger, "warn">,
     /** RT-1624: catalog's settlement reader (SHIFT_REFUND_SETTLEMENTS); a bare test without it fails closed. */
     private readonly settlements?: ShiftRefundSettlementReader,
+    /** RTV-111: erp-sync's posting rows (SHIFT_DRAWER_POSTINGS); without it no shift is stored as posting. */
+    private readonly drawerPostings?: ShiftDrawerPostings,
   ) {}
 
   /**
@@ -189,6 +198,7 @@ export class ShiftCashUpService {
         recordedByUserId: ctx.actorUserId,
         payloadHash: hash,
         frozenPolicy: await this.recordedPolicy(client, ctx, fact),
+        drawerPostsFrom: (await this.drawerPostings?.postsFrom(client, ctx.scope.tenantId)) ?? null,
       });
       if (outcome.kind === "inserted") {
         return { created: true, projection: toShiftProjection(outcome.shift, null) };
@@ -215,7 +225,9 @@ export class ShiftCashUpService {
       const hash = movementHash(shift, fact);
       const existing = await this.repo.findMovement(client, shift, fact.movementId);
       if (existing !== null) return replayMovement(existing, hash);
-      return this.insertMovement(client, { shift, fact, hash, actorUserId: ctx.actorUserId });
+      const result = await this.insertMovement(client, { shift, fact, hash, actorUserId: ctx.actorUserId });
+      await this.postDrawerCash(client, shift, { fact: "movement", id: fact.movementId });
+      return result;
     });
   }
 
@@ -355,7 +367,10 @@ export class ShiftCashUpService {
       approverUserId: fact.varianceApprovedByUserId ?? null,
     });
     const record = toCloseRecord(fact, { recordedByUserId: ctx.actorUserId, payloadHash: hash, approval });
-    return this.recordClose(client, { shift, fact, record, voidCash, crossCheck });
+    const result = await this.recordClose(client, { shift, fact, record, voidCash, crossCheck });
+    // An uncounted difference never gets here; a drawer that agrees has nothing to post.
+    if (Number(fact.variance) !== 0) await this.postDrawerCash(client, shift, { fact: "variance", id: shift.shiftId });
+    return result;
   }
 
   private inTenant<T>(ctx: ShiftWriteContext, work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -390,11 +405,35 @@ export class ShiftCashUpService {
     return { created: false, projection: toShiftProjection(shift, close) };
   }
 
-  /** The shift in scope, locked FOR UPDATE; 404 when it does not resolve. */
+  /**
+   * The shift in scope, locked FOR UPDATE; 404 when it does not resolve. RTV-111: a shift that posts its drawer cash
+   * takes the tenant's posting feed lock first (its rule: before any row lock), so the shift is read once unlocked.
+   * Whether it posts never changes after its first record, so that read decides it.
+   */
   private async lockShift(client: PoolClient, target: ShiftTarget): Promise<CashUpShiftRow> {
+    const seen = await this.repo.findShift(client, target.scope, target.shiftId);
+    if (seen === null) throw new ShiftCashUpError("shift_not_found");
+    const { tenantId } = target.scope;
+    const posts = seen.postsDrawerCash === true;
+    if (posts) await lockPostingFeedSequence(client, tenantId);
     const shift = await this.repo.findShift(client, target.scope, target.shiftId, { forUpdate: true });
     if (shift === null) throw new ShiftCashUpError("shift_not_found");
-    return shift;
+    if (!posts) return shift;
+    const drawerBooksStart = await this.wiredPostings().booksStart(client, tenantId);
+    if (drawerBooksStart === null) throw new Error("a shift posts its drawer cash, but the books start date is missing");
+    return { ...shift, drawerBooksStart };
+  }
+
+  /** Unwired is a fault, never a skipped fact. */
+  private wiredPostings(): ShiftDrawerPostings {
+    if (this.drawerPostings === undefined) throw new Error("the drawer cash postings are not wired");
+    return this.drawerPostings;
+  }
+
+  /** RTV-111: the posting row of a fact just recorded on a shift that posts. */
+  private async postDrawerCash(client: PoolClient, shift: CashUpShiftRow, ref: DrawerCashFactRef): Promise<void> {
+    if (shift.postsDrawerCash !== true) return;
+    await this.wiredPostings().record(client, shift.tenantId, ref);
   }
 
   /** The 200 replay when `shift` is closed with exactly this close, else null. */

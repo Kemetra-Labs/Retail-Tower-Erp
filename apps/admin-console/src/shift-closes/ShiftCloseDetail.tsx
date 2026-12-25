@@ -43,6 +43,7 @@ import { Link, useLocation, useParams } from "react-router";
 import { KindPill } from "./ShiftKindPill";
 import { ShiftScopePrompt } from "./ShiftScopePrompt";
 import { ShiftTimeBar } from "./ShiftTimeBar";
+import { VoidCashMark, VoidCashSection } from "./VoidCashSection";
 import { ShiftAskMount } from "./ask/ShiftAskMount";
 import {
   movementKindKey,
@@ -231,7 +232,7 @@ function ApprovalSection({ detail }: Readonly<{ detail: Detail }>): React.JSX.El
   const t = useT();
   const approver = detail.varianceApprovedByUserId;
   return (
-    <Section id="shift-approval" titleKey="shift.detail.section.approval" index={4}>
+    <Section id="shift-approval" titleKey="shift.detail.section.approval" index={5}>
       {approver ? (
         <dl className="surface__detail">
           <Field label={t("shift.field.approver")} mono>
@@ -327,7 +328,7 @@ function MovementsSection({
 function ReturnsSection({ refs }: Readonly<{ refs: readonly string[] }>): React.JSX.Element {
   const t = useT();
   return (
-    <Section id="shift-returns" titleKey="shift.detail.section.returns" index={5}>
+    <Section id="shift-returns" titleKey="shift.detail.section.returns" index={6}>
       {refs.length === 0 ? (
         <p className="content__sub">{t("shift.returns.empty")}</p>
       ) : (
@@ -351,6 +352,7 @@ function Loaded({ detail, storeName, timeZone }: Readonly<LoadedProps>): React.J
     detail.recordedByUserId,
     detail.varianceApprovedByUserId,
     ...detail.cashMovements.map((m) => m.recordedByUserId),
+    ...(detail.voidCashLines ?? []).flatMap((l) => [l.approvedByUserId, l.requestedByUserId]),
   ];
   return (
     <PeopleNames ids={personIds}>
@@ -365,6 +367,11 @@ function Loaded({ detail, storeName, timeZone }: Readonly<LoadedProps>): React.J
           <HeaderStatus label={t("shift.field.kind")}>
             <KindPill close={detail} />
           </HeaderStatus>
+          {detail.voidCashToCheck === true ? (
+            <HeaderStatus label={t("shift.voidCash.title")}>
+              <VoidCashMark close={detail} />
+            </HeaderStatus>
+          ) : null}
         </PageHeader>
         <ShiftTimeBar detail={detail} timeZone={timeZone} />
         <DetailGrid>
@@ -372,6 +379,7 @@ function Loaded({ detail, storeName, timeZone }: Readonly<LoadedProps>): React.J
           <CashSection detail={detail} />
         </DetailGrid>
         <MovementsSection detail={detail} timeZone={timeZone} />
+        <VoidCashSection detail={detail} index={4} timeZone={timeZone} />
         <DetailGrid>
           <ApprovalSection detail={detail} />
           <ReturnsSection refs={detail.cashRefundReturnRefs} />

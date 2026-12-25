@@ -56,6 +56,11 @@ import {
   openingPartReplaced,
   type OpeningPostingKind,
 } from "../books-cutover/books-cutover.store";
+import {
+  DRAWER_CASH_KIND,
+  DrawerCashWorkItemNotBuildableError,
+  drawerCashRowSource,
+} from "../drawer-cash/drawer-cash-work-item";
 import { RECONCILIATION_REQUIRED_CATEGORY } from "../erpnext-posting/erpnext-posting.service";
 import {
   isPurchasePostingKind,
@@ -297,13 +302,14 @@ export class ErpnextReconciliationService {
           reconciliation_document_ref: string | null;
           sale_id: string;
           store_id: string;
-          kind: "sale_post" | "reversal" | OpeningPostingKind | PurchasePostingKind;
+          kind: "sale_post" | "reversal" | OpeningPostingKind | PurchasePostingKind | typeof DRAWER_CASH_KIND;
           rejection_category: string | null;
           source_ref_id: string;
+          external_id: string;
           payload_hash: string;
         }>(
           `SELECT status, document_ref, reconciliation_document_ref, sale_id, store_id, kind, rejection_category,
-                  source_ref_id, payload_hash
+                  source_ref_id, external_id, payload_hash
              FROM erpnext_posting_status
             WHERE id = $1
             FOR UPDATE`,
@@ -313,7 +319,6 @@ export class ErpnextReconciliationService {
         if (!row) throw new RepairNotFoundError();
         if (isOpeningPostingKind(row.kind)) return this.repairOpening(client, input, row);
         if (isPurchasePostingKind(row.kind)) return this.repairPurchase(client, input, { ...row, kind: row.kind }, purchasesOn);
-        const saleRow = { ...row, kind: row.kind };
         // RT-191: a work item of a store outside the caller's scope (or of a
         // deleted store) is indistinguishable from a missing one.
         if (!(await this.storeWritable(client, input, row.store_id))) {
@@ -328,6 +333,10 @@ export class ErpnextReconciliationService {
           // A concurrent repair already re-offered it; do NOT re-head again.
           return this.recordRepair(client, input, "no_op_echo", null, true);
         }
+
+        // RTV-111: a drawer cash fact has no sale to resolve.
+        if (row.kind === DRAWER_CASH_KIND) return this.resendDrawerCash(client, input, row);
+        const saleRow = { ...row, kind: row.kind };
 
         // --- permanently_rejected: re-evaluate 015-RESOLVE ----------------------
         const resolvable = await this.repairEligibility(client, input.tenantId, saleRow);
@@ -453,6 +462,45 @@ export class ErpnextReconciliationService {
       payloadHash: row.payload_hash,
       rejectionCategory: row.rejection_category,
     });
+  }
+
+  /**
+   * RTV-111: a refused drawer cash fact goes out again with the same key and body, once a person has fixed the cause in
+   * ERPNext. Not when an ERPNext entry has to be looked at first, nor when its body is no longer the one hashed. The next
+   * resolution version is part of the Connector's ack key, so a second refusal is recorded and not answered as a replay
+   * of the first. It does not ask whether the switch is on: a shift that posts finishes posting.
+   */
+  private async resendDrawerCash(
+    client: PoolClient,
+    input: RepairPostingInput,
+    row: { source_ref_id: string; external_id: string; payload_hash: string; rejection_category: string | null },
+  ): Promise<RepairResult> {
+    const refusal = await this.drawerCashRefusal(client, input.workItemRef, row);
+    if (refusal !== null) return this.recordRepair(client, input, "still_failing", null, false, { reason: refusal });
+    await client.query(
+      `UPDATE erpnext_posting_status
+          SET status = 'pending', sequence = DEFAULT, rejection_message = NULL, retry_count = $2,
+              current_resolution_version = COALESCE(current_resolution_version, 1) + 1, updated_at = now()
+        WHERE id = $1`,
+      [input.workItemRef, REPAIR_RESET_RETRY_COUNT],
+    );
+    return this.recordRepair(client, input, "eligible_again", null, false);
+  }
+
+  /** Why a refused drawer cash fact may not go out again (audit metadata, never shown as is), or null. */
+  private async drawerCashRefusal(
+    client: PoolClient,
+    id: string,
+    row: { source_ref_id: string; external_id: string; payload_hash: string; rejection_category: string | null },
+  ): Promise<string | null> {
+    if (row.rejection_category === RECONCILIATION_REQUIRED_CATEGORY) return RECONCILIATION_REQUIRED_CATEGORY;
+    try {
+      await drawerCashRowSource(client, { id, sourceRefId: row.source_ref_id, externalId: row.external_id, payloadHash: row.payload_hash });
+      return null;
+    } catch (err) {
+      if (err instanceof DrawerCashWorkItemNotBuildableError) return err.reason;
+      throw err;
+    }
   }
 
   /**
