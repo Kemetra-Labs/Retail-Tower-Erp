@@ -226,7 +226,11 @@ class FrappeCountPort:
 		from frappe.utils import add_to_date, get_datetime, now_datetime
 
 		oldest = min(waiting, key=lambda r: r["creation"])
-		stuck = get_datetime(oldest["creation"]) < add_to_date(now_datetime(), days=-1)
+		day_ago = add_to_date(now_datetime(), days=-1)
+		# A long queue that still completes entries is slow, not stuck.
+		stuck = get_datetime(oldest["creation"]) < day_ago and not frappe.db.exists(
+			"Repost Item Valuation", {"status": "Completed", "modified": [">", day_ago]}
+		)
 		return CostRecalculation(oldest["name"], failed=False, stuck=stuck)
 
 	def _can_reprice(self, repost: dict, item_codes: set[str]) -> bool:

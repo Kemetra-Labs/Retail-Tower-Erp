@@ -15,6 +15,7 @@
  * (`erpnext_posting_waits`) for the first waiting receipt, direct supplier bill or arrival that brings it in. An
  * arrival that has no posting row yet (its departure is not confirmed) is stood for by its departure, and the wait moves
  * to the arrival when that is confirmed (`moveWaitsToArrivals`). Departures that would wait for each other do not.
+ * A stock count also waits for every earlier movement of its products that goes out late for these reasons.
  */
 import type { PoolClient } from "pg";
 
@@ -193,9 +194,41 @@ const RELEASE_SQL = `
       JOIN first ON first.store_id = needs.store_id AND first.item = needs.item AND first.id <> needs.id
       JOIN k target ON target.id = first.id
   ),
+  -- What goes out late, with the items it moves: a held sale and its refunds and voids, a held departure, a supplier
+  -- return that waits for its payment, and an arrival that has no row yet.
+  blockers AS (
+    SELECT needs.id, needs.store_id, needs.item, k.ts
+      FROM needs JOIN k ON k.id = needs.id
+     WHERE needs.kind <> 'inventory_count' AND needs.id IN (SELECT id FROM waits)
+    UNION ALL
+    SELECT r.id, r.store_id, needs.item, r.ts
+      FROM needs
+      JOIN k s ON s.id = needs.id
+      JOIN k r ON r.sale_id = s.sale_id AND r.kind = 'reversal'
+     WHERE needs.kind = 'sale_post' AND needs.id IN (SELECT id FROM waits)
+    UNION ALL
+    SELECT k.id, k.store_id, l.erpnext_item_ref, k.ts
+      FROM k JOIN supplier_returns sr ON sr.posting_status_id = k.id JOIN supplier_return_lines l ON l.return_id = sr.id
+     WHERE k.kind = 'purchase_return' AND EXISTS (SELECT 1 FROM erpnext_posting_waits w WHERE w.intent_id = k.id)
+    UNION ALL
+    SELECT brings.id, brings.store_id, brings.item, brings.ts
+      FROM brings JOIN k ON k.id = brings.id WHERE k.kind = 'transfer_dispatch'
+  ),
+  -- A count never goes out before an earlier movement of its items that is late: ERPNext would compare it with a balance
+  -- that lacks that movement. Nothing waits for a count, so this adds no cycle.
+  count_waits AS (
+    SELECT DISTINCT needs.id, blockers.id AS waits_for
+      FROM needs
+      JOIN k ON k.id = needs.id
+      JOIN blockers ON blockers.store_id = needs.store_id AND blockers.item = needs.item AND blockers.ts <= k.ts
+     WHERE needs.kind = 'inventory_count' AND blockers.id <> needs.id
+       AND EXISTS (SELECT 1 FROM k c WHERE c.kind = 'inventory_count')
+  ),
   written AS (
     INSERT INTO erpnext_posting_waits (tenant_id, intent_id, waits_for_id)
     SELECT $1::uuid, id, waits_for FROM waits WHERE NOT departure
+    UNION
+    SELECT $1::uuid, id, waits_for FROM count_waits
     ON CONFLICT DO NOTHING
   )
   SELECT ARRAY(SELECT id::text FROM k ORDER BY ts, depth, incoming DESC, seq) AS ordered,
