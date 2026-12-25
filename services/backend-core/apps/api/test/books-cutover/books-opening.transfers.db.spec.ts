@@ -28,6 +28,7 @@ import { startPgEnvOrSkip } from "../_helpers/device-module-app";
 import { stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { connector, openingBatch, seedOpeningTenant, START, type OpeningTenant } from "./__support__/opening-tenant";
 import { erpReader } from "./__support__/ready-tenant";
+import { setNoWriteOffLimit } from "../purchasing/__older-return-route";
 
 /** Cairo is at UTC+3 on these days. */
 const DAY_BEFORE = "2026-04-30T09:00:00Z";
@@ -50,6 +51,8 @@ beforeEach(async () => {
   if (skipped()) return;
   t = await seedOpeningTenant(admin);
   await admin.query(`INSERT INTO tenant_inventory_settings (tenant_id, shipment_transfers_enabled, updated_by) VALUES ($1, true, $2)`, [t.tenantId, t.actorId]);
+  // RTV-46: one person closes short only when the tenant's write-off limit lets them.
+  await setNoWriteOffLimit(admin, t.tenantId, t.actorId);
 });
 
 const owner = (): TransferCaller => ({
@@ -57,8 +60,12 @@ const owner = (): TransferCaller => ({
   userId: t.actorId,
   context: { userId: t.actorId, tenantId: t.tenantId, storeId: null, isPlatformAdmin: false, source: "session", storeAccess: { kind: "all" } },
 });
-const transfers = (): ShipmentTransfersService =>
-  new ShipmentTransfersService(env!.app, { findRoleCodeForUserInTenant: async () => "owner" } as unknown as MembershipRepository, transferErpAdapter);
+/** The owner, of every store, whenever the service asks. */
+const memberships = {
+  findRoleCodeForUserInTenant: async () => "owner",
+  findActiveMembership: async (userId: string) => ({ membershipId: userId, storeAccessKind: "all" }),
+} as unknown as MembershipRepository;
+const transfers = (): ShipmentTransfersService => new ShipmentTransfersService(env!.app, memberships, transferErpAdapter);
 const submit = (body: SubmitBooksCutoverBody): Promise<BooksCutoverBody> =>
   new BooksCutoverService(env!.app, erpReader()).submit({ tenantId: t.tenantId, actorUserId: t.actorId, requestId: null, body });
 const inTenant = <T>(work: Parameters<typeof runWithTenantContext<T>>[2]): Promise<T> =>
