@@ -227,9 +227,13 @@ class FrappeCountPort:
 
 		oldest = min(waiting, key=lambda r: r["creation"])
 		day_ago = add_to_date(now_datetime(), days=-1)
-		# A long queue that still completes entries is slow, not stuck.
-		stuck = get_datetime(oldest["creation"]) < day_ago and not frappe.db.exists(
-			"Repost Item Valuation", {"status": "Completed", "modified": [">", day_ago]}
+		# A long queue that still completes entries is slow, not stuck, but no count is held for more than a week.
+		created = get_datetime(oldest["creation"])
+		stuck = created < add_to_date(now_datetime(), days=-7) or (
+			created < day_ago
+			and not frappe.db.exists(
+				"Repost Item Valuation", {"status": "Completed", "modified": [">", day_ago]}
+			)
 		)
 		return CostRecalculation(oldest["name"], failed=False, stuck=stuck)
 

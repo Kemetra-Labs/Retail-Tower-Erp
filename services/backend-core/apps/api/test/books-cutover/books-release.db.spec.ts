@@ -262,6 +262,34 @@ describe("a stock count", () => {
     await erpnext().post(back);
     expect(await erpnext().page()).toEqual([early, count]);
   });
+
+  it("waits for an earlier count of the same product that is held", async () => {
+    if (skipped()) return;
+    const sold = await sale(D2, 1);
+    const first = await counted(D3, 1);
+    const second = await counted(D4, 1);
+    const got = await receipt(D4, 1, t.storeId, "13:00:00");
+    expect(await open()).toEqual([got]);
+    await erpnext().post(got);
+    expect(await erpnext().page()).toEqual([sold]);
+    await erpnext().post(sold);
+    expect(await erpnext().page()).toEqual([first]);
+    await erpnext().feed.ackOutcome({ tenantId: t.tenantId, workItemRef: first, outcome: "verified_noop", lines: [{ lineSeq: 1, result: "verified_noop", verifiedQtyAfter: "1" }] });
+    expect(await erpnext().page()).toEqual([second]);
+  });
+
+  it("does not wait for a credit sale, which the feed may hold for good", async () => {
+    if (skipped()) return;
+    const got = await receipt(D2, 1);
+    const sold = await sale(D2, 1, t.storeId, "11:00:00");
+    await admin.query(`UPDATE sales SET responsibility_count = 1 WHERE id = (SELECT sale_id FROM erpnext_posting_status WHERE id = $1)`, [sold]);
+    await refund(sold, D3);
+    const count = await counted(D4, 1);
+    expect(await open()).toEqual([got]);
+    await erpnext().post(got);
+    // The sale waited and is now held by the feed; the count goes.
+    expect(await erpnext().page()).toEqual([count]);
+  });
 });
 
 describe("goods moved between branches", () => {
