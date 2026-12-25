@@ -40,6 +40,7 @@ import { SALE_A_X, SALE_A_Y, SALE_B_X, SALES_SOURCE_SYSTEM } from "../../sales/_
 import { PRODUCT_A_ACTIVE, STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A, TENANT_B } from "../../__support__/isolation-harness";
 import { RUN_A, seedReconciliationFixture } from "./seed-reconciliation";
 import { SaleErpPortModule } from "../../../../src/erp-sync/erpnext-posting/sale-erp-port.module";
+import { ShiftRefundSettlementsModule } from "../../../../src/sales/shift-refund-settlements.module";
 import { PricingSellPathModule } from "../../../../src/pricing/pricing-sell-path.module";
 
 // ---------------------------------------------------------------------------
@@ -272,9 +273,9 @@ export async function bootScopedApp(
   const lookupPool = options.authLookupPool ?? appPool;
   const sessions = new SessionRepository(lookupPool);
   const authTokens = new AuthTokenRepository(lookupPool);
-  // RT-1463: the @Global sales ERP port the composition root (`app.module.ts`) provides beside every module.
+  // RT-1463, RTV-101: the @Global sales ports the composition root (`app.module.ts`) provides beside every module.
   // Pricing bundle B: likewise the @Global sell-path pricing binding (Catalog/Offers ports).
-  const moduleRef = await Test.createTestingModule({ imports: [module, SaleErpPortModule, PricingSellPathModule], providers: options.providers ?? [] })
+  const moduleRef = await Test.createTestingModule({ imports: [module, SaleErpPortModule, ShiftRefundSettlementsModule, PricingSellPathModule], providers: options.providers ?? [] })
     .overrideProvider(PG_POOL)
     .useValue(appPool)
     .overrideProvider(AUTH_LOOKUP_POOL)

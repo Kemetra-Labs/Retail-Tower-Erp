@@ -27,8 +27,11 @@ export interface ProductSnapshotDisplay {
   readonly display_name_ar: string;
   /** `products.name_en` — English display name when available; NOT threaded downstream (008 single-name). */
   readonly display_name_en?: string;
-  /** `products.price_minor` — integer minor units, carried verbatim (AD-5); `Number.isSafeInteger`-guarded on read in S2, never here. */
-  readonly price_minor: number;
+  /**
+   * `products.price_minor` — integer minor units, carried verbatim (AD-5); `Number.isSafeInteger`-guarded on read in S2, never here.
+   * RTV-20: under the price list, its price in effect; null when there is none (main refuses to add it).
+   */
+  readonly price_minor: number | null;
   /** `products.unit_pack_label` — e.g. "×20 tablets"; result/confirm display only. */
   readonly unit_pack_label?: string;
   /** `products.tax_category` — carried for the sale line that would need it; NOT threaded today (008 sale-level VAT, AD-6). */

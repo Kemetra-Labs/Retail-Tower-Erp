@@ -126,6 +126,11 @@ export class PricingStreamDriver {
     return this.running;
   }
 
+  /** For a caller that waits: the tick already running, or a new one. */
+  checkNow(): Promise<void> {
+    return this.running ?? this.requestTick();
+  }
+
   /** Synchronous, before the database closes: a request in flight then changes nothing. */
   stop(): void {
     this.stopped = true;

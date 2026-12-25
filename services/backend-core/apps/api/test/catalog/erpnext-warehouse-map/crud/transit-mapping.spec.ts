@@ -60,7 +60,7 @@ class ConfigurableContextGuard implements CanActivate {
 
   canActivate(ctx: ExecutionContext): boolean {
     const req = ctx.switchToHttp().getRequest<{ context?: ResolvedContext; principal?: { userId?: string } }>();
-    req.context = { userId: this.userId, tenantId: this.tenantId, storeId: null, isPlatformAdmin: false, source: "session" };
+    req.context = { userId: this.userId, tenantId: this.tenantId, storeId: null, isPlatformAdmin: false, storeAccess: { kind: "all" }, source: "session" };
     req.principal = { userId: this.userId };
     return true;
   }

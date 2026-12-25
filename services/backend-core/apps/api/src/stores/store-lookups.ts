@@ -163,3 +163,21 @@ export async function lockStoreZone(
   );
   return r.rows[0] ?? null;
 }
+
+/**
+ * RTV-145: a store's name, timezone and local date at `at`, inactive and soft-deleted ones included
+ * (their sales are still reported). Null when the tenant has no such store.
+ */
+export async function storeDayProfile(
+  client: Queryable,
+  tenantId: string,
+  storeId: string,
+  at: Date,
+): Promise<{ name: string; timezone: string; today: string } | null> {
+  const r = await client.query<{ name: string; timezone: string; today: string }>(
+    `SELECT name, timezone, (($3::timestamptz) AT TIME ZONE timezone)::date::text AS today
+       FROM stores WHERE tenant_id = $1::uuid AND id = $2::uuid`,
+    [tenantId, storeId, at],
+  );
+  return r.rows[0] ?? null;
+}

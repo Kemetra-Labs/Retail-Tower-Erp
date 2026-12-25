@@ -111,7 +111,7 @@ function boot() {
   });
   registerHeldCartLifecycle({ sessionManager: sessions, heldCarts: held });
   const scope = () => resolveSessionScope(sessions.getCurrent(), TERMINAL);
-  const flags = { card: true };
+  const flags = { card: true, unitsWaiting: false };
   const warn = vi.fn();
   const validateVoucher = vi.fn();
   const shared = {
@@ -130,7 +130,12 @@ function boot() {
     logger: { warn },
     validateVoucher,
   };
-  const uncertain = createUncertainCardSales({ db, auditEmitter, clock });
+  const uncertain = createUncertainCardSales({
+    db,
+    auditEmitter,
+    clock,
+    unitsWaiting: () => flags.unitsWaiting,
+  });
   const lockDeps = { db, sessionManager: sessions, resolveTerminalId };
   return {
     db,
@@ -556,6 +561,13 @@ describe('setting the sale aside: no manager in the shop', () => {
         },
       ],
     });
+    // RTV-20: a scan still waiting for a price check is a sale in progress, though its cart is empty.
+    app.flags.unitsWaiting = true;
+    expect(app.resume(id)).toEqual({
+      kind: 'refused',
+      reason: 'attempt_already_started_on_terminal',
+    });
+    app.flags.unitsWaiting = false;
     expect(app.resume(id)).toEqual({ kind: 'ok', cart_id: 'cart-1' });
     expect(app.resume(id)).toEqual({ kind: 'ok', cart_id: 'cart-1' });
     await expect(pay(app, id, 'external_card_terminal', TOTAL)).resolves.toMatchObject({

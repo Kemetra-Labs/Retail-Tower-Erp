@@ -5,7 +5,7 @@
   `adjustment_approval_required`. At the starting limit (zero) that is every supplier
   return and every short close. Retail Tower staff can't close a transfer short alone;
   they can still record a return alone when a shop set "no limit".
-  `console-purchasing.openapi.yaml` 1.5.0-draft, `inventory/inventory.yaml` 1.45.0-draft.
+  `console-purchasing.openapi.yaml` 1.5.0-draft, `inventory/inventory.yaml` 1.46.0-draft.
   No migration.
 - A return on the older route now counts what waiting requests want to return of the same
   receipt line.

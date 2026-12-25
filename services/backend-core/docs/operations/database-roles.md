@@ -793,6 +793,20 @@ never run by step 2.
   two UNIQUE builds (well under a second at pilot volume); run it with no POS
   sync in flight.
 
+- **Migration `0185_shift_void_cash` (RTV-101).** Run
+  [`sql/shift-void-cash-domain-grants.sql`](sql/shift-void-cash-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `shift_void_claims` and `shift_void_lines`: `closeShift` records the cash of
+  voided sales, and the admin shift-close reads show it. Append-only: never
+  grant `UPDATE`, `DELETE` or `TRUNCATE`. The new
+  `shift_closes.void_cash_reported` column is covered by the table's grants.
+  Without the grants the API refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The
+  auth lookup role must hold no privilege on either
+  (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). The down migration refuses while any close
+  reported its void cash.
+
 - **Migration `0078_product_stock_levels` (RT-1066).** Run
   [`sql/product-stock-levels-domain-grants.sql`](sql/product-stock-levels-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

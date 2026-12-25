@@ -4,6 +4,7 @@
  * existing app copy, except `SALE_FROZEN_MESSAGE`, which is marked as proposed
  * copy pending owner approval.
  */
+import type { CartRefusalReason } from '../../shared/cart/refusal';
 
 /** The three kinds of field that must never receive a scan. */
 export type RefuseKind = 'amount' | 'pin' | 'reference';
@@ -68,7 +69,32 @@ export const SALE_LINE_DISCOUNTED_MESSAGE =
 /**
  * RT-1052 (owner-approved copy, 2026-11-03, RT-1052 comment 15260) — a new item
  * on a sale that already holds `MAX_SALE_LINES` (30) lines (main refuses
- * `line_limit`). A re-scan of an item already in the sale still merges.
+ * `line_limit`). A re-scan of an item already in the sale still
+ * merges (RTV-20: unless its price has changed since).
  */
 export const SALE_LINE_LIMIT_MESSAGE =
   'وصلت للحد الأقصى: 30 صنف في البيعة الواحدة. أنهِ البيعة وابدأ بيعة جديدة.';
+
+/**
+ * RTV-20 (spec 043 §7.3, §8.2) — why the price list stops an add, a quantity change or a payment.
+ * Proposed copy, pending owner approval.
+ */
+const PRICE_REFUSAL_MESSAGE: Partial<Record<CartRefusalReason, string>> = {
+  no_price: 'لا يوجد سعر ساري لهذا الصنف الآن، ولا يمكن بيعه.',
+  pricing_out_of_date:
+    'الأسعار على هذا الجهاز تحتاج إلى تحديث. تأكد من الاتصال بالإنترنت ثم حاول مرة أخرى.',
+  price_changed:
+    'لا تُضاف كمية إلى هذا السطر لأن سعره تم تحديثه. امسح الصنف مرة أخرى لإضافة كمية أخرى.',
+  line_unsellable: 'في السلة صنف «بدون سعر». احذفه لإكمال الدفع.',
+};
+
+/** At payment: main holds a cart that changed meanwhile. Proposed copy, pending owner approval. */
+export const CART_CHANGED_MESSAGE = 'تغيّرت السلة. راجعها ثم حاول مرة أخرى.';
+
+/** The notice for a refusal about prices; null for any other refusal. */
+export function priceRefusalMessage(reason: CartRefusalReason): string | null {
+  return PRICE_REFUSAL_MESSAGE[reason] ?? null;
+}
+
+/** RTV-20 — in place of a price, for a product with none in effect. */
+export const NO_PRICE_LABEL = 'بدون سعر';

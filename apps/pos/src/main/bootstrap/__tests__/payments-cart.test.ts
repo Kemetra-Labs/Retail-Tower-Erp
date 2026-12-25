@@ -300,7 +300,9 @@ describe('registerCart', () => {
       paymentAuditEmitter: { marker: 'createPaymentAuditEmitter' },
       settledAuditReconciler: { marker: 'createSettledAuditReconciler' },
       forwardAuditEvent: expect.any(Function) as unknown,
+      unitsWaiting: expect.any(Function) as unknown,
     });
+    expect(core.unitsWaiting()).toBe(false);
   });
 
   it('binds every repository and both FSMs to the one database and outbox', () => {

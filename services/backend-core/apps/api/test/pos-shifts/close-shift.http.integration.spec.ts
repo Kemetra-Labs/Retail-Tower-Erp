@@ -59,6 +59,7 @@ import {
   post,
   resetState,
   seedReturn,
+  settleReturn,
   skipped,
   startHarness,
   stopHarness,
@@ -379,39 +380,20 @@ describe("closeShift — RT-1624 refund cross-check (RT-1545 F-3, Option B, behi
     });
   }
 
-  /** Allocates `returnId`'s cash tender and records one settled execution of `amount` bound to `shiftRef`. */
-  async function settle(returnId: string, shiftRef: string, amount: string): Promise<void> {
-    await admin().query(
-      `UPDATE sale_return_tenders SET allocation_ref = gen_random_uuid()
-        WHERE return_id = $1 AND allocation_ref IS NULL`,
-      [returnId],
-    );
-    await admin().query(
-      `INSERT INTO refund_executions
-         (execution_ref, return_id, allocation_id, sale_id, tenant_id, store_id, allocation_ref, amount,
-          outcome, evidence_method, paid_at, shift_ref, source_system, external_id, payload_hash, created_by)
-       SELECT gen_random_uuid(), r.id, a.id, r.sale_id, r.tenant_id, r.store_id, a.allocation_ref, $3::numeric,
-              'settled', 'drawer', now(), $2, 'pos', gen_random_uuid()::text, $4, r.created_by
-         FROM sale_returns r JOIN sale_return_tenders a ON a.return_id = r.id
-        WHERE r.id = $1`,
-      [returnId, shiftRef, amount, "d".repeat(64)],
-    );
-  }
-
   it("flag on: a return fully settled in this shift and the matching total → 201", async () => {
     if (skipped()) return;
     process.env[FLAG] = "true";
     const ref = await seedReturn({ at: DEV_A1 });
     const shiftId = await openOn(DEV_A1);
-    await settle(ref, shiftId, "25");
+    await settleReturn(ref, shiftId, "25");
     const res = await closeFrom(DEV_A1, shiftId, refundClose([ref], 25));
     expect([res.status, res.body.close?.cashRefundsTotal]).toEqual([201, "25.00"]);
   });
 
   it.each([
     ["no execution", async (_shiftId: string, _ref: string) => undefined],
-    ["its execution bound to another shift", async (_shiftId: string, ref: string) => settle(ref, randomUUID(), "25")],
-    ["a partial execution in this shift", async (shiftId: string, ref: string) => settle(ref, shiftId, "10")],
+    ["its execution bound to another shift", async (_shiftId: string, ref: string) => settleReturn(ref, randomUUID(), "25")],
+    ["a partial execution in this shift", async (shiftId: string, ref: string) => settleReturn(ref, shiftId, "10")],
   ])("flag on: a return with %s is 422 refund_ref_unsettled, recording nothing", async (_label, arrange) => {
     if (skipped()) return;
     process.env[FLAG] = "true";
@@ -427,7 +409,7 @@ describe("closeShift — RT-1624 refund cross-check (RT-1545 F-3, Option B, behi
     process.env[FLAG] = "true";
     const ref = await seedReturn({ at: DEV_A1 });
     const shiftId = await openOn(DEV_A1);
-    await settle(ref, shiftId, "25");
+    await settleReturn(ref, shiftId, "25");
     expectError(await closeFrom(DEV_A1, shiftId, refundClose([ref], 20)), { status: 422, code: "cash_refunds_total_mismatch" });
     expectError(await closeFrom(DEV_A1, shiftId, refundClose([], 25)), { status: 422, code: "cash_refunds_total_mismatch" });
     expect(await stateOf(shiftId)).toEqual(STILL_OPEN);

@@ -39,13 +39,13 @@ function escapeLike(folded: string): string {
  * Bind order: [tenantId, contains, contains, prefix, prefix, prefix, prefix].
  *   contains = `%<escaped>%`   prefix = `<escaped>%`
  */
-export function buildSearchSql(productColumns: string): string {
+export function buildSearchSql(productColumns: string, products = 'products'): string {
   return `
     SELECT ${productColumns},
       CASE WHEN p.name_fold LIKE ? ESCAPE '${LIKE_ESCAPE}'
              OR p.alias_fold LIKE ? ESCAPE '${LIKE_ESCAPE}'
            THEN 0 ELSE 1 END AS rank
-    FROM products p
+    FROM ${products} p
     WHERE p.tenant_id = ?
       AND p.active = 1
       AND ( p.name_fold  LIKE ? ESCAPE '${LIKE_ESCAPE}'

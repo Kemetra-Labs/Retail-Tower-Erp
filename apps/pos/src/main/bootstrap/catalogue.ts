@@ -24,7 +24,7 @@ import { registerAvailability } from './availability.js';
 import { registerInventorySafety } from './inventory-safety.js';
 import { registerTrackedLines } from './tracked-lines.js';
 import { registerOffers } from './offers.js';
-import { PRICING_STREAM_READY, registerPricingStream } from './pricing-stream.js';
+import { createPriceList, PRICING_STREAM_READY, registerPricingStream } from './pricing-stream.js';
 import { registerTrustedClock, type TrustedClockWiringDeps } from './trusted-clock.js';
 import { registerUnknownItemCapture } from './unknown-item-capture.js';
 import { registerLostDemandCapture } from './lost-demand-capture.js';
@@ -101,7 +101,7 @@ export async function registerCatalogue(
   // runs a background snapshot pull on an interval. When paired, `refresh` admits
   // a real tick; when unpaired, the driver is omitted and `refresh` still refuses
   // (never a fake "started"). The freshness reads below are independent of all this.
-  const catalogueRepo = createProductRepo(db);
+  const catalogueRepo = createProductRepo(db, createPriceList(db));
   const catalogueSyncStateRepo = createCatalogueSyncStateRepo(db);
 
   const catalogueApiBaseUrl = resolveApiBaseUrl();

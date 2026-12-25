@@ -171,6 +171,7 @@ type InversePlanner = (
   store: CartStore,
   line: CartLineRow,
   targetPayload: Record<string, unknown>,
+  besideOtherPrice: boolean,
 ) => ChosenInverse | null;
 
 /** add → soft-remove the same row, while it is still active. */
@@ -186,11 +187,18 @@ const undoMerge: InversePlanner = (_store, line, targetPayload) => {
 };
 
 /** remove → restore the same row, while it is still removed and Q4 still holds. */
-const undoRemove: InversePlanner = (store, line) => {
+const undoRemove: InversePlanner = (store, line, _payload, besideOtherPrice) => {
   if (line.removed_at === null) return null;
-  // Q4: never restore beside another active line for the same item.
-  if (store.findActiveLineByItemRef(line.cart_id, line.item_ref) !== undefined) return null;
-  return { effect: 'restored', inverse: { kind: 'restore' }, extra: {} };
+  // Q4: never restore beside another active line for the same item (RTV-20: at the same price).
+  const twin = store
+    .getActiveLines(line.cart_id)
+    .some(
+      (l) =>
+        l.item_ref === line.item_ref &&
+        (!besideOtherPrice || l.unit_price_minor === line.unit_price_minor),
+    );
+  if (twin) return null;
+  return { effect: 'restored', inverse: { kind: 'restore', besideOtherPrice }, extra: {} };
 };
 
 /** The only undoable target kinds (a Map, so no prototype key can match). */
@@ -209,13 +217,14 @@ export function planUndo(
   store: CartStore,
   cart: CartRow,
   req: CartUndoLastRequest,
+  isPriceListLine: (line: CartLineRow) => boolean = () => false,
 ): UndoPlan | Refused {
   const target = eligibleTarget(store, cart, req.target_action_id);
   if (target === null) return unavailable();
   const line = store.getLine(cart.cart_id, target.line_id);
   if (line?.last_action_id !== req.target_action_id) return unavailable();
   const planner = PLANNER_BY_TARGET_KIND.get(target.row.action_kind);
-  const chosen = planner?.(store, line, target.payload) ?? null;
+  const chosen = planner?.(store, line, target.payload, isPriceListLine(line)) ?? null;
   if (chosen === null) return unavailable();
   return {
     kind: 'ok',

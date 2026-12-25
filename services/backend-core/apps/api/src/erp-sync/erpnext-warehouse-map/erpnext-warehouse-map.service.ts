@@ -251,6 +251,21 @@ export class ErpnextWarehouseMapService {
     );
   }
 
+  /** RTV-97: the store of a store mapping, or null. A mapping never changes its store. */
+  storeOf(input: { readonly tenantId: string; readonly id: string }): Promise<string | null> {
+    return runWithTenantContext(
+      this.pool,
+      { tenantId: input.tenantId, isPlatformAdmin: false },
+      async (client): Promise<string | null> => {
+        const r = await client.query<{ store_id: string }>(
+          `SELECT store_id FROM erpnext_warehouse_map WHERE id = $1 AND purpose <> 'transit'`,
+          [input.id],
+        );
+        return r.rows[0]?.store_id ?? null;
+      },
+    );
+  }
+
   /**
    * Retire an active mapping (soft-delete: set retired_at). Append-only —
    * a re-point is a retire here followed by a fresh `set` (never an in-place

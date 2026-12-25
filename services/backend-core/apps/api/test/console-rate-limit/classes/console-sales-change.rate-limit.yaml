@@ -1,0 +1,5 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/console-sales-change.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RTV-145: one store's sales and sale lines over up to 56 business days.
+consoleGetSalesChange: expensiveRead

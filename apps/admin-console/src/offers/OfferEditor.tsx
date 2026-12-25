@@ -14,12 +14,12 @@ import { GatedButton } from "@/components/GatedButton";
 import { useT } from "@/i18n";
 import type { Offer } from "@/lib/offer-queries";
 import { useProductNames } from "@/lib/useProductNames";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { OFFER_FIELD_IDS, OfferFormFields } from "./OfferFormFields";
 import { OfferPublishSection } from "./OfferPublishSection";
 import { OfferRuleSet } from "./OfferRuleSet";
-import { OFFER_FIELD_ORDER, type OfferFormErrors } from "./offerFormLogic";
+import { OFFER_FIELD_ORDER, type OfferFormErrors, type OfferFormValues } from "./offerFormLogic";
 import type { OfferAccess } from "./offerLogic";
 import type { OfferNotice } from "./offerOutcomes";
 import { useOfferEditor } from "./useOfferEditor";
@@ -31,6 +31,8 @@ export interface OfferEditorProps {
   tenantId: string;
   /** The saved offer; absent while creating. */
   offer?: Offer;
+  /** What a new form starts filled with (RTV-143). */
+  prefill?: OfferFormValues;
   access: OfferAccess;
   roster: readonly Store[];
   writes: OfferWrites;
@@ -43,6 +45,22 @@ export interface OfferEditorProps {
   onNotice: (notice: OfferNotice | undefined) => void;
   /** The draft moved under the editor (409): read the offer again. */
   onStale: () => void;
+}
+
+/**
+ * RTV-143: a form that arrives filled in is unsaved work although nobody typed in it. The shell's
+ * leave guard learns of forms from their edit events, so one is sent from inside the form, after
+ * the guard has started listening.
+ */
+function UnsavedPrefill() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      ref.current?.dispatchEvent(new Event("change", { bubbles: true }));
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+  return <span ref={ref} hidden />;
 }
 
 /** The error summary's entries, in field order (none before the first Save). */
@@ -82,6 +100,7 @@ function useRuleChoices(
 export function OfferEditor({
   tenantId,
   offer,
+  prefill,
   access,
   roster,
   writes,
@@ -95,7 +114,15 @@ export function OfferEditor({
   const t = useT();
   const navigate = useNavigate();
   const { ref: summaryRef, focusSummary } = useSummaryFocus();
-  const editor = useOfferEditor({ offer, access, writes, onNotice, onStale, focusSummary });
+  const editor = useOfferEditor({
+    offer,
+    prefill,
+    access,
+    writes,
+    onNotice,
+    onStale,
+    focusSummary,
+  });
   const { values, change, shown } = editor;
   const { includeNames, excludeNames, ...rules } = useRuleChoices(
     tenantId,
@@ -157,6 +184,7 @@ export function OfferEditor({
           </>
         }
       >
+        {prefill ? <UnsavedPrefill /> : null}
         <OfferFormFields
           values={values}
           errors={shown}

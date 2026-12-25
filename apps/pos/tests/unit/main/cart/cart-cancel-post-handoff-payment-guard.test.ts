@@ -7,6 +7,7 @@
  * composition-root wiring cannot silently disable the guard.
  */
 
+import { LEGACY_PRICES } from '../../../../src/main/pricing/__tests__/legacy-prices.js';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import initSqlJs, { type Database as SqlJsDatabase, type SqlJsStatic } from 'sql.js';
 import { readFileSync } from 'node:fs';
@@ -112,6 +113,7 @@ async function frozenCartUnderManager(
     auditEmitter: { emit } as unknown as AuditEmitter,
     isPackaged: true,
     cartPaymentStatus: guard,
+    prices: LEGACY_PRICES,
     releaseCheckoutPayment: () => ({ kind: 'blocked' }),
     checkoutReturnAllowed: () => false,
     approvals: { consume: () => ({ kind: 'refused', reason: 'approval_invalid' }) },

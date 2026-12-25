@@ -178,6 +178,7 @@ paths:
         (`409`); (6) no active override becomes looser (`422
         store_overrides_looser_than_tenant`); (7) write the revision and its
         audit row in one transaction and answer `201` with the updated read.
+        Also needs access to every store (RTV-113); else the same 404 as a wrong role. Checked before the Stores rule, so no Store id is disclosed.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:

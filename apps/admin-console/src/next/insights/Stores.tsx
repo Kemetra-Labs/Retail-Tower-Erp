@@ -23,6 +23,7 @@ import { fmtInt, shortDate } from "../today/format";
 import { Switch } from "../ui";
 import { LoadingPanel } from "../workspace";
 import { RangeFilter } from "./RangeFilter";
+import { SalesChangePanel } from "./SalesChange";
 import type { InsightsCopy } from "./copy";
 import { Failure } from "./parts";
 import { Figures, Matrix, Ranking, StorePanel } from "./storeParts";
@@ -169,7 +170,9 @@ function Report({
   model,
   locale,
   storeLinks,
+  tenantId,
 }: Readonly<{
+  tenantId: string | null;
   c: InsightsCopy;
   report: SalesByStore;
   model: ReportModel;
@@ -205,6 +208,16 @@ function Report({
           storeLink={storeLinks ? `/stores/${encodeURIComponent(ref)}` : null}
         />
       </div>
+      {report.salesChangeAvailable ? (
+        <SalesChangePanel
+          key={ref}
+          c={c}
+          tenantId={tenantId}
+          storeId={ref}
+          storeName={picked.store.storeName}
+          locale={locale}
+        />
+      ) : null}
       <Figures report={report} model={model} />
     </>
   );
@@ -257,6 +270,7 @@ export function InsightsStores({
     return (
       <Report
         key={tenantId ?? ""}
+        tenantId={tenantId}
         c={c}
         report={read.report}
         model={model}

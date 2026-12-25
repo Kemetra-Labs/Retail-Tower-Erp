@@ -207,7 +207,9 @@ function BatchRow({
           name={`d-wo-batch-${line.id}`}
           checked={chosen}
           aria-describedby={note ? noteId : undefined}
-          onChange={() => onChange({ identityId: batch.trackingIdentityId })}
+          onChange={() =>
+            onChange({ identityId: batch.trackingIdentityId, identityCode: batch.code })
+          }
         />
         <span>
           <Mono value={batch.code} />
@@ -242,6 +244,25 @@ function BatchRow({
   );
 }
 
+/** The chosen batch while the list does not show it, with its code when the form has it. */
+export function KeptBatch({
+  c,
+  complete,
+  code,
+}: Readonly<{ c: WriteOffsCopy; complete: boolean; code: string | undefined }>) {
+  return (
+    <>
+      {complete ? c.batchCopied : c.batchKept}
+      {code ? (
+        <>
+          {" · "}
+          <Mono value={code} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
 export function WriteOffBatches({
   c,
   scope,
@@ -259,8 +280,8 @@ export function WriteOffBatches({
 }>) {
   const { list, batches } = useStoreBatches(scope, storeId, line.productId);
   const places = usePlaces(scope, storeId);
-  // A copied or kept form can name a batch that is not listed: it must not be chosen unseen.
-  const unlisted = !list.isLoading && Boolean(line.identityId && !batches.has(line.identityId));
+  // A copied, kept or seeded form can name a batch that is not listed: it must not be chosen unseen.
+  const unlisted = Boolean(line.identityId && !batches.has(line.identityId));
   const failed = Boolean(list.error || list.inlineError);
   const complete = !list.isLoading && !failed && !list.hasMore;
   return (
@@ -280,7 +301,9 @@ export function WriteOffBatches({
       {unlisted ? (
         <label className="d-check">
           <input type="radio" name={`d-wo-batch-${line.id}`} checked readOnly />
-          <span>{complete ? c.batchCopied : c.batchKept}</span>
+          <span>
+            <KeptBatch c={c} complete={complete} code={line.identityCode} />
+          </span>
         </label>
       ) : null}
       {failed ? (

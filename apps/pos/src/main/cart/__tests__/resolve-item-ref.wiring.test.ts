@@ -1,3 +1,4 @@
+import { LEGACY_PRICES } from '../../pricing/__tests__/legacy-prices.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Database as SqlJsDatabase } from 'sql.js';
 import type { Logger } from 'pino';
@@ -101,6 +102,7 @@ function handlersFor(opts: { isPackaged: boolean; withProductionResolver: boolea
     // Required by the factory since the post-handoff cancel payment guard; no payments here.
     cartPaymentStatus: () => 'none',
     // Required by the factory since RT-26 Checkout Back; never reached here.
+    prices: LEGACY_PRICES,
     releaseCheckoutPayment: () => ({ kind: 'blocked' }),
     checkoutReturnAllowed: () => false,
     approvals: { consume: () => ({ kind: 'refused', reason: 'approval_invalid' }) },

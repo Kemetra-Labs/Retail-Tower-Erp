@@ -33,7 +33,6 @@ import {
   type TrackingHoldList,
   type TrackingIdentityPositions,
   getInventoryRecall,
-  getTenantTrackingSummary,
   getTrackingHold,
   getTrackingIdentity,
   getTrackingIdentityPositions,
@@ -44,8 +43,13 @@ import {
   listTrackingHolds,
   listTrackingResolutionQueue,
 } from "@/lib/tracking-queries";
+import {
+  safetyFindingsKey,
+  trackingSummaryKey,
+  useTrackedProductsQuery,
+} from "@/lib/tracking-reads";
 import { useMembers } from "@/lib/useMembers";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
   type InventoryScope,
@@ -61,8 +65,8 @@ function scopeKey(scope: InventoryScope) {
 }
 
 export const trackingQueryKeys = {
-  summary: (tenantId: string | null) => ["tracking", tenantId, "summary"] as const,
-  findings: (s: InventoryScope) => [...scopeKey(s), "findings"] as const,
+  summary: trackingSummaryKey,
+  findings: (s: InventoryScope) => safetyFindingsKey(s.tenantId, s.activeStoreId),
   holds: (s: InventoryScope, status: HoldStatusFilter, identityId?: string) =>
     [...scopeKey(s), "holds", status, identityId ?? null] as const,
   hold: (s: InventoryScope, holdId: string) => [...scopeKey(s), "hold", holdId] as const,
@@ -101,17 +105,7 @@ export function useTrackingSummaryQuery(
   role: string | null | undefined,
   enabled = true,
 ) {
-  return useQuery({
-    queryKey: trackingQueryKeys.summary(tenantId),
-    enabled: enabled && Boolean(tenantId) && canOpenTracking(role),
-    queryFn: async () => {
-      const res = await getTenantTrackingSummary();
-      if (res.status !== 200 || !res.data) throw new Error(`tracking summary ${res.status}`);
-      return res.data.hasTrackedProducts === true;
-    },
-    retry: false,
-    staleTime: 5 * 60_000,
-  });
+  return useTrackedProductsQuery(tenantId, enabled && canOpenTracking(role));
 }
 
 export function useSafetyFindings(scope: InventoryScope): ReadState<SafetyFindingList> {
