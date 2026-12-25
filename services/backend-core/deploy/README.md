@@ -945,9 +945,14 @@ snapshot, the same as an on-demand run.
 
 `ERPNEXT_STOCK_RECONCILIATION_SWEEP_INTERVAL_MS` must be a whole number of
 milliseconds, at least `300000` (5 minutes). Any other value stops the worker
-from booting. `docker-compose.prod.yml` does not pass this variable to the
-worker yet, so production runs the daily default. To override it, add it to
-the worker's `environment` block.
+from booting. `docker-compose.prod.yml` passes it to the worker; empty keeps the
+daily default.
+
+**Before tracked selling goes on for a shop (RTV-131), set it to `3600000`
+(hourly).** A till learns that ERPNext changed a batch's expiry date only from a
+stock run: with the daily default it can sell an expired batch for up to a day.
+The connector must also have `rt_connector_bin_view_send_tracking` on (see the
+connector's `docs/runbooks/staging-install.md`).
 
 The replay purge deletes every tenant's expired `cashier_admission_requests`
 rows, in batches of 500, under each tenant's own RLS context. These rows hold

@@ -26,6 +26,9 @@
 --
 -- tracking_identities, erpnext_tracking_map: INSERT (identity birth from ERP
 -- evidence, 0045's INSERT policies; SELECT is already granted).
+-- erpnext_tracking_map also: UPDATE of the three `erp_expiry_*` columns only
+-- (RTV-131, migration 0193): the expiry ERPNext last reported. The edge
+-- itself stays immutable.
 -- tracking_identity_births, erp_stock_import_row_resolutions,
 -- inventory_identity_anchors, inventory_identity_anchor_lines: SELECT, INSERT.
 -- Append-only records.
@@ -48,6 +51,7 @@
 
 GRANT INSERT ON tracking_identities TO :"domain_role";
 GRANT INSERT ON erpnext_tracking_map TO :"domain_role";
+GRANT UPDATE (erp_expiry_date, erp_expiry_read_at, erp_expiry_store_id) ON erpnext_tracking_map TO :"domain_role";
 GRANT SELECT, INSERT ON tracking_identity_births TO :"domain_role";
 GRANT SELECT, INSERT ON erp_stock_import_row_resolutions TO :"domain_role";
 GRANT SELECT, INSERT ON inventory_identity_anchors TO :"domain_role";
@@ -77,6 +81,16 @@ SELECT bool_and(has_table_privilege(:'domain_role', t.tbl, t.priv)) AS domain_ok
                ('inventory_identity_anchors', 'INSERT'),
                ('inventory_identity_anchor_lines', 'SELECT'),
                ('inventory_identity_anchor_lines', 'INSERT')) AS t(tbl, priv) \gset
+
+SELECT bool_and(has_column_privilege(:'domain_role', 'erpnext_tracking_map', t.col, 'UPDATE')) AS columns_ok
+  FROM (VALUES ('erp_expiry_date'), ('erp_expiry_read_at'), ('erp_expiry_store_id')) AS t(col) \gset
+
+\if :columns_ok
+  \echo 'OK: domain role may record the expiry ERPNext reported.'
+\else
+  \echo 'FAILED: the domain role cannot update the erp_expiry columns of erpnext_tracking_map.'
+  DO $$ BEGIN RAISE EXCEPTION 'ERPNext batch expiry column grants incomplete'; END $$;
+\endif
 
 \if :domain_ok
   \echo 'OK: domain role holds every required tracking identity birth grant.'

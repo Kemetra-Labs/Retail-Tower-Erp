@@ -36,6 +36,7 @@ import {
   lockIdentityBirth,
   lotCodeFromBatchName,
 } from "../../src/helpers/inventory-effects/identity-birth";
+import { lastReportedErpExpiry } from "../../src/helpers/inventory-effects/erp-batch-expiry";
 import { runWithTenantContext } from "../../src/middleware/tenant-context";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
@@ -440,6 +441,68 @@ describe("expiry evidence order (review: an older read never rolls the expiry ba
     });
     expect((await master(f, await seedRun(f, evidence("2027-03-31"), { readAt: stale }))).expiryCorrected).toBe(0);
     expect((await identities(f))[0]!.expiry).toBe("2027-02-28");
+  });
+});
+
+describe("ERPNext's last reported date of a batch (RTV-131)", () => {
+  const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
+  const listed = (expiryDate: string | null, flags: Parameters<typeof TRACKED>[1] = {}, item = "ITEM-EXP"): Entry[] => [
+    { item, quantity: "6", tracking: TRACKED([{ name: "B-1", quantity: "6", expiryDate }], flags) },
+  ];
+  async function reported(f: Fixture): Promise<string | null | undefined> {
+    const id = await identityId(f, "B-1");
+    const answer = await asTenant(f, (c) => lastReportedErpExpiry(c, { tenantId: f.tenantId, identityId: id }));
+    return answer === undefined ? undefined : answer.expiryDate;
+  }
+  async function bornAt(expiryDate: string): Promise<Fixture> {
+    const f = await seedTenant();
+    await master(f, await seedRun(f, listed(expiryDate), { readAt: ago(30) }));
+    return f;
+  }
+
+  it.each<[string, (f: Fixture, expiryDate: string) => Promise<Entry[]>]>([
+    ["the Item flags disagree", async (_f, d) => listed(d, { hasSerialNo: true })],
+    [
+      "the Item maps to two products",
+      async (f, d) => {
+        await pg().admin.query(`UPDATE erpnext_item_map SET retired_at = now() WHERE tenant_product_id = $1`, [f.products.LOT]);
+        await pg().admin.query(
+          `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
+           VALUES (gen_random_uuid(), $1, $2, 'ITEM-EXP', 'confirmed', 'manual', $3, now())`,
+          [f.tenantId, f.products.LOT, ACTOR],
+        );
+        return listed(d);
+      },
+    ],
+    ["the batch is reported under another product's Item", async (_f, d) => listed(d, {}, "ITEM-LOT")],
+  ])("takes only an earlier date when %s", async (_why, evidence) => {
+    if (skip()) return;
+    const f = await bornAt("2027-06-30");
+    const later = await master(f, await seedRun(f, await evidence(f, "2027-12-31"), { readAt: ago(20) }));
+    expect(later.expiryCorrected).toBe(0);
+    expect((await identities(f))[0]!.expiry).toBe("2027-06-30");
+    const earlier = await master(f, await seedRun(f, await evidence(f, "2027-01-31"), { readAt: ago(10) }));
+    expect(earlier.expiryCorrected).toBe(1);
+    expect((await identities(f))[0]!.expiry).toBe("2027-01-31");
+  });
+
+  it("an older read processed late never extends, even when the newer read found nothing to change", async () => {
+    if (skip()) return;
+    const f = await bornAt("2027-03-31");
+    const newer = await seedRun(f, listed("2027-03-31"), { readAt: ago(10) });
+    const older = await seedRun(f, listed("2027-09-30"), { readAt: ago(20) });
+    await master(f, newer);
+    expect((await master(f, older)).expiryCorrected).toBe(0);
+    expect((await identities(f))[0]!.expiry).toBe("2027-03-31");
+    expect(await reported(f)).toBe("2027-03-31");
+  });
+
+  it("is kept after ERPNext holds none of the batch, and not taken from a partial report", async () => {
+    if (skip()) return;
+    const f = await bornAt("2027-03-31");
+    await master(f, await seedRun(f, [{ item: "ITEM-EXP", quantity: "0", tracking: TRACKED([]) }], { readAt: ago(10) }));
+    await master(f, await seedRun(f, listed("2029-01-31"), { readAt: ago(5), complete: false }));
+    expect(await reported(f)).toBe("2027-03-31");
   });
 });
 

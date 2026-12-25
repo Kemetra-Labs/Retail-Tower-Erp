@@ -113,6 +113,10 @@ export const erpnextTrackingMap = pgTable(
     trackingIdentityId: uuid("tracking_identity_id").notNull(),
     kind: text("kind").notNull(),
     erpnextRef: text("erpnext_ref").notNull(),
+    /** RTV-131 (0193): ERPNext's expiry date of the Batch, when it was read and by which store's read. */
+    erpExpiryDate: date("erp_expiry_date"),
+    erpExpiryReadAt: timestamp("erp_expiry_read_at", { withTimezone: true }),
+    erpExpiryStoreId: uuid("erp_expiry_store_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

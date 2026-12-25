@@ -38,11 +38,10 @@
  *         `serial` ⇔ `hasSerialNo`, `expiryRequired` ⇒ `hasExpiryDate`). An
  *         entry without `tracking` is UNKNOWN and is not compared;
  *       * `expiry_differs_from_erp` (per identity, tenant-wide; RTV-121): the
- *         batch's expiry here is not the one ERPNext reported, read from the
- *         latest complete snapshot of each store that still has a stock
- *         warehouse map, newest read first. Tills sell by the date here, so
- *         both dates are shown. A batch no latest snapshot lists (ERPNext
- *         holds none of it) is not compared.
+ *         batch's expiry here is not the one ERPNext last reported
+ *         (`lastReportedErpExpiry`, the same rule). Tills sell by the date
+ *         here, so both dates are shown. A batch ERPNext no longer holds is
+ *         still compared with its last date (RTV-131).
  *
  * Scope (H6). Positions carry a store; holds and identities do not. The
  * caller's store scope (`callerStoreScope`, RT-51 D6) filters positions, so a
