@@ -77,6 +77,10 @@ describe("judge", () => {
   it("holds the own Item when the unit changed since it was created, not when only the name for a piece did", () => {
     expect(judge(own(), offered({ units: ["Carton"] }), creation(), free)).toMatchObject({ outcome: "held", reason: "unit_changed" });
     expect(judge(own(), offered({ units: ["Nos"] }), creation(), free)).toMatchObject({ outcome: "link" });
+    // Unclear now: a person decides.
+    for (const units of [[], ["each", "Carton"]]) {
+      expect(judge(own(), offered({ units }), creation(), free)).toMatchObject({ outcome: "held", reason: "unit_changed" });
+    }
   });
 
   it("suggests one Item found by barcode or SKU, never confirms it, and shows everything that was found", () => {

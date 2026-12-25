@@ -329,6 +329,18 @@ describe("from a look to a link", () => {
     expect(await links()).toMatchObject([{ state: "confirmed", confirmed_by: USER_PLATFORM }]);
   });
 
+  it("links a late receipt in the name of the person who approved that request", async () => {
+    if (skip()) return;
+    const first = await readyToCreate();
+    await expire();
+    await mode("check").expect(200);
+    await approve().expect(200);
+    expect(await pull()).toMatchObject({ kind: "create" });
+    await db(`UPDATE erpnext_item_setup_requests SET approved_by = $1 WHERE status = 'open'`, [ACTOR_A]);
+    await answer(first, (l) => own(l));
+    expect(await links()).toMatchObject([{ state: "confirmed", confirmed_by: USER_PLATFORM }]);
+  });
+
   it("only suggests an Item that says it is the product's, when nobody asked to create it", async () => {
     if (skip()) return;
     await mode("check").expect(200);
@@ -361,7 +373,7 @@ describe("found Items", () => {
     await answer(await pull(), () => byBarcode());
     await db(
       `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
-       VALUES (gen_random_uuid(), $1, $2, 'TEA', 'confirmed', 'manual', $3, now())`,
+       VALUES (gen_random_uuid(), $1, $2, 'tea', 'confirmed', 'manual', $3, now())`,
       [TENANT_A, PRODUCT_A_ACTIVE, ACTOR_A],
     );
     try {
@@ -369,10 +381,10 @@ describe("found Items", () => {
       const service = new ErpnextItemMapService(h.env().app);
       const confirm = { tenantId: TENANT_A, id: String(link!["id"]), version: Number(link!["version"]), actorUserId: ACTOR_A };
       expect(await service.confirm(confirm)).toEqual({ kind: "conflict" });
-      await db(`DELETE FROM erpnext_item_map WHERE tenant_product_id = $1 AND erpnext_item_ref = 'TEA'`, [PRODUCT_A_ACTIVE]);
+      await db(`DELETE FROM erpnext_item_map WHERE tenant_product_id = $1 AND erpnext_item_ref = 'tea'`, [PRODUCT_A_ACTIVE]);
       expect(await service.confirm(confirm)).toMatchObject({ kind: "ok", row: { state: "confirmed", suggestionSource: "barcode" } });
     } finally {
-      await db(`DELETE FROM erpnext_item_map WHERE tenant_product_id = $1 AND erpnext_item_ref = 'TEA'`, [PRODUCT_A_ACTIVE]);
+      await db(`DELETE FROM erpnext_item_map WHERE tenant_product_id = $1 AND erpnext_item_ref = 'tea'`, [PRODUCT_A_ACTIVE]);
     }
   });
 
@@ -438,6 +450,20 @@ describe("what happened after the offer wins", () => {
 });
 
 describe("a retired link", () => {
+  it("with more codes than one look can search waits for a person", async () => {
+    if (skip()) return;
+    await db(
+      `INSERT INTO product_aliases (id, tenant_id, product_id, identifier_type, value, store_id, created_by)
+       SELECT gen_random_uuid(), $1, $2, 'barcode', 'many-' || n, NULL, $3 FROM generate_series(1, 199) n`,
+      [TENANT_A, TEA, ACTOR_A],
+    );
+    await mode("check").expect(200);
+    expect(await stand()).toBe("needs_decision:too_many_codes");
+    expect(await pull()).toBeNull();
+    await db(`UPDATE product_aliases SET retired_at = now() WHERE product_id = $1 AND value = 'many-1'`, [TEA]);
+    expect(await stand()).toBe("waiting");
+  });
+
   it("is not asked about until a person releases it, and the next Item has another code", async () => {
     if (skip()) return;
     await answer(await readyToCreate(), (l) => own(l));
@@ -495,6 +521,37 @@ describe("the report", () => {
     const other = await post(wanted!.requestRef, completed([{ productRef: TEA, result: "not_reached" }])).expect(409);
     expect(other.body.error.code).toBe("request_already_settled");
     expect(await pull()).toEqual(next);
+  });
+
+  it("an older answer does not replace a newer one, nor the state its Item was created with", async () => {
+    if (skip()) return;
+    await chooseUnit("each").expect(204);
+    await mode("check").expect(200);
+    const oldest = await pull();
+    await expire();
+    const older = await pull();
+    await expire();
+    await answer(await pull(), () => ({ result: "candidates", more: false, candidates: [{ matchedBy: ["name"], item: facts() }] }));
+    await answer(oldest, none);
+    expect(await stand()).toBe("needs_decision:name_match_only");
+    // Created with batches; the product then goes back to what the older request offered.
+    const tracking = (value: string): Promise<unknown> => db(`UPDATE tenant_products SET tracking_mode = $2 WHERE id = $1`, [TEA, value]);
+    await tracking("batch");
+    await approve().expect(200);
+    await answer(await pull(), none);
+    await answer(await pull(), (l) => ({ result: "own_item", createdNow: true, item: facts({ itemCode: l.itemCode, itemProductRef: TEA, hasBatchNo: true }) }));
+    expect(await stand()).toBe("linked");
+    await tracking("none");
+    await answer(older, none);
+    expect(await stand()).toBe("needs_decision:tracking_changed");
+  });
+
+  it("takes 140 characters, whatever they are", async () => {
+    if (skip()) return;
+    await mode("check").expect(200);
+    const itemName = "🍵".repeat(140);
+    await answer(await pull(), () => ({ result: "candidates", more: false, candidates: [{ matchedBy: ["name"], item: facts({ itemName }) }] }));
+    expect(await stand()).toBe("needs_decision:name_match_only");
   });
 
   it("refuses a report that does not match its request, and records nothing", async () => {
@@ -570,7 +627,7 @@ describe("who may do what", () => {
     await refused(approve(true, SES_PLATFORM, UNKNOWN_TENANT), 404, "not_found");
   });
 
-  it("another tenant, another role and a store-limited admin's write are the same 404", async () => {
+  it("another tenant, another role and a store-limited admin are the same 404", async () => {
     if (skip()) return;
     await refused(h.get(setup(), SES_OWNER_B), 404, "not_found");
     await refused(h.get(setup(), SES_MANAGER), 404, "not_found");
@@ -578,23 +635,27 @@ describe("who may do what", () => {
     await refused(mode("check", SES_ADMIN_SPEC), 404, "not_found");
     await refused(askAgain([TEA], SES_ADMIN_SPEC), 404, "not_found");
     await refused(chooseUnit("each", [TEA], SES_ADMIN_SPEC), 404, "not_found");
-    expect(await read(SES_ADMIN_SPEC)).toMatchObject({ mode: "off" });
+    await refused(h.get(setup(), SES_ADMIN_SPEC), 404, "not_found");
+    await refused(h.get(`${setup()}/products`, SES_ADMIN_SPEC), 404, "not_found");
     // One product that is not the tenant's: nothing is written for the others.
     await refused(askAgain([TEA, MILK]), 404, "not_found");
     await refused(chooseUnit("each", [TEA, MILK]), 404, "not_found");
     expect((await db(`SELECT 1 FROM erpnext_item_setup_products`)).rows).toEqual([]);
   });
 
+  /** 500 characters in 996 UTF-16 units. */
+  const LONG_NAME = `Milk${"🥛".repeat(496)}`;
   it("pages by name, and refuses a cursor or a filter it does not know", async () => {
     if (skip()) return;
-    await db(`INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by) VALUES ($1, $2, 'Milk', 'standard', $3, $3)`, [
+    await db(`INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by) VALUES ($1, $2, $4, 'standard', $3, $3)`, [
       MILK,
       TENANT_A,
       ACTOR_A,
+      LONG_NAME,
     ]);
     const first = await list({ page_size: 1, status: "waiting" });
     const second = await list({ page_size: 1, status: "waiting", cursor: first.nextCursor! });
-    expect([...first.items, ...second.items].map((p) => p["name"])).toEqual(["Milk", "Tea"]);
+    expect([...first.items, ...second.items].map((p) => p["name"])).toEqual([LONG_NAME, "Tea"]);
     expect(second.nextCursor).toBeNull();
     expect((await list({ status: "linked" })).items).toEqual([]);
     for (const query of [{ cursor: "x" }, { reason: "unit_unknown" }, { status: "lost" }, { tenant_id: TENANT_A }]) {

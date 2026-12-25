@@ -14,6 +14,7 @@ import { z } from "zod";
 import { insertAuditRowInTransaction } from "../../audit";
 import type { Principal } from "../../auth";
 import { decodeOpaque, encodeOpaque, InvalidCursorError } from "../../common/cursor/opaque-cursor";
+import { maxCodePoints } from "../../common/text-validation";
 import { PG_POOL } from "../../database";
 import { MembershipRepository } from "../../context";
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "../../inventory";
@@ -76,7 +77,7 @@ export class InvalidItemSetupCursorError extends InvalidCursorError {}
 
 const NEEDS = "needs:";
 const CursorSchema = z
-  .object({ k: z.literal("item_setup"), t: z.string().uuid(), n: z.string().min(1).max(500), i: z.string().uuid() })
+  .object({ k: z.literal("item_setup"), t: z.string().uuid(), n: z.string().min(1).superRefine(maxCodePoints(500)), i: z.string().uuid() })
   .strict();
 
 @Injectable()

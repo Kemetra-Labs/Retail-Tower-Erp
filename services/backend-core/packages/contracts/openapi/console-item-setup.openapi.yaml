@@ -17,7 +17,9 @@ info:
     **Who may turn on what.** An `owner` or a `tenant_admin` sets `off` and
     `check`. Only a platform admin approves `create`
     (`platformSetItemCreationApproval`), after a check has answered. The owner
-    can always go back, which withdraws the approval.
+    can always go back, which withdraws the approval. A request to create that
+    the Connector already took can still be finished until it expires, at most
+    10 minutes later.
 
 
     **Where a product stands** (`status`), for products that are active and not
@@ -38,8 +40,8 @@ info:
     **Auth and scope.** The HUMAN `cookieAuth` session only
     (`SessionOnlyAdminGuard`): any bearer is 401, and a cookie write without a
     trusted `Origin` is 403 `origin_rejected` (RT-430). `{tenant_id}` must be
-    the session's tenant. The settings are the whole company's, so a write needs
-    access to every store. Another tenant, another role and a caller limited to
+    the session's tenant. The page is about the whole company, so every
+    tenant route needs access to every store. Another tenant, another role and a caller limited to
     some stores are the same 404. The platform route is for a platform admin
     only and takes any tenant.
 
@@ -359,6 +361,7 @@ components:
       enum:
         - unit_unknown
         - units_differ
+        - too_many_codes
         - serial_tracked
         - link_retired
         - tracking_changed
@@ -380,7 +383,8 @@ components:
       description: >
         `unit_unknown`: no stock record has a unit, and nobody chose one.
         `units_differ`: stores keep the product in different units.
-        `serial_tracked`: products tracked by serial number are not supported.
+        `too_many_codes`: the product has more than 200 barcodes and SKUs, more
+        than one look can search. `serial_tracked`: products tracked by serial number are not supported.
         `link_retired`: a person removed the link; asking again releases it.
         `tracking_changed`: the product's batch or expiry setting changed after
         its Item was created. `several_matches`: more than one Item has its
@@ -412,7 +416,7 @@ components:
           $ref: "#/components/schemas/ItemSetupCounts"
         reasons:
           type: array
-          maxItems: 20
+          maxItems: 21
           description: The products that need a decision, by reason, most first.
           items:
             type: object

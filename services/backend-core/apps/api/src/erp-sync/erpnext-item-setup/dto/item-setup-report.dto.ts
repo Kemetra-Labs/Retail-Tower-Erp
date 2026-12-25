@@ -5,10 +5,10 @@
  */
 import { z } from "zod";
 
-import { hasNoNul, NO_NUL_MESSAGE, wellFormedText } from "../../../common/text-validation";
+import { hasNoNul, maxCodePoints, NO_NUL_MESSAGE, wellFormedText } from "../../../common/text-validation";
 import { ObservedInstant } from "../../connector-feed";
 
-const text = (min: number) => z.string().min(min).max(140).refine(hasNoNul, NO_NUL_MESSAGE).superRefine(wellFormedText);
+const text = (min: number) => z.string().min(min).superRefine(maxCodePoints(140)).refine(hasNoNul, NO_NUL_MESSAGE).superRefine(wellFormedText);
 const ProductRef = z
   .string()
   .uuid()

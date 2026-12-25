@@ -293,11 +293,11 @@ export class ErpnextItemMapService {
               AND state       = 'suggested'
               AND retired_at IS NULL
               -- RTV-147: a found Item that another product took since is not confirmed here. A person who means it
-              -- enters the link by hand.
+              -- enters the link by hand. ERPNext compares Item codes in any case.
               AND (suggestion_source = 'manual' OR NOT EXISTS (
                      SELECT 1 FROM erpnext_item_map other
                       WHERE other.tenant_id = erpnext_item_map.tenant_id
-                        AND other.erpnext_item_ref = erpnext_item_map.erpnext_item_ref
+                        AND lower(other.erpnext_item_ref) = lower(erpnext_item_map.erpnext_item_ref)
                         AND other.tenant_product_id <> erpnext_item_map.tenant_product_id
                         AND other.state = 'confirmed' AND other.retired_at IS NULL))
            RETURNING ${SELECT_COLS}`,

@@ -6,7 +6,8 @@
  *     approved, for its Item. A tenant that never chose is `off` and gets nothing. After a failed report nothing is asked
  *     for 15 minutes. When both kinds of work wait, they take turns.
  *   - `report`: closes the request and decides what each answer means (`item-setup.rules.ts`). A product that was edited,
- *     retired, linked or asked about again after the offer is not linked: it is looked up again. A report that arrives
+ *     retired, linked or asked about again after the offer is not linked: it is looked up again. An answer that is older
+ *     than the product's newest one changes nothing, except that a created Item is still linked. A report that arrives
  *     after the setting was switched off is kept, and links nothing.
  *
  * Pulls, reports and setting changes of one tenant run one at a time (an advisory lock). A link and its audit row are
@@ -25,7 +26,7 @@ import { PG_POOL } from "../../database";
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "../../inventory";
 import { ErpnextItemMapService } from "../erpnext-item-map/erpnext-item-map.service";
 import type { ItemSetupReport, LineResult } from "./dto/item-setup-report.dto";
-import { judge, lineUnit, type OfferedLine, type OfferedProduct } from "./item-setup.rules";
+import { judge, lineUnit, type Creation, type OfferedLine, type OfferedProduct } from "./item-setup.rules";
 import {
   inTenant,
   addHolder,
@@ -168,19 +169,16 @@ export class ItemSetupFeedService {
     const ids = request.lines.map((l) => l.productRef);
     const { mode } = await readSetting(client, tenantId);
     const now = await productsNow(client, await this.scope(client, tenantId), ids);
-    const own = [...results.values()].filter((r) => r.result === "own_item").map((r) => r.productRef);
-    const creations = await newestCreations(client, tenantId, own);
+    const creations = await creationsOf(client, tenantId, request, results);
     const holders = await holdersOfItems(client, tenantId, [...results.values()].flatMap(itemCodesOf));
     const answers: ProductAnswer[] = [];
     const audit: TransactionalAuditRow[] = [];
     for (const { productRef: productId, product } of request.lines) {
+      const result = results.get(productId)!;
+      // Nothing is stored for it: what is known of the product stays, and its mark already says what comes next.
+      if (!stillFits(now.get(productId), product, request.requestedAt, mode) || isOutdated(now.get(productId), result, request)) continue;
       const answer = { productId, product, reason: null, candidates: [] };
-      if (!stillFits(now.get(productId), product, request.requestedAt, mode)) {
-        answers.push({ ...answer, outcome: "not_reached" });
-        continue;
-      }
-      const creation = creations.get(productId) ?? null;
-      const verdict = judge(results.get(productId)!, product, creation, (code) =>
+      const verdict = judge(result, product, creations.get(productId) ?? null, (code) =>
         [...(holders.get(code.toLowerCase()) ?? [])].some((holder) => holder !== productId),
       );
       if (verdict.outcome === "none" || verdict.outcome === "not_reached") {
@@ -197,10 +195,7 @@ export class ItemSetupFeedService {
           confirmedBy,
         });
         // A person linked the product in this very moment: their link stays.
-        if (link.kind === "conflict") {
-          answers.push({ ...answer, outcome: "not_reached" });
-          continue;
-        }
+        if (link.kind === "conflict") continue;
         addHolder(holders, itemCode, productId);
         answers.push({ ...answer, outcome: confirmedBy === null ? "suggested" : "linked", candidates: verdict.found });
         audit.push({
@@ -253,6 +248,25 @@ function stillFits(now: ProductNow | undefined, offered: OfferedProduct, request
   if (now === undefined || mode === "off" || now.product === null || now.mark === "needs:link_retired") return false;
   if (now.askedAt !== null && now.askedAt > requestedAt) return false;
   return canonicalJson(now.product) === canonicalJson(offered);
+}
+
+/** A newer request answered about the product already. An Item that carries its reference still counts. */
+function isOutdated(now: ProductNow | undefined, result: LineResult, request: SetupRequest): boolean {
+  const checkedAt = now?.checkedAt ?? null;
+  return checkedAt !== null && checkedAt > request.requestedAt && result.result !== "own_item";
+}
+
+/** product → the approval its own Item was created under: this request's, or for a look the newest one's. */
+async function creationsOf(
+  client: PoolClient,
+  tenantId: string,
+  request: SetupRequest,
+  results: ReadonlyMap<string, LineResult>,
+): Promise<ReadonlyMap<string, Creation>> {
+  const { approvedBy } = request;
+  if (approvedBy !== null) return new Map(request.lines.map((l) => [l.productRef, { approvedBy, product: l.product }]));
+  const own = [...results.values()].filter((r) => r.result === "own_item").map((r) => r.productRef);
+  return newestCreations(client, tenantId, own);
 }
 
 function wireOf(request: SetupRequest): ItemSetupRequestWire {

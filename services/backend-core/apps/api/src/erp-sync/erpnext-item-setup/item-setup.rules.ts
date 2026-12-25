@@ -49,7 +49,7 @@ export const HELD_REASONS = [
   "unit_changed",
 ] as const;
 /** The rest are read from the product and its links, never stored. */
-export const DERIVED_REASONS = ["unit_unknown", "units_differ", "serial_tracked", "link_retired", "tracking_changed"] as const;
+export const DERIVED_REASONS = ["unit_unknown", "units_differ", "too_many_codes", "serial_tracked", "link_retired", "tracking_changed"] as const;
 export type HeldReason = (typeof HELD_REASONS)[number];
 export type NeedsDecisionReason = HeldReason | (typeof DERIVED_REASONS)[number];
 
@@ -72,7 +72,7 @@ export type Verdict =
   | { readonly outcome: "none" }
   | { readonly outcome: "not_reached" };
 
-/** The newest approved request to create this product's Item. */
+/** The approved request to create this product's Item: the reported one, or for a look the newest. */
 export interface Creation {
   readonly approvedBy: string;
   readonly product: OfferedProduct;
@@ -99,15 +99,16 @@ function unfit(item: ItemFacts, product: OfferedProduct): HeldReason | null {
   return null;
 }
 
+/** A unit that is unclear now counts as changed: a person decides. */
 function unitChanged(created: OfferedProduct, now: OfferedProduct): boolean {
   const before = lineUnit(created.units);
   const after = lineUnit(now.units);
-  return before !== null && after !== null && !isSameSaleUnit(before.name, after.name);
+  return before !== null && (after === null || !isSameSaleUnit(before.name, after.name));
 }
 
 /**
  * The meaning of one result. `linkedElsewhere` tells whether another product holds an Item code; `creation` is the
- * newest approved request to create this product's Item, or null.
+ * approved request to create this product's Item, or null.
  */
 export function judge(
   result: LineResult,

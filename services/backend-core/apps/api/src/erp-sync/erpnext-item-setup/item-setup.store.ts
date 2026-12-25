@@ -8,7 +8,7 @@
 import { runWithTenantContext, sameSaleUnitSql } from "@data-pulse-2/db";
 import type { Pool, PoolClient } from "pg";
 
-import { productIdentifiersJsonSql, tenantProductsRelationSql } from "../../catalog";
+import { MAX_IDENTIFIERS, productIdentifiersJsonSql, tenantProductsRelationSql } from "../../catalog";
 import { stockedUnitsJsonSql } from "../../inventory";
 import type { Creation, FoundItem, HeldReason, OfferedLine, OfferedProduct } from "./item-setup.rules";
 
@@ -31,6 +31,7 @@ const productsSql = (only = ""): string => `
            WHEN l.state = 'suggested' THEN 'suggested'
            WHEN p.tracking_mode = 'serial' THEN 'needs:serial_tracked'
            WHEN r.retired_at IS NOT NULL AND (s.asked_at IS NULL OR s.asked_at <= r.retired_at) THEN 'needs:link_retired'
+           WHEN jsonb_array_length(c.product -> 'identifiers') > ${MAX_IDENTIFIERS} THEN 'needs:too_many_codes'
            WHEN s.outcome IS NULL OR s.outcome NOT IN ('none', 'held') OR s.asked_at > s.checked_at
                 OR s.product IS DISTINCT FROM c.product THEN 'waiting'
            WHEN s.outcome = 'held' THEN 'needs:' || s.reason
@@ -109,10 +110,12 @@ export interface SetupRequest {
   readonly reportedAt: Date | null;
   readonly failureCode: string | null;
   readonly reportHash: string | null;
+  /** Who approved creation; null for a `look`. */
+  readonly approvedBy: string | null;
 }
 
 const REQUEST_COLUMNS = `id::text AS id, kind, status, lines, requested_at AS "requestedAt", expires_at AS "expiresAt",
-  reported_at AS "reportedAt", failure_code AS "failureCode", report_hash AS "reportHash"`;
+  reported_at AS "reportedAt", failure_code AS "failureCode", report_hash AS "reportHash", approved_by::text AS "approvedBy"`;
 
 /** The open request, expired first when its time passed or when it may not go on (`allowCreate`). */
 export async function openRequest(client: PoolClient, tenantId: string, allowCreate: boolean): Promise<SetupRequest | null> {
@@ -230,12 +233,13 @@ export interface ProductNow {
   readonly product: OfferedProduct | null;
   readonly mark: Mark;
   readonly askedAt: Date | null;
+  readonly checkedAt: Date | null;
 }
 
 /** Where the named products stand now; a retired or inactive one is absent. */
 export async function productsNow(client: PoolClient, scope: ProductScope, ids: readonly string[]): Promise<Map<string, ProductNow>> {
   const r = await client.query<ProductNow & { id: string }>(
-    `SELECT id::text AS id, product, mark, asked_at AS "askedAt" FROM (${productsSql("AND p.id = ANY($3::uuid[])")}) x`,
+    `SELECT id::text AS id, product, mark, asked_at AS "askedAt", checked_at AS "checkedAt" FROM (${productsSql("AND p.id = ANY($3::uuid[])")}) x`,
     [scope.tenantId, scope.storeIds, ids],
   );
   return new Map(r.rows.map((x) => [x.id, x]));

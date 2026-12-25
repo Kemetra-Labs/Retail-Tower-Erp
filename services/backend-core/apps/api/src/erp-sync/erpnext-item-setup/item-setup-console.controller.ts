@@ -8,8 +8,8 @@
  *   PUT  /api/v1/tenants/{tenant_id}/item-setup/products/unit                       consoleChooseItemSetupUnit
  *   PUT  /api/v1/platform/tenants/{tenant_id}/item-setup/creation-approval          platformSetItemCreationApproval
  *
- * The tenant routes are the owner's and the tenant admin's; `{tenant_id}` must be the session's tenant. The settings are
- * the whole company's, so a write needs access to every store (`AllStoreAccessGuard`). The platform route is a platform
+ * The tenant routes are the owner's and the tenant admin's; `{tenant_id}` must be the session's tenant. They are
+ * about the whole company, so each needs access to every store (`AllStoreAccessGuard`). The platform route is a platform
  * admin's only (403), for any tenant. The writes audit themselves in their own transaction.
  */
 import {
@@ -92,7 +92,7 @@ function refuse(err: unknown): never {
 }
 
 @Controller("api/v1/tenants/:tenant_id/item-setup")
-@UseGuards(SessionOnlyAdminGuard, TenantContextGuard, RolesGuard)
+@UseGuards(SessionOnlyAdminGuard, TenantContextGuard, RolesGuard, AllStoreAccessGuard)
 @Roles("owner", "tenant_admin")
 export class ItemSetupConsoleController {
   constructor(private readonly service: ItemSetupConsoleService) {}
@@ -105,7 +105,6 @@ export class ItemSetupConsoleController {
   }
 
   @Put("mode")
-  @UseGuards(AllStoreAccessGuard)
   @Header("Cache-Control", "no-store")
   setMode(
     @Req() request: TenantContextRequest,
@@ -128,7 +127,6 @@ export class ItemSetupConsoleController {
   }
 
   @Post("products/ask-again")
-  @UseGuards(AllStoreAccessGuard)
   @HttpCode(204)
   askAgain(
     @Req() request: TenantContextRequest,
@@ -140,7 +138,6 @@ export class ItemSetupConsoleController {
   }
 
   @Put("products/unit")
-  @UseGuards(AllStoreAccessGuard)
   @HttpCode(204)
   chooseUnit(
     @Req() request: TenantContextRequest,
