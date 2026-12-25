@@ -9,7 +9,6 @@ import { ProductPicker } from "@/catalog/ProductPicker";
  * «حجز استدعاء» in every store: the server does it and the screen re-reads.
  */
 import { Drawer } from "@/components/Drawer";
-import { GatedButton } from "@/components/GatedButton";
 import { InlineError } from "@/components/InlineError";
 import { ListState } from "@/components/ListState";
 import { useT } from "@/i18n";
@@ -24,7 +23,7 @@ import { useState } from "react";
 import { trackingKindKey } from "../inventory/inventoryLogic";
 import { LoadMore, Machine, ReadError } from "../inventory/parts";
 import { type InventoryScope, useInventoryPages } from "../inventory/useInventory";
-import { ReasonFields, WriteResult } from "./TrackingForms";
+import { DrawerActions, ReasonFields, WriteResult } from "./TrackingForms";
 import { DateValue } from "./parts";
 import { useCreateRecall } from "./useTrackingWrites";
 import {
@@ -140,22 +139,32 @@ export function RecallCreateDrawer({
     setIdentityIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   }
 
+  const draft = {
+    productId: product?.productId ?? "",
+    identityIds,
+    reason,
+    reference,
+    effectiveAt,
+    note,
+  };
+
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     if (!product) return;
-    const draft = {
-      productId: product.productId,
-      identityIds,
-      reason,
-      reference,
-      effectiveAt,
-      note,
-    };
     const found = validateRecall(draft);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     await write.submit(buildRecallCommand(draft));
   }
+
+  const result = (
+    <WriteResult
+      outcome={write.outcome}
+      recorded={t("tracking.recallCreate.recorded", { count: identityIds.length })}
+      sameCommand={write.holds(buildRecallCommand(draft))}
+      checkPlace="tracking.write.check.recall"
+    />
+  );
 
   return (
     <Drawer
@@ -181,6 +190,7 @@ export function RecallCreateDrawer({
           </p>
         ) : (
           <>
+            {result}
             <p className="tracking__muted">{t("tracking.recallCreate.pickProduct")}</p>
             <ProductPicker tenantId={scope.tenantId} onSelect={choose} selectedId={null} />
           </>
@@ -240,31 +250,13 @@ export function RecallCreateDrawer({
               </div>
             </fieldset>
             <p className="tracking__muted">{t("tracking.recallCreate.effect")}</p>
-            <WriteResult
-              outcome={write.outcome}
-              recorded={t("tracking.recallCreate.recorded", { count: identityIds.length })}
+            {result}
+            <DrawerActions
+              recorded={recorded}
+              pending={write.pending}
+              submitLabel={t("tracking.recallCreate.submit")}
+              onClose={onClose}
             />
-            <div className="tracking__actions">
-              {recorded ? (
-                <button type="button" className="btn-secondary" onClick={onClose}>
-                  {t("tracking.write.close")}
-                </button>
-              ) : (
-                <>
-                  <GatedButton type="submit" className="btn-primary" disabled={write.pending}>
-                    {write.pending ? t("common.loading") : t("tracking.recallCreate.submit")}
-                  </GatedButton>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    onClick={onClose}
-                    disabled={write.pending}
-                  >
-                    {t("tracking.write.cancel")}
-                  </button>
-                </>
-              )}
-            </div>
           </form>
         ) : null}
       </div>

@@ -9,4 +9,3 @@
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
-RTV-121 (RT-449) consumer:admin intentional (the Console names the new check and shows both dates in the same PR): in API GET /api/inventory/v1/safety/findings added the new `expiry_differs_from_erp` enum value to the `findings/items/oneOf[#/components/schemas/TrackingConsistencyFinding]/check` response property for the response status `200` [response-property-enum-value-added].
