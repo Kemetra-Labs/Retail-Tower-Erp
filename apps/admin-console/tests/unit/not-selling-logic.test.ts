@@ -3,9 +3,9 @@ import type { NotSellingRow } from "@/lib/not-selling-queries";
  * RTV-143 the one suggestion a "Not selling" row gets. Every trust reason of the contract is listed
  * (`satisfies Record<Reason, ...>` fails the type check when the contract gains one).
  */
-import { type NotSellingMay, suggestionOf } from "@/lib/notSellingLogic";
+import { type NotSellingMay, latestRows, suggestionOf } from "@/lib/notSellingLogic";
 import { describe, expect, test } from "vitest";
-import { notSellingRow } from "./not-selling-fixtures";
+import { PRODUCT_2, STORE_2, notSellingRow } from "./not-selling-fixtures";
 
 type Reason = NonNullable<NotSellingRow["trust"]["reason"]>;
 
@@ -153,4 +153,16 @@ describe("a trusted figure, first match wins", () => {
       link: null,
     });
   });
+});
+
+test("a product that comes back on a later page is listed once, with the latest answer", () => {
+  const first = notSellingRow();
+  const other = notSellingRow({ productId: PRODUCT_2 });
+  const elsewhere = notSellingRow({ storeId: STORE_2 });
+  const later = notSellingRow({ salesState: "cannot_tell" });
+  expect(latestRows([{ rows: [first, other] }, { rows: [elsewhere, later] }])).toEqual([
+    later,
+    other,
+    elsewhere,
+  ]);
 });

@@ -12,7 +12,12 @@
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type Locale, useT } from "@/i18n";
 import type { NotSellingList, NotSellingRow, StoreNotEvaluated } from "@/lib/not-selling-queries";
-import { type NotSellingMay, type Suggestion, suggestionOf } from "@/lib/notSellingLogic";
+import {
+  type NotSellingMay,
+  type Suggestion,
+  latestRows,
+  suggestionOf,
+} from "@/lib/notSellingLogic";
 import { offerAccess } from "@/lib/offerLogic";
 import { offerSeedState } from "@/lib/offerSeed";
 import { trimQuantity } from "@/lib/quantity";
@@ -266,7 +271,7 @@ function Body({
   // Each page is computed afresh: the latest one names the stores that could not be judged.
   const latest = list.rows.at(-1);
   if (!first || !latest) return null;
-  const rows = list.rows.flatMap((page) => page.rows);
+  const rows = latestRows(list.rows);
   const days = latest.windowDays;
   return (
     <>
@@ -317,7 +322,7 @@ export function NotSelling({
     heldSales: canOpenRefusedSales(session.role),
     offers: offerAccess(session.role, storeAccess).canManage && allowed.has("/offers"),
   };
-  const shown = list.rows.reduce((n, page) => n + page.rows.length, 0);
+  const shown = latestRows(list.rows).length;
   return (
     <>
       <NearExpiry c={c} canWriteOff={writeOffs} />

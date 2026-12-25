@@ -32,7 +32,7 @@ import { type StockCopy, useStockCopy } from "../stock/copy";
 import { type CountsAudience, countsAudience } from "../stock/logic";
 import { sectionOf } from "../stock/purchasingPaths";
 import { canSeeTransfers } from "../stock/transfersLogic";
-import { isFetchingStock, useStockFreshness } from "../stock/useStockReads";
+import { isFetchingStock, isRefreshedAside, useStockFreshness } from "../stock/useStockReads";
 import { useWriteOffsCopy } from "../stock/writeOffsCopy";
 import { timeLabel } from "../today/format";
 import type { ScopeStores } from "../types";
@@ -426,7 +426,9 @@ export default function StockPage(): React.JSX.Element {
   if (!readable) return <NoAccess c={c} title={c.noAccessTitle} body={c.noAccessBody} />;
 
   const refresh = () =>
-    void qc.invalidateQueries({ predicate: (q) => isFetchingStock(q.queryKey) });
+    void qc.invalidateQueries({
+      predicate: (q) => isFetchingStock(q.queryKey) || isRefreshedAside(q.queryKey, q.state.status),
+    });
   const askPage = access[view] ? askPageOf(view, item, sub, stores) : null;
   const links = classicLinks(c, allowed, bills);
 

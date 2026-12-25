@@ -1,7 +1,9 @@
 import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
+import { safetyFindingsKey, trackingSummaryKey } from "@/lib/tracking-reads";
 import { ShellProvider } from "@/next/frame/context";
 import StockPage from "@/next/pages/StockPage";
+import { isFetchingStock } from "@/next/stock/useStockReads";
 import type { ScopeInfo, VNextAdapter } from "@/next/types";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -326,6 +328,13 @@ describe("the list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(listRead).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(findingsRead).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(summaryRead).toHaveBeenCalledTimes(2));
+  });
+
+  // The frame reads it once and keeps it, so its age would make fresh stock look stale.
+  test("the tracking summary does not count for the Updated time", () => {
+    expect(isFetchingStock(trackingSummaryKey("t1"))).toBe(false);
+    expect(isFetchingStock(safetyFindingsKey("t1", null))).toBe(true);
   });
 });
 
@@ -442,12 +451,26 @@ describe("expired and near expiry", () => {
     });
   });
 
-  test("is hidden, and not read, for a tenant with no tracked product", async () => {
+  test("is hidden for a tenant with no tracked product and nothing dated found", async () => {
     summaryRead.mockResolvedValue({ status: 200, data: { hasTrackedProducts: false } });
+    findingsRead.mockResolvedValue({
+      status: 200,
+      data: {
+        findings: [finding({ kind: "tracking_consistency" })],
+        generatedAt: "2026-12-24T09:00:00Z",
+      },
+    });
     mount();
     await screen.findByRole("heading", { level: 3, name: "Rose Water 250ml" });
+    await waitFor(() => expect(findingsRead).toHaveBeenCalled());
     expect(screen.queryByText("Expired or expiring soon")).toBeNull();
-    expect(findingsRead).not.toHaveBeenCalled();
+  });
+
+  // The summary does not count retired products, whose batches can still be in stock.
+  test("shows a retired product's batch although no live product is tracked", async () => {
+    summaryRead.mockResolvedValue({ status: 200, data: { hasTrackedProducts: false } });
+    mount();
+    expect(await screen.findByText("LOT-3")).toBeTruthy();
   });
 
   test("expired first, then near expiry, each with days and the recorded quantity", async () => {
@@ -465,6 +488,19 @@ describe("expired and near expiry", () => {
     expect(rows[1]?.textContent).toContain("30 cup recorded, check the shelf");
     expect(section.textContent).not.toContain("up to");
     expect(within(section).queryByText(/transfer|return|price/i)).toBeNull();
+  });
+
+  test("Refresh asks again for a name that failed, so Write off comes back", async () => {
+    productRead.mockResolvedValue({ status: 500 });
+    mount();
+    await screen.findByText("LOT-3");
+    await waitFor(() => expect(productRead).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /^Write off/ })).toBeNull();
+    productRead.mockReset();
+    productRead.mockImplementation(named);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("heading", { level: 3, name: "Cheese 500g" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Write off/ }).length).toBeGreaterThan(0);
   });
 
   test("only the header's store", async () => {

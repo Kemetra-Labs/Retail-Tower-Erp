@@ -183,7 +183,7 @@ export function BatchChoice({
   line: LineDraft;
   error: MessageKey | undefined;
   disabled: boolean;
-  onChoose: (identityId: string) => void;
+  onChoose: (identityId: string, code: string) => void;
   /**
    * RTV-143: what names a chosen batch that is not among the listed ones, so that it is never sent
    * unseen. `complete`: the whole list was read, so it is not merely on a later page.
@@ -209,7 +209,7 @@ export function BatchChoice({
             type="radio"
             name={`d-transfer-batch-${line.id}`}
             checked={line.identityId === i.id}
-            onChange={() => onChoose(i.id)}
+            onChange={() => onChoose(i.id, i.code)}
           />
           <span>
             <Mono value={i.code} />

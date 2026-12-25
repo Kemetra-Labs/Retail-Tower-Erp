@@ -249,8 +249,7 @@ export function WriteOffLine({
               line={{ ...line, unit: undefined }}
               error={undefined}
               disabled={disabled}
-              // The code named the batch this replaces.
-              onChoose={(identityId) => onChange({ identityId, identityCode: undefined })}
+              onChoose={(identityId, identityCode) => onChange({ identityId, identityCode })}
               kept={(complete) => <KeptBatch c={c} complete={complete} code={line.identityCode} />}
             />
           ) : (

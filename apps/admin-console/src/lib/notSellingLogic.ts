@@ -102,3 +102,18 @@ export function suggestionOf(row: NotSellingRow, may: NotSellingMay): Suggestion
     ? { title: "notSelling.do.offer", reason: null, link: "offer" }
     : { title: "notSelling.do.look", reason: null, link: null };
 }
+
+/**
+ * One row per store and product across the pages read. Each page is computed afresh, so a product
+ * whose figures changed in between can come back on a later page: it keeps its place and takes the
+ * latest answer.
+ */
+export function latestRows(
+  pages: readonly { rows: readonly NotSellingRow[] }[],
+): readonly NotSellingRow[] {
+  const rows = new Map<string, NotSellingRow>();
+  for (const row of pages.flatMap((page) => page.rows)) {
+    rows.set(`${row.storeId}/${row.productId}`, row);
+  }
+  return [...rows.values()];
+}

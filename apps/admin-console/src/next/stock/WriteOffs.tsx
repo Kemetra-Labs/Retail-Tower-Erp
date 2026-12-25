@@ -257,9 +257,11 @@ function CreatePanel({
     />
   );
   const frozen = useFrozen(write);
-  // RTV-143: a batch handed over by Not selling, read once: the panel's entry holds it.
+  // RTV-143: a batch handed over by Not selling, read once: the panel's entry holds it. Forward can
+  // reopen the entry after the active store changed: a batch of another store is then not filled in.
   const location = useLocation();
-  const [seeded] = useState(() => writeOffSeedDraft(location.state));
+  const [held] = useState(() => writeOffSeedDraft(location.state));
+  const seeded = scope.activeStoreId && held?.storeId !== scope.activeStoreId ? null : held;
   // A request with no answer is shown as it was sent, whatever the URL asks to copy.
   if (frozen) {
     return (

@@ -71,6 +71,15 @@ export const isFetchingStock = (key: readonly unknown[]): boolean =>
   (key[0] === "inventory" && typeof key[3] === "string" && ON_HAND_READS.has(key[3])) ||
   (key[0] === OVERVIEW_KEY[0] && typeof key[1] === "string" && key[1].startsWith("stock-"));
 
+/**
+ * What Refresh also asks again, without counting for the "Updated" time: the tenant's tracking
+ * summary, which the frame reads once and keeps (its age says nothing about the stock on screen),
+ * and a product name that could not be read (the names it has are left alone).
+ */
+export const isRefreshedAside = (key: readonly unknown[], status: string): boolean =>
+  (key[0] === "tracking" && key[2] === "summary") ||
+  (key[0] === "count-products" && status === "error");
+
 /** The Stock page's "Updated" time and whether any of its reads is in flight (useScopedFreshness). */
 export const useStockFreshness = (): { readAt: number | null; fetching: boolean } =>
   useScopedFreshness(isFetchingStock);

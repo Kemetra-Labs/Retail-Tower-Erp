@@ -7,17 +7,18 @@ import { writeOffSeedDraft, writeOffSeedLink } from "@/next/stock/writeOffSeed";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { BATCH_A, CAIRO, ME, MILK, listOf } from "./write-off-fixtures";
+import { ALEX, BATCH_A, CAIRO, ME, MILK, listOf } from "./write-off-fixtures";
 import { LIST, STORES, mount } from "./write-off-harness";
 
 const OTHER_BATCH = "0a000000-0000-7000-8000-0000000000b8";
 let role = "owner";
+let activeStore: { id: string; name: string } | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
       user: { id: ME, is_platform_admin: false },
       active_tenant: { id: "t1", name: "Delta" },
-      active_store: null,
+      active_store: activeStore,
       active_role_code: role,
       memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: "all" }],
     },
@@ -58,6 +59,7 @@ vi.mock("@/lib/rf2-queries", async (orig) => ({
 const page = (items: unknown[]) => ({ status: 200, data: { items, nextCursor: null } });
 beforeEach(() => {
   role = "owner";
+  activeStore = null;
   identities.mockReset();
   identities.mockResolvedValue(page([]));
 });
@@ -152,7 +154,7 @@ describe("the record form", () => {
     expect(screen.queryByText(/The batch chosen before/)).toBeNull();
   });
 
-  test("another chosen batch never carries the first one's code", async () => {
+  test("another chosen batch keeps its own code, never the first one's", async () => {
     const other = {
       id: OTHER_BATCH,
       productId: MILK,
@@ -169,6 +171,7 @@ describe("the record form", () => {
       name: /The batch chosen before/,
     })) as HTMLInputElement;
     expect(kept.checked).toBe(true);
+    expect(kept.closest("label")?.textContent).toContain("LOT-8");
     expect(kept.closest("label")?.textContent).not.toContain("LOT-7");
   });
 
@@ -177,6 +180,14 @@ describe("the record form", () => {
     await openSeeded();
     expect(await screen.findByText(/The batch chosen before, not in this list/)).toBeTruthy();
     expect((await keptRadio()).checked).toBe(true);
+  });
+
+  // Browser Forward after the active store changed.
+  test("a batch of another store than the active one is not filled in", async () => {
+    activeStore = { id: ALEX, name: "Alexandria" };
+    await openSeeded();
+    expect(screen.queryByText("Milk 1L")).toBeNull();
+    expect(screen.queryByText(/LOT-7/)).toBeNull();
   });
 
   test("a plain link opens a blank form", async () => {
