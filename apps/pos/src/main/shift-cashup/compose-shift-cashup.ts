@@ -61,6 +61,7 @@ import {
   type CreateShiftSyncClientDeps,
 } from './shift-sync-client.js';
 import { createShiftSyncEngine, type ShiftSyncEngine } from './shift-sync-engine.js';
+import type { VoidCashAccepted } from './shift-void-cash-hold.js';
 
 export type { ShiftCashupSession } from './shift-cashup-service.js';
 
@@ -106,6 +107,8 @@ export interface ComposeShiftCashupServiceDeps extends Pick<
   resolvePolicy?: ShiftCashupServiceDeps['resolvePolicy'];
   /** The terminal's capture currency; defaults to the sale-sync capture's. */
   currencyCode?: string;
+  /** RTV-101: for the status; absent, no close is shown as waiting for the server. */
+  voidCashAccepted?: VoidCashAccepted;
   /** Defaults to a UUIDv7. */
   newId?: () => string;
   /**
@@ -166,7 +169,7 @@ export function composeShiftCashupService(deps: ComposeShiftCashupServiceDeps): 
     managerPins: deps.managerPins,
     repo: createShiftCashupRepo(deps.db),
     sources: createShiftCashupSources(deps.db),
-    status: createShiftCashupStatusReader(deps.db),
+    status: createShiftCashupStatusReader(deps.db, deps.voidCashAccepted),
     currencyCode: deps.currencyCode ?? DEFAULT_CURRENCY_CODE,
     resolvePolicy:
       deps.resolvePolicy ?? (({ shiftCurrencyCode }) => fallbackPolicy(shiftCurrencyCode)),
@@ -235,6 +238,10 @@ export interface StartShiftSyncDeps {
    * `online`); only then does a held close's bound run. Absent: always (the bound always runs).
    */
   isBackendOnline?: () => boolean;
+  /** RTV-101: Backend-Core is known to take a close that names its void cash. */
+  voidCashAccepted: VoidCashAccepted;
+  /** RTV-101: called on every tick that holds a close until then. */
+  onVoidCashHeld?: () => void;
   /**
    * RT-554 (b): receives a "drain now" for the forced-close handler (see
    * `drainNow`), once the engine exists.
@@ -256,6 +263,8 @@ export function startShiftSync(deps: StartShiftSyncDeps): ShiftSyncStop {
     now: () => new Date().toISOString(),
     unacknowledgedRefundExecutions: (shiftId) => executions.countUnacknowledgedForShift(shiftId),
     ...(deps.isBackendOnline === undefined ? {} : { isBackendOnline: deps.isBackendOnline }),
+    voidCashAccepted: deps.voidCashAccepted,
+    ...(deps.onVoidCashHeld === undefined ? {} : { onVoidCashHeld: deps.onVoidCashHeld }),
     onDeadLetter: ({ seq, factKind, reason }) => {
       logger.warn({ seq, fact_kind: factKind, reason }, SHIFT_SYNC_DEAD_LETTER_LOG);
     },

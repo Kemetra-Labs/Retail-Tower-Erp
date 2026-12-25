@@ -225,16 +225,17 @@ function HoldAction({
 }: Readonly<{
   scope: InventoryScope;
   identity: TrackingIdentity;
-  holds: readonly TrackingHold[];
+  /** Null while the hold state is unknown: no action is offered, and an open drawer stays open. */
+  holds: readonly TrackingHold[] | null;
 }>) {
   const t = useT();
   const [placing, setPlacing] = useState(false);
   const [openHold, setOpenHold] = useState<string | null>(null);
-  const quality = holds.find((hold) => hold.active && hold.kind === "quality_hold");
+  const quality = holds?.find((hold) => hold.active && hold.kind === "quality_hold");
   const owner = canReleaseHold(scope.role);
   return (
     <div className="tracking__actions">
-      {quality ? (
+      {holds === null ? null : quality ? (
         <button
           type="button"
           className={owner ? "btn-danger-quiet" : "btn-secondary"}
@@ -293,7 +294,7 @@ function HoldsSection({
       <Body>
         {activeReady ? <ActiveHoldLines holds={active.rows} /> : null}
         {/* An unknown hold state offers no action: placing one could only be refused. */}
-        {activeReady ? <HoldAction scope={scope} identity={identity} holds={active.rows} /> : null}
+        <HoldAction scope={scope} identity={identity} holds={activeReady ? active.rows : null} />
         {active.error ? (
           <ReadError
             error={active.error}

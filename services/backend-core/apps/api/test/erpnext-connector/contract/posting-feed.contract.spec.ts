@@ -317,6 +317,7 @@ describe("erpnext-connector/posting-feed.yaml — work-item payload (O-1/O-4)", 
       {})["kind"] as { enum?: string[] } | undefined;
     expect(kind?.enum?.sort()).toEqual(
       [
+        "drawer_cash", // RTV-111 (1.24.0-draft)
         "inventory_count",
         "opening_ledger",
         "opening_stock",
@@ -699,6 +700,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-76 settlement", () => {
     const kind = prop<{ enum?: string[] }>("PostingWorkItem", "kind");
     expect(kind?.enum?.slice().sort()).toEqual(
       [
+        "drawer_cash", // RTV-111 (1.24.0-draft)
         "inventory_count",
         "opening_ledger",
         "opening_stock",
@@ -1017,7 +1019,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1286 reserved inventory_dis
   const RESERVED = ["InventoryDispositionWorkItem", "InventoryDisposition", "InventoryDispositionLine"];
 
   it("bumps to 1.11.0-draft with the note, the owner decision and the Connector-first order (version moved on in 1.15.0-draft)", () => {
-    expect(feedDoc.info?.version).toBe("1.23.0-draft");
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
     expect(info()).toContain("RT-1286 (1.11.0-draft; [GATED: OpenAPI] owner go-ahead 2026-11-11");
     expect(info()).toContain("the work-item kind `inventory_disposition` is RESERVED, with no wire change");
     expect(info()).toContain("Backend-Core MUST NOT emit `inventory_disposition`");
@@ -1092,7 +1094,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1114 voucher tender (1.12.0
       | undefined;
 
   it("bumps to 1.12.0-draft with the note, the authorization and the Connector-first order (version moved on in 1.15.0-draft)", () => {
-    expect(feedDoc.info?.version).toBe("1.23.0-draft");
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
     expect(info()).toContain("RT-1114 (1.12.0-draft; [GATED: contract] owner authorization Jira RT-1114 comment 16670");
     expect(info()).toContain("RT-1098 decision 4A");
     expect(info()).toContain("ROLLOUT ORDER (Connector first, RT-10 comments 10409 and 10413)");
@@ -1124,7 +1126,7 @@ describe("erpnext-connector/posting-feed.yaml — OD-11 return clawback and give
   const base = { lineRef: "00000000-0000-7000-8000-0000000000a1", quantity: "1", lineAmount: "300.0000", taxAmount: null };
 
   it("bumps to 1.13.0-draft with the note, the owner decision and the Connector-first order", () => {
-    expect(feedDoc.info?.version).toBe("1.23.0-draft");
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
     expect(info()).toContain("OD-11 return clawback and give-back (1.13.0-draft; [GATED: contract]");
     expect(info()).toContain('owner decision 2026-11-12, "Hybrid"');
     expect(info()).toContain("`promotionClawbackAmount` and `promotionGiveBackAmount`");
@@ -1197,7 +1199,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1421 reserved inventory_cou
   });
 
   it("bumps to 1.14.0-draft with the note, the authorization, the feasibility result and the Connector-first order", () => {
-    expect(feedDoc.info?.version).toBe("1.23.0-draft");
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
     expect(info()).toContain("RT-1421 (1.14.0-draft; [GATED: OpenAPI] owner authorization 2026-11-16");
     expect(info()).toContain("the work-item kind `inventory_count` is RESERVED, with no wire change");
     expect(info()).toContain("Backend-Core MUST NOT emit `inventory_count`");
@@ -1486,7 +1488,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1422 adopts the inventory_c
   });
 
   it("bumps to 1.15.0-draft with the note, the authorization, the deploy order and the no-fake-document rule", () => {
-    expect(feedDoc.info?.version).toBe("1.23.0-draft");
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
     expect(info()).toContain("RT-1422 (1.15.0-draft; [GATED: contract pin] owner authorization 2026-11-16");
     expect(info()).toContain("`sale` is the ONLY field that becomes conditional");
     expect(info()).toContain("the ack never fakes a `documentRef`");
@@ -1599,7 +1601,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1512 transfer_dispatch / tr
   const receive = () => clone(examples.receive);
 
   it("keeps the 1.16.0 note (version moved on in 1.17.0-draft): the planning record, the owner rulings and the Connector-first order", () => {
-    expect(feedDoc.info?.version).toBe("1.23.0-draft");
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
     expect(info()).toContain("RT-1512 (1.16.0-draft; [GATED: OpenAPI]");
     expect(info()).toContain("RT-291 comments 17800 and 17801");
     expect(info()).toContain("Backend-Core MUST NOT emit `transfer_dispatch` or `transfer_receive`");
@@ -1709,7 +1711,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1514 adopts the transfer ki
   const receive = () => clone(examples.receive);
 
   it("bumps to 1.17.0-draft with a note citing the authorization, the Connector adoption and the heartbeat caveat", () => {
-    expect(feedDoc.info?.version).toBe("1.23.0-draft");
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
     expect(info()).toContain("RT-1514 (1.17.0-draft; [GATED: contract]");
     expect(info()).toContain("the feed adopts `transfer_dispatch` and `transfer_receive`");
     expect(info()).toContain("Backend-Core MUST NOT emit");
@@ -1720,6 +1722,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1514 adopts the transfer ki
     const kind = (schema("PostingWorkItem")?.properties ?? {})["kind"] as { enum?: string[] } | undefined;
     expect(kind?.enum?.slice().sort()).toEqual(
       [
+        "drawer_cash", // RTV-111 (1.24.0-draft)
         "inventory_count",
         "opening_ledger",
         "opening_stock",
@@ -1802,7 +1805,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1549 corrects the RT-1514 h
   const info = (): string => (feedDoc.info?.description ?? "").replace(/\s+/g, " ");
 
   it("keeps 1.17.0-draft: the note changes the description and nothing else", () => {
-    expect(feedDoc.info?.version).toBe("1.23.0-draft");
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
     expect(info()).toContain("RT-1549 (1.17.0-draft, description only; [GATED: contract]");
     expect(info()).toContain("no schema, enum, example, path or `info.version`");
   });
@@ -1829,5 +1832,121 @@ describe("erpnext-connector/posting-feed.yaml — RT-1549 corrects the RT-1514 h
   it("keeps the RT-1514 deploy-order rule and points its heartbeat condition at RT-1519", () => {
     expect(info()).toContain("Backend-Core MUST NOT emit");
     expect(info()).toContain("(met by connector-health 1.3.0-draft, RT-1519; see the RT-1549 note below)");
+  });
+});
+
+// ===========================================================================
+// RTV-111 — the drawer cash kind (1.24.0-draft)
+// ===========================================================================
+describe("erpnext-connector/posting-feed.yaml — RTV-111 adds the drawer cash kind (1.24.0-draft)", () => {
+  const info = (): string => (feedDoc.info?.description ?? "").replace(/\s+/g, " ");
+  const schema = (name: string): SchemaObject | undefined => feedDoc.components?.schemas?.[name];
+  const SHIFT = "0192f0aa-0000-7000-8000-000000000202";
+  const MOVEMENT = "0192f0aa-0000-7000-8000-000000000203";
+  const valid = (value: unknown): boolean => {
+    const ajv = new Ajv2020({ strict: false, allErrors: true });
+    addFormats(ajv);
+    ajv.addSchema({ ...(feedDoc as object), $id: "posting-feed" });
+    return ajv.compile({ $ref: "posting-feed#/components/schemas/PostingWorkItem" })(value) as boolean;
+  };
+  const common = {
+    shiftRef: SHIFT,
+    storeId: "0192f0aa-0000-7000-8000-000000000204",
+    direction: "out",
+    amount: "50.00",
+    currencyCode: "EGP",
+    occurredAt: "2026-12-24T22:30:00.000Z",
+  };
+  const item = (externalId: string, drawerCash: Record<string, unknown>): Record<string, unknown> => ({
+    workItemRef: "0192f0aa-0000-7000-8000-000000000201",
+    kind: "drawer_cash",
+    sourceSystem: "retail-tower",
+    externalId,
+    payloadHash: "c".repeat(64),
+    businessDate: "2026-12-25",
+    itemCursor: "c-1",
+    drawerCash,
+  });
+  const movement = (patch: Record<string, unknown> = {}) =>
+    item(`drawer_cash:movement:${MOVEMENT}`, {
+      ...common,
+      fact: "movement",
+      movementRef: MOVEMENT,
+      reasonCode: "petty_expense",
+      ...patch,
+    });
+  const variance = (patch: Record<string, unknown> = {}) =>
+    item(`drawer_cash:variance:${SHIFT}`, { ...common, fact: "variance", ...patch });
+
+  it("states what posts, what never posts, and that Backend-Core must not emit it yet", () => {
+    expect(feedDoc.info?.version).toBe("1.24.0-draft");
+    expect(info()).toContain("RTV-111 (1.24.0-draft; [GATED: contract]");
+    expect(info()).toContain("Backend-Core MUST NOT emit `drawer_cash` until");
+    expect(info()).toContain("One entry per fact is provisional until an accountant confirms it.");
+  });
+
+  it("accepts every reason in both directions, and a count that is over or short", () => {
+    for (const direction of ["in", "out"]) {
+      for (const reasonCode of ["bank_drop", "float_top_up", "petty_expense", "other"]) {
+        expect(valid(movement({ direction, reasonCode }))).toBe(true);
+      }
+      expect(valid(variance({ direction }))).toBe(true);
+    }
+  });
+
+  it("a movement needs its reference and reason; a variance may carry neither", () => {
+    for (const field of ["movementRef", "reasonCode"]) {
+      const broken = movement();
+      delete (broken["drawerCash"] as Record<string, unknown>)[field];
+      expect(valid(broken)).toBe(false);
+    }
+    expect(valid(variance({ movementRef: MOVEMENT }))).toBe(false);
+    expect(valid(variance({ reasonCode: "other" }))).toBe(false);
+  });
+
+  it.each([
+    ["an upper-case reference", { movementRef: MOVEMENT.toUpperCase() }],
+    ["a zero amount", { amount: "0.00" }],
+    ["a negative amount", { amount: "-5.00" }],
+    ["a float", { amount: 5 }],
+    ["an unknown reason", { reasonCode: "over_short" }],
+    ["the note a cashier typed", { note: "taxi" }],
+    ["an account name", { account: "Cash - RT" }],
+    ["the approver", { approvedBy: SHIFT }],
+  ])("refuses %s", (_label, patch) => {
+    expect(valid(movement(patch))).toBe(false);
+  });
+
+  it("binds the key to the kind", () => {
+    for (const externalId of [
+      `drawer_cash:float:${SHIFT}`,
+      `drawer_cash:movement:${MOVEMENT.toUpperCase()}`,
+      "drawer_cash:movement:1",
+      `opening_stock:${MOVEMENT}`,
+    ]) {
+      expect(valid({ ...movement(), externalId })).toBe(false);
+    }
+  });
+
+  it("carries its own body only, and no other kind may carry it", () => {
+    const conditionals = (schema("PostingWorkItem") as { allOf?: Array<Record<string, any>> }).allOf ?? [];
+    const forbids = (c: Record<string, any>): string[] =>
+      (c["then"]?.not?.anyOf ?? c["then"]?.allOf?.flatMap((x: any) => x.not?.anyOf ?? []) ?? []).flatMap(
+        (x: { required: string[] }) => x.required,
+      );
+    const kindsOf = (c: Record<string, any>): string[] => {
+      const k = c["if"]?.properties?.kind ?? {};
+      return k.enum ?? [k.const];
+    };
+    const kinds = ((schema("PostingWorkItem")?.properties ?? {})["kind"] as { enum: string[] }).enum;
+    for (const kind of kinds.filter((k) => k !== "drawer_cash")) {
+      expect({ kind, forbids: conditionals.some((c) => kindsOf(c).includes(kind) && forbids(c).includes("drawerCash")) })
+        .toEqual({ kind, forbids: true });
+    }
+    expect(valid({ ...movement(), drawerCash: undefined, sale: {} })).toBe(false);
+    expect(valid({ ...movement(), reversalOf: null })).toBe(false);
+    const none = movement();
+    delete none["drawerCash"];
+    expect(valid(none)).toBe(false);
   });
 });

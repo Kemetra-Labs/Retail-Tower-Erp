@@ -454,6 +454,83 @@ describe('the Store offline setting', () => {
   });
 });
 
+describe('what the cashier is told about the list', () => {
+  const DAY = 24 * HOUR;
+  const notice = () => prices.status(T)?.notice;
+
+  it('nothing under legacy, without a look at the clock', () => {
+    setAuthority('legacy');
+    looks = 0;
+    expect(prices.status(T)).toBeNull();
+    expect(looks).toBe(0);
+  });
+
+  it('what it holds, and what it could not take', () => {
+    expect(prices.status(T)).toEqual({
+      notice: null,
+      last_check_at: at(NOW),
+      checked: true,
+      offline_mode: 'allow_cached',
+      clock_state: 'anchored',
+      applied: { revision: 3, epoch: 0 },
+      failure: null,
+    });
+    setState({
+      failed_revision: 4,
+      failed_epoch: 0,
+      failure_code: 'hash_mismatch',
+      failed_at_ms: 1,
+    });
+    expect(prices.status(T)?.failure).toEqual({ revision: 4, code: 'hash_mismatch' });
+  });
+
+  it('that it is ageing after 12 hours and old after 24, and that a strict store stops', () => {
+    const at = (ms: number): unknown => {
+      clock = anchored(NOW + ms);
+      return notice();
+    };
+    expect([12 * HOUR, 12 * HOUR + 1, DAY, DAY + 1].map(at)).toEqual([
+      null,
+      'ageing',
+      'ageing',
+      'stale',
+    ]);
+    setState({ offline_mode: 'deny_if_stale' });
+    expect([DAY, DAY + 1].map(at)).toEqual(['ageing', 'blocked']);
+    setState({ offline_mode: 'online_only' });
+    expect([60_000, 60_001].map(at)).toEqual([null, 'blocked']);
+  });
+
+  it('that price changes are paused while the time is not proven, however fresh the list', () => {
+    clock = untrusted('unverified', NOW);
+    expect(notice()).toBe('paused');
+    clock = untrusted('suspect', NOW);
+    expect(prices.status(T)).toMatchObject({ notice: 'stale', clock_state: 'suspect' });
+    clock = untrusted('unverified', NOW, NOW + DAY + 1);
+    expect(notice()).toBe('stale');
+  });
+
+  it('that nothing can be sold without a list, a time, or a build that has a stream', () => {
+    setState({ last_check_ms: NOW + 1 });
+    expect(prices.status(T)).toMatchObject({ notice: 'stale', last_check_at: null, checked: true });
+    ready = false;
+    expect(prices.status(T)).toMatchObject({ notice: 'blocked', applied: { revision: 3 } });
+    ready = true;
+    clock = { ...anchored(NOW), lowerMs: null };
+    expect(notice()).toBe('blocked');
+    pair(200);
+    expect(prices.status(T)).toEqual({
+      notice: 'blocked',
+      last_check_at: null,
+      checked: false,
+      offline_mode: 'allow_cached',
+      clock_state: 'anchored',
+      applied: null,
+      failure: null,
+    });
+  });
+});
+
 describe('a price that changes while the sale is open', () => {
   it('leaves the line, puts the next scan on its own line, and joins later scans to that one', async () => {
     await added();

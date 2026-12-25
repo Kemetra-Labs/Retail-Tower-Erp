@@ -51,6 +51,8 @@ describe('computeCashup — arithmetic', () => {
       expectedCashMinor: 50_000,
       saleCount: 0,
       cashRefundReturnRefs: [],
+      cashVoidPayouts: [],
+      cashVoidExceptions: [],
     });
   });
 
@@ -70,6 +72,8 @@ describe('computeCashup — arithmetic', () => {
       expectedCashMinor: 52_500,
       saleCount: 2,
       cashRefundReturnRefs: [REF_A, REF_B],
+      cashVoidPayouts: [],
+      cashVoidExceptions: [],
     });
   });
 

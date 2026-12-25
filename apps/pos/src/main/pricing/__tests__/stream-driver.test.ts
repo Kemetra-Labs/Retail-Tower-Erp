@@ -14,6 +14,7 @@ import {
 import type { ClockMarks } from '../../trusted-clock/marks.js';
 import { TrustedClock } from '../../trusted-clock/trusted-clock.js';
 import { createPricingStreamClient } from '../pricing-stream-client.js';
+import { PriceChecks } from '../price-checks.js';
 import { ProjectionStore } from '../projection-store.js';
 import { PricingStreamDriver } from '../stream-driver.js';
 import {
@@ -634,6 +635,19 @@ describe('the schedule', () => {
     expect(server.count('manifest')).toBe(2);
     await driver.requestTick();
     expect(server.count('manifest')).toBe(3);
+  });
+
+  it('checks again after a run that was failing when the till came back online', async () => {
+    const checks = new PriceChecks(() => 0);
+    checks.bind(driver);
+    server.tamper = () => new Response(null, { status: 503 });
+    const dying = driver.requestTick();
+    checks.afresh();
+    await dying;
+    server.tamper = (_path, body) => body;
+    await settle(10);
+    expect(server.count('manifest')).toBe(2);
+    expect(live()).not.toEqual({});
   });
 
   it('ends with a stop', async () => {

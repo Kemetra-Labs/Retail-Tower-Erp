@@ -52,6 +52,8 @@ function closeFact(shiftId: string, closedAt: string): ShiftCloseFact {
     varianceMinor: 0,
     saleCount: 0,
     cashRefundReturnRefs: [],
+    cashVoidPayouts: [],
+    cashVoidExceptions: [],
   };
 }
 

@@ -6,16 +6,18 @@
  * and correcting an expiry date.
  *
  * The outcome is the server's: success only on a 200 / 201 with a body; a
- * refusal shows the server's message and code as sent, plus one console line
- * for the known cases (the 404 every command answers until RT-453, the two 409
- * codes); no answer at all says the result is unknown and a retry is safe.
+ * refusal reads in the console's words for the known cases ({@link refusalHint}),
+ * else in the server's, always with its code. No answer, or a server failure, says the result is
+ * unknown: sending the same command again is safe, and a changed one warns to check first.
  */
 import { Banner } from "@/components/Banner";
 import { Drawer } from "@/components/Drawer";
+import { ltr } from "@/components/FilterBar";
 import { GatedButton } from "@/components/GatedButton";
 import { InlineError } from "@/components/InlineError";
 import { type MessageKey, useT } from "@/i18n";
 import type { ReleaseTrackingHoldCommand, SafetyReasonCodeInput } from "@/lib/tracking-queries";
+import { type Doubts, doubtReferences } from "@/lib/write-attempts";
 import { useState } from "react";
 import { Machine } from "../inventory/parts";
 import { REASON_CODES, reasonKey } from "./trackingLogic";
@@ -122,46 +124,126 @@ function NoteField({
   );
 }
 
-/** The command's outcome, as the server answered it. */
-export function WriteResult({
+/** Where a command shows once recorded: said when the result is unknown and the details changed. */
+export type CheckPlace = Extract<MessageKey, `tracking.write.check.${string}`>;
+
+/** Besides the last answer: an earlier command of this form may have been recorded. */
+function EarlierNotice({
+  earlier,
+  checkPlace,
+}: Readonly<{ earlier: Doubts | undefined; checkPlace: CheckPlace }>): React.JSX.Element | null {
+  const t = useT();
+  if (!earlier) return null;
+  return (
+    <Banner
+      variant="warning"
+      message={t("tracking.write.earlier", { check: t(checkPlace) })}
+      requestId={doubtReferences(earlier)}
+    />
+  );
+}
+
+function UnknownResult({
   outcome,
-  recorded,
+  sameCommand,
+  checkPlace,
+}: Readonly<{
+  outcome: Extract<WriteOutcome, { kind: "failed" }>;
+  sameCommand: boolean;
+  checkPlace: CheckPlace;
+}>): React.JSX.Element {
+  const t = useT();
+  return (
+    <>
+      <Banner
+        variant="danger"
+        message={
+          sameCommand
+            ? t("tracking.write.failed")
+            : t("tracking.write.failedChanged", { check: t(checkPlace) })
+        }
+        requestId={outcome.requestId}
+      />
+      <EarlierNotice earlier={outcome.earlier} checkPlace={checkPlace} />
+    </>
+  );
+}
+
+function RefusedResult({
+  outcome,
+  checkPlace,
   notFoundHint,
 }: Readonly<{
-  outcome: WriteOutcome | null;
-  recorded: string;
-  /** The line for a 404 when it does not mean «batches not imported yet» (the bind). */
+  outcome: Extract<WriteOutcome, { kind: "rejected" }>;
+  checkPlace: CheckPlace;
   notFoundHint?: MessageKey;
-}>): React.JSX.Element | null {
+}>): React.JSX.Element {
   const t = useT();
-  if (!outcome) return null;
-  if (outcome.kind === "recorded") return <Banner variant="success" message={recorded} />;
-  if (outcome.kind === "failed") {
-    return <Banner variant="danger" message={t("tracking.write.failed")} />;
-  }
   const hint = refusalHint(outcome, notFoundHint);
-  const waited =
+  const explained =
     outcome.status === 429 && outcome.retryAfter
       ? t("inventory.error.rateLimitedFor", { count: outcome.retryAfter })
-      : undefined;
+      : hint && t(hint, { date: ltr(outcome.erpnextExpiryDate ?? "") });
   return (
     <div className="tracking__refusal" data-testid="tracking-write-refusal">
       <Banner
         variant="danger"
-        title={t("tracking.write.rejected")}
+        title={t(outcome.earlier ? "tracking.write.attemptRefused" : "tracking.write.rejected")}
         message={
-          waited ?? outcome.message ?? t("tracking.write.noBody", { status: outcome.status })
+          explained ?? outcome.message ?? t("tracking.write.noBody", { status: outcome.status })
         }
         requestId={outcome.requestId}
       />
-      {hint ? <p className="tracking__muted">{t(hint)}</p> : null}
       {outcome.code ? (
         <p className="tracking__muted">
           {t.rich("tracking.write.code", { code: <Machine value={outcome.code} /> })}
         </p>
       ) : null}
+      <EarlierNotice earlier={outcome.earlier} checkPlace={checkPlace} />
     </div>
   );
+}
+
+/**
+ * The command's outcome. A refusal reads as the console's own translated line
+ * when there is one; otherwise in the server's words, so no reason is hidden.
+ */
+export function WriteResult({
+  outcome,
+  recorded,
+  sameCommand,
+  checkPlace,
+  notFoundHint,
+  shown = false,
+}: Readonly<{
+  outcome: WriteOutcome | null;
+  recorded: string;
+  /** What is on screen is still the command that was sent. */
+  sameCommand: boolean;
+  checkPlace: CheckPlace;
+  /** The line for a 404 when it does not mean «batches not imported yet» (the bind, the release). */
+  notFoundHint?: MessageKey;
+  /** The re-read already shows the change: an unknown result is settled. */
+  shown?: boolean;
+}>): React.JSX.Element | null {
+  const t = useT();
+  if (!outcome) return null;
+  if (outcome.kind === "recorded" || (outcome.kind === "failed" && shown)) {
+    const variant = outcome.kind === "recorded" ? "success" : "info";
+    return (
+      <>
+        <Banner
+          variant={variant}
+          message={variant === "success" ? recorded : t("tracking.write.shown")}
+        />
+        <EarlierNotice earlier={outcome.earlier} checkPlace={checkPlace} />
+      </>
+    );
+  }
+  if (outcome.kind === "failed") {
+    return <UnknownResult outcome={outcome} sameCommand={sameCommand} checkPlace={checkPlace} />;
+  }
+  return <RefusedResult outcome={outcome} checkPlace={checkPlace} notFoundHint={notFoundHint} />;
 }
 
 /** A command drawer's buttons: submit and cancel, or only Close once it is recorded. */
@@ -245,6 +327,8 @@ export function PlaceHoldDrawer({
         <WriteResult
           outcome={write.outcome}
           recorded={t("tracking.placeHold.recorded", { code })}
+          sameCommand={write.holds(buildHoldCommand(identityId, { reason, note }))}
+          checkPlace="tracking.write.check.hold"
         />
         <DrawerActions
           recorded={recorded}
@@ -268,13 +352,16 @@ export function ReleaseSection({
   write,
   code,
   canRelease,
+  note,
+  onNote,
 }: Readonly<{
   write: GovernedWrite<ReleaseTrackingHoldCommand>;
   code: string;
   canRelease: boolean;
+  note: string;
+  onNote: (note: string) => void;
 }>): React.JSX.Element {
   const t = useT();
-  const [note, setNote] = useState("");
   const [errors, setErrors] = useState<WriteErrors>({});
   const [confirming, setConfirming] = useState(false);
 
@@ -319,7 +406,7 @@ export function ReleaseSection({
           note={note}
           required={false}
           error={errors.note}
-          onNote={setNote}
+          onNote={onNote}
         />
       )}
       {confirming ? (
@@ -365,7 +452,7 @@ export function ExpiryForm({
   const [errors, setErrors] = useState<WriteErrors>({});
   // The value the outcome is about, fixed at submit: editing the field later
   // never rewrites what the banner says was recorded.
-  const [submitted, setSubmitted] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<{ from: string | null; to: string | null }>();
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
@@ -374,7 +461,7 @@ export function ExpiryForm({
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     const command = buildExpiryCommand(draft);
-    setSubmitted(command.expiryDate);
+    setSubmitted({ from: current, to: command.expiryDate });
     const outcome = await write.submit(command);
     if (outcome.kind === "recorded") {
       setNote("");
@@ -423,10 +510,13 @@ export function ExpiryForm({
       <WriteResult
         outcome={write.outcome}
         recorded={
-          submitted
-            ? t("tracking.expiry.recorded", { date: submitted })
+          submitted?.to
+            ? t("tracking.expiry.recorded", { date: submitted.to })
             : t("tracking.expiry.cleared")
         }
+        sameCommand={write.holds(buildExpiryCommand({ date, clear, reason, note }))}
+        checkPlace="tracking.write.check.expiry"
+        shown={submitted?.to === current && submitted.from !== current}
       />
       <div className="tracking__actions">
         <GatedButton type="submit" className="btn-primary" disabled={write.pending}>

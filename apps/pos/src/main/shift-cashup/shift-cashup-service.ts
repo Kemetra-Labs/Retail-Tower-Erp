@@ -585,6 +585,8 @@ function cashupRevisionOf(plan: Pick<ClosePlan, 'open' | 'cashup'>): string {
     cashup.cashRefundsTotalMinor,
     cashup.saleCount,
     [...cashup.cashRefundReturnRefs].sort(compareCodeUnits),
+    cashup.cashVoidPayouts,
+    cashup.cashVoidExceptions,
   ]);
 }
 

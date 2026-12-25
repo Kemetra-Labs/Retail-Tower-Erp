@@ -281,28 +281,42 @@ export const tracking: MessagesOf<typeof ar> = {
   "tracking.write.noBody": "The server refused the command (status {status}) without a message.",
   "tracking.write.code": "Code: {code}",
   "tracking.write.failed":
-    "No answer arrived, so it is not known whether the command was recorded. Retrying the same command is safe: it is never recorded twice.",
+    "No confirmation arrived, so it is not known whether the command was recorded. Press the same button again before you change anything or leave: it will not be recorded twice.",
+  "tracking.write.failedChanged":
+    "The details on screen are not the ones you sent. The command you sent may already be recorded, so check before you send this one. {check}",
+  "tracking.write.shown": "No confirmation arrived, but the server now shows this change.",
+  "tracking.write.attemptRefused": "This attempt was refused",
+  "tracking.write.earlier":
+    "An earlier command from this form may already be recorded: no confirmation of it arrived. {check}",
+  "tracking.write.check.hold": "Look for this batch under Active holds.",
+  "tracking.write.check.release": "Look for this hold under Released holds.",
+  "tracking.write.check.recall": "Look for it under Recalls.",
+  "tracking.write.check.expiry": "Look at Expiry date corrections on this page.",
+  "tracking.write.check.bind":
+    "Look for the sale in the Resolution queue under Bound, and see who bound it.",
   "tracking.write.hint.notFound":
-    "The server did not find this batch. Tracking commands work only once batches are imported from ERPNext.",
+    "The server did not find this batch or its product. Tracking commands work only once batches are imported from ERPNext.",
   "tracking.write.hint.forbidden": "This command is not available to your role.",
   "tracking.write.hint.bindNotFound":
     "The server did not find this sale or one of the identities, or the sale is no longer waiting. Nothing was recorded.",
+  "tracking.write.hint.releaseNotFound":
+    "The server did not find this hold. Reload the list of active holds.",
   "tracking.write.hint.resolutionMismatch":
     "One of the identities is not of its line's product. Nothing was recorded.",
   "tracking.write.hint.resolutionHeld":
     "One of the identities has an active hold now, or had one at the time of the sale. Nothing was recorded.",
   "tracking.write.hint.resolutionExpired":
-    "One of the identities expired before the sale's business date. Nothing was recorded.",
+    "One of the identities expired before the sale's business date, or has no expiry date though its product requires one. Nothing was recorded.",
   "tracking.write.hint.resolutionResolved":
     "This sale was already bound by another command. Reload the list.",
   "tracking.write.error.bindNote": "Write a note explaining the binding: it is required.",
   "tracking.write.error.bindLines": "Choose an identity for every line.",
   "tracking.write.hint.holdActive":
-    "This batch already has an active hold of this kind, so nothing was recorded. Open the existing hold from the active holds list.",
+    "This batch, or one of the batches chosen, already has an active hold of this kind, so nothing was recorded. Open the existing hold from the active holds list.",
   "tracking.write.hint.expiryUnchanged":
     "That is the current expiry date, so no correction was recorded.",
   "tracking.write.hint.expiryLaterThanErp":
-    "Nothing was recorded: ERPNext has an earlier expiry date for this batch. Correct the date in ERPNext first, then start a stock reconciliation run or wait for the next one. If the date here has not changed after that, correct it here.",
+    "ERPNext's expiry date for this batch is {date}. Correct the date in ERPNext first, then start a stock reconciliation run or wait for the next one. If the date here has not changed after that, correct it here.",
   "tracking.write.cancel": "Cancel",
   "tracking.write.close": "Close",
   "tracking.placeHold.open": "Place quality hold",

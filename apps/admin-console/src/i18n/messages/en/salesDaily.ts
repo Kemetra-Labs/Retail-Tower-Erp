@@ -116,7 +116,7 @@ export const salesDaily: MessagesOf<typeof ar> = {
     "How many sales, voids and returns did the server receive each business day, and where are their sync and ERPNext posting now?",
   "reports.item.shiftVariance.title": "Cash variance in shifts",
   "reports.item.shiftVariance.q":
-    "Which shift close recorded a shortage or an overage, and was an approver recorded?",
+    "Which shift close has a shortage, an overage or void cash to check, and was an approver recorded for the variance?",
   "reports.item.stockDiscrepancies.title": "ERPNext stock discrepancies",
   "reports.item.stockDiscrepancies.q":
     "Which items are negative in the latest ERPNext snapshot of each store?",

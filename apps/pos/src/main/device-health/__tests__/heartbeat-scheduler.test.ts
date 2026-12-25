@@ -409,6 +409,7 @@ describe('createHeartbeatScheduler', () => {
   it('keeps the last ack revision and its receive time in memory, and drops it on a 400', async () => {
     const h = harness({ outcomes: [ACK2, { kind: 'rejected', status: 400 }] });
     expect(h.scheduler.lastAck()).toBeNull();
+    expect(h.scheduler.lastRevision()).toBeNull();
     h.scheduler.start();
     await advance(0);
     expect(h.scheduler.lastAck()).toEqual({
@@ -417,6 +418,8 @@ describe('createHeartbeatScheduler', () => {
     });
     await advance(HEARTBEAT_MIN_GAP_MS);
     expect(h.scheduler.lastAck()).toBeNull();
+    // RTV-101: the last revision seen outlives the 400.
+    expect(h.scheduler.lastRevision()).toBe(2);
     h.scheduler.stop();
   });
 

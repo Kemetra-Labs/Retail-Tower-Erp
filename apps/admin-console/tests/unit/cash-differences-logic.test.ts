@@ -75,7 +75,7 @@ describe("the shift list link", () => {
       store_id: S1,
       closed_from: "2026-10-15T21:00:00.000Z",
       closed_to: "2026-10-22T21:00:00.000Z",
-      min_abs_variance: "0.0001",
+      min_abs_variance: "0.001",
       page_size: 25,
     });
   });

@@ -10,7 +10,10 @@ import {
   readSchemaHead,
   updaterFacts,
 } from '../device-health/heartbeat-facts.js';
-import { createHeartbeatScheduler } from '../device-health/heartbeat-scheduler.js';
+import {
+  createHeartbeatScheduler,
+  type HeartbeatScheduler,
+} from '../device-health/heartbeat-scheduler.js';
 import { RELEASE_APP_VERSION } from '../observability/build-identity.js';
 import type { PairingStore } from '../pairing/store.js';
 import { SALE_DISCOUNT_CAPTURE_SUPPORTED } from '../sales-sync/discount-hold.js';
@@ -21,6 +24,14 @@ import { bindQuarantineUploadStore } from '../quarantine-upload/quarantine-uploa
 import type { BrandingDeps } from './branding.js';
 import { resolveApiBaseUrl } from './env.js';
 import { startSaleQuarantineUpload } from './sale-quarantine-upload.js';
+
+/**
+ * RTV-101: the running heartbeat, for the shift sync (`bootstrap/shift.ts`), which holds a close
+ * until a reply shows that Backend-Core takes it. Null until the terminal is paired.
+ */
+export interface DeviceHeartbeatRef {
+  current: Pick<HeartbeatScheduler, 'lastRevision' | 'requestBeat'> | null;
+}
 
 /**
  * What `registerDeviceHeartbeat` closes over from the composition root: the read-down deps the
@@ -52,10 +63,14 @@ export interface DeviceHeartbeatDeps extends Pick<
  * the sale-queue counts change and on every update state change, at most once per
  * 61 s (see `device-health/heartbeat-scheduler.ts`). It sends nothing without a
  * sendable device token (unpaired or revoked), stops with the other workers on
- * quit, and never touches a sale, the sync, a shift or a sign-in. The D-6
+ * quit, and never touches a sale, the sync, a shift or a sign-in (the shift sync
+ * reads its last revision and asks for a beat while there is none, RTV-101). The D-6
  * below-minimum banner and shift block are out of scope (RT-328).
+ *
+ * Returns the ref the heartbeat is assigned to once it starts.
  */
-export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
+export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): DeviceHeartbeatRef {
+  const heartbeatRef: DeviceHeartbeatRef = { current: null };
   const { db, pairingStore, mainLogger, updateService } = deps;
   const updateChannel = resolveUpdateConfig(deps.env ?? process.env).channel;
 
@@ -112,6 +127,7 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
       logger: mainLogger,
     });
     scheduler.start();
+    heartbeatRef.current = scheduler;
     const unsubscribe = updateService.onStatusChange(() => {
       scheduler.requestBeat();
     });
@@ -136,4 +152,5 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
     });
     mainLogger.info('device_heartbeat:started');
   });
+  return heartbeatRef;
 }

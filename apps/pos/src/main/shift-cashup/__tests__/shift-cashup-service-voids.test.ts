@@ -4,8 +4,8 @@
  *
  * A request moves no cash (RT-530 c12022). The cash a void paid out (the gated payout of a
  * confirmed void, or a manager-attested exception) reduces the expected drawer cash and is
- * reported in the close's `cashRefundsTotal` (the wire is unchanged: it names no return, so it
- * adds no refund reference), in the window the payout was PAID. A void with no payout counts
+ * reported in the close's `cashRefundsTotal` (it names no return, so it adds no refund
+ * reference; RTV-101: the close names it in `cashVoidPayouts` / `cashVoidExceptions`), in the window the payout was PAID. A void with no payout counts
  * nothing, whatever its state.
  */
 import type { Database as SqlJsDatabase } from 'sql.js';
@@ -21,10 +21,13 @@ import { createShiftCashupSources } from '../shift-cashup-sources.js';
 import { createSaleVoidRepository } from '../../sale-void/sale-void-repository.js';
 import { newVoidEntry } from '../../sale-void/__tests__/__helpers__/sale-void-fixture.js';
 import { seedApproval } from '../../sale-void/__tests__/__helpers__/sale-void-payout-fixture.js';
-import { computeCashup } from '../shift-cashup-calculator.js';
+import { computeCashup, type CashupVoidPayout } from '../shift-cashup-calculator.js';
 import type { ShiftCashupService } from '../shift-cashup-service.js';
 import {
+  CASHIER_SESSION_ID,
   CLOSED_AT,
+  MANAGER_PIN,
+  MANAGER_REF,
   OPENED_AT,
   cardLine,
   cashLine,
@@ -171,7 +174,23 @@ describe('computeCashup with void payouts', () => {
   const sale = (lines: ReadonlyArray<Record<string, unknown>>) => ({
     tenderLinesSummaryJson: JSON.stringify(lines),
   });
-  const paid = (amountMinor: number, currencyCode = 'EGP') => ({ amountMinor, currencyCode });
+  const paid = (
+    amountMinor: number,
+    currencyCode = 'EGP',
+    over: Partial<CashupVoidPayout> = {},
+  ): CashupVoidPayout => ({
+    amountMinor,
+    currencyCode,
+    kind: 'payout',
+    voidRef: REF,
+    saleHandoffActionId: 'handoff-1',
+    mismatchReason: null,
+    paidAt: PAID_AT,
+    approvalId: null,
+    approverUserId: null,
+    requesterUserId: null,
+    ...over,
+  });
 
   it('subtracts the paid-out cash, like a cash refund, and names no return', () => {
     const result = computeCashup({
@@ -185,7 +204,27 @@ describe('computeCashup with void payouts', () => {
       expectedCashMinor: FLOAT,
       saleCount: 1,
       cashRefundReturnRefs: [],
+      cashVoidPayouts: [{ voidRef: REF, amountMinor: 1_500 }],
+      cashVoidExceptions: [],
     });
+  });
+
+  it('names an exception with no mismatch flag as `none`, and nothing for a record of no cash', () => {
+    const exception = {
+      kind: 'exception',
+      approvalId: EXCEPTION_APPROVAL(1),
+      approverUserId: APPROVER,
+      requesterUserId: REQUESTER,
+    } as const;
+    const result = computeCashup({
+      ...base,
+      sales: [],
+      voids: [paid(300, 'EGP', exception), paid(0), paid(0, 'EGP', exception)],
+    });
+    expect(result.cashVoidPayouts).toEqual([]);
+    expect(result.cashVoidExceptions).toEqual([
+      expect.objectContaining({ reason: 'none', saleExternalId: 'pos-pulse:handoff-1' }),
+    ]);
   });
 
   it('adds payouts to the refunds of returns in one total', () => {
@@ -208,6 +247,7 @@ describe('computeCashup with void payouts', () => {
   it.each([
     ['an amount that is not a safe non-negative integer', paid(-1), 'invalid_void_payout'],
     ['a fractional amount', paid(1.5), 'invalid_void_payout'],
+    ['a payout with no server void id', paid(1, 'EGP', { voidRef: null }), 'invalid_void_payout'],
     ['another currency than the shift', paid(100, 'USD'), 'void_payout_currency_mismatch'],
   ] as const)('refuses %s', (_name, payout, reason) => {
     expect(() => computeCashup({ ...base, sales: [], voids: [payout] })).toThrow(
@@ -234,6 +274,8 @@ describe('closeShift counts the cash a void paid out', () => {
       cashRefundsTotal: '15.00',
       expectedCash: '500.00',
       cashRefundReturnRefs: [],
+      cashVoidPayouts: [{ voidRef: REF, amount: '15.00' }],
+      cashVoidExceptions: [],
     });
   });
 
@@ -260,6 +302,58 @@ describe('closeShift counts the cash a void paid out', () => {
     harness.state.clock = CLOSED_AT;
     const closed = service.closeShift({ countedCashMinor: FLOAT });
     expect(closed).toMatchObject({ cashRefundsTotalMinor: 4_000, expectedCashMinor: FLOAT });
+    // RTV-101: named by the sale's external id (never the local sale id) and the approval.
+    expect(storedBody(db, 2)).toMatchObject({
+      cashVoidPayouts: [],
+      cashVoidExceptions: [
+        {
+          saleExternalId: 'pos-pulse:handoff-sale-1',
+          amount: '40.00',
+          reason: 'void_refused',
+          paidAt: PAID_AT,
+          approvalId: EXCEPTION_APPROVAL(1),
+          approvedByUserId: APPROVER,
+          requestedByUserId: REQUESTER,
+        },
+      ],
+    });
+  });
+
+  it('a forced close names the same void cash', () => {
+    openWithSale('sale-1', 1_500);
+    journalVoid({ n: 1, saleId: 'sale-1', cash: 1_500, state: 'confirmed' });
+    payOut({ n: 1, saleId: 'sale-1', cash: 1_500 });
+    harness.state.clock = CLOSED_AT;
+    service.forceCloseShift({
+      shiftId: openShiftId(),
+      countedCashMinor: FLOAT,
+      forcedReason: 'cashier_left',
+      managerUserId: APPROVER,
+      operatorSessionId: CASHIER_SESSION_ID,
+    });
+    expect(storedBody(db, 2)).toMatchObject({
+      closeKind: 'forced',
+      cashVoidPayouts: [{ voidRef: REF, amount: '15.00' }],
+      cashVoidExceptions: [],
+    });
+  });
+
+  it('refuses an approval given before an equal sale and its void cash landed', async () => {
+    openWithSale('sale-1', 1_000);
+    journalVoid({ n: 1, saleId: 'sale-1', cash: 1_000, state: 'confirmed' });
+    harness.state.clock = CLOSED_AT;
+    const counted = FLOAT + 1_000 - 75;
+    const approver = await service.verifyApprover({
+      countedCashMinor: counted,
+      managerRef: MANAGER_REF,
+      managerPin: MANAGER_PIN,
+    });
+    if (approver === null) throw new Error('fixture: an approval was expected');
+    seedShiftSale(db, { saleId: 'sale-2', finalizedAt: PAID_AT, lines: [cashLine(1_000)] });
+    payOut({ n: 1, saleId: 'sale-1', cash: 1_000 });
+    expect(() => service.closeShift({ countedCashMinor: counted, approver })).toThrow(
+      expect.objectContaining({ reason: 'approval_stale' }) as Error,
+    );
   });
 
   it('counts a payout in the shift it was paid in, even when an earlier shift sold the sale', () => {

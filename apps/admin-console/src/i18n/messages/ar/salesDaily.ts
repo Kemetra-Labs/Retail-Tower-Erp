@@ -112,7 +112,8 @@ export const salesDaily = {
   "reports.item.daily.q":
     "كم استلم الخادم من مبيعات وإلغاءات ومرتجعات في كل يوم عمل، وأين وصلت مزامنتها وترحيلها إلى ERPNext الآن؟",
   "reports.item.shiftVariance.title": "فروقات النقد في الورديات",
-  "reports.item.shiftVariance.q": "أي إقفال سُجّل فيه عجز أو زيادة، وهل سُجّل له معتمِد؟",
+  "reports.item.shiftVariance.q":
+    "أي إقفال فيه عجز أو زيادة أو نقد إلغاءات للمراجعة، وهل سُجّل معتمِد للفرق؟",
   "reports.item.stockDiscrepancies.title": "فروقات مخزون ERPNext",
   "reports.item.stockDiscrepancies.q": "أي الأصناف سالبة في أحدث لقطة من ERPNext لكل متجر؟",
   "reports.item.salesRepair.title": "المبيعات تحتاج إلى إصلاح",

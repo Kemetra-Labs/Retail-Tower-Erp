@@ -11,7 +11,7 @@
  * - The bind captures a reason from the fixed list and a note that is always
  *   required, one identity per unresolved line, and asks to confirm: a
  *   resolution is final. The outcome is the server's: success only on a 200 with
- *   a body, a refusal shows its message and code as sent, no answer says the
+ *   a body, a refusal is shown with its code, no answer says the
  *   result is unknown and a retry with the same key is safe.
  * - Every rule (which identity is legal: product, hold, expiry) stays in
  *   Backend-Core; the Console lists the identities of the line's product and
@@ -430,6 +430,8 @@ function BindDrawer({
         <WriteResult
           outcome={write.outcome}
           recorded={t("tracking.resolution.recorded", { count: lineIds.length })}
+          sameCommand={write.holds(buildBindCommand(draft, lineIds))}
+          checkPlace="tracking.write.check.bind"
           notFoundHint="tracking.write.hint.bindNotFound"
         />
         {confirming && !recorded ? (

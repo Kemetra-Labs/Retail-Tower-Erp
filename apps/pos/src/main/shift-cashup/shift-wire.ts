@@ -29,6 +29,14 @@
  *     Each amount is a safe integer, but a partial sum may not be, so the
  *     check runs in `bigint` (exact, as SQLite's 64-bit integers are).
  *
+ * RTV-101: every close states the drawer cash of voided sales in two lists,
+ * `cashVoidPayouts` (a void Backend-Core accepted, by its void id) and
+ * `cashVoidExceptions` (cash a manager attested without an accepted void, by the
+ * sale's external id). Both are always sent, empty when there was none: absent
+ * means "this till is too old to say". Only a Backend-Core of
+ * `pos_contract_revision` 6 or more knows the fields, so the sync engine holds
+ * such a close until it has seen one (`shift-void-cash-hold.ts`).
+ *
  * A dead-lettered fact is repaired on the manager-envelope path
  * (`buildEnvelopeRepairRequest`): the SAME stored body less `operatorUserId`
  * (the claim is not part of the natural-key payload hash, so the server sees
@@ -39,6 +47,10 @@
  */
 import type { VariancePolicy } from '../cash-variance-policy/policy-core.js';
 import { frozenPolicyBody, normalizeFrozenPolicy } from '../cash-variance-policy/policy-wire.js';
+import {
+  CASH_VOID_EXCEPTIONS_MAX,
+  CASH_VOID_PAYOUTS_MAX,
+} from '../../shared/shift-cashup/void-cash-limits.js';
 import {
   knownExponentFor,
   minorUnitsToDecimalString,
@@ -84,6 +96,33 @@ export interface CashMovementFact {
   operatorUserId: string;
 }
 
+/** RTV-101: cash paid from the drawer for a void Backend-Core accepted. */
+export interface CashVoidPayoutLine {
+  /** Backend-Core's void id (the `eventRef` it answered the void with). */
+  voidRef: string;
+  amountMinor: number;
+}
+
+export const CASH_VOID_EXCEPTION_REASONS = [
+  'void_refused',
+  'void_unconfirmed',
+  'payout_window_closed',
+  'none',
+] as const;
+export type CashVoidExceptionReason = (typeof CASH_VOID_EXCEPTION_REASONS)[number];
+
+/** RTV-101: cash a manager attested left the drawer without an accepted void. */
+export interface CashVoidExceptionLine {
+  /** The `externalId` the sale is captured with, never the local sale id. */
+  saleExternalId: string;
+  amountMinor: number;
+  reason: CashVoidExceptionReason;
+  paidAt: string;
+  approvalId: string;
+  approvedByUserId: string;
+  requestedByUserId: string;
+}
+
 /** `ShiftClosed`: the cashier's (normal) cash-up of the shift. */
 export interface ShiftCloseFact {
   shiftId: string;
@@ -100,6 +139,9 @@ export interface ShiftCloseFact {
   saleCount: number;
   /** Backend-Core return references (UUIDs) of the cash refunds paid from this drawer. */
   cashRefundReturnRefs: readonly string[];
+  /** RTV-101: the void cash inside `cashRefundsTotalMinor`; empty when there was none. */
+  cashVoidPayouts: readonly CashVoidPayoutLine[];
+  cashVoidExceptions: readonly CashVoidExceptionLine[];
   /** The manager who approved a non-zero variance on the terminal. */
   varianceApprovedByUserId?: string;
 }
@@ -133,6 +175,7 @@ export type ShiftFactInvalidReason =
   | 'invalid_note'
   | 'invalid_sale_count'
   | 'invalid_refund_refs'
+  | 'invalid_void_cash'
   | 'invalid_policy'
   | 'cashup_inconsistent';
 
@@ -167,6 +210,7 @@ const DECIMAL_AMOUNT = /^-?\d{1,15}(\.\d{1,4})?$/;
 const NOTE_MAX = 200;
 const SALE_COUNT_MAX = 2_147_483_647;
 const REFUND_REFS_MAX = 1_000;
+const EXTERNAL_ID_MAX = 64;
 
 export interface Field<T> {
   readonly field: string;
@@ -397,6 +441,63 @@ function refundRefsOf(fact: ShiftCloseFact): string[] {
   return refs;
 }
 
+function voidCashInvalid(field: string): never {
+  refuse({ reason: 'invalid_void_cash', field });
+}
+
+/** RTV-101: the accepted voids' lines, one per void, within the contract's limit. */
+function voidPayoutsOf(fact: ShiftCloseFact): CashVoidPayoutLine[] {
+  const field = 'cashVoidPayouts';
+  const lines = fact.cashVoidPayouts.map((line) => ({
+    voidRef: lowerUuid({ field, value: line.voidRef }),
+    amountMinor: line.amountMinor,
+  }));
+  if (lines.length > CASH_VOID_PAYOUTS_MAX) voidCashInvalid(field);
+  if (new Set(lines.map((line) => line.voidRef)).size !== lines.length) voidCashInvalid(field);
+  return lines;
+}
+
+/** RTV-101: the manager-attested lines, within the contract's limit. */
+function voidExceptionsOf(fact: ShiftCloseFact): CashVoidExceptionLine[] {
+  const field = 'cashVoidExceptions';
+  if (fact.cashVoidExceptions.length > CASH_VOID_EXCEPTIONS_MAX) voidCashInvalid(field);
+  return fact.cashVoidExceptions.map((line) => {
+    if (!isIntInRange(line.saleExternalId.length, { min: 1, max: EXTERNAL_ID_MAX })) {
+      voidCashInvalid(field);
+    }
+    return {
+      saleExternalId: line.saleExternalId,
+      amountMinor: line.amountMinor,
+      reason: oneOf({
+        field,
+        value: line.reason,
+        allowed: CASH_VOID_EXCEPTION_REASONS,
+        reason: 'invalid_void_cash',
+      }),
+      paidAt: isoInstant({ field, value: line.paidAt }),
+      approvalId: lowerUuid({ field, value: line.approvalId }),
+      approvedByUserId: lowerUuid({ field, value: line.approvedByUserId }),
+      requestedByUserId: lowerUuid({ field, value: line.requestedByUserId }),
+    };
+  });
+}
+
+/** RTV-101: both lists as the contract writes them, in the shift's currency. */
+function voidCashBody(fact: ShiftCloseFact, exponent: number): object {
+  const amount = (field: string, minor: number): string =>
+    decimal({ field, minor, exponent, sign: 'positive' });
+  return {
+    cashVoidPayouts: fact.cashVoidPayouts.map((line) => ({
+      voidRef: line.voidRef,
+      amount: amount('cashVoidPayouts', line.amountMinor),
+    })),
+    cashVoidExceptions: fact.cashVoidExceptions.map(({ amountMinor, ...line }) => ({
+      ...line,
+      amount: amount('cashVoidExceptions', amountMinor),
+    })),
+  };
+}
+
 function approverOf(fact: ShiftCloseFact): { varianceApprovedByUserId?: string } {
   const approver = fact.varianceApprovedByUserId;
   if (approver === undefined) return {};
@@ -409,6 +510,7 @@ function approverOf(fact: ShiftCloseFact): { varianceApprovedByUserId?: string }
 function normalizedClose(input: InShiftCurrency<ShiftCloseFact>): {
   fact: ShiftCloseFact;
   amounts: Record<string, string>;
+  voidCash: object;
 } {
   const amounts = closeAmounts(input);
   checkArithmetic(input.fact);
@@ -419,18 +521,22 @@ function normalizedClose(input: InShiftCurrency<ShiftCloseFact>): {
     closingUserId: lowerUuid({ field: 'closingUserId', value: input.fact.closingUserId }),
     saleCount: saleCountOf(input.fact),
     cashRefundReturnRefs: refundRefsOf(input.fact),
+    cashVoidPayouts: voidPayoutsOf(input.fact),
+    cashVoidExceptions: voidExceptionsOf(input.fact),
     ...approverOf(input.fact),
   };
-  return { fact, amounts };
+  const exponent = currencyExponent({ field: 'currencyCode', value: input.currencyCode });
+  return { fact, amounts, voidCash: voidCashBody(fact, exponent) };
 }
 
 /** The close body's fields after `closeKind` (`forcedReason` sits right after it). */
-function closeBodyTail(input: { fact: ShiftCloseFact; amounts: Record<string, string> }): object {
+function closeBodyTail(input: ReturnType<typeof normalizedClose>): object {
   const { fact } = input;
   return {
     ...input.amounts,
     saleCount: fact.saleCount,
     cashRefundReturnRefs: fact.cashRefundReturnRefs,
+    ...input.voidCash,
     ...approverOf(fact),
   };
 }
@@ -439,12 +545,13 @@ function closeBodyTail(input: { fact: ShiftCloseFact; amounts: Record<string, st
 export function buildCloseShiftRequest(
   input: InShiftCurrency<ShiftCloseFact>,
 ): BuiltShiftFact<ShiftCloseFact> {
-  const { fact, amounts } = normalizedClose(input);
+  const close = normalizedClose(input);
+  const { fact } = close;
   const body = {
     closedAt: fact.closedAt,
     closingUserId: fact.closingUserId,
     closeKind: 'normal',
-    ...closeBodyTail({ fact, amounts }),
+    ...closeBodyTail(close),
     operatorUserId: fact.closingUserId,
   };
   return { fact, request: request({ kind: 'close', id: fact.shiftId }, body) };
@@ -469,13 +576,14 @@ export function buildForcedCloseShiftRequest(
   input: InShiftCurrency<ShiftCloseFact> & { forcedReason: string },
 ): BuiltShiftFact<ShiftCloseFact> {
   const forcedReason = forcedReasonOf(input.forcedReason);
-  const { fact, amounts } = normalizedClose(input);
+  const close = normalizedClose(input);
+  const { fact } = close;
   const body = {
     closedAt: fact.closedAt,
     closingUserId: fact.closingUserId,
     closeKind: 'forced',
     forcedReason,
-    ...closeBodyTail({ fact, amounts }),
+    ...closeBodyTail(close),
   };
   return { fact, request: request({ kind: 'close', id: fact.shiftId }, body) };
 }

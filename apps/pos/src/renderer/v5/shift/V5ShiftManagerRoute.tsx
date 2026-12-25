@@ -156,6 +156,7 @@ const queueRows = ({ queue }: ShiftStatusView): Row[] => [
   [SHIFT_COPY.queueWaiting, queue.waiting],
   [SHIFT_COPY.queueBlocked, queue.blocked],
   [SHIFT_COPY.queueEnvelope, queue.envelopePending],
+  [SHIFT_COPY.queueServer, queue.serverPending],
 ];
 
 const strandedRows = ({ stranded }: ShiftStatusView): Row[] => [

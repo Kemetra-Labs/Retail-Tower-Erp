@@ -704,17 +704,9 @@ export class InvitationsService {
   }
 }
 
-/**
- * A platform context in one tenant: this module's one setter of it. For an acceptance, and for platform
- * staff whom `requireStaff` checked first (`owner-invitation.ts`, RTV-58).
- */
-export function platformTenantCtx(tenantId: string): TenantContext {
-  return { tenantId, isPlatformAdmin: true };
-}
-
 /** Accept writes run under the invitation's tenant (the invitee has no session). */
 function grantTxCtx(invitation: InvitationRow): TenantContext {
-  return platformTenantCtx(invitation.tenantId);
+  return { tenantId: invitation.tenantId, isPlatformAdmin: true };
 }
 
 /** `users.is_platform_admin` for a live user: the flag a session's context carries. */

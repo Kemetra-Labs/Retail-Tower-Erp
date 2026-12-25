@@ -64,6 +64,8 @@ const CLOSE: ShiftCloseFact = {
   varianceMinor: -500,
   saleCount: 37,
   cashRefundReturnRefs: [REF],
+  cashVoidPayouts: [],
+  cashVoidExceptions: [],
   varianceApprovedByUserId: MANAGER,
 };
 
@@ -366,6 +368,8 @@ describe('buildCloseShiftRequest', () => {
         variance: '-5.00',
         saleCount: 37,
         cashRefundReturnRefs: [REF],
+        cashVoidPayouts: [],
+        cashVoidExceptions: [],
         varianceApprovedByUserId: MANAGER,
         operatorUserId: USER,
       }),
@@ -586,6 +590,8 @@ describe('buildForcedCloseShiftRequest (RT-554: manager-envelope path only)', ()
         variance: '-5.00',
         saleCount: 37,
         cashRefundReturnRefs: [REF],
+        cashVoidPayouts: [],
+        cashVoidExceptions: [],
       }),
     );
     expect(JSON.parse(built.request.body)).not.toHaveProperty('operatorUserId');
