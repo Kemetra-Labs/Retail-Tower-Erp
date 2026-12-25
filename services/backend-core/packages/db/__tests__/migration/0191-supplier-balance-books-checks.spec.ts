@@ -1,5 +1,5 @@
 /**
- * RTV-92: `0189_supplier_balance_books_checks` on a real PostgreSQL, on top of every earlier migration with a closed reading
+ * RTV-92: `0191_supplier_balance_books_checks` on a real PostgreSQL, on top of every earlier migration with a closed reading
  * already present (the UPGRADE path):
  *   - the answer that was there is unchanged and says nothing about the two facts;
  *   - they are only kept with an answer about the books, by the app role in its own tenant;
@@ -14,9 +14,9 @@ import { applyMigrationsBefore, asApp, asMigrationOwner, errorCode, startPgEnvOr
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0189_supplier_balance_books_checks.sql";
+const UP_NAME = "0191_supplier_balance_books_checks.sql";
 const upSql = readFileSync(resolve(DRIZZLE_DIR, UP_NAME), "utf8");
-const downSql = readFileSync(resolve(DRIZZLE_DIR, "0189_supplier_balance_books_checks.down.sql"), "utf8");
+const downSql = readFileSync(resolve(DRIZZLE_DIR, "0191_supplier_balance_books_checks.down.sql"), "utf8");
 
 const TENANT_A = "01790000-0000-7000-8000-00000000a001";
 const TENANT_B = "01790000-0000-7000-8000-00000000b001";
@@ -61,7 +61,7 @@ const columns = async (): Promise<string[]> =>
   ).rows.map((r) => r.c);
 const BEFORE = ["books_fiscal_years", "books_history"];
 
-describe("0189_supplier_balance_books_checks", () => {
+describe("0191_supplier_balance_books_checks", () => {
   it("leaves an existing answer as it was, without the two facts", async () => {
     if (env === null) return;
     const r = await env.admin.query(`SELECT books_history AS h, books_immutable_ledger AS i, books_empty_check AS e FROM ${REQUESTS} WHERE id = $1`, [OLD]);

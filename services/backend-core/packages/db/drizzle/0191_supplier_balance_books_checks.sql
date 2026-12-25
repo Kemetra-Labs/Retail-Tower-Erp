@@ -1,5 +1,5 @@
--- 0189_supplier_balance_books_checks — Jira RTV-92 (RTV-31 slice 2b-2, part 2; `[GATED: migration]`). Two more facts of
--- the books answer (0186) on the supplier balance request: whether ERPNext uses its immutable ledger, and whether the
+-- 0191_supplier_balance_books_checks — Jira RTV-92 (RTV-31 slice 2b-2, part 2; `[GATED: migration]`). Two more facts of
+-- the books answer (0188) on the supplier balance request: whether ERPNext uses its immutable ledger, and whether the
 -- Connector can check that the books are empty just before it posts an opening part. Contract
 -- erpnext-connector/supplier-balance-feed.yaml 1.3.0-draft. Read by the conditions of the books start date and of the
 -- opening submit; recording a start date stays switched off in the code.
@@ -12,7 +12,7 @@
 -- Locking: adding nullable columns without a default changes only the catalog; the CHECK scans this small table (at most
 -- a week of requests per tenant) under ACCESS EXCLUSIVE, with lock_timeout.
 -- Re-runnable: ADD COLUMN IF NOT EXISTS, and the CHECK is dropped IF EXISTS first.
--- Rollback: 0189_supplier_balance_books_checks.down.sql. It never refuses: the next reading brings the answer back.
+-- Rollback: 0191_supplier_balance_books_checks.down.sql. It never refuses: the next reading brings the answer back.
 
 BEGIN;
 

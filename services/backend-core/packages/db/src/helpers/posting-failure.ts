@@ -3,7 +3,7 @@
  *
  * A row can be finished without having failed: it is history from before the books started, or a part of an opening
  * balance batch that was replaced. It keeps the status `permanently_rejected` and says why in `closed_reason`
- * (migration 0188). Every list, count and alert of failures uses this one condition.
+ * (migration 0190). Every list, count and alert of failures uses this one condition.
  */
 
 /** Why a posting row is closed although nobody failed. */
