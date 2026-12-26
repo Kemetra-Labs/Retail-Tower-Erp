@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 0b7bf55c1d0c31fa3a4f1fe51d29f212553606e8
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 59ff82259dcde9617c12aca5a4fc6d7396a6c201
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -3495,6 +3495,15 @@ export namespace UnknownItemsSchema {
         };
         /** @description Conflict. Possible `error.code` values: `alias_conflict` (FR-062 — identifier already bound to a different active product; neither the new product nor the alias is created; the conflicting product is NOT disclosed per FR-042), `already_reconciled` (US3 #3 race — item was concurrently resolved before this request committed). */
         409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description RTV-165: `category_unavailable`. `category_id` is not an active category of the tenant (retired, or unknown). Nothing is written and the unknown item stays `pending`. */
+        422: {
           headers: {
             [name: string]: unknown;
           };
