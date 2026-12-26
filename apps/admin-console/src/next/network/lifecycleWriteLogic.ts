@@ -1,6 +1,7 @@
 import type { MessageKey } from "@/i18n";
 import { type Draft, type FlowAction, initialDraft } from "@/lib/flowTypes";
 import { type LifecycleActionId, actionsFor } from "@/lib/lifecycleLogic";
+import { isPrefilled } from "@/lib/pairingLogic";
 
 /**
  * RT-1799 (N5b) the device lifecycle writes of the Stores & team workspace (RT-1747 plan section 4):
@@ -80,7 +81,7 @@ export function isDirtyDraft(action: FlowAction, draft: Draft, deviceStoreId: st
   return (
     top ||
     (Object.keys(start.issue) as (keyof Draft["issue"])[]).some(
-      (k) => draft.issue[k] !== start.issue[k],
+      (k) => draft.issue[k] !== start.issue[k] && !isPrefilled(draft.issue, k),
     )
   );
 }
