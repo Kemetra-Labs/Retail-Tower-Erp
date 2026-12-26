@@ -13,7 +13,7 @@
  * `write-off-locks.ts`. The movements of a write-off never post to ERPNext from here (RTV-32
  * owns that).
  */
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { runWithTenantContext, type InventoryStatus } from '@data-pulse-2/db';
 import type { Pool, PoolClient } from 'pg';
 
@@ -24,6 +24,8 @@ import { callerStoreScope, inStoreScope, MembershipRepository, scopeStoreIds } f
 import { PG_POOL } from '../../database';
 import { assertReferencesInTenant, assertUnitMatchesEstablished, CrossUnitError, resolvePosition } from '../inventory-write.helpers';
 import { writeManualMovement } from '../manual-movement.writer';
+import { WRITE_OFF_ERP_PORT, type WriteOffErpPort } from '../write-off-posting/write-off-erp.port';
+import { openWriteOffPosting, type PostWriteOff } from '../write-off-posting/write-off-posting';
 import { SUPPLIER_RETURN_REQUESTS, type ReturnRefusal, type SupplierReturnRequests } from '../supplier-return-requests.port';
 import { assertMovementHold, lockTrackedStock } from '../tracked-product.guard';
 import {
@@ -126,6 +128,8 @@ export class WriteOffRequestsService {
     @Inject(SELL_PATH_PRICING_PORT) private readonly pricing: SellPathPricingPort | null,
     @Inject(ApprovalRequestReads) private readonly reads: ApprovalRequestReads,
     @Inject(SUPPLIER_RETURN_REQUESTS) private readonly returns: SupplierReturnRequests,
+    // Nest always provides it (RTV-32). Without it no write-off is sent to ERPNext.
+    @Optional() @Inject(WRITE_OFF_ERP_PORT) private readonly writeOffErp: WriteOffErpPort | null = null,
   ) {}
 
   /** Record at once when the limit allows it, or send for approval. */
@@ -136,6 +140,8 @@ export class WriteOffRequestsService {
       assertOneLinePerStock(lines);
       assertOneUnitPerProduct(lines);
 
+      // RTV-32: first, because it takes the posting feed lock before any row lock.
+      const post = await openWriteOffPosting(this.writeOffErp, client, caller.tenantId);
       await lockRequestGates(client, who);
       if (input.replacesRequestId !== null) await this.closeReplaced(client, who, input.replacesRequestId);
       await lockTrackedStock(client, caller.tenantId, lines);
@@ -154,7 +160,7 @@ export class WriteOffRequestsService {
       });
       assertNoneBlocked((await linesAlreadyCounted(client, requestId)).map((lineNo) => ({ lineNo, cause: 'counted' })));
       if (state === 'recorded') {
-        await writeLines(client, { ...who, requestId, approvedBy: null, limit }, await requestLines(client, [requestId]));
+        await writeLines(client, { ...who, requestId, approvedBy: null, limit, post }, await requestLines(client, [requestId]));
       }
       return await this.reads.body(client, caller, input.storeId, requestId);
     });
@@ -202,12 +208,14 @@ export class WriteOffRequestsService {
       const kind = await requestKind(client, at, requestId);
       if (kind === undefined) throw new NotFoundException('Not Found');
       const postingOn = kind === 'supplier_return' && (await this.returns.lockPosting(client, caller.tenantId));
+      // RTV-32: the posting feed lock before any row lock.
+      const post = kind === 'write_off' ? await openWriteOffPosting(this.writeOffErp, client, caller.tenantId) : null;
       await lockTenantSetting(client, caller.tenantId, 'shared');
       // A short close moves no stock at its store, and a deleted store must not trap the goods on the way to it.
       if (kind !== 'transfer_short_close') await lockLiveStore(client, storeId);
       const request = await this.lockWaiting(client, at, requestId);
       const lines = await requestLines(client, [requestId]);
-      const effect = await this.lockEffect(client, at, request, lines, postingOn);
+      const effect = await this.lockEffect(client, at, request, lines, { postingOn, post });
 
       // Read after the last wait: a role or a store access that was taken away meanwhile no longer counts.
       const refusal = await this.refusalOf(client, at, request, lines);
@@ -277,7 +285,7 @@ export class WriteOffRequestsService {
     at: RequestActor,
     request: RequestRow,
     lines: readonly LineRow[],
-    postingOn: boolean,
+    { postingOn, post }: { readonly postingOn: boolean; readonly post: PostWriteOff | null },
   ): Promise<ApprovalEffect> {
     const { tenantId, storeId } = at;
     const approval = { tenantId, requestId: request.id, recordedBy: request.createdBy, approvedBy: at.userId };
@@ -296,7 +304,7 @@ export class WriteOffRequestsService {
     const limit = writeOffLimitOf({ mode: request.limitMode, amount: request.limitAmount });
     return {
       assertPossible: () => assertHolds(client, storeId, lines),
-      write: () => writeLines(client, { ...approval, storeId, userId: request.createdBy, limit }, lines),
+      write: () => writeLines(client, { ...approval, storeId, userId: request.createdBy, limit, post }, lines),
     };
   }
 
@@ -575,10 +583,12 @@ async function writeLines(
     readonly requestId: string;
     readonly approvedBy: string | null;
     readonly limit: WriteOffLimit;
+    /** RTV-32: null while the tenant does not send write-offs to ERPNext. */
+    readonly post: PostWriteOff | null;
   },
   lines: readonly LineRow[],
 ): Promise<void> {
-  const { tenantId, storeId, userId, requestId, approvedBy, limit } = request;
+  const { tenantId, storeId, userId, requestId, approvedBy, limit, post } = request;
   for (const line of lines) {
     const movement = await writeManualMovement(
       client,
@@ -599,6 +609,7 @@ async function writeLines(
         trackingIdentityId: line.trackingIdentityId,
       },
       { actorUserId: approvedBy ?? userId, metadata: { requestId, lineNo: line.lineNo, recordedBy: userId } },
+      post,
     );
     await recordWriteOff(client, {
       movementId: movement.id,
