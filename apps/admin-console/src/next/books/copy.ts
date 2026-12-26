@@ -70,7 +70,11 @@ export interface BooksCopy {
   heldNotRead: string;
   heldStep: Readonly<
     Record<
-      "await_erpnext_date" | "correct_in_erpnext" | "correct_in_retail_tower" | "release",
+      | "await_erpnext_date"
+      | "correct_in_erpnext"
+      | "correct_in_retail_tower"
+      | "await_batch_link"
+      | "release",
       string
     >
   >;
@@ -220,6 +224,7 @@ const ar: BooksCopy = {
     correct_in_erpnext:
       "صحّح تاريخ انتهاء التشغيلة في ERPNext. يصل إلى هنا مع مراجعة المخزون القادمة.",
     correct_in_retail_tower: "صحّح تاريخ انتهاء التشغيلة في Retail Tower.",
+    await_batch_link: "تشغيلة سطر آخر في البيع لم تُربط بعد بتشغيلة في ERPNext.",
     release: "التاريخان يغطيان يوم البيع الآن.",
   },
   heldRelease: "إرسال إلى ERPNext",
@@ -227,7 +232,8 @@ const ar: BooksCopy = {
   heldOwnerOnly: "المالك وحده يمكنه الإفراج عن هذا البيع.",
   heldTrackingOff: "البيع بالتتبع متوقف، لذلك لا يمكن إرسال هذا البيع الآن.",
   heldConfirmTitle: "إرسال هذا البيع إلى ERPNext؟",
-  heldConfirmBody: (ref) => `سيُسجَّل البيع \u2068${ref}\u2069 في ERPNext بتاريخ بيعه وتشغيلته.`,
+  heldConfirmBody: (ref) =>
+    `سيُسجَّل البيع \u2068${ref}\u2069 في ERPNext بتاريخ بيعه وتشغيلته. إذا سبق أن سجّلته يدويًا في ERPNext فلا ترسله، حتى لا يُسجَّل مرتين.`,
   heldReleased: "تم الإفراج. يستلم ERPNext البيع في المزامنة القادمة.",
   heldRefused: "لا يمكن الإفراج عن هذا البيع الآن. القائمة تعرض حالته الحالية.",
   tilePosting: (n) => `ترحيلات ما زال ERPNext يرفضها (كل التواريخ في هذا النطاق): ${fmtInt(n)}`,
@@ -367,6 +373,7 @@ const en: BooksCopy = {
     correct_in_erpnext:
       "Correct the expiry date on the batch in ERPNext. It arrives here with the next stock check.",
     correct_in_retail_tower: "Correct the batch's expiry date in Retail Tower.",
+    await_batch_link: "Another line's batch isn't linked to an ERPNext batch yet.",
     release: "Both dates now cover the sale.",
   },
   heldRelease: "Send to ERPNext",
@@ -375,7 +382,7 @@ const en: BooksCopy = {
   heldTrackingOff: "Tracked selling is off, so this sale can't be sent yet.",
   heldConfirmTitle: "Send this sale to ERPNext?",
   heldConfirmBody: (ref) =>
-    `Sale \u2068${ref}\u2069 will be recorded in ERPNext with its sale date and batch.`,
+    `Sale \u2068${ref}\u2069 will be recorded in ERPNext with its sale date and batch. If you already recorded it in ERPNext by hand, don't send it: it would be recorded twice.`,
   heldReleased: "Released. ERPNext receives the sale at its next collection.",
   heldRefused: "This sale can't be released now. The list shows its current state.",
   tilePosting: (n) => `Postings ERPNext still rejects (any date, in this scope): ${fmtInt(n)}`,

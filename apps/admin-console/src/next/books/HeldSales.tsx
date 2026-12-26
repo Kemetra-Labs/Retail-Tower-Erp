@@ -8,6 +8,7 @@ import { useLocale, useT } from "@/i18n";
 import { type HeldSale, releaseHeldSale } from "@/lib/held-sales-queries";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { type ErpQuery, useHeldSales } from "@/lib/useErpStatus";
+import { isUnknownResult } from "@/lib/write-outcome";
 import { useRef, useState } from "react";
 import { shortDate } from "../today/format";
 import type { ScopeStoreRow } from "../types";
@@ -28,6 +29,8 @@ function refusalText(c: BooksCopy, code: string | undefined): string {
       return c.heldStep.await_erpnext_date;
     case "expired_release_owner_only":
       return c.heldOwnerOnly;
+    case "batch_not_linked_to_erpnext":
+      return c.heldStep.await_batch_link;
     case "tracked_selling_off":
       return c.heldTrackingOff;
     default:
@@ -91,13 +94,17 @@ export function HeldSales({
       error: undefined,
     }));
     setSending(false);
-    if (answer.status === 0 || answer.status >= 500 || answer.status === 429) {
+    const released = answer.status === 201;
+    if (
+      !released &&
+      (answer.status === 0 || answer.status === 429 || isUnknownResult(answer.status))
+    ) {
       setShown({ tone: "warn", text: c.unconfirmed });
       return;
     }
     const code = (answer.error as { error?: { code?: string } } | undefined)?.error?.code;
     setShown(
-      answer.status === 201
+      released
         ? { tone: "ok", text: c.heldReleased }
         : { tone: "warn", text: refusalText(c, code) },
     );

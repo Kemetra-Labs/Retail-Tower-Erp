@@ -97,7 +97,7 @@ describe("held expired-batch sales (Books › Sync)", () => {
 
   test("the owner confirms, and an unconfirmed release is retried with the same key", async () => {
     list.mockResolvedValue(page(sale("release")));
-    release.mockResolvedValueOnce({ status: 500 }).mockResolvedValueOnce({ status: 201 });
+    release.mockResolvedValueOnce({ status: 425 }).mockResolvedValueOnce({ status: 201 });
     renderPanel();
     await waitFor(() => expect(button()).toBeDefined());
     fireEvent.click(button());
