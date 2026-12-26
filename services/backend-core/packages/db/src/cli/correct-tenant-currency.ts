@@ -135,10 +135,9 @@ async function blockingTables(client: ClientBase, tenantId: string, target: stri
 async function inTransaction(client: ClientBase, input: CorrectTenantCurrencyInput): Promise<CorrectTenantCurrencyResult> {
   const { tenantId, apply } = input;
   const to = LOCALE_V1.currency;
-  // The tenant's own rows under FORCE RLS; `*` is the all-stores read of the store-scoped tables.
+  // Only this tenant's rows under FORCE RLS (no platform elevation); `*` is the all-stores read of the store-scoped tables.
   await client.query(
-    `SELECT set_config('app.current_tenant', $1, true), set_config('app.is_platform_admin', 'true', true),
-            set_config('app.current_store', '*', true)`,
+    "SELECT set_config('app.current_tenant', $1, true), set_config('app.current_store', '*', true)",
     [tenantId],
   );
   // An apply takes FOR UPDATE (not NO KEY UPDATE), which also holds off the foreign-key check of a
