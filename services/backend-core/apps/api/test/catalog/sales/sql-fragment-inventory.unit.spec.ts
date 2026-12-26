@@ -94,6 +94,7 @@ const INVENTORY = [
   "apps/worker/src/erp-sync/erpnext-reconciliation/stock-run-sweep.repository.ts :: tenantsRelationSql",
   "apps/worker/src/erp-sync/erpnext-reconciliation/tracking-grain-run.ts :: tenantProductsRelationSql",
   "apps/worker/src/erp-sync/erpnext-reconciliation/tracking-grain-run.ts :: trackingIdentitiesRelationSql",
+  "apps/worker/src/erp-sync/posting-waiting-observation.ts :: salesRelationSql",
 ];
 
 function tsFiles(dir: string): string[] {

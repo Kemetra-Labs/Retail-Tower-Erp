@@ -22,6 +22,7 @@ import { TenantContextGuard, type TenantContextRequest } from '../context';
 import { Idempotent } from '../idempotency';
 import { PurchaseOrderService } from './purchase-orders.service';
 import { BASE, GoodsLineSchema, IdParam, PageShape, Uuid, sessionCaller } from './purchasing.http';
+import { boundedArray } from '../common/bounded-array';
 
 /** Contract `CreatePurchaseOrderRequest`. */
 const CreateOrderSchema = z
@@ -29,7 +30,7 @@ const CreateOrderSchema = z
     supplierId: Uuid,
     orderDate: z.string().date(),
     expectedDate: z.string().date().optional(),
-    lines: z.array(GoodsLineSchema).min(1).max(200),
+    lines: boundedArray(200, z.array(GoodsLineSchema).min(1).max(200)),
   })
   .strict();
 const ListOrdersQuery = z

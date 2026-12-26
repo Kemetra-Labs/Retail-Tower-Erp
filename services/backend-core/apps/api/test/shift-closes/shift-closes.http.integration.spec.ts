@@ -298,6 +298,7 @@ describe("RT-383 shift-closes — detail", () => {
       approverCheck: { status: "not_applicable", reason: null },
       shiftId: CLOSE_X3,
       storeId: STORE_A_X,
+      deviceId: "0a000000-0000-7000-8000-0000038308a1",
       currencyCode: "EGP",
       openedAt: "2026-10-03T02:00:00.000Z",
       openingUserId: CASHIER_A,
@@ -386,6 +387,7 @@ describe("RT-383 shift-closes — list projection and ordering", () => {
         {
           shiftId: CLOSE_Y5,
           storeId: STORE_A_Y,
+          deviceId: "0a000000-0000-7000-8000-0000038308a3",
           currencyCode: "USD",
           closedAt: "2026-10-04T10:00:00.000Z",
           closeKind: "normal",

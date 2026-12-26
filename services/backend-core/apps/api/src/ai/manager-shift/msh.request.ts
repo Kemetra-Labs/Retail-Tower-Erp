@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { requireTemplateOrQuestion } from "../tier0/answer";
 import { MSH_ROLES, MSH_STORES_MAX, MSH_TEMPLATE_IDS } from "./msh.constants";
+import { boundedArray } from "../../common/bounded-array";
 
 const QUESTION_MAX = 500;
 const Uuid = z.string().uuid().transform((id) => id.toLowerCase());
@@ -30,9 +31,9 @@ export type DateRef = z.infer<typeof DateRefSchema>;
 const fields = {
   templateId: z.enum(MSH_TEMPLATE_IDS).optional(),
   question: z.string().min(1).max(QUESTION_MAX).optional(),
-  storeIds: z
+  storeIds: boundedArray(MSH_STORES_MAX, z
     .array(Uuid)
-    .max(MSH_STORES_MAX)
+    .max(MSH_STORES_MAX))
     .refine((ids) => new Set(ids).size === ids.length, "storeIds must be unique"),
   dateRef: DateRefSchema.optional(),
   shiftId: Uuid.optional(),

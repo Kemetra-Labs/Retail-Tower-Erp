@@ -23,13 +23,19 @@ export const CAPTURE_HASH_EXCLUDED_FIELDS = [
   "safetySyncedAt",
   // RT-1636: the per-device event sequence is provenance, never hashed.
   "deviceSeq",
+  // RTV-20 B5: the till's pricing evidence is never hashed.
+  "pricingContext",
 ] as const;
 
 /**
  * RT-1565: the per-entry fields capture also leaves out (`splitSaleAttribution`): each line's
  * `sellerUserId` and each tender's `receivedByUserId`.
  */
-const CAPTURE_HASH_EXCLUDED_ENTRY_FIELDS = { lines: "sellerUserId", tenders: "receivedByUserId" } as const;
+// RTV-20 B5: each line's `pricingCapture` is left out too (`splitSalePricingEvidence`).
+const CAPTURE_HASH_EXCLUDED_ENTRY_FIELDS = {
+  lines: ["sellerUserId", "pricingCapture"],
+  tenders: ["receivedByUserId"],
+} as const;
 
 /** `value` without `field` when it is a plain object; anything else as it is (arbitrary JSON). */
 function withoutField(value: unknown, field: string): unknown {
@@ -42,9 +48,9 @@ function withoutField(value: unknown, field: string): unknown {
 export function saleFactsOf(body: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const facts: Record<string, unknown> = { ...body };
   for (const field of CAPTURE_HASH_EXCLUDED_FIELDS) delete facts[field];
-  for (const [list, field] of Object.entries(CAPTURE_HASH_EXCLUDED_ENTRY_FIELDS)) {
+  for (const [list, fields] of Object.entries(CAPTURE_HASH_EXCLUDED_ENTRY_FIELDS)) {
     const entries = facts[list];
-    if (Array.isArray(entries)) facts[list] = entries.map((entry) => withoutField(entry, field));
+    if (Array.isArray(entries)) facts[list] = entries.map((entry) => fields.reduce<unknown>(withoutField, entry));
   }
   return facts;
 }

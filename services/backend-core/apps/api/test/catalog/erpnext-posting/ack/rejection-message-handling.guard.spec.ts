@@ -29,6 +29,8 @@ const REVIEWED_READERS = [
   "packages/db/src/schema/catalog/erpnext-posting-status.ts",
   "apps/api/src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service.ts",
   "apps/api/src/erp-sync/erpnext-reconciliation/reconciliation-report.projection.ts",
+  // RTV-32: the re-send of a refused write-off only clears the message.
+  "apps/api/src/erp-sync/erpnext-reconciliation/write-off-resend.ts",
   // RT-1061 (RT-977 D3): the consoleGetSale.erpPostingFailure probe; same
   // readers as the 017 backlog (owner, tenant_admin, a platform-admin session),
   // returned as stored, never logged or audited.

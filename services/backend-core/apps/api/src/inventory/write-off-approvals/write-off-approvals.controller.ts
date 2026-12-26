@@ -46,6 +46,7 @@ import { REQUEST_STATES } from './write-off-request.store';
 import type { RequestCaller } from './approval-request';
 import { ShortCloseRequestsService } from './short-close-requests.service';
 import { WriteOffRequestsService, type WriteOffRequestListBody } from './write-off-requests.service';
+import { boundedArray } from '../../common/bounded-array';
 
 const UuidSchema = z.string().uuid();
 const ReasonSchema = z.string().trim().min(1).max(500);
@@ -55,7 +56,7 @@ const CreateSchema = z
   .object({
     note: z.string().max(500).nullable().optional(),
     replacesRequestId: UuidSchema.nullable().optional(),
-    lines: z
+    lines: boundedArray(100, z
       .array(
         z
           .object({
@@ -72,12 +73,12 @@ const CreateSchema = z
           .strict(),
       )
       .min(1)
-      .max(100),
+      .max(100)),
   })
   .strict();
 
 /** Contract `ApproveWriteOffRequestCommand`. */
-const ApproveSchema = z.object({ confirmedOverlapIds: z.array(UuidSchema).max(1000).default([]) }).strict();
+const ApproveSchema = z.object({ confirmedOverlapIds: boundedArray(1000, z.array(UuidSchema).max(1000)).default([]) }).strict();
 /** Contract `RejectWriteOffRequestCommand`. */
 const RejectSchema = z.object({ reason: ReasonSchema }).strict();
 /** Contract `CancelWriteOffRequestCommand`. */

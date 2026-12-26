@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { requireTemplateOrQuestion } from "../tier0/answer";
 import { MST_TEMPLATE_IDS } from "./mst.constants";
+import { boundedArray } from "../../common/bounded-array";
 
 const QUESTION_MAX = 500;
 const Uuid = z.string().uuid().transform((id) => id.toLowerCase());
@@ -18,7 +19,7 @@ const Uuid = z.string().uuid().transform((id) => id.toLowerCase());
 const fields = {
   templateId: z.enum(MST_TEMPLATE_IDS).optional(),
   question: z.string().min(1).max(QUESTION_MAX).optional(),
-  storeIds: z.array(Uuid).max(1),
+  storeIds: boundedArray(1, z.array(Uuid).max(1)),
   productId: Uuid.optional(),
   locale: z.enum(["ar", "en"]),
 };

@@ -54,6 +54,7 @@ import { subscribeSessionState } from './session-state.js';
 import { subscribePairingStatus } from './pairing-status.js';
 import { invokePairingRecheck } from './pairing-recheck.js';
 import { printer } from './printer.js';
+import { supportFile } from './support-file.js';
 import type { LogRecord } from '../shared/log-record';
 import type { AppConfig } from '../shared/app-config';
 import type { RendererErrorReport } from '../shared/renderer-error-report';
@@ -249,6 +250,8 @@ const api: PreloadBridgeAPI = {
   // RT-886 — printer.* (list / get / set / testPrint): the receipt printer
   // choice. Main checks for a live session (any role) on every call.
   printer,
+  // RTV-168 — supportFile.save (manager / admin; main writes the file).
+  supportFile,
   // RT-475 — branding.* (get + the push). Read-only; every payload is validated
   // here (PNG data URIs only, no path or URL).
   branding: createBrandingBridge(ipcRenderer),

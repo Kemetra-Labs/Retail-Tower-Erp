@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Admin Shift-Close Read API
-  version: "1.4.0-draft"
+  version: "1.5.0-draft"
   description: >
     Jira RT-383 (AD-CASH-001 follow-up 4): the admin-facing read of recorded
     shift closes that Admin-Console RT-18 (shift / cash variance exception
@@ -87,8 +87,7 @@ info:
 
     **Not on this surface (do not fabricate).** More than one count per close
     (RT-17 records one counted amount), any review / acknowledgement workflow
-    state, a recompute-against-recorded-sales flag, user display names and
-    the terminal (device) id.
+    state, a recompute-against-recorded-sales flag and user display names.
 
 
     **PII.** User references are `users.id` values only; no name, e-mail,
@@ -125,6 +124,13 @@ info:
     never shows it. A shift a manager force-closed as not counted has no
     recorded close and is not listed here: its void cash is unknown. No
     existing field, filter or default changes.
+
+
+    **1.5.0-draft (RTV-156, additive; [GATED: contract]).** Each close gains
+    `deviceId`, the till it came from, so a reader can tell whether each till
+    of a store recorded a counted close. It is optional in the schema, so a
+    consumer pinned to 1.4.0 is unaffected. No operation, status, parameter or
+    required property changes.
 servers:
   - url: https://api.example.com
 
@@ -459,7 +465,7 @@ components:
         One recorded close, as listed. Every key is always present; a value
         that was not recorded is `null`. `forcedReason` is a string when
         `closeKind` is `forced` and `null` when it is `normal`. No tenant id,
-        device id, payload hash or recording actor (see `ShiftCloseDetail`).
+        payload hash or recording actor (see `ShiftCloseDetail`).
         The arithmetic holds exactly, as checked on ingest:
         `expectedCash = openingFloat + cashSalesTotal − cashRefundsTotal + payInTotal − payOutTotal`
         and `variance = countedCash − expectedCash`.
@@ -470,6 +476,10 @@ components:
         storeId:
           type: string
           format: uuid
+        deviceId:
+          type: string
+          format: uuid
+          description: RTV-156. The till (device) the close came from.
         currencyCode:
           $ref: "#/components/schemas/CurrencyCode"
         closedAt:
@@ -617,6 +627,10 @@ components:
         storeId:
           type: string
           format: uuid
+        deviceId:
+          type: string
+          format: uuid
+          description: RTV-156. The till (device) the close came from.
         currencyCode:
           $ref: "#/components/schemas/CurrencyCode"
         openedAt:

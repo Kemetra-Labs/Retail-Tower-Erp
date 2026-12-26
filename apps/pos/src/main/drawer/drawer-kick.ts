@@ -1,6 +1,11 @@
 /**
  * T350 / T351 — drawer-kick dispatcher (008 Slice 4).
  *
+ * RTV-154: on a till with a drawer, gate 2 (print success) does not apply to a
+ * cash sale — a failed receipt still asks for the drawer (`opensWithoutReceipt`).
+ * It opens only if the printer can still take the pulse: an offline or
+ * out-of-paper printer is a drawer fault, never a pulse that waits.
+ *
  * The main-process-only logic that decides whether a finalized sale's cash
  * drawer should pop, issues the kick via the injected `DrawerKickTransport`
  * (AD-8 separate command), writes the single `drawer_events` row, and emits the
@@ -70,6 +75,8 @@ export interface DrawerKickDependencies {
   now(): string;
   /** Injected id generator for the drawer_events PK. */
   newDrawerEventId(): string;
+  /** RTV-154: whether this till has a cash drawer; absent means no. */
+  hasDrawer?: () => boolean;
   /** Optional structural logger; defaults to a no-op. Never receives slip content. */
   logger?: DrawerKickLogger;
 }
@@ -82,6 +89,12 @@ export interface DrawerKickDispatcher {
    * banner, a JSON-parse fault degrades to a no-op).
    */
   dispatchOnFirstPrintSuccess(ctx: DrawerKickContext): Promise<void>;
+  /**
+   * RTV-154 — a cash sale on a till with a drawer opens it even when the receipt
+   * failed to print, so the cashier can still give change. False with no drawer,
+   * which keeps the print-first behaviour (FR-040) as it was.
+   */
+  opensWithoutReceipt(tender_lines_summary_json: string): boolean;
 }
 
 const NOOP_LOGGER: DrawerKickLogger = {
@@ -123,6 +136,21 @@ interface BaseDrawerRow {
   triggering_print_event_id: string;
   terminal_id: string;
   attempted_at: string;
+}
+
+/** Sales pulsed whose row could not be written: a later dispatch writes it, without a pulse. */
+function createPulsedRows(
+  write: (ctx: DrawerKickContext, base: BaseDrawerRow, created_at: string) => void,
+) {
+  const unrecorded = new Set<string>();
+  return {
+    has: (saleId: string): boolean => unrecorded.has(saleId),
+    record(ctx: DrawerKickContext, base: BaseDrawerRow, created_at: string): void {
+      unrecorded.add(ctx.sale_id);
+      write(ctx, base, created_at);
+      unrecorded.delete(ctx.sale_id);
+    },
+  };
 }
 
 export function createDrawerKickDispatcher(deps: DrawerKickDependencies): DrawerKickDispatcher {
@@ -227,25 +255,54 @@ export function createDrawerKickDispatcher(deps: DrawerKickDependencies): Drawer
     logger.warn({ msg: 'sale.drawer.failed', sale_id: ctx.sale_id, failure_reason });
   }
 
+  /** Sales whose kick is in flight, so two dispatches never pulse twice (FR-053). */
+  const kicking = new Set<string>();
+  const pulsed = createPulsedRows(recordOpened);
+
+  async function kickOnce(
+    ctx: DrawerKickContext,
+    base: BaseDrawerRow,
+    created_at: string,
+  ): Promise<void> {
+    let result: { ok: true } | { ok: false; failure_reason: DrawerEventFailureReason };
+    try {
+      result = await transport.kick();
+    } catch {
+      // Defence-in-depth: the port contract says kick() never rejects, but a
+      // buggy transport must not crash the finalize seam.
+      result = { ok: false, failure_reason: 'os_error' };
+    }
+
+    if (result.ok) {
+      pulsed.record(ctx, base, created_at);
+      return;
+    }
+    // RT-531 (owner decision 2026-10-15, Q3 Option A): a transport that
+    // answers `no_drawer_configured` means this terminal has no drawer. That
+    // is not a fault to warn about: still exactly one row for the sale
+    // (FR-053), recorded `suppressed`, so the projector raises no notice.
+    // A configured drawer that fails (printer_dk_failure, os_error) stays
+    // `failed`, with its warning.
+    if (result.failure_reason === 'no_drawer_configured') {
+      recordSuppressed(ctx, base, created_at, 'no_drawer_configured');
+      return;
+    }
+    recordFailed(ctx, base, created_at, result.failure_reason);
+  }
+
   return {
+    opensWithoutReceipt(tender_lines_summary_json) {
+      return deps.hasDrawer?.() === true && hasCashTender(tender_lines_summary_json);
+    },
+
     async dispatchOnFirstPrintSuccess(ctx: DrawerKickContext): Promise<void> {
       // FR-053 double-kick suppression (application layer; UNIQUE(sale_id) is
       // the schema backstop): a sale already has at most one drawer_events row.
       // Any prior row (opened | suppressed | failed) means the drawer decision
       // was already made for this sale — a reprint / retry-after-partial-open
-      // must NOT write a second row or re-kick.
-      //
-      // NOTE (T200 hardware follow-up): this readBySale → await kick() → insert
-      // is a check-then-act with an await in the middle. UNIQUE(sale_id) + the
-      // caller's try/catch prevent a second ROW and a seam crash, but they do
-      // NOT prevent a second PHYSICAL kick if two dispatches for the same sale
-      // interleave before either INSERTs (the loser kicks, then throws on
-      // INSERT, caught + swallowed). Dormant today: the STUB transport never
-      // kicks, and the steady-state worker is fenced (it re-scans on
-      // `NOT EXISTS sales` and the Sale commits before this fire-and-forget).
-      // When the real DK transport lands (T200), serialize kick dispatch per
-      // sale_id (an in-flight set) so the loser short-circuits BEFORE kick(),
-      // not just before INSERT.
+      // must NOT write a second row or re-kick. The in-flight set covers the
+      // time the kick is still being sent, before its row exists.
+      if (kicking.has(ctx.sale_id)) return;
       if (drawerEventsRepo.readBySale(ctx.sale_id) !== null) {
         logger.info({ msg: 'drawer.kick.suppressed_existing_row', sale_id: ctx.sale_id });
         return;
@@ -266,33 +323,20 @@ export function createDrawerKickDispatcher(deps: DrawerKickDependencies): Drawer
         return;
       }
 
+      if (pulsed.has(ctx.sale_id)) {
+        pulsed.record(ctx, base, created_at);
+        return;
+      }
+
       // Cash-inclusive first print → kick. The transport always resolves; a
       // fault becomes a `failed` row + `sale.drawer.failed` audit (Sale stays
       // durable — US1 scenario 9).
-      let result: { ok: true } | { ok: false; failure_reason: DrawerEventFailureReason };
+      kicking.add(ctx.sale_id);
       try {
-        result = await transport.kick();
-      } catch {
-        // Defence-in-depth: the port contract says kick() never rejects, but a
-        // buggy transport must not crash the finalize seam.
-        result = { ok: false, failure_reason: 'os_error' };
+        await kickOnce(ctx, base, created_at);
+      } finally {
+        kicking.delete(ctx.sale_id);
       }
-
-      if (result.ok) {
-        recordOpened(ctx, base, created_at);
-        return;
-      }
-      // RT-531 (owner decision 2026-10-15, Q3 Option A): a transport that
-      // answers `no_drawer_configured` means this terminal has no drawer. That
-      // is not a fault to warn about: still exactly one row for the sale
-      // (FR-053), recorded `suppressed`, so the projector raises no notice.
-      // A configured drawer that fails (printer_dk_failure, os_error) stays
-      // `failed`, with its warning.
-      if (result.failure_reason === 'no_drawer_configured') {
-        recordSuppressed(ctx, base, created_at, 'no_drawer_configured');
-        return;
-      }
-      recordFailed(ctx, base, created_at, result.failure_reason);
     },
   };
 }

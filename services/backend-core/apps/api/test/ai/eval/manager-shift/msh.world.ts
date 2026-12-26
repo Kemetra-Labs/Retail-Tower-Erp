@@ -88,6 +88,7 @@ function close(tenantId: string, shiftId: string, storeId: string, o: Partial<Sh
     tenantId,
     shiftId,
     storeId,
+    deviceId: id("d1"),
     currencyCode: "EGP",
     closedAt: "2026-12-02T18:00:00.000Z",
     closeKind: "normal",

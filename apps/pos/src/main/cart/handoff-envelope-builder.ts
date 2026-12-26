@@ -23,6 +23,7 @@ import {
   type LineSnapshot,
   type DiscountPlaceholderSnapshot,
 } from '../../shared/cart/handoff-envelope.js';
+import type { SaleLinePricing } from '../../shared/sales/sale-line-pricing.js';
 import { envelopeDiscountTotals } from '../../shared/cart/manual-discount.js';
 import {
   NO_PROMOTIONS,
@@ -46,6 +47,8 @@ export interface BuildEnvelopeParams {
    * Absent: no offer. The result is frozen into the envelope and never recomputed.
    */
   planPromotions?: (lines: readonly PlanLine[]) => PromotionPreview;
+  /** RTV-20 B5: what a line sold from the price list was priced from; null for a catalogue line. */
+  linePricing?: (lineId: string) => SaleLinePricing | null;
 }
 
 export interface BuildEnvelopeResult {
@@ -59,7 +62,7 @@ export type BuildEnvelopeFailure =
   | { readonly kind: 'subtotal_unsafe' }
   | { readonly kind: 'discount_invalid' };
 
-function lineSnapshot(line: CartLineRow): LineSnapshot {
+function lineSnapshot(line: CartLineRow, pricing: SaleLinePricing | null): LineSnapshot {
   return {
     line_id: line.line_id,
     item_ref: line.item_ref,
@@ -70,6 +73,7 @@ function lineSnapshot(line: CartLineRow): LineSnapshot {
     note: line.note,
     version: line.version,
     last_action_id: line.last_action_id,
+    ...(pricing === null ? {} : { pricing }),
   };
 }
 
@@ -148,7 +152,7 @@ export function buildPaymentIntentEnvelope(
     return { kind: 'subtotal_unsafe' };
   }
 
-  const lines = allLines.map(lineSnapshot);
+  const lines = allLines.map((l) => lineSnapshot(l, params.linePricing?.(l.line_id) ?? null));
   const discount_placeholders = store
     .getDiscountPlaceholdersForCart(cart_id)
     .map(placeholderSnapshot);

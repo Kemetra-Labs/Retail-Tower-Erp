@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { hasNoNul, NO_NUL_MESSAGE, wellFormedText } from "../../../common/text-validation";
 import { DERIVED_REASONS, HELD_REASONS, type NeedsDecisionReason } from "../item-setup.rules";
+import { boundedArray } from "../../../common/bounded-array";
 
 export const PathIdSchema = z
   .string()
@@ -16,10 +17,10 @@ export const PathIdSchema = z
 export const SetModeSchema = z.object({ mode: z.enum(["off", "check"]) }).strict();
 export const ApprovalSchema = z.object({ approved: z.boolean() }).strict();
 
-const ProductIds = z
+const ProductIds = boundedArray(100, z
   .array(PathIdSchema)
   .min(1)
-  .max(100)
+  .max(100))
   .refine((ids) => new Set(ids).size === ids.length, "holds a product twice");
 export const AskAgainSchema = z.object({ productIds: ProductIds }).strict();
 export const ChooseUnitSchema = z

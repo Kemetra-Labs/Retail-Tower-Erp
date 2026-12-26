@@ -6,6 +6,9 @@ import type {
   ShiftAbandonCountResponse,
   ShiftCashupBridgeAPI,
   ShiftCloseRequest,
+  ShiftCountDrawerResponse,
+  ShiftSlipRequest,
+  ShiftSlipResult,
   ShiftCloseResponse,
   ShiftEnrolledManagersResponse,
   ShiftManagerPinEnrollRequest,
@@ -62,4 +65,10 @@ export const shiftCashup: ShiftCashupBridgeAPI = {
       SHIFT_CASHUP_IPC_CHANNELS.ABANDON_COUNT,
       req,
     ) as Promise<ShiftAbandonCountResponse>,
+  openCountDrawer: () =>
+    ipcRenderer.invoke(
+      SHIFT_CASHUP_IPC_CHANNELS.OPEN_COUNT_DRAWER,
+    ) as Promise<ShiftCountDrawerResponse>,
+  printSlip: (req: ShiftSlipRequest) =>
+    ipcRenderer.invoke(SHIFT_CASHUP_IPC_CHANNELS.PRINT_SLIP, req) as Promise<ShiftSlipResult>,
 };
