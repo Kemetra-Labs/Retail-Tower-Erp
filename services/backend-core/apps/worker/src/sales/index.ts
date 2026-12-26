@@ -5,6 +5,7 @@
 export { SALE_REDRIVE_JOB_NAME } from "./sale-redrive.processor";
 // RT-1463: the sale half of the sync-failure alert's failure state (moved from the worker `catalog` port).
 export { saleFailureCounts, saleFailurePresent, type StoreSaleFailureCount } from "./sale-failure-observation";
+export { tillsWithSaleSince } from "./till-recent-sales";
 // RT-1551: what the ERP sync half of the sale re-drive sweep (the posting intents) shares with it.
 export {
   inRedriveWindowSql,

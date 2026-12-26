@@ -22,6 +22,10 @@ export const SHIFT_CASHUP_IPC_CHANNELS = {
   REVOKE_MANAGER_PIN: 'shiftCashup:revokeManagerPin',
   // RT-1003: the cashier walked away from a blind count they had entered.
   ABANDON_COUNT: 'shiftCashup:abandonCount',
+  // RTV-154: open the drawer to count the open shift's cash.
+  OPEN_COUNT_DRAWER: 'shiftCashup:openCountDrawer',
+  // RTV-155: print a shift slip.
+  PRINT_SLIP: 'shiftCashup:printSlip',
 } as const;
 
 export type ShiftCashupIpcChannel =

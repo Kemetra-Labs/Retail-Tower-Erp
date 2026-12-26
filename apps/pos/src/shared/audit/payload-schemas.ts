@@ -1012,6 +1012,25 @@ export interface SaleDiscountApproverRoleResolvedPayload {
 
 // ─── Discriminated map (ActionCategory → payload type) ────────────────────
 
+/** RTV-154 — why shift work opened the drawer. */
+export type ShiftDrawerPurpose = 'opening_float' | 'cash_in' | 'cash_out' | 'closing_count';
+
+interface ShiftDrawerPayload {
+  purpose: ShiftDrawerPurpose;
+  movement_id?: string;
+  /** `shift.drawer.failed` only: a closed drawer failure code. */
+  failure_reason?: string;
+}
+
+interface TerminalDrawerConfiguredPayload {
+  has_drawer: boolean;
+}
+
+interface TerminalDrawerTestOpenedPayload {
+  outcome: 'accepted' | 'failed';
+  failure_reason: string | null;
+}
+
 /**
  * Maps every `ActionCategory` to its typed payload shape.
  * Consumers use this as `AuditPayloadMap[ActionCategory]` to derive
@@ -1133,6 +1152,11 @@ export type AuditPayloadMap = {
   // RT-886
   'terminal.printer.selected': TerminalPrinterSelectedPayload;
   'terminal.printer.test_printed': TerminalPrinterTestPrintedPayload;
+  // RTV-154
+  'shift.drawer.opened': ShiftDrawerPayload;
+  'shift.drawer.failed': ShiftDrawerPayload;
+  'terminal.drawer.configured': TerminalDrawerConfiguredPayload;
+  'terminal.drawer.test_opened': TerminalDrawerTestOpenedPayload;
   // RTV-20
   'terminal.trusted_clock.repaired': TerminalTrustedClockRepairedPayload;
   // RT-906

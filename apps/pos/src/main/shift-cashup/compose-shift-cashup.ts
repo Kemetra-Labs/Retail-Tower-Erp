@@ -148,6 +148,9 @@ export function notifyOnShiftClose(
     forceCloseShift: (input) => service.forceCloseShift(input),
     verifyApprover: (input) => service.verifyApprover(input),
     listApprovers: () => service.listApprovers(),
+    requireCloser: () => {
+      service.requireCloser();
+    },
     readStatus: () => service.readStatus(),
     recordAbandonedCount: (input) => {
       service.recordAbandonedCount(input);

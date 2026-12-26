@@ -278,6 +278,9 @@ services:
       # default, so a deployment that has not turned it on needs no role. With the switch on and
       # this empty the worker refuses to boot.
       SYNC_FAILURE_ALERT_DATABASE_URL: ${SYNC_FAILURE_ALERT_DATABASE_URL:-}
+      # RTV-153: "true" also emails about a till that is silent or holds unsent sales, and postings that wait too
+      # long for ERPNext. Off by default; needs the switch above.
+      SYNC_FAILURE_ALERT_WAITING_ENABLED: ${SYNC_FAILURE_ALERT_WAITING_ENABLED:-}
       # RTV-58: "true" emails the support access notices. Off by default.
       SUPPORT_NOTICES_ENABLED: ${SUPPORT_NOTICES_ENABLED:-}
       MORNING_BRIEFING_EMAIL_ENABLED: ${MORNING_BRIEFING_EMAIL_ENABLED:-}

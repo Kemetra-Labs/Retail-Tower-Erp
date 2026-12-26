@@ -49,6 +49,8 @@ describe('preload shiftCashup bridge', () => {
     ],
     // RT-1003
     ['abandonCount', SHIFT_CASHUP_IPC_CHANNELS.ABANDON_COUNT, { countedCashMinor: 52_000 }],
+    // RTV-155
+    ['printSlip', SHIFT_CASHUP_IPC_CHANNELS.PRINT_SLIP, { kind: 'close', reprint: true }],
   ] as const)('%s invokes its channel with the request', async (member, channel, arg) => {
     const { shiftCashup } = await import('../shift-cashup');
     const call = shiftCashup[member] as (a: unknown) => Promise<unknown>;
@@ -70,6 +72,12 @@ describe('preload shiftCashup bridge', () => {
     expect(ipcRendererInvoke).toHaveBeenCalledWith(SHIFT_CASHUP_IPC_CHANNELS.STATUS);
   });
 
+  it('openCountDrawer invokes its channel with no payload', async () => {
+    const { shiftCashup } = await import('../shift-cashup');
+    await shiftCashup.openCountDrawer();
+    expect(ipcRendererInvoke).toHaveBeenCalledWith(SHIFT_CASHUP_IPC_CHANNELS.OPEN_COUNT_DRAWER);
+  });
+
   it('is exposed on window.api.shiftCashup', async () => {
     vi.resetModules();
     await import('../index');
@@ -82,8 +90,10 @@ describe('preload shiftCashup bridge', () => {
       'enrollManagerPin',
       'listEnrolledManagers',
       'open',
+      'openCountDrawer',
       'payIn',
       'payOut',
+      'printSlip',
       'revokeManagerPin',
       'status',
     ]);

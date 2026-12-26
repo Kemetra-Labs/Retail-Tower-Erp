@@ -6,6 +6,7 @@
 import { z } from "zod";
 
 import { codePointLength, hasNoNul, maxCodePoints, NO_NUL_MESSAGE, wellFormedText } from "../common/text-validation";
+import { boundedArray } from "../common/bounded-array";
 
 /** A UUID, compared in lower case (the database stores lower case). */
 export const PathIdSchema = z.string().uuid().transform(lowerCase);
@@ -40,7 +41,7 @@ const StockLine = z
   .object({ productId: Id, quantity: Quantity, unit: Text(32), unitCost: NonNegativeDecimal, zeroCostConfirmed: z.boolean() })
   .strict();
 
-const StoreStock = z.object({ storeId: Id, lines: z.array(StockLine).min(1).max(5000) }).strict();
+const StoreStock = z.object({ storeId: Id, lines: boundedArray(5000, z.array(StockLine).min(1).max(5000)) }).strict();
 
 const Invoice = z
   .object({
@@ -49,6 +50,8 @@ const Invoice = z
     postingDate: IsoDate,
     dueDate: IsoDate,
     outstandingAmount: PositiveDecimal,
+    /** RTV-127: payables only. The older Retail Tower invoice this debt is what is left of. */
+    purchaseInvoiceId: Id.optional(),
   })
   .strict();
 
@@ -63,13 +66,17 @@ export const SubmitBooksCutoverSchema = z
     expectedBatchId: Id.nullable(),
     cutoverDate: IsoDate,
     currencyCode: z.string().regex(/^[A-Z]{3}$/),
-    stock: z.array(StoreStock).max(200),
-    receivables: z.array(Invoice).max(1000),
-    payables: z.array(Invoice).max(1000),
-    journalLines: z.array(JournalLine).max(500),
+    stock: boundedArray(200, z.array(StoreStock).max(200)),
+    receivables: boundedArray(1000, z.array(Invoice).max(1000)),
+    payables: boundedArray(1000, z.array(Invoice).max(1000)),
+    journalLines: boundedArray(500, z.array(JournalLine).max(500)),
     accountant: Accountant,
     /** RTV-92: the Transfers on the way at the books start, counted in the receiving stores' stock. */
-    countedTransfers: z.array(Id).max(1000).optional(),
+    countedTransfers: boundedArray(1000, z.array(Id).max(1000)).optional(),
+    /** RTV-127: the value of the receipts from before the books start that are not billed yet. */
+    receivedNotBilled: PositiveDecimal.optional(),
+    /** RTV-127: no stock, debts or balances at all. Signed like any opening. */
+    nothingToOpen: z.literal(true).optional(),
   })
   .strict();
 

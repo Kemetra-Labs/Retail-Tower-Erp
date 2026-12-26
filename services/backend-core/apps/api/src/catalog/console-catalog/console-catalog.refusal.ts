@@ -13,6 +13,8 @@ type CatalogWriteRefusalCode =
   | "category_unavailable"
   | "brand_unavailable"
   | "brand_name_conflict"
+  | "category_name_conflict"
+  | "category_in_use"
   | "override_empty"
   | "tax_override_forbidden"
   | "pricing_authority_not_legacy"
@@ -27,6 +29,8 @@ const REFUSAL_STATUS: Readonly<Record<CatalogWriteRefusalCode, 403 | 409 | 422>>
   category_unavailable: 422,
   brand_unavailable: 422,
   brand_name_conflict: 409,
+  category_name_conflict: 409,
+  category_in_use: 409,
   override_empty: 422,
   tax_override_forbidden: 403,
   pricing_authority_not_legacy: 409,

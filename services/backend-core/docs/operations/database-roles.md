@@ -264,8 +264,11 @@ Legitimate deployments never set a role option.
   `audit_events`; `SELECT`, `INSERT` and `UPDATE` on
   `sync_failure_alert_windows` and `sync_failure_alert_deliveries`; and column
   `SELECT` on `users (id, email, deleted_at)`, `books_cutover_batches (id,
-  tenant_id, replaces_batch_id)` and `books_cutover_parts (tenant_id, batch_id,
-  kind, posting_status_id)`. Any other privilege on any table, view or sequence outside the
+  tenant_id, replaces_batch_id)`, `books_cutover_parts (tenant_id, batch_id,
+  kind, posting_status_id)`, `devices (id, tenant_id, store_id, label,
+  revoked_at, retired_at, last_seen_at)` and `device_health (device_id,
+  tenant_id, last_seen_at, source_clock_at, sale_queue_pending,
+  sale_queue_oldest_pending_at)` (RTV-153). Any other privilege on any table, view or sequence outside the
   system schemas (a write on a posting, reconciliation or sale table, any
   `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`, a table-level `SELECT` on
   `users`) fails boot, as does a role membership. The check runs in production
@@ -779,6 +782,15 @@ never run by step 2.
   runs first and has no such guard: if 0186 then refuses, run `migrate up` at once,
   because without the index every new drawer cash fact fails.
 
+- **Migration `0197_stock_write_off_posting` (RTV-32).** Run
+  [`sql/write-off-posting-domain-grants.sql`](sql/write-off-posting-domain-grants.sql)
+  after `migrate up` and before the API starts, with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT`, `INSERT` and
+  `UPDATE` on `tenant_write_off_posting_settings` and `SELECT` and `INSERT` on
+  `write_off_postings`. It creates the two tables and swaps two CHECK
+  constraints of `erpnext_posting_status` under `lock_timeout` 5s. Its down
+  migration refuses while a write-off posting exists.
+
 - **Migration `0179_books_start_dates` (RTV-81).** Run the same
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
   after `migrate up` and before the API starts. It also grants the domain role
@@ -992,6 +1004,13 @@ never run by step 2.
   table scan; the brief swap lock only); it needs no maintenance window. Its
   down migration refuses while any import run is stored.
 
+- [`sql/tenant-product-categories-domain-grants.sql`](sql/tenant-product-categories-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `tenant_product_categories` and column-level `UPDATE` on its `name` and
+  `retired_at` only (the Console adds, renames and retires categories). Never
+  grant `DELETE` or `TRUNCATE`, nor a wider `UPDATE`.
 - **Migration `0097_tenant_product_brands` (RT-1334, RT-286 S1).** Run
   [`sql/tenant-product-brands-domain-grants.sql`](sql/tenant-product-brands-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
@@ -1065,6 +1084,16 @@ never run by step 2.
   table (no backfill, no change to `sale_lines`; its FK takes a short lock on
   `sale_lines` under `lock_timeout` 2s) and needs no maintenance window. Its
   down migration refuses while any row is stored.
+
+- **Migration `0198_sale_pricing_capture` (RTV-20 B5).** Run
+  [`sql/sale-pricing-capture-domain-grants.sql`](sql/sale-pricing-capture-domain-grants.sql)
+  after `migrate up` and before the API starts, in step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy). It grants the domain role
+  `SELECT` and `INSERT` on `sale_line_pricing_capture` and `sale_pricing_context`,
+  where sale capture stores how the till priced a sale. No `UPDATE`, `DELETE` or
+  `TRUNCATE`. Without the grants the API refuses to boot. 0198 creates two new,
+  empty tables and needs no maintenance window. Its down migration refuses while
+  any row is stored.
 
 - **Migration `0103_tracking_identity_birth` (RT-453).** Run
   [`sql/tracking-identity-birth-domain-grants.sql`](sql/tracking-identity-birth-domain-grants.sql)
@@ -1176,6 +1205,20 @@ never run by step 2.
   ```
 
   To go back to the old worker, `REVOKE` the same three before it starts.
+
+- **Migration `0196_sync_failure_alert_waiting` (RTV-153).** The alert can also
+  report a silent till, unsent sales on a till and postings that wait too long,
+  only with `SYNC_FAILURE_ALERT_WAITING_ENABLED=true`. A role created before 0196
+  needs the grants below whether or not that switch is set, at the same point as
+  for 0195: **after the old worker stopped and before the new one starts**.
+
+  ```sql
+  GRANT SELECT (id, tenant_id, store_id, label, revoked_at, retired_at, last_seen_at) ON devices TO sync_failure_alert;
+  GRANT SELECT (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_oldest_pending_at)
+    ON device_health TO sync_failure_alert;
+  ```
+
+  To go back to the old worker, `REVOKE` the same two before it starts.
 
 - **Migration `0135_redistribution_proposals` (RT-1600).** Run
   [`sql/redistribution-proposals-domain-grants.sql`](sql/redistribution-proposals-domain-grants.sql)

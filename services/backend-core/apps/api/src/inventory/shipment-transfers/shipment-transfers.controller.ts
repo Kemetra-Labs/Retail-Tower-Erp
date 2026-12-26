@@ -32,6 +32,7 @@ import { Idempotent, NO_SECOND_RUN } from '../../idempotency';
 import { TRANSFER_STATES } from './shipment-transfer.rules';
 import type { ReceiptBody, TransferBody } from './shipment-transfer.store';
 import { ShipmentTransfersService, type Page, type TransferCaller } from './shipment-transfers.service';
+import { boundedArray } from '../../common/bounded-array';
 
 const Uuid = z.string().uuid();
 const CursorSchema = z.string().min(1).max(1024).optional();
@@ -47,7 +48,7 @@ const CreateSchema = z
   .object({
     sourceStoreId: Uuid,
     destinationStoreId: Uuid,
-    lines: z
+    lines: boundedArray(100, z
       .array(
         z
           .object({
@@ -59,7 +60,7 @@ const CreateSchema = z
           .strict(),
       )
       .min(1)
-      .max(100),
+      .max(100)),
     reason: Note,
   })
   .strict();
@@ -76,7 +77,7 @@ const DispatchSchema = z.object({ note: Note }).strict();
 /** Contract `RecordShipmentTransferReceiptCommand`. */
 const ReceiptSchema = z
   .object({
-    lines: z
+    lines: boundedArray(100, z
       .array(
         z
           .object({
@@ -88,7 +89,7 @@ const ReceiptSchema = z
           .strict(),
       )
       .min(1)
-      .max(100),
+      .max(100)),
     note: Note,
   })
   .strict();

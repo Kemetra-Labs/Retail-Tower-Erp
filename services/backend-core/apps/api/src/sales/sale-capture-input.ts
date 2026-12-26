@@ -4,6 +4,7 @@
  */
 import type { CaptureSaleReceiptDto, CaptureSaleRequestDto } from "./dto/capture-sale-request.dto";
 import type { SaleAttribution } from "./sale-attribution";
+import type { SalePricingEvidence } from "./sale-pricing-capture";
 
 /**
  * RT-451 S3 (RT-50 G7-7): the till's safety provenance, as sent. Not hashed;
@@ -43,6 +44,8 @@ export interface CaptureSaleInput {
    * (`splitSaleAttribution`). Checked and stored with a FIRST capture only; a replay ignores them.
    */
   readonly attribution?: SaleAttribution;
+  /** RTV-20 B5: what the till recorded about its pricing (`splitSalePricingEvidence`); stored, not hashed. */
+  readonly pricing?: SalePricingEvidence;
   /**
    * 0161: true when `actorUserId` is not the till's operator (a Console repair of an envelope-path sale records
    * the repairer), so a `manager_session` discount's approver is unknown and reads `approver_not_sent`.

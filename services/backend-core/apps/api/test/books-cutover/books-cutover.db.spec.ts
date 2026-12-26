@@ -312,6 +312,8 @@ describe("a balanced submit", () => {
       stock_line_count: 1,
       receivable_count: 1,
       payable_count: 1,
+      carried_invoice_count: 0,
+      nothing_to_open: false,
       journal_line_count: 1,
       accountant_file_sha256: "b".repeat(64),
       closed_posting_count: 0,

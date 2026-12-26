@@ -30,6 +30,8 @@ import {
 } from '../inventory';
 import { liveStoreTimezone } from '../stores';
 import { PurchasingBase, groupBy, invalid, notFound, type Body, type PurchasingCaller } from './purchasing.base';
+import { isCarried, isOlder, readBooksDates } from './books-dates';
+import { loadInvoice } from './supplier-invoices.store';
 import { COST_SCALE, QUANTITY_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
 import { isFutureBusinessDate, isPostingOn } from './purchasing.store';
 import {
@@ -43,7 +45,7 @@ import {
 } from './supplier-return-requests.store';
 import {
   SupplierReturnService,
-  receiptRefusal,
+  checkReturnDate, receiptRefusal,
   returnRefused,
   scaledLines,
   totalCostOf,
@@ -116,6 +118,8 @@ export class SupplierReturnRequestsService extends PurchasingBase implements Sup
       if (open === null || open.receipt.store_id !== who.storeId) throw notFound();
       if (await isFutureBusinessDate(client, timezone, input.businessDate)) throw invalid('businessDate must not be in the future.');
       if (open.refusal !== null) throw returnRefused(open.refusal);
+      const invoice = open.receipt.invoice_id === null ? null : await loadInvoice(client, open.receipt.invoice_id);
+      checkReturnDate(await readBooksDates(client, tenantId), open.receipt, invoice?.invoice_date ?? null, input.businessDate, on);
       const drafts = this.returns.drafts(open, requested, await this.waitingQuantities(client, open.receipt.id));
       if (drafts === null) throw returnRefused('return_exceeds_received');
       await lockRequestedStock(client, who.storeId, drafts.map((d) => d.line.tenant_product_ref));
@@ -218,10 +222,18 @@ export class SupplierReturnRequestsService extends PurchasingBase implements Sup
     const facts = await loadReturnRequestFacts(client, requestIds);
     const states = await this.postingStates(client, facts.map((f) => f.receipt_posting_status_id));
     const exceeding = new Set((await loadReturnRequestLines(client, requestIds)).filter((l) => l.exceeds).map((l) => l.request_id));
+    // RTV-127: goods bought before the books can only be returned before the opening, with an earlier date.
+    const dates = await readBooksDates(client, tenantId);
     return facts
-      .filter(({ request_id, supplier_active, receipt_posting_status_id: postingStatusId }) => {
+      .filter((f) => {
+        const { request_id, supplier_active, receipt_posting_status_id: postingStatusId } = f;
         const postingState = postingStatusId === null ? undefined : states.get(postingStatusId);
-        return exceeding.has(request_id) || receiptRefusal({ supplierActive: supplier_active, postingStatusId, postingState, postingOn }) !== null;
+        const carried = isCarried(dates, { business_date: f.receipt_business_date, posting_status_id: postingStatusId });
+        if (carried && (dates.submitted || !f.goods_left || !isOlder(dates, f.business_date))) return true;
+        return (
+          exceeding.has(request_id) ||
+          receiptRefusal({ supplierActive: supplier_active, postingStatusId, postingState, postingOn, carried }) !== null
+        );
       })
       .map((f) => f.request_id);
   }

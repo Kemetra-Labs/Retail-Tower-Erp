@@ -24,6 +24,8 @@
  *     {kind: "ok";                  row: UnknownItemRow; productId: string}
  *     {kind: "not_found"}           — unknown item absent
  *     {kind: "already_reconciled"}  — item is already resolved/dismissed
+ *     {kind: "category_unavailable"} — RTV-165: `category_id` is retired or
+ *                                     not this tenant's; nothing is written
  *     {kind: "alias_conflict"}      — unique index 23505 violated; the
  *                                     PG-level rollback aborts the whole
  *                                     transaction (no product, no UPDATE)
@@ -84,6 +86,8 @@ import {
   recordUnknownItemResolved,
   recordDuplicateAliasConflict,
 } from "../../observability/metrics/api.metrics";
+import { requireUsableCategories } from "../console-catalog/console-catalog.domain";
+import { CatalogWriteRefusedError } from "../console-catalog/console-catalog.refusal";
 import { applyItemStoreScope } from "../unknown-items/unknown-item-store-scope";
 import {
   findPendingDuplicate,
@@ -112,7 +116,8 @@ export type CreateResult =
   | { kind: "ok"; row: UnknownItemRow; productId: string }
   | { kind: "not_found" }
   | { kind: "already_reconciled" }
-  | { kind: "alias_conflict" };
+  | { kind: "alias_conflict" }
+  | { kind: "category_unavailable" };
 
 /**
  * Sentinel thrown inside the transaction callback to force
@@ -129,7 +134,7 @@ class AliasConflictSentinel extends Error {
 }
 
 /** Rejection reasons that emit `unknown_item.reconciliation_conflict_rejected`. */
-type RejectionReason = "alias_conflict" | "target_unavailable" | "already_reconciled";
+type RejectionReason = "alias_conflict" | "target_unavailable" | "already_reconciled" | "category_unavailable";
 
 /** Subject for conflict-rejection audit events (FR-082). */
 const RECONCILIATION_CONFLICT_REJECTED = "unknown_item.reconciliation_conflict_rejected";
@@ -517,6 +522,12 @@ export class ReconciliationService {
         //     the same transaction, which would dual-emit alongside the
         //     unknown_item.resolved.created subject decorating this route
         //     (tasks.md L477).
+        // RTV-165: the same rule as every other product write. Share-locks the
+        // row, so a retire of this category waits and then sees the product.
+        if (input.categoryId !== null) {
+          await requireUsableCategories(client, input.tenantId, [input.categoryId]);
+        }
+
         const productId = newId();
         await client.query(
           `INSERT INTO tenant_products
@@ -587,6 +598,8 @@ export class ReconciliationService {
       // unknown_item.reconciliation_conflict_rejected emission (T645/FR-082).
       if (err instanceof AliasConflictSentinel) {
         result = { kind: "alias_conflict" };
+      } else if (err instanceof CatalogWriteRefusedError && err.code === "category_unavailable") {
+        result = { kind: "category_unavailable" };
       } else {
         throw err;
       }
@@ -597,7 +610,8 @@ export class ReconciliationService {
       recordUnknownItemResolved({ action: "created" });
     } else if (
       result.kind === "alias_conflict" ||
-      result.kind === "already_reconciled"
+      result.kind === "already_reconciled" ||
+      result.kind === "category_unavailable"
     ) {
       // T651 / FR-043: alias unique-index violation increments the
       // duplicate-alias counter (alias_conflict only).

@@ -64,6 +64,7 @@ import {
 import {
   seedCatalogIsolationFixture,
   TENANT_A,
+  TENANT_B,
   STORE_A_X,
 } from "../../__support__/isolation-harness";
 
@@ -339,4 +340,44 @@ describe("T635 / 005-WAVE2-CREATE-EDGES — create-new body validation + §III [
       expect(await unknownItemStatus()).toBe("pending");
     },
   );
+});
+
+describe("RTV-165 — create with a category that is not an active one of the tenant", () => {
+  const RETIRED = "0a000000-0000-7000-8000-000006350ca1";
+  const FOREIGN = "0b000000-0000-7000-8000-000006350cb1";
+
+  beforeAll(async () => {
+    if (!env) return;
+    await env.admin.query(
+      `INSERT INTO tenant_product_categories (id, tenant_id, name, retired_at, created_by)
+       VALUES ($1, $2, 'T635 retired', now(), $5), ($3, $4, 'T635 other tenant', NULL, $5)`,
+      [RETIRED, TENANT_A, FOREIGN, TENANT_B, TENANT_A_ADMIN_USER],
+    );
+  });
+
+  it.each([
+    ["retired", RETIRED],
+    ["another tenant's", FOREIGN],
+  ])("a category that is %s is 422 and nothing is written", async (_what, categoryId) => {
+    if (dockerSkipped) return;
+    const res = await request(app!.getHttpServer())
+      .post(CREATE_URL(UNK_T635_VALID))
+      .send({ name: "T635 category product", tax_category: "standard", category_id: categoryId });
+
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe("category_unavailable");
+    expect(auditSpy.calls.at(-1)).toMatchObject({
+      action: "unknown_item.reconciliation_conflict_rejected",
+      metadata: { reason: "category_unavailable" },
+    });
+    const products = await env!.admin.query(
+      `SELECT 1 FROM tenant_products WHERE name = 'T635 category product'`,
+    );
+    expect(products.rowCount).toBe(0);
+    const item = await env!.admin.query(
+      `SELECT resolution_status FROM unknown_items WHERE id = $1`,
+      [UNK_T635_VALID],
+    );
+    expect(item.rows[0]?.resolution_status).toBe("pending");
+  });
 });

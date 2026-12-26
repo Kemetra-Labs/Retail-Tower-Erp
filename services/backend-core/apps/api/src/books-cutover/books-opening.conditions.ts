@@ -8,8 +8,8 @@
  */
 import type { PoolClient } from "pg";
 
-import { stockEffectSwitches, transfersOnTheWayAt, type TransferOnTheWay } from "../inventory";
-import { purchasePostedBefore } from "../purchasing";
+import { hasStockOnHand, stockEffectSwitches, transfersOnTheWayAt, type TransferOnTheWay } from "../inventory";
+import { olderPurchases, olderReturnsWaiting, purchasePostedBefore, type OlderPurchases } from "../purchasing";
 import { stockHoldingStoreProfiles } from "../stores";
 import type { SubmitBooksCutoverBody } from "./books-cutover.query";
 import { MAX_LISTED } from "./books-cutover.recovery";
@@ -33,6 +33,9 @@ export const OPENING_UNMET_CODES = [
   "tracked_selling_on",
   "purchases_before_start",
   "transfers_on_the_way",
+  "older_purchases_differ",
+  "stock_on_hand",
+  "older_return_waiting_approval",
 ] as const;
 
 export type OpeningUnmetCode = (typeof OPENING_UNMET_CODES)[number];
@@ -45,6 +48,17 @@ interface ShortStock {
   readonly opening: string;
 }
 
+/** RTV-127: how a payable of the file and the list of older unpaid invoices differ. */
+interface OlderInvoiceDifference {
+  readonly purchaseInvoiceId: string;
+  /** Null when Retail Tower has no such open older invoice. */
+  readonly supplierInvoiceNumber: string | null;
+  /** `missing`: not in the file. `different`: in it with another supplier, date or amount. `not_open`: not on the list. */
+  readonly problem: "missing" | "different" | "not_open";
+  /** What is left of it, when it is on the list. */
+  readonly outstandingAmount: string | null;
+}
+
 /** Contract `OpeningPreconditionDetails`. */
 export interface OpeningPreconditionDetails {
   readonly unmet: OpeningUnmetCode[];
@@ -53,6 +67,9 @@ export interface OpeningPreconditionDetails {
   /** Every Transfer on the way at the start, when they were not named as they are. */
   readonly transfersOnTheWay: readonly TransferOnTheWay[];
   readonly shortStock: readonly ShortStock[];
+  readonly olderInvoices: readonly OlderInvoiceDifference[];
+  /** What "received, not billed" must be, when the file has another figure. */
+  readonly receivedNotBilled: string | null;
 }
 
 /** The most Transfers a submit can name (`countedTransfers`), and so the most that are listed. */
@@ -123,6 +140,34 @@ function decimal(value: bigint): string {
   return `${digits.slice(0, -QUANTITY_SCALE)}.${digits.slice(-QUANTITY_SCALE)}`.replace(/\.?0+$/, "");
 }
 
+const AMOUNT_SCALE = 4;
+
+/** Every older unpaid invoice exactly as it stands, and no payable naming any other. */
+function olderInvoiceDifferences(list: OlderPurchases, payables: SubmitBooksCutoverBody["payables"]): OlderInvoiceDifference[] {
+  const named = new Map(payables.flatMap((p) => (p.purchaseInvoiceId === undefined ? [] : [[p.purchaseInvoiceId, p] as const])));
+  const out: OlderInvoiceDifference[] = [];
+  for (const i of list.invoices) {
+    const row = named.get(i.invoiceId);
+    named.delete(i.invoiceId);
+    const same =
+      row !== undefined &&
+      row.partyId === i.supplierId &&
+      row.postingDate === i.invoiceDate &&
+      scaled(row.outstandingAmount, AMOUNT_SCALE) === scaled(i.outstandingAmount, AMOUNT_SCALE);
+    if (same) continue;
+    out.push({
+      purchaseInvoiceId: i.invoiceId,
+      supplierInvoiceNumber: i.supplierInvoiceNumber,
+      problem: row === undefined ? "missing" : "different",
+      outstandingAmount: i.outstandingAmount,
+    });
+  }
+  for (const id of named.keys()) {
+    out.push({ purchaseInvoiceId: id, supplierInvoiceNumber: null, problem: "not_open", outstandingAmount: null });
+  }
+  return out;
+}
+
 /** Named exactly once each. `transfers` has no id twice. */
 const sameIds = (transfers: readonly string[], named: readonly string[]): boolean =>
   named.length === transfers.length && transfers.every((id) => named.includes(id));
@@ -142,11 +187,19 @@ export async function openingRefusal(
   const counted = sameIds(transfers.map((t) => t.transferId), body.countedTransfers ?? []);
   const found = new Set(unmet);
   if (!counted || shortStock.length > 0) found.add("transfers_on_the_way");
+  const older = await olderPurchases(client, startDate);
+  const olderInvoices = olderInvoiceDifferences(older, body.payables);
+  const unbilledDiffers = scaled(body.receivedNotBilled ?? "0", AMOUNT_SCALE) !== scaled(older.receivedNotBilled, AMOUNT_SCALE);
+  if (olderInvoices.length > 0 || unbilledDiffers) found.add("older_purchases_differ");
+  if (body.nothingToOpen === true && (await hasStockOnHand(client, tenantId))) found.add("stock_on_hand");
+  if (await olderReturnsWaiting(client, startDate)) found.add("older_return_waiting_approval");
   if (found.size === 0) return null;
   return {
     unmet: inOrder(found),
     fiscalYearMissingDays: fiscalYearMissingDays.slice(0, MAX_LISTED),
     transfersOnTheWay: counted ? [] : transfers.slice(0, MAX_TRANSFERS),
     shortStock: shortStock.slice(0, MAX_LISTED),
+    olderInvoices: olderInvoices.slice(0, MAX_LISTED),
+    receivedNotBilled: unbilledDiffers ? older.receivedNotBilled : null,
   };
 }

@@ -66,6 +66,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { runWithTenantContext, INVENTORY_STATUSES } from '@data-pulse-2/db';
 import type { Pool, PoolClient } from 'pg';
@@ -110,6 +111,8 @@ import {
   type TrackingIdentityListBody,
 } from './inventory.types';
 import { assertReferencesInTenant, assertUnitMatchesEstablished, resolvePosition } from './inventory-write.helpers';
+import { WRITE_OFF_ERP_PORT, type WriteOffErpPort } from './write-off-posting/write-off-erp.port';
+import { openWriteOffPosting } from './write-off-posting/write-off-posting';
 import { writeManualMovement } from './manual-movement.writer';
 import { assertMovementHold, lockTrackedStock } from './tracked-product.guard';
 import { InventoryBackfill } from './inventory-backfill';
@@ -175,6 +178,8 @@ export class InventoryService {
     @Inject(PG_POOL) private readonly pool: Pool,
     // Nest always provides it. Without it no price is known, so a write-off above a limit of 0 still needs approval.
     @Inject(SELL_PATH_PRICING_PORT) private readonly pricing: SellPathPricingPort | null = null,
+    // Nest always provides it too (RTV-32). Without it no write-off is sent to ERPNext.
+    @Optional() @Inject(WRITE_OFF_ERP_PORT) private readonly writeOffErp: WriteOffErpPort | null = null,
   ) {
     this.counts = new StockCountService(pool, pricing);
     this.backfill = new InventoryBackfill(pool);
@@ -455,6 +460,8 @@ export class InventoryService {
       this.pool,
       { tenantId: input.tenantId, isPlatformAdmin: false },
       async (client): Promise<StockMovementBody> => {
+        // RTV-32: first, because it takes the posting feed lock before any row lock.
+        const post = parseQuantity(input.quantity) < 0n ? await openWriteOffPosting(this.writeOffErp, client, input.tenantId) : null;
         await assertReferencesInTenant(client, {
           storeIds: [input.storeId],
           tenantProductRef,
@@ -528,6 +535,7 @@ export class InventoryService {
             trackingIdentityId,
           },
           { actorUserId: userId },
+          post,
         );
         if (passed !== null) {
           await recordWriteOff(client, {

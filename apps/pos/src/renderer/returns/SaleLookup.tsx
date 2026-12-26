@@ -10,13 +10,16 @@ import { SALE_LOOKUP_COPY as COPY } from '../sale-lookup/sale-lookup-copy';
 import { useRecentSales } from '../sale-lookup/useRecentSales';
 import { ReturnNotice } from './ReturnNotice';
 import { ReturnsPanel } from './ReturnsPanel';
+import { SaleChoiceList } from './SaleChoiceList';
 import type { FlowNotice } from './return-flow-state.js';
-import { OUTCOME_COPY, refusalMessage } from './returns-messages.js';
+import { ANY_TILL_COPY, OUTCOME_COPY, refusalMessage } from './returns-messages.js';
 import { useFocusOnMount } from './useFocusOnMount.js';
 import type { ReturnFlow } from './useReturnFlow.js';
 
 /**
- * RT-15 S3 — step 1: find the original sale by its local sale number (D-d).
+ * RT-15 S3 — step 1: find the original sale by its sale number. RTV-152: any
+ * till's sale of the store by its full number; when one number names more than
+ * one sale, they are listed and the manager picks.
  * Enter submits the lookup (a read, not a financial confirmation).
  *
  * RT-1192 (RT-249 N-S3): the field takes the short number or the full one
@@ -58,7 +61,7 @@ export function SaleLookup({ flow, notice, recent }: SaleLookupProps): JSX.Eleme
       if (r.kind === 'none') {
         setLocal({
           kind: 'message',
-          text: `${refusalMessage('sale_not_found')} ${COPY.notFoundEarlier}`,
+          text: `${refusalMessage('sale_not_found')} ${ANY_TILL_COPY.fullNumber}`,
         });
       } else if (r.kind === 'many') {
         setLocal({ kind: 'many', candidates: r.candidates });
@@ -77,6 +80,8 @@ export function SaleLookup({ flow, notice, recent }: SaleLookupProps): JSX.Eleme
     setValue(row.sale_number);
     void run(row.sale_number);
   };
+
+  const choice = flow.state.step === 'lookup' ? flow.state.choice : undefined;
 
   return (
     <>
@@ -120,6 +125,15 @@ export function SaleLookup({ flow, notice, recent }: SaleLookupProps): JSX.Eleme
           </form>
           <ReturnNotice notice={notice} />
           <LocalLine local={local} onPick={pick} disabled={busy} />
+          {choice !== undefined && local === null && (
+            <SaleChoiceList
+              choice={choice}
+              disabled={busy}
+              onPick={(saleRef) => {
+                void flow.lookup(choice.saleNumber, saleRef);
+              }}
+            />
+          )}
         </div>
       </ReturnsPanel>
       {list.kind !== 'absent' && (

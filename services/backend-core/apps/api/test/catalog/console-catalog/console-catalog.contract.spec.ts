@@ -133,9 +133,9 @@ const DETAIL = {
 // 1. Document + operations
 // ===========================================================================
 describe("console-catalog — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.4.0-draft (RTV-123 tax category list, additive)", () => {
+  it("is an OpenAPI 3.1 document at version 1.5.0-draft (RTV-165 category writes, additive)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.4.0-draft");
+    expect(doc.info?.version).toBe("1.5.0-draft");
   });
 
   it("declares the four reads as the only GET operations (the writes are pinned in console-catalog-writes.contract.spec.ts)", () => {

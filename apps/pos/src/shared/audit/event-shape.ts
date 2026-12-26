@@ -215,6 +215,15 @@ export const AUDIT_ACTION_CATEGORIES = [
   // time had pushed its trusted time far ahead. Local only. Payload: the two instants. Main-only.
   // Open-set at the SQL layer (0004: no CHECK); no migration.
   'terminal.trusted_clock.repaired',
+  // RTV-154 — the drawer opened (or failed to) for shift work: opening float, cash in, cash out
+  // or closing count. Local only. Payload: the purpose, the movement id and a closed failure
+  // code. Main-only. Open-set at the SQL layer (0004: no CHECK).
+  'shift.drawer.opened',
+  'shift.drawer.failed',
+  // RTV-154 — a manager said whether this till has a cash drawer, or sent a test opening.
+  // Local only. Main-only.
+  'terminal.drawer.configured',
+  'terminal.drawer.test_opened',
   // RT-906 (RT-905 decision) — the approver role of a held discount line,
   // resolved from the approver's PIN record and frozen before the sale's first
   // capture (migration 0058). System-attributed (SYSTEM_DEVICE_ACTOR_ID), the

@@ -48,6 +48,7 @@ const MIGRATIONS = [
   '0025_create_sale_number_sequences.sql',
   // T028a — lines_json column for byte-stable reprints.
   '0028_extend_sales_with_lines_json.sql',
+  '0087_sale_pricing_context.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;

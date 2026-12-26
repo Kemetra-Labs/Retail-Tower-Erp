@@ -49,6 +49,8 @@ const dockerOutboxSuites = includeDbBackedTests
      String.raw`/erpnext-reconciliation/tracking-grain-run\.spec\.ts$`,
      // RT-1034 sync-failure email alert against real Postgres (RLS, dedup, least-privilege role).
      String.raw`/sync-failure-alert/sync-failure-alert\.integration\.spec\.ts$`,
+     // RTV-153 waiting alerts against real Postgres (tills, postings, the alert role).
+     String.raw`/sync-failure-alert/waiting-alerts\.integration\.spec\.ts$`,
      // RTV-58 support notice sweep against real Postgres (RLS, claims, two workers).
      String.raw`/platform-support-sessions/support-notice\.integration\.spec\.ts$`,
      // RT-1765 outbox pending gauge query against real Postgres (counts + partial-index plan).

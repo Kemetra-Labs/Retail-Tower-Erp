@@ -20,6 +20,7 @@ import type {
   CatalogImportRow,
 } from "@/lib/catalog-import-queries";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { describe, expect, test } from "vitest";
 
 /**
@@ -330,5 +331,24 @@ describe("RTV-125 an unclear tax category", () => {
     const { container } = render(<RowIssues row={row} />);
     expect(container.textContent).toContain("Not decided yet");
     expect(screen.getByText("0%")).toBeTruthy();
+  });
+});
+
+describe("RTV-165 an unknown category", () => {
+  test("the row leads to the Categories view, in a new tab so the upload stays", () => {
+    const row = {
+      cells: ["Tea", "Bakery"],
+      issues: [
+        { code: "category_not_found", severity: "error", field: "category", columnNumber: 2 },
+      ],
+    } as unknown as CatalogImportRow;
+    render(
+      <MemoryRouter>
+        <RowIssues row={row} />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole("link", { name: "Open Categories (new tab)" });
+    expect(link.getAttribute("href")).toBe("/next/products/categories");
+    expect(link.getAttribute("target")).toBe("_blank");
   });
 });

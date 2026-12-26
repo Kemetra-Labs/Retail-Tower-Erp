@@ -245,6 +245,33 @@ export async function insertOpeningPart(client: Queryable, p: OpeningPartInsert)
 const OPENING_SUPERSEDED_CATEGORY = "superseded";
 
 /**
+ * RTV-127: an opening with nothing in it sends nothing to ERPNext. Its ledger is done at once, and what waited for it is
+ * released. The caller holds the tenant's feed sequence lock.
+ */
+export async function completeEmptyOpening(client: Queryable, tenantId: string, postingStatusId: string): Promise<void> {
+  // The row must name a document to read as posted, and only a count may end `verified_noop`.
+  await client.query(
+    `UPDATE erpnext_posting_status SET status = 'posted', document_ref = $2, posted_at = now(), updated_at = now() WHERE id = $1`,
+    [postingStatusId, JSON.stringify({ doctype: "Retail Tower", name: "nothing to open" })],
+  );
+  await releaseAfterOpeningPosted(client, tenantId, postingStatusId, "opening_ledger");
+}
+
+/**
+ * RTV-127: the older Retail Tower invoices the tenant's live opening carries (what is left of each is an opening bill in
+ * ERPNext), with the state of that opening's ledger. `alias` is a code constant.
+ */
+export const openingCarriedInvoicesRelationSql = (alias: string): string => `(
+  SELECT b.tenant_id, (row.value ->> 'purchaseInvoiceRef')::uuid AS invoice_id,
+         s.status IN ${DONE_SQL} AS posted, s.status = 'permanently_rejected' AS refused, s.updated_at AS settled_at
+    FROM books_cutover_batches b
+    JOIN books_cutover_parts p ON p.batch_id = b.id AND p.kind = 'opening_ledger'
+    JOIN erpnext_posting_status s ON s.id = p.posting_status_id
+    CROSS JOIN LATERAL jsonb_array_elements(p.body -> 'payables') row
+   WHERE row.value ? 'purchaseInvoiceRef'
+     AND NOT EXISTS (SELECT 1 FROM books_cutover_batches n WHERE n.replaces_batch_id = b.id)) AS ${alias}`;
+
+/**
  * After a replacement batch is written (the caller holds the tenant's feed sequence lock):
  *   - every part of the replaced batch that never posted is closed (RTV-92, `closed_reason`): one that was still open is
  *     refused as `superseded`, so no pending row lingers that the feed will never offer (posting freshness counts every

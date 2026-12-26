@@ -34,6 +34,7 @@ const CONSOLE_ID = "console-books-cutover.openapi";
 const FEED_ID = "posting-feed";
 const CONSOLE_OPS = [
   "consoleGetBooksCutover",
+  "consoleGetOlderPurchases",
   "consoleSubmitBooksCutoverBatch",
   "consoleOfferOpeningPartsAgain",
   "consoleGetBooksStart",
@@ -85,7 +86,7 @@ describe("RT-1701 books cutover console contract — structure", () => {
   it("is an OpenAPI 3.1 draft citing the lab-only owner decision", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
     const info = asNode(consoleDoc.info);
-    expect(info.version).toBe("1.5.0-draft");
+    expect(info.version).toBe("1.6.0-draft");
     expect(String(info.description)).toContain("RT_BOOKS_CUTOVER_TENANT_ALLOWLIST");
     expect(String(info.description)).toContain("comment 19798");
     expect(String(info.description)).toContain("LAB AND SYNTHETIC TENANTS ONLY");
@@ -173,9 +174,9 @@ describe("RT-1701 / RT-1703 posting feed — opening kinds", () => {
     opening_ledger: ["openingLedger", "OpeningLedgerPosting"],
   };
 
-  it("bumps the feed (now 1.27.0-draft, RTV-112) with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
+  it("bumps the feed (now 1.29.0-draft, RTV-32) with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
     const info = asNode(feedDoc.info);
-    expect(info.version).toBe("1.27.0-draft");
+    expect(info.version).toBe("1.29.0-draft");
     const text = String(info.description);
     expect(text).toContain("RT-1701 (1.20.0-draft");
     expect(text).toContain("RT-1703 (1.21.0-draft");

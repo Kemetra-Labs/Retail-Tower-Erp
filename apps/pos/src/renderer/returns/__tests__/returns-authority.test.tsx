@@ -14,6 +14,7 @@ import {
   renderReturns,
   resetStores,
   SALE_NUMBER,
+  SALE_REF,
   submitReturn,
 } from './returns-test-kit.js';
 
@@ -34,7 +35,12 @@ describe('authority (A1, A2)', () => {
     await submitReturn(user);
     await screen.findByRole('heading', { name: 'نتيجة المرتجع' });
 
-    const picked = { saleNumber: SALE_NUMBER, lines: [{ lineRef: L1, quantity: 1 }] };
+    // The server's own ref of the looked-up sale goes back with the lines (RTV-152).
+    const picked = {
+      saleNumber: SALE_NUMBER,
+      saleRef: SALE_REF,
+      lines: [{ lineRef: L1, quantity: 1 }],
+    };
     expect(bridge.lookup.mock.calls).toEqual([[{ saleNumber: SALE_NUMBER }]]);
     expect(bridge.quote.mock.calls).toEqual([[picked]]);
     expect(bridge.submit.mock.calls).toEqual([[picked]]);
@@ -141,9 +147,17 @@ describe('the submitted lines are the quoted lines (A5)', () => {
     await user.click(screen.getByRole('button', { name: 'زيادة شاش طبي' }));
     await user.click(screen.getByRole('button', { name: 'احسب مبلغ الاسترداد' }));
     await screen.findByRole('heading', { name: 'ملخص الاسترداد' });
-    expect(bridge.quote).toHaveBeenLastCalledWith({ saleNumber: SALE_NUMBER, lines: both });
+    expect(bridge.quote).toHaveBeenLastCalledWith({
+      saleNumber: SALE_NUMBER,
+      saleRef: SALE_REF,
+      lines: both,
+    });
     await user.click(screen.getByRole('button', { name: 'تأكيد الإرجاع' }));
-    expect(bridge.submit).toHaveBeenCalledWith({ saleNumber: SALE_NUMBER, lines: both });
+    expect(bridge.submit).toHaveBeenCalledWith({
+      saleNumber: SALE_NUMBER,
+      saleRef: SALE_REF,
+      lines: both,
+    });
   });
 });
 

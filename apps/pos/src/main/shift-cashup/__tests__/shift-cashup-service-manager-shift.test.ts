@@ -228,6 +228,19 @@ describe('a manager’s normal close is of their own shift only', () => {
     expect(rows('SELECT COUNT(*) FROM shift_count_attempts')).toEqual([[0]]);
   });
 
+  it('nor may they open the drawer to count it (RTV-154)', () => {
+    harness.service.openShift({ openingFloatMinor: FLOAT });
+    expect(() => {
+      harness.service.requireCloser();
+    }).not.toThrow();
+    signInManager();
+    expect(
+      reasonOf(() => {
+        harness.service.requireCloser();
+      }),
+    ).toBe('not_shift_opener');
+  });
+
   it('nor is its manager approval asked for', async () => {
     harness.service.openShift({ openingFloatMinor: FLOAT });
     signInManager();

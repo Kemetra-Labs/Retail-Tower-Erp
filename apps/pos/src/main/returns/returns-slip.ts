@@ -14,8 +14,9 @@
  * operator envelope, operator or session ids, tenant/branch ids, customer data.
  * Pure: no clock, no I/O.
  */
+import { BandList } from '../receipts/slip-bands.js';
 import { stripUnprintable, wrapColumns } from '../receipts/receipt-text.js';
-import { renderBands, utcStamp, type Band, type BandAlign } from '../receipts/template-engine.js';
+import { renderBands, utcStamp, type BandAlign } from '../receipts/template-engine.js';
 import type { RenderedReceipt } from '../receipts/print-pipeline.js';
 import { exponentFor, minorUnitsToDecimalString } from '../sales-sync/create-sale-sync-client.js';
 import type { PayoutRow, SlipLine } from './returns-payout-repository.js';
@@ -46,7 +47,10 @@ export function slipTotalsAgree(lines: readonly SlipLine[], totalMinor: number):
   return (amounts as number[]).reduce((sum, a) => sum + a, 0) === totalMinor;
 }
 
-/** The sale header facts the slip reuses (same terminal as the sale, D-d). */
+/**
+ * The branch and till the slip names: the sale's own, or (RTV-152, a sale another till made) this
+ * till's, whose drawer paid.
+ */
 export interface SlipSaleHeader {
   readonly branchName: string;
   readonly terminalLabel: string;
@@ -88,20 +92,10 @@ function money(minor: number, currencyCode: string): string {
   return `${minorUnitsToDecimalString(minor, exponentFor(currencyCode))} ${currencyCode}`;
 }
 
-class SlipBands {
-  readonly bands: Band[] = [];
-
+class SlipBands extends BandList {
   /** A dynamic value (after its static label), one band per wrapped line. */
   value(value: string | null | undefined, align: BandAlign, label = ''): void {
     for (const line of slipText(value, label)) this.text(line, align);
-  }
-
-  rule(char: '=' | '-' | '#'): void {
-    this.bands.push({ kind: 'rule', char });
-  }
-
-  text(text: string, align: BandAlign, emphasis = false): void {
-    this.bands.push({ kind: 'text', text, align, emphasis });
   }
 }
 

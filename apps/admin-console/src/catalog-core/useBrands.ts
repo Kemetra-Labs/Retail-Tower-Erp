@@ -9,10 +9,10 @@ import {
   consoleListCatalogBrands,
   consoleRenameCatalogBrand,
 } from "@/lib/brand-queries";
-import { KeyedAttempt, errorRequestIdOf } from "@/lib/write-outcome";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
-import { type BrandWriteOutcome, classifyBrandWrite } from "./brandLogic";
+import { errorRequestIdOf } from "@/lib/write-outcome";
+import { useQuery } from "@tanstack/react-query";
+import { classifyBrandWrite } from "./brandLogic";
+import { useChangeName, useCreateName } from "./useNameWrites";
 
 export const brandQueryKeys = {
   list: (tenantId: string | null) => ["catalog", "brands", tenantId] as const,
@@ -66,23 +66,10 @@ export function useCatalogBrands(tenantId: string | null, enabled = true): Brand
   };
 }
 
-/** Create: one key per name; a retry after a lost answer replays the stored 201. */
 export function useCreateBrand(tenantId: string | null) {
-  const qc = useQueryClient();
-  const attempt = useRef(new KeyedAttempt());
-  return useMutation({
-    mutationFn: async (name: string): Promise<BrandWriteOutcome> => {
-      const res = await consoleCreateCatalogBrand(name, attempt.current.keyFor(name));
-      const outcome = classifyBrandWrite(res, "create");
-      if (outcome.kind !== "uncertain") attempt.current.settle();
-      return outcome;
-    },
-    onSuccess: (outcome) => {
-      if (outcome.kind === "ok") {
-        void qc.invalidateQueries({ queryKey: brandQueryKeys.list(tenantId) });
-      }
-    },
-  });
+  return useCreateName(brandQueryKeys.list(tenantId), async (name, key) =>
+    classifyBrandWrite(await consoleCreateCatalogBrand(name, key), "create"),
+  );
 }
 
 export interface RenameInput {
@@ -92,19 +79,10 @@ export interface RenameInput {
 }
 
 export function useRenameBrand(tenantId: string | null) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: RenameInput): Promise<BrandWriteOutcome> =>
-      classifyBrandWrite(
-        await consoleRenameCatalogBrand(input.brandId, input.name, input.expectedUpdatedAt),
-        "rename",
-      ),
-    onSuccess: (outcome) => {
-      if (outcome.kind === "ok" || outcome.kind === "stale" || outcome.kind === "gone") {
-        void qc.invalidateQueries({ queryKey: brandQueryKeys.list(tenantId) });
-      }
-      // A rename also changes the brand name shown on products.
-      if (outcome.kind === "ok") void qc.invalidateQueries({ queryKey: ["catalog", "products"] });
-    },
-  });
+  return useChangeName(brandQueryKeys.list(tenantId), async (input: RenameInput) =>
+    classifyBrandWrite(
+      await consoleRenameCatalogBrand(input.brandId, input.name, input.expectedUpdatedAt),
+      "rename",
+    ),
+  );
 }

@@ -21,6 +21,7 @@
  * (the 012 ValidationFailure: "a missing conditional field").
  */
 import { z } from "zod";
+import { boundedArray } from "../../../common/bounded-array";
 
 const DocumentRefSchema = z
   .object({
@@ -114,7 +115,7 @@ export const OutcomeAckBodySchema = z
     etaStatus: EtaStatusSchema.nullish(),
     resolutionVersion: z.number().int().positive().optional(),
     /** RT-1423, `inventory_count` only: per-line evidence (1..100). Required with `verified_noop`. */
-    lines: z.array(CountLineOutcomeSchema).min(1).max(100).optional(),
+    lines: boundedArray(100, z.array(CountLineOutcomeSchema).min(1).max(100)).optional(),
   })
   .strict()
   .superRefine((val, ctx) => {

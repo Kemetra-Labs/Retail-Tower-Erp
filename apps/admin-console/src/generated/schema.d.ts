@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 0c195b8835989c6cbc95f3b6c6e06bea2ca40fad
+// Source: Kemetra-Labs/Retail-Tower-Erp @ f74fb9ad3fb89b2b8e1f587855e90fc0716a7da4
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -3502,6 +3502,15 @@ export namespace UnknownItemsSchema {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description RTV-165: `category_unavailable`. `category_id` is not an active category of the tenant (retired, or unknown). Nothing is written and the unknown item stays `pending`. */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
         429: components["responses"]["TooManyRequests"];
       };
     };
@@ -5131,12 +5140,17 @@ export namespace ShiftClosesSchema {
       PositiveDecimalAmount: components["schemas"]["NonNegativeDecimalAmount"] & string;
       /** @description Exact-decimal amount as a string that may be negative. Used for `variance`: a shortage is negative, an overage positive. */
       SignedDecimalAmount: string;
-      /** @description One recorded close, as listed. Every key is always present; a value that was not recorded is `null`. `forcedReason` is a string when `closeKind` is `forced` and `null` when it is `normal`. No tenant id, device id, payload hash or recording actor (see `ShiftCloseDetail`). The arithmetic holds exactly, as checked on ingest: `expectedCash = openingFloat + cashSalesTotal − cashRefundsTotal + payInTotal − payOutTotal` and `variance = countedCash − expectedCash`. */
+      /** @description One recorded close, as listed. Every key is always present; a value that was not recorded is `null`. `forcedReason` is a string when `closeKind` is `forced` and `null` when it is `normal`. No tenant id, payload hash or recording actor (see `ShiftCloseDetail`). The arithmetic holds exactly, as checked on ingest: `expectedCash = openingFloat + cashSalesTotal − cashRefundsTotal + payInTotal − payOutTotal` and `variance = countedCash − expectedCash`. */
       ShiftCloseSummary: {
         /** Format: uuid */
         shiftId: string;
         /** Format: uuid */
         storeId: string;
+        /**
+         * Format: uuid
+         * @description RTV-156. The till (device) the close came from.
+         */
+        deviceId?: string;
         currencyCode: components["schemas"]["CurrencyCode"];
         /**
          * Format: date-time
@@ -5193,6 +5207,11 @@ export namespace ShiftClosesSchema {
         shiftId: string;
         /** Format: uuid */
         storeId: string;
+        /**
+         * Format: uuid
+         * @description RTV-156. The till (device) the close came from.
+         */
+        deviceId?: string;
         currencyCode: components["schemas"]["CurrencyCode"];
         /**
          * Format: date-time
@@ -6201,7 +6220,7 @@ export namespace ConnectorHealthSchema {
          */
         sourceClockAt?: string;
         /** @description RT-1427. The posting work-item kinds the deployed Connector accepts (its own `WORK_ITEM_KINDS`). Self-report; stored verbatim. */
-        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[];
+        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger" | "drawer_cash" | "stock_write_off")[];
         backDatedRole?: components["schemas"]["HeartbeatBackDatedRole"];
         /** @description RTV-44. The time zone of the ERPNext site (`System Settings`), for example `Africa/Cairo`. Self-report; stored as sent. A name that is not known is accepted here and keeps stock counts off. */
         siteTimezone?: string;
@@ -6292,7 +6311,7 @@ export namespace ConnectorHealthSchema {
          */
         reportedFieldsAt?: string | null;
         /** @description RT-1427. The posting work-item kinds the Connector last reported accepting; null until reported (no evidence). */
-        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[] | null;
+        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger" | "drawer_cash" | "stock_write_off")[] | null;
         /** @description RT-1427. The last reported back-dated stock role readiness; null until reported (no evidence). */
         backDatedRole?: components["schemas"]["ConnectorHealthBackDatedRole"] | null;
         /** @description RTV-44. The last reported time zone of the ERPNext site; null until reported. */
@@ -11102,7 +11121,7 @@ export namespace ConsoleItemSetupSchema {
       put?: never;
       /**
        * Look the products up in ERPNext again.
-       * @description For use after something was settled in ERPNext. It also releases a product whose link a person retired, which is otherwise never asked about again. A product that has a link keeps it. Repeating is safe. One id that is not a live product of the tenant is 404, and nothing is written.
+       * @description For use after something was settled in ERPNext. It also releases a product whose link a person retired, which is otherwise never asked about again. A product that has a link keeps it; when Retail Tower created its Item, the Item is looked for, and made again if ERPNext no longer has it (only while creation is approved). Repeating is safe. One id that is not a live product of the tenant is 404, and nothing is written.
        */
       post: operations["consoleAskItemSetupAgain"];
       delete?: never;
@@ -19594,7 +19613,51 @@ export namespace ConsoleCatalogSchema {
        */
       get: operations["consoleListCatalogCategories"];
       put?: never;
+      /**
+       * Create a catalog category (RTV-165).
+       * @description Creates one active category in the session's tenant. Roles `owner` / `tenant_admin` with access to every store. A `name` an active category of the tenant already holds is 409 `category_name_conflict`. An identical retry with the same `Idempotency-Key` replays the stored `201` with `Idempotent-Replayed: true` and creates nothing.
+       */
+      post: operations["consoleCreateCatalogCategory"];
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/catalog/categories/{categoryId}": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      get?: never;
+      put?: never;
       post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      /**
+       * Rename a catalog category (RTV-165).
+       * @description Renames one active category. Roles `owner` / `tenant_admin` with access to every store. An `expectedUpdatedAt` that is not the category's current `updatedAt` is 409 `stale_write`; a `name` another active category holds is 409 `category_name_conflict`. Every accepted rename gives a strictly later `updatedAt`. Its products and offers keep it.
+       */
+      patch: operations["consoleRenameCatalogCategory"];
+      trace?: never;
+    };
+    "/api/v1/catalog/categories/{categoryId}/retire": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      get?: never;
+      put?: never;
+      /**
+       * Retire a catalog category (RTV-165).
+       * @description Retires one active category that nothing live uses, else 409 `category_in_use`. Roles `owner` / `tenant_admin` with access to every store. It leaves `consoleListCatalogCategories` and takes no new product; a second retire is the 404.
+       */
+      post: operations["consoleRetireCatalogCategory"];
       delete?: never;
       options?: never;
       head?: never;
@@ -19988,6 +20051,21 @@ export namespace ConsoleCatalogSchema {
       };
       /** @description RT-1334. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
       BrandName: string;
+      /** @description RTV-165. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
+      CategoryName: string;
+      /** @description RTV-165. A new active category. */
+      CreateCatalogCategoryRequest: {
+        name: components["schemas"]["CategoryName"];
+      };
+      /** @description RTV-165. The category's new name and the `updatedAt` last read. */
+      RenameCatalogCategoryRequest: {
+        expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+        name: components["schemas"]["CategoryName"];
+      };
+      /** @description RTV-165. The category's `updatedAt` last read. */
+      RetireCategoryRequest: {
+        expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+      };
       /** @description RT-1334. A new active brand. */
       CreateCatalogBrandRequest: {
         name: components["schemas"]["BrandName"];
@@ -20224,6 +20302,42 @@ export namespace ConsoleCatalogSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
+      /** @description not_found (404), non-disclosing: identical for a role outside the write's list, a caller without access to every store and, on the rename and the retire, a category of another tenant, an absent category and a retired one. Nothing is written. */
+      CategoryNotFound: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `idempotency_key_conflict` (the same `Idempotency-Key` was used with a different body); `category_name_conflict` (an active category of the tenant already has this name; the body never names it). Nothing is written. */
+      CategoryCreateConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `stale_write` (`expectedUpdatedAt` is not the category's current `updatedAt`); `category_name_conflict` (another active category of the tenant has this name). Nothing is written. */
+      CategoryRenameConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `stale_write` (`expectedUpdatedAt` is not the category's current `updatedAt`); `category_in_use` (a product that is not retired, or a live offer or offer draft, still names it). Nothing is written. */
+      CategoryRetireConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
       /** @description 422 `override_empty`: after the change the override would hold no overridden field (no `isActive`, no `taxCategory` and no price). Retire it with `consoleRetireStoreOverride` instead. Nothing is written. */
       OverrideEmpty: {
         headers: {
@@ -20267,6 +20381,8 @@ export namespace ConsoleCatalogSchema {
       StoreIdPath: string;
       /** @description The brand id (`tenant_product_brands.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
       BrandIdPath: string;
+      /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+      CategoryIdPath: string;
       /** @description REQUIRED on `consoleCreateCatalogProduct` and `consoleCreateCatalogBrand`: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor and tenant. An identical retry replays the stored `201` with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
       IdempotencyKey: string;
     };
@@ -20453,6 +20569,113 @@ export namespace ConsoleCatalogSchema {
         400: components["responses"]["ValidationFailure"];
         401: components["responses"]["Unauthorized"];
         404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleCreateCatalogCategory: {
+      parameters: {
+        query?: never;
+        header: {
+          /** @description REQUIRED on `consoleCreateCatalogProduct` and `consoleCreateCatalogBrand`: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor and tenant. An identical retry replays the stored `201` with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+          "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateCatalogCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Created. The body is the new category. */
+        201: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryCreateConflict"];
+        425: components["responses"]["IdempotencyInProgress"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleRenameCatalogCategory: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+          categoryId: components["parameters"]["CategoryIdPath"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RenameCatalogCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Renamed. The body is the category after the change. */
+        200: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryRenameConflict"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleRetireCatalogCategory: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+          categoryId: components["parameters"]["CategoryIdPath"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetireCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Retired. The body is the category as retired. */
+        200: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryRetireConflict"];
         429: components["responses"]["TooManyRequests"];
         500: components["responses"]["SystemFailure"];
       };
@@ -34209,6 +34432,29 @@ export namespace BooksCutoverSchema {
       patch?: never;
       trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/books-cutover/older-purchases": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      /**
+       * List what is still open on the purchases from before the books start.
+       * @description RTV-127. What the opening has to carry for those purchases, as it stands now; a submit checks it again. Empty, with `startDate` null, for a tenant without a books start date. Roles `owner` / `tenant_admin`.
+       */
+      get: operations["consoleGetOlderPurchases"];
+      put?: never;
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/books-cutover/batches": {
       parameters: {
         query?: never;
@@ -34343,10 +34589,34 @@ export namespace BooksCutoverSchema {
         wait: components["schemas"]["BooksOpeningWait"] | null;
       };
       /**
-       * @description `start_day_not_begun` the start day has not begun yet in every store that holds stock; `store_unmapped`, `store_time_zone_differs`, `connector_not_single`, `opening_kinds_not_accepted`, `sale_effects_on` and `tracked_selling_on` as in `BooksStartUnmetCode`; `connector_update_needed` the Connector cannot check that the books are empty just before it writes; `erp_history_unknown` / `erp_history_exists` only for a first batch: ERPNext did not say within the last 15 minutes that the Company has no live entries, or it has some (for a replacement `recovery` judges the documents); `fiscal_year_unknown` / `fiscal_year_missing` ERPNext did not say lately that it has a fiscal year for every day of the opening, or it has none for the start or for the date of an old invoice; `purchases_before_start` a purchase from before the start is meant for ERPNext, which must be settled first; `transfers_on_the_way` `countedTransfers` does not name exactly the Transfers on the way at the start, or a receiving store's opening stock holds less than was on the way to it.
+       * @description `start_day_not_begun` the start day has not begun yet in every store that holds stock; `store_unmapped`, `store_time_zone_differs`, `connector_not_single`, `opening_kinds_not_accepted`, `sale_effects_on` and `tracked_selling_on` as in `BooksStartUnmetCode`; `connector_update_needed` the Connector cannot check that the books are empty just before it writes; `erp_history_unknown` / `erp_history_exists` only for a first batch: ERPNext did not say within the last 15 minutes that the Company has no live entries, or it has some (for a replacement `recovery` judges the documents); `fiscal_year_unknown` / `fiscal_year_missing` ERPNext did not say lately that it has a fiscal year for every day of the opening, or it has none for the start or for the date of an old invoice; `purchases_before_start` a purchase from before the start is meant for ERPNext, which must be settled first; `transfers_on_the_way` `countedTransfers` does not name exactly the Transfers on the way at the start, or a receiving store's opening stock holds less than was on the way to it; `older_purchases_differ` (RTV-127) the payables that name a purchase invoice, or `receivedNotBilled`, do not match `consoleGetOlderPurchases`; `stock_on_hand` `nothingToOpen` while a store holds a quantity of some product; `older_return_waiting_approval` goods bought before the start already left and their return still waits for a second person, so it is approved or rejected first.
        * @enum {string}
        */
-      OpeningUnmetCode: "start_day_not_begun" | "store_unmapped" | "store_time_zone_differs" | "connector_not_single" | "opening_kinds_not_accepted" | "connector_update_needed" | "erp_history_unknown" | "erp_history_exists" | "fiscal_year_unknown" | "fiscal_year_missing" | "sale_effects_on" | "tracked_selling_on" | "purchases_before_start" | "transfers_on_the_way";
+      OpeningUnmetCode: "start_day_not_begun" | "store_unmapped" | "store_time_zone_differs" | "connector_not_single" | "opening_kinds_not_accepted" | "connector_update_needed" | "erp_history_unknown" | "erp_history_exists" | "fiscal_year_unknown" | "fiscal_year_missing" | "sale_effects_on" | "tracked_selling_on" | "purchases_before_start" | "transfers_on_the_way" | "older_purchases_differ" | "stock_on_hand" | "older_return_waiting_approval";
+      OlderPurchases: {
+        /**
+         * Format: date
+         * @description The books start date; null when the tenant has none, and the rest is then empty.
+         */
+        startDate: string | null;
+        /** @description Every invoice dated before the start that was never sent to ERPNext and is not paid off, oldest first. An opening carries at most 1000 payables. */
+        invoices: {
+          /** Format: uuid */
+          invoiceId: string;
+          /** Format: uuid */
+          supplierId: string;
+          supplierName: string;
+          supplierInvoiceNumber: string;
+          /** Format: date */
+          invoiceDate: string;
+          /** Format: date */
+          dueDate: string;
+          /** @description What is left after the payments and returns made against it, at the currency's two decimals. */
+          outstandingAmount: string;
+        }[];
+        /** @description The value, net of returns, of the receipts dated before the start that no invoice carried into the opening covers; `"0"` when none. */
+        receivedNotBilled: string;
+      };
       /** @description A Transfer dispatched before the start, with what had not arrived, and was not closed short, by then. */
       TransferOnTheWay: {
         /** Format: uuid */
@@ -34413,6 +34683,22 @@ export namespace BooksCutoverSchema {
           onTheWay: string;
           opening: string;
         }[];
+        /** @description RTV-127. The first 50 ways the payables differ from the older unpaid invoices. */
+        olderInvoices: {
+          /** Format: uuid */
+          purchaseInvoiceId: string;
+          /** @description Null for an invoice that is not on the list. */
+          supplierInvoiceNumber: string | null;
+          /**
+           * @description `missing` no payable names it; `different` its payable has another supplier, posting date (the invoice's date) or amount; `not_open` a payable names an invoice that is not on the list.
+           * @enum {string}
+           */
+          problem: "missing" | "different" | "not_open";
+          /** @description What is left of it; null for `not_open`. */
+          outstandingAmount: string | null;
+        }[];
+        /** @description RTV-127. What `receivedNotBilled` must be, when the file says otherwise; null when it matches. */
+        receivedNotBilled: string | null;
       };
       OfferOpeningPartsAgainRequest: {
         /**
@@ -34563,6 +34849,11 @@ export namespace BooksCutoverSchema {
          */
         dueDate: string;
         outstandingAmount: components["schemas"]["PositiveDecimal"];
+        /**
+         * Format: uuid
+         * @description RTV-127, payables of a tenant with a books start date only: the older Retail Tower invoice this debt is what is left of, from `consoleGetOlderPurchases`. On a receivable, or for a tenant without a start date, `400 validation_error`.
+         */
+        purchaseInvoiceId?: string;
       };
       /** @description Exactly one of `debit` and `credit` is above zero; the other is written `"0"`. */
       OpeningJournalLineInput: {
@@ -34605,11 +34896,18 @@ export namespace BooksCutoverSchema {
         stock: components["schemas"]["StoreOpeningStockInput"][];
         receivables: components["schemas"]["OpeningInvoiceInput"][];
         payables: components["schemas"]["OpeningInvoiceInput"][];
-        /** @description At most 100 rows in ERPNext, counting one more when debits and credits differ (`400 validation_error`): ERPNext posts a longer entry in a background job, which cannot be checked. */
+        /** @description At most 100 rows in ERPNext, counting one more for `receivedNotBilled` and one more when debits and credits differ (`400 validation_error`): ERPNext posts a longer entry in a background job, which cannot be checked. */
         journalLines: components["schemas"]["OpeningJournalLineInput"][];
         accountant: components["schemas"]["AccountantSignOffInput"];
         /** @description RTV-92, only for a tenant with a books start date: exactly the Transfers of `wait.transfersOnTheWay`, by which the owner says that their goods are counted in the receiving stores' `stock`. Leaving it out is the same as an empty list. For a tenant without a start date it is `400 validation_error`. */
         countedTransfers?: string[];
+        /** @description RTV-127, only for a tenant with a books start date: exactly `consoleGetOlderPurchases.receivedNotBilled`, left out when that is `"0"`. It enters ERPNext as a credit on the Company's "stock received but not billed" account. */
+        receivedNotBilled?: components["schemas"]["PositiveDecimal"];
+        /**
+         * @description RTV-127, only for a tenant with a books start date and only for the first batch: there is no stock, debt or balance to carry. The lists are empty, nothing is sent to ERPNext, and the opening is done at once. ERPNext must have no entries, no store may hold stock and no older purchase may be open.
+         * @constant
+         */
+        nothingToOpen?: true;
       };
       /**
        * @description `opening_batch_exists` an opening batch was already submitted, a failed one included; `erp_document_exists` ERPNext holds, or may hold, a document Retail Tower sent; `erp_history_exists` / `erp_history_unknown` the ERPNext Company has live entries, or that was not reported, or an empty Company was not reported lately (15 minutes, as for a supplier balance reading); `erp_immutable_ledger_on` ERPNext keeps an immutable ledger, so a wrong opening could never be taken back; `sale_effects_on` / `tracked_selling_on` sales already change stock; `no_stores` no store holds stock; `store_unmapped` a stock-holding store has no ERPNext warehouse; `store_time_zone_differs` a store and the ERPNext site do not keep the same local time, or the site's zone was not reported lately; `opening_kinds_not_accepted` the Connector does not accept `opening_stock` and `opening_ledger`; `connector_update_needed` the Connector cannot check that the books are empty just before it writes an opening document; `connector_not_single` more than one Connector registration is active, or was within the last 15 minutes, so ERPNext's answers may come from another site; `connector_not_seen`, `connector_version_unlisted`, `erp_back_dated_role_unverified` and `supplier_balance_not_read` the Connector is not ready for purchase posting; `documents_dated_from_start` a sale, return or void is already dated on or after the start (on a move: the earlier of the old and the new date); `fiscal_year_missing` / `fiscal_year_unknown` ERPNext has no fiscal year for the date, or that was not reported, or a year that fits was not reported lately. ERPNext creates the next year by itself only in the last days of the current one; before that a person creates it there. The last three depend on the date, so only `consoleSetBooksStart` reports them.
@@ -34706,7 +35004,7 @@ export namespace BooksCutoverSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description 400: `validation_error` (a malformed path id or body, an unknown key, a duplicate store or product, a journal line with both or neither of `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`, a `cutoverDate` in the future, an invoice `postingDate` after `cutoverDate` (on or after it when the tenant has a books start date), `countedTransfers` without a books start date, a `partyId` that is not a customer (receivables) or supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+      /** @description 400: `validation_error` (a malformed path id or body, an unknown key, a duplicate store or product, a journal line with both or neither of `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`, a `cutoverDate` in the future, an invoice `postingDate` after `cutoverDate` (on or after it when the tenant has a books start date), `countedTransfers` without a books start date, a `partyId` that is not a customer (receivables) or supplier (payables) of the tenant, `purchaseInvoiceId` on a receivable or twice, `receivedNotBilled`, `nothingToOpen` or `purchaseInvoiceId` without a books start date, `nothingToOpen` with anything in the lists or in a replacement, a batch with nothing in it), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
       WriteValidationFailure: {
         headers: {
           [name: string]: unknown;
@@ -34868,6 +35166,34 @@ export namespace BooksCutoverSchema {
           };
           content: {
             "application/json": components["schemas"]["BooksCutover"];
+          };
+        };
+        400: components["responses"]["ReadValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleGetOlderPurchases: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The open older purchases. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["OlderPurchases"];
           };
         };
         400: components["responses"]["ReadValidationFailure"];

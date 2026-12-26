@@ -80,6 +80,8 @@ export interface SaleRow {
    * stays gross.
    */
   lines_json: string;
+  /** RTV-20 B5 (migration 0087): a `SalePricingContext` as JSON; null unless a line was priced from the list. */
+  pricing_context_json?: string | null;
 }
 
 export type InsertSaleRowInput = SaleRow;
@@ -223,14 +225,14 @@ export function bindSalesRepository(db: DatabaseHandle): SalesRepository {
        selling_operator_id, selling_operator_display_name, selling_operator_session_id,
        subtotal_minor, total_tax_minor, total_change_due_minor, tender_lines_summary_json,
        settled_at, finalized_at, tenant_tax_registration_id, branch_name, branch_address,
-       local_calendar_day, lines_json
+       local_calendar_day, lines_json, pricing_context_json
      ) VALUES (
        ?, ?, ?, ?, ?,
        ?, ?, ?, ?, ?,
        ?, ?, ?,
        ?, ?, ?, ?,
        ?, ?, ?, ?, ?,
-       ?, ?
+       ?, ?, ?
      )`,
   ) as PrepareRun;
 
@@ -279,6 +281,7 @@ export function bindSalesRepository(db: DatabaseHandle): SalesRepository {
         row.branch_address,
         row.local_calendar_day,
         row.lines_json,
+        row.pricing_context_json ?? null,
       );
     },
 

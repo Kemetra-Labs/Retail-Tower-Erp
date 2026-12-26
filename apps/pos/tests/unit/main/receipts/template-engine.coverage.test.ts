@@ -6,7 +6,7 @@
  * API — no internal access, no source change:
  *
  *   - `receiptWebsite()` (line ~45): the `POS_PULSE_RECEIPT_WEBSITE`-configured
- *     arm (existing tests only run with the env var unset → default site).
+ *     arm (existing tests only run with the env var unset → no website).
  *   - `wrap()` continuation (line ~101): a line name long enough that
  *     "{qty}× {name}" exceeds the 42-column width and wraps to an indented
  *     second line whose final segment is flushed.
@@ -74,12 +74,12 @@ describe('template-engine — receiptWebsite configured arm', () => {
     expect(out.html).toContain('pharmacy.example.eg');
   });
 
-  it('falls back to the default website when the env var is blank/whitespace', () => {
+  it('prints no website when the env var is blank/whitespace', () => {
     process.env[KEY] = '   ';
     const out = renderReceipt(payload());
-    // A whitespace-only value is treated as unset; the default site renders.
-    expect(out.html).not.toContain('   \n');
-    expect(out.html.length).toBeGreaterThan(0);
+    // A whitespace-only value is treated as unset (RTV-163).
+    expect(out.html).not.toContain('example.test');
+    expect(out.html).not.toContain('www.');
   });
 });
 

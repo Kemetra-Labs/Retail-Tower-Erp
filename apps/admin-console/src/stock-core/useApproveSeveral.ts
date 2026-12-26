@@ -5,7 +5,7 @@
  */
 import type { WriteOffRequest } from "@/lib/write-off-queries";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   type WriteOffAnswer,
   approveSlot,
@@ -169,7 +169,9 @@ export function useApproveSeveral(tenantId: string | null, userId: string) {
   const busy = useRef(false);
   /** The rows of the run in hand, so "Continue" sends those and no others. */
   const queue = useRef<number[]>([]);
-  useEffect(() => {
+  // A layout effect: its cleanup runs as the page is removed. A plain effect's runs a task later,
+  // and an answer that arrived in between would send the next approval from a page already left.
+  useLayoutEffect(() => {
     left.current = false;
     return () => {
       left.current = true;

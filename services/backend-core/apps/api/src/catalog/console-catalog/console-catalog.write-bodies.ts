@@ -110,6 +110,16 @@ export const SetProductDefaultPriceBodySchema = z
   .strict();
 export type SetProductDefaultPriceBody = z.infer<typeof SetProductDefaultPriceBodySchema>;
 
+/** RTV-165 `consoleCreateCatalogCategory`: 1..200 code points, not blank, no NUL; stored as sent. */
+export const CreateCatalogCategoryBodySchema = z.object({ name: nonBlank(200) }).strict();
+export type CreateCatalogCategoryBody = z.infer<typeof CreateCatalogCategoryBodySchema>;
+
+/** RTV-165 `consoleRenameCatalogCategory`. */
+export const RenameCatalogCategoryBodySchema = z
+  .object({ expectedUpdatedAt: InstantMillisSchema, name: nonBlank(200) })
+  .strict();
+export type RenameCatalogCategoryBody = z.infer<typeof RenameCatalogCategoryBodySchema>;
+
 /** RT-1334 `consoleCreateCatalogBrand`. */
 export const CreateCatalogBrandBodySchema = z.object({ name: BrandName }).strict();
 export type CreateCatalogBrandBody = z.infer<typeof CreateCatalogBrandBodySchema>;

@@ -12,6 +12,7 @@ import { scopeLabel } from "../frame/scopeLabel";
 import { InsightsCashDifferences } from "../insights/CashDifferences";
 import { InsightsCashierExceptions } from "../insights/CashierExceptions";
 import { InsightsDaily } from "../insights/Daily";
+import { InsightsDayClose } from "../insights/DayClose";
 import { InsightsHome } from "../insights/Home";
 import { InsightsLostDemand } from "../insights/LostDemand";
 import { InsightsPosting } from "../insights/Posting";
@@ -63,6 +64,7 @@ function viewLabels(c: InsightsCopy): Readonly<Record<InsightsView, string>> {
     "lost-demand": c.tLostDemand,
     "cashier-exceptions": c.tCashierExceptions,
     "cash-differences": c.tCashDifferences,
+    "day-close": c.tDayClose,
   };
 }
 
@@ -95,7 +97,7 @@ function useToday(clock: number): string {
 
 /**
  * The review reports with no classic screen (RT-1835 lost demand, RT-1838 cashier exceptions,
- * RTV-144 cash differences); null for any other view. Rendered only when the view is open to the member.
+ * RTV-144 cash differences, RTV-156 day close); null for any other view. Rendered only when the view is open to the member.
  */
 function ReviewReport({
   c,
@@ -135,6 +137,17 @@ function ReviewReport({
         storeName={adapter.scope.storeName}
         sales={allowed.has("/sales")}
         useStores={adapter.useStores}
+      />
+    );
+  }
+  if (view === "day-close") {
+    return (
+      <InsightsDayClose
+        c={c}
+        scope={scope}
+        storeName={adapter.scope.storeName}
+        allowed={allowed}
+        locale={locale}
       />
     );
   }

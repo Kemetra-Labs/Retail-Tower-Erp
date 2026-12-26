@@ -36,6 +36,9 @@
  * and skip a malformed/incomplete settlement without crashing the tick.
  */
 
+import type { SaleLineSnapshot } from './freeze-line-discounts.js';
+import { DEFAULT_FRESHNESS } from '../pricing/wire.js';
+import type { SalePricingContext } from '../../shared/sales/sale-line-pricing.js';
 import type { DatabaseHandle } from '../db/client.js';
 import type {
   DiscountPlaceholderSnapshot,
@@ -245,6 +248,31 @@ function appliedTenders(
   };
 }
 
+/**
+ * RTV-20 B5: the offline setting and the last good price check, read now so that they stay with the sale.
+ * Nothing for a sale with no line from the price list.
+ */
+function pricingContextOf(
+  db: DatabaseHandle,
+  lines: readonly SaleLineSnapshot[],
+): Pick<FinalizeInput, 'pricing_context'> {
+  if (!lines.some((line) => line.pricing !== undefined)) return {};
+  const row = (
+    db.prepare(
+      `SELECT offline_mode, last_check_ms FROM pricing_sync_state WHERE id = 1`,
+    ) as PrepareGet<{
+      offline_mode: SalePricingContext['offlineMode'] | null;
+      last_check_ms: number | null;
+    }>
+  ).get();
+  return {
+    pricing_context: {
+      offlineMode: row?.offline_mode ?? DEFAULT_FRESHNESS.offlineMode,
+      lastCheckMs: row?.last_check_ms ?? null,
+    },
+  };
+}
+
 export function buildFinalizeInput(deps: BuildFinalizeInputDeps): BuildFinalizeInputResult {
   const { db, handoff_action_id } = deps;
 
@@ -350,6 +378,7 @@ export function buildFinalizeInput(deps: BuildFinalizeInputDeps): BuildFinalizeI
     branch_name: assignment.branch_name,
     branch_address: assignment.branch_address,
     lines,
+    ...pricingContextOf(db, lines),
   };
 
   return { kind: 'ok', input };

@@ -3,12 +3,15 @@
 
 consoleAddProductIdentifier: write
 consoleCreateCatalogBrand: write
+consoleCreateCatalogCategory: write
 consoleCreateCatalogProduct: write
 consoleGetCatalogProduct: cheapRead
 consoleListCatalogBrands: cheapRead
 consoleListCatalogCategories: cheapRead
 consoleListCatalogProducts: expensiveRead
 consoleRenameCatalogBrand: write
+consoleRenameCatalogCategory: write
+consoleRetireCatalogCategory: write
 consoleRetireCatalogProduct: write
 consoleRetireProductIdentifier: write
 consoleRetireStoreOverride: write

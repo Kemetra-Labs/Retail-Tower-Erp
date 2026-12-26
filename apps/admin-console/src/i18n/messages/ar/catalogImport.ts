@@ -464,8 +464,9 @@ export const catalogImport = {
   "catalogImport.issue.formula_without_value":
     "{field}: معادلة بلا قيمة محسوبة محفوظة. افتح الملف واحفظه ثم ارفعه.",
   "catalogImport.issue.duplicate_in_file": "المعرّف مكرر في الصف {row}. اترك صفًا واحدًا لكل معرّف.",
+  "catalogImport.issue.openCategories": "فتح الفئات (في تبويب جديد)",
   "catalogImport.issue.category_not_found":
-    "الفئة غير موجودة بين فئات المؤسسة. اكتب اسمها كما هو تمامًا؛ لا يمكن إنشاء فئات من الاستيراد.",
+    "لا توجد فئة بهذا الاسم. أضفها من الأصناف > الفئات، أو اكتب الاسم كما هو تمامًا. الاستيراد لا ينشئ فئات.",
   "catalogImport.issue.product_retired":
     "يطابق منتجًا مسحوبًا من الكتالوج ({name}). لا يعيد الاستيراد تفعيل المنتجات.",
   "catalogImport.issue.already_exists":

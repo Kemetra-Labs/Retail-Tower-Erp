@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core — Books cutover (opening balances) API
-  version: "1.5.0-draft"
+  version: "1.6.0-draft"
   description: >
     Jira RT-1701 (W10 RT-1684 slice I-a). How a tenant's previous books
     enter ERPNext on one cutover date: counted opening stock per store,
@@ -80,7 +80,19 @@ info:
     unchanged.
 
 
-    **Surfaces.** `consoleGetBooksCutover`,
+    **Older purchases (`1.6.0-draft`, RTV-127, additive).** For a tenant
+    with a start date, the opening carries what is still open on the
+    purchases dated before it, and `consoleGetOlderPurchases` lists it: each
+    older invoice with what is left of it, to be sent as a payable that
+    names the invoice (`purchaseInvoiceId`), and the value of the older
+    receipts not billed yet (`receivedNotBilled`). A submit that does not
+    match the list is `409 opening_preconditions_unmet`
+    (`older_purchases_differ`), and the refusal names the invoices. A
+    tenant with nothing at all to open says so (`nothingToOpen`): nothing is
+    sent to ERPNext, and everything that waited for the opening goes.
+
+
+    **Surfaces.** `consoleGetBooksCutover`, `consoleGetOlderPurchases`,
     `consoleSubmitBooksCutoverBatch`, `consoleOfferOpeningPartsAgain`,
     `consoleGetBooksStart` and `consoleSetBooksStart`. They accept the human `cookieAuth`
     session only (`SessionOnlyAdminGuard` → `TenantContextGuard` →
@@ -171,6 +183,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BooksCutover"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/books-cutover/older-purchases:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: List what is still open on the purchases from before the books start.
+      operationId: consoleGetOlderPurchases
+      tags: [books-cutover-console]
+      security:
+        - cookieAuth: []
+      description: >
+        RTV-127. What the opening has to carry for those purchases, as it
+        stands now; a submit checks it again. Empty, with `startDate` null,
+        for a tenant without a books start date. Roles `owner` /
+        `tenant_admin`.
+      responses:
+        "200":
+          description: The open older purchases.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OlderPurchases"
         "400":
           $ref: "#/components/responses/ReadValidationFailure"
         "401":
@@ -602,6 +646,9 @@ components:
         - tracked_selling_on
         - purchases_before_start
         - transfers_on_the_way
+        - older_purchases_differ
+        - stock_on_hand
+        - older_return_waiting_approval
       description: >
         `start_day_not_begun` the start day has not begun yet in every store
         that holds stock; `store_unmapped`, `store_time_zone_differs`,
@@ -619,7 +666,58 @@ components:
         meant for ERPNext, which must be settled first;
         `transfers_on_the_way` `countedTransfers` does not name exactly the
         Transfers on the way at the start, or a receiving store's opening
-        stock holds less than was on the way to it.
+        stock holds less than was on the way to it;
+        `older_purchases_differ` (RTV-127) the payables that name a purchase
+        invoice, or `receivedNotBilled`, do not match
+        `consoleGetOlderPurchases`; `stock_on_hand` `nothingToOpen` while a
+        store holds a quantity of some product; `older_return_waiting_approval`
+        goods bought before the start already left and their return still waits
+        for a second person, so it is approved or rejected first.
+
+    OlderPurchases:
+      type: object
+      additionalProperties: false
+      required: [startDate, invoices, receivedNotBilled]
+      properties:
+        startDate:
+          type: [string, "null"]
+          format: date
+          description: The books start date; null when the tenant has none, and the rest is then empty.
+        invoices:
+          type: array
+          description: >
+            Every invoice dated before the start that was never sent to
+            ERPNext and is not paid off, oldest first. An opening carries at
+            most 1000 payables.
+          items:
+            type: object
+            additionalProperties: false
+            required: [invoiceId, supplierId, supplierName, supplierInvoiceNumber, invoiceDate, dueDate, outstandingAmount]
+            properties:
+              invoiceId:
+                type: string
+                format: uuid
+              supplierId:
+                type: string
+                format: uuid
+              supplierName:
+                type: string
+              supplierInvoiceNumber:
+                type: string
+              invoiceDate:
+                type: string
+                format: date
+              dueDate:
+                type: string
+                format: date
+              outstandingAmount:
+                type: string
+                description: What is left after the payments and returns made against it, at the currency's two decimals.
+        receivedNotBilled:
+          type: string
+          description: >
+            The value, net of returns, of the receipts dated before the start
+            that no invoice carried into the opening covers; `"0"` when none.
 
     TransferOnTheWay:
       type: object
@@ -687,7 +785,7 @@ components:
             reverse, so the accountant records the money by hand.
         unmet:
           type: array
-          maxItems: 14
+          maxItems: 17
           description: >
             What a submit now would refuse and that does not depend on its
             content; empty while no batch can be submitted. The transfers are
@@ -731,13 +829,13 @@ components:
     OpeningPreconditionDetails:
       type: object
       additionalProperties: false
-      required: [unmet, fiscalYearMissingDays, transfersOnTheWay, shortStock]
+      required: [unmet, fiscalYearMissingDays, transfersOnTheWay, shortStock, olderInvoices, receivedNotBilled]
       description: Everything that stopped the submit.
       properties:
         unmet:
           type: array
           minItems: 1
-          maxItems: 14
+          maxItems: 17
           items:
             $ref: "#/components/schemas/OpeningUnmetCode"
         fiscalYearMissingDays:
@@ -772,6 +870,35 @@ components:
                 type: string
               opening:
                 type: string
+        olderInvoices:
+          type: array
+          maxItems: 50
+          description: RTV-127. The first 50 ways the payables differ from the older unpaid invoices.
+          items:
+            type: object
+            additionalProperties: false
+            required: [purchaseInvoiceId, supplierInvoiceNumber, problem, outstandingAmount]
+            properties:
+              purchaseInvoiceId:
+                type: string
+                format: uuid
+              supplierInvoiceNumber:
+                type: [string, "null"]
+                description: Null for an invoice that is not on the list.
+              problem:
+                type: string
+                enum: [missing, different, not_open]
+                description: >
+                  `missing` no payable names it; `different` its payable has
+                  another supplier, posting date (the invoice's date) or
+                  amount; `not_open` a payable names an invoice that is not
+                  on the list.
+              outstandingAmount:
+                type: [string, "null"]
+                description: What is left of it; null for `not_open`.
+        receivedNotBilled:
+          type: [string, "null"]
+          description: RTV-127. What `receivedNotBilled` must be, when the file says otherwise; null when it matches.
 
     OfferOpeningPartsAgainRequest:
       type: object
@@ -1048,6 +1175,14 @@ components:
           description: On or after `postingDate` (`400 validation_error`).
         outstandingAmount:
           $ref: "#/components/schemas/PositiveDecimal"
+        purchaseInvoiceId:
+          type: string
+          format: uuid
+          description: >
+            RTV-127, payables of a tenant with a books start date only: the
+            older Retail Tower invoice this debt is what is left of, from
+            `consoleGetOlderPurchases`. On a receivable, or for a tenant
+            without a start date, `400 validation_error`.
 
     OpeningJournalLineInput:
       type: object
@@ -1134,8 +1269,9 @@ components:
           type: array
           maxItems: 500
           description: >
-            At most 100 rows in ERPNext, counting one more when debits and
-            credits differ (`400 validation_error`): ERPNext posts a longer
+            At most 100 rows in ERPNext, counting one more for
+            `receivedNotBilled` and one more when debits and credits differ
+            (`400 validation_error`): ERPNext posts a longer
             entry in a background job, which cannot be checked.
           items:
             $ref: "#/components/schemas/OpeningJournalLineInput"
@@ -1153,6 +1289,22 @@ components:
           items:
             type: string
             format: uuid
+        receivedNotBilled:
+          $ref: "#/components/schemas/PositiveDecimal"
+          description: >
+            RTV-127, only for a tenant with a books start date: exactly
+            `consoleGetOlderPurchases.receivedNotBilled`, left out when that
+            is `"0"`. It enters ERPNext as a credit on the Company's "stock
+            received but not billed" account.
+        nothingToOpen:
+          type: boolean
+          const: true
+          description: >
+            RTV-127, only for a tenant with a books start date and only for
+            the first batch: there is no stock, debt or balance to carry. The
+            lists are empty, nothing is sent to ERPNext, and the opening is
+            done at once. ERPNext must have no entries, no store may hold
+            stock and no older purchase may be open.
 
     BooksStartUnmetCode:
       type: string
@@ -1357,7 +1509,10 @@ components:
         `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`,
         a `cutoverDate` in the future, an invoice `postingDate` after
         `cutoverDate` (on or after it when the tenant has a books start date), `countedTransfers` without a books start date, a `partyId` that is not a customer (receivables) or
-        supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s
+        supplier (payables) of the tenant, `purchaseInvoiceId` on a receivable or
+        twice, `receivedNotBilled`, `nothingToOpen` or `purchaseInvoiceId`
+        without a books start date, `nothingToOpen` with anything in the
+        lists or in a replacement, a batch with nothing in it), or the `IdempotencyInterceptor`'s
         `idempotency_key_required` / `idempotency_key_malformed`. Nothing is
         written.
       content:

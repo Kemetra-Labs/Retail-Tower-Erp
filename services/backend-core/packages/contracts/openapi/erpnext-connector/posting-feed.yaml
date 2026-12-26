@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.27.0-draft"
+  version: "1.29.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -823,7 +823,9 @@ info:
     version but does NOT advertise it in its heartbeat, and
     `connector-health.yaml` does not list it. Backend-Core MUST NOT emit
     `drawer_cash` until a later version of `connector-health.yaml` lists it
-    and the tenant's Connector heartbeat reports it.
+    and the tenant's Connector heartbeat reports it. `connector-health.yaml`
+    1.8.0-draft (RTV-172) lists it; a site reports it once it holds the drawer
+    cash write identity.
 
     RTV-92 (1.25.0-draft; [GATED: OpenAPI], design version 3 approved
     2026-12-24), one optional field: `OpeningStockPosting` and
@@ -869,6 +871,47 @@ info:
     final. While it is on EVERY sale line
     carries it, `unclassified` when nobody decided or nothing was recorded, so
     a line without it was built while it was off.
+
+    RTV-127 (1.28.0-draft; [GATED: OpenAPI]), what a business that had older
+    purchases before its books start date needs, all optional:
+    `purchaseInvoice.supplierInvoiceDate` and a null `receiptLineRef` for a
+    bill of goods received before the start (it names no receipt), and
+    `openingLedger.receivedNotBilled` and `payables[].purchaseInvoiceRef`.
+    Only an opening of a tenant with a books start date carries them. An older
+    Connector refuses the opening with these fields, which is recoverable.
+
+    RTV-32 (1.29.0-draft; [GATED: contract, migration]): the feed gains ONE
+    work-item kind, `stock_write_off`, with one OPTIONAL body, `stockWriteOff`
+    (`StockWriteOffPosting`): a hand movement that lowers stock (a manual
+    outbound, a negative adjustment or an approved write-off). `sale`,
+    `reversalOf` and every other body are absent. No existing kind or body
+    changes. WHAT THE CONNECTOR POSTS (ERPNext v16, REUSE; Retail Tower never
+    constructs a GL or stock ledger entry): one submitted Stock Entry of
+    purpose "Material Issue" per movement, dated at `postingDatetime`. The
+    account it is charged to is one field of the ERPNext site's Connector
+    Settings, with no default: this feed carries facts, never account names.
+    Which account that is waits for an accountant (RTV-31).
+    NOT POSTED: a movement that raises stock, one of a sale, of a batch or
+    serial product, of a product or store with no ERPNext mapping, or dated
+    before the books start. A stock count repairs those (RTV-32 step 2).
+    PROVENANCE KEY: `stock_write_off:<movementRef>`, one submitted document per
+    key. A repeat is compared on the date, the Item, the Warehouse and the
+    quantity, so a later change of the account never disturbs an entry that
+    already posted; a difference is `reconciliation_required`.
+    REFUSALS ride in `reason.message` as `<code>: <text>` under an existing
+    `RejectionReason.category`: `unmapped_account` when no account is set or
+    it is not allowed; `unmapped_item`; `closed_period`; `validation`
+    otherwise (ERPNext holding too little stock included).
+    PRIVACY: the reason a person typed and the people are never in the body.
+    SENT AGAIN: a refused write-off keeps its key and body and carries the next
+    `resolutionVersion`. Not once a stock count has taken it over: the count
+    settles it.
+    ROLLOUT ORDER (Connector first): the Connector accepts the kind in this
+    version but does NOT advertise it in its heartbeat, and
+    `connector-health.yaml` does not list it. Backend-Core MUST NOT emit
+    `stock_write_off` until a later version of `connector-health.yaml` lists
+    it and the tenant's Connector heartbeat reports it. `connector-health.yaml`
+    1.8.0-draft (RTV-172) lists it.
 
 servers:
   - url: https://api.example.com
@@ -1133,8 +1176,11 @@ components:
             outcome ack to identify which posting this outcome resolves.
         kind:
           type: string
-          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return, opening_stock, opening_ledger, drawer_cash]
+          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return, opening_stock, opening_ledger, drawer_cash, stock_write_off]
           description: >
+            `stock_write_off` (RTV-32) — post one hand write-off as one Stock Entry "Material Issue", as
+            described in the RTV-32 note, carried in `stockWriteOff`. There is no `sale`. Backend-Core does
+            not emit it yet.
             `drawer_cash` (RTV-111) — post one drawer cash fact of a shift (a movement, or the variance at
             close) as one Journal Entry "Cash Entry", as described in the RTV-111 note, carried in
             `drawerCash`. There is no `sale`. Backend-Core does not emit it yet.
@@ -1232,6 +1278,8 @@ components:
           $ref: "#/components/schemas/OpeningLedgerPosting"
         drawerCash:
           $ref: "#/components/schemas/DrawerCashPosting"
+        stockWriteOff:
+          $ref: "#/components/schemas/StockWriteOffPosting"
         itemCursor:
           type: string
           minLength: 1
@@ -1264,6 +1312,7 @@ components:
                 - required: [openingStock]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1283,6 +1332,7 @@ components:
                 - required: [openingStock]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1305,6 +1355,7 @@ components:
                 - required: [openingStock]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1327,6 +1378,7 @@ components:
                 - required: [openingStock]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1349,6 +1401,7 @@ components:
                 - required: [openingStock]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1371,6 +1424,7 @@ components:
                 - required: [openingStock]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1393,6 +1447,7 @@ components:
                 - required: [openingStock]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1415,6 +1470,7 @@ components:
                 - required: [openingStock]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1437,6 +1493,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingLedger]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1459,6 +1516,7 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [drawerCash]
+                - required: [stockWriteOff]
         - if:
             properties:
               kind:
@@ -1481,6 +1539,30 @@ components:
                 - required: [purchaseReturn]
                 - required: [openingStock]
                 - required: [openingLedger]
+                - required: [stockWriteOff]
+        - if:
+            properties:
+              kind:
+                const: stock_write_off
+          then:
+            required: [stockWriteOff]
+            properties:
+              externalId:
+                pattern: '^stock_write_off:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
+                - required: [drawerCash]
 
     ReversalRef:
       type: object
@@ -3177,7 +3259,9 @@ components:
       description: >
         `basis: receipts` names the billed receipts (`againstReceipts`, each by
         its `externalId`) and each line its receipt line (`receiptLineRef`);
-        no `warehouseRef`. `basis: direct` carries `warehouseRef` and no
+        no `warehouseRef`. A receipt from before the books start never went to
+        ERPNext (RTV-127): it is left out of `againstReceipts`, which may then
+        be empty, and its lines have a null `receiptLineRef`. `basis: direct` carries `warehouseRef` and no
         receipts (`update_stock = 1`). The Connector refuses any other
         combination with `permanently_rejected` / `validation`.
       properties:
@@ -3194,6 +3278,14 @@ components:
           minLength: 1
           maxLength: 140
           description: The supplier's own number (ERPNext `bill_no`).
+        supplierInvoiceDate:
+          type: string
+          format: date
+          description: >
+            RTV-127. The date on the supplier's invoice (ERPNext `bill_date`),
+            sent only when the invoice bills a receipt from before the books
+            start; `businessDate`, the posting date, is then that date or the
+            start day, whichever is later. LEFT OUT otherwise.
         dueDate:
           type: string
           format: date
@@ -3237,7 +3329,9 @@ components:
           type: [string, "null"]
           format: uuid
           description: >-
-            The billed receipt line (`basis: receipts`); null for `direct`.
+            The billed receipt line (`basis: receipts`); null for `direct`, and
+            for a line of a receipt from before the books start (RTV-127),
+            which clears "stock received but not billed" without naming it.
         erpnextItemRef:
           $ref: "#/components/schemas/ErpnextItemRef"
         quantity:
@@ -3635,6 +3729,14 @@ components:
           maxItems: 500
           items:
             $ref: "#/components/schemas/OpeningJournalLine"
+        receivedNotBilled:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+          description: >
+            RTV-127. The value of the receipts from before the books start that
+            are not billed yet. One more row of the opening Journal Entry: a
+            credit on the Company's "stock received but not billed" account
+            (`stock_received_but_not_billed`), counted in the Temporary Opening
+            zero check. LEFT OUT when there are none.
         accountant:
           $ref: "#/components/schemas/OpeningAccountantSignOff"
     OpeningInvoiceRow:
@@ -3672,6 +3774,14 @@ components:
           format: date
         outstandingAmount:
           $ref: "#/components/schemas/PositiveDecimalAmount"
+        purchaseInvoiceRef:
+          type: string
+          format: uuid
+          description: >
+            RTV-127, payables only: the Retail Tower invoice this opening bill is
+            what is left of. The Connector keeps the bill's own provenance key
+            and also records `supplier_invoice:<purchaseInvoiceRef>` on it, by
+            which payments and supplier balance readings find it.
     OpeningJournalLine:
       type: object
       additionalProperties: false
@@ -3724,6 +3834,40 @@ components:
         fileSha256:
           type: string
           pattern: "^[0-9a-f]{64}$"
+    StockWriteOffPosting:
+      type: object
+      additionalProperties: false
+      required: [movementRef, storeId, erpnextItemRef, warehouseRef, quantity, unit, postingDatetime]
+      description: >
+        RTV-32. One hand write-off. Every reference is resolved by Backend-Core
+        and frozen when the movement is recorded; the Connector posts it as
+        given.
+      properties:
+        movementRef:
+          type: string
+          format: uuid
+          description: The Backend-Core stock movement.
+        storeId:
+          type: string
+          format: uuid
+        erpnextItemRef:
+          $ref: "#/components/schemas/ErpnextItemRef"
+        warehouseRef:
+          $ref: "#/components/schemas/ErpnextWarehouseRef"
+        quantity:
+          type: string
+          pattern: '^(?![0.]+$)[0-9]{1,13}(\.[0-9]{1,6})?$'
+          description: What leaves stock, a positive exact decimal in `unit` (never a float).
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The product's stocking unit. Resolved to the ERPNext UOM as for a count line.
+        postingDatetime:
+          type: string
+          format: date-time
+          description: The movement's `occurred_at`, never the time of posting.
+
     DrawerCashPosting:
       type: object
       additionalProperties: false

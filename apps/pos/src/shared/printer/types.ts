@@ -20,6 +20,10 @@ export const PRINTER_IPC_CHANNELS = {
   GET: 'printer:get',
   SET: 'printer:set',
   TEST_PRINT: 'printer:testPrint',
+  // RTV-154: this till's cash drawer (manager or admin).
+  DRAWER_GET: 'printer:drawerGet',
+  DRAWER_SET: 'printer:drawerSet',
+  DRAWER_TEST: 'printer:drawerTest',
 } as const;
 
 /** Which printer a print goes to: the chosen queue, or Windows' default. */
@@ -52,6 +56,10 @@ export const PRINTER_REFUSALS = [
   'printer_not_found',
   /** Main could not answer (logged by name only). */
   'printer_unavailable',
+  /** RTV-154: the drawer setting and its test are for a manager or admin. */
+  'not_manager',
+  /** RTV-154: a test was asked for on a till with no drawer. */
+  'no_drawer',
 ] as const;
 export type PrinterRefusalReason = (typeof PRINTER_REFUSALS)[number];
 
@@ -89,10 +97,20 @@ export type PrinterTestPrintResponse =
   | { kind: 'failed'; reason: TestPrintFailure; choice: PrinterChoice | null }
   | PrinterRefused;
 
+/** RTV-154: whether this till has a cash drawer. */
+export type DrawerGetResponse = { kind: 'ok'; hasDrawer: boolean } | PrinterRefused;
+export type DrawerSetResponse = DrawerGetResponse;
+
+/** `accepted` means Windows took the open command; only the cashier can see the drawer move. */
+export type DrawerTestResponse = { kind: 'accepted' } | { kind: 'failed' } | PrinterRefused;
+
 /** The `printer.*` namespace. Every call needs a live, unlocked session. */
 export interface PrinterBridgeAPI {
   list(): Promise<PrinterListResponse>;
   get(): Promise<PrinterGetResponse>;
   set(request: PrinterSetRequest): Promise<PrinterSetResponse>;
   testPrint(): Promise<PrinterTestPrintResponse>;
+  drawerGet(): Promise<DrawerGetResponse>;
+  drawerSet(request: { hasDrawer: boolean }): Promise<DrawerSetResponse>;
+  drawerTest(): Promise<DrawerTestResponse>;
 }

@@ -7,12 +7,16 @@
  *   3. role manager or admin, checked here in main (D-b, AC2), else
  *      `role_denied` — audited.
  *
- * A return is then built only from a LIVE `readSale` (D-a): the sale is looked
- * up by its local sale number on this terminal (D-d), passes the shared RT-546
- * own-sales rule (RT-741, defence in depth behind D-b: a cashier, were one ever
- * admitted, gets `role_denied` for another operator's sale), must be synced with a
- * stored server `saleRef` (AC3), not voided and with something returnable
- * (AC4), and cash-only (D-c). Quantities are whole, 1..returnable (D-e, AC5);
+ * A return is then built only from a LIVE `readSale` (D-a). The sale is looked
+ * up by its sale number on this terminal and, RTV-152 (which replaces D-d),
+ * among the store's sales on Backend-Core, so a sale another till made can be
+ * returned here; when more than one sale carries the number the manager picks.
+ * A sale of this till passes the shared RT-546 own-sales rule (RT-741, defence
+ * in depth behind D-b: a cashier, were one ever admitted, gets `role_denied`
+ * for another operator's sale) and must be synced with a stored server
+ * `saleRef` (AC3); its lines must match the till's frozen record. Every sale
+ * must be not voided, with something returnable (AC4), and cash-only (D-c): for
+ * another till's sale the server's tender record alone must prove it. Quantities are whole, 1..returnable (D-e, AC5);
  * the refund is priced exactly by the contract rule (AC6). The return is
  * journaled BEFORE it is sent (AC8) and sent by the shared dispatcher, so a
  * timeout leaves it `unknown`, never success (AC9/AC10). Every refusal after
@@ -54,8 +58,10 @@ import type {
   ReturnsResolveResponse,
   ReturnsSubmitRequest,
   ReturnsSubmitResponse,
+  SaleChoiceView,
 } from '../../shared/returns/types.js';
 import type { SaleRow, SalesRepository } from '../sales/repositories/sales.repository.js';
+import { saleNumberDayIn } from '../../shared/sales/sale-number-display.js';
 import { SALE_OWNERSHIP_REFUSAL, saleOwnerFilter } from '../sales/sale-access-policy.js';
 import type { SaleSyncStateRepo } from '../sales-sync/sale-sync-state-repo.js';
 import { auditRefusal, type ReturnActor, type ReturnsAudit } from './returns-audit.js';
@@ -74,6 +80,7 @@ import {
 } from './returns-dispositions-repository.js';
 import { isDisposable, spendResolveApproval } from './returns-resolve-approval.js';
 import type { ReturnOriginRepository } from './returns-origin-repository.js';
+import type { StoreSale, StoreSales } from './returns-store-sales.js';
 import { assessSale, buildRecordReturnBody, quoteReturn, viewLines } from './returns-quote.js';
 import type { LineDetail } from './returns-payout-repository.js';
 import type { LateCommitDetector } from './returns-late-commit.js';
@@ -112,6 +119,11 @@ export interface ReturnsServiceDeps {
   readonly authorizer: ReturnsAuthorizer;
   readonly sales: Pick<SalesRepository, 'findByNumber'>;
   readonly saleRefs: Pick<SaleSyncStateRepo, 'findServerSaleRefBySaleId'>;
+  /**
+   * RTV-152: the store's sales with a given number (Backend-Core). Absent: only this till's own
+   * sales can be returned.
+   */
+  readonly storeSales?: StoreSales;
   /**
    * RT-530: a sale with a live void (requested, sent or confirmed) is not
    * returnable here, whatever Backend-Core has recorded so far: a return would
@@ -174,10 +186,19 @@ export const RETURNS_LIST_LIMIT = 50;
 
 type Operation = 'lookup' | 'quote' | 'submit' | 'resolve' | 'list' | 'resend' | 'escalate';
 
-/** A live, returnable sale: the local row, its server ref and the server view. */
-interface LiveSale {
-  readonly row: SaleRow;
+/**
+ * The sale a request names: one this till made, or (RTV-152, `row` null) one only the server knows.
+ * `saleId` is the local id, or the server's ref for a sale with no local row.
+ */
+interface Target {
+  readonly row: SaleRow | null;
+  readonly saleId: string;
+  readonly saleNumber: string;
   readonly saleRef: string;
+}
+
+/** A live, returnable sale: which sale, and the server view. */
+interface LiveSale extends Target {
   readonly wire: WireSale;
 }
 
@@ -188,19 +209,15 @@ interface Ids {
 }
 
 type Admitted = { readonly kind: 'ok'; readonly actor: AuthSnapshot } | ReturnsRefused;
-type Loaded = { readonly kind: 'ok'; readonly sale: LiveSale } | ReturnsRefused;
+type Choose = { readonly kind: 'choose'; readonly sales: readonly SaleChoiceView[] };
+type Resolved = { readonly kind: 'ok'; readonly target: Target } | Choose | ReturnsRefused;
+type Loaded = { readonly kind: 'ok'; readonly sale: LiveSale } | Choose | ReturnsRefused;
 type Checked = { readonly kind: 'ok'; readonly sale: WireSale } | ReturnsRefused;
-
-/** The local sale row and its stored server reference. */
-interface LocalSale {
-  readonly row: SaleRow;
-  readonly saleRef: string;
-}
 
 /** The sale ids known from an awaited load, for refusal audits. */
 function idsOf(awaited: Loaded | null): Ids {
   if (awaited?.kind !== 'ok') return {};
-  return { saleId: awaited.sale.row.sale_id, saleRef: awaited.sale.saleRef };
+  return { saleId: awaited.sale.saleId, saleRef: awaited.sale.saleRef };
 }
 
 /**
@@ -214,6 +231,29 @@ function lineDetails(sale: WireSale, quote: ReturnQuoteView): LineDetail[] {
     lineName: slipLineName(names.get(l.lineRef.toLowerCase()) ?? ''),
     amountMinor: l.amountMinor,
   }));
+}
+
+function sameRef(a: string | null, b: string | null): boolean {
+  return a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
+}
+
+/** RTV-152: this till's sale and the others the store holds with the same number. */
+function choices(row: SaleRow, localRef: string, server: readonly StoreSale[]): SaleChoiceView[] {
+  const others = server.map((s) => ({ ...s, soldHere: sameRef(s.saleRef, localRef) }));
+  if (others.some((s) => s.soldHere)) return others;
+  const here = {
+    saleRef: localRef,
+    soldHere: true,
+    terminalLabel: row.terminal_label,
+    soldAt: row.finalized_at,
+    totalMinor: null,
+  };
+  return [here, ...others];
+}
+
+/** RTV-152: a sale with no local row is journaled under the server's ref. */
+function elsewhere(saleNumber: string, saleRef: string): Resolved {
+  return { kind: 'ok', target: { row: null, saleId: saleRef, saleNumber, saleRef } };
 }
 
 function toSubmitResponse(outcome: DispatchOutcome): ReturnsSubmitResponse {
@@ -282,52 +322,122 @@ class ReturnsService implements ReturnsCoreAPI, ReturnsResendAPI {
     return this.refuse(live.actor, op, live.reason);
   }
 
-  /** The local sale, synced, cash-only on the till's own record (D-c, D-d, AC3). */
-  private localSale(
-    actor: AuthorizedActor,
-    req: ReturnsLookupRequest,
-  ): SaleRow | LocalReturnRefusal {
+  /** This till's own sale with the number, when it made one. */
+  private findLocal(actor: AuthorizedActor, saleNumber: string): SaleRow | null {
     const { tenantId, branchId, terminalId } = actor.scope;
-    const row = this.deps.sales.findByNumber(req.saleNumber, {
+    return this.deps.sales.findByNumber(saleNumber, {
       tenant_id: tenantId,
       branch_id: branchId,
       terminal_id: terminalId,
     });
-    if (row === null) return 'sale_not_found';
-    // RT-741: the shared RT-546 own-sales rule, before any network call.
-    const owner = saleOwnerFilter({ role: actor.role, operator_id: actor.operatorId });
-    if (owner !== null && row.selling_operator_id !== owner) return SALE_OWNERSHIP_REFUSAL;
-    // RT-530: a live void takes the sale out of the return flow before any network call.
-    if (this.deps.voids?.blocksReturn(row.sale_id) === true) return 'sale_voided';
-    // D-c: a contradicting local tender refuses before any network call.
-    if (localTenderEvidence(row) === 'non_cash') return 'card_tender_blocked';
-    return row;
   }
 
-  /** Local lookup, then the live server view (D-a) and its returnability (AC4). */
+  /** Why this till's own record already refuses the sale, or null (D-c, AC3). */
+  private localRefusal(actor: AuthorizedActor, row: SaleRow): LocalReturnRefusal | null {
+    // RT-741: the shared RT-546 own-sales rule.
+    const owner = saleOwnerFilter({ role: actor.role, operator_id: actor.operatorId });
+    if (owner !== null && row.selling_operator_id !== owner) return SALE_OWNERSHIP_REFUSAL;
+    // RT-530: a live void takes the sale out of the return flow.
+    if (this.deps.voids?.blocksReturn(row.sale_id) === true) return 'sale_voided';
+    // D-c: a contradicting local tender refuses.
+    return localTenderEvidence(row) === 'non_cash' ? 'card_tender_blocked' : null;
+  }
+
+  private localRef(actor: AuthorizedActor, row: SaleRow): string | null {
+    const { tenantId, branchId } = actor.scope;
+    return this.deps.saleRefs.findServerSaleRefBySaleId({ tenantId, branchId }, row.sale_id);
+  }
+
+  /** This till's sale as the target, refused by its own record first. */
+  private localTarget(actor: AuthSnapshot, op: Operation, row: SaleRow): Resolved {
+    const ids: Ids = { saleId: row.sale_id };
+    const early = this.localRefusal(actor, row);
+    // No sale id on this refusal: the sale may be another operator's (RT-741).
+    if (early !== null) return this.refuse(actor, op, early);
+    const saleRef = this.localRef(actor, row);
+    if (saleRef === null) return this.refuse(actor, op, 'sale_not_synced', ids);
+    return {
+      kind: 'ok',
+      target: { row, saleId: row.sale_id, saleNumber: row.sale_number, saleRef },
+    };
+  }
+
+  /**
+   * Which sale the request means. A sale of this till named by its own ref needs no search; else
+   * the store's sales with that number are read (RTV-152), so a sale of another till is found, and
+   * a number two tills share is never guessed at: a search that fails refuses.
+   *
+   * A sale of this till the server has not acknowledged is never searched for: one of the store's
+   * rows could be that very sale, and taking it would skip this till's own checks.
+   */
+  private async resolveTarget(
+    actor: AuthSnapshot,
+    op: Operation,
+    req: ReturnsLookupRequest,
+  ): Promise<Resolved> {
+    const row = this.findLocal(actor, req.saleNumber);
+    const localRef = row === null ? null : this.localRef(actor, row);
+    // A number with no business day in it cannot be searched in the store's history.
+    const storeSales = saleNumberDayIn(req.saleNumber) === null ? undefined : this.deps.storeSales;
+    const asked = req.saleRef ?? null;
+    if (row !== null && (storeSales === undefined || localRef === null)) {
+      return this.localTarget(actor, op, row);
+    }
+    if (row !== null && sameRef(asked, localRef)) return this.localTarget(actor, op, row);
+    if (storeSales === undefined) return this.refuse(actor, op, 'sale_not_found');
+    const found = await storeSales.find(req.saleNumber, actor.envelope);
+    // The stop latch and the re-check are the first things run after the await.
+    const lost = latchedRecheck(this.deps, actor);
+    if (lost !== null) return this.refuse(actor, op, lost);
+    if (found.kind === 'unauthorized') return this.refuse(actor, op, 'unauthorized');
+    if (found.kind === 'unavailable') return this.refuse(actor, op, 'offline');
+    const local = row === null || localRef === null ? null : { row, ref: localRef };
+    return this.storeTarget(actor, op, req, { local, server: found.sales });
+  }
+
+  /** The answer once the store's sales were read. */
+  private storeTarget(
+    actor: AuthSnapshot,
+    op: Operation,
+    req: ReturnsLookupRequest,
+    read: { local: { row: SaleRow; ref: string } | null; server: readonly StoreSale[] },
+  ): Resolved {
+    const { local, server } = read;
+    const others = local === null ? server : server.filter((s) => !sameRef(s.saleRef, local.ref));
+    const [first, second] = others;
+    if (req.saleRef !== undefined) {
+      const chosen = others.find((s) => sameRef(s.saleRef, req.saleRef ?? null));
+      return chosen === undefined
+        ? this.refuse(actor, op, 'sale_not_found')
+        : elsewhere(req.saleNumber, chosen.saleRef);
+    }
+    if (local !== null) {
+      return first === undefined
+        ? this.localTarget(actor, op, local.row)
+        : { kind: 'choose', sales: choices(local.row, local.ref, server) };
+    }
+    if (first === undefined) return this.refuse(actor, op, 'sale_not_found');
+    if (second === undefined) return elsewhere(req.saleNumber, first.saleRef);
+    return { kind: 'choose', sales: others.map((s) => ({ ...s, soldHere: false })) };
+  }
+
+  /** Which sale, then the live server view (D-a) and its returnability (AC4). */
   private async loadSale(
     actor: AuthSnapshot,
     op: Operation,
     req: ReturnsLookupRequest,
   ): Promise<Loaded> {
-    const row = this.localSale(actor, req);
-    if (typeof row === 'string') return this.refuse(actor, op, row);
-    const ids: Ids = { saleId: row.sale_id };
-    const { tenantId, branchId } = actor.scope;
-    const saleRef = this.deps.saleRefs.findServerSaleRefBySaleId(
-      { tenantId, branchId },
-      row.sale_id,
-    );
-    if (saleRef === null) return this.refuse(actor, op, 'sale_not_synced', ids);
+    const resolved = await this.resolveTarget(actor, op, req);
+    if (resolved.kind !== 'ok') return resolved;
+    const { target } = resolved;
+    const ids: Ids = { saleId: target.saleId, saleRef: target.saleRef };
     // A5: the GET carries the admitted snapshot's own envelope.
-    const read = await this.deps.client.readSale(saleRef, actor.envelope);
+    const read = await this.deps.client.readSale(target.saleRef, actor.envelope);
     // The stop latch and the re-check are the first things run after the
     // await (inside postRead).
-    const checked = this.postRead(actor, { row, saleRef }, read);
-    if (checked.kind === 'refused') {
-      return this.refuse(actor, op, checked.reason, { ...ids, saleRef });
-    }
-    return { kind: 'ok', sale: { row, saleRef, wire: checked.sale } };
+    const checked = this.postRead(actor, target, read);
+    if (checked.kind === 'refused') return this.refuse(actor, op, checked.reason, ids);
+    return { kind: 'ok', sale: { ...target, wire: checked.sale } };
   }
 
   /**
@@ -335,25 +445,27 @@ class ReturnsService implements ReturnsCoreAPI, ReturnsResendAPI {
    * re-authorization (before any branch), map the readSale outcome, then the
    * live-sale checks.
    */
-  private postRead(actor: AuthSnapshot, local: LocalSale, read: ReadSaleOutcome): Checked {
+  private postRead(actor: AuthSnapshot, target: Target, read: ReadSaleOutcome): Checked {
     const lost = latchedRecheck(this.deps, actor);
     if (lost !== null) return { kind: 'refused', reason: lost };
     if (read.kind === 'unavailable') return { kind: 'refused', reason: 'offline' };
     if (read.kind === 'refused') return read;
-    const reason = this.liveSaleRefusal(local, read.sale);
+    const reason = this.liveSaleRefusal(target, read.sale);
     return reason === null ? { kind: 'ok', sale: read.sale } : { kind: 'refused', reason };
   }
 
   /** The live sale is the one asked for (sweep), provably cash (D-c), returnable (AC4). */
-  private liveSaleRefusal(local: LocalSale, sale: WireSale): ReturnsRefusalReason | null {
+  private liveSaleRefusal(target: Target, sale: WireSale): ReturnsRefusalReason | null {
     const expected = {
-      saleRef: local.saleRef,
+      saleRef: target.saleRef,
       currencyCode: this.deps.captureCurrencyCode,
-      linesJson: local.row.lines_json,
+      linesJson: target.row === null ? null : target.row.lines_json,
     };
     if (!isExpectedSale(sale, expected)) return 'sale_mismatch';
-    // D-c fails closed: cash-refundable only when a source PROVES all-cash.
-    const tender = cashOnlyVerdict([localTenderEvidence(local.row), serverTenderEvidence(sale)]);
+    // D-c fails closed: cash-refundable only when a source PROVES all-cash. With no local record
+    // (another till's sale) that source can only be the server's tenders.
+    const local = target.row === null ? [] : [localTenderEvidence(target.row)];
+    const tender = cashOnlyVerdict([...local, serverTenderEvidence(sale)]);
     return tender ?? assessSale(sale);
   }
 
@@ -364,12 +476,12 @@ class ReturnsService implements ReturnsCoreAPI, ReturnsResendAPI {
     const lost = this.recheckAfterAwait(admitted.actor, 'lookup', loaded);
     if (lost !== null) return lost;
     if (loaded.kind !== 'ok') return loaded;
-    const { row, saleRef, wire } = loaded.sale;
+    const { saleId, saleNumber, saleRef, wire } = loaded.sale;
     return {
       kind: 'ok',
       sale: {
-        saleId: row.sale_id,
-        saleNumber: row.sale_number,
+        saleId,
+        saleNumber,
         saleRef,
         currencyCode: wire.currencyCode,
         lines: viewLines(wire),
@@ -381,7 +493,7 @@ class ReturnsService implements ReturnsCoreAPI, ReturnsResendAPI {
   private async priced(actor: AuthSnapshot, op: Operation, req: ReturnsQuoteRequest) {
     const loaded = await this.loadSale(actor, op, req);
     if (loaded.kind !== 'ok') return loaded;
-    const ids: Ids = { saleId: loaded.sale.row.sale_id, saleRef: loaded.sale.saleRef };
+    const ids: Ids = { saleId: loaded.sale.saleId, saleRef: loaded.sale.saleRef };
     const late = await this.lateCommitRefusal(actor, op, ids);
     if (late !== null) return late;
     const quoted = quoteReturn(loaded.sale.wire, req.lines);
@@ -395,7 +507,11 @@ class ReturnsService implements ReturnsCoreAPI, ReturnsResendAPI {
     const priced = await this.priced(admitted.actor, 'quote', req);
     const lost = this.recheckAfterAwait(admitted.actor, 'quote', priced);
     if (lost !== null) return lost;
-    return priced.kind === 'ok' ? { kind: 'ok', quote: priced.quote } : priced;
+    if (priced.kind === 'ok') return { kind: 'ok', quote: priced.quote };
+    // A quote names its sale (the lookup showed it); a choice here means it did not: look up again.
+    return priced.kind === 'choose'
+      ? this.refuse(admitted.actor, 'quote', 'invalid_input')
+      : priced;
   }
 
   async submit(req: ReturnsSubmitRequest): Promise<ReturnsSubmitResponse> {
@@ -411,13 +527,16 @@ class ReturnsService implements ReturnsCoreAPI, ReturnsResendAPI {
     // branch, early exit or refusal, and so before the journal insert.
     const lost = this.recheckAfterAwait(actor, 'submit', priced);
     if (lost !== null) return { ...lost, ret: null };
+    if (priced.kind === 'choose') {
+      return { ...this.refuse(actor, 'submit', 'invalid_input'), ret: null };
+    }
     if (priced.kind !== 'ok') return { ...priced, ret: null };
-    const saleId = priced.sale.row.sale_id;
+    const { saleId, saleRef } = priced.sale;
     // Re-checked synchronously right before the journal insert: a void or a
     // return journaled while the sale was being read wins, with nothing written.
-    const conflict = this.journalConflict(saleId);
+    const conflict = this.journalConflict(saleId, saleRef);
     if (conflict !== null) {
-      const ids: Ids = { saleId, saleRef: priced.sale.saleRef };
+      const ids: Ids = { saleId, saleRef };
       return { ...this.refuse(actor, 'submit', conflict, ids), ret: null };
     }
     const entry = this.journal(actor, originUserId, priced.sale, priced.quote, req.lines);
@@ -455,9 +574,9 @@ class ReturnsService implements ReturnsCoreAPI, ReturnsResendAPI {
   }
 
   /** Why the sale cannot take a new return right now (RT-530 void, AC8 unresolved return). */
-  private journalConflict(saleId: string): ReturnsRefusalReason | null {
+  private journalConflict(saleId: string, saleRef: string): ReturnsRefusalReason | null {
     if (this.deps.voids?.blocksReturn(saleId) === true) return 'sale_voided';
-    if (this.deps.repo.hasUnresolvedForSale(saleId)) return 'unresolved_return_exists';
+    if (this.deps.repo.hasUnresolvedForSale(saleId, saleRef)) return 'unresolved_return_exists';
     return null;
   }
 
@@ -478,8 +597,8 @@ class ReturnsService implements ReturnsCoreAPI, ReturnsResendAPI {
       {
         returnId,
         scope: actor.scope,
-        saleId: sale.row.sale_id,
-        saleNumber: sale.row.sale_number,
+        saleId: sale.saleId,
+        saleNumber: sale.saleNumber,
         serverSaleRef: sale.saleRef,
         externalId,
         operatorId: actor.operatorId,
