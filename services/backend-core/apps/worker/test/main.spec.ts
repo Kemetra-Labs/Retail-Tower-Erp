@@ -15,6 +15,7 @@ import {
   type StderrLike,
 } from "../src/main";
 import type { INestApplicationContext } from "@nestjs/common";
+import { assertPricingAuthoritySupported } from "@data-pulse-2/db";
 import { EmailWorker } from "../src/email/email.worker";
 import { AuditWorker } from "../src/audit/audit.worker";
 import { SaleWorker } from "../src/sales/sale.worker";
@@ -31,6 +32,11 @@ import { MorningBriefingWorker } from "../src/morning-briefing/morning-briefing.
 import { SyncFailureAlertWorker } from "../src/sync-failure-alert/sync-failure-alert.worker";
 import { RepeatableWorker } from "../src/common/repeatable-worker";
 import { WorkerModule } from "../src/worker.module";
+
+jest.mock("@data-pulse-2/db", () => {
+  const actual = jest.requireActual("@data-pulse-2/db");
+  return { ...actual, assertPricingAuthoritySupported: jest.fn(actual.assertPricingAuthoritySupported) };
+});
 
 class FakeEmailWorker {
   starts = 0;
@@ -248,14 +254,18 @@ describe("bootstrap — pricing startup guard (RTV-21)", () => {
     expect(createContext).not.toHaveBeenCalled();
   });
 
-  it("runs the real check on DATABASE_URL by default (an unreachable database refuses the start)", async () => {
+  it("runs the real check on DATABASE_URL by default, and its refusal stops the start", async () => {
     const original = process.env["DATABASE_URL"];
     process.env["DATABASE_URL"] = "postgres://nobody@127.0.0.1:1/none";
     const createContext = jest.fn();
+    // This build declares pricing support, so the real guard passes without a query
+    // (packages/db covers what it does when it does not).
+    jest.mocked(assertPricingAuthoritySupported).mockRejectedValueOnce(new Error("pricing startup guard: refused"));
     try {
       await expect(
         bootstrap({ createContext, process: new FakeProcess(), stderr: new FakeStderr() }),
-      ).rejects.toThrow(/pricing startup guard: could not read/);
+      ).rejects.toThrow("pricing startup guard: refused");
+      expect(assertPricingAuthoritySupported).toHaveBeenLastCalledWith("postgres://nobody@127.0.0.1:1/none");
     } finally {
       if (original === undefined) delete process.env["DATABASE_URL"];
       else process.env["DATABASE_URL"] = original;
