@@ -526,7 +526,7 @@ const SaleTenderWithTransferSchema = z.discriminatedUnion("method", [
 ]);
 
 /** RTV-170: every method, while the voucher gate is on as well. */
-export const SaleTenderWithVoucherAndTransferSchema = z.discriminatedUnion("method", [
+const SaleTenderWithVoucherAndTransferSchema = z.discriminatedUnion("method", [
   CashTenderSchema,
   CardExternalTenderSchema,
   VoucherTenderSchema,

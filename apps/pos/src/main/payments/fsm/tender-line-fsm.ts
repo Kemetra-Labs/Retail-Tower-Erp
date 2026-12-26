@@ -193,12 +193,17 @@ export interface TenderLineFsm {
   listAppliedLifoIds(payment_attempt_id: string): readonly string[];
 }
 
+/** RTV-170 — the stored method: null is the card machine, cash or a voucher. */
+function externalMethodOf(of: { external_method?: ExternalMethod | null }): ExternalMethod | null {
+  return of.external_method ?? null;
+}
+
 /** RTV-170 — a card, a wallet and an InstaPay payment are never the same charge. */
 function sameExternalMethod(
   a: { external_method?: ExternalMethod | null },
   b: { external_method?: ExternalMethod | null },
 ): boolean {
-  return (a.external_method ?? null) === (b.external_method ?? null);
+  return externalMethodOf(a) === externalMethodOf(b);
 }
 
 // ── Factory ─────────────────────────────────────────────────────────────────
@@ -367,7 +372,7 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
       state: 'refused',
       change_due_minor: null,
       external_reference: refused.external_reference,
-      external_method: input.external_method ?? null,
+      external_method: externalMethodOf(input),
       voucher_redemption_intent_token: null,
       voucher_authority_redemption_id: null,
       applied_at: null,
@@ -561,7 +566,7 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
             input.tender_type === 'external_card_terminal'
               ? (input.external_reference ?? null)
               : null,
-          external_method: input.external_method ?? null,
+          external_method: externalMethodOf(input),
           voucher_redemption_intent_token: null,
           voucher_authority_redemption_id: null,
           applied_at: input.applied_at,
@@ -606,7 +611,7 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
           state: 'applying',
           change_due_minor: null,
           external_reference: null,
-          external_method: input.external_method ?? null,
+          external_method: externalMethodOf(input),
           voucher_redemption_intent_token: null,
           voucher_authority_redemption_id: null,
           applied_at: null,

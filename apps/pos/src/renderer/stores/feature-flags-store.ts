@@ -1,3 +1,4 @@
+import type { AppConfig } from '../../shared/app-config.js';
 import { create } from 'zustand';
 
 /**
@@ -57,19 +58,7 @@ export interface FeatureFlagsState {
 }
 
 export interface FeatureFlagsStore extends FeatureFlagsState {
-  hydrate(flags: {
-    cart?: boolean;
-    payments?: boolean;
-    saleFinalization?: boolean;
-    productSearch?: boolean;
-    voucherTender?: boolean;
-    returns?: boolean;
-    shiftCashup?: boolean;
-    saleVoid?: boolean;
-    cardTender?: boolean;
-    walletTender?: boolean;
-    instapayTender?: boolean;
-  }): void;
+  hydrate(flags: NonNullable<AppConfig['features']>): void;
   reset(): void;
 }
 

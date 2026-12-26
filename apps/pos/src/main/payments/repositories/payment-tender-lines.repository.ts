@@ -21,8 +21,8 @@
  * The repository only commits the row state the caller specifies.
  */
 
-import type { ExternalMethod } from '../../../shared/payments/types.js';
 import type { DatabaseHandle } from '../../db/client.js';
+import type { ExternalMethod } from '../../../shared/payments/types.js';
 
 interface PrepareRun {
   run(...params: unknown[]): { changes: number; lastInsertRowid: number | bigint };

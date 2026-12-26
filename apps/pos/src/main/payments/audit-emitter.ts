@@ -40,6 +40,7 @@ import type {
   FailureReason,
   RefusalReason,
 } from '../../shared/payments/types.js';
+import { redactTenderLine } from '../sales/redact-tender-line.js';
 
 // ── Emitter input shapes (closed-set typed payloads) ────────────────────────
 
@@ -295,21 +296,15 @@ export interface PaymentAuditEmitter {
 }
 
 function redactedLineBreakdown(line: EmitTenderLineBreakdown): Record<string, unknown> {
-  const out: Record<string, unknown> = {
+  const { tender_type, amount_applied_minor, ...present } = redactTenderLine(line);
+  return {
     tender_line_id: line.tender_line_id,
-    tender_type: line.tender_type,
-    amount_applied_minor: line.amount_applied_minor,
+    tender_type,
+    amount_applied_minor,
     applied_at: line.applied_at,
     attribution_operator_id: line.attribution_operator_id,
+    ...present,
   };
-  if (line.tender_type === 'cash' && line.change_due_minor !== undefined) {
-    out.change_due_minor = line.change_due_minor;
-  }
-  if (line.tender_type === 'external_card_terminal' && line.external_reference !== undefined) {
-    out.external_reference = '*****';
-  }
-  if (line.external_method !== undefined) out.external_method = line.external_method;
-  return out;
 }
 
 export function createPaymentAuditEmitter(
