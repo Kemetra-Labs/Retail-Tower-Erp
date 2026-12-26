@@ -320,9 +320,7 @@ class TestRtv112CreditReversalOnBench(vat.TestVatPostingOnBench):
 		}
 		sale = self._sale_wire("POS-R6-0013")
 		sale["lines"].append(free)
-		original = self._post(
-			self._work_item(_ref("POS-R6-0013", 0), "sale_post", "POS-R6-0013", sale=sale)
-		)
+		original = self._post(self._work_item(_ref("POS-R6-0013", 0), "sale_post", "POS-R6-0013", sale=sale))
 		before = self._balance()
 		note = self._post(
 			self._work_item(
