@@ -66,6 +66,7 @@ const REASON: Readonly<Record<ReasonKey, MessageKey>> = {
   tillsNotConfirmed: "dayClose.reason.tillsNotConfirmed",
   laterClose: "dayClose.reason.laterClose",
   laterShort: "dayClose.reason.laterShort",
+  laterVoid: "dayClose.reason.laterVoid",
   voidCash: "dayClose.reason.voidCash",
   voidCashUnknown: "dayClose.reason.voidCashUnknown",
   moreCloses: "dayClose.reason.moreCloses",

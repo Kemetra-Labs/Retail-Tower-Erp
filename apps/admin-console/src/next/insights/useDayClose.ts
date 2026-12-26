@@ -49,12 +49,34 @@ const storeRow =
   (c: CashDifferences): StoreCashDifferences | null =>
     c.stores.find((s) => s.storeRef === storeId) ?? null;
 
-async function readDay({ storeId, date, system }: Ask) {
-  // No trust filter: a revoked or retired till may have left sales behind.
-  const tills = await answer(
-    () => consoleListDeviceHealth({ store_id: storeId, page_size: PAGE }),
-    (page): TillsRead => ({ devices: page.items, more: Boolean(page.nextCursor) }),
+/**
+ * A revoked or retired till may have left sales behind. The unfiltered list has the revoked ones;
+ * retired ones are only listed when asked for.
+ */
+async function readTills(storeId: string): Promise<Source<TillsRead>> {
+  const list = (trust?: "retired") =>
+    answer(
+      () =>
+        consoleListDeviceHealth({
+          store_id: storeId,
+          page_size: PAGE,
+          ...(trust ? { trust_state: trust } : {}),
+        }),
+      (page): TillsRead => ({ devices: page.items, more: Boolean(page.nextCursor) }),
+    );
+  const [current, retired] = await Promise.all([list(), list("retired")]);
+  if (current.state !== "ok" || retired.state !== "ok") return { state: "failed" };
+  const byId = new Map(
+    [...current.data.devices, ...retired.data.devices].map((d) => [d.deviceId, d]),
   );
+  return {
+    state: "ok",
+    data: { devices: [...byId.values()], more: current.data.more || retired.data.more },
+  };
+}
+
+async function readDay({ storeId, date, system }: Ask) {
+  const tills = await readTills(storeId);
   const summary = await answer(
     () => consoleGetSalesSummary({ from: date, to: date, store_id: storeId }),
     (s) => ({ store: s.stores[0], asOf: s.asOf }),
@@ -73,19 +95,24 @@ async function readDay({ storeId, date, system }: Ask) {
       () => consoleGetCashDifferences({ from: on, to: on, store_id: storeId }),
       (c) => ({ row: storeRow(storeId)(c), limits: c.limits }),
     );
-  const [cash, nextCash, closes, quarantine] = await Promise.all([
-    cashOf(date),
-    next.date <= day.current ? cashOf(next.date) : undefined,
+  const closesOf = (on: string) =>
     answer(
       () =>
         consoleListShiftCloses({
           store_id: storeId,
-          closed_from: zonedDayStartIso({ date, timeZone: day.timeZone }),
-          closed_to: zonedDayStartIso(next),
+          closed_from: zonedDayStartIso({ date: on, timeZone: day.timeZone }),
+          closed_to: zonedDayStartIso(dayAfter({ date: on, timeZone: day.timeZone })),
           page_size: PAGE,
         }),
       (page): ClosesRead => ({ items: page.items, more: Boolean(page.nextCursor) }),
-    ),
+    );
+  // A shift of this day may be closed after midnight, so the next day is read too.
+  const later = next.date <= day.current;
+  const [cash, nextCash, closes, nextCloses, quarantine] = await Promise.all([
+    cashOf(date),
+    later ? cashOf(next.date) : undefined,
+    closesOf(date),
+    later ? closesOf(next.date) : undefined,
     system
       ? answer(
           () => consoleListQuarantinedSales({ state: "open", store_id: storeId }),
@@ -107,6 +134,7 @@ async function readDay({ storeId, date, system }: Ask) {
       closes,
       cash: rowOf(cash),
       nextCash: nextCash ? rowOf(nextCash) : undefined,
+      nextCloses,
     },
     cashLimit:
       cash.state === "ok"

@@ -56,6 +56,8 @@ export const dayClose = {
   "dayClose.reason.laterClose": "إغلاقات دون عدّ في اليوم التالي قد تخص هذا اليوم: {count}.",
   "dayClose.reason.laterShort":
     "إغلاقات في اليوم التالي بعجز أو زيادة تبلغ الحد وقد تخص هذا اليوم: {count}.",
+  "dayClose.reason.laterVoid":
+    "إغلاقات في اليوم التالي بها نقدية إلغاءات تحتاج إلى فحص أو لم يُبلغ عنها، وقد تخص هذا اليوم: {count}.",
   "dayClose.reason.voidCash": "إغلاقات بها نقدية إلغاءات تحتاج إلى فحص المدير: {count}.",
   "dayClose.reason.voidCashUnknown":
     "إغلاقات من نقطة بيع أقدم من أن تُبلغ عن نقدية الإلغاءات: {count}.",

@@ -36,6 +36,7 @@ export type ReasonKey =
   | "tillsNotConfirmed"
   | "laterClose"
   | "laterShort"
+  | "laterVoid"
   | "voidCash"
   | "voidCashUnknown"
   | "moreCloses"
@@ -99,6 +100,8 @@ export interface DayCloseInput {
   nextCash?: Source<StoreCashDifferences | null>;
   /** The day's shift closes, for the void cash a manager has to look at. */
   closes: Source<ClosesRead>;
+  /** The same for the day after; absent while that day has not begun. */
+  nextCloses?: Source<ClosesRead>;
 }
 
 /** The instant the store's business day `date` ends. */
@@ -252,6 +255,7 @@ function cashGaps(store: StoreCashDifferences, input: DayCloseInput): Reason[] {
     gaps.push(missing(tills) ?? { key: "noRead" });
     return gaps;
   }
+  if (tills.data.more) gaps.push({ key: "moreTills" });
   const startMs = Date.parse(zonedDayStartIso({ date: input.date, timeZone: input.timeZone }));
   // A till removed since the day began may still have sold on it.
   const inUse = tills.data.devices.filter(
@@ -297,6 +301,23 @@ function laterDoubts(
   return count > 0 ? [{ key, count }] : [];
 }
 
+/** A difference in a currency with no limit cannot be judged. */
+const unjudged = (store: StoreCashDifferences): boolean =>
+  store.currencies.some((c) => c.closesAtOrOverLimit === null && c.closesWithDifference > 0);
+
+const laterUnjudged = (next: DayCloseInput["nextCash"]): boolean =>
+  next?.state === "ok" && next.data !== null && unjudged(next.data);
+
+/** A close of the next day with void cash to check, or none reported, may be this day's. */
+function laterVoid(next: DayCloseInput["nextCloses"]): Reason[] {
+  if (!next) return [];
+  const { open, unknown } = voidCash(next);
+  const count = [...open, ...unknown].reduce((total, r) => total + (r.count ?? 0), 0);
+  if (next.state !== "ok") return unknown;
+  const reasons: Reason[] = next.data.more ? [{ key: "moreCloses" }] : [];
+  return count > 0 ? [...reasons, { key: "laterVoid", count }] : reasons;
+}
+
 /** Void cash hides missing money behind a drawer that agrees (RTV-101). */
 function voidCash(closes: DayCloseInput["closes"]): { open: Reason[]; unknown: Reason[] } {
   if (closes.state !== "ok") {
@@ -335,15 +356,15 @@ function cashCheck(input: DayCloseInput, tillsLine: Check): Check {
   if (cash.state !== "ok" || !cash.data) {
     return check("cash", [], [missing(cash) ?? { key: "noRead" }]);
   }
-  const rows = cash.data.currencies;
   const atLimit = limitHits(cash.data);
-  const noLimit = rows.some((c) => c.closesAtOrOverLimit === null && c.closesWithDifference > 0);
+  const noLimit = unjudged(cash.data) || laterUnjudged(input.nextCash);
   const voided = voidCash(input.closes);
   const unknown = [
     ...unfinished(cash.data),
     ...cashGaps(cash.data, input),
     ...unheard(tillsLine),
     ...laterDoubts(input.nextCash, limitHits, "laterShort"),
+    ...laterVoid(input.nextCloses),
     ...voided.unknown,
   ];
   if (noLimit) unknown.push({ key: "noLimit" });

@@ -57,6 +57,8 @@ export const dayClose: MessagesOf<typeof ar> = {
     "Closes without a count on the next day, which may belong to this day: {count}.",
   "dayClose.reason.laterShort":
     "Closes short or over by the limit on the next day, which may belong to this day: {count}.",
+  "dayClose.reason.laterVoid":
+    "Closes on the next day with void cash to check or not reported, which may belong to this day: {count}.",
   "dayClose.reason.voidCash": "Closes with void cash a manager has to check: {count}.",
   "dayClose.reason.voidCashUnknown": "Closes from a till too old to report void cash: {count}.",
   "dayClose.reason.moreCloses": "There are more shift closes than were checked.",

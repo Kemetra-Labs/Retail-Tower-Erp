@@ -70,6 +70,7 @@ const input = (over: Partial<DayCloseInput> = {}): DayCloseInput => ({
   quarantine: ok(false),
   cash: ok(store()),
   nextCash: ok(store()),
+  nextCloses: closes(),
   closes: closes({}, {}),
   ...over,
 });
@@ -206,6 +207,22 @@ describe("what a single day's figures can miss", () => {
       "voidCashUnknown",
     ]);
     expect(line({ closes: { state: "failed" } }, "cash").status).toBe("unknown");
+  });
+});
+
+describe("closed after midnight, or a till not read", () => {
+  test("a next-day close with void cash, or a difference with no limit, is a doubt", () => {
+    const toCheck = closes({ voidCashToCheck: true });
+    expect(line({ nextCloses: toCheck }, "cash").reasons).toEqual(["laterVoid"]);
+    expect(line({ nextCloses: { state: "failed" } }, "cash").status).toBe("unknown");
+    const unjudged = ok(store({}, { closesAtOrOverLimit: null, closesWithDifference: 1 }));
+    expect(line({ nextCash: unjudged }, "cash").reasons).toEqual(["noLimit"]);
+  });
+
+  test("a till list with a further page proves nothing about the counts", () => {
+    const paged = ok({ devices: [till()] as never, more: true });
+    expect(line({ tills: paged }, "shifts").status).toBe("unknown");
+    expect(line({ tills: paged }, "cash").status).toBe("unknown");
   });
 });
 
