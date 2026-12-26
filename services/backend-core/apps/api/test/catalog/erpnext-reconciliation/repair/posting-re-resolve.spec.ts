@@ -103,12 +103,13 @@ function sessionCtx(tenantId: string): ResolvedContext {
   };
 }
 
-function reResolve(tenantId = TENANT_A, workItemRef = POST_A_PENDING) {
+function reResolve(tenantId = TENANT_A, workItemRef = POST_A_PENDING, readVatTreatmentAgain?: boolean) {
   return svc().reResolvePosting({
     tenantId,
     context: sessionCtx(tenantId),
     actorUserId: ACTOR_A,
     workItemRef,
+    ...(readVatTreatmentAgain === undefined ? {} : { readVatTreatmentAgain }),
   });
 }
 
@@ -245,5 +246,119 @@ describe("RT-456 — re-resolve takes the tenant posting-feed lock before re-hea
     if (skip) return;
     await setRow("pending", 1);
     await expectWaitsForPostingFeedLock(env!.admin, TENANT_A, () => reResolve());
+  });
+});
+
+describe("RTV-133: the VAT category of a re-resolved sale", () => {
+  const VAT_GATE = "RT_VAT_LINE_TREATMENT_ENABLED";
+  let version = 100;
+
+  beforeAll(async () => {
+    if (skip) return;
+    await env!.admin.query(
+      `UPDATE erpnext_item_map SET retired_at = NULL WHERE tenant_id = $1 AND erpnext_item_ref = 'ERP-ITEM-NEW'`,
+      [TENANT_A],
+    );
+    await env!.admin.query(`UPDATE store_product_overrides SET retired_at = now() WHERE product_id = $1 AND retired_at IS NULL`, [
+      PRODUCT_A_ACTIVE,
+    ]);
+  });
+  afterEach(() => {
+    delete process.env[VAT_GATE];
+  });
+
+  /** A version on `item` with `kept` on every line, and the product's category now. */
+  async function given(item: string, kept: string | null, now: string): Promise<void> {
+    version += 10;
+    const a = env!.admin;
+    await a.query(
+      `INSERT INTO erpnext_posting_resolution
+         (tenant_id, intent_id, resolution_version, sale_line_id, erpnext_item_ref,
+          item_map_id, warehouse_ref, warehouse_map_id, resolved_by, tracking_mode, vat_treatment)
+       SELECT $1, $2, $3, sl.id, $5, gen_random_uuid(), w.erpnext_warehouse_ref, w.id, 'system', 'none', $6
+         FROM sale_lines sl
+         JOIN erpnext_warehouse_map w ON w.store_id = $7 AND w.purpose = 'stock' AND w.retired_at IS NULL
+        WHERE sl.sale_id = $4`,
+      [TENANT_A, POST_A_PENDING, version, SALE_A_X, item, kept, STORE_A_X],
+    );
+    await a.query(`UPDATE tenant_products SET tax_category = $2 WHERE id = $1`, [PRODUCT_A_ACTIVE, now]);
+    await setRow("pending", version);
+  }
+  async function current(): Promise<(string | null)[]> {
+    const r = await env!.admin.query<{ vat: string | null }>(
+      `SELECT DISTINCT r.vat_treatment AS vat FROM erpnext_posting_status s
+         JOIN erpnext_posting_resolution r ON r.intent_id = s.id AND r.resolution_version = s.current_resolution_version
+        WHERE s.id = $1`,
+      [POST_A_PENDING],
+    );
+    return r.rows.map((x) => x.vat);
+  }
+  async function lastAudit(): Promise<Record<string, unknown>> {
+    const r = await env!.admin.query<{ metadata: Record<string, unknown> }>(
+      `SELECT metadata FROM audit_events
+        WHERE action = 'erpnext_reconciliation.posting.re_resolved' AND target_id = $1 ORDER BY occurred_at DESC LIMIT 1`,
+      [POST_A_PENDING],
+    );
+    return r.rows[0]!.metadata;
+  }
+
+  it.each([
+    ["standard", "exempt", "standard"],
+    ["zero_rated", "standard", "zero_rated"],
+    ["exempt", "unclassified", "exempt"],
+    ["other", "standard", "standard"],
+    ["unclassified", "zero_rated", "zero_rated"],
+    [null, "exempt", "exempt"],
+  ])("a line that had %s, with the product now %s, gets %s", async (kept, now, expected) => {
+    if (skip) return;
+    await given("ERP-ITEM-OLD", kept, now);
+    await reResolve();
+    expect(await current()).toEqual([expected]);
+    expect(await lastAudit()).not.toHaveProperty("vat_treatment_read_again");
+  });
+
+  it("reads a category that could be posted again only when asked, and the audit row says so", async () => {
+    if (skip) return;
+    await given("ERP-ITEM-OLD", "standard", "exempt");
+    await reResolve(TENANT_A, POST_A_PENDING, true);
+    expect(await current()).toEqual(["exempt"]);
+    expect(await lastAudit()).toMatchObject({ vat_treatment_read_again: true });
+  });
+
+  it("reads the branch's own category before the product's, as the app role", async () => {
+    if (skip) return;
+    await given("ERP-ITEM-OLD", "unclassified", "standard");
+    const a = env!.admin;
+    await a.query(
+      `INSERT INTO store_product_overrides (id, tenant_id, store_id, product_id, tax_category, created_by, updated_by)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'exempt', $4, $4)`,
+      [TENANT_A, STORE_A_X, PRODUCT_A_ACTIVE, ACTOR_A],
+    );
+    try {
+      await reResolve();
+      expect(await current()).toEqual(["exempt"]);
+    } finally {
+      await a.query(`UPDATE store_product_overrides SET retired_at = now() WHERE product_id = $1 AND retired_at IS NULL`, [
+        PRODUCT_A_ACTIVE,
+      ]);
+    }
+  });
+
+  it("a new category alone is a change only while VAT per product is on", async () => {
+    if (skip) return;
+    await given("ERP-ITEM-NEW", "unclassified", "standard");
+    await expect(reResolve()).rejects.toBeInstanceOf(ReResolveConflictError);
+    expect(await current()).toEqual(["unclassified"]);
+    process.env[VAT_GATE] = "true";
+    await reResolve();
+    expect(await current()).toEqual(["standard"]);
+    await expect(reResolve()).rejects.toBeInstanceOf(ReResolveConflictError);
+  });
+
+  it("a line never recorded and still undecided is unchanged while it is on", async () => {
+    if (skip) return;
+    process.env[VAT_GATE] = "true";
+    await given("ERP-ITEM-NEW", null, "unclassified");
+    await expect(reResolve()).rejects.toBeInstanceOf(ReResolveConflictError);
   });
 });

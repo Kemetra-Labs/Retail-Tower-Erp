@@ -94,6 +94,7 @@ import {
   recordErpnextPostingReconciliation,
   recordErpnextPostingReversalDeferredDeadLetter,
 } from "../../observability/metrics/worker.metrics";
+import { readVatTreatments } from "../../catalog";
 import { isFinalOutboxAttempt } from "../../common/outbox-attempts";
 import { saleLinesRelationSql, saleResponsibilitiesRelationSql, salesRelationSql } from "../../sales";
 import { payerAccountRelationSql } from "../../settlement";
@@ -415,7 +416,9 @@ export class PostingRequestedConsumer
    * also freezes its tracking (profile mode, identity, the ERPNext Batch from
    * the edge map, and the G7-9 row-3 hold cause; `resolutionTrackingJoin`),
    * copied with the lineage on a reversal, so a later edge-map write can
-   * neither retarget nor release the work item. If nothing could be frozen it throws
+   * neither retarget nor release the work item. RTV-133 (0194): and the VAT
+   * category of its product at the sale's store, copied with the lineage on a
+   * reversal. If nothing could be frozen it throws
    * {@link PostingResolutionNotFrozenError}, rolling the intent back.
    */
   private async freezeResolution(
@@ -434,11 +437,11 @@ export class PostingRequestedConsumer
         `INSERT INTO erpnext_posting_resolution
            (tenant_id, intent_id, resolution_version, sale_line_id,
             erpnext_item_ref, item_map_id, warehouse_ref, warehouse_map_id, resolved_by,
-            payer_external_ref, ${RESOLUTION_TRACKING_COLUMNS})
+            payer_external_ref, ${RESOLUTION_TRACKING_COLUMNS}, vat_treatment)
          SELECT $1, $2, 1, r.sale_line_id,
                 r.erpnext_item_ref, r.item_map_id, r.warehouse_ref, r.warehouse_map_id, 'system',
                 r.payer_external_ref, r.tracking_mode, r.tracking_identity_id,
-                r.erpnext_batch_ref, r.erp_hold_cause
+                r.erpnext_batch_ref, r.erp_hold_cause, r.vat_treatment
            FROM erpnext_posting_status sp
            JOIN erpnext_posting_resolution r
              ON r.intent_id = sp.id AND r.resolution_version = sp.current_resolution_version
@@ -449,14 +452,22 @@ export class PostingRequestedConsumer
       written = copied.rowCount ?? 0;
     }
     if (written === 0) {
+      // RTV-133: the VAT category of each product of the sale, at the sale's store.
+      const products = await client.query<{ ids: string[] }>(
+        `SELECT COALESCE(array_agg(DISTINCT sl.tenant_product_ref::text), '{}') AS ids
+           FROM ${saleLinesRelationSql("sl")} WHERE sl.sale_id = $1 AND sl.tenant_product_ref IS NOT NULL`,
+        [input.saleId],
+      );
+      const vatTreatments = await readVatTreatments(client, input, products.rows[0]?.ids ?? []);
       const resolved = await client.query(
         `INSERT INTO erpnext_posting_resolution
            (tenant_id, intent_id, resolution_version, sale_line_id,
             erpnext_item_ref, item_map_id, warehouse_ref, warehouse_map_id, resolved_by,
-            payer_external_ref, ${RESOLUTION_TRACKING_COLUMNS})
+            payer_external_ref, ${RESOLUTION_TRACKING_COLUMNS}, vat_treatment)
          SELECT $1, $2, 1, sl.id, m.erpnext_item_ref, m.id,
                 w.erpnext_warehouse_ref, w.id, 'system',
-                ${FROZEN_PAYER_LINK_SQL}, ${resolutionTrackingSelect}
+                ${FROZEN_PAYER_LINK_SQL}, ${resolutionTrackingSelect},
+                COALESCE($5::jsonb ->> sl.tenant_product_ref::text, 'unclassified')
            FROM ${saleLinesRelationSql("sl")}
            JOIN erpnext_warehouse_map w
              ON w.store_id = $4 AND w.purpose = 'stock' AND w.retired_at IS NULL
@@ -472,7 +483,7 @@ export class PostingRequestedConsumer
                  AND um.state = 'confirmed' AND um.retired_at IS NULL
                WHERE ul.sale_id = $3
                  AND (ul.tenant_product_ref IS NULL OR um.id IS NULL))`,
-        [input.tenantId, input.intentId, input.saleId, input.storeId],
+        [input.tenantId, input.intentId, input.saleId, input.storeId, vatTreatments],
       );
       written = resolved.rowCount ?? 0;
     }

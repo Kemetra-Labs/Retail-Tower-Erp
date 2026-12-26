@@ -4,6 +4,7 @@
  * `erpnext_posting_status` itself (the product facts it reads are `purchaseProductFacts`, `product-lookups.ts`, RT-1463); it asks here, on the caller's client, so the caller's transaction and RLS context
  * stay in force (the transfer precedent: `transfer-posting.port.ts`).
  */
+import { reheadInOrder } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
 import { insertPostingIntentOnce, type PostingIntentInsert } from "./posting-intent-insert";
@@ -67,14 +68,40 @@ export async function addPostingWaits(client: Queryable, tenantId: string, inten
 
 /**
  * RTV-42: `settledId` has its final outcome, so the postings that waited for it get a new feed sequence, past the
- * Connector's cursor. In the outcome's own transaction, under the feed sequence lock. One that still waits for another
- * posting stays held by the feed query and is moved again later.
+ * Connector's cursor, in the order they had (RTV-126). In the outcome's own transaction, under the feed sequence lock.
+ * One that still waits for another posting stays held by the feed query and is moved again later.
  */
 export async function releasePostingWaits(client: Queryable, settledId: string): Promise<void> {
-  await client.query(
-    `UPDATE erpnext_posting_status SET sequence = DEFAULT
-      WHERE status = 'pending' AND id IN (SELECT intent_id FROM erpnext_posting_waits WHERE waits_for_id = $1)`,
+  const r = await client.query<{ id: string }>(
+    `SELECT s.id::text AS id FROM erpnext_posting_waits w
+       JOIN erpnext_posting_status s ON s.id = w.intent_id
+      WHERE w.waits_for_id = $1 AND s.status = 'pending'
+      ORDER BY s.sequence`,
     [settledId],
+  );
+  await reheadInOrder(client, r.rows.map((x) => x.id));
+}
+
+/**
+ * RTV-126: a departure that stood for its arrivals is confirmed. What waited for it now waits for the arrival rows that
+ * were just written. The wait on the departure stays: it is over.
+ */
+export async function moveWaitsToArrivals(
+  client: Queryable,
+  tenantId: string,
+  departureId: string,
+  arrivalIds: readonly string[],
+): Promise<void> {
+  if (arrivalIds.length === 0) return;
+  await client.query(
+    `INSERT INTO erpnext_posting_waits (tenant_id, intent_id, waits_for_id)
+     SELECT $1::uuid, w.intent_id, a.id
+       FROM erpnext_posting_waits w
+       JOIN erpnext_posting_status s ON s.id = w.intent_id AND s.status = 'pending'
+       JOIN erpnext_posting_status a ON a.id = ANY($3::uuid[]) AND a.status = 'pending'
+      WHERE w.waits_for_id = $2
+     ON CONFLICT DO NOTHING`,
+    [tenantId, departureId, arrivalIds],
   );
 }
 

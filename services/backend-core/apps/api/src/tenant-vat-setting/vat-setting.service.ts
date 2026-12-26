@@ -16,6 +16,8 @@ import { newIdV7 } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../database";
+import { isVatLineTreatmentEnabled } from "../erp-sync";
+import { productsWithoutCategory, readLineTreatmentReadiness, type LineTreatmentReadiness } from "./vat-line-readiness";
 import { insertVatSettingChangedAudit } from "./vat-setting.audit";
 import { decodeVatCursor, encodeVatCursor, toRevisionBody, type RevisionBody } from "./vat-setting.projections";
 import {
@@ -27,10 +29,13 @@ import {
 } from "./vat-setting.repository";
 import { vatApplyStatus, type VatApply } from "./vat-apply-status";
 
-/** A refusal the contract names: `vat_setting_changed_concurrently` (409) or `vat_setting_unchanged` (422). */
+/**
+ * A refusal the contract names: `vat_setting_changed_concurrently` (409), `vat_setting_unchanged` (422) or, while VAT per
+ * product is on, `vat_products_without_category` (409, RTV-133).
+ */
 export class VatSettingRefusedError extends Error {
   constructor(
-    readonly code: "vat_setting_changed_concurrently" | "vat_setting_unchanged",
+    readonly code: "vat_setting_changed_concurrently" | "vat_setting_unchanged" | "vat_products_without_category",
     readonly status: 409 | 422,
   ) {
     super(code);
@@ -44,6 +49,8 @@ export interface TenantVatSettingBody {
   readonly latestRevisionId: string | null;
   readonly latestRevision: RevisionBody | null;
   readonly apply: VatApply;
+  /** RTV-133: only while VAT per product is on. */
+  readonly lineTreatment?: LineTreatmentReadiness;
 }
 
 export interface RevisionPageBody {
@@ -83,6 +90,7 @@ async function settingBody(client: PoolClient, tenantId: string): Promise<Tenant
     latestRevisionId: latest?.id ?? null,
     latestRevision: latest === null ? null : toRevisionBody(latest),
     apply: vatApplyStatus(facts),
+    ...(isVatLineTreatmentEnabled() ? { lineTreatment: await readLineTreatmentReadiness(client, tenantId) } : {}),
   };
 }
 
@@ -120,6 +128,12 @@ export class TenantVatSettingService {
       }
       const current = latest?.vatRegistered ?? TENANT_VAT_REGISTERED_DEFAULT;
       if (current === input.vatRegistered) throw new VatSettingRefusedError("vat_setting_unchanged", 422);
+      if (input.vatRegistered && isVatLineTreatmentEnabled()) {
+        const missing = await productsWithoutCategory(client, input.tenantId);
+        if (missing.undecided + missing.otherRate > 0) {
+          throw new VatSettingRefusedError("vat_products_without_category", 409);
+        }
+      }
       const revision = await insertVatRevision(client, {
         id: revisionIdAfter(latest?.id ?? null),
         tenantId: input.tenantId,
