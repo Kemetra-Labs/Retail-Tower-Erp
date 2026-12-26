@@ -167,20 +167,25 @@ export async function writeDeviceState(client: PoolClient, scope: DeviceScope, s
   );
 }
 
-/** Stores the incidents not reported before; the first report of a (kind, episode) wins. Ordered, so two resends cannot deadlock. */
+/**
+ * Stores the incidents not reported before; the first report of a (kind, episode) wins.
+ * Ordered, so two resends cannot deadlock. Returns the newly inserted `ran_ahead`
+ * episode numbers for retroactive sale revalidation (spec 043 §9.3).
+ */
 export async function insertIncidents(
   client: PoolClient,
   scope: DeviceScope,
   incidents: ClockIncidentReport["incidents"],
-): Promise<void> {
-  await client.query(
+): Promise<number[]> {
+  const r = await client.query<{ kind: string; episode: string }>(
     `INSERT INTO pricing_device_clock_incidents
        (tenant_id, store_id, device_id, kind, untrusted_episode, by_ms, trusted_floor, from_at, anchored_at)
      SELECT $1::uuid, $2::uuid, $3::uuid, i.*
        FROM unnest($4::text[], $5::bigint[], $6::bigint[], $7::timestamptz[], $8::timestamptz[], $9::timestamptz[])
             AS i (kind, episode, by_ms, trusted_floor, from_at, anchored_at)
       ORDER BY i.kind, i.episode
-     ON CONFLICT (device_id, kind, untrusted_episode) DO NOTHING`,
+     ON CONFLICT (device_id, kind, untrusted_episode) DO NOTHING
+     RETURNING kind, untrusted_episode::text AS episode`,
     [
       scope.tenantId, scope.storeId, scope.deviceId,
       incidents.map((i) => i.kind),
@@ -191,4 +196,5 @@ export async function insertIncidents(
       incidents.map((i) => i.anchoredAt),
     ],
   );
+  return r.rows.filter((row) => row.kind === "ran_ahead").map((row) => Number(row.episode));
 }

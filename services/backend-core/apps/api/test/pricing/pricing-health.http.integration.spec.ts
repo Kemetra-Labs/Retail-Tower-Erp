@@ -214,4 +214,121 @@ describe("GET /api/v1/stores/{store_id}/pricing-health", () => {
     await get(path("not-a-uuid")).expect(400);
     await get(path(STORE_A_X), null).expect(401);
   });
+
+  when("flags pre_delivery_at_risk when an upcoming revision activates within the warn lead", async () => {
+    const third = id("5fc3");
+    const c = await env!.admin.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL session_replication_role = replica");
+      await c.query(
+        `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, revision_no, published_by_user_id, published_at, created_by_user_id, correlation_id)
+         VALUES ($1, $2, 'pricing', 'legacy_import', 'seed 3', 'published', 3, $3, now(), $3, $3)`,
+        [third, TENANT_A, AUTHOR],
+      );
+      await c.query(
+        `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, earliest_effective_at, correlation_id)
+         VALUES (gen_random_uuid(), $1, 3, $2, 'legacy_import', $3, now() + interval '1 hour', $3)`,
+        [TENANT_A, third, AUTHOR],
+      );
+      await c.query(
+        `INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 3, $3, $3)`,
+        [TENANT_A, STORE_A_X, AUTHOR],
+      );
+      await c.query(
+        `INSERT INTO price_change_set_lines (tenant_id, change_set_id, change_set_version, line_no, item_list_version, item_position,
+                                             op, scope, price_book_id, product_id, sell_unit, time_basis, effective_from, new_price, class, created_by_user_id, correlation_id)
+         SELECT $1, $2, c.version, 1, 1, 1, 'set_price', 'book', gen_random_uuid(), gen_random_uuid(), 'each', 'absolute',
+                now() + interval '1 hour', 1, 'new', $3, $3 FROM change_sets c WHERE c.id = $2`,
+        [TENANT_A, third, AUTHOR],
+      );
+      await c.query(
+        `INSERT INTO price_change_set_preview_lines (tenant_id, change_set_id, change_set_version, line_no, row_no, store_id, product_id,
+                                                     sell_unit, effective_from, class, devices)
+         SELECT $1, $2, c.version, 1, 1, $3, gen_random_uuid(), 'each', now() + interval '1 hour', 'new', 0
+           FROM change_sets c WHERE c.id = $2`,
+        [TENANT_A, third, STORE_A_X],
+      );
+      await c.query("COMMIT");
+    } finally {
+      c.release();
+    }
+    const states = statesOf(await read(SES_MANAGER));
+    expect(states[TILL_CURRENT]).toEqual(["pending", "pre_delivery_at_risk"]);
+    expect(states[TILL_RECOVERED]).toEqual(["pending", "pre_delivery_at_risk"]);
+  });
+
+  when("lists sale price revalidation findings with microsecond pagination, filtering and cursor binding", async () => {
+    const empty = await get(`${path(STORE_A_X)}/findings`).expect(200);
+    const validate = ajv.getSchema(`${CONTRACT}#/components/schemas/StorePricingFindingsPage`)!;
+    validate(empty.body);
+    expect(validate.errors ?? null).toBeNull();
+    expect(empty.body).toEqual({ storeId: STORE_A_X, findings: [], nextCursor: null });
+
+    const F1 = id("6f01");
+    const F2 = id("6f02");
+    const F3 = id("6f03");
+    const c = await env!.admin.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL session_replication_role = replica");
+      for (const [fid, deviceId, kind, detectedAt] of [
+        [F1, TILL_CURRENT, "price_mismatch", "2026-12-10T10:00:00.123456Z"],
+        [F2, TILL_CURRENT, "price_mismatch", "2026-12-10T10:00:00.123100Z"],
+        [F3, TILL_TROUBLED, "device_clock_ahead", "2026-12-09T10:00:00.000000Z"],
+      ] as const) {
+        await c.query(
+          `INSERT INTO pricing_sale_line_findings
+             (id, tenant_id, store_id, sale_id, sale_line_id, device_id, sell_unit, kind,
+              pricing_revision, sold_unit_price, expected_unit_price, expected_status,
+              priced_at, priced_at_upper, sale_received_at, detected_at)
+           VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid(), $4, 'each', $5,
+                   1, 90.0000, 100.0000, 'priced', $6, $6, $6, $6)`,
+          [fid, TENANT_A, STORE_A_X, deviceId, kind, detectedAt],
+        );
+      }
+      await c.query("COMMIT");
+    } finally {
+      c.release();
+    }
+
+    // Paginate limit=1 across two rows that share the exact same millisecond (diff only in microseconds).
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 3; i += 1) {
+      const url: string = `${path(STORE_A_X)}/findings?limit=1${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`;
+      const res: request.Response = await get(url).expect(200);
+      validate(res.body);
+      expect(validate.errors ?? null).toBeNull();
+      expect(res.body.findings).toHaveLength(1);
+      seen.push(res.body.findings[0].id);
+      cursor = res.body.nextCursor;
+      if (i === 0) expect(cursor).not.toBeNull();
+      if (i === 2) expect(cursor).toBeNull();
+    }
+    expect(seen).toEqual([F1, F2, F3]);
+
+    // Filter by kind and device_id.
+    const byKind = await get(`${path(STORE_A_X)}/findings?kind=device_clock_ahead`).expect(200);
+    expect(byKind.body.findings.map((f: { id: string }) => f.id)).toEqual([F3]);
+    const byDevice = await get(`${path(STORE_A_X)}/findings?device_id=${TILL_CURRENT}`).expect(200);
+    expect(byDevice.body.findings.map((f: { id: string }) => f.id)).toEqual([F1, F2]);
+
+    // Reusing a cursor with changed filter or another store returns 400 validation_error.
+    const p1 = await get(`${path(STORE_A_X)}/findings?limit=1&kind=price_mismatch`).expect(200);
+    const cur = encodeURIComponent(p1.body.nextCursor);
+    const changedKind = await get(`${path(STORE_A_X)}/findings?limit=1&kind=device_clock_ahead&cursor=${cur}`).expect(400);
+    expect(changedKind.body.error?.code).toBe("validation_error");
+    const changedDevice = await get(`${path(STORE_A_X)}/findings?limit=1&kind=price_mismatch&device_id=${TILL_CURRENT}&cursor=${cur}`).expect(400);
+    expect(changedDevice.body.error?.code).toBe("validation_error");
+    const otherStore = await get(`${path(STORE_A_Y)}/findings?limit=1&kind=price_mismatch&cursor=${cur}`).expect(400);
+    expect(otherStore.body.error?.code).toBe("validation_error");
+
+    await get(`${path(STORE_B_X)}/findings`).expect(404);
+    await get(`${path(NON_EXISTENT)}/findings`).expect(404);
+    await get(`${path(STORE_A_X)}/findings`, SES_MANAGER_ACTIVE).expect(404);
+    await get(`${path(STORE_A_X)}/findings`, SES_STAFF).expect(404);
+    await get(`${path(STORE_A_X)}/findings?kind=not_a_kind`).expect(400);
+    await get(`${path(STORE_A_X)}/findings`, null).expect(401);
+  });
 });

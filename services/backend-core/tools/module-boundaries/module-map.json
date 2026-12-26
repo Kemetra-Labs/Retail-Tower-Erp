@@ -514,6 +514,7 @@
         "pricing_offline_policy_revisions",
         "pricing_revision_stores",
         "pricing_revisions",
+        "pricing_sale_line_findings",
         "tenant_pricing_authority"
       ]
     },

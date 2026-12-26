@@ -1,17 +1,19 @@
 openapi: 3.1.0
 info:
   title: Backend-Core — Pricing Health API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
-    Jira RTV-20 slice B5 (spec 043 §10.1; spec 044 §14 B5). `[GATED: contract]`.
-    How the Console reads where each till of a Store stands on prices. It is
-    computed from what the tills reported (`pricing/pos-pricing.yaml`: manifest
-    reads, acks and clock incidents) and is evidence only: nothing here changes
-    a price or a sale.
+    Jira RTV-20 slice B5 (spec 043 §6.4, §9.3, §10.1; spec 044 §14 B5). `[GATED: contract]`.
+    How the Console reads where each till of a Store stands on prices, and the
+    sale price revalidation findings recorded asynchronously after sale capture
+    (migration 0201). It is computed from what the tills reported
+    (`pricing/pos-pricing.yaml`: manifest reads, acks and clock incidents) and
+    is evidence only: nothing here changes a price or a sale.
 
 
-    **Not yet served by this document.** The sale findings of spec 043 §9.3 and
-    the `pre_delivery_at_risk` warning of §9.1 come in a later version.
+    **Version 1.1.0-draft.** Adds `pre_delivery_at_risk` to `DeviceHealthState`
+    (default 2 h pre-delivery warning lead) and
+    `GET /api/v1/stores/{store_id}/pricing-health/findings`.
     `DeviceHealthState` may gain values: a client must show a value it does not
     know.
 
@@ -44,6 +46,65 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StorePricingHealth"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/stores/{store_id}/pricing-health/findings:
+    parameters:
+      - $ref: "#/components/parameters/StoreId"
+    get:
+      summary: List sale price revalidation findings for a Store.
+      operationId: consoleListStorePricingFindings
+      tags: [pricing-health-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Roles `owner` / `tenant_admin`, and `store_manager` for its own Stores.
+        Append-only findings written asynchronously after sale capture and
+        retroactively when a `ran_ahead` clock incident arrives (spec 043 §9.3).
+        Ordered newest first by `(detectedAt, id)`.
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PricingSaleFindingKind"
+        - name: device_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 512
+      responses:
+        "200":
+          description: One page of findings for the Store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePricingFindingsPage"
         "400":
           $ref: "#/components/responses/ReadValidationFailure"
         "401":
@@ -162,6 +223,7 @@ components:
         - clock_rolled_back
         - critical_not_applied
         - missed_pre_delivery
+        - pre_delivery_at_risk
       description: >
         Several can hold at once. Against the Store's current revision:
         `applied`; else `never_applied` or `pending` (an older one is applied),
@@ -175,7 +237,107 @@ components:
         changed a price in the Store (the first of its instants there has
         passed, even if a later revision took it back). An immediate change
         shows it until the till applies it, and so does a newly paired till.
+        `pre_delivery_at_risk`: an upcoming revision the till has not applied
+        activates within the default 2-hour pre-delivery warning lead.
         Imports are not judged.
+
+    PricingSaleFindingKind:
+      type: string
+      enum:
+        - price_mismatch
+        - sold_before_correction
+        - possible_sold_before_correction
+        - early_activation
+        - possible_early_activation
+        - device_clock_ahead
+
+    PricingSaleLineFinding:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - storeId
+        - saleId
+        - saleLineId
+        - deviceId
+        - productId
+        - sellUnit
+        - kind
+        - pricingRevision
+        - criticalRevision
+        - incidentUntrustedEpisode
+        - soldUnitPrice
+        - expectedUnitPrice
+        - expectedStatus
+        - pricedAt
+        - pricedAtUpper
+        - saleReceivedAt
+        - detectedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        saleId:
+          type: string
+          format: uuid
+        saleLineId:
+          type: string
+          format: uuid
+        deviceId:
+          type: [string, "null"]
+          format: uuid
+        productId:
+          type: [string, "null"]
+          format: uuid
+        sellUnit:
+          type: string
+        kind:
+          $ref: "#/components/schemas/PricingSaleFindingKind"
+        pricingRevision:
+          type: [integer, "null"]
+          minimum: 1
+        criticalRevision:
+          type: [integer, "null"]
+          minimum: 1
+        incidentUntrustedEpisode:
+          type: [integer, "null"]
+          minimum: 1
+        soldUnitPrice:
+          type: string
+        expectedUnitPrice:
+          type: [string, "null"]
+        expectedStatus:
+          type: [string, "null"]
+        pricedAt:
+          type: string
+          format: date-time
+        pricedAtUpper:
+          type: string
+          format: date-time
+        saleReceivedAt:
+          type: string
+          format: date-time
+        detectedAt:
+          type: string
+          format: date-time
+
+    StorePricingFindingsPage:
+      type: object
+      additionalProperties: false
+      required: [storeId, findings, nextCursor]
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PricingSaleLineFinding"
+        nextCursor:
+          type: [string, "null"]
 
     Error:
       type: object

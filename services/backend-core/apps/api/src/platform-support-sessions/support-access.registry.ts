@@ -117,7 +117,7 @@ const VIEW: Handlers = {
   PriceChangeSetsController: ["get", "list", "preview"],
   PriceInquiryController: ["explain", "price", "timeline"],
   PriceStructureController: ["getBook", "listBooks", "listZoneStores", "storeMemberships"],
-  PricingHealthController: ["storeHealth"],
+  PricingHealthController: ["listFindings", "storeHealth"],
   PurchaseOrderController: [
     "consoleGetPurchaseOrder",
     "consoleGetPurchaseOrdersSetting",

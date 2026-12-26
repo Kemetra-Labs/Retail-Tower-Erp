@@ -6,6 +6,7 @@
  * 0198's SQL, which is authoritative). RLS: ENABLE + FORCE, tenant SELECT and
  * INSERT. §XIV: BUSINESS-CLASS.
  */
+import { sql } from "drizzle-orm";
 import { bigint, boolean, foreignKey, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 import { saleLines } from "./sale-lines";
@@ -38,6 +39,9 @@ export const saleLinePricingCapture = pgTable(
       foreignColumns: [saleLines.id, saleLines.saleId, saleLines.tenantId, saleLines.storeId],
     }).onDelete("restrict"),
     index("idx_sale_line_pricing_capture_tenant_sale").on(t.tenantId, t.saleId),
+    index("idx_sale_line_pricing_capture_untrusted_episode")
+      .on(t.tenantId, t.storeId, t.untrustedEpisode)
+      .where(sql`${t.untrustedEpisode} IS NOT NULL`),
   ],
 );
 

@@ -1,9 +1,12 @@
 /** RTV-20 B5 — the Pricing Health read of one Store: each till and where it stands. */
-import { Inject, Injectable } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
+import type { PricingSaleFindingKind } from "@data-pulse-2/db/schema";
+import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
 
 import { PricingAuthorityMissingError } from "../../catalog";
+import { decodeOpaque, encodeOpaque, filterDigest, KEY_INSTANT, namesRealInstant } from "../../common/cursor/opaque-cursor";
 import { callerStoreScope, inStoreScope, MembershipRepository } from "../../context";
 import { PG_POOL } from "../../database";
 import { storeTills } from "../../devices";
@@ -14,8 +17,15 @@ import { settingsNotFound } from "../offline-settings/offline-settings.service";
 import { serverNow } from "../pos-stream/pos-pricing.repository";
 import { tenantAuthority } from "../pricing-authority";
 import type { PricingReadInput } from "../pricing-query";
-import { deviceHealthStates, type DeviceHealthState } from "./device-health";
-import { recordedDevices, revisionInEffect, storeRevisions } from "./health.repository";
+import { DEFAULT_PRE_DELIVERY_WARN_LEAD_MS, deviceHealthStates, type DeviceHealthState } from "./device-health";
+import {
+  listStorePricingFindings,
+  recordedDevices,
+  storeActivationStatus,
+  storeRevisions,
+  type FindingDateFields,
+  type StoredPricingFinding,
+} from "./health.repository";
 
 interface DeviceHealthBody {
   readonly deviceId: string;
@@ -35,6 +45,42 @@ export interface StorePricingHealthBody {
   readonly devices: DeviceHealthBody[];
 }
 
+type PricingSaleLineFindingBody = Omit<StoredPricingFinding, keyof FindingDateFields<Date> | "detectedAtKey"> & FindingDateFields<string>;
+
+export interface StorePricingFindingsPageBody {
+  readonly storeId: string;
+  readonly findings: PricingSaleLineFindingBody[];
+  readonly nextCursor: string | null;
+}
+
+export interface ListPricingFindingsInput {
+  readonly kind?: PricingSaleFindingKind | undefined;
+  readonly deviceId?: string | undefined;
+  readonly limit: number;
+  readonly cursor?: string | undefined;
+}
+
+const FindingsCursorSchema = z
+  .object({
+    s: z.string().uuid(),
+    f: z.string(),
+    d: z.string().regex(KEY_INSTANT).refine(namesRealInstant),
+    i: z.string().uuid(),
+  })
+  .strict();
+
+async function assertLiveScopedStore(
+  client: PoolClient,
+  memberships: MembershipRepository,
+  input: PricingReadInput,
+  storeId: string,
+): Promise<void> {
+  const scope = await callerStoreScope(client, memberships, input);
+  if (!inStoreScope(scope, storeId) || !(await isLiveStore(client, input.tenantId, storeId))) {
+    throw settingsNotFound();
+  }
+}
+
 @Injectable()
 export class PricingHealthService {
   constructor(
@@ -44,13 +90,64 @@ export class PricingHealthService {
 
   read(input: PricingReadInput, storeId: string): Promise<StorePricingHealthBody> {
     return runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
-      const scope = await callerStoreScope(client, this.memberships, input);
-      if (!inStoreScope(scope, storeId) || !(await isLiveStore(client, input.tenantId, storeId))) {
-        throw settingsNotFound();
-      }
+      await assertLiveScopedStore(client, this.memberships, input, storeId);
       return health(client, input.tenantId, storeId);
       // One snapshot: a publish between these reads would answer about two revisions.
     }, { oneSnapshot: true });
+  }
+
+  listFindings(
+    input: PricingReadInput,
+    storeId: string,
+    query: ListPricingFindingsInput,
+  ): Promise<StorePricingFindingsPageBody> {
+    const digest = filterDigest([query.kind ?? null, query.deviceId ?? null]);
+    const invalidCursor = () => new BadRequestException({ code: "validation_error", message: "cursor is invalid." });
+    const after =
+      query.cursor === undefined
+        ? undefined
+        : (() => {
+            const decoded = decodeOpaque(query.cursor, FindingsCursorSchema, invalidCursor);
+            if (decoded.s !== storeId || decoded.f !== digest) throw invalidCursor();
+            return { detectedAtKey: decoded.d, id: decoded.i };
+          })();
+    return runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
+      await assertLiveScopedStore(client, this.memberships, input, storeId);
+      const { rows, hasMore } = await listStorePricingFindings(client, {
+        tenantId: input.tenantId,
+        storeId,
+        kind: query.kind,
+        deviceId: query.deviceId,
+        limit: query.limit,
+        after,
+      });
+      const last = rows[rows.length - 1];
+      return {
+        storeId,
+        findings: rows.map((row) => ({
+          id: row.id,
+          storeId: row.storeId,
+          saleId: row.saleId,
+          saleLineId: row.saleLineId,
+          deviceId: row.deviceId,
+          productId: row.productId,
+          sellUnit: row.sellUnit,
+          kind: row.kind,
+          pricingRevision: row.pricingRevision,
+          criticalRevision: row.criticalRevision,
+          incidentUntrustedEpisode: row.incidentUntrustedEpisode,
+          soldUnitPrice: row.soldUnitPrice,
+          expectedUnitPrice: row.expectedUnitPrice,
+          expectedStatus: row.expectedStatus,
+          pricedAt: row.pricedAt.toISOString(),
+          pricedAtUpper: row.pricedAtUpper.toISOString(),
+          saleReceivedAt: row.saleReceivedAt.toISOString(),
+          detectedAt: row.detectedAt.toISOString(),
+        })),
+        nextCursor:
+          hasMore && last !== undefined ? encodeOpaque({ s: storeId, f: digest, d: last.detectedAtKey, i: last.id }) : null,
+      };
+    });
   }
 }
 
@@ -66,9 +163,18 @@ async function health(client: PoolClient, tenantId: string, storeId: string): Pr
   const { value } = resolveOfflineSettings(await latestRevisions(client, tenantId, storeId)).effective;
   // The database clock, which also stamped `last_check_at`.
   const now = await serverNow(client);
-  const inEffectRevision =
-    authority === "pricing" && tills.length > 0 ? await revisionInEffect(client, tenantId, storeId, oldest, now.getTime()) : null;
-  const store = { headRevision, criticalRevision, inEffectRevision, maxStalenessSeconds: value.maxStalenessSeconds, now };
+  const activation =
+    authority === "pricing" && tills.length > 0
+      ? await storeActivationStatus(client, tenantId, storeId, oldest, now.getTime(), DEFAULT_PRE_DELIVERY_WARN_LEAD_MS)
+      : { inEffectRevision: null, atRiskRevision: null };
+  const store = {
+    headRevision,
+    criticalRevision,
+    inEffectRevision: activation.inEffectRevision,
+    atRiskRevision: activation.atRiskRevision,
+    maxStalenessSeconds: value.maxStalenessSeconds,
+    now,
+  };
   return {
     storeId,
     authority,

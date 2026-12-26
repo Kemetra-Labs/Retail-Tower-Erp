@@ -9,3 +9,4 @@
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
+RTV-20 consumer:none intentional (pricing-health.yaml is not pinned by any consumer yet; spec 043 §6.4 adds pre_delivery_at_risk to DeviceHealthState): in API GET /api/v1/stores/{store_id}/pricing-health added the new `pre_delivery_at_risk` enum value to the `devices/items/states/items/` response property for the response status `200` [response-property-enum-value-added].

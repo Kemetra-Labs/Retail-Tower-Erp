@@ -64,6 +64,7 @@ import type { Pool } from "pg";
 import {
   emit,
   OUTBOX_EVENT_TYPES,
+  revalidateSalePricing,
   runWithTenantContext,
   writeSaleLineEffects,
   type SaleEffectsOutcome,
@@ -312,6 +313,9 @@ export class SaleProcessingProcessor {
       );
       // After COMMIT only, so a rolled-back attempt never reports a skip.
       if (written.effects !== null) this.reportSkippedEffects(job, written.effects);
+      // RTV-20 B5 (spec 043 §9.3): best-effort post-commit price revalidation.
+      // Runs even for `tracking_unresolved` sales; never fails or alters the sale.
+      await this.runPricingRevalidation(job);
       return result;
     } catch (err: unknown) {
       // RT-457: every failed attempt is counted, so a sale that keeps failing
@@ -389,6 +393,34 @@ export class SaleProcessingProcessor {
           sale_id: job.saleId,
         },
         "sale line written without an inventory effect",
+      );
+    }
+  }
+
+  /**
+   * RTV-20 B5 (spec 043 §9.3): run PR-12 price revalidation in its own
+   * tenant-scoped transaction after sale processing commits. Error-isolated:
+   * a failure is logged (identifiers + error class only) and never fails the
+   * sale-processing job or triggers dead-lettering.
+   */
+  private async runPricingRevalidation(job: SaleProcessingJob): Promise<void> {
+    try {
+      await runWithTenantContext(
+        this.pool,
+        { tenantId: job.tenantId, isPlatformAdmin: false },
+        (client) => revalidateSalePricing(client, job),
+      );
+    } catch (err: unknown) {
+      this.logger?.error(
+        {
+          job_name: "sale-processing",
+          event: "pricing.revalidation.failed",
+          sale_id: job.saleId,
+          tenant_id: job.tenantId,
+          store_id: job.storeId,
+          error_class: err instanceof Error ? err.constructor.name : "Unknown",
+        },
+        "sale pricing revalidation failed",
       );
     }
   }
