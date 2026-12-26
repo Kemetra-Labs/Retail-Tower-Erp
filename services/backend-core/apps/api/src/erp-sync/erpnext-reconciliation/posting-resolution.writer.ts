@@ -10,9 +10,11 @@
 import type { PoolClient } from "pg";
 
 import {
+  EXPIRED_HOLD_WAS_RELEASED_SQL,
   RESOLUTION_TRACKING_COLUMNS,
   resolutionTrackingJoin,
   resolutionTrackingSelect,
+  resolutionTrackingSelectReleasingExpired,
 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 
@@ -27,6 +29,8 @@ export interface FreezeResolutionInput {
   readonly kind: "sale_post" | "reversal";
   readonly saleId: string;
   readonly storeId: string;
+  /** RTV-118: drop the `expired` hold of a line whose date was corrected in both systems. */
+  readonly releaseExpiredHold?: boolean;
 }
 
 export interface AuditEventInput {
@@ -50,7 +54,8 @@ export interface AuditEventInput {
  * (`resolutionTrackingJoin`; a reversal copies its sale's), so re-resolving a
  * row-3 intent held as `edge_map_missing` once the edge map is repaired
  * releases it ("an edge map is repaired and re-posted", G7-9), while an
- * `expired` hold stays (it goes to the owner, RT-50 B1). Returns the new
+ * `expired` hold stays unless `releaseExpiredHold` (RTV-118: the owner's
+ * release once the date is corrected in both systems). Returns the new
  * version, or null when nothing could be frozen. The caller points the row at it.
  */
 export async function freezeOperatorResolution(
@@ -92,7 +97,7 @@ export async function freezeOperatorResolution(
          SELECT $1, $2, $3, sl.id, m.erpnext_item_ref, m.id,
                 w.erpnext_warehouse_ref, w.id, 'operator',
                 ${firstResponsibilityPayerRefSql("$4")},
-                ${resolutionTrackingSelect}
+                ${input.releaseExpiredHold ? resolutionTrackingSelectReleasingExpired("sl", "$1") : resolutionTrackingSelect}
            FROM ${saleLinesRelationSql("sl")}
            JOIN erpnext_warehouse_map w
              ON w.store_id = $5 AND w.purpose = 'stock' AND w.retired_at IS NULL
@@ -113,6 +118,11 @@ export async function freezeOperatorResolution(
       written = resolved.rowCount ?? 0;
     }
     return written > 0 ? version : null;
+}
+
+/** RTV-118: the current version already offers a line recorded as expired. */
+export async function expiredHoldWasReleased(client: PoolClient, intentId: string): Promise<boolean> {
+  return (await client.query(EXPIRED_HOLD_WAS_RELEASED_SQL, [intentId])).rows.length > 0;
 }
 
 /** The caller may write to this (non-deleted) store (RT-191 store scope). */

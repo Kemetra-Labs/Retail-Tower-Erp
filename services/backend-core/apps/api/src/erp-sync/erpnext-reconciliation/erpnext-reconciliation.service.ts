@@ -50,6 +50,7 @@ import {
 } from "./reconciliation-report.projection";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../../context/operator-store-scope";
 import { tenantProductsRelationSql } from "../../catalog";
+import { expiredHeldSales, type ExpiredHeldSale } from "./expired-held-postings";
 import { binViewReportDefaults } from "../erpnext-bin-view/erpnext-bin-view.service";
 import {
   isOpeningPostingKind,
@@ -73,6 +74,7 @@ import {
 import {
   type AuditEventInput,
   type FreezeResolutionInput,
+  expiredHoldWasReleased,
   freezeOperatorResolution,
   insertAuditEvent,
   isStoreWritable,
@@ -209,6 +211,27 @@ interface BacklogDbRow extends PostingDeadletterRow {
   readonly sequence: string;
 }
 
+interface ListExpiredHeldInput {
+  readonly tenantId: string;
+  readonly context: ResolvedContext;
+  readonly cursor: bigint | null;
+  readonly limit: number;
+  readonly storeId?: string;
+}
+
+interface ExpiredHeldPostingItem extends ExpiredHeldSale {
+  readonly workItemRef: string;
+  readonly saleRef: string;
+  readonly storeId: string;
+  readonly sourceSystem: string;
+  readonly externalId: string;
+}
+
+export interface ListExpiredHeldResult {
+  readonly items: readonly ExpiredHeldPostingItem[];
+  readonly nextCursor: string | null;
+}
+
 @Injectable()
 export class ErpnextReconciliationService {
   constructor(
@@ -269,6 +292,70 @@ export class ErpnextReconciliationService {
         return { items, nextCursor: advanced };
       },
     );
+  }
+
+  /**
+   * RTV-118: the sales held from ERPNext because a batch was expired, oldest first, with their next step. Same
+   * roles and store scope as the backlog. A released sale leaves the list.
+   */
+  listExpiredHeldPostings(input: ListExpiredHeldInput): Promise<ListExpiredHeldResult> {
+    const limit = Math.min(Math.max(1, input.limit), BACKLOG_MAX_PAGE);
+    return runWithTenantContext(
+      this.pool,
+      { tenantId: input.tenantId, isPlatformAdmin: false },
+      async (client): Promise<ListExpiredHeldResult> => {
+        const storeIds = await this.listStoreIds(client, input);
+        if (storeIds === "none") return { items: [], nextCursor: null };
+        const rows = await client.query<{
+          id: string;
+          sale_id: string;
+          store_id: string;
+          source_system: string;
+          external_id: string;
+          sequence: string;
+        }>(
+          `SELECT p.id, p.sale_id, p.store_id, p.source_system, p.external_id, p.sequence::text AS sequence
+             FROM erpnext_posting_status p
+            WHERE p.status = 'pending' AND p.kind = 'sale_post'
+              AND ($1::bigint IS NULL OR p.sequence > $1::bigint)
+              AND ($2::uuid IS NULL OR p.store_id = $2::uuid)
+              AND ($4::uuid[] IS NULL OR p.store_id = ANY($4::uuid[]))
+              AND EXISTS (SELECT 1 FROM erpnext_posting_resolution r
+                           WHERE r.intent_id = p.id AND r.resolution_version = p.current_resolution_version
+                             AND r.erp_hold_cause = 'expired')
+            ORDER BY p.sequence -- not the ::text alias (RT-325)
+            LIMIT $3`,
+          [input.cursor !== null ? input.cursor.toString() : null, input.storeId ?? null, limit, storeIds],
+        );
+        const held = await expiredHeldSales(client, input.tenantId, rows.rows.map((r) => r.id));
+        const items = rows.rows.flatMap((r) => {
+          const sale = held.get(r.id);
+          if (!sale) return [];
+          return [
+            {
+              workItemRef: r.id,
+              saleRef: r.sale_id,
+              storeId: r.store_id,
+              sourceSystem: r.source_system,
+              externalId: r.external_id,
+              nextStep: sale.nextStep,
+              lines: sale.lines,
+            },
+          ];
+        });
+        const advanced = rows.rows.length === limit ? rows.rows[rows.rows.length - 1]!.sequence : null;
+        return { items, nextCursor: advanced };
+      },
+    );
+  }
+
+  /** The caller's store filter for a list: its scoped ids (null: all), or "none" when `storeId` is out of scope. */
+  private async listStoreIds(
+    client: PoolClient,
+    input: { readonly tenantId: string; readonly context: ResolvedContext; readonly storeId?: string },
+  ): Promise<ReturnType<typeof scopeStoreIds> | "none"> {
+    const scope = await callerStoreScope(client, this.memberships, input);
+    return input.storeId !== undefined && !inStoreScope(scope, input.storeId) ? "none" : scopeStoreIds(scope);
   }
 
   /**
@@ -590,7 +677,10 @@ export class ErpnextReconciliationService {
     client: PoolClient,
     input: FreezeResolutionInput,
   ): Promise<number | null> {
-    return freezeOperatorResolution(client, input);
+    // RTV-118: a repair keeps an owner's release of an expired hold.
+    return expiredHoldWasReleased(client, input.intentId).then((releaseExpiredHold) =>
+      freezeOperatorResolution(client, { ...input, releaseExpiredHold }),
+    );
   }
 
   /**

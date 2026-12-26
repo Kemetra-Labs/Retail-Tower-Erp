@@ -55,9 +55,12 @@ export {
   POSTING_FEED_LOCK_NAMESPACE,
 } from "./helpers/posting-feed-lock";
 export {
+  EXPIRED_HELD_LINES_SQL,
+  EXPIRED_HOLD_WAS_RELEASED_SQL,
   RESOLUTION_TRACKING_COLUMNS,
   resolutionTrackingJoin,
   resolutionTrackingSelect,
+  resolutionTrackingSelectReleasingExpired,
 } from "./helpers/posting-resolution-tracking";
 export {
   AI_USAGE_RESERVATION_LOCK_NAMESPACE,

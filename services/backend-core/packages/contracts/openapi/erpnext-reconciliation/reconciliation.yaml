@@ -1,8 +1,21 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Reconciliation & Repair API
-  version: "1.11.0-draft"
+  version: "1.12.0-draft"
   description: >
+    **1.12.0-draft (RTV-118, behaviour change; [GATED: contract]).** A sale held
+    because its batch was expired on the sale's business date can now be released
+    with `reResolvePosting`, by the OWNER, once the expiry date is corrected in
+    Retail Tower AND in ERPNext (this refines G7-9 row 3, "held, never sent": a
+    batch that really was expired stays held and is settled by hand in ERPNext).
+    `listExpiredHeldPostings` (new) lists those sales with both dates and the next
+    step. Until the release is possible, `reResolvePosting` on such a sale answers
+    409 with the reason and writes nothing (before, a changed mapping could be
+    recorded while the sale stayed held): `batch_expired_in_erpnext`,
+    `batch_expired_in_retail_tower`, `erpnext_batch_expiry_unknown`,
+    `expired_release_owner_only` or `tracked_selling_off`. Unposted credit notes
+    of a released sale are re-resolved with it.
+
     **1.11.0-draft (RTV-92, behaviour change; [GATED: contract]).** A posting row
     can be closed without having failed: a part of an opening balance batch that
     was replaced, or a document from before the day the books start. Such a row
@@ -37,7 +50,7 @@ info:
     against the connector's ERPNext-Bin view per the 014 mapping, persisting
     mismatch reports in 014's vocabulary.
 
-    Nine operations, all under `/api/v1/catalog/erpnext-reconciliation/...`:
+    Ten operations, all under `/api/v1/catalog/erpnext-reconciliation/...`:
 
       1. `listPostingBacklog` — list the tenant's 015 `permanently_rejected`
          posting dead-letters (a LIVE read-projection over `erpnext_posting_status`;
@@ -66,6 +79,9 @@ info:
          Writes resolution version n+1 (`resolved_by = operator`) from the
          CURRENT mappings, points the intent at it and re-heads it so the
          connector is offered it again. `Idempotency-Key` REQUIRED.
+
+     10. `listExpiredHeldPostings` — RTV-118: the pending sales held from ERPNext
+         because a batch was expired, with their next step. READ-ONLY.
 
     Operations 7 and 8 are READ-ONLY. They read only the latest recorded Connector
     snapshot (`summary.bin_view_report` of the newest `kind='stock'` run that
@@ -200,6 +216,39 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /api/v1/catalog/erpnext-reconciliation/postings/expired-held:
+    get:
+      summary: List the sales held from ERPNext because a batch was expired.
+      operationId: listExpiredHeldPostings
+      x-idempotency: none
+      tags: [erpnext-reconciliation]
+      description: >
+        RTV-118. The tenant's `pending` sale postings whose current resolution
+        has a line held as `expired`, oldest first, limited to the caller's
+        store scope (as `listPostingBacklog`; an out-of-scope `storeId` is an
+        empty page). These are not dead-letters and are not in the backlog. A
+        released sale leaves the list. Roles: owner and tenant_admin; releasing
+        (`reResolvePosting`) is the owner's.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/StoreFilter"
+      responses:
+        "200":
+          description: A page of held sales.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpiredHeldPostingPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
   /api/v1/catalog/erpnext-reconciliation/postings/{workItemRef}/repair:
     post:
       summary: Repair (re-offer) a posting dead-letter.
@@ -279,6 +328,15 @@ paths:
         `resolutionVersion` and is recorded `reconciliation_required`, never
         `posted`, and its failed / rejected ack changes nothing (012
         1.6.0-draft). The 008 sale fact is NEVER mutated.
+
+        RTV-118: for a sale held because its batch was expired, this is the
+        owner's release. It succeeds only when every such line's batch was not
+        expired on the sale's business date by the Retail Tower expiry date AND
+        by the date ERPNext last reported (a batch without a date passes only
+        for a product that does not require one), and tracked selling is on.
+        Otherwise 409 with the reason and nothing is written. Credit notes of
+        the sale that have not posted do not block it; they are re-resolved
+        from the released version and offered after the sale.
         `Idempotency-Key` REQUIRED.
       parameters:
         - $ref: "#/components/parameters/WorkItemRef"
@@ -738,7 +796,10 @@ components:
         `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or
         a sale that already has a reversal intent, or the current mappings do not
         resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its
-        resolution version). `idempotency_key_conflict` (409) — the same
+        resolution version). For a sale held as expired (RTV-118):
+        `batch_expired_in_erpnext`, `batch_expired_in_retail_tower`,
+        `erpnext_batch_expiry_unknown`, `expired_release_owner_only` or
+        `tracked_selling_off`. `idempotency_key_conflict` (409) — the same
         `Idempotency-Key` reused with a DIFFERENT body.
       content:
         application/json:
@@ -781,6 +842,80 @@ components:
     # -----------------------------------------------------------------------
     # Posting backlog (US1) — a read-projection over the 015 dead-letters.
     # -----------------------------------------------------------------------
+    ExpiredHeldPostingPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpiredHeldPosting"
+        nextCursor:
+          type: [string, "null"]
+
+    ExpiredHeldPosting:
+      type: object
+      additionalProperties: false
+      required: [workItemRef, saleRef, storeId, sourceSystem, externalId, nextStep, lines]
+      properties:
+        workItemRef:
+          type: string
+          format: uuid
+          description: Pass to `reResolvePosting` when `nextStep` is `release`.
+        saleRef:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        sourceSystem:
+          type: string
+        externalId:
+          type: string
+        nextStep:
+          type: string
+          enum: [await_erpnext_date, correct_in_erpnext, correct_in_retail_tower, release]
+          description: >
+            The earliest step any line still needs. `await_erpnext_date`: no
+            stock run has reported the batch's date. `correct_in_erpnext`:
+            ERPNext's date has it expired on the sale date.
+            `correct_in_retail_tower`: only Retail Tower's date does.
+            `release`: the owner can release the sale. A batch that really was
+            expired stays held and is settled by hand in ERPNext.
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpiredHeldLine"
+
+    ExpiredHeldLine:
+      type: object
+      additionalProperties: false
+      required:
+        [saleLineRef, productName, batchCode, businessDate, expiryDate, erpnextExpiryDate, erpnextExpiryKnown]
+      properties:
+        saleLineRef:
+          type: string
+          format: uuid
+        productName:
+          type: string
+        batchCode:
+          type: string
+        businessDate:
+          type: string
+          format: date
+          description: The sale's business date, the one expiry is judged on.
+        expiryDate:
+          type: [string, "null"]
+          format: date
+          description: The batch's expiry date in Retail Tower now.
+        erpnextExpiryDate:
+          type: [string, "null"]
+          format: date
+          description: The date ERPNext last reported (null with `erpnextExpiryKnown` true means it has none).
+        erpnextExpiryKnown:
+          type: boolean
+
     PostingBacklogItem:
       type: object
       additionalProperties: false
