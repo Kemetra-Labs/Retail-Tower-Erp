@@ -71,6 +71,7 @@ const VIEW: Handlers = {
   ConsoleNotSellingController: ["list"],
   ConsolePeopleController: ["listPeopleNames"],
   ConsoleReorderSuggestionsController: ["explain", "list"],
+  ConsoleSalesByProductController: ["byProduct"],
   ConsoleSalesByStoreController: ["byStore"],
   ConsoleSalesChangeController: ["change"],
   ConsoleSalesController: ["get", "list"],
