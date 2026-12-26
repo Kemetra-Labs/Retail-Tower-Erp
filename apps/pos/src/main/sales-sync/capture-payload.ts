@@ -256,8 +256,11 @@ const SOURCE_SCOPES: ReadonlySet<unknown> = new Set(['book', 'zone', 'store']);
 const CLOCK_STATES: ReadonlySet<unknown> = new Set(['anchored', 'unverified', 'suspect']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The last instant `toISOString` writes with a four-digit year; the server refuses a longer one. */
+const LAST_INSTANT_MS = Date.parse('9999-12-31T23:59:59.999Z');
+
 function isInstant(ms: unknown): boolean {
-  return Number.isSafeInteger(ms) && !Number.isNaN(new Date(ms as number).getTime());
+  return Number.isSafeInteger(ms) && (ms as number) >= 0 && (ms as number) <= LAST_INSTANT_MS;
 }
 
 /**

@@ -111,6 +111,11 @@ describe('a sale priced from the price list, on the wire', () => {
     expect(Object.keys(nn(body.lines[0]))).not.toContain('pricingProvenance');
   });
 
+  it('leaves out an instant the server cannot read', () => {
+    const body = wire(sale([pricing({ pricedAtUpperMs: Date.parse('+010000-01-01T00:00:00Z') })]));
+    expect('pricingCapture' in nn(body.lines[0])).toBe(false);
+  });
+
   it('leaves out evidence the server would refuse, and keeps the sale', () => {
     const body = wire(sale([pricing({ priceEventId: 'not-a-uuid' })]));
     expect('pricingCapture' in nn(body.lines[0])).toBe(false);
