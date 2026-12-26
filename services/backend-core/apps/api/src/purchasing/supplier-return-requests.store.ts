@@ -34,6 +34,7 @@ export interface ReturnRequestFactsRow extends ReturnRequestRow {
   readonly supplier_active: boolean;
   readonly currency_code: string;
   readonly receipt_posting_status_id: string | null;
+  readonly receipt_business_date: string;
   readonly invoice_id: string | null;
   readonly return_id: string | null;
   readonly return_business_date: string | null;
@@ -92,7 +93,7 @@ export async function loadReturnRequestLines(client: Q, requestIds: readonly str
 export async function loadReturnRequestFacts(client: Q, requestIds: readonly string[]): Promise<ReturnRequestFactsRow[]> {
   const r = await client.query<ReturnRequestFactsRow>(
     `SELECT ${REQUEST_COLUMNS}, g.supplier_id::text AS supplier_id, g.supplier_name, p.active AS supplier_active, g.currency_code,
-            g.posting_status_id::text AS receipt_posting_status_id,
+            g.posting_status_id::text AS receipt_posting_status_id, g.business_date::text AS receipt_business_date,
             (CASE WHEN s.id IS NULL THEN g.invoice_id ELSE s.invoice_id END)::text AS invoice_id,
             s.id::text AS return_id, s.business_date::text AS return_business_date
        FROM supplier_return_requests q

@@ -49,6 +49,8 @@ const Invoice = z
     postingDate: IsoDate,
     dueDate: IsoDate,
     outstandingAmount: PositiveDecimal,
+    /** RTV-127: payables only. The older Retail Tower invoice this debt is what is left of. */
+    purchaseInvoiceId: Id.optional(),
   })
   .strict();
 
@@ -70,6 +72,10 @@ export const SubmitBooksCutoverSchema = z
     accountant: Accountant,
     /** RTV-92: the Transfers on the way at the books start, counted in the receiving stores' stock. */
     countedTransfers: z.array(Id).max(1000).optional(),
+    /** RTV-127: the value of the receipts from before the books start that are not billed yet. */
+    receivedNotBilled: PositiveDecimal.optional(),
+    /** RTV-127: no stock, debts or balances at all. Signed like any opening. */
+    nothingToOpen: z.literal(true).optional(),
   })
   .strict();
 

@@ -113,7 +113,12 @@ import type {
 import type { EnqueueExecutions } from './returns-execution-enqueue.js';
 import { payoutShiftRefusal, type PayoutShiftRule } from './returns-payout-shift.js';
 import type { JournalEntry, ReturnScope, ReturnsRepository } from './returns-repository.js';
-import { renderReturnSlip, slipTotalsAgree, type ReturnSlipVariant } from './returns-slip.js';
+import {
+  type SlipSaleHeader,
+  renderReturnSlip,
+  slipTotalsAgree,
+  type ReturnSlipVariant,
+} from './returns-slip.js';
 
 /** The slip's lines do not add up to the confirmed refund: printed nowhere. */
 class SlipTotalMismatch extends Error {
@@ -133,6 +138,8 @@ export interface ReturnsPayoutDeps {
   readonly repo: Pick<ReturnsRepository, 'read'>;
   readonly payouts: ReturnPayoutsRepository;
   readonly sales: Pick<SalesRepository, 'readById'>;
+  /** RTV-152: this till's own branch and label, for the slip of another till's sale. */
+  readonly tillHeader?: () => SlipSaleHeader | null;
   readonly audit: ReturnsAudit;
   /** The sale drawer's hardware port (same instance as sales). */
   readonly drawer: DrawerKickTransport;
@@ -700,8 +707,11 @@ class ReturnsPayoutService implements ReturnsPayoutAPI {
 
   private renderSlip({ entry, payout }: PaidOut, variant: ReturnSlipVariant): RenderedReceipt {
     const sale = this.deps.sales.readById(entry.saleId);
+    // RTV-152: a sale another till made has no local row; the slip then names this till.
     const header =
-      sale === null ? null : { branchName: sale.branch_name, terminalLabel: sale.terminal_label };
+      sale === null
+        ? (this.deps.tillHeader?.() ?? null)
+        : { branchName: sale.branch_name, terminalLabel: sale.terminal_label };
     const lines = this.deps.payouts.slipLines(entry.returnId);
     const total = entry.returnTotalMinor ?? entry.quotedTotalMinor;
     if (!slipTotalsAgree(lines, total)) throw new SlipTotalMismatch();

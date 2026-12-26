@@ -24,6 +24,11 @@ const BIDI_CONTROLS = /[‎‏؜⁦-⁩]/g;
 const ARABIC_INDIC_ZERO = 0x0660;
 const EXTENDED_ARABIC_INDIC_ZERO = 0x06f0;
 
+/** RTV-152: the day a full sale number carries (`YYYY-MM-DD`), or null when it carries none. */
+export function saleNumberDayIn(saleNumber: string): string | null {
+  return SALE_NUMBER.exec(saleNumber)?.[2] ?? null;
+}
+
 export interface SaleNumberDisplay {
   /** The stored number, exactly as printed on the receipt. */
   readonly exact: string;

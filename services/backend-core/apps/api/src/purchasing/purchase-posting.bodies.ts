@@ -5,6 +5,7 @@
  * references are frozen; null when the document or a frozen reference is missing (not visible, or not frozen).
  */
 import type { PurchaseFeedPort, PurchasePostingKind, PurchasePostingSource } from '../erp-sync';
+import { notBeforeStart, readBooksDates } from './books-dates';
 import { CURRENCY_SCALE, POSTED_COST_SCALE, atScale } from './purchasing.money';
 import {
   goodsReceiptExternalId,
@@ -84,6 +85,12 @@ async function receiptSource(client: Q, id: string): Promise<PurchasePostingSour
   );
 }
 
+/** The invoice's date, or the books start day when that is later. */
+async function notBeforeBooksStart(client: Q, invoiceId: string, day: string): Promise<string> {
+  const r = await client.query<{ tenant_id: string }>(`SELECT tenant_id::text AS tenant_id FROM supplier_invoices WHERE id = $1`, [invoiceId]);
+  return notBeforeStart(await readBooksDates(client, r.rows[0]!.tenant_id), day);
+}
+
 async function invoiceSource(client: Q, id: string): Promise<PurchasePostingSource | null> {
   const head = await loadInvoice(client, id);
   if (head === null || (head.basis === 'direct' && head.erpnext_warehouse_ref === null))
@@ -93,8 +100,16 @@ async function invoiceSource(client: Q, id: string): Promise<PurchasePostingSour
   const receipts = [
     ...new Set(lines.flatMap((l) => (l.receipt_id === null ? [] : [l.receipt_id]))),
   ];
+  // RTV-127: a receipt with no intent was carried into the opening. Its lines are billed without naming it, from the
+  // start day at the earliest; `supplierInvoiceDate` keeps the supplier's own date.
+  const carried = new Set<string>();
+  for (const receiptId of receipts) {
+    // sequential: one PoolClient runs one query at a time.
+    if ((await loadReceipt(client, receiptId))?.posting_status_id === null) carried.add(receiptId);
+  }
+  const businessDate = carried.size === 0 ? head.invoice_date : await notBeforeBooksStart(client, id, head.invoice_date);
   return sourceOf(
-    head.invoice_date,
+    businessDate,
     purchaseInvoiceBody({
       invoiceRef: head.id,
       basis: head.basis,
@@ -105,11 +120,12 @@ async function invoiceSource(client: Q, id: string): Promise<PurchasePostingSour
       currencyCode: head.currency_code,
       vatApplies: head.vat_applies,
       supplierTotal: posted(head.supplier_total, CURRENCY_SCALE),
-      againstReceipts: receipts.map(goodsReceiptExternalId),
+      againstReceipts: receipts.filter((r) => !carried.has(r)).map(goodsReceiptExternalId),
+      ...(carried.size === 0 ? {} : { supplierInvoiceDate: head.invoice_date }),
       ...(head.erpnext_warehouse_ref === null ? {} : { warehouseRef: warehouseRefBody(head.erpnext_warehouse_ref) }),
       lines: lines.map((l) => ({
         lineRef: l.id,
-        receiptLineRef: l.receipt_line_id,
+        receiptLineRef: l.receipt_id !== null && carried.has(l.receipt_id) ? null : l.receipt_line_id,
         erpnextItemRef: itemRefBody(l.erpnext_item_ref!),
         quantity: l.quantity,
         unit: l.stocking_unit,

@@ -93,8 +93,10 @@ describe('migrated-db template (RT-1269)', () => {
   // A clone re-applies only `foreign_keys`. Any other connection-level PRAGMA a
   // migration sets would hold on a fresh replay but not on a clone, so a new one
   // must fail here and force the template to be revisited.
+  // `legacy_alter_table` (0085) is set back to its default (OFF) by the same
+  // file, which the 0085 test pins, so a clone and a replay end the same.
   it('relies on migrations setting no connection PRAGMA other than foreign_keys', () => {
-    const allowed = new Set(['foreign_keys', 'foreign_key_check']);
+    const allowed = new Set(['foreign_keys', 'foreign_key_check', 'legacy_alter_table']);
     const used = readdirSync(REPO_MIGRATIONS)
       .filter((f) => f.endsWith('.sql'))
       .flatMap((f) => {
