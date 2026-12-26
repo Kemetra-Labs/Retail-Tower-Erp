@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.26.0-draft"
+  version: "1.27.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -843,6 +843,14 @@ info:
     final. While it is on EVERY sale line
     carries it, `unclassified` when nobody decided or nothing was recorded, so
     a line without it was built while it was off.
+
+    RTV-127 (1.27.0-draft; [GATED: OpenAPI]), what a business that had older
+    purchases before its books start date needs, all optional:
+    `purchaseInvoice.supplierInvoiceDate` and a null `receiptLineRef` for a
+    bill of goods received before the start (it names no receipt), and
+    `openingLedger.receivedNotBilled` and `payables[].purchaseInvoiceRef`.
+    Only an opening of a tenant with a books start date carries them. An older
+    Connector refuses the opening with these fields, which is recoverable.
 
 servers:
   - url: https://api.example.com
