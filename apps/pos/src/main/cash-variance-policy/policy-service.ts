@@ -15,6 +15,7 @@
  * Backend-Core only (the shared client); the device token is read per call and
  * never kept.
  */
+import { readForStore } from '../store-read/store-scope.js';
 import type { PolicyCache, PolicyCacheScope } from './policy-cache.js';
 import type { PolicyClient } from './policy-client.js';
 import { fallbackPolicy, type VariancePolicy } from './policy-core.js';
@@ -39,10 +40,6 @@ export interface PolicyServiceDeps {
   now: () => string;
 }
 
-function sameScope(a: PolicyCacheScope | null, b: PolicyCacheScope): boolean {
-  return a !== null && a.tenantId === b.tenantId && a.branchId === b.branchId;
-}
-
 export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
   let stopped = false;
   let inFlight: Promise<PolicyRefreshResult> | null = null;
@@ -56,12 +53,11 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
   }
 
   async function run(): Promise<PolicyRefreshResult> {
-    const scope = await deps.getScope();
-    const token = scope === null ? null : await deps.readDeviceToken();
-    if (scope === null || token === null || isStopped()) return 'skipped';
-    const outcome = await deps.client.read(token, cachedEtag(scope));
-    const current = await deps.getScope();
-    if (isStopped() || !sameScope(current, scope)) return 'skipped';
+    const answered = await readForStore(deps, isStopped, (scope, token) =>
+      deps.client.read(token, cachedEtag(scope)),
+    );
+    if (answered === null) return 'skipped';
+    const { scope, outcome } = answered;
     if (outcome.kind === 'not_modified') return 'unchanged';
     if (outcome.kind !== 'ok') return 'failed';
     deps.cache.write(scope, {

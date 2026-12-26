@@ -21,6 +21,7 @@
 import { createBackendClient } from '../../../src/main/operator/backend-client.js';
 import { createBrandingClient } from '../../../src/main/branding/branding-client.js';
 import { createPolicyClient } from '../../../src/main/cash-variance-policy/policy-client.js';
+import { createDetailsClient } from '../../../src/main/receipt-details/details-client.js';
 import { createOfferPackClient } from '../../../src/main/offers/offer-pack-client.js';
 import { createPricingStreamClient } from '../../../src/main/pricing/pricing-stream-client.js';
 import { createAuditSyncClient } from '../../../src/main/audit/audit-sync-client.js';
@@ -252,6 +253,9 @@ async function eachTrackedLineCredential(
 const policyClient = (fetch: FetchLike): ReturnType<typeof createPolicyClient> =>
   createPolicyClient({ baseUrl: BASE_URL, fetch });
 const POLICY_MODULE = 'src/main/cash-variance-policy/policy-client.ts';
+const detailsClient = (fetch: FetchLike): ReturnType<typeof createDetailsClient> =>
+  createDetailsClient({ baseUrl: BASE_URL, fetch });
+const DETAILS_MODULE = 'src/main/receipt-details/details-client.ts';
 const offerPackClient = (fetch: FetchLike): ReturnType<typeof createOfferPackClient> =>
   createOfferPackClient({ baseUrl: BASE_URL, fetch });
 const OFFER_PACK_MODULE = 'src/main/offers/offer-pack-client.ts';
@@ -415,6 +419,8 @@ export const CLIENT_MODULES: readonly ClientModule[] = [
   { module: TRACKED_LINES_MODULE, fetchCallSites: 0, surface: trackedLinesClient },
   // RT-388: the shift variance policy read (device token, ETag / 304, on the shared transport).
   { module: POLICY_MODULE, fetchCallSites: 0, surface: policyClient },
+  // RTV-166: the store's receipt details (device token, ETag / 304, on the shared transport).
+  { module: DETAILS_MODULE, fetchCallSites: 0, surface: detailsClient },
   // RT-1339: the store's Offer Pack read-down (device token, ETag / 304, on the shared transport).
   { module: OFFER_PACK_MODULE, fetchCallSites: 0, surface: offerPackClient },
   // RTV-20 B4: the store price list (device token, ETag / 304, on the shared transport).
@@ -863,6 +869,15 @@ export const CLIENT_CALLS: readonly ClientCall[] = [
     wiring:
       'bootstrap/variance-policy.ts: `readDeviceToken` = createSendableDeviceTokenReader (paired only; never once revoked, RT-215)',
     invoke: (fetch) => policyClient(fetch).read(SENTINEL.device, null),
+  },
+  {
+    id: 'detailsClient.read',
+    module: DETAILS_MODULE,
+    method: 'get',
+    pathTemplate: '/api/pos/v1/store/receipt-details',
+    wiring:
+      'bootstrap/receipt-details.ts: `readDeviceToken` = createSendableDeviceTokenReader (paired only; never once revoked, RT-215)',
+    invoke: (fetch) => detailsClient(fetch).read(SENTINEL.device, null),
   },
   {
     id: 'unknownItemCaptureClient.send',

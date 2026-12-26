@@ -50,6 +50,9 @@ const STOP_ORDER = [
   // session, before an open). It writes the policy cache, so it stops with the read-down
   // workers, before the DB closes.
   'variance policy read',
+  // RTV-166 — the store's receipt details read (paired start, hourly, each operator session). It
+  // writes the details cache, so it stops with the read-down workers, before the DB closes.
+  'receipt details read',
   // RT-1339 — the store's Offer Pack read-down (start + 5 min). It writes only the Pack file
   // beside the database, so it stops with the other read-down workers, before the DB closes.
   'offer pack read-down',

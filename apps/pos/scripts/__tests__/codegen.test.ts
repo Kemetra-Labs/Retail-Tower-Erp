@@ -193,6 +193,8 @@ describe('contract-set source (RT-869)', () => {
     // Console policy operations (a dashboard session, never the till). Same rule: generated, never called.
     // RT-1836: `catalog/lost-demand.yaml` holds `posCaptureLostDemand` next to the Console summary
     // (`consoleGetLostDemandSummary`, a dashboard session, never the till). Same rule: generated, never called.
+    // RTV-166: `store-receipt-details.openapi.yaml` holds `posGetStoreReceiptDetails` next to the Console
+    // read and save (a dashboard session, never the till). Same rule: generated, never called.
     // Exactly these, and nothing else outside `/api/pos/v1/`.
     expect(nonPos).toEqual([
       '/api/v1/stores/{store_id}/cash-variance-policy',
@@ -214,6 +216,7 @@ describe('contract-set source (RT-869)', () => {
       '/api/v1/device-health/{deviceId}',
       '/api/v1/platform/pos-version-policy',
       '/api/v1/platform/pos-version-policy/{channel}',
+      '/api/v1/stores/{store_id}/receipt-details',
     ]);
   });
 

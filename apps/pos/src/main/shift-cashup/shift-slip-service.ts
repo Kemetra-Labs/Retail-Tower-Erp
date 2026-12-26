@@ -14,6 +14,7 @@
  * the first time a close slip is asked for (0086), so a later copy still names them.
  */
 import type { DatabaseHandle } from '../db/client.js';
+import { printedBranchName } from '../receipt-details/printed-branch-name.js';
 import type { PrintPipeline, RenderedReceipt } from '../receipts/print-pipeline.js';
 import type {
   ShiftMovementReasonCode,
@@ -82,15 +83,15 @@ type Run = { run(...params: unknown[]): unknown };
 
 type One = (sql: string, ...params: unknown[]) => unknown;
 
-function tillHeader(one: One): { branch_name: string | null; terminal_label: string | null } {
-  return (
-    (one(`SELECT branch_name, terminal_label FROM terminal_assignment WHERE id = 1`) as
-      | { branch_name: string | null; terminal_label: string }
-      | undefined) ?? {
-      branch_name: null,
-      terminal_label: null,
-    }
-  );
+/** RTV-166: the name is the store's saved one when the till has it. */
+function tillHeader(
+  db: DatabaseHandle,
+  one: One,
+): { branch_name: string | null; terminal_label: string | null } {
+  const row = one(`SELECT terminal_label FROM terminal_assignment WHERE id = 1`) as
+    | { terminal_label: string }
+    | undefined;
+  return { branch_name: printedBranchName(db), terminal_label: row?.terminal_label ?? null };
 }
 
 function isOwn(session: ShiftSlipSession, userId: string): boolean {
@@ -201,7 +202,7 @@ export function createShiftSlipService(deps: ShiftSlipServiceDeps): ShiftSlipSer
     const key = `close:${row.shift_id}`;
     const copy = reprint || printed.has(key);
     const names = closeNames(session, row);
-    const header = tillHeader(one);
+    const header = tillHeader(db, one);
     const rendered = renderCloseSlip(
       {
         branchName: header.branch_name,
@@ -245,7 +246,7 @@ export function createShiftSlipService(deps: ShiftSlipServiceDeps): ShiftSlipSer
     if (row === undefined) return null;
     const key = `movement:${movementId}`;
     const copy = printed.has(key);
-    const header = tillHeader(one);
+    const header = tillHeader(db, one);
     const rendered = renderMovementSlip(
       {
         branchName: header.branch_name,

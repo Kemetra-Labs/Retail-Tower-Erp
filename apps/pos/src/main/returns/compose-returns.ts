@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import type { ManagerApprovalService } from '../operator/manager-approval-service.js';
 import type { ReturnJournalView, ReturnsBridgeAPI } from '../../shared/returns/types.js';
 import type { DatabaseHandle } from '../db/client.js';
+import { printedBranchName } from '../receipt-details/printed-branch-name.js';
 import type { DrawerKickTransport } from '../drawer/drawer-kick-transport.js';
 import type { DrawerSlot } from '../drawer/drawer-slot.js';
 import type { PrintPipeline } from '../receipts/print-pipeline.js';
@@ -174,17 +175,20 @@ export interface ComposedReturns {
   readonly stop: () => void;
 }
 
-/** RTV-152: this till's branch and label, as the pairing recorded them; null when unpaired. */
+/**
+ * RTV-152: this till's branch and label; null when unpaired. The branch name is the store's saved
+ * one when the till has it (RTV-166), else the one typed at pairing.
+ */
 function tillHeaderOf(db: DatabaseHandle) {
   return (): { branchName: string; terminalLabel: string } | null => {
     const row = (
-      db.prepare('SELECT branch_name, terminal_label FROM terminal_assignment WHERE id = 1') as {
-        get(): { branch_name: string | null; terminal_label: string } | undefined;
+      db.prepare('SELECT terminal_label FROM terminal_assignment WHERE id = 1') as {
+        get(): { terminal_label: string } | undefined;
       }
     ).get();
     return row === undefined
       ? null
-      : { branchName: row.branch_name ?? '', terminalLabel: row.terminal_label };
+      : { branchName: printedBranchName(db) ?? '', terminalLabel: row.terminal_label };
   };
 }
 

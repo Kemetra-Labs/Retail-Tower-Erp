@@ -282,6 +282,7 @@ paths:
         cash_variance_policy_changed_concurrently`); (6) write the revision and
         its `cash_variance_policy.changed` audit row in one transaction and
         answer `201` with the updated tenant read.
+        Also needs access to every store (RTV-113); else the same 404 as a wrong role.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
