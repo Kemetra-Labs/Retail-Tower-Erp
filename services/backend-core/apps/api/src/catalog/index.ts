@@ -55,3 +55,5 @@ export { lostProductDemandInWindows } from "./lost-demand/lost-demand-window";
 export { normalizeAmount } from "./read-down/read-down.toBody";
 // RTV-28: what a write-off is worth: the store's current price of named products, inactive and retired ones included.
 export { readStoreProductPrices } from "./store-resolution/store-product-prices";
+// RTV-133: the VAT category a posting intent keeps, and the products that have none that can be posted.
+export { countProductsWithoutVatCategory, readVatTreatments, type ProductsWithoutVatCategory } from "./vat-treatment";

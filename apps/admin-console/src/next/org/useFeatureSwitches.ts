@@ -229,6 +229,8 @@ function vatAnswer(o: VatOutcome, t: T): SwitchAnswer {
       return refused("vatSetting.changed409", o.requestId, "vat_setting_changed_concurrently");
     case "unchanged":
       return refused("vatSetting.unchanged", o.requestId, "vat_setting_unchanged");
+    case "productsOpen":
+      return refused("vatSetting.productsOpen", o.requestId, "vat_products_without_category");
     case "ownerRequired":
       return refused("vatSetting.ownerRequired", o.requestId, "owner_required");
     case "forbidden":

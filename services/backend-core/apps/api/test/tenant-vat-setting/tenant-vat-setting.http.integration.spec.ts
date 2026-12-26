@@ -4,7 +4,7 @@
  * `VatSettingOwnerGuard`, `MembershipRepository`) and the real `IdempotencyInterceptor` over a fake Redis. Only cookie
  * authentication is faked: a header names the session (the RT-192 / RT-387 pattern).
  *
- * `tenant-vat-setting.openapi.yaml` 1.0.0-draft, every operation:
+ * `tenant-vat-setting.openapi.yaml` 1.1.0-draft, every operation:
  *   - the default (`false`, no revision) and the apply status (`not_provisioned` → `pending` → `applied`);
  *   - publish: owner only (`403 owner_required` for a tenant admin), the accountant confirmation, the concurrency
  *     token (409), an unchanged value (422), the idempotent replay, one `tenant_vat_setting.changed` row per revision
@@ -22,7 +22,7 @@ import type request from "supertest";
 import { TenantVatSettingModule } from "../../src/tenant-vat-setting/tenant-vat-setting.module";
 import { idempotencyProviders } from "../_helpers/idempotency-providers";
 import { scopedHttpHarness } from "../_helpers/scoped-http-harness";
-import { TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
+import { ACTOR_A, STORE_A_X, TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
 import { SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import {
   auditRows,
@@ -223,5 +223,114 @@ describe("apply status", () => {
     if (skip()) return;
     const res = await publish(TENANT_A, SES_OWNER_ALL, body(rev2, true)).expect(201);
     expect((res.body as { apply: unknown }).apply).toEqual({ status: "pending", appliedAt: null, failureCode: null });
+  });
+});
+
+describe("RTV-133: while VAT per product is on", () => {
+  const VAT_GATE = "RT_VAT_LINE_TREATMENT_ENABLED";
+  const PRODUCT = "0a000000-0000-7000-8000-000001330001";
+  const SALE = "0a000000-0000-7000-8000-000001330011";
+  const CREDIT_SALE = "0a000000-0000-7000-8000-000001330012";
+  type Readiness = {
+    productsWithoutCategory: { undecided: number; otherRate: number };
+    waitingSales: { total: number; needCategory: number; beforeBooksStart: number; creditHeld: number };
+  };
+  type Answer = { latestRevisionId: string; vatRegistered: boolean; lineTreatment?: Readiness };
+  const read = async (): Promise<Answer> => {
+    const res = await h.get(setting(TENANT_A), SES_OWNER_ALL).expect(200);
+    h.conforms("TenantVatSetting", res.body);
+    return res.body as Answer;
+  };
+
+  beforeAll(async () => {
+    if (skip()) return;
+    const a = h.env().admin;
+    await a.query(`UPDATE tenant_products SET tax_category = 'standard' WHERE tenant_id = $1`, [TENANT_A]);
+    await a.query(`UPDATE store_product_overrides SET tax_category = NULL WHERE tenant_id = $1`, [TENANT_A]);
+    await a.query(
+      `INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by)
+       VALUES ($1, $2, 'RTV-133', 'unclassified', $3, $3)`,
+      [PRODUCT, TENANT_A, ACTOR_A],
+    );
+    process.env[VAT_GATE] = "true";
+  });
+  afterAll(() => {
+    delete process.env[VAT_GATE];
+  });
+
+  it("counts a product nobody decided, and refuses to turn VAT on with 409; turning it off is not refused", async () => {
+    if (skip()) return;
+    const before = await read();
+    expect(before.vatRegistered).toBe(true);
+    expect(before.lineTreatment!.productsWithoutCategory).toEqual({ undecided: 1, otherRate: 0 });
+    const off = await publish(TENANT_A, SES_OWNER_ALL, body(before.latestRevisionId, false)).expect(201);
+    h.conforms("TenantVatSetting", off.body);
+    const count = await revisionCount();
+    const on = await publish(TENANT_A, SES_OWNER_ALL, body((off.body as Answer).latestRevisionId, true));
+    expectError(on, 409, "vat_products_without_category");
+    expect(await revisionCount()).toBe(count);
+  });
+
+  it("a branch's own `other` blocks too, though the product itself is decided; a product no branch has active does not", async () => {
+    if (skip()) return;
+    const a = h.env().admin;
+    await a.query(`UPDATE tenant_products SET tax_category = 'exempt' WHERE id = $1`, [PRODUCT]);
+    await a.query(
+      `INSERT INTO store_product_overrides (id, tenant_id, store_id, product_id, tax_category, created_by, updated_by)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'other', $4, $4)`,
+      [TENANT_A, STORE_A_X, PRODUCT, ACTOR_A],
+    );
+    const s = await read();
+    expect(s.lineTreatment!.productsWithoutCategory).toEqual({ undecided: 0, otherRate: 1 });
+    expectError(await publish(TENANT_A, SES_OWNER_ALL, body(s.latestRevisionId, true)), 409, "vat_products_without_category");
+    // Switched off at the branch: it is not sold there.
+    await a.query(`UPDATE store_product_overrides SET is_active = false WHERE product_id = $1`, [PRODUCT]);
+    expect((await read()).lineTreatment!.productsWithoutCategory).toEqual({ undecided: 0, otherRate: 0 });
+  });
+
+  it("counts the sales still waiting and why, and they do not stop VAT from being turned on", async () => {
+    if (skip()) return;
+    const a = h.env().admin;
+    const before = (await read()).lineTreatment!.waitingSales;
+    await a.query(
+      `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date,
+                          source_system, external_id, payload_hash, created_by, responsibility_count)
+       VALUES ($1, $2, $3, 'EGP', 10, '2026-01-10T10:00:00Z', '2026-01-10', 'pos-133', 'sale-133', repeat('c', 64), $4, 0),
+              ($5, $2, $3, 'EGP', 10, '2026-02-01T10:00:00Z', '2026-02-01', 'pos-133', 'credit-133', repeat('d', 64), $4, 1)`,
+      [SALE, TENANT_A, STORE_A_X, ACTOR_A, CREDIT_SALE],
+    );
+    await a.query(
+      `INSERT INTO erpnext_posting_status
+         (id, tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash, status)
+       SELECT gen_random_uuid(), $1, $2, s.id, 'sale_post', s.id, s.source_system, s.external_id, s.payload_hash, 'pending'
+         FROM sales s WHERE s.id = ANY($3::uuid[])`,
+      [TENANT_A, STORE_A_X, [SALE, CREDIT_SALE]],
+    );
+    const older = await a.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM erpnext_posting_status p JOIN sales s ON s.id = p.sale_id
+        WHERE p.tenant_id = $1 AND p.kind = 'sale_post' AND p.status = 'pending' AND s.business_date < '2026-02-01'`,
+      [TENANT_A],
+    );
+    await a.query(
+      `INSERT INTO books_start_dates (id, tenant_id, start_date, recorded_by_user_id)
+       VALUES (gen_random_uuid(), $1, '2026-02-01', $2)`,
+      [TENANT_A, USER_OWNER_ALL],
+    );
+    const s = await read();
+    expect(s.lineTreatment!.waitingSales).toEqual({
+      total: before.total + 2,
+      needCategory: before.needCategory + 2,
+      creditHeld: before.creditHeld + 1,
+      beforeBooksStart: older.rows[0]!.n,
+    });
+    const on = await publish(TENANT_A, SES_OWNER_ALL, body(s.latestRevisionId, true)).expect(201);
+    h.conforms("TenantVatSetting", on.body);
+    expect((on.body as Answer).vatRegistered).toBe(true);
+  });
+
+  it("off again: the answer has no `lineTreatment`", async () => {
+    if (skip()) return;
+    delete process.env[VAT_GATE];
+    expect(await read()).not.toHaveProperty("lineTreatment");
   });
 });

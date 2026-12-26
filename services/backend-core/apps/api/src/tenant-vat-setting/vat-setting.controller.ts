@@ -48,6 +48,7 @@ const SETTING = "api/v1/tenants/:tenant_id/vat-setting";
 const REFUSAL_MESSAGES: Readonly<Record<VatSettingRefusedError["code"], string>> = {
   vat_setting_changed_concurrently: "The VAT setting changed since it was read. Reload and retry.",
   vat_setting_unchanged: "The VAT setting already has this value.",
+  vat_products_without_category: "Some products a branch sells have no VAT category that can be posted. Choose one for each first.",
 };
 
 @Controller()

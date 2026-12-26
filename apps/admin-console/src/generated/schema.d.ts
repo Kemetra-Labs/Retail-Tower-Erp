@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 0ff652c328a761b322adf6b090c59e1c38a1ab21
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 67e18b841f31c3e4e43773a6a3994bf7c08a0ada
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -4319,9 +4319,12 @@ export namespace ErpnextReconciliationSchema {
         /** @description Opaque continuation token; null on the last page. */
         nextCursor: string | null;
       };
+      /** @description RTV-133. A sale's new resolution version keeps a line's VAT category when it can be posted (`standard`, `zero_rated`, `exempt`) and reads the others again. `true` reads every line again, for a line recorded with a wrong one; the audit row says so. Absent is `false`. No effect on a reversal, which copies its sale, nor on a document that is not a sale. */
+      ReadVatTreatmentAgain: boolean;
       /** @description Posting-repair command. Strict (§XII): tenant + actor are server-resolved from the session and MUST NOT appear here. `note` is an optional operator annotation (no PII). */
       RepairPostingRequest: {
         note?: string | null;
+        readVatTreatmentAgain?: components["schemas"]["ReadVatTreatmentAgain"];
       };
       /** @description Stock-mismatch repair command. Strict (§XII). `repairKind` selects the action for the result's class; `note` is an optional operator annotation. */
       RepairStockRequest: {
@@ -4335,6 +4338,7 @@ export namespace ErpnextReconciliationSchema {
       /** @description Re-resolution command (RT-333). Strict (§XII): tenant + actor are server-resolved from the session and MUST NOT appear here. `note` is an optional operator annotation (no PII). */
       ReResolvePostingRequest: {
         note?: string | null;
+        readVatTreatmentAgain?: components["schemas"]["ReadVatTreatmentAgain"];
       };
       /** @description Stock-run trigger. Strict (§XII): tenant + actor are server-resolved; `kind`/`trigger` are server-set (`stock` / `on_demand`). Only the target store is supplied. */
       TriggerRunRequest: {
@@ -15983,8 +15987,6 @@ export namespace InventorySchema {
         /** Format: uuid */
         trackingIdentityId: string | null;
         trackingCode: string | null;
-        /** @description RTV-77. What the store's ledger holds of this batch at the line's location and status now, which may be zero or below. Set only while the request is `pending`, on a line that names a batch and takes stock from the store; null otherwise, and for every `short_close` line. Till sales that named no batch are not in it. */
-        recordedBatchQuantity: string | null;
         quantity: components["schemas"]["PositiveDecimalQuantity"];
         stockingUnit: components["schemas"]["StockingUnit"];
         reason: string;
@@ -33731,7 +33733,7 @@ export namespace TenantVatSettingSchema {
        * Turn the VAT registration switch on or off (owner only).
        * @description Appends a revision with the given value and `reason`, and carries it to the ERP site. Role `owner` only.
        *
-       *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404` for a role outside `owner` and `tenant_admin`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`; `accountantConfirmed` must be `true`); (5) under a lock on the tenant's setting, `expectedRevisionId` (`409 vat_setting_changed_concurrently`), then the value (`422 vat_setting_unchanged`); (6) in one transaction: write the revision, and its `tenant_vat_setting.changed` audit row; answer `201` with the updated read, whose `apply.status` is `pending` (or `not_provisioned`). When the tenant has a provisioned site, the provisioning feed then creates its `tenant.vat.apply` request (which supersedes an open one) before its next pull, once the VAT apply is switched on (`provisioning-feed.yaml`, "VAT switch").
+       *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404` for a role outside `owner` and `tenant_admin`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`; `accountantConfirmed` must be `true`); (5) under a lock on the tenant's setting, `expectedRevisionId` (`409 vat_setting_changed_concurrently`), then the value (`422 vat_setting_unchanged`), then, when turning it on while VAT per product is on, the products (`409 vat_products_without_category`); (6) in one transaction: write the revision, and its `tenant_vat_setting.changed` audit row; answer `201` with the updated read, whose `apply.status` is `pending` (or `not_provisioned`). When the tenant has a provisioned site, the provisioning feed then creates its `tenant.vat.apply` request (which supersedes an open one) before its next pull, once the VAT apply is switched on (`provisioning-feed.yaml`, "VAT switch").
        */
       post: operations["consolePublishTenantVatSetting"];
       delete?: never;
@@ -33795,6 +33797,26 @@ export namespace TenantVatSettingSchema {
         /** @description The latest revision, or `null` when the tenant never changed the switch. */
         latestRevision: components["schemas"]["TenantVatSettingRevision"] | null;
         apply: components["schemas"]["VatApply"];
+        lineTreatment?: components["schemas"]["LineTreatmentReadiness"];
+      };
+      /** @description RTV-133. What is still open for VAT per product. Present only while the deployment has it on. */
+      LineTreatmentReadiness: {
+        /** @description Active products of the branches that are not deleted, by why their category cannot be posted. A product can count in both, through two branches. Turning the switch on needs both at 0. */
+        productsWithoutCategory: {
+          undecided: number;
+          /** @description The category is `other`, another rate or schedule tax, which is not supported yet. */
+          otherRate: number;
+        };
+        /** @description Sales not posted to ERPNext yet and not refused. The ones that post after a change of the switch follow it. A sale dated before the books start is not sent, and a held credit sale is sent only once its hold is lifted. A sale can count under more than one reason. They never block. */
+        waitingSales: {
+          total: number;
+          /** @description A line has no recorded VAT category that can be posted. */
+          needCategory: number;
+          /** @description Dated before the day the tenant's books start, so it is not sent. */
+          beforeBooksStart: number;
+          /** @description A credit sale that is held and not offered to the Connector. */
+          creditHeld: number;
+        };
       };
       /** @description A keyset page of revisions, newest first. */
       TenantVatSettingRevisionPage: {
@@ -33884,7 +33906,7 @@ export namespace TenantVatSettingSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description 409, `error.code` one of: `vat_setting_changed_concurrently` (`expectedRevisionId` is not the latest revision; reload and retry); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
+      /** @description 409, `error.code` one of: `vat_setting_changed_concurrently` (`expectedRevisionId` is not the latest revision; reload and retry); `vat_products_without_category` (RTV-133: a branch carries a product whose VAT category cannot be posted; `lineTreatment` has the numbers); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
       Conflict: {
         headers: {
           [name: string]: unknown;

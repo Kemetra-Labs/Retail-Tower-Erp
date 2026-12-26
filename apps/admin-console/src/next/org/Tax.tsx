@@ -1,3 +1,8 @@
+import {
+  ProductsWithoutCategory,
+  WaitingSales,
+  productsBlockVat,
+} from "@/components/LineTreatmentFacts";
 import { DateTime, useT } from "@/i18n";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useVatSettingQuery } from "@/lib/useVatSetting";
@@ -17,7 +22,9 @@ import { useOrgWriteCopy } from "./writeCopy";
  * opens, with the classic read (`useVatSettingQuery`, same key). A tenant_admin reads it and is
  * told only the owner changes it. RT-1795 (O4): the owner changes it here (`?panel=vat-change`): the
  * new value, a reason (1 to 200), the accountant warning and the required confirmation, Cancel as the
- * safe default focus, then the classic keyed publish (`useVatSwitch`).
+ * safe default focus, then the classic keyed publish (`useVatSwitch`). RTV-135: while VAT per product is
+ * on, it also shows the products without a category that can be posted (they stop turning VAT on) and
+ * the sales still waiting (they only inform).
  */
 const VAT_PANEL = "vat-change";
 
@@ -47,9 +54,16 @@ function Body({
   s,
   setting,
   owner,
-}: Readonly<{ s: SettingsCopy; setting: TenantVatSetting; owner: boolean }>) {
+  linkProducts,
+}: Readonly<{
+  s: SettingsCopy;
+  setting: TenantVatSetting;
+  owner: boolean;
+  linkProducts: boolean;
+}>) {
   const t = useT();
   const revision = setting.latestRevision;
+  const lines = setting.lineTreatment;
   const names = usePeopleNames([revision?.createdByUserId]);
   return (
     <>
@@ -77,6 +91,20 @@ function Body({
         ) : (
           <Line label={s.lastChange}>{s.never}</Line>
         )}
+        {lines ? (
+          <>
+            <Line label={t("vatSetting.lines.products")}>
+              <ProductsWithoutCategory
+                lines={lines}
+                registered={setting.vatRegistered}
+                linkProducts={linkProducts}
+              />
+            </Line>
+            <Line label={t("vatSetting.lines.sales")}>
+              <WaitingSales lines={lines} />
+            </Line>
+          </>
+        ) : null}
       </dl>
       {owner ? null : <p className="d-muted">{s.vatOwnerOnly}</p>}
     </>
@@ -87,7 +115,13 @@ export function Tax({
   tenantId,
   tenantName,
   owner,
-}: Readonly<{ tenantId: string; tenantName: string; owner: boolean }>) {
+  allowed,
+}: Readonly<{
+  tenantId: string;
+  tenantName: string;
+  owner: boolean;
+  allowed: ReadonlySet<string>;
+}>) {
   const s = useSettingsCopy();
   const c = useOrgCopy();
   const w = useOrgWriteCopy();
@@ -99,12 +133,14 @@ export function Tax({
   const setting = query.data?.kind === "ok" ? query.data.setting : undefined;
   // As classic, the switch's answer is never lost: the open sheet keeps the last good read.
   const last = useLastRead(setting);
+  const linkProducts = allowed.has("/catalog/products");
+  const open = last && productsBlockVat(last) ? last.lineTreatment : undefined;
   return (
     <SettingsPanel id="d-org-tax" title={c.tTax}>
       {issue ? (
         <ReadLine s={s} section={c.tTax} issue={issue} onRetry={() => void query.refetch()} />
       ) : null}
-      {setting ? <Body s={s} setting={setting} owner={owner} /> : null}
+      {setting ? <Body s={s} setting={setting} owner={owner} linkProducts={linkProducts} /> : null}
       {last ? (
         <SwitchControl
           host={host}
@@ -119,7 +155,16 @@ export function Tax({
           label={(on) => t(on ? "vatSetting.turnOn" : "vatSetting.turnOff")}
           submit={(on) => t(on ? "vatSetting.form.submitOn" : "vatSetting.form.submitOff")}
           body={(on) => (on ? w.vatOnBody : w.vatOffBody)}
-          unmet={null}
+          unmet={
+            open ? (
+              <ProductsWithoutCategory
+                lines={open}
+                registered={false}
+                linkProducts={linkProducts}
+              />
+            ) : null
+          }
+          notReady={open !== undefined}
           warning={{ title: t("vatSetting.warning.title"), body: t("vatSetting.warning.body") }}
           reason={{
             always: true,
