@@ -67,6 +67,10 @@ export function fakeShiftBridge(status: ShiftStatusView = statusView()): FakeShi
     close: vi.fn<ShiftCashupBridgeAPI['close']>(() =>
       Promise.resolve({ kind: 'closed', shiftId: 'shift-1', closedAt: OPENED_AT }),
     ),
+    openCountDrawer: vi.fn<ShiftCashupBridgeAPI['openCountDrawer']>(() =>
+      Promise.resolve({ kind: 'drawer', outcome: 'opened' }),
+    ),
+    printSlip: vi.fn<ShiftCashupBridgeAPI['printSlip']>(() => Promise.resolve({ kind: 'printed' })),
     status: vi.fn<ShiftCashupBridgeAPI['status']>(() =>
       Promise.resolve({ kind: 'status', status }),
     ),

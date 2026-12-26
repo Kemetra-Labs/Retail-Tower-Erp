@@ -383,6 +383,8 @@ export interface ShiftCashupService {
   openShift(input: OpenShiftInput): OpenedShift;
   recordCashMovement(input: CashMovementInput): RecordedCashMovement;
   closeShift(input: CloseShiftInput): ClosedShift;
+  /** RTV-154: refuses, as the close would, a session that may not close the open shift. */
+  requireCloser(): void;
   /**
    * RT-554 — records a manager's FORCED close of the terminal's open shift:
    * the close row and one manager-envelope outbox row, in one transaction.
@@ -1011,6 +1013,10 @@ export function createShiftCashupService(deps: ShiftCashupServiceDeps): ShiftCas
         now,
       });
       return moved;
+    },
+
+    requireCloser() {
+      requireOwnShift(admit());
     },
 
     closeShift(input) {

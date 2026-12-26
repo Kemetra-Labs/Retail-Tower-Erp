@@ -14,8 +14,9 @@
  * operator envelope, operator or session ids, tenant/branch ids, customer data.
  * Pure: no clock, no I/O.
  */
+import { BandList } from '../receipts/slip-bands.js';
 import { stripUnprintable, wrapColumns } from '../receipts/receipt-text.js';
-import { renderBands, utcStamp, type Band, type BandAlign } from '../receipts/template-engine.js';
+import { renderBands, utcStamp, type BandAlign } from '../receipts/template-engine.js';
 import type { RenderedReceipt } from '../receipts/print-pipeline.js';
 import { exponentFor, minorUnitsToDecimalString } from '../sales-sync/create-sale-sync-client.js';
 import type { PayoutRow, SlipLine } from './returns-payout-repository.js';
@@ -91,20 +92,10 @@ function money(minor: number, currencyCode: string): string {
   return `${minorUnitsToDecimalString(minor, exponentFor(currencyCode))} ${currencyCode}`;
 }
 
-class SlipBands {
-  readonly bands: Band[] = [];
-
+class SlipBands extends BandList {
   /** A dynamic value (after its static label), one band per wrapped line. */
   value(value: string | null | undefined, align: BandAlign, label = ''): void {
     for (const line of slipText(value, label)) this.text(line, align);
-  }
-
-  rule(char: '=' | '-' | '#'): void {
-    this.bands.push({ kind: 'rule', char });
-  }
-
-  text(text: string, align: BandAlign, emphasis = false): void {
-    this.bands.push({ kind: 'text', text, align, emphasis });
   }
 }
 

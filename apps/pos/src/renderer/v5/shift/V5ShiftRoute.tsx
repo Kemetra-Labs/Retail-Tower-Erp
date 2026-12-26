@@ -9,7 +9,7 @@ import type {
   ShiftOpenShiftView,
   ShiftStatusView,
 } from '../../../shared/shift-cashup/types';
-import { CashMovementDialog, type MovementKind } from './CashMovementDialog';
+import { CashMovementDialog, type MovementKind, type RecordedMovement } from './CashMovementDialog';
 import { CloseShiftPanel, type ShiftClosed } from './CloseShiftPanel';
 import { callShift, useShiftStatus, useSingleFlight } from './shift-bridge';
 import {
@@ -29,6 +29,7 @@ import {
   ShiftTime,
   type FieldError,
 } from './ShiftParts';
+import { ReprintShiftSlip, ShiftSlip } from './ShiftPaper';
 import { ShiftScreen } from './ShiftScreen';
 import { useOperatorSessionStore } from '../../stores/operator-session-store';
 import { Notice } from '../foundation/Notice';
@@ -61,78 +62,115 @@ export function V5ShiftRoute({ bridge }: Props): JSX.Element | null {
 }
 
 type Outcome =
-  | { kind: 'opened' }
-  | { kind: 'recorded'; movement: MovementKind }
+  | { kind: 'opened'; drawerFault: boolean }
+  | ({ kind: 'recorded'; movement: MovementKind } & RecordedMovement)
   | { kind: 'closed'; closed: ShiftClosed };
 
 function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): JSX.Element {
   const { state, reload } = useShiftStatus(bridge);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // RTV-155: every fact recorded here, so a later one never hides an earlier slip's retry.
+  const [slips, setSlips] = useState<readonly SlipRequest[]>([]);
   // RT-1004: pay-in and pay-out stay cashier only.
   const canMove = useOperatorSessionStore(
     (s) => s.state.kind === 'signedIn' && s.state.session.role === 'cashier',
   );
   const done = (next: Outcome): void => {
     setOutcome(next);
+    const slip = slipFor(next);
+    if (slip !== null) setSlips((all) => [...all, slip]);
     reload();
   };
-
-  if (state.kind === 'loading') {
-    return (
-      <output className="v5-shift-muted" aria-busy="true">
-        {SHIFT_COPY.loading}
-      </output>
-    );
-  }
-  if (state.kind === 'refused') {
-    return <StatusUnavailable outcome={outcome} reason={state.reason} onRetry={reload} />;
-  }
-  const open = state.status.openShift;
-  const held = state.status.pendingDrawerActivity;
-  const notice = outcome !== null && <ShiftOutcome outcome={outcome} />;
-  if (open === null) {
-    // G-2 Closed: the outcome and the opening form share one narrow column,
-    // centred in the work area (RT-1027).
-    return (
-      <div className="v5-shift-state v5-shift-state--open">
-        {notice}
-        {state.status.managerClosed && outcome === null && (
-          <Notice tone="warning" testId="shift-manager-closed">
-            {SHIFT_COPY.managerClosed}
-          </Notice>
-        )}
-        <OpenShiftPanel
-          bridge={bridge}
-          held={held}
-          onOpened={() => {
-            done({ kind: 'opened' });
-          }}
-        />
-      </div>
-    );
-  }
+  // RTV-155: above every state branch, so a status change never prints a slip twice.
   return (
     <>
-      {notice}
-      {held.heldPayments > 0 && (
-        <Notice tone="warning" testId="shift-held-cash">
-          {SHIFT_COPY.heldBeforeClose}
-        </Notice>
-      )}
-      <OpenShift
-        bridge={bridge}
-        open={open}
-        canMove={canMove}
-        onRecorded={(movement) => {
-          done({ kind: 'recorded', movement });
-        }}
-        onClosed={(closed) => {
-          done({ kind: 'closed', closed });
-        }}
-      />
+      {slips.map((request) => (
+        <ShiftSlip key={slipKey(request)} bridge={bridge} request={request} />
+      ))}
+      {content()}
     </>
   );
+
+  function content(): JSX.Element {
+    if (state.kind === 'loading') {
+      return (
+        <output className="v5-shift-muted" aria-busy="true">
+          {SHIFT_COPY.loading}
+        </output>
+      );
+    }
+    if (state.kind === 'refused') {
+      return (
+        <StatusUnavailable
+          bridge={bridge}
+          outcome={outcome}
+          reason={state.reason}
+          onRetry={reload}
+        />
+      );
+    }
+    const open = state.status.openShift;
+    const held = state.status.pendingDrawerActivity;
+    const notice = outcome !== null && <ShiftOutcome outcome={outcome} />;
+    if (open === null) {
+      // G-2 Closed: the outcome and the opening form share one narrow column,
+      // centred in the work area (RT-1027).
+      return (
+        <div className="v5-shift-state v5-shift-state--open">
+          {notice}
+          {state.status.managerClosed && outcome === null && (
+            <Notice tone="warning" testId="shift-manager-closed">
+              {SHIFT_COPY.managerClosed}
+            </Notice>
+          )}
+          <OpenShiftPanel
+            bridge={bridge}
+            held={held}
+            onOpened={(drawerFault) => {
+              done({ kind: 'opened', drawerFault });
+            }}
+          />
+          <ReprintShiftSlip bridge={bridge} />
+        </div>
+      );
+    }
+    return (
+      <>
+        {notice}
+        {held.heldPayments > 0 && (
+          <Notice tone="warning" testId="shift-held-cash">
+            {SHIFT_COPY.heldBeforeClose}
+          </Notice>
+        )}
+        <OpenShift
+          bridge={bridge}
+          open={open}
+          canMove={canMove}
+          hasDrawer={state.status.hasDrawer === true}
+          onRecorded={(movement, recorded) => {
+            done({ kind: 'recorded', movement, ...recorded });
+          }}
+          onClosed={(closed) => {
+            done({ kind: 'closed', closed });
+          }}
+        />
+      </>
+    );
+  }
 }
+
+type SlipRequest = { kind: 'movement'; movementId: string } | { kind: 'close'; shiftId: string };
+
+/** RTV-155: the slip of the fact just recorded; an opening has none. */
+function slipFor(outcome: Outcome): SlipRequest | null {
+  if (outcome.kind === 'opened') return null;
+  return outcome.kind === 'recorded'
+    ? { kind: 'movement', movementId: outcome.movementId }
+    : { kind: 'close', shiftId: outcome.closed.shiftId };
+}
+
+const slipKey = (request: SlipRequest): string =>
+  request.kind === 'movement' ? request.movementId : request.shiftId;
 
 /**
  * The status read was refused or failed. A committed outcome stays on screen
@@ -141,6 +179,7 @@ function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): J
  */
 function StatusUnavailable(
   props: Readonly<{
+    bridge: ShiftCashupBridgeAPI;
     outcome: Outcome | null;
     reason: ShiftCashupRefusal;
     onRetry: () => void;
@@ -166,24 +205,40 @@ function StatusUnavailable(
   );
 }
 
+function DrawerFault(): JSX.Element {
+  return (
+    <Notice tone="warning" testId="shift-drawer-fault">
+      {SHIFT_COPY.drawerFault}
+    </Notice>
+  );
+}
+
 function ShiftOutcome({ outcome }: Readonly<{ outcome: Outcome }>): JSX.Element {
   if (outcome.kind === 'opened') {
     return (
-      <Notice
-        tone="success"
-        action={
-          <Link className="v5-shift-btn v5-btn" to="/app/cart">
-            {SHIFT_COPY.goToSale}
-          </Link>
-        }
-      >
-        {SHIFT_COPY.opened}
-      </Notice>
+      <>
+        <Notice
+          tone="success"
+          action={
+            <Link className="v5-shift-btn v5-btn" to="/app/cart">
+              {SHIFT_COPY.goToSale}
+            </Link>
+          }
+        >
+          {SHIFT_COPY.opened}
+        </Notice>
+        {outcome.drawerFault && <DrawerFault />}
+      </>
     );
   }
   if (outcome.kind === 'recorded') {
     const text = outcome.movement === 'payIn' ? SHIFT_COPY.recordedIn : SHIFT_COPY.recordedOut;
-    return <Notice tone="success">{text}</Notice>;
+    return (
+      <>
+        <Notice tone="success">{text}</Notice>
+        {outcome.drawerFault && <DrawerFault />}
+      </>
+    );
   }
   const { varianceMinor, currencyCode, unresolvedReturns, unresolvedReturnsUnavailable } =
     outcome.closed;
@@ -218,7 +273,7 @@ function OpenShiftPanel(
     bridge: ShiftCashupBridgeAPI;
     /** RTV-100: the cash of an unfinished payment, which the float must leave out. */
     held: Pick<ShiftStatusView['pendingDrawerActivity'], 'heldPayments' | 'heldCashMinor'>;
-    onOpened: () => void;
+    onOpened: (drawerFault: boolean) => void;
   }>,
 ): JSX.Element {
   const [value, setValue] = useState('');
@@ -254,7 +309,7 @@ function OpenShiftPanel(
           ...(isHeld ? { heldCashExcluded } : {}),
         }),
       );
-      if (answer.kind === 'opened') props.onOpened();
+      if (answer.kind === 'opened') props.onOpened(answer.drawerFault === true);
       else if (answer.reason === 'amount_out_of_range') rejectAmount(refusalEntry(answer.reason));
       else setError(refusalEntry(answer.reason));
     });
@@ -310,7 +365,8 @@ function OpenShift(
     bridge: ShiftCashupBridgeAPI;
     open: ShiftOpenShiftView;
     canMove: boolean;
-    onRecorded: (movement: MovementKind) => void;
+    hasDrawer: boolean;
+    onRecorded: (movement: MovementKind, recorded: RecordedMovement) => void;
     onClosed: (closed: ShiftClosed) => void;
   }>,
 ): JSX.Element {
@@ -356,6 +412,7 @@ function OpenShift(
         bridge={props.bridge}
         currencyCode={open.currencyCode}
         onClosed={props.onClosed}
+        hasDrawer={props.hasDrawer}
       />
       {movement !== null && (
         <CashMovementDialog
@@ -365,9 +422,9 @@ function OpenShift(
           onDismiss={() => {
             setMovement(null);
           }}
-          onRecorded={() => {
+          onRecorded={(recorded) => {
             setMovement(null);
-            props.onRecorded(movement);
+            props.onRecorded(movement, recorded);
           }}
         />
       )}

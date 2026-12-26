@@ -4,6 +4,8 @@ import type { PairedWorkers } from '../app/paired-workers.js';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import { resolveFeatureFlags } from '../app/feature-flags.js';
 import type { DatabaseHandle } from '../db/client.js';
+import type { TillDrawerTransport } from '../drawer/drawer-kick-transport.js';
+import type { PrintPipeline } from '../receipts/print-pipeline.js';
 import { registerShiftCashupIpc } from '../ipc/shift-cashup.js';
 import type { JwtHolder } from '../operator/jwt-holder.js';
 import { createManagerEnvelopeReader } from '../operator/manager-envelope-token.js';
@@ -74,6 +76,10 @@ export interface ShiftDeps {
    * counts toward its bound only while this reads `online`.
    */
   connectionMonitor: Pick<TerminalStatusMonitor, 'snapshot'>;
+  /** RTV-154: the till's drawer port. */
+  drawerKickTransport: TillDrawerTransport;
+  /** RTV-155: the one print pipeline, for the shift slips. */
+  printPipeline: PrintPipeline;
   /** RTV-101: the device heartbeat, whose replies say what Backend-Core accepts. */
   heartbeatRef: DeviceHeartbeatRef;
 }
@@ -199,6 +205,9 @@ export function registerShift(deps: ShiftDeps): void {
     },
     currentTerminalId: () => pairingStore.getCurrentTerminalId(),
     safeStorage,
+    drawerTransport: deps.drawerKickTransport,
+    printPipeline: deps.printPipeline,
+    displayName: () => operatorSessionManager.getCurrent()?.display_name,
     now: () => new Date().toISOString(),
     voidCashAccepted,
     logger: mainLogger,
