@@ -117,8 +117,18 @@ describe('registerCatalogueHandlers', () => {
 
   it('repairPriceClock delegates to the bridge', async () => {
     const { ipcMain, invoke } = fakeIpcMain();
-    registerCatalogueHandlers(ipcMain, { bridge: fakeBridge() });
-    expect(await invoke(CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK, {})).toEqual({ kind: 'ok' });
+    const repairPriceClock = vi.fn(() => Promise.resolve({ kind: 'ok' as const }));
+    registerCatalogueHandlers(ipcMain, { bridge: fakeBridge({ repairPriceClock }) });
+    const seen = { till_at: 'a', server_at: 'b' };
+    expect(await invoke(CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK, { ...seen, floor: 0 })).toEqual({
+      kind: 'ok',
+    });
+    expect(repairPriceClock).toHaveBeenLastCalledWith(seen);
+    await invoke(CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK, undefined);
+    expect(repairPriceClock).toHaveBeenLastCalledWith({
+      till_at: 'undefined',
+      server_at: 'undefined',
+    });
   });
 
   it('refresh delegates to the bridge', async () => {

@@ -38,6 +38,7 @@ let marks: ClockMarks | null;
 let pauses: number;
 let onPause: () => void;
 const logger = { info: vi.fn(), warn: vi.fn() };
+let clock: TrustedClock;
 
 const onManifestRead = vi.fn();
 
@@ -53,7 +54,7 @@ function pair(pairedAt: number): void {
 /** A new process on the same database. */
 function start(): void {
   const startedAt = nowMs;
-  const clock = new TrustedClock({
+  clock = new TrustedClock({
     monotonicMs: () => nowMs - startedAt,
     wallMs: () => nowMs,
     store: {
@@ -496,6 +497,17 @@ describe('a new price list', () => {
     ]);
   });
 
+  it('that downloads while the clock is repaired is read again, so no old check time is kept', async () => {
+    let repairs = 0;
+    vi.spyOn(clock, 'repairs', 'get').mockImplementation(() => repairs);
+    server.tamper = (path, body) => {
+      if (path === 'snapshot') repairs = 1;
+      return body;
+    };
+    expect(await tick()).toBe('applied');
+    expect(server.count('manifest')).toBe(1 + 2);
+  });
+
   it('that is replaced every time ends the tick', async () => {
     let revision = 2;
     server.tamper = (path, body) => {
@@ -634,6 +646,15 @@ describe('the schedule', () => {
     await settle(10);
     expect(server.count('manifest')).toBe(2);
     await driver.requestTick();
+    expect(server.count('manifest')).toBe(3);
+  });
+
+  it('gives an answer from after the call, also when a run is under way', async () => {
+    const running = driver.requestTick();
+    await driver.checkFresh();
+    await running;
+    expect(server.count('manifest')).toBe(2);
+    await driver.checkFresh();
     expect(server.count('manifest')).toBe(3);
   });
 

@@ -1,6 +1,7 @@
 // RT-1222: the `catalogue.*` bridge types, moved verbatim out of bridge-api.ts.
 import type {
   CataloguePricingStatusResponse,
+  PricingStatus,
   CatalogueRepairPriceClockResponse,
 } from './pricing-status.js';
 import type { ProductSnapshotDisplay, ResolvedSeam } from './product-snapshot.js';
@@ -148,5 +149,8 @@ export interface CatalogueBridgeAPI {
   /** RTV-20 — how current the price list is; null while prices come from the catalogue. */
   pricingStatus(): Promise<CataloguePricingStatusResponse>;
   /** RTV-20 — managers only: trust the server's time again after a wrong one from far ahead. */
-  repairPriceClock(): Promise<CatalogueRepairPriceClockResponse>;
+  /** `seen`: the two times the dialog showed. */
+  repairPriceClock(
+    seen: NonNullable<PricingStatus['clock_repair']>,
+  ): Promise<CatalogueRepairPriceClockResponse>;
 }

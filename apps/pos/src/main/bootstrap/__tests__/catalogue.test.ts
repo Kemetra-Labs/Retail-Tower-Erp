@@ -387,7 +387,9 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
       monoAtStartMs: mono,
       monoAtReceiptMs: mono,
       wallAtReceiptMs: NOW,
+      fromPriceCheck: true,
     });
+    vi.spyOn(trustedClock, 'elapsedSince').mockReturnValue(0);
     const answers = [reading(NOW, 1_000), reading(NOW + 5, 1_005)];
     vi.spyOn(trustedClock, 'refused').mockImplementation(() => answers.shift() ?? null);
     vi.spyOn(trustedClock, 'read').mockReturnValue({
@@ -400,7 +402,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
       save(() => undefined);
       return true;
     });
-    const now = vi.spyOn(priceChecks, 'now').mockResolvedValue(undefined);
+    const fresh = vi.spyOn(priceChecks, 'fresh').mockResolvedValue(undefined);
     const afresh = vi.spyOn(priceChecks, 'afresh').mockReturnValue(undefined);
     const emit = vi.spyOn(AuditEmitter.prototype, 'emit').mockReturnValue(undefined);
     const run = vi.fn();
@@ -411,21 +413,25 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
     const bridge = callArg(m.createCatalogueBridge, 0) as {
       pricingStatus: (tenantId: string) => unknown;
       onRefresh: () => void;
-      repairPriceClock: () => Promise<unknown>;
+      repairPriceClock: (seen: unknown) => Promise<unknown>;
     };
 
     expect(bridge.pricingStatus('t1')).toBe('status:t1');
     bridge.onRefresh();
     expect(afresh).toHaveBeenCalledTimes(1);
 
+    const seen = {
+      till_at: new Date(NOW + 86_400_000).toISOString(),
+      server_at: new Date(NOW).toISOString(),
+    };
     const session = { id: 'sess-1', operator_id: 'op-1', tenant_id: 't1', lock_state: 'active' };
     h.getCurrent.mockReturnValue({ ...session, role: 'cashier' });
-    expect(await bridge.repairPriceClock()).toEqual({ kind: 'refused', reason: 'not_allowed' });
-    expect(now).not.toHaveBeenCalled();
+    expect(await bridge.repairPriceClock(seen)).toEqual({ kind: 'refused', reason: 'not_allowed' });
+    expect(fresh).not.toHaveBeenCalled();
 
     h.getCurrent.mockReturnValue({ ...session, role: 'manager' });
-    expect(await bridge.repairPriceClock()).toEqual({ kind: 'ok' });
-    expect(now).toHaveBeenCalledTimes(1);
+    expect(await bridge.repairPriceClock(seen)).toEqual({ kind: 'ok' });
+    expect(fresh).toHaveBeenCalledTimes(1);
     expect(PRICE_LIST.authority).toHaveBeenCalledWith('t1');
     expect(accept).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledTimes(1);
