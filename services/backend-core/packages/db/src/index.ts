@@ -11,6 +11,7 @@
  * not become part of the package's public API.
  */
 export * from "./schema";
+export { LOCALE_V1 } from "./locale";
 export * from "./helpers/with-tenant";
 export { isTenantRestricted, readTenantAccessState } from "./helpers/tenant-access";
 export {
