@@ -46,6 +46,18 @@ export const IS_POSTED_WRITE_OFF = `(mv.event_type = 'adjustment' AND EXISTS (
     SELECT 1 FROM erpnext_posting_status wop WHERE wop.id = ei.posting_status_id AND wop.kind = 'stock_write_off'))`;
 
 /**
+ * A posted write-off `mv` (effect `ei`) inside a count ERPNext took ('adjusted'): it is in ERPNext already, whatever its
+ * own posting was told since (RTV-32).
+ */
+export const IS_WRITE_OFF_ALREADY_COUNTED = `(${IS_POSTED_WRITE_OFF} AND EXISTS (
+    SELECT 1 FROM count_sessions s
+      JOIN erpnext_posting_status p ON p.tenant_id = s.tenant_id AND p.count_session_id = s.id
+      JOIN count_posting_lines cl ON cl.intent_id = p.id
+     WHERE cl.result = 'adjusted' AND cl.tenant_product_ref = mv.tenant_product_ref AND s.store_id = mv.store_id
+       AND mv.occurred_at <= s.cut_at
+       AND ${visibleIn("COALESCE(s.submit_snapshot, s.cut_snapshot)", "s.cut_at")}))`;
+
+/**
  * ERPNext books the movement `mv` (with its effect `ei`) from a document of its own. A purchase that is `not_posted` was
  * recorded while posting was off: it never posts.
  */

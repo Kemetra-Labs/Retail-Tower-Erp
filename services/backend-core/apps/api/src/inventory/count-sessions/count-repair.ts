@@ -12,6 +12,7 @@ import {
   hasUnsettledLateEvent,
   IS_POSTED_WRITE_OFF,
   IS_SHIPMENT_LEG,
+  IS_WRITE_OFF_ALREADY_COUNTED,
   latestAnchorActivatedAt,
   notInAnchor,
   openDivergenceReadAt,
@@ -102,8 +103,10 @@ export async function readOwedToErp(
   switchDifference: SwitchDifference | null,
 ): Promise<OwedToErp> {
   const anchorActivatedAt = await latestAnchorActivatedAt(client, session.store_id);
+  // A write-off ERPNext already holds through an earlier count is taken over, but changes nothing there.
   const hand = await client.query<{ ids: string[] | null; quantity: string }>(
-    `SELECT array_agg(mv.id ORDER BY mv.id) AS ids, COALESCE(sum(mv.quantity), 0)::text AS quantity
+    `SELECT array_agg(mv.id ORDER BY mv.id) AS ids,
+            COALESCE(sum(mv.quantity) FILTER (WHERE NOT ${IS_WRITE_OFF_ALREADY_COUNTED}), 0)::text AS quantity
        FROM stock_movements mv
        JOIN inventory_effect_integration ei ON ei.effect_id = mv.id
       WHERE mv.store_id = $1 AND mv.tenant_product_ref = $2 AND mv.origin = 'retail'

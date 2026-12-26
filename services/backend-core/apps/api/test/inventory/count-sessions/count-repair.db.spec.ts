@@ -1698,6 +1698,35 @@ describe('a hand write-off sent to ERPNext (RTV-32, switched off unless a tenant
     expect(await sent(await counted('8'))).toEqual([8]);
   });
 
+  it('a refused one that an earlier count already took is not shown as a change again', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    await bothHold('10');
+    await anchor(10);
+    const { id } = await takeOff('-2');
+    await answer(await counted('7'), 'adjusted');
+    await refused(id);
+    const next = await submitted({ [P]: '8' });
+    const [line] = await linesOf(next);
+    // ERPNext holds 7 and the count of 8 raises it by 1. Counted as still owed, the loss would show as a fall of 1.
+    expect(line!.erpChange).toEqual({ quantity: '1.0000', reasons: ['variance', 'hand_movements'] });
+  });
+
+  it('one dated ahead is kept at its recording time, so a count never takes it off twice', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    const ahead = new Date(Date.now() + 3_600_000).toISOString();
+    const r = await sending().createStockMovement({
+      tenantId: TENANT_A, storeId: STORE_A_X, movementType: 'outbound', quantity: '-2', stockingUnit: 'each',
+      tenantProductRef: P, reason: 'damaged', userId: COUNTER, occurredAt: ahead,
+    });
+    const at = (await admin.query<{ capped: boolean }>(
+      `SELECT occurred_at <= received_at + interval '1 second' AND occurred_at < $2::timestamptz AS capped FROM stock_movements WHERE id = $1`,
+      [r.id, ahead],
+    )).rows[0]!;
+    expect(at.capped).toBe(true);
+  });
+
   it('a write-off recorded through the request route is sent too', async () => {
     if (skipped()) return;
     await switchedOn();

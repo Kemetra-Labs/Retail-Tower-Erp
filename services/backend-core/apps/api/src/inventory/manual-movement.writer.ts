@@ -55,6 +55,9 @@ export async function writeManualMovement(
 ): Promise<StockMovementBody> {
   // RT-425: a manual movement is its own governed `adjustment` Business Event (RT-289 G2-1, decision 838), identified by
   // the movement id. occurred_at defaults to now(); received_at defaults in the schema (security clock).
+  // RTV-32: a loss ERPNext books by its own dated entry cannot be later than its recording. Dated after a count that
+  // already holds it, ERPNext would take it off a second time.
+  const capped = post !== null && m.quantity.startsWith('-');
   const inserted = await insertMovementRow(
     client,
     `INSERT INTO stock_movements
@@ -64,7 +67,7 @@ export async function writeManualMovement(
         stock_location_id, inventory_status, tracking_identity_id)
      VALUES
        ($1, $2, $3, $4, $5::numeric(19,4), $6, $7, $8,
-        COALESCE($9::timestamptz, now()), $10, $11, $12, $13, 'adjustment', $1,
+        CASE WHEN $17 THEN LEAST($9::timestamptz, now()) ELSE COALESCE($9::timestamptz, now()) END, $10, $11, $12, $13, 'adjustment', $1,
         $14, $15, $16)
      RETURNING ${MOVEMENT_COLUMNS}`,
     [
@@ -84,6 +87,7 @@ export async function writeManualMovement(
       m.position.stockLocationId,
       m.position.inventoryStatus,
       m.trackingIdentityId,
+      capped,
     ],
     { storeId: m.storeId, tenantProductRef: m.tenantProductRef, suppliedUnit: m.stockingUnit },
   );

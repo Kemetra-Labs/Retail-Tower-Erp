@@ -120,6 +120,30 @@ async function counted(day: string, product: number): Promise<string> {
   return id;
 }
 
+/** A hand write-off of one product at the first branch, at noon UTC of `day` (RTV-32). */
+async function writtenOff(day: string, product: number): Promise<string> {
+  const [id, movement, at] = [randomUUID(), randomUUID(), `${day}T12:00:00Z`];
+  await admin.query(
+    `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, reason,
+                                  occurred_at, created_by, stock_location_id, inventory_status)
+     VALUES ($1, $2, $3, 'outbound', -1, 'kg', $4, 'rtv32', $5, $6,
+             (SELECT id FROM stock_locations WHERE store_id = $3 AND kind = 'primary'), 'sellable')`,
+    [movement, t.tenantId, t.storeId, t.products[product], at, t.actorId],
+  );
+  await admin.query(
+    `INSERT INTO erpnext_posting_status (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id, payload_hash)
+     VALUES ($1, $2, $3, 'stock_write_off', $4::uuid, 'retail-tower', 'stock_write_off:' || $4::text, repeat('d', 64))`,
+    [id, t.tenantId, t.storeId, movement],
+  );
+  await admin.query(
+    `INSERT INTO write_off_postings (intent_id, tenant_id, movement_id, store_id, erpnext_item_ref, erpnext_warehouse_ref,
+                                     quantity, unit, business_date, occurred_at)
+     VALUES ($1, $2, $3, $4, $5, 'W', 1, 'kg', $6, $7)`,
+    [id, t.tenantId, movement, t.storeId, `ITEM ${t.products[product]}`, day, at],
+  );
+  return id;
+}
+
 const retry = (id: string) => erpnext().feed.ackOutcome({ tenantId: t.tenantId, workItemRef: id, outcome: "failed_transient" });
 
 describe("the order", () => {
@@ -229,6 +253,19 @@ describe("a product's first stock at a branch", () => {
     expect(await erpnext().page()).toEqual([sold]);
     await erpnext().post(sold);
     expect(await erpnext().page()).toEqual([refundRow]);
+  });
+});
+
+describe("a hand write-off (RTV-32)", () => {
+  it("waits for the first stock of its product, and goes by its own time", async () => {
+    if (skipped()) return;
+    const lost = await writtenOff(D2, 1);
+    const sold = await sale(D4, 0);
+    const got = await receipt(D3, 1);
+    expect(await open()).toEqual([got, sold]);
+    await erpnext().post(got);
+    // Released, it takes a new place past what was already offered, as a waiting sale does.
+    expect(await erpnext().page()).toEqual([sold, lost]);
   });
 });
 

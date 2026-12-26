@@ -160,7 +160,7 @@ export {
   type SwitchDifference,
 } from "./helpers/inventory-effects/pending-aware";
 export { hasUnsettledLateEvent, lateEventsSettledBy } from "./helpers/inventory-effects/late-events-settled";
-export { IS_POSTED_WRITE_OFF, IS_SHIPMENT_LEG, notInAnchor, SINCE_ANCHOR, visibleIn } from "./helpers/inventory-effects/settled-by-count";
+export { IS_POSTED_WRITE_OFF, IS_SHIPMENT_LEG, IS_WRITE_OFF_ALREADY_COUNTED, notInAnchor, SINCE_ANCHOR, visibleIn } from "./helpers/inventory-effects/settled-by-count";
 export {
   countLineRefusals,
   hasEarlierMovementOpen,
