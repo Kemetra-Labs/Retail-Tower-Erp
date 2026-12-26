@@ -60,6 +60,16 @@ export const INSIGHTS_CARDS: readonly InsightsCard[] = [
     where: "books",
   },
   {
+    // RTV-156: no classic screen. Its reads are open to the roles of the cash differences entry.
+    id: "day-close",
+    group: "review",
+    title: "dayClose.title",
+    question: "dayClose.q",
+    gate: "/cash-differences",
+    to: "/next/insights/day-close",
+    where: "insights",
+  },
+  {
     id: "shifts",
     group: "review",
     title: "reports.item.shiftVariance.title",
@@ -125,6 +135,7 @@ export const INSIGHTS_VIEWS = [
   "lost-demand",
   "cashier-exceptions",
   "cash-differences",
+  "day-close",
 ] as const;
 export type InsightsView = (typeof INSIGHTS_VIEWS)[number];
 
@@ -143,4 +154,5 @@ export const VIEW_GATE: Readonly<Record<Exclude<InsightsView, "home">, string>> 
   "lost-demand": "/lost-demand",
   "cashier-exceptions": "/cashier-exceptions",
   "cash-differences": "/cash-differences",
+  "day-close": "/cash-differences",
 };

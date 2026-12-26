@@ -450,3 +450,52 @@
   gap: var(--d-3);
   min-inline-size: 0;
 }
+
+/* RTV-156 day close: the day picker and the five checks, one per row, stacking on a phone. */
+[data-ui="vnext"] .d-dc-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-3) var(--d-5);
+  align-items: end;
+  justify-content: space-between;
+  padding-block-start: var(--d-3);
+}
+[data-ui="vnext"] .d-dc-pick h2 {
+  margin: 0;
+}
+[data-ui="vnext"] .d-dc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-dc-row {
+  padding: var(--d-3) var(--d-5);
+}
+[data-ui="vnext"] .d-dc-row + .d-dc-row {
+  border-block-start: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-dc-head {
+  display: flex;
+  gap: var(--d-3);
+  align-items: center;
+  justify-content: space-between;
+}
+[data-ui="vnext"] .d-dc-head h3 {
+  margin: 0;
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-dc-head .d-pill {
+  flex: none;
+}
+[data-ui="vnext"] .d-dc-row p,
+[data-ui="vnext"] .d-dc-why {
+  margin: var(--d-1) 0 0;
+}
+[data-ui="vnext"] .d-dc-why {
+  padding-inline-start: var(--d-5);
+}
+[data-ui="vnext"] .d-dc-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-1) var(--d-4);
+}

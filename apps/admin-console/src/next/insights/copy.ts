@@ -66,6 +66,7 @@ export interface InsightsCopy {
   tLostDemand: string;
   tCashierExceptions: string;
   tCashDifferences: string;
+  tDayClose: string;
 }
 
 const AR: InsightsCopy = {
@@ -127,6 +128,7 @@ const AR: InsightsCopy = {
   tLostDemand: "الطلبات غير المُلبّاة",
   tCashierExceptions: "استثناءات الكاشير",
   tCashDifferences: "فروق النقدية",
+  tDayClose: "إقفال اليوم",
 };
 
 const EN: InsightsCopy = {
@@ -190,6 +192,7 @@ const EN: InsightsCopy = {
   tLostDemand: "Lost demand",
   tCashierExceptions: "Cashier exceptions",
   tCashDifferences: "Cash differences",
+  tDayClose: "Day close",
 };
 
 export function insightsCopyFor(locale: Locale): InsightsCopy {
