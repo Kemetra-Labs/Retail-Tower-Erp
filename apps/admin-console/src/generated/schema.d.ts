@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 59ff82259dcde9617c12aca5a4fc6d7396a6c201
+// Source: Kemetra-Labs/Retail-Tower-Erp @ e6a3235b5705d5188f21c794206fa40de98844a1
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
