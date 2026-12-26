@@ -1227,8 +1227,7 @@ singleInstanceReady
     // resolver, after the catalogue/branding IPC as before (see `bootstrap/payments-cart.ts`).
     registerPayments({ ...paymentsCartDeps, workerRegistry }, paymentsCore);
 
-    // ── Shared receipt printer + drawer ports (RT-15 S4: hoisted so the return payout reuses the
-    // same instances) and the RT-886 `printer.*` IPC (RT-1219, see `bootstrap/receipt-printer.ts`).
+    // ── Shared receipt printer + drawer ports (RT-15 S4) and `printer.*` IPC (RT-886, RT-1219).
     const { printPipeline, chosenPrinterName, drawerKickTransport } = registerReceiptPrinter({
       guardedIpcMain,
       db,
@@ -1361,6 +1360,8 @@ singleInstanceReady
     // RT-17 slices 3-4: shift sync and IPC, flag-gated, off by default (`bootstrap/shift.ts`).
     registerShift({
       ...deviceReadDownDeps,
+      drawerKickTransport,
+      printPipeline,
       safeStorage,
       managerPins,
       updateService,
@@ -1369,8 +1370,7 @@ singleInstanceReady
       heartbeatRef,
     });
 
-    // RT-772: after the last IPC registration, so a download that completes at once
-    // already sees the real shift, cart, payment, return and print state.
+    // RT-772: after the last IPC registration, so an immediate download sees the real state.
     startUpdater({ updateService });
 
     createWindow();

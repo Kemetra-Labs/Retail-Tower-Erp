@@ -2,6 +2,9 @@ import { ipcRenderer } from 'electron';
 
 import {
   PRINTER_IPC_CHANNELS,
+  type DrawerGetResponse,
+  type DrawerSetResponse,
+  type DrawerTestResponse,
   type PrinterBridgeAPI,
   type PrinterGetResponse,
   type PrinterListResponse,
@@ -20,4 +23,10 @@ export const printer: PrinterBridgeAPI = {
     ipcRenderer.invoke(PRINTER_IPC_CHANNELS.SET, request) as Promise<PrinterSetResponse>,
   testPrint: () =>
     ipcRenderer.invoke(PRINTER_IPC_CHANNELS.TEST_PRINT) as Promise<PrinterTestPrintResponse>,
+  drawerGet: () =>
+    ipcRenderer.invoke(PRINTER_IPC_CHANNELS.DRAWER_GET) as Promise<DrawerGetResponse>,
+  drawerSet: (request) =>
+    ipcRenderer.invoke(PRINTER_IPC_CHANNELS.DRAWER_SET, request) as Promise<DrawerSetResponse>,
+  drawerTest: () =>
+    ipcRenderer.invoke(PRINTER_IPC_CHANNELS.DRAWER_TEST) as Promise<DrawerTestResponse>,
 };

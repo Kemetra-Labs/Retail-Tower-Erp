@@ -65,6 +65,13 @@ function fakeBridge(over: Partial<PrinterBridgeAPI> = {}): FakeBridge {
           return Promise.resolve({ kind: 'ok', choice: req.choice });
         }),
     ),
+    drawerGet: vi.fn<PrinterBridgeAPI['drawerGet']>(() =>
+      Promise.resolve({ kind: 'ok', hasDrawer: false }),
+    ),
+    drawerSet: vi.fn<PrinterBridgeAPI['drawerSet']>(({ hasDrawer }) =>
+      Promise.resolve({ kind: 'ok', hasDrawer }),
+    ),
+    drawerTest: vi.fn<PrinterBridgeAPI['drawerTest']>(() => Promise.resolve({ kind: 'accepted' })),
     testPrint: vi.fn(
       over.testPrint ?? (() => Promise.resolve({ kind: 'accepted' as const, choice: saved })),
     ),

@@ -91,13 +91,18 @@ export async function dispatchFirstPrintOnFinalize(
       toContext(row),
     );
 
-    // Slice 4 (AD-8 / FR-040): chain the drawer-kick ONLY after a successful
-    // first print. A print FAILURE writes no drawer row — the drawer decision
-    // is re-evaluated when (and if) a retry succeeds (Slice 3 retry seam). The
-    // drawer dispatch is a sibling step: it never alters the print outcome and
-    // resolves void on its own internal faults (Sale stays durable — US1 sc.9).
-    if (result.ok && deps.drawerKickDispatcher !== undefined) {
-      await deps.drawerKickDispatcher.dispatchOnFirstPrintSuccess({
+    // Slice 4 (AD-8 / FR-040): chain the drawer-kick after a successful first
+    // print. A print FAILURE writes no drawer row — the drawer decision is
+    // re-evaluated when (and if) a retry succeeds (Slice 3 retry seam) — except
+    // for a cash sale on a till with a drawer (RTV-154): it opens now, so the
+    // cashier can give change, and the retry finds the row. The drawer dispatch is a sibling
+    // step: it never alters the print outcome and resolves void on its own internal faults (Sale stays durable — US1 sc.9).
+    const drawer = deps.drawerKickDispatcher;
+    if (
+      drawer !== undefined &&
+      (result.ok || drawer.opensWithoutReceipt(row.tender_lines_summary_json))
+    ) {
+      await drawer.dispatchOnFirstPrintSuccess({
         sale_id: row.sale_id,
         tenant_id: row.tenant_id,
         branch_id: row.branch_id,

@@ -122,13 +122,12 @@ export function startFinalizeListener(
     // the finalize→print seam by synthesising a `finalized` result for
     // the recovered sale_id (the seam reads the row + derives the
     // payload). The drawer-kick dispatcher is wired here too, so a
-    // recovered print success chains its drawer decision exactly like a
-    // live finalize (the dispatcher's readBySale guard makes it
-    // idempotent — a sale that already has a drawer row is a no-op).
+    // recovery never opens the drawer (RTV-154): it runs at app start, with
+    // nobody at the till, for sales that may be old.
     dispatchPrintRecovery: (sale_id: string): void => {
       void dispatchFirstPrintOnFinalize(
         { kind: 'finalized', sale_id, sale_number: '', receipt_number: '', finalized_at: '' },
-        { salesRepo, printDispatcher, drawerKickDispatcher },
+        { salesRepo, printDispatcher },
       ).catch((err: unknown) => {
         mainLogger.error({ sale_id, err }, 'finalize_recovery:print_recovery_unexpected');
       });

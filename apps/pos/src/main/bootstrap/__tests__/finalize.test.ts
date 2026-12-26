@@ -272,7 +272,7 @@ describe('startFinalizeListener (RT-893 extraction 6b)', () => {
       {
         salesRepo: h.deps.salesRepo,
         printDispatcher: h.deps.printDispatcher,
-        drawerKickDispatcher: h.deps.drawerKickDispatcher,
+        // RTV-154: no drawer at app start.
       },
     );
 

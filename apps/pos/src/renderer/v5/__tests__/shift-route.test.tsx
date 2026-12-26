@@ -247,6 +247,22 @@ describe('V5ShiftRoute — pay-in / pay-out', () => {
     expect(bridge.status).toHaveBeenCalledTimes(2);
   });
 
+  it('RTV-154/155: says the drawer stayed shut and prints the movement slip', async () => {
+    const { bridge, dialog } = await openDialog('payIn');
+    bridge.payIn.mockResolvedValue({
+      kind: 'recorded',
+      movementId: 'm-9',
+      shiftId: 'shift-1',
+      drawerFault: true,
+    });
+    type(SHIFT_COPY.amountLabel, '25');
+    press(SHIFT_COPY.record, dialog);
+    expect(await screen.findByText(SHIFT_COPY.drawerFault)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(bridge.printSlip).toHaveBeenCalledWith({ kind: 'movement', movementId: 'm-9' });
+    });
+  });
+
   it('sends a pay-out without a note when none is typed', async () => {
     const { bridge, dialog } = await openDialog('payOut');
     type(SHIFT_COPY.amountLabel, '10');
@@ -386,8 +402,13 @@ describe('V5ShiftRoute — the blind-count close', () => {
     const outcome = await screen.findByTestId('shift-closed-outcome');
     expect(outcome).toHaveTextContent(SHIFT_COPY.closed);
     expect(screen.queryByTestId('shift-variance')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(bridge.printSlip).toHaveBeenCalledWith({ kind: 'close', shiftId: 'shift-1' });
+    });
     expect(screen.queryByTestId('shift-unresolved-returns')).not.toBeInTheDocument();
     expect(await screen.findByLabelText(FLOAT_FIELD)).toBeInTheDocument();
+    // The screen changed to the closed state: still one slip.
+    expect(bridge.printSlip).toHaveBeenCalledTimes(1);
   });
 
   it.each([

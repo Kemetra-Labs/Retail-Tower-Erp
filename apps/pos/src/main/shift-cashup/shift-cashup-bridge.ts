@@ -45,6 +45,7 @@
  */
 import type {
   ShiftCashupBridgeAPI,
+  ShiftCountDrawerResponse,
   ShiftCloseRequest,
   ShiftCloseResponse,
   UnresolvedReturnCounts,
@@ -54,6 +55,8 @@ import type {
   ShiftOpenShiftView,
   ShiftStatusView,
 } from '../../shared/shift-cashup/types.js';
+import type { ShiftDrawer, ShiftDrawerRequest } from '../drawer/shift-drawer.js';
+import type { ShiftSlipService } from './shift-slip-service.js';
 import {
   ManagerPinRefusedError,
   type ManagerPinEnrollment,
@@ -82,6 +85,10 @@ export interface ShiftCashupBridgeLogger {
 
 export interface ShiftCashupBridgeDeps {
   service: ShiftCashupService;
+  /** RTV-154: the till's drawer for shift work; absent means no drawer. */
+  drawer?: ShiftDrawer;
+  /** RTV-155: the shift slips; absent, nothing is printed. */
+  slips?: ShiftSlipService;
   enrollment: ManagerPinEnrollment;
   logger: ShiftCashupBridgeLogger;
   /**
@@ -215,6 +222,26 @@ function movementOf(kind: CashMovementKind, req: ShiftMovementRequest): CashMove
   return { kind, amountMinor, reasonCode, ...(note === undefined ? {} : { note }) };
 }
 
+/** RTV-154: opens the drawer for a recorded fact; says so only when it did not open. */
+async function drawerFor(
+  drawer: ShiftDrawer | undefined,
+  request: ShiftDrawerRequest,
+): Promise<{ drawerFault?: true }> {
+  const outcome = await drawer?.open(request);
+  return outcome === 'failed' ? { drawerFault: true } : {};
+}
+
+/** RTV-154: the drawer for the closing count, before anything is recorded. */
+async function openForCount(
+  service: ShiftCashupService,
+  drawer: ShiftDrawer | undefined,
+): Promise<ShiftCountDrawerResponse> {
+  const { openShift } = await service.readStatus();
+  if (openShift === null) return { kind: 'refused', reason: 'shift_not_open' };
+  const outcome = await drawer?.open({ purpose: 'closing_count', shiftId: openShift.shiftId });
+  return { kind: 'drawer', outcome: outcome ?? 'no_drawer' };
+}
+
 export function createShiftCashupBridge(deps: ShiftCashupBridgeDeps): ShiftCashupBridgeAPI {
   const { service, enrollment, logger } = deps;
 
@@ -261,6 +288,7 @@ export function createShiftCashupBridge(deps: ShiftCashupBridgeDeps): ShiftCashu
       ...(approver === null ? {} : { approver }),
     });
     const answer = { kind: 'closed' as const, shiftId: closed.shiftId, closedAt: closed.closedAt };
+    if (approver !== null) deps.slips?.noteApprovedClose(closed.shiftId);
     return {
       ...answer,
       ...(approver === null ? {} : { varianceMinor: closed.varianceMinor }),
@@ -312,9 +340,13 @@ export function createShiftCashupBridge(deps: ShiftCashupBridgeDeps): ShiftCashu
   }
 
   function move(op: 'payIn' | 'payOut', kind: CashMovementKind, req: ShiftMovementRequest) {
-    return attempt(op, () => {
+    return attempt(op, async () => {
       const moved = service.recordCashMovement(movementOf(kind, req));
-      return { kind: 'recorded' as const, ...moved };
+      const fault = await drawerFor(deps.drawer, {
+        purpose: kind === 'pay_in' ? 'cash_in' : 'cash_out',
+        ...moved,
+      });
+      return { kind: 'recorded' as const, ...moved, ...fault };
     });
   }
 
@@ -326,7 +358,11 @@ export function createShiftCashupBridge(deps: ShiftCashupBridgeDeps): ShiftCashu
           openingFloatMinor: req.openingFloatMinor,
           ...(req.heldCashExcluded === undefined ? {} : { heldCashExcluded: req.heldCashExcluded }),
         });
-        return { kind: 'opened' as const, ...opened };
+        const fault = await drawerFor(deps.drawer, {
+          purpose: 'opening_float',
+          shiftId: opened.shiftId,
+        });
+        return { kind: 'opened' as const, ...opened, ...fault };
       }),
     payIn: (req) => move('payIn', 'pay_in', req),
     payOut: (req) => move('payOut', 'pay_out', req),
@@ -334,7 +370,10 @@ export function createShiftCashupBridge(deps: ShiftCashupBridgeDeps): ShiftCashu
     status: () =>
       attempt('status', async () => ({
         kind: 'status' as const,
-        status: statusView(await service.readStatus()),
+        status: {
+          ...statusView(await service.readStatus()),
+          hasDrawer: deps.drawer?.hasDrawer() ?? false,
+        },
       })),
     enrollManagerPin: (req) =>
       attempt('enrollManagerPin', async () => {
@@ -363,5 +402,8 @@ export function createShiftCashupBridge(deps: ShiftCashupBridgeDeps): ShiftCashu
         service.recordAbandonedCount({ countedCashMinor: req.countedCashMinor });
         return { kind: 'recorded' as const };
       }),
+    openCountDrawer: () => attempt('openCountDrawer', () => openForCount(service, deps.drawer)),
+    printSlip: (req) =>
+      attempt('printSlip', () => deps.slips?.print(req) ?? { kind: 'nothing_to_print' as const }),
   };
 }

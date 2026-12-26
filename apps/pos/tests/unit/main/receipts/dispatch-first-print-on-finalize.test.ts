@@ -182,6 +182,7 @@ describe('T273 — dispatchFirstPrintOnFinalize', () => {
 describe('T352 — drawer-kick chains after a successful first print', () => {
   function drawerDispatcherSpy() {
     return {
+      opensWithoutReceipt: vi.fn(() => false),
       dispatchOnFirstPrintSuccess: vi.fn<DrawerKickDispatcher['dispatchOnFirstPrintSuccess']>(() =>
         Promise.resolve(),
       ),
@@ -207,6 +208,21 @@ describe('T352 — drawer-kick chains after a successful first print', () => {
     // The cash gate reads this; the seam threads it verbatim from the Sale row.
     expect(arg.tender_lines_summary_json).toContain('cash');
     expect(arg.attribution_operator_id).toBe('op-abc');
+  });
+
+  it('still opens the drawer on a failed print when this till opens without a receipt (RTV-154)', async () => {
+    const d = deps(saleRow(), /* printOk */ false);
+    const drawerKickDispatcher = drawerDispatcherSpy();
+    drawerKickDispatcher.opensWithoutReceipt.mockReturnValue(true);
+    await dispatchFirstPrintOnFinalize(FINALIZED, {
+      salesRepo: d.salesRepo,
+      printDispatcher: d.printDispatcher,
+      drawerKickDispatcher,
+    });
+    expect(drawerKickDispatcher.opensWithoutReceipt).toHaveBeenCalledWith(
+      saleRow().tender_lines_summary_json,
+    );
+    expect(drawerKickDispatcher.dispatchOnFirstPrintSuccess).toHaveBeenCalledTimes(1);
   });
 
   it('does NOT chain the drawer-kick when the first print FAILED', async () => {
@@ -238,6 +254,7 @@ describe('T352 — drawer-kick chains after a successful first print', () => {
     const d = deps(saleRow());
     const logError = vi.fn();
     const drawerKickDispatcher = {
+      opensWithoutReceipt: vi.fn(() => false),
       dispatchOnFirstPrintSuccess: vi.fn(() => Promise.reject(new Error('drawer infra boom'))),
     };
     await expect(

@@ -28,6 +28,13 @@ export const PRINTER_COPY = {
   prompt: 'لم تُختر طابعة الإيصالات بعد، فتُطبع على طابعة Windows الافتراضية.',
   promptChoose: 'اختيار الطابعة',
   promptLater: 'لاحقًا',
+  // RTV-154: the cash drawer. PROPOSED copy, pending owner review.
+  drawerLegend: 'درج النقود',
+  drawerHas: 'هذا الجهاز متصل بدرج نقود عبر طابعة الإيصالات',
+  drawerTest: 'افتح الدرج للتجربة',
+  drawerSaved: 'حُفظ إعداد الدرج.',
+  drawerTestSent: 'أُرسل أمر فتح الدرج. تأكد أن الدرج فُتح.',
+  drawerTestFailed: 'لم يُفتح الدرج. تأكد من الطابعة ومن توصيل الدرج بها.',
 } as const;
 
 /** The printer's name as the operator reads it. */
