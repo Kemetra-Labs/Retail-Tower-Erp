@@ -1,5 +1,5 @@
 /**
- * RTV-153: `0198_sync_failure_alert_waiting` on a real PostgreSQL, over alert windows already stored (the UPGRADE path):
+ * RTV-153: `0196_sync_failure_alert_waiting` on a real PostgreSQL, over alert windows already stored (the UPGRADE path):
  *   - existing windows are kept; a till is named by the till conditions and only by them, and only a till of the store;
  *   - one window is open per store and condition, and per till for the till conditions;
  *   - the down also works as a NOSUPERUSER owner under FORCE row-level security, with till windows stored.
@@ -12,15 +12,15 @@ import { applyMigrationsBefore, asMigrationOwner, runSqlFile, startPgEnvOrSkip }
 import { startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0198_sync_failure_alert_waiting.sql";
+const UP_NAME = "0196_sync_failure_alert_waiting.sql";
 const UP = resolve(DRIZZLE_DIR, UP_NAME);
-const DOWN = resolve(DRIZZLE_DIR, "0198_sync_failure_alert_waiting.down.sql");
+const DOWN = resolve(DRIZZLE_DIR, "0196_sync_failure_alert_waiting.down.sql");
 
-const TENANT = "01980000-0000-7000-8000-00000000a001";
-const STORE = "01980000-0000-7000-8000-00000000a002";
-const OTHER_STORE = "01980000-0000-7000-8000-00000000a003";
-const TILL_1 = "01980000-0000-7000-8000-00000000a011";
-const TILL_2 = "01980000-0000-7000-8000-00000000a012";
+const TENANT = "01960000-0000-7000-8000-00000000a001";
+const STORE = "01960000-0000-7000-8000-00000000a002";
+const OTHER_STORE = "01960000-0000-7000-8000-00000000a003";
+const TILL_1 = "01960000-0000-7000-8000-00000000a011";
+const TILL_2 = "01960000-0000-7000-8000-00000000a012";
 const TABLES = ["sync_failure_alert_windows", "sync_failure_alert_deliveries"];
 
 let env: PgTestEnv | null = null;
@@ -67,7 +67,7 @@ const windows = async (): Promise<string[]> =>
     )
   ).rows.map((r) => r.condition_key);
 
-describe("0198_sync_failure_alert_waiting", () => {
+describe("0196_sync_failure_alert_waiting", () => {
   it("names a till only for the till conditions, and only a till of that store", async () => {
     if (env === null) return;
     await expect(insertWindow("till_silent", STORE, null)).rejects.toMatchObject({ code: "23514" });

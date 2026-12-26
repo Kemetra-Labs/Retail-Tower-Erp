@@ -1180,9 +1180,9 @@ never run by step 2.
 
   To go back to the old worker, `REVOKE` the same three before it starts.
 
-- **Migration `0198_sync_failure_alert_waiting` (RTV-153).** The alert can also
+- **Migration `0196_sync_failure_alert_waiting` (RTV-153).** The alert can also
   report a silent till, unsent sales on a till and postings that wait too long,
-  only with `SYNC_FAILURE_ALERT_WAITING_ENABLED=true`. A role created before 0198
+  only with `SYNC_FAILURE_ALERT_WAITING_ENABLED=true`. A role created before 0196
   needs the grants below whether or not that switch is set, at the same point as
   for 0195: **after the old worker stopped and before the new one starts**.
 
