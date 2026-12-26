@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: e6a3235b5705d5188f21c794206fa40de98844a1
+commit: 5afc02b48cd54769adc72a20252561831d048fb2
 source: services/backend-core/packages/contracts/openapi
 file: ai-answer-feedback.openapi.yaml 90708bf19612f0401f80fbc26bb7e153d14f2422
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
@@ -57,7 +57,7 @@ file: pos-pilot-releases.openapi.yaml 46ff5251c77606e32dcbc0d6cb804d141bdf2273
 file: pricing/pricing-offline-settings.yaml be16f66ea24349a8c4ffd63b1f38f15b2853e2fe
 file: sale-sync-ops/sale-sync-ops.yaml 53766b0b95d26685dbac8d302207461633a5433a
 file: settlement/settlement.yaml 8e2469ac0fab260d4a7d2546ebe3fc90be7d3312
-file: shift-closes.openapi.yaml 54606c157e11f666164b88f1ad6f77ca9bd327fe
+file: shift-closes.openapi.yaml dbe1979465d3605fb63127e375eb93fa444de86c
 file: stores.openapi.yaml 88ebbb33ba16d07cb5df3953c81dda05d86ff10d
 file: tenant-access-entitlement.openapi.yaml 99debdd1faa166550e4e5d14aba1cc15302f9843
 file: tenant-branding.openapi.yaml d65c37ff628f84657618e5d596e0ce19a9b17fc2

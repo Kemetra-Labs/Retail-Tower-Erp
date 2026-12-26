@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ e6a3235b5705d5188f21c794206fa40de98844a1
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 5afc02b48cd54769adc72a20252561831d048fb2
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -5140,12 +5140,17 @@ export namespace ShiftClosesSchema {
       PositiveDecimalAmount: components["schemas"]["NonNegativeDecimalAmount"] & string;
       /** @description Exact-decimal amount as a string that may be negative. Used for `variance`: a shortage is negative, an overage positive. */
       SignedDecimalAmount: string;
-      /** @description One recorded close, as listed. Every key is always present; a value that was not recorded is `null`. `forcedReason` is a string when `closeKind` is `forced` and `null` when it is `normal`. No tenant id, device id, payload hash or recording actor (see `ShiftCloseDetail`). The arithmetic holds exactly, as checked on ingest: `expectedCash = openingFloat + cashSalesTotal − cashRefundsTotal + payInTotal − payOutTotal` and `variance = countedCash − expectedCash`. */
+      /** @description One recorded close, as listed. Every key is always present; a value that was not recorded is `null`. `forcedReason` is a string when `closeKind` is `forced` and `null` when it is `normal`. No tenant id, payload hash or recording actor (see `ShiftCloseDetail`). The arithmetic holds exactly, as checked on ingest: `expectedCash = openingFloat + cashSalesTotal − cashRefundsTotal + payInTotal − payOutTotal` and `variance = countedCash − expectedCash`. */
       ShiftCloseSummary: {
         /** Format: uuid */
         shiftId: string;
         /** Format: uuid */
         storeId: string;
+        /**
+         * Format: uuid
+         * @description RTV-156. The till (device) the close came from.
+         */
+        deviceId?: string;
         currencyCode: components["schemas"]["CurrencyCode"];
         /**
          * Format: date-time
@@ -5202,6 +5207,11 @@ export namespace ShiftClosesSchema {
         shiftId: string;
         /** Format: uuid */
         storeId: string;
+        /**
+         * Format: uuid
+         * @description RTV-156. The till (device) the close came from.
+         */
+        deviceId?: string;
         currencyCode: components["schemas"]["CurrencyCode"];
         /**
          * Format: date-time
