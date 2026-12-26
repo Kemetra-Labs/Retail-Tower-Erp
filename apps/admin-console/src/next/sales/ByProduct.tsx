@@ -43,13 +43,15 @@ function useRange(clock: number): [DailyRange, (patch: Partial<DailyRange>) => v
 }
 
 function methodText(c: SalesCopy, method: PaymentTotal["method"]): string {
-  return {
+  const known: Readonly<Record<string, string>> = {
     cash: c.payCash,
     card_external: c.payCard,
     voucher: c.payVoucher,
     on_account: c.payOnAccount,
     unrecorded: c.payUnrecorded,
-  }[method];
+  };
+  // A payment type this build does not know yet is shown by its code, never dropped.
+  return known[method] ?? method;
 }
 
 function RangeBar({

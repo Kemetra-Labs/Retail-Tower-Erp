@@ -142,6 +142,15 @@ describe("By product, edges", () => {
     ).toBeTruthy();
   });
 
+  test("a payment type this build does not know is shown by its code", async () => {
+    const data = body([row("Milk 1L", "p1", "32.0000")], null);
+    get.mockResolvedValue(
+      ok({ ...data, payments: data.payments.map((p) => ({ ...p, method: "mobile_wallet" })) }),
+    );
+    mount("?from=2026-10-01&to=2026-10-07");
+    expect(await screen.findByText("mobile_wallet")).toBeTruthy();
+  });
+
   test("no file when the figures keep moving between pages", async () => {
     let call = 0;
     get.mockImplementation((_path, opts: { params: { query: { cursor?: string } } }) => {
