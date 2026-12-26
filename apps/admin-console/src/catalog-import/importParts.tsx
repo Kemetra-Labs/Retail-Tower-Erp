@@ -15,6 +15,7 @@ import type {
   RowStatus,
 } from "@/lib/catalog-import-queries";
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import {
   type ImportOutcome,
   STATUS_KEYS,
@@ -116,6 +117,15 @@ function IssueLine({
           {" "}
           {t.rich("catalogImport.issue.cellValue", { value: <bdi dir="ltr">{cell}</bdi> })}
         </span>
+      ) : null}
+      {issue.code === "category_not_found" ? (
+        <>
+          {" "}
+          {/* RTV-165: a new tab, so the upload being checked stays on screen. */}
+          <Link to="/next/products/categories" target="_blank">
+            {t("catalogImport.issue.openCategories")}
+          </Link>
+        </>
       ) : null}
     </>
   );

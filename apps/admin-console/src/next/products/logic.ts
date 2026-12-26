@@ -59,14 +59,20 @@ export const canReadTrackingProfile = (role: string | null | undefined): boolean
 
 /**
  * The routes: the catalog list (default), one product's page, (RT-1742, S4) unmatched barcodes,
- * (RT-1743, S5) brands and (RTV-160) shelf labels.
+ * (RT-1743, S5) brands, (RTV-165) categories and (RTV-160) shelf labels.
  */
-export type ProductsView = "catalog" | "product" | "unmatched" | "brands" | "labels";
+export type ProductsView = "catalog" | "product" | "unmatched" | "brands" | "categories" | "labels";
+
+const URL_VIEWS: readonly ProductsView[] = [
+  "product",
+  "unmatched",
+  "brands",
+  "categories",
+  "labels",
+];
 
 export function viewOf(urlView: string | undefined): ProductsView {
-  if (urlView === "product" || urlView === "unmatched" || urlView === "brands") return urlView;
-  if (urlView === "labels") return urlView;
-  return "catalog";
+  return URL_VIEWS.find((view) => view === urlView) ?? "catalog";
 }
 
 /** A product route id the API would refuse (not a UUID) reads as "not available", with no request. */

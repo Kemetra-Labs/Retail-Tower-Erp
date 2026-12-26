@@ -341,7 +341,8 @@ describe("T344 — malicious body override: UPDATE tenant_id/store_id reassignme
     ).rejects.toThrow(/row-level security/);
   });
 
-  it("tenant_product_categories: UPDATE SET tenant_id to foreign tenant is blocked by WITH CHECK", async () => {
+  // RTV-165: the domain role updates `name` and `retired_at` only, so the column grant refuses first.
+  it("tenant_product_categories: UPDATE SET tenant_id to foreign tenant is refused by the column grant", async () => {
     if (maybeSkip()) return;
     await expect(
       runWithTenantContext(env!.app, ctx, async (client) => {
@@ -350,7 +351,7 @@ describe("T344 — malicious body override: UPDATE tenant_id/store_id reassignme
           [TENANT_B, CATALOG_FIXTURE_IDS.categoryA],
         );
       }),
-    ).rejects.toThrow(/row-level security/);
+    ).rejects.toThrow(/permission denied/);
   });
 
   it("product_aliases: UPDATE SET tenant_id to foreign tenant is blocked by WITH CHECK", async () => {

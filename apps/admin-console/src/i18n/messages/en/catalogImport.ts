@@ -472,8 +472,9 @@ export const catalogImport: MessagesOf<typeof ar> = {
     "{field}: a formula with no saved result. Open the file, save it and upload again.",
   "catalogImport.issue.duplicate_in_file":
     "The identifier is repeated in row {row}. Keep one row per identifier.",
+  "catalogImport.issue.openCategories": "Open Categories (new tab)",
   "catalogImport.issue.category_not_found":
-    "The category is not among the organisation's categories. Write its name exactly; imports cannot create categories.",
+    "No category has this name. Add it under Products > Categories, or write the name exactly. Import does not create categories.",
   "catalogImport.issue.product_retired":
     "Matches a product withdrawn from the catalog ({name}). Import does not reactivate products.",
   "catalogImport.issue.already_exists":

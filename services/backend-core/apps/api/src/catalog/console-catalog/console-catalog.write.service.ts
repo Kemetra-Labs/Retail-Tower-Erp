@@ -41,9 +41,13 @@
  *     is refused the same way). A rename takes `expectedUpdatedAt` and the
  *     same strictly-later `updatedAt` rule as a product. Both are audited in
  *     their transaction; neither touches the POS change log.
+ *   - RTV-165 (categories): created and renamed as a brand is; retired only
+ *     while nothing live uses it. A retire locks the category row and then
+ *     reads products and offers; a product write share-locks the categories it
+ *     assigns, so neither can miss the other.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { rebuildOfferPackForCatalogChanges } from "../../offers";
+import { offersNameCategory, rebuildOfferPackForCatalogChanges } from "../../offers";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
@@ -70,7 +74,14 @@ import {
 } from "./console-catalog.domain";
 import { setDefaultPriceIn } from "./console-catalog.price";
 import { CatalogWriteRefusedError } from "./console-catalog.refusal";
-import { toBrand, type BrandRow, type ConsoleCatalogBrand, type ConsoleCatalogProductDetail } from "./console-catalog.projections";
+import {
+  toBrand,
+  toCategory,
+  type BrandRow,
+  type CategoryRow,
+  type ConsoleCatalogBrand,
+  type ConsoleCatalogCategory, type ConsoleCatalogProductDetail,
+} from "./console-catalog.projections";
 import {
   BRANDS_SQL,
   CatalogProductNotFoundError,
@@ -80,9 +91,11 @@ import {
 } from "./console-catalog.service";
 import type {
   CreateCatalogBrandBody,
+  CreateCatalogCategoryBody,
   CreateCatalogProductBody,
   ProductIdentifierKeyBody,
   RenameCatalogBrandBody,
+  RenameCatalogCategoryBody,
   RetireBody,
   SetProductDefaultPriceBody,
   UpdateCatalogProductBody,
@@ -98,6 +111,19 @@ export { CatalogWriteRefusedError };
 export interface CatalogWriteInput extends ScopedCatalogReadInput {
   readonly actorUserId: string;
   readonly requestId: string | null;
+}
+
+/** RTV-165: a category that is absent, of another tenant or retired → the non-disclosing 404. */
+export class CatalogCategoryNotFoundError extends Error {
+  constructor() {
+    super("category not found");
+    this.name = "CatalogCategoryNotFoundError";
+  }
+}
+
+/** The category a rename or retire addresses (path `categoryId`, already parsed). */
+export interface CategoryTarget {
+  readonly categoryId: string;
 }
 
 /** RT-1334: a brand that is absent, of another tenant or retired → the non-disclosing 404. */
@@ -135,11 +161,15 @@ const PRODUCT_TARGET = "tenant_product";
 const IDENTIFIER_TARGET = "product_alias";
 const OVERRIDE_TARGET = "store_product_override";
 const BRAND_TARGET = "tenant_product_brand";
+const CATEGORY_TARGET = "tenant_product_category";
+const CATEGORY_NAME_INDEX = "UQ_idx_tenant_product_categories_tenant_name";
+const CATEGORY_COLUMNS = "id::text AS category_id, name, description, updated_at";
 
 /** Reruns of a write whose transaction began in the row's `updated_at` millisecond. */
 const ADVANCE_ATTEMPTS = 5;
 
-interface BrandLockRow {
+/** A locked brand or category, the columns the write precondition reads. */
+interface NameLockRow {
   readonly name: string;
   readonly updated_ms: string;
   readonly can_advance: boolean;
@@ -153,6 +183,13 @@ interface OverrideLockRow {
   readonly updated_ms: string;
   readonly can_advance: boolean;
 }
+
+/** NO KEY UPDATE, so an offer publish's foreign key (KEY SHARE) does not deadlock with the offers lock. */
+const LOCK_CATEGORY_SQL = `
+  SELECT name,${UPDATED_MS_SQL}
+    FROM tenant_product_categories
+   WHERE tenant_id = $1::uuid AND id = $2::uuid AND retired_at IS NULL
+     FOR NO KEY UPDATE`;
 
 const LOCK_BRAND_SQL = `
   SELECT name,${UPDATED_MS_SQL}
@@ -194,6 +231,87 @@ export class ConsoleCatalogWriteService {
     });
   }
 
+  /** RTV-165 consoleCreateCatalogCategory — a new active category; a taken active name is `category_name_conflict`. */
+  async createCategory(input: CatalogWriteInput, body: CreateCatalogCategoryBody): Promise<ConsoleCatalogCategory> {
+    return await this.write(input, async (client) => {
+      const categoryId = newId();
+      const row = await categoryWrite(
+        client,
+        `INSERT INTO tenant_product_categories (id, tenant_id, name, created_by)
+         VALUES ($1::uuid, $2::uuid, $3, $4::uuid) RETURNING ${CATEGORY_COLUMNS}`,
+        [categoryId, input.tenantId, body.name, input.actorUserId],
+      );
+      await this.auditCategory(client, input, "create", categoryId, { new: { name: body.name } });
+      return toCategory(row);
+    });
+  }
+
+  /** RTV-165 consoleRenameCatalogCategory — as a brand rename. Its products and offers keep the category. */
+  async renameCategory(
+    input: CatalogWriteInput,
+    target: CategoryTarget,
+    body: RenameCatalogCategoryBody,
+  ): Promise<ConsoleCatalogCategory> {
+    const { categoryId } = target;
+    return await this.write(input, async (client) => {
+      const current = await lockCategory(client, input, categoryId, body);
+      const row = await categoryWrite(
+        client,
+        `UPDATE tenant_product_categories SET name = $3
+          WHERE tenant_id = $1::uuid AND id = $2::uuid RETURNING ${CATEGORY_COLUMNS}`,
+        [input.tenantId, categoryId, body.name],
+      );
+      await this.auditCategory(client, input, "rename", categoryId, { old: { name: current.name }, new: { name: body.name } });
+      return toCategory(row);
+    });
+  }
+
+  /**
+   * RTV-165 consoleRetireCatalogCategory — only a category nothing live uses: no product that is not retired, and no
+   * offer that is not ended or archived (else 409 `category_in_use`). Retired products keep it and its name.
+   */
+  async retireCategory(
+    input: CatalogWriteInput,
+    target: CategoryTarget,
+    body: RetireBody,
+  ): Promise<ConsoleCatalogCategory> {
+    const { categoryId } = target;
+    return await this.write(input, async (client) => {
+      const current = await lockCategory(client, input, categoryId, body);
+      const products = await client.query(
+        `SELECT 1 FROM tenant_products WHERE tenant_id = $1::uuid AND category_id = $2::uuid AND retired_at IS NULL LIMIT 1`,
+        [input.tenantId, categoryId],
+      );
+      if (products.rowCount !== 0 || (await offersNameCategory(client, input.tenantId, categoryId))) {
+        throw new CatalogWriteRefusedError("category_in_use");
+      }
+      const row = await categoryWrite(
+        client,
+        `UPDATE tenant_product_categories SET retired_at = now()
+          WHERE tenant_id = $1::uuid AND id = $2::uuid RETURNING ${CATEGORY_COLUMNS}`,
+        [input.tenantId, categoryId],
+      );
+      await this.auditCategory(client, input, "retire", categoryId, { old: { name: current.name } });
+      return toCategory(row);
+    });
+  }
+
+  private async auditCategory(
+    client: PoolClient,
+    input: CatalogWriteInput,
+    verb: "create" | "rename" | "retire",
+    categoryId: string,
+    changed: Record<string, unknown>,
+  ): Promise<void> {
+    await this.audit(client, input, {
+      action: `catalog.category.${verb}`,
+      targetType: CATEGORY_TARGET,
+      targetId: categoryId,
+      storeId: null,
+      metadata: { category_id: categoryId, ...changed },
+    });
+  }
+
   /** RT-1334 consoleCreateCatalogBrand — a new active brand; a taken active name is `brand_name_conflict`. */
   async createBrand(input: CatalogWriteInput, body: CreateCatalogBrandBody): Promise<ConsoleCatalogBrand> {
     return await this.write(input, async (client) => {
@@ -214,7 +332,7 @@ export class ConsoleCatalogWriteService {
   ): Promise<ConsoleCatalogBrand> {
     const { brandId } = target;
     return await this.write(input, async (client) => {
-      const r = await client.query<BrandLockRow>(LOCK_BRAND_SQL, [input.tenantId, brandId]);
+      const r = await client.query<NameLockRow>(LOCK_BRAND_SQL, [input.tenantId, brandId]);
       const current = r.rows[0];
       if (current === undefined) throw new CatalogBrandNotFoundError();
       requireExpected(current, body);
@@ -560,6 +678,34 @@ export class ConsoleCatalogWriteService {
         await new Promise((resolve) => setTimeout(resolve, attempt));
       }
     }
+  }
+}
+
+/** The active category under the write's precondition, locked; else the 404. */
+async function lockCategory(
+  client: PoolClient,
+  input: CatalogWriteInput,
+  categoryId: string,
+  body: { readonly expectedUpdatedAt: number },
+): Promise<NameLockRow> {
+  const r = await client.query<NameLockRow>(LOCK_CATEGORY_SQL, [input.tenantId, categoryId]);
+  const current = r.rows[0];
+  if (current === undefined) throw new CatalogCategoryNotFoundError();
+  requireExpected(current, body);
+  requireAdvance(current);
+  return current;
+}
+
+/** One category insert or update; a taken active name is `category_name_conflict`. */
+async function categoryWrite(client: PoolClient, sql: string, values: unknown[]): Promise<CategoryRow> {
+  try {
+    const r = await client.query<CategoryRow>(sql, values);
+    return r.rows[0] as CategoryRow;
+  } catch (err) {
+    if (isUniqueViolation(err) && (err as { constraint?: unknown }).constraint === CATEGORY_NAME_INDEX) {
+      throw new CatalogWriteRefusedError("category_name_conflict");
+    }
+    throw err;
   }
 }
 
