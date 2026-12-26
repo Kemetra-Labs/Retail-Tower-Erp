@@ -4,6 +4,8 @@
  * rule is unchanged: the tenant's `owner` and `tenant_admin`, plus a `store_manager` with access to
  * the store (all stores, or this one through `store_access`), with a live membership.
  *
+ * RTV-93: a `storeId` of null is a business-wide alert (the opening balances): `owner` and `tenant_admin` only.
+ *
  * It returns user ids only: whether a user is live, and their address, are `auth`'s (`users`). It
  * runs on the CALLER's client, so the caller's transaction and tenant GUC stay in force.
  */
@@ -18,6 +20,7 @@ const RECIPIENT_IDS_SQL = `
      AND (
        r.code IN ('owner', 'tenant_admin')
        OR (r.code = 'store_manager'
+           AND $2::uuid IS NOT NULL
            AND (m.store_access_kind = 'all'
                 OR (m.store_access_kind = 'specific'
                     AND EXISTS (SELECT 1 FROM store_access sa
@@ -30,7 +33,7 @@ const RECIPIENT_IDS_SQL = `
 export async function storeAlertRecipientUserIds(
   client: Pick<PoolClient, "query">,
   tenantId: string,
-  storeId: string,
+  storeId: string | null,
   onlyUserId?: string,
 ): Promise<string[]> {
   const r =

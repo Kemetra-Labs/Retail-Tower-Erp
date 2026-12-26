@@ -11,6 +11,7 @@ import {
   type Actions,
   WRITE_OFF_PATH,
   actionsOf,
+  batchShortfalls,
   daysBetween,
   hasUncopiable,
   isApproverRole,
@@ -226,12 +227,19 @@ function Lines({ c, request }: Readonly<{ c: WriteOffsCopy; request: WriteOffReq
   // A deleted store, or another one than the active store, answers "not found": nothing to retry.
   const failure = locations.error ?? locations.inlineError;
   const failed = failure && !isHiddenSection(failure.kind) ? failure : undefined;
+  const short = batchShortfalls([request]);
   return (
     <>
       {failed ? <ReadFailed c={c} error={failed} retry={locations.retry} /> : null}
       <ul className="d-wo-lines">
         {request.lines.map((line) => (
-          <LineFacts key={line.lineNo} c={c} line={line} location={nameOf(line.stockLocationId)} />
+          <LineFacts
+            key={line.lineNo}
+            c={c}
+            line={line}
+            location={nameOf(line.stockLocationId)}
+            short={short.has(`${request.id}:${line.lineNo}`)}
+          />
         ))}
       </ul>
     </>

@@ -651,6 +651,24 @@ describe('batch products', () => {
     expect(moved.rows).toEqual([{ id: batch }]);
   });
 
+  it('shows the recorded stock of the batch at the line, below zero too, only while the request waits (RTV-77)', async () => {
+    const product = await t.product({ mode: 'batch' });
+    const batch = await t.batch(product, 'LOT-77');
+    const line = t.line(product, { trackingIdentityId: batch, quantity: '103' });
+
+    const first = await created(MANAGER, [line]);
+    expect(first.lines[0]).toMatchObject({ recordedBatchQuantity: '100.0000' });
+
+    const approved = await t.approve(OWNER, first.id);
+    expect(approved.body).toMatchObject({ state: 'approved' });
+    expect(approved.body.lines[0].recordedBatchQuantity).toBeNull();
+
+    // The approved write-off left the batch below zero, and the next approver sees it. Stock of another status is not in it.
+    await t.stock(product, '7', { batch, status: 'damaged' });
+    const next = await created(MANAGER, [line, t.line(await t.product(), { quantity: '1' })]);
+    expect(next.lines.map((l: { recordedBatchQuantity: string | null }) => l.recordedBatchQuantity)).toEqual(['-3.0000', null]);
+  });
+
   it('waits for a hold of the batch that is being placed at the same moment, and then writes nothing', async () => {
     const product = await t.product({ mode: 'batch' });
     const batch = await t.batch(product);

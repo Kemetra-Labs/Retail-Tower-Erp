@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 1e654beca841fb324e531e04302a1501c403d5da
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 1253c8a0686e7b3e71029a7aa4fc33d5a93fbfa0
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -4107,26 +4107,6 @@ export namespace ErpnextReconciliationSchema {
       patch?: never;
       trace?: never;
     };
-    "/api/v1/catalog/erpnext-reconciliation/postings/expired-held": {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      /**
-       * List the sales held from ERPNext because a batch was expired.
-       * @description RTV-118. The tenant's `pending` sale postings whose current resolution has a line held as `expired`, oldest first, limited to the caller's store scope (as `listPostingBacklog`; an out-of-scope `storeId` is an empty page). These are not dead-letters and are not in the backlog. A released sale leaves the list. Roles: owner and tenant_admin; releasing (`reResolvePosting`) is the owner's.
-       */
-      get: operations["listExpiredHeldPostings"];
-      put?: never;
-      post?: never;
-      delete?: never;
-      options?: never;
-      head?: never;
-      patch?: never;
-      trace?: never;
-    };
     "/api/v1/catalog/erpnext-reconciliation/postings/{workItemRef}/repair": {
       parameters: {
         query?: never;
@@ -4158,8 +4138,7 @@ export namespace ErpnextReconciliationSchema {
       put?: never;
       /**
        * Re-resolve a pending posting intent from the current mappings.
-       * @description RT-333. ERP Integration baseline: an incorrect mapping discovered BEFORE any ERP side effect may be fixed by an explicit, audited re-resolution that creates a new resolution version and a controlled retry. The operator corrects the item / warehouse mapping first, then calls this: DP2 writes resolution version n+1 (`resolved_by = operator`) from the CURRENT mappings, points the intent at it and re-heads it with a fresh retry budget, with an `audit_events` row in the same transaction. Only a `pending` intent can be re-resolved: a `posted` row has an ERP side effect (reconciliation, never a remap) and a dead-letter goes through `repairPosting`. A reversal is never re-resolved (it must credit exactly what its sale posted), nor is a sale that already has a reversal intent. A connector post that raced the re-resolution acks the superseded `resolutionVersion` and is recorded `reconciliation_required`, never `posted`, and its failed / rejected ack changes nothing (012 1.6.0-draft). The 008 sale fact is NEVER mutated.
-       *     RTV-118: for a sale held because its batch was expired, this is the owner's release. It succeeds only when every such line's batch was not expired on the sale's business date by the Retail Tower expiry date AND by the date ERPNext last reported (a batch without a date passes only for a product that does not require one), and tracked selling is on. Otherwise 409 with the reason and nothing is written. Credit notes of the sale that have not posted do not block it; they are re-resolved from the released version and offered after the sale. `Idempotency-Key` REQUIRED.
+       * @description RT-333. ERP Integration baseline: an incorrect mapping discovered BEFORE any ERP side effect may be fixed by an explicit, audited re-resolution that creates a new resolution version and a controlled retry. The operator corrects the item / warehouse mapping first, then calls this: DP2 writes resolution version n+1 (`resolved_by = operator`) from the CURRENT mappings, points the intent at it and re-heads it with a fresh retry budget, with an `audit_events` row in the same transaction. Only a `pending` intent can be re-resolved: a `posted` row has an ERP side effect (reconciliation, never a remap) and a dead-letter goes through `repairPosting`. A reversal is never re-resolved (it must credit exactly what its sale posted), nor is a sale that already has a reversal intent. A connector post that raced the re-resolution acks the superseded `resolutionVersion` and is recorded `reconciliation_required`, never `posted`, and its failed / rejected ack changes nothing (012 1.6.0-draft). The 008 sale fact is NEVER mutated. `Idempotency-Key` REQUIRED.
        */
       post: operations["reResolvePosting"];
       delete?: never;
@@ -4292,51 +4271,6 @@ export namespace ErpnextReconciliationSchema {
   export type webhooks = Record<string, never>;
   export interface components {
     schemas: {
-      ExpiredHeldPostingPage: {
-        items: components["schemas"]["ExpiredHeldPosting"][];
-        nextCursor: string | null;
-      };
-      ExpiredHeldPosting: {
-        /**
-         * Format: uuid
-         * @description Pass to `reResolvePosting` when `nextStep` is `release`.
-         */
-        workItemRef: string;
-        /** Format: uuid */
-        saleRef: string;
-        /** Format: uuid */
-        storeId: string;
-        sourceSystem: string;
-        externalId: string;
-        /**
-         * @description The earliest step any line still needs. `await_erpnext_date`: no stock run has reported the batch's date. `correct_in_erpnext`: ERPNext's date has it expired on the sale date. `correct_in_retail_tower`: only Retail Tower's date does. `await_batch_link`: the dates are right, but a line's batch has no ERPNext Batch yet. `release`: the owner can release the sale. A batch that really was expired stays held and is settled by hand in ERPNext.
-         * @enum {string}
-         */
-        nextStep: "await_erpnext_date" | "correct_in_erpnext" | "correct_in_retail_tower" | "await_batch_link" | "release";
-        lines: components["schemas"]["ExpiredHeldLine"][];
-      };
-      ExpiredHeldLine: {
-        /** Format: uuid */
-        saleLineRef: string;
-        productName: string;
-        batchCode: string;
-        /**
-         * Format: date
-         * @description The sale's business date, the one expiry is judged on.
-         */
-        businessDate: string;
-        /**
-         * Format: date
-         * @description The batch's expiry date in Retail Tower now.
-         */
-        expiryDate: string | null;
-        /**
-         * Format: date
-         * @description The date ERPNext last reported (null with `erpnextExpiryKnown` true means it has none).
-         */
-        erpnextExpiryDate: string | null;
-        erpnextExpiryKnown: boolean;
-      };
       /** @description One 015 `permanently_rejected` posting dead-letter, projected (§IV) — NOT a raw DB row, NOT a stored 017 row (read in place over `erpnext_posting_status`). NO money field (the sale's amounts live on the 008 fact, not surfaced here). */
       PostingBacklogItem: {
         /**
@@ -4652,7 +4586,7 @@ export namespace ErpnextReconciliationSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or a sale that already has a reversal intent, or the current mappings do not resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its resolution version). For a sale held as expired (RTV-118): `batch_expired_in_erpnext`, `batch_expired_in_retail_tower`, `erpnext_batch_expiry_unknown`, `expired_release_owner_only`, `batch_not_linked_to_erpnext` or `tracked_selling_off`. `idempotency_key_conflict` (409) — the same `Idempotency-Key` reused with a DIFFERENT body. */
+      /** @description `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or a sale that already has a reversal intent, or the current mappings do not resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its resolution version). `idempotency_key_conflict` (409) — the same `Idempotency-Key` reused with a DIFFERENT body. */
       NotReResolvable: {
         headers: {
           [name: string]: unknown;
@@ -4740,37 +4674,6 @@ export namespace ErpnextReconciliationSchema {
         };
         400: components["responses"]["ValidationFailure"];
         401: components["responses"]["Unauthorized"];
-        429: components["responses"]["TooManyRequests"];
-      };
-    };
-    listExpiredHeldPostings: {
-      parameters: {
-        query?: {
-          /** @description Opaque pagination cursor from a prior page's `nextCursor`. Omit to start. The posting backlog's cursor is a numeric token (1–18 digits); anything else is a 400 `validation_error`. */
-          cursor?: components["parameters"]["Cursor"];
-          /** @description Maximum items per page (the 009 500/req ceiling). */
-          limit?: components["parameters"]["Limit"];
-          /** @description Optional store filter (within the session tenant scope). */
-          storeId?: components["parameters"]["StoreFilter"];
-        };
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description A page of held sales. */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["ExpiredHeldPostingPage"];
-          };
-        };
-        400: components["responses"]["ValidationFailure"];
-        401: components["responses"]["Unauthorized"];
-        404: components["responses"]["NotFound"];
         429: components["responses"]["TooManyRequests"];
       };
     };
@@ -16084,6 +15987,8 @@ export namespace InventorySchema {
         /** Format: uuid */
         trackingIdentityId: string | null;
         trackingCode: string | null;
+        /** @description RTV-77. What the store's ledger holds of this batch at the line's location and status now, which may be zero or below. Set only while the request is `pending`, on a line that names a batch and takes stock from the store; null otherwise, and for every `short_close` line. Till sales that named no batch are not in it. */
+        recordedBatchQuantity: string | null;
         quantity: components["schemas"]["PositiveDecimalQuantity"];
         stockingUnit: components["schemas"]["StockingUnit"];
         reason: string;

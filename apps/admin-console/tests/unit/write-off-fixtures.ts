@@ -22,6 +22,7 @@ export function requestLine(over: Record<string, unknown> = {}) {
     inventoryStatus: "sellable",
     trackingIdentityId: null,
     trackingCode: null,
+    recordedBatchQuantity: null,
     quantity: "2.5000",
     stockingUnit: "kg",
     reason: "Broken bottles",

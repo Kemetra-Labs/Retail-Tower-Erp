@@ -445,3 +445,32 @@ export function scaled(value: string): bigint | null {
   const n = BigInt(`${found[2]}${(found[3] ?? "").padEnd(4, "0")}`);
   return found[1] ? -n : n;
 }
+
+/**
+ * RTV-77 the lines, keyed `requestId:lineNo`, of a batch position that these requests together take more out of than the
+ * store has recorded. The server sends the recorded figure only for a waiting line that takes stock of a batch.
+ */
+export function batchShortfalls(requests: readonly WriteOffRequest[]): ReadonlySet<string> {
+  const positions = new Map<string, { asked: bigint; recorded: bigint; lines: string[] }>();
+  for (const request of requests) {
+    for (const line of request.lines) {
+      // A saved answer from before this field has none.
+      const recorded = scaled(line.recordedBatchQuantity ?? "");
+      const asked = scaled(line.quantity);
+      if (recorded === null || asked === null) continue;
+      const key = [
+        request.storeId,
+        line.trackingIdentityId,
+        line.stockLocationId,
+        line.inventoryStatus,
+      ].join("|");
+      const position = positions.get(key) ?? { asked: 0n, recorded, lines: [] };
+      position.asked += asked;
+      position.lines.push(`${request.id}:${line.lineNo}`);
+      positions.set(key, position);
+    }
+  }
+  return new Set(
+    [...positions.values()].filter((p) => p.asked > p.recorded).flatMap((p) => p.lines),
+  );
+}
