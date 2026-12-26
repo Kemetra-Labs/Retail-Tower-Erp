@@ -10,9 +10,11 @@
 import type { PoolClient } from "pg";
 
 import {
+  EXPIRED_HOLD_WAS_RELEASED_SQL,
   RESOLUTION_TRACKING_COLUMNS,
   resolutionTrackingJoin,
   resolutionTrackingSelect,
+  resolutionTrackingSelectReleasingExpired,
 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 
@@ -28,6 +30,8 @@ export interface FreezeResolutionInput {
   readonly kind: "sale_post" | "reversal";
   readonly saleId: string;
   readonly storeId: string;
+  /** RTV-118: drop the `expired` hold of a line whose date was corrected in both systems. */
+  readonly releaseExpiredHold?: boolean;
   /** RTV-133: read every line's VAT category again, also one that could be posted. */
   readonly readVatTreatmentAgain?: boolean;
 }
@@ -53,7 +57,8 @@ export interface AuditEventInput {
  * (`resolutionTrackingJoin`; a reversal copies its sale's), so re-resolving a
  * row-3 intent held as `edge_map_missing` once the edge map is repaired
  * releases it ("an edge map is repaired and re-posted", G7-9), while an
- * `expired` hold stays (it goes to the owner, RT-50 B1). RTV-133 (0194): a line
+ * `expired` hold stays unless `releaseExpiredHold` (RTV-118: the owner's
+ * release once the date is corrected in both systems). RTV-133 (0194): a line
  * keeps the VAT category of its previous version when it could be posted
  * (`standard`, `zero_rated`, `exempt`), so a later change of the product does
  * not touch it; any other is read again as it is NOW, and all of them with
@@ -100,7 +105,7 @@ export async function freezeOperatorResolution(
          SELECT $1, $2, $3, sl.id, m.erpnext_item_ref, m.id,
                 w.erpnext_warehouse_ref, w.id, 'operator',
                 ${firstResponsibilityPayerRefSql("$4")},
-                ${resolutionTrackingSelect},
+                ${input.releaseExpiredHold ? resolutionTrackingSelectReleasingExpired("sl", "$1") : resolutionTrackingSelect},
                 CASE WHEN NOT $7::boolean AND prev.vat_treatment IN ('standard', 'zero_rated', 'exempt')
                      THEN prev.vat_treatment ELSE COALESCE($6::jsonb ->> sl.tenant_product_ref::text, 'unclassified') END
            FROM ${saleLinesRelationSql("sl")}
@@ -133,6 +138,11 @@ export async function freezeOperatorResolution(
       written = resolved.rowCount ?? 0;
     }
     return written > 0 ? version : null;
+}
+
+/** RTV-118: the current version already offers a line recorded as expired. */
+export async function expiredHoldWasReleased(client: PoolClient, intentId: string): Promise<boolean> {
+  return (await client.query(EXPIRED_HOLD_WAS_RELEASED_SQL, [intentId])).rows.length > 0;
 }
 
 /** The freeze an operator's repair or re-resolve of one intent asks for. */

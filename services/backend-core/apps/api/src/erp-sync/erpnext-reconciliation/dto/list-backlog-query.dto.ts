@@ -33,3 +33,8 @@ export const ListBacklogQuerySchema = z
   .strict();
 
 export type ListBacklogQuery = z.infer<typeof ListBacklogQuerySchema>;
+
+/** RTV-118 `listExpiredHeldPostings`: the backlog's paging and store filter; there is no rejection category. */
+export const ListExpiredHeldQuerySchema = ListBacklogQuerySchema.omit({ class: true });
+
+export type ListExpiredHeldQuery = z.infer<typeof ListExpiredHeldQuerySchema>;

@@ -20,6 +20,7 @@ const submitBatch = vi.fn();
 vi.mock("@/lib/books-cutover-queries", () => ({
   consoleGetBooksCutover: (...a: unknown[]) => getCutover(...a),
   consoleSubmitBooksCutoverBatch: (...a: unknown[]) => submitBatch(...a),
+  consoleGetOlderPurchases: async () => ({ status: 404 }),
 }));
 const getReading = vi.fn();
 const requestReading = vi.fn();

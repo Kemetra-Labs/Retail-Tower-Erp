@@ -41,6 +41,10 @@ const LIFT = 10n ** BigInt(VALUE_SCALE - AMOUNT_SCALE);
 /** The decimals ERPNext keeps for the value of a stock line. The Connector refuses a part when its site differs. */
 const LINE_VALUE_DECIMALS = 2;
 
+/** "Received, not billed" at the amount scale (a credit); 0 when there is none. */
+const receivedNotBilled = (body: SubmitBooksCutoverBody): bigint =>
+  body.receivedNotBilled === undefined ? 0n : scaled(body.receivedNotBilled, AMOUNT_SCALE);
+
 /** `value` (scale 10, never negative) rounded to `LINE_VALUE_DECIMALS`, half to even, still at scale 10. */
 function roundedLineValue(value: bigint): bigint {
   const unit = 10n ** BigInt(VALUE_SCALE - LINE_VALUE_DECIMALS);
@@ -65,6 +69,7 @@ export function batchImbalance(body: SubmitBooksCutoverBody): bigint {
   }
   for (const r of body.receivables) total += scaled(r.outstandingAmount, AMOUNT_SCALE) * LIFT;
   for (const p of body.payables) total -= scaled(p.outstandingAmount, AMOUNT_SCALE) * LIFT;
+  total -= receivedNotBilled(body) * LIFT;
   for (const j of body.journalLines) {
     total += (scaled(j.debit, AMOUNT_SCALE) - scaled(j.credit, AMOUNT_SCALE)) * LIFT;
   }
@@ -131,9 +136,11 @@ function checkJournal(body: SubmitBooksCutoverBody): void {
     const credit = scaled(j.credit, AMOUNT_SCALE) > 0n;
     if (debit === credit) throw new OpeningBatchInvalidError("A journal line needs exactly one of debit and credit.");
   }
-  // RTV-89: the lines post as one Journal Entry, with one row more on Temporary Opening when they do not balance.
-  const net = body.journalLines.reduce((n, j) => n + scaled(j.debit, AMOUNT_SCALE) - scaled(j.credit, AMOUNT_SCALE), 0n);
-  const rows = body.journalLines.length + (net === 0n ? 0 : 1);
+  // RTV-89: the lines post as one Journal Entry, with a row for "received, not billed" (RTV-127) when there is one, and
+  // one more on Temporary Opening when they do not balance.
+  const unbilled = receivedNotBilled(body);
+  const net = body.journalLines.reduce((n, j) => n + scaled(j.debit, AMOUNT_SCALE) - scaled(j.credit, AMOUNT_SCALE), -unbilled);
+  const rows = body.journalLines.length + (unbilled === 0n ? 0 : 1) + (net === 0n ? 0 : 1);
   if (rows > MAX_ROWS) {
     throw new OpeningBatchInvalidError(`The journal needs ${rows} rows in ERPNext; it posts at most ${MAX_ROWS} at once.`);
   }
@@ -146,12 +153,29 @@ export function checkInvoicesBeforeStart(body: SubmitBooksCutoverBody, startDate
   }
 }
 
+/** RTV-127: only a payable names a purchase invoice, and no invoice twice. */
+function checkPurchaseInvoiceIds(body: SubmitBooksCutoverBody): void {
+  if (body.receivables.some((r) => r.purchaseInvoiceId !== undefined)) {
+    throw new OpeningBatchInvalidError("A receivable cannot name a purchase invoice.");
+  }
+  if (firstDuplicate(body.payables.flatMap((p) => (p.purchaseInvoiceId === undefined ? [] : [p.purchaseInvoiceId]))) !== null) {
+    throw new OpeningBatchInvalidError("A purchase invoice is named by two payables.");
+  }
+}
+
 /** Every 400 rule the schema cannot express, in contract order. Nothing is read from the database here. */
 export function checkBatchRules(body: SubmitBooksCutoverBody, now: Date): void {
   if (body.cutoverDate > latestToday(now)) throw new OpeningBatchInvalidError("cutoverDate is in the future.");
   const empty =
-    body.stock.length === 0 && body.receivables.length === 0 && body.payables.length === 0 && body.journalLines.length === 0;
-  if (empty) throw new OpeningBatchInvalidError("The batch has nothing in it.");
+    body.stock.length === 0 &&
+    body.receivables.length === 0 &&
+    body.payables.length === 0 &&
+    body.journalLines.length === 0 &&
+    body.receivedNotBilled === undefined;
+  if (body.nothingToOpen === true) {
+    if (!empty) throw new OpeningBatchInvalidError("nothingToOpen needs an empty batch.");
+  } else if (empty) throw new OpeningBatchInvalidError("The batch has nothing in it.");
+  checkPurchaseInvoiceIds(body);
   checkStock(body);
   checkPartCount(body.stock, 0);
   checkInvoices(body);

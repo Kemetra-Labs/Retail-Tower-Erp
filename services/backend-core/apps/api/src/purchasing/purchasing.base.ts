@@ -77,6 +77,12 @@ export const invalid = (message: string): Error => new BadRequestException({ cod
 export const conflict = (code: string, message: string): Error => new ConflictException({ code, message });
 export const unprocessable = (code: string, message: string, details?: Body | readonly Body[]): Error =>
   new UnprocessableEntityException({ code, message, ...(details === undefined ? {} : { details }) });
+/** RTV-127: what is billed or paid on an older purchase from the start day on has to reach ERPNext, which holds it. */
+export const olderPurchaseNeedsPosting = (): Error =>
+  unprocessable('posting_off', 'Purchase posting is switched off, so ERPNext would never hear of this document on a purchase from before the books start.');
+/** RTV-127: the opening already holds the time before the books start, so nothing new may be dated there. */
+export const beforeBooksStart = (start: string): Error =>
+  unprocessable('before_books_start', `The books start on ${start} and the opening balances have been sent. Use a date from that day on.`);
 export const badToken = (): Error => invalid('pageToken is not a continuation token of this list.');
 
 export const DEFAULT_PAGE_SIZE = 50;

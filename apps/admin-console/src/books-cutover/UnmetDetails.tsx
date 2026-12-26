@@ -4,8 +4,8 @@
  * fiscal year, and the goods on the way the opening stock holds too little of.
  */
 import { DataTableScroll } from "@/components/DataTableScroll";
-import { useT } from "@/i18n";
-import type { OpeningPreconditionDetails } from "@/lib/books-cutover-queries";
+import { type MessageKey, formatMoney, useT } from "@/i18n";
+import type { OlderPurchaseProblem, OpeningPreconditionDetails } from "@/lib/books-cutover-queries";
 import { useProductNames } from "@/lib/useProductNames";
 import type { StoreNames } from "./GoodsOnTheWay";
 import { unmetKey } from "./openingWait";
@@ -77,12 +77,60 @@ function ShortStock({
   );
 }
 
+const PROBLEM_KEY: Record<OlderPurchaseProblem["problem"], MessageKey> = {
+  missing: "booksCutover.older.problem.missing",
+  different: "booksCutover.older.problem.different",
+  not_open: "booksCutover.older.problem.notOpen",
+};
+
+/** RTV-127: where what was sent differs from the older purchases as they stand now. */
+function OlderDifferences({
+  invoices,
+  receivedNotBilled,
+  currency,
+}: Readonly<{
+  invoices: readonly OlderPurchaseProblem[];
+  receivedNotBilled: string | null;
+  currency: string | undefined;
+}>) {
+  const t = useT();
+  return (
+    <>
+      {invoices.length > 0 ? (
+        <ul className="books-cutover__facts" data-testid="books-cutover-older-differences">
+          {invoices.map((i) => (
+            <li key={i.purchaseInvoiceId}>
+              <bdi dir="auto">{i.supplierInvoiceNumber ?? i.purchaseInvoiceId}</bdi>:{" "}
+              {t(PROBLEM_KEY[i.problem])}
+              {i.outstandingAmount === null ? null : (
+                <>
+                  {" "}
+                  <bdi dir="ltr">{formatMoney(i.outstandingAmount, currency)}</bdi>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {receivedNotBilled === null ? null : (
+        <p>
+          {t("booksCutover.older.unbilledNow")}{" "}
+          <bdi dir="ltr">{formatMoney(receivedNotBilled, currency)}</bdi>
+        </p>
+      )}
+    </>
+  );
+}
+
 export function UnmetDetails({
   details,
   tenantId,
   storeNames,
+  currency,
 }: Readonly<{
   details: OpeningPreconditionDetails;
+  /** The currency of the file that was refused. */
+  currency?: string | undefined;
   tenantId: string;
   storeNames: StoreNames;
 }>) {
@@ -97,6 +145,12 @@ export function UnmetDetails({
         </p>
       ) : null}
       <ShortStock lines={details.shortStock} tenantId={tenantId} storeNames={storeNames} />
+      {/* A server from before 1.6.0 sends neither. */}
+      <OlderDifferences
+        invoices={details.olderInvoices ?? []}
+        receivedNotBilled={details.receivedNotBilled ?? null}
+        currency={currency}
+      />
     </div>
   );
 }

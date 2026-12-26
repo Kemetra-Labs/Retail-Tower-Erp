@@ -141,7 +141,7 @@ function ManageArea({
   view: BooksCutoverView;
   tenantId: string;
   storeNames: ReadonlyMap<string, string>;
-  onOutcome: (outcome: SettledSubmit) => void;
+  onOutcome: (outcome: SettledSubmit, currency?: string) => void;
 }>) {
   const t = useT();
   const submit = useBooksCutoverSubmit(tenantId);
@@ -172,7 +172,9 @@ function ManageArea({
           tenantId={tenantId}
           storeNames={storeNames}
           pending={submit.pending}
-          onSubmit={(body: SubmitBooksCutoverBody) => void submit.submit(body).then(onOutcome)}
+          onSubmit={(body: SubmitBooksCutoverBody) =>
+            void submit.submit(body).then((o) => onOutcome(o, body.currencyCode))
+          }
         />
       </div>
     </>
@@ -185,7 +187,8 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
   const storeNames = useStoreNames(tenantId);
   // The outcome lives above the read's states, so it survives a re-read.
   const [settled, setSettled] = useState<
-    { outcome: SettledSubmit; batchId: string | null | undefined } | undefined
+    | { outcome: SettledSubmit; batchId: string | null | undefined; currency?: string | undefined }
+    | undefined
   >();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const read = query.data;
@@ -201,8 +204,8 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
     settled?.outcome.kind === "preconditionsUnmet" && settled.batchId !== cutover?.latestBatchId;
   const outcome = outdated ? undefined : settled?.outcome;
 
-  function settle(result: SettledSubmit): void {
-    setSettled({ outcome: result, batchId: cutover?.latestBatchId });
+  function settle(result: SettledSubmit, currency?: string): void {
+    setSettled({ outcome: result, batchId: cutover?.latestBatchId, currency });
     // The form may give way to the status: the heading owns focus (UX-11.8).
     requestAnimationFrame(() => headingRef.current?.focus());
   }
@@ -230,7 +233,12 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
         <ChangedLines details={outcome.details} storeNames={storeNames} />
       ) : null}
       {outcome?.kind === "preconditionsUnmet" && outcome.details ? (
-        <UnmetDetails details={outcome.details} tenantId={tenantId} storeNames={storeNames} />
+        <UnmetDetails
+          details={outcome.details}
+          tenantId={tenantId}
+          storeNames={storeNames}
+          currency={settled?.currency}
+        />
       ) : null}
       {!read ? <ListState state="loading" label={t("booksCutover.loadingNoun")} /> : null}
       {read?.kind === "error" ? <ReadFailed read={read} onRetry={retry} /> : null}

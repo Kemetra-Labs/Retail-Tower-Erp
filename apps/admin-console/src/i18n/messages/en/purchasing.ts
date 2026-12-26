@@ -355,7 +355,7 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.errors.credit_not_available":
     "Nothing was recorded. Some of the supplier credit is no longer there. Check the credit amounts, then confirm again.",
   "purchasing.errors.posting_off":
-    "Nothing was recorded. This document is in ERPNext, but posting purchases to ERPNext is switched off. Ask support to switch it on first.",
+    "Nothing was recorded. ERPNext holds what this document is about, but posting purchases to ERPNext is switched off. Ask support to switch it on first.",
   "purchasing.reading.asOf": "Amounts owed come from ERPNext, as of {time}.",
   "purchasing.reading.updating": "A newer reading is on its way.",
   "purchasing.reading.notUsable": "Invoices in ERPNext cannot be paid right now",
@@ -424,4 +424,10 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.refusal.returnsRefused": "Returns ERPNext did not accept, contact support: {list}",
   "purchasing.refusal.arrived":
     "New balances arrived from ERPNext. Check the amounts, then confirm the payment again. Nothing has been recorded yet.",
+  "purchasing.errors.before_books_start":
+    "Nothing was recorded. The date is before the books start, and the opening balances have been sent. Use a date from the start day on.",
+  "purchasing.errors.return_of_older_goods":
+    "Nothing was recorded. These goods were bought before the books started, so their return cannot be recorded here now. Ask the accountant to record it.",
+  "purchasing.errors.return_before_document":
+    "A return cannot be dated before its receipt or its supplier invoice.",
 };

@@ -26,6 +26,8 @@ import { tenantCurrencyCode } from '../tenants';
 import {
   PurchasingBase,
   badToken,
+  beforeBooksStart,
+  olderPurchaseNeedsPosting,
   checkPostedCosts,
   conflict,
   goodsLineFields,
@@ -42,9 +44,11 @@ import {
   type GoodsLineInput,
   type PurchasingCaller,
 } from './purchasing.base';
-import { COST_SCALE, CURRENCY_SCALE, QUANTITY_SCALE, atScale, fromScaled, lineCostOf, toScaled } from './purchasing.money';
+import { purchaseItemRefs } from '../erp-sync';
+import { isCarried, isOlder, readBooksDates, type BooksDates } from './books-dates';
+import { COST_SCALE, CURRENCY_SCALE, QUANTITY_SCALE, atScale, fromScaled, lineCostOf, toScaled, POSTED_COST_SCALE } from './purchasing.money';
 import { invoiceBody } from './purchasing.projection';
-import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type SupplierRow } from './purchasing.store';
+import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type ReceiptLineRow, type SupplierRow } from './purchasing.store';
 import { invoiceBalances, type InvoicePayment } from './supplier-balance.store';
 import { goodsLeftRequestIds } from './supplier-return-requests.store';
 import {
@@ -91,6 +95,8 @@ interface InvoicePlan {
   readonly beforeReturns: string | null;
   /** The `direct` invoice's stock receipt: the warehouse (posting on) and the lines to move. */
   readonly direct: { readonly warehouse: string | null; readonly goods: ReturnType<typeof priceLines> } | null;
+  /** Whether this invoice gets a posting intent: purchase posting is on, and it is not carried into the opening. */
+  readonly posts: boolean;
 }
 
 const duplicateNumber = (): Error => conflict('duplicate_supplier_invoice', 'This supplier already has an invoice with this number.');
@@ -129,6 +135,37 @@ function checkPostedTotal(supplierTotal: string): void {
   if (atScale(supplierTotal, CURRENCY_SCALE) === null) {
     throw invalid(`supplierTotal has more than ${CURRENCY_SCALE} decimal places, the most an invoice sent to ERPNext can total.`);
   }
+}
+
+/**
+ * RTV-127: an older receipt may hold a unit cost finer than the posting feed carries, taken while posting was off. The
+ * bill sends it at the feed's precision when that gives the same line amount, and is refused otherwise.
+ */
+function postableUnitCost(unitCost: string, quantity: string, lineCost: string): string {
+  const step = 10n ** BigInt(COST_SCALE - POSTED_COST_SCALE);
+  const rounded = ((toScaled(unitCost, COST_SCALE)! + step / 2n) / step) * step;
+  const amount = lineCostOf(toScaled(quantity, QUANTITY_SCALE)!, rounded);
+  if (amount * CENT_AT_COST_SCALE !== toScaled(lineCost, COST_SCALE)!) {
+    throw unprocessable('receipt_not_billable', 'A receipt line has a unit cost with more decimals than ERPNext can be sent without changing its amount.');
+  }
+  return fromScaled(rounded, COST_SCALE);
+}
+
+/** RTV-127: what the books start date and the posting switch allow a bill for these receipts. */
+function checkBillDates(
+  receipts: readonly { readonly posting_status_id: string | null }[],
+  carried: ReadonlySet<string>,
+  dates: BooksDates,
+  invoiceDate: string,
+  on: boolean,
+): void {
+  if (!on && receipts.some((r) => r.posting_status_id !== null)) {
+    throw unprocessable('posting_off', 'A receipt is in ERPNext and purchase posting is switched off, so ERPNext would never hear of this invoice.');
+  }
+  // After the opening is sent, the only new bill dated before the books is a late one for carried receipts.
+  if (dates.submitted && isOlder(dates, invoiceDate) && carried.size < receipts.length) throw beforeBooksStart(dates.start!);
+  // An older receipt's value enters ERPNext with the opening. A bill after that has to reach ERPNext too.
+  if (!on && carried.size > 0 && (dates.submitted || !isOlder(dates, invoiceDate))) throw olderPurchaseNeedsPosting();
 }
 
 @Injectable()
@@ -189,16 +226,17 @@ export class SupplierInvoiceService extends PurchasingBase {
         const supplier = await loadSupplier(client, input.supplierId);
         if (supplier === null) throw notFound();
         if (!supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
+        const dates = await readBooksDates(client, caller.tenantId);
         const plan =
           input.basis === 'direct'
-            ? await this.directPlan(client, caller, scope, input.storeId.toLowerCase(), goods!, input.invoiceDate, on)
-            : await this.receiptsPlan(client, caller, scope, supplier, input.receiptIds, input.invoiceDate, on);
+            ? await this.directPlan(client, caller, scope, input.storeId.toLowerCase(), goods!, input.invoiceDate, on, dates)
+            : await this.receiptsPlan(client, caller, scope, supplier, input.receiptIds, input.invoiceDate, on, dates);
         if (input.vatApplies) {
           throw unprocessable('vat_not_registered', 'The tenant is not VAT-registered, so an invoice cannot carry Input VAT.');
         }
         checkSupplierTotal(plan, input.supplierTotal, input.vatApplies);
         if (await invoiceNumberTaken(client, supplier.id, input.supplierInvoiceNumber)) throw duplicateNumber();
-        return await this.record(client, caller, supplier, input, plan, on);
+        return await this.record(client, caller, supplier, input, plan);
       });
     } catch (err: unknown) {
       if (isUniqueViolation(err, INVOICE_NUMBER_INDEX)) throw duplicateNumber();
@@ -218,6 +256,7 @@ export class SupplierInvoiceService extends PurchasingBase {
     requested: readonly string[],
     invoiceDate: string,
     on: boolean,
+    dates: BooksDates,
   ): Promise<InvoicePlan> {
     const ids = requested.map((id) => id.toLowerCase());
     const receipts = await lockReceipts(client, ids);
@@ -228,13 +267,15 @@ export class SupplierInvoiceService extends PurchasingBase {
       client,
       receipts.map((r) => r.posting_status_id),
     );
-    if (!on && receipts.some((r) => r.posting_status_id !== null)) {
-      throw unprocessable('posting_off', 'A receipt is in ERPNext and purchase posting is switched off, so ERPNext would never hear of this invoice.');
-    }
+    // RTV-127: an older receipt is billable without a posting: its value is "received, not billed" in the opening.
+    const carried = new Set(receipts.filter((r) => isCarried(dates, r)).map((r) => r.id));
+    checkBillDates(receipts, carried, dates, invoiceDate, on);
+    const posts = on && !(isOlder(dates, invoiceDate) && !dates.submitted);
     const billable = (r: (typeof receipts)[number]): boolean =>
       r.supplier_id === supplier.id &&
       r.invoice_id === null &&
-      isSettled(r.posting_status_id, r.posting_status_id === null ? undefined : states.get(r.posting_status_id), on);
+      (carried.has(r.id) ||
+        isSettled(r.posting_status_id, r.posting_status_id === null ? undefined : states.get(r.posting_status_id), on));
     if (!receipts.every(billable)) {
       throw unprocessable('receipt_not_billable', 'A receipt is already billed, of another supplier, or not posted yet.');
     }
@@ -250,7 +291,8 @@ export class SupplierInvoiceService extends PurchasingBase {
       (a, b) => order.get(a.receipt_id)! - order.get(b.receipt_id)! || a.line_seq - b.line_seq,
     );
     const billed = lines.flatMap((l) => {
-      const returned = on ? toScaled(l.returned_quantity, QUANTITY_SCALE)! : 0n;
+      // A bill ERPNext never gets is in full: what was returned is taken off it where it is counted (older-purchases.ts).
+      const returned = (carried.has(l.receipt_id) ? posts : on) ? toScaled(l.returned_quantity, QUANTITY_SCALE)! : 0n;
       if (returned === 0n) return [{ line: l, quantity: l.quantity, lineCost: l.line_cost }];
       const left = toScaled(l.quantity, QUANTITY_SCALE)! - returned;
       if (left <= 0n) return [];
@@ -260,7 +302,14 @@ export class SupplierInvoiceService extends PurchasingBase {
     if (new Set(billed.map((b) => b.line.receipt_id)).size !== ids.length) {
       throw unprocessable('receipt_not_billable', 'Everything on a receipt was returned to the supplier, so there is nothing to bill.');
     }
-    if (on && billed.some((b) => b.line.erpnext_item_ref === null)) {
+    // An older receipt froze no ERPNext Item: the bill takes the current mapping.
+    const older = posts
+      ? await purchaseItemRefs(client, [...new Set(billed.filter((b) => carried.has(b.line.receipt_id)).map((b) => b.line.tenant_product_ref))])
+      : new Map<string, string>();
+    const itemRef = (l: ReceiptLineRow): string | null => (carried.has(l.receipt_id) ? older.get(l.tenant_product_ref) ?? null : l.erpnext_item_ref);
+    const unitCostOf = (b: (typeof billed)[number]): string =>
+      posts && carried.has(b.line.receipt_id) ? postableUnitCost(b.line.unit_cost, b.quantity, b.lineCost) : b.line.unit_cost;
+    if (posts && billed.some((b) => itemRef(b.line) === null)) {
       throw unprocessable('item_not_mapped', 'A billed receipt line has no ERPNext Item.');
     }
     const net = (costs: readonly string[]): string =>
@@ -270,20 +319,24 @@ export class SupplierInvoiceService extends PurchasingBase {
     return {
       storeId: null,
       receiptIds: ids,
-      lines: billed.map(({ line: l, quantity, lineCost }) => ({
+      lines: billed.map((b) => {
+        const { line: l, quantity, lineCost } = b;
+        return {
         receiptId: l.receipt_id,
         receiptLineId: l.id,
         tenantProductRef: l.tenant_product_ref,
         productName: l.product_name,
         quantity,
         stockingUnit: l.stocking_unit,
-        unitCost: l.unit_cost,
+        unitCost: unitCostOf(b),
         lineCost,
-        erpnextItemRef: on ? l.erpnext_item_ref : null,
-      })),
+        erpnextItemRef: posts ? itemRef(l) : null,
+        };
+      }),
       netAmount,
       beforeReturns: beforeReturns === netAmount ? null : beforeReturns,
       direct: null,
+      posts,
     };
   }
 
@@ -296,12 +349,15 @@ export class SupplierInvoiceService extends PurchasingBase {
     goods: ReturnType<typeof priceLines>,
     invoiceDate: string,
     on: boolean,
+    dates: BooksDates,
   ): Promise<InvoicePlan> {
+    const older = isOlder(dates, invoiceDate);
+    if (older && dates.submitted) throw beforeBooksStart(dates.start!);
     const timezone = await this.liveStore(client, caller, store, scope);
     const productIds = [...new Set(goods.map((l) => l.tenantProductRef))];
     const products = await this.receivableProducts(client, caller.tenantId, productIds);
     if (await isFutureBusinessDate(client, timezone, invoiceDate)) throw invalid('invoiceDate must not be in the future.');
-    const refs = on ? await this.goodsErpRefs(client, store, productIds) : null;
+    const refs = on && !older ? await this.goodsErpRefs(client, store, productIds) : null;
     return {
       storeId: store,
       receiptIds: [],
@@ -314,6 +370,7 @@ export class SupplierInvoiceService extends PurchasingBase {
       netAmount: totalOf(goods),
       beforeReturns: null,
       direct: { warehouse: refs?.warehouse ?? null, goods },
+      posts: on && !older,
     };
   }
 
@@ -323,8 +380,8 @@ export class SupplierInvoiceService extends PurchasingBase {
     supplier: SupplierRow,
     input: CreateInvoiceInput,
     plan: InvoicePlan,
-    on: boolean,
   ): Promise<Body> {
+    const on = plan.posts;
     const currency = await tenantCurrencyCode(client, caller.tenantId);
     if (currency === null) throw notFound();
     const invoiceId = newId();

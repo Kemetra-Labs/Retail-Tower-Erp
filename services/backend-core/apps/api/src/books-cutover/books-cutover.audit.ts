@@ -26,6 +26,9 @@ export interface BatchSubmittedAudit {
   /** RTV-92: postings from before the books start that this batch closed for good. */
   readonly closedPostingCount: number;
   readonly countedTransferIds: readonly string[];
+  /** RTV-127: payables that are what is left of a Retail Tower invoice. */
+  readonly carriedInvoiceCount: number;
+  readonly nothingToOpen: boolean;
 }
 
 export async function insertBatchSubmittedAudit(client: PoolClient, a: BatchSubmittedAudit): Promise<void> {
@@ -51,6 +54,8 @@ export async function insertBatchSubmittedAudit(client: PoolClient, a: BatchSubm
       accountant_file_sha256: a.accountantFileSha256,
       closed_posting_count: a.closedPostingCount,
       counted_transfer_ids: a.countedTransferIds,
+      carried_invoice_count: a.carriedInvoiceCount,
+      nothing_to_open: a.nothingToOpen,
     },
   });
 }

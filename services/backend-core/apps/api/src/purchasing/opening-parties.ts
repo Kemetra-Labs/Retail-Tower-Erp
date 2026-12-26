@@ -21,7 +21,10 @@ export async function supplierNames(client: Pick<PoolClient, "query">, ids: read
 export async function purchasePostedBefore(client: Pick<PoolClient, "query">, tenantId: string, day: string): Promise<boolean> {
   const r = await client.query<{ found: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM goods_receipts WHERE tenant_id = $1 AND posting_status_id IS NOT NULL AND business_date < $2::date)
-         OR EXISTS (SELECT 1 FROM supplier_invoices WHERE tenant_id = $1 AND posting_status_id IS NOT NULL AND invoice_date < $2::date)
+         -- RTV-127: a late bill of older receipts posts by itself, from the start day.
+         OR EXISTS (SELECT 1 FROM supplier_invoices i WHERE i.tenant_id = $1 AND i.posting_status_id IS NOT NULL AND i.invoice_date < $2::date
+                       AND NOT (i.basis = 'receipts' AND NOT EXISTS (SELECT 1 FROM goods_receipts g
+                                 WHERE g.tenant_id = i.tenant_id AND g.invoice_id = i.id AND g.posting_status_id IS NOT NULL)))
          OR EXISTS (SELECT 1 FROM supplier_payments WHERE tenant_id = $1 AND posting_status_id IS NOT NULL AND business_date < $2::date)
          OR EXISTS (SELECT 1 FROM supplier_returns WHERE tenant_id = $1 AND posting_status_id IS NOT NULL AND business_date < $2::date)
          AS found`,
