@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: ca235d5c8e9725c0e65fd697da0ca6d853baf661
+commit: 725050b604347c2f407e971b24eb8b40b278569a
 source: services/backend-core/packages/contracts/openapi
 file: ai-answer-feedback.openapi.yaml 90708bf19612f0401f80fbc26bb7e153d14f2422
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
@@ -41,7 +41,7 @@ file: console-unusual-results.openapi.yaml e5a516df1be1c5adbd87b3c5e6e10534d1642
 file: context.openapi.yaml df5537f486afde62acf69ca554940d6a4d919a96
 file: devices.openapi.yaml 00e999747e20603f521537e2cc0c4a5f090038b4
 file: erpnext-connector/connector-health.yaml 1e13445d8f3923ab7d0861ed0905c9a6b1338c43
-file: erpnext-reconciliation/reconciliation.yaml 2a3c9bb74f0b0af5404fea4b6d2b2176da14fdeb
+file: erpnext-reconciliation/reconciliation.yaml d1418a8443cb7a627e01f2420a296bd864c4ade3
 file: erpnext-sync-ops/console-sync-ops.yaml def252b626e49d561a0487394116ab01d2416f8f
 file: inventory/inventory.yaml 80007cbcb945ccdbddd5c24843a6f8e4de3184a5
 file: inventory/low-stock.yaml ed1feeb2b4cb6f9699ae22358d7590755a4a95df

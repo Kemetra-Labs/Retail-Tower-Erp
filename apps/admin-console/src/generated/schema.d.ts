@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ ca235d5c8e9725c0e65fd697da0ca6d853baf661
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 725050b604347c2f407e971b24eb8b40b278569a
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -4309,10 +4309,10 @@ export namespace ErpnextReconciliationSchema {
         sourceSystem: string;
         externalId: string;
         /**
-         * @description The earliest step any line still needs. `await_erpnext_date`: no stock run has reported the batch's date. `correct_in_erpnext`: ERPNext's date has it expired on the sale date. `correct_in_retail_tower`: only Retail Tower's date does. `release`: the owner can release the sale. A batch that really was expired stays held and is settled by hand in ERPNext.
+         * @description The earliest step any line still needs. `await_erpnext_date`: no stock run has reported the batch's date. `correct_in_erpnext`: ERPNext's date has it expired on the sale date. `correct_in_retail_tower`: only Retail Tower's date does. `await_batch_link`: the dates are right, but a line's batch has no ERPNext Batch yet. `release`: the owner can release the sale. A batch that really was expired stays held and is settled by hand in ERPNext.
          * @enum {string}
          */
-        nextStep: "await_erpnext_date" | "correct_in_erpnext" | "correct_in_retail_tower" | "release";
+        nextStep: "await_erpnext_date" | "correct_in_erpnext" | "correct_in_retail_tower" | "await_batch_link" | "release";
         lines: components["schemas"]["ExpiredHeldLine"][];
       };
       ExpiredHeldLine: {
@@ -4648,7 +4648,7 @@ export namespace ErpnextReconciliationSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or a sale that already has a reversal intent, or the current mappings do not resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its resolution version). For a sale held as expired (RTV-118): `batch_expired_in_erpnext`, `batch_expired_in_retail_tower`, `erpnext_batch_expiry_unknown`, `expired_release_owner_only` or `tracked_selling_off`. `idempotency_key_conflict` (409) — the same `Idempotency-Key` reused with a DIFFERENT body. */
+      /** @description `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or a sale that already has a reversal intent, or the current mappings do not resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its resolution version). For a sale held as expired (RTV-118): `batch_expired_in_erpnext`, `batch_expired_in_retail_tower`, `erpnext_batch_expiry_unknown`, `expired_release_owner_only`, `batch_not_linked_to_erpnext` or `tracked_selling_off`. `idempotency_key_conflict` (409) — the same `Idempotency-Key` reused with a DIFFERENT body. */
       NotReResolvable: {
         headers: {
           [name: string]: unknown;
