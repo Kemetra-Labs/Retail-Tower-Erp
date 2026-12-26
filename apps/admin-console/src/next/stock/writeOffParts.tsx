@@ -86,7 +86,8 @@ export function LineFacts({
   c,
   line,
   location,
-}: Readonly<{ c: WriteOffsCopy; line: WriteOffRequestLine; location?: string }>) {
+  short,
+}: Readonly<{ c: WriteOffsCopy; line: WriteOffRequestLine; location?: string; short?: boolean }>) {
   const t = useT();
   const { kind } = line;
   return (
@@ -107,6 +108,14 @@ export function LineFacts({
             <dt>{c.batch}</dt>
             <dd>
               <Mono value={line.trackingCode} />
+            </dd>
+          </div>
+        ) : null}
+        {line.recordedBatchQuantity != null ? (
+          <div>
+            <dt>{c.batchRecorded}</dt>
+            <dd>
+              <Mono value={`${fmtQty(line.recordedBatchQuantity)} ${line.stockingUnit}`} />
             </dd>
           </div>
         ) : null}
@@ -146,6 +155,7 @@ export function LineFacts({
           </dd>
         </div>
       </dl>
+      {short ? <p className="d-wo-flag">{c.batchShort}</p> : null}
     </li>
   );
 }

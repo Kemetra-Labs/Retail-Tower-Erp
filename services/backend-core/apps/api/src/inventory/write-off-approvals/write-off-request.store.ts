@@ -583,3 +583,28 @@ export async function lastCountLeftUncorrected(client: PoolClient, storeId: stri
 export function takenOut(quantity: string): string {
   return formatQuantity(-parseQuantity(quantity));
 }
+
+/**
+ * RTV-77: the named batch's recorded stock in the request's store, at the line's location and status, summed as the batch
+ * picker does (`write-off-batches`). It may be zero or below. Only lines that name a batch and take stock from the store.
+ */
+export async function recordedBatchQuantities(
+  client: PoolClient,
+  requestIds: readonly string[],
+): Promise<ReadonlyArray<{ readonly requestId: string; readonly lineNo: number; readonly quantity: string }>> {
+  if (requestIds.length === 0) return [];
+  const found = await client.query<{ requestId: string; lineNo: number; quantity: string }>(
+    `SELECT r.id::text AS "requestId", l.line_no AS "lineNo",
+            COALESCE(SUM(m.quantity), 0)::numeric(19,4)::text AS quantity
+       FROM write_off_requests r
+       JOIN write_off_request_lines l ON l.request_id = r.id
+       LEFT JOIN stock_movements m
+         ON m.tenant_id = r.tenant_id AND m.store_id = r.store_id AND m.tenant_product_ref = l.tenant_product_ref
+        AND m.tracking_identity_id = l.tracking_identity_id AND m.stock_location_id = l.stock_location_id
+        AND COALESCE(m.inventory_status, 'sellable') = l.inventory_status
+      WHERE r.id = ANY($1::uuid[]) AND l.tracking_identity_id IS NOT NULL AND l.kind <> 'short_close'
+      GROUP BY r.id, l.line_no`,
+    [requestIds],
+  );
+  return found.rows;
+}
