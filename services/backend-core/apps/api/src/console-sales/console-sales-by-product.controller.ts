@@ -21,11 +21,6 @@ import {
   UseGuards,
 } from "@nestjs/common";
 
-import { annotateAudit, Auditable } from "../audit";
-import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../auth";
-import { ZodValidationPipe } from "../common/zod-validation.pipe";
-import { ConsoleRateLimit } from "../console-rate-limit";
-import { TenantContextGuard, type TenantContextRequest } from "../context";
 import {
   BY_PRODUCT_PAGE_SIZE_DEFAULT,
   ConsoleSalesByProductQuerySchema,
@@ -34,6 +29,11 @@ import {
 } from "./console-sales-by-product.query";
 import { ConsoleSalesByProductService, type ConsoleSalesByProduct } from "./console-sales-by-product.service";
 import { StoreNotInScopeError } from "./console-sales.service";
+import { annotateAudit, Auditable } from "../audit";
+import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../auth";
+import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { ConsoleRateLimit } from "../console-rate-limit";
+import { TenantContextGuard, type TenantContextRequest } from "../context";
 
 /** The `console-sales` 404 body: a role and a store refusal cannot be told apart. */
 const NOT_FOUND = { code: "not_found", message: "Not Found" } as const;

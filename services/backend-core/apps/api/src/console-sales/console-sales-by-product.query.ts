@@ -14,24 +14,15 @@ import { z } from "zod";
 
 import { InvalidCursorError, decodeOpaque, encodeOpaque } from "../common/cursor/opaque-cursor";
 import type { ProductSalesPosition } from "../sales";
-import { BusinessDateSchema, CursorTokenSchema, LOWER_UUID, pageSizeSchema, refineBusinessRange } from "./console-sales.query";
+import { refineBusinessRange, storePeriodCursorShape, storePeriodShape } from "./console-sales.query";
+import type { SummaryCursorBinding } from "./console-sales-summary.query";
 
 export const BY_PRODUCT_PAGE_SIZE_DEFAULT = 50;
 /** Large enough that a shop's whole list for a period is normally one request (the download). */
-export const BY_PRODUCT_PAGE_SIZE_MAX = 999;
+const BY_PRODUCT_PAGE_SIZE_MAX = 999;
 
 export const ConsoleSalesByProductQuerySchema = z
-  .object({
-    store_id: z
-      .string()
-      .uuid()
-      .transform((id) => id.toLowerCase())
-      .optional(),
-    from: BusinessDateSchema,
-    to: BusinessDateSchema,
-    cursor: CursorTokenSchema.optional(),
-    page_size: pageSizeSchema(BY_PRODUCT_PAGE_SIZE_MAX).optional(),
-  })
+  .object(storePeriodShape(BY_PRODUCT_PAGE_SIZE_MAX))
   .strict()
   .superRefine(refineBusinessRange);
 
@@ -48,12 +39,7 @@ const OPERATION = "console_sales_by_product";
 
 const CursorPayload = z
   .object({
-    op: z.literal(OPERATION),
-    tenant: z.string().regex(LOWER_UUID),
-    store: z.string().regex(LOWER_UUID).nullable(),
-    from: BusinessDateSchema,
-    to: BusinessDateSchema,
-    size: z.number().int().min(1).max(BY_PRODUCT_PAGE_SIZE_MAX),
+    ...storePeriodCursorShape(OPERATION, BY_PRODUCT_PAGE_SIZE_MAX),
     currency: z.string().regex(/^[A-Z]{3}$/),
     net: z.string().regex(/^-?\d{1,19}(\.\d{1,6})?$/),
     row: z.string().regex(/^[0-9a-f]{32}$/),
@@ -62,14 +48,8 @@ const CursorPayload = z
 
 type CursorPayload = z.infer<typeof CursorPayload>;
 
-export interface ByProductCursorBinding {
-  readonly tenantId: string;
-  /** Lower case; null for every store in scope. */
-  readonly storeId: string | null;
-  readonly from: string;
-  readonly to: string;
-  readonly pageSize: number;
-}
+/** Bound like the summary's cursor: tenant, store, range and page size. */
+export type ByProductCursorBinding = SummaryCursorBinding;
 
 export function encodeSalesByProductCursor(binding: ByProductCursorBinding, at: ProductSalesPosition): string {
   const payload: CursorPayload = {
