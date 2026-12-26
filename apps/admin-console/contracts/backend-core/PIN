@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: bef80bf889d2da6624b2b7bed628f2a6c878e8bc
+commit: eaab347b51320b6eea031d8947b65cb94617ace5
 source: services/backend-core/packages/contracts/openapi
 file: ai-answer-feedback.openapi.yaml 90708bf19612f0401f80fbc26bb7e153d14f2422
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
@@ -24,7 +24,7 @@ file: catalog/stock-levels.yaml 609c88da00a3d5d8d3946a0157c1873f2a442db9
 file: catalog/tracking-profile.yaml 3b6817dbaa477f0288553e5b257388694630c1d5
 file: catalog/unknown-items.yaml 50233dc0592fd41159331f4293df75ac3ac266ec
 file: connector/connector-admin.yaml 8bd826ea3a5d391a37b60d119da4eb3bc6d8013e
-file: console-books-cutover.openapi.yaml 4733969aa8842c54b3c4a59684a9f4b39a08789f
+file: console-books-cutover.openapi.yaml 9786592bdcff903266ad72e842fbf2e0d0b1d622
 file: console-cash-differences.openapi.yaml 63282c67a16e974c9602785ac8198fabeacfa316
 file: console-cashier-exceptions.openapi.yaml 15e4460e4a03afe8fa97fddfd0f37f2a9d0a0610
 file: console-force-actions.openapi.yaml b56b8e836cc23b2365f6da139862edcf5626f1cf

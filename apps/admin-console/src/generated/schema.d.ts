@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ bef80bf889d2da6624b2b7bed628f2a6c878e8bc
+// Source: Kemetra-Labs/Retail-Tower-Erp @ eaab347b51320b6eea031d8947b65cb94617ace5
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -34267,10 +34267,10 @@ export namespace BooksCutoverSchema {
         wait: components["schemas"]["BooksOpeningWait"] | null;
       };
       /**
-       * @description `start_day_not_begun` the start day has not begun yet in every store that holds stock; `store_unmapped`, `store_time_zone_differs`, `connector_not_single`, `opening_kinds_not_accepted`, `sale_effects_on` and `tracked_selling_on` as in `BooksStartUnmetCode`; `connector_update_needed` the Connector cannot check that the books are empty just before it writes; `erp_history_unknown` / `erp_history_exists` only for a first batch: ERPNext did not say within the last 15 minutes that the Company has no live entries, or it has some (for a replacement `recovery` judges the documents); `fiscal_year_unknown` / `fiscal_year_missing` ERPNext did not say lately that it has a fiscal year for every day of the opening, or it has none for the start or for the date of an old invoice; `purchases_before_start` a purchase from before the start is meant for ERPNext, which must be settled first; `transfers_on_the_way` `countedTransfers` does not name exactly the Transfers on the way at the start, or a receiving store's opening stock holds less than was on the way to it; `older_purchases_differ` (RTV-127) the payables that name a purchase invoice, or `receivedNotBilled`, do not match `consoleGetOlderPurchases`; `stock_on_hand` `nothingToOpen` while a store holds a quantity of some product.
+       * @description `start_day_not_begun` the start day has not begun yet in every store that holds stock; `store_unmapped`, `store_time_zone_differs`, `connector_not_single`, `opening_kinds_not_accepted`, `sale_effects_on` and `tracked_selling_on` as in `BooksStartUnmetCode`; `connector_update_needed` the Connector cannot check that the books are empty just before it writes; `erp_history_unknown` / `erp_history_exists` only for a first batch: ERPNext did not say within the last 15 minutes that the Company has no live entries, or it has some (for a replacement `recovery` judges the documents); `fiscal_year_unknown` / `fiscal_year_missing` ERPNext did not say lately that it has a fiscal year for every day of the opening, or it has none for the start or for the date of an old invoice; `purchases_before_start` a purchase from before the start is meant for ERPNext, which must be settled first; `transfers_on_the_way` `countedTransfers` does not name exactly the Transfers on the way at the start, or a receiving store's opening stock holds less than was on the way to it; `older_purchases_differ` (RTV-127) the payables that name a purchase invoice, or `receivedNotBilled`, do not match `consoleGetOlderPurchases`; `stock_on_hand` `nothingToOpen` while a store holds a quantity of some product; `older_return_waiting_approval` goods bought before the start already left and their return still waits for a second person, so it is approved or rejected first.
        * @enum {string}
        */
-      OpeningUnmetCode: "start_day_not_begun" | "store_unmapped" | "store_time_zone_differs" | "connector_not_single" | "opening_kinds_not_accepted" | "connector_update_needed" | "erp_history_unknown" | "erp_history_exists" | "fiscal_year_unknown" | "fiscal_year_missing" | "sale_effects_on" | "tracked_selling_on" | "purchases_before_start" | "transfers_on_the_way" | "older_purchases_differ" | "stock_on_hand";
+      OpeningUnmetCode: "start_day_not_begun" | "store_unmapped" | "store_time_zone_differs" | "connector_not_single" | "opening_kinds_not_accepted" | "connector_update_needed" | "erp_history_unknown" | "erp_history_exists" | "fiscal_year_unknown" | "fiscal_year_missing" | "sale_effects_on" | "tracked_selling_on" | "purchases_before_start" | "transfers_on_the_way" | "older_purchases_differ" | "stock_on_hand" | "older_return_waiting_approval";
       OlderPurchases: {
         /**
          * Format: date

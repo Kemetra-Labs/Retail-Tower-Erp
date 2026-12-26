@@ -372,7 +372,7 @@ export function parseJournal(text: string): Parsed<JournalLine> {
     if (parsed) rows.push(parsed);
   }
   // ERPNext holds one more row when the sides differ (Temporary Opening takes the rest).
-  if (journalRowsInErpnext(rows, false) > LIMITS.journal) {
+  if (journalRowsInErpnext(rows) > LIMITS.journal) {
     errors.push({ line: 1, key: "booksCutover.csv.tooManyJournalRows" });
   }
   return { rows, errors };
@@ -389,8 +389,9 @@ function scaled(value: string, places = SCALE): bigint {
 }
 
 /** The rows ERPNext would hold: the lines, the older goods not billed, and the difference. */
-export function journalRowsInErpnext(rows: readonly JournalLine[], unbilled: boolean): number {
-  return rows.length + (unbilled ? 1 : 0) + (journalNet(rows) === 0n ? 0 : 1);
+export function journalRowsInErpnext(rows: readonly JournalLine[], unbilled = "0"): number {
+  const credit = scaled(unbilled);
+  return rows.length + (credit === 0n ? 0 : 1) + (journalNet(rows) - credit === 0n ? 0 : 1);
 }
 
 function journalNet(rows: readonly JournalLine[]): bigint {

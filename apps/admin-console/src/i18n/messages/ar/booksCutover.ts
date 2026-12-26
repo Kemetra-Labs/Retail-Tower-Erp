@@ -442,6 +442,8 @@ export const booksCutover = {
   "booksCutover.older.problem.notOpen": "لم تعد مفتوحة. أعد تحميل الصفحة.",
   "booksCutover.unmet.olderPurchasesDiffer":
     "تغيّرت المشتريات السابقة لبدء الدفاتر. راجع القائمة أدناه وأكّدها مرة أخرى، وراجع التوازن مع المحاسب.",
+  "booksCutover.unmet.olderReturnWaiting":
+    "بضاعة اشتُريت قبل البداية رُدّت للمورد وما زال المرتجع ينتظر الموافقة. وافق عليه أو ارفضه ثم أرسل من جديد.",
   "booksCutover.unmet.stockOnHand":
     "يوجد مخزون في أحد المتاجر، فهناك ما يُفتتح. أرسل المخزون الافتتاحي.",
   "booksCutover.nothing.confirm":

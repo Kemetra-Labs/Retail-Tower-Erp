@@ -432,6 +432,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.older.problem.notOpen": "no longer open. Reload the page.",
   "booksCutover.unmet.olderPurchasesDiffer":
     "The purchases from before the start changed. Check the list below, confirm it again, and check the balance with the accountant.",
+  "booksCutover.unmet.olderReturnWaiting":
+    "Goods bought before the start were sent back and the return still waits for approval. Approve or reject it, then send again.",
   "booksCutover.unmet.stockOnHand":
     "A store holds stock, so there is something to open. Send the opening stock.",
   "booksCutover.nothing.confirm":

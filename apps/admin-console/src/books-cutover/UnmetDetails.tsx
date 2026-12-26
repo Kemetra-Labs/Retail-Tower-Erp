@@ -87,7 +87,12 @@ const PROBLEM_KEY: Record<OlderPurchaseProblem["problem"], MessageKey> = {
 function OlderDifferences({
   invoices,
   receivedNotBilled,
-}: Readonly<{ invoices: readonly OlderPurchaseProblem[]; receivedNotBilled: string | null }>) {
+  currency,
+}: Readonly<{
+  invoices: readonly OlderPurchaseProblem[];
+  receivedNotBilled: string | null;
+  currency: string | undefined;
+}>) {
   const t = useT();
   return (
     <>
@@ -100,7 +105,7 @@ function OlderDifferences({
               {i.outstandingAmount === null ? null : (
                 <>
                   {" "}
-                  <bdi dir="ltr">{formatMoney(i.outstandingAmount)}</bdi>
+                  <bdi dir="ltr">{formatMoney(i.outstandingAmount, currency)}</bdi>
                 </>
               )}
             </li>
@@ -110,7 +115,7 @@ function OlderDifferences({
       {receivedNotBilled === null ? null : (
         <p>
           {t("booksCutover.older.unbilledNow")}{" "}
-          <bdi dir="ltr">{formatMoney(receivedNotBilled)}</bdi>
+          <bdi dir="ltr">{formatMoney(receivedNotBilled, currency)}</bdi>
         </p>
       )}
     </>
@@ -121,8 +126,11 @@ export function UnmetDetails({
   details,
   tenantId,
   storeNames,
+  currency,
 }: Readonly<{
   details: OpeningPreconditionDetails;
+  /** The currency of the file that was refused. */
+  currency?: string | undefined;
   tenantId: string;
   storeNames: StoreNames;
 }>) {
@@ -141,6 +149,7 @@ export function UnmetDetails({
       <OlderDifferences
         invoices={details.olderInvoices ?? []}
         receivedNotBilled={details.receivedNotBilled ?? null}
+        currency={currency}
       />
     </div>
   );

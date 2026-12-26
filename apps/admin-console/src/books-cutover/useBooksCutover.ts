@@ -93,8 +93,9 @@ export function useOlderPurchases(tenantId: string, enabled: boolean): OlderPurc
   // Stable while its content is: the form's batch is computed from it.
   return useMemo((): OlderPurchasesRead => {
     if (!enabled) return { kind: "ok", older: NONE_OLDER };
-    if (data) return { kind: "ok", older: data };
+    // A failed re-read wins over what was read before: the figures may have changed.
     if (isError) return { kind: "error", retry: () => void refetch() };
+    if (data) return { kind: "ok", older: data };
     return { kind: "loading" };
   }, [enabled, data, isError, refetch]);
 }

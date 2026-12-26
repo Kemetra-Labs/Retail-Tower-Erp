@@ -293,7 +293,7 @@ function figureChecks(
     [older.unconfirmed, "booksCutover.block.older"],
     [payables > LIMITS.invoices, "booksCutover.block.tooManyPayables"],
     [
-      journalRowsInErpnext(journal, older.receivedNotBilled !== undefined) > LIMITS.journal,
+      journalRowsInErpnext(journal, older.receivedNotBilled) > LIMITS.journal,
       "booksCutover.csv.tooManyJournalRows",
     ],
     [!totals.balanced, "booksCutover.block.unbalanced"],

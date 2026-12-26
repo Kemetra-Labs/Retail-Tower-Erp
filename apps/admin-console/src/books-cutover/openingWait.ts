@@ -44,6 +44,7 @@ const UNMET_KEYS: Record<OpeningUnmetCode, MessageKey> = {
   transfers_on_the_way: "booksCutover.unmet.transfersOnTheWay",
   older_purchases_differ: "booksCutover.unmet.olderPurchasesDiffer",
   stock_on_hand: "booksCutover.unmet.stockOnHand",
+  older_return_waiting_approval: "booksCutover.unmet.olderReturnWaiting",
 };
 
 /** What is missing and what to do, in plain words. A code this Console does not know still counts. */
