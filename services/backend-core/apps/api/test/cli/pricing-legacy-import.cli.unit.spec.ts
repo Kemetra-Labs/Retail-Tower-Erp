@@ -65,6 +65,8 @@ const imported: LegacyImportResult = {
   exceptions: [{ cls: "zero_price", scope: "store", storeId: "0a000000-0000-7000-8000-0000000014d0", productId: "0a000000-0000-7000-8000-0000000014e0" }],
   bookZone: "Africa/Cairo",
   referenceZone: null,
+  at: new Date("2026-11-23T10:00:00.000Z"),
+  cancelledEventIds: [],
 };
 
 async function cli(argv: readonly string[], result: LegacyImportResult): Promise<{ code: number; lines: string[]; calls: ParsedArgs[] }> {

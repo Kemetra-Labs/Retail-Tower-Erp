@@ -89,6 +89,15 @@ export async function nonImportRevisions(client: Queryable, tenantId: string): P
   return Number(r.rows[0]?.n ?? "0");
 }
 
+/**
+ * RTV-21: whether the tenant was ever cut over to Pricing. Only a cutover or a rollback writes the
+ * authority row's `run_id`, and nothing clears it; the import's domain role cannot read the run rows.
+ */
+export async function hasSucceededCutover(client: Queryable, tenantId: string): Promise<boolean> {
+  const r = await client.query(`SELECT 1 FROM tenant_pricing_authority WHERE tenant_id = $1::uuid AND run_id IS NOT NULL`, [tenantId]);
+  return r.rows.length > 0;
+}
+
 /** A `timestamp without time zone` read as text, as a wall clock (UTC fields). */
 const wallClock = (text: string): Date => new Date(`${text.replace(" ", "T")}Z`);
 

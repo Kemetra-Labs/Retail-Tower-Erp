@@ -44,6 +44,20 @@ export async function tillSilentSince(
   return r.rows[0]!.silent;
 }
 
+/**
+ * RTV-21: the Devices a pricing cutover waits for: not revoked, not retired, not expired at the
+ * database's clock, so one that can still sign in and sell.
+ */
+export async function activeDeviceIds(client: Pick<PoolClient, "query">, tenantId: string): Promise<string[]> {
+  const r = await client.query<{ id: string }>(
+    `SELECT id::text AS id FROM devices
+      WHERE tenant_id = $1::uuid AND revoked_at IS NULL AND retired_at IS NULL AND expires_at > clock_timestamp()
+      ORDER BY id`,
+    [tenantId],
+  );
+  return r.rows.map((x) => x.id);
+}
+
 /** RTV-20: the store's tills that can still work (not retired, not revoked), for Pricing Health. */
 export async function storeTills(
   client: Pick<PoolClient, "query">,

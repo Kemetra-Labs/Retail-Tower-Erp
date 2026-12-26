@@ -2,7 +2,8 @@
  * RT-1485 PR-16a-2a — read-only reads of the legacy price columns for the Pricing legacy import
  * (spec 044 §4.2, §4.3, §4.5), on the caller's client inside its tenant transaction (RLS). The
  * catalog module owns `tenant_products`, `store_product_overrides`, `price_history` and
- * `catalog_change_log`, so Pricing asks here instead of naming the tables. Nothing here writes.
+ * `catalog_change_log`, so Pricing asks here instead of naming the tables. Nothing here writes; the R1 rollback's locks and its reverse projection are in
+ * `legacy-price-rollback.ts`.
  */
 import type { PoolClient } from "pg";
 

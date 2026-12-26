@@ -41,3 +41,15 @@ export async function lockPricingPublish(client: Pick<PoolClient, "query">, tena
     tenantId,
   ]);
 }
+
+/**
+ * RTV-21: the publish lock without waiting. A cutover or rollback must not queue behind a publish
+ * (it would hold its own transaction open while it waits); false when another transaction holds it.
+ */
+export async function tryLockPricingPublish(client: Pick<PoolClient, "query">, tenantId: string): Promise<boolean> {
+  const r = await client.query<{ locked: boolean }>(`SELECT pg_try_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0)) AS locked`, [
+    PRICING_PUBLISH_LOCK_NAMESPACE,
+    tenantId,
+  ]);
+  return r.rows[0]?.locked === true;
+}

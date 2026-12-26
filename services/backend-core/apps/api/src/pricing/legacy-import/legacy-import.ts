@@ -5,12 +5,12 @@
  *   1. The tenant's pricing publish lock (spec 042 §8), first.
  *   2. Watermark (§4.3 step 2): the tenant's `catalog_change_log` head, read before any legacy
  *      price, and the import instant.
- *   3. Refusals, before any write: authority not `legacy` (§4.3; the cutover caller of PR-16b does
- *      not exist yet, so `cutover_in_progress` is refused too); a non-empty `price_history`; the
+ *   3. Refusals, before any write: authority not `legacy` (§4.3; only the cutover runs it, under the
+ *      `cutover_in_progress` it just set); a non-empty `price_history`; the
  *      planner's refusals (multi-currency tenant, currency mismatch, no reference zone); an
  *      existing Book whose currency or tax basis differs from the declared MC-10 inputs; and a
- *      tenant with any revision that is not a legacy import (authored under the RT-1484
- *      allowlist, or the R1 case of §8.2, which arrives with PR-16b's cutover and rollback).
+ *      tenant with any revision that is not a legacy import, unless the tenant has been cut over
+ *      before or the rollback (§8.2) is the caller.
  *   4. The §4.3 diff (`legacy-import-delta.ts`) of the planned legacy state against every active
  *      event of the Book: unchanged, new, changed, gone, and the rows legacy cannot express.
  *   5. Writes: the Book and default Zone when missing (§4.1); when the diff is not empty, ONE
@@ -22,7 +22,7 @@
  *      when a revision was, `pricing.change_set.superseded` for each set it completed superseding.
  *
  * Deliberate gaps, each refused rather than guessed: MC-3 history import (a non-empty
- * `price_history` refuses) and the cutover caller (PR-16b). Nothing runs this on a real tenant
+ * `price_history` refuses). Nothing runs this on a real tenant
  * before the PR-03E census is attached to RT-1485.
  */
 import { newId } from "@data-pulse-2/shared";
@@ -37,6 +37,7 @@ import { planLegacyImport, type ImportException, type ImportInputs, type Planned
 import {
   activeBookEvents,
   createRetailBook,
+  hasSucceededCutover,
   headRevision,
   lastImportInstant,
   nonImportRevisions,
@@ -60,6 +61,11 @@ interface LegacyImportRequest {
   readonly at: Date;
   /** Plan and check only: no write at all. */
   readonly dryRun: boolean;
+  /**
+   * RTV-21: set by the cutover and the rollback procedures only. `cutover` runs under the frozen
+   * `cutover_in_progress` state it just set; `rollback` runs after it set `legacy` again.
+   */
+  readonly caller?: "cutover" | "rollback";
 }
 
 type LegacyImportRefusal =
@@ -97,6 +103,9 @@ export type LegacyImportResult =
       /** The zone of the book-event starts: the westernmost Store zone, or the reference zone (MC-1). */
       readonly bookZone: string;
       readonly referenceZone: string | null;
+      /** The import instant used, and the ids of the future-dated events this run cancelled. */
+      readonly at: Date;
+      readonly cancelledEventIds: readonly string[];
     };
 
 const refused = (reason: LegacyImportRefusal, detail: Record<string, unknown> = {}): LegacyImportResult => ({ outcome: "refused", reason, detail });
@@ -146,7 +155,8 @@ interface Checked {
 async function check(client: Queryable, req: LegacyImportRequest): Promise<Checked | LegacyImportResult> {
   const { tenantId, inputs } = req;
   const authority = await tenantAuthority(client, tenantId);
-  if (authority !== "legacy") return refused("authority_not_legacy", { authority });
+  const expected = req.caller === "cutover" ? "cutover_in_progress" : "legacy";
+  if (authority !== expected) return refused("authority_not_legacy", { authority });
   const history = await legacyPriceHistoryCount(client, tenantId);
   if (history > 0) return refused("price_history_present", { rows: history });
   const stores = await allStoreZones(client, tenantId);
@@ -159,7 +169,10 @@ async function check(client: Queryable, req: LegacyImportRequest): Promise<Check
   const head = await headRevision(client, tenantId);
   if (head !== null) {
     const authored = await nonImportRevisions(client, tenantId);
-    if (existing === null || authored > 0) return refused("tenant_has_pricing_revisions", { head, nonImportRevisions: authored });
+    // Authored revisions are expected once a tenant has been on Pricing: the rollback itself, and any
+    // import or cutover after it, reconciles against them (spec 044 §8.3).
+    const beenOnPricing = req.caller === "rollback" || (await hasSucceededCutover(client, tenantId));
+    if (existing === null || (authored > 0 && !beenOnPricing)) return refused("tenant_has_pricing_revisions", { head, nonImportRevisions: authored });
   }
   const active = existing === null ? [] : await activeBookEvents(client, tenantId, existing.id);
   const delta = planLegacyDelta(plan.events, active, {
@@ -234,6 +247,8 @@ export async function runLegacyImport(client: Queryable, request: LegacyImportRe
     changeLogSequence,
     bookZone: checked.bookZone,
     referenceZone: req.inputs.referenceZone,
+    at: req.at,
+    cancelledEventIds: checked.delta.cancel,
   };
   if (req.dryRun) return { outcome: "dry_run", revisionNo: null, priceBookId: checked.existing?.id ?? null, bookCreated: false, runId: null, ...base };
 

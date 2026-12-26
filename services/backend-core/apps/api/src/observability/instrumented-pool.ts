@@ -10,6 +10,7 @@
  *
  * Constitution §VII / FR-B-003 / FR-B-006 / P4 W5.
  */
+import { PRICING_RUNTIME_APPLICATION_NAME } from "@data-pulse-2/db";
 import { Logger } from "@nestjs/common";
 import { Pool, type PoolConfig } from "pg";
 
@@ -33,7 +34,7 @@ const logger = new Logger("db.pool");
  */
 export class InstrumentedPool extends withSlowQueryRecorder(Pool, recordDbSlowQuery) {
   constructor(config?: PoolConfig) {
-    super(config);
+    super({ application_name: PRICING_RUNTIME_APPLICATION_NAME, ...config });
     onPoolClientError(this, (message) => logger.warn(message));
   }
 }

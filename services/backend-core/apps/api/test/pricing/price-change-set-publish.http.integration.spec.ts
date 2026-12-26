@@ -578,6 +578,28 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     expect(again.header.validatedAtRevision).toBe(start + 3);
   });
 
+  it("a publish that waited behind a rollback reads the authority again and is refused (RTV-21)", async () => {
+    if (skip()) return;
+    const set = await approved({ items: [bookPrice(P5, "14", "2040-01-01T00:00:00Z")] });
+    const before = await head();
+    const rollback = await env!.admin.connect();
+    let answer: Promise<request.Response> | undefined;
+    try {
+      // What R1 does while it runs: hold the publish lock and set `legacy`, uncommitted.
+      await rollback.query("BEGIN");
+      await rollback.query(`SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))`, ["pricing-publish", TENANT_A]);
+      await rollback.query(`UPDATE tenant_pricing_authority SET authority = 'legacy' WHERE tenant_id = $1`, [TENANT_A]);
+      answer = publish(set).then((r) => r);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await rollback.query("COMMIT");
+      refused(await answer, 409, "pricing_authority_legacy");
+      expect(await head()).toBe(before);
+    } finally {
+      rollback.release();
+      await setAuthority(TENANT_A, "pricing");
+    }
+  });
+
   it("emergency: an owner or tenant_admin starts it; without an independent second approver it never publishes", async () => {
     if (skip()) return;
     const set = await validated({ kind: "emergency", reason: "Recall", items: [bookPrice(P6, "9", "2040-01-01T00:00:00Z")] }, SES_ADMIN_ALL);

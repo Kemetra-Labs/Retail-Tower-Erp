@@ -3,6 +3,7 @@
  *
  * The API and the worker refuse to start when any tenant's `tenant_pricing_authority` row is not
  * `legacy`, `cutover_in_progress` included, unless this build declares full pricing support. A
+ * build that declares it still reads every row, and refuses a missing one. A
  * rollback from a cutover release to a build without the device readiness gate would otherwise
  * start and serve unready devices.
  *
@@ -23,13 +24,16 @@ import { listAllTenantIds } from "./all-tenant-ids";
  * Whether this build can serve a tenant that is not on `legacy`. A property of the code, so never
  * an environment variable. Only the change that completes A2 and C2 (spec 044 §14.5) sets it true.
  */
-export const BUILD_SUPPORTS_PRICING_AUTHORITY: boolean = false;
+export const BUILD_SUPPORTS_PRICING_AUTHORITY: boolean = true;
 
 const TIMEOUT_MS = 10_000;
 const MAX_LISTED = 20;
 
 export interface PricingGuardResult {
-  /** `checked`: every tenant is `legacy`. The others ran no query. */
+  /**
+   * `checked`: every tenant is `legacy`. `build_supports_pricing`: every tenant has a row, whatever it
+   * says. `no_database_url`: no query ran.
+   */
   readonly outcome: "checked" | "build_supports_pricing" | "no_database_url";
   readonly tenants: number;
 }
@@ -42,7 +46,6 @@ export async function assertPricingAuthoritySupported(
   databaseUrl: string | undefined,
   buildSupportsPricing: boolean = BUILD_SUPPORTS_PRICING_AUTHORITY,
 ): Promise<PricingGuardResult> {
-  if (buildSupportsPricing) return { outcome: "build_supports_pricing", tenants: 0 };
   if (!databaseUrl) return { outcome: "no_database_url", tenants: 0 };
 
   let authorities: ReadonlyMap<string, string>;
@@ -57,10 +60,17 @@ export async function assertPricingAuthoritySupported(
     );
   }
 
-  const refused = [...authorities].filter(([, authority]) => authority !== "legacy");
+  const unsupported = (authority: string) => (buildSupportsPricing ? authority === "missing" : authority !== "legacy");
+  const refused = [...authorities].filter(([, authority]) => unsupported(authority));
   if (refused.length > 0) {
     const listed = refused.slice(0, MAX_LISTED).map(([id, authority]) => `${id}=${authority}`);
     const more = refused.length > MAX_LISTED ? ` and ${refused.length - MAX_LISTED} more` : "";
+    if (buildSupportsPricing) {
+      throw new Error(
+        `pricing startup guard: ${refused.length} of ${authorities.size} tenants have no visible authority row: ` +
+          `${listed.join(", ")}${more}. It is corruption or a broken tenant pin: restore it before starting`,
+      );
+    }
     throw new Error(
       `pricing startup guard: this build does not support pricing authority, and ${refused.length} of ` +
         `${authorities.size} tenants are not on legacy: ${listed.join(", ")}${more}. Start a release that ` +
@@ -68,7 +78,7 @@ export async function assertPricingAuthoritySupported(
         "rollback (spec 044 §8.2 R1, R2). A `missing` row is corruption: restore it before starting",
     );
   }
-  return { outcome: "checked", tenants: authorities.size };
+  return { outcome: buildSupportsPricing ? "build_supports_pricing" : "checked", tenants: authorities.size };
 }
 
 /** Every tenant's authority, `missing` when its row is not visible under its own pin. */
@@ -101,3 +111,9 @@ async function readAuthorities(databaseUrl: string): Promise<Map<string, string>
     await pool.end();
   }
 }
+
+/**
+ * RTV-21: the `application_name` every API and worker connection of a release that understands the
+ * `pricing` authority carries. A cutover refuses while a runtime-role connection has another name.
+ */
+export const PRICING_RUNTIME_APPLICATION_NAME = "rt-pricing-capable";
