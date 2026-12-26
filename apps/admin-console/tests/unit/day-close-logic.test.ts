@@ -176,9 +176,9 @@ describe("what a single day's figures can miss", () => {
     expect(line({ tills: quiet }, "cash").reasons).toContain("tillsUnheard");
   });
 
-  test("fewer counted closes than tills is not proven: shift count is set per till", () => {
+  test("with more than one till, no count shows that every till counted", () => {
     const two = tills(till(), till({ deviceId: "d2" }), till({ deviceId: "d3" }));
-    expect(line({ tills: two }, "shifts").reasons).toEqual(["fewCounts"]);
+    expect(line({ tills: two }, "shifts").reasons).toEqual(["tillsNotConfirmed"]);
     expect(line({ tills: two }, "cash").status).toBe("unknown");
     expect(line({ tills: { state: "failed" } }, "shifts").status).toBe("unknown");
   });

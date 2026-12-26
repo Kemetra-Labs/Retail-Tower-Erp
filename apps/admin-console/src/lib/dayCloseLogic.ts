@@ -33,7 +33,7 @@ export type ReasonKey =
   | "pendingNewer"
   | "revokedSilent"
   | "tillsUnheard"
-  | "fewCounts"
+  | "tillsNotConfirmed"
   | "laterClose"
   | "laterShort"
   | "voidCash"
@@ -239,20 +239,27 @@ const countedCloses = (s: StoreCashDifferences): number =>
   s.currencies.reduce((total, c) => total + c.countedCloses, 0);
 
 /**
- * What keeps the received closes from being the whole day. Cash-up is a setting on each till, off
- * by default, so a store with fewer counted closes than active tills is not proven.
+ * What keeps the received closes from being the whole day. The closes do not say which till each
+ * came from, so with more than one till in use no count shows that every till counted.
  */
-function cashGaps(store: StoreCashDifferences, tills: DayCloseInput["tills"]): Reason[] {
+function cashGaps(store: StoreCashDifferences, input: DayCloseInput): Reason[] {
   const gaps: Reason[] = [];
   if (store.silentTills > 0) gaps.push({ key: "silentTills", count: store.silentTills });
   const counted = countedCloses(store);
   if (counted === 0) gaps.push({ key: "noCount" });
+  const { tills } = input;
   if (tills.state !== "ok") {
     gaps.push(missing(tills) ?? { key: "noRead" });
     return gaps;
   }
-  const active = tills.data.devices.filter(isActive);
-  if (counted > 0 && counted < active.length) gaps.push({ key: "fewCounts", count: counted });
+  const startMs = Date.parse(zonedDayStartIso({ date: input.date, timeZone: input.timeZone }));
+  // A till removed since the day began may still have sold on it.
+  const inUse = tills.data.devices.filter(
+    (t) => isActive(t) || (t.heartbeatAt !== null && Date.parse(t.heartbeatAt) >= startMs),
+  );
+  if (counted > 0 && inUse.length > 1) {
+    gaps.push({ key: "tillsNotConfirmed", count: inUse.length });
+  }
   return gaps;
 }
 
@@ -315,7 +322,7 @@ function shiftsCheck(input: DayCloseInput, tillsLine: Check): Check {
     return check("shifts", [], [missing(cash) ?? { key: "noRead" }]);
   }
   const unknown = [
-    ...cashGaps(cash.data, input.tills),
+    ...cashGaps(cash.data, input),
     ...unheard(tillsLine),
     ...laterDoubts(input.nextCash, (s) => s.uncountedForcedCloses, "laterClose"),
   ];
@@ -334,7 +341,7 @@ function cashCheck(input: DayCloseInput, tillsLine: Check): Check {
   const voided = voidCash(input.closes);
   const unknown = [
     ...unfinished(cash.data),
-    ...cashGaps(cash.data, input.tills),
+    ...cashGaps(cash.data, input),
     ...unheard(tillsLine),
     ...laterDoubts(input.nextCash, limitHits, "laterShort"),
     ...voided.unknown,

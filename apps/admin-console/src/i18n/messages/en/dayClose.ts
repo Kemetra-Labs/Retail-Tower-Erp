@@ -51,8 +51,8 @@ export const dayClose: MessagesOf<typeof ar> = {
   "dayClose.reason.revokedSilent":
     "Till “{till}” was removed and had not reported since the day ended.",
   "dayClose.reason.tillsUnheard": "A till that has not reported may still hold a shift close.",
-  "dayClose.reason.fewCounts":
-    "Fewer counted closes ({count}) than active tills. A till may have its shift count off.",
+  "dayClose.reason.tillsNotConfirmed":
+    "Not confirmed for each till: the store has {count} tills and a shift close does not say which one it came from.",
   "dayClose.reason.laterClose":
     "Closes without a count on the next day, which may belong to this day: {count}.",
   "dayClose.reason.laterShort":
@@ -90,5 +90,5 @@ export const dayClose: MessagesOf<typeof ar> = {
   "dayClose.link.differences": "Closes with a difference at the limit",
 
   "dayClose.note":
-    "This page uses what the server has received. Till figures describe each till now, not as it was on that day. It cannot see voids, returns or shift closes a till has not sent yet, or tell which till each shift close came from.",
+    "This page uses what the server has received. Till figures describe each till now, not as it was on that day. It cannot see voids, returns or shift closes a till has not sent yet.",
 };
