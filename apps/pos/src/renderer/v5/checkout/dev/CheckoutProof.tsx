@@ -37,7 +37,8 @@ import { V5Frame } from '../../frame/V5Frame';
  *
  * Query (after the hash): `lines` = cart lines (default 10), `banner=1` adds a
  * frame banner, `preset` = none | partial | exact | change | card | mixed seeds
- * an attempt as a remount would find it (RT-243 F1).
+ * an attempt as a remount would find it (RT-243 F1), `tenders=all` switches the card, wallet and
+ * InstaPay tiles on (RTV-170).
  */
 
 const NAMES = [
@@ -156,6 +157,7 @@ export function makeBridge(subtotal: number, seed: readonly TenderLineRendererVi
         {
           tender_line_id: id,
           tender_type: req.tender_type,
+          ...(req.external_method === undefined ? {} : { external_method: req.external_method }),
           state: 'applied',
           amount_applied_minor: req.amount_applied_minor,
           ...(change > 0 ? { change_due_minor: change } : {}),
@@ -241,7 +243,15 @@ function prepare(): NonNullable<typeof prepared> {
       },
     },
   });
-  useFeatureFlagsStore.getState().hydrate({ cart: true, payments: true, saleFinalization: true });
+  const allTenders = /[?&]tenders=all(&|$)/.test(window.location.hash);
+  useFeatureFlagsStore.getState().hydrate({
+    cart: true,
+    payments: true,
+    saleFinalization: true,
+    cardTender: allTenders,
+    walletTender: allTenders,
+    instapayTender: allTenders,
+  });
   const store = usePaymentStore.getState();
   store.mount(envelope);
   if (seed.length > 0) {
