@@ -3,7 +3,14 @@ import { createQueryClient } from "@/lib/query";
 import { ShellProvider } from "@/next/frame/context";
 import { barPath } from "@/next/network/pairingWriteLogic";
 import ProductsPage from "@/next/pages/ProductsPage";
-import { LAYOUTS, labelBars, pagesOf, shelfPrice, storeBarcode } from "@/next/products/labelsLogic";
+import {
+  LAYOUTS,
+  isStale,
+  labelBars,
+  pagesOf,
+  shelfPrice,
+  storeBarcode,
+} from "@/next/products/labelsLogic";
 import type { VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -213,6 +220,61 @@ describe("what is not printed", () => {
     mount();
     await preview("Salt");
     expect(document.querySelector(".d-label-code")?.textContent).toBe("4444");
+  });
+});
+
+describe("codes the till could not use", () => {
+  test("a code another product on sale answers to is not printed", async () => {
+    items = [OIL, { id: "p-b", name: "Rice", barcode: "7777", prices: { [NASR]: "5.0000" } }];
+    listRead.mockImplementation(async (query: { q?: string; store_id: string }) => ({
+      status: 200,
+      // The search for the oil's code also answers with the rice: its store code is the same.
+      data: { items: items.map((i) => summary(i, query.store_id)), nextCursor: null },
+    }));
+    mount();
+    await preview(OIL.name);
+    expect(prices()).toEqual([]);
+    expect(screen.getByRole("alert").textContent).toContain("Another product has this barcode");
+  });
+
+  test("a barcode longer than the search takes is listed, the others still print", async () => {
+    const long = "9".repeat(101);
+    items = [OIL, { id: "p-long", name: "Long", barcode: long, prices: { [NASR]: "5.0000" } }];
+    detailRead.mockResolvedValue({
+      status: 200,
+      data: { identifiers: [{ identifierType: "barcode", value: long, storeId: null }] },
+    });
+    mount();
+    await preview(OIL.name, "Long");
+    expect(prices()).toEqual(["120.50 EGP"]);
+    expect(screen.getByRole("alert").textContent).toContain("Long: The barcode is too long");
+  });
+});
+
+describe("an old preview", () => {
+  test("cannot be printed after five minutes", async () => {
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    mount();
+    await preview(OIL.name);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+    expect(screen.getByText(/out of date/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Print" })).toBeNull();
+    expect(print).not.toHaveBeenCalled();
+  });
+
+  test("is out of date when the list shows another price", () => {
+    const sheet = {
+      labels: [{ productId: "p", name: "n", price: money("1"), barcode: "1", copies: 1 }],
+      skipped: [],
+      readAt: 0,
+    };
+    const at = (amount: string) =>
+      [{ productId: "p", storeView: { effectivePrice: money(amount) } }] as never;
+    expect(isStale(sheet, at("1"), at("2"), 0)).toBe(true);
+    // A list older than the preview is not a change since it.
+    expect(isStale(sheet, at("2"), at("2"), 0)).toBe(false);
+    expect(isStale(sheet, [], [], 0)).toBe(false);
   });
 });
 

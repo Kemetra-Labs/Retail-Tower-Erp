@@ -23,6 +23,7 @@ import {
   MAX_PRODUCTS,
   type Sheet,
   clampCopies,
+  isStale,
 } from "./labelsLogic";
 import { LabelsReadError, readSheet } from "./labelsRead";
 import { rowCode, rowPrice } from "./logic";
@@ -203,8 +204,18 @@ function Preview({
   l,
   sheet,
   layout,
-}: Readonly<{ l: LabelsCopy; sheet: Sheet; layout: LayoutId }>) {
+  rows,
+}: Readonly<{
+  l: LabelsCopy;
+  sheet: Sheet;
+  layout: LayoutId;
+  rows: readonly CatalogProduct[];
+}>) {
   const { printing, print } = usePrintInPlace();
+  // Set when Print found the preview too old; a changed price on screen is seen as it renders.
+  const [expired, setExpired] = useState<Sheet | null>(null);
+  const [seen] = useState(rows);
+  const stale = expired === sheet || isStale(sheet, seen, rows, sheet.readAt);
   const count = sheet.labels.reduce((n, x) => n + x.copies, 0);
   return (
     <Panel id="d-label-preview-h" title={l.previewTitle(count)}>
@@ -222,12 +233,20 @@ function Preview({
             </ul>
           </div>
         ) : null}
-        {count === 0 ? (
+        {stale ? <p role="alert">{l.stale}</p> : null}
+        {stale ? null : count === 0 ? (
           <p>{l.nothing}</p>
         ) : (
           <>
             <p className="d-muted">{l.printHint}</p>
-            <button type="button" className="d-btn d-btn--primary" onClick={print}>
+            <button
+              type="button"
+              className="d-btn d-btn--primary"
+              onClick={() => {
+                if (isStale(sheet, seen, rows, Date.now())) setExpired(sheet);
+                else print();
+              }}
+            >
               {l.print}
             </button>
             <div className="d-label-screen">
@@ -332,7 +351,9 @@ function StoreLabels({
           </p>
         ) : null}
       </Panel>
-      {read.data ? <Preview l={l} sheet={read.data} layout={layout} /> : null}
+      {read.data ? (
+        <Preview key={read.submittedAt} l={l} sheet={read.data} layout={layout} rows={list.rows} />
+      ) : null}
     </div>
   );
 }

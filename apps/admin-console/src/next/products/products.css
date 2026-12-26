@@ -652,11 +652,18 @@
   body:has(> .d-label-print) > :not(.d-label-print) {
     display: none !important;
   }
-  body:has(> .d-label-print) {
+  /* A light page under the labels in every theme, so the dark canvas is never printed. */
+  html:root:has(body > .d-label-print),
+  html:root body:has(> .d-label-print) {
+    color-scheme: light;
     margin: 0;
+    background: none;
   }
-  .d-label-print {
+  /* The shell's page colour and full height would fill the unused labels of a sheet with ink. */
+  [data-ui="vnext"].d-label-print {
     display: block;
+    min-block-size: 0;
+    background: none;
     print-color-adjust: exact;
   }
   .d-label-print .d-label-page {

@@ -31,6 +31,7 @@ export interface LabelsCopy {
   priceReadAt: (time: string) => string;
   previewTitle: (labels: number) => string;
   nothing: string;
+  stale: string;
   skippedTitle: string;
   reasons: Record<SkipReason, string>;
 }
@@ -63,12 +64,15 @@ const COPY: Record<Locale, LabelsCopy> = {
     priceReadAt: (time) => `Prices read at ${time}.`,
     previewTitle: (labels) => `Preview: ${labels} ${labels === 1 ? "label" : "labels"}`,
     nothing: "No label can be printed for these products.",
+    stale: "This preview is out of date. Preview the labels again before printing.",
     skippedTitle: "Not printed",
     reasons: {
       noPrice: "No price in this store",
       badPrice: "The price has more decimals than the currency, so the till cannot charge it",
       off: "Not on sale in this store",
       noBarcode: "No barcode in this store",
+      longBarcode: "The barcode is too long to print",
+      sharedBarcode: "Another product has this barcode, so the till cannot tell them apart",
       unread: "Could not be read. Remove it and add it again",
     },
   },
@@ -99,12 +103,15 @@ const COPY: Record<Locale, LabelsCopy> = {
     priceReadAt: (time) => `قُرئت الأسعار الساعة ${time}.`,
     previewTitle: (labels) => `معاينة: عدد الملصقات ${labels}`,
     nothing: "لا يمكن طباعة ملصق لهذه المنتجات.",
+    stale: "هذه المعاينة قديمة. اعرض الملصقات مرة أخرى قبل الطباعة.",
     skippedTitle: "لم تُطبع",
     reasons: {
       noPrice: "لا سعر في هذا المتجر",
       badPrice: "في السعر كسور أكثر مما تسمح به العملة، فلا يمكن للصندوق تحصيله",
       off: "غير معروض للبيع في هذا المتجر",
       noBarcode: "لا باركود في هذا المتجر",
+      longBarcode: "الباركود أطول من أن يُطبع",
+      sharedBarcode: "لمنتج آخر الباركود نفسه، فلا يستطيع الصندوق التمييز بينهما",
       unread: "تعذّرت قراءته. أزله وأضفه مرة أخرى",
     },
   },

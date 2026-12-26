@@ -1,6 +1,5 @@
 import type { CatalogMoney, CatalogProduct, CatalogProductDetail } from "@/lib/catalog-queries";
 import { code128CompactModules } from "@/lib/code128";
-import { currencyDigits } from "@/lib/voucherLogic";
 
 /**
  * RTV-160 pure rules of the shelf labels. A label shows the server's resolved price of one store,
@@ -36,12 +35,22 @@ export function labelBars(code: string, layout: Layout): string | null {
   return (modules.length + QUIET_MODULES * 2) * MIN_MODULE_MM <= layout.barsMm ? modules : null;
 }
 
-export type SkipReason = "noPrice" | "badPrice" | "off" | "noBarcode" | "unread";
+export type SkipReason =
+  | "noPrice"
+  | "badPrice"
+  | "off"
+  | "noBarcode"
+  | "longBarcode"
+  | "sharedBarcode"
+  | "unread";
+
+/** The till's own minor units (`map-sellable-row.ts`); every other currency has two. */
+const MINOR_UNITS: Readonly<Record<string, number>> = { JPY: 0, KWD: 3, BHD: 3 };
 
 /** More decimals than the currency has: the till cannot charge it, so it does not sell the product. */
 function chargeable(price: CatalogMoney): boolean {
   const fraction = price.amount.split(".")[1] ?? "";
-  return !/[1-9]/.test(fraction.slice(currencyDigits(price.currencyCode)));
+  return !/[1-9]/.test(fraction.slice(MINOR_UNITS[price.currencyCode] ?? 2));
 }
 
 /** The price to print from a product read with the store, or why none is printed. */
@@ -66,8 +75,15 @@ export function storeBarcode(detail: CatalogProductDetail, storeId: string): str
 }
 
 export const MAX_COPIES = 99;
-/** Each chosen product is read again before the preview, so the list is kept short. */
-export const MAX_PRODUCTS = 60;
+/**
+ * Each chosen product is read again before the preview, and the Console's catalog read allows 60 a
+ * minute, so one print is kept below that.
+ */
+export const MAX_PRODUCTS = 40;
+/** The catalog search takes no longer text, so a longer barcode cannot be read with its price. */
+export const MAX_CODE_LENGTH = 100;
+/** After this a preview is read again before it can be printed. */
+const PREVIEW_MAX_AGE_MS = 5 * 60_000;
 
 export interface Chosen {
   product: CatalogProduct;
@@ -103,4 +119,46 @@ export function pagesOf(labels: readonly Label[], layout: Layout): Label[][] {
   const pages: Label[][] = [];
   for (let i = 0; i < all.length; i += layout.perPage) pages.push(all.slice(i, i + layout.perPage));
   return pages;
+}
+
+/**
+ * Whether another product the till of this store sells answers to the same code, so a scan could not
+ * tell them apart. `found` is the search for the exact code: a row that is not there for its name or
+ * its SKU is there for the code. Supplier and external ids are not searched, so are not seen.
+ */
+export function sharesCode(
+  found: readonly CatalogProduct[],
+  productId: string,
+  code: string,
+): boolean {
+  const lower = code.toLowerCase();
+  return found.some(
+    (other) =>
+      other.productId !== productId &&
+      "price" in shelfPrice(other) &&
+      (other.primaryBarcode === code ||
+        (!other.name.toLowerCase().includes(lower) && other.primarySku !== code)),
+  );
+}
+
+const listed = (rows: readonly CatalogProduct[], productId: string) =>
+  rows.find((r) => r.productId === productId)?.storeView?.effectivePrice?.amount;
+
+/**
+ * A preview is stale once it is old, or once the list on screen has changed a label's price since
+ * the preview was shown (`seen` is the list then) to one that is not the price on the label.
+ */
+export function isStale(
+  sheet: Sheet,
+  seen: readonly CatalogProduct[],
+  rows: readonly CatalogProduct[],
+  now: number,
+): boolean {
+  if (now - sheet.readAt > PREVIEW_MAX_AGE_MS) return true;
+  return sheet.labels.some((label) => {
+    const price = listed(rows, label.productId);
+    return (
+      price !== undefined && price !== listed(seen, label.productId) && price !== label.price.amount
+    );
+  });
 }
