@@ -23,6 +23,8 @@
  * RT-1334 (1.2.0-draft, additive): the two brand writes (create, rename),
  * `brandId` on the product create / update and the `brand_unavailable` 422.
  *
+ * RTV-165 (1.5.0-draft, additive): the three category writes (create, rename, retire).
+ *
  * RTV-124 (1.3.0-draft, additive): the default price write, the one request that takes a price.
  */
 import "reflect-metadata";
@@ -45,6 +47,8 @@ const PRODUCT = "/api/v1/catalog/products/{productId}";
 const OVERRIDE = "/api/v1/catalog/products/{productId}/store-overrides/{storeId}";
 const BRANDS = "/api/v1/catalog/brands";
 const BRAND = "/api/v1/catalog/brands/{brandId}";
+const CATEGORIES = "/api/v1/catalog/categories";
+const CATEGORY = "/api/v1/catalog/categories/{categoryId}";
 
 type Method = "post" | "patch" | "put";
 interface WriteOp {
@@ -143,6 +147,34 @@ const RENAME_BRAND: Omit<WriteOp, "slice"> = {
 };
 const BRAND_WRITES: readonly Omit<WriteOp, "slice">[] = [CREATE_BRAND, RENAME_BRAND];
 
+/** RTV-165: the category writes (`owner` / `tenant_admin` with access to every store). */
+const CATEGORY_WRITES: readonly Omit<WriteOp, "slice">[] = [
+  {
+    id: "consoleCreateCatalogCategory",
+    method: "post",
+    path: CATEGORIES,
+    audit: "catalog.category.create",
+    ok: "201",
+    responses: [...BASE, "409", "425"],
+  },
+  {
+    id: "consoleRenameCatalogCategory",
+    method: "patch",
+    path: CATEGORY,
+    audit: "catalog.category.rename",
+    ok: "200",
+    responses: [...BASE, "409"],
+  },
+  {
+    id: "consoleRetireCatalogCategory",
+    method: "post",
+    path: `${CATEGORY}/retire`,
+    audit: "catalog.category.retire",
+    ok: "200",
+    responses: [...BASE, "409"],
+  },
+];
+
 /** RTV-124: the one price write (`owner` / `tenant_admin` with access to every store). */
 const SET_PRICE: Omit<WriteOp, "slice"> = {
   id: "consoleSetProductDefaultPrice",
@@ -152,7 +184,7 @@ const SET_PRICE: Omit<WriteOp, "slice"> = {
   ok: "200",
   responses: [...BASE, "409", "422"],
 };
-const ALL_WRITES: readonly Omit<WriteOp, "slice">[] = [...WRITES, ...BRAND_WRITES, SET_PRICE];
+const ALL_WRITES: readonly Omit<WriteOp, "slice">[] = [...WRITES, ...BRAND_WRITES, ...CATEGORY_WRITES, SET_PRICE];
 
 /** Every request body but `SetProductDefaultPriceRequest`: none takes a price (O-2). */
 const REQUEST_SCHEMAS = [
@@ -163,6 +195,9 @@ const REQUEST_SCHEMAS = [
   "UpsertStoreOverrideRequest",
   "CreateCatalogBrandRequest",
   "RenameCatalogBrandRequest",
+  "CreateCatalogCategoryRequest",
+  "RenameCatalogCategoryRequest",
+  "RetireCategoryRequest",
 ] as const;
 type RequestSchema = (typeof REQUEST_SCHEMAS)[number] | "SetProductDefaultPriceRequest";
 

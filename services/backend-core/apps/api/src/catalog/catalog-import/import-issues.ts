@@ -52,7 +52,7 @@ const MESSAGES: Readonly<Record<IssueCode, string>> = {
   identifier_invisible_char: "The identifier has a hidden character (a non-breaking space or a direction mark) inside it. Remove it.",
   formula_without_value: "The cell is a formula with no saved result. Recalculate the file, save it and upload it again.",
   duplicate_in_file: "Another row has the same identifier. An identifier may appear on one row only.",
-  category_not_found: "No active category has exactly this name. Create the category first, or remove the value.",
+  category_not_found: "No active category has exactly this name. Add it under Products, Categories, or remove the value.",
   product_retired: "The matching product is retired. An import never brings a product back.",
   already_exists: "A product with this identifier already exists. Use Update or Upsert to change it.",
   not_found: "No product has this identifier. Use Create or Upsert to add it.",

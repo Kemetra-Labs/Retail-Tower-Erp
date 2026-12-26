@@ -8,9 +8,11 @@ import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
 import { Brands } from "../products/Brands";
 import { Catalog } from "../products/Catalog";
+import { Categories } from "../products/Categories";
 import { Labels } from "../products/Labels";
 import { Unmatched } from "../products/Unmatched";
 import { BRANDS_PATH } from "../products/brandsLogic";
+import { CATEGORIES_PATH } from "../products/categoriesLogic";
 import { type ProductsCopy, useProductsCopy } from "../products/copy";
 import {
   LABELS_PATH,
@@ -31,7 +33,8 @@ import "../products/products.css";
 
 /**
  * RT-1735 the Products workspace, slice S1 (RT-1734 design, owner decisions D1 to D8 of 2026-12-07);
- * views added since: Unmatched barcodes (RT-1742, S4), Brands (RT-1743, S5) and Shelf labels (RTV-160).
+ * views added since: Unmatched barcodes (RT-1742, S4), Brands (RT-1743, S5), Categories (RTV-165) and Shelf
+ * labels (RTV-160).
  * Read-only: the Catalog (list, filters, contextual inspector) and a product's page, on the existing
  * console catalog reads and the existing permissions. Every write, import, brands and unmatched
  * barcodes stay on the current console as role-gated links. No "New item" (create stays held, D9
@@ -46,12 +49,16 @@ const isUnmatchedRead = (key: readonly unknown[]): boolean => key[0] === "rf4a";
 /** RT-1743: the Brands view's one read, the tenant's brand list. */
 const isBrandsRead = (key: readonly unknown[]): boolean =>
   key[0] === "catalog" && key[1] === "brands";
+/** RTV-165: the Categories view's one read, the tenant's category list. */
+const isCategoriesRead = (key: readonly unknown[]): boolean =>
+  key[0] === "catalog" && key[1] === "categories";
 
 const OWN_READS: Record<ProductsView, (key: readonly unknown[]) => boolean> = {
   catalog: isCatalogRead,
   product: isCatalogRead,
   unmatched: isUnmatchedRead,
   brands: isBrandsRead,
+  categories: isCategoriesRead,
   labels: isCatalogRead,
 };
 
@@ -64,6 +71,7 @@ const VIEW_LABEL: Record<ProductsView, keyof ProductsCopy> = {
   product: "tCatalog",
   unmatched: "tUnmatched",
   brands: "tBrands",
+  categories: "tCategories",
   labels: "tLabels",
 };
 
@@ -89,6 +97,9 @@ function Tabs({
       <NavLink to={BRANDS_PATH} aria-current={view === "brands" ? "page" : undefined}>
         {c.tBrands}
       </NavLink>
+      <NavLink to={CATEGORIES_PATH} aria-current={view === "categories" ? "page" : undefined}>
+        {c.tCategories}
+      </NavLink>
       {/* RTV-160: a label shows one store's price; the catalog's readers can print it. */}
       <NavLink to={LABELS_PATH} aria-current={view === "labels" ? "page" : undefined}>
         {c.tLabels}
@@ -100,7 +111,7 @@ function Tabs({
 
 /**
  * Refresh what the view shows: a list walk again from its first page (never a refetch of every
- * loaded page), and the view's other reads again. The Brands view reads its one list again only.
+ * loaded page), and the view's other reads again. The Brands and Categories views read their one list again.
  */
 function refreshView(qc: QueryClient, view: ProductsView): void {
   if (view === "unmatched") {
@@ -112,8 +123,8 @@ function refreshView(qc: QueryClient, view: ProductsView): void {
     });
     return;
   }
-  if (view === "brands") {
-    void qc.invalidateQueries({ predicate: (q) => isBrandsRead(q.queryKey) });
+  if (view === "brands" || view === "categories") {
+    void qc.invalidateQueries({ predicate: (q) => OWN_READS[view](q.queryKey) });
     return;
   }
   void qc.resetQueries({ queryKey: ["catalog", "products"] });
@@ -137,6 +148,7 @@ function ViewBody({
   unmatched: boolean;
 }>): React.JSX.Element {
   if (view === "brands") return <Brands c={c} scope={scope} />;
+  if (view === "categories") return <Categories c={c} scope={scope} />;
   if (view === "labels") return <Labels c={c} scope={scope} scopeName={scopeName} />;
   if (view !== "unmatched") return <Catalog c={c} scope={scope} scopeName={scopeName} />;
   if (unmatched) return <Unmatched c={c} scope={scope} scopeName={scopeName} />;
@@ -195,7 +207,7 @@ export default function ProductsPage(): React.JSX.Element {
       <Tabs c={c} view={view} unmatched={unmatched} links={links} />
       <div className="d-today-body">
         {banners}
-        {view === "brands" || view === "labels" ? null : (
+        {view === "brands" || view === "categories" || view === "labels" ? null : (
           <AskSlot slot={adapter.catalogAsk} label={c.askSlotLabel} />
         )}
         <ViewBody c={c} view={view} scope={scope} scopeName={scopeName} unmatched={unmatched} />

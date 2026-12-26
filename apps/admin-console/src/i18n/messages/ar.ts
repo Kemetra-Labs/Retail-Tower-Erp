@@ -25,6 +25,7 @@ import { cashPolicy } from "./ar/cashPolicy";
 import { cashierExceptions } from "./ar/cashierExceptions";
 import { catalog } from "./ar/catalog";
 import { catalogImport } from "./ar/catalogImport";
+import { categories } from "./ar/categories";
 import { common } from "./ar/common";
 import { counts } from "./ar/counts";
 import { dayClose } from "./ar/dayClose";
@@ -122,6 +123,7 @@ export const AR_MODULES = {
   booksCutover,
   vouchers,
   brands,
+  categories,
   offers,
   settings,
   lostDemand,
@@ -187,6 +189,7 @@ export const ar = {
   ...booksCutover,
   ...vouchers,
   ...brands,
+  ...categories,
   ...offers,
   ...settings,
   ...lostDemand,

@@ -30,6 +30,7 @@ import {
   createProductsIn,
   insertIdentifiersIn,
   lockProductsIn,
+  requireUsableCategories,
   RerunWrite,
   updateProductsIn,
   type DomainContext,
@@ -235,6 +236,10 @@ export class CatalogImportPublishService {
     const categoryIds = await activeIdsByName(client, "tenant_product_categories", input.tenantId, names.categories);
     const brandIds = await activeIdsByName(client, "tenant_product_brands", input.tenantId, names.existingBrands);
     plan.brands.forEach((b, i) => brandIds.set(b.name, newBrandIds[i] as string));
+
+    // RTV-165: share-lock every category this publish assigns BEFORE the creates take the tenant offers lock. A retire locks the
+    // category first and the offers lock second, so taking a category only for the updates, later, would deadlock.
+    await requireUsableCategories(client, input.tenantId, [...new Set(categoryIds.values())]);
 
     const products: NewProduct[] = creates.map((c) => ({
       name: c.parsed.name?.value as string,
