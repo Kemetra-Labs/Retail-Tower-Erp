@@ -1,6 +1,6 @@
--- Domain-role grants for write-off posting (RTV-32, migration 0196). See docs/operations/database-roles.md.
+-- Domain-role grants for write-off posting (RTV-32, migration 0197). See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0196 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0197 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on these tables). This file holds NO credential. Give psql
 -- the connection through libpq environment variables

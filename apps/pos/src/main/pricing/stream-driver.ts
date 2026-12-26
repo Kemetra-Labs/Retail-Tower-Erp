@@ -51,7 +51,7 @@ interface PricingStreamDriverDeps {
   readonly pause: () => Promise<void>;
   /** The one reader of the device token for sending (null unless paired, not revoked). */
   readonly readDeviceToken: () => Promise<string | null>;
-  readonly clock: Pick<TrustedClock, 'observe' | 'read'>;
+  readonly clock: Pick<TrustedClock, 'observe' | 'read' | 'repairs'>;
   readonly monotonicMs: () => number;
   /** Called after a tick whose manifest answer was usable, with the next tick already planned. */
   readonly onManifestRead: () => void;
@@ -129,6 +129,12 @@ export class PricingStreamDriver {
   /** For a caller that waits: the tick already running, or a new one. */
   checkNow(): Promise<void> {
     return this.running ?? this.requestTick();
+  }
+
+  /** For a caller that needs an answer from after now: waits out the running tick, then runs one. */
+  async checkFresh(): Promise<void> {
+    await this.running;
+    await this.checkNow();
   }
 
   /** Synchronous, before the database closes: a request in flight then changes nothing. */
@@ -209,6 +215,7 @@ export class PricingStreamDriver {
     const manifest = usableManifest(answer.body, answer.etag);
     if (manifest === null) return this.unavailable('manifest', 200);
     const checkedAtMs = this.trustedAt(manifest.serverMs, monoAtStartMs);
+    const { repairs } = this.deps.clock;
     this.pollMs = manifest.freshness.pollIntervalSeconds * 1_000;
     const { target } = manifest;
     const held = target !== null && isHeld(applied, target);
@@ -223,12 +230,12 @@ export class PricingStreamDriver {
     if (applied !== null && comparePairs(target.pair, applied.pair) < 0) {
       return this.fail(store, target.pair, 'downgrade');
     }
-    return this.apply(tick, target, { etag: answer.etag, checkedAtMs });
+    return this.apply(tick, target, { etag: answer.etag, checkedAtMs }, repairs);
   }
 
   /** Set the clock from a server time. Null when that answer proves no trusted time. */
   private trustedAt(serverMs: ServerReading['serverMs'], monoAtStartMs: number): number | null {
-    const { outcome } = this.deps.clock.observe(serverMs, monoAtStartMs);
+    const { outcome } = this.deps.clock.observe(serverMs, monoAtStartMs, true);
     return outcome === 'replayed' ? null : this.deps.clock.read().lowerMs;
   }
 
@@ -242,6 +249,8 @@ export class PricingStreamDriver {
     tick: Tick,
     target: PricingTarget,
     manifest: { readonly etag: string | null; readonly checkedAtMs: number | null },
+    /** The clock's repair count when `checkedAtMs` was taken. */
+    repairs: number,
   ): Promise<TickResult | 'superseded'> {
     const { store } = tick;
     // Nothing can be applied without a trusted time, so nothing is downloaded either.
@@ -250,6 +259,8 @@ export class PricingStreamDriver {
       const failure = await this.download(tick, target);
       if (failure === 'superseded') return failure;
       if (failure !== null) return this.fail(store, target.pair, failure);
+      // Repaired during the download: its check time came from the wrong clock, so read the manifest again.
+      if (this.deps.clock.repairs !== repairs) return 'superseded';
       // Outside the promote: the clock saves its own marks, in its own transaction.
       const { state, lowerMs } = this.deps.clock.read();
       store.recordReceived(target.pair, state);

@@ -1,6 +1,6 @@
 /**
  * RTV-32: a hand movement that lowers stock becomes one ERPNext Stock Entry "Material Issue" (posting-feed.yaml
- * 1.27.0-draft). Its references are resolved and FROZEN in `write_off_postings` in the movement's own transaction, next to
+ * 1.29.0-draft). Its references are resolved and FROZEN in `write_off_postings` in the movement's own transaction, next to
  * the `pending` posting row and the effect's `not_posted -> pending`.
  *
  * A movement that does not qualify (or whose product or store has no ERPNext mapping) stays `not_posted`: a stock count

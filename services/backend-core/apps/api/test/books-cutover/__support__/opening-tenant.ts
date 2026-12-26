@@ -171,7 +171,7 @@ export function connector(env: PgTestEnv, tenantId: string) {
   /** The page query itself: which rows are let through, in order, without building their work items. */
   const page = (since: string | null = null): Promise<string[]> =>
     runWithTenantContext(env.app, { tenantId, isPlatformAdmin: false }, async (c) =>
-      (await c.query<{ id: string }>(POSTING_FEED_PAGE_SQL, [since, 500, false, false, tenantId])).rows.map((r) => r.id),
+      (await c.query<{ id: string }>(POSTING_FEED_PAGE_SQL, [since, 500, false, false, tenantId, false])).rows.map((r) => r.id),
     );
   const openings = async (): Promise<OpeningItem[]> => {
     const { items } = await feed.pullPostings<OpeningItem>({ tenantId, since: null, limit: 500 });

@@ -619,12 +619,13 @@ describe("performance: validating 5,000 rows of 50 columns stays linear (spec 04
     expect(results).toHaveLength(rowsIn.length);
     return Number(process.hrtime.bigint() - started) / 1e6;
   };
-  const best = (rowsIn: StagedCell[][]): number => Math.min(timeIt(rowsIn), timeIt(rowsIn), timeIt(rowsIn));
 
-  it("twice the rows is nowhere near four times the time (best of three, so a slow CI box does not flip it)", () => {
+  it("twice the rows is nowhere near four times the time (best of five, taken in turns, so a slow CI box does not flip it)", () => {
     const small = fileOf(1500);
     const large = fileOf(3000);
-    const ratio = best(large) / best(small);
+    // A few tens of milliseconds each: the two sizes alternate so a busy moment or a collection hits both.
+    const times = Array.from({ length: 5 }, () => [timeIt(small), timeIt(large)] as const);
+    const ratio = Math.min(...times.map(([, l]) => l)) / Math.min(...times.map(([s]) => s));
     expect(ratio).toBeLessThan(3.2);
   });
 

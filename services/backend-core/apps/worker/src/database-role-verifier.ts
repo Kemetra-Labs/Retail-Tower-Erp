@@ -243,6 +243,13 @@ export const SYNC_FAILURE_ALERT_ROLE_GRANTS: ReadonlyArray<
   // RTV-93: only which opening parts exist and where they stand, never a part's body or the accountant.
   ...["id", "tenant_id", "replaces_batch_id"].map((c) => ["books_cutover_batches", c, "SELECT"] as const),
   ...["tenant_id", "batch_id", "kind", "posting_status_id"].map((c) => ["books_cutover_parts", c, "SELECT"] as const),
+  // RTV-153: which tills are paired (never a token hash) and what each last reported.
+  ...["id", "tenant_id", "store_id", "label", "revoked_at", "retired_at", "last_seen_at"].map(
+    (c) => ["devices", c, "SELECT"] as const,
+  ),
+  ...["device_id", "tenant_id", "last_seen_at", "source_clock_at", "sale_queue_pending", "sale_queue_oldest_pending_at"].map(
+    (c) => ["device_health", c, "SELECT"] as const,
+  ),
   ["users", "id", "SELECT"],
   ["users", "email", "SELECT"],
   ["users", "deleted_at", "SELECT"],

@@ -1,4 +1,4 @@
--- 0196_stock_write_off_posting — Jira RTV-32 step 3 (`[GATED: migration]`). Posting kind `stock_write_off` of
+-- 0197_stock_write_off_posting — Jira RTV-32 step 3 (`[GATED: migration]`). Posting kind `stock_write_off` of
 -- posting-feed.yaml 1.26.0-draft: each hand movement that lowers stock becomes one ERPNext Stock Entry "Material Issue".
 --
 -- Everything is additive and dark. No tenant has a settings row, and the code refuses to turn the setting on
@@ -12,7 +12,7 @@
 --
 -- Locking: the two new tables lock nothing that is in use. The posting CHECKs are swapped NOT VALID under lock_timeout 5s
 -- and validated under SHARE UPDATE EXCLUSIVE. Every existing row already satisfies them.
--- Re-runnable. Rollback: 0196_stock_write_off_posting.down.sql.
+-- Re-runnable. Rollback: 0197_stock_write_off_posting.down.sql.
 
 BEGIN;
 

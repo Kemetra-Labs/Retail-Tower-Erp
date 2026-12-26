@@ -663,3 +663,134 @@ describe("who may do what", () => {
     }
   });
 });
+
+// RTV-149: ERPNext went back to an older copy, so an Item made since is missing there while Backend-Core still links it.
+describe("after an ERPNext restore", () => {
+  const createdTea = async (): Promise<void> => {
+    await answer(await readyToCreate(), (l) => own(l));
+    expect(await stand()).toBe("linked");
+    expect(await pull()).toBeNull();
+  };
+
+  it("asks again for a created Item, with its own code and unit, and keeps the one link", async () => {
+    if (skip()) return;
+    await createdTea();
+    const before = await links();
+    // Edited since: the Item is made again as it was made the first time.
+    await db(`UPDATE tenant_products SET name = 'Green tea' WHERE id = $1`, [TEA]);
+    await askAgain().expect(204);
+    expect(await stand()).toBe("ready");
+    const wanted = await pull();
+    expect(wanted).toMatchObject({ kind: "create", lines: [{ productRef: TEA, name: "Tea", itemCode: `RT-${TEA}`, unit: { name: "each" } }] });
+    await answer(wanted, (l) => own(l));
+    expect(await links()).toEqual(before);
+    expect(await stand()).toBe("linked");
+    expect(await pull()).toBeNull();
+  });
+
+  it("takes an Item that survived as it is", async () => {
+    if (skip()) return;
+    await createdTea();
+    await askAgain().expect(204);
+    await answer(await pull(), (l) => own(l, false));
+    expect(await stand()).toBe("linked");
+    expect(await pull()).toBeNull();
+  });
+
+  it.each<[string, (l: Line) => object]>([
+    ["the code is there without its reference", () => ({ result: "held", reason: "item_code_taken" })],
+    ["the code is found by its barcode", (l) => byBarcode(`rt-${l.productRef}`)],
+  ])("counts the Item as back when %s", async (_, of) => {
+    if (skip()) return;
+    await createdTea();
+    await askAgain().expect(204);
+    await answer(await pull(), of);
+    expect(await stand()).toBe("linked");
+    expect(await pull()).toBeNull();
+  });
+
+  it.each<[string, (l: Line) => object, string]>([
+    ["ERPNext refuses it", () => ({ result: "held", reason: "no_item_group" }), "no_item_group"],
+    ["another Item has its barcode", () => byBarcode("OTHER"), "item_code_taken"],
+    [
+      "an older Item still holds the product's reference",
+      () => ({ result: "own_item", createdNow: false, item: facts({ itemCode: "OLD", itemProductRef: TEA }) }),
+      "item_code_taken",
+    ],
+  ])("tells a person when %s, and asks again when told to", async (_, of, reason) => {
+    if (skip()) return;
+    await createdTea();
+    await askAgain().expect(204);
+    await answer(await pull(), of);
+    expect(await stand()).toBe(`needs_decision:${reason}`);
+    expect(await links()).toMatchObject([{ erpnext_item_ref: `RT-${TEA}`, state: "confirmed" }]);
+    expect(await pull()).toBeNull();
+    await askAgain().expect(204);
+    await answer(await pull(), (l) => own(l));
+    expect(await stand()).toBe("linked");
+  });
+
+  it("keeps asking for a product that was not reached", async () => {
+    if (skip()) return;
+    await createdTea();
+    await askAgain().expect(204);
+    await answer(await pull(), () => ({ result: "not_reached" }));
+    expect((await pull())!.lines).toMatchObject([{ itemCode: `RT-${TEA}` }]);
+  });
+
+  it("creates nothing again without the approval", async () => {
+    if (skip()) return;
+    await createdTea();
+    await approve(false).expect(200);
+    await askAgain().expect(204);
+    expect(await pull()).toBeNull();
+    await approve().expect(200);
+    expect(await pull()).toMatchObject({ kind: "create" });
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["linked under another code", () => db(`UPDATE erpnext_item_map SET erpnext_item_ref = 'TEA' WHERE tenant_product_id = $1`, [TEA])],
+    ["made with no unit recorded", () => db(`UPDATE erpnext_item_setup_products SET product = jsonb_set(product, '{units}', '[]') WHERE product_id = $1`, [TEA])],
+    ["made with units that differ", () => db(`UPDATE erpnext_item_setup_products SET product = jsonb_set(product, '{units}', '["each", "Box"]') WHERE product_id = $1`, [TEA])],
+  ])("never sends a request the Connector cannot read, for an Item %s", async (_, change) => {
+    if (skip()) return;
+    await createdTea();
+    await change();
+    await askAgain().expect(204);
+    expect(await pull()).toBeNull();
+    expect(await stand()).toBe("linked");
+  });
+
+  it.each<[string, object, string]>([
+    ["disabled", { disabled: true }, "item_not_usable"],
+    ["without batches it needs", { hasBatchNo: true }, "tracking_differs"],
+    ["another product's", { itemProductRef: MILK }, "item_linked_elsewhere"],
+  ])("does not count the linked code as back when its Item is %s", async (_, over, reason) => {
+    if (skip()) return;
+    await createdTea();
+    await askAgain().expect(204);
+    await answer(await pull(), (l) => ({
+      result: "candidates",
+      more: false,
+      candidates: [{ matchedBy: ["barcode"], item: facts({ itemCode: l.itemCode, ...over }) }],
+    }));
+    expect(await stand()).toBe(`needs_decision:${reason}`);
+  });
+
+  it("counts an Item as back although another product was linked to its code by hand", async () => {
+    if (skip()) return;
+    await createdTea();
+    await db(
+      `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'confirmed', 'manual', $4, now())`,
+      [TENANT_A, PRODUCT_A_ACTIVE, `RT-${TEA}`, ACTOR_A],
+    );
+    try {
+      await askAgain().expect(204);
+      await answer(await pull(), (l) => own(l));
+      expect(await stand()).toBe("linked");
+    } finally {
+      await db(`DELETE FROM erpnext_item_map WHERE tenant_product_id = $1 AND erpnext_item_ref = $2`, [PRODUCT_A_ACTIVE, `RT-${TEA}`]);
+    }
+  });
+});

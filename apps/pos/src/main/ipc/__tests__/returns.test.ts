@@ -71,6 +71,13 @@ describe('returns IPC registration', () => {
     for (const fn of Object.values(service)) expect(fn).not.toHaveBeenCalled();
   });
 
+  it('forwards the sale ref picked among sales that share a number (RTV-152)', async () => {
+    const { invoke, service } = setup();
+    const saleRef = '0190f5a2-7b3c-7d4e-8f90-a1b2c3d4e5f6';
+    await invoke(RETURNS_IPC_CHANNELS.LOOKUP, { saleNumber: 'SN-1', saleRef });
+    expect(service.lookup).toHaveBeenCalledWith({ saleNumber: 'SN-1', saleRef });
+  });
+
   it('forwards a valid lookup and quote / submit', async () => {
     const { invoke, service } = setup();
     const lines = [
@@ -100,6 +107,7 @@ describe('returns IPC validation (bounded ids, closed shapes)', () => {
     ['a control character', { saleNumber: 'SN-1\n' }],
     ['a numeric sale number', { saleNumber: 1 }],
     ['an extra key (scope smuggling)', { saleNumber: 'SN-1', tenantId: 't2' }],
+    ['a sale ref that is not a UUID', { saleNumber: 'SN-1', saleRef: 'sale-1' }],
   ])('lookup refuses %s', async (_label, request) => {
     const { invoke, service } = setup();
     await expect(invoke(RETURNS_IPC_CHANNELS.LOOKUP, request)).resolves.toEqual(INVALID);

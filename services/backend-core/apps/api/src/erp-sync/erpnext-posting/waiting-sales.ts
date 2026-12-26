@@ -7,8 +7,8 @@ import type { PoolClient } from "pg";
 import { salesRelationSql, saleResponsibilityHoldSql } from "../../sales";
 import { latestCutoverBatch } from "../books-cutover/books-cutover.store";
 import { latestBooksStart } from "../books-cutover/books-start.store";
-import { FROZEN_PAYERS_LINKED_SQL } from "./erpnext-posting.service";
-import { isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
+import { FROZEN_PAYERS_LINKED_SQL } from "./credit-reversal-release";
+import { isFeedCreditReversalsEnabled, isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
 
 /** Pending sales, and why some need a person. One sale can count under more than one reason. */
 export interface WaitingSales {
@@ -36,12 +36,14 @@ export async function countWaitingSales(client: PoolClient, tenantId: string): P
               intent: "erpnext_posting_status",
               creditOn: "$4::boolean",
               frozenPayersLinked: FROZEN_PAYERS_LINKED_SQL,
+              reversalsOn: "$5::boolean",
+              salePosted: "false", // only sale_post rows are counted here
             })}))::int AS "creditHeld"
        FROM erpnext_posting_status
        JOIN ${salesRelationSql("ws")} ON ws.id = erpnext_posting_status.sale_id
       WHERE erpnext_posting_status.tenant_id = $1::uuid AND erpnext_posting_status.kind = 'sale_post'
         AND erpnext_posting_status.status = 'pending'`,
-    [tenantId, start, cutover, isFeedResponsibilitiesEnabled()],
+    [tenantId, start, cutover, isFeedResponsibilitiesEnabled(), isFeedCreditReversalsEnabled()],
   );
   return r.rows[0]!;
 }

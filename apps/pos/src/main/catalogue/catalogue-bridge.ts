@@ -285,8 +285,8 @@ export function createCatalogueBridge(deps: CatalogueBridgeDependencies): Catalo
       return await Promise.resolve({ kind: 'ok', status });
     },
 
-    async repairPriceClock(): Promise<CatalogueRepairPriceClockResponse> {
-      return (await deps.repairPriceClock?.()) ?? { kind: 'refused', reason: 'not_needed' };
+    async repairPriceClock(seen): Promise<CatalogueRepairPriceClockResponse> {
+      return (await deps.repairPriceClock?.(seen)) ?? { kind: 'refused', reason: 'not_needed' };
     },
   };
 }

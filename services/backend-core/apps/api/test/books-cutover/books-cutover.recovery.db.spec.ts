@@ -217,7 +217,7 @@ describe("RTV-90 a failed batch whose other part posted", () => {
     // The page query itself: the receipts have no purchase behind them, so they cannot be projected to work items.
     const page = () =>
       runWithTenantContext(env!.app, { tenantId: t.tenantId, isPlatformAdmin: false }, async (c) =>
-        (await c.query<{ id: string }>(POSTING_FEED_PAGE_SQL, [null, 500, false, false, t.tenantId])).rows.map((r) => r.id),
+        (await c.query<{ id: string }>(POSTING_FEED_PAGE_SQL, [null, 500, false, false, t.tenantId, false])).rows.map((r) => r.id),
       );
     const now = await page();
     expect(now).toContain(ofA);

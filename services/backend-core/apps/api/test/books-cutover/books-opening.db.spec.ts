@@ -192,7 +192,7 @@ describe("the wait", () => {
     expect(await erpnext().page()).toEqual([]);
   });
 
-  it("releases 50,000 rows in the order they had, within 5 seconds", async () => {
+  it("releases 50,000 rows in the order they had, without a slow plan", async () => {
     if (skipped()) return;
     await releaseBacklog();
   }, 120_000);
@@ -220,7 +220,8 @@ async function releaseBacklog(): Promise<void> {
   );
   expect(r.rows[0]).toMatchObject({ out_of_order: 0, n: 50_000 });
   expect(BigInt(r.rows[0]!.lowest)).toBeGreaterThan(BigInt(r.rows[0]!.opening));
-  expect(seconds).toBeLessThan(5);
+  // About 3 s on an idle 4 CPU machine and over 5 s on a loaded runner; the slow plan this guards against takes a minute.
+  expect(seconds).toBeLessThan(15);
 }
 
 async function secondsOf(work: () => Promise<unknown>): Promise<number> {

@@ -36,6 +36,8 @@ export {
   insertCutoverBatch,
   insertOpeningPart,
   latestCutoverBatch,
+  completeEmptyOpening,
+  openingCarriedInvoicesRelationSql,
   offerOpeningPartsAgain,
   OPENING_SOURCE_SYSTEM,
   openingStockBodies,
@@ -76,6 +78,11 @@ export {
   type ReofferInput,
   type ReofferReport,
 } from "./erpnext-reconciliation/restore-reoffer";
+export {
+  missingItemsAfterErpRestore,
+  type MissingItemsInput,
+  type MissingItemsReport,
+} from "./erpnext-item-setup/item-setup.restore";
 // RTV-133: VAT per product: its switch, and the sales that would follow a change of the VAT setting.
 export { isVatLineTreatmentEnabled } from "./erpnext-posting/vat-line-treatment-gate";
 export { countWaitingSales, type WaitingSales } from "./erpnext-posting/waiting-sales";

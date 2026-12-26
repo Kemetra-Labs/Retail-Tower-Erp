@@ -69,7 +69,8 @@ import {
   type PurchasePostingKind,
 } from "./purchase-posting.port";
 import { sanitizeRejectionMessage } from "../../common/rejection-message";
-import { isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
+import { closeCreditReversalsOfSale, FROZEN_PAYERS_LINKED_SQL, releaseCreditReversalsOfSale, SALE_POSTED_SQL } from "./credit-reversal-release";
+import { isFeedCreditReversalsEnabled, isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
 import { isVatLineTreatmentEnabled } from "./vat-line-treatment-gate";
 
 /**
@@ -91,20 +92,11 @@ export const POSTING_FEED_MAX_PAGE = 500;
 export const POSTING_RETRY_BUDGET = 5;
 
 /**
- * RT-418: every frozen line of the intent's current resolution version carries its payer's ERPNext Customer link (the
- * frozen branch of the credit-sale hold, `saleResponsibilityHoldSql`).
- */
-export const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
-                            SELECT 1 FROM erpnext_posting_resolution fr
-                             WHERE fr.intent_id = erpnext_posting_status.id
-                               AND fr.resolution_version = erpnext_posting_status.current_resolution_version
-                               AND fr.payer_external_ref ~ '[^[:space:]]')`;
-
-/**
  * The feed page query (`pullPostings`): one statement, so one snapshot decides both the holds and the
  * Connector cursor (RT-418). RT-1463 pins its text (`posting-sql-frozen.unit.spec.ts`): the catalog split
  * may compose it from a sales SQL fragment (owner decision, RT-1463 comment 18321) but must not change it.
- * $1 since (bigint | null), $2 limit, $3 responsibilities on, $4 tracked-selling gate, $5 tenant.
+ * $1 since (bigint | null), $2 limit, $3 responsibilities on, $4 tracked-selling gate, $5 tenant,
+ * $6 credit reversals on.
  */
 export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
              SELECT ($4::boolean AND COALESCE(
@@ -131,6 +123,7 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                   intent: "erpnext_posting_status",
                   creditOn: "$3::boolean",
                   frozenPayersLinked: FROZEN_PAYERS_LINKED_SQL,
+                  reversalsOn: "$6::boolean", salePosted: SALE_POSTED_SQL,
                 })})
               AND NOT EXISTS (
                 SELECT 1 FROM ${saleLinesRelationSql("tsl")}
@@ -497,6 +490,7 @@ export class ErpnextPostingService {
             isFeedResponsibilitiesEnabled(),
             isTrackedSellingEnabled(),
             input.tenantId,
+            isFeedCreditReversalsEnabled(),
           ],
         );
 
@@ -1022,6 +1016,9 @@ export class ErpnextPostingService {
       erpDocumentRef: documentRef,
       erpConfirmedAt: r.rows[0]!.posted_at,
     });
+    // RTV-112: a credit sale's waiting voids and returns go past the Connector's cursor. Also with the switch off:
+    // they stay held, but keep the sale's current mapping.
+    await releaseCreditReversalsOfSale(client, input.workItemRef);
     return {
       workItemRef: input.workItemRef,
       outcome: "posted",
@@ -1138,6 +1135,8 @@ export class ErpnextPostingService {
     // §VII reconciliation / DLQ signal — a posting row just dead-lettered. A
     // SIGNAL: it never alters the ack outcome (the row is already updated above).
     recordErpnextPostingReconciliation();
+    // RTV-112: a sale that needs reconciliation is never offered again, so its voids and returns can never post.
+    await closeCreditReversalsOfSale(client, rejection, (closed) => this.applyRejected(client, closed));
     return {
       workItemRef,
       outcome: "permanently_rejected",

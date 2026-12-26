@@ -8,6 +8,11 @@ import { processMonotonicMs } from '../trusted-clock/runtime.js';
 
 /** How long a scan under `online_only` waits for its check. */
 const SCAN_CHECK_TIMEOUT_MS = 5_000;
+/**
+ * How long a clock repair waits: a person asked, and a running download has to end first. A longer one
+ * leaves the repair unconfirmed, and a second try works.
+ */
+const FRESH_CHECK_TIMEOUT_MS = 15_000;
 /** Refused scans in a row must not turn into a request each. */
 const BACKGROUND_GAP_MS = 30_000;
 
@@ -15,6 +20,8 @@ const BACKGROUND_GAP_MS = 30_000;
 interface CheckStream {
   /** A check now, or the one already running. */
   checkNow(): Promise<void>;
+  /** A check that begins after this call. */
+  checkFresh(): Promise<void>;
   /** A check now. During one, another right after it. */
   requestTick(): Promise<void>;
 }
@@ -31,12 +38,21 @@ export class PriceChecks {
 
   /** Resolves when the check has ended, or after 5 s. Never rejects; the price list says how it went. */
   async now(): Promise<void> {
-    if (this.stream === null) return;
+    await this.within(this.stream?.checkNow(), SCAN_CHECK_TIMEOUT_MS);
+  }
+
+  /** As `now`, for an answer the server gives after this call; after 15 s at the latest. */
+  async fresh(): Promise<void> {
+    await this.within(this.stream?.checkFresh(), FRESH_CHECK_TIMEOUT_MS);
+  }
+
+  private async within(check: Promise<void> | undefined, timeoutMs: number): Promise<void> {
+    if (check === undefined) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, SCAN_CHECK_TIMEOUT_MS);
+      timer = setTimeout(resolve, timeoutMs);
     });
-    await Promise.race([this.stream.checkNow().catch(() => undefined), timeout]);
+    await Promise.race([check.catch(() => undefined), timeout]);
     clearTimeout(timer);
   }
 

@@ -40,7 +40,7 @@ const REFUSAL_COPY: Readonly<Record<ReturnsRefusalReason, string>> = Object.free
   no_session: 'لا توجد جلسة تشغيل. سجّل الدخول للمتابعة.',
   role_denied: 'المرتجعات متاحة للمدير أو مسؤول النظام فقط.',
   invalid_input: 'بيانات الطلب غير صالحة. راجع رقم البيع والكميات.',
-  sale_not_found: 'لا يوجد بيع بهذا الرقم على هذا الجهاز.',
+  sale_not_found: 'لا يوجد بيع بهذا الرقم في هذا المتجر.',
   sale_not_synced: 'لم يُرسَل هذا البيع إلى الخادم بعد، فلا يمكن إرجاعه الآن.',
   card_tender_blocked: 'دُفع هذا البيع ببطاقة كليًا أو جزئيًا، والاسترداد هنا نقدي فقط.',
   sale_voided: 'هذا البيع ملغى، فلا يمكن إرجاعه.',
@@ -107,6 +107,16 @@ export const OFFER_ROLE_COPY = Object.freeze({
   reward: 'أخذت هذه الوحدة خصم عرض',
   participant: 'ضمن عرض',
   note: 'بعض الأصناف المختارة بيعت ضمن عرض. قد يُنقص الخادم مبلغ الاسترداد حسب العرض، وتظهر نتيجته هنا. إن رفض الخادم المرتجع لأن خصم العرض أكبر من مبلغ الأصناف المختارة، فأضف وحدات المكافأة من البيع نفسه إلى المرتجع.',
+});
+
+/** RTV-152: finding a sale that another till of the store made. PROPOSED copy. */
+export const ANY_TILL_COPY = Object.freeze({
+  /** After a short number that is not one of today's sales on this till. */
+  fullNumber: 'إن كان البيع من يوم سابق أو من جهاز آخر فأدخل الرقم كاملًا كما في الإيصال.',
+  choose: 'يوجد أكثر من بيع بهذا الرقم. طابِق الإيصال بالجهاز والوقت والمبلغ ثم اختر.',
+  list: 'المبيعات بهذا الرقم',
+  thisTill: 'هذا الجهاز',
+  otherTill: 'جهاز آخر',
 });
 
 /** Non-refusal outcomes and notices; each distinct from every refusal line. */

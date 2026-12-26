@@ -82,6 +82,8 @@ export interface ListQuery {
   readonly to: string;
   readonly pageSize: number;
   readonly cursor: string | null;
+  /** RTV-152: only sales captured with exactly this receipt sale number. */
+  readonly saleNumber?: string;
 }
 
 export interface AuthorizeReprintRequest {
@@ -157,6 +159,7 @@ function listUrl(query: ListQuery): string {
     page_size: String(query.pageSize),
   });
   if (query.cursor !== null) params.set('cursor', query.cursor);
+  if (query.saleNumber !== undefined) params.set('sale_number', query.saleNumber);
   return `?${params.toString()}`;
 }
 

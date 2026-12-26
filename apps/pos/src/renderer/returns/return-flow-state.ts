@@ -5,6 +5,7 @@ import type {
   ReturnableSaleView,
   ReturnsRefusalReason,
   ReturnsSubmitResponse,
+  SaleChoiceView,
 } from '../../shared/returns/types.js';
 
 /**
@@ -47,8 +48,18 @@ interface SaleContext {
   readonly notice: FlowNotice | null;
 }
 
+/** RTV-152: one sale number names more than one sale of the store; the manager picks. */
+export interface SaleChoice {
+  readonly saleNumber: string;
+  readonly sales: readonly SaleChoiceView[];
+}
+
 export type FlowState =
-  | { readonly step: 'lookup'; readonly notice: FlowNotice | null }
+  | {
+      readonly step: 'lookup';
+      readonly notice: FlowNotice | null;
+      readonly choice?: SaleChoice;
+    }
   | ({ readonly step: 'select' } & SaleContext)
   | ({ readonly step: 'summary'; readonly quote: ReturnQuoteView } & SaleContext)
   | { readonly step: 'outcome'; readonly outcome: Outcome };
@@ -57,6 +68,15 @@ export const INITIAL_FLOW: FlowState = { step: 'lookup', notice: null };
 
 export function found(saleNumber: string, sale: ReturnableSaleView): FlowState {
   return { step: 'select', saleNumber, sale, picked: {}, notice: null };
+}
+
+export function choosing(saleNumber: string, sales: readonly SaleChoiceView[]): FlowState {
+  return { step: 'lookup', notice: null, choice: { saleNumber, sales } };
+}
+
+/** A lookup that found nothing to open: drop any earlier list of sales and say why. */
+export function lookupFailed(state: FlowState, notice: FlowNotice): FlowState {
+  return state.step === 'lookup' ? { step: 'lookup', notice } : withNotice(state, notice);
 }
 
 /** Keep the step, show `notice` (outcome has its own notices). */

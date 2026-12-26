@@ -1,4 +1,4 @@
--- Rollback of 0196_stock_write_off_posting (RTV-32).
+-- Rollback of 0197_stock_write_off_posting (RTV-32).
 --
 -- REFUSES (SQLSTATE P0001) while any write-off posting exists: it is the only record of what was sent to ERPNext. Back
 -- it up and remove it explicitly first, with the owner's approval. A settings row alone does not refuse.
@@ -28,7 +28,7 @@ BEGIN
     rows_found := rows_found + n;
   END LOOP;
   IF rows_found > 0 THEN
-    RAISE EXCEPTION '0196 down refused: % write-off posting row(s) exist; back up and remove them explicitly first', rows_found;
+    RAISE EXCEPTION '0197 down refused: % write-off posting row(s) exist; back up and remove them explicitly first', rows_found;
   END IF;
 END
 $$;

@@ -3,8 +3,8 @@
  * The re-offer itself is covered over real Postgres by `erp-restore-reoffer.db.integration.spec.ts`.
  */
 import { connectFromEnv } from "../../src/cli/erp-restore-reoffer";
-import { EXIT, parseArgs, parseErpLog, runRestoreReofferCli, type RestoreReofferIo } from "../../src/cli/erp-restore-reoffer/cli";
-import type { ReofferReport } from "../../src/erp-sync";
+import { EXIT, parseArgs, parseErpItems, parseErpLog, runRestoreReofferCli, type RestoreReofferIo } from "../../src/cli/erp-restore-reoffer/cli";
+import type { MissingItemsReport, ReofferReport } from "../../src/erp-sync";
 
 const TENANT = "0198b000-0000-7000-8000-0000000000aa";
 const ACTOR = "0198b000-0000-7000-8000-0000000000ab";
@@ -38,6 +38,7 @@ function io(report: ReofferReport = REPORT, log = "") {
         calls.push(input);
         return report;
       },
+      items: async () => ({ mode: "create" as const, asked: false, missing: [] }),
       close: async () => {
         closed += 1;
       },
@@ -141,12 +142,79 @@ describe("runRestoreReofferCli", () => {
   it("closes the session when the run fails", async () => {
     const t = io();
     let closed = 0;
-    const failing = { ...t.value, connect: async () => ({ run: () => Promise.reject(new Error("boom")), close: async () => void (closed += 1) }) };
+    const failing = { ...t.value, connect: async () => ({ run: () => Promise.reject(new Error("boom")), items: () => Promise.reject(new Error("boom")), close: async () => void (closed += 1) }) };
     await expect(runRestoreReofferCli(LIST, failing)).rejects.toThrow("boom");
     expect(closed).toBe(1);
   });
 
   it("needs DATABASE_URL", async () => {
     await expect(connectFromEnv({})(TENANT)).rejects.toThrow("DATABASE_URL is required");
+  });
+});
+
+// RTV-149: the linked Items the restored ERPNext does not have.
+describe("items", () => {
+  const ITEMS = ["items", "--tenant", TENANT, "--erp-items", "-"];
+  const ASK = [...ITEMS, "--ask", "--actor", ACTOR];
+  const missing = (over: Partial<MissingItemsReport> = {}): MissingItemsReport => ({
+    mode: "create",
+    asked: false,
+    missing: [{ productId: "p1", name: "Tea", itemCode: "RT-1", canBeMadeAgain: true }],
+    ...over,
+  });
+
+  it("reads the list and the question", () => {
+    expect(parseArgs(ITEMS, NOW)).toEqual({ command: "items", tenantId: TENANT, erpItems: "-", askAs: null, json: false });
+    expect(parseArgs([...ASK, "--json"], NOW)).toMatchObject({ askAs: ACTOR, json: true });
+  });
+
+  it.each([
+    ["no Item list", ["items", "--tenant", TENANT]],
+    ["no tenant", ["items", "--erp-items", "-"]],
+    ["--ask without a person", [...ITEMS, "--ask"]],
+    ["a person without --ask", [...ITEMS, "--actor", ACTOR]],
+    ["a person who is not an id", [...ITEMS, "--ask", "--actor", "me"]],
+    ["a --since", [...ITEMS, "--since", SINCE]],
+  ])("refuses %s", (_name, argv) => {
+    expect(parseArgs(argv, NOW)).toBeNull();
+  });
+
+  it("reads only the runbook's export", () => {
+    expect(parseErpItems("item_code\r\nRT-1\n Two words \n\n")).toEqual(["RT-1", " Two words "]);
+    expect(parseErpItems("item_code\n")).toEqual([]);
+    expect(() => parseErpItems("")).toThrow("does not start");
+    expect(() => parseErpItems("source_system\texternal_id\tdocument_name\n")).toThrow("does not start");
+  });
+
+  it.each<[string, string[], Partial<MissingItemsReport>, string]>([
+    ["nothing is missing", ITEMS, { missing: [] }, "Every linked Item is in ERPNext."],
+    ["listed only", ITEMS, {}, "Nothing was changed."],
+    ["asked", ASK, { asked: true }, "Run the item setup job"],
+    ["asked without the approval", ASK, { asked: true, mode: "check" }, "creating is not approved for this company (mode: check)"],
+    [
+      "only by hand",
+      ITEMS,
+      { missing: [{ productId: "p2", name: "Milk", itemCode: "MILK", canBeMadeAgain: false }] },
+      "by hand",
+    ],
+  ])("says what comes next when %s", async (_name, argv, over, expected) => {
+    const t = io();
+    const connect = t.value.connect;
+    const asked: unknown[] = [];
+    const value: RestoreReofferIo = {
+      ...t.value,
+      readLog: () => "item_code\nHAND\n",
+      connect: async (tenantId) => ({
+        ...(await connect(tenantId)),
+        items: async (input) => {
+          asked.push(input);
+          return missing(over);
+        },
+      }),
+    };
+    expect(await runRestoreReofferCli(argv, value)).toBe(EXIT.ok);
+    expect(asked).toEqual([{ erpItems: ["HAND"], ask: argv === ASK ? { actorUserId: ACTOR } : null }]);
+    expect(t.text()).toContain(expected);
+    expect(t.closed()).toBe(1);
   });
 });

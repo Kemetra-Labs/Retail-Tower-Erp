@@ -411,4 +411,38 @@ export const booksCutover: MessagesOf<typeof ar> = {
     "That is about the last try only. An earlier send got no answer, so its files may have been recorded. Check the status below before sending again.",
   "booksCutover.submit.failed":
     "No answer arrived, so whether the batch was recorded is unknown. Sending the same files again is safe.",
+  "booksCutover.older.title": "Still open from before the books start",
+  "booksCutover.older.body":
+    "Retail Tower recorded these purchases and never sent them to ERPNext. They are added to the opening as listed: do not repeat them in the payables file.",
+  "booksCutover.older.loading": "Reading the purchases from before the start.",
+  "booksCutover.older.loadFailed": "The purchases from before the start could not be loaded.",
+  "booksCutover.older.supplier": "Supplier",
+  "booksCutover.older.number": "Invoice number",
+  "booksCutover.older.date": "Invoice date",
+  "booksCutover.older.due": "Due date",
+  "booksCutover.older.left": "Left to pay",
+  "booksCutover.older.unbilled": "Goods received before the start and not billed yet:",
+  "booksCutover.older.repeated":
+    "The payables file repeats invoices that are already added. Remove them from the file:",
+  "booksCutover.older.confirm": "I confirm the accountant's figures include these amounts.",
+  "booksCutover.older.unbilledNow": "Goods received and not billed yet are now:",
+  "booksCutover.older.problem.missing": "not in what was sent. Left to pay:",
+  "booksCutover.older.problem.different":
+    "sent with another supplier, date or amount. Left to pay:",
+  "booksCutover.older.problem.notOpen": "no longer open. Reload the page.",
+  "booksCutover.unmet.olderPurchasesDiffer":
+    "The purchases from before the start changed. Check the list below, confirm it again, and check the balance with the accountant.",
+  "booksCutover.unmet.olderReturnWaiting":
+    "Goods bought before the start were sent back and the return still waits for approval. Approve or reject it, then send again.",
+  "booksCutover.unmet.stockOnHand":
+    "A store holds stock, so there is something to open. Send the opening stock.",
+  "booksCutover.nothing.confirm":
+    "There is nothing to open: no stock, no debts either way and no balances. Nothing is sent to ERPNext, and this cannot be changed later.",
+  "booksCutover.totals.unbilled": "Goods received, not billed",
+  "booksCutover.block.older": "Confirm the amounts still open from before the start.",
+  "booksCutover.block.olderRepeated":
+    "Remove from the payables file the invoices that are already added.",
+  "booksCutover.block.olderUnread": "The purchases from before the start are not loaded yet.",
+  "booksCutover.block.tooManyPayables":
+    "More than 1000 supplier invoices, counting the ones added from before the start.",
 };

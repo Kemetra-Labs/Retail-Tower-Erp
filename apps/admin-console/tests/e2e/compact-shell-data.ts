@@ -253,6 +253,11 @@ export async function mockRealisticApi(page: Page, ctx: unknown = context): Prom
   await page.route(/\/api\/v1\/catalog\/sale-sync-ops\/quarantined-sales(\?.*)?$/, (r) =>
     r.fulfill(json({ items: [], nextCursor: null })),
   );
+  // RTV-118: the Sync view's held-sales read; its URL has no "?" when no store is chosen.
+  await page.route(
+    /\/api\/v1\/catalog\/erpnext-reconciliation\/postings\/expired-held(\?.*)?$/,
+    (r) => r.fulfill(json({ items: [], nextCursor: null })),
+  );
   // RT-1787: Books Links and Reconcile reads.
   await page.route(/\/api\/v1\/catalog\/erpnext-(item|warehouse)-mappings(\?.*)?$/, (r) =>
     r.fulfill(json({ items: [], nextCursor: null })),

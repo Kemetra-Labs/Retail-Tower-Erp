@@ -213,6 +213,17 @@ describe('the clock repair', () => {
     expect(screen.queryByTestId('diagnostics-clock-repair')).toBeNull();
   });
 
+  it('closes a dialog left open too long instead of sending its old times', () => {
+    render(<PricingPanel status={status('stale', { clock_repair: TIMES })} />);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+    press(CLOCK_REPAIR_COPY.open);
+    clock.mockReturnValue(10 * 60 * 1_000 + 1);
+    press(CLOCK_REPAIR_COPY.confirm);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(repairPriceClock).not.toHaveBeenCalled();
+    clock.mockRestore();
+  });
+
   it('asks first, says why it did nothing, and says when it is done', async () => {
     const { rerender, container } = render(
       <PricingPanel status={status('stale', { clock_repair: TIMES })} />,
@@ -242,9 +253,16 @@ describe('the clock repair', () => {
     // At once, before the status is read again, and with the focus the dialog had.
     expect(screen.queryByTestId('diagnostics-clock-repair')).toBeNull();
     expect(screen.getByText(CLOCK_REPAIR_COPY.done).closest('[tabindex="-1"]')).toHaveFocus();
+    expect(repairPriceClock).toHaveBeenLastCalledWith(TIMES);
     rerender(<PricingPanel status={status(null)} />);
     expect(screen.getByText(CLOCK_REPAIR_COPY.done)).toBeInTheDocument();
+    // The status from before the repair is not a new refusal; another till time is one.
     rerender(<PricingPanel status={status('stale', { clock_repair: TIMES })} />);
+    expect(screen.getByText(CLOCK_REPAIR_COPY.done)).toBeInTheDocument();
+    const again = { ...TIMES, till_at: '2028-01-01T00:00:00.000Z' };
+    rerender(<PricingPanel status={status('stale', { clock_repair: again })} />);
+    expect(screen.queryByText(CLOCK_REPAIR_COPY.done)).toBeNull();
+    expect(screen.getByTestId('diagnostics-clock-repair')).toBeInTheDocument();
     rerender(<PricingPanel status={status(null)} />);
     expect(screen.queryByText(CLOCK_REPAIR_COPY.done)).toBeNull();
   });

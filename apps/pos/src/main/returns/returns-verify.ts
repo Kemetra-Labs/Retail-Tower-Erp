@@ -148,8 +148,11 @@ export interface ExpectedSale {
   readonly saleRef: string;
   /** The terminal's capture currency (the sale-sync capture's own source). */
   readonly currencyCode: string;
-  /** The till's frozen `sales.lines_json`. */
-  readonly linesJson: string;
+  /**
+   * The till's frozen `sales.lines_json`; null for a sale another till made (RTV-152), which this
+   * till has no record of: the server's lines are then the only record.
+   */
+  readonly linesJson: string | null;
 }
 
 /** True when the live `readSale` answer is the sale the till asked for. */
@@ -158,7 +161,7 @@ export function isExpectedSale(sale: WireSale, expected: ExpectedSale): boolean 
   if (sale.currencyCode !== expected.currencyCode) return false;
   if (sale.lines.some((l) => l.currencyCode !== sale.currencyCode)) return false;
   if (!hasUniqueRefs(sale.lines.map((l) => l.lineRef))) return false;
-  return matchesSnapshot(sale, expected.linesJson);
+  return expected.linesJson === null || matchesSnapshot(sale, expected.linesJson);
 }
 
 /**

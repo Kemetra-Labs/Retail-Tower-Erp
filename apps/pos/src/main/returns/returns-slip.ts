@@ -46,7 +46,10 @@ export function slipTotalsAgree(lines: readonly SlipLine[], totalMinor: number):
   return (amounts as number[]).reduce((sum, a) => sum + a, 0) === totalMinor;
 }
 
-/** The sale header facts the slip reuses (same terminal as the sale, D-d). */
+/**
+ * The branch and till the slip names: the sale's own, or (RTV-152, a sale another till made) this
+ * till's, whose drawer paid.
+ */
 export interface SlipSaleHeader {
   readonly branchName: string;
   readonly terminalLabel: string;

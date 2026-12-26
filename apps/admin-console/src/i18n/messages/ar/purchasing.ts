@@ -365,7 +365,7 @@ export const purchasing = {
   "purchasing.errors.credit_not_available":
     "لم يُسجَّل شيء. جزء من رصيدك لدى المورّد لم يعد متاحًا. راجع مبالغ الرصيد ثم أكّد مرة أخرى.",
   "purchasing.errors.posting_off":
-    "لم يُسجَّل شيء. هذا المستند موجود في ERPNext، لكن ترحيل المشتريات إلى ERPNext متوقف. اطلب من الدعم تفعيله أولًا.",
+    "لم يُسجَّل شيء. ما يخص هذا المستند موجود في ERPNext، لكن ترحيل المشتريات إليه متوقف. اطلب من الدعم تشغيله أولًا.",
   "purchasing.reading.asOf": "المبالغ المستحقة من ERPNext، حتى {time}.",
   "purchasing.reading.updating": "قراءة أحدث في الطريق.",
   "purchasing.reading.notUsable": "لا يمكن الآن سداد الفواتير الموجودة في ERPNext",
@@ -434,4 +434,10 @@ export const purchasing = {
   "purchasing.refusal.returnsRefused": "مرتجعات لم يقبلها ERPNext، تواصل مع الدعم: {list}",
   "purchasing.refusal.arrived":
     "وصلت أرصدة جديدة من ERPNext. راجع المبالغ ثم أكّد الدفع مرة أخرى. لم يُسجَّل شيء حتى الآن.",
+  "purchasing.errors.before_books_start":
+    "لم يُسجَّل شيء. التاريخ قبل بدء الدفاتر، والأرصدة الافتتاحية أُرسلت. استخدم تاريخًا من يوم البدء فصاعدًا.",
+  "purchasing.errors.return_of_older_goods":
+    "لم يُسجَّل شيء. هذه البضاعة اشتُريت قبل بدء الدفاتر، فلا يمكن تسجيل إرجاعها هنا الآن. اطلب من المحاسب تسجيله.",
+  "purchasing.errors.return_before_document":
+    "لا يمكن أن يسبق تاريخ الإرجاع تاريخ إيصال الاستلام أو فاتورة المورّد.",
 } as const;
