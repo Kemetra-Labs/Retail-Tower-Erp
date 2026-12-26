@@ -8,7 +8,7 @@
   "knipDuplicateExports": 1,
   "jscpdClones": 101,
   "jscpdDuplicatedLines": 1272,
-  "eslintComplexity": 9,
+  "eslintComplexity": 8,
   "eslintMaxLinesPerFunction": 32,
   "eslintMaxLines": 2,
   "testsTypeErrors": 0

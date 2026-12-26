@@ -54,7 +54,7 @@ describe('source-scope guard — RTV-170 repin exemption is narrow', () => {
     const guard = readFileSync(path.join(HERE, 'source-scope-guard.test.ts'), 'utf8');
     expect(guard.match(/isRtv170TransferTenderRepinExemptFile/g)).toHaveLength(2); // import + use
     expect(guard).toMatch(
-      /!isRtv101VoidCashRepinExemptFile\(currentBranch, file\) &&\s*!isRtv170TransferTenderRepinExemptFile\(currentBranch, file\)/,
+      /!isRtv166ReceiptDetailsRepinExemptFile\(currentBranch, file\) &&\s*!isRtv170TransferTenderRepinExemptFile\(currentBranch, file\)/,
     );
   });
 });
