@@ -172,7 +172,10 @@ components:
         the last 7 days. `critical_not_applied`: a critical revision reached the
         Store and the till has not applied it or a later one.
         `missed_pre_delivery`: a revision the till has not applied has already
-        taken effect in the Store.
+        changed a price in the Store (the first of its instants there has
+        passed, even if a later revision took it back). An immediate change
+        shows it until the till applies it, and so does a newly paired till.
+        Imports are not judged.
 
     Error:
       type: object

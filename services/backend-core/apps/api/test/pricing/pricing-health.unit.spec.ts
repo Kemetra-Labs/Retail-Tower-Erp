@@ -2,7 +2,7 @@
 import { deviceHealthStates, type DeviceFacts, type StoreFacts } from "../../src/pricing/health/device-health";
 
 const NOW = new Date("2026-12-10T12:00:00Z");
-const store: StoreFacts = { headRevision: 7, criticalRevision: null, activations: [], maxStalenessSeconds: 3600, now: NOW };
+const store: StoreFacts = { headRevision: 7, criticalRevision: null, inEffectRevision: null, maxStalenessSeconds: 3600, now: NOW };
 const current: DeviceFacts = {
   receivedRevision: 7,
   appliedRevision: 7,
@@ -29,9 +29,8 @@ describe("deviceHealthStates", () => {
     ["suspect clock and a rollback", { clockState: "suspect", rolledBackRecently: true }, {}, ["applied", "clock_suspect", "clock_rolled_back"]],
     ["a critical revision it lacks", { appliedRevision: 5, receivedRevision: 5 }, { criticalRevision: 6 }, ["pending", "critical_not_applied"]],
     ["a critical revision it has", {}, { criticalRevision: 6 }, ["applied"]],
-    ["a revision in effect it lacks", { appliedRevision: 6, receivedRevision: 6 }, { activations: [{ revision: 7, atMs: NOW.getTime() }] }, ["pending", "missed_pre_delivery"]],
-    ["a revision it lacks, not in effect yet", { appliedRevision: 6, receivedRevision: 6 }, { activations: [{ revision: 7, atMs: NOW.getTime() + 1 }] }, ["pending"]],
-    ["a revision in effect it has", {}, { activations: [{ revision: 7, atMs: 0 }] }, ["applied"]],
+    ["a revision in effect it lacks", { appliedRevision: 6, receivedRevision: 6 }, { inEffectRevision: 7 }, ["pending", "missed_pre_delivery"]],
+    ["nothing it lacks is in effect", { appliedRevision: 6, receivedRevision: 6 }, { inEffectRevision: 6 }, ["pending"]],
   ] as const)("%s", (_name, device, over, expected) => {
     expect(states(device, over)).toEqual(expected);
   });

@@ -53,6 +53,9 @@ type Queryable = Pick<PoolClient, "query">;
 
 export type PublicationStatus = "scheduled" | "active";
 
+/** No two time zones give one wall clock instants further apart than this. */
+const LARGEST_ZONE_SHIFT_MS = 27 * 3_600_000;
+
 /** A published set to compute the status of: its id, the version its lines were validated at and its revision. */
 export interface PublishedSetRef {
   readonly id: string;
@@ -95,6 +98,15 @@ export function activationMs(group: LocalGroup, liveZone: string | undefined, sp
   if (group.scope !== "zone" || group.zoneIsDefault) return line;
   const starts = spans.filter((s) => s.toMs === null || s.toMs > line).map((s) => Math.max(line, s.fromMs));
   return starts.length === 0 ? line : Math.min(...starts);
+}
+
+/**
+ * `activationMs` judged for one Store. A default-Zone line can wait there for the Store to leave another Zone:
+ * validation stored that later instant, and a difference no zone shift explains is that wait (RTV-20).
+ */
+export function storeActivationMs(group: LocalGroup, liveZone: string | undefined, spans: readonly MembershipSpan[]): number {
+  const line = activationMs(group, liveZone, spans);
+  return group.zoneIsDefault && group.storedMs - line > LARGEST_ZONE_SHIFT_MS ? group.storedMs : line;
 }
 
 /** `scheduled` until `earliestMs`, then `active`; with no instant there is nothing to wait for. */
@@ -237,7 +249,8 @@ export async function earliestActivations(
     const spans = (memberships.get(`${g.storeId}|${g.zoneId}`) ?? [])
       .filter((m) => m.published < revision && (m.ended === null || m.ended >= revision))
       .map((m) => m.span);
-    const at = activationMs(g, store?.live === true ? store.timezone : undefined, spans);
+    const zone = store?.live === true ? store.timezone : undefined;
+    const at = storeId === null ? activationMs(g, zone, spans) : storeActivationMs(g, zone, spans);
     const known = earliest.get(g.setId);
     if (known === undefined || at < known) earliest.set(g.setId, at);
   }

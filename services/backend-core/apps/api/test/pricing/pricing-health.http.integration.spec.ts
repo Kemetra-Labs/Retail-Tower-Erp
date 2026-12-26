@@ -15,7 +15,7 @@ import request from "supertest";
 import { PricingHealthModule } from "../../src/pricing/health/health.module";
 import { allContracts, contractDocument } from "../_helpers/openapi-contract";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
-import { STORE_A_X, STORE_B_X, TENANT_A } from "../catalog/__support__/isolation-harness";
+import { STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A } from "../catalog/__support__/isolation-harness";
 import { bootScopedApp, NON_EXISTENT, SES_OWNER_ALL } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
 import { SES_MANAGER, SES_MANAGER_ACTIVE, SES_STAFF, seedConsoleSalesFixture } from "../console-sales/__support__/console-sales-fixture";
 
@@ -63,6 +63,43 @@ async function seedPricing(admin: PgTestEnv["admin"]): Promise<void> {
       `INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 1, $3, $3)`,
       [TENANT_A, STORE_A_X, AUTHOR],
     );
+    // Revision 1 changed a price here yesterday. Revision 2 reaches this Store too, but its price here starts
+    // tomorrow; only the other Store's row is already in effect.
+    const second = id("5fc2");
+    await c.query(
+      `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, revision_no, published_by_user_id, published_at, created_by_user_id, correlation_id)
+       VALUES ($1, $2, 'pricing', 'legacy_import', 'seed 2', 'published', 2, $3, now(), $3, $3)`,
+      [second, TENANT_A, AUTHOR],
+    );
+    await c.query(
+      `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, earliest_effective_at, correlation_id)
+       VALUES (gen_random_uuid(), $1, 2, $2, 'legacy_import', $3, now() - interval '1 day', $3)`,
+      [TENANT_A, second, AUTHOR],
+    );
+    await c.query(
+      `INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 2, $3, $3)`,
+      [TENANT_A, STORE_A_X, AUTHOR],
+    );
+    for (const [set, line, store, days] of [
+      [changeSet, 1, STORE_A_X, -1],
+      [second, 1, STORE_A_X, 1],
+      [second, 2, STORE_A_Y, -1],
+    ] as const) {
+      await c.query(
+        `INSERT INTO price_change_set_lines (tenant_id, change_set_id, change_set_version, line_no, item_list_version, item_position,
+                                             op, scope, price_book_id, product_id, sell_unit, time_basis, effective_from, new_price, class, created_by_user_id, correlation_id)
+         SELECT $1, $2, c.version, $3, 1, $3, 'set_price', 'book', gen_random_uuid(), gen_random_uuid(), 'each', 'absolute',
+                now() + make_interval(days => $4), 1, 'new', $5, $5 FROM change_sets c WHERE c.id = $2`,
+        [TENANT_A, set, line, days, AUTHOR],
+      );
+      await c.query(
+        `INSERT INTO price_change_set_preview_lines (tenant_id, change_set_id, change_set_version, line_no, row_no, store_id, product_id,
+                                                     sell_unit, effective_from, class, devices)
+         SELECT $1, $2, c.version, $3, $3, $4, gen_random_uuid(), 'each', now() + make_interval(days => $5), 'new', 0
+           FROM change_sets c WHERE c.id = $2`,
+        [TENANT_A, set, line, store, days],
+      );
+    }
     await c.query(
       `INSERT INTO pricing_device_revision_state (tenant_id, store_id, device_id, last_applied_revision, last_applied_epoch,
                                                   device_applied_at, last_applied_ack_at, last_clock_state, last_check_at)
@@ -143,17 +180,17 @@ const statesOf = (body: Awaited<ReturnType<typeof read>>) =>
 describe("GET /api/v1/stores/{store_id}/pricing-health", () => {
   when("lists the Store's working tills with no states while the tenant sells legacy prices", async () => {
     const body = await read();
-    expect([body.authority, body.storeRevision]).toEqual(["legacy", 1]);
+    expect([body.authority, body.storeRevision]).toEqual(["legacy", 2]);
     expect(statesOf(body)).toEqual({ [TILL_CURRENT]: [], [TILL_SILENT]: [], [TILL_TROUBLED]: [], [TILL_RECOVERED]: [] });
   });
 
   when("judges each till once the tenant is on pricing, for a manager of the Store too", async () => {
     await env!.admin.query(`UPDATE tenant_pricing_authority SET authority = 'pricing' WHERE tenant_id = $1`, [TENANT_A]);
     expect(statesOf(await read(SES_MANAGER))).toEqual({
-      [TILL_CURRENT]: ["applied"],
+      [TILL_CURRENT]: ["pending"],
       [TILL_SILENT]: ["never_applied", "stale", "critical_not_applied", "missed_pre_delivery"],
-      [TILL_TROUBLED]: ["never_applied", "received", "failed", "clock_suspect", "clock_rolled_back", "critical_not_applied", "missed_pre_delivery"],
-      [TILL_RECOVERED]: ["applied"],
+      [TILL_TROUBLED]: ["never_applied", "failed", "clock_suspect", "clock_rolled_back", "critical_not_applied", "missed_pre_delivery"],
+      [TILL_RECOVERED]: ["pending"],
     });
   });
 

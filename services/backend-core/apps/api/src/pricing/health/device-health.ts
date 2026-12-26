@@ -1,6 +1,6 @@
 /**
  * RTV-20 B5 — the Pricing Health state of one till (spec 043 §10.1), from what the server recorded about
- * it (0163), the Store's current revision and when each revision takes effect there. Pure.
+ * it (0163), the Store's current revision and what has taken effect there. Pure.
  */
 export type DeviceHealthState =
   | "never_applied"
@@ -25,19 +25,13 @@ export interface DeviceFacts {
   readonly rolledBackRecently: boolean;
 }
 
-export interface RevisionActivation {
-  readonly revision: number;
-  /** The first instant the revision changes a price in the Store. */
-  readonly atMs: number;
-}
-
 export interface StoreFacts {
   /** The Store's current revision, or null when none reached it. */
   readonly headRevision: number | null;
   /** The newest critical revision that reached the Store, or null. */
   readonly criticalRevision: number | null;
-  /** Of the revisions a till may not have applied yet. */
-  readonly activations: readonly RevisionActivation[];
+  /** The newest revision that has already changed a price in the Store, or null when none is known to have. */
+  readonly inEffectRevision: number | null;
   readonly maxStalenessSeconds: number;
   readonly now: Date;
 }
@@ -67,7 +61,7 @@ export function deviceHealthStates(device: DeviceFacts, store: StoreFacts): Devi
     states.push("critical_not_applied");
   }
   // A revision the till lacks is already in effect in its Store (spec 043 §10.1).
-  if (store.activations.some((a) => a.revision > (device.appliedRevision ?? 0) && a.atMs <= store.now.getTime())) {
+  if (store.inEffectRevision !== null && (device.appliedRevision ?? 0) < store.inEffectRevision) {
     states.push("missed_pre_delivery");
   }
   return states;

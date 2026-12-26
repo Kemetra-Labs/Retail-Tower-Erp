@@ -6,7 +6,7 @@ import type { PoolClient } from "pg";
 
 import { earliestActivations } from "../change-sets/price-change-set-publication-status";
 
-import { ROLLED_BACK_SHOWN_DAYS, type DeviceFacts, type RevisionActivation } from "./device-health";
+import { ROLLED_BACK_SHOWN_DAYS, type DeviceFacts } from "./device-health";
 
 export interface StoreRevisions {
   readonly headRevision: number | null;
@@ -28,30 +28,41 @@ export async function storeRevisions(client: PoolClient, tenantId: string, store
   return { headRevision: asNumber(head), criticalRevision: asNumber(critical) };
 }
 
+/** Revisions read at a time, newest first: the first one in effect ends the search. */
+const ACTIVATION_PAGE = 20;
+
 /**
- * When each revision after `afterRevision` that reached the Store first takes effect there (spec 043 §10.1,
- * spec 042 §3). A revision with no price line, such as an import, takes its own instant, if it has one.
+ * The newest revision after `afterRevision` that has already changed a price in the Store (spec 043 §6.4,
+ * spec 042 §3), or null. Only the set's own preview rows for this Store count. A revision can reach a Store
+ * it changes nothing in, and an import has no such rows: neither is reported, rather than guessed at.
  */
-export async function revisionActivations(
+export async function revisionInEffect(
   client: PoolClient,
   tenantId: string,
   storeId: string,
   afterRevision: number,
-): Promise<RevisionActivation[]> {
-  const r = await client.query<{ revision_no: string; id: string; version: number; at: Date | null }>(
-    `SELECT r.revision_no::text AS revision_no, c.id::text AS id, c.version, r.earliest_effective_at AS at
-       FROM pricing_revision_stores s
-       JOIN pricing_revisions r ON r.tenant_id = s.tenant_id AND r.revision_no = s.revision_no
-       JOIN change_sets c ON c.tenant_id = r.tenant_id AND c.id = r.change_set_id
-      WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid AND s.revision_no > $3::bigint`,
-    [tenantId, storeId, afterRevision],
-  );
-  const sets = r.rows.map((row) => ({ id: row.id, version: row.version, revisionNo: Number(row.revision_no) }));
-  const inStore = await earliestActivations(client, tenantId, sets, storeId);
-  return r.rows.flatMap((row) => {
-    const atMs = inStore.get(row.id) ?? row.at?.getTime();
-    return atMs === undefined ? [] : [{ revision: Number(row.revision_no), atMs }];
-  });
+  nowMs: number,
+): Promise<number | null> {
+  let below: string | null = null;
+  for (;;) {
+    const page: { rows: { revision_no: string; id: string; version: number }[] } = await client.query(
+      `SELECT r.revision_no::text AS revision_no, c.id::text AS id, c.version
+         FROM pricing_revision_stores s
+         JOIN pricing_revisions r ON r.tenant_id = s.tenant_id AND r.revision_no = s.revision_no
+         JOIN change_sets c ON c.tenant_id = r.tenant_id AND c.id = r.change_set_id
+        WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid AND s.revision_no > $3::bigint
+          AND ($4::bigint IS NULL OR s.revision_no < $4::bigint)
+        ORDER BY s.revision_no DESC
+        LIMIT $5`,
+      [tenantId, storeId, afterRevision, below, ACTIVATION_PAGE],
+    );
+    const sets = page.rows.map((row) => ({ id: row.id, version: row.version, revisionNo: Number(row.revision_no) }));
+    const inStore = await earliestActivations(client, tenantId, sets, storeId);
+    const found = sets.find((set) => (inStore.get(set.id) ?? Number.POSITIVE_INFINITY) <= nowMs);
+    if (found !== undefined) return found.revisionNo;
+    if (page.rows.length < ACTIVATION_PAGE) return null;
+    below = page.rows[page.rows.length - 1]!.revision_no;
+  }
 }
 
 export interface RecordedDevice extends DeviceFacts {

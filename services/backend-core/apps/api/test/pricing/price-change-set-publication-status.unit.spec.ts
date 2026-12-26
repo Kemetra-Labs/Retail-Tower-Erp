@@ -7,6 +7,7 @@ import {
   activationMs,
   publicationStatuses,
   statusAt,
+  storeActivationMs,
   type LocalGroup,
   type MembershipSpan,
 } from "../../src/pricing/change-sets/price-change-set-publication-status";
@@ -23,6 +24,18 @@ const group = (wall: string, over: Partial<LocalGroup> = {}): LocalGroup => ({
   ...over,
 });
 const span = (from: string, to?: string): MembershipSpan => ({ fromMs: ms(from), toMs: to === undefined ? null : ms(to) });
+
+describe("storeActivationMs", () => {
+  const fallback = (storedMs: string) => group("2090-06-01T12:00", { scope: "zone", zoneId: "z", zoneIsDefault: true, storedMs: ms(storedMs) });
+
+  it("keeps a default-Zone line's stored instant when the Store was still in another Zone at its start", () => {
+    expect(storeActivationMs(fallback("2090-06-05T00:00:00Z"), "UTC", [])).toBe(ms("2090-06-05T00:00:00Z"));
+  });
+
+  it("reads the live zone when the difference is only a zone shift", () => {
+    expect(storeActivationMs(fallback("2090-06-01T12:00:00Z"), "Asia/Tokyo", [])).toBe(ms("2090-06-01T03:00:00Z"));
+  });
+});
 
 describe("activationMs", () => {
   it("reads a store_local wall clock in the live zone", () => {
