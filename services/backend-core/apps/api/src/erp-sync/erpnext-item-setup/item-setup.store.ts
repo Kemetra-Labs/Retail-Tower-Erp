@@ -25,7 +25,7 @@ export type Mark = "linked" | "suggested" | "waiting" | "ready" | `needs:${strin
  * create needs it: a link to an Item it created, under the product's own code, with one clear unit recorded when it did,
  * and the same tracking now. Never NULL.
  */
-export const CAN_BE_MADE_AGAIN = `COALESCE(
+const CAN_BE_MADE_AGAIN = `COALESCE(
   l.state = 'confirmed' AND l.suggestion_source = 'created'
   AND l.erpnext_item_ref ~ ('^RT-' || p.id::text || '(-([2-9]|[1-9][0-9]))?$')
   AND jsonb_array_length(s.product -> 'units') > 0
@@ -36,6 +36,34 @@ export const CAN_BE_MADE_AGAIN = `COALESCE(
 
 /** A person asked again about such a link, and no answer came since. */
 const ASKED_AGAIN_FOR_LINK = `(${CAN_BE_MADE_AGAIN} AND COALESCE(s.asked_at > s.checked_at, false))`;
+
+export interface MissingItem {
+  readonly productId: string;
+  readonly name: string;
+  readonly itemCode: string;
+  readonly canBeMadeAgain: boolean;
+}
+
+/** The confirmed links whose Item code is not among `erpItems`, every Item code of the ERPNext site (RTV-149). */
+export async function linkedItemsMissingFrom(
+  client: PoolClient,
+  tenantId: string,
+  erpItems: readonly string[],
+): Promise<MissingItem[]> {
+  // ERPNext compares codes without case.
+  const r = await client.query<MissingItem>(
+    `SELECT p.id::text AS "productId", p.name, l.erpnext_item_ref AS "itemCode",
+            p.retired_at IS NULL AND p.is_active AND ${CAN_BE_MADE_AGAIN} AS "canBeMadeAgain"
+       FROM erpnext_item_map l
+       JOIN ${tenantProductsRelationSql("p")} ON p.tenant_id = l.tenant_id AND p.id = l.tenant_product_id
+       LEFT JOIN erpnext_item_setup_products s ON s.tenant_id = l.tenant_id AND s.product_id = l.tenant_product_id
+      WHERE l.tenant_id = $1::uuid AND l.retired_at IS NULL AND l.state = 'confirmed'
+        AND lower(l.erpnext_item_ref) NOT IN (SELECT lower(x) FROM unnest($2::text[]) AS x)
+      ORDER BY p.name, p.id`,
+    [tenantId, erpItems],
+  );
+  return r.rows;
+}
 
 /**
  * The live products of the tenant `$1`, whose stock-holding stores are `$2` (uuid[]). `product` is what would be offered

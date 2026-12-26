@@ -9,15 +9,16 @@
 import type { PoolClient } from "pg";
 
 import { insertAuditRowInTransaction } from "../../audit";
-import { tenantProductsRelationSql } from "../../catalog";
-import { CAN_BE_MADE_AGAIN, lockItemSetup, readSetting, recordPersonsWish, type ItemSetupMode } from "./item-setup.store";
+import {
+  linkedItemsMissingFrom,
+  lockItemSetup,
+  readSetting,
+  recordPersonsWish,
+  type ItemSetupMode,
+  type MissingItem,
+} from "./item-setup.store";
 
-export interface MissingItem {
-  readonly productId: string;
-  readonly name: string;
-  readonly itemCode: string;
-  readonly canBeMadeAgain: boolean;
-}
+export type { MissingItem };
 
 export interface MissingItemsReport {
   /** Creating again happens only in `create`. */
@@ -39,19 +40,8 @@ export async function missingItemsAfterErpRestore(client: PoolClient, input: Mis
   const { tenantId, erpItems, ask } = input;
   if (ask !== null) await lockItemSetup(client, tenantId);
   const { mode } = await readSetting(client, tenantId);
-  // ERPNext compares codes without case.
-  const r = await client.query<MissingItem>(
-    `SELECT p.id::text AS "productId", p.name, l.erpnext_item_ref AS "itemCode",
-            p.retired_at IS NULL AND p.is_active AND ${CAN_BE_MADE_AGAIN} AS "canBeMadeAgain"
-       FROM erpnext_item_map l
-       JOIN ${tenantProductsRelationSql("p")} ON p.tenant_id = l.tenant_id AND p.id = l.tenant_product_id
-       LEFT JOIN erpnext_item_setup_products s ON s.tenant_id = l.tenant_id AND s.product_id = l.tenant_product_id
-      WHERE l.tenant_id = $1::uuid AND l.retired_at IS NULL AND l.state = 'confirmed'
-        AND lower(l.erpnext_item_ref) NOT IN (SELECT lower(x) FROM unnest($2::text[]) AS x)
-      ORDER BY p.name, p.id`,
-    [tenantId, erpItems],
-  );
-  const again = r.rows.filter((m) => m.canBeMadeAgain).map((m) => m.productId);
+  const rows = await linkedItemsMissingFrom(client, tenantId, erpItems);
+  const again = rows.filter((m) => m.canBeMadeAgain).map((m) => m.productId);
   if (ask !== null && again.length > 0) {
     await recordPersonsWish(client, { tenantId, productIds: again, actor: ask.actorUserId, unit: null });
     await insertAuditRowInTransaction(client, {
@@ -65,5 +55,5 @@ export async function missingItemsAfterErpRestore(client: PoolClient, input: Mis
       metadata: { product_ids: again, cause: "erpnext_restore" },
     });
   }
-  return { mode, asked: ask !== null, missing: r.rows };
+  return { mode, asked: ask !== null, missing: rows };
 }
