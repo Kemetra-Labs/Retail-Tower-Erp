@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 0c195b8835989c6cbc95f3b6c6e06bea2ca40fad
+// Source: Kemetra-Labs/Retail-Tower-Erp @ d85d1e8b50f2c361d8a50a0ab315826a19b5f961
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -11102,7 +11102,7 @@ export namespace ConsoleItemSetupSchema {
       put?: never;
       /**
        * Look the products up in ERPNext again.
-       * @description For use after something was settled in ERPNext. It also releases a product whose link a person retired, which is otherwise never asked about again. A product that has a link keeps it. Repeating is safe. One id that is not a live product of the tenant is 404, and nothing is written.
+       * @description For use after something was settled in ERPNext. It also releases a product whose link a person retired, which is otherwise never asked about again. A product that has a link keeps it; when Retail Tower created its Item, the Item is looked for, and made again if ERPNext no longer has it (only while creation is approved). Repeating is safe. One id that is not a live product of the tenant is 404, and nothing is written.
        */
       post: operations["consoleAskItemSetupAgain"];
       delete?: never;
@@ -34209,6 +34209,29 @@ export namespace BooksCutoverSchema {
       patch?: never;
       trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/books-cutover/older-purchases": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      /**
+       * List what is still open on the purchases from before the books start.
+       * @description RTV-127. What the opening has to carry for those purchases, as it stands now; a submit checks it again. Empty, with `startDate` null, for a tenant without a books start date. Roles `owner` / `tenant_admin`.
+       */
+      get: operations["consoleGetOlderPurchases"];
+      put?: never;
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/books-cutover/batches": {
       parameters: {
         query?: never;
@@ -34343,10 +34366,34 @@ export namespace BooksCutoverSchema {
         wait: components["schemas"]["BooksOpeningWait"] | null;
       };
       /**
-       * @description `start_day_not_begun` the start day has not begun yet in every store that holds stock; `store_unmapped`, `store_time_zone_differs`, `connector_not_single`, `opening_kinds_not_accepted`, `sale_effects_on` and `tracked_selling_on` as in `BooksStartUnmetCode`; `connector_update_needed` the Connector cannot check that the books are empty just before it writes; `erp_history_unknown` / `erp_history_exists` only for a first batch: ERPNext did not say within the last 15 minutes that the Company has no live entries, or it has some (for a replacement `recovery` judges the documents); `fiscal_year_unknown` / `fiscal_year_missing` ERPNext did not say lately that it has a fiscal year for every day of the opening, or it has none for the start or for the date of an old invoice; `purchases_before_start` a purchase from before the start is meant for ERPNext, which must be settled first; `transfers_on_the_way` `countedTransfers` does not name exactly the Transfers on the way at the start, or a receiving store's opening stock holds less than was on the way to it.
+       * @description `start_day_not_begun` the start day has not begun yet in every store that holds stock; `store_unmapped`, `store_time_zone_differs`, `connector_not_single`, `opening_kinds_not_accepted`, `sale_effects_on` and `tracked_selling_on` as in `BooksStartUnmetCode`; `connector_update_needed` the Connector cannot check that the books are empty just before it writes; `erp_history_unknown` / `erp_history_exists` only for a first batch: ERPNext did not say within the last 15 minutes that the Company has no live entries, or it has some (for a replacement `recovery` judges the documents); `fiscal_year_unknown` / `fiscal_year_missing` ERPNext did not say lately that it has a fiscal year for every day of the opening, or it has none for the start or for the date of an old invoice; `purchases_before_start` a purchase from before the start is meant for ERPNext, which must be settled first; `transfers_on_the_way` `countedTransfers` does not name exactly the Transfers on the way at the start, or a receiving store's opening stock holds less than was on the way to it; `older_purchases_differ` (RTV-127) the payables that name a purchase invoice, or `receivedNotBilled`, do not match `consoleGetOlderPurchases`; `stock_on_hand` `nothingToOpen` while a store holds a quantity of some product; `older_return_waiting_approval` goods bought before the start already left and their return still waits for a second person, so it is approved or rejected first.
        * @enum {string}
        */
-      OpeningUnmetCode: "start_day_not_begun" | "store_unmapped" | "store_time_zone_differs" | "connector_not_single" | "opening_kinds_not_accepted" | "connector_update_needed" | "erp_history_unknown" | "erp_history_exists" | "fiscal_year_unknown" | "fiscal_year_missing" | "sale_effects_on" | "tracked_selling_on" | "purchases_before_start" | "transfers_on_the_way";
+      OpeningUnmetCode: "start_day_not_begun" | "store_unmapped" | "store_time_zone_differs" | "connector_not_single" | "opening_kinds_not_accepted" | "connector_update_needed" | "erp_history_unknown" | "erp_history_exists" | "fiscal_year_unknown" | "fiscal_year_missing" | "sale_effects_on" | "tracked_selling_on" | "purchases_before_start" | "transfers_on_the_way" | "older_purchases_differ" | "stock_on_hand" | "older_return_waiting_approval";
+      OlderPurchases: {
+        /**
+         * Format: date
+         * @description The books start date; null when the tenant has none, and the rest is then empty.
+         */
+        startDate: string | null;
+        /** @description Every invoice dated before the start that was never sent to ERPNext and is not paid off, oldest first. An opening carries at most 1000 payables. */
+        invoices: {
+          /** Format: uuid */
+          invoiceId: string;
+          /** Format: uuid */
+          supplierId: string;
+          supplierName: string;
+          supplierInvoiceNumber: string;
+          /** Format: date */
+          invoiceDate: string;
+          /** Format: date */
+          dueDate: string;
+          /** @description What is left after the payments and returns made against it, at the currency's two decimals. */
+          outstandingAmount: string;
+        }[];
+        /** @description The value, net of returns, of the receipts dated before the start that no invoice carried into the opening covers; `"0"` when none. */
+        receivedNotBilled: string;
+      };
       /** @description A Transfer dispatched before the start, with what had not arrived, and was not closed short, by then. */
       TransferOnTheWay: {
         /** Format: uuid */
@@ -34413,6 +34460,22 @@ export namespace BooksCutoverSchema {
           onTheWay: string;
           opening: string;
         }[];
+        /** @description RTV-127. The first 50 ways the payables differ from the older unpaid invoices. */
+        olderInvoices: {
+          /** Format: uuid */
+          purchaseInvoiceId: string;
+          /** @description Null for an invoice that is not on the list. */
+          supplierInvoiceNumber: string | null;
+          /**
+           * @description `missing` no payable names it; `different` its payable has another supplier, posting date (the invoice's date) or amount; `not_open` a payable names an invoice that is not on the list.
+           * @enum {string}
+           */
+          problem: "missing" | "different" | "not_open";
+          /** @description What is left of it; null for `not_open`. */
+          outstandingAmount: string | null;
+        }[];
+        /** @description RTV-127. What `receivedNotBilled` must be, when the file says otherwise; null when it matches. */
+        receivedNotBilled: string | null;
       };
       OfferOpeningPartsAgainRequest: {
         /**
@@ -34563,6 +34626,11 @@ export namespace BooksCutoverSchema {
          */
         dueDate: string;
         outstandingAmount: components["schemas"]["PositiveDecimal"];
+        /**
+         * Format: uuid
+         * @description RTV-127, payables of a tenant with a books start date only: the older Retail Tower invoice this debt is what is left of, from `consoleGetOlderPurchases`. On a receivable, or for a tenant without a start date, `400 validation_error`.
+         */
+        purchaseInvoiceId?: string;
       };
       /** @description Exactly one of `debit` and `credit` is above zero; the other is written `"0"`. */
       OpeningJournalLineInput: {
@@ -34605,11 +34673,18 @@ export namespace BooksCutoverSchema {
         stock: components["schemas"]["StoreOpeningStockInput"][];
         receivables: components["schemas"]["OpeningInvoiceInput"][];
         payables: components["schemas"]["OpeningInvoiceInput"][];
-        /** @description At most 100 rows in ERPNext, counting one more when debits and credits differ (`400 validation_error`): ERPNext posts a longer entry in a background job, which cannot be checked. */
+        /** @description At most 100 rows in ERPNext, counting one more for `receivedNotBilled` and one more when debits and credits differ (`400 validation_error`): ERPNext posts a longer entry in a background job, which cannot be checked. */
         journalLines: components["schemas"]["OpeningJournalLineInput"][];
         accountant: components["schemas"]["AccountantSignOffInput"];
         /** @description RTV-92, only for a tenant with a books start date: exactly the Transfers of `wait.transfersOnTheWay`, by which the owner says that their goods are counted in the receiving stores' `stock`. Leaving it out is the same as an empty list. For a tenant without a start date it is `400 validation_error`. */
         countedTransfers?: string[];
+        /** @description RTV-127, only for a tenant with a books start date: exactly `consoleGetOlderPurchases.receivedNotBilled`, left out when that is `"0"`. It enters ERPNext as a credit on the Company's "stock received but not billed" account. */
+        receivedNotBilled?: components["schemas"]["PositiveDecimal"];
+        /**
+         * @description RTV-127, only for a tenant with a books start date and only for the first batch: there is no stock, debt or balance to carry. The lists are empty, nothing is sent to ERPNext, and the opening is done at once. ERPNext must have no entries, no store may hold stock and no older purchase may be open.
+         * @constant
+         */
+        nothingToOpen?: true;
       };
       /**
        * @description `opening_batch_exists` an opening batch was already submitted, a failed one included; `erp_document_exists` ERPNext holds, or may hold, a document Retail Tower sent; `erp_history_exists` / `erp_history_unknown` the ERPNext Company has live entries, or that was not reported, or an empty Company was not reported lately (15 minutes, as for a supplier balance reading); `erp_immutable_ledger_on` ERPNext keeps an immutable ledger, so a wrong opening could never be taken back; `sale_effects_on` / `tracked_selling_on` sales already change stock; `no_stores` no store holds stock; `store_unmapped` a stock-holding store has no ERPNext warehouse; `store_time_zone_differs` a store and the ERPNext site do not keep the same local time, or the site's zone was not reported lately; `opening_kinds_not_accepted` the Connector does not accept `opening_stock` and `opening_ledger`; `connector_update_needed` the Connector cannot check that the books are empty just before it writes an opening document; `connector_not_single` more than one Connector registration is active, or was within the last 15 minutes, so ERPNext's answers may come from another site; `connector_not_seen`, `connector_version_unlisted`, `erp_back_dated_role_unverified` and `supplier_balance_not_read` the Connector is not ready for purchase posting; `documents_dated_from_start` a sale, return or void is already dated on or after the start (on a move: the earlier of the old and the new date); `fiscal_year_missing` / `fiscal_year_unknown` ERPNext has no fiscal year for the date, or that was not reported, or a year that fits was not reported lately. ERPNext creates the next year by itself only in the last days of the current one; before that a person creates it there. The last three depend on the date, so only `consoleSetBooksStart` reports them.
@@ -34706,7 +34781,7 @@ export namespace BooksCutoverSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description 400: `validation_error` (a malformed path id or body, an unknown key, a duplicate store or product, a journal line with both or neither of `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`, a `cutoverDate` in the future, an invoice `postingDate` after `cutoverDate` (on or after it when the tenant has a books start date), `countedTransfers` without a books start date, a `partyId` that is not a customer (receivables) or supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+      /** @description 400: `validation_error` (a malformed path id or body, an unknown key, a duplicate store or product, a journal line with both or neither of `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`, a `cutoverDate` in the future, an invoice `postingDate` after `cutoverDate` (on or after it when the tenant has a books start date), `countedTransfers` without a books start date, a `partyId` that is not a customer (receivables) or supplier (payables) of the tenant, `purchaseInvoiceId` on a receivable or twice, `receivedNotBilled`, `nothingToOpen` or `purchaseInvoiceId` without a books start date, `nothingToOpen` with anything in the lists or in a replacement, a batch with nothing in it), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
       WriteValidationFailure: {
         headers: {
           [name: string]: unknown;
@@ -34868,6 +34943,34 @@ export namespace BooksCutoverSchema {
           };
           content: {
             "application/json": components["schemas"]["BooksCutover"];
+          };
+        };
+        400: components["responses"]["ReadValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleGetOlderPurchases: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+          tenant_id: components["parameters"]["TenantId"];
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The open older purchases. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["OlderPurchases"];
           };
         };
         400: components["responses"]["ReadValidationFailure"];
