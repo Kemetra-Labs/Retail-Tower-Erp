@@ -60,6 +60,7 @@ export {
   resolutionTrackingJoin,
   resolutionTrackingSelect,
 } from "./helpers/posting-resolution-tracking";
+export { LOST_CREDIT_SALE_MESSAGE, recordLostCreditSale } from "./helpers/credit-reversal-message";
 export {
   AI_USAGE_RESERVATION_LOCK_NAMESPACE,
   listExpiredAiReservations,

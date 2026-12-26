@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.26.0-draft"
+  version: "1.27.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -238,15 +238,41 @@ info:
     MUST NOT offer a `sale_post` work item for a sale with `responsibilities`
     until the Connector supports them (RT-419); until then such items are
     held, not offered, exactly as the RT-76 INVARIANT holds tender-bearing
-    sales. Reversal of a responsibility-bearing sale is undefined in this
-    version (`pos-sales/sales.yaml`, 035 OQ-4 carve), so Backend-Core MUST NOT
-    offer any `reversal` work item of such a sale until a later issue defines
-    it, whatever the Connector supports; and a `sale_post` of a responsibility-bearing sale is also held while a reversal of that sale exists, so a
-    credit sale voided before posting never posts on its own while its void
-    stays held. `Sale.responsibilities` is optional
+    sales. A `void` or `return` of a responsibility-bearing sale is offered only
+    as RTV-112 below defines it; while that is not switched on, Backend-Core
+    MUST NOT offer any `reversal` work item of such a sale, and
+    a `sale_post` of a responsibility-bearing sale is also held while a reversal of that sale exists, so
+    a credit sale voided before posting never posts on its own while its void
+    stays held. A legacy `refund` of such a sale is never offered, and holds it.
+    `Sale.responsibilities` is optional
     and additive, but `Sale` is `additionalProperties: false`, so a Connector
     that validates the feed strictly must re-pin first; RT-417 adds no ack
     change and no new work-item kind.
+
+    RTV-112 (1.27.0-draft, additive): the `void` and `return` of a credit
+    sale. The reversal work item is the usual one, with the sale's
+    `sale.responsibilities`, and adds
+    `reversalOf.receivableAdjustment {adjustmentRef, amount}`: the part of the
+    reversed total that comes off the payer's debt. It is absent when the
+    reversal takes nothing off the debt. The rest is cash handed back: a
+    `void` mirrors `sale.tenders`, and a `return` carries `refundTenders`,
+    which is absent when nothing is paid out. Coverage, checked before posting:
+    Σ refunded tenders + `amount` = the credit note's total; a difference is
+    `permanently_rejected` / `validation`. The Connector posts ONE credit note
+    against the payer's Customer, which must be the Customer of the original
+    invoice (else `validation`), and lowers the original invoice's debt by
+    `amount` when it still owes that much. When the payer has already paid
+    part of it, the credit note keeps the amount as the payer's credit.
+
+    Emit rule: a reversal is offered only once the sale's `sale_post` is
+    `posted`, and it is re-headed then, so it arrives after the sale. The
+    `sale_post` of a sale with such a waiting `void` or `return` is offered.
+    A `sale_post` rejected as `reconciliation_required` closes its waiting
+    reversals with the same category. ROLLOUT ORDER (Connector first):
+    Backend-Core MUST NOT offer these reversals until the Connector supports
+    RTV-112; it switches them on with
+    `ERPNEXT_FEED_CREDIT_REVERSALS_ENABLED`, on top of the responsibilities
+    switch, and re-heads the rows held until then.
 
     RT-490 (1.9.0-draft; [GATED] owner authorization Jira RT-490 comment
     13211, 2026-10-21; RT-271 R-7, ratified in RT-271 comment 11886): SETTLE
@@ -267,8 +293,8 @@ info:
     (2) every other return is emitted at acceptance, as in 1.8.0-draft: one
     accepted while the flag is off, one whose total is 0, one sent without
     `allocationRef` (it cannot be settled through executions), and a credit
-    return (`recordCreditSaleReversal`), which is outside RT-490 and keeps
-    the RT-418 hold of responsibility-bearing reversals.
+    return (`recordCreditSaleReversal`), which is outside RT-490 and follows
+    the emit rule of RTV-112 above.
     (3) for a return emitted under (1), `reversalOf.refundTenders` are
     projected from its settled cash executions, one `{method: cash, amount}`
     entry per execution in execution order, so they still sum to the
@@ -1480,6 +1506,12 @@ components:
             required: [reversalKind]
           then:
             required: [businessDate]
+        - if:
+            required: [receivableAdjustment]
+          then:
+            properties:
+              reversalKind:
+                enum: [void, return]
       description: >
         Provenance of the original sale a reversal work-item targets (O-4),
         plus the reversal's own event time (RT-63). `businessDate` is present
@@ -1565,7 +1597,30 @@ components:
             one entry per execution (R-7, see RT-490 above).
             Only on a `return`; absent on other kinds. Optional; emitted only
             once the Connector supports settlement (see ROLLOUT ORDER). A
-            `void` carries no refund tenders: it mirrors `sale.tenders`.
+            `void` carries no refund tenders: it mirrors `sale.tenders`. On a
+            credit sale's return (RTV-112) they sum to the returned total
+            minus `receivableAdjustment.amount`, and are absent when nothing
+            is paid out.
+        receivableAdjustment:
+          $ref: "#/components/schemas/ReceivableAdjustment"
+
+    ReceivableAdjustment:
+      type: object
+      additionalProperties: false
+      required: [adjustmentRef, amount]
+      description: >
+        RTV-112: the part of a credit sale's `void` or `return` that comes off
+        the payer's debt (`pos-sales/sales.yaml` `recordCreditSaleReversal`).
+        Only on a reversal of a sale with `responsibilities`; absent when the
+        debt does not change.
+      properties:
+        adjustmentRef:
+          type: string
+          format: uuid
+          description: Backend-Core's identity of this adjustment; the same on every re-pull.
+        amount:
+          # Positive magnitude in the sale's currency.
+          $ref: "#/components/schemas/PositiveDecimalAmount"
 
     ReturnLine:
       type: object

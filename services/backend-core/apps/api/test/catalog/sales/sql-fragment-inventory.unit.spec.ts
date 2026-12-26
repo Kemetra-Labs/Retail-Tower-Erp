@@ -29,7 +29,9 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
   saleLinesRelationSql: { owner: "sales", names: "sale_lines" },
   saleResponsibilityHoldSql: {
     owner: "sales",
-    names: "sales, sale_responsibilities, sale_voids, sale_refunds, sale_returns; payer_account (settlement)",
+    names:
+      "sales, sale_responsibilities, sale_voids, sale_refunds, sale_returns, sale_credit_reversals; " +
+      "payer_account (settlement)",
   },
   firstResponsibilityPayerRefSql: { owner: "sales", names: "sale_responsibilities; payer_account (settlement)" },
   // RT-1463, catalog (`catalog/product-sql.ts`; owner decision 18345). The owner is the whole `catalog` module since
