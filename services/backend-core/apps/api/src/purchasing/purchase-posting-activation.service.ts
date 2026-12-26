@@ -13,7 +13,8 @@
  *     is posted on its own business date);
  *   - there is a supplier balance reading at most 15 minutes old (RTV-42): it proves that the Connector release that reads
  *     balances is running, without which no invoice could be paid once posting is on;
- *   - no purchase document was recorded while posting was off. Those documents have no intent and no frozen ERP
+ *   - no purchase document was recorded while posting was off (with a books start date, none dated from that day; older
+ *     ones enter through the opening, RTV-127). Those documents have no intent and no frozen ERP
  *     references, and nothing back-fills them in this version, so switching on over them would leave ERPNext without
  *     documents its later invoices, payments and returns refer to.
  * On -> off is REFUSED while any purchase intent is still pending: switching off must never strand a document between
@@ -28,6 +29,7 @@ import type { PoolClient } from 'pg';
 
 import { countOpenPurchasePostings, supplierBalanceReadingState } from '../erp-sync';
 import { latestConnectorEvidence } from '../connector-health';
+import { readBooksDates } from './books-dates';
 import { PurchasingBase, type PurchasingCaller } from './purchasing.base';
 import { lockPurchasingSettings } from './purchasing.store';
 
@@ -131,6 +133,15 @@ export async function unmetPurchaseConnectorReadiness(client: PoolClient, tenant
   return evaluatePurchaseReadiness(evidence).map((u) => u.code);
 }
 
+/**
+ * RTV-127: while purchase posting is on, purchases dated before the books start were recorded without an intent. A start
+ * date on or before one of them would leave it out of both the opening and ERPNext.
+ */
+export async function unpostedPurchasesFrom(client: PoolClient, start: string): Promise<number> {
+  const on = (await readSwitch(client))?.posting_enabled ?? false;
+  return on ? countUnpostedDocuments(client, start) : 0;
+}
+
 interface SwitchRow {
   readonly posting_enabled: boolean;
   readonly posting_changed_at: Date | null;
@@ -154,13 +165,17 @@ async function readSwitch(client: PoolClient): Promise<SwitchRow | undefined> {
   return r.rows[0];
 }
 
-/** Documents recorded with posting off: no posting intent on any of the four document tables. */
-async function countUnpostedDocuments(client: PoolClient): Promise<number> {
+/**
+ * Documents recorded with posting off: no posting intent on any of the four document tables. With a books start date
+ * (RTV-127) only those dated from the start day count: older ones enter through the opening and never get an intent.
+ */
+async function countUnpostedDocuments(client: PoolClient, start: string | null): Promise<number> {
   const r = await client.query<{ n: string }>(
-    `SELECT ((SELECT count(*) FROM goods_receipts WHERE posting_status_id IS NULL)
-           + (SELECT count(*) FROM supplier_invoices WHERE posting_status_id IS NULL)
-           + (SELECT count(*) FROM supplier_payments WHERE posting_status_id IS NULL)
-           + (SELECT count(*) FROM supplier_returns WHERE posting_status_id IS NULL))::text AS n`,
+    `SELECT ((SELECT count(*) FROM goods_receipts WHERE posting_status_id IS NULL AND ($1::date IS NULL OR business_date >= $1::date))
+           + (SELECT count(*) FROM supplier_invoices WHERE posting_status_id IS NULL AND ($1::date IS NULL OR invoice_date >= $1::date))
+           + (SELECT count(*) FROM supplier_payments WHERE posting_status_id IS NULL AND ($1::date IS NULL OR business_date >= $1::date))
+           + (SELECT count(*) FROM supplier_returns WHERE posting_status_id IS NULL AND ($1::date IS NULL OR business_date >= $1::date)))::text AS n`,
+    [start],
   );
   return Number(r.rows[0]?.n ?? '0');
 }
@@ -184,7 +199,7 @@ export class PurchasePostingActivationService extends PurchasingBase {
   ): Promise<PurchaseReadinessEvidence> {
     return {
       now,
-      unpostedDocuments: await countUnpostedDocuments(client),
+      unpostedDocuments: await countUnpostedDocuments(client, (await readBooksDates(client, tenantId)).start),
       supplierBalanceRead: (await supplierBalanceReadingState(client)).usable,
       connector: await latestConnectorEvidence(client, tenantId),
     };

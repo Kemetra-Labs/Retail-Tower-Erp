@@ -208,6 +208,7 @@ describe("batchTotals", () => {
       receivables: "50.0000",
       payables: "20.0001",
       journal: "-30.9989",
+      unbilled: "0.0000",
       difference: "0.0010",
       balanced: false,
     });

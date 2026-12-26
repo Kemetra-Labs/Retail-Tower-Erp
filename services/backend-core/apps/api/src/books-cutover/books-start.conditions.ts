@@ -11,7 +11,7 @@ import { countRecentConnectorRegistrations } from "../connector";
 import { latestConnectorEvidence } from "../connector-health";
 import { latestCutoverBatch, mayHaveErpDocument, purchaseStoreWarehouseRef } from "../erp-sync";
 import { stockEffectSwitches, zonesMatchErpSite } from "../inventory";
-import { unmetPurchaseConnectorReadiness } from "../purchasing";
+import { unmetPurchaseConnectorReadiness, unpostedPurchasesFrom } from "../purchasing";
 import { salesDocumentsFrom } from "../sales";
 import { stockHoldingStoreProfiles } from "../stores";
 import type { BooksStartErpFacts, BooksStartErpReader } from "./books-start.settings";
@@ -137,7 +137,11 @@ export async function booksStartConditions(
   for (const code of await unmetPurchaseConnectorReadiness(client, tenantId, now)) {
     if (code !== "documents_recorded_unposted") found.add(code);
   }
-  const documentsFromStart = candidate === null ? 0 : await salesDocumentsFrom(client, tenantId, candidate.noDocumentFrom);
+  // RTV-127: a purchase dated from the new start without an intent counts too, or it would reach neither.
+  const documentsFromStart =
+    candidate === null
+      ? 0
+      : (await salesDocumentsFrom(client, tenantId, candidate.noDocumentFrom)) + (await unpostedPurchasesFrom(client, candidate.date));
   if (documentsFromStart > 0) found.add("documents_dated_from_start");
   const codes = BOOKS_START_UNMET_CODES.filter((code) => found.has(code));
   return { unmet: codes.map((code) => ({ code, blocksMove: BLOCKS_MOVE[code] })), documentsFromStart };

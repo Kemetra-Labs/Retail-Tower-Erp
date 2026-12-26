@@ -1,12 +1,14 @@
 /**
  * RT-1704 data layer: typed wrappers over the generated `apiClient` for the
- * tenant's books cutover (`console-books-cutover.openapi.yaml` 1.5.0-draft):
+ * tenant's books cutover (`console-books-cutover.openapi.yaml` 1.6.0-draft):
  *
  *   - `consoleGetBooksCutover`: the cutover status, the latest batch (its
  *     concurrency token), each store's opening stock status and the number of
  *     sales captured before the cutover date. Roles owner / tenant_admin;
  *     anyone else, and every tenant outside the deployment's lab allowlist,
  *     gets the non-disclosing 404.
+ *   - `consoleGetOlderPurchases` (RTV-127): what is still open on the purchases
+ *     from before the books start. Roles owner / tenant_admin.
  *   - `consoleSubmitBooksCutoverBatch`: owner only (a tenant_admin gets
  *     403 `owner_required`). `x-idempotency: required`, so it takes the key.
  *   - `consoleOfferOpeningPartsAgain` (RTV-92): owner only, every refused part
@@ -32,11 +34,22 @@ export type TransferOnTheWay = Schemas["TransferOnTheWay"];
 export type OpeningUnmetCode = Schemas["OpeningUnmetCode"];
 export type OpeningPreconditionDetails = Schemas["OpeningPreconditionDetails"];
 export type SubmitBooksCutoverBody = Schemas["SubmitBooksCutoverBatchRequest"];
+export type OlderPurchases = Schemas["OlderPurchases"];
+export type OlderPurchaseProblem = NonNullable<OpeningPreconditionDetails["olderInvoices"]>[number];
 
 /** GET /api/v1/tenants/{tenant_id}/books-cutover (owner / tenant_admin). */
 export async function consoleGetBooksCutover(tenantId: string) {
   return settled(
     apiClient.GET("/api/v1/tenants/{tenant_id}/books-cutover", {
+      params: { path: { tenant_id: tenantId } },
+    }),
+  );
+}
+
+/** GET /api/v1/tenants/{tenant_id}/books-cutover/older-purchases (owner / tenant_admin). */
+export async function consoleGetOlderPurchases(tenantId: string) {
+  return settled(
+    apiClient.GET("/api/v1/tenants/{tenant_id}/books-cutover/older-purchases", {
       params: { path: { tenant_id: tenantId } },
     }),
   );

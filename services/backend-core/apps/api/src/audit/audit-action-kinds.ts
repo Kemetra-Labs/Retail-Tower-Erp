@@ -101,6 +101,8 @@ const LIVE_READ_CODES = [
   "tenant.logo.read",
   // RT-1702: the books cutover read.
   "books_cutover.read",
+  // RTV-127: the open purchases from before the books start.
+  "books_cutover.older_purchases_read",
   // RTV-81: the books start date read.
   "books_start.read",
   // RT-1694: the tenant VAT registration switch.
