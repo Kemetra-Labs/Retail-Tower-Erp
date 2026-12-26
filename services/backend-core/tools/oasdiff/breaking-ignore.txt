@@ -10,5 +10,3 @@
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
 
-RTV-32 consumer:connector intentional (Connector first: it posts the kind in this change with the Stock Entry port of RT-1514, and Backend-Core sends it only for a tenant that is switched on, which no release allows yet): in API GET /api/connector/v1/erpnext/postings added the new `stock_write_off` enum value to the `items/items/kind` response property for the response status `200` [response-property-enum-value-added].
-RTV-32 consumer:connector intentional (Connector first: it posts the kind in this change with the Stock Entry port of RT-1514, and Backend-Core sends it only for a tenant that is switched on, which no release allows yet): in API GET /api/connector/v1/erpnext/postings removed `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11` from the `items/items/` response property `allOf` list for the response status `200` [response-property-all-of-removed].
