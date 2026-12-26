@@ -137,6 +137,23 @@ function checkPostedTotal(supplierTotal: string): void {
   }
 }
 
+/** RTV-127: what the books start date and the posting switch allow a bill for these receipts. */
+function checkBillDates(
+  receipts: readonly { readonly posting_status_id: string | null }[],
+  carried: ReadonlySet<string>,
+  dates: BooksDates,
+  invoiceDate: string,
+  on: boolean,
+): void {
+  if (!on && receipts.some((r) => r.posting_status_id !== null)) {
+    throw unprocessable('posting_off', 'A receipt is in ERPNext and purchase posting is switched off, so ERPNext would never hear of this invoice.');
+  }
+  // After the opening is sent, the only new bill dated before the books is a late one for carried receipts.
+  if (dates.submitted && isOlder(dates, invoiceDate) && carried.size < receipts.length) throw beforeBooksStart(dates.start!);
+  // An older receipt's value enters ERPNext with the opening. A bill after that has to reach ERPNext too.
+  if (!on && carried.size > 0 && (dates.submitted || !isOlder(dates, invoiceDate))) throw olderPurchaseNeedsPosting();
+}
+
 @Injectable()
 export class SupplierInvoiceService extends PurchasingBase {
   private async bodies(client: PoolClient, rows: readonly InvoiceRow[]): Promise<Body[]> {
@@ -236,15 +253,9 @@ export class SupplierInvoiceService extends PurchasingBase {
       client,
       receipts.map((r) => r.posting_status_id),
     );
-    if (!on && receipts.some((r) => r.posting_status_id !== null)) {
-      throw unprocessable('posting_off', 'A receipt is in ERPNext and purchase posting is switched off, so ERPNext would never hear of this invoice.');
-    }
     // RTV-127: an older receipt is billable without a posting: its value is "received, not billed" in the opening.
     const carried = new Set(receipts.filter((r) => isCarried(dates, r)).map((r) => r.id));
-    // After the opening is sent, the only new bill dated before the books is a late one for such receipts.
-    if (dates.submitted && isOlder(dates, invoiceDate) && carried.size < receipts.length) throw beforeBooksStart(dates.start!);
-    // An older receipt's value enters ERPNext with the opening. A bill after that has to reach ERPNext too.
-    if (!on && carried.size > 0 && (dates.submitted || !isOlder(dates, invoiceDate))) throw olderPurchaseNeedsPosting();
+    checkBillDates(receipts, carried, dates, invoiceDate, on);
     const posts = on && !(isOlder(dates, invoiceDate) && !dates.submitted);
     const billable = (r: (typeof receipts)[number]): boolean =>
       r.supplier_id === supplier.id &&

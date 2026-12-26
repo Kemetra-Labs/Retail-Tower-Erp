@@ -10,7 +10,7 @@ import type { PoolClient } from 'pg';
 
 import { COST_SCALE, CURRENCY_SCALE, QUANTITY_SCALE, fromScaled, toScaled } from './purchasing.money';
 
-export interface OlderInvoice {
+interface OlderInvoice {
   readonly invoiceId: string;
   readonly supplierId: string;
   readonly supplierName: string;

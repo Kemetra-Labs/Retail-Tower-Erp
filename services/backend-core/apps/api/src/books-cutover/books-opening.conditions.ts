@@ -48,7 +48,7 @@ interface ShortStock {
 }
 
 /** RTV-127: how a payable of the file and the list of older unpaid invoices differ. */
-export interface OlderInvoiceDifference {
+interface OlderInvoiceDifference {
   readonly purchaseInvoiceId: string;
   /** Null when Retail Tower has no such open older invoice. */
   readonly supplierInvoiceNumber: string | null;

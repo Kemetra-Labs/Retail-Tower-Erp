@@ -101,6 +101,22 @@ const isSupplierNameViolation = (err: unknown): boolean => isUniqueViolation(err
 const SupplierToken = z.object({ l: z.literal('suppliers'), i: z.boolean(), n: z.string(), id: z.string().regex(UUID_RE_I) }).strict();
 const ReceiptToken = recordedAtToken('receipts', { s: z.string(), sp: z.string().nullable(), b: z.enum(['unbilled', 'billed']).nullable() });
 
+/** RTV-127: whether a new receipt is dated before the books. It gets no intent, and is refused once the opening is sent. */
+async function olderReceipt(client: PoolClient, tenantId: string, day: string): Promise<boolean> {
+  const dates = await readBooksDates(client, tenantId);
+  const older = isOlder(dates, day);
+  if (older && dates.submitted) throw beforeBooksStart(dates.start!);
+  return older;
+}
+
+/** The supplier of a new receipt: it exists and is active. */
+async function activeSupplier(client: PoolClient, id: string) {
+  const supplier = await loadSupplier(client, id);
+  if (supplier === null) throw notFound();
+  if (!supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
+  return supplier;
+}
+
 @Injectable()
 export class PurchasingService extends PurchasingBase {
   // ---- suppliers ---------------------------------------------------------------------------------------------------
@@ -287,16 +303,11 @@ export class PurchasingService extends PurchasingBase {
     return this.recordDocument(caller, async (client, on) => {
       checkPostedCosts(on, priced);
       const timezone = await this.liveStore(client, caller, store);
-      const supplier = await loadSupplier(client, input.supplierId);
-      if (supplier === null) throw notFound();
-      if (!supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
+      const supplier = await activeSupplier(client, input.supplierId);
       if (await isFutureBusinessDate(client, timezone, input.businessDate)) {
         throw invalid('businessDate must not be in the future.');
       }
-      // RTV-127: an older receipt never gets an intent; it enters through the opening.
-      const dates = await readBooksDates(client, caller.tenantId);
-      const older = isOlder(dates, input.businessDate);
-      if (older && dates.submitted) throw beforeBooksStart(dates.start!);
+      const older = await olderReceipt(client, caller.tenantId, input.businessDate);
       const productIds = [...new Set(priced.map((l) => l.tenantProductRef))];
       const products = await this.receivableProducts(client, caller.tenantId, productIds);
       const currency = await tenantCurrencyCode(client, caller.tenantId);
