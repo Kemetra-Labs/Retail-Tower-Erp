@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 992a1f41720c7b46708e51775d63c6379d8c7674
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 56f000a7b2b68a438a20667e98bc304758134e84
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -3496,6 +3496,15 @@ export namespace UnknownItemsSchema {
         };
         /** @description Conflict. Possible `error.code` values: `alias_conflict` (FR-062 — identifier already bound to a different active product; neither the new product nor the alias is created; the conflicting product is NOT disclosed per FR-042), `already_reconciled` (US3 #3 race — item was concurrently resolved before this request committed). */
         409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description RTV-165: `category_unavailable`. `category_id` is not an active category of the tenant (retired, or unknown). Nothing is written and the unknown item stays `pending`. */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -19791,7 +19800,51 @@ export namespace ConsoleCatalogSchema {
        */
       get: operations["consoleListCatalogCategories"];
       put?: never;
+      /**
+       * Create a catalog category (RTV-165).
+       * @description Creates one active category in the session's tenant. Roles `owner` / `tenant_admin` with access to every store. A `name` an active category of the tenant already holds is 409 `category_name_conflict`. An identical retry with the same `Idempotency-Key` replays the stored `201` with `Idempotent-Replayed: true` and creates nothing.
+       */
+      post: operations["consoleCreateCatalogCategory"];
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/catalog/categories/{categoryId}": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      get?: never;
+      put?: never;
       post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      /**
+       * Rename a catalog category (RTV-165).
+       * @description Renames one active category. Roles `owner` / `tenant_admin` with access to every store. An `expectedUpdatedAt` that is not the category's current `updatedAt` is 409 `stale_write`; a `name` another active category holds is 409 `category_name_conflict`. Every accepted rename gives a strictly later `updatedAt`. Its products and offers keep it.
+       */
+      patch: operations["consoleRenameCatalogCategory"];
+      trace?: never;
+    };
+    "/api/v1/catalog/categories/{categoryId}/retire": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      get?: never;
+      put?: never;
+      /**
+       * Retire a catalog category (RTV-165).
+       * @description Retires one active category that nothing live uses, else 409 `category_in_use`. Roles `owner` / `tenant_admin` with access to every store. It leaves `consoleListCatalogCategories` and takes no new product; a second retire is the 404.
+       */
+      post: operations["consoleRetireCatalogCategory"];
       delete?: never;
       options?: never;
       head?: never;
@@ -20185,6 +20238,21 @@ export namespace ConsoleCatalogSchema {
       };
       /** @description RT-1334. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
       BrandName: string;
+      /** @description RTV-165. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
+      CategoryName: string;
+      /** @description RTV-165. A new active category. */
+      CreateCatalogCategoryRequest: {
+        name: components["schemas"]["CategoryName"];
+      };
+      /** @description RTV-165. The category's new name and the `updatedAt` last read. */
+      RenameCatalogCategoryRequest: {
+        expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+        name: components["schemas"]["CategoryName"];
+      };
+      /** @description RTV-165. The category's `updatedAt` last read. */
+      RetireCategoryRequest: {
+        expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+      };
       /** @description RT-1334. A new active brand. */
       CreateCatalogBrandRequest: {
         name: components["schemas"]["BrandName"];
@@ -20421,6 +20489,42 @@ export namespace ConsoleCatalogSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
+      /** @description not_found (404), non-disclosing: identical for a role outside the write's list, a caller without access to every store and, on the rename and the retire, a category of another tenant, an absent category and a retired one. Nothing is written. */
+      CategoryNotFound: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `idempotency_key_conflict` (the same `Idempotency-Key` was used with a different body); `category_name_conflict` (an active category of the tenant already has this name; the body never names it). Nothing is written. */
+      CategoryCreateConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `stale_write` (`expectedUpdatedAt` is not the category's current `updatedAt`); `category_name_conflict` (another active category of the tenant has this name). Nothing is written. */
+      CategoryRenameConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `stale_write` (`expectedUpdatedAt` is not the category's current `updatedAt`); `category_in_use` (a product that is not retired, or a live offer or offer draft, still names it). Nothing is written. */
+      CategoryRetireConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
       /** @description 422 `override_empty`: after the change the override would hold no overridden field (no `isActive`, no `taxCategory` and no price). Retire it with `consoleRetireStoreOverride` instead. Nothing is written. */
       OverrideEmpty: {
         headers: {
@@ -20464,6 +20568,8 @@ export namespace ConsoleCatalogSchema {
       StoreIdPath: string;
       /** @description The brand id (`tenant_product_brands.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
       BrandIdPath: string;
+      /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+      CategoryIdPath: string;
       /** @description REQUIRED on `consoleCreateCatalogProduct` and `consoleCreateCatalogBrand`: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor and tenant. An identical retry replays the stored `201` with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
       IdempotencyKey: string;
     };
@@ -20650,6 +20756,113 @@ export namespace ConsoleCatalogSchema {
         400: components["responses"]["ValidationFailure"];
         401: components["responses"]["Unauthorized"];
         404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleCreateCatalogCategory: {
+      parameters: {
+        query?: never;
+        header: {
+          /** @description REQUIRED on `consoleCreateCatalogProduct` and `consoleCreateCatalogBrand`: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor and tenant. An identical retry replays the stored `201` with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+          "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateCatalogCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Created. The body is the new category. */
+        201: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryCreateConflict"];
+        425: components["responses"]["IdempotencyInProgress"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleRenameCatalogCategory: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+          categoryId: components["parameters"]["CategoryIdPath"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RenameCatalogCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Renamed. The body is the category after the change. */
+        200: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryRenameConflict"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleRetireCatalogCategory: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+          categoryId: components["parameters"]["CategoryIdPath"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetireCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Retired. The body is the category as retired. */
+        200: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryRetireConflict"];
         429: components["responses"]["TooManyRequests"];
         500: components["responses"]["SystemFailure"];
       };
