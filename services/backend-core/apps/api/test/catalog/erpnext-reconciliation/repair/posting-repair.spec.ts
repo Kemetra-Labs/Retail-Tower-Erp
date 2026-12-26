@@ -161,6 +161,50 @@ describe("017-US2 §1 — repair re-offers a resolvable dead-letter", () => {
   });
 });
 
+describe("RTV-133: the VAT category of a repaired sale", () => {
+  it.each([
+    [false, "standard"],
+    [true, "exempt"],
+  ])("readVatTreatmentAgain %s: the line gets %s", async (again, expected) => {
+    if (skip) return;
+    const a = env!.admin;
+    const setCategory = (c: string) =>
+      a.query(`UPDATE tenant_products SET tax_category = $2 WHERE id = $1`, [PRODUCT_A_ACTIVE, c]);
+    const repair = async (readVatTreatmentAgain?: boolean) => {
+      await resetDeadletter(5);
+      const res = await svc().repairPosting({
+        tenantId: TENANT_A,
+        context: sessionCtx(TENANT_A),
+        actorUserId: ACTOR_A,
+        workItemRef: POSTING_DEADLETTER_A,
+        ...(readVatTreatmentAgain === undefined ? {} : { readVatTreatmentAgain }),
+      });
+      expect(res.repair.outcome).toBe("eligible_again");
+    };
+    await a.query(`UPDATE store_product_overrides SET retired_at = now() WHERE product_id = $1 AND retired_at IS NULL`, [
+      PRODUCT_A_ACTIVE,
+    ]);
+    await setCategory("standard");
+    await repair(true);
+    await setCategory("exempt");
+    await repair(again);
+
+    const kept = await a.query<{ vat: string | null }>(
+      `SELECT DISTINCT r.vat_treatment AS vat FROM erpnext_posting_status s
+         JOIN erpnext_posting_resolution r ON r.intent_id = s.id AND r.resolution_version = s.current_resolution_version
+        WHERE s.id = $1`,
+      [POSTING_DEADLETTER_A],
+    );
+    expect(kept.rows).toEqual([{ vat: expected }]);
+    const audit = await a.query<{ metadata: Record<string, unknown> }>(
+      `SELECT metadata FROM audit_events
+        WHERE action = 'erpnext_reconciliation.posting.repaired' AND target_id = $1 ORDER BY occurred_at DESC LIMIT 1`,
+      [POSTING_DEADLETTER_A],
+    );
+    expect(audit.rows[0]!.metadata["vat_treatment_read_again"]).toBe(again ? true : undefined);
+  });
+});
+
 describe("RT-410 — a repair re-offer clears the stored rejection message", () => {
   it("eligible_again leaves the row pending with no message (it exists only while dead-lettered)", async () => {
     if (skip) return;

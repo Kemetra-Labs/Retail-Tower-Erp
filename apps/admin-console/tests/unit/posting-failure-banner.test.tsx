@@ -22,6 +22,15 @@ vi.mock("@/lib/erp-posting-repair-queries", () => ({
   IDEMPOTENCY_IN_PROGRESS_STATUS: 425,
   repairPosting: (...a: unknown[]) => repairPosting(...a),
 }));
+const readVat = vi.fn();
+vi.mock("@/lib/vat-setting-queries", () => ({
+  consoleGetTenantVatSetting: (...a: unknown[]) => readVat(...a),
+  consolePublishTenantVatSetting: vi.fn(),
+}));
+const vatOff = {
+  status: 200,
+  data: { vatRegistered: true, apply: { status: "applied" } },
+};
 const activeContext = vi.fn();
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => activeContext(),
@@ -59,9 +68,18 @@ const sendButton = () => within(banner()).getByRole("button", { name: "Send to E
 const confirmRegion = () =>
   screen.getByRole("region", { name: "Confirm sending to ERPNext again" });
 
+/** The confirmation's button, once the VAT setting is read (RTV-135). */
+async function readySubmit(): Promise<HTMLButtonElement> {
+  const submit = within(confirmRegion()).getByRole<HTMLButtonElement>("button", {
+    name: "Send again",
+  });
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  return submit;
+}
+
 async function confirmSend(): Promise<void> {
   fireEvent.click(sendButton());
-  fireEvent.click(within(confirmRegion()).getByRole("button", { name: "Send again" }));
+  fireEvent.click(await readySubmit());
   await waitFor(() => expect(screen.queryByRole("region")).toBeNull());
 }
 
@@ -70,6 +88,7 @@ const lastOutcome = () => document.querySelector(".sale-erp-failure__outcome") a
 describe("ERPNext posting-failure banner (RT-977 slice 2)", () => {
   beforeEach(() => {
     repairPosting.mockReset();
+    readVat.mockReset().mockResolvedValue(vatOff);
     activeContext.mockReturnValue(ctx("owner"));
     resetRateLimit();
   });
@@ -322,7 +341,7 @@ describe("ERPNext posting-failure banner (RT-977 slice 2)", () => {
     );
     renderBanner(failedDetail(full()));
     fireEvent.click(sendButton());
-    const submit = within(confirmRegion()).getByRole("button", { name: "Send again" });
+    const submit = await readySubmit();
     fireEvent.click(submit);
     fireEvent.click(submit);
     expect(screen.getByText("Sending…")).toBeDefined();
@@ -364,5 +383,82 @@ describe("ERPNext posting-failure banner (RT-977 slice 2)", () => {
     renderBanner(failedDetail(full(), { sale: "posted" }));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(repairPosting).not.toHaveBeenCalled();
+  });
+
+  // --- RTV-135: read the VAT category again ------------------------------------------
+
+  const vatOn = {
+    status: 200,
+    data: {
+      vatRegistered: true,
+      apply: { status: "applied" },
+      lineTreatment: {
+        productsWithoutCategory: { undecided: 0, otherRate: 0 },
+        waitingSales: { total: 0, needCategory: 0, beforeBooksStart: 0, creditHeld: 0 },
+      },
+    },
+  };
+
+  test("with VAT per product on, a sale's repair can read the categories again; a retry repeats it", async () => {
+    readVat.mockResolvedValue(vatOn);
+    repairPosting.mockResolvedValueOnce(refused(503)).mockResolvedValue(answered(201, recorded()));
+    renderBanner(failedDetail(full()));
+    fireEvent.click(sendButton());
+    fireEvent.click(await within(confirmRegion()).findByRole("checkbox"));
+    fireEvent.click(within(confirmRegion()).getByRole("button", { name: "Send again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(repairPosting).toHaveBeenCalledTimes(2));
+    const [first, second] = repairPosting.mock.calls;
+    expect(first?.[2]).toBe(true);
+    expect(second).toEqual(first);
+  });
+
+  test("a void reversal is never offered it, and asks nothing", () => {
+    readVat.mockResolvedValue(vatOn);
+    renderBanner(
+      failedDetail(full(null, failureDetail({ repair: { workItemRef: REVERSAL_ITEM } })), {
+        sale: "posted",
+        reversal: "failed",
+      }),
+    );
+    fireEvent.click(sendButton());
+    expect(within(confirmRegion()).queryByRole("checkbox")).toBeNull();
+    expect(readVat).not.toHaveBeenCalled();
+  });
+
+  test("with VAT per product off the confirmation is as before, and the setting is read only for it", async () => {
+    renderBanner(failedDetail(full()));
+    expect(readVat).not.toHaveBeenCalled();
+    fireEvent.click(sendButton());
+    const send = within(confirmRegion()).getByRole("button", { name: "Send again" });
+    await waitFor(() => expect(document.activeElement).toBe(send));
+    expect(readVat).toHaveBeenCalledTimes(1);
+    expect(within(confirmRegion()).queryByRole("checkbox")).toBeNull();
+    expect(confirmRegion().textContent).not.toContain("Could not check");
+  });
+
+  test("each opening reads the setting again, and an old answer is not trusted meanwhile", async () => {
+    renderBanner(failedDetail(full()));
+    fireEvent.click(sendButton());
+    const send = () => within(confirmRegion()).getByRole("button", { name: "Send again" });
+    await waitFor(() => expect(document.activeElement).toBe(send()));
+    fireEvent.click(within(confirmRegion()).getByRole("button", { name: "Cancel" }));
+    readVat.mockResolvedValue(vatOn); // switched on in between
+    fireEvent.click(sendButton());
+    fireEvent.click(send()); // still checking: nothing is sent without the choice
+    expect(repairPosting).not.toHaveBeenCalled();
+    await within(confirmRegion()).findByRole("checkbox");
+    expect(readVat).toHaveBeenCalledTimes(2);
+  });
+
+  test("a setting that cannot be read is told, and checking again brings the choice", async () => {
+    readVat.mockResolvedValueOnce({ status: 500 }).mockResolvedValue(vatOn);
+    renderBanner(failedDetail(full()));
+    fireEvent.click(sendButton());
+    const again = await within(confirmRegion()).findByRole("button", { name: "Check again" });
+    expect(within(confirmRegion()).queryByRole("checkbox")).toBeNull();
+    fireEvent.click(again);
+    const choice = await within(confirmRegion()).findByRole("checkbox");
+    await waitFor(() => expect(document.activeElement).toBe(choice));
   });
 });

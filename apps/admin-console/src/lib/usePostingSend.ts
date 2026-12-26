@@ -13,7 +13,8 @@
  *   - After any answer, `onAnswered` reads the posting again, so the screen
  *     shows its current state. The outcome lives here, so it stays on screen
  *     when the row that was sent is no longer refused.
- *   - The stored ERPNext reason is never sent anywhere: the body is `{}`.
+ *   - The stored ERPNext reason is never sent anywhere: the body is `{}`, or the one choice
+ *     "read the VAT category again" (RTV-135), which a retry repeats with its key.
  */
 import {
   IDEMPOTENCY_IN_PROGRESS_STATUS,
@@ -34,7 +35,7 @@ export interface PostingSendState<S extends string> {
   /** What the last answer was for, and the answer. */
   outcome?: { side: S; result: PostingRepairOutcome };
   /** A new confirmation for this handle: a new key. */
-  confirm: (side: S, workItemRef: string) => Promise<void>;
+  confirm: (side: S, workItemRef: string, readVatTreatmentAgain?: boolean) => Promise<void>;
   /** Retries the last confirmation with its kept key (a not-confirmed answer only). */
   retry: () => Promise<void>;
   /** Whether `retry` would reuse a kept key. */
@@ -47,6 +48,7 @@ interface Attempt<S extends string> {
   side: S;
   workItemRef: string;
   key: string;
+  readVatTreatmentAgain?: boolean;
 }
 
 /** Test seam: the wait before resending a 425 (ms). */
@@ -56,7 +58,10 @@ export const postingRepairTiming = {
 
 async function sendOnce(attempt: Attempt<string>): Promise<PostingRepairResult> {
   try {
-    return await repairPosting(attempt.workItemRef, attempt.key);
+    const { workItemRef, key, readVatTreatmentAgain } = attempt;
+    return await (readVatTreatmentAgain
+      ? repairPosting(workItemRef, key, true)
+      : repairPosting(workItemRef, key));
   } catch {
     // No response at all: the server may or may not have acted.
     return { status: 0 };
@@ -99,7 +104,8 @@ export function usePostingSend<S extends string>(onAnswered: () => void): Postin
     pending,
     outcome,
     canRetry,
-    confirm: (side, workItemRef) => run({ side, workItemRef, key: newIdempotencyKey() }),
+    confirm: (side, workItemRef, readVatTreatmentAgain) =>
+      run({ side, workItemRef, key: newIdempotencyKey(), readVatTreatmentAgain }),
     retry: async () => {
       if (kept.current) await run(kept.current);
     },
