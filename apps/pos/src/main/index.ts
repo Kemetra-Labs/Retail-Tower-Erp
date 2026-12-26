@@ -73,6 +73,7 @@ import { startSaleSyncEngine } from './bootstrap/sale-sync.js';
 import { registerSalesBridges } from './bootstrap/sales-bridges.js';
 import { registerShift } from './bootstrap/shift.js';
 import { registerReceiptPrinter } from './bootstrap/receipt-printer.js';
+import { registerSupportFile, saveStartupSupportFile } from './bootstrap/support-file.js';
 import { registerSessionLock } from './bootstrap/session-lock.js';
 import { registerCashierAdmissionKeeper } from './bootstrap/cashier-admission-keeper.js';
 import { registerUpdater, startUpdater } from './bootstrap/updater.js';
@@ -277,15 +278,12 @@ let updateServiceHandle: UpdateService | null = null;
  * handle that is about to close.
  */
 let pairedWorkers: PairedWorkers | undefined;
+const saveSupportFile = (failure: string) => saveStartupSupportFile({ app, dialog }, failure);
 
 singleInstanceReady
   ?.then(async () => {
-    // T062 — initialize loggers FIRST inside whenReady, before any
-    // other subsystem. `app.getPath('logs')` is only available after
-    // `whenReady` fires, so this is the earliest possible site.
-    // Two pino instances: one tagged `process: 'main'` writes to
-    // main-YYYYMMDD.log; one tagged `process: 'renderer'` writes to
-    // renderer-YYYYMMDD.log (records arrive via the app:log IPC).
+    // T062 — loggers FIRST inside whenReady (`getPath('logs')` needs it): main-YYYYMMDD.log
+    // and renderer-YYYYMMDD.log (records arrive via the app:log IPC).
     const logsDir = app.getPath('logs');
     const appVersion = app.getVersion();
     const mainLogger = await createLogger({
@@ -382,7 +380,7 @@ singleInstanceReady
     if (!migrated.ok) {
       // Schema ahead, or (RT-1324) a failed migration or full disk.
       closeDbHandle();
-      showRefusalAndExit(migrated.refusal, { app, dialog });
+      showRefusalAndExit(migrated.refusal, { app, dialog, saveSupportFile });
       return;
     }
     mainLogger.info({ count: files.length }, 'db:migrations-applied');
@@ -668,10 +666,8 @@ singleInstanceReady
       },
       logger: mainLogger,
     });
-    // RT-601 (S6-1a) — the passive feeder: every Backend-Core fetch below is built on
-    // `backendFetch`, which only OBSERVES the outcome (status or fault), untouched.
-    // RT-602 (S6-1b) — the active feeder: a credential-free liveness GET while the passive
-    // one is idle, on the UNOBSERVED fetch; resume → checking, `net.isOnline()` drop → offline.
+    // RT-601 — passive feeder: `backendFetch` below only OBSERVES each outcome, untouched. RT-602 —
+    // active feeder: a credential-free liveness GET while idle, on the UNOBSERVED fetch.
     const terminalStatus = composeTerminalStatus({
       logger: mainLogger,
       probe: {
@@ -1239,6 +1235,14 @@ singleInstanceReady
       pairingStore,
       auditEmitter,
     });
+    // RTV-168 — the manager's «Save support file» (diagnostics page).
+    registerSupportFile({
+      ...deviceReadDownDeps,
+      app,
+      dialog,
+      chosenPrinterName,
+      connectionMonitor: terminalStatus.monitor,
+    });
 
     // ── 008-sale-finalization-and-receipts Slice 1c.3 (T094c) ──────────────
     //
@@ -1383,15 +1387,12 @@ singleInstanceReady
     // R3 + R4: any failure here (logger init, DB open, SecretStore production
     // refusal) halts launch. RT-1324: with a dialog naming the failure class and
     // the backups folder, then exit 1 (app/startup-failure.ts).
-    refuseFatalStartup(err, { app, dialog, closeDb: closeDbHandle });
+    refuseFatalStartup(err, { app, dialog, closeDb: closeDbHandle, saveSupportFile });
   });
 
 function closeDbHandle(): void {
-  // 008 (T094c) / 021 S1 — stop the AD-2 finalize worker, 010 read-down driver,
-  // and 011 sale-sync interval BEFORE closing the DB so a mid-flight background
-  // tick cannot run against a closed handle. Stop ordering, failure isolation,
-  // and idempotency are owned by the worker registry; this function preserves
-  // the sequencing (drain, then close).
+  // 008 (T094c) / 021 S1 — stop every background worker BEFORE closing the DB (drain, then
+  // close); the worker registry owns ordering, failure isolation and idempotency.
   pairedWorkers?.close();
   updateServiceHandle?.stop();
   workerRegistry.stopAll();
@@ -1405,8 +1406,7 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Defensive cleanup on quit for the macOS path (no-op on Windows but
-// keeps invariants symmetric: handle never outlives the app process).
+// Defensive cleanup on quit (macOS path; the handle never outlives the process).
 app.on('quit', () => {
   closeDbHandle();
 });

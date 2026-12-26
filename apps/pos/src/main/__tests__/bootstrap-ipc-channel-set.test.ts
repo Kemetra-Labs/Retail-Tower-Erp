@@ -299,6 +299,7 @@ const EXPECTED_STARTUP_CHANNELS: readonly string[] = [
   'printer:drawerGet',
   'printer:drawerSet',
   'printer:drawerTest',
+  'supportFile:save',
   'sales:read',
   'sales:findByNumber',
   'sales:subscribe',

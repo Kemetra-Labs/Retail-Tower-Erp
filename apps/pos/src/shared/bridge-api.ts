@@ -16,6 +16,7 @@ import type { TerminalStatusSnapshot } from './terminal-status/types.js';
 import type { UpdateStatusSnapshot } from './update-status/types.js';
 import type { BrandingSnapshot } from './branding/types.js';
 import type { PrinterBridgeAPI } from './printer/types.js';
+import type { SupportFileBridgeAPI } from './support-file/types.js';
 
 export type {
   ReturnJournalView,
@@ -343,6 +344,8 @@ export interface PreloadBridgeAPI {
    * Printer names and closed codes only.
    */
   printer?: PrinterBridgeAPI;
+  /** RTV-168: save the support file (`supportFile:save`, manager or admin). */
+  supportFile?: SupportFileBridgeAPI;
 
   /**
    * RT-475: the tenant branding for the boot, pairing, sign-in and lock slots
