@@ -122,7 +122,7 @@ describe("against a migrated database", () => {
       await setAuthority(T1, "pricing");
       await expect(assertPricingAuthoritySupported(appUrl(), true)).resolves.toEqual({
         outcome: "build_supports_pricing",
-        tenants: 0,
+        tenants: 3,
       });
     });
 
@@ -131,6 +131,16 @@ describe("against a migrated database", () => {
       await pg().admin.query(`DELETE FROM tenant_pricing_authority WHERE tenant_id = $1`, [T1]);
       try {
         await expect(assertPricingAuthoritySupported(appUrl(), false)).rejects.toThrow(`${T1}=missing`);
+      } finally {
+        await pg().admin.query(`INSERT INTO tenant_pricing_authority (tenant_id) VALUES ($1)`, [T1]);
+      }
+    });
+
+    it("a build that declares pricing support still refuses a row it cannot see", async () => {
+      if (skip()) return;
+      await pg().admin.query(`DELETE FROM tenant_pricing_authority WHERE tenant_id = $1`, [T1]);
+      try {
+        await expect(assertPricingAuthoritySupported(appUrl(), true)).rejects.toThrow(/no visible authority row/);
       } finally {
         await pg().admin.query(`INSERT INTO tenant_pricing_authority (tenant_id) VALUES ($1)`, [T1]);
       }
