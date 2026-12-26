@@ -1,4 +1,4 @@
-/** RTV-32: the work item of a `stock_write_off` posting row (posting-feed.yaml 1.26.0-draft), built from its frozen row. */
+/** RTV-32: the work item of a `stock_write_off` posting row (posting-feed.yaml 1.27.0-draft), built from its frozen row. */
 import type { PoolClient } from "pg";
 
 import { loadWriteOffPosting, type WriteOffPostingBody } from "../../inventory";
