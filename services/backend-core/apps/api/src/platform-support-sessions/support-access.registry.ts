@@ -56,7 +56,7 @@ const VIEW: Handlers = {
   ShopSupportAccessController: ["list", "listNotices"],
   AiEntitlementsController: ["read"],
   AuditController: ["listAuditEvents"],
-  BooksCutoverController: ["read"],
+  BooksCutoverController: ["olderPurchases", "read"],
   BooksStartController: ["read"],
   CashVariancePolicyConsoleController: ["storeRead", "storeRevisions", "tenantRead", "tenantRevisions"],
   CashierSuspensionsController: ["list"],
