@@ -534,6 +534,13 @@ describe("RTV-118: the owner releases a sale held because its batch was expired"
   afterAll(async () => {
     if (skip) return;
     await pg().admin.query(`DELETE FROM sale_line_findings WHERE sale_line_id = $1`, [trackedLine]);
+    // The releases wrote versions of their own: the blocks below continue after them.
+    version = (
+      await pg().admin.query<{ v: number }>(
+        `SELECT max(resolution_version) AS v FROM erpnext_posting_resolution WHERE intent_id = $1`,
+        [POST_A_PENDING],
+      )
+    ).rows[0]!.v;
   });
 
   it.each([
