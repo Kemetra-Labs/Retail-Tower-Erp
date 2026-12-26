@@ -31,6 +31,9 @@ const CODE128_PATTERNS: readonly string[] = [
 const CODE128_STOP = "2331112";
 
 const START_B = 104;
+const START_C = 105;
+/** In code set C, value 100 switches to code set B. */
+const CODE_B = 100;
 const CHECK_MODULUS = 103;
 const FIRST_B = 32;
 const LAST_B = 126;
@@ -40,18 +43,40 @@ function modulesOf(widths: string): string {
   return [...widths].map((w, i) => (i % 2 === 0 ? "1" : "0").repeat(Number(w))).join("");
 }
 
+/** Start, data and switch symbol values in; the check symbol, the stop and the bars out. */
+function encode(symbols: readonly number[]): string {
+  const weighted = symbols.reduce((total, value, i) => total + value * Math.max(i, 1), 0);
+  return (
+    [...symbols, weighted % CHECK_MODULUS]
+      .map((value) => modulesOf(CODE128_PATTERNS[value]))
+      .join("") + modulesOf(CODE128_STOP)
+  );
+}
+
 /** The barcode's modules, or null when the text is empty or not all in Code Set B. */
 export function code128Modules(text: string): string | null {
   if (text === "") return null;
-  const values: number[] = [];
+  const symbols = [START_B];
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
     if (code < FIRST_B || code > LAST_B) return null;
-    values.push(code - FIRST_B);
+    symbols.push(code - FIRST_B);
   }
-  const weighted = values.reduce((total, value, i) => total + value * (i + 1), START_B);
-  const symbols = [START_B, ...values, weighted % CHECK_MODULUS];
-  return (
-    symbols.map((value) => modulesOf(CODE128_PATTERNS[value])).join("") + modulesOf(CODE128_STOP)
-  );
+  return encode(symbols);
+}
+
+/**
+ * RTV-160 the narrower form for a shelf label: a run of at least four digits in code set C, two
+ * digits to a symbol (an odd last digit switches to set B). It scans to the same text. Anything
+ * else is encoded as {@link code128Modules}.
+ */
+export function code128CompactModules(text: string): string | null {
+  if (!/^[0-9]{4,}$/.test(text)) return code128Modules(text);
+  const symbols = [START_C];
+  const paired = text.length - (text.length % 2);
+  for (let i = 0; i < paired; i += 2) symbols.push(Number(text.slice(i, i + 2)));
+  if (paired < text.length) {
+    symbols.push(CODE_B, (text.codePointAt(paired) ?? FIRST_B) - FIRST_B);
+  }
+  return encode(symbols);
 }
