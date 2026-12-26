@@ -192,6 +192,27 @@ class TestRtv112CreditReversalOnBench(vat.TestVatPostingOnBench):
 			original, note, total="100.00", paid="0", original_left="0", held="0", balance_before=before
 		)
 
+	def test_void_after_the_payer_got_another_receivable_account(self):
+		original, before = self._case("POS-V5-0005")
+		company, old_account = original.company, original.debit_to
+		account = frappe.get_doc(
+			{
+				"doctype": "Account",
+				"account_name": "RTV112 Payer Receivable",
+				"parent_account": frappe.db.get_value("Account", old_account, "parent_account"),
+				"company": company,
+				"account_type": "Receivable",
+			}
+		).insert(ignore_permissions=True)
+		customer = frappe.get_doc("Customer", PAYER)
+		customer.append("accounts", {"company": company, "account": account.name})
+		customer.save(ignore_permissions=True)
+		note = self._post(self._void("POS-V5-0005", "60.00"))
+		self.assertEqual(note.debit_to, old_account)
+		self._assert_note(
+			original, note, total="100.00", paid="40.00", original_left="0", held="0", balance_before=before
+		)
+
 	def test_void_after_the_payer_paid_leaves_the_payer_a_credit(self):
 		original, before = self._case("POS-V3-0003", pay="60.00")
 		note = self._post(self._void("POS-V3-0003", "60.00"))

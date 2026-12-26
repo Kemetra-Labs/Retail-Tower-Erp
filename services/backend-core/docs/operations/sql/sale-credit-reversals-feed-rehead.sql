@@ -5,8 +5,8 @@
 -- Why: while ERPNEXT_FEED_CREDIT_REVERSALS_ENABLED is off, the feed holds every
 -- void and return of a credit sale, and the `sale_post` of a credit sale that
 -- has one. A held row keeps its feed `sequence`, and a Connector whose cursor
--- has already moved past it would never see it. Run this script ONCE, right
--- AFTER the API runs with the switch on (and only after the Connector supports
+-- has already moved past it would never see it. Run this script after EVERY
+-- time the switch goes from off to on, right AFTER the API runs with it on (and only after the Connector supports
 -- RTV-112): it gives each such row a fresh sequence ahead of every cursor.
 --
 -- It moves, per tenant:

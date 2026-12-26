@@ -1370,6 +1370,9 @@ def _link_original_or_reject(
 					f"{original_name} ({original['customer']!r})",
 				)
 			doc_payload = _link_to_original(kind, doc_payload, original)
+			if is_credit_reversal(work_item):
+				# The payer may have been given another receivable account since the sale posted.
+				doc_payload = {**doc_payload, "debit_to": original["debit_to"]}
 		except _transient_exceptions() as exc:  # RT-1312 Phase 2 item 6: a retryable read, re-offered
 			return _ack_transient(client, work_item, correlation_id, exc)
 		except ReturnLineMismatch as exc:
@@ -1611,6 +1614,10 @@ def _submit_atomically(
 			# un-acked survives a deadlock anyway; acked work was committed per item) and re-raise the
 			# ORIGINAL error, so a deadlock still reaches the transient mapping instead of being
 			# masked as an unclassified permanent rejection.
+			frappe.db.rollback()
+		if credit is not None:
+			# RTV-112: a savepoint rollback keeps the lock on the original invoice; end the transaction so a
+			# payment entered meanwhile is not blocked. Earlier items are already committed.
 			frappe.db.rollback()
 		raise
 	return sinv
@@ -1969,7 +1976,7 @@ def _read_original_invoice(name: str) -> dict:
 		frappe.db.get_value(
 			_SALES_INVOICE,
 			name,
-			["update_stock", "disable_rounded_total", "is_pos", "customer", "company"],
+			["update_stock", "disable_rounded_total", "is_pos", "customer", "company", "debit_to"],
 			as_dict=True,
 		)
 		or {}
@@ -1991,6 +1998,7 @@ def _read_original_invoice(name: str) -> dict:
 		"disable_rounded_total": int(flags.get("disable_rounded_total") or 0),
 		"is_pos": int(flags.get("is_pos") or 0),
 		"customer": flags.get("customer"),
+		"debit_to": flags.get("debit_to"),
 		"company": flags.get("company"),  # RT-378: the credit note lands on the original's company
 		"items": [dict(row) for row in rows],
 		"payments": [dict(row) for row in payments],

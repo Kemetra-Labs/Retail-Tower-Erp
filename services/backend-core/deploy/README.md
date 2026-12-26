@@ -271,7 +271,8 @@ rejects these reversals):
 1. Map `ERPNEXT_FEED_CREDIT_REVERSALS_ENABLED` into the `api` service's
    `environment`, set it to `true` and recreate the API, as above. It does
    nothing unless `ERPNEXT_FEED_RESPONSIBILITIES_ENABLED` is also on.
-2. Re-head the held rows:
+2. Re-head the held rows. Do this after EVERY time the setting goes from off
+   to on, not only the first:
 
 ```bash
 op run --env-file=deploy/grants.env -- sh -c \

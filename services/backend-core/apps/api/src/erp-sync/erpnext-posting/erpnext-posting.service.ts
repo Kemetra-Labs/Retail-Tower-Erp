@@ -1008,8 +1008,9 @@ export class ErpnextPostingService {
       erpDocumentRef: documentRef,
       erpConfirmedAt: r.rows[0]!.posted_at,
     });
-    // RTV-112: a credit sale's waiting voids and returns can now be offered, past the Connector's cursor.
-    if (isFeedCreditReversalsEnabled()) await releaseCreditReversalsOfSale(client, input.workItemRef);
+    // RTV-112: a credit sale's waiting voids and returns go past the Connector's cursor. Also with the switch off:
+    // they stay held, but keep the sale's current mapping.
+    await releaseCreditReversalsOfSale(client, input.workItemRef);
     return {
       workItemRef: input.workItemRef,
       outcome: "posted",
@@ -1129,7 +1130,8 @@ export class ErpnextPostingService {
     // RTV-112: a sale that needs reconciliation is never offered again, so its voids and returns can never post.
     if (category === RECONCILIATION_REQUIRED_CATEGORY) {
       for (const reversalRef of await closeCreditReversalsOfSale(client, workItemRef)) {
-        await this.applyRejected(client, { workItemRef: reversalRef, category });
+        const message = "Its sale needs reconciliation. If ERPNext holds the sale's invoice, lower the debt by hand.";
+        await this.applyRejected(client, { workItemRef: reversalRef, category, message });
       }
     }
     return {
