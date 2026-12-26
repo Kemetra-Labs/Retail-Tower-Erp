@@ -777,6 +777,15 @@ never run by step 2.
   runs first and has no such guard: if 0186 then refuses, run `migrate up` at once,
   because without the index every new drawer cash fact fails.
 
+- **Migration `0196_stock_write_off_posting` (RTV-32).** Run
+  [`sql/write-off-posting-domain-grants.sql`](sql/write-off-posting-domain-grants.sql)
+  after `migrate up` and before the API starts, with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT`, `INSERT` and
+  `UPDATE` on `tenant_write_off_posting_settings` and `SELECT` and `INSERT` on
+  `write_off_postings`. It creates the two tables and swaps two CHECK
+  constraints of `erpnext_posting_status` under `lock_timeout` 5s. Its down
+  migration refuses while a write-off posting exists.
+
 - **Migration `0179_books_start_dates` (RTV-81).** Run the same
   [`sql/books-cutover-domain-grants.sql`](sql/books-cutover-domain-grants.sql)
   after `migrate up` and before the API starts. It also grants the domain role

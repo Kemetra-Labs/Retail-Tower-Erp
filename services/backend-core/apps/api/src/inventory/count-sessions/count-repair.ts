@@ -4,11 +4,13 @@
  * settles all of it at once: this file finds those effects. Whether the count really settled them is decided at the answer
  * (`hasEarlierMovementOpen`).
  *
- * Sales, voids, returns, purchases and shipment transfers have their own ERPNext posting and are never settled here.
+ * Sales, voids, returns, purchases and shipment transfers have their own ERPNext posting and are never settled here. A
+ * write-off with a posting of its own (RTV-32 step 3) is left to it, and owed again once ERPNext refuses it.
  */
 import {
   doubtfulBookReadAt,
   hasUnsettledLateEvent,
+  IS_POSTED_WRITE_OFF,
   IS_SHIPMENT_LEG,
   latestAnchorActivatedAt,
   notInAnchor,
@@ -107,7 +109,8 @@ export async function readOwedToErp(
       WHERE mv.store_id = $1 AND mv.tenant_product_ref = $2 AND mv.origin = 'retail'
         AND (mv.event_type IS NULL OR mv.event_type IN ('adjustment', 'count') OR (mv.event_type = 'transfer' AND NOT ${IS_SHIPMENT_LEG}))
         AND (ei.state = 'not_posted' OR (ei.state IN ('rejected', 'reconciliation_required')
-             AND EXISTS (SELECT 1 FROM count_posting_lines l WHERE l.intent_id = ei.posting_status_id)))
+             AND (EXISTS (SELECT 1 FROM count_posting_lines l WHERE l.intent_id = ei.posting_status_id)
+                  OR ${IS_POSTED_WRITE_OFF})))
         AND ${visibleIn('$3::pg_snapshot', '$4::timestamptz')}
         AND ${notInAnchor('$5::timestamptz')}`,
     [session.store_id, productId, session.cut_snapshot, session.cut_at, anchorActivatedAt],

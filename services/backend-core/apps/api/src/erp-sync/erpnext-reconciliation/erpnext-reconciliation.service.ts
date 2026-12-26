@@ -62,6 +62,8 @@ import {
   DrawerCashWorkItemNotBuildableError,
   drawerCashRowSource,
 } from "../drawer-cash/drawer-cash-work-item";
+import { WRITE_OFF_KIND } from "../write-off/write-off-work-item";
+import { writeOffStillItsOwn } from "../../inventory";
 import { RECONCILIATION_REQUIRED_CATEGORY } from "../erpnext-posting/erpnext-posting.service";
 import {
   isPurchasePostingKind,
@@ -303,7 +305,7 @@ export class ErpnextReconciliationService {
           reconciliation_document_ref: string | null;
           sale_id: string;
           store_id: string;
-          kind: "sale_post" | "reversal" | OpeningPostingKind | PurchasePostingKind | typeof DRAWER_CASH_KIND;
+          kind: "sale_post" | "reversal" | OpeningPostingKind | PurchasePostingKind | typeof DRAWER_CASH_KIND | typeof WRITE_OFF_KIND;
           rejection_category: string | null;
           source_ref_id: string;
           external_id: string;
@@ -343,6 +345,8 @@ export class ErpnextReconciliationService {
 
         // RTV-111: a drawer cash fact has no sale to resolve.
         if (row.kind === DRAWER_CASH_KIND) return this.resendDrawerCash(client, input, row);
+        // RTV-32: nor has a hand write-off.
+        if (row.kind === WRITE_OFF_KIND) return this.resendWriteOff(client, input, row);
         const saleRow = { ...row, kind: row.kind };
 
         // --- permanently_rejected: re-evaluate 015-RESOLVE ----------------------
@@ -502,6 +506,37 @@ export class ErpnextReconciliationService {
       if (err instanceof DrawerCashWorkItemNotBuildableError) return err.reason;
       throw err;
     }
+  }
+
+  /**
+   * RTV-32: a refused write-off goes out again only while its effect is still its own: once a stock count took the
+   * movement over, a second send would count the loss twice.
+   */
+  private async resendWriteOff(
+    client: PoolClient,
+    input: RepairPostingInput,
+    row: { rejection_category: string | null },
+  ): Promise<RepairResult> {
+    const refusal =
+      row.rejection_category === RECONCILIATION_REQUIRED_CATEGORY
+        ? RECONCILIATION_REQUIRED_CATEGORY
+        : (await writeOffStillItsOwn(client, input.workItemRef))
+          ? null
+          : "settled_by_count";
+    if (refusal !== null) return this.recordRepair(client, input, "still_failing", null, false, { reason: refusal });
+    await client.query(
+      `UPDATE erpnext_posting_status
+          SET status = 'pending', sequence = DEFAULT, rejection_message = NULL, retry_count = $2,
+              current_resolution_version = COALESCE(current_resolution_version, 1) + 1, updated_at = now()
+        WHERE id = $1`,
+      [input.workItemRef, REPAIR_RESET_RETRY_COUNT],
+    );
+    await applyPostingSignalToEffects(client, {
+      postingStatusId: input.workItemRef,
+      signal: "repair_re_post",
+      stateReason: "repair_re_post",
+    });
+    return this.recordRepair(client, input, "eligible_again", null, false);
   }
 
   /**

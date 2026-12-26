@@ -146,3 +146,10 @@ export { stockedUnitsJsonSql } from "./stocked-units-sql";
 /** RTV-92: what the opening balances of a business with a books start date need (`books-cutover`). */
 export { recomputeCountSession } from "./count-sessions/count-posting-ack";
 export { transfersOnTheWayAt, type TransferOnTheWay } from "./shipment-transfers/transfers-on-the-way";
+
+/**
+ * RTV-32: the write-off posting emission's inverted port (provided with `TRANSFER_ERP_PORT`), and the frozen body the
+ * posting feed offers.
+ */
+export { WRITE_OFF_ERP_PORT, type WriteOffErpPort } from "./write-off-posting/write-off-erp.port";
+export { loadWriteOffPosting, writeOffStillItsOwn, type WriteOffPostingBody } from "./write-off-posting/write-off-posting";

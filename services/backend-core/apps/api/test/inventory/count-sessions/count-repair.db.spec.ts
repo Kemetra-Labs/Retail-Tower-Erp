@@ -35,6 +35,9 @@ import { CountSessionsSettingService } from '../../../src/inventory/count-sessio
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { CountLateCompensationService } from '../../../src/inventory/count-sessions/late-compensation.service';
 import { InventoryService } from '../../../src/inventory/inventory.service';
+import { WriteOffRequestsService } from '../../../src/inventory/write-off-approvals/write-off-requests.service';
+import { writeOffErpAdapter } from '../../../src/erp-sync/write-off/write-off-erp.adapter';
+import { WriteOffPostingActivationService } from '../../../src/erp-sync/write-off/write-off-posting-activation.service';
 import { inventoryCountSales } from '../../../src/sales/count-sales';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
 import { liveAndNamedStores, lockStoreZone, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
@@ -309,6 +312,9 @@ afterAll(async () => {
 beforeEach(async () => {
   if (skipped()) return;
   await admin.query(`DELETE FROM count_posting_lines`);
+  await admin.query(`DELETE FROM write_off_postings`);
+  await admin.query(`DELETE FROM tenant_write_off_posting_settings`);
+  await admin.query(`DELETE FROM books_start_dates WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM inventory_effect_integration WHERE tenant_id = $1`, [TENANT_A]);
   await admin.query(`DELETE FROM erpnext_posting_status WHERE store_id = $1`, [STORE_A_X]);
   for (const t of ['count_late_compensations', 'count_late_event_findings', 'count_observations', 'count_session_expected', 'count_session_lines', 'count_sessions']) await admin.query(`DELETE FROM ${t}`);
@@ -1543,5 +1549,207 @@ describe('the reads of the ERPNext side', () => {
       ]);
     expect(await read(TENANT_A)).toEqual([1, 1, true, true, true, true, true]);
     expect(await read(TENANT_B)).toEqual([0, 0, false, false, false, false, false]);
+  });
+});
+
+describe('a hand write-off sent to ERPNext (RTV-32, switched off unless a tenant is switched on)', () => {
+  const ENTRY = { doctype: 'Stock Entry', name: 'MAT-STE-2026-00001' };
+  const sending = (): InventoryService => new InventoryService(env!.app as unknown as Pool, null, writeOffErpAdapter(true));
+
+  /** The tenant's switch, and a books start date before today. */
+  async function switchedOn(start = '2020-01-01'): Promise<void> {
+    await admin.query(
+      `INSERT INTO tenant_write_off_posting_settings (tenant_id, posting_enabled, posting_changed_at, posting_changed_by) VALUES ($1, true, now(), $2)`,
+      [TENANT_A, COUNTER],
+    );
+    await admin.query(`INSERT INTO books_start_dates (id, tenant_id, start_date, recorded_by_user_id) VALUES (gen_random_uuid(), $1, $2, $3)`, [TENANT_A, start, COUNTER]);
+  }
+
+  async function takeOff(quantity: string, service = sending(), product = P): Promise<{ id: string; state: unknown }> {
+    const r = await service.createStockMovement({
+      tenantId: TENANT_A, storeId: STORE_A_X, movementType: quantity.startsWith('-') ? 'outbound' : 'inbound', quantity,
+      stockingUnit: 'each', tenantProductRef: product, reason: 'damaged', userId: COUNTER,
+    });
+    return { id: r.id, state: (await stateOf(r.id))?.state };
+  }
+
+  const rowOf = async (movementId: string) =>
+    (await admin.query(
+      `SELECT id, status, rejection_category, current_resolution_version AS version FROM erpnext_posting_status WHERE kind = 'stock_write_off' AND source_ref_id = $1`,
+      [movementId],
+    )).rows[0] as { id: string; status: string; rejection_category: string | null; version: number | null } | undefined;
+
+  const reply = async (movementId: string, body: Record<string, unknown>) =>
+    posting.ackOutcome({ tenantId: TENANT_A, workItemRef: (await rowOf(movementId))!.id, ...body } as never);
+  const posted = (movementId: string, extra: Record<string, unknown> = {}) => reply(movementId, { outcome: 'posted', documentRef: ENTRY, ...extra });
+  const refused = (movementId: string) => reply(movementId, { outcome: 'permanently_rejected', reason: { category: 'unmapped_account', message: 'no account' } });
+
+  const resend = async (movementId: string) =>
+    new ErpnextReconciliationService(env!.app as unknown as Pool, memberships).repairPosting({
+      tenantId: TENANT_A, actorUserId: COUNTER, workItemRef: (await rowOf(movementId))!.id,
+      context: { userId: COUNTER, tenantId: TENANT_A, storeId: null, storeAccess: { kind: 'all' }, isPlatformAdmin: true, source: 'session' },
+    } as never);
+
+  const feed = async () => (await posting.pullPostings({ tenantId: TENANT_A, since: null, limit: 50 } as never)).items as unknown as Array<Record<string, unknown>>;
+
+  it.each([
+    ['the switch was never set', async () => undefined, sending],
+    ['this release does not allow it', () => switchedOn(), () => new InventoryService(env!.app as unknown as Pool, null, writeOffErpAdapter(false))],
+    ['the books start later', () => switchedOn('2999-01-01'), sending],
+  ] as Array<[string, () => Promise<void>, () => InventoryService]>)('sends nothing while %s', async (_name, prepare, service) => {
+    if (skipped()) return;
+    await prepare();
+    const { id, state } = await takeOff('-2', service());
+    expect(state).toBe('not_posted');
+    expect(await rowOf(id)).toBeUndefined();
+  });
+
+  it('sends neither an increase nor a product without an ERPNext item', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    expect((await takeOff('2')).state).toBe('not_posted');
+    await admin.query(`UPDATE erpnext_item_map SET state = 'suggested', confirmed_by = NULL, confirmed_at = NULL WHERE tenant_product_id = $1`, [OTHER]);
+    try {
+      expect((await takeOff('-2', sending(), OTHER)).state).toBe('not_posted');
+    } finally {
+      await admin.query(`UPDATE erpnext_item_map SET state = 'confirmed', confirmed_by = $2, confirmed_at = now() WHERE tenant_product_id = $1`, [OTHER, COUNTER]);
+    }
+    expect((await admin.query(`SELECT count(*)::int AS n FROM write_off_postings`)).rows[0].n).toBe(0);
+  });
+
+  it('offers one work item with the frozen references, and a posted answer confirms the movement', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    await bothHold('10');
+    const { id, state } = await takeOff('-2');
+    expect(state).toBe('pending');
+    // RTV-92: nothing goes before the opening balances are in ERPNext. This suite has none, so it drops the start date.
+    expect(await feed()).toEqual([]);
+    await admin.query(`DELETE FROM books_start_dates WHERE tenant_id = $1`, [TENANT_A]);
+    const items = await feed();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: 'stock_write_off', externalId: `stock_write_off:${id}`, sourceSystem: 'retail-tower', resolutionVersion: 1,
+      stockWriteOff: {
+        movementRef: id, storeId: STORE_A_X, erpnextItemRef: { doctype: 'Item', name: `ITEM-${P}` },
+        warehouseRef: { doctype: 'Warehouse', name: 'Stores - CR' }, quantity: '2.0000', unit: 'each',
+      },
+    });
+    await posted(id);
+    expect(await stateOf(id)).toMatchObject({ state: 'confirmed' });
+    expect(await sent(await counted('8'))).toEqual([]);
+  });
+
+  it('a count before the answer leaves the write-off to post itself', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    await bothHold('10');
+    const { id } = await takeOff('-2');
+    expect(await sent(await counted('8'))).toEqual([]);
+    expect(await stateOf(id)).toMatchObject({ state: 'pending', intent: (await rowOf(id))!.id });
+    await posted(id);
+    expect(await stateOf(id)).toMatchObject({ state: 'confirmed' });
+  });
+
+  it('a refused one is owed to the next count, and cannot be sent again after that', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    await bothHold('10');
+    const { id } = await takeOff('-2');
+    await refused(id);
+    expect((await stateOf(id)).state).toBe('rejected');
+    const next = await counted('8');
+    expect(await sent(next)).toEqual([8]);
+    expect(await stateOf(id)).toMatchObject({ state: 'pending', intent: await chunkOf(next) });
+    expect(await resend(id)).toMatchObject({ repair: { outcome: 'still_failing' } });
+    expect((await rowOf(id))!.status).toBe('permanently_rejected');
+  });
+
+  it('a refused one can be sent again, and the answer to either offer counts', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    const { id } = await takeOff('-2');
+    await refused(id);
+    expect(await resend(id)).toMatchObject({ repair: { outcome: 'eligible_again' } });
+    expect((await rowOf(id))!).toMatchObject({ status: 'pending', version: 2 });
+    expect((await stateOf(id)).state).toBe('pending');
+    await posted(id, { resolutionVersion: 1 });
+    expect((await rowOf(id))!.status).toBe('posted');
+    expect((await stateOf(id)).state).toBe('confirmed');
+  });
+
+  it('a posted answer after it was given up on wins', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    const { id } = await takeOff('-2');
+    await refused(id);
+    await posted(id);
+    expect((await rowOf(id))!.status).toBe('posted');
+    expect((await stateOf(id)).state).toBe('confirmed');
+  });
+
+  it('one that needs reconciliation is never sent again, and the next count covers it', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    await bothHold('10');
+    const { id } = await takeOff('-2');
+    await reply(id, { outcome: 'reconciliation_required', documentRef: ENTRY, reason: { category: 'other', message: 'differs' } });
+    expect(await resend(id)).toMatchObject({ repair: { outcome: 'still_failing' } });
+    expect(await sent(await counted('8'))).toEqual([8]);
+  });
+
+  it('a write-off recorded through the request route is sent too', async () => {
+    if (skipped()) return;
+    await switchedOn();
+    await bothHold('10');
+    const requests = new WriteOffRequestsService(
+      env!.app as unknown as Pool,
+      { findRoleCodeForUserInTenant: async () => 'owner', findActiveMembership: async () => ({ membershipId: 'm', storeAccessKind: 'all' }) } as unknown as MembershipRepository,
+      null,
+      { body: async () => ({}) } as never,
+      {} as never,
+      writeOffErpAdapter(true),
+    );
+    await requests.create(
+      { tenantId: TENANT_A, userId: COUNTER, context: { userId: COUNTER, tenantId: TENANT_A, storeId: null, isPlatformAdmin: true, source: 'session', storeAccess: { kind: 'all' } } } as never,
+      { storeId: STORE_A_X, note: null, replacesRequestId: null, lines: [{ kind: 'event', tenantProductRef: P, quantity: '2', stockingUnit: 'each', reason: 'damaged', occurredAt: new Date().toISOString(), stockLocationId: null, inventoryStatus: null, trackingIdentityId: null }] } as never,
+    );
+    await admin.query(`DELETE FROM books_start_dates WHERE tenant_id = $1`, [TENANT_A]);
+    expect((await feed()).map((i) => i['kind'])).toEqual(['stock_write_off']);
+  });
+});
+
+describe('the write-off posting switch (RTV-32)', () => {
+  const caller = { tenantId: TENANT_A, userId: COUNTER, context: { userId: COUNTER, tenantId: TENANT_A, storeId: null, isPlatformAdmin: true, source: 'session' }, requestId: null } as never;
+  const activation = (allowed: boolean): WriteOffPostingActivationService =>
+    new WriteOffPostingActivationService(env!.app as unknown as Pool, memberships, allowed);
+
+  it('stays off while anything is missing, and says what', async () => {
+    if (skipped()) return;
+    await admin.query(`DELETE FROM connector_health WHERE tenant_id = $1`, [TENANT_A]);
+    expect(await activation(false).getState(caller)).toEqual({
+      enabled: false, changedAt: null, changedBy: null,
+      unmet: ['not_in_this_release', 'books_start_not_recorded', 'connector_not_seen', 'connector_version_unlisted'],
+    });
+    expect(await code(activation(true).setEnabled(caller, true))).toBe('write_off_posting_readiness_unmet');
+    expect((await admin.query(`SELECT count(*)::int AS n FROM tenant_write_off_posting_settings`)).rows[0].n).toBe(0);
+  });
+
+  it('switches on when everything is there, off at any time, with one audit row per change', async () => {
+    if (skipped()) return;
+    await admin.query(`INSERT INTO books_start_dates (id, tenant_id, start_date, recorded_by_user_id) VALUES (gen_random_uuid(), $1, '2020-01-01', $2)`, [TENANT_A, COUNTER]);
+    await admin.query(`DELETE FROM connector_health WHERE tenant_id = $1`, [TENANT_A]);
+    await admin.query(
+      `WITH reg AS (
+         INSERT INTO connector_registration (id, tenant_id, display_name, erpnext_site_ref, environment, created_by)
+         VALUES (gen_random_uuid(), $1::uuid, 'T', 'erp-wo.test', 'pilot', $2) RETURNING id)
+       INSERT INTO connector_health (id, tenant_id, connector_registration_id, last_seen_at, accepted_work_item_kinds)
+       SELECT gen_random_uuid(), $1::uuid, reg.id, now(), ARRAY['stock_write_off'] FROM reg`,
+      [TENANT_A, COUNTER],
+    );
+    expect(await activation(true).setEnabled(caller, true)).toMatchObject({ enabled: true, changedBy: COUNTER, unmet: [] });
+    expect(await activation(false).setEnabled(caller, false)).toMatchObject({ enabled: false });
+    const audit = await admin.query(`SELECT metadata FROM audit_events WHERE action = 'write_off_posting.update' AND tenant_id = $1 ORDER BY occurred_at`, [TENANT_A]);
+    expect(audit.rows.map((r) => r.metadata)).toMatchObject([{ old: false, new: true }, { old: true, new: false }]);
   });
 });

@@ -39,6 +39,7 @@ import {
   type PostingSaleLine,
 } from "../../sales";
 import type { DrawerCashWorkItem } from "../drawer-cash/drawer-cash-work-item";
+import type { WriteOffWorkItem } from "../write-off/write-off-work-item";
 import type { OpeningWorkItem } from "../books-cutover/opening-work-item";
 import type { PurchaseFeedPort, PurchasePostingKind } from "./purchase-posting.port";
 
@@ -733,7 +734,8 @@ export type FeedWorkItem =
   | TransferReceiveWorkItem
   | PurchaseWorkItem
   | OpeningWorkItem
-  | DrawerCashWorkItem;
+  | DrawerCashWorkItem
+  | WriteOffWorkItem;
 
 /**
  * Build the work item of a transfer leg from its FROZEN rows only (`transfer_postings`, `transfer_posting_lines`): the live

@@ -39,12 +39,20 @@ const STILL_OPEN_WHEN_REFUSED = `'external', 'erp_neutral', 'erp_absorbed'`;
 export const REFUSED_IS_CLOSED = `${STILL_OPEN_WHEN_REFUSED}, 'rejected'`;
 
 /**
+ * A hand movement `mv` (effect `ei`) still linked to its own write-off posting (RTV-32). Once a count takes it over, the
+ * link names the count's chunk instead.
+ */
+export const IS_POSTED_WRITE_OFF = `(mv.event_type = 'adjustment' AND EXISTS (
+    SELECT 1 FROM erpnext_posting_status wop WHERE wop.id = ei.posting_status_id AND wop.kind = 'stock_write_off'))`;
+
+/**
  * ERPNext books the movement `mv` (with its effect `ei`) from a document of its own. A purchase that is `not_posted` was
  * recorded while posting was off: it never posts.
  */
 export const POSTS_ITSELF = `(mv.event_type IN ('sale', 'sale_void', 'sale_return')
           OR (mv.event_type IN ('purchase_receipt', 'purchase_return') AND ei.state <> 'not_posted')
-          OR ${IS_SHIPMENT_LEG})`;
+          OR ${IS_SHIPMENT_LEG}
+          OR ${IS_POSTED_WRITE_OFF})`;
 
 /**
  * ERPNext still had to book an earlier movement of `product` that the count `s` (count_sessions) included. ERPNext makes no

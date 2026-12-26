@@ -1,12 +1,12 @@
 /**
  * The one writer of a manual movement (RTV-28), shared by the manual route and the write-off requests, so both leave the
- * same rows: the append-only movement, its `not_posted` integration record, the audit row and the outbox event, all in
+ * same rows: the append-only movement, its integration record, the audit row and the outbox event, all in
  * the caller's transaction. The caller has already checked the movement and taken its locks.
  */
 import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
-import { asNotPosted, toMovementBody } from './inventory.mappers';
+import { asNotPosted, asPending, toMovementBody } from './inventory.mappers';
 import { MOVEMENT_COLUMNS, type EffectPosition, type StockMovementBody } from './inventory.types';
 import {
   AUDIT_TARGET_TYPE_MOVEMENT,
@@ -15,6 +15,7 @@ import {
   insertMovementRow,
   recordNotPosted,
 } from './inventory-write.helpers';
+import type { PostWriteOff } from './write-off-posting/write-off-posting';
 import { writeAudit } from './position-events/position-event.writer';
 
 const AUDIT_ACTION_MOVEMENT_CREATE = 'inventory.movement.create';
@@ -49,6 +50,8 @@ export async function writeManualMovement(
   client: PoolClient,
   m: ManualMovement,
   audit: MovementAudit,
+  /** RTV-32: null while the tenant does not send write-offs to ERPNext. */
+  post: PostWriteOff | null = null,
 ): Promise<StockMovementBody> {
   // RT-425: a manual movement is its own governed `adjustment` Business Event (RT-289 G2-1, decision 838), identified by
   // the movement id. occurred_at defaults to now(); received_at defaults in the schema (security clock).
@@ -112,5 +115,6 @@ export async function writeManualMovement(
   });
   // FR-024: an outbound that drove on-hand below zero is flagged, never rejected.
   if (m.movementType === 'outbound') await flagIfNegativeOnHand(client, m.storeId, m.tenantProductRef);
-  return toMovementBody(asNotPosted(row));
+  const waits = post !== null && (await post(row.id));
+  return toMovementBody(waits ? asPending(row) : asNotPosted(row));
 }
