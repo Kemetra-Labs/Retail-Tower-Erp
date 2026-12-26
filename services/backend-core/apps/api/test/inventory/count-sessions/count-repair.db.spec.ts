@@ -1776,6 +1776,8 @@ describe('the write-off posting switch (RTV-32)', () => {
        SELECT gen_random_uuid(), $1::uuid, reg.id, now(), ARRAY['stock_write_off'] FROM reg`,
       [TENANT_A, COUNTER],
     );
+    // RTV-172: the Connector can now say it posts the kind, and this release still refuses.
+    expect(await activation(false).getState(caller)).toMatchObject({ enabled: false, unmet: ['not_in_this_release'] });
     expect(await activation(true).setEnabled(caller, true)).toMatchObject({ enabled: true, changedBy: COUNTER, unmet: [] });
     expect(await activation(false).setEnabled(caller, false)).toMatchObject({ enabled: false });
     const audit = await admin.query(`SELECT metadata FROM audit_events WHERE action = 'write_off_posting.update' AND tenant_id = $1 ORDER BY occurred_at`, [TENANT_A]);

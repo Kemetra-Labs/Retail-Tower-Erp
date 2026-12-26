@@ -107,6 +107,11 @@ describe("HeartbeatReportSchema count activation evidence (RT-1427)", () => {
     }
   });
 
+  it("accepts the drawer cash and hand write-off kinds (RTV-172)", () => {
+    const parsed = HeartbeatReportSchema.parse({ acceptedWorkItemKinds: ["drawer_cash", "stock_write_off"] });
+    expect(parsed.acceptedWorkItemKinds).toEqual(["drawer_cash", "stock_write_off"]);
+  });
+
   it("rejects an unknown work-item kind", () => {
     expect(HeartbeatReportSchema.safeParse({ acceptedWorkItemKinds: ["refund"] }).success).toBe(
       false,

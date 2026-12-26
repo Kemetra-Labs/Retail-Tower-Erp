@@ -29,6 +29,8 @@ const WORK_ITEM_KINDS = [
   "purchase_return",
   "opening_stock",
   "opening_ledger",
+  "drawer_cash",
+  "stock_write_off",
 ] as const;
 /** Back-dated stock role readiness a Connector can report (RT-1427). */
 const BACK_DATED_ROLE_STATUSES = ["verified", "missing", "unknown"] as const;

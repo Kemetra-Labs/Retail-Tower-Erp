@@ -823,7 +823,9 @@ info:
     version but does NOT advertise it in its heartbeat, and
     `connector-health.yaml` does not list it. Backend-Core MUST NOT emit
     `drawer_cash` until a later version of `connector-health.yaml` lists it
-    and the tenant's Connector heartbeat reports it.
+    and the tenant's Connector heartbeat reports it. `connector-health.yaml`
+    1.8.0-draft (RTV-172) lists it; a site reports it once it holds the drawer
+    cash write identity.
 
     RTV-92 (1.25.0-draft; [GATED: OpenAPI], design version 3 approved
     2026-12-24), one optional field: `OpeningStockPosting` and
@@ -908,7 +910,8 @@ info:
     version but does NOT advertise it in its heartbeat, and
     `connector-health.yaml` does not list it. Backend-Core MUST NOT emit
     `stock_write_off` until a later version of `connector-health.yaml` lists
-    it and the tenant's Connector heartbeat reports it.
+    it and the tenant's Connector heartbeat reports it. `connector-health.yaml`
+    1.8.0-draft (RTV-172) lists it.
 
 servers:
   - url: https://api.example.com
