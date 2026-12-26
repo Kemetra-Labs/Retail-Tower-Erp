@@ -93,7 +93,7 @@ const VIEW: Handlers = {
   DevicesController: ["get", "impact", "list"],
   ErpnextItemMapController: ["list"],
   ErpnextProductReconciliationController: ["listBacklog", "listResults", "listRuns"],
-  ErpnextReconciliationController: ["getRun", "listPostingBacklog", "listResults"],
+  ErpnextReconciliationController: ["getRun", "listExpiredHeldPostings", "listPostingBacklog", "listResults"],
   ErpnextSyncOpsController: ["getSummary", "listPostingBacklog", "listReconciliationRuns"],
   ErpnextWarehouseMapController: ["getTransit", "list"],
   InventoryController: ["getOnHand", "listStockLocations", "listStockMovements"],

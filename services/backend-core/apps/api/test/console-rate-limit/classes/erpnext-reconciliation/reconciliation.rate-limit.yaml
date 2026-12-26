@@ -4,6 +4,7 @@
 getReconciliationRun: cheapRead
 listErpnextNegativeOnHand: expensiveRead
 listErpnextNegativeOnHandStores: expensiveRead
+listExpiredHeldPostings: expensiveRead
 listPostingBacklog: expensiveRead
 listReconciliationResults: expensiveRead
 repairPosting: write

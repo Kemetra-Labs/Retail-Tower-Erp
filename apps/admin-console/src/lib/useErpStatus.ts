@@ -30,6 +30,7 @@ import {
   listConnectorHealth,
   tenantAdminListConnectorInstances,
 } from "@/lib/erp-status-queries";
+import { type HeldSale, listExpiredHeldPostings } from "@/lib/held-sales-queries";
 import {
   type StockResultClass,
   type StockRun,
@@ -301,5 +302,18 @@ export function useStockRunResults(
       ...(cls ? { class: cls } : {}),
       ...(cursor ? { cursor } : {}),
     }).then(dataOrThrow),
+  );
+}
+
+/** RTV-118: the sales held from ERPNext because their batch was expired on the sale date. */
+export function useHeldSales(query: ErpQuery): ListState<HeldSale> {
+  return useCursorList<HeldSale>(
+    ["erp-status", query.tenantId, "expired-held", query.storeId],
+    query,
+    (cursor) =>
+      listExpiredHeldPostings({
+        ...(query.storeId ? { storeId: query.storeId } : {}),
+        ...(cursor ? { cursor } : {}),
+      }).then(dataOrThrow),
   );
 }
