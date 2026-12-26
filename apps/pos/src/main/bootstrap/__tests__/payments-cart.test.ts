@@ -572,6 +572,23 @@ describe('registerPayments', () => {
     expect(isCardTenderEnabled()).toBe(true);
   });
 
+  it('reads the wallet and InstaPay switches on every call, each on its own (RTV-170)', () => {
+    setup();
+    const cashier = args(f.createTenderApplyHandler)[0] as {
+      isExternalMethodEnabled: (method: string) => boolean;
+    };
+    const both = (): boolean[] =>
+      ['mobile_wallet', 'instapay'].map((method) => cashier.isExternalMethodEnabled(method));
+    vi.stubEnv('POS_PULSE_FEATURE_WALLET_TENDER', undefined);
+    vi.stubEnv('POS_PULSE_FEATURE_INSTAPAY_TENDER', undefined);
+    expect(both()).toEqual([false, false]);
+    vi.stubEnv('POS_PULSE_FEATURE_WALLET_TENDER', 'true');
+    expect(both()).toEqual([true, false]);
+    vi.stubEnv('POS_PULSE_FEATURE_WALLET_TENDER', undefined);
+    vi.stubEnv('POS_PULSE_FEATURE_INSTAPAY_TENDER', 'true');
+    expect(both()).toEqual([false, true]);
+  });
+
   it('binds the manager recovery into recoveryRef and registers its channels', () => {
     const { h } = setup();
     expect(h.deps.recoveryRef.current).toEqual({ marker: 'createManagerRecovery' });
@@ -627,6 +644,8 @@ describe('registerPayments', () => {
       tenderLineFsm: core.tenderLineFsm,
       isCardTenderEnabled: expect.any(Function) as unknown,
     });
+    // RTV-170: a recovery takes cash only, so the wallet and InstaPay switches stay absent (refused).
+    expect(arg(f.createTenderApplyHandler)).not.toHaveProperty('isExternalMethodEnabled');
     expect(arg(f.createPaymentsConfirmHandler)).toMatchObject({
       settledAuditReconciler: core.settledAuditReconciler,
     });
