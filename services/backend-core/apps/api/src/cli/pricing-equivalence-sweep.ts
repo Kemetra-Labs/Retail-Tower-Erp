@@ -55,7 +55,7 @@ export interface SweepCliIo {
 /** A tenant the nightly run leaves alone (its authority is not `legacy`). */
 interface SweepSkipped {
   readonly skipped: "not_legacy";
-  readonly authority: string | null;
+  readonly authority: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -197,6 +197,8 @@ export const sweepFromEnv =
       return await runWithTenantContext(pool, ctx, async (client): Promise<SweepResult | SweepSkipped> => {
         if (args.legacyOnly === true) {
           const authority = await tenantAuthority(client, args.tenantId);
+          // No row is corruption, never a tenant to skip.
+          if (authority === null) throw new Error("the tenant has no pricing authority row");
           if (authority !== "legacy") return { skipped: "not_legacy", authority };
         }
         return await runEquivalenceSweep(client, args.tenantId, clock(), args.sample);

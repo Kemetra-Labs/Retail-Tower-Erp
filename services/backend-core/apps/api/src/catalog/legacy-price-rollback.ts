@@ -7,9 +7,12 @@ import type { PoolClient } from "pg";
 
 type Queryable = Pick<PoolClient, "query">;
 
-/** Locks every product row of the tenant, retired or not, in id order. */
+/**
+ * Locks every product row of the tenant, retired or not, in id order. `NO KEY`: a price writer waits,
+ * while stock, receipt and offer rows that only reference a product go on (RT-1337).
+ */
 export async function lockLegacyProducts(client: Queryable, tenantId: string): Promise<number> {
-  const r = await client.query(`SELECT id FROM tenant_products WHERE tenant_id = $1::uuid ORDER BY id FOR UPDATE`, [tenantId]);
+  const r = await client.query(`SELECT id FROM tenant_products WHERE tenant_id = $1::uuid ORDER BY id FOR NO KEY UPDATE`, [tenantId]);
   return r.rowCount ?? 0;
 }
 
@@ -27,7 +30,7 @@ export async function lockLegacyOverrides(client: Queryable, tenantId: string, s
       [tenantId, storeId],
     );
     const rows = await client.query(
-      `SELECT id FROM store_product_overrides WHERE tenant_id = $1::uuid AND store_id = $2::uuid ORDER BY id FOR UPDATE`,
+      `SELECT id FROM store_product_overrides WHERE tenant_id = $1::uuid AND store_id = $2::uuid ORDER BY id FOR NO KEY UPDATE`,
       [tenantId, storeId],
     );
     if (rows.rowCount !== Number(seen.rows[0]?.n)) {

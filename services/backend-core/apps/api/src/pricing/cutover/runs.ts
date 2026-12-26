@@ -159,13 +159,22 @@ export async function attempt(
     const report = refused ? { reason, detail: err.detail } : { reason, detail: { message: messageOf(err) } };
     if (!a.record) return { outcome: refused ? "refused" : "failed", runId: null, reason, report };
     const runId = newId();
-    try {
-      await a.runner(async (client) => {
-        const flipSequence = onAbort === undefined ? null : await onAbort(client, report);
-        await recordRun(client, a.actor, { id: runId, kind: a.kind, outcome: "aborted", startedAt, revisionNo: null, flipSequence, report });
+    const record = (extra: Record<string, unknown>, reset: typeof onAbort) =>
+      a.runner(async (client) => {
+        const flipSequence = reset === undefined ? null : await reset(client, report);
+        await recordRun(client, a.actor, { id: runId, kind: a.kind, outcome: "aborted", startedAt, revisionNo: null, flipSequence, report: { ...report, ...extra } });
       });
+    try {
+      await record({}, onAbort);
     } catch (second) {
-      return { outcome: "failed", runId: null, reason, report: { ...report, runRowError: messageOf(second) } };
+      // The run is recorded even when the reset is not possible, and says the tenant is still frozen.
+      const stuck = { ...(onAbort === undefined ? {} : { stillFrozen: "run `resume` or `abort`" }), resetError: messageOf(second) };
+      try {
+        await record(stuck, undefined);
+      } catch (third) {
+        return { outcome: "failed", runId: null, reason, report: { ...report, ...stuck, runRowError: messageOf(third) } };
+      }
+      return { outcome: "failed", runId, reason, report: { ...report, ...stuck } };
     }
     return { outcome: refused ? "refused" : "failed", runId, reason, report };
   }

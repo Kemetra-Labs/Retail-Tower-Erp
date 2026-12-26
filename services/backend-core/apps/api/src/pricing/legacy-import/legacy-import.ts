@@ -5,12 +5,12 @@
  *   1. The tenant's pricing publish lock (spec 042 §8), first.
  *   2. Watermark (§4.3 step 2): the tenant's `catalog_change_log` head, read before any legacy
  *      price, and the import instant.
- *   3. Refusals, before any write: authority not `legacy` (§4.3; the cutover caller of PR-16b does
- *      not exist yet, so `cutover_in_progress` is refused too); a non-empty `price_history`; the
+ *   3. Refusals, before any write: authority not `legacy` (§4.3; only the cutover runs it, under the
+ *      `cutover_in_progress` it just set); a non-empty `price_history`; the
  *      planner's refusals (multi-currency tenant, currency mismatch, no reference zone); an
  *      existing Book whose currency or tax basis differs from the declared MC-10 inputs; and a
- *      tenant with any revision that is not a legacy import (authored under the RT-1484
- *      allowlist, or the R1 case of §8.2, which arrives with PR-16b's cutover and rollback).
+ *      tenant with any revision that is not a legacy import, unless the tenant has been cut over
+ *      before or the rollback (§8.2) is the caller.
  *   4. The §4.3 diff (`legacy-import-delta.ts`) of the planned legacy state against every active
  *      event of the Book: unchanged, new, changed, gone, and the rows legacy cannot express.
  *   5. Writes: the Book and default Zone when missing (§4.1); when the diff is not empty, ONE
@@ -22,7 +22,7 @@
  *      when a revision was, `pricing.change_set.superseded` for each set it completed superseding.
  *
  * Deliberate gaps, each refused rather than guessed: MC-3 history import (a non-empty
- * `price_history` refuses) and the cutover caller (PR-16b). Nothing runs this on a real tenant
+ * `price_history` refuses). Nothing runs this on a real tenant
  * before the PR-03E census is attached to RT-1485.
  */
 import { newId } from "@data-pulse-2/shared";

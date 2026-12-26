@@ -121,7 +121,7 @@ async function cli(argv: string[]): Promise<{ code: number; result: Record<strin
   return { code, result: JSON.parse(lines[0]!) as Record<string, any> };
 }
 
-const cutover = (extra: string[] = []) =>
+const cutover = (extra: string[] = ["--allow-idle-roles"]) =>
   cli(["cutover", "--tenant", T, "--actor", ACTOR, "--evidence", evidenceFile, "--runtime-roles", APP_ROLE_NAME, ...extra]);
 const rollback = (extra: string[] = []) => cli(["rollback", "--tenant", T, "--actor", ACTOR, ...extra]);
 
@@ -147,7 +147,7 @@ async function legacyPrices() {
 }
 
 /** A price authored under `pricing`, written past the triggers: the next revision, fanned out to both Stores. */
-async function author(events: { scope: "book" | "store"; store: string | null; product: string; price: string; from: string }[]): Promise<void> {
+async function author(events: { scope: "book" | "store"; store: string | null; product: string; price: string; from: string; to?: string }[]): Promise<void> {
   const c = await admin().connect();
   try {
     await c.query("BEGIN");
@@ -167,7 +167,7 @@ async function author(events: { scope: "book" | "store"; store: string | null; p
       [T, rev, cs, ACTOR],
     );
     for (const e of events) {
-      // A price from 2099 closes the running one at its start; any other replaces it.
+      // A price from 2099 closes the running one at its start (a scheduled change, not a time limit).
       const future = e.from.startsWith("2099");
       await c.query(
         future
@@ -179,9 +179,9 @@ async function author(events: { scope: "book" | "store"; store: string | null; p
       );
       await c.query(
         `INSERT INTO price_events (id, tenant_id, price_book_id, scope, store_id, product_id, sell_unit, price_kind, price, currency_code,
-                                   time_basis, effective_from_local, published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'each', 'regular', $6, 'EGP', 'store_local', $7, $8, $9, 'legacy_import', $10, $10)`,
-        [T, book, e.scope, e.store, e.product, e.price, e.from, rev, cs, ACTOR],
+                                   time_basis, effective_from_local, effective_to_local, published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'each', 'regular', $6, 'EGP', 'store_local', $7, $11, $8, $9, 'legacy_import', $10, $10)`,
+        [T, book, e.scope, e.store, e.product, e.price, e.from, rev, cs, ACTOR, e.to ?? null],
       );
     }
     await c.query(
@@ -241,6 +241,7 @@ describe("pricing cutover and rollback", () => {
   });
 
   maybe("refuses while a runtime connection is not from a Pricing-capable release", async () => {
+    expect((await cutover([])).result["reason"]).toBe("runtime_role_not_connected");
     const old = new Client({ connectionString: env!.uriFor(APP_ROLE_NAME, APP_ROLE_PASSWORD) });
     await old.connect();
     try {
@@ -248,11 +249,11 @@ describe("pricing cutover and rollback", () => {
     } finally {
       await old.end();
     }
-    expect((await cutover(["--dry-run"])).result["outcome"]).toBe("dry_run");
+    expect((await cutover(["--dry-run", "--allow-idle-roles"])).result["outcome"]).toBe("dry_run");
     const current = new Client({ connectionString: env!.uriFor(APP_ROLE_NAME, APP_ROLE_PASSWORD), application_name: PRICING_RUNTIME_APPLICATION_NAME });
     await current.connect();
     try {
-      expect((await cutover(["--dry-run"])).result["outcome"]).toBe("dry_run");
+      expect((await cutover(["--dry-run", "--allow-idle-roles"])).result["outcome"]).toBe("dry_run");
     } finally {
       await current.end();
     }
@@ -260,7 +261,7 @@ describe("pricing cutover and rollback", () => {
 
   maybe("a dry run writes nothing", async () => {
     const before = { runs: (await runs()).length, revisions: await revisions(), authority: await authority() };
-    const r = await cutover(["--dry-run"]);
+    const r = await cutover(["--dry-run", "--allow-idle-roles"]);
     expect([r.code, r.result["outcome"]]).toEqual([0, "dry_run"]);
     expect({ runs: (await runs()).length, revisions: await revisions(), authority: await authority() }).toEqual(before);
   });
@@ -270,7 +271,7 @@ describe("pricing cutover and rollback", () => {
     const single = await cutover();
     expect(single.result["reason"]).toBe("import_exceptions");
     expect(await authority()).toEqual({ authority: "legacy", flip: null });
-    const two = await cutover(["--two-phase"]);
+    const two = await cutover(["--two-phase", "--allow-idle-roles"]);
     expect(two.result["reason"]).toBe("import_exceptions");
     const after = await authority();
     expect(after.authority).toBe("legacy");
@@ -358,10 +359,42 @@ describe("pricing cutover and rollback", () => {
     expect((await authority()).authority).toBe("pricing");
   });
 
+  maybe("a two-phase run freezes, then cuts over; resume finishes and abort ends a freeze that will not be resumed", async () => {
+    expect((await rollback()).result["outcome"]).toBe("succeeded");
+    evidenceFile = writeEvidence(new Date(Date.now() + 120_000));
+    const two = await cutover(["--two-phase", "--allow-idle-roles"]);
+    expect([two.result["reason"], two.result["outcome"]]).toEqual([null, "succeeded"]);
+    expect((await rollback()).result["outcome"]).toBe("succeeded");
+    // A freeze whose run died is finished by `resume`, with the same evidence checks.
+    await admin().query(`UPDATE tenant_pricing_authority SET authority = 'cutover_in_progress' WHERE tenant_id = $1`, [T]);
+    evidenceFile = writeEvidence(new Date(Date.now() + 150_000));
+    const resumed = await cli(["resume", "--tenant", T, "--actor", ACTOR, "--evidence", evidenceFile, "--runtime-roles", APP_ROLE_NAME, "--allow-idle-roles"]);
+    expect([resumed.result["reason"], resumed.result["outcome"]]).toEqual([null, "succeeded"]);
+    expect((await rollback()).result["outcome"]).toBe("succeeded");
+    await admin().query(`UPDATE tenant_pricing_authority SET authority = 'cutover_in_progress' WHERE tenant_id = $1`, [T]);
+    const aborted = await cli(["abort", "--tenant", T, "--actor", ACTOR]);
+    expect(aborted.result["outcome"]).toBe("succeeded");
+    expect((await authority()).authority).toBe("legacy");
+  });
+
+  maybe("rollback refuses to make a time-limited price permanent unless told to", async () => {
+    evidenceFile = writeEvidence(new Date(Date.now() + 180_000));
+    expect((await cutover()).result["outcome"]).toBe("succeeded");
+    await author([{ scope: "store", store: S2, product: P.a, price: "1.00", from: "2026-01-02 00:00:00", to: "2098-01-01 00:00:00" }]);
+    const refused = await rollback();
+    expect(refused.result["reason"]).toBe("time_limits_would_be_lost");
+    expect((await authority()).authority).toBe("pricing");
+    const listed = await rollback(["--dry-run"]);
+    expect(listed.result["report"].becomesPermanent).toMatchObject([{ kind: "price", storeId: S2, productId: P.a }]);
+    const accepted = await rollback(["--accept-open-ended"]);
+    expect([accepted.result["reason"], accepted.result["outcome"]]).toEqual([null, "succeeded"]);
+    expect((await legacyPrices()).store).toContainEqual({ store: S2, product: P.a, price: "1.0000" });
+  });
+
   maybe("status names the authority and the last runs", async () => {
     const r = await cli(["status", "--tenant", T]);
-    expect(r.result["authority"]).toBe("pricing");
+    expect(r.result["authority"]).toBe("legacy");
     expect(r.result["twoPhaseRequired"]).toBe(false);
-    expect(r.result["runs"][0]).toMatchObject({ kind: "rollback", outcome: "aborted", reason: "publish_lock_busy" });
+    expect(r.result["runs"][0]).toMatchObject({ kind: "rollback", outcome: "succeeded" });
   });
 });

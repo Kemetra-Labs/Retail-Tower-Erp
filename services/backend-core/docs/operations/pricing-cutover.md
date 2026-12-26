@@ -37,18 +37,30 @@ node dist/cli/pricing-cutover.js rollback --tenant <uuid> --actor <user> [--dry-
 ```
 
 `--runtime-roles` are the database roles the API and the worker connect as. A process with no open
-connection at that moment is not seen; its next start is covered by the release itself.
+connection at that moment is not seen, so a role with none refuses the cutover; `--allow-idle-roles`
+overrides that when you have checked the release another way. Its next start is covered by the release itself.
 
 Above 500,000 sweep rows add `--two-phase`. If such a run dies after its first step, `status` shows
 `cutover_in_progress`: run `resume` (same arguments as `cutover`) or `abort`.
 
 ## Results
 
-One JSON line. Exit 0 done or dry run, 1 failed, 2 usage, 3 refused (the reason is in `reason`, nothing
-changed), 4 the answer to COMMIT was lost: run `status` before repeating anything.
+One JSON line. Exit 0 done or dry run, 1 failed, 2 usage, 3 refused (the reason is in `reason`; no price
+and no authority changed, though a two-phase run that was reset makes every till reload its catalogue), 4 the answer to COMMIT was lost: run `status` before repeating anything.
 
 After a rollback, `report.overridesWritten` lists the Store prices it wrote and `report.cancelledEventIds`
 the future prices it cancelled. Legacy has no future prices: re-enter the ones still wanted by hand.
+
+## Time limits are lost on rollback
+
+Legacy prices have no end date. A price or Zone membership that is running and has an end stays for good
+after a rollback. `rollback` refuses (`time_limits_would_be_lost`) and lists them; `--dry-run` lists them in
+`report.becomesPermanent`. Change them first, or pass `--accept-open-ended` and end them by hand afterwards.
+
+A rollback also refuses if a price starts or ends while it runs: run it again.
+
+A rollback locks every product and override price of the tenant until it ends, so price edits wait. A dry
+run takes the same locks: do not time it during trading hours.
 
 ## If an older release cannot start
 

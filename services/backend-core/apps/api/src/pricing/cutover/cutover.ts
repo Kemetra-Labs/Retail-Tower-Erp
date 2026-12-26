@@ -20,9 +20,9 @@ import { runEquivalenceSweep, type SweepResult } from "../legacy-import/equivale
 import { runLegacyImport } from "../legacy-import/legacy-import";
 import { headRevision, lastImportInstant, lastImportRun, retailBook, type RetailBook } from "../legacy-import/legacy-import.repository";
 import { tenantAuthority } from "../pricing-authority";
-import { tryLockPricingPublish } from "../pricing-publish-lock";
+import { lockPricingPublish, tryLockPricingPublish } from "../pricing-publish-lock";
 import { checkEvidence, type CutoverEvidence } from "./evidence";
-import { runtimeConnections, sweepRows, TWO_PHASE_ROWS, unreadyDevices } from "./readiness";
+import { runtimeConnections, sweepRows, TWO_PHASE_ROWS, unreadyDevices, type RuntimeRole } from "./readiness";
 import {
   attempt,
   deadline,
@@ -45,6 +45,8 @@ interface CutoverRequest {
   readonly rehearsalTenantId: string | null;
   /** The database roles the API and the worker connect as. */
   readonly runtimeRoles: readonly string[];
+  /** Accept a runtime role with no open connection (its release cannot be checked). */
+  readonly allowIdleRoles: boolean;
   readonly dryRun: boolean;
   readonly twoPhase: boolean;
   /** Continue a two-phase cutover whose freeze is already committed. */
@@ -65,6 +67,17 @@ async function requireReadyDevices(client: Queryable, tenantId: string): Promise
   if (unready.length > 0) throw new Refusal("devices_not_ready", { count: unready.length, devices: unready.slice(0, 20) });
 }
 
+/** No connected runtime process predates Pricing, and every named role was actually seen. */
+async function requireCapableRuntime(client: Queryable, req: CutoverRequest): Promise<RuntimeRole[]> {
+  const roles = await runtimeConnections(client, req.runtimeRoles);
+  const unknown = roles.filter((r) => !r.exists).map((r) => r.role);
+  if (unknown.length > 0) throw new Refusal("unknown_runtime_role", { roles: unknown });
+  if (roles.some((r) => r.unmarked > 0)) throw new Refusal("runtime_not_pricing_capable", { roles });
+  const idle = roles.filter((r) => r.connections === 0).map((r) => r.role);
+  if (idle.length > 0 && !req.allowIdleRoles) throw new Refusal("runtime_role_not_connected", { roles: idle });
+  return roles;
+}
+
 /** Step 1 of the spec: everything checked before the transaction that changes anything. */
 async function preflight(client: Queryable, req: CutoverRequest): Promise<void> {
   const { tenantId } = req.actor;
@@ -79,9 +92,7 @@ async function preflight(client: Queryable, req: CutoverRequest): Promise<void> 
   );
   checkEvidence(req.evidence, { tenantId, rehearsalTenantId: req.rehearsalTenantId, lastFlipAt: flip.rows[0]?.at ?? null });
   await requireReadyDevices(client, tenantId);
-  const runtime = await runtimeConnections(client, req.runtimeRoles);
-  if (runtime.unknownRoles.length > 0) throw new Refusal("unknown_runtime_role", { roles: runtime.unknownRoles });
-  if (runtime.unmarked > 0) throw new Refusal("runtime_not_pricing_capable", { connections: runtime.connections, unmarked: runtime.unmarked });
+  await requireCapableRuntime(client, req);
   const rows = await sweepRows(client, tenantId);
   if (rows > TWO_PHASE_ROWS && !req.twoPhase && !req.resume) throw new Refusal("two_phase_required", { sweepRows: rows, limit: TWO_PHASE_ROWS });
 }
@@ -172,9 +183,13 @@ async function freeze(client: PoolClient, req: CutoverRequest): Promise<void> {
   });
 }
 
-/** Resets a committed freeze to `legacy` and answers the flip value it wrote. */
+/**
+ * Resets a committed freeze to `legacy` and answers the flip value it wrote. It waits for the publish
+ * lock (bounded): giving up at once would leave the tenant frozen.
+ */
 async function unfreeze(client: PoolClient, actor: Actor): Promise<string> {
-  await takePublishLock(client, actor.tenantId);
+  await client.query(`SELECT set_config('lock_timeout', '60s', true)`);
+  await lockPricingPublish(client, actor.tenantId);
   const authority = await lockAuthority(client, actor.tenantId);
   if (authority !== "cutover_in_progress") throw new Refusal("no_cutover_to_abort", { authority });
   const flipSequence = await nextFlipValue(client);
@@ -210,6 +225,9 @@ export async function runCutover(runner: PricingRunner, req: CutoverRequest): Pr
       }
       const { book, imported, sweep } = await importAndSweep(client, req, check);
       await requireReadyDevices(client, actor.tenantId);
+      // The statistics view is a snapshot per transaction; clear it so this look is a new one.
+      await client.query("SELECT pg_stat_clear_snapshot()");
+      const runtime = await requireCapableRuntime(client, req);
       const published = await publishFlipRevision(client, actor, imported.at);
       const report = {
         evidence: req.evidence,
@@ -220,6 +238,7 @@ export async function runCutover(runner: PricingRunner, req: CutoverRequest): Pr
         flipRevisionNo: published.revisionNo,
         stores: published.stores,
         twoPhase: committedFreeze,
+        runtimeRoles: runtime,
       };
       check();
       if (req.dryRun) throw new DryRun(report);

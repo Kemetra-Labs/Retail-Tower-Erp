@@ -40,7 +40,8 @@ export function ioFromEnv(env: NodeJS.ProcessEnv, out: CutoverCliIo["out"]): Cut
         const actor = { tenantId: args.tenantId, actorUserId: args.actorUserId, correlationId: newId() };
         if (args.command === "abort") return abortCutover(runner, actor);
         if (args.command === "rollback") {
-          return runRollback(runner, { actor, dryRun: args.dryRun, unpricedOnError: args.unpricedOnError, maxSeconds: args.maxSeconds });
+          const { dryRun, unpricedOnError, acceptOpenEnded, maxSeconds } = args;
+          return runRollback(runner, { actor, dryRun, unpricedOnError, acceptOpenEnded, maxSeconds });
         }
         const evidence = parseEvidence(readFileSync(args.evidenceFile, "utf8"));
         if (evidence === null) throw new Error(`${args.evidenceFile} is not an evidence file (see the runbook)`);
@@ -49,6 +50,7 @@ export function ioFromEnv(env: NodeJS.ProcessEnv, out: CutoverCliIo["out"]): Cut
           evidence,
           rehearsalTenantId: env["PRICING_REHEARSAL_TENANT_ID"]?.trim().toLowerCase() || null,
           runtimeRoles: args.runtimeRoles,
+          allowIdleRoles: args.allowIdleRoles,
           dryRun: args.dryRun,
           twoPhase: args.twoPhase,
           resume: args.command === "resume",

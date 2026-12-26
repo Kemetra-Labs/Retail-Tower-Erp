@@ -11,12 +11,12 @@ export const EXIT = { ok: 0, failed: 1, usage: 2, refused: 3, unknown: 4 } as co
 export const USAGE = [
   "usage: pricing-cutover status --tenant <uuid>",
   "       pricing-cutover cutover --tenant <uuid> --actor <user uuid> --evidence <file> --runtime-roles <role,role>",
-  "                               [--dry-run] [--two-phase] [--max-seconds <60..3600>]",
+  "                               [--dry-run] [--two-phase] [--allow-idle-roles] [--max-seconds <60..3600>]",
   "       pricing-cutover resume  --tenant <uuid> --actor <user uuid> --evidence <file> --runtime-roles <role,role>",
-  "                               [--max-seconds <60..3600>]",
+  "                               [--allow-idle-roles] [--max-seconds <60..3600>]",
   "       pricing-cutover abort   --tenant <uuid> --actor <user uuid>",
   "       pricing-cutover rollback --tenant <uuid> --actor <user uuid> [--dry-run] [--unpriced-on-error]",
-  "                               [--max-seconds <60..3600>]",
+  "                               [--accept-open-ended] [--max-seconds <60..3600>]",
 ].join("\n");
 
 export type CutoverArgs =
@@ -30,6 +30,7 @@ export type CutoverArgs =
       readonly runtimeRoles: readonly string[];
       readonly dryRun: boolean;
       readonly twoPhase: boolean;
+      readonly allowIdleRoles: boolean;
       readonly maxSeconds: number;
     }
   | {
@@ -38,6 +39,7 @@ export type CutoverArgs =
       readonly actorUserId: string;
       readonly dryRun: boolean;
       readonly unpricedOnError: boolean;
+      readonly acceptOpenEnded: boolean;
       readonly maxSeconds: number;
     };
 
@@ -47,9 +49,9 @@ const DEFAULT_MAX_SECONDS = 600;
 const FLAGS: Readonly<Record<CutoverArgs["command"], { values: string[]; booleans: string[] }>> = {
   status: { values: ["--tenant"], booleans: [] },
   abort: { values: ["--tenant", "--actor"], booleans: [] },
-  cutover: { values: ["--tenant", "--actor", "--evidence", "--runtime-roles", "--max-seconds"], booleans: ["--dry-run", "--two-phase"] },
-  resume: { values: ["--tenant", "--actor", "--evidence", "--runtime-roles", "--max-seconds"], booleans: [] },
-  rollback: { values: ["--tenant", "--actor", "--max-seconds"], booleans: ["--dry-run", "--unpriced-on-error"] },
+  cutover: { values: ["--tenant", "--actor", "--evidence", "--runtime-roles", "--max-seconds"], booleans: ["--dry-run", "--two-phase", "--allow-idle-roles"] },
+  resume: { values: ["--tenant", "--actor", "--evidence", "--runtime-roles", "--max-seconds"], booleans: ["--allow-idle-roles"] },
+  rollback: { values: ["--tenant", "--actor", "--max-seconds"], booleans: ["--dry-run", "--unpriced-on-error", "--accept-open-ended"] },
 };
 
 function maxSecondsOf(text: string | undefined): number | null {
@@ -67,11 +69,14 @@ function parseRun(
   const maxSeconds = maxSecondsOf(flags.get("--max-seconds"));
   if (maxSeconds === null) return null;
   const dryRun = flags.has("--dry-run");
-  if (name === "rollback") return { command: name, ...who, dryRun, unpricedOnError: flags.has("--unpriced-on-error"), maxSeconds };
+  if (name === "rollback") {
+    const unpricedOnError = flags.has("--unpriced-on-error");
+    return { command: name, ...who, dryRun, unpricedOnError, acceptOpenEnded: flags.has("--accept-open-ended"), maxSeconds };
+  }
   const evidenceFile = flags.get("--evidence") ?? "";
   const runtimeRoles = (flags.get("--runtime-roles") ?? "").split(",").map((r) => r.trim()).filter((r) => r !== "");
   if (evidenceFile === "" || runtimeRoles.length === 0) return null;
-  return { command: name, ...who, evidenceFile, runtimeRoles, dryRun, twoPhase: flags.has("--two-phase"), maxSeconds };
+  return { command: name, ...who, evidenceFile, runtimeRoles, dryRun, twoPhase: flags.has("--two-phase"), allowIdleRoles: flags.has("--allow-idle-roles"), maxSeconds };
 }
 
 export function parseArgs(argv: readonly string[]): CutoverArgs | null {

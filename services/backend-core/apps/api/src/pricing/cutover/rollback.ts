@@ -22,6 +22,7 @@ import { runLegacyImport } from "../legacy-import/legacy-import";
 import { lastImportRun, retailBook } from "../legacy-import/legacy-import.repository";
 import type { PriceResolution } from "../resolution/types";
 import { tryLockPricingPublish } from "../pricing-publish-lock";
+import { endingItems, nextBoundary } from "./boundaries";
 import {
   attempt,
   deadline,
@@ -42,6 +43,8 @@ interface RollbackRequest {
   readonly dryRun: boolean;
   /** A price the resolver cannot decide becomes no price, instead of stopping the rollback. */
   readonly unpricedOnError: boolean;
+  /** The operator accepts that a price or Zone membership with an end stays for good on legacy. */
+  readonly acceptOpenEnded: boolean;
   readonly maxSeconds: number;
 }
 
@@ -89,6 +92,11 @@ function mismatches(sweep: Report): Record<string, unknown> | null {
   const bad = passes.filter((p) => p.wireAmount.mismatches > 0 || [...BLOCKS_CUTOVER].some((c: PairClass) => p.counts[c] > 0));
   if (bad.length === 0) return null;
   return { passes: bad.map((p) => ({ counts: p.counts, wireAmountMismatches: p.wireAmount.mismatches, samples: p.samples })) };
+}
+
+/** The database's clock now, to the millisecond the import keeps. */
+async function clockNow(client: PoolClient): Promise<Date> {
+  return (await client.query<{ at: Date }>("SELECT date_trunc('milliseconds', clock_timestamp()) AS at")).rows[0]!.at;
 }
 
 /** Step 1's second half: what every Store and the Book layer resolve to now. */
@@ -168,7 +176,14 @@ async function rollbackSteps(client: PoolClient, req: RollbackRequest, runId: st
   if (run === null || book === null) throw new Refusal("not_imported");
   await takeBack(client, tenantId);
 
-  const at = (await client.query<{ at: Date }>("SELECT transaction_timestamp() AS at")).rows[0]!.at;
+  // The clock after the locks, not the transaction's start: a price that started while we waited is current.
+  const at = await clockNow(client);
+  const becomesPermanent = await endingItems(client, tenantId, at);
+  if (becomesPermanent.length > 0 && !req.acceptOpenEnded && !req.dryRun) {
+    throw new Refusal("time_limits_would_be_lost", { count: becomesPermanent.length, items: becomesPermanent.slice(0, 50) });
+  }
+  const zones = (await allStoreZones(client, tenantId)).map((s) => s.timezone);
+  const boundary = await nextBoundary(client, tenantId, at, run.referenceZone === null ? zones : [...zones, run.referenceZone]);
   const { resolved, unresolved } = await resolveAll(client, req, at, run);
   check();
   const written = await reverseProject(client, actor, book.currencyCode, resolved, check);
@@ -199,10 +214,15 @@ async function rollbackSteps(client: PoolClient, req: RollbackRequest, runId: st
     defaultPricesCleared: [...written.clearedDefaults],
     cancelledEventIds: imported.cancelledEventIds,
     unresolved,
+    becomesPermanent,
     projectionMismatches: last.projection.mismatches,
     sweep: { pairs: last.pairs, counts: last.counts },
   };
   check();
+  // A price that starts or ends during the run is on tills already; the rows written here predate it.
+  if (boundary !== null && boundary.getTime() <= (await clockNow(client)).getTime()) {
+    throw new Refusal("price_changed_during_rollback", { boundary: boundary.toISOString() });
+  }
   if (req.dryRun) throw new DryRun(report);
   const flipSequence = await nextFlipValue(client);
   await recordRun(client, actor, { id: runId, kind: "rollback", outcome: "succeeded", startedAt, revisionNo: imported.revisionNo, flipSequence, report });

@@ -27,26 +27,28 @@ export async function unreadyDevices(client: Queryable, tenantId: string): Promi
   return active.filter((id) => !ready.has(id));
 }
 
-export interface RuntimeConnections {
-  readonly unknownRoles: readonly string[];
+export interface RuntimeRole {
+  readonly role: string;
+  readonly exists: boolean;
   readonly connections: number;
-  /** Connections of a runtime role whose release does not name itself Pricing-capable. */
+  /** Connections whose release does not name itself Pricing-capable. */
   readonly unmarked: number;
 }
 
 /**
- * The connections of the runtime roles to this database. A process that is idle holds none, so this
+ * The connections of each runtime role to this database. A process that is idle holds none, so this
  * proves only that no connected process is older; the startup guard covers a restart.
  */
-export async function runtimeConnections(client: Queryable, roles: readonly string[]): Promise<RuntimeConnections> {
-  const known = await client.query<{ rolname: string }>(`SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])`, [roles]);
-  const names = new Set(known.rows.map((r) => r.rolname));
-  const r = await client.query<{ n: string; unmarked: string }>(
-    `SELECT count(*)::text AS n, count(*) FILTER (WHERE application_name IS DISTINCT FROM $2)::text AS unmarked
-       FROM pg_stat_activity WHERE datname = current_database() AND usename = ANY($1::name[]) AND pid <> pg_backend_pid()`,
+export async function runtimeConnections(client: Queryable, roles: readonly string[]): Promise<RuntimeRole[]> {
+  const r = await client.query<{ role: string; exists: boolean; n: string; unmarked: string }>(
+    `SELECT w.role, EXISTS (SELECT 1 FROM pg_roles p WHERE p.rolname = w.role) AS exists,
+            count(a.pid)::text AS n, count(a.pid) FILTER (WHERE a.application_name IS DISTINCT FROM $2)::text AS unmarked
+       FROM unnest($1::text[]) AS w(role)
+       LEFT JOIN pg_stat_activity a ON a.usename = w.role AND a.datname = current_database() AND a.pid <> pg_backend_pid()
+      GROUP BY w.role ORDER BY w.role`,
     [roles, PRICING_RUNTIME_APPLICATION_NAME],
   );
-  return { unknownRoles: roles.filter((x) => !names.has(x)), connections: Number(r.rows[0]?.n), unmarked: Number(r.rows[0]?.unmarked) };
+  return r.rows.map((x) => ({ role: x.role, exists: x.exists, connections: Number(x.n), unmarked: Number(x.unmarked) }));
 }
 
 /** `(Stores + the Book layer) × live products`: the sweep set's size. */

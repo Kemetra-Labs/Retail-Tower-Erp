@@ -17,6 +17,7 @@ describe("parseArgs", () => {
       runtimeRoles: ["dp_api", "dp_worker"],
       dryRun: false,
       twoPhase: false,
+      allowIdleRoles: false,
       maxSeconds: 600,
     });
   });
