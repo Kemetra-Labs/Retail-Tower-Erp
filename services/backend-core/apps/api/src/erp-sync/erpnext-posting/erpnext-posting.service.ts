@@ -67,7 +67,7 @@ import {
   type PurchasePostingKind,
 } from "./purchase-posting.port";
 import { sanitizeRejectionMessage } from "../../common/rejection-message";
-import { closeCreditReversalsOfSale, releaseCreditReversalsOfSale } from "./credit-reversal-release";
+import { closeCreditReversalsOfSale, FROZEN_PAYERS_LINKED_SQL, releaseCreditReversalsOfSale, SALE_POSTED_SQL } from "./credit-reversal-release";
 import { isFeedCreditReversalsEnabled, isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
 import { isVatLineTreatmentEnabled } from "./vat-line-treatment-gate";
 
@@ -88,24 +88,6 @@ export const POSTING_FEED_MAX_PAGE = 500;
  * the 017 reconciliation surface drains) is the contract, not the exact number.
  */
 export const POSTING_RETRY_BUDGET = 5;
-
-/**
- * RT-418: every frozen line of the intent's current resolution version carries its payer's ERPNext Customer link (the
- * frozen branch of the credit-sale hold, `saleResponsibilityHoldSql`).
- */
-export const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
-                            SELECT 1 FROM erpnext_posting_resolution fr
-                             WHERE fr.intent_id = erpnext_posting_status.id
-                               AND fr.resolution_version = erpnext_posting_status.current_resolution_version
-                               AND fr.payer_external_ref ~ '[^[:space:]]')`;
-
-/**
- * RTV-112: the reversal's sale is posted to ERPNext, so there is an invoice the credit note can lower. */
-const SALE_POSTED_SQL = `EXISTS (
-                            SELECT 1 FROM erpnext_posting_status sp
-                             WHERE sp.tenant_id = $5::uuid
-                               AND sp.source_ref_id = erpnext_posting_status.sale_id
-                               AND sp.kind = 'sale_post' AND sp.status = 'posted')`;
 
 /**
  * The feed page query (`pullPostings`): one statement, so one snapshot decides both the holds and the
@@ -139,8 +121,7 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                   intent: "erpnext_posting_status",
                   creditOn: "$3::boolean",
                   frozenPayersLinked: FROZEN_PAYERS_LINKED_SQL,
-                  reversalsOn: "$6::boolean",
-                  salePosted: SALE_POSTED_SQL,
+                  reversalsOn: "$6::boolean", salePosted: SALE_POSTED_SQL,
                 })})
               AND NOT EXISTS (
                 SELECT 1 FROM ${saleLinesRelationSql("tsl")}
@@ -1129,12 +1110,7 @@ export class ErpnextPostingService {
     // SIGNAL: it never alters the ack outcome (the row is already updated above).
     recordErpnextPostingReconciliation();
     // RTV-112: a sale that needs reconciliation is never offered again, so its voids and returns can never post.
-    if (category === RECONCILIATION_REQUIRED_CATEGORY) {
-      for (const reversalRef of await closeCreditReversalsOfSale(client, workItemRef)) {
-        const message = "Its sale needs reconciliation. If ERPNext holds the sale's invoice, lower the debt by hand.";
-        await this.applyRejected(client, { workItemRef: reversalRef, category, message });
-      }
-    }
+    await closeCreditReversalsOfSale(client, rejection, (closed) => this.applyRejected(client, closed));
     return {
       workItemRef,
       outcome: "permanently_rejected",

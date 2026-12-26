@@ -9,6 +9,23 @@
 import { RESOLUTION_TRACKING_COLUMNS } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
+/**
+ * RT-418: every frozen line of the intent's current resolution version carries its payer's ERPNext Customer link (the
+ * frozen branch of the credit-sale hold in sales/posting-sql.ts).
+ */
+export const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
+                            SELECT 1 FROM erpnext_posting_resolution fr
+                             WHERE fr.intent_id = erpnext_posting_status.id
+                               AND fr.resolution_version = erpnext_posting_status.current_resolution_version
+                               AND fr.payer_external_ref ~ '[^[:space:]]')`;
+
+/** RTV-112: the reversal's sale is posted to ERPNext, so there is an invoice the credit note can lower. */
+export const SALE_POSTED_SQL = `EXISTS (
+                            SELECT 1 FROM erpnext_posting_status sp
+                             WHERE sp.tenant_id = $5::uuid
+                               AND sp.source_ref_id = erpnext_posting_status.sale_id
+                               AND sp.kind = 'sale_post' AND sp.status = 'posted')`;
+
 /** The pending reversals of this credit `sale_post`, oldest first; none for any other row. */
 const PENDING_CREDIT_REVERSALS_SQL = `SELECT r.id, r.current_resolution_version AS version,
           sp.id AS sale_post_id, sp.current_resolution_version AS sale_post_version
@@ -73,8 +90,18 @@ async function copySaleMapping(client: PoolClient, reversal: PendingReversal): P
   return next;
 }
 
-/** The waiting reversals to close with a credit `sale_post` that can never post, oldest first. */
-export async function closeCreditReversalsOfSale(client: PoolClient, salePostRef: string): Promise<string[]> {
-  const pending = await client.query<PendingReversal>(PENDING_CREDIT_REVERSALS_SQL, [salePostRef]);
-  return pending.rows.map((r) => r.id);
+const LOST_SALE = "Its sale needs reconciliation. If ERPNext holds the sale's invoice, lower the debt by hand.";
+
+/** Close the waiting reversals of a credit `sale_post` rejected as `reconciliation_required`, oldest first. */
+export async function closeCreditReversalsOfSale(
+  client: PoolClient,
+  rejection: { readonly workItemRef: string; readonly category: string },
+  reject: (closed: { workItemRef: string; category: string; message: string }) => Promise<unknown>,
+): Promise<void> {
+  if (rejection.category !== "reconciliation_required") return;
+  const pending = await client.query<PendingReversal>(PENDING_CREDIT_REVERSALS_SQL, [rejection.workItemRef]);
+  // sequential: one transaction, one client.
+  for (const reversal of pending.rows) {
+    await reject({ workItemRef: reversal.id, category: rejection.category, message: LOST_SALE });
+  }
 }

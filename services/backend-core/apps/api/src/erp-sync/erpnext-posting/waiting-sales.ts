@@ -7,7 +7,7 @@ import type { PoolClient } from "pg";
 import { salesRelationSql, saleResponsibilityHoldSql } from "../../sales";
 import { latestCutoverBatch } from "../books-cutover/books-cutover.store";
 import { latestBooksStart } from "../books-cutover/books-start.store";
-import { FROZEN_PAYERS_LINKED_SQL } from "./erpnext-posting.service";
+import { FROZEN_PAYERS_LINKED_SQL } from "./credit-reversal-release";
 import { isFeedCreditReversalsEnabled, isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
 
 /** Pending sales, and why some need a person. One sale can count under more than one reason. */
