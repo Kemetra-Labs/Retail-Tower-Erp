@@ -158,7 +158,7 @@ const distinct = (values: ReadonlyArray<string | null | undefined>): string[] =>
  * Every category must be an active one of the tenant, else 422 `category_unavailable`. The rows are share-locked
  * (RTV-165), so a retire waits for this write and then sees its product.
  */
-async function requireUsableCategories(client: PoolClient, tenantId: string, ids: readonly string[]): Promise<void> {
+export async function requireUsableCategories(client: PoolClient, tenantId: string, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
   const r = await client.query(
     `SELECT id FROM tenant_product_categories
