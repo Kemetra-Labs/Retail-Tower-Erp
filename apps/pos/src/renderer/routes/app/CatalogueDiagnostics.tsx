@@ -11,6 +11,7 @@ import {
   SearchPanel,
   SyncPanel,
 } from '../../v5/manager/diagnostics/DiagnosticsPanels';
+import { SupportFilePanel } from '../../v5/manager/diagnostics/SupportFilePanel';
 import type {
   CatalogueBridgeAPI,
   CatalogueCountsResponse,
@@ -21,6 +22,7 @@ import type {
   PreloadBridgeAPI,
 } from '../../../shared/bridge-api';
 import type { PairingStatus } from '../../../shared/pairing-types';
+import type { SupportFileBridgeAPI } from '../../../shared/support-file/types';
 
 /**
  * 010 diagnostics — read-only Catalogue Diagnostics screen.
@@ -58,6 +60,8 @@ export interface DiagnosticsBridge {
   freshness: CatalogueBridgeAPI['freshness'];
   refresh: CatalogueBridgeAPI['refresh'];
   search: CatalogueBridgeAPI['search'];
+  /** RTV-168; absent when the preload has no support file bridge. */
+  saveSupportFile?: SupportFileBridgeAPI['save'];
 }
 
 export interface CatalogueDiagnosticsProps {
@@ -74,7 +78,9 @@ function readBridge(): DiagnosticsBridge {
   // Narrow to the exact method handles up front; the component never touches a
   // whole bridge namespace.
   const cat = api.catalogue;
+  const support = api.supportFile;
   return {
+    ...(support === undefined ? {} : { saveSupportFile: support.save.bind(support) }),
     getStatus: api.pairing.getStatus.bind(api.pairing),
     counts: cat.counts.bind(cat),
     freshness: cat.freshness.bind(cat),
@@ -198,6 +204,7 @@ export function CatalogueDiagnostics(props: Readonly<CatalogueDiagnosticsProps>)
         />
         <PricingPanel status={pricing} />
         <CountsPanel counts={counts} />
+        {calls.saveSupportFile !== undefined && <SupportFilePanel save={calls.saveSupportFile} />}
         <SearchPanel
           query={query}
           onQueryChange={(q) => void onSearch(q)}

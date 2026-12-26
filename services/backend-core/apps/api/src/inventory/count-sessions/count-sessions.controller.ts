@@ -53,6 +53,7 @@ import type {
   VarianceLineBody,
 } from './count-session.store';
 import { isSessionPlatformAdminContext } from '../../context';
+import { boundedArray } from '../../common/bounded-array';
 
 const UuidSchema = z.string().uuid();
 const CursorSchema = z.string().min(1).max(1024).optional();
@@ -75,7 +76,7 @@ const CreateSessionSchema = z
     scope: z
       .object({
         kind: z.literal('products'),
-        productIds: z.array(z.string().uuid()).min(1).max(500),
+        productIds: boundedArray(500, z.array(z.string().uuid()).min(1).max(500)),
       })
       .strict()
       .refine((s) => new Set(s.productIds).size === s.productIds.length, {
@@ -88,7 +89,7 @@ const CreateSessionSchema = z
 /** Contract `RecordCountObservationsCommand`. */
 const ObservationsSchema = z
   .object({
-    observations: z
+    observations: boundedArray(500, z
       .array(
         z
           .object({
@@ -101,17 +102,17 @@ const ObservationsSchema = z
           .strict(),
       )
       .min(1)
-      .max(500),
+      .max(500)),
   })
   .strict();
 
 /** Contract `RequestCountRecountCommand`. */
 const RecountSchema = z
   .object({
-    productIds: z
+    productIds: boundedArray(500, z
       .array(z.string().uuid())
       .min(1)
-      .max(500)
+      .max(500))
       .refine((ids) => new Set(ids).size === ids.length, { message: 'productIds must be unique' }),
     reason: ReasonSchema,
   })
@@ -120,7 +121,7 @@ const RecountSchema = z
 /** Contract `ApproveCountSessionCommand`. */
 const ApproveSchema = z
   .object({
-    acknowledgements: z
+    acknowledgements: boundedArray(500, z
       .array(
         z
           .object({
@@ -130,7 +131,7 @@ const ApproveSchema = z
           })
           .strict(),
       )
-      .max(500),
+      .max(500)),
   })
   .strict();
 

@@ -15,6 +15,8 @@ import { PANEL_PARAM } from "../panel/param";
  */
 
 export const PRODUCTS_BASE = "/next/products";
+/** RTV-160 the shelf labels view. */
+export const LABELS_PATH = `${PRODUCTS_BASE}/labels`;
 
 /** The deep link of one product's page, a child of the workspace. */
 export const productPath = (productId: string): string =>
@@ -56,13 +58,18 @@ export const canReadTrackingProfile = (role: string | null | undefined): boolean
   role === "owner" || role === "tenant_admin";
 
 /**
- * The routes: the catalog list (default), one product's page, (RT-1742, S4) unmatched barcodes and
- * (RT-1743, S5) brands and (RTV-165)
- * categories.
+ * The routes: the catalog list (default), one product's page, (RT-1742, S4) unmatched barcodes,
+ * (RT-1743, S5) brands, (RTV-165) categories and (RTV-160) shelf labels.
  */
-export type ProductsView = "catalog" | "product" | "unmatched" | "brands" | "categories";
+export type ProductsView = "catalog" | "product" | "unmatched" | "brands" | "categories" | "labels";
 
-const URL_VIEWS: readonly ProductsView[] = ["product", "unmatched", "brands", "categories"];
+const URL_VIEWS: readonly ProductsView[] = [
+  "product",
+  "unmatched",
+  "brands",
+  "categories",
+  "labels",
+];
 
 export function viewOf(urlView: string | undefined): ProductsView {
   return URL_VIEWS.find((view) => view === urlView) ?? "catalog";

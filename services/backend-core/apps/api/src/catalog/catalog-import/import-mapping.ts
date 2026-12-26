@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { codePointLength, isWellFormedText } from "../../common/text-validation";
 import { MAX_COLUMNS } from "./catalog-import.limits";
+import { boundedArray } from "../../common/bounded-array";
 
 export const CANONICAL_FIELDS = [
   "sku",
@@ -54,10 +55,10 @@ const ProfileName = z
 export const SetMappingBodySchema = z
   .object({
     expectedVersion: ExpectedVersionSchema,
-    columns: z
+    columns: boundedArray(MAX_COLUMNS, z
       .array(z.object({ columnNumber: z.number().int().min(1).max(MAX_COLUMNS), target: TARGET }).strict())
       .min(1)
-      .max(MAX_COLUMNS),
+      .max(MAX_COLUMNS)),
     saveProfileName: ProfileName.optional(),
   })
   .strict();

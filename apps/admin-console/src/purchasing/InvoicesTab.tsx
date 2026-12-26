@@ -40,7 +40,9 @@ import {
   Col,
   GoodsLinesEditor,
   Money,
+  MoreButton,
   PostingBadge,
+  ReadFailure,
   StoreSelect,
   SupplierSelect,
   TextField,
@@ -79,33 +81,41 @@ function UnbilledReceipts({
     Boolean(scope.tenantId && storeId && supplierId),
     (pageToken) => listGoodsReceipts(storeId, { supplierId, billing: "unbilled", pageToken }),
   );
+  const offered = list.rows.filter((r) => !isReturnedInFull(r));
+  // RTV-169: "nothing unbilled" is only true once every page was read without a failure.
+  const nothing = offered.length === 0 && !list.hasMore && !list.error;
   let body: React.ReactNode;
   if (!storeId || !supplierId)
     body = <p className="content__sub">{t("purchasing.invoices.pickFirst")}</p>;
   else if (list.isLoading)
     body = <ListState state="loading" label={t("purchasing.receipts.noun")} />;
-  else if (list.rows.every(isReturnedInFull)) {
-    body = <ListState state="empty" emptyMessage={t("purchasing.invoices.noUnbilled")} />;
-  } else {
+  else {
     body = (
-      <ul className="purchasing__choices">
-        {list.rows
-          .filter((r) => !isReturnedInFull(r))
-          .map((r) => (
-            <li key={r.receiptId}>
-              <label className="purchasing__choice">
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(r.receiptId)}
-                  onChange={() => onToggle(r)}
-                />
-                <bdi dir="ltr">{r.businessDate}</bdi>
-                <Money amount={billableCost(r)} currency={r.currencyCode} />
-                {r.supplierDeliveryNote ? <bdi dir="ltr">{r.supplierDeliveryNote}</bdi> : null}
-              </label>
-            </li>
-          ))}
-      </ul>
+      <>
+        <ReadFailure error={list.error} />
+        {nothing ? (
+          <ListState state="empty" emptyMessage={t("purchasing.invoices.noUnbilled")} />
+        ) : null}
+        {offered.length > 0 ? (
+          <ul className="purchasing__choices">
+            {offered.map((r) => (
+              <li key={r.receiptId}>
+                <label className="purchasing__choice">
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(r.receiptId)}
+                    onChange={() => onToggle(r)}
+                  />
+                  <bdi dir="ltr">{r.businessDate}</bdi>
+                  <Money amount={billableCost(r)} currency={r.currencyCode} />
+                  {r.supplierDeliveryNote ? <bdi dir="ltr">{r.supplierDeliveryNote}</bdi> : null}
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <MoreButton list={list} />
+      </>
     );
   }
   return (

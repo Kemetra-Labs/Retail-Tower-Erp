@@ -21,6 +21,7 @@ import {
   type PrinterRefused,
   type PrinterSetRequest,
 } from '../../shared/printer/types.js';
+import type { DrawerSettingsService } from '../drawer/drawer-settings-service.js';
 import type { PrinterService } from '../printer/printer-service.js';
 import { closed, createIpcRunner } from './validation.js';
 
@@ -53,8 +54,15 @@ export function readSetRequest(value: unknown): PrinterSetRequest | null {
   return choice === null ? null : { choice };
 }
 
+function readDrawerRequest(value: unknown): { hasDrawer: boolean } | null {
+  if (!closed(value, ['hasDrawer'])) return null;
+  const { hasDrawer } = value;
+  return typeof hasDrawer === 'boolean' ? { hasDrawer } : null;
+}
+
 export interface PrinterIpcDeps {
   service: PrinterService;
+  drawer: DrawerSettingsService;
   logger: Pick<Logger, 'warn'>;
 }
 
@@ -80,5 +88,16 @@ export function registerPrinterHandlers(
   });
   ipcMain.handle(PRINTER_IPC_CHANNELS.TEST_PRINT, (_event, request: unknown) =>
     request === undefined ? run('testPrint', () => service.testPrint()) : INVALID,
+  );
+  const { drawer } = deps;
+  ipcMain.handle(PRINTER_IPC_CHANNELS.DRAWER_GET, (_event, request: unknown) =>
+    request === undefined ? run('drawerGet', () => drawer.get()) : INVALID,
+  );
+  ipcMain.handle(PRINTER_IPC_CHANNELS.DRAWER_SET, (_event, request: unknown) => {
+    const req = readDrawerRequest(request);
+    return req === null ? INVALID : run('drawerSet', () => drawer.set(req));
+  });
+  ipcMain.handle(PRINTER_IPC_CHANNELS.DRAWER_TEST, (_event, request: unknown) =>
+    request === undefined ? run('drawerTest', () => drawer.test()) : INVALID,
   );
 }

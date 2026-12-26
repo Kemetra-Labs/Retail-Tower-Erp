@@ -15,6 +15,7 @@ import type { ZodTypeAny, infer as ZodInfer } from "zod";
 import { z } from "zod";
 
 import { hasNoNul, maxCodePoints, wellFormedText } from "../common/text-validation";
+import { boundedArray } from "../common/bounded-array";
 
 const VOUCHER_COUNT_MAX = 100;
 const VOUCHER_AMOUNT_MAX = Number.MAX_SAFE_INTEGER;
@@ -40,7 +41,7 @@ export const VoucherIssueSchema = z
       .optional(),
     applies_to_all_stores: z.boolean(),
     // zod parses every element; the bound still caps the work (the contract's maxItems).
-    eligible_store_ids: z.array(z.string().uuid().transform((id) => id.toLowerCase())).max(100).optional(),
+    eligible_store_ids: boundedArray(100, z.array(z.string().uuid().transform((id) => id.toLowerCase())).max(100)).optional(),
     note: z
       .string()
       .refine(hasNoNul, "must not contain a NUL character")

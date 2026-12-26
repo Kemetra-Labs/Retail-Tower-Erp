@@ -30,12 +30,32 @@ describe('preload printer bridge', () => {
     expect(ipcRendererInvoke).toHaveBeenLastCalledWith(PRINTER_IPC_CHANNELS.TEST_PRINT);
   });
 
+  it('the drawer members invoke their channels; only set carries a request', async () => {
+    const { printer } = await import('../printer');
+    await printer.drawerGet();
+    expect(ipcRendererInvoke).toHaveBeenLastCalledWith(PRINTER_IPC_CHANNELS.DRAWER_GET);
+    await printer.drawerSet({ hasDrawer: true });
+    expect(ipcRendererInvoke).toHaveBeenLastCalledWith(PRINTER_IPC_CHANNELS.DRAWER_SET, {
+      hasDrawer: true,
+    });
+    await printer.drawerTest();
+    expect(ipcRendererInvoke).toHaveBeenLastCalledWith(PRINTER_IPC_CHANNELS.DRAWER_TEST);
+  });
+
   it('is exposed on window.api.printer', async () => {
     vi.resetModules();
     await import('../index');
     const api = exposeInMainWorld.mock.calls.at(-1)?.[1] as {
       printer?: Record<string, unknown>;
     };
-    expect(Object.keys(api.printer ?? {}).sort()).toEqual(['get', 'list', 'set', 'testPrint']);
+    expect(Object.keys(api.printer ?? {}).sort()).toEqual([
+      'drawerGet',
+      'drawerSet',
+      'drawerTest',
+      'get',
+      'list',
+      'set',
+      'testPrint',
+    ]);
   });
 });

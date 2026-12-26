@@ -37,6 +37,13 @@ const CASHIER: PrinterOperatorScope = {
   terminal_id: 'term-1',
 };
 
+/** The drawer handlers are covered by drawer-settings tests; here they only register. */
+const drawer = {
+  get: () => Promise.resolve({ kind: 'ok' as const, hasDrawer: false }),
+  set: () => Promise.resolve({ kind: 'ok' as const, hasDrawer: true }),
+  test: () => Promise.resolve({ kind: 'accepted' as const }),
+};
+
 function realService(session: () => PrinterOperatorScope | null): {
   service: PrinterService;
   audit: ReturnType<typeof vi.fn>;
@@ -107,7 +114,7 @@ describe('printer IPC handlers — session gate (any role)', () => {
   it('refuses a signed-out caller on every channel and prints nothing', async () => {
     const { ipc, handlers } = fakeIpc();
     const { service, audit, printed } = realService(() => null);
-    registerPrinterHandlers(ipc, { service, logger: { warn: vi.fn() } });
+    registerPrinterHandlers(ipc, { service, drawer, logger: { warn: vi.fn() } });
     const refusal = { kind: 'refused', reason: 'not_signed_in' };
     expect(await handlers.get(PRINTER_IPC_CHANNELS.LIST)?.(EVENT)).toEqual(refusal);
     expect(await handlers.get(PRINTER_IPC_CHANNELS.GET)?.(EVENT)).toEqual(refusal);
@@ -122,7 +129,7 @@ describe('printer IPC handlers — session gate (any role)', () => {
   it('serves a cashier: list, choose and test print (AC1)', async () => {
     const { ipc, handlers } = fakeIpc();
     const { service, audit, printed } = realService(() => CASHIER);
-    registerPrinterHandlers(ipc, { service, logger: { warn: vi.fn() } });
+    registerPrinterHandlers(ipc, { service, drawer, logger: { warn: vi.fn() } });
     expect(await handlers.get(PRINTER_IPC_CHANNELS.LIST)?.(EVENT)).toEqual({
       kind: 'ok',
       printers: [{ name: 'XP-80C' }],
@@ -152,6 +159,7 @@ describe('printer IPC handlers — session gate (any role)', () => {
       createSessionLockGuardedIpcMain(ipc, () => true),
       {
         service,
+        drawer,
         logger: { warn: vi.fn() },
       },
     );
@@ -173,7 +181,7 @@ describe('printer IPC handlers — shapes and failures', () => {
       testPrint: vi.fn(),
     };
     const warn = vi.fn();
-    registerPrinterHandlers(ipc, { service: { ...spies, ...service }, logger: { warn } });
+    registerPrinterHandlers(ipc, { service: { ...spies, ...service }, drawer, logger: { warn } });
     return { handlers, spies, warn };
   }
 
@@ -209,5 +217,46 @@ describe('printer IPC handlers — shapes and failures', () => {
     expect(warn).toHaveBeenCalledWith({ op: 'testPrint', error: 'RangeError' }, 'printer:failed');
     expect(warn).toHaveBeenCalledWith({ op: 'get', error: 'string' }, 'printer:failed');
     expect(JSON.stringify(warn.mock.calls)).not.toContain('XP-80C');
+  });
+});
+
+describe('printer IPC handlers — the drawer (RTV-154)', () => {
+  function register() {
+    const { ipc, handlers } = fakeIpc();
+    const spies = {
+      get: vi.fn(drawer.get),
+      set: vi.fn(drawer.set),
+      test: vi.fn(drawer.test),
+    };
+    const service: PrinterService = {
+      list: vi.fn(),
+      get: vi.fn(),
+      set: vi.fn(),
+      testPrint: vi.fn(),
+    };
+    registerPrinterHandlers(ipc, { service, drawer: spies, logger: { warn: vi.fn() } });
+    const call = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(EVENT, ...args);
+    return { call, spies };
+  }
+
+  it('hands each closed request to the drawer service', async () => {
+    const { call, spies } = register();
+    await expect(call(PRINTER_IPC_CHANNELS.DRAWER_GET)).resolves.toMatchObject({ kind: 'ok' });
+    await call(PRINTER_IPC_CHANNELS.DRAWER_SET, { hasDrawer: true });
+    await expect(call(PRINTER_IPC_CHANNELS.DRAWER_TEST)).resolves.toEqual({ kind: 'accepted' });
+    expect(spies.set).toHaveBeenCalledWith({ hasDrawer: true });
+  });
+
+  it('reaches nothing with any other shape', () => {
+    const { call, spies } = register();
+    const invalid = { kind: 'refused', reason: 'invalid_input' };
+    expect(call(PRINTER_IPC_CHANNELS.DRAWER_GET, {})).toEqual(invalid);
+    expect(call(PRINTER_IPC_CHANNELS.DRAWER_TEST, 'x')).toEqual(invalid);
+    for (const bad of [undefined, {}, { hasDrawer: 'yes' }, { hasDrawer: true, role: 'admin' }]) {
+      expect(call(PRINTER_IPC_CHANNELS.DRAWER_SET, bad)).toEqual(invalid);
+    }
+    expect(spies.get).not.toHaveBeenCalled();
+    expect(spies.set).not.toHaveBeenCalled();
+    expect(spies.test).not.toHaveBeenCalled();
   });
 });

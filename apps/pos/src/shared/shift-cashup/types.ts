@@ -108,7 +108,13 @@ export interface ShiftOpenRequest {
 }
 
 export type ShiftOpenResponse =
-  | { kind: 'opened'; shiftId: string; openedAt: string }
+  | {
+      kind: 'opened';
+      shiftId: string;
+      openedAt: string;
+      /** RTV-154: the till has a drawer and it did not open. */
+      drawerFault?: true;
+    }
   | ShiftCashupRefused;
 
 export interface ShiftMovementRequest {
@@ -118,7 +124,26 @@ export interface ShiftMovementRequest {
 }
 
 export type ShiftMovementResponse =
-  | { kind: 'recorded'; movementId: string; shiftId: string }
+  | { kind: 'recorded'; movementId: string; shiftId: string; drawerFault?: true }
+  | ShiftCashupRefused;
+
+/** RTV-154: what an opening for shift work came to. */
+export type ShiftDrawerOutcome = 'opened' | 'failed' | 'already_opened' | 'no_drawer';
+
+export type ShiftCountDrawerResponse =
+  | { kind: 'drawer'; outcome: ShiftDrawerOutcome }
+  | ShiftCashupRefused;
+
+/** RTV-155: which slip to print. Every fact on it comes from the till's own records. */
+export type ShiftSlipRequest =
+  | { kind: 'movement'; movementId: string }
+  /** The last closed shift on this till. `reprint` marks it a copy. */
+  | { kind: 'close'; reprint?: boolean; shiftId?: string };
+
+export type ShiftSlipResult =
+  | { kind: 'printed' }
+  | { kind: 'print_failed' }
+  | { kind: 'nothing_to_print' }
   | ShiftCashupRefused;
 
 /** The approver of a non-zero variance: a listed manager's handle and PIN. */
@@ -170,6 +195,8 @@ export interface ShiftOpenShiftView {
 
 export interface ShiftStatusView {
   openShift: ShiftOpenShiftView | null;
+  /** RTV-154: this till has a cash drawer. */
+  hasDrawer?: boolean;
   /** RT-1442: the latest shift was closed by a manager without a count (server answer). */
   managerClosed: boolean;
   /** The current terminal's unsettled shift facts, by sync state. */
@@ -256,6 +283,10 @@ export interface ShiftCashupBridgeAPI {
   listEnrolledManagers(): Promise<ShiftEnrolledManagersResponse>;
   revokeManagerPin(req: ShiftManagerPinRevokeRequest): Promise<ShiftManagerPinRevokeResponse>;
   abandonCount(req: ShiftAbandonCountRequest): Promise<ShiftAbandonCountResponse>;
+  /** RTV-154: opens the drawer to count the open shift's cash, once per shift. */
+  openCountDrawer(): Promise<ShiftCountDrawerResponse>;
+  /** RTV-155 */
+  printSlip(req: ShiftSlipRequest): Promise<ShiftSlipResult>;
 }
 
 /** No drawer cash in flight: every count of `pendingDrawerActivity` at zero. */

@@ -284,3 +284,15 @@ describe('slip line names (S6)', () => {
     expect(Array.from(name ?? '')).toHaveLength(120);
   });
 });
+
+describe('RTV-163 the return slip', () => {
+  it('prints no website, on the original or the copy', () => {
+    const variants = [
+      { kind: 'original' },
+      { kind: 'copy', reprintedAt: '2026-10-04T11:00:00.000Z' },
+    ] as const;
+    for (const variant of variants) {
+      expect(renderReturnSlip(SOURCE, variant).html).not.toMatch(/www\.|example\.test/);
+    }
+  });
+});

@@ -42,19 +42,20 @@ import { TenantContextGuard, type TenantContextRequest } from '../../context';
 import { Idempotent } from '../../idempotency';
 import { RedistributionPhaseGuard, RequiresLivePhase } from './redistribution-phase.guard';
 import { RedistributionProposalsService, type RedistributionCaller } from './redistribution-proposals.service';
+import { boundedArray } from '../../common/bounded-array';
 
 const Uuid = z.string().uuid();
 const distinct = (ids: readonly string[]): boolean => new Set(ids.map((id) => id.toLowerCase())).size === ids.length;
 
 /** Contract `ComputeRedistributionProposalCommand`. */
 const ComputeSchema = z
-  .object({ storeIds: z.array(Uuid).min(2).max(200).refine(distinct, 'storeIds must be unique').optional() })
+  .object({ storeIds: boundedArray(200, z.array(Uuid).min(2).max(200)).refine(distinct, 'storeIds must be unique').optional() })
   .strict();
 
 /** Contract `ReviewRedistributionProposalCommand`. */
 const ReviewSchema = z
   .object({
-    lineDecisions: z
+    lineDecisions: boundedArray(200, z
       .array(
         z
           .object({
@@ -65,13 +66,13 @@ const ReviewSchema = z
           .strict(),
       )
       .min(1)
-      .max(200),
+      .max(200)),
   })
   .strict();
 
 /** Contract `AcceptRedistributionProposalCommand`. */
 const AcceptSchema = z
-  .object({ lineIds: z.array(Uuid).min(1).max(1000).refine(distinct, 'lineIds must be unique') })
+  .object({ lineIds: boundedArray(1000, z.array(Uuid).min(1).max(1000)).refine(distinct, 'lineIds must be unique') })
   .strict();
 
 /** Contract `RejectRedistributionProposalCommand`. */
