@@ -117,13 +117,28 @@ interface RefusalApp {
 export interface RefusalDeps {
   app: RefusalApp;
   dialog: RefusalDialog;
+  /** RTV-168: writes the support file for this failure; absent = no button. */
+  saveSupportFile?: (failure: string) => Promise<{ kind: string; reason?: string }>;
 }
 
-/** Show `refusal` in an error dialog, then exit 1 once it closes (or fails). */
-export function showRefusalAndExit(refusal: StartupRefusal, deps: RefusalDeps): void {
+/**
+ * Show `refusal` in an error dialog, then exit 1 once it closes (or fails). With
+ * `saveSupportFile`, the dialog offers the support file first; `failure` is the
+ * machine label written into it.
+ */
+export function showRefusalAndExit(
+  refusal: StartupRefusal,
+  deps: RefusalDeps,
+  failure = 'startup_refused',
+): void {
   const exitRefused = (): void => {
     deps.app.exit(1);
   };
+  const save = deps.saveSupportFile;
+  if (save !== undefined) {
+    void offerSupportFile(refusal, deps.dialog, () => save(failure)).finally(exitRefused);
+    return;
+  }
   try {
     void deps.dialog
       .showMessageBox({ type: 'error', title: refusal.title, message: refusal.body })
@@ -134,8 +149,6 @@ export function showRefusalAndExit(refusal: StartupRefusal, deps: RefusalDeps): 
 }
 
 export interface FatalStartupDeps extends RefusalDeps {
-  /** RTV-168: writes the support file for this failure; absent = no button. */
-  saveSupportFile?: (failure: string) => Promise<{ kind: string; reason?: string }>;
   app: RefusalApp & { getPath(name: 'userData'): string };
   /** Stops the workers and closes the DB handle; may run before the DB opened. */
   closeDb: () => void;
@@ -177,14 +190,7 @@ export function refuseFatalStartup(err: unknown, deps: FatalStartupDeps): void {
     deps.app.exit(1);
     return;
   }
-  const save = deps.saveSupportFile;
-  if (save === undefined) {
-    showRefusalAndExit(refusal, deps);
-    return;
-  }
-  void offerSupportFile(refusal, deps.dialog, () => save(failureLabel)).finally(() => {
-    deps.app.exit(1);
-  });
+  showRefusalAndExit(refusal, deps, failureLabel);
 }
 
 /** The refusal with «Save support file», then one line saying how the save went. */

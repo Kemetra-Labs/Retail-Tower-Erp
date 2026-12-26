@@ -277,6 +277,7 @@ let updateServiceHandle: UpdateService | null = null;
  * handle that is about to close.
  */
 let pairedWorkers: PairedWorkers | undefined;
+const saveSupportFile = (failure: string) => saveStartupSupportFile({ app, dialog }, failure);
 
 singleInstanceReady
   ?.then(async () => {
@@ -378,7 +379,7 @@ singleInstanceReady
     if (!migrated.ok) {
       // Schema ahead, or (RT-1324) a failed migration or full disk.
       closeDbHandle();
-      showRefusalAndExit(migrated.refusal, { app, dialog });
+      showRefusalAndExit(migrated.refusal, { app, dialog, saveSupportFile });
       return;
     }
     mainLogger.info({ count: files.length }, 'db:migrations-applied');
@@ -1386,7 +1387,6 @@ singleInstanceReady
     // R3 + R4: any failure here (logger init, DB open, SecretStore production
     // refusal) halts launch. RT-1324: with a dialog naming the failure class and
     // the backups folder, then exit 1 (app/startup-failure.ts).
-    const saveSupportFile = (failure: string) => saveStartupSupportFile({ app, dialog }, failure);
     refuseFatalStartup(err, { app, dialog, closeDb: closeDbHandle, saveSupportFile });
   });
 

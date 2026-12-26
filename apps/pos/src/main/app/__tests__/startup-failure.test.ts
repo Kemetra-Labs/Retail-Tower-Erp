@@ -252,6 +252,18 @@ describe('refuseFatalStartup with a support file (RTV-168)', () => {
     expect(h.exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 
+  it('offers it on a migration refusal too', async () => {
+    const h = pressing(1);
+    const saveSupportFile = vi.fn(() => Promise.resolve({ kind: 'saved' }));
+    showRefusalAndExit(
+      { title: 't', body: 'b' },
+      { app: h.app, dialog: h.dialog, saveSupportFile },
+    );
+    await settle();
+    expect(saveSupportFile).toHaveBeenCalledExactlyOnceWith('startup_refused');
+    expect(h.exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
   it('still exits when saving throws', async () => {
     const h = pressing(1);
     refuseFatalStartup(full, {

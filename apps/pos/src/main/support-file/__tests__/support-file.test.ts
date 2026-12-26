@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createLogger, waitForLogDrain } from '../../logging/logger.js';
 import { buildSupportFile, type SupportFacts } from '../build-support-file.js';
 import { filterLogLine } from '../log-filter.js';
 import { saveSupportFile } from '../save-support-file.js';
@@ -23,6 +24,7 @@ const SECRETS = [
   '01012345678',
   'jane@example.com',
   'Panadol Extra x2',
+  'SUMMERSALE',
 ];
 
 let dir: string;
@@ -103,6 +105,10 @@ describe('support file contents', () => {
   it('keeps planted secrets out, whatever field carries them', async () => {
     const keys = [
       'msg',
+      'path',
+      'method',
+      'worker',
+      'detail',
       'event',
       'reason',
       'code',
@@ -124,7 +130,7 @@ describe('support file contents', () => {
       line({ audit: { operator: secret } }),
       `not json ${secret}`,
     ]);
-    writeFileSync(path.join(dir, 'main-20261226.1.log'), planted.join('\n'));
+    writeFileSync(path.join(dir, 'main-.20261226.1.log'), planted.join('\n'));
     const file = await buildSupportFile({ facts, logsDir: dir, now: NOW });
     for (const secret of SECRETS) expect(file).not.toContain(secret);
   });
@@ -150,11 +156,44 @@ describe('support file contents', () => {
     });
   });
 
+  it('keeps a request route with its ids removed', () => {
+    const safe = filterLogLine(
+      line({
+        msg: 'backend:request',
+        method: 'POST',
+        path: `/api/pos/v1/sale-voids/${SALE_ID}/pay-out?pin=4821`,
+        duration_ms: 1234,
+      }),
+    );
+    expect(JSON.parse(safe ?? '{}')).toMatchObject({
+      method: 'POST',
+      path: '/api/pos/v1/sale-voids/:id/pay-out',
+      duration_ms: 1234,
+    });
+  });
+
+  it('reads the files the real logger writes, main and renderer in time order', async () => {
+    for (const [name, event] of [
+      ['main', 'first_thing'],
+      ['renderer', 'second_thing'],
+      ['main', 'third_thing'],
+    ] as const) {
+      const logger = await createLogger({ process: name, appVersion: '0.1.8', logsDir: dir });
+      logger.info(event);
+      await waitForLogDrain(logger, 500);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const file = await buildSupportFile({ facts, logsDir: dir, now: NOW });
+    const at = ['first_thing', 'second_thing', 'third_thing'].map((event) => file.indexOf(event));
+    expect(at.every((index) => index > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
   it('keeps the newest lines within the size limit, reading only its own log files', async () => {
     const many = (from: number): string =>
       Array.from({ length: 2000 }, (_, i) => line({ msg: 'tick', count: from + i })).join('\n');
-    writeFileSync(path.join(dir, 'main-20261225.1.log'), many(0));
-    writeFileSync(path.join(dir, 'main-20261226.1.log'), many(10_000));
+    writeFileSync(path.join(dir, 'main-.20261225.1.log'), many(0));
+    writeFileSync(path.join(dir, 'main-.20261226.1.log'), many(10_000));
     writeFileSync(path.join(dir, 'other.log'), line({ msg: 'not_ours' }));
     const file = await buildSupportFile({ facts, logsDir: dir, now: NOW, maxBytes: 20_000 });
     expect(Buffer.byteLength(file)).toBeLessThanOrEqual(20_000);

@@ -1,10 +1,11 @@
 import { open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
+import { compareCodeUnits } from '../../shared/compare-code-units.js';
 import { filterLogLine } from './log-filter.js';
 
-/** `main-20261226.1.log`, `renderer-20261226.1.log` (logging/logger.ts). */
-const LOG_FILE = /^(main|renderer)-(\d{8})(?:\.(\d+))?\.log$/;
+/** `main-.20261226.1.log`: the names pino-roll gives the `main-` prefix (logging/logger.ts). */
+const LOG_FILE = /^(main|renderer)-\.?(\d{8})(?:\.(\d+))?\.log$/;
 /** The most read from one log file: its end, the newest lines. */
 const MAX_READ_PER_FILE = 1024 * 1024;
 /** Lines filtered before the event loop gets a turn, so selling is never held. */
@@ -25,16 +26,14 @@ async function readTail(file: string): Promise<string> {
   }
 }
 
-/** Newest day first, then the higher roll number. */
-async function logFiles(logsDir: string): Promise<string[]> {
-  const names = await readdir(logsDir);
-  return names
-    .flatMap((name) => {
-      const match = LOG_FILE.exec(name);
-      return match === null ? [] : [{ name, day: match[2] ?? '', roll: Number(match[3] ?? 0) }];
-    })
-    .sort((a, b) => b.day.localeCompare(a.day) || b.roll - a.roll)
-    .map((entry) => entry.name);
+/** The log files of each day, newest day first. */
+async function logFilesByDay(logsDir: string): Promise<string[][]> {
+  const days = new Map<string, string[]>();
+  for (const name of await readdir(logsDir)) {
+    const day = LOG_FILE.exec(name)?.[2];
+    if (day !== undefined) days.set(day, [...(days.get(day) ?? []), name]);
+  }
+  return [...days].sort(([a], [b]) => b.localeCompare(a)).map(([, names]) => names);
 }
 
 const nextTurn = (): Promise<void> =>
@@ -43,18 +42,11 @@ const nextTurn = (): Promise<void> =>
   });
 
 /**
- * The newest filtered log lines that fit in `maxBytes`, oldest first. A missing
- * folder or an unreadable file gives fewer lines, never an error.
+ * One day's filtered lines from both processes, in time order: a filtered line
+ * starts with its `time`, so sorting the text sorts by time.
  */
-export async function readFilteredLogs(logsDir: string, maxBytes: number): Promise<string[]> {
-  let names: string[];
-  try {
-    names = await logFiles(logsDir);
-  } catch {
-    return [];
-  }
-  const newestFirst: string[] = [];
-  let used = 0;
+async function readDay(logsDir: string, names: readonly string[]): Promise<string[]> {
+  const out: string[] = [];
   let seen = 0;
   for (const name of names) {
     let text: string;
@@ -63,15 +55,36 @@ export async function readFilteredLogs(logsDir: string, maxBytes: number): Promi
     } catch {
       continue;
     }
-    const lines = text.split('\n');
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
+    for (const line of text.split('\n')) {
       seen += 1;
       if (seen % LINES_PER_TURN === 0) await nextTurn();
-      const safe = filterLogLine(lines[i] ?? '');
-      if (safe === null) continue;
-      used += Buffer.byteLength(safe) + 1;
+      const safe = filterLogLine(line);
+      if (safe !== null) out.push(safe);
+    }
+  }
+  return out.sort(compareCodeUnits);
+}
+
+/**
+ * The newest filtered log lines that fit in `maxBytes`, oldest first. A missing
+ * folder or an unreadable file gives fewer lines, never an error.
+ */
+export async function readFilteredLogs(logsDir: string, maxBytes: number): Promise<string[]> {
+  let days: string[][];
+  try {
+    days = await logFilesByDay(logsDir);
+  } catch {
+    return [];
+  }
+  const newestFirst: string[] = [];
+  let used = 0;
+  for (const names of days) {
+    const lines = await readDay(logsDir, names);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i] ?? '';
+      used += Buffer.byteLength(line) + 1;
       if (used > maxBytes) return newestFirst.reverse();
-      newestFirst.push(safe);
+      newestFirst.push(line);
     }
   }
   return newestFirst.reverse();

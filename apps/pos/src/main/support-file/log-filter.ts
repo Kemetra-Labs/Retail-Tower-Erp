@@ -12,8 +12,8 @@ const MAX_VALUE_LENGTH = 80;
 
 /** `sale.drawer.failed`, `db:unsent-copy:low_disk`, `disk_full`. */
 const LOWER_CODE = /^[a-z]+(?:[_.:-][a-z0-9]+)*$/;
-/** `SQLITE_FULL`, `ENOSPC`. A digit is allowed only after an underscore. */
-const UPPER_CODE = /^[A-Z]+(?:_[A-Z0-9]+)*$/;
+/** `SQLITE_FULL`, `ENOSPC`: an underscore form or an OS errno, never a bare word in capitals. */
+const UPPER_CODE = /^(?:[A-Z]+(?:_[A-Z0-9]+)+|E[A-Z]{2,})$/;
 /** `TypeError`, `SqliteError`. */
 const ERROR_NAME = /^(?:[A-Z][a-z]+)*Error$/;
 /** A fixed log sentence: lower-case words only, so no number, id or name in capitals. */
@@ -22,6 +22,9 @@ const LONG_DIGITS = /\d{4}/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const VERSION = /^\d+\.\d+\.\d+(?:-[a-z0-9.]+)?$/i;
+/** A path segment that is a route word (`api`, `pos`, `v1`, `sale-voids`), not an id. */
+const ROUTE_WORD = /^(?:v\d|[a-z]+(?:[-_.][a-z]+)*)$/;
+const METHODS: ReadonlySet<string> = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
 const LEVELS: ReadonlySet<string> = new Set(['trace', 'debug', 'info', 'warn', 'error', 'fatal']);
 const PROCESSES: ReadonlySet<string> = new Set(['main', 'renderer']);
 
@@ -38,6 +41,15 @@ const CODE_KEYS = [
   'kind',
   'error',
   'error_name',
+  'error_code',
+  'err_name',
+  'failureClass',
+  'stage',
+  'refusal_reason',
+  'fsm_refusal_reason',
+  'unknown_refusal_code',
+  'detail',
+  'endpoint',
   'flag',
   'trigger',
   'mode',
@@ -58,7 +70,7 @@ const ID_KEYS = [
   'request_id',
 ] as const;
 /** Fields that hold a small whole number. */
-const NUMBER_KEYS = ['status', 'count', 'attempt', 'rows'] as const;
+const NUMBER_KEYS = ['status', 'count', 'attempt', 'rows', 'duration_ms'] as const;
 
 function codeOf(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > MAX_VALUE_LENGTH) return undefined;
@@ -96,6 +108,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** A Backend-Core route with every segment that is not a route word replaced. */
+function routeOf(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.startsWith('/')) return undefined;
+  const [route = ''] = value.slice(1).split(/[?#]/);
+  const safe = route.split('/').map((part) => (ROUTE_WORD.test(part) ? part : ':id'));
+  return `/${safe.join('/')}`.slice(0, MAX_VALUE_LENGTH * 2);
+}
+
 /** An error object keeps its type and code; its message and stack are free text. */
 function errorOf(value: unknown): Record<string, string> | undefined {
   if (!isRecord(value)) return undefined;
@@ -124,6 +144,9 @@ export function filterLogLine(line: string): string | null {
   put(out, 'process', oneOf(record['process'], PROCESSES));
   put(out, 'app_version', matching(record['app_version'], VERSION));
   put(out, 'msg', messageOf(record['msg']));
+  put(out, 'method', oneOf(record['method'], METHODS));
+  put(out, 'path', routeOf(record['path']));
+  put(out, 'worker', messageOf(record['worker']));
   for (const key of CODE_KEYS) put(out, key, codeOf(record[key]));
   for (const key of ID_KEYS) put(out, key, matching(record[key], UUID));
   for (const key of NUMBER_KEYS) put(out, key, smallNumber(record[key]));
