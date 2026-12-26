@@ -137,6 +137,31 @@ describe("RTV-42 supplier balance feed — instances", () => {
     expect(report({ ...completed, tenant_id: REF })).toBe(false);
   });
 
+  it("takes the largest reading a Connector sends", () => {
+    const id = (i: number): string => `${i.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+    const openDocuments = Array.from({ length: 10_000 }, (_, i) => ({
+      ...invoice,
+      externalId: `supplier_invoice:${id(i)}`,
+      documentName: `ACC-PINV-${i}`,
+    }));
+    const openingDocuments = Array.from({ length: 5_000 }, (_, i) => ({
+      externalId: `opening_stock:${id(i)}`,
+      doctype: "Stock Reconciliation",
+      name: `MAT-RECO-${i}`,
+      state: "submitted",
+    }));
+    const largest = { ...completed, openDocuments, cancelledDocuments: [], openingDocuments };
+    expect(SupplierBalanceReportSchema.safeParse(largest).success).toBe(true);
+  });
+
+  it("refuses a list over its cap with one issue, whatever it holds", () => {
+    const over = { ...completed, openDocuments: Array.from({ length: 10_001 }, () => ({})) };
+    const parsed = SupplierBalanceReportSchema.safeParse(over);
+    expect(parsed.success ? [] : parsed.error.issues.map((issue) => [issue.code, issue.path])).toEqual([
+      ["too_big", ["openDocuments"]],
+    ]);
+  });
+
   it("types a failure, and leaves an offline Connector to Backend-Core", () => {
     const failed = { outcome: "failed", failureCode: "read_failed", observedAt: "2026-12-23T18:00:30Z" };
     expect(report(failed)).toBe(true);

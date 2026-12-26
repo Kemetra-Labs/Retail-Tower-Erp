@@ -8,6 +8,7 @@
 import { z } from "zod";
 
 import { isRfc3339Instant } from "../pricing-query";
+import { boundedArray } from "../../common/bounded-array";
 
 const SafeInt = z.number().int().max(Number.MAX_SAFE_INTEGER);
 const Revision = SafeInt.min(1);
@@ -65,10 +66,10 @@ const ClockIncident = z
 
 export const ClockIncidentReportSchema = z
   .object({
-    incidents: z
+    incidents: boundedArray(100, z
       .array(ClockIncident)
       .min(1)
-      .max(100)
+      .max(100))
       .refine((v) => new Set(v.map((i) => `${i.kind}|${i.untrustedEpisode}`)).size === v.length, "must not repeat a kind and untrustedEpisode"),
   })
   .strict();
