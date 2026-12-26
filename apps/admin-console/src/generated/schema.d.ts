@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ d85d1e8b50f2c361d8a50a0ab315826a19b5f961
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 2b3c28b312a7a64431ac21f8493009f82a9d35b1
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -6201,7 +6201,7 @@ export namespace ConnectorHealthSchema {
          */
         sourceClockAt?: string;
         /** @description RT-1427. The posting work-item kinds the deployed Connector accepts (its own `WORK_ITEM_KINDS`). Self-report; stored verbatim. */
-        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[];
+        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger" | "drawer_cash" | "stock_write_off")[];
         backDatedRole?: components["schemas"]["HeartbeatBackDatedRole"];
         /** @description RTV-44. The time zone of the ERPNext site (`System Settings`), for example `Africa/Cairo`. Self-report; stored as sent. A name that is not known is accepted here and keeps stock counts off. */
         siteTimezone?: string;
@@ -6292,7 +6292,7 @@ export namespace ConnectorHealthSchema {
          */
         reportedFieldsAt?: string | null;
         /** @description RT-1427. The posting work-item kinds the Connector last reported accepting; null until reported (no evidence). */
-        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[] | null;
+        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger" | "drawer_cash" | "stock_write_off")[] | null;
         /** @description RT-1427. The last reported back-dated stock role readiness; null until reported (no evidence). */
         backDatedRole?: components["schemas"]["ConnectorHealthBackDatedRole"] | null;
         /** @description RTV-44. The last reported time zone of the ERPNext site; null until reported. */
