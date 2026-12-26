@@ -323,7 +323,8 @@ describe("PR-12 revalidateSalePricing + retroactive clock-incident matching", ()
             byMs: 60_000,
             trustedFloor: new Date("2026-12-10T09:00:00Z"),
             from: new Date("2026-12-10T09:05:00Z"),
-            anchoredAt: new Date("2026-12-10T10:00:00Z"),
+            // Before critical revision 2 (10:00Z) so tighter anchor bound suppresses possible_sold_before_correction.
+            anchoredAt: new Date("2026-12-10T09:55:00Z"),
           },
         ],
       },
