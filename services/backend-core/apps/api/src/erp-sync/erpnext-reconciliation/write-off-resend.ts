@@ -4,10 +4,9 @@
  */
 import type { PoolClient } from "pg";
 
-import { applyPostingSignalToEffects } from "../../inventory/effect-integration/effect-integration.transitions";
 import { RECONCILIATION_REQUIRED_CATEGORY } from "../erpnext-posting/erpnext-posting.service";
 
-/** Null once the row is queued again; otherwise why it stays refused, with nothing written. */
+/** Null once the row is queued again (the caller then signals its effects); otherwise why it stays refused. */
 export async function resendWriteOff(
   client: PoolClient,
   workItemRef: string,
@@ -24,10 +23,5 @@ export async function resendWriteOff(
       WHERE id = $1`,
     [workItemRef, retryCount],
   );
-  await applyPostingSignalToEffects(client, {
-    postingStatusId: workItemRef,
-    signal: "repair_re_post",
-    stateReason: "repair_re_post",
-  });
   return null;
 }

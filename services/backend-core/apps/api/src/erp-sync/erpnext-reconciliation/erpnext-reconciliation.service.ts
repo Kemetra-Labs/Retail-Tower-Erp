@@ -441,8 +441,10 @@ export class ErpnextReconciliationService {
           const ref = input.workItemRef;
           const own = () => writeOffStillItsOwn(client, ref);
           const reason = await resendWriteOff(client, ref, row.rejection_category, REPAIR_RESET_RETRY_COUNT, own);
-          if (reason === null) return this.recordRepair(client, input, "eligible_again", null, false);
-          return this.recordRepair(client, input, "still_failing", null, false, { reason });
+          if (reason !== null) return this.recordRepair(client, input, "still_failing", null, false, { reason });
+          const signal = "repair_re_post" as const;
+          await applyPostingSignalToEffects(client, { postingStatusId: ref, signal, stateReason: signal });
+          return this.recordRepair(client, input, "eligible_again", null, false);
         }
         const saleRow = { ...row, kind: row.kind };
 
