@@ -11,6 +11,7 @@ import { useShell } from "../frame/context";
 import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
 import { AskSlot } from "../sales/AskSlot";
 import { ByDay } from "../sales/ByDay";
+import { ByProduct } from "../sales/ByProduct";
 import { ByStore } from "../sales/ByStore";
 import { OfferView } from "../sales/OfferView";
 import { Offers } from "../sales/Offers";
@@ -28,15 +29,15 @@ import { NoAccessPage, WorkspaceHead } from "./parts";
 import "../sales/sales.css";
 
 /**
- * RT-1729 the Sales & cash workspace (RT-1723 design record). Three views, one workspace: By day, By
- * store and Receipts, on existing Backend-Core reads and the existing permissions. The page header
+ * RT-1729 the Sales & cash workspace (RT-1723 design record). Views of one workspace: By day, By
+ * store, By product (RTV-167) and Receipts, on existing Backend-Core reads and the existing permissions. The page header
  * (the one `<h1>`) lives here. The tab in the URL always wins; with none, Receipts opens when one
  * store is in scope and By day otherwise (D7). Reads happen on view load, filter apply, Load more,
  * opening a record and Refresh: never on a timer. RT-1761 (W7) adds Vouchers (list, record page,
  * cancel and issue) and RT-1762 (W8) Payers (list and create), each for the roles its classic screen
  * serves; that classic link then goes.
  */
-const VIEWS = ["day", "stores", "receipts", "vouchers", "payers", "offers"] as const;
+const VIEWS = ["day", "stores", "products", "receipts", "vouchers", "payers", "offers"] as const;
 type View = (typeof VIEWS)[number];
 
 function Tabs({
@@ -53,6 +54,7 @@ function Tabs({
   const tabs: ReadonlyArray<readonly [View, string]> = [
     ["day", c.tDay],
     ["stores", c.tStores],
+    ["products", c.tProducts],
     ["receipts", c.tReceipts],
     ...extra,
   ];
@@ -167,6 +169,7 @@ export default function SalesPage(): React.JSX.Element {
   const label = {
     day: c.tDay,
     stores: c.tStores,
+    products: c.tProducts,
     receipts: c.tReceipts,
     vouchers: c.tVouchers,
     payers: c.tPayers,
@@ -234,6 +237,9 @@ export default function SalesPage(): React.JSX.Element {
           <div className="d-stack">
             {view === "day" ? (
               <ByDay c={c} scope={scope} sys={sys} storeName={storeName} clock={clock} />
+            ) : null}
+            {view === "products" ? (
+              <ByProduct c={c} scope={scope} storeName={storeName} clock={clock} />
             ) : null}
             {view === "stores" ? (
               <ByStore

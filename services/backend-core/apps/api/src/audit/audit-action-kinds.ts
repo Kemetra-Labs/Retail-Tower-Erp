@@ -43,6 +43,8 @@ const LIVE_READ_CODES = [
   "unusual_results.read",
   "catalog.deltas.read",
   "catalog.snapshot.read",
+  // RTV-167: the console sales by product and payment type.
+  "console_sales.by_product_read",
   // RT-1053: the console sales by store.
   "console_sales.by_store_read",
   "console_sales.change_read",
