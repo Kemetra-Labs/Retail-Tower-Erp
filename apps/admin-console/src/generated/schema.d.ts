@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 56f000a7b2b68a438a20667e98bc304758134e84
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 0a7be1c29e82b7860b835a814312e9c9476d7647
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -9339,7 +9339,7 @@ export namespace ConsoleSalesByProductSchema {
       };
       PaymentTotal: {
         currencyCode: components["schemas"]["CurrencyCode"];
-        /** @description The tender method as the till recorded it (today `cash`, `card_external`, `voucher`), `on_account` or `unrecorded`. Open on purpose: a client shows a value it does not know as it is. */
+        /** @description The tender method as the till recorded it (today `cash`, `card_external`, `mobile_wallet`, `instapay` (RTV-170), `voucher`), `on_account` or `unrecorded`. Open on purpose: a client shows a value it does not know as it is. */
         method: string;
         received: components["schemas"]["SignedAmount"];
         givenBack: components["schemas"]["SignedAmount"];
