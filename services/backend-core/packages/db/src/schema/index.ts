@@ -45,6 +45,7 @@ export * from "./catalog/catalog-import";
 export * from "./sales/sales";
 export * from "./sales/sale-lines";
 export * from "./sales/sale-line-pricing-provenance";
+export * from "./sales/sale-pricing-capture";
 export * from "./sales/sale-terminal-events";
 export * from "./sales/sale-returns";
 export * from "./sales/sale-tenders";

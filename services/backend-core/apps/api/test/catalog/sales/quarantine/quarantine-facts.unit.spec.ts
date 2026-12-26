@@ -38,7 +38,7 @@ describe("saleFactsDigest (the RT-1206 same-facts rule)", () => {
     expect(saleFactsDigest(withExcluded)).toBe(sha256CanonicalHex(BODY));
   });
 
-  it("names the six fields the capture controller leaves out (RT-1636 adds deviceSeq)", () => {
+  it("names the seven fields the capture controller leaves out (RTV-20 adds pricingContext)", () => {
     expect([...CAPTURE_HASH_EXCLUDED_FIELDS]).toEqual([
       "operatorUserId",
       "admissionCheckAt",
@@ -46,6 +46,7 @@ describe("saleFactsDigest (the RT-1206 same-facts rule)", () => {
       "safetyRevision",
       "safetySyncedAt",
       "deviceSeq",
+      "pricingContext",
     ]);
   });
 

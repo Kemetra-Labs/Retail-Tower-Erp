@@ -202,18 +202,42 @@ describe("SaleQuarantineRepairService", () => {
       safetyRevision: 3,
       safetySyncedAt: BODY.occurredAt,
       deviceSeq: 7,
+      pricingContext: { appliedRevision: null, stale: false, clockState: "anchored", offlineMode: "allow_cached", lastPricingCheckAt: null },
     };
 
     it.each<[string, Record<string, unknown>]>([
       ["without deviceSeq", BODY],
       ["with deviceSeq", { ...BODY, deviceSeq: 7 }],
       ["with every field capture leaves out", { ...BODY, ...EXCLUDED }],
+      // RTV-20 B5: the per-line evidence is left out like the other per-line field.
+      [
+        "with a line's pricing capture",
+        {
+          ...BODY,
+          lines: (BODY["lines"] as object[]).map((line) => ({
+            ...line,
+            pricingCapture: {
+              pricedAt: BODY.occurredAt,
+              timeBasisEpoch: 1,
+              stale: false,
+              clockState: "anchored",
+              untrustedEpisode: null,
+              pricedAtUpper: BODY.occurredAt,
+            },
+          })),
+        },
+      ],
     ])("%s", async (_label, stored) => {
       capture.mockResolvedValue({ saleId: SALE, created: true });
       const { client } = scripted(stored);
       await serviceOver(item(), client).repair(input, REF);
       expect(capture).toHaveBeenCalledTimes(1);
       expect(sha256CanonicalHex(capture.mock.calls[0]![1].body)).toBe(saleFactsDigest(stored));
+      // RTV-20 B5: what the body carried as evidence reaches capture, to be stored with the repaired sale.
+      expect(capture.mock.calls[0]![1].pricing).toEqual({
+        lines: (stored["lines"] as Array<{ pricingCapture?: unknown }>).map((line) => line.pricingCapture ?? null),
+        context: stored["pricingContext"] ?? null,
+      });
     });
   });
 });
