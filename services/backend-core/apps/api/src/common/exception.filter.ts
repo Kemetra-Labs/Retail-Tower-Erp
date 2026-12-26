@@ -139,8 +139,19 @@ function extractEnvelopeFields(
   return { code: undefined, message: fallback };
 }
 
-/** The most validation issues one 400 response lists. A caller fixes these and sends again. */
+/**
+ * What one 400 response repeats back: this many issues (or entries of any list inside one), and this much of any
+ * string. A caller fixes these and sends again.
+ */
 const MAX_VALIDATION_DETAILS = 100;
+const MAX_DETAIL_TEXT = 500;
+
+function boundedDetail(value: unknown): unknown {
+  if (typeof value === "string") return value.slice(0, MAX_DETAIL_TEXT);
+  if (Array.isArray(value)) return value.slice(0, MAX_VALIDATION_DETAILS).map(boundedDetail);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, boundedDetail(entry)]));
+}
 
 /**
  * Global exception filter — formats every uncaught error into the uniform
@@ -182,7 +193,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         code: ErrorCodes.VALIDATION,
         message: "Request validation failed",
         requestId,
-        details: exception.issues.slice(0, MAX_VALIDATION_DETAILS),
+        details: boundedDetail(exception.issues),
       });
       response.status(HttpStatus.BAD_REQUEST).json(envelope);
       return;

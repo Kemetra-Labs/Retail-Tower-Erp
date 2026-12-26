@@ -175,6 +175,20 @@ describe("GlobalExceptionFilter", () => {
     expect(body.error.details).toHaveLength(100);
   });
 
+  it("bounds the keys and text one issue repeats back", () => {
+    const filter = new GlobalExceptionFilter();
+    const captured: CapturedResponse = {};
+    const { host } = makeHost({ requestId: REQ_ID }, captured);
+    const extra = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`key${i}`, 1]));
+    const zodResult = z.object({}).strict().safeParse(extra);
+    if (zodResult.success) throw new Error("expected zod failure");
+    filter.catch(zodResult.error, host);
+
+    const body = captured.body as { error: { details: { keys: string[]; message: string }[] } };
+    expect(body.error.details[0]?.keys).toHaveLength(100);
+    expect(body.error.details[0]?.message).toHaveLength(500);
+  });
+
   it("formats unknown errors as 500 with a generic message (no internal leak)", () => {
     const filter = new GlobalExceptionFilter();
     const captured: CapturedResponse = {};

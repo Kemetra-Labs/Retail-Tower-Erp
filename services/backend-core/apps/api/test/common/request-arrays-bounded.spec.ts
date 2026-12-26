@@ -35,7 +35,11 @@ function unbounded(path: string): number[] {
         ts.isPropertyAccessExpression(callee) &&
         callee.name.text === "array" &&
         (callee.expression.getText(file) === "z" || node.arguments.length === 0);
-      if (isArray && !wrapped) lines.push(file.getLineAndCharacterOfPosition(node.end).line + 1);
+      if (isArray) {
+        if (!wrapped) lines.push(file.getLineAndCharacterOfPosition(node.end).line + 1);
+        // The wrapper covers this array only, not one nested in its elements.
+        inside = false;
+      }
     }
     ts.forEachChild(node, (child) => visit(child, inside));
   };
