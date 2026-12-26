@@ -184,35 +184,38 @@ export async function correctTenantCurrency(
   }
 }
 
-async function main(): Promise<void> {
+/** Runs the command and returns the process exit code. */
+async function main(argv: readonly string[], databaseUrl: string | undefined): Promise<number> {
   let input: CorrectTenantCurrencyInput;
   try {
-    input = parseArgs(process.argv.slice(2));
+    input = parseArgs(argv);
+    if (!databaseUrl) throw new Error("DATABASE_URL is required");
   } catch (err) {
     console.error((err as Error).message);
-    process.exit(2);
-  }
-  const databaseUrl = process.env["DATABASE_URL"];
-  if (!databaseUrl) {
-    console.error("DATABASE_URL is required");
-    process.exit(2);
+    return 2;
   }
   const client = new Client({ connectionString: databaseUrl });
   await client.connect();
   try {
     console.log(JSON.stringify(await correctTenantCurrency(client, input)));
+    return 0;
   } catch (err) {
     if (!(err instanceof TenantCurrencyRefusedError)) throw err;
     console.error(`correct-tenant-currency: refused, ${err.message}`);
-    process.exitCode = 3;
+    return 3;
   } finally {
     await client.end();
   }
 }
 
 if (require.main === module) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
+  main(process.argv.slice(2), process.env["DATABASE_URL"]).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (err: unknown) => {
+      console.error(err);
+      process.exit(1);
+    },
+  );
 }
