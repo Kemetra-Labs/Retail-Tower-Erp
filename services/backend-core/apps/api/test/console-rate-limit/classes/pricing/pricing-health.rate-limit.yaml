@@ -1,0 +1,4 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/pricing/pricing-health.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+consoleGetStorePricingHealth: cheapRead
