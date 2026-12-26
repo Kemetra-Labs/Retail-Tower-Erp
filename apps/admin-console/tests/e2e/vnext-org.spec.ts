@@ -468,6 +468,45 @@ test.describe("VNext Organization (owner)", () => {
     await expect(page).toHaveURL(new RegExp(`/next/network/stores/${storeId(0)}$`));
   });
 
+  test("Tax with VAT per product on (RTV-135): open products and waiting sales, axe clean, no sideways scroll", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockOrg(page);
+    await page.route(/\/api\/v1\/tenants\/t1\/vat-setting$/, (r) =>
+      r.fulfill(
+        json({
+          ...VAT,
+          vatRegistered: false,
+          lineTreatment: {
+            productsWithoutCategory: { undecided: 12, otherRate: 2 },
+            waitingSales: { total: 7, needCategory: 4, beforeBooksStart: 2, creditHeld: 1 },
+          },
+        }),
+      ),
+    );
+    for (const theme of ["light", "dark"] as const) {
+      await page.goto("/next/org/tax");
+      await page.evaluate((v) => window.localStorage.setItem("rt.theme.v1:user:u1", v), theme);
+      await page.reload();
+      await expect(page.locator('a[href="/next/products?tax=unclassified"]')).toBeVisible();
+      await expect(page.locator('a[href="/next/products?tax=other"]')).toBeVisible();
+      for (const [width, height] of [
+        [1280, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await expectNoAxeViolations(page, `tax lines ${appLocale} ${theme} ${width}`);
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+        if (SHOTS)
+          await page.screenshot({
+            path: `${SHOTS}/tax-lines-${appLocale}-${theme}-${width}.png`,
+            fullPage: true,
+          });
+      }
+    }
+  });
+
   for (const width of [1280, 390]) {
     test(`the record panel opens from a row and closes with Escape, back to the row, at ${width}`, async ({
       page,

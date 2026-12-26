@@ -32,7 +32,8 @@ import { type SideView, failureViews } from "@/sales-core/postingFailureLogic";
 import { erpStateKey } from "@/sales-core/saleLogic";
 import { type PostingRepairState, usePostingRepair } from "@/sales-core/usePostingRepair";
 import { useSaleScope } from "@/sales-core/useSales";
-import { useEffect, useRef, useState } from "react";
+import { useVatPerProduct } from "@/sales-core/useVatPerProduct";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
 type DetailView = Extract<SideView, { kind: "detail" }>;
@@ -115,14 +116,31 @@ function Actions({
 function Confirmation({
   view,
   repair,
+  tenantId,
   onClose,
-}: Readonly<{ view: DetailView; repair: PostingRepairState; onClose: () => void }>) {
+}: Readonly<{
+  view: DetailView;
+  repair: PostingRepairState;
+  tenantId: string | null;
+  onClose: () => void;
+}>) {
   const t = useT();
+  const [readVatAgain, setReadVatAgain] = useState(false);
+  // RTV-135: "read the VAT category again", for a sale only.
+  const vat = useVatPerProduct(tenantId, view.side === "sale");
+  const offerVat = vat.state === "on";
+  const hint = useId();
+  const choice = useRef<HTMLInputElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => confirmButton.current?.focus(), []);
+  // The choice comes before the button, so Enter never sends past it.
+  useEffect(() => {
+    if (vat.state !== "checking") (choice.current ?? confirmButton.current)?.focus();
+  }, [vat.state]);
   const pending = repair.pending === view.side;
   const send = async () => {
-    if (view.workItemRef) await repair.confirm(view.side, view.workItemRef);
+    if (view.workItemRef) {
+      await repair.confirm(view.side, view.workItemRef, offerVat && readVatAgain);
+    }
     onClose();
   };
   return (
@@ -130,11 +148,38 @@ function Confirmation({
       <p className="surface__confirm-msg">
         {t(view.side === "sale" ? "postingRepair.confirm.sale" : "postingRepair.confirm.reversal")}
       </p>
+      {offerVat ? (
+        <>
+          <label className="surface__impact-review">
+            <input
+              ref={choice}
+              type="checkbox"
+              aria-describedby={hint}
+              checked={readVatAgain}
+              disabled={pending}
+              onChange={(e) => setReadVatAgain(e.target.checked)}
+            />
+            {t("postingRepair.vatAgain.label")}
+          </label>
+          <p id={hint} className="content__sub">
+            {t("postingRepair.vatAgain.hint")}
+          </p>
+        </>
+      ) : null}
+      {vat.state === "unread" ? (
+        <p className="content__sub">
+          {t("postingRepair.vatAgain.unread")}{" "}
+          <button type="button" className="btn-ghost" onClick={vat.retry}>
+            {t("postingRepair.vatAgain.check")}
+          </button>
+        </p>
+      ) : null}
       <div className="surface__confirm-actions">
         <GatedButton
           ref={confirmButton}
           className="btn-primary"
           busy={pending}
+          disabled={vat.state === "checking"}
           onClick={() => void send()}
         >
           {t("postingRepair.confirm.submit")}
@@ -180,10 +225,12 @@ function FailureDetail({
   role,
   repair,
   timeZone,
+  tenantId,
 }: Readonly<{
   view: DetailView;
   role: string | null;
   repair: PostingRepairState;
+  tenantId: string | null;
   timeZone: string;
 }>): React.JSX.Element {
   const t = useT();
@@ -213,7 +260,7 @@ function FailureDetail({
         }
       />
       {confirming && view.workItemRef ? (
-        <Confirmation view={view} repair={repair} onClose={close} />
+        <Confirmation view={view} repair={repair} tenantId={tenantId} onClose={close} />
       ) : null}
       <Evidence view={view} timeZone={timeZone} />
     </>
@@ -271,8 +318,9 @@ export function ErpFailureBanner({
 }: Readonly<{ detail: SaleDetail; role: string | null }>): React.JSX.Element | null {
   const scope = useSaleScope();
   const repair = usePostingRepair({ scope, saleRef: detail.summary.saleRef });
-  if (!canSeeSystemDetail(role)) return null;
-  const views = failureViews(detail);
+  const system = canSeeSystemDetail(role);
+  const views = system ? failureViews(detail) : [];
+  if (!system) return null;
   if (views.length === 0 && !repair.outcome) return null;
   return (
     <div className="sale-erp-failure">
@@ -284,6 +332,7 @@ export function ErpFailureBanner({
             role={role}
             repair={repair}
             timeZone={detail.storeTimezone}
+            tenantId={scope.tenantId}
           />
         ) : (
           <StateOnly key={view.side} view={view} role={role} />

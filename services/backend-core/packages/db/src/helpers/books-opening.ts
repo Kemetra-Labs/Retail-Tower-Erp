@@ -8,7 +8,9 @@
  */
 import type { PoolClient } from "pg";
 
+import { prepareRelease } from "./books-release";
 import type { PostingClosedReason } from "./posting-failure";
+import { reheadInOrder } from "./posting-rehead";
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -57,47 +59,16 @@ export async function readBooksWait(client: Queryable, tenantId: string): Promis
 }
 
 /**
- * The opening is in: put every waiting posting of the tenant back in the feed, past the Connector's cursor, one after
- * another in the order they had. `sequence` is an identity, so only the database can give the new numbers, in the order
- * in which it visits the rows. One UPDATE is three times as fast as one per row (50,000 rows: under 3 seconds, not 8,
- * while the feed lock is held), but SQL does not promise its order. So the plan is held to a hash join that reads the
- * list from first to last and looks each id up among the tenant's rows:
- *   - no nested loop: while the statistics still show a tenant with few postings, the planner expects one row, loops
- *     over the list inside the rows and takes a minute or more for 20,000 (RTV-92);
- *   - the list is padded with NULLs, which match nothing, so that it is always the larger side and never the hashed one;
- *   - enough `work_mem` that the hash stays in one batch, because batches lose the order.
- * The result is still checked, and a wrong order is put right row by row.
- * A `DO` block takes no parameters: the tenant is the one of the transaction's RLS context. The caller holds the
- * tenant's feed sequence lock.
+ * The opening is in: put every waiting posting of the tenant back in the feed, past the Connector's cursor, in the order
+ * of its documents' own times, with each product's first stock ahead of what needs it (RTV-126, `books-release.ts`).
+ * The caller holds the tenant's feed sequence lock.
  */
-export async function releaseWaitingPostings(client: Queryable): Promise<void> {
-  await client.query(`DO $$
-DECLARE
-  waiting uuid[] := ARRAY(
-    SELECT id FROM erpnext_posting_status
-     WHERE tenant_id = current_setting('app.current_tenant')::uuid AND status = 'pending'
-       AND kind NOT IN ('opening_stock', 'opening_ledger')
-     ORDER BY sequence);
-  padded uuid[] := waiting || array_fill(NULL::uuid, ARRAY[10 * cardinality(waiting)]);
-  nestloop text := current_setting('enable_nestloop');
-  mergejoin text := current_setting('enable_mergejoin');
-  memory text := current_setting('work_mem');
-  one uuid;
-BEGIN
-  PERFORM set_config('enable_nestloop', 'off', true), set_config('enable_mergejoin', 'off', true),
-          set_config('work_mem', '128MB', true);
-  UPDATE erpnext_posting_status p SET sequence = DEFAULT
-    FROM unnest(padded) WITH ORDINALITY w(id, n) WHERE p.id = w.id;
-  IF EXISTS (SELECT 1 FROM (SELECT p.sequence, lag(p.sequence) OVER (ORDER BY w.n) AS before
-                              FROM unnest(waiting) WITH ORDINALITY w(id, n) JOIN erpnext_posting_status p ON p.id = w.id) x
-              WHERE x.before > x.sequence) THEN
-    FOREACH one IN ARRAY waiting LOOP
-      UPDATE erpnext_posting_status SET sequence = DEFAULT WHERE id = one;
-    END LOOP;
-  END IF;
-  PERFORM set_config('enable_nestloop', nestloop, true), set_config('enable_mergejoin', mergejoin, true),
-          set_config('work_mem', memory, true);
-END $$`);
+export async function releaseWaitingPostings(client: Queryable, tenantId: string): Promise<void> {
+  // With statistics from when the tenant had few postings, the planner expects one row and nests the loops (RTV-92).
+  await client.query("SET LOCAL enable_nestloop = off; SET LOCAL jit = off");
+  const ordered = await prepareRelease(client, tenantId);
+  await client.query("SET LOCAL enable_nestloop = on; SET LOCAL jit = on");
+  await reheadInOrder(client, ordered);
 }
 
 /**

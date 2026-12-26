@@ -154,7 +154,14 @@ function ViewBody({
         />
       );
     case "tax":
-      return <Tax tenantId={tenantId} tenantName={tenantName} owner={role === "owner"} />;
+      return (
+        <Tax
+          tenantId={tenantId}
+          tenantName={tenantName}
+          owner={role === "owner"}
+          allowed={adapter.allowedPaths}
+        />
+      );
     case "features":
       return (
         <Features

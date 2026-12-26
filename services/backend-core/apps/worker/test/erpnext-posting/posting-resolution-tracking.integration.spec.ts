@@ -411,3 +411,65 @@ describe("RT-451 S6: the worker freezes each line's tracking with resolution v1"
     expect((await frozen(bound.saleId)).get(bound.lineIds[0]!)?.tracking_identity_id).toBe(I_MAPPED);
   });
 });
+
+describe("RTV-133: the worker keeps each line's VAT category with resolution v1", () => {
+  /** The categories of the intent's current version, in line order. */
+  async function kept(sourceRefId: string, lineIds: readonly string[]): Promise<(string | null | undefined)[]> {
+    const r = await pg().admin.query<{ line: string; vat: string | null }>(
+      `SELECT r.sale_line_id AS line, r.vat_treatment AS vat
+         FROM erpnext_posting_status s
+         JOIN erpnext_posting_resolution r
+           ON r.intent_id = s.id AND r.resolution_version = s.current_resolution_version
+        WHERE s.tenant_id = $1 AND s.source_ref_id = $2`,
+      [TENANT, sourceRefId],
+    );
+    const byLine = new Map(r.rows.map((x) => [x.line, x.vat]));
+    return lineIds.map((l) => byLine.get(l));
+  }
+  const setProduct = (product: string, category: string) =>
+    pg().admin.query(`UPDATE tenant_products SET tax_category = $2 WHERE id = $1`, [product, category]);
+
+  it("reads the branch's own category before the product's, as the app role; a later change touches nothing", async () => {
+    if (skip) return;
+    const a = pg().admin;
+    await setProduct(P_NONE, "standard");
+    await setProduct(P_BATCH, "exempt");
+    await a.query(
+      `INSERT INTO store_product_overrides (id, tenant_id, store_id, product_id, tax_category, created_by, updated_by)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'zero_rated', $4, $4)`,
+      [TENANT, STORE, P_NONE, ACTOR],
+    );
+    const { saleId, lineIds } = await seedSale([{ product: P_NONE }, { product: P_BATCH }, { product: P_NONE }], null);
+    await postSale(saleId);
+    expect(await kept(saleId, lineIds)).toEqual(["zero_rated", "exempt", "zero_rated"]);
+
+    // The branch's row is retired and the product changed: the sale keeps what it had ...
+    await a.query(`UPDATE store_product_overrides SET retired_at = now() WHERE product_id = $1`, [P_NONE]);
+    await setProduct(P_BATCH, "standard");
+    expect(await kept(saleId, lineIds)).toEqual(["zero_rated", "exempt", "zero_rated"]);
+
+    // ... and so does its reversal, although it is created after the change.
+    const v = await a.query<{ id: string }>(
+      `INSERT INTO sale_voids (id, sale_id, tenant_id, store_id, business_date, source_system, external_id, payload_hash, created_by)
+       SELECT gen_random_uuid(), s.id, s.tenant_id, s.store_id, s.business_date, s.source_system, 'void-rtv133', s.payload_hash, $2
+         FROM sales s WHERE s.id = $1 RETURNING id`,
+      [saleId, ACTOR],
+    );
+    await new PostingRequestedConsumer(pg().app).handle(event("reversal", saleId, v.rows[0]!.id));
+    expect(await kept(v.rows[0]!.id, lineIds)).toEqual(["zero_rated", "exempt", "zero_rated"]);
+
+    // The next sale has the product's own category again.
+    const next = await seedSale([{ product: P_NONE }], null);
+    await postSale(next.saleId);
+    expect(await kept(next.saleId, next.lineIds)).toEqual(["standard"]);
+  });
+
+  it("records another rate as `other`, and text from before the list as `unclassified`", async () => {
+    if (skip) return;
+    await setProduct(P_NONE, "other");
+    await setProduct(P_BATCH, "VAT 14%");
+    const { saleId, lineIds } = await seedSale([{ product: P_NONE }, { product: P_BATCH }], null);
+    await postSale(saleId);
+    expect(await kept(saleId, lineIds)).toEqual(["other", "unclassified"]);
+  });
+});

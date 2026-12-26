@@ -348,3 +348,70 @@ describe("Organization VAT registration change (O4)", () => {
     expect(keyOf(1)).toBe(keyOf(0));
   });
 });
+
+describe("VAT per product on the Tax view (RTV-135)", () => {
+  const WAITING = { total: 0, needCategory: 0, beforeBooksStart: 0, creditHeld: 0 };
+  const lines = (undecided: number, otherRate: number, waitingSales = WAITING) =>
+    ok({
+      ...OFF,
+      lineTreatment: { productsWithoutCategory: { undecided, otherRate }, waitingSales },
+    });
+  const TURN_ON = "Register the tenant…";
+
+  test("without `lineTreatment` the view is as before, and turning on stays offered", async () => {
+    api.consoleGetTenantVatSetting.mockResolvedValue(ok(OFF));
+    mount("/next/org/tax");
+    const opener = await screen.findByRole("button", { name: TURN_ON });
+    expect(opener.getAttribute("aria-disabled")).toBeNull();
+    expect(screen.queryByText("Product VAT categories")).toBeNull();
+    expect(screen.queryByText("Sales waiting to post")).toBeNull();
+  });
+
+  test("open products are counted, linked to their list, and hold the switch", async () => {
+    allowed = ["/settings", "/catalog/products"];
+    api.consoleGetTenantVatSetting.mockResolvedValue(lines(3, 1));
+    mount("/next/org/tax");
+    const undecided = await screen.findByRole("link", { name: /3 products have no VAT category/ });
+    expect(undecided.getAttribute("href")).toBe("/next/products?tax=unclassified");
+    const other = screen.getByRole("link", { name: /1 product is at another rate/ });
+    expect(other.getAttribute("href")).toBe("/next/products?tax=other");
+    const opener = screen.getByRole("button", { name: TURN_ON });
+    expect(opener.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(opener);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("waiting sales are told with their reasons and never hold the switch", async () => {
+    api.consoleGetTenantVatSetting.mockResolvedValue(
+      lines(0, 0, { total: 5, needCategory: 2, beforeBooksStart: 0, creditHeld: 1 }),
+    );
+    mount("/next/org/tax");
+    expect(await screen.findByText(/5 sales are waiting/)).toBeTruthy();
+    expect(screen.getByText(/2 have a product without a usable/)).toBeTruthy();
+    expect(screen.getByText(/1 is a credit sale on hold/)).toBeTruthy();
+    expect(screen.queryByText(/before the books start/)).toBeNull();
+    expect(screen.getByText(/Every active product has a VAT category/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: TURN_ON }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  test("turning VAT off is never held by the products", async () => {
+    const { data } = lines(3, 0);
+    api.consoleGetTenantVatSetting.mockResolvedValue(ok({ ...(data as object), ...VAT }));
+    mount("/next/org/tax");
+    expect(await openSheet()).toBeTruthy();
+  });
+
+  test("a refusal for a product that opened meanwhile says so", async () => {
+    api.consoleGetTenantVatSetting.mockResolvedValue(lines(0, 0));
+    api.consolePublishTenantVatSetting.mockResolvedValue(
+      answer(409, "vat_products_without_category"),
+    );
+    mount("/next/org/tax");
+    fireEvent.click(await screen.findByRole("button", { name: TURN_ON }));
+    const dialog = await screen.findByRole("dialog");
+    fill(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm registration" }));
+    expect(await within(dialog).findByText(/VAT can't be turned on yet/)).toBeTruthy();
+  });
+});

@@ -113,7 +113,15 @@ export interface WorkItemLine {
   readonly erpnextBatchRef?: { readonly doctype: "Batch"; readonly name: string } | null;
   /** RT-451 S6: the frozen Tracking Profile mode, `none` or `batch` (never `serial`); omitted with `erpnextBatchRef`. */
   readonly trackingMode?: "none" | "batch";
+  /**
+   * RTV-133 (posting-feed.yaml 1.26.0-draft): the VAT category kept with the resolution. On every line while VAT per
+   * product is on (one never recorded or not decided is `unclassified`), and on none while it is off.
+   */
+  readonly vatTreatment?: VatTreatment;
 }
+
+const VAT_TREATMENTS = ["standard", "zero_rated", "exempt", "other", "unclassified"] as const;
+type VatTreatment = (typeof VAT_TREATMENTS)[number];
 
 /** RT-73: one returned line, a non-negative magnitude priced by Backend-Core. */
 export interface ReturnWorkLine {
@@ -265,6 +273,8 @@ export async function buildWorkItem(
    * byte-identical to the feed before S6.
    */
   emitTracking = false,
+  /** RTV-133: emit each line's `vatTreatment`; false keeps every line as it was before. */
+  emitVatTreatment = false,
 ): Promise<PostingWorkItem | null> {
   const s = await readPostingSaleHead(client, row.saleId);
   if (!s) return null;
@@ -306,6 +316,7 @@ export async function buildWorkItem(
       erpnextItemRef: { doctype: "Item", name: l.erpnext_item_ref },
       tenantProductRef: l.tenant_product_ref,
       ...lineTracking(l, { workItemRef: row.id, version: frozenVersion, emit: emitTracking }),
+      ...(emitVatTreatment ? { vatTreatment: VAT_TREATMENTS.find((t) => t === l.vat_treatment) ?? "unclassified" } : {}),
     });
   }
 
@@ -365,6 +376,7 @@ interface ResolvedPostingLine extends PostingSaleLine {
   readonly tracking_identity_id: string | null;
   readonly erpnext_batch_ref: string | null;
   readonly erp_hold_cause: string | null;
+  readonly vat_treatment: string | null;
 }
 
 type FrozenLineRow = Omit<ResolvedPostingLine, keyof PostingSaleLine> & { readonly sale_line_id: string };
@@ -376,6 +388,7 @@ const UNRESOLVED = {
   tracking_identity_id: null,
   erpnext_batch_ref: null,
   erp_hold_cause: null,
+  vat_treatment: null,
 } as const;
 
 /** Group rows by a key, keeping their order: the right side of a LEFT JOIN. */
@@ -409,7 +422,7 @@ async function resolvePostingLines(
     const frozen = await client.query<FrozenLineRow>(
       `SELECT r.sale_line_id::text AS sale_line_id, r.erpnext_item_ref, r.warehouse_ref,
               r.tracking_mode, r.tracking_identity_id::text AS tracking_identity_id,
-              r.erpnext_batch_ref, r.erp_hold_cause
+              r.erpnext_batch_ref, r.erp_hold_cause, r.vat_treatment
          FROM erpnext_posting_resolution r
         WHERE r.intent_id = $1::uuid
           AND r.resolution_version = $2::int
