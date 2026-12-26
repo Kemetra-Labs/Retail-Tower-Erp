@@ -229,6 +229,8 @@ export const SYNC_FAILURE_ALERT_ROLE_GRANTS: ReadonlyArray<
     "stores",
     "sales",
     "erpnext_posting_status",
+    // RTV-93: the business start date.
+    "books_start_dates",
     "memberships",
     "roles",
     "store_access",
@@ -238,6 +240,9 @@ export const SYNC_FAILURE_ALERT_ROLE_GRANTS: ReadonlyArray<
   ...["sync_failure_alert_windows", "sync_failure_alert_deliveries"].flatMap((t) =>
     ["SELECT", "INSERT", "UPDATE"].map((p) => [t, null, p] as const),
   ),
+  // RTV-93: only which opening parts exist and where they stand, never a part's body or the accountant.
+  ...["id", "tenant_id", "replaces_batch_id"].map((c) => ["books_cutover_batches", c, "SELECT"] as const),
+  ...["tenant_id", "batch_id", "kind", "posting_status_id"].map((c) => ["books_cutover_parts", c, "SELECT"] as const),
   ["users", "id", "SELECT"],
   ["users", "email", "SELECT"],
   ["users", "deleted_at", "SELECT"],

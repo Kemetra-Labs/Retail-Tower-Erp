@@ -19,6 +19,7 @@ import {
 } from './write-off-limit.rules';
 import {
   confirmedOverlapIds,
+  recordedBatchQuantities,
   requestLines,
   requestOverlaps,
   type BlockCause,
@@ -41,6 +42,8 @@ interface WriteOffRequestLineBody {
   readonly inventoryStatus: InventoryStatus;
   readonly trackingIdentityId: string | null;
   readonly trackingCode: string | null;
+  /** RTV-77: set only while the request waits and the line takes stock of a batch. */
+  readonly recordedBatchQuantity: string | null;
   readonly quantity: string;
   readonly stockingUnit: string;
   readonly reason: string;
@@ -115,6 +118,9 @@ export async function toRequestBodies(
   const blocks = groupByRequest(facts.blocks);
   const overlaps = groupByRequest(await requestOverlaps(client, waiting));
   const confirmed = await confirmedOverlapIds(client, ids);
+  const recorded = new Map(
+    (await recordedBatchQuantities(client, waiting)).map((row) => [`${row.requestId}:${row.lineNo}`, row.quantity]),
+  );
   const closes = await shortCloseDetails(client, requests.filter((r) => r.kind === 'transfer_short_close').map((r) => r.id));
   const products = [...lines.values()].flat().flatMap((l) => (l.tenantProductRef === null ? [] : [l.tenantProductRef]));
   const names = await productNamesByIds(client, [...new Set(products)]);
@@ -123,7 +129,7 @@ export async function toRequestBodies(
     return {
       ...headBody(request),
       ...approvalBody(request, caller.userId, own, facts.deciders.get(request.storeId) ?? []),
-      lines: own.map((line) => lineBody(line, names)),
+      lines: own.map((line) => lineBody(line, names, recorded.get(`${request.id}:${line.lineNo}`) ?? null)),
       totalValue: totalValue(own),
       blocks: (blocks.get(request.id) ?? []).map(({ lineNo, cause }) => ({ lineNo, cause })),
       overlaps: (overlaps.get(request.id) ?? []).map(overlapBody),
@@ -189,7 +195,11 @@ function approvalBody(request: RequestRow, callerId: string, lines: readonly Lin
   };
 }
 
-function lineBody(line: LineRow, names: ReadonlyMap<string, string>): WriteOffRequestLineBody {
+function lineBody(
+  line: LineRow,
+  names: ReadonlyMap<string, string>,
+  recordedBatchQuantity: string | null,
+): WriteOffRequestLineBody {
   return {
     lineNo: line.lineNo,
     kind: line.kind,
@@ -199,6 +209,7 @@ function lineBody(line: LineRow, names: ReadonlyMap<string, string>): WriteOffRe
     inventoryStatus: line.inventoryStatus,
     trackingIdentityId: line.trackingIdentityId,
     trackingCode: line.trackingCode,
+    recordedBatchQuantity,
     quantity: line.quantity,
     stockingUnit: line.stockingUnit,
     reason: line.reason,

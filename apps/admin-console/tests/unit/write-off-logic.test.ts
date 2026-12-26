@@ -4,6 +4,7 @@ import {
   type WriteOffDraft,
   type WriteOffLineDraft,
   actionsOf,
+  batchShortfalls,
   buildCreate,
   daysBetween,
   draftFrom,
@@ -266,4 +267,50 @@ test("small readers", () => {
   expect(daysBetween(0, 2.9 * 86_400_000)).toBe(2);
   expect(daysBetween(5, 0)).toBe(0);
   expect(localInput(new Date("2026-01-02T03:04:59"))).toBe("2026-01-02T03:04");
+});
+
+describe("what a batch approval takes out against what is recorded (RTV-77)", () => {
+  const batchLine = (over: Record<string, unknown> = {}) =>
+    requestLine({
+      trackingIdentityId: "b1",
+      trackingCode: "LOT-7",
+      quantity: "2.0000",
+      recordedBatchQuantity: "3.0000",
+      ...over,
+    });
+  const short = (...requests: unknown[]) => [...batchShortfalls(requests as WriteOffRequest[])];
+
+  test("exactly what is recorded is not short; more is, and so is anything below zero", () => {
+    expect(short(writeOff({ lines: [batchLine({ quantity: "3.0000" })] }))).toEqual([]);
+    expect(short(writeOff({ lines: [batchLine({ quantity: "3.0001" })] }))).toHaveLength(1);
+    expect(
+      short(writeOff({ lines: [batchLine({ recordedBatchQuantity: "-1.0000" })] })),
+    ).toHaveLength(1);
+  });
+
+  test("lines and requests of one batch position add up; another status or store does not", () => {
+    const two = [batchLine(), batchLine({ lineNo: 2 })];
+    expect(short(writeOff({ lines: two }))).toHaveLength(2);
+    const other = writeOff({ id: "r2", lines: [batchLine()] });
+    expect(short(writeOff({ lines: [batchLine()] }), other)).toHaveLength(2);
+    expect(
+      short(
+        writeOff({ lines: [batchLine()] }),
+        writeOff({ id: "r2", lines: [batchLine({ inventoryStatus: "damaged" })] }),
+      ),
+    ).toEqual([]);
+    expect(
+      short(
+        writeOff({ lines: [batchLine()] }),
+        writeOff({ id: "r2", storeId: "s2", lines: [batchLine()] }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a line with no batch figure, or a saved answer without the field, is left alone", () => {
+    expect(short(writeOff())).toEqual([]);
+    expect(short(writeOff({ lines: [batchLine({ recordedBatchQuantity: undefined })] }))).toEqual(
+      [],
+    );
+  });
 });

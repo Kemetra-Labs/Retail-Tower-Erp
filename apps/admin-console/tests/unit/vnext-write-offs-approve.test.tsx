@@ -139,6 +139,26 @@ describe("the one confirm and the run", () => {
     expect(new Set(keys).size).toBe(2);
   });
 
+  test("two requests that together take more of a batch than recorded say so (RTV-77)", async () => {
+    const line = requestLine({
+      trackingIdentityId: "b1",
+      trackingCode: "LOT-7",
+      quantity: "2.0000",
+      recordedBatchQuantity: "3.0000",
+    });
+    rows(writeOff({ lines: [line] }), writeOff({ id: R2, lines: [line] }));
+    mount(LIST);
+    await screen.findByRole("button", { name: "Select all shown (2)" });
+    // Each row shows the record; each alone is within it, so neither row warns.
+    expect(screen.getAllByText("3 kg")).toHaveLength(2);
+    expect(screen.queryByText(/more of this batch than is recorded/)).toBeNull();
+    await click("Select all shown (2)");
+    await click("Approve selected (2)");
+    expect(inConfirm().getByText(/more of this batch than is recorded/)).toBeTruthy();
+    expect(inConfirm().getByText("LOT-7")).toBeTruthy();
+    expect(inConfirm().getByText("3 kg")).toBeTruthy();
+  });
+
   test("an unknown value is counted, not added as zero", async () => {
     rows(one, writeOff({ id: R2 }));
     mount(LIST);

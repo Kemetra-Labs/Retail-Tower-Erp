@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 67e18b841f31c3e4e43773a6a3994bf7c08a0ada
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 1253c8a0686e7b3e71029a7aa4fc33d5a93fbfa0
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -15987,6 +15987,8 @@ export namespace InventorySchema {
         /** Format: uuid */
         trackingIdentityId: string | null;
         trackingCode: string | null;
+        /** @description RTV-77. What the store's ledger holds of this batch at the line's location and status now, which may be zero or below. Set only while the request is `pending`, on a line that names a batch and takes stock from the store; null otherwise, and for every `short_close` line. Till sales that named no batch are not in it. */
+        recordedBatchQuantity: string | null;
         quantity: components["schemas"]["PositiveDecimalQuantity"];
         stockingUnit: components["schemas"]["StockingUnit"];
         reason: string;

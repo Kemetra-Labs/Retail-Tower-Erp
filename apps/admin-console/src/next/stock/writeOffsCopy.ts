@@ -45,6 +45,8 @@ interface Words {
   unknownValue: Record<Unknown, string>;
   status: string;
   batch: string;
+  batchRecorded: string;
+  batchShort: string;
   location: string;
   primaryLocation: string;
   quantity: string;
@@ -252,6 +254,9 @@ const en: Words = {
   },
   status: "Stock status",
   batch: "Batch",
+  batchRecorded: "Recorded for this batch here",
+  batchShort:
+    "This takes out more of this batch than is recorded here. Approving leaves it below zero.",
   location: "Location",
   primaryLocation: "Primary location",
   quantity: "Quantity",
@@ -522,6 +527,9 @@ const ar: Words = {
   },
   status: "حالة المخزون",
   batch: "التشغيلة",
+  batchRecorded: "المسجَّل من هذه التشغيلة هنا",
+  batchShort:
+    "المطلوب إخراجه من هذه التشغيلة أكبر من المسجَّل منها هنا. الموافقة تجعل رصيدها أقل من صفر.",
   location: "الموقع",
   primaryLocation: "الموقع الأساسي",
   quantity: "الكمية",

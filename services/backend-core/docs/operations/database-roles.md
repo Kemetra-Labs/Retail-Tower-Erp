@@ -259,11 +259,13 @@ Legitimate deployments never set a role option.
   `SYNC_FAILURE_ALERT_DATABASE_URL` is set, the same login, database and
   distinct-role checks as the retention role, then it must hold exactly the
   privileges of `SYNC_FAILURE_ALERT_ROLE_GRANTS`: `SELECT` on `tenants`,
-  `stores`, `sales`, `erpnext_posting_status`, `memberships`, `roles`,
-  `store_access` and `audit_events`; `INSERT` on `audit_events`; `SELECT`,
-  `INSERT` and `UPDATE` on `sync_failure_alert_windows` and
-  `sync_failure_alert_deliveries`; and column `SELECT` on `users (id, email,
-  deleted_at)`. Any other privilege on any table, view or sequence outside the
+  `stores`, `sales`, `erpnext_posting_status`, `books_start_dates`,
+  `memberships`, `roles`, `store_access` and `audit_events`; `INSERT` on
+  `audit_events`; `SELECT`, `INSERT` and `UPDATE` on
+  `sync_failure_alert_windows` and `sync_failure_alert_deliveries`; and column
+  `SELECT` on `users (id, email, deleted_at)`, `books_cutover_batches (id,
+  tenant_id, replaces_batch_id)` and `books_cutover_parts (tenant_id, batch_id,
+  kind, posting_status_id)`. Any other privilege on any table, view or sequence outside the
   system schemas (a write on a posting, reconciliation or sale table, any
   `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`, a table-level `SELECT` on
   `users`) fails boot, as does a role membership. The check runs in production
@@ -1165,6 +1167,24 @@ never run by step 2.
   The `DATABASE_URL` role keeps its `SELECT, INSERT, UPDATE` on the two alert
   tables for now (the API's boot check still requires them); revoking them from
   the domain role is a separate follow-up.
+
+- **Migration `0195_sync_failure_alert_opening` (RTV-93).** The alert also
+  reads the business start date and its opening balances. Stop the old worker
+  before the new one starts: it does not know the business-wide windows and
+  would close them, so the email would be sent again. A role created from the
+  current template already has every grant. A role created before 0195 needs
+  the grants below, run by the same superuser **after the old worker stopped and
+  before the new one starts**: the boot check refuses both a missing and an
+  extra privilege, so the old worker does not boot with them and the new one does
+  not boot without them.
+
+  ```sql
+  GRANT SELECT ON books_start_dates TO sync_failure_alert;
+  GRANT SELECT (id, tenant_id, replaces_batch_id) ON books_cutover_batches TO sync_failure_alert;
+  GRANT SELECT (tenant_id, batch_id, kind, posting_status_id) ON books_cutover_parts TO sync_failure_alert;
+  ```
+
+  To go back to the old worker, `REVOKE` the same three before it starts.
 
 - **Migration `0135_redistribution_proposals` (RT-1600).** Run
   [`sql/redistribution-proposals-domain-grants.sql`](sql/redistribution-proposals-domain-grants.sql)

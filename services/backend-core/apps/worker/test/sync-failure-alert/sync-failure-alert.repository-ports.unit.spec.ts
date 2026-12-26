@@ -43,7 +43,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
     const { pool, statements } = fakePool([
       ACTIVE_TENANT,
       {
-        match: /FROM erpnext_posting_status s WHERE s\.tenant_id = \$1 AND \(s\.status = 'permanently_rejected' AND s\.closed_reason IS NULL\) GROUP BY/,
+        match: /FROM erpnext_posting_status s WHERE s\.tenant_id = \$1 AND \(s\.status = 'permanently_rejected' AND s\.closed_reason IS NULL\) AND s\.kind NOT IN \('opening_stock', 'opening_ledger'\) GROUP BY/,
         answer: () => ({
           rows: [
             { store_id: STORE_A, failure_count: 2 },
@@ -125,7 +125,7 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
 
   describe("a cleared window closes only when its condition is gone for a live store", () => {
     const OPEN_WINDOW: Rule = {
-      match: /SELECT id, store_id, condition_key FROM sync_failure_alert_windows WHERE tenant_id = \$1 AND cleared_at IS NULL/,
+      match: /SELECT id, store_id, condition_key FROM sync_failure_alert_windows WHERE tenant_id = \$1 AND store_id IS NOT NULL AND cleared_at IS NULL/,
       answer: () => ({ rows: [{ id: "w1", store_id: STORE_A, condition_key: "sale_failed_needs_repair" }] }),
     };
     const CLOSE: Rule = { match: /UPDATE sync_failure_alert_windows SET cleared_at/, answer: () => ({ rows: [], rowCount: 1 }) };
