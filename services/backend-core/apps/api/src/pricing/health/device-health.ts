@@ -48,7 +48,9 @@ function delivery(device: DeviceFacts, head: number): DeviceHealthState[] {
 }
 
 export function deviceHealthStates(device: DeviceFacts, store: StoreFacts): DeviceHealthState[] {
-  const states = store.headRevision === null ? [] : delivery(device, store.headRevision);
+  // Before the first revision a till that has applied nothing can sell nothing (spec 043 §5.4).
+  const none: DeviceHealthState[] = device.appliedRevision === null ? ["never_applied"] : [];
+  const states = store.headRevision === null ? none : delivery(device, store.headRevision);
   const age = device.lastCheckAt === null ? null : store.now.getTime() - device.lastCheckAt.getTime();
   if (age === null || age > store.maxStalenessSeconds * 1000) states.push("stale");
   if (device.clockState === "suspect") states.push("clock_suspect");

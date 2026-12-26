@@ -24,6 +24,8 @@ const id = (tag: string): string => `0a000000-0000-7000-8000-${tag.padStart(12, 
 const TILL_CURRENT = id("5f01");
 const TILL_SILENT = id("5f02");
 const TILL_REVOKED = id("5f03");
+const TILL_TROUBLED = id("5f04");
+const TILL_RECOVERED = id("5f05");
 const AUTHOR = id("5fa1");
 const path = (store: string): string => `/api/v1/stores/${store}/pricing-health`;
 
@@ -32,14 +34,14 @@ let app: INestApplication;
 
 const ajv = addFormats(new Ajv2020({ strict: false, allErrors: true }));
 
-/** One critical revision that reached STORE_A_X, and two tills' reports, written past the triggers. */
+/** A critical revision and a later one that reached STORE_A_X, and the tills' reports, written past the triggers. */
 async function seedPricing(admin: PgTestEnv["admin"]): Promise<void> {
   const c = await admin.connect();
   try {
     await c.query("BEGIN");
     await c.query("SET LOCAL session_replication_role = replica");
     await c.query(`INSERT INTO users (id, email) VALUES ($1, 'rtv20-health@example.test')`, [AUTHOR]);
-    for (const [till, label] of [[TILL_CURRENT, "current"], [TILL_SILENT, "silent"], [TILL_REVOKED, "gone"]]) {
+    for (const [till, label] of [[TILL_CURRENT, "current"], [TILL_SILENT, "silent"], [TILL_REVOKED, "gone"], [TILL_TROUBLED, "troubled"], [TILL_RECOVERED, "recovered"]]) {
       await c.query(
         `INSERT INTO devices (id, tenant_id, store_id, token_hash, label, created_at, revoked_at)
          VALUES ($1, $2, $3, decode(md5($4::text), 'hex'), $4::text, now(), CASE WHEN $4::text = 'gone' THEN now() END)`,
@@ -67,6 +69,27 @@ async function seedPricing(admin: PgTestEnv["admin"]): Promise<void> {
        VALUES ($1, $2, $3, 1, 0, now(), now(), 'anchored', now())`,
       [TENANT_A, STORE_A_X, TILL_CURRENT],
     );
+    // Received revision 1 and failed on it, with a suspect clock and a rollback yesterday.
+    await c.query(
+      `INSERT INTO pricing_device_revision_state (tenant_id, store_id, device_id, last_received_revision, last_received_epoch, last_received_at,
+                                                  last_failed_revision, last_failed_epoch, last_failure_code, last_failed_at, last_clock_state, last_check_at)
+       VALUES ($1, $2, $3, 1, 0, now(), 1, 0, 'hash_mismatch', now(), 'suspect', now())`,
+      [TENANT_A, STORE_A_X, TILL_TROUBLED],
+    );
+    // Up to date, with a rollback too old to show.
+    await c.query(
+      `INSERT INTO pricing_device_revision_state (tenant_id, store_id, device_id, last_applied_revision, last_applied_epoch,
+                                                  device_applied_at, last_applied_ack_at, last_clock_state, last_check_at)
+       VALUES ($1, $2, $3, 1, 0, now(), now(), 'anchored', now())`,
+      [TENANT_A, STORE_A_X, TILL_RECOVERED],
+    );
+    for (const [till, days] of [[TILL_TROUBLED, 1], [TILL_RECOVERED, 8]] as const) {
+      await c.query(
+        `INSERT INTO pricing_device_clock_incidents (tenant_id, store_id, device_id, kind, untrusted_episode, by_ms, trusted_floor, from_at, anchored_at, reported_at)
+         VALUES ($1, $2, $3, 'rolled_back', 1, 1000, now(), now(), now(), now() - make_interval(days => $4))`,
+        [TENANT_A, STORE_A_X, till, days],
+      );
+    }
     await c.query("COMMIT");
   } finally {
     c.release();
@@ -115,13 +138,13 @@ async function read(session?: string): Promise<{ authority: string; storeRevisio
   return res.body;
 }
 const statesOf = (body: Awaited<ReturnType<typeof read>>) =>
-  Object.fromEntries(body.devices.filter((d) => [TILL_CURRENT, TILL_SILENT, TILL_REVOKED].includes(d.deviceId)).map((d) => [d.deviceId, d.states]));
+  Object.fromEntries(body.devices.filter((d) => [TILL_CURRENT, TILL_SILENT, TILL_REVOKED, TILL_TROUBLED, TILL_RECOVERED].includes(d.deviceId)).map((d) => [d.deviceId, d.states]));
 
 describe("GET /api/v1/stores/{store_id}/pricing-health", () => {
   when("lists the Store's working tills with no states while the tenant sells legacy prices", async () => {
     const body = await read();
     expect([body.authority, body.storeRevision]).toEqual(["legacy", 1]);
-    expect(statesOf(body)).toEqual({ [TILL_CURRENT]: [], [TILL_SILENT]: [] });
+    expect(statesOf(body)).toEqual({ [TILL_CURRENT]: [], [TILL_SILENT]: [], [TILL_TROUBLED]: [], [TILL_RECOVERED]: [] });
   });
 
   when("judges each till once the tenant is on pricing, for a manager of the Store too", async () => {
@@ -129,6 +152,8 @@ describe("GET /api/v1/stores/{store_id}/pricing-health", () => {
     expect(statesOf(await read(SES_MANAGER))).toEqual({
       [TILL_CURRENT]: ["applied"],
       [TILL_SILENT]: ["never_applied", "stale", "critical_not_applied"],
+      [TILL_TROUBLED]: ["never_applied", "received", "failed", "clock_suspect", "clock_rolled_back", "critical_not_applied"],
+      [TILL_RECOVERED]: ["applied"],
     });
   });
 
@@ -140,7 +165,7 @@ describe("GET /api/v1/stores/{store_id}/pricing-health", () => {
       [path(STORE_A_X), SES_STAFF],
     ] as const) {
       const res = await get(url, session);
-      expect([res.status, res.body.error?.code]).toEqual([404, "not_found"]);
+      expect([res.status, res.body.error?.code, res.body.error?.message]).toEqual([404, "not_found", "Not Found"]);
     }
   });
 

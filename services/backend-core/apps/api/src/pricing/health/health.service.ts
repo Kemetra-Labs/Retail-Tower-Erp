@@ -1,5 +1,5 @@
 /** RTV-20 B5 — the Pricing Health read of one Store: each till and where it stands. */
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import type { Pool, PoolClient } from "pg";
 
@@ -10,6 +10,8 @@ import { storeTills } from "../../devices";
 import { isLiveStore } from "../../stores";
 import { resolveOfflineSettings } from "../offline-settings/offline-settings";
 import { latestRevisions } from "../offline-settings/offline-settings.repository";
+import { settingsNotFound } from "../offline-settings/offline-settings.service";
+import { serverNow } from "../pos-stream/pos-pricing.repository";
 import { tenantAuthority } from "../pricing-authority";
 import type { PricingReadInput } from "../pricing-query";
 import { deviceHealthStates, type DeviceHealthState } from "./device-health";
@@ -55,7 +57,7 @@ export class PricingHealthService {
     return runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
       const scope = await callerStoreScope(client, this.memberships, input);
       if (!inStoreScope(scope, storeId) || !(await isLiveStore(client, input.tenantId, storeId))) {
-        throw new NotFoundException({ code: "not_found", message: "Not found" });
+        throw settingsNotFound();
       }
       return health(client, input.tenantId, storeId);
     });
@@ -70,7 +72,8 @@ async function health(client: PoolClient, tenantId: string, storeId: string): Pr
   const tills = await storeTills(client, tenantId, storeId);
   const recorded = await recordedDevices(client, tenantId, tills.map((till) => till.id));
   const { value } = resolveOfflineSettings(await latestRevisions(client, tenantId, storeId)).effective;
-  const now = new Date();
+  // The database clock, which also stamped `last_check_at`.
+  const now = await serverNow(client);
   const store = { headRevision, criticalRevision, maxStalenessSeconds: value.maxStalenessSeconds, now };
   return {
     storeId,

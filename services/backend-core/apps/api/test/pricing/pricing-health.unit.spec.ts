@@ -22,7 +22,7 @@ describe("deviceHealthStates", () => {
     ["failed to apply a newer one", { appliedRevision: 6, receivedRevision: 6, failedRevision: 7 }, {}, ["pending", "failed"]],
     ["failed once, applied later", { failedRevision: 6 }, {}, ["applied"]],
     ["never applied", { receivedRevision: null, appliedRevision: null }, {}, ["never_applied"]],
-    ["no revision reached the Store", { appliedRevision: null }, { headRevision: null }, []],
+    ["no revision reached the Store", { appliedRevision: null }, { headRevision: null }, ["never_applied"]],
     ["just inside the staleness bound", { lastCheckAt: new Date("2026-12-10T11:00:00Z") }, {}, ["applied"]],
     ["past it", { lastCheckAt: new Date("2026-12-10T10:59:59Z") }, {}, ["applied", "stale"]],
     ["never checked", { lastCheckAt: null }, {}, ["applied", "stale"]],

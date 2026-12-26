@@ -13,11 +13,13 @@ export interface StoreRevisions {
 
 export async function storeRevisions(client: PoolClient, tenantId: string, storeId: string): Promise<StoreRevisions> {
   const r = await client.query<{ head: string | null; critical: string | null }>(
-    `SELECT max(s.revision_no)::text AS head,
-            max(s.revision_no) FILTER (WHERE r.critical)::text AS critical
-       FROM pricing_revision_stores s
-       JOIN pricing_revisions r ON r.tenant_id = s.tenant_id AND r.revision_no = s.revision_no
-      WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid`,
+    `SELECT (SELECT revision_no::text FROM pricing_revision_stores
+              WHERE tenant_id = $1::uuid AND store_id = $2::uuid
+              ORDER BY revision_no DESC LIMIT 1) AS head,
+            (SELECT s.revision_no::text FROM pricing_revision_stores s
+               JOIN pricing_revisions r ON r.tenant_id = s.tenant_id AND r.revision_no = s.revision_no
+              WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid AND r.critical
+              ORDER BY s.revision_no DESC LIMIT 1) AS critical`,
     [tenantId, storeId],
   );
   const { head, critical } = r.rows[0]!;

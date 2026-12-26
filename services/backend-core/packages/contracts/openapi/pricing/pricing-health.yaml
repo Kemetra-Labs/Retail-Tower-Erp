@@ -105,7 +105,9 @@ components:
         storeRevision:
           type: [integer, "null"]
           minimum: 1
-          description: The Store's current pricing revision; null when none reached it.
+          description: >
+            The Store's current pricing revision; null when none reached it. A
+            till that has applied nothing is then `never_applied`.
         generatedAt:
           type: string
           format: date-time
@@ -163,8 +165,8 @@ components:
         `applied`; else `never_applied` or `pending` (an older one is applied),
         plus `received` (it arrived and is not applied yet) and `failed` (an
         apply newer than the applied one failed). `stale`: no check within the
-        Store's `maxStalenessSeconds`. `clock_suspect`: the till last reported a
-        suspect clock. `clock_rolled_back`: it reported a rolled-back clock in
+        Store's `maxStalenessSeconds`. `clock_suspect`: the clock state in the
+        till's last apply report, which may be older than `lastCheckAt`. `clock_rolled_back`: it reported a rolled-back clock in
         the last 7 days. `critical_not_applied`: a critical revision reached the
         Store and the till has not applied it or a later one.
 
