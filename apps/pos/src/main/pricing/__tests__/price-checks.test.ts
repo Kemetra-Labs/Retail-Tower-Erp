@@ -5,6 +5,7 @@ import { PriceChecks } from '../price-checks.js';
 const stream = (checkNow: () => Promise<void>, requestTick = checkNow) => ({
   checkNow,
   requestTick,
+  checkFresh: checkNow,
 });
 
 describe('PriceChecks', () => {
@@ -44,6 +45,20 @@ describe('PriceChecks', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await second;
     expect(ended).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('waits up to 15 seconds for an answer from after now', async () => {
+    const checks = new PriceChecks(() => 0);
+    await checks.fresh();
+    checks.bind(stream(() => new Promise(() => undefined)));
+    const ended = vi.fn();
+    const asked = checks.fresh().then(ended);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await asked;
+    expect(ended).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 

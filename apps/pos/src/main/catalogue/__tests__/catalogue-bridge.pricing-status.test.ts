@@ -46,8 +46,10 @@ describe('catalogue.repairPriceClock', () => {
     const repairPriceClock = vi.fn(() => Promise.resolve({ kind: 'ok' as const }));
     const getCurrentSession = (): OperatorSessionForCatalogue => SESSION;
     const wired = createCatalogueBridge({ getCurrentSession, repairPriceClock });
-    expect(await wired.repairPriceClock()).toEqual({ kind: 'ok' });
-    expect(await createCatalogueBridge({ getCurrentSession }).repairPriceClock()).toEqual({
+    const seen = { till_at: '2026-12-25T00:00:00.000Z', server_at: '2026-12-24T00:00:00.000Z' };
+    expect(await wired.repairPriceClock(seen)).toEqual({ kind: 'ok' });
+    expect(repairPriceClock).toHaveBeenCalledWith(seen);
+    expect(await createCatalogueBridge({ getCurrentSession }).repairPriceClock(seen)).toEqual({
       kind: 'refused',
       reason: 'not_needed',
     });
