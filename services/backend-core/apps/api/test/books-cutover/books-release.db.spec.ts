@@ -33,7 +33,9 @@ let t: OpeningTenant;
 const skipped = (): boolean => env === null;
 
 beforeAll(async () => {
-  env = await startPgEnvOrSkip("RTV-126 release order");
+  // Its own server: the bulk seed and release are long transactions, and the change-log horizon other specs read
+  // is server-wide.
+  env = await startPgEnvOrSkip("RTV-126 release order", { isolated: true });
   if (env !== null) admin = new Pool({ connectionString: env.adminUri });
 }, 120_000);
 afterAll(async () => {
