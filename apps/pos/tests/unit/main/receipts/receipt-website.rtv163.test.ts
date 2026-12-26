@@ -1,9 +1,10 @@
 /**
  * RTV-163 — the receipt prints a website only when the till has one configured.
  *
- * Every receipt the till renders (first print, preview, duplicate, and the
+ * Every sale receipt the till renders (first print, preview, duplicate, and the
  * store-history duplicate) goes through the one composition, so each is checked
- * with the value unset, blank and set.
+ * with the value unset, blank and set. The return and sale-record slips are
+ * composed separately and never print a website; their own tests check that.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
