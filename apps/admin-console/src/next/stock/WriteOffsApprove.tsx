@@ -7,6 +7,7 @@ import {
   useApproveSeveral,
 } from "@/stock-core/useApproveSeveral";
 import {
+  batchShortfalls,
   idsToTick,
   isApproverRole,
   mutualOverlaps,
@@ -110,6 +111,41 @@ function OverlapCheck({
   );
 }
 
+/** RTV-77 the batches the chosen requests together take below what is recorded, each said once. */
+function ShortBatches({
+  c,
+  chosen,
+  stores,
+}: Readonly<{
+  c: WriteOffsCopy;
+  chosen: WriteOffRequest[];
+  stores: ReadonlyMap<string, string>;
+}>) {
+  const short = batchShortfalls(chosen);
+  const named = new Map(
+    chosen.flatMap((r) =>
+      r.lines
+        .filter((l) => short.has(`${r.id}:${l.lineNo}`))
+        .map((l) => [`${r.storeId}|${l.trackingIdentityId}`, { storeId: r.storeId, line: l }]),
+    ),
+  );
+  if (named.size === 0) return null;
+  return (
+    <div className="d-wo-flag">
+      <p className="d-wo-flag">{c.batchShort}</p>
+      <ul className="d-wo-products">
+        {[...named].map(([key, { storeId, line }]) => (
+          <li key={key}>
+            <bdi>{stores.get(storeId) ?? c.nameUnknown}</bdi>
+            <ProductName c={c} line={line} />
+            <Mono value={line.trackingCode ?? ""} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Confirm({
   c,
   chosen,
@@ -140,6 +176,7 @@ function Confirm({
             {c.total}:{" "}
             {total.value ? <ValueText c={c} value={total.value} /> : c.unknownCount(total.unknown)}
           </p>
+          <ShortBatches c={c} chosen={chosen} stores={stores} />
           {needed.map((r) => (
             <OverlapCheck
               key={r.id}

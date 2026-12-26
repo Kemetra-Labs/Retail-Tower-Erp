@@ -11,6 +11,7 @@ import {
   LIST_STATES,
   NEW_PANEL,
   type WriteOffDraft,
+  batchShortfalls,
   daysBetween,
   draftFrom,
   isApproverRole,
@@ -131,6 +132,7 @@ function Row({ c, row, stores, me, names, all, onShowAll, box }: Readonly<RowPro
           </div>
         ) : null}
       </dl>
+      {batchShortfalls([row]).size > 0 ? <p className="d-wo-flag">{c.batchShort}</p> : null}
       {row.blocks.length > 0 ? <p className="d-wo-flag">{c.blocked}</p> : null}
       {row.overlaps.length > 0 ? <p className="d-wo-flag">{kind.overlaps}</p> : null}
     </li>

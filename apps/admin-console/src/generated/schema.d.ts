@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 222d21ad58d528500d3bc2d0a42de7d6868572c6
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 0ff652c328a761b322adf6b090c59e1c38a1ab21
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -15983,6 +15983,8 @@ export namespace InventorySchema {
         /** Format: uuid */
         trackingIdentityId: string | null;
         trackingCode: string | null;
+        /** @description RTV-77. What the store's ledger holds of this batch at the line's location and status now, which may be zero or below. Set only while the request is `pending`, on a line that names a batch and takes stock from the store; null otherwise, and for every `short_close` line. Till sales that named no batch are not in it. */
+        recordedBatchQuantity: string | null;
         quantity: components["schemas"]["PositiveDecimalQuantity"];
         stockingUnit: components["schemas"]["StockingUnit"];
         reason: string;
@@ -32234,7 +32236,7 @@ export namespace PurchasingSchema {
        */
       InvoicePaymentState: "unpaid" | "partly_paid" | "paid";
       CreateSupplierInvoiceRequest: components["schemas"]["CreateReceiptsInvoiceRequest"] | components["schemas"]["CreateDirectInvoiceRequest"];
-      /** @description Bills earlier goods receipts of the same supplier, at their received cost. */
+      /** @description Bills earlier goods receipts of the same supplier, at their received cost. While purchase posting is on, what was already returned is not billed (RTV-80). */
       CreateReceiptsInvoiceRequest: {
         /**
          * @description discriminator enum property added by openapi-typescript
@@ -32253,7 +32255,7 @@ export namespace PurchasingSchema {
         dueDate: string;
         /** @description True when the supplier charges VAT on this invoice. */
         vatApplies: boolean;
-        /** @description The total printed on the supplier's invoice, VAT included. */
+        /** @description The total printed on the supplier's invoice, VAT included. While purchase posting is on it must not include returned goods (422 `returned_goods_billed`). */
         supplierTotal: components["schemas"]["NonNegativeAmount"];
         receiptIds: string[];
         note?: components["schemas"]["Note"];
@@ -32582,7 +32584,7 @@ export namespace PurchasingSchema {
       /** @description Canonical error envelope. Refusals for another tenant, another store scope, an unknown ref or a missing role are non-disclosing (§II, §XII) and never name the cause. */
       Error: {
         error: {
-          /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. RTV-46 adds: adjustment_approval_required. */
+          /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-80 adds: returned_goods_billed | return_waiting_approval. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. RTV-46 adds: adjustment_approval_required. */
           code: string;
           /** @description Human-readable summary. No sensitive data, no cause enumeration. */
           message: string;
@@ -32660,7 +32662,7 @@ export namespace PurchasingSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). RTV-42 adds: `balance_unavailable` (no ERPNext reading of the last 15 minutes; only the request for a new one is kept), `invoice_updating`, `invoice_blocked_by_return`, `credit_not_available` and `posting_off`, with `error.details` where it helps the person; an invoice still on its way to ERPNext is then `invoice_updating`, no longer `invoice_not_payable`. RTV-59 adds: `purchase_orders_off`, `order_not_open`, `order_has_receipts`, `order_mismatch` and `receipt_exceeds_order` (with `error.details`). */
+      /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). RTV-42 adds: `balance_unavailable` (no ERPNext reading of the last 15 minutes; only the request for a new one is kept), `invoice_updating`, `invoice_blocked_by_return`, `credit_not_available` and `posting_off`, with `error.details` where it helps the person; an invoice still on its way to ERPNext is then `invoice_updating`, no longer `invoice_not_payable`. RTV-59 adds: `purchase_orders_off`, `order_not_open`, `order_has_receipts`, `order_mismatch` and `receipt_exceeds_order` (with `error.details`). RTV-80 adds: `returned_goods_billed` (the `supplierTotal` of a `receipts` invoice includes goods already returned, while purchase posting is on) and `return_waiting_approval`. */
       Unprocessable: {
         headers: {
           [name: string]: unknown;
