@@ -59,6 +59,8 @@ describe('parseFeatureFlags', () => {
       shiftCashup: 'POS_PULSE_FEATURE_SHIFT_CASHUP',
       saleVoid: 'POS_PULSE_FEATURE_SALE_VOID',
       cardTender: 'POS_PULSE_FEATURE_CARD_TENDER',
+      walletTender: 'POS_PULSE_FEATURE_WALLET_TENDER',
+      instapayTender: 'POS_PULSE_FEATURE_INSTAPAY_TENDER',
     });
   });
 
@@ -73,15 +75,18 @@ describe('parseFeatureFlags', () => {
       shiftCashup: false,
       saleVoid: false,
       cardTender: false,
+      walletTender: false,
+      instapayTender: false,
     });
   });
 
-  it('always returns all nine keys as booleans', () => {
+  it('always returns all eleven keys as booleans', () => {
     const flags = parseFeatureFlags({ POS_PULSE_FEATURE_CART: 'nonsense' });
     expect(Object.keys(flags).sort()).toEqual(
       [
         'cardTender',
         'cart',
+        'instapayTender',
         'payments',
         'productSearch',
         'returns',
@@ -89,6 +94,7 @@ describe('parseFeatureFlags', () => {
         'saleVoid',
         'shiftCashup',
         'voucherTender',
+        'walletTender',
       ].sort(),
     );
     for (const value of Object.values(flags)) {
@@ -125,6 +131,8 @@ describe('parseFeatureFlags', () => {
       shiftCashup: false,
       saleVoid: false,
       cardTender: false,
+      walletTender: false,
+      instapayTender: false,
     });
   });
 
@@ -165,6 +173,15 @@ describe('parseFeatureFlags', () => {
     expect(parseFeatureFlags({ POS_PULSE_FEATURE_CARD_TENDER: 'on' }).cardTender).toBe(true);
   });
 
+  it.each([
+    ['walletTender', 'POS_PULSE_FEATURE_WALLET_TENDER'],
+    ['instapayTender', 'POS_PULSE_FEATURE_INSTAPAY_TENDER'],
+  ] as const)('RTV-170: %s is off by default and on only via %s', (key, env) => {
+    expect(parseFeatureFlags({})[key]).toBe(false);
+    expect(parseFeatureFlags({ [env]: 'off' })[key]).toBe(false);
+    expect(parseFeatureFlags({ [env]: 'on' })).toEqual({ ...parseFeatureFlags({}), [key]: true });
+  });
+
   it('ignores unrelated env vars', () => {
     expect(
       parseFeatureFlags({ POS_PULSE_FEATURE_SALE_TENDERS_SINCE: '1', CART: '1', PAYMENTS: '1' }),
@@ -172,7 +189,7 @@ describe('parseFeatureFlags', () => {
   });
 });
 
-/** Every one of the 512 combinations of the nine boolean flags. */
+/** Every one of the 2048 combinations of the eleven boolean flags. */
 function allFlagCombinations(): FeatureFlags[] {
   const keys = Object.keys(FEATURE_FLAG_ENV) as (keyof FeatureFlags)[];
   const out: FeatureFlags[] = [];
@@ -197,6 +214,8 @@ const PILOT_PROFILE: FeatureFlags = {
   shiftCashup: false,
   saleVoid: false,
   cardTender: false,
+  walletTender: false,
+  instapayTender: false,
 };
 
 describe('assessCashierProfile (D-1: fail closed on the money combination)', () => {
@@ -221,11 +240,11 @@ describe('assessCashierProfile (D-1: fail closed on the money combination)', () 
     expect(assessCashierProfile(flags)).toEqual(expected);
   });
 
-  it('rejects exactly the 128 of 512 combinations with payments on and finalization off', () => {
+  it('rejects exactly the 512 of 2048 combinations with payments on and finalization off', () => {
     const combos = allFlagCombinations();
-    expect(combos).toHaveLength(512);
+    expect(combos).toHaveLength(2048);
     const rejected = combos.filter((flags) => !assessCashierProfile(flags).ok);
-    expect(rejected).toHaveLength(128);
+    expect(rejected).toHaveLength(512);
     for (const flags of combos) {
       const expectedOk = !(flags.payments && !flags.saleFinalization);
       expect(assessCashierProfile(flags).ok).toBe(expectedOk);

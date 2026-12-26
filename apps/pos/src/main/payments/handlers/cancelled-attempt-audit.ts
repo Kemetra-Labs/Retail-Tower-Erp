@@ -38,6 +38,7 @@ export function auditCancelledAttempt(input: {
       tender_line_id,
       payment_attempt_id: row.payment_attempt_id,
       tender_type: line.tender_type,
+      ...(line.external_method == null ? {} : { external_method: line.external_method }),
       reversed_at: cancelled_at,
       // FR-008 / contract §"payments.cancel" — external_card_terminal
       // reversal cannot push the void to the terminal hardware itself,

@@ -1,6 +1,9 @@
 import type { ManagerApprovalRefusalReason } from '../../../shared/operator/manager-approval';
 import { pluralAr } from '../../../shared/formatters/arabic-plural';
-import type { RecoveryRefusalReason } from '../../../shared/operator/recovery';
+import type {
+  RecoveryOutsidePayments,
+  RecoveryRefusalReason,
+} from '../../../shared/operator/recovery';
 
 /**
  * RT-441 (RT-116 §5) — manager recovery copy. Arabic, one message per outcome;
@@ -77,6 +80,63 @@ export const RECOVERY_COPY = Object.freeze({
   // known; the list is re-read, but no message claims it was refreshed before that read has finished.
   batchNoneCancelled: 'لم يُلغَ أي بيع: تغيّرت المبيعات المحددة أو لم تعد معلّقة.',
   batchNoneEligible: 'لا توجد مبيعات معلّقة قابلة للإلغاء الجماعي الآن.',
+});
+
+/** What a sale's outside money is called, and what the manager confirms before it is ended. */
+interface RecoveryOutsideCopy {
+  readonly paid: string;
+  readonly uncertain: string;
+  readonly confirmRecorded: string;
+  readonly confirmUncertain: string;
+  readonly closeBody: string;
+  readonly closed: string;
+  readonly own: string;
+}
+
+const CARD_OUTSIDE: RecoveryOutsideCopy = {
+  paid: RECOVERY_COPY.card,
+  uncertain: RECOVERY_COPY.uncertainCard,
+  confirmRecorded: RECOVERY_COPY.confirmCard,
+  confirmUncertain: RECOVERY_COPY.confirmUncertainCard,
+  closeBody: RECOVERY_COPY.closeSaleBody,
+  closed: RECOVERY_COPY.closedSale,
+  own: RECOVERY_COPY.ownSetAside,
+};
+
+const TRANSFER_OUTSIDE: RecoveryOutsideCopy = {
+  paid: 'تحويل مدفوع',
+  uncertain: 'تحويل غير مسجّل',
+  confirmRecorded: 'أعدتُ المبلغ المحوَّل إلى العميل',
+  confirmUncertain: 'راجعتُ حساب المتجر: أُعيد المبلغ إلى العميل أو لم يصل',
+  closeBody: 'يُلغى البيع كله ولا يعود للدفع. إذا وصل المبلغ المحوَّل فأعده إلى العميل أولًا.',
+  closed: 'أُغلق البيع. لم يُسجَّل أي مبلغ محوَّل.',
+  own: 'هذا بيعك: سجّل المبلغ من «المبيعات المعلّقة»، أو يغلقه مدير آخر.',
+};
+
+const MIXED_OUTSIDE: RecoveryOutsideCopy = {
+  paid: 'بطاقة وتحويل، مدفوع',
+  uncertain: 'بطاقة أو تحويل، غير مسجّل',
+  confirmRecorded: 'ألغيتُ دفع البطاقة على جهاز البطاقة، وأعدتُ المبلغ المحوَّل إلى العميل',
+  confirmUncertain:
+    'راجعتُ جهاز البطاقات وحساب المتجر: أُلغي الخصم وأُعيد المبلغ المحوَّل، أو لم يحدثا',
+  closeBody:
+    'يُلغى البيع كله ولا يعود للدفع. ألغِ أي خصم قائم على جهاز البطاقات، وأعد أي مبلغ محوَّل إلى العميل أولًا.',
+  closed: 'أُغلق البيع. لم يُسجَّل المبلغ المعلّق.',
+  own: TRANSFER_OUTSIDE.own,
+};
+
+/** RTV-170 — a wallet or InstaPay payment is given back; only a card is voided on its machine. */
+export function recoveryOutsideCopy(
+  payments: RecoveryOutsidePayments | undefined,
+): RecoveryOutsideCopy {
+  if (payments === undefined || payments.methods.length === 0) return CARD_OUTSIDE;
+  return payments.with_card ? MIXED_OUTSIDE : TRANSFER_OUTSIDE;
+}
+
+/** The set-aside panel's title and lead: the card ones unless a transfer is in the list. */
+export const SET_ASIDE_OUTSIDE = Object.freeze({
+  title: 'مبالغ غير مسجّلة',
+  lead: 'ربما دفع العملاء هذه المبالغ ولم تُسجَّل في البيع. راجع جهاز البطاقات وحساب المتجر قبل إغلاق أي بيع.',
 });
 
 /** «سيُلغى …»: what the confirmation will do, a full sentence per plural category (UX-12). */

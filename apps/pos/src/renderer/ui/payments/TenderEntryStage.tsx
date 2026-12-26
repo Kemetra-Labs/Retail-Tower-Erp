@@ -3,9 +3,11 @@ import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { usePaymentStore, type UnrecordedCardCharge } from '../../stores/payment-store.js';
 import { TenderPicker, type TenderKind } from '../../v5/checkout/TenderPicker.js';
 import type { PaymentIntentEnvelope } from '../../../shared/cart/handoff-envelope.js';
+import type { ExternalMethod } from '../../../shared/payments/types.js';
 import type { TenderApplyRequest, TenderBridgeAPI } from '../../../shared/bridge-api.js';
 import { CashEntry } from './CashEntry.js';
 import { ExternalCardTerminalEntry } from './ExternalCardTerminalEntry.js';
+import { kindOfMethod, methodOfKind } from './outside-copy.js';
 import { VoucherEntry } from './VoucherEntry.js';
 import { ZeroDueTender } from './checkout-parts.js';
 
@@ -22,6 +24,9 @@ export interface TenderEntryStageProps {
   readonly selectedTender: TenderKind | null;
   readonly voucherEnabled: boolean;
   readonly cardEnabled: boolean;
+  /** RTV-170 */
+  readonly walletEnabled: boolean;
+  readonly instapayEnabled: boolean;
   readonly onTileKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   readonly onTenderSelect: (tender: TenderKind) => void;
   /** S3d mode: an entry for the selected tender is open (bridge wired, attempt started). */
@@ -35,8 +40,15 @@ export interface TenderEntryStageProps {
   /** RTV-84 — what a card may be charged with nothing recorded for this sale, or null. */
   readonly unrecorded: UnrecordedCardCharge | null;
   /** RTV-84 — main refused a card apply of this amount, or its answer was lost: read main. */
-  readonly onCardNotConfirmed: (amountMinor: number) => void;
+  readonly onCardNotConfirmed: (amountMinor: number, method?: ExternalMethod) => void;
   readonly onOpenShift: (() => void) | undefined;
+}
+
+/** The selected tile is an outside payment whose switch is on (or which main already holds). */
+function outsideOpen(props: Readonly<TenderEntryStageProps>): boolean {
+  if (props.selectedTender === 'external_card_terminal') return props.cardEnabled;
+  if (props.selectedTender === 'mobile_wallet') return props.walletEnabled;
+  return props.selectedTender === 'instapay' && props.instapayEnabled;
 }
 
 function TenderEntry(
@@ -49,6 +61,7 @@ function TenderEntry(
     sendTenderApply,
     onLineApplied,
   } = props;
+  const method = methodOfKind(selectedTender);
   return (
     <div className="v5-checkout__entry" data-testid="payment-surface-entry">
       {selectedTender === 'cash' && (
@@ -63,17 +76,22 @@ function TenderEntry(
           onOpenShift={props.onOpenShift}
         />
       )}
-      {selectedTender === 'external_card_terminal' && props.cardEnabled && (
+      {outsideOpen(props) && (
         <ExternalCardTerminalEntry
+          // A reference typed for one method is never kept for another.
+          key={selectedTender}
+          {...(method === undefined ? {} : { method })}
           remainingBalanceMinor={remainingBalanceMinor}
           paymentAttemptId={paymentAttemptId}
           unrecordedMinor={props.unrecorded?.amountMinor ?? null}
           unrecordedHeld={props.unrecorded?.heldByMain === true}
-          onNotConfirmed={props.onCardNotConfirmed}
+          onNotConfirmed={(amountMinor) => {
+            props.onCardNotConfirmed(amountMinor, method);
+          }}
           tenderApply={(req) => {
             // Recorded before the call: if main commits but the
             // response is lost, a later cancel still warns (RT-256).
-            usePaymentStore.getState().recordCardApplyAttempted();
+            usePaymentStore.getState().recordCardApplyAttempted(method);
             return sendTenderApply(req);
           }}
           onApplied={(response) => {
@@ -105,7 +123,9 @@ export function TenderEntryStage(props: Readonly<TenderEntryStageProps>): JSX.El
           selectedTender={props.selectedTender}
           voucherEnabled={props.voucherEnabled}
           cardEnabled={props.cardEnabled}
-          cardOnly={props.unrecorded !== null}
+          walletEnabled={props.walletEnabled}
+          instapayEnabled={props.instapayEnabled}
+          onlyTender={props.unrecorded === null ? null : kindOfMethod(props.unrecorded.method)}
           onTileKeyDown={props.onTileKeyDown}
           onTenderSelect={props.onTenderSelect}
         />

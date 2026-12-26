@@ -169,6 +169,7 @@ export function createTenderReverseHandler(deps: TenderReverseHandlerDeps): Tend
       auditEmitter.emitTenderReversed({
         ...audit,
         tender_type: fsmOutcome.tender_type,
+        ...(line.external_method == null ? {} : { external_method: line.external_method }),
         reversed_at: fsmOutcome.reversed_at,
         manual_void_required: fsmOutcome.manual_void_required,
       });

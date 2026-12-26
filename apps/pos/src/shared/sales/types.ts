@@ -16,6 +16,8 @@
  * derived union; tests assert exhaustive membership at runtime.
  */
 
+import type { ExternalMethod } from '../payments/types.js';
+
 // ── Branded primitives ───────────────────────────────────────────────────────
 
 /**
@@ -42,6 +44,9 @@ export type SaleNumber = string & { readonly __brand: 'SaleNumber' };
 export const SALES_TENDER_TYPES = ['cash', 'external_card_terminal', 'internal_voucher'] as const;
 export type SalesTenderType = (typeof SALES_TENDER_TYPES)[number];
 
+/** RTV-170 — how a listed sale was paid, naming a wallet or InstaPay payment as itself. */
+export type RecentTenderKind = SalesTenderType | ExternalMethod;
+
 /**
  * Cached per-line summary carried on the Sale row + crossing the bridge to
  * the renderer (`sales.read` response). Per FR-017 + spec §"Sensitive-data
@@ -63,6 +68,8 @@ export interface TenderLineSummary {
   amount_applied_minor: number;
   change_due_minor?: number;
   external_reference?: string;
+  /** RTV-170 — a wallet or InstaPay payment; absent for a card. */
+  external_method?: ExternalMethod;
   voucher_authority_redemption_id?: string;
   /**
    * RT-362: the source tender line, frozen at finalize. Absent on a sale
@@ -462,7 +469,7 @@ export interface RecentSaleRow {
   finalized_at: string;
   /** `subtotal_minor + total_tax_minor`. */
   total_minor: number;
-  tender_types: SalesTenderType[];
+  tender_types: RecentTenderKind[];
   selling_operator_display_name: string;
   /** The outcome of the newest print event, or `none` when there is none. */
   latest_print_outcome: PrintEventOutcome | 'none';

@@ -6,14 +6,16 @@
  */
 import type { CartRefusalReason } from '../../shared/cart/refusal';
 
-/** The three kinds of field that must never receive a scan. */
-export type RefuseKind = 'amount' | 'pin' | 'reference';
+/** The kinds of field that must never receive a scan. */
+export type RefuseKind = 'amount' | 'pin' | 'reference' | 'transfer';
 
 /** M-S5 — a scan reached a money, PIN or card-reference field. */
 export const SCAN_REFUSED_MESSAGE: Readonly<Record<RefuseKind, string>> = {
   amount: 'لا يُقبل المسح في حقل المبلغ. أدخل المبلغ بالأرقام.',
   pin: 'لا يُقبل المسح في حقل الرقم السري. أدخل الرقم السري بالأرقام.',
   reference: 'لا يُقبل المسح في حقل المرجع. اكتب المرجع من إيصال جهاز البطاقات.',
+  // RTV-170 — the reference of a wallet or InstaPay payment.
+  transfer: 'لا يُقبل المسح في حقل رقم العملية. اكتب آخر 6 خانات من رقم العملية.',
 };
 
 /**

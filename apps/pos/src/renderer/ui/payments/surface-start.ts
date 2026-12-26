@@ -1,6 +1,7 @@
 import { usePaymentStore } from '../../stores/payment-store.js';
 import type { TenderKind } from '../../v5/checkout/TenderPicker.js';
 import type { TenderApplyRequest, TenderBridgeAPI } from '../../../shared/bridge-api.js';
+import { kindOfMethod } from './outside-copy.js';
 import { BACK_REFUSED_COPY, type BackControl } from './payment-surface-logic.js';
 import type { SurfaceContext } from './payment-surface-state.js';
 import { recordStartedAttempt, resumeOpenAttempt } from './surface-resume.js';
@@ -26,14 +27,22 @@ export async function handleBackToSale(ctx: SurfaceContext, back: BackControl): 
   }
 }
 
+/** RT-700 / RTV-170 — an outside payment whose own switch is off. */
+function isOutsideOff(ctx: SurfaceContext, tender: TenderKind): boolean {
+  if (tender === 'external_card_terminal') return !ctx.cardTenderFlag;
+  if (tender === 'mobile_wallet') return !ctx.walletTenderFlag;
+  return tender === 'instapay' && !ctx.instapayTenderFlag;
+}
+
 export async function handleTenderSelect(ctx: SurfaceContext, tender: TenderKind): Promise<void> {
   // Defence in depth behind the disabled tile: never start or select a
   // voucher payment while the pilot restriction is active.
   if (tender === 'internal_voucher' && !ctx.voucherTenderFlag) return;
-  if (tender === 'external_card_terminal' && !ctx.cardTenderFlag) return;
+  if (isOutsideOff(ctx, tender)) return;
   // RTV-84: a card may already be charged for this sale. Taking it another way would
   // charge the customer twice, so the card entry (record it, or cancel) is the way on.
-  if (tender !== 'external_card_terminal' && ctx.unrecordedCharge !== null) return;
+  const { unrecordedCharge } = ctx;
+  if (unrecordedCharge !== null && tender !== kindOfMethod(unrecordedCharge.method)) return;
   // RT-298: no tender while a cancel hold stands (outcome unknown, or main
   // refuses every payment for this cart until a manager acts). Its line stays.
   if (ctx.cancelHold !== 'none') return;

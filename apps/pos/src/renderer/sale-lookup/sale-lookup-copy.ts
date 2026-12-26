@@ -35,4 +35,6 @@ export const TENDER_LABEL: Readonly<Record<string, string>> = Object.freeze({
   cash: 'نقدي',
   external_card_terminal: 'بطاقة',
   internal_voucher: 'قسيمة',
+  mobile_wallet: 'محفظة إلكترونية',
+  instapay: 'إنستاباي',
 });

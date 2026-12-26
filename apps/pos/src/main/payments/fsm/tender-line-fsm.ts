@@ -39,7 +39,7 @@ import {
 } from '../action-payload.js';
 import { heldCardLine } from '../held-card-line.js';
 import { mayBeRedeemed } from '../voucher-lines.js';
-import type { RefusalReason, TenderType } from '../../../shared/payments/types.js';
+import type { ExternalMethod, RefusalReason, TenderType } from '../../../shared/payments/types.js';
 import { isLegalTenderLineTransition } from '../../../shared/payments/fsm-types.js';
 import { isCashAmountWithinBound } from '../../../shared/payments/cash-bound.js';
 import type { CurrencyCode } from '../../../shared/money.js';
@@ -66,6 +66,8 @@ export interface ApplyTenderLineInput {
   tender_type: TenderType;
   amount_applied_minor: number;
   external_reference?: string;
+  /** RTV-170 — a wallet or InstaPay payment on an `external_card_terminal` line. */
+  external_method?: ExternalMethod;
   voucher_code?: string;
   /**
    * Wave 4 voucher path. The bridge handler resolves `vouchers.validate`
@@ -114,6 +116,7 @@ interface HoldCardInput {
   tender_line_id: string;
   payment_attempt_id: string;
   amount_applied_minor: number;
+  external_method?: ExternalMethod;
   attribution_operator_id: string;
   /** The failed apply's own key: if it was recorded after all, nothing is held. */
   action_id: string;
@@ -188,6 +191,14 @@ export interface TenderLineFsm {
    */
   confirmReversed(input: ConfirmReversedInput): ConfirmReversedOutcome;
   listAppliedLifoIds(payment_attempt_id: string): readonly string[];
+}
+
+/** RTV-170 — a card, a wallet and an InstaPay payment are never the same charge. */
+function sameExternalMethod(
+  a: { external_method?: ExternalMethod | null },
+  b: { external_method?: ExternalMethod | null },
+): boolean {
+  return (a.external_method ?? null) === (b.external_method ?? null);
 }
 
 // ── Factory ─────────────────────────────────────────────────────────────────
@@ -303,7 +314,8 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
   ): ApplyOutcome {
     const sameCharge =
       input.tender_type === 'external_card_terminal' &&
-      input.amount_applied_minor === held.amount_applied_minor;
+      input.amount_applied_minor === held.amount_applied_minor &&
+      sameExternalMethod(input, held);
     if (!sameCharge) return { kind: 'refused', reason: 'card_charge_unresolved' };
     if (held.amount_applied_minor > remaining) {
       return { kind: 'refused', reason: 'non_cash_overpayment_refused' };
@@ -329,7 +341,8 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
     return (
       line !== undefined &&
       line.applied_at !== null &&
-      line.amount_applied_minor === input.amount_applied_minor
+      line.amount_applied_minor === input.amount_applied_minor &&
+      sameExternalMethod(input, line)
     );
   }
 
@@ -354,6 +367,7 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
       state: 'refused',
       change_due_minor: null,
       external_reference: refused.external_reference,
+      external_method: input.external_method ?? null,
       voucher_redemption_intent_token: null,
       voucher_authority_redemption_id: null,
       applied_at: null,
@@ -461,6 +475,11 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
         }
       }
 
+      // RTV-170 — a method belongs to an outside payment only (the row's CHECK says the same).
+      if (input.external_method !== undefined && input.tender_type !== 'external_card_terminal') {
+        return { kind: 'refused', reason: 'invalid_input' };
+      }
+
       // external_reference regex gate (only on external_card_terminal).
       if (
         input.tender_type === 'external_card_terminal' &&
@@ -542,6 +561,7 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
             input.tender_type === 'external_card_terminal'
               ? (input.external_reference ?? null)
               : null,
+          external_method: input.external_method ?? null,
           voucher_redemption_intent_token: null,
           voucher_authority_redemption_id: null,
           applied_at: input.applied_at,
@@ -586,6 +606,7 @@ export function createTenderLineFsm(deps: TenderLineFsmDependencies): TenderLine
           state: 'applying',
           change_due_minor: null,
           external_reference: null,
+          external_method: input.external_method ?? null,
           voucher_redemption_intent_token: null,
           voucher_authority_redemption_id: null,
           applied_at: null,

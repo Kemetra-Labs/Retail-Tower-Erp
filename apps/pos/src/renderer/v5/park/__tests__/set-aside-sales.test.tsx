@@ -143,3 +143,21 @@ describe('the parked badge on the Sale', () => {
     expect(screen.getByRole('button')).toHaveTextContent(/^المبيعات المعلّقة$/);
   });
 });
+
+describe('RTV-170 — an unrecorded wallet or InstaPay payment on the parked screen', () => {
+  it.each([
+    ['mobile_wallet', PARK_COPY.walletTag],
+    ['instapay', PARK_COPY.instapayTag],
+  ] as const)('%s is named beside a card sale, under words that fit both', async (method, tag) => {
+    const other: SetAsideSaleView = {
+      ...SALE,
+      payment_attempt_id: 'pa-2',
+      uncertain_method: method,
+    };
+    show(bridges(() => Promise.resolve({ kind: 'ok', sales: [SALE, other] })));
+    const region = await screen.findByRole('region', { name: PARK_COPY.outsideHeading });
+    expect(region).toHaveTextContent(PARK_COPY.cardTag);
+    expect(region).toHaveTextContent(`${tag} ${formatHumanMoney(5_000)}`);
+    expect(region).toHaveTextContent('لا تطلب المبلغ من العميل مرة أخرى');
+  });
+});

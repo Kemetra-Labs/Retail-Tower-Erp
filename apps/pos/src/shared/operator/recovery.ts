@@ -22,7 +22,15 @@ export const RECOVERY_IPC_CHANNELS = {
 } as const;
 
 /** RT-1563: the most carts one batch may name (a till with no park limit may park many). */
+import type { ExternalMethod } from '../payments/types.js';
+
 export const RECOVERY_BATCH_MAX = 500;
+
+/** RTV-170 — which wallet or InstaPay payments a sale holds, and whether a card is there too. */
+export interface RecoveryOutsidePayments {
+  methods: readonly ExternalMethod[];
+  with_card: boolean;
+}
 
 /** The terminal's stuck payment: started, holding live tender, owned by someone else. */
 export interface RecoveryStuckAttemptView {
@@ -37,6 +45,11 @@ export interface RecoveryStuckAttemptView {
   voucher_minor: number;
   /** RTV-116: a card charge the till could not record. Never paid money; only a cancel is left. */
   uncertain_card_minor: number;
+  /**
+   * RTV-170: the wallet or InstaPay payments inside `card_minor` and `uncertain_card_minor`, which
+   * are given back there and not voided on the card machine. Absent when both are only card.
+   */
+  outside_payments?: RecoveryOutsidePayments;
   remaining_minor: number;
   started_at: string;
 }
@@ -74,6 +87,8 @@ export interface RecoverySetAsideView {
   cash_minor: number;
   card_minor: number;
   voucher_minor: number;
+  /** RTV-170: as in `RecoveryStuckAttemptView`. */
+  outside_payments?: RecoveryOutsidePayments;
   set_aside_at: string;
 }
 

@@ -284,6 +284,29 @@ describe('T160 — composition edge cases (wrap + tender variants)', () => {
     expect(out.html).not.toContain('Change due');
   });
 
+  it('names a wallet and an InstaPay payment, never as a card (RTV-170)', () => {
+    const { html } = renderReceipt(
+      payload({
+        total_change_due_minor: 0,
+        tender_lines_summary: [
+          {
+            tender_type: 'external_card_terminal',
+            external_method: 'mobile_wallet',
+            amount_applied_minor: 10000,
+          },
+          {
+            tender_type: 'external_card_terminal',
+            external_method: 'instapay',
+            amount_applied_minor: 9925,
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('محفظة إلكترونية — Mobile wallet');
+    expect(html).toContain('إنستاباي — InstaPay');
+    expect(html).not.toContain('Card');
+  });
+
   it('renders reprint_duplicate without a sequence number when none supplied', () => {
     const out = renderReceipt(payload({ variant: 'reprint_duplicate' }));
     const text = new TextDecoder().decode(out.escpos) + out.html;

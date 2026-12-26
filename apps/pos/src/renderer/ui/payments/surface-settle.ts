@@ -1,4 +1,6 @@
 import { unrecordedCardCharge, usePaymentStore } from '../../stores/payment-store.js';
+import type { ExternalMethod } from '../../../shared/payments/types.js';
+import { kindOfMethod } from './outside-copy.js';
 import type { RefusalReason } from '../../../shared/payments/types.js';
 import { appliedNetMinor } from './applied-sum.js';
 import { confirmRefusalCopy, moneyStillDue } from './payment-read-copy.js';
@@ -105,6 +107,7 @@ export async function rereadOnResume(ctx: SurfaceContext): Promise<void> {
 export async function handleCardNotConfirmed(
   ctx: SurfaceContext,
   amountMinor: number,
+  method?: ExternalMethod,
 ): Promise<void> {
   const { envelope, paymentAttemptId } = ctx;
   if (envelope === null || paymentAttemptId === null) return;
@@ -116,7 +119,11 @@ export async function handleCardNotConfirmed(
     store.cardSafety?.handoffId === envelope.handoff_action_id && store.cardSafety.voidRequired;
   if (!current && voidAsked) return;
   // Otherwise it stands even if the session ended meanwhile: the cart comes back.
-  store.markCardChargeUnrecorded({ cartId: envelope.cart_id, amountMinor });
+  store.markCardChargeUnrecorded({
+    cartId: envelope.cart_id,
+    amountMinor,
+    ...(method === undefined ? {} : { method }),
+  });
   if (current) await handleLineApplied(ctx, 'card');
 }
 
@@ -154,8 +161,9 @@ export async function handleLineApplied(
   usePaymentStore.getState().applyAttemptSnapshot(attempt);
   // RTV-84 — still not recorded: the card entry, whose button records the charge the
   // machine already made (opened again if the cashier left it, or after a remount).
-  if (readAfter === 'card' && unrecordedCardCharge(usePaymentStore.getState()) !== null) {
-    ctx.setSelectedTender('external_card_terminal');
+  const unrecorded = unrecordedCardCharge(usePaymentStore.getState());
+  if (readAfter === 'card' && unrecorded !== null) {
+    ctx.setSelectedTender(kindOfMethod(unrecorded.method));
     ctx.setPhase('entry');
     return;
   }

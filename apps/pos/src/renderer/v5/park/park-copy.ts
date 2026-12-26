@@ -1,4 +1,5 @@
 import type { CartParkRefusalReason } from '../../../shared/cart/park-types';
+import type { ExternalMethod } from '../../../shared/payments/types';
 import { businessDateTimeOf, businessDayOf } from '../../../shared/time/business-day';
 
 /**
@@ -44,6 +45,12 @@ export const PARK_COPY = Object.freeze({
   cardFinishCurrent: 'أكمل البيع الحالي أو علّقه أولًا، ثم افتح هذا البيع.',
   cardListFailed:
     'تعذّر عرض المبيعات التي لم يُسجَّل مبلغ بطاقتها. حاول مرة أخرى، وإن تكرر اطلب المدير.',
+  // RTV-170: the same for a wallet or InstaPay payment, and for a list holding both kinds.
+  outsideHeading: 'مبيعات لم يُسجَّل مبلغها',
+  walletTag: 'محفظة غير مسجّلة',
+  instapayTag: 'إنستاباي غير مسجّل',
+  outsideFoot:
+    'لا تطلب المبلغ من العميل مرة أخرى. افتح البيع لتسجيل المبلغ إذا وصل أو وافق جهاز البطاقات، أو اطلب من المدير إغلاقه.',
   // The resume review.
   reviewTitle: 'استئناف البيع',
   backToList: 'رجوع إلى القائمة',
@@ -78,6 +85,12 @@ export const PARK_COPY = Object.freeze({
   // Shift close (OD-13).
   showMyParked: 'عرض مبيعاتي المعلّقة',
 });
+
+/** RTV-170 — the tag of an unrecorded outside payment, by what it was. */
+export function uncertainTag(method: ExternalMethod | undefined): string {
+  if (method === undefined) return PARK_COPY.cardTag;
+  return method === 'mobile_wallet' ? PARK_COPY.walletTag : PARK_COPY.instapayTag;
+}
 
 /** «صنف واحد» / «صنفان» / «4 أصناف» (as drawn). */
 export function itemsLabel(n: number): string {

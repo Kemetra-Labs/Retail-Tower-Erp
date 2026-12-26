@@ -65,9 +65,16 @@ function Lines({ detail }: Readonly<{ detail: SaleHistoryDetail }>): JSX.Element
   );
 }
 
+const TENDER_LABEL: Readonly<Record<SaleHistoryTender['method'], string>> = {
+  cash: C.cash,
+  card_external: C.card,
+  voucher: C.voucher,
+  mobile_wallet: C.mobileWallet,
+  instapay: C.instapay,
+};
+
 function tenderLabel(method: SaleHistoryTender['method']): string {
-  if (method === 'cash') return C.cash;
-  return method === 'voucher' ? C.voucher : C.card;
+  return TENDER_LABEL[method];
 }
 
 function Tenders({ detail }: Readonly<{ detail: SaleHistoryDetail }>): JSX.Element {

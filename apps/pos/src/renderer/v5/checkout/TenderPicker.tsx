@@ -1,6 +1,7 @@
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import type { PaymentIntentEnvelope } from '../../../shared/cart/handoff-envelope';
+import type { ExternalMethod, TenderType } from '../../../shared/payments/types';
 import { Icon } from '../../icons/Icon';
 import type { IconName } from '../../icons/registry';
 
@@ -24,10 +25,13 @@ import type { IconName } from '../../icons/registry';
  * keyless). The selected tile carries a check glyph and `aria-checked`, so the
  * state is never colour alone (forced colours included).
  *
+ * RTV-170: a mobile wallet and an InstaPay tile follow the card one, each on its own switch and
+ * not rendered while it is off.
+ *
  * SECURITY: no card data, voucher code or balance crosses this component.
  */
 
-export type TenderKind = 'cash' | 'external_card_terminal' | 'internal_voucher';
+export type TenderKind = TenderType | ExternalMethod;
 
 export interface TenderPickerProps {
   envelope: Readonly<PaymentIntentEnvelope> | null;
@@ -38,8 +42,11 @@ export interface TenderPickerProps {
   voucherEnabled?: boolean;
   /** RT-700: whether the card tile is rendered. Fail-closed default (pilot rule). */
   cardEnabled?: boolean;
-  /** RTV-84: a card charge is unresolved, so every other method is closed. */
-  cardOnly?: boolean;
+  /** RTV-170: whether each tile is rendered. Fail-closed defaults. */
+  walletEnabled?: boolean;
+  instapayEnabled?: boolean;
+  /** RTV-84: an outside payment is unresolved, so every method but its own is closed. */
+  onlyTender?: TenderKind | null;
   /** RT-761: lets the owner swallow a held or doubled Enter/Space on a tile right after arrival. */
   onTileKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
 }
@@ -68,6 +75,22 @@ const CARD: Tile = {
   icon: 'card',
 };
 
+const WALLET: Tile = {
+  kind: 'mobile_wallet',
+  testId: 'tender-mobile-wallet',
+  label: 'محفظة إلكترونية',
+  detail: 'تحويل من محفظة العميل',
+  icon: 'wallet',
+};
+
+const INSTAPAY: Tile = {
+  kind: 'instapay',
+  testId: 'tender-instapay',
+  label: 'إنستاباي',
+  detail: 'تحويل لحظي',
+  icon: 'transfer',
+};
+
 /** The reason a closed tile shows as text, never by fading alone (RT-103). */
 const UNAVAILABLE_DETAIL = 'غير متاحة حاليًا';
 
@@ -85,13 +108,21 @@ export function TenderPicker({
   selectedTender = null,
   voucherEnabled = false,
   cardEnabled = false,
-  cardOnly = false,
+  walletEnabled = false,
+  instapayEnabled = false,
+  onlyTender = null,
   onTileKeyDown,
 }: Readonly<TenderPickerProps>): JSX.Element | null {
   // Route guard: no envelope, nothing to pay.
   if (envelope === null) return null;
 
-  const tiles: readonly Tile[] = cardEnabled ? [CASH, CARD, VOUCHER] : [CASH, VOUCHER];
+  const tiles: readonly Tile[] = [
+    CASH,
+    ...(cardEnabled ? [CARD] : []),
+    ...(walletEnabled ? [WALLET] : []),
+    ...(instapayEnabled ? [INSTAPAY] : []),
+    VOUCHER,
+  ];
 
   return (
     <section
@@ -105,9 +136,9 @@ export function TenderPicker({
       <div className="v5-tender-picker__tiles" role="radiogroup" aria-label="طريقة الدفع">
         {tiles.map((tile) => {
           const selected = selectedTender === tile.kind;
-          const closedForCard = cardOnly && tile.kind !== 'external_card_terminal';
+          const closedForOther = onlyTender !== null && tile.kind !== onlyTender;
           const unavailable =
-            closedForCard || (tile.kind === 'internal_voucher' && !voucherEnabled);
+            closedForOther || (tile.kind === 'internal_voucher' && !voucherEnabled);
           const detail = unavailable ? UNAVAILABLE_DETAIL : tile.detail;
           return (
             <button

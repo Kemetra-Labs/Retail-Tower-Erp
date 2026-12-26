@@ -725,7 +725,7 @@ describe('recovery — the manager’s own held sale (RT-837)', () => {
 
 const refusedWith = (reason: string) => ({ kind: 'refused', reason });
 
-async function payByCard(amount: number): Promise<void> {
+async function payByCard(amount: number, idempotency_key = 'k-card'): Promise<void> {
   const paid = await stack
     .build(() => cashierScope)
     .apply({
@@ -733,7 +733,7 @@ async function payByCard(amount: number): Promise<void> {
       tender_type: 'external_card_terminal',
       amount_applied_minor: amount,
       external_reference: 'A1B2C3',
-      idempotency_key: 'k-card',
+      idempotency_key,
     });
   if (paid.kind !== 'ok') throw new Error(`card refused: ${JSON.stringify(paid)}`);
 }
@@ -824,6 +824,32 @@ describe('recovery.listHeld — what it lists', () => {
       cash_minor: PAID,
       card_minor: 2_000,
       remaining_minor: TOTAL - PAID - 2_000,
+    });
+  });
+});
+
+describe('RTV-170 — a wallet or InstaPay payment on the stuck sale', () => {
+  const stuck = () => {
+    const view = recovery.listHeld();
+    return view.kind === 'held' ? view.stuck : null;
+  };
+
+  it('is named beside its amount, with whether a card is there too', async () => {
+    expect(stuck()).not.toHaveProperty('outside_payments');
+    await payByCard(2_000);
+    expect(stuck()).not.toHaveProperty('outside_payments');
+    raw.run(
+      `UPDATE payment_tender_lines SET external_method = 'instapay'
+        WHERE tender_type = 'external_card_terminal'`,
+    );
+    expect(stuck()).toMatchObject({
+      card_minor: 2_000,
+      outside_payments: { methods: ['instapay'], with_card: false },
+    });
+    await payByCard(1_000, 'k-card-2');
+    expect(stuck()).toMatchObject({
+      card_minor: 3_000,
+      outside_payments: { methods: ['instapay'], with_card: true },
     });
   });
 });

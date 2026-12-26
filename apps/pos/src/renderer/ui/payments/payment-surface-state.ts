@@ -2,9 +2,11 @@ import { useRef, useState, type Dispatch, type RefObject, type SetStateAction } 
 
 import { useOperatorSessionStore } from '../../stores/operator-session-store.js';
 import {
+  outsideKinds,
   unrecordedCardCharge,
   usePaymentStore,
   type CancelHold,
+  type OutsideKind,
   type UnrecordedCardCharge,
 } from '../../stores/payment-store.js';
 import { useFeatureFlagsStore } from '../../stores/feature-flags-store.js';
@@ -94,6 +96,11 @@ export interface SurfaceContext {
   readonly saleFinalizationFlag: boolean;
   readonly voucherTenderFlag: boolean;
   readonly cardTenderFlag: boolean;
+  /** RTV-170 — the wallet and InstaPay tiles. */
+  readonly walletTenderFlag: boolean;
+  readonly instapayTenderFlag: boolean;
+  /** RTV-170 — the outside payments that may stand for this sale. */
+  readonly outsideKinds: readonly OutsideKind[];
   /** RT-854 / RT-855 — what the payment must cover (0 with no envelope: nothing renders then). */
   readonly dueMinor: number;
   readonly props: PaymentSurfaceProps;
@@ -218,7 +225,13 @@ export function usePaymentSurfaceState(props: PaymentSurfaceProps): SurfaceConte
   // card tile and refuses a card selection here; main refuses the apply too.
   // RTV-116: a charge main already holds is still recorded after the flag goes off.
   const cardTenderOn = useFeatureFlagsStore((s) => s.cardTender);
-  const cardTenderFlag = cardTenderOn || unrecordedCharge?.heldByMain === true;
+  const walletTenderOn = useFeatureFlagsStore((s) => s.walletTender);
+  const instapayTenderOn = useFeatureFlagsStore((s) => s.instapayTender);
+  const heldKind =
+    unrecordedCharge?.heldByMain === true ? (unrecordedCharge.method ?? 'card') : null;
+  const cardTenderFlag = cardTenderOn || heldKind === 'card';
+  const walletTenderFlag = walletTenderOn || heldKind === 'mobile_wallet';
+  const instapayTenderFlag = instapayTenderOn || heldKind === 'instapay';
 
   // paymentAttemptId is the source-of-truth from the paymentSlice projection
   // (set by payments.start → payments.read flow, or seeded by tests via
@@ -249,6 +262,14 @@ export function usePaymentSurfaceState(props: PaymentSurfaceProps): SurfaceConte
     saleFinalizationFlag,
     voucherTenderFlag,
     cardTenderFlag,
+    walletTenderFlag,
+    instapayTenderFlag,
+    outsideKinds: outsideKinds({
+      cardSafety,
+      envelope,
+      paymentSlice,
+      unrecordedCardCharges: unrecordedCharge === null ? [] : [unrecordedCharge],
+    }),
     dueMinor,
     props,
     selectedTender,

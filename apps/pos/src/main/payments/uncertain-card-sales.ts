@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { ActionCategory, AuditEvent } from '../../shared/audit/event-shape.js';
 import type {
+  ExternalMethod,
   PaymentsListSetAsideResponse,
   PaymentsResumeSetAsideResponse,
   PaymentsSetAsideResponse,
@@ -75,9 +76,13 @@ type Run = { run(...params: unknown[]): { changes: number } };
 
 const ROLES = ['cashier', 'manager', 'admin'] as const;
 
-const HELD_AMOUNT = `(SELECT l.amount_applied_minor FROM payment_tender_lines l
+const held = (column: 'amount_applied_minor' | 'external_method'): string =>
+  `(SELECT l.${column} FROM payment_tender_lines l
     WHERE l.payment_attempt_id = a.payment_attempt_id
       AND l.tender_type = 'external_card_terminal' AND l.state = 'applying' LIMIT 1)`;
+const HELD_AMOUNT = held('amount_applied_minor');
+/** RTV-170 — NULL when the held charge was the card machine's. */
+const HELD_METHOD = held('external_method');
 
 const refused = (reason: RefusalReason): { kind: 'refused'; reason: RefusalReason } => ({
   kind: 'refused',
@@ -146,13 +151,20 @@ function ownSales(db: DatabaseHandle, session: OperatorSessionForPayments): SetA
       `SELECT a.payment_attempt_id, a.envelope_subtotal_minor AS total_minor, a.set_aside_at,
               (SELECT COUNT(*) FROM cart_lines l
                 WHERE l.cart_id = a.envelope_cart_id AND l.removed_at IS NULL) AS line_count,
-              COALESCE(${HELD_AMOUNT}, 0) AS uncertain_card_minor
+              COALESCE(${HELD_AMOUNT}, 0) AS uncertain_card_minor,
+              ${HELD_METHOD} AS uncertain_method
          FROM payment_attempts a
         WHERE a.tenant_id = ? AND a.branch_id = ? AND a.terminal_id = ?
           AND a.acting_operator_id = ? AND a.state = 'started' AND a.set_aside_at IS NOT NULL
         ORDER BY a.set_aside_at DESC, a.rowid DESC`,
-    ) as All<SetAsideSaleView>
-  ).all(session.tenant_id, session.branch_id, session.terminal_id, session.operator_id);
+    ) as All<
+      Omit<SetAsideSaleView, 'uncertain_method'> & { uncertain_method: ExternalMethod | null }
+    >
+  )
+    .all(session.tenant_id, session.branch_id, session.terminal_id, session.operator_id)
+    .map(({ uncertain_method, ...sale }) =>
+      uncertain_method === null ? sale : { ...sale, uncertain_method },
+    );
 }
 
 export function createUncertainCardSales(deps: UncertainCardSalesDeps): UncertainCardSales {

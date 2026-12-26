@@ -42,7 +42,7 @@ const REFUSAL_COPY: Readonly<Record<ReturnsRefusalReason, string>> = Object.free
   invalid_input: 'بيانات الطلب غير صالحة. راجع رقم البيع والكميات.',
   sale_not_found: 'لا يوجد بيع بهذا الرقم في هذا المتجر.',
   sale_not_synced: 'لم يُرسَل هذا البيع إلى الخادم بعد، فلا يمكن إرجاعه الآن.',
-  card_tender_blocked: 'دُفع هذا البيع ببطاقة كليًا أو جزئيًا، والاسترداد هنا نقدي فقط.',
+  card_tender_blocked: 'دُفع هذا البيع ببطاقة أو تحويل كليًا أو جزئيًا، والاسترداد هنا نقدي فقط.',
   sale_voided: 'هذا البيع ملغى، فلا يمكن إرجاعه.',
   nothing_returnable: 'أُرجعت كل أصناف هذا البيع من قبل.',
   line_not_returnable: 'أحد الأصناف المختارة لم يعد قابلًا للإرجاع. ابحث عن البيع من جديد.',

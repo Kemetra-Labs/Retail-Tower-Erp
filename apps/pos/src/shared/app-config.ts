@@ -118,5 +118,18 @@ export interface AppConfig {
      * as `tender.refused`. `payments.start` is tender-neutral and unaffected.
      */
     cardTender?: boolean;
+    /**
+     * RTV-170 — the cashier can record a mobile wallet payment (`external_card_terminal` with
+     * `external_method = mobile_wallet`). The customer pays outside the till; nothing talks to the
+     * wallet company.
+     *
+     * Defaults to `false`. Flip via `POS_PULSE_FEATURE_WALLET_TENDER` in main. Fail-closed: main
+     * refuses the tender as `external_method_disabled`, audited. Turn it on only after the server
+     * accepts the method (`POS_SALE_TRANSFER_TENDER_ENABLED`) and every till of the shop runs a
+     * version that knows it: a sale the server refuses stays unsent.
+     */
+    walletTender?: boolean;
+    /** RTV-170 — the same for InstaPay (`POS_PULSE_FEATURE_INSTAPAY_TENDER`). */
+    instapayTender?: boolean;
   };
 }

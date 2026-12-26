@@ -3,18 +3,15 @@ import type { JSX } from 'react';
 import { useScanOwner } from '../../scan/ScanGuardHost.js';
 import { SCAN_SALE_COMPLETE_MESSAGE } from '../../scan/scan-messages.js';
 import { useScanNoticeStore } from '../../scan/scan-notice-store.js';
+import type { OutsideKind } from '../../stores/payment-store.js';
 import { ConfirmDialog } from '../../v5/foundation/ConfirmDialog.js';
 import { ToneIcon } from '../../v5/foundation/ToneIcon.js';
 import { Icon } from '../../icons/Icon.js';
 import { Notice } from '../../v5/foundation/Notice.js';
 import { DISCOUNT_COPY } from '../../v5/sale/discount/discount-copy.js';
-import {
-  BACK_REASON_COPY,
-  CARD_CANCEL_BODY,
-  CARD_CANCEL_TITLE,
-  backReasonTone,
-  type BackControl,
-} from './payment-surface-logic.js';
+import { backReasonTone, type BackControl } from './payment-surface-logic.js';
+
+import { backReasonCopy, cancelCopy } from './outside-copy.js';
 
 /**
  * RT-1226 — the small presentational pieces of PaymentSurface, moved out of
@@ -62,7 +59,9 @@ export function UnavailableCommit(): JSX.Element {
 }
 
 /** Why Back is disabled: money recorded, money reversed, or an entry is open. */
-export function BackBlockedReason(props: Readonly<{ back: BackControl }>): JSX.Element | null {
+export function BackBlockedReason(
+  props: Readonly<{ back: BackControl; kinds: readonly OutsideKind[] }>,
+): JSX.Element | null {
   if (!props.back.showReason || props.back.reason === null) return null;
   const tone = backReasonTone(props.back.reason);
   // RT-243 W1-C: the V5 Notice treatment (tone border, tint, tone icon), so the
@@ -80,7 +79,7 @@ export function BackBlockedReason(props: Readonly<{ back: BackControl }>): JSX.E
       ) : (
         <ToneIcon tone={tone} />
       )}
-      <span>{BACK_REASON_COPY[props.back.reason]}</span>
+      <span>{backReasonCopy(props.back.reason, props.kinds)}</span>
     </output>
   );
 }
@@ -120,13 +119,18 @@ export function SettledScanOwner(): null {
  * the terminal; «رجوع» keeps the entry, «تأكيد الإلغاء» sends the cancel.
  */
 export function CardCancelConfirm(
-  props: Readonly<{ onDismiss: () => void; onConfirm: () => void }>,
+  props: Readonly<{
+    kinds: readonly OutsideKind[];
+    onDismiss: () => void;
+    onConfirm: () => void;
+  }>,
 ): JSX.Element {
+  const copy = cancelCopy(props.kinds);
   return (
     <ConfirmDialog
-      label={CARD_CANCEL_TITLE}
-      title={CARD_CANCEL_TITLE}
-      body={CARD_CANCEL_BODY}
+      label={copy.title}
+      title={copy.title}
+      body={copy.body}
       cancelLabel="رجوع"
       confirmLabel="تأكيد الإلغاء"
       tone="danger"

@@ -51,6 +51,7 @@ import { bindPaymentTenderLinesRepository } from '../../../../src/main/payments/
 import { createUncertainCardSales } from '../../../../src/main/payments/uncertain-card-sales.js';
 import type { TenderApplyResponse } from '../../../../src/shared/bridge-api.js';
 import type { AuditEvent } from '../../../../src/shared/audit/event-shape.js';
+import type { ExternalMethod } from '../../../../src/shared/payments/types.js';
 import type { Role } from '../../../../src/shared/operator/role.js';
 
 const TERMINAL = 'terminal-1';
@@ -111,7 +112,7 @@ function boot() {
   });
   registerHeldCartLifecycle({ sessionManager: sessions, heldCarts: held });
   const scope = () => resolveSessionScope(sessions.getCurrent(), TERMINAL);
-  const flags = { card: true, unitsWaiting: false };
+  const flags = { card: true, methods: true, unitsWaiting: false };
   const warn = vi.fn();
   const validateVoucher = vi.fn();
   const shared = {
@@ -127,6 +128,7 @@ function boot() {
     tenderLineFsm,
     uuid,
     isCardTenderEnabled: () => flags.card,
+    isExternalMethodEnabled: () => flags.methods,
     logger: { warn },
     validateVoucher,
   };
@@ -261,7 +263,11 @@ function pay(
   payment_attempt_id: string,
   tender_type: Tender,
   amount_applied_minor: number,
-  over: { idempotency_key?: string; external_reference?: string } = {},
+  over: {
+    idempotency_key?: string;
+    external_reference?: string;
+    external_method?: ExternalMethod;
+  } = {},
 ): Promise<TenderApplyResponse> {
   return app.apply({
     payment_attempt_id,
@@ -274,7 +280,13 @@ function pay(
 }
 
 /** A card apply whose write fails after the machine charged: the handler throws. */
-async function failCard(app: App, id: string, amount = TOTAL, key = 'k-card'): Promise<void> {
+async function failCard(
+  app: App,
+  id: string,
+  amount = TOTAL,
+  key = 'k-card',
+  method?: ExternalMethod,
+): Promise<void> {
   const failing = createTenderApplyHandler({
     ...app.applyDeps,
     tenderLineFsm: {
@@ -290,6 +302,7 @@ async function failCard(app: App, id: string, amount = TOTAL, key = 'k-card'): P
       tender_type: 'external_card_terminal',
       amount_applied_minor: amount,
       idempotency_key: key,
+      ...(method === undefined ? {} : { external_method: method }),
     }),
   ).rejects.toThrow('disk I/O error');
 }
@@ -498,6 +511,65 @@ describe('while a charge is held', () => {
     await expect(pay(app, id, 'external_card_terminal', TOTAL)).resolves.toMatchObject({
       kind: 'ok',
     });
+  });
+});
+
+describe('RTV-170 — a wallet or InstaPay payment the till could not record', () => {
+  async function heldTransfer(app: App, method: ExternalMethod): Promise<string> {
+    signIn(app, OWNER);
+    const id = await checkout(app, 'cart-1');
+    await failCard(app, id, TOTAL, 'k-transfer', method);
+    return id;
+  }
+  const methodsOf = (id: string): unknown[][] =>
+    rows(
+      `SELECT external_method, state FROM payment_tender_lines WHERE payment_attempt_id = ?`,
+      id,
+    );
+
+  it.each([
+    ['mobile_wallet', 'instapay'],
+    ['instapay', 'mobile_wallet'],
+  ] as const)('%s is held as itself; only it records the charge', async (method, other) => {
+    const app = boot();
+    const id = await heldTransfer(app, method);
+    expect(methodsOf(id)).toEqual([[method, 'applying']]);
+    // The same amount by card or by the other method is another payment.
+    await expect(pay(app, id, 'external_card_terminal', TOTAL)).resolves.toEqual(UNRESOLVED);
+    await expect(
+      pay(app, id, 'external_card_terminal', TOTAL, { external_method: other }),
+    ).resolves.toEqual(UNRESOLVED);
+    // Its own switch may be off by now.
+    app.flags.methods = false;
+    await expect(
+      pay(app, id, 'external_card_terminal', TOTAL, { external_method: method }),
+    ).resolves.toMatchObject({ kind: 'ok' });
+    expect(methodsOf(id)).toEqual([[method, 'applied']]);
+  });
+
+  it('is never held when its switch refused it: nobody was asked to pay', async () => {
+    const app = boot();
+    signIn(app, OWNER);
+    app.flags.methods = false;
+    const id = await checkout(app, 'cart-1');
+    await expect(
+      pay(app, id, 'external_card_terminal', TOTAL, { external_method: 'instapay' }),
+    ).resolves.toEqual({ kind: 'refused', reason: 'external_method_disabled' });
+    expect(tenderOf(id)).toEqual([]);
+  });
+
+  it('is named in the set-aside list; a card there is not', async () => {
+    const app = boot();
+    const id = await heldTransfer(app, 'mobile_wallet');
+    expect(app.setAside(id)).toEqual({ kind: 'ok' });
+    const second = await checkout(app, 'cart-2');
+    await failCard(app, second);
+    expect(app.setAside(second)).toEqual({ kind: 'ok' });
+    const list = app.list();
+    if (list.kind !== 'ok') throw new Error('list refused');
+    const byId = new Map(list.sales.map((s) => [s.payment_attempt_id, s]));
+    expect(byId.get(id)).toMatchObject({ uncertain_method: 'mobile_wallet' });
+    expect(byId.get(second)).not.toHaveProperty('uncertain_method');
   });
 });
 

@@ -21,6 +21,7 @@
  * The repository only commits the row state the caller specifies.
  */
 
+import type { ExternalMethod } from '../../../shared/payments/types.js';
 import type { DatabaseHandle } from '../../db/client.js';
 
 interface PrepareRun {
@@ -62,6 +63,8 @@ export interface PaymentTenderLineRow {
    * in that request. Not null means the voucher may have been used. Main process only.
    */
   voucher_redeem_operator_user_id?: string | null;
+  /** RTV-170 (migration 0088) — a wallet or InstaPay payment; NULL is the card machine. */
+  external_method?: ExternalMethod | null;
 }
 
 export interface InsertPaymentTenderLineInput {
@@ -82,6 +85,8 @@ export interface InsertPaymentTenderLineInput {
   attribution_operator_id: string;
   apply_order: number;
   last_action_id: string;
+  /** RTV-170 — left out for a card, cash or voucher line. */
+  external_method?: ExternalMethod | null;
 }
 
 /**
@@ -187,8 +192,8 @@ export function bindPaymentTenderLinesRepository(db: DatabaseHandle): PaymentTen
        change_due_minor, external_reference,
        voucher_redemption_intent_token, voucher_authority_redemption_id,
        applied_at, refused_at, reversed_at, reversal_pending_since,
-       refusal_reason, attribution_operator_id, apply_order, last_action_id
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       refusal_reason, attribution_operator_id, apply_order, last_action_id, external_method
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ) as PrepareRun;
 
   const updateToApplied = db.prepare(
@@ -278,6 +283,7 @@ export function bindPaymentTenderLinesRepository(db: DatabaseHandle): PaymentTen
         input.attribution_operator_id,
         input.apply_order,
         input.last_action_id,
+        input.external_method ?? null,
       );
     },
 

@@ -64,6 +64,7 @@ const MIGRATIONS = [
   '0027_extend_terminal_assignment.sql',
   '0028_extend_sales_with_lines_json.sql',
   '0050_carts_park.sql',
+  '0088_tender_line_external_method.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;
@@ -501,5 +502,53 @@ describe('RT-362 — existing readers are unaffected by the frozen identity', ()
     expect(localTenderEvidence(identified)).toBe('cash');
     expect(saleNetCashMinor(IDENTIFIED_JSON)).toBe(saleNetCashMinor(LEGACY_JSON));
     expect(saleNetCashMinor(IDENTIFIED_JSON)).toBe(5500);
+  });
+});
+
+describe('RTV-170 — a wallet or InstaPay payment on the finalized sale', () => {
+  it('keeps its method and reference for the server; a card reference and the audit stay masked', () => {
+    seedSettlement([
+      { id: 'tl-w', amount: 3000, change: null, state: 'applied', order: 1 },
+      { id: 'tl-c', amount: 2500, change: null, state: 'applied', order: 2 },
+    ]);
+    db.run(
+      `UPDATE payment_tender_lines SET tender_type = 'external_card_terminal',
+         external_reference = 'A1B2C3',
+         external_method = CASE tender_line_id WHEN 'tl-w' THEN 'mobile_wallet' END`,
+    );
+    expect(finalizer().finalize(dispatch()).kind).toBe('finalized');
+    expect(JSON.parse(persistedSummaryJson())).toEqual([
+      {
+        tender_type: 'external_card_terminal',
+        amount_applied_minor: 3000,
+        external_reference: 'A1B2C3',
+        external_method: 'mobile_wallet',
+        tender_line_id: 'tl-w',
+        sequence: 1,
+      },
+      {
+        tender_type: 'external_card_terminal',
+        amount_applied_minor: 2500,
+        external_reference: '*****',
+        tender_line_id: 'tl-c',
+        sequence: 2,
+      },
+    ]);
+    const audit = JSON.stringify(captured);
+    expect(audit).toContain('mobile_wallet');
+    expect(audit).not.toContain('A1B2C3');
+    // The capture reads the same summary.
+    const row = bindSalesRepository(makeSqlJsHandle(db)).findByHandoffActionId('handoff-1');
+    if (row === null) throw new Error('no sale');
+    const since = '2020-01-01T00:00:00.000Z';
+    const { tenders } = buildCapturePayload(row, { tendersSince: since, tenderRefsSince: since });
+    expect(tenders?.map((t) => [t.method, t.reference])).toEqual([
+      ['mobile_wallet', 'A1B2C3'],
+      ['card_external', undefined],
+    ]);
+    // Not drawer cash: a cash-only return is refused and the shift does not count it.
+    expect(hasCashTender(row.tender_lines_summary_json)).toBe(false);
+    expect(localTenderEvidence(row)).not.toBe('cash');
+    expect(saleNetCashMinor(row.tender_lines_summary_json)).toBe(0);
   });
 });

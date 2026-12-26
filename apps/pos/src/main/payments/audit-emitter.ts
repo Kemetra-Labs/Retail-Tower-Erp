@@ -34,6 +34,7 @@
 
 import { findForbiddenKey } from '../audit/find-forbidden-key.js';
 import type {
+  ExternalMethod,
   PaymentAuditCategory,
   TenderType,
   FailureReason,
@@ -89,6 +90,8 @@ export interface EmitTenderLineBreakdown {
   amount_applied_minor: number;
   change_due_minor?: number;
   external_reference?: string;
+  /** RTV-170 — a wallet or InstaPay payment; absent for a card. */
+  external_method?: ExternalMethod;
   applied_at: string;
   attribution_operator_id: string;
 }
@@ -120,6 +123,8 @@ export interface EmitTenderAppliedInput extends BaseAuditContext {
   amount_applied_minor: number;
   change_due_minor?: number;
   external_reference?: string;
+  /** RTV-170 — a wallet or InstaPay payment; absent for a card. */
+  external_method?: ExternalMethod;
   applied_at: string;
 }
 
@@ -127,6 +132,7 @@ export interface EmitTenderRefusedInput extends BaseAuditContext {
   tender_line_id: string;
   payment_attempt_id: string;
   tender_type: TenderType;
+  external_method?: ExternalMethod;
   refusal_reason: RefusalReason;
   refused_at: string;
 }
@@ -135,6 +141,7 @@ export interface EmitTenderReversedInput extends BaseAuditContext {
   tender_line_id: string;
   payment_attempt_id: string;
   tender_type: TenderType;
+  external_method?: ExternalMethod;
   reversed_at: string;
   manual_void_required: boolean;
   /**
@@ -301,6 +308,7 @@ function redactedLineBreakdown(line: EmitTenderLineBreakdown): Record<string, un
   if (line.tender_type === 'external_card_terminal' && line.external_reference !== undefined) {
     out.external_reference = '*****';
   }
+  if (line.external_method !== undefined) out.external_method = line.external_method;
   return out;
 }
 
@@ -412,6 +420,7 @@ export function createPaymentAuditEmitter(
       ) {
         payload.external_reference = '*****';
       }
+      if (input.external_method !== undefined) payload.external_method = input.external_method;
       emit({
         action_category: 'tender.applied',
         payment_attempt_id: input.payment_attempt_id,
@@ -439,6 +448,9 @@ export function createPaymentAuditEmitter(
           tender_line_id: input.tender_line_id,
           payment_attempt_id: input.payment_attempt_id,
           tender_type: input.tender_type,
+          ...(input.external_method === undefined
+            ? {}
+            : { external_method: input.external_method }),
           refusal_reason: input.refusal_reason,
           refused_at: input.refused_at,
           attribution_operator_id: input.attribution_operator_id,
@@ -462,6 +474,7 @@ export function createPaymentAuditEmitter(
       if (input.reversal_pending_since !== undefined) {
         payload.reversal_pending_since = input.reversal_pending_since;
       }
+      if (input.external_method !== undefined) payload.external_method = input.external_method;
       emit({
         action_category: 'tender.reversed',
         payment_attempt_id: input.payment_attempt_id,

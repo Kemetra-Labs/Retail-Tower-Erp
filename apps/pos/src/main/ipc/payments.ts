@@ -25,7 +25,11 @@ import {
   TENDER_IPC_CHANNELS,
   VOUCHERS_IPC_CHANNELS,
 } from '../../shared/payments/channels.js';
-import type { PaymentRefusal, TenderType } from '../../shared/payments/types.js';
+import {
+  isExternalMethod,
+  type PaymentRefusal,
+  type TenderType,
+} from '../../shared/payments/types.js';
 import type { PaymentsCancelHandler } from '../payments/handlers/payments-cancel.js';
 import type { PaymentsConfirmHandler } from '../payments/handlers/payments-confirm.js';
 import type { PaymentsReadHandler } from '../payments/handlers/payments-read.js';
@@ -206,6 +210,13 @@ function asTenderApplyReq(value: unknown): TenderApplyRequest | null {
     amount_applied_minor: v['amount_applied_minor'],
     idempotency_key: v['idempotency_key'],
   };
+  // RTV-170: the method decides what is recorded, so a bad one refuses the request instead of
+  // being dropped (a dropped one would record a wallet payment as a card).
+  if (v['external_method'] !== undefined) {
+    if (!isExternalMethod(v['external_method'])) return null;
+    if (v['tender_type'] !== 'external_card_terminal') return null;
+    req.external_method = v['external_method'];
+  }
   // Optional fields — only attach when present + well-typed.
   if (typeof v['external_reference'] === 'string') {
     (req as { external_reference?: string }).external_reference = v['external_reference'];

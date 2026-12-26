@@ -74,6 +74,7 @@ import {
   type ManualDiscountKind,
   type ManualDiscountReasonCode,
 } from '../../shared/cart/manual-discount.js';
+import { isExternalMethod, type ExternalMethod } from '../../shared/payments/types.js';
 import type { SaleLineDiscountAuthoritySource } from '../../shared/sales/sale-line-discount.js';
 import { CAPTURE_APPROVER_ROLES, captureRoleOf, saleHasLineDiscount } from './discount-hold.js';
 import { NO_RESOLVED_ROLES, type ResolvedDiscountRoles } from './discount-role-resolutions.js';
@@ -130,8 +131,10 @@ export interface CaptureSaleLineDiscount {
  * (the frozen `tender_line_id`) and `sequence` (its frozen 1-based apply rank).
  */
 export interface CaptureSaleTender {
-  method: 'cash' | 'card_external' | 'voucher';
+  method: 'cash' | 'card_external' | 'voucher' | ExternalMethod;
   amountMinor: number;
+  /** RTV-170 — the reference typed for a wallet or InstaPay payment. Never sent for a card. */
+  reference?: string;
   redemptionId?: string;
   tenderRef?: string;
   sequence?: number;
@@ -370,6 +373,9 @@ interface PersistedTenderLine {
   tender_type?: unknown;
   amount_applied_minor?: unknown;
   change_due_minor?: unknown;
+  /** RTV-170 — kept unmasked on a wallet or InstaPay line only. */
+  external_reference?: unknown;
+  external_method?: unknown;
   /** RT-1331: the V-A redemption id frozen on an `internal_voucher` line. */
   voucher_authority_redemption_id?: unknown;
   /** RT-362: the line's stable identity, frozen with the summary. */
@@ -383,6 +389,9 @@ const TENDER_METHOD: Readonly<Record<string, CaptureSaleTender['method']>> = {
   external_card_terminal: 'card_external',
   internal_voucher: 'voucher',
 };
+
+/** The server's own rule for a wallet or InstaPay reference. */
+const TRANSFER_REFERENCE = /^[A-Z0-9]{1,6}$/;
 
 /** A V-A redemption id / POS tender line id is a UUID (`SaleTender`, format uuid). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -470,15 +479,39 @@ function parseTenderLines(sale: SaleRow): PersistedTenderLine[] | null {
   return lines as PersistedTenderLine[];
 }
 
+/** The contract method of one summary line; undefined when this till does not know it. */
+function methodOf(line: PersistedTenderLine): CaptureSaleTender['method'] | undefined {
+  const method = typeof line.tender_type === 'string' ? TENDER_METHOD[line.tender_type] : undefined;
+  if (line.external_method === undefined) return method;
+  // RTV-170: an unknown method, or one on another tender type, is never sent as a card.
+  return method === 'card_external' && isExternalMethod(line.external_method)
+    ? line.external_method
+    : undefined;
+}
+
+/** RTV-170 — a wallet or InstaPay reference (`SaleTender.reference`); a card's is never sent. */
+function referenceOf(line: PersistedTenderLine): { reference?: string } {
+  const reference = line.external_reference;
+  if (!isExternalMethod(line.external_method) || reference === undefined || reference === '') {
+    return {};
+  }
+  if (typeof reference !== 'string' || !TRANSFER_REFERENCE.test(reference)) {
+    throw new TenderNotSendableError(`invalid ${line.external_method} reference`);
+  }
+  return { reference };
+}
+
 /** One summary line, validated: its method and its amount applied / change due (minor units). */
 function readTenderLine(line: PersistedTenderLine): {
   method: CaptureSaleTender['method'];
   applied: number;
   change: number;
 } {
-  const method = typeof line.tender_type === 'string' ? TENDER_METHOD[line.tender_type] : undefined;
+  const method = methodOf(line);
   if (method === undefined) {
-    throw new TenderNotSendableError(`unsupported tender type ${String(line.tender_type)}`);
+    throw new TenderNotSendableError(
+      `unsupported tender type ${String(line.external_method ?? line.tender_type)}`,
+    );
   }
   const applied = line.amount_applied_minor;
   const change = line.change_due_minor ?? 0;
@@ -543,12 +576,17 @@ function buildTenders(sale: SaleRow): CaptureSaleTender[] {
   const lines = parseTenderLines(sale);
   if (lines === null) return [];
 
-  const net = new Map<'cash' | 'card_external', number>();
+  const net = new Map<Exclude<CaptureSaleTender['method'], 'voucher'>, number>();
+  const references = new Map<CaptureSaleTender['method'], { reference?: string }>();
   const vouchers: VoucherLine[] = [];
   for (const line of lines) {
     const { method, applied, change } = readTenderLine(line);
     if (method === 'voucher') vouchers.push(voucherLineOf(line, applied, change));
-    else net.set(method, (net.get(method) ?? 0) + (applied - change));
+    else {
+      // RTV-170: one entry holds one reference, so payments merged into one entry send none.
+      references.set(method, net.has(method) ? {} : referenceOf(line));
+      net.set(method, (net.get(method) ?? 0) + (applied - change));
+    }
   }
   const sum =
     [...net.values()].reduce((a, b) => a + b, 0) + vouchers.reduce((a, v) => a + v.amountMinor, 0);
@@ -559,7 +597,13 @@ function buildTenders(sale: SaleRow): CaptureSaleTender[] {
   }
   const fungible = [...net]
     .filter(([, amountMinor]) => amountMinor > 0)
-    .map(([method, amountMinor]): CaptureSaleTender => ({ method, amountMinor }));
+    .map(
+      ([method, amountMinor]): CaptureSaleTender => ({
+        method,
+        amountMinor,
+        ...references.get(method),
+      }),
+    );
   return [...fungible, ...voucherTenders(vouchers)];
 }
 
@@ -633,7 +677,14 @@ function perLineTenders(sale: SaleRow): CaptureSaleTender[] | null {
       return;
     }
     sum += applied - change;
-    if (applied - change > 0) entries.push({ method, amountMinor: applied - change, ...identity });
+    if (applied - change > 0) {
+      entries.push({
+        method,
+        amountMinor: applied - change,
+        ...referenceOf(line),
+        ...identity,
+      });
+    }
   });
   if (sum !== sale.subtotal_minor) {
     throw new TenderNotSendableError(

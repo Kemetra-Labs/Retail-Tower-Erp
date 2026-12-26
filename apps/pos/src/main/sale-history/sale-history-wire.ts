@@ -10,6 +10,7 @@
  * renderer.
  */
 
+import { EXTERNAL_METHODS } from '../../shared/payments/types.js';
 import type {
   SaleHistoryDetail,
   SaleHistoryErpState,
@@ -278,7 +279,12 @@ function readLine(value: unknown): SaleHistoryLine {
 
 function readTender(value: unknown): SaleHistoryTender {
   const tender = obj(value);
-  const method = oneOf(tender['method'], ['cash', 'card_external', 'voucher'] as const);
+  const method = oneOf(tender['method'], [
+    'cash',
+    'card_external',
+    'voucher',
+    ...EXTERNAL_METHODS,
+  ] as const);
   const reference = shownOrNull(tender['reference']);
   // RT-1375: the contract says the reference is null for a voucher; one carrying a
   // card-terminal reference is off contract, so the read fails closed.

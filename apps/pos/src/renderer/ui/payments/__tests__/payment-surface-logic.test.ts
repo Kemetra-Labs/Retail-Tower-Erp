@@ -385,6 +385,8 @@ describe('test-id maps and tender copy (hooks existing suites assert)', () => {
       cash: 'تم اختيار النقد',
       external_card_terminal: 'تم اختيار جهاز الشبكة',
       internal_voucher: 'تم اختيار القسيمة',
+      mobile_wallet: 'تم اختيار المحفظة الإلكترونية',
+      instapay: 'تم اختيار إنستاباي',
     });
   });
 });

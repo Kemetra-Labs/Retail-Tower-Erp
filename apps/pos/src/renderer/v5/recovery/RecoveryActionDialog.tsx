@@ -29,7 +29,12 @@ import {
   type RecoveryExtras,
   type RecoveryTender,
 } from './recovery-actions';
-import { RECOVERY_COPY, batchWillCancel, recoveryRefusalMessage } from './recovery-copy';
+import {
+  RECOVERY_COPY,
+  batchWillCancel,
+  recoveryOutsideCopy,
+  recoveryRefusalMessage,
+} from './recovery-copy';
 import { RecoveryAlert } from './RecoveryAlert';
 import type { RecoveryBridges } from './RecoveryScreen';
 import './recovery.css';
@@ -255,13 +260,12 @@ function ActionExtras(
     );
   }
   if (action.kind === 'cancel_attempt') {
+    const copy = recoveryOutsideCopy(action.stuck.outside_payments);
     return (
       <TenderConfirms
         tender={tenderOf(action.stuck)}
         cardLabel={
-          action.stuck.uncertain_card_minor > 0
-            ? RECOVERY_COPY.confirmUncertainCard
-            : RECOVERY_COPY.confirmCard
+          action.stuck.uncertain_card_minor > 0 ? copy.confirmUncertain : copy.confirmRecorded
         }
         extras={extras}
         onChange={props.onChange}
@@ -269,12 +273,13 @@ function ActionExtras(
     );
   }
   if (action.kind === 'close_set_aside') {
+    const copy = recoveryOutsideCopy(action.sale.outside_payments);
     return (
       <>
-        <p className="v5-recovery-fields">{RECOVERY_COPY.closeSaleBody}</p>
+        <p className="v5-recovery-fields">{copy.closeBody}</p>
         <TenderConfirms
           tender={tenderOf(action.sale)}
-          cardLabel={RECOVERY_COPY.confirmUncertainCard}
+          cardLabel={copy.confirmUncertain}
           extras={extras}
           onChange={props.onChange}
         />

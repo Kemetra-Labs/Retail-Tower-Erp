@@ -4,9 +4,11 @@
  */
 import type {
   RecoveryHeldCartView,
+  RecoveryOutsidePayments,
   RecoverySetAsideView,
   RecoveryStuckAttemptView,
 } from '../../shared/operator/recovery.js';
+import type { ExternalMethod } from '../../shared/payments/types.js';
 import type { DatabaseHandle } from '../db/client.js';
 import type { OperatorSessionRecord } from '../operator/session-manager.js';
 import { heldCardLine } from '../payments/held-card-line.js';
@@ -44,6 +46,7 @@ interface LiveLine {
   tender_type: PaymentTenderLineRow['tender_type'];
   state: PaymentTenderLineRow['state'];
   amount_applied_minor: number;
+  external_method: ExternalMethod | null;
   voucher_authority_redemption_id: string | null;
 }
 
@@ -51,6 +54,18 @@ type Get<T> = { get(...params: unknown[]): T | undefined };
 type All<T> = { all(...params: unknown[]): T[] };
 
 const LIVE = `('applying', 'applied', 'reversal_pending')`;
+
+/** RTV-170 — the wallet and InstaPay payments among a sale's live lines; nothing when there are none. */
+function outsidePayments(lines: readonly LiveLine[]): {
+  outside_payments?: RecoveryOutsidePayments;
+} {
+  const outside = lines.filter((l) => l.tender_type === 'external_card_terminal');
+  const methods = [...new Set(outside.flatMap((l) => l.external_method ?? []))];
+  if (methods.length === 0) return {};
+  return {
+    outside_payments: { methods, with_card: outside.some((l) => l.external_method === null) },
+  };
+}
 
 /** A manager / admin session on this paired terminal, as `manager()` admits it. */
 export interface Admitted {
@@ -90,7 +105,8 @@ export function createRecoveryReads(db: DatabaseHandle) {
   const liveLines = (row: Pick<StuckRow, 'payment_attempt_id'>): LiveLine[] =>
     (
       db.prepare(
-        `SELECT tender_type, state, amount_applied_minor, voucher_authority_redemption_id
+        `SELECT tender_type, state, amount_applied_minor, external_method,
+                voucher_authority_redemption_id
            FROM payment_tender_lines
           WHERE payment_attempt_id = ? AND state IN ${LIVE}`,
       ) as All<LiveLine>
@@ -150,6 +166,7 @@ export function createRecoveryReads(db: DatabaseHandle) {
       cash_minor: sum('cash'),
       card_minor: sum('external_card_terminal'),
       voucher_minor: sum('internal_voucher'),
+      ...outsidePayments(lines),
     };
   }
 

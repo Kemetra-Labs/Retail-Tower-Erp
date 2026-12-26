@@ -23,7 +23,7 @@ import {
   computeActionPayloadHash,
   type PaymentActionKind,
 } from './repositories/payment-action-outbox.repository.js';
-import type { TenderType } from '../../shared/payments/types.js';
+import type { ExternalMethod, TenderType } from '../../shared/payments/types.js';
 
 // ── Redaction (Constitution §P6 / §P7 / §P11) ───────────────────────────────
 
@@ -105,6 +105,7 @@ export function tenderApplyActionPayload(input: {
   tender_type: TenderType;
   amount_applied_minor: number;
   external_reference?: string | undefined;
+  external_method?: ExternalMethod | undefined;
   voucher_code?: string | undefined;
 }): Record<string, unknown> {
   return {
@@ -114,6 +115,8 @@ export function tenderApplyActionPayload(input: {
     ...(input.external_reference !== undefined
       ? { external_reference: input.external_reference }
       : {}),
+    // RTV-170: absent for a card, so a card's hash is what it always was.
+    ...(input.external_method !== undefined ? { external_method: input.external_method } : {}),
     ...(input.voucher_code !== undefined ? { voucher_code: input.voucher_code } : {}),
   };
 }
