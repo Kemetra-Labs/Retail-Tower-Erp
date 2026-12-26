@@ -9,7 +9,7 @@
  * a transaction that finds no built summary ends, the build is awaited, and the request reads
  * everything again, so the answer and its `serverTime` describe the same moment.
  */
-import { runWithTenantContext } from "@data-pulse-2/db";
+import { emit as emitOutboxEvent, OUTBOX_EVENT_TYPES, runWithTenantContext } from "@data-pulse-2/db";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
@@ -201,7 +201,20 @@ export class PosPricingService {
   reportIncidents(scope: DeviceScope, report: ClockIncidentReport): Promise<string> {
     return this.inTenant(scope, async (client) => {
       await requireHead(client, scope);
-      await insertIncidents(client, scope, report.incidents);
+      const ranAheadEpisodes = await insertIncidents(client, scope, report.incidents);
+      if (ranAheadEpisodes.length > 0) {
+        // Durable retroactive revalidation (spec 043 §9.3): committed atomically with the incidents.
+        await emitOutboxEvent(client, {
+          eventType: OUTBOX_EVENT_TYPES.PRICING_CLOCK_INCIDENT_RECORDED,
+          tenantId: scope.tenantId,
+          storeId: scope.storeId,
+          payload: {
+            store_id: scope.storeId,
+            device_id: scope.deviceId,
+            episodes: ranAheadEpisodes,
+          },
+        });
+      }
       return (await serverNow(client)).toISOString();
     });
   }

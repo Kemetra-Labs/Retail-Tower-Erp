@@ -205,3 +205,65 @@ export {
   type StockReconciliationRunRow,
   type StockReconciliationRunTrigger,
 } from "./helpers/stock-reconciliation-run";
+export { compareCodeUnits } from "./helpers/pricing/compare-code-units";
+export { minorUnitExponent } from "./helpers/pricing/iso4217-minor-units";
+export { IANA_TIMEZONE_PATTERN, isIanaTimezoneShape } from "./helpers/pricing/iana-timezone";
+export {
+  assertTimeZone,
+  formatInstantInZone,
+  instantToWallClock,
+  localWallClockToInstant,
+} from "./helpers/pricing/store-local-time";
+export { representablePrice } from "./helpers/pricing/representable-price";
+export {
+  eventInterval,
+  isKeyEvent,
+  isStoreMembership,
+  membershipInterval,
+  resolvePrice,
+  traceResolution,
+  usableBook,
+  visibleAt,
+  type Interval,
+  type LayerEval,
+  type ResolutionKey,
+  type ResolutionTrace,
+} from "./helpers/pricing/resolve";
+export { nextChange, priceBoundaries, resolveTimeline, resolveTimelineAfter, type TimelineSegment } from "./helpers/pricing/timeline";
+export type {
+  PriceResolution,
+  PriceScope,
+  ResolutionData,
+  ResolutionPriceBook,
+  ResolutionPriceEvent,
+  ResolutionStore,
+  ResolutionZoneMembership,
+} from "./helpers/pricing/types";
+export {
+  DEVICE_CLOCK_AHEAD_TOLERANCE_MS,
+  evaluateSaleLinePricing,
+  normalizePriceScale4,
+  type ClockState,
+  type CriticalKeyChange,
+  type EpisodeIncidents,
+  type EvaluateSaleLineInput,
+  type RevalidationCaptureInput,
+  type RevalidationFindingDraft,
+  type RevalidationLineInput,
+  type RevalidationProvenanceInput,
+} from "./helpers/pricing/sale-revalidation";
+export {
+  revalidateDeviceEpisodesOnIncidents,
+  revalidateSalePricing,
+} from "./helpers/pricing/pricing-sale-revalidation";
+export {
+  loadPricingBook,
+  loadPricingEvents,
+  loadPricingMemberships,
+  mapPricingEventRow,
+  pricingLocalTextSql,
+  pricingVisibleAtSql,
+  pricingWallClock,
+  SELECT_PRICING_EVENT_SQL,
+  type PricingEventRow,
+} from "./helpers/pricing/pricing-data-loader";

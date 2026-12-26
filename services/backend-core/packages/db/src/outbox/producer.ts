@@ -77,6 +77,13 @@ import { runWithTenantContext, type TenantContext } from "../middleware/tenant-c
  *     provenance only (runId / storeId) — no PII / no money. Mirrors the
  *     `erpnext.posting.requested` registration shape; the processor's terminal
  *     write is guarded so at-least-once redelivery is an idempotent no-op.
+ *   - `pricing.clock_incident.recorded` (RTV-20 B5 / PR-12): emitted
+ *     in-transaction by `PosPricingService.reportIncidents` when new
+ *     `ran_ahead` clock incidents are inserted, so the worker-side
+ *     `PricingClockIncidentConsumer` runs durable retroactive sale price
+ *     revalidation for those episodes (`revalidateDeviceEpisodesOnIncidents`).
+ *     The payload carries `{ store_id, device_id, episodes }` — IDs and
+ *     episode numbers only, no PII / no money.
  */
 export const OUTBOX_EVENT_TYPES = {
   AUDIT_EVENT_CREATED: "audit.event.created",
@@ -85,6 +92,7 @@ export const OUTBOX_EVENT_TYPES = {
   ERPNEXT_POSTING_REQUESTED: "erpnext.posting.requested",
   ERPNEXT_RECONCILIATION_REQUESTED: "erpnext.reconciliation.requested",
   ERPNEXT_PRODUCT_RECONCILIATION_REQUESTED: "erpnext.product_reconciliation.requested",
+  PRICING_CLOCK_INCIDENT_RECORDED: "pricing.clock_incident.recorded",
 } as const;
 
 export type OutboxEventType = typeof OUTBOX_EVENT_TYPES[keyof typeof OUTBOX_EVENT_TYPES];

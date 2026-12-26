@@ -1095,6 +1095,16 @@ never run by step 2.
   empty tables and needs no maintenance window. Its down migration refuses while
   any row is stored.
 
+- **Migration `0201_pricing_sale_revalidation_findings` (RTV-20 B5).** Run
+  [`sql/pricing-revalidation-findings-domain-grants.sql`](sql/pricing-revalidation-findings-domain-grants.sql)
+  after `migrate up` and before the API starts, in step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy). It grants the domain role
+  `SELECT` and `INSERT` on `pricing_sale_line_findings`, where asynchronous sale
+  price revalidation records append-only findings. No `UPDATE`, `DELETE` or
+  `TRUNCATE`. Without the grants the API refuses to boot. 0201 creates one new,
+  empty table and needs no maintenance window. Its down migration refuses while
+  any row is stored.
+
 - **Migration `0103_tracking_identity_birth` (RT-453).** Run
   [`sql/tracking-identity-birth-domain-grants.sql`](sql/tracking-identity-birth-domain-grants.sql)
   after `migrate up` and before the API and worker start, in the same step 2 of

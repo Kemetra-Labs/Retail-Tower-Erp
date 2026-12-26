@@ -45,6 +45,9 @@ describe("outbox event-types registry: audit.event.created + inventory.movement.
   // ProductReconciliationRunProcessor) — this drift test is updated in lockstep
   // with each registration, which is exactly its purpose: a new outbox type
   // cannot land silently.
+  // RTV-20 B5 adds a SEVENTH, pricing.clock_incident.recorded (new ran_ahead
+  // clock incidents reported by a till → worker-side consumer runs durable
+  // retroactive sale price revalidation for those episodes).
   const EXPECTED_EVENT_TYPES = [
     "audit.event.created",
     "inventory.movement.created",
@@ -52,6 +55,7 @@ describe("outbox event-types registry: audit.event.created + inventory.movement.
     "erpnext.posting.requested",
     "erpnext.reconciliation.requested",
     "erpnext.product_reconciliation.requested",
+    "pricing.clock_incident.recorded",
   ] as const;
 
   it("OUTBOX_EVENT_TYPES has exactly the expected entries", () => {
@@ -75,6 +79,9 @@ describe("outbox event-types registry: audit.event.created + inventory.movement.
     expect(OUTBOX_EVENT_TYPES.ERPNEXT_PRODUCT_RECONCILIATION_REQUESTED).toBe(
       "erpnext.product_reconciliation.requested",
     );
+    expect(OUTBOX_EVENT_TYPES.PRICING_CLOCK_INCIDENT_RECORDED).toBe(
+      "pricing.clock_incident.recorded",
+    );
   });
 
   it("the const is shape-frozen — keys are exactly the expected set", () => {
@@ -86,6 +93,7 @@ describe("outbox event-types registry: audit.event.created + inventory.movement.
         "ERPNEXT_POSTING_REQUESTED",
         "ERPNEXT_RECONCILIATION_REQUESTED",
         "ERPNEXT_PRODUCT_RECONCILIATION_REQUESTED",
+        "PRICING_CLOCK_INCIDENT_RECORDED",
       ].sort(),
     );
   });
@@ -98,6 +106,7 @@ describe("outbox event-types registry: audit.event.created + inventory.movement.
       "erpnext.posting.requested",
       "erpnext.reconciliation.requested",
       "erpnext.product_reconciliation.requested",
+      "pricing.clock_incident.recorded",
     ];
     expect(cases).toHaveLength(EXPECTED_EVENT_TYPES.length);
   });

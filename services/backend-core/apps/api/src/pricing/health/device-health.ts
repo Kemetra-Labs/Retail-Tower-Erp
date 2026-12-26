@@ -12,7 +12,8 @@ export type DeviceHealthState =
   | "clock_suspect"
   | "clock_rolled_back"
   | "critical_not_applied"
-  | "missed_pre_delivery";
+  | "missed_pre_delivery"
+  | "pre_delivery_at_risk";
 
 export interface DeviceFacts {
   readonly receivedRevision: number | null;
@@ -32,9 +33,14 @@ export interface StoreFacts {
   readonly criticalRevision: number | null;
   /** The newest revision that has already changed a price in the Store, or null when none is known to have. */
   readonly inEffectRevision: number | null;
+  /** The newest upcoming revision whose earliest activation falls inside the pre-delivery warning lead, or null. */
+  readonly atRiskRevision: number | null;
   readonly maxStalenessSeconds: number;
   readonly now: Date;
 }
+
+/** Spec 043 §6.4: default warning lead before a revision's activation instant (2 h). */
+export const DEFAULT_PRE_DELIVERY_WARN_LEAD_MS = 2 * 60 * 60 * 1000;
 
 /** An incident is append-only and nothing resolves it, so it is shown for a while, not for ever. */
 export const ROLLED_BACK_SHOWN_DAYS = 7;
@@ -49,20 +55,25 @@ function delivery(device: DeviceFacts, head: number): DeviceHealthState[] {
   return states;
 }
 
-export function deviceHealthStates(device: DeviceFacts, store: StoreFacts): DeviceHealthState[] {
-  // Before the first revision a till that has applied nothing can sell nothing (spec 043 §5.4).
-  const none: DeviceHealthState[] = device.appliedRevision === null ? ["never_applied"] : [];
-  const states = store.headRevision === null ? none : delivery(device, store.headRevision);
+/** Staleness, clock and pre-delivery states of a till. */
+function conditionStates(device: DeviceFacts, store: StoreFacts): DeviceHealthState[] {
+  const states: DeviceHealthState[] = [];
+  const applied = device.appliedRevision ?? 0;
   const age = device.lastCheckAt === null ? null : store.now.getTime() - device.lastCheckAt.getTime();
   if (age === null || age > store.maxStalenessSeconds * 1000) states.push("stale");
   if (device.clockState === "suspect") states.push("clock_suspect");
   if (device.rolledBackRecently) states.push("clock_rolled_back");
-  if (store.criticalRevision !== null && (device.appliedRevision ?? 0) < store.criticalRevision) {
-    states.push("critical_not_applied");
-  }
+  if (store.criticalRevision !== null && applied < store.criticalRevision) states.push("critical_not_applied");
   // A revision the till lacks is already in effect in its Store (spec 043 §10.1).
-  if (store.inEffectRevision !== null && (device.appliedRevision ?? 0) < store.inEffectRevision) {
-    states.push("missed_pre_delivery");
-  }
+  if (store.inEffectRevision !== null && applied < store.inEffectRevision) states.push("missed_pre_delivery");
+  // A revision the till lacks activates inside the pre-delivery warning lead (spec 043 §6.4).
+  if (store.atRiskRevision !== null && applied < store.atRiskRevision) states.push("pre_delivery_at_risk");
   return states;
+}
+
+export function deviceHealthStates(device: DeviceFacts, store: StoreFacts): DeviceHealthState[] {
+  // Before the first revision a till that has applied nothing can sell nothing (spec 043 §5.4).
+  const none: DeviceHealthState[] = device.appliedRevision === null ? ["never_applied"] : [];
+  const states = store.headRevision === null ? none : delivery(device, store.headRevision);
+  return [...states, ...conditionStates(device, store)];
 }

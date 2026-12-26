@@ -1,8 +1,15 @@
-/** RTV-20 B5 — a till's Pricing Health states (spec 043 §10.1). Pure. */
+/** RTV-20 B5 — a till's Pricing Health states (spec 043 §6.4, §10.1). Pure. */
 import { deviceHealthStates, type DeviceFacts, type StoreFacts } from "../../src/pricing/health/device-health";
 
 const NOW = new Date("2026-12-10T12:00:00Z");
-const store: StoreFacts = { headRevision: 7, criticalRevision: null, inEffectRevision: null, maxStalenessSeconds: 3600, now: NOW };
+const store: StoreFacts = {
+  headRevision: 7,
+  criticalRevision: null,
+  inEffectRevision: null,
+  atRiskRevision: null,
+  maxStalenessSeconds: 3600,
+  now: NOW,
+};
 const current: DeviceFacts = {
   receivedRevision: 7,
   appliedRevision: 7,
@@ -31,6 +38,14 @@ describe("deviceHealthStates", () => {
     ["a critical revision it has", {}, { criticalRevision: 6 }, ["applied"]],
     ["a revision in effect it lacks", { appliedRevision: 6, receivedRevision: 6 }, { inEffectRevision: 7 }, ["pending", "missed_pre_delivery"]],
     ["nothing it lacks is in effect", { appliedRevision: 6, receivedRevision: 6 }, { inEffectRevision: 6 }, ["pending"]],
+    ["an upcoming revision within warn lead it lacks", { appliedRevision: 6, receivedRevision: 6 }, { atRiskRevision: 7 }, ["pending", "pre_delivery_at_risk"]],
+    ["an upcoming revision within warn lead it already applied", {}, { atRiskRevision: 7 }, ["applied"]],
+    [
+      "both an in-effect revision and a newer at-risk revision it lacks",
+      { appliedRevision: 5, receivedRevision: 5 },
+      { headRevision: 8, inEffectRevision: 6, atRiskRevision: 8 },
+      ["pending", "missed_pre_delivery", "pre_delivery_at_risk"],
+    ],
   ] as const)("%s", (_name, device, over, expected) => {
     expect(states(device, over)).toEqual(expected);
   });

@@ -139,6 +139,7 @@ import { DrainerProcessor } from "./outbox/drainer.processor";
 import { PostingRequestedConsumer } from "./erp-sync/erpnext-posting/posting-requested.consumer";
 import { ReconciliationRequestedConsumer } from "./erp-sync/erpnext-reconciliation/reconciliation-requested.consumer";
 import { ProductReconciliationRequestedConsumer } from "./erp-sync/erpnext-product-reconciliation/product-reconciliation-requested.consumer";
+import { PricingClockIncidentConsumer } from "./pricing/pricing-clock-incident.consumer";
 import { ReportBackedBinView } from "./erp-sync/erpnext-reconciliation/report-backed-bin-view";
 import { resolveStockRunSweepIntervalMs } from "./erp-sync/erpnext-reconciliation/stock-run-sweep.config";
 import { StockRunSweepProcessor } from "./erp-sync/erpnext-reconciliation/stock-run-sweep.processor";
@@ -598,6 +599,8 @@ export function drainerProcessorProviderFactory(
   // (FR-007). This makes the DP2-INTERNAL run live; it does NOT make the
   // cross-system connector leg live.
   registry.register(new ProductReconciliationRequestedConsumer(pool));
+  // RTV-20 B5 / PR-12: durable retroactive sale price revalidation on newly recorded ran_ahead clock incidents.
+  registry.register(new PricingClockIncidentConsumer(pool));
   return new DrainerProcessor({ pool, heartbeatPool: wrapper.heartbeatPool ?? pool, registry });
 }
 
