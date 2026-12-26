@@ -41,7 +41,7 @@ const setAuthority = (tenantId: string, authority: string): Promise<unknown> =>
 async function expectRefusalWithoutGrant(): Promise<void> {
   await pg().admin.query(`REVOKE SELECT ON tenant_pricing_authority FROM ${APP_ROLE_NAME}`);
   try {
-    await expect(assertPricingAuthoritySupported(appUrl())).rejects.toThrow(
+    await expect(assertPricingAuthoritySupported(appUrl(), false)).rejects.toThrow(
       /permission denied.*pricing-authority-domain-grants\.sql/,
     );
   } finally {
@@ -63,18 +63,20 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 });
 
-it("this build does not declare pricing support (only the change completing A2 and C2 may)", () => {
-  expect(BUILD_SUPPORTS_PRICING_AUTHORITY).toBe(false);
+// RTV-21 completed A2 and C2 (spec 044 §14.5), so this build declares support. The cases below pass
+// `false`: what a release without it does, and what stays true if the declaration is ever withdrawn.
+it("this build declares pricing support", () => {
+  expect(BUILD_SUPPORTS_PRICING_AUTHORITY).toBe(true);
 });
 
 it("checks nothing without a database URL", async () => {
-  await expect(assertPricingAuthoritySupported(undefined)).resolves.toEqual({ outcome: "no_database_url", tenants: 0 });
+  await expect(assertPricingAuthoritySupported(undefined, false)).resolves.toEqual({ outcome: "no_database_url", tenants: 0 });
 });
 
 describe("against a migrated database", () => {
   it("starts on a fresh install with no tenants", async () => {
     if (skip()) return;
-    await expect(assertPricingAuthoritySupported(appUrl())).resolves.toEqual({ outcome: "checked", tenants: 0 });
+    await expect(assertPricingAuthoritySupported(appUrl(), false)).resolves.toEqual({ outcome: "checked", tenants: 0 });
   });
 
   it("refuses without the table grant even when there are no tenants", async () => {
@@ -99,20 +101,20 @@ describe("against a migrated database", () => {
 
     it("starts when every tenant is legacy, and counts them all", async () => {
       if (skip()) return;
-      await expect(assertPricingAuthoritySupported(appUrl())).resolves.toEqual({ outcome: "checked", tenants: 3 });
+      await expect(assertPricingAuthoritySupported(appUrl(), false)).resolves.toEqual({ outcome: "checked", tenants: 3 });
     });
 
     it.each(["pricing", "cutover_in_progress"])("refuses when one tenant is %s, naming only that tenant", async (authority) => {
       if (skip()) return;
       await setAuthority(T2, authority);
-      const attempt = assertPricingAuthoritySupported(appUrl());
+      const attempt = assertPricingAuthoritySupported(appUrl(), false);
       await expect(attempt).rejects.toThrow(`1 of 3 tenants are not on legacy: ${T2}=${authority}. `);
     });
 
     it("refuses for a deleted tenant's row too (any row, spec 044 §14.5)", async () => {
       if (skip()) return;
       await setAuthority(DELETED, "pricing");
-      await expect(assertPricingAuthoritySupported(appUrl())).rejects.toThrow(`${DELETED}=pricing`);
+      await expect(assertPricingAuthoritySupported(appUrl(), false)).rejects.toThrow(`${DELETED}=pricing`);
     });
 
     it("a build that declares pricing support starts with a pricing row", async () => {
@@ -128,7 +130,7 @@ describe("against a migrated database", () => {
       if (skip()) return;
       await pg().admin.query(`DELETE FROM tenant_pricing_authority WHERE tenant_id = $1`, [T1]);
       try {
-        await expect(assertPricingAuthoritySupported(appUrl())).rejects.toThrow(`${T1}=missing`);
+        await expect(assertPricingAuthoritySupported(appUrl(), false)).rejects.toThrow(`${T1}=missing`);
       } finally {
         await pg().admin.query(`INSERT INTO tenant_pricing_authority (tenant_id) VALUES ($1)`, [T1]);
       }
@@ -141,7 +143,7 @@ describe("against a migrated database", () => {
 
     it("leaves no connection behind", async () => {
       if (skip()) return;
-      await assertPricingAuthoritySupported(appUrl());
+      await assertPricingAuthoritySupported(appUrl(), false);
       // `pool.end()` can resolve just before Postgres removes the backend.
       const deadline = Date.now() + 5_000;
       let open: number | undefined;
@@ -161,5 +163,5 @@ describe("against a migrated database", () => {
 it("refuses on an unmigrated database, naming migrate", async () => {
   if (skip()) return;
   await pg().admin.query(`CREATE DATABASE rtv21_empty`);
-  await expect(assertPricingAuthoritySupported(appUrl("rtv21_empty"))).rejects.toThrow(/does not exist.*migrate up/);
+  await expect(assertPricingAuthoritySupported(appUrl("rtv21_empty"), false)).rejects.toThrow(/does not exist.*migrate up/);
 });

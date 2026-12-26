@@ -200,6 +200,18 @@ async function setContext(client: Client, tenantId: string): Promise<void> {
   await client.query("SELECT set_config('app.is_platform_admin', 'false', true)");
 }
 
+/**
+ * RTV-21 (spec 044 §6.2): the seed writes legacy prices, which are frozen once a tenant leaves `legacy`.
+ * Refuse with a clear message rather than the freeze trigger's error.
+ */
+async function requireLegacyAuthority(client: Client, tenantId: string): Promise<void> {
+  const r = await client.query<{ authority: string }>('SELECT authority FROM tenant_pricing_authority WHERE tenant_id = $1', [tenantId]);
+  const authority = r.rows[0]?.authority;
+  if (authority !== 'legacy') {
+    fail(1, `tenant ${tenantId} is on ${authority ?? 'no'} pricing authority: the seed writes legacy prices, which are only writable under 'legacy'`);
+  }
+}
+
 /** Resolve-or-create one category (idempotent on (tenant_id, name)); returns its id. */
 async function seedCategory(
   client: Client,
@@ -299,6 +311,7 @@ async function seed(
   products: PilotProduct[],
 ): Promise<SeedSummary> {
   await setContext(client, cfg.tenantId);
+  await requireLegacyAuthority(client, cfg.tenantId);
   const summary: SeedSummary = {
     categories_inserted: 0,
     products_inserted: 0,

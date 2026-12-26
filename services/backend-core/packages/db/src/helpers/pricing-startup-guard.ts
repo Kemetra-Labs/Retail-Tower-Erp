@@ -23,7 +23,7 @@ import { listAllTenantIds } from "./all-tenant-ids";
  * Whether this build can serve a tenant that is not on `legacy`. A property of the code, so never
  * an environment variable. Only the change that completes A2 and C2 (spec 044 §14.5) sets it true.
  */
-export const BUILD_SUPPORTS_PRICING_AUTHORITY: boolean = false;
+export const BUILD_SUPPORTS_PRICING_AUTHORITY: boolean = true;
 
 const TIMEOUT_MS = 10_000;
 const MAX_LISTED = 20;
@@ -101,3 +101,9 @@ async function readAuthorities(databaseUrl: string): Promise<Map<string, string>
     await pool.end();
   }
 }
+
+/**
+ * RTV-21: the `application_name` every API and worker connection of a release that understands the
+ * `pricing` authority carries. A cutover refuses while a runtime-role connection has another name.
+ */
+export const PRICING_RUNTIME_APPLICATION_NAME = "rt-pricing-capable";

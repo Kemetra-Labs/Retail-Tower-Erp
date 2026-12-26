@@ -289,8 +289,60 @@ function earliestFutureStart(
   return next;
 }
 
+/** RTV-21: how the rollback R1 asks for its own passes. */
+export interface SweepOptions {
+  /** False: only the pass at `at` (R1's first check, before the delta import ends the future events). */
+  readonly futurePass?: boolean;
+  /** Products whose Book-layer pair is not compared: R1 cleared their default price on purpose. */
+  readonly bookLayerSkip?: ReadonlySet<string>;
+  /** A resolver error beside an unpriced legacy pair agrees (R1 `--unpriced-on-error`). */
+  readonly errorAsUnpriced?: boolean;
+}
+
+/**
+ * RTV-21: the resolution of every `(Store or Book layer, live product)` at `at` and the head revision:
+ * what the rollback's reverse projection writes back (spec 044 §8.2). The Book layer is `storeId` null.
+ */
+export async function resolveSweepSet(
+  client: Queryable,
+  tenantId: string,
+  at: Date,
+  run: { watermark: number; referenceZone: string | null },
+  onPair: (storeId: string | null, productId: string, resolution: PriceResolution) => void,
+): Promise<{ readonly storeIds: readonly string[]; readonly productIds: readonly string[] }> {
+  const input = await loadInputs(client, tenantId, at, run);
+  const { book, products, bookZone } = input;
+  const revision = input.head ?? 0;
+  const memberships = book === null ? [] : await loadMemberships(client, { tenantId, bookId: book.id, storeId: null, revision, sinceRevision: revision });
+  const membershipsByStore = groupBy(memberships, (m) => m.storeId);
+  const keys: ResolutionStore[] = input.stores.map((s) => ({ id: s.id, tenantId, timezone: s.timezone }));
+  if (bookZone !== null) keys.push({ id: BOOK_LAYER, tenantId, timezone: bookZone });
+  for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
+    const batch = products.slice(i, i + PRODUCT_BATCH);
+    const byProduct = await eventsByProduct(client, tenantId, input, batch, revision, revision);
+    for (const productId of batch) {
+      const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
+      for (const key of keys) {
+        onPair(key.id === BOOK_LAYER ? null : key.id, productId, resolvePrice(productId, "each", key, at, revision, dataFor(key.id)));
+      }
+    }
+  }
+  return { storeIds: input.stores.map((s) => s.id), productIds: products };
+}
+
+/** Every key, minus the Book layer of a product whose default price R1 cleared on purpose. */
+function comparedKeys(keys: readonly ResolutionStore[], productId: string, options: SweepOptions): readonly ResolutionStore[] {
+  return options.bookLayerSkip?.has(productId) === true ? keys.filter((k) => k.id !== BOOK_LAYER) : keys;
+}
+
+/** {@link classifyPair}, except R1's accepted resolver error beside an unpriced legacy pair. */
+function classOf(legacy: LegacyValue, pricing: PriceResolution, lagging: boolean, options: SweepOptions): PairClass {
+  const accepted = options.errorAsUnpriced === true && pricing.status === "error" && legacy.status === "unpriced";
+  return accepted ? "equal" : classifyPair(legacy, pricing, lagging);
+}
+
 /** Runs the sweep at `at`. Refuses a tenant with no import run (no watermark, no MC-1 zone). */
-export async function runEquivalenceSweep(client: Queryable, tenantId: string, at: Date, sample = 20): Promise<SweepResult> {
+export async function runEquivalenceSweep(client: Queryable, tenantId: string, at: Date, sample = 20, options: SweepOptions = {}): Promise<SweepResult> {
   const run = await lastImportRun(client, tenantId);
   if (run === null) return { refused: "not_imported" };
   const input = await loadInputs(client, tenantId, at, run);
@@ -346,11 +398,11 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
       if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, zoneAt, revision, at.getTime(), nextBoundaryMs);
       for (const productId of batch) {
         const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
-        for (const key of keys) {
+        for (const key of comparedKeys(keys, productId, options)) {
           const data = dataFor(key.id);
           const pricing = resolvePrice(productId, "each", key, passAt, revision, data);
           const legacy = input.legacyOf(key.id === BOOK_LAYER ? "" : key.id, productId);
-          const cls = classifyPair(legacy, pricing, input.lag.has(`*|${productId}`) || input.lag.has(`${key.id}|${productId}`));
+          const cls = classOf(legacy, pricing, input.lag.has(`*|${productId}`) || input.lag.has(`${key.id}|${productId}`), options);
           counts[cls]++;
           if (cls !== "equal" && counts[cls] <= sample) samples.push({ store: key.id, productId, cls, legacy: legacy.status, pricing: statusOf(pricing) });
           if (cls === "equal") tallyChecks(key, productId, legacy, pricing, data.events);
@@ -374,7 +426,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
 
   const first = await pass(at, true);
   const futureBoundary: FutureBoundaryReport | null =
-    first.nextBoundary === null ? null : { at: first.nextBoundary.toISOString(), ...(await pass(first.nextBoundary, false)).report };
+    first.nextBoundary === null || options.futurePass === false ? null : { at: first.nextBoundary.toISOString(), ...(await pass(first.nextBoundary, false)).report };
   return {
     tenantId,
     at: at.toISOString(),

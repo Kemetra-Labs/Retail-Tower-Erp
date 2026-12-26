@@ -65,7 +65,8 @@ import type {
 } from "./price-change-sets.dto";
 import { DEFAULT_MIN_LEAD_TIME_MS, violatesLeadTime } from "./price-change-set-lead-time";
 import { bindPreviewCursor, parsePreviewCursor, readPreviewPage, type PriceChangeSetPreviewBody } from "./price-change-set-preview";
-import { lockPricingPublish, lockPricingValidate } from "../pricing-publish-lock";
+import { lockPublishForAuthoring } from "./price-change-set-authority";
+import { lockPricingValidate } from "../pricing-publish-lock";
 import { isSelfApproval, missingAcknowledgements, requiredAcknowledgements, type FindingPresence } from "./price-change-set-approval";
 import { replacedStillActive, writePublication, type PublishResult } from "./price-change-set-publish";
 import { publicationStatuses } from "./price-change-set-publication-status";
@@ -580,7 +581,7 @@ export class PriceChangeSetsService {
       // Lock order (review round 1, t3): the tenant publish lock BEFORE any Change Set row lock.
       // Rollback (RT-1484 PR-6) publishes through this path and must keep that order too, as must
       // any later writer that takes both (Store lifecycle writes take the publish lock first).
-      await lockPricingPublish(client, input.tenantId);
+      await lockPublishForAuthoring(client, input.tenantId);
       const set = await this.lockSet(client, input, id, body.expectedVersion);
       if (set.state !== "approved" || set.kind === "legacy_import") {
         throw new PriceChangeSetConflictError("change_set_invalid_state");
@@ -733,7 +734,7 @@ export class PriceChangeSetsService {
    */
   rollback(input: ChangeSetWriteInput, targetId: string, body: RollbackPriceChangeSetBody): Promise<PriceChangeSetBody> {
     return this.inTenant(input, async (client) => {
-      await lockPricingPublish(client, input.tenantId);
+      await lockPublishForAuthoring(client, input.tenantId);
       await requireInReach(client, input.tenantId, targetId, await this.reach(client, input));
       const target = await requireRollbackable(client, input.tenantId, targetId);
       // 0121 `uq_change_sets_rolls_back`: one live rollback per target (a cancelled one frees it).

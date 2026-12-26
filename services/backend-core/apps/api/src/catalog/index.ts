@@ -57,3 +57,4 @@ export { normalizeAmount } from "./read-down/read-down.toBody";
 export { readStoreProductPrices } from "./store-resolution/store-product-prices";
 // RTV-133: the VAT category a posting intent keeps, and the products that have none that can be posted.
 export { countProductsWithoutVatCategory, readVatTreatments, type ProductsWithoutVatCategory } from "./vat-treatment";
+export { lockLegacyOverrides, lockLegacyProducts, reverseProjectPrice } from "./legacy-price-rollback";

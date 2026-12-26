@@ -46,7 +46,7 @@ export {
   type BooksWait,
 } from "./helpers/books-opening";
 export { reheadInOrder } from "./helpers/posting-rehead";
-export { assertPricingAuthoritySupported, BUILD_SUPPORTS_PRICING_AUTHORITY } from "./helpers/pricing-startup-guard";
+export { assertPricingAuthoritySupported, BUILD_SUPPORTS_PRICING_AUTHORITY, PRICING_RUNTIME_APPLICATION_NAME } from "./helpers/pricing-startup-guard";
 export { runWithSystemPrivilege, type SystemContext, type SystemPrivilege } from "./middleware/system-privilege";
 export { ERP_PROVISIONING_ALLOWED_TRANSITIONS, erpProvisioningTransitionAllowed } from "./helpers/erp-provisioning-transitions";
 export { insertAuditEvent, type AuditEventInsertRow } from "./helpers/audit-insert";

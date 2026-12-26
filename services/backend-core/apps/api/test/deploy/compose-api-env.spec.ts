@@ -68,6 +68,8 @@ const EXCLUDED: Readonly<Record<string, string>> = {
     "unmapped until the RT-419 hold lift, which must re-head the held rows in the same release step",
   TRUST_PROXY_DIRECT_DEPLOYMENT:
     "RT-625: only for a deployment with no proxy in front of the API; this compose runs behind Caddy and pins TRUST_PROXY to 1",
+  PRICING_REHEARSAL_TENANT_ID:
+    "RTV-21: read only by the pricing-cutover operator CLI, passed per invocation; the api service never reads it",
   RT_LAB_FIXTURES:
     "RT-1309: read only by the lab-fixtures CLI, passed per invocation (`docker exec -e`); never set in compose, so no deployment carries it",
   POS_RELEASE_PRODUCTION_PUBLISHER:

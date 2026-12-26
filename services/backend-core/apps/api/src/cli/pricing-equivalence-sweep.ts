@@ -26,7 +26,7 @@
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { Pool, type PoolConfig } from "pg";
 
-import { BLOCKS_SHADOW_WINDOW, runEquivalenceSweep, type SweepResult } from "../pricing";
+import { BLOCKS_SHADOW_WINDOW, runEquivalenceSweep, tenantAuthority, type SweepResult } from "../pricing";
 import { readFlags } from "./cli-flags";
 
 export const SWEEP_EXIT = { ok: 0, failed: 1, usage: 2, refused: 3, blocked: 4 } as const;
@@ -38,6 +38,8 @@ export interface SweepArgs {
   readonly tenantId: string;
   readonly sample: number;
   readonly json: boolean;
+  /** RTV-21: the nightly shadow compares legacy tenants only; after a cutover the legacy columns are frozen. */
+  readonly legacyOnly?: boolean;
 }
 
 export interface NightlyArgs {
@@ -47,7 +49,13 @@ export interface NightlyArgs {
 
 export interface SweepCliIo {
   readonly out: (line: string) => void;
-  readonly run: (args: SweepArgs) => Promise<SweepResult>;
+  readonly run: (args: SweepArgs) => Promise<SweepResult | SweepSkipped>;
+}
+
+/** A tenant the nightly run leaves alone (its authority is not `legacy`). */
+interface SweepSkipped {
+  readonly skipped: "not_legacy";
+  readonly authority: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -99,12 +107,16 @@ async function runNightly(args: NightlyArgs, io: SweepCliIo): Promise<number> {
   let blocked = false;
   let refused = false;
   for (const tenantId of args.tenantIds) {
-    let result: SweepResult;
+    let result: SweepResult | SweepSkipped;
     try {
-      result = await io.run({ tenantId, sample: args.sample, json: true });
+      result = await io.run({ tenantId, sample: args.sample, json: true, legacyOnly: true });
     } catch (err) {
       failed = true;
       io.out(JSON.stringify({ tenantId, error: err instanceof Error ? err.message : String(err) }));
+      continue;
+    }
+    if ("skipped" in result) {
+      io.out(JSON.stringify({ tenantId, ...result }));
       continue;
     }
     if ("refused" in result) {
@@ -133,6 +145,7 @@ export async function runSweepCli(argv: readonly string[], io: SweepCliIo): Prom
     return SWEEP_EXIT.usage;
   }
   const result = await io.run(args);
+  if ("skipped" in result) throw new Error("only the nightly run skips a tenant");
   if (args.json) io.out(JSON.stringify(result));
   if ("refused" in result) {
     if (!args.json) io.out(`refused: ${result.refused} (run pricing-legacy-import first)`);
@@ -181,7 +194,13 @@ export const sweepFromEnv =
     const pool = new Pool(sweepPoolConfig(env));
     const ctx = { tenantId: args.tenantId, isPlatformAdmin: false };
     try {
-      return await runWithTenantContext(pool, ctx, (client) => runEquivalenceSweep(client, args.tenantId, clock(), args.sample));
+      return await runWithTenantContext(pool, ctx, async (client): Promise<SweepResult | SweepSkipped> => {
+        if (args.legacyOnly === true) {
+          const authority = await tenantAuthority(client, args.tenantId);
+          if (authority !== "legacy") return { skipped: "not_legacy", authority };
+        }
+        return await runEquivalenceSweep(client, args.tenantId, clock(), args.sample);
+      });
     } finally {
       await pool.end();
     }

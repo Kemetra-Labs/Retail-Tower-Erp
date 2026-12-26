@@ -9,16 +9,16 @@
  *     --tax-basis inclusive [--reference-zone Africa/Cairo] [--dry-run] [--json]
  *
  * Environment: DATABASE_URL (the domain role). The import runs in one transaction under the tenant
- * pin and `app.system_privilege = 'pricing_legacy_import'` (its only call site), so RLS limits it to
+ * pin and `app.system_privilege = 'pricing_legacy_import'` (`pricing-importer-runner.ts`), so RLS limits it to
  * that tenant. Not on a real tenant before the PR-03E census is attached to RT-1485.
  * Exit codes: 0 imported / no change / dry run · 1 failed · 2 usage · 3 refused.
  */
-import { runWithSystemPrivilege } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 import { Pool } from "pg";
 
 import { runLegacyImport } from "../pricing";
 import { runImportCli, type ImportCliIo } from "./pricing-legacy-import/cli";
+import { runAsPricingImporter } from "./pricing-importer-runner";
 
 export const runFromEnv =
   (env: NodeJS.ProcessEnv, clock: () => Date = () => new Date()): ImportCliIo["run"] =>
@@ -27,7 +27,7 @@ export const runFromEnv =
     if (url === "") throw new Error("DATABASE_URL is required");
     const pool = new Pool({ connectionString: url, max: 1 });
     try {
-      return await runWithSystemPrivilege(pool, { tenantId: args.tenantId, privilege: "pricing_legacy_import" }, (client) =>
+      return await runAsPricingImporter(pool, args.tenantId, (client) =>
         runLegacyImport(client, {
           tenantId: args.tenantId,
           inputs: args.inputs,

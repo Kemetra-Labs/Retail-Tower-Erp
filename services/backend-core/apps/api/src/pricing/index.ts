@@ -10,3 +10,10 @@ export { BLOCKS_SHADOW_WINDOW } from "./legacy-import/equivalence";
 export { runEquivalenceSweep, type SweepResult } from "./legacy-import/equivalence-sweep";
 export type { ImportInputs } from "./legacy-import/legacy-import-plan";
 export { assertTimeZone } from "./resolution/store-local-time";
+// RTV-21 (spec 044 §6.3, §8.2): the cutover and rollback procedures, for the operator CLI.
+export { tenantAuthority } from "./pricing-authority";
+export { runCutover, abortCutover } from "./cutover/cutover";
+export { runRollback } from "./cutover/rollback";
+export { cutoverStatus, type CutoverStatus } from "./cutover/status";
+export type { CutoverOutcome, PricingRunner } from "./cutover/runs";
+export type { CutoverEvidence } from "./cutover/evidence";

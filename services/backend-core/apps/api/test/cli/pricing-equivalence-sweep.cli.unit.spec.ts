@@ -181,7 +181,7 @@ describe("nightly (RTV-19 A1b)", () => {
   it("sweeps every tenant, one JSON line each, with the shadow-window verdict; exits 0 when all are clean", async () => {
     const r = await nightly(["nightly", "--tenants", `${t1},${T2}`], { [t1]: report(), [T2]: report({ tenantId: T2 }) });
     expect(r.code).toBe(SWEEP_EXIT.ok);
-    expect(r.calls).toEqual([{ tenantId: t1, sample: 20, json: true }, { tenantId: T2, sample: 20, json: true }]);
+    expect(r.calls).toEqual([{ tenantId: t1, sample: 20, json: true, legacyOnly: true }, { tenantId: T2, sample: 20, json: true, legacyOnly: true }]);
     expect(r.lines.map((l) => [l["tenantId"], l["shadowWindowOk"], l["cutoverReady"]])).toEqual([[t1, true, true], [T2, true, true]]);
   });
 
@@ -222,5 +222,23 @@ describe("nightly (RTV-19 A1b)", () => {
     expect(r.code).toBe(SWEEP_EXIT.failed);
     expect(r.calls).toHaveLength(3);
     expect(r.lines[1]).toEqual({ tenantId: T2, error: "statement timeout" });
+  });
+});
+
+describe("nightly on a tenant that left legacy (RTV-21)", () => {
+  it("says it skipped the tenant and does not fail the run", async () => {
+    const lines: string[] = [];
+    const asked: unknown[] = [];
+    const tenant = "0a000000-0000-7000-8000-0000000021a1";
+    const code = await runSweepCli(["nightly", "--tenants", tenant], {
+      out: (l) => lines.push(l),
+      run: async (args) => {
+        asked.push(args.legacyOnly);
+        return { skipped: "not_legacy", authority: "pricing" };
+      },
+    });
+    expect(code).toBe(SWEEP_EXIT.ok);
+    expect(asked).toEqual([true]);
+    expect(lines).toEqual([JSON.stringify({ tenantId: tenant, skipped: "not_legacy", authority: "pricing" })]);
   });
 });
