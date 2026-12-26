@@ -21,6 +21,7 @@ const SUMMARY_PATH = "/api/v1/sales-summary";
 
 interface Item {
   productRef: string | null;
+  inCatalog: boolean;
   name: string;
   unit: string;
   soldQuantity: string;
@@ -71,6 +72,7 @@ describe("RTV-167 sales by product — figures", () => {
       ["Loose candy", "unit", "1", "0", "1", "2.0000"],
     ]);
     expect(body.items.map((i) => i.productRef)).toEqual([MILK, MILK, BREAD, null]);
+    expect(body.items.map((i) => i.inCatalog)).toEqual([true, true, true, false]);
     expect(body.totals).toEqual([
       { currencyCode: "EGP", productsNetValue: "147.0000", otherAdjustments: "0.0000", legacyRefunds: "0.0000", netSales: "147.0000" },
     ]);

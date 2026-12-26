@@ -11,8 +11,10 @@ export const PAYMENT_METHODS = ["cash", "card_external", "voucher", "on_account"
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export interface ProductSales {
-  /** Null: sold with no product in the catalog; `name` is the name it was sold under. */
+  /** The product the line was sold against; null when the line carried none. */
   readonly productRef: string | null;
+  /** False: no such product in the catalog; `name` is the name it was sold under. */
+  readonly inCatalog: boolean;
   readonly name: string;
   readonly unit: string;
   readonly currencyCode: string;
@@ -53,9 +55,11 @@ function trimmedQuantity(text: string): string {
 }
 
 export function productRow(row: ProductSalesRow, catalogNames: ReadonlyMap<string, string>): ProductSales {
+  const catalogName = row.productRef === null ? undefined : catalogNames.get(row.productRef);
   return {
     productRef: row.productRef,
-    name: (row.productRef === null ? undefined : catalogNames.get(row.productRef)) ?? row.lineName,
+    inCatalog: catalogName !== undefined,
+    name: catalogName ?? row.lineName,
     unit: row.unit,
     currencyCode: row.currencyCode,
     soldQuantity: trimmedQuantity(row.soldQuantity),

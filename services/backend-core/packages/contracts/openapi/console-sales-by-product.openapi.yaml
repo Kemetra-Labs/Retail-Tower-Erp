@@ -187,12 +187,15 @@ components:
     ProductSales:
       type: object
       additionalProperties: false
-      required: [productRef, name, unit, currencyCode, soldQuantity, returnedQuantity, netQuantity, netValue]
+      required: [productRef, inCatalog, name, unit, currencyCode, soldQuantity, returnedQuantity, netQuantity, netValue]
       properties:
         productRef:
           type: ["string", "null"]
           format: uuid
-          description: Null for a line sold with no catalog product.
+          description: The product the line was sold against; null when the line carried none.
+        inCatalog:
+          type: boolean
+          description: False when there is no such product in the catalog; `name` is then the name it was sold under.
         name:
           type: string
         unit:
