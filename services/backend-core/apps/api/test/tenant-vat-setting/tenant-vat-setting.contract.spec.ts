@@ -70,8 +70,8 @@ describe('RT-1694 tenant-vat-setting.openapi.yaml', () => {
     [REVISIONS, 'post', 'consolePublishTenantVatSetting'],
   ];
 
-  it('is 1.0.0-draft with three new, unique, served cookieAuth operations', () => {
-    expect(setting.info?.version).toBe('1.0.0-draft');
+  it('is 1.1.0-draft (RTV-133) with three new, unique, served cookieAuth operations', () => {
+    expect(setting.info?.version).toBe('1.1.0-draft');
     const others = operationIdsExcept(contracts, 'tenant-vat-setting.openapi');
     for (const [route, method, id] of operations) {
       const o = op(setting, route, method);

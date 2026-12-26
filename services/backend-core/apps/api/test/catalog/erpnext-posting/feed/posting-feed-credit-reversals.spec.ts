@@ -1,6 +1,6 @@
 /**
  * RTV-112 — the void and return of a credit sale on the posting feed
- * (`erpnext-connector/posting-feed.yaml` 1.26.0-draft), against a real
+ * (`erpnext-connector/posting-feed.yaml` 1.27.0-draft), against a real
  * RLS-forced Postgres through the real `ErpnextPostingService`:
  *
  *   - switched off (the default), the feed offers none of them and holds the

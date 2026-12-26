@@ -140,6 +140,21 @@ describe("who sees the section", () => {
 });
 
 describe("read states", () => {
+  test("VAT per product (RTV-135): the open products and waiting sales, each under its heading", async () => {
+    const lineTreatment = {
+      productsWithoutCategory: { undecided: 2, otherRate: 0 },
+      waitingSales: { total: 1, needCategory: 1, beforeBooksStart: 0, creditHeld: 0 },
+    };
+    activeContext.mockReturnValue(ctx("owner"));
+    getSetting.mockResolvedValue({ status: 200, data: { ...neverChanged, lineTreatment } });
+    renderSection();
+    expect(await screen.findByRole("heading", { name: "Product VAT categories" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Sales waiting to post" })).toBeTruthy();
+    const open = screen.getByRole("link", { name: /2 products have no VAT category/ });
+    expect(open.getAttribute("href")).toBe("/next/products?tax=unclassified");
+    expect(screen.getByText(/VAT can be turned on once each/)).toBeTruthy();
+  });
+
   test("a failed read shows the request id and retries", async () => {
     getSetting.mockResolvedValueOnce({
       status: 500,

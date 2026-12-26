@@ -121,6 +121,12 @@
   display: grid;
   gap: 2px;
 }
+[data-ui="vnext"] .d-org-kvs a {
+  color: var(--d-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--d-line-strong);
+  text-underline-offset: 3px;
+}
 [data-ui="vnext"] .d-org-meta .d-mono,
 [data-ui="vnext"] .d-org-kvs .d-mono {
   overflow-wrap: anywhere;

@@ -2,7 +2,7 @@
  * repair-request.dto.ts — Zod body schemas for the 017 repair operations.
  *
  * Strict (`.strict()`, §XII): tenant + actor resolve from the dashboard session,
- * never the body. A posting repair carries only an optional operator `note`; a
+ * never the body. A posting repair carries an optional operator `note` and `readVatTreatmentAgain`; a
  * stock repair carries `repairKind` (the action for the result's class) + `note`.
  */
 import { z } from "zod";
@@ -10,6 +10,8 @@ import { z } from "zod";
 export const RepairPostingBodySchema = z
   .object({
     note: z.string().max(1000).nullish(),
+    // RTV-133: read every line's VAT category again, also one that could be posted.
+    readVatTreatmentAgain: z.boolean().optional(),
   })
   .strict();
 

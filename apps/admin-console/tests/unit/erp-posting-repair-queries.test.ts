@@ -36,6 +36,16 @@ describe("repairPosting wrapper (RT-1072)", () => {
     expect(res).toEqual({ status: 201, data, error: undefined, retryAfter: undefined });
   });
 
+  test("RTV-135: the choice to read the VAT category again is the only body field", async () => {
+    POST.mockResolvedValue({ data: {}, response: response(201) });
+    await repairPosting(WORK_ITEM, IDEMPOTENCY, true);
+    await repairPosting(WORK_ITEM, IDEMPOTENCY, false);
+    expect(POST.mock.calls.map(([, init]) => (init as { body: unknown }).body)).toEqual([
+      { readVatTreatmentAgain: true },
+      {},
+    ]);
+  });
+
   test("a 425 (undeclared) is returned as itself, with its Retry-After seconds", async () => {
     const error = { error: { code: "idempotency_in_progress" } };
     POST.mockResolvedValue({ error, response: response(425, { "Retry-After": "2" }) });

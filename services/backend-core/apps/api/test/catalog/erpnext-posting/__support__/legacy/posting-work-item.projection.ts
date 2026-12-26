@@ -106,6 +106,8 @@ export interface WorkItemLine {
   readonly erpnextBatchRef?: { readonly doctype: "Batch"; readonly name: string } | null;
   /** RT-451 S6: the frozen Tracking Profile mode, `none` or `batch` (never `serial`); omitted with `erpnextBatchRef`. */
   readonly trackingMode?: "none" | "batch";
+  /** RTV-133. */
+  readonly vatTreatment?: "standard" | "zero_rated" | "exempt" | "other" | "unclassified";
 }
 
 /** RT-73: one returned line, a non-negative magnitude priced by Backend-Core. */
@@ -271,6 +273,8 @@ export async function buildWorkItem(
    * byte-identical to the feed before S6.
    */
   emitTracking = false,
+  /** RTV-133: the live code's change, repeated here (README). */
+  emitVatTreatment = false,
 ): Promise<PostingWorkItem | null> {
   const sale = await client.query<{
     id: string;
@@ -312,6 +316,7 @@ export async function buildWorkItem(
     tracking_identity_id: string | null;
     erpnext_batch_ref: string | null;
     erp_hold_cause: string | null;
+    vat_treatment: PostingWorkItem["sale"]["lines"][number]["vatTreatment"] | null;
   }>(
     `SELECT sl.id::text AS line_ref, sl.line_name,
             sl.unit_price::text AS unit_price, sl.currency_code,
@@ -321,7 +326,7 @@ export async function buildWorkItem(
             sl.tenant_product_ref::text AS tenant_product_ref,
             r.warehouse_ref,
             r.tracking_mode, r.tracking_identity_id::text AS tracking_identity_id,
-            r.erpnext_batch_ref, r.erp_hold_cause
+            r.erpnext_batch_ref, r.erp_hold_cause, r.vat_treatment
        FROM sale_lines sl
        LEFT JOIN erpnext_posting_resolution r
          ON $2::int IS NOT NULL
@@ -369,6 +374,7 @@ export async function buildWorkItem(
       erpnextItemRef: { doctype: "Item", name: l.erpnext_item_ref },
       tenantProductRef: l.tenant_product_ref,
       ...lineTracking(l, { workItemRef: row.id, version: frozenVersion, emit: emitTracking }),
+      ...(emitVatTreatment ? { vatTreatment: l.vat_treatment ?? "unclassified" } : {}),
     });
   }
 

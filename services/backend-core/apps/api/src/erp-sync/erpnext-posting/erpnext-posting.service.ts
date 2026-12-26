@@ -61,6 +61,7 @@ import { PostingFeedReporter } from "./posting-feed-reporter";
 import {
   PURCHASE_FEED_PORT,
   isPurchasePostingKind,
+  moveWaitsToArrivals,
   releasePostingWaits,
   type PurchaseFeedPort,
   type PurchasePostingKind,
@@ -68,6 +69,7 @@ import {
 import { sanitizeRejectionMessage } from "../../common/rejection-message";
 import { closeCreditReversalsOfSale, releaseCreditReversalsOfSale } from "./credit-reversal-release";
 import { isFeedCreditReversalsEnabled, isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
+import { isVatLineTreatmentEnabled } from "./vat-line-treatment-gate";
 
 /**
  * Hard ceiling on a single pull page — the 012 contract `Limit.maximum` (500),
@@ -91,7 +93,7 @@ export const POSTING_RETRY_BUDGET = 5;
  * RT-418: every frozen line of the intent's current resolution version carries its payer's ERPNext Customer link (the
  * frozen branch of the credit-sale hold, `saleResponsibilityHoldSql`).
  */
-const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
+export const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
                             SELECT 1 FROM erpnext_posting_resolution fr
                              WHERE fr.intent_id = erpnext_posting_status.id
                                AND fr.resolution_version = erpnext_posting_status.current_resolution_version
@@ -644,7 +646,7 @@ export class ErpnextPostingService {
           payloadHash: row.payload_hash,
           sequence: row.sequence,
           currentResolutionVersion: row.current_resolution_version,
-        }, emitTracking);
+        }, emitTracking, isVatLineTreatmentEnabled());
         if (item) {
           items.push(item);
         } else {
@@ -791,7 +793,8 @@ export class ErpnextPostingService {
         // RT-1513: a confirmed dispatch releases the receipt legs that waited for it, in this same transaction (the
         // tenant's feed sequence lock is held), so a new leg's sequence is past the Connector's cursor.
         if (row.kind === "transfer_dispatch" && recorded.outcome === "posted") {
-          await releaseTransferReceiptLegs(transferErpAdapter, client, input.tenantId, input.workItemRef);
+          const arrivals = await releaseTransferReceiptLegs(transferErpAdapter, client, input.tenantId, input.workItemRef);
+          await moveWaitsToArrivals(client, input.tenantId, input.workItemRef, arrivals);
         }
         // RT-1702: a posted opening stock part releases its store's held rows and, once the batch's stock is all
         // posted, its ledger; RTV-92: with a books start date, the ledger releases the whole tenant. In this same
@@ -799,11 +802,9 @@ export class ErpnextPostingService {
         if (isOpeningPostingKind(row.kind) && recorded.outcome === "posted") {
           await releaseAfterOpeningPosted(client, input.tenantId, input.workItemRef, row.kind);
         }
-        // RTV-42: a payment's final outcome, whatever it is, releases the returns that waited for it, in this same
-        // transaction under the feed sequence lock.
-        if (row.kind === "supplier_payment" && recorded.outcome !== "failed_transient") {
-          await releasePostingWaits(client, input.workItemRef);
-        }
+        // RTV-42, RTV-126: a final outcome, whatever it is, releases the postings that waited for this one, in this
+        // same transaction under the feed sequence lock.
+        if (recorded.outcome !== "failed_transient") await releasePostingWaits(client, input.workItemRef);
         return { replayed: false, outcome: recorded };
       },
     );

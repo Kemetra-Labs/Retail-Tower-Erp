@@ -40,7 +40,8 @@ describe("sale detail posting repair boundary (RT-1072)", () => {
       "POST /api/v1/catalog/erpnext-reconciliation/postings/{workItemRef}/repair",
     ]);
     expect(wrapperSrc).toContain('"Idempotency-Key": idempotencyKey');
-    expect(wrapperSrc).toContain("body: {}");
+    // RTV-135: the one optional choice, and nothing else.
+    expect(wrapperSrc).toContain("body: readVatTreatmentAgain ? { readVatTreatmentAgain } : {}");
     expect(wrapperSrc).not.toMatch(/\bnote\b/);
   });
 

@@ -25,7 +25,7 @@ export function isFeedResponsibilitiesEnabled(): boolean {
 }
 
 /**
- * RTV-112 deployment gate for the void and return of a credit sale on the feed (`posting-feed.yaml` 1.26.0-draft).
+ * RTV-112 deployment gate for the void and return of a credit sale on the feed (`posting-feed.yaml` 1.27.0-draft).
  * A Connector that predates RTV-112 rejects them, so this is switched on only after the Connector supports them,
  * together with the re-head step (`docs/operations/sql/sale-credit-reversals-feed-rehead.sql`). It does nothing
  * unless credit sales themselves are offered.
