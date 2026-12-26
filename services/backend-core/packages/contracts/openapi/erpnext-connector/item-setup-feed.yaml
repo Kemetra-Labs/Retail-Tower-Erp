@@ -24,7 +24,8 @@ info:
     insert Items and nothing else. Backend-Core sends `create` only for a
     tenant whose creation was approved on the platform side, with the person
     and the time recorded, and only for a product whose last look found no
-    Item. A tenant's own users cannot approve it.
+    Item, or whose linked Item may be gone (below). A tenant's own users cannot
+    approve it.
 
 
     **Backend-Core decides, the Connector reports facts.** The Connector never
@@ -41,8 +42,11 @@ info:
     matters changed or a person asked. It never asks to create for a product
     whose link a person retired, until a person releases it; for a retired
     product; for a product tracked by serial number; or for one whose unit
-    nobody has recorded or chosen. It may `look` for products that are already
-    linked, for example after ERPNext was restored from a backup.
+    nobody has recorded or chosen. A product that already has its link is asked
+    about only after a person asked again, for an Item Backend-Core had
+    created, for example after ERPNext was restored from a backup. The line of
+    a `create` request then carries the linked `itemCode` and the product as it
+    was when that Item was made, and the report changes no link.
 
 
     **The offer is fixed.** The lines of a request never change. When a

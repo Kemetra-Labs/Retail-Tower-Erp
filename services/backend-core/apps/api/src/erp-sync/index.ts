@@ -76,3 +76,9 @@ export {
   type ReofferInput,
   type ReofferReport,
 } from "./erpnext-reconciliation/restore-reoffer";
+export {
+  missingItemsAfterErpRestore,
+  type MissingItem,
+  type MissingItemsInput,
+  type MissingItemsReport,
+} from "./erpnext-item-setup/item-setup.restore";

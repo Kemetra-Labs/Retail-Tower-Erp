@@ -10,6 +10,9 @@
  *     than the product's newest one changes nothing, except that a created Item is still linked. A report that arrives
  *     after the setting was switched off is kept, and links nothing.
  *
+ * A product that already has its link is in a request only after a person asked again (RTV-149). Its answer makes no
+ * link: it says whether the linked Item is in ERPNext, or why a person must decide.
+ *
  * Pulls, reports and setting changes of one tenant run one at a time (an advisory lock). A link and its audit row are
  * written in the report's transaction. Idempotency: as in the supplier balance feed, the stored hash of the report lets
  * the same report be answered again; any other report of a closed request is 409. The tenant is the connector
@@ -26,7 +29,7 @@ import { PG_POOL } from "../../database";
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "../../inventory";
 import { ErpnextItemMapService } from "../erpnext-item-map/erpnext-item-map.service";
 import type { ItemSetupReport, LineResult } from "./dto/item-setup-report.dto";
-import { judge, lineUnit, type Creation, type OfferedLine, type OfferedProduct } from "./item-setup.rules";
+import { judge, judgeAgain, lineUnit, type Creation, type OfferedLine, type OfferedProduct } from "./item-setup.rules";
 import {
   inTenant,
   addHolder,
@@ -134,7 +137,7 @@ export class ItemSetupFeedService {
     for (const kind of kinds) {
       const products = await nextProducts(client, scope, kind === "look" ? "waiting" : "ready", LINES_PER_REQUEST);
       if (products.length === 0) continue;
-      const lines = kind === "look" ? products : await this.withItemCodes(client, tenantId, products);
+      const lines = kind === "look" ? products.map(({ itemRef: _, ...line }) => line) : await this.withItemCodes(client, tenantId, products);
       await pruneLooks(client, tenantId);
       return insertRequest(client, {
         id: newId(),
@@ -148,13 +151,19 @@ export class ItemSetupFeedService {
     return null;
   }
 
-  private async withItemCodes(client: PoolClient, tenantId: string, products: readonly OfferedLine[]): Promise<OfferedLine[]> {
+  /** A linked product keeps its code; a new Item gets the next one. */
+  private async withItemCodes(
+    client: PoolClient,
+    tenantId: string,
+    products: readonly (OfferedLine & { readonly itemRef: string | null })[],
+  ): Promise<OfferedLine[]> {
     const retired = await retiredCreatedItems(
       client,
       tenantId,
       products.map((p) => p.productRef),
     );
-    return products.map((p) => {
+    return products.map(({ itemRef, ...p }) => {
+      if (itemRef !== null) return { ...p, itemCode: itemRef };
       const n = Math.min((retired.get(p.productRef) ?? 0) + 1, MAX_CODE_NUMBER);
       return { ...p, itemCode: `RT-${p.productRef}${n === 1 ? "" : `-${n}`}` };
     });
@@ -181,7 +190,12 @@ export class ItemSetupFeedService {
       const verdict = judge(result, product, creations.get(productId) ?? null, (code) =>
         [...(holders.get(code.toLowerCase()) ?? [])].some((holder) => holder !== productId),
       );
-      if (verdict.outcome === "none" || verdict.outcome === "not_reached") {
+      const linkedCode = now.get(productId)!.itemRef;
+      if (linkedCode !== null) {
+        const again = judgeAgain(result, verdict, product, linkedCode);
+        // Nothing is stored for a product that was not reached: the person's question stays open.
+        if (again !== null) answers.push({ ...answer, ...again, candidates: "found" in verdict ? verdict.found : [] });
+      } else if (verdict.outcome === "none" || verdict.outcome === "not_reached") {
         answers.push({ ...answer, outcome: verdict.outcome });
       } else if (verdict.outcome === "held") {
         answers.push({ ...answer, outcome: "held", reason: verdict.reason, candidates: verdict.found });
