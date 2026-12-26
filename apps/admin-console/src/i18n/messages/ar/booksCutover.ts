@@ -423,4 +423,32 @@ export const booksCutover = {
     "هذا عن المحاولة الأخيرة فقط. إرسال سابق لم يصل له رد، فربما سُجّلت ملفاته. راجع الحالة أدناه قبل الإرسال من جديد.",
   "booksCutover.submit.failed":
     "لم يصل رد، فلا يُعرف إن كانت الدفعة سُجّلت. إعادة الإرسال بالملفات نفسها آمنة.",
+  "booksCutover.older.title": "المفتوح من قبل بدء الدفاتر",
+  "booksCutover.older.body":
+    "سجّل Retail Tower هذه المشتريات ولم يرسلها إلى ERPNext. تُضاف إلى الأرصدة الافتتاحية كما هي هنا، فلا تكررها في ملف الموردين.",
+  "booksCutover.older.loading": "جارٍ قراءة المشتريات السابقة لبدء الدفاتر.",
+  "booksCutover.older.loadFailed": "تعذّر تحميل المشتريات السابقة لبدء الدفاتر.",
+  "booksCutover.older.supplier": "المورّد",
+  "booksCutover.older.number": "رقم الفاتورة",
+  "booksCutover.older.date": "تاريخ الفاتورة",
+  "booksCutover.older.due": "تاريخ الاستحقاق",
+  "booksCutover.older.left": "المتبقي للسداد",
+  "booksCutover.older.unbilled": "بضاعة استُلمت قبل البدء ولم تُفوتر بعد:",
+  "booksCutover.older.repeated": "ملف الموردين يكرر فواتير مضافة بالفعل. احذفها من الملف:",
+  "booksCutover.older.confirm": "أؤكد أن أرقام المحاسب تشمل هذه المبالغ.",
+  "booksCutover.older.unbilledNow": "البضاعة المستلمة غير المفوترة الآن:",
+  "booksCutover.older.problem.missing": "غير موجودة فيما أُرسل. المتبقي للسداد:",
+  "booksCutover.older.problem.different": "أُرسلت بمورّد أو تاريخ أو مبلغ مختلف. المتبقي للسداد:",
+  "booksCutover.older.problem.notOpen": "لم تعد مفتوحة. أعد تحميل الصفحة.",
+  "booksCutover.unmet.olderPurchasesDiffer":
+    "تغيّرت المشتريات السابقة لبدء الدفاتر. راجع القائمة أدناه وأكّدها مرة أخرى، وراجع التوازن مع المحاسب.",
+  "booksCutover.unmet.stockOnHand":
+    "يوجد مخزون في أحد المتاجر، فهناك ما يُفتتح. أرسل المخزون الافتتاحي.",
+  "booksCutover.nothing.confirm":
+    "لا يوجد ما يُفتتح: لا مخزون ولا ديون لنا أو علينا ولا أرصدة. لن يُرسل شيء إلى ERPNext، ولا يمكن تغيير ذلك لاحقًا.",
+  "booksCutover.totals.unbilled": "بضاعة مستلمة غير مفوترة",
+  "booksCutover.block.older": "أكّد المبالغ المفتوحة من قبل بدء الدفاتر.",
+  "booksCutover.block.olderRepeated": "احذف من ملف الموردين الفواتير المضافة بالفعل.",
+  "booksCutover.block.olderUnread": "لم تُحمَّل بعد المشتريات السابقة لبدء الدفاتر.",
+  "booksCutover.block.tooManyPayables": "أكثر من 1000 فاتورة مورّد، مع المضافة من قبل البدء.",
 };

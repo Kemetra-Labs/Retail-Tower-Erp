@@ -6,6 +6,10 @@
  * zero-cost stock line, and the accountant's sign-off (name, date and the
  * SHA-256 of the signed file, computed here; the file itself is not sent).
  *
+ * With a books start date, what is still open on the older purchases is added
+ * to the batch from Retail Tower's own list (RTV-127), and a tenant with no
+ * stock, debt or balance at all can say there is nothing to open.
+ *
  * The send stays off until every file reads cleanly and the batch balances;
  * Backend-Core checks everything again and its answer is shown above.
  */
@@ -17,12 +21,14 @@ import type { BooksOpeningWait, SubmitBooksCutoverBody } from "@/lib/books-cutov
 import { readText } from "@/lib/read-file";
 import { useCallback, useMemo, useState } from "react";
 import { GoodsOnTheWay, type StoreNames } from "./GoodsOnTheWay";
+import { OlderPurchases } from "./OlderPurchases";
 import { NAME_MAX, sha256Hex, todayIso } from "./booksCutoverLogic";
 import {
   type BatchTotals,
   INVOICE_COLUMNS,
   JOURNAL_COLUMNS,
   type JournalLine,
+  LIMITS,
   type OpeningInvoice,
   type Parsed,
   type ParsedStock,
@@ -31,11 +37,14 @@ import {
   batchTotals,
   confirmZeroCosts,
   isIsoDate,
+  journalRowsInErpnext,
   parseInvoices,
   parseJournal,
   parseStock,
 } from "./cutoverCsv";
+import { hasOlder, hasUnbilled, olderKey, olderPayables, repeatedInFile } from "./olderPurchases";
 import { countedOf } from "./openingWait";
+import { type OlderPurchasesRead, useOlderPurchases } from "./useBooksCutover";
 import { useLatestRead } from "./useLatestRead";
 
 const SHOWN_ERRORS = 10;
@@ -132,6 +141,8 @@ function Totals({ totals, currency }: Readonly<{ totals: BatchTotals; currency: 
     ["booksCutover.totals.payables", totals.payables],
     ["booksCutover.totals.journal", totals.journal],
   ];
+  if (totals.unbilled !== "0.0000")
+    rows.splice(3, 0, ["booksCutover.totals.unbilled", totals.unbilled]);
   return (
     <section className="books-cutover__totals" aria-label={t("booksCutover.totals.label")}>
       <dl className="surface__detail">
@@ -167,6 +178,9 @@ interface Draft {
   zeroConfirmed: boolean;
   /** `goodsKey` of the Transfers whose goods the owner says are in the receiving store's opening stock (RTV-92). */
   counted: ReadonlySet<string>;
+  /** `olderKey` of the older purchases the owner confirmed. */
+  olderConfirmed: string | null;
+  nothingToOpen: boolean;
   accountantName: string;
   signedOn: string;
   fileSha256: string | null;
@@ -179,6 +193,8 @@ const EMPTY: Draft = {
   reading: {},
   zeroConfirmed: false,
   counted: new Set(),
+  olderConfirmed: null,
+  nothingToOpen: false,
   accountantName: "",
   signedOn: "",
   fileSha256: null,
@@ -203,12 +219,95 @@ function parseAll({ texts, cutoverDate }: Draft, wait: BooksOpeningWait | null):
   };
 }
 
+/** What the older purchases add to the batch, and whether they are read at all. */
+interface OlderFacts {
+  read: boolean;
+  payables: OpeningInvoice[];
+  receivedNotBilled: string | undefined;
+  repeated: readonly string[];
+  unconfirmed: boolean;
+}
+
+function olderFacts(
+  read: OlderPurchasesRead,
+  confirmed: string | null,
+  file: readonly OpeningInvoice[],
+): OlderFacts {
+  if (read.kind !== "ok") {
+    return {
+      read: false,
+      payables: [],
+      receivedNotBilled: undefined,
+      repeated: [],
+      unconfirmed: false,
+    };
+  }
+  const { older } = read;
+  return {
+    read: true,
+    payables: olderPayables(older),
+    receivedNotBilled: hasUnbilled(older) ? older.receivedNotBilled : undefined,
+    repeated: repeatedInFile(older, file),
+    unconfirmed: hasOlder(older) && confirmed !== olderKey(older),
+  };
+}
+
+/**
+ * Whether "there is nothing to open" may be said: the first batch of a tenant with a start date,
+ * no file chosen and nothing still open from before the start.
+ */
+function mayBeNothing(
+  draft: Draft,
+  older: OlderFacts,
+  wait: BooksOpeningWait | null,
+  expectedBatchId: string | null,
+): boolean {
+  return (
+    wait !== null &&
+    expectedBatchId === null &&
+    older.read &&
+    older.payables.length === 0 &&
+    older.receivedNotBilled === undefined &&
+    SECTIONS.every((s) => draft.texts[s] === undefined && draft.reading[s] !== true)
+  );
+}
+
+/** Why the batch's figures cannot be sent; not asked of a batch that says there is nothing. */
+function figureChecks(
+  draft: Draft,
+  parsed: ParsedBatch,
+  totals: BatchTotals,
+  older: OlderFacts,
+): [boolean, MessageKey][] {
+  const journal = parsed.journal?.rows ?? [];
+  const payables = (parsed.payables?.rows.length ?? 0) + older.payables.length;
+  const hasRows =
+    SECTIONS.some((s) => (parsed[s]?.rows.length ?? 0) > 0) ||
+    older.payables.length > 0 ||
+    older.receivedNotBilled !== undefined;
+  return [
+    [SECTIONS.some((s) => (parsed[s]?.errors.length ?? 0) > 0), "booksCutover.block.rows"],
+    [!hasRows, "booksCutover.block.empty"],
+    [(parsed.stock?.zeroCostLines ?? 0) > 0 && !draft.zeroConfirmed, "booksCutover.block.zeroCost"],
+    [older.repeated.length > 0, "booksCutover.block.olderRepeated"],
+    [older.unconfirmed, "booksCutover.block.older"],
+    [payables > LIMITS.invoices, "booksCutover.block.tooManyPayables"],
+    [
+      journalRowsInErpnext(journal, older.receivedNotBilled !== undefined) > LIMITS.journal,
+      "booksCutover.csv.tooManyJournalRows",
+    ],
+    [!totals.balanced, "booksCutover.block.unbalanced"],
+  ];
+}
+
 /** Why the batch cannot be sent yet, as catalog keys (empty when it can). */
 function blockersFor(
   draft: Draft,
   parsed: ParsedBatch,
   totals: BatchTotals,
   wait: BooksOpeningWait | null,
+  older: OlderFacts,
+  nothing: boolean,
 ): MessageKey[] {
   const name = draft.accountantName.trim();
   const badDate = !isIsoDate(draft.cutoverDate) || draft.cutoverDate > todayIso();
@@ -218,11 +317,9 @@ function blockersFor(
     [wait === null && badDate, "booksCutover.block.date"],
     [!/^[A-Z]{3}$/.test(draft.currencyCode), "booksCutover.block.currency"],
     [SECTIONS.some((s) => draft.reading[s] === true), "booksCutover.block.reading"],
-    [SECTIONS.some((s) => (parsed[s]?.errors.length ?? 0) > 0), "booksCutover.block.rows"],
-    [SECTIONS.every((s) => (parsed[s]?.rows.length ?? 0) === 0), "booksCutover.block.empty"],
-    [(parsed.stock?.zeroCostLines ?? 0) > 0 && !draft.zeroConfirmed, "booksCutover.block.zeroCost"],
+    [!older.read, "booksCutover.block.olderUnread"],
+    ...(nothing ? [] : figureChecks(draft, parsed, totals, older)),
     [uncounted, "booksCutover.block.transfers"],
-    [!totals.balanced, "booksCutover.block.unbalanced"],
     [name.length < 1 || name.length > NAME_MAX, "booksCutover.block.accountantName"],
     [!isIsoDate(draft.signedOn), "booksCutover.block.signedOn"],
     [draft.fileSha256 === null, "booksCutover.block.signedFile"],
@@ -230,27 +327,38 @@ function blockersFor(
   return checks.filter(([bad]) => bad).map(([, key]) => key);
 }
 
-/** Every file read, the totals, and why the batch cannot be sent yet. */
-function useBatch(chosen: Draft, wait: BooksOpeningWait | null) {
+/** Every file read, the older purchases added, the totals, and why the batch cannot be sent yet. */
+function useBatch(
+  chosen: Draft,
+  wait: BooksOpeningWait | null,
+  olderRead: OlderPurchasesRead,
+  expectedBatchId: string | null,
+) {
   return useMemo(() => {
     const draft = wait ? { ...chosen, cutoverDate: wait.startDate } : chosen;
     const parsed = parseAll(draft, wait);
+    const older = olderFacts(olderRead, draft.olderConfirmed, parsed.payables?.rows ?? []);
     const totals = batchTotals(
       parsed.stock?.rows ?? [],
       parsed.receivables?.rows ?? [],
-      parsed.payables?.rows ?? [],
+      [...older.payables, ...(parsed.payables?.rows ?? [])],
       parsed.journal?.rows ?? [],
+      older.receivedNotBilled,
     );
-    return { draft, parsed, totals, blockers: blockersFor(draft, parsed, totals, wait) };
-  }, [chosen, wait]);
+    const nothingOffered = mayBeNothing(draft, older, wait, expectedBatchId);
+    const nothing = nothingOffered && draft.nothingToOpen;
+    const blockers = blockersFor(draft, parsed, totals, wait, older, nothing);
+    return { draft, parsed, totals, older, nothingOffered, nothing, blockers };
+  }, [chosen, wait, olderRead, expectedBatchId]);
 }
 
 function toBody(
   draft: Draft,
-  parsed: ParsedBatch,
+  batch: Readonly<{ parsed: ParsedBatch; older: OlderFacts; nothing: boolean }>,
   expectedBatchId: string | null,
   wait: BooksOpeningWait | null,
 ): SubmitBooksCutoverBody {
+  const { parsed, older, nothing } = batch;
   const countedTransfers = [...countedOf(wait, draft.counted)];
   return {
     expectedBatchId,
@@ -258,10 +366,12 @@ function toBody(
     currencyCode: draft.currencyCode,
     stock: confirmZeroCosts(parsed.stock?.rows ?? []),
     receivables: parsed.receivables?.rows ?? [],
-    payables: parsed.payables?.rows ?? [],
+    payables: [...older.payables, ...(parsed.payables?.rows ?? [])],
     journalLines: parsed.journal?.rows ?? [],
-    // A server without a start date for this tenant refuses the field.
+    // A server without a start date for this tenant refuses these fields.
     ...(countedTransfers.length > 0 ? { countedTransfers } : {}),
+    ...(older.receivedNotBilled ? { receivedNotBilled: older.receivedNotBilled } : {}),
+    ...(nothing ? { nothingToOpen: true as const } : {}),
     accountant: {
       name: draft.accountantName.trim(),
       signedOn: draft.signedOn,
@@ -341,6 +451,53 @@ function AccountantFields({
   );
 }
 
+/** The older purchases and the owner's confirmation of them, for a tenant with a start date. */
+function OlderSection({
+  show,
+  read,
+  draft,
+  repeated,
+  update,
+}: Readonly<{
+  show: boolean;
+  read: OlderPurchasesRead;
+  draft: Draft;
+  repeated: readonly string[];
+  update: (patch: Partial<Draft>) => void;
+}>) {
+  if (!show) return null;
+  const key = read.kind === "ok" ? olderKey(read.older) : null;
+  return (
+    <OlderPurchases
+      read={read}
+      currency={draft.currencyCode || "EGP"}
+      repeated={repeated}
+      confirmed={key !== null && draft.olderConfirmed === key}
+      onConfirm={(yes) => update({ olderConfirmed: yes ? key : null })}
+    />
+  );
+}
+
+function NothingToOpen({
+  offered,
+  checked,
+  update,
+}: Readonly<{ offered: boolean; checked: boolean; update: (patch: Partial<Draft>) => void }>) {
+  const t = useT();
+  if (!offered) return null;
+  return (
+    <label className="surface__impact-review">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => update({ nothingToOpen: e.target.checked })}
+        data-testid="books-cutover-nothing"
+      />
+      <span>{t("booksCutover.nothing.confirm")}</span>
+    </label>
+  );
+}
+
 function ZeroCostConfirm({
   lines,
   draft,
@@ -413,7 +570,9 @@ export function CutoverForm({
   const [chosen, setDraft] = useState<Draft>(EMPTY);
   const [tried, setTried] = useState(false);
   const update = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
-  const { draft, parsed, totals, blockers } = useBatch(chosen, wait);
+  const older = useOlderPurchases(tenantId, wait !== null);
+  const batch = useBatch(chosen, wait, older, expectedBatchId);
+  const { draft, parsed, totals, blockers } = batch;
   const counts: Record<Section, number> = {
     stock: parsed.stock?.rows.reduce((n, s) => n + s.lines.length, 0) ?? 0,
     receivables: parsed.receivables?.rows.length ?? 0,
@@ -425,7 +584,7 @@ export function CutoverForm({
     if (blockedKey) return;
     setTried(true);
     if (blockers.length > 0) return;
-    onSubmit(toBody(draft, parsed, expectedBatchId, wait));
+    onSubmit(toBody(draft, batch, expectedBatchId, wait));
   }
 
   return (
@@ -491,6 +650,14 @@ export function CutoverForm({
             }),
         }}
       />
+      <OlderSection
+        show={wait !== null}
+        read={older}
+        draft={draft}
+        repeated={batch.older.repeated}
+        update={update}
+      />
+      <NothingToOpen offered={batch.nothingOffered} checked={draft.nothingToOpen} update={update} />
       <Totals totals={totals} currency={draft.currencyCode || "EGP"} />
       <AccountantFields draft={draft} update={update} />
       {tried && blockers.length > 0 ? (

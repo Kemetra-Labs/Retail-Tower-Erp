@@ -434,4 +434,10 @@ export const purchasing = {
   "purchasing.refusal.returnsRefused": "مرتجعات لم يقبلها ERPNext، تواصل مع الدعم: {list}",
   "purchasing.refusal.arrived":
     "وصلت أرصدة جديدة من ERPNext. راجع المبالغ ثم أكّد الدفع مرة أخرى. لم يُسجَّل شيء حتى الآن.",
+  "purchasing.errors.before_books_start":
+    "لم يُسجَّل شيء. التاريخ قبل بدء الدفاتر، والأرصدة الافتتاحية أُرسلت. استخدم تاريخًا من يوم البدء فصاعدًا.",
+  "purchasing.errors.return_of_older_goods":
+    "لم يُسجَّل شيء. هذه البضاعة اشتُريت قبل بدء الدفاتر، فلا يمكن تسجيل إرجاعها هنا الآن. اطلب من المحاسب تسجيله.",
+  "purchasing.errors.return_before_document":
+    "لا يمكن أن يسبق تاريخ الإرجاع تاريخ إيصال الاستلام أو فاتورة المورّد.",
 } as const;

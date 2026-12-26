@@ -424,4 +424,10 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.refusal.returnsRefused": "Returns ERPNext did not accept, contact support: {list}",
   "purchasing.refusal.arrived":
     "New balances arrived from ERPNext. Check the amounts, then confirm the payment again. Nothing has been recorded yet.",
+  "purchasing.errors.before_books_start":
+    "Nothing was recorded. The date is before the books start, and the opening balances have been sent. Use a date from the start day on.",
+  "purchasing.errors.return_of_older_goods":
+    "Nothing was recorded. These goods were bought before the books started, so their return cannot be recorded here now. Ask the accountant to record it.",
+  "purchasing.errors.return_before_document":
+    "A return cannot be dated before its receipt or its supplier invoice.",
 };

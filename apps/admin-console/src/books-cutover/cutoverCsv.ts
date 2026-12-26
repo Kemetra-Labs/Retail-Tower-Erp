@@ -25,7 +25,7 @@ const NON_NEGATIVE = /^\d{1,15}(\.\d{1,4})?$/;
 const POSITIVE = /^(?!0+(?:\.0+)?$)\d{1,15}(\.\d{1,4})?$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-const LIMITS = { stores: 200, linesPerStore: 5000, invoices: 1000, journal: 100 } as const;
+export const LIMITS = { stores: 200, linesPerStore: 5000, invoices: 1000, journal: 100 } as const;
 
 /** A calendar date as the contract writes it (`YYYY-MM-DD`), and a real one. */
 export function isIsoDate(value: string): boolean {
@@ -372,8 +372,7 @@ export function parseJournal(text: string): Parsed<JournalLine> {
     if (parsed) rows.push(parsed);
   }
   // ERPNext holds one more row when the sides differ (Temporary Opening takes the rest).
-  const postedRows = rows.length + (journalNet(rows) === 0n ? 0 : 1);
-  if (postedRows > LIMITS.journal) {
+  if (journalRowsInErpnext(rows, false) > LIMITS.journal) {
     errors.push({ line: 1, key: "booksCutover.csv.tooManyJournalRows" });
   }
   return { rows, errors };
@@ -387,6 +386,11 @@ const SCALE = 10;
 function scaled(value: string, places = SCALE): bigint {
   const [int = "0", frac = ""] = value.split(".");
   return BigInt(int + frac.padEnd(places, "0").slice(0, places));
+}
+
+/** The rows ERPNext would hold: the lines, the older goods not billed, and the difference. */
+export function journalRowsInErpnext(rows: readonly JournalLine[], unbilled: boolean): number {
+  return rows.length + (unbilled ? 1 : 0) + (journalNet(rows) === 0n ? 0 : 1);
 }
 
 function journalNet(rows: readonly JournalLine[]): bigint {
@@ -423,7 +427,9 @@ export interface BatchTotals {
   receivables: string;
   payables: string;
   journal: string;
-  /** stock + receivables − payables + (debits − credits), exact; the batch balances when it is zero. */
+  /** Older goods received and not billed yet (RTV-127), a credit like a payable. */
+  unbilled: string;
+  /** stock + receivables − payables − unbilled + (debits − credits), exact; balanced when zero. */
   difference: string;
   balanced: boolean;
 }
@@ -434,6 +440,7 @@ export function batchTotals(
   receivables: readonly OpeningInvoice[],
   payables: readonly OpeningInvoice[],
   journal: readonly JournalLine[],
+  receivedNotBilled = "0",
 ): BatchTotals {
   const stockValue = stock.flatMap((s) => s.lines).reduce((sum, l) => sum + lineValue(l), 0n);
   const sum = (rows: readonly OpeningInvoice[]) =>
@@ -441,12 +448,14 @@ export function batchTotals(
   const ar = sum(receivables);
   const ap = sum(payables);
   const net = journalNet(journal);
-  const difference = stockValue + ar - ap + net;
+  const unbilled = scaled(receivedNotBilled);
+  const difference = stockValue + ar - ap - unbilled + net;
   return {
     stock: toAmount(stockValue),
     receivables: toAmount(ar),
     payables: toAmount(ap),
     journal: toAmount(net),
+    unbilled: toAmount(unbilled),
     difference: toAmount(difference),
     balanced: difference === 0n,
   };
