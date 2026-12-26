@@ -143,7 +143,7 @@ export async function lockProductsIn(client: PoolClient, tenantId: string, ids: 
 }
 
 /** How many of `ids` name an active (not retired) row of `table` of the tenant. */
-async function countUsable(client: PoolClient, table: "tenant_product_categories" | "tenant_product_brands", tenantId: string, ids: readonly string[]): Promise<number> {
+async function countUsable(client: PoolClient, table: "tenant_product_brands", tenantId: string, ids: readonly string[]): Promise<number> {
   if (ids.length === 0) return 0;
   const r = await client.query<{ n: string }>(
     `SELECT count(*)::text AS n FROM ${table} WHERE tenant_id = $1::uuid AND id = ANY($2::uuid[]) AND retired_at IS NULL`,
@@ -154,9 +154,19 @@ async function countUsable(client: PoolClient, table: "tenant_product_categories
 
 const distinct = (values: ReadonlyArray<string | null | undefined>): string[] => [...new Set(values.filter((v): v is string => typeof v === "string"))];
 
-/** Every category must be an active one of the tenant, else 422 `category_unavailable`. */
+/**
+ * Every category must be an active one of the tenant, else 422 `category_unavailable`. The rows are share-locked
+ * (RTV-165), so a retire waits for this write and then sees its product.
+ */
 async function requireUsableCategories(client: PoolClient, tenantId: string, ids: readonly string[]): Promise<void> {
-  if ((await countUsable(client, "tenant_product_categories", tenantId, ids)) !== ids.length) throw new CatalogWriteRefusedError("category_unavailable");
+  if (ids.length === 0) return;
+  const r = await client.query(
+    `SELECT id FROM tenant_product_categories
+      WHERE tenant_id = $1::uuid AND id = ANY($2::uuid[]) AND retired_at IS NULL
+        FOR SHARE`,
+    [tenantId, ids],
+  );
+  if (r.rowCount !== ids.length) throw new CatalogWriteRefusedError("category_unavailable");
 }
 
 /** RT-1334: every brand must be an active one of the tenant, else 422 `brand_unavailable`. */

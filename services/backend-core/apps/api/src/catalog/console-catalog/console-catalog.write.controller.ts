@@ -23,6 +23,13 @@
  *
  * The brand writes are `owner` / `tenant_admin` and answer with the brand.
  *
+ *   POST  /api/v1/catalog/categories                                            consoleCreateCatalogCategory (RTV-165)
+ *   PATCH /api/v1/catalog/categories/{categoryId}                               consoleRenameCatalogCategory
+ *   POST  /api/v1/catalog/categories/{categoryId}/retire                        consoleRetireCatalogCategory
+ *
+ * The category writes are company-wide: `owner` / `tenant_admin` with access to
+ * every store (`AllStoreAccessGuard`, else the 404). They answer with the category.
+ *
  * The creates are `@Idempotent("required")`. Every audit row is written by the
  * service in the write's transaction, so no handler carries `@Auditable`.
  * Every write answers with the product detail, `Cache-Control: no-store`.
@@ -50,23 +57,28 @@ import { SessionOnlyAdminGuard } from "../../auth/session-only-admin.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { TenantContextGuard } from "../../context/tenant-context.guard";
 import type { TenantContextRequest } from "../../context/types";
+import { AllStoreAccessGuard } from "../../context";
 import { Idempotent } from "../../idempotency/idempotent.decorator";
-import type { ConsoleCatalogBrand, ConsoleCatalogProductDetail } from "./console-catalog.projections";
+import type { ConsoleCatalogBrand, ConsoleCatalogCategory, ConsoleCatalogProductDetail } from "./console-catalog.projections";
 import { ProductIdParamSchema } from "./console-catalog.query";
 import { CatalogProductNotFoundError, CatalogStoreNotInScopeError } from "./console-catalog.service";
 import {
   CreateCatalogBrandBodySchema,
+  CreateCatalogCategoryBodySchema,
   CreateCatalogProductBodySchema,
   ProductIdentifierKeySchema,
   RenameCatalogBrandBodySchema,
+  RenameCatalogCategoryBodySchema,
   RetireBodySchema,
   SetProductDefaultPriceBodySchema,
   UpdateCatalogProductBodySchema,
   UpsertStoreOverrideBodySchema,
   type CreateCatalogBrandBody,
+  type CreateCatalogCategoryBody,
   type CreateCatalogProductBody,
   type ProductIdentifierKeyBody,
   type RenameCatalogBrandBody,
+  type RenameCatalogCategoryBody,
   type RetireBody,
   type SetProductDefaultPriceBody,
   type UpdateCatalogProductBody,
@@ -74,6 +86,7 @@ import {
 } from "./console-catalog.write-bodies";
 import {
   CatalogBrandNotFoundError,
+  CatalogCategoryNotFoundError,
   CatalogWriteRefusedError,
   ConsoleCatalogWriteService,
   type CatalogWriteInput,
@@ -83,6 +96,8 @@ const PRODUCTS = "api/v1/catalog/products";
 const PRODUCT = `${PRODUCTS}/:productId`;
 const OVERRIDE = `${PRODUCT}/store-overrides/:storeId`;
 const BRANDS = "api/v1/catalog/brands";
+const CATEGORIES = "api/v1/catalog/categories";
+const CATEGORY = `${CATEGORIES}/:categoryId`;
 
 /** The one 404 body of this surface, equal to the `RolesGuard` refusal (FR-ISO-4). */
 const NOT_FOUND = { code: "not_found", message: "Not Found" } as const;
@@ -95,6 +110,8 @@ const REFUSAL_MESSAGES: Readonly<Record<CatalogWriteRefusedError["code"], string
   category_unavailable: "The category is not available.",
   brand_unavailable: "The brand is not available.",
   brand_name_conflict: "An active brand already has this name.",
+  category_name_conflict: "An active category already has this name.",
+  category_in_use: "Products or offers still use this category.",
   override_empty: "The override would hold no overridden field. Retire it instead.",
   tax_override_forbidden: "Only an owner or tenant admin may change a store tax override.",
   pricing_authority_not_legacy: "Prices are now set in Pricing.",
@@ -247,6 +264,49 @@ export class ConsoleCatalogWriteController {
     const id = parseId(brandId, "brandId");
     return mapErrors(() => this.service.renameBrand(writer(request), { brandId: id }, body));
   }
+
+  /** RTV-165 — create a category. */
+  @Post(CATEGORIES)
+  @HttpCode(201)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
+  @Roles("owner", "tenant_admin")
+  @Idempotent("required")
+  @Header("Cache-Control", "no-store")
+  createCategory(
+    @Req() request: TenantContextRequest,
+    @Body(new ZodValidationPipe(CreateCatalogCategoryBodySchema)) body: CreateCatalogCategoryBody,
+  ): Promise<ConsoleCatalogCategory> {
+    return mapErrors(() => this.service.createCategory(writer(request), body));
+  }
+
+  /** RTV-165 — rename a category. */
+  @Patch(CATEGORY)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
+  @Roles("owner", "tenant_admin")
+  @Header("Cache-Control", "no-store")
+  renameCategory(
+    @Req() request: TenantContextRequest,
+    @Param("categoryId") categoryId: string,
+    @Body(new ZodValidationPipe(RenameCatalogCategoryBodySchema)) body: RenameCatalogCategoryBody,
+  ): Promise<ConsoleCatalogCategory> {
+    const id = parseId(categoryId, "categoryId");
+    return mapErrors(() => this.service.renameCategory(writer(request), { categoryId: id }, body));
+  }
+
+  /** RTV-165 — retire a category that nothing live uses. */
+  @Post(`${CATEGORY}/retire`)
+  @HttpCode(200)
+  @UseGuards(RolesGuard, AllStoreAccessGuard)
+  @Roles("owner", "tenant_admin")
+  @Header("Cache-Control", "no-store")
+  retireCategory(
+    @Req() request: TenantContextRequest,
+    @Param("categoryId") categoryId: string,
+    @Body(new ZodValidationPipe(RetireBodySchema)) body: RetireBody,
+  ): Promise<ConsoleCatalogCategory> {
+    const id = parseId(categoryId, "categoryId");
+    return mapErrors(() => this.service.retireCategory(writer(request), { categoryId: id }, body));
+  }
 }
 
 /** A request-shape error, checked before any read: it discloses nothing. */
@@ -274,7 +334,8 @@ async function mapErrors<T>(work: () => Promise<T>): Promise<T> {
     if (
       err instanceof CatalogProductNotFoundError ||
       err instanceof CatalogStoreNotInScopeError ||
-      err instanceof CatalogBrandNotFoundError
+      err instanceof CatalogBrandNotFoundError ||
+      err instanceof CatalogCategoryNotFoundError
     ) {
       throw new NotFoundException(NOT_FOUND);
     }
