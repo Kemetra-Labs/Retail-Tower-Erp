@@ -656,11 +656,12 @@ _REVERSAL_BUILD_VALIDATION_ERRORS = (
 
 
 def _build_sale_or_recover(key, work_item: PostingWorkItem, *, store: IdempotencyStore, **build):
-	"""RTV-134: :func:`_build_sale_or_reject`, but a line whose VAT category cannot be posted is refused only
-	after the look for an invoice that already exists (a crash before the Posting Log)."""
+	"""RTV-134: :func:`_build_sale_or_reject`, but a line whose VAT category cannot be posted is refused, or
+	offered again when the site is what is wrong, only after the look for an invoice that already exists (a crash
+	before the Posting Log)."""
 	try:
 		return _build_sale_or_reject(work_item, **build)
-	except LineTreatmentNotPostable as exc:
+	except (LineTreatmentNotPostable, LineTemplateMissing) as exc:
 		return _recover_or_reject_unsupported(
 			work_item,
 			key,
@@ -668,6 +669,7 @@ def _build_sale_or_recover(key, work_item: PostingWorkItem, *, store: Idempotenc
 			client=build["client"],
 			store=store,
 			correlation_id=build["correlation_id"],
+			offer_again=isinstance(exc, LineTemplateMissing),
 		)
 
 
@@ -949,6 +951,7 @@ def _build_sale_or_reject(
 	def build() -> tuple[PostingStamp, dict]:
 		stamp = _posting_stamp(work_item, work_item.sale.business_date)
 		vat = _site_vat()  # RT-1688: the tenant's VAT switch, read at build time
+		_assert_categories_given(vat, work_item.sale.lines)
 		doc_payload = build_sales_invoice(
 			work_item,
 			uom_for=uom_map.resolve,
@@ -1020,9 +1023,9 @@ def _build_or_reject(
 		return build()
 	except _transient_exceptions() as exc:
 		return _ack_transient(client, work_item, correlation_id, exc)
-	except LineTreatmentNotPostable:
-		raise  # RTV-134: the sale leg looks for an existing invoice before it refuses
-	except (GiveBackItemNotConfigured, VatTemplateInvalid, LineTemplateMissing) as exc:
+	except LineTreatmentNotPostable, LineTemplateMissing:
+		raise  # RTV-134: the sale leg looks for an existing invoice before it answers
+	except (GiveBackItemNotConfigured, VatTemplateInvalid) as exc:
 		# RT-1340 owner decision: a missing or wrong give-back Item is re-offered, not rejected (the
 		# Compatibility Profile warns; Backend-Core's retry budget bounds the wait). RT-1688: so is a sale
 		# of a VAT-registered tenant whose VAT template is broken: never posted without its VAT.
@@ -1459,6 +1462,7 @@ def _recover_or_reject_unsupported(
 	client: PostingFeedClient,
 	store: IdempotencyStore,
 	correlation_id: str,
+	offer_again: bool = False,
 ) -> str:
 	"""Reject an unsupported reversal, unless its invoice already exists (RT-71; Codex P1, PR #46).
 
@@ -1469,12 +1473,15 @@ def _recover_or_reject_unsupported(
 	(back-filling the Posting Log), exactly like the duplicate-provenance recovery. Otherwise nothing
 	was posted, and the reversal is rejected as ``validation``.
 
-	RT-434 reuses it for a sale whose feed warehouseRef fails :func:`_assert_frozen_warehouse`.
+	RT-434 reuses it for a sale whose feed warehouseRef fails :func:`_assert_frozen_warehouse`. RTV-134:
+	``offer_again`` acks ``failed_transient`` instead of rejecting when no invoice exists.
 	"""
 	try:
 		existing = _find_posted_invoice(work_item)
 	except _transient_exceptions() as read_exc:  # RT-1312 Phase 2 item 6: never abort the page
 		return _ack_transient(client, work_item, correlation_id, read_exc)
+	if existing is None and offer_again:
+		return _ack_transient(client, work_item, correlation_id, exc)
 	if existing is None:
 		return _reject(client, work_item, correlation_id, FailureKind.VALIDATION, _exception_message(exc))
 	document_ref = existing
@@ -1884,15 +1891,35 @@ def _line_templates(vat: VatRow | None, lines) -> dict[str, str]:
 	return found
 
 
+def _category_required() -> bool:
+	settings = frappe.get_doc("Connector Settings")
+	return bool(int(getattr(settings, "vat_line_treatment_required", None) or 0))  # absent until migrated
+
+
+def _assert_categories_given(vat: VatRow | None, lines) -> None:
+	"""RTV-134: :func:`hold_page` asks this for the page, but VAT can be turned on after it. Asked again with the VAT
+	row the invoice gets, so a line without a category is never posted at 14% on a site that requires one."""
+	if vat is not None and any(line.vat_treatment is None for line in lines) and _category_required():
+		raise LineTemplateMissing("a line has no VAT category, and this site requires one")
+
+
+def _has_invoice(work_item: PostingWorkItem) -> bool:
+	from .frappe_store import FrappePostingLogStore
+
+	return bool(
+		FrappePostingLogStore().get_document_ref(key_for(work_item)) or _find_posted_invoice(work_item)
+	)
+
+
 def hold_page(items) -> None:
 	"""RTV-134: raise :class:`PageHeld` when a new sale of the page cannot be taxed as it must be: the site is
 	marked "line treatment required" and a line has no category, or a line's Item Tax Template is not right.
-	Asked before anything of the page is posted or answered. With VAT off, or no sale on the page, never."""
+	Asked before anything of the page is posted or answered. With VAT off, or no sale on the page, never. A sale
+	whose invoice exists already is only answered for, so it holds nothing."""
 	lines = [line for item in items if item.kind == "sale_post" for line in item.sale.lines]
 	if not lines:
 		return
-	settings = frappe.get_doc("Connector Settings")
-	required = bool(int(getattr(settings, "vat_line_treatment_required", None) or 0))  # absent until migrated
+	required = _category_required()
 	if not required and all(line.vat_treatment is None for line in lines):
 		return
 	try:
@@ -1901,7 +1928,11 @@ def hold_page(items) -> None:
 		return  # each sale is offered again by itself, as before
 	if vat is None:
 		return
-	reason = hold_reason(items, required=required, templates=_line_templates(vat, lines))
+	templates = _line_templates(vat, lines)
+	reason = hold_reason(items, required=required, templates=templates)
+	if reason is not None:
+		new = [item for item in items if item.kind == "sale_post" and not _has_invoice(item)]
+		reason = hold_reason(new, required=required, templates=templates)
 	if reason is not None:
 		raise PageHeld(reason)
 

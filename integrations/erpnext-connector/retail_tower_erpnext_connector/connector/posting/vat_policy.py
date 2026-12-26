@@ -94,7 +94,8 @@ class LineTreatmentNotPostable(Exception):
 
 
 class LineTemplateMissing(Exception):
-	"""RTV-134: the site lacks a right Item Tax Template for a line's category. The page is normally held before
+	"""RTV-134: the site lacks a right Item Tax Template for a line's category, or requires a category that the line
+	does not have. The page is normally held before
 	this; a sale that gets here is offered again, never posted at another rate."""
 
 

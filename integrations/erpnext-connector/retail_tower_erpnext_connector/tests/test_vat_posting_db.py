@@ -524,6 +524,26 @@ class TestVatPostingOnBench(unittest.TestCase):
 		self.assertEqual(len(sale.taxes), 0)
 		self.assertEqual([i.item_tax_template or "" for i in sale.items], ["", ""])
 
+	def test_a_sale_with_an_invoice_is_answered_whatever_the_site_lacks_now(self):
+		from retail_tower_erpnext_connector.connector.posting import frappe_glue
+		from retail_tower_erpnext_connector.connector.posting.vat_policy import PageHeld
+
+		self._switch(True)
+		posted = self._sell("1390", "standard", "exempt")
+		self._post(posted)
+		waiting = self._sell("1391", "standard", "exempt")
+		name = frappe.db.get_value("Item Tax Template", {"title": "RT VAT exempt", "company": self.company})
+		frappe.db.set_value("Item Tax Template", name, "disabled", 1)
+		with self.assertRaisesRegex(PageHeld, "POS-1688-1391"):
+			frappe_glue.hold_page([posted, waiting])
+		for logged in (True, False):
+			with self.subTest(logged=logged):
+				if not logged:  # the run stopped before the Posting Log had it
+					frappe.db.delete("Posting Log", {"external_id": "POS-1688-1390"})
+				frappe_glue.hold_page([posted])
+				self.assertEqual(self._offer(posted)[0], "posted")
+		self.assertEqual(frappe.db.count("Sales Invoice", {"rt_external_id": "POS-1688-1390"}), 1)
+
 	def test_a_replay_notices_a_line_posted_at_another_rate(self):
 		self._switch(True)
 		sale = self._post(self._sell("1370", "standard", "zero_rated"))
@@ -581,5 +601,9 @@ class TestVatPostingOnBench(unittest.TestCase):
 			frappe_glue.hold_page([exempt])
 		outcome, client = self._offer(exempt)  # past the hold, it is offered again and never posted at 14%
 		self.assertEqual(outcome, "failed_transient", client.acks)
+		# VAT turned on after the page was let through: the site's mark counts for the invoice too
+		outcome, client = self._offer(plain)
+		self.assertEqual(outcome, "failed_transient", client.acks)
+		self.assertFalse(frappe.db.exists("Sales Invoice", {"rt_external_id": "POS-1688-1376"}))
 		self._switch(False)
 		frappe_glue.hold_page([exempt, plain])  # VAT off: nothing waits
