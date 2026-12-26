@@ -33,6 +33,8 @@ try:
 except ImportError:  # the frappe-free unit-test environment
 	frappe = None
 
+from retail_tower_erpnext_connector.connector.posting.give_back_item import GIVE_BACK_ITEM_CODE
+
 STORE = "7b1e2a3b-4c5d-4e6f-8a9b-0c1d2e3f1688"
 CUSTOMER = "RT1688 Bench Customer"
 ITEMS = ("RT1688-A", "RT1688-B")
@@ -99,6 +101,21 @@ class TestVatPostingOnBench(unittest.TestCase):
 
 	# ------------------------------------------------------------------ site fixtures (rolled back)
 
+	def _give_back_item(self, group):
+		"""As the app creates it on a migrate; a site set up after its install has none until the next one."""
+		if not frappe.db.exists("Item", GIVE_BACK_ITEM_CODE):
+			frappe.get_doc(
+				{
+					"doctype": "Item",
+					"item_code": GIVE_BACK_ITEM_CODE,
+					"item_name": GIVE_BACK_ITEM_CODE,
+					"item_group": group,
+					"stock_uom": "Nos",
+					"is_stock_item": 0,
+					"is_sales_item": 1,
+				}
+			).insert(ignore_permissions=True, set_name=GIVE_BACK_ITEM_CODE)
+
 	def _prepare_site(self) -> str:
 		company = self.company
 		warehouse = frappe.get_all(
@@ -123,6 +140,7 @@ class TestVatPostingOnBench(unittest.TestCase):
 						"valuation_rate": 5,
 					}
 				).insert(ignore_permissions=True, set_name=code)
+		self._give_back_item(group)
 		if not frappe.db.exists("Customer", CUSTOMER):
 			frappe.get_doc(
 				{
