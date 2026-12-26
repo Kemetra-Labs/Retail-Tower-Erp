@@ -101,6 +101,10 @@ function detailRow(overrides: Partial<ShiftCloseDetailRow> = {}): ShiftCloseDeta
 }
 
 describe("RT-387: the policy fields of a close", () => {
+  it("names the till the close came from (RTV-156)", () => {
+    expect(toShiftCloseSummary(detailRow({ device_id: SHIFT }))).toMatchObject({ deviceId: SHIFT });
+  });
+
   it("reads a close whose open carried no policy as frozenPolicy null and unknown", () => {
     expect(toShiftCloseSummary(detailRow())).toMatchObject({
       frozenPolicy: null,

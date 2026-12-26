@@ -13,8 +13,9 @@
  * keyset inside rows the caller may already read: scope and RLS are applied to
  * the query, never taken from the cursor.
  *
- * Projections. Explicit wire shapes, never DB rows (§IV): no tenant id, device
- * id or payload hash. Every key is present; an unrecorded value is `null`.
+ * Projections. Explicit wire shapes, never DB rows (§IV): no tenant id or
+ * payload hash. The till's device id is projected (RTV-156), as the store's
+ * device health list already shows it. Every key is present; an unrecorded value is `null`.
  * Amounts are the stored `numeric(19,4)` text formatted to the close
  * currency's minor-unit digits (`formatMoney`, as the POS shift projections
  * do): only zero digits are dropped, never a significant one.
@@ -97,6 +98,8 @@ export type ShiftCloseKind = "normal" | "forced";
 export interface ShiftCloseReadRow extends FrozenPolicyDbColumns {
   readonly shift_id: string;
   readonly store_id: string;
+  /** The terminal of the close. */
+  readonly device_id: string;
   readonly currency_code: string;
   readonly closed_at: Date;
   readonly closed_at_key: string;
@@ -129,8 +132,6 @@ export interface ShiftCloseDetailRow extends ShiftCloseReadRow {
   readonly opened_at: Date;
   readonly opening_user_id: string;
   readonly recorded_by_user_id: string;
-  /** The terminal of the shift; never projected. */
-  readonly device_id: string;
 }
 
 export interface ShiftCashMovementReadRow {
@@ -151,6 +152,8 @@ export interface ShiftCashMovementReadRow {
 export interface ShiftCloseSummary {
   readonly shiftId: string;
   readonly storeId: string;
+  /** RTV-156: the till the close came from. */
+  readonly deviceId: string;
   readonly currencyCode: string;
   readonly closedAt: string;
   readonly closeKind: ShiftCloseKind;
@@ -238,6 +241,7 @@ export function toShiftCloseSummary(row: ShiftCloseReadRow): ShiftCloseSummary {
   return {
     shiftId: row.shift_id,
     storeId: row.store_id,
+    deviceId: row.device_id,
     currencyCode: currency,
     closedAt: row.closed_at.toISOString(),
     closeKind: row.close_kind,
