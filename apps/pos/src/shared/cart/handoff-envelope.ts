@@ -1,5 +1,7 @@
 import type { PromotionFact } from '../offers/types.js';
 
+import type { SaleLinePricing } from '../sales/sale-line-pricing.js';
+
 export interface LineSnapshot {
   readonly line_id: string;
   readonly item_ref: string;
@@ -10,6 +12,8 @@ export interface LineSnapshot {
   readonly note: string | null;
   readonly version: number;
   readonly last_action_id: string;
+  /** RTV-20 B5: only on a line priced from the price list. */
+  readonly pricing?: SaleLinePricing;
 }
 
 export interface DiscountPlaceholderSnapshot {

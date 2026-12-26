@@ -643,6 +643,41 @@ describe('a price that changes while the sale is open', () => {
   });
 });
 
+describe('the handed-off sale', () => {
+  const frozenLines = (): { pricing?: unknown }[] =>
+    (
+      JSON.parse(String(db.exec('SELECT handoff_envelope_json FROM carts')[0]?.values[0]?.[0])) as {
+        lines: { pricing?: unknown }[];
+      }
+    ).lines;
+
+  it('freezes what each line from the list was priced from (spec 043 §9.1)', async () => {
+    await added();
+    expect(await handoff()).toMatchObject({ kind: 'ok' });
+    expect(frozenLines().map((l) => l.pricing)).toEqual([
+      {
+        sourceScope: 'store',
+        priceEventId: 'e-1',
+        priceKind: 'regular',
+        pricingRevision: 3,
+        timeBasisEpoch: 0,
+        pricedAtMs: NOW,
+        pricedAtUpperMs: NOW,
+        stale: false,
+        clockState: 'anchored',
+        untrustedEpisode: null,
+      },
+    ]);
+  });
+
+  it('adds nothing to a line priced from the catalogue', async () => {
+    setAuthority('legacy');
+    await added();
+    expect(await handoff()).toMatchObject({ kind: 'ok' });
+    expect(frozenLines().map((l) => 'pricing' in l)).toEqual([false]);
+  });
+});
+
 describe('a price that is withdrawn while the sale is open', () => {
   it('marks the line at the next scan and in the snapshot, and stops the payment until it is removed', async () => {
     const line = await added();
