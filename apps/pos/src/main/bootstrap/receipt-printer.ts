@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { IpcMain } from 'electron';
 import type { Logger } from 'pino';
 import type { DatabaseHandle } from '../db/client.js';
-import type { DrawerKickTransport } from '../drawer/drawer-kick-transport.js';
+import type { TillDrawerTransport } from '../drawer/drawer-kick-transport.js';
+import { createDrawerSettingsService } from '../drawer/drawer-settings-service.js';
+import { bindDrawerSettingRepository } from '../drawer/drawer-setting-repository.js';
+import { createWindowsDrawerKick } from '../drawer/windows-drawer-kick.js';
 import { registerPrinterHandlers } from '../ipc/printer.js';
 import { resolveSessionScope } from '../operator/resolve-session-scope.js';
 import type { SessionManager } from '../operator/session-manager.js';
@@ -48,7 +51,7 @@ export interface ReceiptPrinterPorts {
   /** RT-886: the chosen printer queue name, or `undefined` for «Windows default» / no choice. */
   chosenPrinterName: () => string | undefined;
   /** The one drawer port, shared by the sale drawer-kick dispatcher and the return payout. */
-  drawerKickTransport: DrawerKickTransport;
+  drawerKickTransport: TillDrawerTransport;
 }
 
 /**
@@ -127,17 +130,30 @@ export function registerReceiptPrinter(deps: ReceiptPrinterDeps): ReceiptPrinter
     printActivity,
   );
   // 008 Slice 4 drawer port, hoisted (RT-15 S4) so the sale drawer-kick
-  // dispatcher and the return payout share ONE drawer transport. The real
-  // DK1/DK2 transport is the §A3 hardware bring-up (T200), deferred: until
-  // then this honest STUB reports `no_drawer_configured`. RT-531 (owner
-  // decision 2026-10-15): the cash drawer is optional, and that answer means
-  // "this terminal has no drawer" — a cash sale records a `suppressed` drawer
-  // row (no notice) and a return payout completes as `no_drawer` (no manual
-  // attestation). Never a faked "opened" (PRODUCT.md Principle 3). A real
-  // transport that answers `printer_dk_failure` / `os_error` / `timeout` is a
-  // configured drawer that failed: it still warns and keeps the attestation.
-  const drawerKickTransport: DrawerKickTransport = {
-    kick: () => Promise.resolve({ ok: false, failure_reason: 'no_drawer_configured' }),
+  // dispatcher, the return and void payouts and the shift cash-up share ONE
+  // drawer transport. RTV-154: it sends the open command to the receipt
+  // printer's queue when this till has a drawer (0086). With the setting off
+  // (the default) it answers `no_drawer_configured`, which (RT-531) means
+  // "this terminal has no drawer": no notice, and nothing is sent.
+  const drawerSettingRepo = bindDrawerSettingRepository(db);
+  const hasDrawer = (): boolean => drawerSettingRepo.hasDrawer();
+  const drawerKickTransport = {
+    ...createWindowsDrawerKick({ hasDrawer, printerName: chosenPrinterName }),
+    hasDrawer,
+  };
+
+  const isSessionLocked = () => operatorSessionManager.getCurrent()?.lock_state === 'locked';
+  const liveScope = () =>
+    resolveSessionScope(operatorSessionManager.getCurrent(), pairingStore.getCurrentTerminalId());
+  // What both `printer.*` services need to record a change.
+  const recording = {
+    audit: auditEmitter,
+    transaction: (fn: () => void) => {
+      db.transaction(fn)();
+    },
+    now: () => new Date().toISOString(),
+    newEventId: () => randomUUID(),
+    logger: mainLogger,
   };
 
   // RT-886 — `printer.*`: list the installed printers, read / save the choice,
@@ -148,10 +164,7 @@ export function registerReceiptPrinter(deps: ReceiptPrinterDeps): ReceiptPrinter
   registerPrinterHandlers(guardedIpcMain, {
     service: createPrinterService({
       getSession: () => {
-        const scope = resolveSessionScope(
-          operatorSessionManager.getCurrent(),
-          pairingStore.getCurrentTerminalId(),
-        );
+        const scope = liveScope();
         return scope === null
           ? null
           : {
@@ -162,17 +175,31 @@ export function registerReceiptPrinter(deps: ReceiptPrinterDeps): ReceiptPrinter
               terminal_id: scope.terminal_id,
             };
       },
-      isSessionLocked: () => operatorSessionManager.getCurrent()?.lock_state === 'locked',
+      isSessionLocked,
       repo: printerSettingRepo,
       listPrinters: () => listPrinters(),
       printer: printPipeline,
-      audit: auditEmitter,
-      transaction: (fn) => {
-        db.transaction(fn)();
+      ...recording,
+    }),
+    drawer: createDrawerSettingsService({
+      getSession: () => {
+        const current = operatorSessionManager.getCurrent();
+        const scope = liveScope();
+        return scope === null || current === null
+          ? null
+          : {
+              operator_id: scope.operator_id,
+              operator_session_id: scope.operator_session_id,
+              tenant_id: scope.tenant_id,
+              branch_id: scope.branch_id,
+              terminal_id: scope.terminal_id,
+              role: current.role,
+            };
       },
-      now: () => new Date().toISOString(),
-      newEventId: () => randomUUID(),
-      logger: mainLogger,
+      isSessionLocked,
+      repo: drawerSettingRepo,
+      transport: drawerKickTransport,
+      ...recording,
     }),
     logger: mainLogger,
   });

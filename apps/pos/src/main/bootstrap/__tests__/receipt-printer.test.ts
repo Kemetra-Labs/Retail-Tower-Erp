@@ -14,6 +14,16 @@ const m = vi.hoisted(() => ({
   registerPrinterHandlers: vi.fn(),
   createPrinterService: vi.fn(),
   resolveSessionScope: vi.fn(),
+  drawerRepo: { hasDrawer: vi.fn(() => false), set: vi.fn() },
+  bindDrawerSettingRepository: vi.fn(),
+  createDrawerSettingsService: vi.fn(),
+}));
+
+vi.mock('../../drawer/drawer-setting-repository.js', () => ({
+  bindDrawerSettingRepository: m.bindDrawerSettingRepository,
+}));
+vi.mock('../../drawer/drawer-settings-service.js', () => ({
+  createDrawerSettingsService: m.createDrawerSettingsService,
 }));
 
 vi.mock('../../printer/printer-setting-repository.js', () => ({
@@ -44,6 +54,7 @@ import type { OsPrintTransportConfig } from '../../receipts/os-print-transport.j
 import type { PrintPipelineDependencies } from '../../receipts/print-pipeline.js';
 import type { PrintRefocusConfig } from '../../receipts/print-refocus.js';
 import type { PrinterServiceDeps } from '../../printer/printer-service.js';
+import type { DrawerSettingsServiceDeps } from '../../drawer/drawer-settings-service.js';
 
 /**
  * RT-1219 — the receipt printer + drawer wiring moved verbatim out of `main/index.ts`.
@@ -76,6 +87,8 @@ function wire() {
   m.createOsPrintAdapter.mockReturnValue('os-adapter');
   m.createPrintPipeline.mockReturnValue(innerPipeline);
   m.createPrinterService.mockReturnValue('printer-service');
+  m.bindDrawerSettingRepository.mockReturnValue(m.drawerRepo);
+  m.createDrawerSettingsService.mockReturnValue('drawer-service');
 
   const runInTransaction = vi.fn();
   const db = {
@@ -208,6 +221,26 @@ describe('registerReceiptPrinter — print pipeline', () => {
 });
 
 describe('registerReceiptPrinter — drawer', () => {
+  it('reads the drawer setting of this database (RTV-154)', () => {
+    const { ports, db } = wire();
+    expect(m.bindDrawerSettingRepository).toHaveBeenCalledWith(db);
+    expect(ports.drawerKickTransport.hasDrawer?.()).toBe(false);
+    m.drawerRepo.hasDrawer.mockReturnValueOnce(true);
+    expect(ports.drawerKickTransport.hasDrawer?.()).toBe(true);
+  });
+
+  it('gives the drawer settings the signed-in role, and nothing signed out', () => {
+    const { getCurrent, ports } = wire();
+    const drawerDeps = firstArg(m.createDrawerSettingsService) as DrawerSettingsServiceDeps;
+    expect(drawerDeps.transport).toBe(ports.drawerKickTransport);
+    expect(drawerDeps.repo).toBe(m.drawerRepo);
+    getCurrent.mockReturnValueOnce({ role: 'manager' });
+    m.resolveSessionScope.mockReturnValueOnce(SCOPE);
+    expect(drawerDeps.getSession()).toEqual({ ...SCOPE, role: 'manager' });
+    m.resolveSessionScope.mockReturnValueOnce(null);
+    expect(drawerDeps.getSession()).toBeNull();
+  });
+
   it('answers no_drawer_configured, never a faked open (RT-531)', async () => {
     const { ports } = wire();
     await expect(ports.drawerKickTransport.kick()).resolves.toEqual({
@@ -223,6 +256,7 @@ describe('registerReceiptPrinter — printer.* IPC', () => {
     expect(m.registerPrinterHandlers).toHaveBeenCalledTimes(1);
     expect(m.registerPrinterHandlers).toHaveBeenCalledWith(deps.guardedIpcMain, {
       service: 'printer-service',
+      drawer: 'drawer-service',
       logger: deps.mainLogger,
     });
   });

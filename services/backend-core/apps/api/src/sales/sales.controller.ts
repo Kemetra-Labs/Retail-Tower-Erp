@@ -115,6 +115,7 @@ import {
   SaleAlreadyReversedError,
 } from "./sale-reversal";
 import { splitSaleAttribution } from "./sale-attribution";
+import { splitSalePricingEvidence } from "./sale-pricing-capture";
 import { settleWithDeviceSeq, type DeviceSeqRecorder } from "./device-seq-settlement";
 import {
   SalesService,
@@ -428,7 +429,9 @@ export class SalesController {
       deviceSeq,
       ...withAttribution
     } = body;
-    const { body: saleBody, attribution } = splitSaleAttribution(withAttribution);
+    const { body: attributed, attribution } = splitSaleAttribution(withAttribution);
+    // RTV-20 B5: the till's pricing evidence is stored but never hashed either.
+    const { body: saleBody, pricing } = splitSalePricingEvidence(attributed);
     const safety = {
       ...(safetyRevision === undefined ? {} : { safetyRevision }),
       ...(safetySyncedAt === undefined ? {} : { safetySyncedAt }),
@@ -451,6 +454,7 @@ export class SalesController {
         ...(receipt === undefined ? {} : { receipt }),
         safety,
         attribution,
+        pricing,
       }),
     );
 
