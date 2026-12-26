@@ -16,6 +16,7 @@ export interface ProductsCopy extends PanelCopy {
   linkImport: string;
   askSlotLabel: string;
   tBrands: string;
+  tLabels: string;
   tUnmatched: string;
   refresh: string;
   refreshing: string;
@@ -207,6 +208,7 @@ const en: ProductsCopy = {
   linkImport: "Import",
   askSlotLabel: "Ask about the catalog",
   tBrands: "Brands",
+  tLabels: "Shelf labels",
   tUnmatched: "Unmatched barcodes",
   refresh: "Refresh",
   refreshing: "Refreshing",
@@ -415,6 +417,7 @@ const ar: ProductsCopy = {
   linkImport: "الاستيراد",
   askSlotLabel: "اسأل عن الكتالوج",
   tBrands: "العلامات التجارية",
+  tLabels: "ملصقات الأرفف",
   tUnmatched: "باركودات غير معروفة",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث",

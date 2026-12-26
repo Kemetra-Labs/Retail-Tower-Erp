@@ -27,7 +27,7 @@ import { LoadMoreButton } from "../workspace";
 import { Inspector } from "./Inspector";
 import { type ProductsCopy, statusLabel } from "./copy";
 import { rowCode, rowPrice } from "./logic";
-import { Availability, FailureView, Loading, Message, Price, StatusPill } from "./parts";
+import { Availability, FailureView, Loading, Message, PriceCell, StatusPill } from "./parts";
 
 /**
  * RT-1735 the Catalog view (RT-1734 S1). One `consoleListCatalogProducts` walk: keyset pages of 50,
@@ -222,13 +222,7 @@ function Row({
       <td className="d-hide-sm d-prod-hide-md d-prod-hide-split">
         {product.brandName ? <bdi>{product.brandName}</bdi> : c.noBrand}
       </td>
-      <td className="r d-prod-price">
-        {price.known ? (
-          <Price c={c} money={price.money} />
-        ) : (
-          <span className="d-muted">{c.notKnown}</span>
-        )}
-      </td>
+      <PriceCell c={c} price={price} />
       <td className="d-prod-status">
         <StatusPill c={c} status={product.status} />
       </td>
