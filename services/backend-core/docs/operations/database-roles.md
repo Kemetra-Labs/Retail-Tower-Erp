@@ -264,8 +264,11 @@ Legitimate deployments never set a role option.
   `audit_events`; `SELECT`, `INSERT` and `UPDATE` on
   `sync_failure_alert_windows` and `sync_failure_alert_deliveries`; and column
   `SELECT` on `users (id, email, deleted_at)`, `books_cutover_batches (id,
-  tenant_id, replaces_batch_id)` and `books_cutover_parts (tenant_id, batch_id,
-  kind, posting_status_id)`. Any other privilege on any table, view or sequence outside the
+  tenant_id, replaces_batch_id)`, `books_cutover_parts (tenant_id, batch_id,
+  kind, posting_status_id)`, `devices (id, tenant_id, store_id, label,
+  revoked_at, retired_at, last_seen_at)` and `device_health (device_id,
+  tenant_id, last_seen_at, source_clock_at, sale_queue_pending,
+  sale_queue_oldest_pending_at)` (RTV-153). Any other privilege on any table, view or sequence outside the
   system schemas (a write on a posting, reconciliation or sale table, any
   `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`, a table-level `SELECT` on
   `users`) fails boot, as does a role membership. The check runs in production
@@ -1176,6 +1179,20 @@ never run by step 2.
   ```
 
   To go back to the old worker, `REVOKE` the same three before it starts.
+
+- **Migration `0196_sync_failure_alert_waiting` (RTV-153).** The alert can also
+  report a silent till, unsent sales on a till and postings that wait too long,
+  only with `SYNC_FAILURE_ALERT_WAITING_ENABLED=true`. A role created before 0196
+  needs the grants below whether or not that switch is set, at the same point as
+  for 0195: **after the old worker stopped and before the new one starts**.
+
+  ```sql
+  GRANT SELECT (id, tenant_id, store_id, label, revoked_at, retired_at, last_seen_at) ON devices TO sync_failure_alert;
+  GRANT SELECT (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_oldest_pending_at)
+    ON device_health TO sync_failure_alert;
+  ```
+
+  To go back to the old worker, `REVOKE` the same two before it starts.
 
 - **Migration `0135_redistribution_proposals` (RT-1600).** Run
   [`sql/redistribution-proposals-domain-grants.sql`](sql/redistribution-proposals-domain-grants.sql)
