@@ -201,7 +201,9 @@ function describe(sale) {
   if (Array.isArray(sale.payments)) {
     for (const payment of sale.payments) {
       const change = payment.change_due_minor ? `  change ${money(payment.change_due_minor)}` : '';
-      out.push(`  paid ${money(payment.amount_applied_minor)} by ${payment.external_method ?? payment.tender_type}${change}`);
+      out.push(
+        `  paid ${money(payment.amount_applied_minor)} by ${payment.external_method ?? payment.tender_type}${change}`,
+      );
     }
   } else {
     out.push('  payment unreadable');
