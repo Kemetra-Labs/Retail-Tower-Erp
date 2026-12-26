@@ -4,9 +4,13 @@ import type { DatabaseHandle } from '../../db/client.js';
 
 const run = vi.fn(() => Promise.resolve('nothing_unsent'));
 const stop = vi.fn();
+let clock: (() => Date) | undefined;
 vi.mock('../../db/unsent-sales-copy.js', () => ({
   bindOnlineBackup: () => vi.fn(),
-  createUnsentSalesCopier: () => ({ run, stop }),
+  createUnsentSalesCopier: (deps: { now: () => Date }) => {
+    clock = deps.now;
+    return { run, stop };
+  },
 }));
 
 const { registerUnsentSalesCopy, UNSENT_COPY_INTERVAL_MS } =
@@ -30,6 +34,7 @@ describe('registerUnsentSalesCopy', () => {
       },
       mainLogger: {} as never,
     });
+    expect(clock?.()).toEqual(new Date());
     vi.advanceTimersByTime(0);
     expect(run).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(UNSENT_COPY_INTERVAL_MS);
