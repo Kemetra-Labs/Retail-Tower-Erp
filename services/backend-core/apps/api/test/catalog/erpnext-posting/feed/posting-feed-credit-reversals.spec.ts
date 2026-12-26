@@ -297,8 +297,9 @@ describe("RTV-112 — switched on", () => {
     await env!.admin.query(
       `INSERT INTO erpnext_posting_resolution
          (tenant_id, intent_id, resolution_version, sale_line_id, erpnext_item_ref, item_map_id,
-          warehouse_ref, warehouse_map_id, resolved_by, payer_external_ref)
-       VALUES ($1, $2, 2, $3, 'ERP-ITEM-NEW', gen_random_uuid(), 'ERP-WH-112', gen_random_uuid(), 'system', 'CUST-112')`,
+          warehouse_ref, warehouse_map_id, resolved_by, payer_external_ref, vat_treatment)
+       VALUES ($1, $2, 2, $3, 'ERP-ITEM-NEW', gen_random_uuid(), 'ERP-WH-112', gen_random_uuid(), 'system', 'CUST-112',
+               'standard')`,
       [TENANT_A, sale.postRef, sale.lineId],
     );
     await env!.admin.query(`UPDATE erpnext_posting_status SET current_resolution_version = 2 WHERE id = $1`, [sale.postRef]);
@@ -308,6 +309,11 @@ describe("RTV-112 — switched on", () => {
     const items = await pull();
     expect(refs(items)).toEqual([reversal.workRef]);
     expect(items[0]!.sale.lines[0]!.erpnextItemRef.name).toBe("ERP-ITEM-NEW");
+    const copied = await env!.admin.query(
+      `SELECT vat_treatment FROM erpnext_posting_resolution WHERE intent_id = $1 AND resolution_version = 2`,
+      [reversal.workRef],
+    );
+    expect(copied.rows).toEqual([{ vat_treatment: "standard" }]);
   });
 
   it("closes the waiting reversals of a sale that needs reconciliation", async () => {

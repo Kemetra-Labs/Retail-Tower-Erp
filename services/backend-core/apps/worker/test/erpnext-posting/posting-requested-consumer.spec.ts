@@ -21,6 +21,7 @@
  * Docker policy mirrors the other worker DB specs: HARD failure unless
  * MIGRATION_TEST_ALLOW_SKIP=1.
  */
+import { LOST_CREDIT_SALE_MESSAGE } from "@data-pulse-2/db";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,
@@ -582,10 +583,16 @@ describe("PostingRequestedConsumer.handle — RT-418 the payer link is frozen wi
     await c.handle(reversalEvent(saleId, voidId, { eventId: "01900000-0000-7000-8000-0000000ev113" }));
 
     const row = await e.admin.query(
-      `SELECT status, rejection_category FROM erpnext_posting_status WHERE source_ref_id = $1`,
+      `SELECT status, rejection_category, rejection_message FROM erpnext_posting_status WHERE source_ref_id = $1`,
       [voidId],
     );
-    expect(row.rows).toEqual([{ status: "permanently_rejected", rejection_category: "reconciliation_required" }]);
+    expect(row.rows).toEqual([
+      {
+        status: "permanently_rejected",
+        rejection_category: "reconciliation_required",
+        rejection_message: LOST_CREDIT_SALE_MESSAGE,
+      },
+    ]);
   });
 
   it("a credit sale frozen with no payer link logs one operator signal (the feed holds it)", async () => {

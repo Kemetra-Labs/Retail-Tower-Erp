@@ -3,6 +3,7 @@
 
 """RTV-112: the void and return of a credit sale (pure units, no frappe)."""
 
+import dataclasses
 from decimal import Decimal
 
 import pytest
@@ -179,9 +180,26 @@ class TestBuild:
 		with pytest.raises(MissingRefundTenders):
 			_return(_item("return", cash="100.00", quantity="5", responsibilities=False))
 
-	def test_a_credit_return_with_neither_cash_nor_adjustment_is_refused(self):
-		with pytest.raises(MissingRefundTenders):
+	def test_a_credit_return_that_nothing_covers_is_refused(self):
+		with pytest.raises(t.CoverageMismatch):
 			_return(_item("return", cash="0", quantity="5"))
+
+	def test_a_credit_return_of_only_free_goods_posts_no_money(self):
+		item = _item("return", cash="0", quantity="5")
+		(returned,) = item.reversal_of.return_lines
+		free = dataclasses.replace(returned, line_amount="0.00")
+		(line,) = item.sale.lines
+		item = dataclasses.replace(
+			item,
+			sale=dataclasses.replace(
+				item.sale, lines=(dataclasses.replace(line, unit_price="0.00", line_amount="0.00"),)
+			),
+			reversal_of=dataclasses.replace(item.reversal_of, return_lines=(free,)),
+		)
+		doc = _return(item)
+		assert (doc["customer"], doc["is_return"]) == (_PAYER, 1)
+		assert "payments" not in doc
+		assert Decimal(doc["items"][0]["amount"]) == 0
 
 
 class TestDebt:

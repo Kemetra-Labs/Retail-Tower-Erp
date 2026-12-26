@@ -213,12 +213,13 @@ def build_return_invoice(
 
 
 def _return_ref(work_item: PostingWorkItem):
-	"""The work item's ``return`` reference; fail closed on another kind or no refund tenders."""
+	"""The work item's ``return`` reference; fail closed on another kind or an ordinary return with no refund tenders."""
 	ref = work_item.reversal_of
 	if ref is None or ref.reversal_kind != "return":
 		raise ValueError("build_return_invoice expects a reversal work-item of reversalKind 'return'")
-	# RTV-112: a credit sale returned with no cash back carries no refundTenders, only an adjustment.
-	if not ref.refund_tenders and ref.receivable_adjustment is None:
+	# RTV-112: a credit return may carry no refundTenders (the debt is lowered instead, or only free lines came
+	# back); the coverage check on its payments still refuses lines that neither covers.
+	if not ref.refund_tenders and not is_credit_reversal(work_item):
 		raise MissingRefundTenders()
 	return ref
 

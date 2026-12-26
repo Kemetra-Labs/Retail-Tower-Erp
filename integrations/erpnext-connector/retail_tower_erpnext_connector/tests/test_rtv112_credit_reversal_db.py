@@ -305,6 +305,54 @@ class TestRtv112CreditReversalOnBench(vat.TestVatPostingOnBench):
 			balance_before=before,
 		)
 
+	def test_a_return_of_only_free_goods_puts_stock_back_and_moves_no_money(self):
+		free_line = "0d112000-0000-7000-8000-000000000002"
+		free = {
+			"lineRef": free_line,
+			"lineName": ITEM,
+			"unitPrice": "0.00",
+			"currencyCode": "EGP",
+			"quantity": "1",
+			"lineAmount": "0.00",
+			"taxAmount": None,
+			"unit": "each",
+			"erpnextItemRef": {"doctype": "Item", "name": ITEM},
+		}
+		sale = self._sale_wire("POS-R6-0013")
+		sale["lines"].append(free)
+		original = self._post(
+			self._work_item(_ref("POS-R6-0013", 0), "sale_post", "POS-R6-0013", sale=sale)
+		)
+		before = self._balance()
+		note = self._post(
+			self._work_item(
+				_ref("POS-R6-0013", 1),
+				"reversal",
+				"POS-R6-0013",
+				businessDate="2026-06-02",
+				reversalOf={
+					"sourceSystem": "pos-pulse",
+					"externalId": "POS-R6-0013",
+					"reversalKind": "return",
+					"recordedAt": "2026-06-02T10:00:00Z",
+					"businessDate": "2026-06-02",
+					"returnLines": [{"lineRef": free_line, "quantity": "1", "lineAmount": "0.00"}],
+				},
+				sale=sale,
+			)
+		)
+		self.assertEqual((note.docstatus, note.is_return, note.customer), (1, 1, PAYER))
+		self.assertEqual(Decimal(str(note.grand_total)), Decimal(0))
+		self.assertEqual(self._outstanding(original.name), Decimal("60.00"))
+		self.assertEqual(self._outstanding(note.name), Decimal(0))
+		self.assertEqual(self._balance(), before)
+		stock = frappe.get_all(
+			"Stock Ledger Entry",
+			filters={"voucher_no": note.name, "is_cancelled": 0},
+			pluck="actual_qty",
+		)
+		self.assertEqual(sum(_d(q) for q in stock), Decimal(1), "stock back")
+
 	def test_a_replayed_credit_note_is_echoed_not_posted_again(self):
 		self._case("POS-P1-0010")
 		item = self._return("POS-P1-0010", 1, "5", "20.00", "30.00")

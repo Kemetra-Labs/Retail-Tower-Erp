@@ -80,6 +80,7 @@ import {
   resolutionTrackingJoin,
   resolutionTrackingSelect,
   runWithTenantContext,
+  recordLostCreditSale,
 } from "@data-pulse-2/db";
 import {
   createLogger,
@@ -261,6 +262,7 @@ export class PostingRequestedConsumer
         // same transaction, so a later retire / re-point of a map can neither
         // strand nor retarget it. A re-delivery no-op inserted nothing.
         const intentId = inserted.rows[0]?.id;
+        await recordLostCreditSale(client, intentId, verdict);
         let closed = false;
         if (intentId !== undefined) {
           // RT-427: the event's effects now have their intent (same transaction).

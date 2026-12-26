@@ -1619,9 +1619,8 @@ components:
           format: uuid
           description: Backend-Core's identity of this adjustment; the same on every re-pull.
         amount:
-          type: string
-          pattern: "^\\d+(\\.\\d{1,4})?$"
-          description: Positive decimal magnitude in the sale's currency.
+          # Positive magnitude in the sale's currency.
+          $ref: "#/components/schemas/PositiveDecimalAmount"
 
     ReturnLine:
       type: object

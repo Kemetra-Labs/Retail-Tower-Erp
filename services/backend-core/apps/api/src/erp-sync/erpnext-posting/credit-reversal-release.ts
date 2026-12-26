@@ -6,7 +6,7 @@
  * Both run inside the ack transaction, under the tenant's feed sequence lock. A credit sale is told from an ordinary
  * one by the payer link frozen on its posting lines.
  */
-import { RESOLUTION_TRACKING_COLUMNS } from "@data-pulse-2/db";
+import { LOST_CREDIT_SALE_MESSAGE, RESOLUTION_TRACKING_COLUMNS } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
 /**
@@ -46,7 +46,7 @@ interface PendingReversal {
 }
 
 const MAPPING_COLUMNS = `sale_line_id, erpnext_item_ref, item_map_id, warehouse_ref, warehouse_map_id,
-            payer_external_ref, ${RESOLUTION_TRACKING_COLUMNS}`;
+            payer_external_ref, ${RESOLUTION_TRACKING_COLUMNS}, vat_treatment`;
 
 /**
  * Re-head each waiting reversal (in order), first giving it the mapping the sale was posted with when an operator
@@ -90,8 +90,6 @@ async function copySaleMapping(client: PoolClient, reversal: PendingReversal): P
   return next;
 }
 
-const LOST_SALE = "Its sale needs reconciliation. If ERPNext holds the sale's invoice, lower the debt by hand.";
-
 /** Close the waiting reversals of a credit `sale_post` rejected as `reconciliation_required`, oldest first. */
 export async function closeCreditReversalsOfSale(
   client: PoolClient,
@@ -102,6 +100,6 @@ export async function closeCreditReversalsOfSale(
   const pending = await client.query<PendingReversal>(PENDING_CREDIT_REVERSALS_SQL, [rejection.workItemRef]);
   // sequential: one transaction, one client.
   for (const reversal of pending.rows) {
-    await reject({ workItemRef: reversal.id, category: rejection.category, message: LOST_SALE });
+    await reject({ workItemRef: reversal.id, category: rejection.category, message: LOST_CREDIT_SALE_MESSAGE });
   }
 }
