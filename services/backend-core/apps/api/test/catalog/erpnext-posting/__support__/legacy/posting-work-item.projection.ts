@@ -476,7 +476,7 @@ function frozenVersionField(version: number | null): { resolutionVersion?: numbe
 async function buildReversalRef(
   client: PoolClient,
   sourceRefId: string,
-  sale: { source_system: string; external_id: string },
+  sale: { source_system: string; external_id: string; responsibility_count?: number },
 ): Promise<ReversalRef | null> {
   const kindRow = await client.query<{
     reversal_kind: "void" | "refund" | "return";
@@ -500,6 +500,19 @@ async function buildReversalRef(
   const rk = kindRow.rows[0];
   if (!rk) return null;
 
+  // RTV-112, the same change as the live read: a credit sale's reversal carries its split of cash and debt.
+  const credit =
+    (sale.responsibility_count ?? 0) > 0
+      ? (
+          await client.query<{ refundable: string; adjustment: string; adjustment_ref: string | null }>(
+            `SELECT refundable_amount::text AS refundable, adjustment_amount::text AS adjustment,
+                    adjustment_ref::text AS adjustment_ref
+               FROM sale_credit_reversals WHERE void_id = $1 OR return_id = $1`,
+            [sourceRefId],
+          )
+        ).rows[0] ?? null
+      : null;
+
   let returnLines: ReturnWorkLine[] | undefined;
   let refundTenders: RefundWorkTender[] | undefined;
   if (rk.reversal_kind === "return") {
@@ -515,7 +528,9 @@ async function buildReversalRef(
          FROM sale_return_lines WHERE return_id = $1 ORDER BY sale_line_id`,
       [sourceRefId],
     );
-    refundTenders = await loadRefundTenders(client, sourceRefId, rk.posting_deferred === true);
+    if (credit === null || Number(credit.refundable) > 0) {
+      refundTenders = await loadRefundTenders(client, sourceRefId, rk.posting_deferred === true);
+    }
     // OD-11 (posting-feed 1.13.0-draft): the per-line clawback and give-back, derived from stored rows; none for a
     // return without an offer clawback, whose lines stay byte-identical.
     const promotionShares = await loadReturnPromotionShares(client, sourceRefId);
@@ -536,6 +551,9 @@ async function buildReversalRef(
     ...(rk.business_date === null ? {} : { businessDate: rk.business_date }),
     ...(returnLines === undefined ? {} : { returnLines }),
     ...(refundTenders === undefined ? {} : { refundTenders }),
+    ...(credit === null || credit.adjustment_ref === null
+      ? {}
+      : { receivableAdjustment: { adjustmentRef: credit.adjustment_ref, amount: credit.adjustment } }),
   };
 }
 

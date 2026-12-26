@@ -259,10 +259,24 @@ op run --env-file=deploy/grants.env -- sh -c \
 ```
 
 The script moves only the gate-held rows, each tenant under its posting-feed
-sequence lock, and is safe to re-run. Reversals of credit sales, and the
-`sale_post` of a credit sale that has a void, refund or return, stay held
-until a later issue (RT-571) defines them; lifting that hold needs the same
-re-head for those rows.
+sequence lock, and is safe to re-run. The voids and returns of credit sales,
+and the `sale_post` of a credit sale that has one, stay held until the step
+below. A credit sale with a legacy refund stays held.
+
+### Enabling credit cancels and returns (RTV-112, once, after credit posting)
+
+The same two steps, only after the RTV-112 Connector is deployed (an older one
+rejects these reversals):
+
+1. Map `ERPNEXT_FEED_CREDIT_REVERSALS_ENABLED` into the `api` service's
+   `environment`, set it to `true` and recreate the API, as above. It does
+   nothing unless `ERPNEXT_FEED_RESPONSIBILITIES_ENABLED` is also on.
+2. Re-head the held rows:
+
+```bash
+op run --env-file=deploy/grants.env -- sh -c \
+  'psql -X -f docs/operations/sql/sale-credit-reversals-feed-rehead.sql'
+```
 
 ## Admin Console release
 

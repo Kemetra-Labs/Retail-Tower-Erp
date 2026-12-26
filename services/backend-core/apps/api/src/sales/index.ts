@@ -8,6 +8,7 @@ export { SaleResponsibilitiesNotVisibleError } from "./sale-responsibilities";
 // RT-1463: the sale reads of the ERP posting work-item build (`posting-work-item.projection.ts`).
 export {
   loadRefundTenders,
+  readPostingCreditAllocation,
   loadSaleTenders,
   readPostingResponsibilities,
   readPostingReturnLines,

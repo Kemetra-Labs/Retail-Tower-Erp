@@ -23,3 +23,14 @@ export function isFeedResponsibilitiesEnabled(): boolean {
   const raw = (process.env["ERPNEXT_FEED_RESPONSIBILITIES_ENABLED"] ?? "").trim().toLowerCase();
   return raw === "1" || raw === "true" || raw === "yes";
 }
+
+/**
+ * RTV-112 deployment gate for the void and return of a credit sale on the feed (`posting-feed.yaml` 1.26.0-draft).
+ * A Connector that predates RTV-112 rejects them, so this is switched on only after the Connector supports them,
+ * together with the re-head step (`docs/operations/sql/sale-credit-reversals-feed-rehead.sql`). It does nothing
+ * unless credit sales themselves are offered.
+ */
+export function isFeedCreditReversalsEnabled(): boolean {
+  const raw = (process.env["ERPNEXT_FEED_CREDIT_REVERSALS_ENABLED"] ?? "").trim().toLowerCase();
+  return isFeedResponsibilitiesEnabled() && (raw === "1" || raw === "true" || raw === "yes");
+}
