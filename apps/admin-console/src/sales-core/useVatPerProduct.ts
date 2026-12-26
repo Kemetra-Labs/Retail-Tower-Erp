@@ -14,10 +14,12 @@ export function useVatPerProduct(
   ask: boolean,
 ): { state: VatPerProductState; retry: () => void } {
   const enabled = ask && Boolean(tenantId);
-  const query = useVatSettingQuery(tenantId ?? "", enabled);
+  const query = useVatSettingQuery(tenantId ?? "", enabled, true);
   const retry = () => void query.refetch();
   if (!enabled) return { state: "off", retry };
-  if (query.data?.kind === "ok")
-    return { state: query.data.setting.lineTreatment ? "on" : "off", retry };
-  return { state: query.isFetching ? "checking" : "unread", retry };
+  const read = query.data?.kind === "ok" ? query.data.setting : null;
+  // "On" from before stays while it is read again; a kept "off" may be out of date, so it waits.
+  if (read?.lineTreatment) return { state: "on", retry };
+  if (query.isFetching) return { state: "checking", retry };
+  return { state: read ? "off" : "unread", retry };
 }

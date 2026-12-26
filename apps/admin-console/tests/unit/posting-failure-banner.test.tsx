@@ -437,6 +437,20 @@ describe("ERPNext posting-failure banner (RT-977 slice 2)", () => {
     expect(confirmRegion().textContent).not.toContain("Could not check");
   });
 
+  test("each opening reads the setting again, and an old answer is not trusted meanwhile", async () => {
+    renderBanner(failedDetail(full()));
+    fireEvent.click(sendButton());
+    const send = () => within(confirmRegion()).getByRole("button", { name: "Send again" });
+    await waitFor(() => expect(document.activeElement).toBe(send()));
+    fireEvent.click(within(confirmRegion()).getByRole("button", { name: "Cancel" }));
+    readVat.mockResolvedValue(vatOn); // switched on in between
+    fireEvent.click(sendButton());
+    fireEvent.click(send()); // still checking: nothing is sent without the choice
+    expect(repairPosting).not.toHaveBeenCalled();
+    await within(confirmRegion()).findByRole("checkbox");
+    expect(readVat).toHaveBeenCalledTimes(2);
+  });
+
   test("a setting that cannot be read is told, and checking again brings the choice", async () => {
     readVat.mockResolvedValueOnce({ status: 500 }).mockResolvedValue(vatOn);
     renderBanner(failedDetail(full()));

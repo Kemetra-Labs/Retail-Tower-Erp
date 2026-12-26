@@ -33,7 +33,8 @@ function countsLines(read: VatSettingRead | undefined): boolean {
   return read?.kind === "ok" && read.setting.lineTreatment !== undefined;
 }
 
-export function useVatSettingQuery(tenantId: string, enabled = true) {
+/** `alwaysRead`: read again each time this caller opens, whatever is cached. */
+export function useVatSettingQuery(tenantId: string, enabled = true, alwaysRead = false) {
   return useQuery({
     queryKey: vatSettingKeys.setting(tenantId),
     enabled,
@@ -47,7 +48,8 @@ export function useVatSettingQuery(tenantId: string, enabled = true) {
     retry: false,
     // RTV-135: with VAT per product on, the read counts open products and sales: always read again,
     // also on return from the tab where they were corrected. A failed read is never kept.
-    staleTime: (q) => (q.state.data?.kind === "ok" && !countsLines(q.state.data) ? 60_000 : 0),
+    staleTime: (q) =>
+      !alwaysRead && q.state.data?.kind === "ok" && !countsLines(q.state.data) ? 60_000 : 0,
     refetchOnWindowFocus: (q) => countsLines(q.state.data),
   });
 }
