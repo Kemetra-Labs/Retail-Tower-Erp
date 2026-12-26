@@ -26,14 +26,26 @@ const group = (wall: string, over: Partial<LocalGroup> = {}): LocalGroup => ({
 const span = (from: string, to?: string): MembershipSpan => ({ fromMs: ms(from), toMs: to === undefined ? null : ms(to) });
 
 describe("storeActivationMs", () => {
-  const fallback = (storedMs: string) => group("2090-06-01T12:00", { scope: "zone", zoneId: "z", zoneIsDefault: true, storedMs: ms(storedMs) });
+  const fallback = (storedMs = "2090-06-01T12:00:00Z") =>
+    group("2090-06-01T12:00", { scope: "zone", zoneId: "z", zoneIsDefault: true, storedMs: ms(storedMs) });
+  const otherZone = (to?: string) => [span("2080-01-01T00:00:00Z", to)];
 
-  it("keeps a default-Zone line's stored instant when the Store was still in another Zone at its start", () => {
-    expect(storeActivationMs(fallback("2090-06-05T00:00:00Z"), "UTC", [])).toBe(ms("2090-06-05T00:00:00Z"));
+  it("waits for the Store to leave another Zone, however short the wait", () => {
+    expect(storeActivationMs(fallback(), "UTC", [], otherZone("2090-06-01T18:00:00Z"))).toBe(ms("2090-06-01T18:00:00Z"));
   });
 
-  it("reads the live zone when the difference is only a zone shift", () => {
-    expect(storeActivationMs(fallback("2090-06-01T12:00:00Z"), "Asia/Tokyo", [])).toBe(ms("2090-06-01T03:00:00Z"));
+  it("waits over memberships that follow one another, and for a later one in the default Zone only if sooner", () => {
+    const chain = [span("2090-06-02T00:00:00Z", "2090-06-03T00:00:00Z"), span("2080-01-01T00:00:00Z", "2090-06-02T00:00:00Z")];
+    expect(storeActivationMs(fallback(), "UTC", [], chain)).toBe(ms("2090-06-03T00:00:00Z"));
+    expect(storeActivationMs(fallback(), "UTC", [span("2090-06-02T00:00:00Z")], chain)).toBe(ms("2090-06-02T00:00:00Z"));
+  });
+
+  it("reads the live zone when no membership makes it wait", () => {
+    expect(storeActivationMs(fallback(), "Asia/Tokyo", [], [])).toBe(ms("2090-06-01T03:00:00Z"));
+  });
+
+  it("keeps the stored instant while the other membership has no end", () => {
+    expect(storeActivationMs(fallback("2090-06-05T00:00:00Z"), "UTC", [], otherZone())).toBe(ms("2090-06-05T00:00:00Z"));
   });
 });
 

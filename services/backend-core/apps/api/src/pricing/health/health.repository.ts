@@ -82,7 +82,7 @@ interface Row {
   rolled_back: boolean;
 }
 
-/** What is recorded about each till of `deviceIds`; a till that never talked to the server is absent. */
+/** What is recorded about each till of `deviceIds`. A till can report a clock incident before it has any state. */
 export async function recordedDevices(
   client: PoolClient,
   tenantId: string,
@@ -90,15 +90,15 @@ export async function recordedDevices(
 ): Promise<Map<string, RecordedDevice>> {
   if (deviceIds.length === 0) return new Map();
   const r = await client.query<Row>(
-    `SELECT s.device_id::text AS device_id, s.last_received_revision::text AS received,
+    `SELECT d.id::text AS device_id, s.last_received_revision::text AS received,
             s.last_applied_revision::text AS applied, s.last_applied_ack_at AS applied_at,
             s.last_failed_revision::text AS failed, s.last_failure_code AS failure_code,
             s.last_clock_state AS clock_state, s.last_check_at,
             EXISTS (SELECT 1 FROM pricing_device_clock_incidents i
-                     WHERE i.tenant_id = s.tenant_id AND i.device_id = s.device_id AND i.kind = 'rolled_back'
+                     WHERE i.tenant_id = $1::uuid AND i.device_id = d.id AND i.kind = 'rolled_back'
                        AND i.reported_at > now() - make_interval(days => $3)) AS rolled_back
-       FROM pricing_device_revision_state s
-      WHERE s.tenant_id = $1::uuid AND s.device_id = ANY($2::uuid[])`,
+       FROM unnest($2::uuid[]) AS d(id)
+       LEFT JOIN pricing_device_revision_state s ON s.tenant_id = $1::uuid AND s.device_id = d.id`,
     [tenantId, deviceIds, ROLLED_BACK_SHOWN_DAYS],
   );
   return new Map(

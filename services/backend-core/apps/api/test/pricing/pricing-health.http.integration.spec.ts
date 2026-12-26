@@ -120,7 +120,7 @@ async function seedPricing(admin: PgTestEnv["admin"]): Promise<void> {
        VALUES ($1, $2, $3, 1, 0, now(), now(), 'anchored', now())`,
       [TENANT_A, STORE_A_X, TILL_RECOVERED],
     );
-    for (const [till, days] of [[TILL_TROUBLED, 1], [TILL_RECOVERED, 8]] as const) {
+    for (const [till, days] of [[TILL_TROUBLED, 1], [TILL_RECOVERED, 8], [TILL_SILENT, 1]] as const) {
       await c.query(
         `INSERT INTO pricing_device_clock_incidents (tenant_id, store_id, device_id, kind, untrusted_episode, by_ms, trusted_floor, from_at, anchored_at, reported_at)
          VALUES ($1, $2, $3, 'rolled_back', 1, 1000, now(), now(), now(), now() - make_interval(days => $4))`,
@@ -149,8 +149,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (env === null) return;
-  await app.close();
-  await stopPgEnv(env);
+  try {
+    await app?.close();
+  } finally {
+    await stopPgEnv(env);
+  }
 }, 60_000);
 
 /** A test that needs the database; skipped only under MIGRATION_TEST_ALLOW_SKIP=1. */
@@ -188,7 +191,7 @@ describe("GET /api/v1/stores/{store_id}/pricing-health", () => {
     await env!.admin.query(`UPDATE tenant_pricing_authority SET authority = 'pricing' WHERE tenant_id = $1`, [TENANT_A]);
     expect(statesOf(await read(SES_MANAGER))).toEqual({
       [TILL_CURRENT]: ["pending"],
-      [TILL_SILENT]: ["never_applied", "stale", "critical_not_applied", "missed_pre_delivery"],
+      [TILL_SILENT]: ["never_applied", "stale", "clock_rolled_back", "critical_not_applied", "missed_pre_delivery"],
       [TILL_TROUBLED]: ["never_applied", "failed", "clock_suspect", "clock_rolled_back", "critical_not_applied", "missed_pre_delivery"],
       [TILL_RECOVERED]: ["pending"],
     });

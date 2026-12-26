@@ -53,9 +53,6 @@ type Queryable = Pick<PoolClient, "query">;
 
 export type PublicationStatus = "scheduled" | "active";
 
-/** No two time zones give one wall clock instants further apart than this. */
-const LARGEST_ZONE_SHIFT_MS = 27 * 3_600_000;
-
 /** A published set to compute the status of: its id, the version its lines were validated at and its revision. */
 export interface PublishedSetRef {
   readonly id: string;
@@ -101,12 +98,27 @@ export function activationMs(group: LocalGroup, liveZone: string | undefined, sp
 }
 
 /**
- * `activationMs` judged for one Store. A default-Zone line can wait there for the Store to leave another Zone:
- * validation stored that later instant, and a difference no zone shift explains is that wait (RTV-20).
+ * `activationMs` judged for one Store. A default-Zone line reaches a Store only while it is in no other Zone, so
+ * there it waits, as validation does (`zoneReach`), for the first instant from the line start that no membership
+ * covers, or for a membership in the default Zone itself (RTV-20). `spans` are its memberships in the line's
+ * Zone, `allSpans` those in any Zone.
  */
-export function storeActivationMs(group: LocalGroup, liveZone: string | undefined, spans: readonly MembershipSpan[]): number {
+export function storeActivationMs(
+  group: LocalGroup,
+  liveZone: string | undefined,
+  spans: readonly MembershipSpan[],
+  allSpans: readonly MembershipSpan[],
+): number {
   const line = activationMs(group, liveZone, spans);
-  return group.zoneIsDefault && group.storedMs - line > LARGEST_ZONE_SHIFT_MS ? group.storedMs : line;
+  if (liveZone === undefined || group.scope !== "zone" || !group.zoneIsDefault) return line;
+  let gap = line;
+  for (const s of [...allSpans].sort((x, y) => x.fromMs - y.fromMs)) {
+    if (s.fromMs > gap) break;
+    gap = Math.max(gap, s.toMs ?? Number.POSITIVE_INFINITY);
+  }
+  const starts = spans.filter((s) => s.toMs === null || s.toMs > line).map((s) => Math.max(line, s.fromMs));
+  const first = Math.min(gap, ...starts);
+  return Number.isFinite(first) ? first : group.storedMs;
 }
 
 /** `scheduled` until `earliestMs`, then `active`; with no instant there is nothing to wait for. */
@@ -184,12 +196,12 @@ async function loadActivations(
   };
 }
 
-/** Each Store's memberships in the given Zones as `storeId|zoneId` to spans, with the revisions that bound them. */
+/** Each Store's memberships in the given Zones (null: every Zone) as `storeId|zoneId` to spans, with the revisions that bound them. */
 async function loadMemberships(
   client: Queryable,
   tenantId: string,
   storeIds: readonly string[],
-  zoneIds: readonly string[],
+  zoneIds: readonly string[] | null,
 ): Promise<Map<string, { span: MembershipSpan; published: number; ended: number | null }[]>> {
   const r = await client.query<{
     store_id: string;
@@ -202,7 +214,7 @@ async function loadMemberships(
     `SELECT m.store_id::text AS store_id, m.price_zone_id::text AS price_zone_id, m.effective_from, m.effective_to,
             m.published_in_revision::text AS published, m.ended_in_revision::text AS ended
        FROM price_zone_memberships m
-      WHERE m.tenant_id = $1::uuid AND m.price_zone_id = ANY($3::uuid[]) AND m.store_id = ANY($2::uuid[])`,
+      WHERE m.tenant_id = $1::uuid AND ($3::uuid[] IS NULL OR m.price_zone_id = ANY($3::uuid[])) AND m.store_id = ANY($2::uuid[])`,
     [tenantId, storeIds, zoneIds],
   );
   const out = new Map<string, { span: MembershipSpan; published: number; ended: number | null }[]>();
@@ -236,8 +248,11 @@ export async function earliestActivations(
   const stores = new Map(
     storeIds.length === 0 ? [] : (await liveAndNamedStores(client, tenantId, storeIds)).map((s) => [s.id, s] as const),
   );
-  const zoned = groups.filter((g) => g.scope === "zone" && !g.zoneIsDefault && stores.get(g.storeId)?.live === true);
-  const zoneIds = [...new Set(zoned.flatMap((g) => (g.zoneId === null ? [] : [g.zoneId])))];
+  // In one Store a default-Zone line also needs the Store's other memberships (`storeActivationMs`).
+  const zoned = groups.filter(
+    (g) => g.scope === "zone" && (storeId !== null || !g.zoneIsDefault) && stores.get(g.storeId)?.live === true,
+  );
+  const zoneIds = zoned.some((g) => g.zoneIsDefault) ? null : [...new Set(zoned.flatMap((g) => (g.zoneId === null ? [] : [g.zoneId])))];
   const memberships =
     zoned.length === 0
       ? new Map<string, { span: MembershipSpan; published: number; ended: number | null }[]>()
@@ -246,11 +261,17 @@ export async function earliestActivations(
   for (const g of groups) {
     const store = stores.get(g.storeId);
     const revision = revisionOf.get(g.setId) ?? Number.MAX_SAFE_INTEGER;
-    const spans = (memberships.get(`${g.storeId}|${g.zoneId}`) ?? [])
-      .filter((m) => m.published < revision && (m.ended === null || m.ended >= revision))
-      .map((m) => m.span);
+    const seen = (keys: readonly string[]): MembershipSpan[] =>
+      keys
+        .flatMap((key) => memberships.get(key) ?? [])
+        .filter((m) => m.published < revision && (m.ended === null || m.ended >= revision))
+        .map((m) => m.span);
+    const spans = seen([`${g.storeId}|${g.zoneId}`]);
     const zone = store?.live === true ? store.timezone : undefined;
-    const at = storeId === null ? activationMs(g, zone, spans) : storeActivationMs(g, zone, spans);
+    const at =
+      storeId === null
+        ? activationMs(g, zone, spans)
+        : storeActivationMs(g, zone, spans, seen([...memberships.keys()].filter((key) => key.startsWith(`${g.storeId}|`))));
     const known = earliest.get(g.setId);
     if (known === undefined || at < known) earliest.set(g.setId, at);
   }

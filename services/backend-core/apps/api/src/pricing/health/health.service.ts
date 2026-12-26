@@ -15,7 +15,7 @@ import { serverNow } from "../pos-stream/pos-pricing.repository";
 import { tenantAuthority } from "../pricing-authority";
 import type { PricingReadInput } from "../pricing-query";
 import { deviceHealthStates, type DeviceHealthState } from "./device-health";
-import { recordedDevices, revisionInEffect, storeRevisions, type RecordedDevice } from "./health.repository";
+import { recordedDevices, revisionInEffect, storeRevisions } from "./health.repository";
 
 interface DeviceHealthBody {
   readonly deviceId: string;
@@ -35,17 +35,6 @@ export interface StorePricingHealthBody {
   readonly devices: DeviceHealthBody[];
 }
 
-const NEVER_HEARD: RecordedDevice = {
-  receivedRevision: null,
-  appliedRevision: null,
-  appliedAt: null,
-  failedRevision: null,
-  failureCode: null,
-  clockState: null,
-  lastCheckAt: null,
-  rolledBackRecently: false,
-};
-
 @Injectable()
 export class PricingHealthService {
   constructor(
@@ -60,7 +49,8 @@ export class PricingHealthService {
         throw settingsNotFound();
       }
       return health(client, input.tenantId, storeId);
-    });
+      // One snapshot: a publish between these reads would answer about two revisions.
+    }, { oneSnapshot: true });
   }
 }
 
@@ -72,7 +62,7 @@ async function health(client: PoolClient, tenantId: string, storeId: string): Pr
   const tills = await storeTills(client, tenantId, storeId);
   const recorded = await recordedDevices(client, tenantId, tills.map((till) => till.id));
   // Only a tenant on `pricing` is judged. The oldest applied revision of its tills bounds what is read.
-  const oldest = Math.min(...tills.map((till) => recorded.get(till.id)?.appliedRevision ?? 0));
+  const oldest = Math.min(...tills.map((till) => recorded.get(till.id)!.appliedRevision ?? 0));
   const { value } = resolveOfflineSettings(await latestRevisions(client, tenantId, storeId)).effective;
   // The database clock, which also stamped `last_check_at`.
   const now = await serverNow(client);
@@ -85,7 +75,7 @@ async function health(client: PoolClient, tenantId: string, storeId: string): Pr
     storeRevision: headRevision,
     generatedAt: now.toISOString(),
     devices: tills.map((till) => {
-      const device = recorded.get(till.id) ?? NEVER_HEARD;
+      const device = recorded.get(till.id)!;
       return {
         deviceId: till.id,
         label: till.label,
