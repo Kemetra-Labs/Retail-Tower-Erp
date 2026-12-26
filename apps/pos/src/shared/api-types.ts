@@ -128,7 +128,7 @@ export namespace CashVariancePolicy {
              * Publish a new tenant default (Apply Now).
              * @description Appends a tenant-scope revision with the given value and `reason`. Roles `owner` / `tenant_admin`. A tenant may choose `none` (DR-3). The new default applies from each terminal's next cash-session open; where it is stricter than an active store override, it wins that store's resolution (the info description).
              *
-             *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404`); (2) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (3) the body (`400 validation_error`); (4) under a lock on the tenant's policy scope, the currency (`422 policy_currency_unsupported`); (5) `expectedRevisionId` (`409 cash_variance_policy_changed_concurrently`); (6) write the revision and its `cash_variance_policy.changed` audit row in one transaction and answer `201` with the updated tenant read.
+             *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404`); (2) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (3) the body (`400 validation_error`); (4) under a lock on the tenant's policy scope, the currency (`422 policy_currency_unsupported`); (5) `expectedRevisionId` (`409 cash_variance_policy_changed_concurrently`); (6) write the revision and its `cash_variance_policy.changed` audit row in one transaction and answer `201` with the updated tenant read. Also needs access to every store (RTV-113); else the same 404 as a wrong role.
              */
             post: operations["consolePublishTenantCashVariancePolicy"];
             delete?: never;
@@ -6554,7 +6554,7 @@ export namespace PosSalesSales {
              *
              *     Audit: a recorded reversal emits the `sale.credit_reversed` audit event with the sale, the reversal, its kind, the actor's user id and role at recording, the store, the reason, the server time, the reversal total, the refundable amount, the refund tenders, the receivable adjustment (payer, amount and `adjustmentRef`), for a void and for a cash-paying return the approval evidence (approver, requester, approval id, policy version), and the `request_id` as the correlation id.
              *
-             *     Posting: the reversal and its allocation become a `reversal` work item on the ERPNext posting feed, in the same transaction. The payer's outstanding amount is corrected only through the governed Backend-Core → ERPNext-Connector → ERPNext flow (a credit note or receivable adjustment against the payer's Customer for the adjustment, a refund for `refundTenders`). The feed holds reversal work items of responsibility-bearing sales (RT-418) until RT-571 / RT-419 define that ERPNext shape; this contract does not lift that hold and changes no posting-feed field.
+             *     Posting: the reversal and its allocation become a `reversal` work item on the ERPNext posting feed, in the same transaction. The payer's outstanding amount is corrected only through the governed Backend-Core → ERPNext-Connector → ERPNext flow (a credit note or receivable adjustment against the payer's Customer for the adjustment, a refund for `refundTenders`). The feed holds reversal work items of responsibility-bearing sales (RT-418) until RT-571 / RT-419 define that ERPNext shape; this contract does not lift that hold and changes no posting-feed field. RTV-112 has since defined that shape (`erpnext-connector/posting-feed.yaml` 1.27.0-draft); the hold stays until it is switched on.
              */
             post: operations["recordCreditSaleReversal"];
             delete?: never;
@@ -7261,7 +7261,7 @@ export namespace PosSalesSales {
                 offerId: string;
                 offerVersion: number;
             };
-            /** @description RT-577. The part of a credit-sale reversal that reduces what the payer owes instead of being paid out. A fact recorded with the reversal, NOT a receivable balance (ERPNext owns the A/R balance): it reaches the payer's ERPNext Customer only through the posting feed (Backend-Core → ERPNext-Connector → ERPNext), held until RT-571 / RT-419 define its shape. */
+            /** @description RT-577. The part of a credit-sale reversal that reduces what the payer owes instead of being paid out. A fact recorded with the reversal, NOT a receivable balance (ERPNext owns the A/R balance): it reaches the payer's ERPNext Customer only through the posting feed (Backend-Core → ERPNext-Connector → ERPNext), as `posting-feed.yaml` 1.27.0-draft (RTV-112) defines. */
             ReceivableAdjustment: {
                 /**
                  * Format: uuid
@@ -10993,6 +10993,356 @@ export namespace PricingPosPricing {
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["PairNotFound"];
                 409: components["responses"]["SnapshotConflict"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
+/** Generated from contracts/backend-core/openapi/store-receipt-details.openapi.yaml. */
+export namespace StoreReceiptDetails {
+    export interface paths {
+        "/api/pos/v1/store/receipt-details": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read the paired terminal's store receipt details.
+             * @description The saved details of the device's own tenant and store, or `details: null`. Tenant and store come only from the device row; no query parameter is accepted. Send `If-None-Match` with the last `ETag`; unchanged is `304` with no body.
+             */
+            get: operations["posGetStoreReceiptDetails"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/stores/{store_id}/receipt-details": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+                    store_id: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            /**
+             * Read a store's receipt details.
+             * @description The saved details with who saved them and when, or `current: null`. Roles `owner` / `tenant_admin` / `store_manager`.
+             */
+            get: operations["consoleGetStoreReceiptDetails"];
+            put?: never;
+            /**
+             * Save a store's receipt details.
+             * @description Saves a new revision and its audit row. Saving the values already current changes nothing and answers them. Roles `owner` / `tenant_admin`.
+             */
+            post: operations["consoleSetStoreReceiptDetails"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            BranchAddress: string;
+            BranchName: string;
+            CurrentReceiptDetails: {
+                branchAddress: components["schemas"]["BranchAddress"];
+                branchName: components["schemas"]["BranchName"];
+                /** Format: uuid */
+                revisionId: string;
+                taxRegistrationId: components["schemas"]["TaxRegistrationId"];
+                /** Format: date-time */
+                updatedAt: string;
+                /** Format: uuid */
+                updatedByUserId: string;
+            };
+            DeviceStoreReceiptDetails: {
+                details: components["schemas"]["ReceiptDetails"] | null;
+            };
+            /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII). */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                };
+            };
+            /** @description The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope). */
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+                retryAfterSec: number;
+            };
+            /** @description The three fields printed on a receipt, with the same bounds as the pairing code's. Never blank. */
+            ReceiptDetails: {
+                branchAddress: components["schemas"]["BranchAddress"];
+                branchName: components["schemas"]["BranchName"];
+                /** Format: uuid */
+                revisionId: string;
+                taxRegistrationId: components["schemas"]["TaxRegistrationId"];
+            };
+            SetStoreReceiptDetailsRequest: {
+                branchAddress: components["schemas"]["BranchAddress"];
+                branchName: components["schemas"]["BranchName"];
+                /** Format: uuid */
+                expectedRevisionId: string | null;
+                taxRegistrationId: components["schemas"]["TaxRegistrationId"];
+            };
+            StoreReceiptDetails: {
+                current: components["schemas"]["CurrentReceiptDetails"] | null;
+                /** Format: uuid */
+                storeId: string;
+            };
+            TaxRegistrationId: string;
+        };
+        responses: {
+            /** @description 409 `store_receipt_details_changed_concurrently` (reload and retry) or `idempotency_key_conflict`. Nothing is written. */
+            Conflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 401 `unauthorized`: a missing, invalid or revoked device token, or a non-device credential. Non-disclosing. */
+            DeviceUnauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`: the first request with this `Idempotency-Key` is still being processed. Retry after `Retry-After` seconds with the same key and body. Nothing is written by this request. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description 404 `not_found`, non-disclosing. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403 `origin_rejected` (RT-430): a cookie-authenticated save whose `Origin` is missing or not allowed. Nothing is written. */
+            OriginRejected: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 400 `validation_error`, a malformed path id, query or `If-None-Match`. Checked before any read. */
+            ReadValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 500 `internal_error`: an unexpected server error, recorded server-side under `request_id` and never returned. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message (no budget, class or window); its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`; never auto-retry a mutation. A 429 is not a 401: it never means the session ended. The console limit is server-configured and may not be enforced, so a client must handle a 429 but must not expect one. */
+            TooManyRequests: {
+                headers: {
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 401 `unauthorized`: no human dashboard session. A bearer-only request (`dashboard_api` included) is refused (`SessionOnlyAdminGuard`). Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 400 `validation_error` (a malformed path id or body, a blank or too long value, an unknown key), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            WriteValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description REQUIRED on every save (G5): 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+            IdempotencyKey: string;
+            /** @description The last `ETag` received. */
+            IfNoneMatch: string;
+            /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+            StoreId: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description Always `no-cache, private`; the POS revalidates every read. */
+            CacheControl: "no-cache, private";
+            /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600; it is not the POS `RetryAfter` header. */
+            ConsoleRetryAfter: number;
+            /** @description RT-639. Present only when this device credential has 15 days or less left: the ISO-8601 instant `expires_at - 15 days` (the same instant as `rotate_after` in the `posRotateTerminalToken` response). The terminal rotates at or after it. Absent while more than 15 days remain. Never carries token material. See `pos-terminal-pairing.openapi.yaml`, "Credential rotation". */
+            DeviceTokenRotateAfter: string;
+            /** @description RT-639. Sent with `X-Device-Token-Rotate-After`: `notice` (15 days or less left), `warning` (10 or less), `urgent` (3 or less, or already past `expires_at`). The server keeps no per-device state, so it sends the stage on every response while it holds; the terminal shows each stage the first time it sees it. */
+            DeviceTokenRotateStage: "notice" | "warning" | "urgent";
+            /** @description Strong ETag, the quoted lowercase hex SHA-256 of the response body's canonical JSON. */
+            ETag: string;
+            /** @description Present and `true` on a same-`Idempotency-Key` replay, which carries the stored status (`200`). Absent on a first-time save. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        posGetStoreReceiptDetails: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The last `ETag` received. */
+                    "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The store's details. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControl"];
+                        ETag: components["headers"]["ETag"];
+                        "X-Device-Token-Rotate-After": components["headers"]["DeviceTokenRotateAfter"];
+                        "X-Device-Token-Rotate-Stage": components["headers"]["DeviceTokenRotateStage"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DeviceStoreReceiptDetails"];
+                    };
+                };
+                /** @description Unchanged since the `If-None-Match` ETag. No body. */
+                304: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControl"];
+                        ETag: components["headers"]["ETag"];
+                        "X-Device-Token-Rotate-After": components["headers"]["DeviceTokenRotateAfter"];
+                        "X-Device-Token-Rotate-Stage": components["headers"]["DeviceTokenRotateStage"];
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ReadValidationFailure"];
+                401: components["responses"]["DeviceUnauthorized"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetStoreReceiptDetails: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+                    store_id: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The store's details. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreReceiptDetails"];
+                    };
+                };
+                400: components["responses"]["ReadValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleSetStoreReceiptDetails: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED on every save (G5): 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+                    store_id: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetStoreReceiptDetailsRequest"];
+                };
+            };
+            responses: {
+                /** @description The details now current. */
+                200: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreReceiptDetails"];
+                    };
+                };
+                400: components["responses"]["WriteValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
                 500: components["responses"]["SystemFailure"];
             };
         };

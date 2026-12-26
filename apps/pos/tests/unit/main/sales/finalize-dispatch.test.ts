@@ -29,6 +29,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildFinalizeInput } from '../../../../src/main/sales/finalize-dispatch.js';
+import { createDetailsCache } from '../../../../src/main/receipt-details/details-cache.js';
 import { makeSqlJsHandle } from '../cart/__helpers__/sql-js-handle.js';
 
 const __dirnameForFile = path.dirname(fileURLToPath(import.meta.url));
@@ -46,6 +47,7 @@ const MIGRATIONS = [
   '0014_create_payment_tender_lines.sql',
   '0027_extend_terminal_assignment.sql',
   '0080_pricing_projection.sql',
+  '0088_store_receipt_details_cache.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;
@@ -429,6 +431,50 @@ describe('§A4 review — a cancelled cart is never finalized', () => {
     expect(result.kind).toBe('refused');
     if (result.kind !== 'refused') return;
     expect(result.reason).toBe('cart_envelope_not_found');
+  });
+});
+
+describe('RTV-166 — the shop details a new sale prints', () => {
+  const header = () => {
+    const result = build();
+    if (result.kind !== 'ok') throw new Error(`refused: ${result.reason}`);
+    const { branch_name, branch_address, tenant_tax_registration_id } = result.input;
+    return [branch_name, branch_address, tenant_tax_registration_id];
+  };
+  const save = (branchId: string): void => {
+    createDetailsCache(makeSqlJsHandle(db)).write(
+      { tenantId: 'tenant-1', branchId },
+      {
+        details: {
+          revisionId: '0190f5a2-7b3c-7d4e-8f90-a1b2c3d4e5f6',
+          branchName: 'Maadi Pharmacy',
+          branchAddress: '14 Road 9, Maadi',
+          taxRegistrationId: '999-888-777',
+        },
+        etag: null,
+        fetchedAt: '2026-05-27T08:00:00.000Z',
+      },
+    );
+  };
+
+  it("takes the store's saved details over the ones typed at pairing", () => {
+    seedAll();
+    save('branch-1');
+    expect(header()).toEqual(['Maadi Pharmacy', '14 Road 9, Maadi', '999-888-777']);
+  });
+
+  it('ignores details saved for another store', () => {
+    seedAll();
+    save('branch-2');
+    expect(header()).toEqual(['Maadi Branch', '12 Road 9, Maadi', 'TRN-100-200-300']);
+  });
+
+  it('sells with the saved details on a pairing that stored none', () => {
+    seedAll();
+    db.run('UPDATE terminal_assignment SET branch_name = NULL, branch_address = NULL');
+    expect(build().kind).toBe('refused');
+    save('branch-1');
+    expect(header()).toEqual(['Maadi Pharmacy', '14 Road 9, Maadi', '999-888-777']);
   });
 });
 
