@@ -151,8 +151,8 @@ describe("GET /api/v1/stores/{store_id}/pricing-health", () => {
     await env!.admin.query(`UPDATE tenant_pricing_authority SET authority = 'pricing' WHERE tenant_id = $1`, [TENANT_A]);
     expect(statesOf(await read(SES_MANAGER))).toEqual({
       [TILL_CURRENT]: ["applied"],
-      [TILL_SILENT]: ["never_applied", "stale", "critical_not_applied"],
-      [TILL_TROUBLED]: ["never_applied", "received", "failed", "clock_suspect", "clock_rolled_back", "critical_not_applied"],
+      [TILL_SILENT]: ["never_applied", "stale", "critical_not_applied", "missed_pre_delivery"],
+      [TILL_TROUBLED]: ["never_applied", "received", "failed", "clock_suspect", "clock_rolled_back", "critical_not_applied", "missed_pre_delivery"],
       [TILL_RECOVERED]: ["applied"],
     });
   });

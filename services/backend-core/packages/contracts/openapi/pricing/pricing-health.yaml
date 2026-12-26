@@ -10,9 +10,10 @@ info:
     a price or a sale.
 
 
-    **Not yet served by this document.** `missed_pre_delivery` and the sale
-    findings of spec 043 §9.3 come in a later version, so `DeviceHealthState`
-    will gain values. A client must show a value it does not know.
+    **Not yet served by this document.** The sale findings of spec 043 §9.3 and
+    the `pre_delivery_at_risk` warning of §9.1 come in a later version.
+    `DeviceHealthState` may gain values: a client must show a value it does not
+    know.
 
 servers:
   - url: https://api.example.com
@@ -160,6 +161,7 @@ components:
         - clock_suspect
         - clock_rolled_back
         - critical_not_applied
+        - missed_pre_delivery
       description: >
         Several can hold at once. Against the Store's current revision:
         `applied`; else `never_applied` or `pending` (an older one is applied),
@@ -169,6 +171,8 @@ components:
         till's last apply report, which may be older than `lastCheckAt`. `clock_rolled_back`: it reported a rolled-back clock in
         the last 7 days. `critical_not_applied`: a critical revision reached the
         Store and the till has not applied it or a later one.
+        `missed_pre_delivery`: a revision the till has not applied has already
+        taken effect in the Store.
 
     Error:
       type: object

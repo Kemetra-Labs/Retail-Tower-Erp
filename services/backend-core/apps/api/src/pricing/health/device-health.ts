@@ -1,7 +1,6 @@
 /**
  * RTV-20 B5 — the Pricing Health state of one till (spec 043 §10.1), from what the server recorded about
- * it (0163) and the Store's current revision. Pure. `missed_pre_delivery` needs the revision's first
- * activation instant in the Store's zone and is not derived here yet.
+ * it (0163), the Store's current revision and when each revision takes effect there. Pure.
  */
 export type DeviceHealthState =
   | "never_applied"
@@ -12,7 +11,8 @@ export type DeviceHealthState =
   | "stale"
   | "clock_suspect"
   | "clock_rolled_back"
-  | "critical_not_applied";
+  | "critical_not_applied"
+  | "missed_pre_delivery";
 
 export interface DeviceFacts {
   readonly receivedRevision: number | null;
@@ -25,11 +25,19 @@ export interface DeviceFacts {
   readonly rolledBackRecently: boolean;
 }
 
+export interface RevisionActivation {
+  readonly revision: number;
+  /** The first instant the revision changes a price in the Store. */
+  readonly atMs: number;
+}
+
 export interface StoreFacts {
   /** The Store's current revision, or null when none reached it. */
   readonly headRevision: number | null;
   /** The newest critical revision that reached the Store, or null. */
   readonly criticalRevision: number | null;
+  /** Of the revisions a till may not have applied yet. */
+  readonly activations: readonly RevisionActivation[];
   readonly maxStalenessSeconds: number;
   readonly now: Date;
 }
@@ -57,6 +65,10 @@ export function deviceHealthStates(device: DeviceFacts, store: StoreFacts): Devi
   if (device.rolledBackRecently) states.push("clock_rolled_back");
   if (store.criticalRevision !== null && (device.appliedRevision ?? 0) < store.criticalRevision) {
     states.push("critical_not_applied");
+  }
+  // A revision the till lacks is already in effect in its Store (spec 043 §10.1).
+  if (store.activations.some((a) => a.revision > (device.appliedRevision ?? 0) && a.atMs <= store.now.getTime())) {
+    states.push("missed_pre_delivery");
   }
   return states;
 }

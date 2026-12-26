@@ -107,8 +107,9 @@ async function loadActivations(
   client: Queryable,
   tenantId: string,
   sets: readonly PublishedSetRef[],
+  storeId: string | null,
 ): Promise<{ groups: LocalGroup[]; absolute: Map<string, number> }> {
-  const args = [tenantId, sets.map((s) => s.id), sets.map((s) => s.version)];
+  const args = [tenantId, sets.map((s) => s.id), sets.map((s) => s.version), storeId];
   const local = await client.query<{
     set_id: string;
     store_id: string;
@@ -128,6 +129,7 @@ async function loadActivations(
          ON l.tenant_id = p.tenant_id AND l.change_set_id = p.change_set_id
         AND l.change_set_version = p.change_set_version AND l.line_no = p.line_no AND l.time_basis = 'store_local'
        LEFT JOIN price_zones z ON z.tenant_id = l.tenant_id AND z.id = l.price_zone_id
+      WHERE $4::uuid IS NULL OR p.store_id = $4::uuid
       GROUP BY s.id, p.store_id, l.scope, l.price_zone_id, z.is_default, l.effective_from_local`,
     args,
   );
@@ -139,12 +141,14 @@ async function loadActivations(
        JOIN price_change_set_lines l
          ON l.tenant_id = p.tenant_id AND l.change_set_id = p.change_set_id
         AND l.change_set_version = p.change_set_version AND l.line_no = p.line_no AND l.time_basis = 'absolute'
+      WHERE $4::uuid IS NULL OR p.store_id = $4::uuid
       GROUP BY s.id
      UNION ALL
      SELECT s.id::text, min(m.effective_from)
        FROM unnest($2::uuid[], $3::int[]) AS s(id, version)
        JOIN price_change_set_preview_memberships m
          ON m.tenant_id = $1::uuid AND m.change_set_id = s.id AND m.change_set_version = s.version
+      WHERE $4::uuid IS NULL OR m.store_id = $4::uuid
       GROUP BY s.id`,
     args,
   );
@@ -204,18 +208,17 @@ async function loadMemberships(
 }
 
 /**
- * The `publicationStatus` of each published set in `sets` at `nowMs`, from the live Store zones.
- * A set absent from the result is not in `sets`.
+ * The earliest activation instant (ms) of each published set in `sets`, over its targeted Stores or in
+ * `storeId` alone, from the live Store zones. A set with no stored instant there is absent.
  */
-export async function publicationStatuses(
+export async function earliestActivations(
   client: Queryable,
   tenantId: string,
-  nowMs: number,
   sets: readonly PublishedSetRef[],
-): Promise<Map<string, PublicationStatus>> {
-  const out = new Map<string, PublicationStatus>();
-  if (sets.length === 0) return out;
-  const { groups, absolute } = await loadActivations(client, tenantId, sets);
+  storeId: string | null = null,
+): Promise<Map<string, number>> {
+  if (sets.length === 0) return new Map();
+  const { groups, absolute } = await loadActivations(client, tenantId, sets, storeId);
   const revisionOf = new Map(sets.map((s) => [s.id, s.revisionNo] as const));
   const storeIds = [...new Set(groups.map((g) => g.storeId))];
   const stores = new Map(
@@ -238,6 +241,19 @@ export async function publicationStatuses(
     const known = earliest.get(g.setId);
     if (known === undefined || at < known) earliest.set(g.setId, at);
   }
-  for (const s of sets) out.set(s.id, statusAt(earliest.get(s.id) ?? null, nowMs));
-  return out;
+  return earliest;
+}
+
+/**
+ * The `publicationStatus` of each published set in `sets` at `nowMs`.
+ * A set absent from the result is not in `sets`.
+ */
+export async function publicationStatuses(
+  client: Queryable,
+  tenantId: string,
+  nowMs: number,
+  sets: readonly PublishedSetRef[],
+): Promise<Map<string, PublicationStatus>> {
+  const earliest = await earliestActivations(client, tenantId, sets);
+  return new Map(sets.map((s) => [s.id, statusAt(earliest.get(s.id) ?? null, nowMs)] as const));
 }
