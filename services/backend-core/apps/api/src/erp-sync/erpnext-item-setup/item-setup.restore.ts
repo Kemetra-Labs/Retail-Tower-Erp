@@ -18,8 +18,6 @@ import {
   type MissingItem,
 } from "./item-setup.store";
 
-export type { MissingItem };
-
 export interface MissingItemsReport {
   /** Creating again happens only in `create`. */
   readonly mode: ItemSetupMode;

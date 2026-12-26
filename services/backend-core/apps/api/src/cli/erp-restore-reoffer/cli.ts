@@ -16,7 +16,7 @@ interface CommonArgs {
   readonly erpLog: string | null;
   readonly json: boolean;
 }
-export interface ItemsArgs {
+interface ItemsArgs {
   readonly command: "items";
   readonly tenantId: string;
   readonly erpItems: string;
