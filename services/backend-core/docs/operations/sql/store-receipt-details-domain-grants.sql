@@ -1,7 +1,7 @@
--- Domain-role grants for the store receipt details (RTV-166, migration 0200).
+-- Domain-role grants for the store receipt details (RTV-166, migration 0199).
 -- See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0200 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0199 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on this table). This file holds NO credential. Give psql
 -- the connection through libpq environment variables

@@ -1,5 +1,5 @@
 /**
- * RTV-166 (0200): the store receipt detail revisions. Append-only, so the domain role holds SELECT and INSERT only.
+ * RTV-166 (0199): the store receipt detail revisions. Append-only, so the domain role holds SELECT and INSERT only.
  * The auth lookup role has BYPASSRLS, so any grant would expose every tenant's rows.
  */
 import { ALL_TABLE_PRIVILEGES, type GrantFragment } from "../grant-fragment";

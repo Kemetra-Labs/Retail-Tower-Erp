@@ -1,4 +1,4 @@
--- Rollback of 0200_store_receipt_details. Refuses while any revision exists: the history is the change record.
+-- Rollback of 0199_store_receipt_details. Refuses while any revision exists: the history is the change record.
 BEGIN;
 
 SET LOCAL lock_timeout = '2s';
@@ -10,7 +10,7 @@ BEGIN
     -- The table is FORCE RLS: look past it as its owner, or the check would see nothing.
     ALTER TABLE store_receipt_detail_revisions NO FORCE ROW LEVEL SECURITY;
     IF EXISTS (SELECT 1 FROM store_receipt_detail_revisions) THEN
-      RAISE EXCEPTION 'cannot roll back 0200: store receipt detail revisions exist';
+      RAISE EXCEPTION 'cannot roll back 0199: store receipt detail revisions exist';
     END IF;
   END IF;
 END $$;

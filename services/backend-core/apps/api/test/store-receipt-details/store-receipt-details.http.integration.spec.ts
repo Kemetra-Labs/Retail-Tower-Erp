@@ -1,5 +1,5 @@
 /**
- * RTV-166 — the store receipt details over HTTP against real Postgres (every migration incl. 0200, the NOBYPASSRLS
+ * RTV-166 — the store receipt details over HTTP against real Postgres (every migration incl. 0199, the NOBYPASSRLS
  * pool) and the real module graph; only cookie authentication is faked (the RT-387 harness and seed: DEV_X in
  * STORE_A_X, DEV_Y in STORE_A_Y, DEV_B in tenant B).
  *

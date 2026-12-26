@@ -1,8 +1,8 @@
-/** 0200_store_receipt_details (RTV-166): the append-only receipt detail revisions and their two tenant policies. */
+/** 0199_store_receipt_details (RTV-166): the append-only receipt detail revisions and their two tenant policies. */
 import type { MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {
-  id: "0200_store_receipt_details",
+  id: "0199_store_receipt_details",
   probe: {
     measure: async (db) => [
       await db.count(

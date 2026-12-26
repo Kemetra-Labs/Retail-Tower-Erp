@@ -1,11 +1,11 @@
--- 0200_store_receipt_details — RTV-166, `[GATED: migration]`. The shop name, address and tax registration id
+-- 0199_store_receipt_details — RTV-166, `[GATED: migration]`. The shop name, address and tax registration id
 -- printed on a store's receipts, kept per store so a correction reaches every till without pairing it again.
 -- Contract: store-receipt-details.openapi.yaml 1.0.0-draft.
 --
 -- One new table of immutable revisions (append-only: SELECT and INSERT policies only). A store's details are its
 -- highest revision_number; no row means never saved, and the till keeps what it has. No backfill.
 --
--- Re-runnable. Rollback: 0200_store_receipt_details.down.sql, which refuses while any revision exists.
+-- Re-runnable. Rollback: 0199_store_receipt_details.down.sql, which refuses while any revision exists.
 
 BEGIN;
 

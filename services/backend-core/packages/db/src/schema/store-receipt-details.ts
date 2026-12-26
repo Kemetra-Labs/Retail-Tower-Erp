@@ -1,5 +1,5 @@
 /**
- * `store_receipt_detail_revisions` — RTV-166 (`0200_store_receipt_details.sql`, [GATED]). Contract:
+ * `store_receipt_detail_revisions` — RTV-166 (`0199_store_receipt_details.sql`, [GATED]). Contract:
  * `store-receipt-details.openapi.yaml`. Immutable revisions of the name, address and tax registration id
  * printed on a store's receipts; the current value is the highest `revision_number`. Checks, the composite
  * store FK and the tenant RLS policies live in the SQL migration.
