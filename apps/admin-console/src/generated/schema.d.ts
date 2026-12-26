@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 222d21ad58d528500d3bc2d0a42de7d6868572c6
+// Source: Kemetra-Labs/Retail-Tower-Erp @ ca235d5c8e9725c0e65fd697da0ca6d853baf661
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -4107,6 +4107,26 @@ export namespace ErpnextReconciliationSchema {
       patch?: never;
       trace?: never;
     };
+    "/api/v1/catalog/erpnext-reconciliation/postings/expired-held": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      /**
+       * List the sales held from ERPNext because a batch was expired.
+       * @description RTV-118. The tenant's `pending` sale postings whose current resolution has a line held as `expired`, oldest first, limited to the caller's store scope (as `listPostingBacklog`; an out-of-scope `storeId` is an empty page). These are not dead-letters and are not in the backlog. A released sale leaves the list. Roles: owner and tenant_admin; releasing (`reResolvePosting`) is the owner's.
+       */
+      get: operations["listExpiredHeldPostings"];
+      put?: never;
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
     "/api/v1/catalog/erpnext-reconciliation/postings/{workItemRef}/repair": {
       parameters: {
         query?: never;
@@ -4138,7 +4158,8 @@ export namespace ErpnextReconciliationSchema {
       put?: never;
       /**
        * Re-resolve a pending posting intent from the current mappings.
-       * @description RT-333. ERP Integration baseline: an incorrect mapping discovered BEFORE any ERP side effect may be fixed by an explicit, audited re-resolution that creates a new resolution version and a controlled retry. The operator corrects the item / warehouse mapping first, then calls this: DP2 writes resolution version n+1 (`resolved_by = operator`) from the CURRENT mappings, points the intent at it and re-heads it with a fresh retry budget, with an `audit_events` row in the same transaction. Only a `pending` intent can be re-resolved: a `posted` row has an ERP side effect (reconciliation, never a remap) and a dead-letter goes through `repairPosting`. A reversal is never re-resolved (it must credit exactly what its sale posted), nor is a sale that already has a reversal intent. A connector post that raced the re-resolution acks the superseded `resolutionVersion` and is recorded `reconciliation_required`, never `posted`, and its failed / rejected ack changes nothing (012 1.6.0-draft). The 008 sale fact is NEVER mutated. `Idempotency-Key` REQUIRED.
+       * @description RT-333. ERP Integration baseline: an incorrect mapping discovered BEFORE any ERP side effect may be fixed by an explicit, audited re-resolution that creates a new resolution version and a controlled retry. The operator corrects the item / warehouse mapping first, then calls this: DP2 writes resolution version n+1 (`resolved_by = operator`) from the CURRENT mappings, points the intent at it and re-heads it with a fresh retry budget, with an `audit_events` row in the same transaction. Only a `pending` intent can be re-resolved: a `posted` row has an ERP side effect (reconciliation, never a remap) and a dead-letter goes through `repairPosting`. A reversal is never re-resolved (it must credit exactly what its sale posted), nor is a sale that already has a reversal intent. A connector post that raced the re-resolution acks the superseded `resolutionVersion` and is recorded `reconciliation_required`, never `posted`, and its failed / rejected ack changes nothing (012 1.6.0-draft). The 008 sale fact is NEVER mutated.
+       *     RTV-118: for a sale held because its batch was expired, this is the owner's release. It succeeds only when every such line's batch was not expired on the sale's business date by the Retail Tower expiry date AND by the date ERPNext last reported (a batch without a date passes only for a product that does not require one), and tracked selling is on. Otherwise 409 with the reason and nothing is written. Credit notes of the sale that have not posted do not block it; they are re-resolved from the released version and offered after the sale. `Idempotency-Key` REQUIRED.
        */
       post: operations["reResolvePosting"];
       delete?: never;
@@ -4271,6 +4292,51 @@ export namespace ErpnextReconciliationSchema {
   export type webhooks = Record<string, never>;
   export interface components {
     schemas: {
+      ExpiredHeldPostingPage: {
+        items: components["schemas"]["ExpiredHeldPosting"][];
+        nextCursor: string | null;
+      };
+      ExpiredHeldPosting: {
+        /**
+         * Format: uuid
+         * @description Pass to `reResolvePosting` when `nextStep` is `release`.
+         */
+        workItemRef: string;
+        /** Format: uuid */
+        saleRef: string;
+        /** Format: uuid */
+        storeId: string;
+        sourceSystem: string;
+        externalId: string;
+        /**
+         * @description The earliest step any line still needs. `await_erpnext_date`: no stock run has reported the batch's date. `correct_in_erpnext`: ERPNext's date has it expired on the sale date. `correct_in_retail_tower`: only Retail Tower's date does. `release`: the owner can release the sale. A batch that really was expired stays held and is settled by hand in ERPNext.
+         * @enum {string}
+         */
+        nextStep: "await_erpnext_date" | "correct_in_erpnext" | "correct_in_retail_tower" | "release";
+        lines: components["schemas"]["ExpiredHeldLine"][];
+      };
+      ExpiredHeldLine: {
+        /** Format: uuid */
+        saleLineRef: string;
+        productName: string;
+        batchCode: string;
+        /**
+         * Format: date
+         * @description The sale's business date, the one expiry is judged on.
+         */
+        businessDate: string;
+        /**
+         * Format: date
+         * @description The batch's expiry date in Retail Tower now.
+         */
+        expiryDate: string | null;
+        /**
+         * Format: date
+         * @description The date ERPNext last reported (null with `erpnextExpiryKnown` true means it has none).
+         */
+        erpnextExpiryDate: string | null;
+        erpnextExpiryKnown: boolean;
+      };
       /** @description One 015 `permanently_rejected` posting dead-letter, projected (§IV) — NOT a raw DB row, NOT a stored 017 row (read in place over `erpnext_posting_status`). NO money field (the sale's amounts live on the 008 fact, not surfaced here). */
       PostingBacklogItem: {
         /**
@@ -4582,7 +4648,7 @@ export namespace ErpnextReconciliationSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or a sale that already has a reversal intent, or the current mappings do not resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its resolution version). `idempotency_key_conflict` (409) — the same `Idempotency-Key` reused with a DIFFERENT body. */
+      /** @description `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or a sale that already has a reversal intent, or the current mappings do not resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its resolution version). For a sale held as expired (RTV-118): `batch_expired_in_erpnext`, `batch_expired_in_retail_tower`, `erpnext_batch_expiry_unknown`, `expired_release_owner_only` or `tracked_selling_off`. `idempotency_key_conflict` (409) — the same `Idempotency-Key` reused with a DIFFERENT body. */
       NotReResolvable: {
         headers: {
           [name: string]: unknown;
@@ -4670,6 +4736,37 @@ export namespace ErpnextReconciliationSchema {
         };
         400: components["responses"]["ValidationFailure"];
         401: components["responses"]["Unauthorized"];
+        429: components["responses"]["TooManyRequests"];
+      };
+    };
+    listExpiredHeldPostings: {
+      parameters: {
+        query?: {
+          /** @description Opaque pagination cursor from a prior page's `nextCursor`. Omit to start. The posting backlog's cursor is a numeric token (1–18 digits); anything else is a 400 `validation_error`. */
+          cursor?: components["parameters"]["Cursor"];
+          /** @description Maximum items per page (the 009 500/req ceiling). */
+          limit?: components["parameters"]["Limit"];
+          /** @description Optional store filter (within the session tenant scope). */
+          storeId?: components["parameters"]["StoreFilter"];
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description A page of held sales. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ExpiredHeldPostingPage"];
+          };
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        404: components["responses"]["NotFound"];
         429: components["responses"]["TooManyRequests"];
       };
     };
@@ -32234,7 +32331,7 @@ export namespace PurchasingSchema {
        */
       InvoicePaymentState: "unpaid" | "partly_paid" | "paid";
       CreateSupplierInvoiceRequest: components["schemas"]["CreateReceiptsInvoiceRequest"] | components["schemas"]["CreateDirectInvoiceRequest"];
-      /** @description Bills earlier goods receipts of the same supplier, at their received cost. */
+      /** @description Bills earlier goods receipts of the same supplier, at their received cost. While purchase posting is on, what was already returned is not billed (RTV-80). */
       CreateReceiptsInvoiceRequest: {
         /**
          * @description discriminator enum property added by openapi-typescript
@@ -32253,7 +32350,7 @@ export namespace PurchasingSchema {
         dueDate: string;
         /** @description True when the supplier charges VAT on this invoice. */
         vatApplies: boolean;
-        /** @description The total printed on the supplier's invoice, VAT included. */
+        /** @description The total printed on the supplier's invoice, VAT included. While purchase posting is on it must not include returned goods (422 `returned_goods_billed`). */
         supplierTotal: components["schemas"]["NonNegativeAmount"];
         receiptIds: string[];
         note?: components["schemas"]["Note"];
@@ -32582,7 +32679,7 @@ export namespace PurchasingSchema {
       /** @description Canonical error envelope. Refusals for another tenant, another store scope, an unknown ref or a missing role are non-disclosing (§II, §XII) and never name the cause. */
       Error: {
         error: {
-          /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. RTV-46 adds: adjustment_approval_required. */
+          /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. RTV-80 adds: returned_goods_billed | return_waiting_approval. RTV-59 adds: purchase_orders_off | purchase_orders_open | order_not_open | order_has_receipts | order_mismatch | receipt_exceeds_order. RTV-46 adds: adjustment_approval_required. */
           code: string;
           /** @description Human-readable summary. No sensitive data, no cause enumeration. */
           message: string;
@@ -32660,7 +32757,7 @@ export namespace PurchasingSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). RTV-42 adds: `balance_unavailable` (no ERPNext reading of the last 15 minutes; only the request for a new one is kept), `invoice_updating`, `invoice_blocked_by_return`, `credit_not_available` and `posting_off`, with `error.details` where it helps the person; an invoice still on its way to ERPNext is then `invoice_updating`, no longer `invoice_not_payable`. RTV-59 adds: `purchase_orders_off`, `order_not_open`, `order_has_receipts`, `order_mismatch` and `receipt_exceeds_order` (with `error.details`). */
+      /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). RTV-42 adds: `balance_unavailable` (no ERPNext reading of the last 15 minutes; only the request for a new one is kept), `invoice_updating`, `invoice_blocked_by_return`, `credit_not_available` and `posting_off`, with `error.details` where it helps the person; an invoice still on its way to ERPNext is then `invoice_updating`, no longer `invoice_not_payable`. RTV-59 adds: `purchase_orders_off`, `order_not_open`, `order_has_receipts`, `order_mismatch` and `receipt_exceeds_order` (with `error.details`). RTV-80 adds: `returned_goods_billed` (the `supplierTotal` of a `receipts` invoice includes goods already returned, while purchase posting is on) and `return_waiting_approval`. */
       Unprocessable: {
         headers: {
           [name: string]: unknown;
