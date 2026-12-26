@@ -24,6 +24,7 @@ import type { Pool, PoolClient } from "pg";
 import { countRecentConnectorRegistrations } from "../connector";
 import { preCutoverSalesCount } from "../sales";
 import {
+  completeEmptyOpening,
   cutoverHeldSales,
   cutoverPartStates,
   insertCutoverBatch,
@@ -44,7 +45,7 @@ import { canonicalJson } from "../common/hashing/canonical-json";
 import { latestConnectorEvidence } from "../connector-health";
 import { PG_POOL } from "../database";
 import { lockInventorySettingsExclusive, recomputeCountSession } from "../inventory";
-import { lockPurchasingSettings, supplierNames } from "../purchasing";
+import { lockPurchasingSettings, olderPurchases, supplierNames, type OlderPurchases } from "../purchasing";
 import { payerAccountNames } from "../settlement";
 import { insertBatchSubmittedAudit, insertPartsOfferedAgainAudit } from "./books-cutover.audit";
 import { linesByErpItem, splitKeptLines, type ChangedLine } from "./books-cutover.kept-parts";
@@ -74,6 +75,9 @@ export type BooksCutoverRefusal =
   | "opening_product_unmapped"
   | "opening_store_unmapped"
   | "opening_connector_not_ready";
+
+/** Contract `OlderPurchases`. */
+export type OlderPurchasesBody = OlderPurchases & { readonly startDate: string | null };
 
 /** Contract `OpeningPostedPartDetails`: what ERPNext holds, and the first lines of it the file changed. */
 interface PostedPartDetails {
@@ -251,10 +255,19 @@ async function checkStartDate(
 ): Promise<boolean> {
   const start = await latestBooksStart(client, tenantId);
   if (start === null) {
-    if (body.countedTransfers !== undefined) {
-      throw new OpeningBatchInvalidError("countedTransfers needs a books start date.");
-    }
+    const needs = (
+      [
+        ["countedTransfers", body.countedTransfers],
+        ["receivedNotBilled", body.receivedNotBilled],
+        ["nothingToOpen", body.nothingToOpen],
+        ["purchaseInvoiceId", body.payables.find((p) => p.purchaseInvoiceId !== undefined)],
+      ] as const
+    ).find(([, value]) => value !== undefined);
+    if (needs !== undefined) throw new OpeningBatchInvalidError(`${needs[0]} needs a books start date.`);
     return false;
+  }
+  if (body.nothingToOpen === true && !first) {
+    throw new OpeningBatchInvalidError("nothingToOpen cannot replace a batch: ERPNext may hold some of its documents.");
   }
   const { startDate } = start;
   if (body.cutoverDate !== startDate) throw new BooksCutoverRefusedError("books_start_mismatch");
@@ -341,6 +354,15 @@ export class BooksCutoverService {
         });
       }
       return cutoverBody(client, tenantId, this.erpReader);
+    });
+  }
+
+  /** RTV-127: what the opening has to carry for the purchases from before the books start. */
+  async olderPurchases(tenantId: string): Promise<OlderPurchasesBody> {
+    return runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, async (client) => {
+      const startDate = (await latestBooksStart(client, tenantId))?.startDate ?? null;
+      if (startDate === null) return { startDate, invoices: [], receivedNotBilled: "0" };
+      return { startDate, ...(await olderPurchases(client, startDate)) };
     });
   }
 
@@ -445,12 +467,14 @@ export class BooksCutoverService {
       postingDate: r.postingDate,
       dueDate: r.dueDate,
       outstandingAmount: r.outstandingAmount,
+      ...(r.purchaseInvoiceId === undefined ? {} : { purchaseInvoiceRef: r.purchaseInvoiceId }),
     });
     const ledger = {
       batchRef: batchId,
       currencyCode: body.currencyCode,
       ...emptyBooks,
       stockParts,
+      ...(body.receivedNotBilled === undefined ? {} : { receivedNotBilled: body.receivedNotBilled }),
       receivables: body.receivables.map(row(refs.customers)),
       payables: body.payables.map(row(refs.suppliers)),
       journalLines: body.journalLines.map((j) => ({
@@ -461,7 +485,7 @@ export class BooksCutoverService {
       })),
       accountant: { ...body.accountant },
     };
-    await insertOpeningPart(client, {
+    const ledgerPosting = await insertOpeningPart(client, {
       id: newId(),
       tenantId,
       batchId,
@@ -476,6 +500,7 @@ export class BooksCutoverService {
     // Close the replaced batch's open parts and re-head the sales a moved cutover date releases (feed lock held).
     if (replaces !== null) await settleReplacedBatch(client, tenantId, replaces.batchId);
     const closedPostingCount = refs.dated ? await closeHistory(client, tenantId) : 0;
+    if (body.nothingToOpen === true) await completeEmptyOpening(client, tenantId, ledgerPosting);
     await insertBatchSubmittedAudit(client, {
       tenantId,
       actorUserId: input.actorUserId,
@@ -493,6 +518,8 @@ export class BooksCutoverService {
       accountantFileSha256: body.accountant.fileSha256,
       closedPostingCount,
       countedTransferIds: body.countedTransfers ?? [],
+      carriedInvoiceCount: body.payables.filter((p) => p.purchaseInvoiceId !== undefined).length,
+      nothingToOpen: body.nothingToOpen === true,
     });
   }
 }

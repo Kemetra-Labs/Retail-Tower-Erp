@@ -12,6 +12,7 @@
 import type { PoolClient } from 'pg';
 
 import {
+  openingCarriedInvoicesRelationSql,
   purchasePostingOutcomesRelationSql,
   supplierBalanceDocumentsRelationSql,
   supplierBalanceReadingRelationSql,
@@ -67,16 +68,17 @@ const returnCreditsSql = (where: string): string => `
 /** The sums and outcomes of each invoice, before the rules. */
 const INVOICE_FACTS_SQL = `
   SELECT i.id, i.supplier_id, i.vat_applies, i.supplier_total,
-         i.posting_status_id IS NULL AS before_books,
-         COALESCE(io.terminal, false) AS settled,
+         -- RTV-127: an older invoice the opening carries is in ERPNext, as an opening bill.
+         i.posting_status_id IS NULL AND oc.invoice_id IS NULL AS before_books,
+         COALESCE(io.terminal, oc.posted, false) AS settled,
          COALESCE(s.posting_enabled, false) AS posting_on,
-         CASE WHEN i.posting_status_id IS NULL THEN 'before_books_start'
+         CASE WHEN i.posting_status_id IS NULL AND oc.invoice_id IS NULL THEN 'before_books_start'
               WHEN doc.cancelled THEN 'cancelled'
               WHEN doc.figure IS NOT NULL THEN 'owed'
-              WHEN io.status = 'permanently_rejected' THEN 'refused'
-              WHEN io.terminal IS NOT TRUE THEN 'updating'
+              WHEN io.status = 'permanently_rejected' OR oc.refused THEN 'refused'
+              WHEN COALESCE(io.terminal, oc.posted) IS NOT TRUE THEN 'updating'
               WHEN rd.id IS NULL THEN 'not_read'
-              WHEN io.settled_at >= rd.requested_at THEN 'updating'
+              WHEN COALESCE(io.settled_at, oc.settled_at) >= rd.requested_at THEN 'updating'
               ELSE 'nothing_owed' END AS state,
          COALESCE(doc.figure, 0) AS figure,
          COALESCE(pay.recorded, 0) AS paid, COALESCE(pay.refused, 0) AS refused,
@@ -86,6 +88,8 @@ const INVOICE_FACTS_SQL = `
     FROM supplier_invoices i
     LEFT JOIN tenant_purchasing_settings s ON s.tenant_id = i.tenant_id
     LEFT JOIN ${purchasePostingOutcomesRelationSql('io')} ON io.id = i.posting_status_id
+    LEFT JOIN ${openingCarriedInvoicesRelationSql('oc')}
+      ON i.posting_status_id IS NULL AND oc.tenant_id = i.tenant_id AND oc.invoice_id = i.id
     LEFT JOIN ${supplierBalanceReadingRelationSql('rd')} ON true
     ${documentLateral('doc', 'supplier_invoice', 'i.id')}
     LEFT JOIN LATERAL (
@@ -96,7 +100,9 @@ const INVOICE_FACTS_SQL = `
         FROM supplier_payment_allocations a
         JOIN supplier_payments p ON p.id = a.payment_id
         LEFT JOIN ${purchasePostingOutcomesRelationSql('po')} ON po.id = p.posting_status_id
-       WHERE a.tenant_id = i.tenant_id AND a.invoice_id = i.id) pay ON true
+       WHERE a.tenant_id = i.tenant_id AND a.invoice_id = i.id
+         -- RTV-127: what was paid before the books is already off the opening bill.
+         AND (oc.invoice_id IS NULL OR p.posting_status_id IS NOT NULL)) pay ON true
     LEFT JOIN LATERAL (
       SELECT COALESCE(sum(r.total_cost) FILTER (WHERE ro.status IS DISTINCT FROM 'permanently_rejected'), 0) AS amount,
              COALESCE(sum(rc.available), 0) AS credit,

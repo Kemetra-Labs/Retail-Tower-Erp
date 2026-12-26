@@ -30,12 +30,14 @@ import {
   unprocessable,
   type Body,
   type PurchasingCaller,
+  beforeBooksStart,
 } from './purchasing.base';
+import { isCarried, isOlder, readBooksDates, type BooksDates } from './books-dates';
 import { CURRENCY_SCALE, QUANTITY_SCALE, COST_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
 import { returnBody } from './purchasing.projection';
 import { loadReceiptLines, loadSupplier, lockReceipts, type ReceiptLineRow, type ReceiptRow } from './purchasing.store';
 import { paymentIntentsOfInvoice } from './supplier-balance.store';
-import { lockInvoices } from './supplier-invoices.store';
+import { loadInvoice, lockInvoices } from './supplier-invoices.store';
 import {
   freezeReturnWarehouse,
   insertReturn,
@@ -110,10 +112,37 @@ export function receiptRefusal(input: {
   readonly postingStatusId: string | null;
   readonly postingState: { status: string } | undefined;
   readonly postingOn: boolean;
+  /** RTV-127: the receipt enters through the opening; the date rules below decide, not its posting. */
+  readonly carried?: boolean;
 }): ReturnRefusal | null {
   if (!input.supplierActive) return 'supplier_inactive';
+  if (input.carried === true) return null;
   if (input.postingStatusId !== null && !input.postingOn) return 'posting_off';
   return isSettled(input.postingStatusId, input.postingState, input.postingOn) ? null : 'receipt_not_posted';
+}
+
+/**
+ * RTV-127: what a return's date may not be. The opening holds the time before the books start, and returns of goods
+ * bought before it wait for an accountant's answer. While posting is on, ERPNext refuses a return dated before the
+ * receipt or the bill it corrects (RTV-31).
+ */
+export function checkReturnDate(
+  dates: BooksDates,
+  receipt: ReceiptRow,
+  invoiceDate: string | null,
+  businessDate: string,
+  postingOn: boolean,
+): void {
+  if (dates.submitted && isOlder(dates, businessDate)) throw beforeBooksStart(dates.start!);
+  if (isCarried(dates, receipt) && (dates.submitted || !isOlder(dates, businessDate))) {
+    throw unprocessable(
+      'return_of_older_goods',
+      `These goods were bought before the books started on ${dates.start}. Returning them after that is not supported yet.`,
+    );
+  }
+  if (postingOn && (businessDate < receipt.business_date || (invoiceDate !== null && businessDate < invoiceDate))) {
+    throw unprocessable('return_before_document', 'A return cannot be dated before its receipt or its supplier invoice.');
+  }
 }
 
 /** The request checks that need no read: unique receipt lines and quantities at the stock ledger's scale. */
@@ -182,6 +211,7 @@ export class SupplierReturnService extends PurchasingBase {
         postingStatusId: receipt.posting_status_id,
         postingState: receipt.posting_status_id === null ? undefined : states.get(receipt.posting_status_id),
         postingOn,
+        carried: isCarried(await readBooksDates(client, tenantId), receipt),
       }),
     };
   }
@@ -204,7 +234,12 @@ export class SupplierReturnService extends PurchasingBase {
 
   /** Record a checked return in the caller's transaction, under the lock of its receipt. */
   async record(client: PoolClient, receipt: ReceiptRow, drafts: readonly ReturnDraft[], entry: ReturnRecord): Promise<void> {
-    const { tenantId, returnId, recordedBy, postingOn: on } = entry;
+    const { tenantId, returnId, recordedBy, postingOn } = entry;
+    const dates = await readBooksDates(client, tenantId);
+    const invoice = receipt.invoice_id === null ? null : await loadInvoice(client, receipt.invoice_id);
+    checkReturnDate(dates, receipt, invoice?.invoice_date ?? null, entry.businessDate, postingOn);
+    // A return dated before the books never gets an intent: the opening is what is left after it.
+    const on = postingOn && !isOlder(dates, entry.businessDate);
     await insertReturn(client, {
       id: returnId,
       tenantId,

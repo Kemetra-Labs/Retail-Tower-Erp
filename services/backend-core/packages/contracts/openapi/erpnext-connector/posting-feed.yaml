@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.25.0-draft"
+  version: "1.26.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -3095,7 +3095,9 @@ components:
       description: >
         `basis: receipts` names the billed receipts (`againstReceipts`, each by
         its `externalId`) and each line its receipt line (`receiptLineRef`);
-        no `warehouseRef`. `basis: direct` carries `warehouseRef` and no
+        no `warehouseRef`. A receipt from before the books start never went to
+        ERPNext (RTV-127): it is left out of `againstReceipts`, which may then
+        be empty, and its lines have a null `receiptLineRef`. `basis: direct` carries `warehouseRef` and no
         receipts (`update_stock = 1`). The Connector refuses any other
         combination with `permanently_rejected` / `validation`.
       properties:
@@ -3112,6 +3114,14 @@ components:
           minLength: 1
           maxLength: 140
           description: The supplier's own number (ERPNext `bill_no`).
+        supplierInvoiceDate:
+          type: string
+          format: date
+          description: >
+            RTV-127. The date on the supplier's invoice (ERPNext `bill_date`),
+            sent only when the invoice bills a receipt from before the books
+            start; `businessDate`, the posting date, is then that date or the
+            start day, whichever is later. LEFT OUT otherwise.
         dueDate:
           type: string
           format: date
@@ -3155,7 +3165,9 @@ components:
           type: [string, "null"]
           format: uuid
           description: >-
-            The billed receipt line (`basis: receipts`); null for `direct`.
+            The billed receipt line (`basis: receipts`); null for `direct`, and
+            for a line of a receipt from before the books start (RTV-127),
+            which clears "stock received but not billed" without naming it.
         erpnextItemRef:
           $ref: "#/components/schemas/ErpnextItemRef"
         quantity:
@@ -3553,6 +3565,14 @@ components:
           maxItems: 500
           items:
             $ref: "#/components/schemas/OpeningJournalLine"
+        receivedNotBilled:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+          description: >
+            RTV-127. The value of the receipts from before the books start that
+            are not billed yet. One more row of the opening Journal Entry: a
+            credit on the Company's "stock received but not billed" account
+            (`stock_received_but_not_billed`), counted in the Temporary Opening
+            zero check. LEFT OUT when there are none.
         accountant:
           $ref: "#/components/schemas/OpeningAccountantSignOff"
     OpeningInvoiceRow:
@@ -3590,6 +3610,14 @@ components:
           format: date
         outstandingAmount:
           $ref: "#/components/schemas/PositiveDecimalAmount"
+        purchaseInvoiceRef:
+          type: string
+          format: uuid
+          description: >
+            RTV-127, payables only: the Retail Tower invoice this opening bill is
+            what is left of. The Connector keeps the bill's own provenance key
+            and also records `supplier_invoice:<purchaseInvoiceRef>` on it, by
+            which payments and supplier balance readings find it.
     OpeningJournalLine:
       type: object
       additionalProperties: false

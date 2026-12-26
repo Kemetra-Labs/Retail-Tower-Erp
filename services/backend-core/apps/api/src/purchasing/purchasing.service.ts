@@ -28,6 +28,7 @@ import {
   DEFAULT_PAGE_SIZE,
   PurchasingBase,
   badToken,
+  beforeBooksStart,
   checkPostedCosts,
   conflict,
   goodsLineFields,
@@ -42,6 +43,7 @@ import {
   type GoodsLineInput,
   type PurchasingCaller,
 } from './purchasing.base';
+import { isOlder, readBooksDates } from './books-dates';
 import { countAgainstOrder, orderClaimOf, type OrderedLineInput } from './purchase-orders.receiving';
 import { countReceived } from './purchase-orders.store';
 import { receiptBody, supplierBody } from './purchasing.projection';
@@ -291,6 +293,10 @@ export class PurchasingService extends PurchasingBase {
       if (await isFutureBusinessDate(client, timezone, input.businessDate)) {
         throw invalid('businessDate must not be in the future.');
       }
+      // RTV-127: an older receipt never gets an intent; it enters through the opening.
+      const dates = await readBooksDates(client, caller.tenantId);
+      const older = isOlder(dates, input.businessDate);
+      if (older && dates.submitted) throw beforeBooksStart(dates.start!);
       const productIds = [...new Set(priced.map((l) => l.tenantProductRef))];
       const products = await this.receivableProducts(client, caller.tenantId, productIds);
       const currency = await tenantCurrencyCode(client, caller.tenantId);
@@ -308,7 +314,7 @@ export class PurchasingService extends PurchasingBase {
             });
 
       // Posting on: every ERP reference must resolve before anything is written (422 item_not_mapped otherwise).
-      const refs = on ? await this.goodsErpRefs(client, store, productIds) : null;
+      const refs = on && !older ? await this.goodsErpRefs(client, store, productIds) : null;
 
       const receiptId = newId();
       await insertReceipt(client, {
@@ -348,7 +354,7 @@ export class PurchasingService extends PurchasingBase {
           supplier_id: supplier.id,
           line_count: priced.length,
           ...(claim === null ? {} : { order_id: claim.orderId }),
-          posting: on ? 'pending' : 'not_enabled',
+          posting: refs !== null ? 'pending' : 'not_enabled',
         },
       });
       const row = await loadReceipt(client, receiptId);
