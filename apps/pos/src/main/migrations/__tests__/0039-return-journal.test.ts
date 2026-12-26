@@ -151,11 +151,17 @@ describe('0039 — return journal (RT-15 S2)', () => {
     ['confirmed without server facts', { state: 'confirmed' }],
     ['refused without a reason', { state: 'refused' }],
     ['a return_ref while pending', { return_ref: REF }],
-    ['an unknown sale', { sale_id: 'sale-404' }],
   ])('refuses %s', (_label, overrides) => {
     expect(() => {
       insert(overrides);
     }).toThrow(/constraint failed/i);
+  });
+
+  // 0085 (RTV-152) replaced the foreign key with a trigger that says the same thing.
+  it('refuses an unknown sale', () => {
+    expect(() => {
+      insert({ sale_id: 'sale-404' });
+    }).toThrow(/neither a local sale nor the server sale/);
   });
 
   it('refuses a duplicate externalId', () => {

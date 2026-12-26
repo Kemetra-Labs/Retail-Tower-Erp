@@ -94,9 +94,10 @@ export interface ReturnsRepository {
   /**
    * True when the sale already has a `pending` / `unknown` return that is not closed. A
    * needs_support return still blocks (OD-196-4); only a close frees the sale (RT-1498 S4), and a
-   * late commit after the close (RT-1553, migration 0071) blocks it again.
+   * late commit after the close (RT-1553, migration 0071) blocks it again. RTV-152: given the
+   * server's sale ref, a return journaled against it under another local id blocks too.
    */
-  hasUnresolvedForSale(saleId: string): boolean;
+  hasUnresolvedForSale(saleId: string, serverSaleRef?: string): boolean;
   recordAttempt(stamp: ReturnStamp): void;
   /** pending/unknown → unknown. False when the row was already final. */
   markUnknown(stamp: ReturnStamp): boolean;
@@ -285,9 +286,11 @@ class SqlReturnsRepository implements ReturnsRepository {
     return this.hydrate(this.prepare(sql).all(...params));
   }
 
-  hasUnresolvedForSale(saleId: string): boolean {
-    const sql = `SELECT 1 FROM return_journal WHERE sale_id = ? AND ${BLOCKS_SALE} LIMIT 1`;
-    return this.prepare(sql).get(saleId) !== undefined;
+  hasUnresolvedForSale(saleId: string, serverSaleRef: string = saleId): boolean {
+    const sql = `SELECT 1 FROM return_journal
+                 WHERE (sale_id = ? OR server_sale_ref = ? COLLATE NOCASE)
+                   AND ${BLOCKS_SALE} LIMIT 1`;
+    return this.prepare(sql).get(saleId, serverSaleRef) !== undefined;
   }
 
   recordAttempt({ returnId, now }: ReturnStamp): void {

@@ -40,6 +40,7 @@ import {
   type ReturnsBridgeAPI,
   type ReturnsCloseRequest,
   type ReturnsEscalateRequest,
+  type ReturnsLookupRequest,
   type ReturnsPayoutRequest,
   type ReturnsQuoteRequest,
   type ReturnsReadStatusRequest,
@@ -59,8 +60,8 @@ const PRINTABLE = /^[^\p{Cc}]+$/u;
 const INVALID = { kind: 'refused', reason: 'invalid_input' } as const;
 
 const LINE_KEYS = ['lineRef', 'quantity'] as const;
-const LOOKUP_KEYS = ['saleNumber'] as const;
-const QUOTE_KEYS = ['saleNumber', 'lines'] as const;
+const LOOKUP_KEYS = ['saleNumber', 'saleRef'] as const;
+const QUOTE_KEYS = ['saleNumber', 'saleRef', 'lines'] as const;
 const PAYOUT_KEYS = ['returnId', 'action'] as const;
 const REPRINT_KEYS = ['returnId'] as const;
 const RESEND_KEYS = ['returnId'] as const;
@@ -113,19 +114,26 @@ export function readLines(value: unknown): ReturnLineInput[] | null {
   return hasUniqueLineRefs(lines) ? lines : null;
 }
 
-/** `{ saleNumber }` exactly, or null. */
-export function readLookupRequest(value: unknown): { saleNumber: string } | null {
-  if (!closed(value, LOOKUP_KEYS)) return null;
+/** The sale number and, when given, the sale ref; null when either is malformed. */
+function readSaleKey(value: Record<string, unknown>): ReturnsLookupRequest | null {
   const saleNumber = readSaleNumber(value['saleNumber']);
-  return saleNumber === null ? null : { saleNumber };
+  if (saleNumber === null) return null;
+  const saleRef = value['saleRef'];
+  if (saleRef === undefined) return { saleNumber };
+  return typeof saleRef === 'string' && isUuid(saleRef) ? { saleNumber, saleRef } : null;
 }
 
-/** `{ saleNumber, lines }` exactly, or null. */
+/** `{ saleNumber, saleRef? }` exactly, or null. */
+export function readLookupRequest(value: unknown): ReturnsLookupRequest | null {
+  return closed(value, LOOKUP_KEYS) ? readSaleKey(value) : null;
+}
+
+/** `{ saleNumber, saleRef?, lines }` exactly, or null. */
 export function readQuoteRequest(value: unknown): ReturnsQuoteRequest | null {
   if (!closed(value, QUOTE_KEYS)) return null;
-  const saleNumber = readSaleNumber(value['saleNumber']);
+  const key = readSaleKey(value);
   const lines = readLines(value['lines']);
-  return saleNumber === null || lines === null ? null : { saleNumber, lines };
+  return key === null || lines === null ? null : { ...key, lines };
 }
 
 function isReturnId(value: unknown): value is string {
