@@ -1066,6 +1066,16 @@ never run by step 2.
   `sale_lines` under `lock_timeout` 2s) and needs no maintenance window. Its
   down migration refuses while any row is stored.
 
+- **Migration `0197_sale_pricing_capture` (RTV-20 B5).** Run
+  [`sql/sale-pricing-capture-domain-grants.sql`](sql/sale-pricing-capture-domain-grants.sql)
+  after `migrate up` and before the API starts, in step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy). It grants the domain role
+  `SELECT` and `INSERT` on `sale_line_pricing_capture` and `sale_pricing_context`,
+  where sale capture stores how the till priced a sale. No `UPDATE`, `DELETE` or
+  `TRUNCATE`. Without the grants the API refuses to boot. 0197 creates two new,
+  empty tables and needs no maintenance window. Its down migration refuses while
+  any row is stored.
+
 - **Migration `0103_tracking_identity_birth` (RT-453).** Run
   [`sql/tracking-identity-birth-domain-grants.sql`](sql/tracking-identity-birth-domain-grants.sql)
   after `migrate up` and before the API and worker start, in the same step 2 of
