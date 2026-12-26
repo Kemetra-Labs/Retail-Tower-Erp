@@ -7,8 +7,8 @@ import { compareCodeUnits } from "../common/compare-code-units";
 import type { ProductSalesMoneyRow, ProductSalesRow } from "../sales";
 import { formatDecimal4, parseDecimal4 } from "./console-sales-summary.projections";
 
-export const PAYMENT_METHODS = ["cash", "card_external", "voucher", "on_account", "unrecorded"] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/** The till's tender methods known today, in list order. A new one is read from the data. */
+const KNOWN_TENDERS = ["cash", "card_external", "voucher"] as const;
 
 export interface ProductSales {
   /** The product the line was sold against; null when the line carried none. */
@@ -41,7 +41,8 @@ export interface SalesByProductTotals {
 
 export interface PaymentTotal {
   readonly currencyCode: string;
-  readonly method: PaymentMethod;
+  /** A tender method as recorded (`cash`, `card_external`, `voucher`, ...), `on_account` or `unrecorded`. */
+  readonly method: string;
   readonly received: string;
   readonly givenBack: string;
   readonly net: string;
@@ -85,9 +86,18 @@ export function moneyTotals(money: readonly ProductSalesMoneyRow[]): {
   for (const [currencyCode, m] of [...sums].sort(([a], [b]) => compareCodeUnits(a, b))) {
     const at = (kind: MoneyKind, method: string | null = null): bigint => m.get(keyOf(kind, method)) ?? 0n;
     totals.push(totalsOf(currencyCode, at));
-    payments.push(...paymentsOf(currencyCode, at));
+    payments.push(...paymentsOf(currencyCode, at, tenderMethods(money)));
   }
   return { totals, payments };
+}
+
+/** Every tender method: the known ones, then any other the range holds, in code order. */
+function tenderMethods(money: readonly ProductSalesMoneyRow[]): string[] {
+  const known: readonly string[] = KNOWN_TENDERS;
+  const others = money
+    .filter((r) => r.kind === "tender" || r.kind === "return_tender")
+    .flatMap((r) => (r.method === null || known.includes(r.method) ? [] : [r.method]));
+  return [...known, ...[...new Set(others)].sort(compareCodeUnits)];
 }
 
 function keyOf(kind: MoneyKind, method: string | null): string {
@@ -114,16 +124,15 @@ function totalsOf(currencyCode: string, at: At): SalesByProductTotals {
  * with no payment record). Given back: the returns' payouts; what a return did not pay out came off
  * the customer's account. A method with nothing either way is left out.
  */
-function paymentsOf(currencyCode: string, at: At): PaymentTotal[] {
-  const tenders = ["cash", "card_external", "voucher"] as const;
-  const received = new Map<PaymentMethod, bigint>(tenders.map((t) => [t, at("tender", t)]));
+function paymentsOf(currencyCode: string, at: At, tenders: readonly string[]): PaymentTotal[] {
+  const received = new Map<string, bigint>(tenders.map((t) => [t, at("tender", t)]));
   received.set("on_account", at("on_account"));
   received.set("unrecorded", at("sales") - [...received.values()].reduce((a, b) => a + b, 0n));
 
-  const given = new Map<PaymentMethod, bigint>(tenders.map((t) => [t, at("return_tender", t)]));
+  const given = new Map<string, bigint>(tenders.map((t) => [t, at("return_tender", t)]));
   given.set("on_account", at("returns") - [...given.values()].reduce((a, b) => a + b, 0n));
 
-  return PAYMENT_METHODS.flatMap((method) => {
+  return [...received.keys()].flatMap((method) => {
     const inAmount = received.get(method) ?? 0n;
     const outAmount = given.get(method) ?? 0n;
     if (inAmount === 0n && outAmount === 0n) return [];

@@ -236,7 +236,10 @@ components:
           $ref: "#/components/schemas/CurrencyCode"
         method:
           type: string
-          enum: [cash, card_external, voucher, on_account, unrecorded]
+          description: >-
+            The tender method as the till recorded it (today `cash`, `card_external`, `voucher`),
+            `on_account` or `unrecorded`. Open on purpose: a client shows a value it does not know
+            as it is.
         received:
           $ref: "#/components/schemas/SignedAmount"
         givenBack:
