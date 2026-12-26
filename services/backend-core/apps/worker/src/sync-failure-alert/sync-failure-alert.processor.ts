@@ -202,6 +202,7 @@ export class SyncFailureAlertProcessor {
     tally.cleared += cleared;
     for (const window of windows) {
       if (window.justOpened) tally.note("fired");
+      if (window.sendAfter !== undefined && this.clock() < window.sendAfter) continue;
       await this.notifyWindow(tenantId, window, tally);
     }
     const stale = await this.repo.recordStaleClaims(tenantId, this.clock(), this.staleClaimAfterMs);

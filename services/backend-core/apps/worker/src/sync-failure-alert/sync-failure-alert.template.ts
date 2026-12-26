@@ -65,7 +65,7 @@ function waitingWording(
     return {
       subject: `Retail Tower: unsent sales on a till at ${name}`,
       lead: `${till} holds ${failureCount} sale(s) it has not sent. At its last report the oldest had waited more than ${hours(WAITING_LIMITS.unsentOldestMs)} hours.`,
-      next: `Check that the till is switched on, connected to the internet and that the app is open. ${ONCE}`,
+      next: `Check that the till is on and connected to the internet, and open its sync status to see why the sales are not going. ${ONCE}`,
     };
   }
   if (condition === "till_silent") {

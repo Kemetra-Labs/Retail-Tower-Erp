@@ -1,4 +1,4 @@
--- Rollback of 0197_sync_failure_alert_waiting. The older code knows none of the waiting alerts, so their windows and
+-- Rollback of 0198_sync_failure_alert_waiting. The older code knows none of the waiting alerts, so their windows and
 -- delivery claims are removed (they are alert state only: after a new `up`, an open condition alerts once more).
 -- The tables force row-level security and have no DELETE policy, so this lifts FORCE for its own transaction: the
 -- migration owner must see every tenant. Roll the worker back first. Re-runnable.

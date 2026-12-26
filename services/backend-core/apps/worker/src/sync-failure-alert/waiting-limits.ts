@@ -11,6 +11,8 @@ export const WAITING_LIMITS = {
    * switched off at closing with a sale made minutes before stays quiet overnight.
    */
   unsentOldestMs: 2 * HOUR_MS,
+  /** The unsent-sales email is sent only when the till still holds them this long after they were first seen. */
+  unsentGraceMs: 30 * 60 * 1000,
   /** A till with unsent sales at its last report has not been in contact for this long (longer than one day off). */
   silentWithUnsentMs: 48 * HOUR_MS,
   /** A till with nothing known to be unsent has not been in contact for this long (longer than a two-day weekend). */

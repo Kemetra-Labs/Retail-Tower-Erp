@@ -42,7 +42,7 @@ import { isTenantActive, listAllTenantIds } from "../tenants";
 import { reconcileOpeningWindow } from "./opening-window";
 import type { StoreCondition, SyncFailureCondition } from "./sync-failure-alert.template";
 import { WAITING_LIMITS } from "./waiting-limits";
-import { isWaitingCondition, observeWaiting } from "./waiting-observation";
+import { isWaitingCondition, observeWaiting, WAITING_CONDITIONS } from "./waiting-observation";
 
 /** `audit_events.actor_label` of every alert audit row (no human actor). */
 export const SYNC_FAILURE_ALERT_ACTOR_LABEL = "system:sync-failure-alert-sweep";
@@ -77,6 +77,8 @@ export interface OpenWindow {
   readonly startDate?: string;
   readonly deviceId?: string;
   readonly tillName?: string;
+  /** Nothing is sent for this window before then (RTV-153). */
+  readonly sendAfter?: Date;
   readonly windowId: string;
   readonly windowSeq: number;
   /** True only on the tick that opened it. */
@@ -155,6 +157,13 @@ function auditFactId(...parts: readonly string[]): string {
 /** Failed attempts of one delivery that get an audit row; later ones are only in the delivery row. */
 const FAILED_AUDIT_MAX_ATTEMPTS = 3;
 
+/** A till with unsent sales is often just catching up after an outage: its email waits this long. */
+function sendAfterOf(o: ObservedCondition, openedAt: Date): { sendAfter?: Date } {
+  return o.condition === "till_unsent_sales"
+    ? { sendAfter: new Date(openedAt.getTime() + WAITING_LIMITS.unsentGraceMs) }
+    : {};
+}
+
 const keyOf = (storeId: string, condition: string, deviceId?: string | null): string =>
   deviceId ? `${storeId}|${condition}|${deviceId}` : `${storeId}|${condition}`;
 
@@ -197,6 +206,7 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
   ): Promise<ReconcileResult> {
     return this.inTenant(tenantId, async (client) => {
       const windows: OpenWindow[] = [];
+      if (this.options.waiting) await this.closeUnwatched(client, tenantId, now);
       for (const o of observed) {
         windows.push(await this.openOrRefresh(client, tenantId, o, now));
       }
@@ -211,6 +221,18 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     });
   }
 
+  /**
+   * RTV-153: a waiting window nobody has looked at for longer than the re-arm time (the switch was off, the worker was
+   * down) ended when it was last seen: what is wrong now is a new incident.
+   */
+  private async closeUnwatched(client: PoolClient, tenantId: string, now: Date): Promise<void> {
+    await client.query(
+      `UPDATE sync_failure_alert_windows SET cleared_at = last_seen_at
+        WHERE tenant_id = $1 AND cleared_at IS NULL AND condition_key = ANY($2::text[]) AND last_seen_at < $3`,
+      [tenantId, WAITING_CONDITIONS, new Date(now.getTime() - WAITING_LIMITS.rearmAfterMs)],
+    );
+  }
+
   private async openOrRefresh(
     client: PoolClient,
     tenantId: string,
@@ -218,17 +240,17 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     now: Date,
   ): Promise<OpenWindow> {
     await this.lockCondition(client, tenantId, keyOf(o.storeId, o.condition, o.deviceId));
-    const open = await client.query<{ id: string; window_seq: number }>(
+    const open = await client.query<{ id: string; window_seq: number; opened_at: Date }>(
       `UPDATE sync_failure_alert_windows
           SET last_seen_at = $4, failure_count = $5
         WHERE tenant_id = $1 AND store_id = $2 AND condition_key = $3 AND cleared_at IS NULL
           AND device_id IS NOT DISTINCT FROM $6::uuid
-        RETURNING id, window_seq`,
+        RETURNING id, window_seq, opened_at`,
       [tenantId, o.storeId, o.condition, now, o.failureCount, o.deviceId ?? null],
     );
     const existing = open.rows[0] ?? (await this.reopenRecent(client, tenantId, o, now));
     if (existing) {
-      return { ...o, windowId: existing.id, windowSeq: existing.window_seq, justOpened: false };
+      return { ...o, ...sendAfterOf(o, existing.opened_at), windowId: existing.id, windowSeq: existing.window_seq, justOpened: false };
     }
     const windowId = newId();
     const seq = await client.query<{ window_seq: number }>(
@@ -240,7 +262,7 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
        RETURNING window_seq`,
       [windowId, tenantId, o.storeId, o.condition, o.failureCount, now, o.deviceId ?? null],
     );
-    const window = { ...o, windowId, windowSeq: seq.rows[0]!.window_seq, justOpened: true };
+    const window = { ...o, ...sendAfterOf(o, now), windowId, windowSeq: seq.rows[0]!.window_seq, justOpened: true };
     await this.auditFired(client, tenantId, window);
     return window;
   }
@@ -254,16 +276,20 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     tenantId: string,
     o: ObservedCondition,
     now: Date,
-  ): Promise<{ id: string; window_seq: number } | undefined> {
+  ): Promise<{ id: string; window_seq: number; opened_at: Date } | undefined> {
     if (!isWaitingCondition(o.condition)) return undefined;
-    const r = await client.query<{ id: string; window_seq: number }>(
-      `UPDATE sync_failure_alert_windows
-          SET cleared_at = NULL, last_seen_at = $4, failure_count = $5
+    // A window nobody was emailed about starts its grace again.
+    const r = await client.query<{ id: string; window_seq: number; opened_at: Date }>(
+      `UPDATE sync_failure_alert_windows w
+          SET cleared_at = NULL, last_seen_at = $4, failure_count = $5,
+              opened_at = CASE WHEN EXISTS (SELECT 1 FROM sync_failure_alert_deliveries d
+                                             WHERE d.tenant_id = w.tenant_id AND d.window_id = w.id)
+                               THEN w.opened_at ELSE $4 END
         WHERE id = (SELECT id FROM sync_failure_alert_windows
                      WHERE tenant_id = $1 AND store_id = $2 AND condition_key = $3
                        AND device_id IS NOT DISTINCT FROM $6::uuid AND cleared_at > $7
                      ORDER BY window_seq DESC LIMIT 1)
-        RETURNING id, window_seq`,
+        RETURNING id, window_seq, opened_at`,
       [tenantId, o.storeId, o.condition, now, o.failureCount, o.deviceId ?? null, new Date(now.getTime() - WAITING_LIMITS.rearmAfterMs)],
     );
     return r.rows[0];

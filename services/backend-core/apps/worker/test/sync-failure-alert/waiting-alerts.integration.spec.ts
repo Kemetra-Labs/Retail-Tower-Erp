@@ -148,9 +148,12 @@ async function posting(createdAt: Date, status = "pending"): Promise<void> {
   await db().query(
     `INSERT INTO erpnext_posting_status
        (id, tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash, status,
-        document_ref, created_at)
-     VALUES (gen_random_uuid(), $1, $2, $3, 'sale_post', $3, 'pos-t153', $4, $5, $6, $7, $8)`,
-    [TENANT_A, STORE_A, saleId, `p-${saleId}`, "b".repeat(64), status, status === "posted" ? "SINV-1" : null, createdAt],
+        document_ref, created_at, updated_at, posted_at)
+     VALUES (gen_random_uuid(), $1, $2, $3, 'sale_post', $3, 'pos-t153', $4, $5, $6, $7, $8, $8, $9)`,
+    [
+      TENANT_A, STORE_A, saleId, `p-${saleId}`, "b".repeat(64), status,
+      status === "posted" ? "SINV-1" : null, createdAt, status === "posted" ? createdAt : null,
+    ],
   );
 }
 
@@ -185,6 +188,8 @@ describe("RTV-153 waiting alerts (PostgreSQL)", () => {
   it("unsent sales: one email naming the store and till, none again, closed when sent", async () => {
     if (!env) return;
     await beat(TILL_1, ago(0.1), 3, ago(3));
+    // A till that has just reconnected gets time to send before anybody is told.
+    expect((await sweep(ago(0.6))).sent).toEqual([]);
     const first = await sweep();
     expect(first.sent.map((m) => m.to)).toEqual(["a@fixture.invalid"]);
     expect(first.sent[0]!.subject).toBe("Retail Tower: unsent sales on a till at Alpha");
@@ -200,7 +205,8 @@ describe("RTV-153 waiting alerts (PostgreSQL)", () => {
   it("unsent sales: back within a day sends nothing again, later it does", async () => {
     if (!env) return;
     await beat(TILL_1, ago(0.1), 1, ago(3));
-    await sweep();
+    await sweep(ago(0.6));
+    expect((await sweep()).sent).toHaveLength(1);
     await beat(TILL_1, NOW, 0);
     await sweep();
     await beat(TILL_1, NOW, 1, ago(3));
@@ -211,7 +217,18 @@ describe("RTV-153 waiting alerts (PostgreSQL)", () => {
     const cleared = new Date(NOW.getTime() + 2 * HOUR);
     await sweep(cleared);
     await beat(TILL_1, NOW, 1, ago(3));
-    expect((await sweep(new Date(cleared.getTime() + 25 * HOUR))).sent).toHaveLength(1);
+    const again = cleared.getTime() + 25 * HOUR;
+    await sweep(new Date(again));
+    expect((await sweep(new Date(again + HOUR))).sent).toHaveLength(1);
+  });
+
+  it("unsent sales: a till that catches up within the grace period sends nothing", async () => {
+    if (!env) return;
+    await beat(TILL_1, ago(0.6), 5, ago(4));
+    await sweep(ago(0.6));
+    await beat(TILL_1, ago(0.5), 0);
+    expect((await sweep()).sent).toEqual([]);
+    expect(await open()).toEqual([]);
   });
 
   it("a till switched off at closing with a fresh unsent sale is quiet overnight and on a day off", async () => {
@@ -259,6 +276,7 @@ describe("RTV-153 waiting alerts (PostgreSQL)", () => {
   it("each business hears only of its own tills", async () => {
     if (!env) return;
     await beat(TILL_B, ago(0.1), 2, ago(5));
+    await sweep(ago(0.6));
     const sent = await sweep();
     expect(sent.sent.map((m) => m.to)).toEqual(["b@fixture.invalid"]);
     expect(sent.sent[0]!.textBody).toContain("Till Beta till at Beta");
@@ -276,6 +294,26 @@ describe("RTV-153 waiting alerts (PostgreSQL)", () => {
     await db().query(`UPDATE erpnext_posting_status SET status = 'posted', document_ref = 'SINV-1'`);
     await sweep();
     expect(await open()).toEqual([]);
+  });
+
+  it("postings: a row held on purpose does not hide the link working, a repaired one starts again", async () => {
+    if (!env) return;
+    await posting(ago(30));
+    await posting(ago(1), "posted"); // something posted since: the old row is held, ERPNext is taking the rest
+    await sweep();
+    expect(await open()).toEqual([]);
+    await db().query(`DELETE FROM erpnext_posting_status`);
+    await posting(ago(30));
+    await db().query(`UPDATE erpnext_posting_status SET updated_at = $1`, [ago(0.1)]);
+    await sweep();
+    expect(await open()).toEqual([]);
+  });
+
+  it("a window nobody watched for a day is a new incident when watched again", async () => {
+    if (!env) return;
+    await posting(ago(5));
+    expect((await sweep()).sent).toHaveLength(1);
+    expect((await sweep(new Date(NOW.getTime() + 48 * HOUR))).sent).toHaveLength(1);
   });
 
   it("postings that wait for the opening are not counted", async () => {

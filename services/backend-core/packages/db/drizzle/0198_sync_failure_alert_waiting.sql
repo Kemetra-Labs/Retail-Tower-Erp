@@ -1,4 +1,4 @@
--- 0197_sync_failure_alert_waiting — Jira RTV-153 (`[GATED: migration]`). The sync-failure alert (0130, 0195) also
+-- 0198_sync_failure_alert_waiting — Jira RTV-153 (`[GATED: migration]`). The sync-failure alert (0130, 0195) also
 -- covers what is waiting: a till with old unsent sales, a till that went silent, a posting ERPNext has not taken.
 --
 -- Changes on sync_failure_alert_windows:
@@ -11,7 +11,7 @@
 -- then validated under SHARE UPDATE EXCLUSIVE. The table holds one row per alert, so the index builds are short. Every
 -- existing row has no till and an old condition key, so validation always passes. No policy or grant changes on this
 -- table; the alert role's new SELECT grants are in docs/operations/sql/sync-failure-alert-role.sql.
--- Rollback: 0197_sync_failure_alert_waiting.down.sql.
+-- Rollback: 0198_sync_failure_alert_waiting.down.sql.
 
 BEGIN;
 
