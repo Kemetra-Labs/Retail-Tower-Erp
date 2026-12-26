@@ -148,7 +148,7 @@ test.describe("VNext Insights: owner", () => {
     const calls = await mockInsights(page);
     await page.goto("/next/insights");
     await expect(page.getByRole("heading", { level: 1, name: c.title })).toBeVisible();
-    await expect(page.locator(".d-ins-card")).toHaveCount(9);
+    await expect(page.locator(".d-ins-card")).toHaveCount(10);
     await page.locator('[data-card="daily"] a').click();
     await expect(page).toHaveURL(/\/next\/insights\/daily$/);
     await expect(page.getByRole("table", { name: c.moneyTitle })).toBeVisible();

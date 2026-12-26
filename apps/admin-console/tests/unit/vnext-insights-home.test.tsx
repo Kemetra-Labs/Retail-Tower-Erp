@@ -40,10 +40,10 @@ const CLASSIC_ID: Readonly<Record<string, string>> = {
 const ROLES = ["owner", "tenant_admin", "store_manager", "store_staff", "cashier"] as const;
 
 /**
- * RT-1835 / RT-1838 / RTV-144: cards with no classic screen, gated by their own navigator entry (see
+ * RT-1835 / RT-1838 / RTV-144 / RTV-156: cards with no classic screen, gated by their own navigator entry (see
  * vnext-insights-lost-demand and vnext-insights-cashier-exceptions).
  */
-const VNEXT_ONLY = new Set(["lost-demand", "cashier-exceptions", "cash-differences"]);
+const VNEXT_ONLY = new Set(["lost-demand", "cashier-exceptions", "cash-differences", "day-close"]);
 
 describe("Insights home cards follow the classic gates", () => {
   test("every card maps to one classic index item", () => {
