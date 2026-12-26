@@ -17,6 +17,33 @@ export interface SalesCopy {
   title: string;
   views: string;
   tDay: string;
+  tProducts: string;
+  fromDate: string;
+  toDate: string;
+  allStores: string;
+  asOf: string;
+  productsRule: string;
+  product: string;
+  notInCatalog: string;
+  unit: string;
+  qtySold: string;
+  qtyReturned: string;
+  qtyNet: string;
+  valueNet: string;
+  netSales: string;
+  otherAdjustments: string;
+  legacyRefunds: string;
+  payTitle: string;
+  payType: string;
+  payReceived: string;
+  payGivenBack: string;
+  payNet: string;
+  payCash: string;
+  payCard: string;
+  payVoucher: string;
+  payOnAccount: string;
+  payUnrecorded: string;
+  downloadFailed: string;
   tStores: string;
   tReceipts: string;
   tVouchers: string;
@@ -179,6 +206,34 @@ const ar: SalesCopy = {
   title: "المبيعات والنقدية",
   views: "طرق عرض المبيعات",
   tDay: "يومًا بيوم",
+  tProducts: "حسب الصنف",
+  fromDate: "من",
+  toDate: "إلى",
+  allStores: "كل المتاجر",
+  asOf: "حتى",
+  productsRule:
+    "المبيعات الملغاة لا تُحسب، والمرتجع يُخصم في يوم عمله. لو أُلغيت عملية في يوم لاحق لبيعها فقد يختلف الإجمالي عن «يومًا بيوم».",
+  product: "الصنف",
+  notInCatalog: "غير موجود بالكتالوج",
+  unit: "الوحدة",
+  qtySold: "المباع",
+  qtyReturned: "المرتجع",
+  qtyNet: "الصافي",
+  valueNet: "صافي القيمة",
+  netSales: "صافي المبيعات",
+  otherAdjustments: "تسويات أخرى (عروض على المرتجعات)",
+  legacyRefunds: "مبالغ مردودة بلا أصناف",
+  payTitle: "حسب طريقة الدفع",
+  payType: "طريقة الدفع",
+  payReceived: "المحصّل",
+  payGivenBack: "المردود",
+  payNet: "الصافي",
+  payCash: "نقدي",
+  payCard: "بطاقة",
+  payVoucher: "قسيمة",
+  payOnAccount: "على الحساب",
+  payUnrecorded: "غير مسجّل",
+  downloadFailed: "تعذّر تنزيل الملف. حاول مرة أخرى.",
   tStores: "حسب المتجر",
   tReceipts: "الإيصالات",
   tVouchers: "القسائم",
@@ -343,6 +398,34 @@ const en: SalesCopy = {
   title: "Sales & cash",
   views: "Sales views",
   tDay: "By day",
+  tProducts: "By product",
+  fromDate: "From",
+  toDate: "To",
+  allStores: "All stores",
+  asOf: "As of",
+  productsRule:
+    "Voided sales are not counted. A return comes off on the day it was made. A sale voided on a later day can make the total differ from By day.",
+  product: "Product",
+  notInCatalog: "Not in catalog",
+  unit: "Unit",
+  qtySold: "Sold",
+  qtyReturned: "Returned",
+  qtyNet: "Net quantity",
+  valueNet: "Net value",
+  netSales: "Net sales",
+  otherAdjustments: "Other adjustments (offers on returns)",
+  legacyRefunds: "Refunds with no products",
+  payTitle: "By payment type",
+  payType: "Payment type",
+  payReceived: "Received",
+  payGivenBack: "Given back",
+  payNet: "Net",
+  payCash: "Cash",
+  payCard: "Card",
+  payVoucher: "Voucher",
+  payOnAccount: "On account",
+  payUnrecorded: "Not recorded",
+  downloadFailed: "The file could not be downloaded. Try again.",
   tStores: "By store",
   tReceipts: "Receipts",
   tVouchers: "Vouchers",

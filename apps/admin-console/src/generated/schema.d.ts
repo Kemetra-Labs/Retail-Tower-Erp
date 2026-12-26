@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ d85d1e8b50f2c361d8a50a0ab315826a19b5f961
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 6936bdc41276b39dbd88c07be0ec4b83fc1754cd
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -23,6 +23,7 @@
 // - services/backend-core/packages/contracts/openapi/console-sales-summary.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-sales-by-store.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/console-sales-by-product.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-unusual-results.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/morning-briefing.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/cash-variance-policy.openapi.yaml
@@ -9254,6 +9255,190 @@ export namespace ConsoleSalesChangeSchema {
           };
           content: {
             "application/json": components["schemas"]["ConsoleSalesChange"];
+          };
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+  }
+}
+
+export namespace ConsoleSalesByProductSchema {
+  export interface paths {
+    "/api/v1/sales-by-product": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      /** Quantity and value sold by product, with totals by payment type. */
+      get: operations["consoleGetSalesByProduct"];
+      put?: never;
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+  }
+  export type webhooks = Record<string, never>;
+  export interface components {
+    schemas: {
+      /** @description Exact decimal with four fractional digits; may be negative. */
+      SignedAmount: string;
+      /** @description Exact decimal quantity in the row's unit. */
+      Quantity: string;
+      CurrencyCode: string;
+      ProductSales: {
+        /**
+         * Format: uuid
+         * @description Null for a line sold with no catalog product.
+         */
+        productRef: string | null;
+        name: string;
+        unit: string;
+        currencyCode: components["schemas"]["CurrencyCode"];
+        soldQuantity: components["schemas"]["Quantity"];
+        returnedQuantity: components["schemas"]["Quantity"];
+        netQuantity: components["schemas"]["Quantity"];
+        netValue: components["schemas"]["SignedAmount"];
+      };
+      SalesByProductTotals: {
+        currencyCode: components["schemas"]["CurrencyCode"];
+        productsNetValue: components["schemas"]["SignedAmount"];
+        otherAdjustments: components["schemas"]["SignedAmount"];
+        legacyRefunds: components["schemas"]["SignedAmount"];
+        netSales: components["schemas"]["SignedAmount"];
+      };
+      PaymentTotal: {
+        currencyCode: components["schemas"]["CurrencyCode"];
+        /** @enum {string} */
+        method: "cash" | "card_external" | "voucher" | "on_account" | "unrecorded";
+        received: components["schemas"]["SignedAmount"];
+        givenBack: components["schemas"]["SignedAmount"];
+        net: components["schemas"]["SignedAmount"];
+      };
+      ConsoleSalesByProduct: {
+        /** @enum {string} */
+        scope: "store" | "all_in_scope";
+        /** Format: uuid */
+        storeRef: string | null;
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+        /** Format: date-time */
+        asOf: string;
+        /** @constant */
+        completeness: "received_only";
+        totals: components["schemas"]["SalesByProductTotals"][];
+        payments: components["schemas"]["PaymentTotal"][];
+        items: components["schemas"]["ProductSales"][];
+        nextCursor: string | null;
+      };
+      Error: {
+        error: {
+          code: string;
+          message: string;
+          request_id: string;
+        };
+      };
+    };
+    responses: {
+      /** @description A malformed query or cursor (`validation_error`). */
+      ValidationFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description No valid session. */
+      Unauthorized: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description A refused role, or a store outside the caller's scope. */
+      NotFound: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message (no budget, class or window); its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`. A 429 is not a 401: it never means the session ended. The console limit is server-configured and may not be enforced, so a client must handle a 429 but must not expect one. */
+      TooManyRequests: {
+        headers: {
+          "Retry-After": components["headers"]["ConsoleRetryAfter"];
+          /** @description Always `no-store` on a 429. */
+          "Cache-Control": "no-store";
+          /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+          "X-Request-Id": string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description Internal error. */
+      SystemFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+    parameters: never;
+    requestBodies: never;
+    headers: {
+      /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). */
+      ConsoleRetryAfter: number;
+    };
+    pathItems: never;
+  }
+  export type $defs = Record<string, never>;
+  export interface operations {
+    consoleGetSalesByProduct: {
+      parameters: {
+        query: {
+          /** @description One store of the caller's scope; omitted, every store in scope added together. */
+          store_id?: string;
+          /** @description First business date, inclusive, in each store's timezone. */
+          from: string;
+          /** @description Last business date, inclusive. `to >= from` and `to - from <= 30`, else 400. */
+          to: string;
+          /** @description A prior response's `nextCursor`, bound to the tenant, store, range and page size. */
+          cursor?: string;
+          page_size?: number;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description One page of products, with the totals of the whole range. */
+        200: {
+          headers: {
+            "Cache-Control"?: "no-store";
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleSalesByProduct"];
           };
         };
         400: components["responses"]["ValidationFailure"];
@@ -37167,6 +37352,6 @@ export namespace PricingOfflineSettingsSchema {
   }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & ConsoleUnusualResultsSchema.paths & MorningBriefingSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ConsoleItemSetupSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & NotSellingSchema.paths & CashierExceptionsSchema.paths & CashDifferencesSchema.paths & PricingOfflineSettingsSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & ConsoleUnusualResultsSchema.components & MorningBriefingSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ConsoleItemSetupSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & NotSellingSchema.components & CashierExceptionsSchema.components & CashDifferencesSchema.components & PricingOfflineSettingsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & ConsoleUnusualResultsSchema.operations & MorningBriefingSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ConsoleItemSetupSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & NotSellingSchema.operations & CashierExceptionsSchema.operations & CashDifferencesSchema.operations & PricingOfflineSettingsSchema.operations;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & ConsoleSalesByProductSchema.paths & ConsoleUnusualResultsSchema.paths & MorningBriefingSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ConsoleItemSetupSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & NotSellingSchema.paths & CashierExceptionsSchema.paths & CashDifferencesSchema.paths & PricingOfflineSettingsSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & ConsoleSalesByProductSchema.components & ConsoleUnusualResultsSchema.components & MorningBriefingSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ConsoleItemSetupSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & NotSellingSchema.components & CashierExceptionsSchema.components & CashDifferencesSchema.components & PricingOfflineSettingsSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & ConsoleSalesByProductSchema.operations & ConsoleUnusualResultsSchema.operations & MorningBriefingSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ConsoleItemSetupSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & NotSellingSchema.operations & CashierExceptionsSchema.operations & CashDifferencesSchema.operations & PricingOfflineSettingsSchema.operations;

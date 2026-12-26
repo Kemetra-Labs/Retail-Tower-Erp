@@ -6,7 +6,7 @@ import { type Page, expect, test } from "./fixtures";
 
 /**
  * RT-1729: the VNext Sales workspace in the real shell (owner preview), against a mocked Backend-Core.
- * Three views, role gate, reads only, no sideways scroll at 1440/1024/390, axe in light and dark.
+ * Four views, role gate, reads only, no sideways scroll at 1440/1024/390, axe in light and dark.
  * When `SALES_SHOTS_DIR` is set the journeys also write the review screenshots there.
  */
 const SHOTS = process.env.SALES_SHOTS_DIR;
@@ -93,6 +93,55 @@ const sale = {
   erpPostingState: "posted",
 };
 
+const item = (name: string, unit: string, sold: string, value: string, ref: string | null) => ({
+  productRef: ref,
+  name,
+  unit,
+  currencyCode: "EGP",
+  soldQuantity: sold,
+  returnedQuantity: "1",
+  netQuantity: String(Number(sold) - 1),
+  netValue: value,
+});
+const byProduct = () => ({
+  scope: "all_in_scope",
+  storeRef: null,
+  from: iso(-7),
+  to: iso(0),
+  asOf: new Date().toISOString(),
+  completeness: "received_only",
+  totals: [
+    {
+      currencyCode: "EGP",
+      productsNetValue: "90000.0000",
+      otherAdjustments: "0.0000",
+      legacyRefunds: "0.0000",
+      netSales: "90000.0000",
+    },
+  ],
+  payments: [
+    {
+      currencyCode: "EGP",
+      method: "cash",
+      received: "70000.0000",
+      givenBack: "500.0000",
+      net: "69500.0000",
+    },
+    {
+      currencyCode: "EGP",
+      method: "card_external",
+      received: "20500.0000",
+      givenBack: "0.0000",
+      net: "20500.0000",
+    },
+  ],
+  items: [
+    item("Full cream milk 1L", "piece", "1200", "54000.0000", STORE),
+    item("Basmati rice", "kg", "310", "36000.0000", null),
+  ],
+  nextCursor: null,
+});
+
 async function mockSales(page: Page, role: string) {
   const calls: { method: string; url: string }[] = [];
   page.on("request", (r) => {
@@ -114,6 +163,7 @@ async function mockSales(page: Page, role: string) {
       }),
     ),
   );
+  await page.route("**/api/v1/sales-by-product?**", (r) => r.fulfill(json(byProduct())));
   return calls;
 }
 
@@ -122,7 +172,7 @@ const shot = async (page: Page, name: string, locale: string) => {
 };
 
 test.describe("VNext Sales: owner", () => {
-  test("By day, By store and Receipts load on their own reads, GET only", async ({
+  test("By day, By store, By product and Receipts load on their own reads, GET only", async ({
     page,
     appLocale,
   }) => {
@@ -136,6 +186,10 @@ test.describe("VNext Sales: owner", () => {
     await expect(page).toHaveURL(/\/next\/sales\/stores/);
     await expect(page.locator("table.d-table")).toBeVisible();
     await shot(page, "sales-stores", appLocale);
+    await page.getByRole("link", { name: c.tProducts, exact: true }).click();
+    await expect(page).toHaveURL(/\/next\/sales\/products/);
+    await expect(page.getByText("Full cream milk 1L")).toBeVisible();
+    await shot(page, "sales-products", appLocale);
     await page.getByRole("link", { name: c.tReceipts, exact: true }).click();
     await expect(page).toHaveURL(/\/next\/sales\/receipts/);
     await shot(page, "sales-receipts", appLocale);
@@ -150,7 +204,7 @@ test.describe("VNext Sales: owner", () => {
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
-      for (const view of ["day", "stores"]) {
+      for (const view of ["day", "stores", "products"]) {
         await page.goto(`/next/sales/${view}`);
         await page.waitForLoadState("networkidle");
         const over = await page.evaluate(
@@ -167,7 +221,7 @@ test.describe("VNext Sales: owner", () => {
   }) => {
     await mockSales(page, "owner");
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const view of ["day", "stores"]) {
+    for (const view of ["day", "stores", "products"]) {
       await page.goto(`/next/sales/${view}`);
       await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
       await page.waitForLoadState("networkidle");
@@ -187,7 +241,7 @@ test.describe("VNext Sales: owner", () => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:u1", t);
       }, theme);
-      for (const view of ["day", "stores"]) {
+      for (const view of ["day", "stores", "products"]) {
         await page.goto(`/next/sales/${view}`);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
         await page.waitForLoadState("networkidle");
