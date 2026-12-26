@@ -14,13 +14,10 @@
  * drawer event and a return payout completes as `no_drawer`; neither warns.
  * Every other failure reason is a configured drawer that failed, and still warns.
  *
- * The real implementation (constructed only at the main entry point) wraps
- * `node-thermal-printer`'s `openCashDrawer()` in an isolated
- * `clear() → openCashDrawer() → execute()` sequence so the pulse cannot ride
- * the receipt flush. Until the T200 hardware bring-up swaps it in, the
- * composition root injects an honest STUB that returns
- * `{ ok:false, failure_reason:'no_drawer_configured' }` — never a faked
- * `opened` (PRODUCT.md Principle 3: failure is loud, never silent).
+ * The real implementation is `windows-drawer-kick.ts` (RTV-154): a RAW spooler job to the
+ * receipt printer's queue, never part of a receipt. A till whose setting says it has no drawer
+ * answers `{ ok:false, failure_reason:'no_drawer_configured' }` — never a faked `opened`
+ * (PRODUCT.md Principle 3: failure is loud, never silent).
  */
 
 import type { DrawerEventFailureReason } from '../sales/repositories/drawer-events.repository.js';
@@ -40,3 +37,6 @@ export interface DrawerKickTransport {
   /** Issue the DK1/DK2 pulse as a separate write; resolve a typed outcome. */
   kick(): Promise<DrawerKickResult>;
 }
+
+/** RTV-154: the till's one drawer port, which also says whether this till has a drawer. */
+export type TillDrawerTransport = DrawerKickTransport & { hasDrawer?: () => boolean };

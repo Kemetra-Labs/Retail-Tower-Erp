@@ -195,6 +195,16 @@ describe('registerSalesBridges (RT-893 extraction 6a)', () => {
     expect(out.drawerKickDispatcher).toBe(h.fakes.drawerKickDispatcher);
   });
 
+  it.each([
+    ['the till has one', { kick: vi.fn(), hasDrawer: () => true }, true],
+    ['the port does not say', { kick: vi.fn() }, false],
+  ])('tells the drawer dispatcher whether there is a drawer: %s', (_name, port, expected) => {
+    const h = makeHarness();
+    registerSalesBridges({ ...h.deps, drawerKickTransport: port });
+    const deps = firstArg<{ hasDrawer: () => boolean }>(m.createDrawerKickDispatcher);
+    expect(deps.hasDrawer()).toBe(expected);
+  });
+
   it('binds the three repositories and the void journal to the database handle', () => {
     const h = makeHarness();
     registerSalesBridges(h.deps);

@@ -141,6 +141,8 @@ describe("completeSignup (real schema, RLS enforced)", () => {
     const [tenant] = await q<{ id: string; slug: string; name: string; status: string }>(`SELECT id, slug, name, status FROM tenants WHERE id = $1`, [result.tenantId]);
     expect(tenant).toMatchObject({ name: businessName, status: "active" });
     expect(tenant!.slug).toMatch(/^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$/);
+    // RTV-162: not the column default (USD).
+    expect(await q(`SELECT default_currency_code AS c FROM tenants WHERE id = $1`, [result.tenantId])).toEqual([{ c: "EGP" }]);
     expect((await q(`SELECT code FROM roles WHERE tenant_id = $1 ORDER BY code`, [result.tenantId])).map((x) => (x as { code: string }).code)).toEqual([
       "owner",
       "store_manager",

@@ -63,6 +63,9 @@ import {
   DrawerCashWorkItemNotBuildableError,
   drawerCashRowSource,
 } from "../drawer-cash/drawer-cash-work-item";
+import { WRITE_OFF_KIND } from "../write-off/write-off-work-item";
+import { resendWriteOff } from "./write-off-resend";
+import { writeOffStillItsOwn } from "../../inventory";
 import { RECONCILIATION_REQUIRED_CATEGORY } from "../erpnext-posting/erpnext-posting.service";
 import {
   isPurchasePostingKind,
@@ -393,7 +396,7 @@ export class ErpnextReconciliationService {
           reconciliation_document_ref: string | null;
           sale_id: string;
           store_id: string;
-          kind: "sale_post" | "reversal" | OpeningPostingKind | PurchasePostingKind | typeof DRAWER_CASH_KIND;
+          kind: "sale_post" | "reversal" | OpeningPostingKind | PurchasePostingKind | typeof DRAWER_CASH_KIND | typeof WRITE_OFF_KIND;
           rejection_category: string | null;
           source_ref_id: string;
           external_id: string;
@@ -433,6 +436,16 @@ export class ErpnextReconciliationService {
 
         // RTV-111: a drawer cash fact has no sale to resolve.
         if (row.kind === DRAWER_CASH_KIND) return this.resendDrawerCash(client, input, row);
+        // RTV-32: nor has a hand write-off.
+        if (row.kind === WRITE_OFF_KIND) {
+          const ref = input.workItemRef;
+          const own = () => writeOffStillItsOwn(client, ref);
+          const reason = await resendWriteOff(client, ref, row.rejection_category, REPAIR_RESET_RETRY_COUNT, own);
+          if (reason !== null) return this.recordRepair(client, input, "still_failing", null, false, { reason });
+          const signal = "repair_re_post" as const;
+          await applyPostingSignalToEffects(client, { postingStatusId: ref, signal, stateReason: signal });
+          return this.recordRepair(client, input, "eligible_again", null, false);
+        }
         const saleRow = { ...row, kind: row.kind };
 
         // --- permanently_rejected: re-evaluate 015-RESOLVE ----------------------

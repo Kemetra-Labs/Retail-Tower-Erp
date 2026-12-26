@@ -208,6 +208,17 @@ const STATUS_COPY = {
     'تنبيه: على هذا الجهاز سجلات وردية من إقران سابق تعذّر إرسالها. قبل إلغاء ترخيص أي جهاز أو إعادة تعيينه، يجب إغلاق الوردية المفتوحة وتفريغ طابور المزامنة.',
 } as const;
 
+/** RTV-154 / RTV-155 — the drawer and the slips. PROPOSED copy, pending owner review. */
+const PAPER_COPY = {
+  drawerFault: 'لم يُفتح درج النقود. افتحه بالمفتاح. العملية مسجَّلة.',
+  drawerForCount: 'افتح الدرج للعدّ',
+  drawerAlreadyOpened: 'فُتح الدرج للعدّ من قبل في هذه الوردية. استخدم المفتاح.',
+  slipFailed: 'تعذّرت طباعة قسيمة الوردية. العملية مسجَّلة.',
+  slipReprint: 'اطبع قسيمة آخر وردية (نسخة)',
+  slipSent: 'أُرسلت القسيمة إلى الطابعة.',
+  slipNone: 'لا توجد وردية مغلقة على هذا الجهاز.',
+} as const;
+
 /** Every UI line of the shift screens, composed from the per-area records. */
 export const SHIFT_COPY = Object.freeze({
   ...GENERAL_COPY,
@@ -220,6 +231,7 @@ export const SHIFT_COPY = Object.freeze({
   ...APPROVAL_COPY,
   ...ENROL_COPY,
   ...STATUS_COPY,
+  ...PAPER_COPY,
 });
 
 export const MOVEMENT_REASON_LABELS: Readonly<Record<ShiftMovementReasonCode, string>> =

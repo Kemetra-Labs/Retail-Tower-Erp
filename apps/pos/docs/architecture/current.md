@@ -139,6 +139,7 @@ a no-op. These are the two most likely silent regressions in this area and both 
 - **Roll-forward safety (RT-320, ADR-0006):**
   - **Database ahead of the build:** if `schema_migrations` names a migration this build does not ship, startup is refused with an operator dialog (`SchemaAheadError`, `src/main/app/startup-migrations.ts`). A newer build has migrated the DB.
   - **Pre-migration snapshot:** before the first pending migration on an already-migrated DB, a `VACUUM INTO` snapshot is written to `<userData>/backups/` (newest 3 kept). It is never restored automatically. If the snapshot fails, startup halts.
+  - **Unsent-sales copy (RTV-158):** while sales are unsent, an online backup is written to `<userData>/backups/` (checked every minute, newest 2 kept, plus any holding sales the live DB no longer has). Never restored; read with `scripts/read-unsent-sales.mjs` ([runbook](../runbook/unsent-sales-copy.md)).
   - **Shipped migrations are immutable:** a migration file that has shipped in any signed release is never edited, renamed, renumbered or deleted. Corrections go in a new migration.
 - **Updater (RT-772 slice 2, ADR-0006; `src/main/update/`):** `UpdateService` is main-process only,
   constructed in the composition root and started after the last IPC registration. It has no renderer

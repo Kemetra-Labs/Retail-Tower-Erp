@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IpcMain } from 'electron';
 import type { Logger } from 'pino';
 import type { DatabaseHandle } from '../db/client.js';
-import type { DrawerKickTransport } from '../drawer/drawer-kick-transport.js';
+import type { TillDrawerTransport } from '../drawer/drawer-kick-transport.js';
 import { createDrawerKickDispatcher } from '../drawer/drawer-kick.js';
 import { registerReceiptsHandlers } from '../ipc/receipts.js';
 import { registerSaleHistoryHandlers } from '../ipc/sale-history.js';
@@ -57,7 +57,7 @@ export interface SalesBridgesDeps {
   /** The chosen printer's device name, read on every print; undefined = the Windows default. */
   chosenPrinterName: () => string | undefined;
   /** The shared drawer transport (also used by the RT-15 S4 return payout). */
-  drawerKickTransport: DrawerKickTransport;
+  drawerKickTransport: TillDrawerTransport;
   mainLogger: Logger;
 }
 
@@ -155,20 +155,14 @@ export function registerSalesBridges(deps: SalesBridgesDeps): SalesBridges {
     printerSource: () => (chosenPrinterName() === undefined ? 'os_default' : 'chosen'),
   });
 
-  // 008 Slice 4 — drawer-kick dispatcher (AD-8 separate command). Chains
-  // after a successful first print for cash-inclusive sales. The real
-  // DK1/DK2 transport (node-thermal-printer `openCashDrawer` ↔ the Epson's
-  // DRAWER port driving the APG VBS320) is the §A3 HARDWARE bring-up (T200),
-  // deferred — same posture as the print transport above. Until then an
-  // honest STUB reports `no_drawer_configured`, which (RT-531) the
-  // dispatcher records as a `suppressed` drawer row — no drawer-failure
-  // notice — while the Sale stays durable; no fake "opened" is recorded
-  // (PRODUCT.md Principle 3). T200 swaps the shared `drawerKickTransport` (hoisted above,
-  // also used by the RT-15 S4 return payout) for the real one; nothing else
-  // changes.
+  // 008 Slice 4 — drawer-kick dispatcher (AD-8 separate command). Chains after a
+  // successful first print; on a till with a drawer a cash sale opens it even when
+  // that print failed (RTV-154). With no drawer the transport answers
+  // `no_drawer_configured`, which (RT-531) is a `suppressed` row and no notice.
   const drawerKickDispatcher = createDrawerKickDispatcher({
     drawerEventsRepo,
     transport: drawerKickTransport,
+    hasDrawer: () => drawerKickTransport.hasDrawer?.() ?? false,
     auditEmitter: saleAuditEmitter,
     now: () => new Date().toISOString(),
     newDrawerEventId: () => randomUUID(),

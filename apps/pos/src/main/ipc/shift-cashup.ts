@@ -36,6 +36,7 @@
  * No operator, user id, scope, currency, id, time or key can be smuggled in:
  * main derives them all.
  */
+import { randomUUID } from 'node:crypto';
 import type { IpcMain } from 'electron';
 
 import { SHIFT_CASHUP_IPC_CHANNELS } from '../../shared/shift-cashup/channels.js';
@@ -53,8 +54,15 @@ import {
   type ShiftMovementReasonCode,
   type ShiftMovementRequest,
   type ShiftOpenRequest,
+  type ShiftSlipRequest,
   type UnresolvedReturnCounts,
 } from '../../shared/shift-cashup/types.js';
+import { AuditEmitter } from '../audit/audit-emitter.js';
+import { bindAuditEventsStoreDb } from '../audit/audit-events-store.js';
+import type { TillDrawerTransport } from '../drawer/drawer-kick-transport.js';
+import { createShiftDrawer } from '../drawer/shift-drawer.js';
+import type { PrintPipeline } from '../receipts/print-pipeline.js';
+import { createShiftSlipService } from '../shift-cashup/shift-slip-service.js';
 import {
   composeShiftCashupService,
   type ComposeShiftCashupServiceDeps,
@@ -192,6 +200,27 @@ export function readRevokeRequest(value: unknown): ShiftManagerPinRevokeRequest 
   return isManagerRef(managerRef) ? { managerRef } : null;
 }
 
+/** RTV-155: `{ kind: 'movement', movementId }` or `{ kind: 'close', reprint? }` exactly, or null. */
+export function readSlipRequest(value: unknown): ShiftSlipRequest | null {
+  if (closed(value, ['kind', 'movementId']) && value['kind'] === 'movement') {
+    const { movementId } = value;
+    return isManagerRef(movementId) ? { kind: 'movement', movementId } : null;
+  }
+  return readCloseSlipRequest(value);
+}
+
+function readCloseSlipRequest(value: unknown): ShiftSlipRequest | null {
+  if (!closed(value, ['kind', 'shiftId', 'reprint']) || value['kind'] !== 'close') return null;
+  const { shiftId, reprint } = value;
+  if (shiftId !== undefined && !isManagerRef(shiftId)) return null;
+  if (reprint !== undefined && typeof reprint !== 'boolean') return null;
+  return {
+    kind: 'close',
+    ...(shiftId === undefined ? {} : { shiftId }),
+    ...(reprint === undefined ? {} : { reprint }),
+  };
+}
+
 /** `status` and `listEnrolledManagers` accept no payload (undefined or `{}`). */
 function isEmptyPayload(value: unknown): boolean {
   return value === undefined || closed(value, []);
@@ -221,7 +250,16 @@ export function registerShiftCashupHandlers(ipcMain: IpcMain, deps: ShiftCashupI
     LIST_ENROLLED_MANAGERS,
     REVOKE_MANAGER_PIN,
     ABANDON_COUNT,
+    OPEN_COUNT_DRAWER,
+    PRINT_SLIP,
   } = SHIFT_CASHUP_IPC_CHANNELS;
+  ipcMain.handle(OPEN_COUNT_DRAWER, (_event, request: unknown) =>
+    isEmptyPayload(request) ? bridge.openCountDrawer() : INVALID,
+  );
+  ipcMain.handle(
+    PRINT_SLIP,
+    validated(readSlipRequest, (req) => bridge.printSlip(req)),
+  );
   ipcMain.handle(
     OPEN,
     validated(readOpenRequest, (req) => bridge.open(req)),
@@ -284,8 +322,67 @@ export interface RegisterShiftCashupIpcDeps
   managerPins?: ManagerPinStore;
   /** RT-1498 S7: this terminal's unresolved returns, for the close answer's warning. */
   unresolvedReturns?: () => UnresolvedReturnCounts;
+  /** RTV-154: the receipt printer's drawer and this till's setting. */
+  drawerTransport?: TillDrawerTransport;
+  /** RTV-155: the signed-in operator's display name, for the slips. */
+  displayName?: () => string | undefined;
+  /** RTV-155: the one print pipeline, for the shift slips. */
+  printPipeline?: Pick<PrintPipeline, 'printRendered'>;
   /** RT-1498 S7: records those counts in the POS-local audit after the close commits. */
   recordUnresolvedReturns?: ShiftCashupBridgeDeps['recordUnresolvedReturns'];
+}
+
+/** RTV-154 / RTV-155: the drawer for shift work and the slips, when composed with them. */
+function shiftPaper(
+  deps: RegisterShiftCashupIpcDeps,
+): Pick<ShiftCashupBridgeDeps, 'drawer' | 'slips'> {
+  const actor = () => {
+    const session = deps.getSession();
+    return session === null || deps.isSessionLocked() ? null : session;
+  };
+  const { drawerTransport, printPipeline } = deps;
+  const audit = new AuditEmitter(bindAuditEventsStoreDb(deps.db));
+  return {
+    ...(drawerTransport === undefined
+      ? {}
+      : {
+          drawer: createShiftDrawer({
+            db: deps.db,
+            transport: drawerTransport,
+            hasDrawer: () => drawerTransport.hasDrawer?.() ?? false,
+            actor,
+            audit: (event) => {
+              audit.emit(event);
+            },
+            now: deps.now,
+            newEventId: () => randomUUID(),
+            logger: deps.logger,
+          }),
+        }),
+    ...(printPipeline === undefined
+      ? {}
+      : {
+          slips: createShiftSlipService({
+            db: deps.db,
+            printer: printPipeline,
+            session: () => {
+              const session = deps.getSession();
+              if (session === null) return null;
+              const managerId = deps.getManager()?.userId;
+              return {
+                tenant_id: session.tenant_id,
+                branch_id: session.branch_id,
+                terminal_id: session.terminal_id,
+                userIds: [session.user_id, managerId].filter((id) => id !== undefined),
+                displayName: deps.displayName?.() ?? '',
+              };
+            },
+            isSessionLocked: deps.isSessionLocked,
+            now: deps.now,
+            logger: deps.logger,
+          }),
+        }),
+  };
 }
 
 /** The flag gate (see the module header). */
@@ -304,6 +401,7 @@ export function registerShiftCashupIpc(deps: RegisterShiftCashupIpcDeps): void {
   const enrollment = createManagerPinEnrollment({ ...deps, store: managerPins });
   const bridge = createShiftCashupBridge({
     service,
+    ...shiftPaper(deps),
     enrollment,
     logger: deps.logger,
     ...(deps.beforeOpen === undefined ? {} : { beforeOpen: deps.beforeOpen }),
