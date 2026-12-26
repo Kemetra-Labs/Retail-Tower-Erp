@@ -300,9 +300,36 @@ describe("the opening of older purchases", () => {
     expect(await codeOf(pay(OLD, open, "1.00"))).toEqual(before);
     expect(await codeOf(giveBack(OLD, unbilled))).toEqual(before);
     expect(await codeOf(giveBack(AFTER, unbilled))).toEqual([422, "return_of_older_goods"]);
-    // The supplier's own date stays, before the start or after it.
+    // With posting off a bill or a payment would never reach ERPNext, which holds the debt.
+    expect(await codeOf(bill(OLD, [unbilled.receiptId], "10.50"))).toEqual([422, "posting_off"]);
+    expect(await codeOf(pay(AFTER, open, "1.00"))).toEqual([422, "posting_off"]);
+    // With it on, the supplier's own date stays, before the start or after it.
+    await post(true);
     await bill(OLD, [unbilled.receiptId], "10.50");
   });
+
+  it("before it, takes no bill or payment dated from the start on an older purchase while posting is off", async () => {
+    if (skipped()) return;
+    const { open, unbilled } = await olderBooks();
+    expect(await codeOf(bill(AFTER, [unbilled.receiptId], "10.50"))).toEqual([422, "posting_off"]);
+    expect(await codeOf(pay(AFTER, open, "1.00"))).toEqual([422, "posting_off"]);
+  });
+
+  it.each([false, true])(
+    "counts a return made before an older bill once (posting %s)",
+    async (on) => {
+      if (skipped()) return;
+      const receipt = await receive(OLDER, "3");
+      await giveBack(OLD, receipt);
+      if (on) await post(true);
+      // The bill never posts (the opening is not sent yet), so it is in full and the return comes off once.
+      const older = await bill(OLD, [receipt.receiptId], "15.75");
+      expect(await books().olderPurchases(t.tenantId)).toMatchObject({
+        invoices: [{ invoiceId: older["invoiceId"], outstandingAmount: "10.50" }],
+        receivedNotBilled: "0",
+      });
+    },
+  );
 
   it("with posting on, sends the late invoice without naming the older receipt, on the start day", async () => {
     if (skipped()) return;

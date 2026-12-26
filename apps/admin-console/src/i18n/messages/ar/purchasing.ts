@@ -365,7 +365,7 @@ export const purchasing = {
   "purchasing.errors.credit_not_available":
     "لم يُسجَّل شيء. جزء من رصيدك لدى المورّد لم يعد متاحًا. راجع مبالغ الرصيد ثم أكّد مرة أخرى.",
   "purchasing.errors.posting_off":
-    "لم يُسجَّل شيء. هذا المستند موجود في ERPNext، لكن ترحيل المشتريات إلى ERPNext متوقف. اطلب من الدعم تفعيله أولًا.",
+    "لم يُسجَّل شيء. ما يخص هذا المستند موجود في ERPNext، لكن ترحيل المشتريات إليه متوقف. اطلب من الدعم تشغيله أولًا.",
   "purchasing.reading.asOf": "المبالغ المستحقة من ERPNext، حتى {time}.",
   "purchasing.reading.updating": "قراءة أحدث في الطريق.",
   "purchasing.reading.notUsable": "لا يمكن الآن سداد الفواتير الموجودة في ERPNext",

@@ -4,3 +4,4 @@
   `consoleGetOlderPurchases` lists them, and a file that does not match is refused. A business with nothing to open says
   so (`nothingToOpen`). After the opening, documents dated before the start are refused, except the invoice of an older
   receipt. Everything stays switched off.
+- RTV-127: with purchase posting off, a bill or a payment on a purchase from before the start is refused once it could no longer reach ERPNext.

@@ -33,6 +33,7 @@ import {
   type Body,
   type PurchasingCaller,
   beforeBooksStart,
+  olderPurchaseNeedsPosting,
 } from './purchasing.base';
 import { isOlder, readBooksDates } from './books-dates';
 import { MAX_BLOCKING_RETURNS, paymentBody, returnReferenceBody } from './purchasing.projection';
@@ -174,7 +175,7 @@ export class SupplierPaymentService extends PurchasingBase {
       const dates = await readBooksDates(client, caller.tenantId);
       const older = isOlder(dates, input.businessDate);
       if (older && dates.submitted) throw beforeBooksStart(dates.start!);
-      await this.checkInvoices(client, supplier.id, allocations, on);
+      await this.checkInvoices(client, supplier.id, allocations, on, older ? null : dates.start);
       if (credits.length > 0) await this.checkCredits(client, supplier.id, credits, on);
       const currency = await tenantCurrencyCode(client, caller.tenantId);
       if (currency === null) throw notFound();
@@ -225,12 +226,23 @@ export class SupplierPaymentService extends PurchasingBase {
   }
 
   /** Every invoice exists and can take its allocation; the first rule that one breaks names every invoice that breaks it. */
-  private async checkInvoices(client: PoolClient, supplierId: string, allocations: PaymentParts['allocations'], on: boolean): Promise<void> {
+  private async checkInvoices(
+    client: PoolClient,
+    supplierId: string,
+    allocations: PaymentParts['allocations'],
+    on: boolean,
+    /** The books start date when the payment is dated from it on; null otherwise. */
+    fromStart: string | null,
+  ): Promise<void> {
     const invoices = await lockInvoices(
       client,
       allocations.map((a) => a.invoiceId),
     );
     if (invoices.length !== allocations.length) throw notFound();
+    // RTV-127: an older invoice is owed in ERPNext from the opening; what is paid on it from the start has to reach it.
+    if (!on && fromStart !== null && invoices.some((i) => i.posting_status_id === null && i.invoice_date < fromStart)) {
+      throw olderPurchaseNeedsPosting();
+    }
     // The reading's age before the figures: a newer reading in between can only make the figures newer.
     const reading = await supplierBalanceReadingState(client);
     const balances = await invoiceBalances(

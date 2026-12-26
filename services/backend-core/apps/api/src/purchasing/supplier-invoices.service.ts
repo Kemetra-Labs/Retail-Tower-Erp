@@ -27,6 +27,7 @@ import {
   PurchasingBase,
   badToken,
   beforeBooksStart,
+  olderPurchaseNeedsPosting,
   checkPostedCosts,
   conflict,
   goodsLineFields,
@@ -242,6 +243,9 @@ export class SupplierInvoiceService extends PurchasingBase {
     const carried = new Set(receipts.filter((r) => isCarried(dates, r)).map((r) => r.id));
     // After the opening is sent, the only new bill dated before the books is a late one for such receipts.
     if (dates.submitted && isOlder(dates, invoiceDate) && carried.size < receipts.length) throw beforeBooksStart(dates.start!);
+    // An older receipt's value enters ERPNext with the opening. A bill after that has to reach ERPNext too.
+    if (!on && carried.size > 0 && (dates.submitted || !isOlder(dates, invoiceDate))) throw olderPurchaseNeedsPosting();
+    const posts = on && !(isOlder(dates, invoiceDate) && !dates.submitted);
     const billable = (r: (typeof receipts)[number]): boolean =>
       r.supplier_id === supplier.id &&
       r.invoice_id === null &&
@@ -262,8 +266,8 @@ export class SupplierInvoiceService extends PurchasingBase {
       (a, b) => order.get(a.receipt_id)! - order.get(b.receipt_id)! || a.line_seq - b.line_seq,
     );
     const billed = lines.flatMap((l) => {
-      // Goods returned before the books are not in "received, not billed", whatever the posting switch says.
-      const returned = on || carried.has(l.receipt_id) ? toScaled(l.returned_quantity, QUANTITY_SCALE)! : 0n;
+      // A bill ERPNext never gets is in full: what was returned is taken off it where it is counted (older-purchases.ts).
+      const returned = (carried.has(l.receipt_id) ? posts : on) ? toScaled(l.returned_quantity, QUANTITY_SCALE)! : 0n;
       if (returned === 0n) return [{ line: l, quantity: l.quantity, lineCost: l.line_cost }];
       const left = toScaled(l.quantity, QUANTITY_SCALE)! - returned;
       if (left <= 0n) return [];
@@ -274,7 +278,6 @@ export class SupplierInvoiceService extends PurchasingBase {
       throw unprocessable('receipt_not_billable', 'Everything on a receipt was returned to the supplier, so there is nothing to bill.');
     }
     // An older receipt froze no ERPNext Item: the bill takes the current mapping.
-    const posts = on && !(isOlder(dates, invoiceDate) && !dates.submitted);
     const older = posts
       ? await purchaseItemRefs(client, [...new Set(billed.filter((b) => carried.has(b.line.receipt_id)).map((b) => b.line.tenant_product_ref))])
       : new Map<string, string>();

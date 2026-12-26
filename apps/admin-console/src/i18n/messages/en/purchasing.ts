@@ -355,7 +355,7 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.errors.credit_not_available":
     "Nothing was recorded. Some of the supplier credit is no longer there. Check the credit amounts, then confirm again.",
   "purchasing.errors.posting_off":
-    "Nothing was recorded. This document is in ERPNext, but posting purchases to ERPNext is switched off. Ask support to switch it on first.",
+    "Nothing was recorded. ERPNext holds what this document is about, but posting purchases to ERPNext is switched off. Ask support to switch it on first.",
   "purchasing.reading.asOf": "Amounts owed come from ERPNext, as of {time}.",
   "purchasing.reading.updating": "A newer reading is on its way.",
   "purchasing.reading.notUsable": "Invoices in ERPNext cannot be paid right now",
