@@ -69,18 +69,24 @@ type Outcome =
 function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): JSX.Element {
   const { state, reload } = useShiftStatus(bridge);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // RTV-155: every fact recorded here, so a later one never hides an earlier slip's retry.
+  const [slips, setSlips] = useState<readonly SlipRequest[]>([]);
   // RT-1004: pay-in and pay-out stay cashier only.
   const canMove = useOperatorSessionStore(
     (s) => s.state.kind === 'signedIn' && s.state.session.role === 'cashier',
   );
   const done = (next: Outcome): void => {
     setOutcome(next);
+    const slip = slipFor(next);
+    if (slip !== null) setSlips((all) => [...all, slip]);
     reload();
   };
   // RTV-155: above every state branch, so a status change never prints a slip twice.
   return (
     <>
-      {outcome !== null && <OutcomeSlip bridge={bridge} outcome={outcome} />}
+      {slips.map((request) => (
+        <ShiftSlip key={slipKey(request)} bridge={bridge} request={request} />
+      ))}
       {content()}
     </>
   );
@@ -153,24 +159,18 @@ function CashierShift({ bridge }: Readonly<{ bridge: ShiftCashupBridgeAPI }>): J
   }
 }
 
+type SlipRequest = { kind: 'movement'; movementId: string } | { kind: 'close'; shiftId: string };
+
 /** RTV-155: the slip of the fact just recorded; an opening has none. */
-function OutcomeSlip({
-  bridge,
-  outcome,
-}: Readonly<{ bridge: ShiftCashupBridgeAPI; outcome: Outcome }>): JSX.Element | null {
+function slipFor(outcome: Outcome): SlipRequest | null {
   if (outcome.kind === 'opened') return null;
-  if (outcome.kind === 'recorded') {
-    return (
-      <ShiftSlip
-        key={outcome.movementId}
-        bridge={bridge}
-        request={{ kind: 'movement', movementId: outcome.movementId }}
-      />
-    );
-  }
-  const { shiftId } = outcome.closed;
-  return <ShiftSlip key={shiftId} bridge={bridge} request={{ kind: 'close', shiftId }} />;
+  return outcome.kind === 'recorded'
+    ? { kind: 'movement', movementId: outcome.movementId }
+    : { kind: 'close', shiftId: outcome.closed.shiftId };
 }
+
+const slipKey = (request: SlipRequest): string =>
+  request.kind === 'movement' ? request.movementId : request.shiftId;
 
 /**
  * The status read was refused or failed. A committed outcome stays on screen

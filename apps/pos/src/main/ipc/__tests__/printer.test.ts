@@ -219,3 +219,44 @@ describe('printer IPC handlers — shapes and failures', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain('XP-80C');
   });
 });
+
+describe('printer IPC handlers — the drawer (RTV-154)', () => {
+  function register() {
+    const { ipc, handlers } = fakeIpc();
+    const spies = {
+      get: vi.fn(drawer.get),
+      set: vi.fn(drawer.set),
+      test: vi.fn(drawer.test),
+    };
+    const service: PrinterService = {
+      list: vi.fn(),
+      get: vi.fn(),
+      set: vi.fn(),
+      testPrint: vi.fn(),
+    };
+    registerPrinterHandlers(ipc, { service, drawer: spies, logger: { warn: vi.fn() } });
+    const call = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(EVENT, ...args);
+    return { call, spies };
+  }
+
+  it('hands each closed request to the drawer service', async () => {
+    const { call, spies } = register();
+    await expect(call(PRINTER_IPC_CHANNELS.DRAWER_GET)).resolves.toMatchObject({ kind: 'ok' });
+    await call(PRINTER_IPC_CHANNELS.DRAWER_SET, { hasDrawer: true });
+    await expect(call(PRINTER_IPC_CHANNELS.DRAWER_TEST)).resolves.toEqual({ kind: 'accepted' });
+    expect(spies.set).toHaveBeenCalledWith({ hasDrawer: true });
+  });
+
+  it('reaches nothing with any other shape', () => {
+    const { call, spies } = register();
+    const invalid = { kind: 'refused', reason: 'invalid_input' };
+    expect(call(PRINTER_IPC_CHANNELS.DRAWER_GET, {})).toEqual(invalid);
+    expect(call(PRINTER_IPC_CHANNELS.DRAWER_TEST, 'x')).toEqual(invalid);
+    for (const bad of [undefined, {}, { hasDrawer: 'yes' }, { hasDrawer: true, role: 'admin' }]) {
+      expect(call(PRINTER_IPC_CHANNELS.DRAWER_SET, bad)).toEqual(invalid);
+    }
+    expect(spies.get).not.toHaveBeenCalled();
+    expect(spies.set).not.toHaveBeenCalled();
+    expect(spies.test).not.toHaveBeenCalled();
+  });
+});

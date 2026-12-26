@@ -34,10 +34,13 @@ afterEach(() => {
   db.close();
 });
 
-function harness(hasDrawer = true) {
+function harness(
+  hasDrawer = true,
+  drawerEventsRepo = bindDrawerEventsRepository(makeSqlJsHandle(db)),
+) {
   const kick = vi.fn((): Promise<DrawerKickResult> => Promise.resolve({ ok: true }));
   const dispatcher = createDrawerKickDispatcher({
-    drawerEventsRepo: bindDrawerEventsRepository(makeSqlJsHandle(db)),
+    drawerEventsRepo,
     transport: { kick },
     hasDrawer: () => hasDrawer,
     auditEmitter: { emitRaw: vi.fn() } as unknown as SaleAuditEmitter,
@@ -84,6 +87,20 @@ describe('RTV-154 sale drawer', () => {
       dispatcher.dispatchOnFirstPrintSuccess(ctx),
     ]);
     await dispatcher.dispatchOnFirstPrintSuccess(ctx);
+    expect(kick).toHaveBeenCalledTimes(1);
+    expect(rows()).toEqual([['opened']]);
+  });
+
+  it('writes the row it could not write on the retry, without a second pulse', async () => {
+    const ctx = seedUnprinted(CASH);
+    const repo = bindDrawerEventsRepository(makeSqlJsHandle(db));
+    const insert = vi.spyOn(repo, 'insert').mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    const { dispatcher, kick } = harness(true, repo);
+    await expect(dispatcher.dispatchOnFirstPrintSuccess(ctx)).rejects.toThrow('disk full');
+    await dispatcher.dispatchOnFirstPrintSuccess(ctx);
+    expect(insert).toHaveBeenCalledTimes(2);
     expect(kick).toHaveBeenCalledTimes(1);
     expect(rows()).toEqual([['opened']]);
   });

@@ -8,7 +8,7 @@
  *   • the slip of a close or a cash movement is an original until it has printed once in this run;
  *     «print the last shift slip» is always a copy;
  *   • the difference is printed only on the original of a close a manager approved on this till
- *     in this run, which is the one place the screen shows it.
+ *     in this run, and only for whoever closed it: the one place the screen shows it.
  *
  * Names are not in the shift facts (`users.id` only). The closer's and approver's names are kept
  * the first time a close slip is asked for (0086), so a later copy still names them.
@@ -93,9 +93,14 @@ function tillHeader(one: One): { branch_name: string | null; terminal_label: str
   );
 }
 
+function isOwn(session: ShiftSlipSession, userId: string): boolean {
+  const id = userId.toLowerCase();
+  return session.userIds.some((own) => own.toLowerCase() === id);
+}
+
 function nameOf(one: One, session: ShiftSlipSession, userId: string): string | null {
   const id = userId.toLowerCase();
-  if (session.userIds.some((own) => own.toLowerCase() === id)) {
+  if (isOwn(session, id)) {
     return session.displayName === '' ? null : session.displayName;
   }
   const row = one(`SELECT display_name FROM manager_pin_records WHERE user_id = ? LIMIT 1`, id) as
@@ -119,7 +124,8 @@ function createSlipSender(
   const send = async (slip: Slip): Promise<ShiftSlipResult> => {
     const result = await printer.printRendered(slip.rendered);
     if (!result.ok) return { kind: 'print_failed' };
-    printed.add(slip.key);
+    // A copy does not use up the original.
+    if (!slip.copy) printed.add(slip.key);
     return { kind: 'printed' };
   };
   return (slip) => {
@@ -215,7 +221,10 @@ export function createShiftSlipService(deps: ShiftSlipServiceDeps): ShiftSlipSer
         payInTotalMinor: row.pay_in_total_minor,
         payOutTotalMinor: row.pay_out_total_minor,
         countedCashMinor: row.counted_cash_minor,
-        varianceMinor: !copy && approved.has(row.shift_id) ? row.variance_minor : null,
+        varianceMinor:
+          !copy && approved.has(row.shift_id) && isOwn(session, row.closing_user_id)
+            ? row.variance_minor
+            : null,
       },
       copy,
     );

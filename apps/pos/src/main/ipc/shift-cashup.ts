@@ -210,14 +210,15 @@ export function readSlipRequest(value: unknown): ShiftSlipRequest | null {
 }
 
 function readCloseSlipRequest(value: unknown): ShiftSlipRequest | null {
-  if (closed(value, ['kind', 'shiftId']) && value['shiftId'] !== undefined) {
-    const { shiftId } = value;
-    return value['kind'] === 'close' && isManagerRef(shiftId) ? { kind: 'close', shiftId } : null;
-  }
-  if (!closed(value, ['kind', 'reprint']) || value['kind'] !== 'close') return null;
-  const { reprint } = value;
-  if (reprint === undefined) return { kind: 'close' };
-  return typeof reprint === 'boolean' ? { kind: 'close', reprint } : null;
+  if (!closed(value, ['kind', 'shiftId', 'reprint']) || value['kind'] !== 'close') return null;
+  const { shiftId, reprint } = value;
+  if (shiftId !== undefined && !isManagerRef(shiftId)) return null;
+  if (reprint !== undefined && typeof reprint !== 'boolean') return null;
+  return {
+    kind: 'close',
+    ...(shiftId === undefined ? {} : { shiftId }),
+    ...(reprint === undefined ? {} : { reprint }),
+  };
 }
 
 /** `status` and `listEnrolledManagers` accept no payload (undefined or `{}`). */

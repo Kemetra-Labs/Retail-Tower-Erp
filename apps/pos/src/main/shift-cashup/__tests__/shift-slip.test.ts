@@ -46,7 +46,7 @@ afterEach(() => {
   db.close();
 });
 
-function till(options: { printOk?: boolean; drawerFails?: boolean } = {}) {
+function till(options: { printOk?: boolean; drawerFails?: boolean; printingAs?: string } = {}) {
   const printed: string[] = [];
   const opened: ShiftDrawerRequest[] = [];
   const slips = createShiftSlipService({
@@ -65,7 +65,7 @@ function till(options: { printOk?: boolean; drawerFails?: boolean } = {}) {
       tenant_id: SCOPE.tenantId,
       branch_id: SCOPE.branchId,
       terminal_id: SCOPE.terminalId,
-      userIds: [USER],
+      userIds: [options.printingAs ?? USER],
       displayName: 'Sara Cashier',
     }),
     isSessionLocked: () => false,
@@ -172,6 +172,30 @@ describe('the close slip', () => {
     expect(textOf(printed[0] ?? '')).toContain('Difference');
     expect(textOf(printed[1] ?? '')).not.toContain('Difference');
     expect(textOf(printed[1] ?? '')).toContain('COPY');
+  });
+
+  it('keeps the difference for the original when a copy is asked for first', async () => {
+    const { bridge, printed } = till();
+    await open(bridge);
+    await bridge.close({
+      countedCashMinor: FLOAT - 100,
+      approver: { managerRef: MANAGER_REF, managerPin: MANAGER_PIN },
+    });
+    await bridge.printSlip({ kind: 'close', reprint: true });
+    await bridge.printSlip({ kind: 'close' });
+    expect(textOf(printed[1] ?? '')).toContain('Difference');
+    expect(textOf(printed[1] ?? '')).not.toContain('COPY');
+  });
+
+  it('gives the difference to nobody but whoever closed', async () => {
+    const { bridge, printed } = till({ printingAs: MANAGER_REF });
+    await open(bridge);
+    await bridge.close({
+      countedCashMinor: FLOAT - 100,
+      approver: { managerRef: MANAGER_REF, managerPin: MANAGER_PIN },
+    });
+    await bridge.printSlip({ kind: 'close' });
+    expect(textOf(printed[0] ?? '')).not.toContain('Difference');
   });
 
   it('marks a second print as a copy, and leaves the shift closed when the printer fails', async () => {
@@ -284,6 +308,8 @@ describe('slip layout and requests', () => {
     });
     expect(readSlipRequest({ kind: 'movement', movementId: MANAGER_REF })).not.toBeNull();
     expect(readSlipRequest({ kind: 'close', shiftId: MANAGER_REF })).not.toBeNull();
+    const copyOfOne = { kind: 'close', shiftId: MANAGER_REF, reprint: true };
+    expect(readSlipRequest(copyOfOne)).toEqual(copyOfOne);
     for (const bad of [
       undefined,
       {},

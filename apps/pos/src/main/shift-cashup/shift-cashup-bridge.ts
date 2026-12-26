@@ -237,6 +237,8 @@ async function openForCount(
   drawer: ShiftDrawer | undefined,
 ): Promise<ShiftCountDrawerResponse> {
   const { openShift } = await service.readStatus();
+  // Whoever may not close this shift may not open the drawer to count it.
+  service.requireCloser();
   if (openShift === null) return { kind: 'refused', reason: 'shift_not_open' };
   const outcome = await drawer?.open({ purpose: 'closing_count', shiftId: openShift.shiftId });
   return { kind: 'drawer', outcome: outcome ?? 'no_drawer' };

@@ -84,6 +84,13 @@ describe('the drawer setting', () => {
     ]);
   });
 
+  it('can be turned off again', async () => {
+    const { service, repo } = settings('manager');
+    await service.set({ hasDrawer: true });
+    await service.set({ hasDrawer: false });
+    expect(repo.hasDrawer()).toBe(false);
+  });
+
   it.each([
     ['cashier', 'not_manager'],
     [null, 'not_signed_in'],
@@ -158,7 +165,7 @@ describe('drawer openings for shift work', () => {
     const { drawer, kick } = shiftDrawer();
     const count = { purpose: 'closing_count', shiftId: SHIFT } as const;
     const answers = await Promise.all([drawer.open(count), drawer.open(count)]);
-    expect(answers).toEqual(['opened', 'already_opened']);
+    expect(answers).toEqual(['opened', 'opened']);
     expect(kick).toHaveBeenCalledTimes(1);
   });
 
@@ -169,5 +176,39 @@ describe('drawer openings for shift work', () => {
     );
     expect(kick).not.toHaveBeenCalled();
     expect(audited()).toEqual([]);
+  });
+});
+
+describe('shift drawer — faults never reach the shift action', () => {
+  it('says whether the till has a drawer', () => {
+    expect(shiftDrawer().drawer.hasDrawer()).toBe(true);
+    expect(shiftDrawer([], false).drawer.hasDrawer()).toBe(false);
+  });
+
+  it('records a transport that throws as a failed opening', async () => {
+    const { drawer, kick } = shiftDrawer();
+    kick.mockRejectedValueOnce(new Error('usb'));
+    await expect(drawer.open({ purpose: 'cash_in', shiftId: SHIFT })).resolves.toBe('failed');
+    expect(audited()[0]?.[0]).toBe('shift.drawer.failed');
+  });
+
+  it('keeps an opening whose audit cannot be written, and still opens the count once', async () => {
+    const warn = vi.fn();
+    const drawer = createShiftDrawer({
+      db: handleFor(db),
+      transport: { kick: () => Promise.resolve(OPENED) },
+      hasDrawer: () => true,
+      actor: () => WHO,
+      audit: () => {
+        throw new Error('disk full');
+      },
+      now: () => '2026-12-26T08:00:00.000Z',
+      newEventId,
+      logger: { warn },
+    });
+    const count = { purpose: 'closing_count', shiftId: SHIFT } as const;
+    await expect(drawer.open(count)).resolves.toBe('opened');
+    await expect(drawer.open(count)).resolves.toBe('already_opened');
+    expect(warn).toHaveBeenCalledWith({ err_name: 'Error' }, 'shift_drawer:audit_failed');
   });
 });

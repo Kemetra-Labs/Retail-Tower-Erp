@@ -31,6 +31,7 @@ export const PRINTER_COPY = {
   // RTV-154: the cash drawer. PROPOSED copy, pending owner review.
   drawerLegend: 'درج النقود',
   drawerHas: 'هذا الجهاز متصل بدرج نقود عبر طابعة الإيصالات',
+  retry: 'إعادة المحاولة',
   drawerTest: 'افتح الدرج للتجربة',
   drawerSaved: 'حُفظ إعداد الدرج.',
   drawerTestSent: 'أُرسل أمر فتح الدرج. تأكد أن الدرج فُتح.',

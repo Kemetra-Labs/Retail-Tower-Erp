@@ -138,6 +138,21 @@ interface BaseDrawerRow {
   attempted_at: string;
 }
 
+/** Sales pulsed whose row could not be written: a later dispatch writes it, without a pulse. */
+function createPulsedRows(
+  write: (ctx: DrawerKickContext, base: BaseDrawerRow, created_at: string) => void,
+) {
+  const unrecorded = new Set<string>();
+  return {
+    has: (saleId: string): boolean => unrecorded.has(saleId),
+    record(ctx: DrawerKickContext, base: BaseDrawerRow, created_at: string): void {
+      unrecorded.add(ctx.sale_id);
+      write(ctx, base, created_at);
+      unrecorded.delete(ctx.sale_id);
+    },
+  };
+}
+
 export function createDrawerKickDispatcher(deps: DrawerKickDependencies): DrawerKickDispatcher {
   const { drawerEventsRepo, transport, auditEmitter } = deps;
   const logger = deps.logger ?? NOOP_LOGGER;
@@ -242,6 +257,7 @@ export function createDrawerKickDispatcher(deps: DrawerKickDependencies): Drawer
 
   /** Sales whose kick is in flight, so two dispatches never pulse twice (FR-053). */
   const kicking = new Set<string>();
+  const pulsed = createPulsedRows(recordOpened);
 
   async function kickOnce(
     ctx: DrawerKickContext,
@@ -258,7 +274,7 @@ export function createDrawerKickDispatcher(deps: DrawerKickDependencies): Drawer
     }
 
     if (result.ok) {
-      recordOpened(ctx, base, created_at);
+      pulsed.record(ctx, base, created_at);
       return;
     }
     // RT-531 (owner decision 2026-10-15, Q3 Option A): a transport that
@@ -304,6 +320,11 @@ export function createDrawerKickDispatcher(deps: DrawerKickDependencies): Drawer
       // Cashless first print → suppressed; no kick (FR-042).
       if (!hasCashTender(ctx.tender_lines_summary_json)) {
         recordSuppressed(ctx, base, created_at, 'cashless_tender_mix');
+        return;
+      }
+
+      if (pulsed.has(ctx.sale_id)) {
+        pulsed.record(ctx, base, created_at);
         return;
       }
 

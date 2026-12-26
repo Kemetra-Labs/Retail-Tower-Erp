@@ -229,7 +229,7 @@ export function PrinterPanel({
           </Notice>
         )}
       </div>
-      {bridge !== undefined && <DrawerSection bridge={bridge} />}
+      {bridge !== undefined && <DrawerSection bridge={bridge} beforeTest={save} />}
       <div className="v5-printer-actions">
         <button
           ref={closeRef}

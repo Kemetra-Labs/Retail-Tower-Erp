@@ -48,8 +48,10 @@ export interface ShiftDrawer {
 }
 
 export function createShiftDrawer(deps: ShiftDrawerDeps): ShiftDrawer {
-  /** Closing counts being sent, or sent in this run even if their audit was not written. */
-  const counting = new Set<string>();
+  /** Closing counts being sent now; a second request takes the same answer. */
+  const counting = new Map<string, Promise<ShiftDrawerOutcome>>();
+  /** Closing counts opened in this run, even if their audit was not written. */
+  const counted = new Set<string>();
 
   const openedForCount = (shiftId: string): boolean =>
     (
@@ -105,20 +107,31 @@ export function createShiftDrawer(deps: ShiftDrawerDeps): ShiftDrawer {
     return result.ok ? 'opened' : 'failed';
   }
 
+  async function openCount(
+    actor: ShiftDrawerActor,
+    request: ShiftDrawerRequest,
+  ): Promise<ShiftDrawerOutcome> {
+    const running = counting.get(request.shiftId);
+    if (running !== undefined) return running;
+    if (counted.has(request.shiftId) || openedForCount(request.shiftId)) return 'already_opened';
+    const next = send(actor, request).finally(() => {
+      counting.delete(request.shiftId);
+    });
+    counting.set(request.shiftId, next);
+    const outcome = await next;
+    if (outcome === 'opened') counted.add(request.shiftId);
+    return outcome;
+  }
+
   return {
     hasDrawer: () => deps.hasDrawer(),
     async open(request) {
       try {
         const actor = deps.actor();
         if (actor === null || !deps.hasDrawer()) return 'no_drawer';
-        if (request.purpose !== 'closing_count') return await send(actor, request);
-        if (counting.has(request.shiftId) || openedForCount(request.shiftId)) {
-          return 'already_opened';
-        }
-        counting.add(request.shiftId);
-        const outcome = await send(actor, request);
-        if (outcome !== 'opened') counting.delete(request.shiftId);
-        return outcome;
+        return await (request.purpose === 'closing_count'
+          ? openCount(actor, request)
+          : send(actor, request));
       } catch {
         return 'failed';
       }

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PrinterBridgeAPI } from '../../../shared/printer/types';
 import { DrawerSection } from '../printer/DrawerSection';
-import { PRINTER_COPY } from '../printer/printer-copy';
+import { PRINTER_COPY, refusalMessage } from '../printer/printer-copy';
 import { CountDrawer, ReprintShiftSlip, ShiftSlip } from '../shift/ShiftPaper';
 import { SHIFT_COPY } from '../shift/shift-copy';
 import { fakeShiftBridge, resetShiftStores, signIn } from './__helpers__/shift-test-kit';
@@ -65,6 +65,8 @@ describe('CountDrawer', () => {
 });
 
 describe('DrawerSection', () => {
+  const saved = () => Promise.resolve(true);
+
   const printerBridge = () => {
     const drawer = {
       drawerGet: vi.fn<PrinterBridgeAPI['drawerGet']>(() =>
@@ -81,7 +83,7 @@ describe('DrawerSection', () => {
   it('is not shown to a cashier', () => {
     signIn('cashier');
     const bridge = printerBridge();
-    render(<DrawerSection bridge={bridge} />);
+    render(<DrawerSection bridge={bridge} beforeTest={saved} />);
     expect(screen.queryByTestId('drawer-section')).toBeNull();
     expect(bridge.drawerGet).not.toHaveBeenCalled();
   });
@@ -89,11 +91,67 @@ describe('DrawerSection', () => {
   it('lets a manager turn the drawer on, then test it and hear that it failed', async () => {
     signIn('manager');
     const bridge = printerBridge();
-    render(<DrawerSection bridge={bridge} />);
+    render(<DrawerSection bridge={bridge} beforeTest={saved} />);
     fireEvent.click(await screen.findByRole('checkbox', { name: PRINTER_COPY.drawerHas }));
     expect(await screen.findByText(PRINTER_COPY.drawerSaved)).toBeInTheDocument();
     expect(bridge.drawerSet).toHaveBeenCalledWith({ hasDrawer: true });
     fireEvent.click(screen.getByRole('button', { name: PRINTER_COPY.drawerTest }));
     expect(await screen.findByText(PRINTER_COPY.drawerTestFailed)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['accepted', { kind: 'accepted' as const }, PRINTER_COPY.drawerTestSent],
+    [
+      'refused',
+      { kind: 'refused' as const, reason: 'no_drawer' as const },
+      refusalMessage('no_drawer'),
+    ],
+    ['lost', null, refusalMessage('bridge_failed')],
+  ])('says what a test came to: %s', async (_name, answer, message) => {
+    signIn('admin');
+    const bridge = printerBridge();
+    bridge.drawerGet.mockResolvedValue({ kind: 'ok', hasDrawer: true });
+    if (answer === null) bridge.drawerTest.mockRejectedValue(new Error('gone'));
+    else bridge.drawerTest.mockResolvedValue(answer);
+    render(<DrawerSection bridge={bridge} beforeTest={saved} />);
+    fireEvent.click(await screen.findByRole('button', { name: PRINTER_COPY.drawerTest }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it('says why a change was refused, and keeps the box as it was', async () => {
+    signIn('manager');
+    const bridge = printerBridge();
+    bridge.drawerSet.mockResolvedValue({ kind: 'refused', reason: 'session_locked' });
+    render(<DrawerSection bridge={bridge} beforeTest={saved} />);
+    const box = await screen.findByRole('checkbox', { name: PRINTER_COPY.drawerHas });
+    fireEvent.click(box);
+    expect(await screen.findByText(refusalMessage('session_locked'))).toBeInTheDocument();
+    expect(box).not.toBeChecked();
+  });
+
+  it('sends no test while the picked printer is not saved', async () => {
+    signIn('manager');
+    const bridge = printerBridge();
+    bridge.drawerGet.mockResolvedValue({ kind: 'ok', hasDrawer: true });
+    const beforeTest = vi.fn(() => Promise.resolve(false));
+    render(<DrawerSection bridge={bridge} beforeTest={beforeTest} />);
+    fireEvent.click(await screen.findByRole('button', { name: PRINTER_COPY.drawerTest }));
+    await waitFor(() => {
+      expect(beforeTest).toHaveBeenCalled();
+    });
+    expect(bridge.drawerTest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refused', false],
+    ['lost', true],
+  ])('says the setting could not be read (%s), and reads it again', async (_name, lost) => {
+    signIn('manager');
+    const bridge = printerBridge();
+    if (lost) bridge.drawerGet.mockRejectedValueOnce(new Error('gone'));
+    else bridge.drawerGet.mockResolvedValueOnce({ kind: 'refused', reason: 'session_locked' });
+    render(<DrawerSection bridge={bridge} beforeTest={saved} />);
+    fireEvent.click(await screen.findByRole('button', { name: PRINTER_COPY.retry }));
+    expect(await screen.findByTestId('drawer-section')).toBeInTheDocument();
   });
 });

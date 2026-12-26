@@ -263,6 +263,24 @@ describe('V5ShiftRoute — pay-in / pay-out', () => {
     });
   });
 
+  it('RTV-155: keeps the retry of a slip that did not print after the next movement', async () => {
+    const { bridge, dialog } = await openDialog('payIn');
+    bridge.payIn.mockResolvedValue({ kind: 'recorded', movementId: 'm-1', shiftId: 'shift-1' });
+    bridge.payOut.mockResolvedValue({ kind: 'recorded', movementId: 'm-2', shiftId: 'shift-1' });
+    bridge.printSlip.mockResolvedValueOnce({ kind: 'print_failed' });
+    type(SHIFT_COPY.amountLabel, '25');
+    press(SHIFT_COPY.record, dialog);
+    expect(await screen.findByText(SHIFT_COPY.slipFailed)).toBeInTheDocument();
+
+    press(SHIFT_COPY.payOut, screen.getByTestId('shift-actions'));
+    type(SHIFT_COPY.amountLabel, '10');
+    press(SHIFT_COPY.record, screen.getByRole('dialog', { name: SHIFT_COPY.payOut }));
+    await waitFor(() => {
+      expect(bridge.printSlip).toHaveBeenCalledWith({ kind: 'movement', movementId: 'm-2' });
+    });
+    expect(screen.getByText(SHIFT_COPY.slipFailed)).toBeInTheDocument();
+  });
+
   it('sends a pay-out without a note when none is typed', async () => {
     const { bridge, dialog } = await openDialog('payOut');
     type(SHIFT_COPY.amountLabel, '10');
