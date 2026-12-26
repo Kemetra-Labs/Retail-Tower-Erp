@@ -9,7 +9,7 @@
 import type { PoolClient } from "pg";
 
 import { hasStockOnHand, stockEffectSwitches, transfersOnTheWayAt, type TransferOnTheWay } from "../inventory";
-import { olderPurchases, purchasePostedBefore, type OlderPurchases } from "../purchasing";
+import { olderPurchases, olderReturnsWaiting, purchasePostedBefore, type OlderPurchases } from "../purchasing";
 import { stockHoldingStoreProfiles } from "../stores";
 import type { SubmitBooksCutoverBody } from "./books-cutover.query";
 import { MAX_LISTED } from "./books-cutover.recovery";
@@ -35,6 +35,7 @@ export const OPENING_UNMET_CODES = [
   "transfers_on_the_way",
   "older_purchases_differ",
   "stock_on_hand",
+  "older_return_waiting_approval",
 ] as const;
 
 export type OpeningUnmetCode = (typeof OPENING_UNMET_CODES)[number];
@@ -191,6 +192,7 @@ export async function openingRefusal(
   const unbilledDiffers = scaled(body.receivedNotBilled ?? "0", AMOUNT_SCALE) !== scaled(older.receivedNotBilled, AMOUNT_SCALE);
   if (olderInvoices.length > 0 || unbilledDiffers) found.add("older_purchases_differ");
   if (body.nothingToOpen === true && (await hasStockOnHand(client, tenantId))) found.add("stock_on_hand");
+  if (await olderReturnsWaiting(client, startDate)) found.add("older_return_waiting_approval");
   if (found.size === 0) return null;
   return {
     unmet: inOrder(found),

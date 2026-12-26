@@ -8,6 +8,8 @@
  */
 import type { PoolClient } from 'pg';
 
+import { liveApprovalRequestIds } from '../inventory';
+
 import { COST_SCALE, CURRENCY_SCALE, QUANTITY_SCALE, fromScaled, toScaled } from './purchasing.money';
 
 interface OlderInvoice {
@@ -78,4 +80,19 @@ async function receivedNotBilled(client: PoolClient, start: string): Promise<str
 /** Both figures, under the caller's tenant context. */
 export async function olderPurchases(client: PoolClient, start: string): Promise<OlderPurchases> {
   return { invoices: await olderInvoices(client, start), receivedNotBilled: await receivedNotBilled(client, start) };
+}
+
+/**
+ * Whether goods of an older unposted receipt already left and still wait for a second person. The opening would count
+ * them as held, and the return could not be recorded after it.
+ */
+export async function olderReturnsWaiting(client: PoolClient, start: string): Promise<boolean> {
+  const r = await client.query<{ id: string }>(
+    `SELECT q.request_id::text AS id
+       FROM supplier_return_requests q
+       JOIN goods_receipts g ON g.id = q.receipt_id AND g.tenant_id = q.tenant_id
+      WHERE q.goods_left AND g.posting_status_id IS NULL AND g.business_date < $1::date`,
+    [start],
+  );
+  return (await liveApprovalRequestIds(client, r.rows.map((row) => row.id))).length > 0;
 }

@@ -280,6 +280,8 @@ describe("the opening of older purchases", () => {
     const invoice = await invoices().getInvoice(caller(), open);
     expect(invoice["balance"]).toMatchObject({ state: "owed" });
     expect(invoice["outstandingAmount"]).toBe("7.500000");
+    // What was paid before the books stays in the invoice's history.
+    expect(invoice["paidAmount"]).toBe("3.000000");
     const paid = await pay(AFTER, open, "7.50");
     const feed = new ErpnextPostingService(env!.app, undefined, purchaseFeedAdapter);
     const { items } = (await feed.pullPostings({ tenantId: t.tenantId, since: null, limit: 500 })) as unknown as { items: Record<string, any>[] };
@@ -288,6 +290,21 @@ describe("the opening of older purchases", () => {
     expect(paid["posting"]).toMatchObject({ status: "pending" });
     const validate2 = workItemValidator();
     expect(validate2(sent) ? [] : validate2.errors).toEqual([]);
+  });
+
+  it("is refused while a return of goods that already left still waits for approval", async () => {
+    if (skipped()) return;
+    const { open, unbilled } = await olderBooks();
+    await admin.query(`DELETE FROM tenant_inventory_settings WHERE tenant_id = $1`, [t.tenantId]);
+    const asked = await returns().create(caller(), t.storeId, {
+      receiptId: unbilled.receiptId,
+      businessDate: OLD,
+      reason: "damaged",
+      goodsLeft: true,
+      lines: [{ receiptLineRef: unbilled.lineRef, quantity: "1" }],
+    });
+    expect(asked.state).toBe("pending");
+    expect((await refused(submit(carrying(open)))).unmet).toEqual(["older_return_waiting_approval"]);
   });
 
   it("after it, refuses every older document, and takes the late invoice of an older receipt", async () => {
@@ -351,6 +368,19 @@ describe("the opening of older purchases", () => {
     const validate = workItemValidator();
     expect(validate(item) ? [] : validate.errors).toEqual([]);
     expect((await invoices().getInvoice(caller(), late["invoiceId"] as string))["posting"]).toMatchObject({ status: "pending" });
+  });
+
+  it("bills an older receipt whose unit cost is finer than the feed carries, at the same amount", async () => {
+    if (skipped()) return;
+    const r = await purchasing().createReceipt(caller(), t.storeId, {
+      supplierId: t.supplierId,
+      businessDate: OLD,
+      lines: [{ tenantProductRef: t.products[1], quantity: "1", stockingUnit: "each", unitCost: "1.123456" }],
+    });
+    await post(true);
+    const late = await bill(AFTER, [r["receiptId"] as string], "1.12");
+    expect(late["posting"]).toMatchObject({ status: "pending" });
+    expect((late["lines"] as Record<string, string>[])[0]).toMatchObject({ unitCost: "1.123500", lineCost: "1.120000" });
   });
 
   it("refuses, while posting is on, a return dated before its receipt", async () => {

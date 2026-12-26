@@ -648,6 +648,7 @@ components:
         - transfers_on_the_way
         - older_purchases_differ
         - stock_on_hand
+        - older_return_waiting_approval
       description: >
         `start_day_not_begun` the start day has not begun yet in every store
         that holds stock; `store_unmapped`, `store_time_zone_differs`,
@@ -669,7 +670,9 @@ components:
         `older_purchases_differ` (RTV-127) the payables that name a purchase
         invoice, or `receivedNotBilled`, do not match
         `consoleGetOlderPurchases`; `stock_on_hand` `nothingToOpen` while a
-        store holds a quantity of some product.
+        store holds a quantity of some product; `older_return_waiting_approval`
+        goods bought before the start already left and their return still waits
+        for a second person, so it is approved or rejected first.
 
     OlderPurchases:
       type: object
@@ -782,7 +785,7 @@ components:
             reverse, so the accountant records the money by hand.
         unmet:
           type: array
-          maxItems: 16
+          maxItems: 17
           description: >
             What a submit now would refuse and that does not depend on its
             content; empty while no batch can be submitted. The transfers are
@@ -832,7 +835,7 @@ components:
         unmet:
           type: array
           minItems: 1
-          maxItems: 16
+          maxItems: 17
           items:
             $ref: "#/components/schemas/OpeningUnmetCode"
         fiscalYearMissingDays:

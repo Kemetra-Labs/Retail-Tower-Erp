@@ -96,13 +96,13 @@ const INVOICE_FACTS_SQL = `
       SELECT sum(a.amount) FILTER (WHERE NOT ${refusedPayment('po')}) AS recorded,
              sum(a.amount) FILTER (WHERE ${refusedPayment('po')}) AS refused,
              sum(a.amount) FILTER (WHERE ${unsurePayment('po')} AND NOT ${notInReading('po')}) AS unsure_in,
-             sum(a.amount) FILTER (WHERE NOT ${refusedPayment('po')} AND ${notInReading('po')}) AS waiting
+             -- RTV-127: what was paid before the books is already off the opening bill, so it does not wait for ERPNext.
+             sum(a.amount) FILTER (WHERE NOT ${refusedPayment('po')} AND ${notInReading('po')}
+                                     AND (oc.invoice_id IS NULL OR p.posting_status_id IS NOT NULL)) AS waiting
         FROM supplier_payment_allocations a
         JOIN supplier_payments p ON p.id = a.payment_id
         LEFT JOIN ${purchasePostingOutcomesRelationSql('po')} ON po.id = p.posting_status_id
-       WHERE a.tenant_id = i.tenant_id AND a.invoice_id = i.id
-         -- RTV-127: what was paid before the books is already off the opening bill.
-         AND (oc.invoice_id IS NULL OR p.posting_status_id IS NOT NULL)) pay ON true
+       WHERE a.tenant_id = i.tenant_id AND a.invoice_id = i.id) pay ON true
     LEFT JOIN LATERAL (
       SELECT COALESCE(sum(r.total_cost) FILTER (WHERE ro.status IS DISTINCT FROM 'permanently_rejected'), 0) AS amount,
              COALESCE(sum(rc.available), 0) AS credit,

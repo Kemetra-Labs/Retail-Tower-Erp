@@ -7,4 +7,4 @@ export { purchasePostedBefore, supplierNames } from "./opening-parties";
 export { unmetPurchaseConnectorReadiness, unpostedPurchasesFrom } from "./purchase-posting-activation.service";
 export { lockPurchasingSettings } from "./purchasing.store";
 /** RTV-127: what is still open on the purchases from before the books start, which the opening must carry. */
-export { olderPurchases, type OlderPurchases } from "./older-purchases";
+export { olderPurchases, olderReturnsWaiting, type OlderPurchases } from "./older-purchases";

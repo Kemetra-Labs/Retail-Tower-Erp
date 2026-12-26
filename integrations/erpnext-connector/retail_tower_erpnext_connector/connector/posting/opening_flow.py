@@ -796,7 +796,14 @@ def _unbilled_account(body: OpeningLedgerPosting, port: OpeningErpPort, company:
 		return ""
 	account = port.unbilled_receipts_account(company)
 	facts = port.account_facts([account], company).get(account) if account else None
-	if facts is None or not facts.exists or facts.is_group or facts.disabled or facts.frozen:
+	if (
+		facts is None
+		or not facts.exists
+		or facts.is_group
+		or facts.disabled
+		or facts.frozen
+		or facts.profit_and_loss
+	):
 		raise _refuse(
 			"unmapped_account",
 			f"Company {company!r} has no usable 'stock received but not billed' account: {account!r}",

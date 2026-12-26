@@ -46,7 +46,7 @@ import {
 } from './purchasing.base';
 import { purchaseItemRefs } from '../erp-sync';
 import { isCarried, isOlder, readBooksDates, type BooksDates } from './books-dates';
-import { COST_SCALE, CURRENCY_SCALE, QUANTITY_SCALE, atScale, fromScaled, lineCostOf, toScaled } from './purchasing.money';
+import { COST_SCALE, CURRENCY_SCALE, QUANTITY_SCALE, atScale, fromScaled, lineCostOf, toScaled, POSTED_COST_SCALE } from './purchasing.money';
 import { invoiceBody } from './purchasing.projection';
 import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, type ReceiptLineRow, type SupplierRow } from './purchasing.store';
 import { invoiceBalances, type InvoicePayment } from './supplier-balance.store';
@@ -135,6 +135,20 @@ function checkPostedTotal(supplierTotal: string): void {
   if (atScale(supplierTotal, CURRENCY_SCALE) === null) {
     throw invalid(`supplierTotal has more than ${CURRENCY_SCALE} decimal places, the most an invoice sent to ERPNext can total.`);
   }
+}
+
+/**
+ * RTV-127: an older receipt may hold a unit cost finer than the posting feed carries, taken while posting was off. The
+ * bill sends it at the feed's precision when that gives the same line amount, and is refused otherwise.
+ */
+function postableUnitCost(unitCost: string, quantity: string, lineCost: string): string {
+  const step = 10n ** BigInt(COST_SCALE - POSTED_COST_SCALE);
+  const rounded = ((toScaled(unitCost, COST_SCALE)! + step / 2n) / step) * step;
+  const amount = lineCostOf(toScaled(quantity, QUANTITY_SCALE)!, rounded);
+  if (amount * CENT_AT_COST_SCALE !== toScaled(lineCost, COST_SCALE)!) {
+    throw unprocessable('receipt_not_billable', 'A receipt line has a unit cost with more decimals than ERPNext can be sent without changing its amount.');
+  }
+  return fromScaled(rounded, COST_SCALE);
 }
 
 /** RTV-127: what the books start date and the posting switch allow a bill for these receipts. */
@@ -293,6 +307,8 @@ export class SupplierInvoiceService extends PurchasingBase {
       ? await purchaseItemRefs(client, [...new Set(billed.filter((b) => carried.has(b.line.receipt_id)).map((b) => b.line.tenant_product_ref))])
       : new Map<string, string>();
     const itemRef = (l: ReceiptLineRow): string | null => (carried.has(l.receipt_id) ? older.get(l.tenant_product_ref) ?? null : l.erpnext_item_ref);
+    const unitCostOf = (b: (typeof billed)[number]): string =>
+      posts && carried.has(b.line.receipt_id) ? postableUnitCost(b.line.unit_cost, b.quantity, b.lineCost) : b.line.unit_cost;
     if (posts && billed.some((b) => itemRef(b.line) === null)) {
       throw unprocessable('item_not_mapped', 'A billed receipt line has no ERPNext Item.');
     }
@@ -303,17 +319,20 @@ export class SupplierInvoiceService extends PurchasingBase {
     return {
       storeId: null,
       receiptIds: ids,
-      lines: billed.map(({ line: l, quantity, lineCost }) => ({
+      lines: billed.map((b) => {
+        const { line: l, quantity, lineCost } = b;
+        return {
         receiptId: l.receipt_id,
         receiptLineId: l.id,
         tenantProductRef: l.tenant_product_ref,
         productName: l.product_name,
         quantity,
         stockingUnit: l.stocking_unit,
-        unitCost: l.unit_cost,
+        unitCost: unitCostOf(b),
         lineCost,
         erpnextItemRef: posts ? itemRef(l) : null,
-      })),
+        };
+      }),
       netAmount,
       beforeReturns: beforeReturns === netAmount ? null : beforeReturns,
       direct: null,

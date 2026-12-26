@@ -363,7 +363,7 @@ export class BooksCutoverService {
       const startDate = (await latestBooksStart(client, tenantId))?.startDate ?? null;
       if (startDate === null) return { startDate, invoices: [], receivedNotBilled: "0" };
       return { startDate, ...(await olderPurchases(client, startDate)) };
-    });
+    }, { oneSnapshot: true });
   }
 
   async submit(input: SubmitInput): Promise<BooksCutoverBody> {
