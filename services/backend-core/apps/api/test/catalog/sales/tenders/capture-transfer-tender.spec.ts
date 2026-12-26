@@ -1,6 +1,6 @@
 /**
  * RTV-170: `mobile_wallet` and `instapay` sale tenders, end to end against a
- * real RLS-forced Postgres (the capture harness). Migration 0199.
+ * real RLS-forced Postgres (the capture harness). Migration 0200.
  *   - gate off (the default): 400, and nothing is recorded;
  *   - gate on: recorded and read back with the reference, valid against
  *     `Sale` in sales.yaml; a replay is the same sale, a changed reference a 409;

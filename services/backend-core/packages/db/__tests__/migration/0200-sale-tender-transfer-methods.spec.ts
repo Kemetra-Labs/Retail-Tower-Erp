@@ -1,5 +1,5 @@
 /**
- * RTV-170: `0199_sale_tender_transfer_methods` on a real PostgreSQL.
+ * RTV-170: `0200_sale_tender_transfer_methods` on a real PostgreSQL.
  *
  * On `sale_tenders` and `sale_credit_reversal_tenders` alike:
  *   - after UP `mobile_wallet` and `instapay` are methods and may carry a short
@@ -22,9 +22,9 @@ import { applyMigrationsBefore, asMigrationOwner, errorCode, runSqlFile } from "
 import { startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0199_sale_tender_transfer_methods.sql";
+const UP_NAME = "0200_sale_tender_transfer_methods.sql";
 const UP_PATH = resolve(DRIZZLE_DIR, UP_NAME);
-const DOWN_PATH = resolve(DRIZZLE_DIR, "0199_sale_tender_transfer_methods.down.sql");
+const DOWN_PATH = resolve(DRIZZLE_DIR, "0200_sale_tender_transfer_methods.down.sql");
 const TABLES = ["sale_tenders", "sale_credit_reversal_tenders"] as const;
 type Table = (typeof TABLES)[number];
 const OWNER = { role: "rtv170_migration_owner", tables: [...TABLES], functions: [] };
@@ -89,7 +89,7 @@ async function withoutForeignKeys(fn: (db: Db) => Promise<unknown>): Promise<voi
   }
 }
 
-describe.each(TABLES)("0199 on %s", (table) => {
+describe.each(TABLES)("0200 on %s", (table) => {
   it("before UP neither method is accepted", async () => {
     if (skip()) return;
     // The first table's cases run UP below, so only that table starts at 0198.
@@ -121,7 +121,7 @@ describe.each(TABLES)("0199 on %s", (table) => {
   });
 });
 
-describe("0199 DOWN", () => {
+describe("0200 DOWN", () => {
   it.each(TABLES)("refuses while %s holds a wallet tender, and changes nothing", async (table) => {
     if (skip()) return;
     const e = guard();

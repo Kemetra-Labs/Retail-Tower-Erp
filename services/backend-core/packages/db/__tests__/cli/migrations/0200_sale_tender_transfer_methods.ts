@@ -1,11 +1,11 @@
 /**
- * 0199_sale_tender_transfer_methods (RTV-170): the four widened CHECKs. Each
+ * 0200_sale_tender_transfer_methods (RTV-170): the four widened CHECKs. Each
  * keeps its name across up and down, so the probe reads the definitions.
  */
 import type { MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {
-  id: "0199_sale_tender_transfer_methods",
+  id: "0200_sale_tender_transfer_methods",
   probe: {
     measure: async (db) => [
       await db.count(

@@ -59,7 +59,7 @@ import { createWindowFactory } from './app/bootstrap-window.js';
 import { createDatabaseHolder } from './app/bootstrap-db.js';
 import { resolveApiBaseUrl, resolveAuthExchanger, resolveMigrationsDir } from './bootstrap/env.js';
 import { assessRuntimeConfig, initBakedLaneConfig } from './config/lane-config.js';
-import { registerBranding } from './bootstrap/branding.js';
+import { registerStoreReadDowns } from './bootstrap/store-read-downs.js';
 import { registerDeviceHeartbeat } from './bootstrap/device-heartbeat.js';
 import { registerDeviceTokenRotation } from './bootstrap/device-token-rotation.js';
 import { registerCatalogue } from './bootstrap/catalogue.js';
@@ -1216,7 +1216,7 @@ singleInstanceReady
       operatorEnvelopeHolder, // RT-1490: the unknown-item capture's credential
     };
     const { bootPairing } = await registerCatalogue(deviceReadDownDeps, safeStorage, powerMonitor);
-    registerBranding(deviceReadDownDeps);
+    registerStoreReadDowns(deviceReadDownDeps);
     const heartbeatRef = registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService }); // RT-1312
 
     // RT-1219 — `payments.*` / `tender.*` IPC, manager recovery and the deferred voucher-reversal

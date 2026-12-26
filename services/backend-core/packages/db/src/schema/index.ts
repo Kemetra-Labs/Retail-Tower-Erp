@@ -79,6 +79,7 @@ export * from "./support-owner-invitations";
 export * from "./support-owner-recoveries";
 export * from "./tenant-branding";
 export * from "./tenant-vat-setting";
+export * from "./store-receipt-details";
 export * from "./vouchers/vouchers";
 export * from "./vouchers/voucher-eligible-stores";
 export * from "./vouchers/voucher-redemption-intents";

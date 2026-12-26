@@ -59,6 +59,7 @@ file: pricing/pricing-offline-settings.yaml be16f66ea24349a8c4ffd63b1f38f15b2853
 file: sale-sync-ops/sale-sync-ops.yaml 53766b0b95d26685dbac8d302207461633a5433a
 file: settlement/settlement.yaml 8e2469ac0fab260d4a7d2546ebe3fc90be7d3312
 file: shift-closes.openapi.yaml dbe1979465d3605fb63127e375eb93fa444de86c
+file: store-receipt-details.openapi.yaml 05f0bcf519d43597dd1395137dee5a1a1bd01470
 file: stores.openapi.yaml 88ebbb33ba16d07cb5df3953c81dda05d86ff10d
 file: tenant-access-entitlement.openapi.yaml 99debdd1faa166550e4e5d14aba1cc15302f9843
 file: tenant-branding.openapi.yaml d65c37ff628f84657618e5d596e0ce19a9b17fc2

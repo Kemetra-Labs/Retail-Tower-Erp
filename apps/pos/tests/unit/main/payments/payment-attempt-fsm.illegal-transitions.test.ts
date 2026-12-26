@@ -48,7 +48,7 @@ const MIGRATIONS = [
   '0016_payment_action_outbox_append_only_trigger.sql',
   '0017_extend_audit_event_categories.sql',
   '0082_payment_attempts_set_aside.sql',
-  '0088_tender_line_external_method.sql',
+  '0089_tender_line_external_method.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;

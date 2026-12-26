@@ -14,7 +14,7 @@
  *   - D2 methods, plus RT-1114 (0099) `voucher` (RT-1098 decision 4A: a
  *     voucher is a tender). Capture accepts it only behind the default-off
  *     `POS_SALE_VOUCHER_TENDER_ENABLED` deploy flag;
- *     RTV-170 (0199) adds `mobile_wallet` and `instapay`, behind the
+ *     RTV-170 (0200) adds `mobile_wallet` and `instapay`, behind the
  *     default-off `POS_SALE_TRANSFER_TENDER_ENABLED`;
  *   - `reference` is card_external only, in the contract shape;
  *   - RT-1114: `redemption_id` is set on a `voucher` tender and only there; it

@@ -844,7 +844,7 @@ info:
     two optional request fields and two new schemas; no existing field,
     `required` list, status or response changes.
 
-    RTV-170 (1.34.0-draft; [GATED: contract, migration 0199]), additive to a
+    RTV-170 (1.34.0-draft; [GATED: contract, migration 0200]), additive to a
     request and to two response enums: `SaleTender.method` and
     `CreditReversalRefundTender.method` gain `mobile_wallet` and `instapay`,
     money the customer sent from a phone and the cashier recorded. No payment

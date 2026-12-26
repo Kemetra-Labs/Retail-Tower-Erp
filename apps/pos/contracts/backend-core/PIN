@@ -23,3 +23,4 @@ file: pos-shifts.openapi.yaml 09fb4c7a30c6195c21a793ba3a05e8922f77d518
 file: pos-telemetry.openapi.yaml a3a7cafbc673d88dfa8a5680c779885293aac783
 file: pos-terminal-pairing.openapi.yaml 67b3935b099c5f8ad449434edbbe013a20c7274d
 file: pricing/pos-pricing.yaml e3be301c5aab85a3f09ffcafd913376c21984c6f
+file: store-receipt-details.openapi.yaml 05f0bcf519d43597dd1395137dee5a1a1bd01470

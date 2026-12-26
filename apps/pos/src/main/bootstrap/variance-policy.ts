@@ -9,6 +9,7 @@ import {
 } from '../cash-variance-policy/policy-service.js';
 import type { DatabaseHandle } from '../db/client.js';
 import type { SessionManager } from '../operator/session-manager.js';
+import { readStoreScope } from '../store-read/store-scope.js';
 import type { PairingStore } from '../pairing/store.js';
 
 /**
@@ -64,12 +65,7 @@ export function registerVariancePolicy(deps: VariancePolicyDeps): VariancePolicy
     client: createPolicyClient({ baseUrl: deps.apiBaseUrl, fetch: deps.backendFetch }),
     cache: createPolicyCache(deps.db),
     readDeviceToken: deps.readSendableDeviceToken,
-    getScope: async () => {
-      const status = await deps.pairingStore.getStatus();
-      return status.kind === 'paired'
-        ? { tenantId: status.tenant_id, branchId: status.branch_id }
-        : null;
-    },
+    getScope: () => readStoreScope(deps.pairingStore),
     now: deps.now,
   });
 

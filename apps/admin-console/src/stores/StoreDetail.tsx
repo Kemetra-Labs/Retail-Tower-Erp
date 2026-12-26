@@ -51,6 +51,7 @@ import { Link, useParams } from "react-router";
 import { ScopePrompt } from "./ScopePrompt";
 import { StoreHeroArt } from "./StoreHeroArt";
 import { StoreInitials } from "./StoreInitials";
+import { StoreReceiptSection } from "./StoreReceiptSection";
 import { StoreStateBadge } from "./StoreStateBadge";
 import { ZoneName } from "./ZoneName";
 import { useStoreDetail } from "./useStoreQueries";
@@ -197,6 +198,8 @@ export function StoreDetail(): React.JSX.Element {
           </p>
         </PanelBody>
       </DetailPanel>
+
+      <StoreReceiptSection storeId={store.id} />
 
       <StorePolicySection storeId={store.id} timeZone={store.timezone} />
 

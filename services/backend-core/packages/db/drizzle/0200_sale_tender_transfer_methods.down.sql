@@ -1,5 +1,5 @@
--- 0199_sale_tender_transfer_methods.down.sql - reverses
--- 0199_sale_tender_transfer_methods.sql (RTV-170).
+-- 0200_sale_tender_transfer_methods.down.sql - reverses
+-- 0200_sale_tender_transfer_methods.sql (RTV-170).
 --
 -- Restores the 0099 / 0107 method CHECKs and the 0033 / 0054 reference CHECKs.
 -- SAFETY (fail closed): each narrower CHECK is added VALIDATED, so this FAILS,

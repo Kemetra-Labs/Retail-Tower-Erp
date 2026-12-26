@@ -1,5 +1,5 @@
 /**
- * RTV-170 (`0088_tender_line_external_method`, [GATED: migration]) — one nullable column: every
+ * RTV-170 (`0089_tender_line_external_method`, [GATED: migration]) — one nullable column: every
  * existing line keeps its meaning (a card), and only a wallet or InstaPay payment can use it.
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { MIGRATIONS_DIR } from '../../db/__tests__/__helpers__/migrated-db.js';
 
-const MIGRATION = '0088_tender_line_external_method';
+const MIGRATION = '0089_tender_line_external_method';
 const read = (name: string): string => readFileSync(path.join(MIGRATIONS_DIR, name), 'utf8');
 
 let before: Uint8Array;
@@ -58,7 +58,7 @@ function insert(id: string, type: string, order: number, method?: string): void 
   );
 }
 
-describe('0088 payment_tender_lines.external_method', () => {
+describe('0089 payment_tender_lines.external_method', () => {
   it('keeps every row, index and trigger; an existing line has no method (a card)', () => {
     const then = { rows: rows('SELECT * FROM payment_tender_lines'), objects: objects() };
     db.exec(read(`${MIGRATION}.sql`));

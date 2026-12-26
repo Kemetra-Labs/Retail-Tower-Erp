@@ -63,7 +63,7 @@ export interface PaymentTenderLineRow {
    * in that request. Not null means the voucher may have been used. Main process only.
    */
   voucher_redeem_operator_user_id?: string | null;
-  /** RTV-170 (migration 0088) — a wallet or InstaPay payment; NULL is the card machine. */
+  /** RTV-170 (migration 0089) — a wallet or InstaPay payment; NULL is the card machine. */
   external_method?: ExternalMethod | null;
 }
 

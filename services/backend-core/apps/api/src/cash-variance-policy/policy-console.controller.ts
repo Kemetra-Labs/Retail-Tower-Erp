@@ -44,7 +44,7 @@ import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { SessionOnlyAdminGuard } from "../auth/session-only-admin.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
-import { AllStoreAccessGuard } from "../context";
+import { AllStoreAccessGuard, consoleSession } from "../context";
 import { TenantContextGuard } from "../context/tenant-context.guard";
 import type { TenantContextRequest } from "../context/types";
 import { Idempotent } from "../idempotency/idempotent.decorator";
@@ -136,7 +136,7 @@ export class CashVariancePolicyConsoleController {
   @Roles("owner", "tenant_admin", "store_manager")
   @Auditable("cash_variance_policy.store_read")
   storeRead(@Req() request: TenantContextRequest, @Param("store_id") storeId: string): Promise<StorePolicyBody> {
-    const input = session(request);
+    const input = consoleSession(request);
     const id = parseId(storeId, "store_id");
     annotateAudit(request, { store_id: id });
     return mapErrors(() => this.service.storeRead(input, id));
@@ -151,7 +151,7 @@ export class CashVariancePolicyConsoleController {
     @Param("store_id") storeId: string,
     @Query(new ZodValidationPipe(RevisionListQuerySchema)) query: RevisionListQuery,
   ): Promise<RevisionPage> {
-    const input = session(request);
+    const input = consoleSession(request);
     const id = parseId(storeId, "store_id");
     annotateAudit(request, { store_id: id });
     return mapErrors(() => this.service.storeRevisions({ ...input, ...page(query) }, id));
@@ -167,7 +167,7 @@ export class CashVariancePolicyConsoleController {
     @Param("store_id") storeId: string,
     @Body(new ZodValidationPipe(PublishStoreOverrideSchema)) body: PublishStoreOverrideBody,
   ): Promise<StorePolicyBody> {
-    const input = publisher(request, session(request));
+    const input = publisher(request, consoleSession(request));
     const id = parseId(storeId, "store_id");
     return mapErrors(() =>
       this.service.storePublish(input, {
@@ -193,16 +193,9 @@ function parseId(value: string, name: string): string {
   return parsed.data;
 }
 
-/** The session tenant and the context whose role and store scope bound the call. */
-function session(request: TenantContextRequest): ConsoleInput {
-  const ctx = request.context;
-  if (!ctx || ctx.tenantId === null) throw new UnauthorizedException("Unauthorized");
-  return { tenantId: ctx.tenantId, context: ctx };
-}
-
 /** The session, when `{tenant_id}` names the session's own tenant; any other tenant is the 404. */
 function sessionTenant(request: TenantContextRequest, tenantId: string): ConsoleInput {
-  const input = session(request);
+  const input = consoleSession(request);
   if (parseId(tenantId, "tenant_id") !== input.tenantId.toLowerCase()) throw new NotFoundException(NOT_FOUND);
   return input;
 }

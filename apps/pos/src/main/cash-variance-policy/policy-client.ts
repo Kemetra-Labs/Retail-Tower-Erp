@@ -19,12 +19,8 @@
  *   network / timeout / no token      → unreachable
  * Never throws.
  */
-import {
-  createBackendTransport,
-  statusOutcome,
-  type BackendAnswer,
-  type FetchLike,
-} from '../http/transport.js';
+import { conditionalGet, conditionalOutcome, strongEtag } from '../http/conditional-get.js';
+import { createBackendTransport, type BackendAnswer, type FetchLike } from '../http/transport.js';
 import { readPolicyBody, type WirePolicy } from './policy-wire.js';
 
 export const POLICY_PATH = '/api/pos/v1/store/cash-variance-policy';
@@ -49,25 +45,11 @@ export interface PolicyClientDeps {
   readonly fetch: FetchLike;
 }
 
-/** The answer to a status other than 200 / 304: 401 is the device's, any other is the server's. */
-const STATUS_OUTCOMES: Readonly<Partial<Record<number, PolicyReadOutcome>>> = {
-  401: { kind: 'unauthorized' },
-};
-const SERVER_ERROR: PolicyReadOutcome = { kind: 'server_error' };
-
-/**
- * Backend-Core's strong ETag (a quoted SHA-256) is the only value its `If-None-Match` accepts; any
- * other is a 400. The cache has no maximum age, so an ETag that does not match (an intermediary
- * weakened or rewrote it, or it is empty) is never kept: the next read is unconditional.
- */
-const STRONG_ETAG = /^"[0-9a-f]{64}"$/;
-
 /** A 200 answer: the policy and its ETag, or `unreadable` when it is off-contract. */
 function okOutcome(answer: BackendAnswer): PolicyReadOutcome {
   const policy = readPolicyBody(answer.json);
   if (policy === null) return { kind: 'unreadable' };
-  const etag = answer.headers?.['etag'];
-  return { kind: 'ok', policy, etag: etag !== undefined && STRONG_ETAG.test(etag) ? etag : null };
+  return { kind: 'ok', policy, etag: strongEtag(answer) };
 }
 
 export function createPolicyClient(deps: PolicyClientDeps): PolicyClient {
@@ -80,22 +62,8 @@ export function createPolicyClient(deps: PolicyClientDeps): PolicyClient {
 
   return {
     async read(deviceToken, ifNoneMatch) {
-      const answer = await transport.send({
-        method: 'GET',
-        path: POLICY_PATH,
-        bearer: deviceToken,
-        headers: {
-          Accept: 'application/json',
-          ...(ifNoneMatch === null ? {} : { 'If-None-Match': ifNoneMatch }),
-        },
-        readHeaders: ['etag'],
-      });
-      if (answer === null) return { kind: 'unreachable' };
-      if (answer.status === 200) return okOutcome(answer);
-      if (answer.status === 304) {
-        return ifNoneMatch === null ? { kind: 'unreadable' } : { kind: 'not_modified' };
-      }
-      return statusOutcome(answer.status, STATUS_OUTCOMES, SERVER_ERROR);
+      const answer = await conditionalGet(transport, POLICY_PATH, deviceToken, ifNoneMatch);
+      return conditionalOutcome(answer, ifNoneMatch, okOutcome);
     },
   };
 }

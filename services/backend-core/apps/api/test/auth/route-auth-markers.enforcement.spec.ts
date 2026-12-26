@@ -230,6 +230,8 @@ describe("route auth markers are enforced at the route (RT-129 / A9)", () => {
       "ShiftCashUpController.closeShift",
       "ShiftCashUpController.openShift",
       "ShiftCashUpController.recordCashMovement",
+      // RTV-166: the POS store receipt details read (device bearer only).
+      "StoreReceiptDetailsDeviceController.read",
       // RT-473 S2: the POS tenant branding read (device bearer only).
       "TenantBrandingDeviceController.read",
       // RT-451 S2: the TLV (envelope, or the device bearer with a live cashier claim).

@@ -1,4 +1,4 @@
--- 0199_sale_tender_transfer_methods.sql
+-- 0200_sale_tender_transfer_methods.sql
 --
 -- RTV-170 — `[GATED: contract, migration]`. Mobile wallet and InstaPay as sale
 -- tenders: the customer paid from a phone and the cashier recorded it. No
@@ -9,7 +9,7 @@
 --   - packages/contracts/openapi/pos-sales/sales.yaml (`SaleTender`,
 --     `CreditReversalRefundTender`, 1.34.0-draft)
 --   - packages/db/src/schema/sales/sale-tenders.ts, sale-credit-reversals.ts
---   - packages/db/__tests__/migration/0199-sale-tender-transfer-methods.spec.ts
+--   - packages/db/__tests__/migration/0200-sale-tender-transfer-methods.spec.ts
 --
 -- Changes: four CHECKs, each widened. On `sale_tenders` and on
 -- `sale_credit_reversal_tenders` (a credit void mirrors each sale tender):

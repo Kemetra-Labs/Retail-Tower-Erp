@@ -447,6 +447,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "CashVariancePolicy",
     path: "services/backend-core/packages/contracts/openapi/cash-variance-policy.openapi.yaml",
   },
+  // Store receipt details (RTV-166): the store page's read and save, and the
+  // pairing form's pre-fill. The POS device read is not wrapped here.
+  {
+    name: "StoreReceiptDetails",
+    path: "services/backend-core/packages/contracts/openapi/store-receipt-details.openapi.yaml",
+  },
   // Console Sentry tunnel (RT-632 contract #817 / runtime #818; RT-673): only
   // `consoleGetTelemetryConfig` is wrapped. The SDK posts envelopes to the
   // tunnel itself, so `consoleForwardTelemetryEnvelope` is not called here.
