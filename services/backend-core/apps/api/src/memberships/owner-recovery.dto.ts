@@ -2,6 +2,7 @@
 import { z } from "zod";
 
 import { boundedText, TICKET_REF_PATTERN } from "../platform-support-sessions";
+import { boundedArray } from "../common/bounded-array";
 
 const DOCUMENTS = ["commercial_register", "tax_card", "national_id", "lease", "other_official"] as const;
 
@@ -10,7 +11,7 @@ const ProofSchema = z
   .object({
     number_on_file: z.boolean(),
     called_back: z.boolean(),
-    documents: z.array(z.enum(DOCUMENTS)).min(1).max(5),
+    documents: boundedArray(5, z.array(z.enum(DOCUMENTS)).min(1).max(5)),
   })
   .strict()
   .refine((proof) => new Set(proof.documents).size === proof.documents.length, "name each document once")

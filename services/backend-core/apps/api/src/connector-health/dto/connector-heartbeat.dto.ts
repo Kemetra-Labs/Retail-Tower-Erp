@@ -14,6 +14,7 @@
  * `packages/contracts/openapi/erpnext-connector/connector-health.yaml`.
  */
 import { z } from "zod";
+import { boundedArray } from "../../common/bounded-array";
 
 /** Posting work-item kinds a Connector can report (contract `PostingWorkItem.kind`). */
 const WORK_ITEM_KINDS = [
@@ -41,9 +42,9 @@ export const HeartbeatReportSchema = z
     // Connector-reported clock; provenance only, never used for the verdict (§X).
     sourceClockAt: z.string().datetime().optional(),
     // RT-1427 — Count activation evidence, self-reported on the same beat.
-    acceptedWorkItemKinds: z
+    acceptedWorkItemKinds: boundedArray(16, z
       .array(z.enum(WORK_ITEM_KINDS))
-      .max(16)
+      .max(16))
       // The contract declares `uniqueItems: true`; enforce it, do not store duplicates.
       .refine((kinds) => new Set(kinds).size === kinds.length, {
         message: "acceptedWorkItemKinds must be unique",

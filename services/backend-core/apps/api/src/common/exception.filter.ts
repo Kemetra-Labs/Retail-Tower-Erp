@@ -139,6 +139,9 @@ function extractEnvelopeFields(
   return { code: undefined, message: fallback };
 }
 
+/** The most validation issues one 400 response lists. A caller fixes these and sends again. */
+const MAX_VALIDATION_DETAILS = 100;
+
 /**
  * Global exception filter — formats every uncaught error into the uniform
  * `{ error: { code, message, request_id, details? } }` envelope.
@@ -179,7 +182,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         code: ErrorCodes.VALIDATION,
         message: "Request validation failed",
         requestId,
-        details: exception.issues,
+        details: exception.issues.slice(0, MAX_VALIDATION_DETAILS),
       });
       response.status(HttpStatus.BAD_REQUEST).json(envelope);
       return;

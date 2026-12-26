@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { hasNoNul, maxCodePoints, NO_NUL_MESSAGE, wellFormedText } from "../../../common/text-validation";
 import { ObservedInstant } from "../../connector-feed";
+import { boundedArray } from "../../../common/bounded-array";
 
 const text = (min: number) => z.string().min(min).superRefine(maxCodePoints(140)).refine(hasNoNul, NO_NUL_MESSAGE).superRefine(wellFormedText);
 const ProductRef = z
@@ -32,10 +33,10 @@ const ItemFactsSchema = z
 
 const CandidateSchema = z
   .object({
-    matchedBy: z
+    matchedBy: boundedArray(3, z
       .array(z.enum(["barcode", "sku", "name"]))
       .min(1)
-      .max(3)
+      .max(3))
       .refine((v) => new Set(v).size === v.length, "holds a key twice"),
     barcodeUnit: text(1).optional(),
     item: ItemFactsSchema,
@@ -48,7 +49,7 @@ const LineResultSchema = z.discriminatedUnion("result", [
     .object({
       productRef: ProductRef,
       result: z.literal("candidates"),
-      candidates: z.array(CandidateSchema).min(1).max(10),
+      candidates: boundedArray(10, z.array(CandidateSchema).min(1).max(10)),
       more: z.boolean(),
     })
     .strict(),
@@ -73,7 +74,7 @@ const LineResultSchema = z.discriminatedUnion("result", [
 ]);
 
 export const ItemSetupReportSchema = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("completed"), observedAt: ObservedInstant, lines: z.array(LineResultSchema).min(1).max(100) }).strict(),
+  z.object({ outcome: z.literal("completed"), observedAt: ObservedInstant, lines: boundedArray(100, z.array(LineResultSchema).min(1).max(100)) }).strict(),
   z.object({ outcome: z.literal("failed"), failureCode: z.enum(["not_ready", "read_failed"]), observedAt: ObservedInstant }).strict(),
 ]);
 

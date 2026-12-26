@@ -163,6 +163,18 @@ describe("GlobalExceptionFilter", () => {
     expect(Array.isArray(body.error.details)).toBe(true);
   });
 
+  it("lists at most 100 validation issues", () => {
+    const filter = new GlobalExceptionFilter();
+    const captured: CapturedResponse = {};
+    const { host } = makeHost({ requestId: REQ_ID }, captured);
+    const zodResult = z.array(z.string()).safeParse(Array.from({ length: 101 }, () => 1));
+    if (zodResult.success) throw new Error("expected zod failure");
+    filter.catch(zodResult.error, host);
+
+    const body = captured.body as { error: { details: unknown[] } };
+    expect(body.error.details).toHaveLength(100);
+  });
+
   it("formats unknown errors as 500 with a generic message (no internal leak)", () => {
     const filter = new GlobalExceptionFilter();
     const captured: CapturedResponse = {};
