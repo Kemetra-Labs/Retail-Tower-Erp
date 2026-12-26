@@ -50,6 +50,7 @@ export async function storeActivationStatus(
   warnLeadMs: number,
 ): Promise<StoreActivationStatus> {
   let below: string | null = null;
+  let inEffectRevision: number | null = null;
   let atRiskRevision: number | null = null;
   const warnLimitMs = nowMs + warnLeadMs;
   for (;;) {
@@ -69,10 +70,11 @@ export async function storeActivationStatus(
     for (const set of sets) {
       const at = inStore.get(set.id);
       if (at === undefined) continue;
-      if (at <= nowMs) return { inEffectRevision: set.revisionNo, atRiskRevision };
-      if (at <= warnLimitMs && atRiskRevision === null) atRiskRevision = set.revisionNo;
+      if (at <= nowMs && inEffectRevision === null) inEffectRevision = set.revisionNo;
+      else if (at > nowMs && at <= warnLimitMs && atRiskRevision === null) atRiskRevision = set.revisionNo;
+      if (inEffectRevision !== null && atRiskRevision !== null) return { inEffectRevision, atRiskRevision };
     }
-    if (page.rows.length < ACTIVATION_PAGE) return { inEffectRevision: null, atRiskRevision };
+    if (page.rows.length < ACTIVATION_PAGE) return { inEffectRevision, atRiskRevision };
     below = page.rows[page.rows.length - 1]!.revision_no;
   }
 }

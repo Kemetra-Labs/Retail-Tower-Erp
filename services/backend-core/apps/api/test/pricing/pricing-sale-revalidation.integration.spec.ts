@@ -106,21 +106,24 @@ async function seedFixture(admin: PgTestEnv["admin"]): Promise<void> {
     );
     await c.query(
       `INSERT INTO price_books (id, tenant_id, code, name, currency_code, tax_price_basis, pricing_context, is_default, created_by_user_id, correlation_id)
-       VALUES ($1, $2, 'retail', 'Retail', 'EGP', 'inclusive', 'retail', true, $3, $3)`,
+       VALUES ($1, $2, 'RETAIL', 'Retail', 'EGP', 'inclusive', 'retail', true, $3, $3)`,
       [BOOK_A, TENANT_A, AUTHOR],
     );
     await c.query(
       `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id)
-       VALUES ($1, $2, $3, 'default', 'Default', true, $4, $4)`,
+       VALUES ($1, $2, $3, 'DEFAULT', 'Default', true, $4, $4)`,
       [ZONE_DEFAULT, TENANT_A, BOOK_A, AUTHOR],
     );
     // Revision 1 (non-critical), Revision 2 (critical absolute on STORE_A), Revision 3 (critical store_local on STORE_LOCAL).
+    const hash = `sha256:${"0".repeat(64)}`;
     await c.query(
-      `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, revision_no, published_by_user_id, published_at, created_by_user_id, correlation_id)
-       VALUES ($1, $4, 'pricing', 'standard', 'rev1', 'published', 1, $5, '2026-12-01T00:00:00Z', $5, $5),
-              ($2, $4, 'pricing', 'emergency', 'rev2', 'published', 2, $5, '2026-12-10T09:50:00Z', $5, $5),
-              ($3, $4, 'pricing', 'emergency', 'rev3', 'published', 3, $5, '2026-12-10T09:50:00Z', $5, $5)`,
-      [CS_1, CS_2, CS_3, TENANT_A, AUTHOR],
+      `INSERT INTO change_sets (id, tenant_id, domain, kind, title, reason, state, validated_at_revision, preview_hash,
+                                target_store_set_hash, sensitive, approved_by_user_id, approved_at, revision_no,
+                                published_by_user_id, published_at, created_by_user_id, correlation_id)
+       VALUES ($1, $4, 'pricing', 'standard', 'rev1', NULL, 'published', 0, $6, $6, false, $5, '2026-12-01T00:00:00Z', 1, $5, '2026-12-01T00:00:00Z', $5, $5),
+              ($2, $4, 'pricing', 'emergency', 'rev2', 'urgent fix', 'published', 0, $6, $6, false, $5, '2026-12-10T09:50:00Z', 2, $5, '2026-12-10T09:50:00Z', $5, $5),
+              ($3, $4, 'pricing', 'emergency', 'rev3', 'urgent local fix', 'published', 0, $6, $6, false, $5, '2026-12-10T09:50:00Z', 3, $5, '2026-12-10T09:50:00Z', $5, $5)`,
+      [CS_1, CS_2, CS_3, TENANT_A, AUTHOR, hash],
     );
     await c.query(
       `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, earliest_effective_at, correlation_id, critical)

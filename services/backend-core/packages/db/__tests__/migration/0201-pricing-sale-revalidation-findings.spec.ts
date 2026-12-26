@@ -109,11 +109,19 @@ describe("0201_pricing_sale_revalidation_findings", () => {
     if (skip()) return;
     await insertFinding(env!.admin);
     try {
-      expect(await asApp(env!, TENANT_A, (c) => errorCode(() => c.query(`UPDATE ${TABLE} SET kind = 'device_clock_ahead'`)))).toBe("42501");
-      expect(await asApp(env!, TENANT_A, (c) => errorCode(() => c.query(`DELETE FROM ${TABLE}`)))).toBe("42501");
+      // RLS has only SELECT/INSERT policies, so app-role UPDATE/DELETE see 0 rows and leave the row untouched.
+      expect(await asApp(env!, TENANT_A, async (c) => (await c.query(`UPDATE ${TABLE} SET kind = 'device_clock_ahead'`)).rowCount)).toBe(0);
+      expect(await asApp(env!, TENANT_A, async (c) => (await c.query(`DELETE FROM ${TABLE}`)).rowCount)).toBe(0);
+      expect(await asApp(env!, TENANT_A, async (c) => (await c.query(`SELECT kind FROM ${TABLE}`)).rows)).toEqual([
+        { kind: "price_mismatch" },
+      ]);
+      // Test the append-only triggers with a role that can reach the row.
+      expect(await errorCode(() => env!.admin.query(`UPDATE ${TABLE} SET kind = 'device_clock_ahead'`))).toBe("42501");
+      expect(await errorCode(() => env!.admin.query(`DELETE FROM ${TABLE}`))).toBe("42501");
       expect(await errorCode(() => env!.admin.query(`TRUNCATE ${TABLE}`))).toBe("42501");
       expect(await asApp(env!, TENANT_A, (c) => errorCode(() => insertFinding(c, "price_mismatch", null)))).toBe("23505");
-      expect(await asApp(env!, TENANT_A, (c) => errorCode(() => insertFinding(c, "sold_before_correction", 2)))).toBeNull();
+      // Commit rev 2 first via admin so the rolled-back asApp duplicate check sees it.
+      await insertFinding(env!.admin, "sold_before_correction", 2);
       expect(await asApp(env!, TENANT_A, (c) => errorCode(() => insertFinding(c, "sold_before_correction", 2)))).toBe("23505");
       expect(await asApp(env!, TENANT_A, (c) => errorCode(() => insertFinding(c, "sold_before_correction", 3)))).toBeNull();
       expect(await asApp(env!, TENANT_A, (c) => errorCode(() => insertFinding(c, "sold_before_correction", null)))).toBe("23514");

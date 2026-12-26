@@ -40,6 +40,8 @@ jest.mock("@data-pulse-2/db", () => ({
   // RTV-92: the transfer health SQL is built with these at load.
   booksOpenedAtSql: jest.requireActual("@data-pulse-2/db").booksOpenedAtSql,
   booksWaitSql: jest.requireActual("@data-pulse-2/db").booksWaitSql,
+  // RTV-20 B5: iso4217-minor-units re-exports this from @data-pulse-2/db.
+  minorUnitExponent: jest.requireActual("@data-pulse-2/db").minorUnitExponent,
   emit: async (
     client: { query: jest.Mock },
     input: { eventType: string; payload: Record<string, unknown> },
