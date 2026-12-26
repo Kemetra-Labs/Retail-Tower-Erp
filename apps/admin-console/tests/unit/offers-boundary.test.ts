@@ -43,7 +43,8 @@ const offerSrc = [
 ].join("\n");
 const brandSrc = [
   read("src/next/products/Brands.tsx"),
-  read("src/next/products/BrandSheet.tsx"),
+  read("src/next/products/NameList.tsx"),
+  read("src/next/products/NameSheet.tsx"),
   read("src/next/products/brandsLogic.ts"),
   read("src/catalog-core/useBrands.ts"),
   read("src/catalog-core/brandLogic.ts"),
@@ -103,6 +104,19 @@ describe("brand wrappers", () => {
     const src = read("src/lib/brand-queries.ts");
     expect(src).toContain('"/api/v1/catalog/brands"');
     expect(src).toContain('"/api/v1/catalog/brands/{brandId}"');
+    expect(src).not.toMatch(/\bfetch\s*\(/);
+  });
+});
+
+describe("category wrappers", () => {
+  test("the three category writes, on the generated category paths", () => {
+    const src = read("src/lib/category-queries.ts");
+    expect(src.match(/\bconsole[A-Z]\w+(?=\()/g)?.sort()).toEqual([
+      "consoleCreateCatalogCategory",
+      "consoleRenameCatalogCategory",
+      "consoleRetireCatalogCategory",
+    ]);
+    expect(src).toContain('"/api/v1/catalog/categories"');
     expect(src).not.toMatch(/\bfetch\s*\(/);
   });
 });

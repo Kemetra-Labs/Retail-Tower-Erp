@@ -8,6 +8,23 @@ import { type PanelCopy, panelCopyFor } from "../panel/copy";
  * untouched; Latin digits in both languages (owner decision 2026-12-05). No API identifier appears
  * in operator-facing text. Native Arabic review by a person is deferred to RT-1727.
  */
+/** The words one name list (brands or categories) says about itself. */
+export interface NameWords {
+  search: string;
+  shown: (shown: number, all: number) => string;
+  noMatchTitle: string;
+  noMatchBody: string;
+  emptyTitle: string;
+  scopeTitle: string;
+  created: string;
+  renamed: string;
+  retired?: string;
+  stale: string;
+  currentName: (name: string) => string;
+  notAvailableBody: string;
+  loadFailedBody: string;
+}
+
 export interface ProductsCopy extends PanelCopy {
   title: string;
   views: string;
@@ -16,6 +33,7 @@ export interface ProductsCopy extends PanelCopy {
   linkImport: string;
   askSlotLabel: string;
   tBrands: string;
+  tCategories: string;
   tUnmatched: string;
   refresh: string;
   refreshing: string;
@@ -184,18 +202,8 @@ export interface ProductsCopy extends PanelCopy {
   uGroupStore: (name: string) => string;
   uGroupSource: (name: string) => string;
   // Brands (RT-1743, S5)
-  bSearch: string;
-  bShown: (shown: number, all: number) => string;
-  bNoMatchTitle: string;
-  bNoMatchBody: string;
-  bEmptyTitle: string;
-  bScopeTitle: string;
-  bCreated: string;
-  bRenamed: string;
-  bStale: string;
-  bCurrentName: (name: string) => string;
-  bNotAvailableBody: string;
-  bLoadFailedBody: string;
+  brandWords: NameWords;
+  categoryWords: NameWords;
 }
 
 const en: ProductsCopy = {
@@ -207,6 +215,7 @@ const en: ProductsCopy = {
   linkImport: "Import",
   askSlotLabel: "Ask about the catalog",
   tBrands: "Brands",
+  tCategories: "Categories",
   tUnmatched: "Unmatched barcodes",
   refresh: "Refresh",
   refreshing: "Refreshing",
@@ -391,19 +400,38 @@ const en: ProductsCopy = {
       : `${n} items got no answer from the server; refresh to see their state.`,
   uGroupStore: (name) => `Store: \u2068${name}\u2069`,
   uGroupSource: (name) => `Source system: \u2068${name}\u2069`,
-  bSearch: "Find a brand",
-  bShown: (shown, all) => `Showing ${shown} of ${all} brands`,
-  bNoMatchTitle: "No brand matches",
-  bNoMatchBody: "Check the spelling, or clear the search.",
-  bEmptyTitle: "No brands yet",
-  bScopeTitle: "Choose an organization",
-  bCreated: "Brand added",
-  bRenamed: "Brand renamed",
-  bStale:
-    "Someone changed this brand while you were editing. The current name is shown below and your text is kept. Save again to apply it.",
-  bCurrentName: (name) => `Current name: \u2068${name}\u2069`,
-  bNotAvailableBody: "This brand is not in the list. It may have been renamed or never existed.",
-  bLoadFailedBody: "The brand list could not be read, so this brand cannot be shown. Try again.",
+  brandWords: {
+    search: "Find a brand",
+    shown: (shown, all) => `Showing ${shown} of ${all} brands`,
+    noMatchTitle: "No brand matches",
+    noMatchBody: "Check the spelling, or clear the search.",
+    emptyTitle: "No brands yet",
+    scopeTitle: "Choose an organization",
+    created: "Brand added",
+    renamed: "Brand renamed",
+    stale:
+      "Someone changed this brand while you were editing. The current name is shown below and your text is kept. Save again to apply it.",
+    currentName: (name) => `Current name: \u2068${name}\u2069`,
+    notAvailableBody: "This brand is not in the list. It may have been renamed or never existed.",
+    loadFailedBody: "The brand list could not be read, so this brand cannot be shown. Try again.",
+  },
+  categoryWords: {
+    search: "Find a category",
+    shown: (shown, all) => `Showing ${shown} of ${all} categories`,
+    noMatchTitle: "No category matches",
+    noMatchBody: "Check the spelling, or clear the search.",
+    emptyTitle: "No categories yet",
+    scopeTitle: "Choose an organization",
+    created: "Category added",
+    renamed: "Category renamed",
+    retired: "Category retired",
+    stale: "Someone else changed this category. The list was read again. Check it, then try again.",
+    currentName: (name) => `Current name: \u2068${name}\u2069`,
+    notAvailableBody:
+      "This category is not in the list. It may have been retired or never existed.",
+    loadFailedBody:
+      "The category list could not be read, so this category cannot be shown. Try again.",
+  },
 };
 
 const ar: ProductsCopy = {
@@ -415,6 +443,7 @@ const ar: ProductsCopy = {
   linkImport: "الاستيراد",
   askSlotLabel: "اسأل عن الكتالوج",
   tBrands: "العلامات التجارية",
+  tCategories: "الفئات",
   tUnmatched: "باركودات غير معروفة",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث",
@@ -592,19 +621,36 @@ const ar: ProductsCopy = {
   uUnanswered: (n) => `لم يرد الخادم بحالة ${n} من العناصر؛ حدّث القائمة لمعرفة حالتها.`,
   uGroupStore: (name) => `المتجر: \u2068${name}\u2069`,
   uGroupSource: (name) => `نظام المصدر: \u2068${name}\u2069`,
-  bSearch: "ابحث عن علامة تجارية",
-  bShown: (shown, all) => `العلامات التجارية المعروضة: ${shown} من ${all}`,
-  bNoMatchTitle: "لا توجد علامة مطابقة",
-  bNoMatchBody: "راجع الكتابة أو امسح البحث.",
-  bEmptyTitle: "لا توجد علامات تجارية بعد",
-  bScopeTitle: "اختر مؤسسة",
-  bCreated: "أُضيفت العلامة التجارية",
-  bRenamed: "تغيّر اسم العلامة التجارية",
-  bStale:
-    "غيّر شخص آخر هذه العلامة أثناء التعديل. يظهر الاسم الحالي أدناه وما كتبته محفوظ. احفظ مرة أخرى لتطبيقه.",
-  bCurrentName: (name) => `الاسم الحالي: \u2068${name}\u2069`,
-  bNotAvailableBody: "هذه العلامة ليست في القائمة. ربما تغيّر اسمها أو لم تكن موجودة.",
-  bLoadFailedBody: "تعذّرت قراءة قائمة العلامات التجارية، فلا يمكن عرض هذه العلامة. حاول مرة أخرى.",
+  brandWords: {
+    search: "ابحث عن علامة تجارية",
+    shown: (shown, all) => `العلامات التجارية المعروضة: ${shown} من ${all}`,
+    noMatchTitle: "لا توجد علامة مطابقة",
+    noMatchBody: "راجع الكتابة أو امسح البحث.",
+    emptyTitle: "لا توجد علامات تجارية بعد",
+    scopeTitle: "اختر مؤسسة",
+    created: "أُضيفت العلامة التجارية",
+    renamed: "تغيّر اسم العلامة التجارية",
+    stale:
+      "غيّر شخص آخر هذه العلامة أثناء التعديل. يظهر الاسم الحالي أدناه وما كتبته محفوظ. احفظ مرة أخرى لتطبيقه.",
+    currentName: (name) => `الاسم الحالي: \u2068${name}\u2069`,
+    notAvailableBody: "هذه العلامة ليست في القائمة. ربما تغيّر اسمها أو لم تكن موجودة.",
+    loadFailedBody: "تعذّرت قراءة قائمة العلامات التجارية، فلا يمكن عرض هذه العلامة. حاول مرة أخرى.",
+  },
+  categoryWords: {
+    search: "ابحث عن فئة",
+    shown: (shown, all) => `الفئات المعروضة: ${shown} من ${all}`,
+    noMatchTitle: "لا توجد فئة مطابقة",
+    noMatchBody: "راجع الكتابة أو امسح البحث.",
+    emptyTitle: "لا توجد فئات بعد",
+    scopeTitle: "اختر مؤسسة",
+    created: "أُضيفت الفئة",
+    renamed: "تغيّر اسم الفئة",
+    retired: "أُوقفت الفئة",
+    stale: "غيّر شخص آخر هذه الفئة. أُعيدت قراءة القائمة. راجعها ثم حاول مرة أخرى.",
+    currentName: (name) => `الاسم الحالي: \u2068${name}\u2069`,
+    notAvailableBody: "هذه الفئة ليست في القائمة. ربما أُوقفت أو لم تكن موجودة.",
+    loadFailedBody: "تعذّرت قراءة قائمة الفئات، فلا يمكن عرض هذه الفئة. حاول مرة أخرى.",
+  },
 };
 
 const COPY: Record<Locale, ProductsCopy> = { ar, en };
