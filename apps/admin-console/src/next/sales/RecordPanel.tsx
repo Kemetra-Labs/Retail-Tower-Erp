@@ -50,6 +50,10 @@ function tenderLabel(c: SalesCopy, method: string): string {
       return c.tenderCard;
     case "sales.tender.voucher":
       return c.tenderVoucher;
+    case "sales.tender.mobile_wallet":
+      return c.tenderWallet;
+    case "sales.tender.instapay":
+      return c.tenderInstapay;
     default:
       return c.tenderUnknown;
   }

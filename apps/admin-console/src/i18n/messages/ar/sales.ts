@@ -125,6 +125,8 @@ export const sales = {
   "sales.tender.cash": "نقدًا",
   "sales.tender.card_external": "بطاقة (جهاز دفع خارجي)",
   "sales.tender.voucher": "قسيمة",
+  "sales.tender.mobile_wallet": "محفظة إلكترونية",
+  "sales.tender.instapay": "إنستاباي",
   "sales.tender.unknownMethod": "طريقة أخرى",
 
   // --- Detail ------------------------------------------------------------------

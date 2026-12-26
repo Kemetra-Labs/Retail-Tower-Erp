@@ -111,6 +111,8 @@ export const sales: MessagesOf<typeof ar> = {
   "sales.tender.cash": "Cash",
   "sales.tender.card_external": "Card (external terminal)",
   "sales.tender.voucher": "Voucher",
+  "sales.tender.mobile_wallet": "Mobile wallet",
+  "sales.tender.instapay": "InstaPay",
   "sales.tender.unknownMethod": "Other method",
 
   // --- Detail ------------------------------------------------------------------

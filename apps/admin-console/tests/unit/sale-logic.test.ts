@@ -197,6 +197,8 @@ describe("labels and gates", () => {
     );
     expect(erpStateKey({ erpPostingState: "weird" })).toBe("sales.erp.unknown");
     expect(tenderMethodKey({ method: "card_external" })).toBe("sales.tender.card_external");
+    expect(tenderMethodKey({ method: "mobile_wallet" })).toBe("sales.tender.mobile_wallet");
+    expect(tenderMethodKey({ method: "instapay" })).toBe("sales.tender.instapay");
     expect(tenderMethodKey({ method: "voucher" })).toBe("sales.tender.voucher");
     expect(tenderMethodKey({ method: "gift_card" })).toBe("sales.tender.unknownMethod");
   });
