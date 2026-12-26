@@ -190,6 +190,30 @@ describe.each(["en", "ar"] as const)("categories in %s", (locale) => {
     expect(categoriesRead).toHaveBeenCalledTimes(1);
   });
 
+  test("add: a throttled retry keeps the key of the create that may have landed", async () => {
+    createWrite
+      .mockResolvedValueOnce(fail(500, "internal_error"))
+      .mockResolvedValueOnce(fail(429, "rate_limited"))
+      .mockResolvedValue(ok(category(C2, "Bakery"), 201));
+    mount();
+    await open(w.add);
+    type("Bakery");
+    const button = () =>
+      within(sheet()).getByRole("button", {
+        name: locale === "en" ? "Add category" : "إضافة الفئة",
+      });
+    for (let call = 1; call <= 2; call += 1) {
+      submit();
+      await waitFor(() => expect(createWrite).toHaveBeenCalledTimes(call));
+      await waitFor(() => expect(button()).toHaveProperty("disabled", false));
+    }
+    submit();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const keys = createWrite.mock.calls.map((c) => c[1]);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(1);
+  });
+
   test("add: one keyed POST with the trimmed name, then the list is read again", async () => {
     createWrite.mockResolvedValue(ok(category(C2, "Bakery"), 201));
     mount();
@@ -244,7 +268,7 @@ describe.each(["en", "ar"] as const)("categories in %s", (locale) => {
     press(w.confirmRetire);
     expect(await within(sheet()).findByText(w.inUse)).toBeTruthy();
     expect(within(sheet()).getByRole("link", { name: w.showProducts }).getAttribute("href")).toBe(
-      `/next/products?category=${C2}`,
+      `/next/products?category=${C2}&status=any`,
     );
     expect(within(sheet()).getByRole("button", { name: w.confirmRetire })).toHaveProperty(
       "disabled",

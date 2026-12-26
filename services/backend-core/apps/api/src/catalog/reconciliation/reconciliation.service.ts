@@ -134,7 +134,7 @@ class AliasConflictSentinel extends Error {
 }
 
 /** Rejection reasons that emit `unknown_item.reconciliation_conflict_rejected`. */
-type RejectionReason = "alias_conflict" | "target_unavailable" | "already_reconciled";
+type RejectionReason = "alias_conflict" | "target_unavailable" | "already_reconciled" | "category_unavailable";
 
 /** Subject for conflict-rejection audit events (FR-082). */
 const RECONCILIATION_CONFLICT_REJECTED = "unknown_item.reconciliation_conflict_rejected";
@@ -610,7 +610,8 @@ export class ReconciliationService {
       recordUnknownItemResolved({ action: "created" });
     } else if (
       result.kind === "alias_conflict" ||
-      result.kind === "already_reconciled"
+      result.kind === "already_reconciled" ||
+      result.kind === "category_unavailable"
     ) {
       // T651 / FR-043: alias unique-index violation increments the
       // duplicate-alias counter (alias_conflict only).

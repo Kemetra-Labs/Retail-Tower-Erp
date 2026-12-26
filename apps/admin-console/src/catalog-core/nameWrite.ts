@@ -20,7 +20,7 @@ export function normalizeName(raw: string): string {
 export function validateName(raw: string, ns: NameNs): MessageKey | undefined {
   const name = normalizeName(raw);
   if (name === "") return `${ns}.form.nameRequired` as MessageKey;
-  return name.length > NAME_MAX ? (`${ns}.form.nameTooLong` as MessageKey) : undefined;
+  return [...name].length > NAME_MAX ? (`${ns}.form.nameTooLong` as MessageKey) : undefined;
 }
 
 export type NameRefusal =
@@ -34,7 +34,7 @@ export type NameRefusal =
   | { kind: "inUse"; requestId?: string }
   /** 425 and a 5xx: the write may have landed; retrying with the same key replays it. */
   | { kind: "uncertain"; messageKey: MessageKey; requestId?: string }
-  | { kind: "failed"; messageKey: MessageKey; requestId?: string };
+  | { kind: "failed"; messageKey: MessageKey; requestId?: string; throttled?: true };
 
 export type NameWriteOutcome = { kind: "ok" } | NameRefusal;
 
@@ -77,5 +77,7 @@ export function classifyNameRefusal(result: WrapperResult, op: NameOp, ns: NameN
     kind: "failed",
     messageKey: key(FAILURE_WORDS[result.status] ?? "generic"),
     requestId,
+    // Throttled: nothing was decided, so an earlier create of this name may still have landed.
+    ...(result.status === 429 ? { throttled: true as const } : {}),
   };
 }

@@ -33,6 +33,7 @@ import { SES_OWNER_ALL } from "../erpnext-reconciliation/__support__/read-store-
 import { idempotencyProviders } from "./__support__/idempotency-fakes";
 import { seedMapValidateFixture } from "./__support__/map-validate-fixture";
 import { auditsOf, batchRow, DRINKS, importClient, resetImports, seedProductA, type Batch, type Summary } from "./__support__/review-publish-client";
+import type { PoolClient } from "pg";
 
 const h = scopedHttpHarness({
   label: "RT-1507 catalog-import publish",
@@ -457,6 +458,13 @@ async function until(condition: () => Promise<boolean>): Promise<void> {
   throw new Error("condition not reached");
 }
 
+/** Until a backend waits on a lock `holder` holds. Other spec files share the server, so "any waiter" would not do. */
+async function untilBlockedBy(holder: PoolClient): Promise<void> {
+  const pid = (await holder.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`)).rows[0]!.pid;
+  const waiting = `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))`;
+  await until(async () => ((await h.env().admin.query(waiting, [pid])).rowCount ?? 0) > 0);
+}
+
 describe("a console write that holds a product while the publish runs", () => {
   // The console edit locks the product first and the tenant offers lock second. The publish used to take the offers lock (the
   // catalog hook of its creates) before it locked the products it updates: a deadlock, answered 500.
@@ -473,7 +481,7 @@ describe("a console write that holds a product while the publish runs", () => {
       await other.query(`SELECT 1 FROM tenant_products WHERE id = $1 FOR NO KEY UPDATE`, [s.up2]);
       if (edits) await other.query(`UPDATE tenant_products SET name = $2 WHERE id = $1`, [s.up2, `Edited ${s.u}`]);
       const publishing = c.publish(SES_OWNER_ALL, s.batch.batchId, bodyOf(s.batch)).then((r) => r);
-      await until(async () => ((await admin.query(`SELECT 1 FROM pg_locks WHERE NOT granted`)).rowCount ?? 0) > 0);
+      await untilBlockedBy(other);
       await other.query(`SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, [`offers:${TENANT_A}`]);
       await other.query("COMMIT");
       const res = await publishing;
@@ -504,7 +512,7 @@ describe("a console write that holds a product while the publish runs", () => {
       await other.query("BEGIN");
       await other.query(`SELECT 1 FROM tenant_product_categories WHERE id = $1 FOR NO KEY UPDATE`, [created.rows[0]!.id]);
       const publishing = c.publish(SES_OWNER_ALL, batch.batchId, bodyOf(batch)).then((r) => r);
-      await until(async () => ((await admin.query(`SELECT 1 FROM pg_locks WHERE NOT granted`)).rowCount ?? 0) > 0);
+      await untilBlockedBy(other);
       await other.query(`SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, [`offers:${TENANT_A}`]);
       await other.query("COMMIT");
       const res = await publishing;

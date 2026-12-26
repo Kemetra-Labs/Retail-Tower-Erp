@@ -19,7 +19,9 @@ export function useCreateName<O extends NameWriteOutcome>(
   return useMutation({
     mutationFn: async (name: string): Promise<O> => {
       const outcome = await send(name, attempt.current.keyFor(name));
-      if (outcome.kind !== "uncertain") attempt.current.settle();
+      const undecided =
+        outcome.kind === "uncertain" || (outcome.kind === "failed" && outcome.throttled);
+      if (!undecided) attempt.current.settle();
       return outcome;
     },
     onSuccess: (outcome) => {

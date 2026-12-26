@@ -366,6 +366,10 @@ describe("RTV-165 — create with a category that is not an active one of the te
 
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe("category_unavailable");
+    expect(auditSpy.calls.at(-1)).toMatchObject({
+      action: "unknown_item.reconciliation_conflict_rejected",
+      metadata: { reason: "category_unavailable" },
+    });
     const products = await env!.admin.query(
       `SELECT 1 FROM tenant_products WHERE name = 'T635 category product'`,
     );
