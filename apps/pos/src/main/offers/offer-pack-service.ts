@@ -86,7 +86,7 @@ export interface OfferPackStore {
 }
 
 export interface OfferPackServiceDeps {
-  readonly clock: Pick<TrustedClock, 'observe' | 'elapsedSince' | 'wallAheadSince'>;
+  readonly clock: Pick<TrustedClock, 'observe' | 'elapsedSince' | 'wallAheadSince' | 'repairs'>;
   readonly store: OfferPackStore;
 }
 
@@ -122,12 +122,22 @@ export function createOfferPackService(deps: OfferPackServiceDeps): OfferPackSer
    * is still refused while the Pack is unproven or gone.
    */
   let floor: ServerReading | null = null;
+  let repairs = deps.clock.repairs;
+
+  /** A manager repaired the clock: the readings held here may be the wrong ones, so none is kept. */
+  function dropRepairedReadings(): void {
+    if (deps.clock.repairs === repairs) return;
+    repairs = deps.clock.repairs;
+    anchor = null;
+    floor = null;
+  }
 
   /**
    * The latest server time this process can vouch for: the server time of the held anchor (fresh or
    * stale alike), or of the dropped one, plus the monotonic time since; null before any read.
    */
   function trustedFloorMs(): number | null {
+    dropRepairedReadings();
     const from = anchor ?? floor;
     return from === null ? null : from.serverMs + Math.max(0, deps.clock.elapsedSince(from));
   }
@@ -151,6 +161,7 @@ export function createOfferPackService(deps: OfferPackServiceDeps): OfferPackSer
   }
 
   function currentView(): OfferPackView {
+    dropRepairedReadings();
     if (pack === null) return { kind: 'none' };
     if (anchor === null) return { kind: 'unproven', pack };
     const elapsed = deps.clock.elapsedSince(anchor);

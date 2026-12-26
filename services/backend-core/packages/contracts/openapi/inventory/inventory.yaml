@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.47.0-draft"
+  version: "1.48.0-draft"
   description: >
+    **1.48.0-draft (RTV-77, additive; [GATED: contract]).**
+    `WriteOffRequestLine` gains `recordedBatchQuantity`: what the store's ledger
+    holds of the line's batch while the request waits, so its approver sees it.
+    No operation, permission or write changes.
+
     **1.47.0-draft (RTV-92, additive; [GATED: contract]).**
     `ShipmentLegIntegrationState` gains `erp_neutral`: a leg of a Transfer
     dispatched before the day the business's books start in ERPNext. The opening
@@ -5724,6 +5729,7 @@ components:
         - inventoryStatus
         - trackingIdentityId
         - trackingCode
+        - recordedBatchQuantity
         - quantity
         - stockingUnit
         - reason
@@ -5741,6 +5747,15 @@ components:
         inventoryStatus: { $ref: "#/components/schemas/InventoryStatus" }
         trackingIdentityId: { type: [string, "null"], format: uuid }
         trackingCode: { type: [string, "null"] }
+        recordedBatchQuantity:
+          type: [string, "null"]
+          pattern: '^-?[0-9]+\.[0-9]{4}$'
+          description: >
+            RTV-77. What the store's ledger holds of this batch at the line's
+            location and status now, which may be zero or below. Set only while the
+            request is `pending`, on a line that names a batch and takes stock from
+            the store; null otherwise, and for every `short_close` line. Till sales
+            that named no batch are not in it.
         quantity: { $ref: "#/components/schemas/PositiveDecimalQuantity" }
         stockingUnit: { $ref: "#/components/schemas/StockingUnit" }
         reason: { type: string }

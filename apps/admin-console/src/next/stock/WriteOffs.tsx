@@ -11,6 +11,7 @@ import {
   LIST_STATES,
   NEW_PANEL,
   type WriteOffDraft,
+  batchShortfalls,
   daysBetween,
   draftFrom,
   isApproverRole,
@@ -72,6 +73,7 @@ function Row({ c, row, stores, me, names, all, onShowAll, box }: Readonly<RowPro
     .map((l) => l.occurredAt)
     .sort(compareCodeUnits)[0];
   const unknown = [...new Set(row.lines.flatMap((l) => l.unknownValueCause ?? []))];
+  const short = batchShortfalls([row]);
   return (
     <li className="d-wo-row">
       {box}
@@ -91,6 +93,15 @@ function Row({ c, row, stores, me, names, all, onShowAll, box }: Readonly<RowPro
               status={l.kind === "short_close" ? null : l.inventoryStatus}
               code={l.trackingCode}
             />
+            {l.recordedBatchQuantity != null ? (
+              <span className="d-muted">
+                {c.batchRecorded}:{" "}
+                <Mono value={`${fmtQty(l.recordedBatchQuantity)} ${l.stockingUnit}`} />
+              </span>
+            ) : null}
+            {short.has(`${row.id}:${l.lineNo}`) ? (
+              <span className="d-wo-flag">{c.batchShort}</span>
+            ) : null}
           </li>
         ))}
       </ul>

@@ -178,7 +178,9 @@ paths:
       description: >
         For use after something was settled in ERPNext. It also releases a
         product whose link a person retired, which is otherwise never asked about
-        again. A product that has a link keeps it. Repeating is safe. One id that
+        again. A product that has a link keeps it; when Retail Tower created its
+        Item, the Item is looked for, and made again if ERPNext no longer has it
+        (only while creation is approved). Repeating is safe. One id that
         is not a live product of the tenant is 404, and nothing is written.
       requestBody:
         required: true

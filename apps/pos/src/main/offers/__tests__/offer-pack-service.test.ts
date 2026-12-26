@@ -246,6 +246,20 @@ describe('offer pack service — trusted time (OD-8)', () => {
     }
   });
 
+  it('drops its readings when a manager repaired the clock, so the right server time is taken', () => {
+    const c = freshService();
+    let repairs = 0;
+    vi.spyOn(c.clock, 'repairs', 'get').mockImplementation(() => repairs);
+    c.advance(60 * 60_000);
+    repairs = 1;
+    expect(c.service.view().kind).toBe('unproven');
+    // Behind the dropped reading, and accepted: that reading came from the wrong time.
+    expect(c.service.applyNotModified({ serverTime: ISSUED_AT, monoAtStartMs: c.mono() })).toBe(
+      true,
+    );
+    expect(c.service.view().kind).toBe('fresh');
+  });
+
   it('still refuses a replay once the Pack has gone stale (the trusted time is a floor)', () => {
     const c = freshService();
     c.advance(25 * 3_600_000);

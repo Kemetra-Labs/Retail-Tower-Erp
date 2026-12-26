@@ -64,8 +64,9 @@ export const catalogue: CatalogueBridgeAPI = {
     ipcRenderer.invoke(
       CATALOGUE_IPC_CHANNELS.PRICING_STATUS,
     ) as Promise<CataloguePricingStatusResponse>,
-  repairPriceClock: () =>
+  repairPriceClock: (seen: { readonly till_at: string; readonly server_at: string }) =>
     ipcRenderer.invoke(
       CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK,
+      seen,
     ) as Promise<CatalogueRepairPriceClockResponse>,
 };

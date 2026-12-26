@@ -30,6 +30,7 @@ import {
   loadRefundTenders,
   loadReturnPromotionShares,
   loadSaleTenders,
+  readPostingCreditAllocation,
   readPostingResponsibilities,
   readPostingReturnLines,
   readPostingReversalSource,
@@ -190,7 +191,10 @@ export interface ReversalRef {
   readonly recordedAt: string;
   readonly businessDate?: string;
   readonly returnLines?: readonly ReturnWorkLine[];
+  /** A return's cash payouts. OMITTED on a credit sale's return that pays nothing out (RTV-112). */
   readonly refundTenders?: readonly RefundWorkTender[];
+  /** RTV-112: the part of a credit sale's void or return that lowers the payer's debt; omitted when zero. */
+  readonly receivableAdjustment?: { readonly adjustmentRef: string; readonly amount: string };
 }
 
 /** A 012 PostingWorkItem (sale_post; a reversal additionally carries reversalOf). */
@@ -513,17 +517,24 @@ function frozenVersionField(version: number | null): { resolutionVersion?: numbe
 async function buildReversalRef(
   client: PoolClient,
   sourceRefId: string,
-  sale: { source_system: string; external_id: string },
+  sale: { source_system: string; external_id: string; responsibility_count?: number },
 ): Promise<ReversalRef | null> {
   const rk = await readPostingReversalSource(client, sourceRefId);
   if (!rk) return null;
+
+  // RTV-112: only a credit sale's reversal has a split of cash and debt (and the feed offers it only with one).
+  const credit =
+    (sale.responsibility_count ?? 0) > 0 ? await readPostingCreditAllocation(client, sourceRefId) : null;
 
   let returnLines: ReturnWorkLine[] | undefined;
   let refundTenders: RefundWorkTender[] | undefined;
   if (rk.reversal_kind === "return") {
     // Fixed order so every re-pull of the feed is byte-identical.
     const rl = { rows: await readPostingReturnLines(client, sourceRefId) };
-    refundTenders = await loadRefundTenders(client, sourceRefId, rk.posting_deferred === true);
+    // RTV-112: a credit return that pays nothing out records no refund tender, so none is read.
+    if (credit === null || Number(credit.refundable) > 0) {
+      refundTenders = await loadRefundTenders(client, sourceRefId, rk.posting_deferred === true);
+    }
     // OD-11 (posting-feed 1.13.0-draft): the per-line clawback and give-back, derived from stored rows; none for a
     // return without an offer clawback, whose lines stay byte-identical.
     const promotionShares = await loadReturnPromotionShares(client, sourceRefId);
@@ -544,6 +555,9 @@ async function buildReversalRef(
     ...(rk.business_date === null ? {} : { businessDate: rk.business_date }),
     ...(returnLines === undefined ? {} : { returnLines }),
     ...(refundTenders === undefined ? {} : { refundTenders }),
+    ...(credit === null || credit.adjustment_ref === null
+      ? {}
+      : { receivableAdjustment: { adjustmentRef: credit.adjustment_ref, amount: credit.adjustment } }),
   };
 }
 

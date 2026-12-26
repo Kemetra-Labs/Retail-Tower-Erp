@@ -2,7 +2,7 @@ import { compareCodeUnits } from "@/lib/compare";
 import { useRateLimit } from "@/lib/useRateLimit";
 import type { WriteOffRequest } from "@/lib/write-off-queries";
 import type { KeyedWrite, WriteOffAnswer, useWriteOffDecisions } from "@/stock-core/useWriteOffs";
-import { REASON_MAX, committedOverlaps } from "@/stock-core/writeOffLogic";
+import { REASON_MAX, batchShortfalls, committedOverlaps } from "@/stock-core/writeOffLogic";
 import { useEffect, useId, useState } from "react";
 import { Mono } from "../panel/Mono";
 import { SavedToast, useToast } from "../panel/Toast";
@@ -41,6 +41,7 @@ function ApproveDialog({
   const [ticked, setTicked] = useState("");
   const checked = ticked === ids.join(",") && ids.length > 0;
   const waiting = useRateLimit().active;
+  const short = batchShortfalls([request]);
 
   async function approve(): Promise<void> {
     const answer = await write.submit(() => (checked ? ids : []));
@@ -61,6 +62,9 @@ function ApproveDialog({
               <li key={l.lineNo}>
                 <ProductName c={c} line={l} />{" "}
                 <Mono value={`${fmtQty(l.quantity)} ${l.stockingUnit}`} />
+                {short.has(`${request.id}:${l.lineNo}`) ? (
+                  <span className="d-wo-flag">{c.batchShort}</span>
+                ) : null}
               </li>
             ))}
           </ul>

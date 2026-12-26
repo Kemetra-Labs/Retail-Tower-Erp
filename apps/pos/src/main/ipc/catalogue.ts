@@ -143,6 +143,10 @@ export function registerCatalogueHandlers(ipcMain: IpcMain, deps: CatalogueHandl
 
   ipcMain.handle(
     CATALOGUE_IPC_CHANNELS.REPAIR_PRICE_CLOCK,
-    (): Promise<CatalogueRepairPriceClockResponse> => bridge.repairPriceClock(),
+    (_event, seen: unknown): Promise<CatalogueRepairPriceClockResponse> => {
+      // Only the two times the dialog showed; anything else matches no clock, so nothing is repaired.
+      const { till_at, server_at } = (seen ?? {}) as { till_at?: unknown; server_at?: unknown };
+      return bridge.repairPriceClock({ till_at: String(till_at), server_at: String(server_at) });
+    },
   );
 }

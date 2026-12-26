@@ -224,3 +224,72 @@ describe("erp-restore-reoffer", () => {
     expect(refs((await cli("list")).body)).toContain(OLD);
   });
 });
+
+// RTV-149: which linked Items the restored ERPNext lost, and a new question only for those Retail Tower can make.
+describe("erp-restore-reoffer items", () => {
+  async function items(list: string, rest: string[] = []): Promise<Record<string, unknown>> {
+    const lines: string[] = [];
+    await runRestoreReofferCli(["items", "--tenant", TENANT_A, "--erp-items", "-", "--json", ...rest], {
+      out: (l) => lines.push(l),
+      now: () => new Date(),
+      readLog: () => `item_code\n${list}`,
+      connect: connectFromEnv({ DATABASE_URL: pg.env().uriFor(APP_ROLE_NAME, APP_ROLE_PASSWORD) }),
+    });
+    return JSON.parse(lines[0]!) as Record<string, unknown>;
+  }
+  const wish = async (): Promise<unknown[]> =>
+    (await pg.env().admin.query(`SELECT asked_by::text FROM erpnext_item_setup_products WHERE tenant_id = $1`, [TENANT_A])).rows;
+  const source = (value: string): Promise<unknown> =>
+    pg.env().admin.query(`UPDATE erpnext_item_map SET suggestion_source = $3 WHERE tenant_id = $1 AND tenant_product_id = $2`, [
+      TENANT_A,
+      PRODUCT_A_ACTIVE,
+      value,
+    ]);
+
+  afterEach(async () => {
+    if (pg.skipped()) return;
+    await source("manual");
+    await pg.env().admin.query(`UPDATE erpnext_item_map SET erpnext_item_ref = 'ERP-ITEM-128' WHERE tenant_id = $1 AND tenant_product_id = $2`, [
+      TENANT_A,
+      PRODUCT_A_ACTIVE,
+    ]);
+    await pg.env().admin.query(`DELETE FROM erpnext_item_setup_products WHERE tenant_id = $1`, [TENANT_A]);
+  });
+
+  it("finds nothing when ERPNext has the code, whatever its case", async () => {
+    if (pg.skipped()) return;
+    expect(await items("erp-item-128\nother")).toMatchObject({ mode: "off", missing: [] });
+  });
+
+  it("leaves a hand-made link to a person", async () => {
+    if (pg.skipped()) return;
+    const body = await items("other", ["--ask", "--actor", ACTOR_A]);
+    expect(body).toMatchObject({ asked: true, missing: [{ productId: PRODUCT_A_ACTIVE, itemCode: "ERP-ITEM-128", canBeMadeAgain: false }] });
+    expect(await wish()).toEqual([]);
+  });
+
+  it("asks again for an Item Retail Tower made, only with --ask, and audits it", async () => {
+    if (pg.skipped()) return;
+    await source("created");
+    // Its own code, or it could not be made again.
+    await pg.env().admin.query(`UPDATE erpnext_item_map SET erpnext_item_ref = 'RT-' || tenant_product_id WHERE tenant_id = $1 AND tenant_product_id = $2`, [
+      TENANT_A,
+      PRODUCT_A_ACTIVE,
+    ]);
+    await pg.env().admin.query(
+      `INSERT INTO erpnext_item_setup_products (tenant_id, product_id, outcome, product, candidates, checked_at)
+       SELECT tenant_id, id, 'linked', jsonb_build_object('trackingMode', tracking_mode, 'expiryRequired', expiry_required, 'units', jsonb_build_array('each')), '[]', now()
+         FROM tenant_products WHERE id = $1`,
+      [PRODUCT_A_ACTIVE],
+    );
+    expect(await items("other")).toMatchObject({ asked: false, missing: [{ canBeMadeAgain: true }] });
+    expect(await wish()).toEqual([{ asked_by: null }]);
+    await items("other", ["--ask", "--actor", ACTOR_A]);
+    expect(await wish()).toEqual([{ asked_by: ACTOR_A }]);
+    const audit = await pg.env().admin.query(
+      `SELECT actor_user_id::text AS actor, metadata FROM audit_events WHERE tenant_id = $1 AND action = 'erpnext_item_setup.asked_again'`,
+      [TENANT_A],
+    );
+    expect(audit.rows.at(-1)).toEqual({ actor: ACTOR_A, metadata: { product_ids: [PRODUCT_A_ACTIVE], cause: "erpnext_restore" } });
+  });
+});

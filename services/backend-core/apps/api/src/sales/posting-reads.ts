@@ -221,6 +221,28 @@ export async function loadSaleTenders(
   }));
 }
 
+/** RTV-112: how a credit sale's void or return splits between cash paid out and the payer's debt. */
+export interface PostingCreditAllocation {
+  readonly refundable: string;
+  readonly adjustment: string;
+  /** Null exactly when the adjustment is zero (database check). */
+  readonly adjustment_ref: string | null;
+}
+
+/** The split recorded with a credit sale's reversal, by the ordinary void or return row it extends; else null. */
+export async function readPostingCreditAllocation(
+  client: PoolClient,
+  sourceRefId: string,
+): Promise<PostingCreditAllocation | null> {
+  const r = await client.query<PostingCreditAllocation>(
+    `SELECT refundable_amount::text AS refundable, adjustment_amount::text AS adjustment,
+            adjustment_ref::text AS adjustment_ref
+       FROM sale_credit_reversals WHERE void_id = $1 OR return_id = $1`,
+    [sourceRefId],
+  );
+  return r.rows[0] ?? null;
+}
+
 /** One responsibility line of a sale, before the posting side resolves its payer's ERPNext Customer link. */
 export interface PostingResponsibility {
   readonly payer_id: string;

@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
  * erp-restore-reoffer (Jira RTV-128). Operator CLI for ONE company, after ERPNext was restored from a backup: list the
- * sales and returns posted since that backup, then offer them to the Connector again. It adds no HTTP route.
+ * sales and returns posted since that backup, then offer them to the Connector again. Before that, `items` lists the
+ * linked Items the restored ERPNext does not have, and with `--ask` asks the Connector to make those Retail Tower made
+ * (RTV-149). It adds no HTTP route.
  * Runbook: docs/operations/shop-backup-restore.md.
  *
  *   node dist/cli/erp-restore-reoffer.js list  --tenant <uuid> --since 2027-01-10T07:00:00+02:00 [--erp-log -] [--json]
  *   node dist/cli/erp-restore-reoffer.js apply --tenant <uuid> --since 2027-01-10T07:00:00+02:00 --actor <uuid> \
  *     --expect <count from list> --reason "<why>" [--others-done]
+ *   node dist/cli/erp-restore-reoffer.js items --tenant <uuid> --erp-items - [--ask --actor <uuid>] [--json]
  *
  * `list` changes nothing. `apply` is one transaction, audited per posting under `--actor`; it cannot check who is typing,
  * so access to it is access to the API container.
@@ -18,7 +21,7 @@ import { readFileSync } from "node:fs";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { Pool } from "pg";
 
-import { reofferAfterErpRestore } from "../erp-sync";
+import { missingItemsAfterErpRestore, reofferAfterErpRestore } from "../erp-sync";
 import { runRestoreReofferCli, type RestoreReofferIo } from "./erp-restore-reoffer/cli";
 
 export function connectFromEnv(env: NodeJS.ProcessEnv): RestoreReofferIo["connect"] {
@@ -29,6 +32,10 @@ export function connectFromEnv(env: NodeJS.ProcessEnv): RestoreReofferIo["connec
     return {
       run: (input) =>
         runWithTenantContext(pool, { tenantId, isPlatformAdmin: false }, (client) => reofferAfterErpRestore(client, { tenantId, ...input })),
+      items: (input) =>
+        runWithTenantContext(pool, { tenantId, isPlatformAdmin: false }, (client) =>
+          missingItemsAfterErpRestore(client, { tenantId, ...input }),
+        ),
       close: () => pool.end(),
     };
   };

@@ -39,6 +39,8 @@ const REVIEWED_READERS = [
   // or audited.
   "apps/api/src/books-cutover/books-cutover.status.ts",
   "apps/api/src/erp-sync/books-cutover/books-cutover.store.ts",
+  // RTV-112: writes Backend-Core's own fixed words on a reversal born rejected; reads no Connector message.
+  "packages/db/src/helpers/credit-reversal-message.ts",
 ].sort();
 
 /** A write to a log, the console, Sentry, audit metadata or a labelled metric. */

@@ -55,9 +55,15 @@ function boot(): TrustedClock {
   });
 }
 
-const hear = (serverMs: number): void => {
-  clock.observe(serverMs, mono);
+/** An answer to a price check, or to the offer read when `fromPriceCheck` is false. */
+const hear = (serverMs: number, fromPriceCheck = true): void => {
+  clock.observe(serverMs, mono, fromPriceCheck);
 };
+/** The two times the dialog showed. */
+const seenAt = (tillMs: number, serverMs: number): { till_at: string; server_at: string } => ({
+  till_at: new Date(tillMs).toISOString(),
+  server_at: new Date(serverMs).toISOString(),
+});
 const rows = (sql: string): unknown[] => db.exec(sql)[0]?.values ?? [];
 const audits = (): unknown[] =>
   rows(
@@ -65,12 +71,14 @@ const audits = (): unknown[] =>
      WHERE action_category = 'terminal.trusted_clock.repaired'`,
   );
 
-function repair(): ReturnType<ReturnType<typeof createClockRepair>> {
+function repair(
+  seen = seenAt(NOW + 3 * DAY, NOW),
+): ReturnType<ReturnType<typeof createClockRepair>> {
   return createClockRepair({
     db: handleFor(db),
     clock,
     checks: {
-      now: () => {
+      fresh: () => {
         onCheck();
         return Promise.resolve();
       },
@@ -85,7 +93,7 @@ function repair(): ReturnType<ReturnType<typeof createClockRepair>> {
       },
     },
     logger,
-  })();
+  })(seen);
 }
 
 beforeAll(initMigratedDbTemplate);
@@ -244,12 +252,38 @@ describe('the clock repair', () => {
     },
   );
 
+  it('is not confirmed by an answer to the offer read', async () => {
+    onCheck = () => {
+      mono += 5;
+      hear(NOW + 5, false);
+    };
+    expect(await repair()).toEqual({ kind: 'refused', reason: 'not_confirmed' });
+    expect(audits()).toEqual([]);
+  });
+
+  it.each([
+    ['another till time', seenAt(NOW + 2 * DAY, NOW)],
+    ['a server time from long ago', seenAt(NOW + 3 * DAY, NOW - 11 * 60_000)],
+    ['a later server time', seenAt(NOW + 3 * DAY, NOW + 60_000)],
+    ['no times at all', { till_at: 'undefined', server_at: 'undefined' }],
+  ])('repairs only what the dialog showed, not %s', async (_name, seen) => {
+    expect(await repair(seen)).toEqual({ kind: 'refused', reason: 'not_confirmed' });
+    expect(clock.read().lowerMs).toBe(NOW + 3 * DAY);
+    expect(clock.repairs).toBe(0);
+  });
+
+  it('counts each repair, and only a repair', async () => {
+    expect(clock.repairs).toBe(0);
+    await repair();
+    expect(clock.repairs).toBe(1);
+  });
+
   it('allows for the time the two answers spent on the way', async () => {
     onCheck = () => {
       const startedAt = mono;
       // Read by the server as the request began, and three seconds on the way back.
       mono += 3_000;
-      clock.observe(NOW + 500, startedAt);
+      clock.observe(NOW + 500, startedAt, true);
     };
     expect(await repair()).toEqual({ kind: 'ok' });
   });

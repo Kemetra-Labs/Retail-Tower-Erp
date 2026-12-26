@@ -57,6 +57,8 @@ export interface ServerReading {
   readonly monoAtStartMs: number;
   readonly monoAtReceiptMs: number;
   readonly wallAtReceiptMs: number;
+  /** The pricing check asked for it; only such an answer confirms a repair. */
+  readonly fromPriceCheck?: boolean;
 }
 
 export interface Observation {
@@ -96,6 +98,7 @@ export class TrustedClock {
   /** Incidents of a closed episode that no save has accepted yet. */
   private unsavedIncidents: readonly ClockIncident[] = [];
   private refusedReading: ServerReading | null = null;
+  private repairCount = 0;
 
   constructor(private readonly deps: TrustedClockDeps) {}
 
@@ -104,12 +107,13 @@ export class TrustedClock {
    * reading taken before the request. The reading is always returned, for `elapsedSince`; it
    * anchors the clock only when it is quick and not older than time already trusted.
    */
-  observe(serverMs: number, monoAtStartMs: number): Observation {
+  observe(serverMs: number, monoAtStartMs: number, fromPriceCheck = false): Observation {
     const reading: ServerReading = {
       serverMs,
       monoAtStartMs,
       monoAtReceiptMs: this.deps.monotonicMs(),
       wallAtReceiptMs: this.deps.wallMs(),
+      fromPriceCheck,
     };
     if (!this.loadMarks()) return { reading, outcome: 'no_marks' };
     // First, so a wall clock that moved since the last look is caught before the anchor is replaced.
@@ -165,6 +169,11 @@ export class TrustedClock {
     return this.refusedReading;
   }
 
+  /** How often the floor went down. A time taken before the last repair must not be kept or reused. */
+  get repairs(): number {
+    return this.repairCount;
+  }
+
   /**
    * Trust the refused reading instead of the floor: the one way the floor goes down. `atomically` runs the
    * save together with the caller's own writes; when it throws, nothing has changed, and the answer is false.
@@ -185,6 +194,7 @@ export class TrustedClock {
     this.savedMarks = this.marks;
     this.unsavedIncidents = [];
     this.refusedReading = null;
+    this.repairCount += 1;
     return true;
   }
 

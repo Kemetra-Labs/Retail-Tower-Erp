@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   ALEX,
+  BATCH_A,
   CAIRO,
   LOC_MAIN,
   ME,
@@ -279,6 +280,35 @@ describe("one request", () => {
     expect(await screen.findByText("This store was deleted.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
+  });
+});
+
+describe("a batch with less recorded than the write-off takes (RTV-77)", () => {
+  const WARNING =
+    "This takes out more of this batch than is recorded here. Approving leaves it below zero.";
+  const batchRequest = (recordedBatchQuantity: string) =>
+    writeOff({
+      lines: [
+        requestLine({ trackingIdentityId: BATCH_A, trackingCode: "LOT-7", recordedBatchQuantity }),
+      ],
+    });
+
+  test("the approver sees the recorded figure, the warning, and can still approve", async () => {
+    api.getWriteOffRequest.mockResolvedValue(ok(batchRequest("1.0000")));
+    mount(DETAIL);
+    expect(await screen.findByText("Recorded for this batch here")).toBeTruthy();
+    expect(screen.getByText("1 kg")).toBeTruthy();
+    expect(screen.getByText(WARNING)).toBeTruthy();
+    await click("Approve");
+    expect(inConfirm().getByText(WARNING)).toBeTruthy();
+    expect(inConfirm().getByRole("button", { name: "Approve" })).toHaveProperty("disabled", false);
+  });
+
+  test("enough recorded: the figure without a warning", async () => {
+    api.getWriteOffRequest.mockResolvedValue(ok(batchRequest("40.0000")));
+    mount(DETAIL);
+    expect(await screen.findByText("40 kg")).toBeTruthy();
+    expect(screen.queryByText(WARNING)).toBeNull();
   });
 });
 
