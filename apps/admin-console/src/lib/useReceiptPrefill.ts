@@ -11,6 +11,22 @@ const FIELDS: readonly ReceiptField[] = ["branchName", "branchAddress", "taxRegi
 
 type Saved = Partial<Record<ReceiptField, string>> | null | undefined;
 
+/** Each field's new value, where this may write it, and what it then counts as filled. */
+function fillFields(values: IssueDraft, saved: Saved) {
+  const before = values.prefilled;
+  // Filled for this store and then cleared by the person: left empty, also when the draft is restored.
+  const cleared = before?.storeId === values.storeId ? before : undefined;
+  const next: Partial<IssueDraft> = {};
+  const record: ReceiptPrefill = { storeId: values.storeId };
+  for (const field of FIELDS) {
+    if (values[field] !== "" && values[field] !== before?.[field]) continue;
+    const kept = saved && values[field] === "" ? cleared?.[field] : undefined;
+    if (kept === undefined) next[field] = saved?.[field] ?? "";
+    if (saved) record[field] = kept ?? next[field];
+  }
+  return { next, record };
+}
+
 /**
  * The patch for the chosen store. `saved` is its details, `null` when it has none and `undefined` while the read is
  * loading or failed; then only another store's details are taken back.
@@ -19,13 +35,7 @@ function prefillPatch(values: IssueDraft, saved: Saved): Partial<IssueDraft> | n
   const before = values.prefilled;
   if (saved === undefined && (before === undefined || before.storeId === values.storeId))
     return null;
-  const next: Partial<IssueDraft> = {};
-  const record: ReceiptPrefill = { storeId: values.storeId };
-  for (const field of FIELDS) {
-    if (values[field] !== "" && values[field] !== before?.[field]) continue;
-    next[field] = saved?.[field] ?? "";
-    if (saved) record[field] = next[field];
-  }
+  const { next, record } = fillFields(values, saved);
   next.prefilled = saved ? record : undefined;
   const changed =
     FIELDS.some((field) => field in next && next[field] !== values[field]) ||

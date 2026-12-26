@@ -17,7 +17,7 @@ vi.mock("@/generated/client", () => ({
 }));
 
 import { setLocale } from "@/i18n/locale";
-import { EMPTY_ISSUE_DRAFT } from "@/lib/pairingLogic";
+import { EMPTY_ISSUE_DRAFT, isEdited } from "@/lib/pairingLogic";
 import { useReceiptPrefill } from "@/lib/useReceiptPrefill";
 import { StoreReceiptSection } from "@/stores/StoreReceiptSection";
 import { STORE_ID, renderWithQuery } from "./cash-policy-fixtures";
@@ -73,6 +73,33 @@ describe("StoreReceiptSection (RTV-166)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Save receipt details" }));
     await screen.findByText(/Someone else changed/);
     expect(GET).toHaveBeenCalledTimes(2);
+  });
+
+  test("moving to another store never carries the typed draft with it", async () => {
+    GET.mockImplementation((_path, init: { params: { path: { store_id: string } } }) =>
+      Promise.resolve(ok(null, init.params.path.store_id)),
+    );
+    function Two() {
+      const [storeId, setStoreId] = useState(STORE_ID);
+      return (
+        <>
+          <button type="button" onClick={() => setStoreId(storeId === STORE_ID ? OTHER : STORE_ID)}>
+            jump
+          </button>
+          <StoreReceiptSection storeId={storeId} />
+        </>
+      );
+    }
+    renderWithQuery(<Two />);
+    const jump = () => fireEvent.click(screen.getByRole("button", { name: "jump" }));
+    const name = () => screen.getByLabelText("Store name on receipts") as HTMLInputElement;
+    await screen.findByText(/Nothing saved yet/);
+    jump();
+    await screen.findByText(/Nothing saved yet/);
+    fireEvent.change(name(), { target: { value: "Second store" } });
+    jump();
+    // Both reads are cached now, so no loading state unmounts the form.
+    expect(name().value).toBe("");
   });
 
   test("a store manager reads without a form; store staff get nothing and nothing is requested", async () => {
@@ -174,5 +201,46 @@ describe("pairing form pre-fill", () => {
     fireEvent.click(screen.getByRole("button", { name: "step" }));
     choose(OTHER);
     await waitFor(() => expect(draft()).toBe(`${OTHER}||`));
+  });
+
+  test("a filled field the person clears stays empty after a remount, and counts as an edit", async () => {
+    GET.mockResolvedValue(ok(saved));
+    const draft: { current: IssueDraft } = { current: EMPTY_ISSUE_DRAFT };
+    function Restoring() {
+      const [values, setValues] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
+      const [step, setStep] = useState(0);
+      draft.current = values;
+      const set = (patch: Partial<IssueDraft>) => setValues((v) => ({ ...v, ...patch }));
+      return (
+        <>
+          <button type="button" onClick={() => setStep((n) => n + 1)}>
+            step
+          </button>
+          <button type="button" onClick={() => set({ storeId: STORE_ID })}>
+            pick
+          </button>
+          <button type="button" onClick={() => set({ branchName: "" })}>
+            clear
+          </button>
+          <Step key={step} values={values} set={set} />
+        </>
+      );
+    }
+    function Step({
+      values,
+      set,
+    }: Readonly<{ values: IssueDraft; set: (patch: Partial<IssueDraft>) => void }>) {
+      useReceiptPrefill(values, set);
+      return <span data-testid="name">{values.branchName}</span>;
+    }
+    renderWithQuery(<Restoring />);
+    const name = () => screen.getByTestId("name").textContent;
+    fireEvent.click(screen.getByRole("button", { name: "pick" }));
+    await waitFor(() => expect(name()).toBe("Nasr City"));
+    expect(isEdited(draft.current, EMPTY_ISSUE_DRAFT, "branchName")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "step" }));
+    expect(name()).toBe("");
+    expect(isEdited(draft.current, EMPTY_ISSUE_DRAFT, "branchName")).toBe(true);
   });
 });

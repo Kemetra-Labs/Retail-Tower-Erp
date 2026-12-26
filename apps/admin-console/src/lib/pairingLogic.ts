@@ -25,10 +25,13 @@ export type ReceiptField = "branchName" | "branchAddress" | "taxRegistrationId";
 
 export type ReceiptPrefill = Partial<Record<ReceiptField, string>> & { storeId: string };
 
-/** A field still holds what the form filled from the store's saved details. */
-export function isPrefilled(draft: IssueDraft, field: keyof IssueDraft): boolean {
+/**
+ * The person changed this field: it differs from what the form filled from the store's saved details, or,
+ * where the form filled nothing, from where the form started. Clearing a filled field is a change.
+ */
+export function isEdited(draft: IssueDraft, start: IssueDraft, field: keyof IssueDraft): boolean {
   const filled = draft.prefilled as Partial<Record<string, string>> | undefined;
-  return field !== "storeId" && filled?.[field] !== undefined && draft[field] === filled[field];
+  return draft[field] !== ((field === "storeId" ? undefined : filled?.[field]) ?? start[field]);
 }
 
 export const EMPTY_ISSUE_DRAFT: IssueDraft = {

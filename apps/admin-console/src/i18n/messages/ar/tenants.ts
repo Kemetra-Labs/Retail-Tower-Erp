@@ -78,7 +78,7 @@ export const tenants = {
   "stores.receipt.allRequired": "املأ الحقول الثلاثة.",
   "stores.receipt.saved": "تم الحفظ. تصل البيانات إلى الأجهزة عند اتصالها.",
   "stores.receipt.changed": "غيّر شخص آخر هذه البيانات. راجعها ثم احفظ من جديد.",
-  "stores.receipt.saveFailed": "لم تُحفظ البيانات. حاول مرة أخرى.",
+  "stores.receipt.saveFailed": "تعذّر التأكد من حفظ البيانات. حاول مرة أخرى.",
   "stores.receipt.loadFailed": "تعذّر تحميل بيانات الإيصال.",
   "stores.receipt.retry": "إعادة المحاولة",
   "stores.detail.loadingNoun": "المتجر",

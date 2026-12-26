@@ -54,7 +54,10 @@ function ReceiptForm({
   ): Promise<Notice> {
     if (res.status === 200 && res.data) {
       attempt.current = undefined;
+      // A read still in flight is older than this answer; read again, as a replayed save can be older too.
+      await qc.cancelQueries({ queryKey: receiptDetailsKey(storeId) });
       qc.setQueryData(receiptDetailsKey(storeId), { kind: "ok", data: res.data });
+      void qc.invalidateQueries({ queryKey: receiptDetailsKey(storeId) });
       return { key: "stores.receipt.saved", danger: false };
     }
     if (res.status === 409) {
@@ -215,5 +218,5 @@ export function StoreReceiptSection({
   const { context } = useActiveContextValue();
   const role = roleCodeOf(context);
   if (!canReadStorePolicy(role)) return null;
-  return <ReceiptBody storeId={storeId} editable={canConfigurePolicy(role)} />;
+  return <ReceiptBody key={storeId} storeId={storeId} editable={canConfigurePolicy(role)} />;
 }

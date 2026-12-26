@@ -67,7 +67,7 @@ export const tenants: MessagesOf<typeof ar> = {
   "stores.receipt.allRequired": "Fill in all three fields.",
   "stores.receipt.saved": "Saved. Tills pick it up when they are online.",
   "stores.receipt.changed": "Someone else changed these details. Check them and save again.",
-  "stores.receipt.saveFailed": "The details were not saved. Try again.",
+  "stores.receipt.saveFailed": "Could not confirm that the details were saved. Try again.",
   "stores.receipt.loadFailed": "The receipt details could not be loaded.",
   "stores.receipt.retry": "Try again",
   "stores.detail.loadingNoun": "store",
