@@ -5,11 +5,11 @@
  * provisioner checks the remaining lease before a long step). The template is
  * the code-owned `egypt-retail` v1 frozen into every request (RT-1352 OD-2).
  */
+export { LOCALE_V1 } from "@data-pulse-2/db";
 import { MIN_LEASE_TTL_MS } from "./provisioning-state";
 
 export const TEMPLATE_ID = "egypt-retail";
 export const TEMPLATE_VERSION = 1;
-export const LOCALE_V1 = { country: "EG", currency: "EGP", timezone: "Africa/Cairo" } as const;
 export const DEFAULT_LANGUAGE = "ar";
 
 /** The system actor seeded by migration 0109. It owns managed registrations and the provisioner token. */
