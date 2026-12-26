@@ -161,6 +161,40 @@ export const CaptureSaleLinePricingProvenanceSchema = z.discriminatedUnion("orig
     .strict(),
 ]);
 
+/** A till instant: RFC 3339, any offset (the contract's `date-time`); year 0000 is not a Postgres timestamptz. */
+const tillInstant = z
+  .string()
+  .datetime({ offset: true })
+  .refine((value) => !value.startsWith("0000"), "must be a representable instant");
+const tillClockState = z.enum(["anchored", "unverified", "suspect"]);
+
+/**
+ * RTV-20 B5 (contract `CaptureSaleLinePricingCapture`): when and with what clock the till priced the line.
+ * Evidence, not a sale fact: stored as sent and never hashed. Only the shape is validated; the contract's
+ * three rules across fields never refuse a sale.
+ */
+const CaptureSaleLinePricingCaptureSchema = z
+  .object({
+    pricedAt: tillInstant,
+    timeBasisEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    stale: z.boolean(),
+    clockState: tillClockState,
+    untrustedEpisode: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable(),
+    pricedAtUpper: tillInstant,
+  })
+  .strict();
+
+/** RTV-20 B5 (contract `CaptureSalePricingContext`): the sale's aggregate. Evidence, never hashed. */
+const CaptureSalePricingContextSchema = z
+  .object({
+    appliedRevision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable(),
+    stale: z.boolean(),
+    clockState: tillClockState,
+    offlineMode: z.enum(["allow_cached", "deny_if_stale", "online_only"]),
+    lastPricingCheckAt: tillInstant.nullable(),
+  })
+  .strict();
+
 export const CaptureSaleLineSchema = z
   .object({
     lineName: z.string().min(1).max(500).refine(hasNoNul, NO_NUL_MESSAGE),
@@ -180,6 +214,8 @@ export const CaptureSaleLineSchema = z
     promotion: CaptureSaleLinePromotionSchema.optional(),
     // RT-1151 (RT-282 PR-07): what priced the line on the till. Hashed and stored verbatim.
     pricingProvenance: CaptureSaleLinePricingProvenanceSchema.optional(),
+    // RTV-20 B5: how the till's clock stood when it priced the line. Stored, NOT hashed.
+    pricingCapture: CaptureSaleLinePricingCaptureSchema.optional(),
     // RT-1565 (RT-285 F-1): the line's seller, a member of the tenant. Stored (with the store and role the
     // member held at capture) but NOT hashed: the controller drops it from payload_hash, like operatorUserId.
     sellerUserId: z.string().uuid("must be a uuid").optional(),
@@ -390,6 +426,8 @@ const CaptureSaleRequestObject = z
     // sale fact: the controller drops it from payload_hash and records it once the
     // sale is settled (device-seq.dto.ts).
     deviceSeq: DeviceSeqFieldSchema.optional(),
+    // RTV-20 B5: the sale's pricing evidence. Stored with a first capture, NOT hashed.
+    pricingContext: CaptureSalePricingContextSchema.optional(),
   })
   .strict();
 
