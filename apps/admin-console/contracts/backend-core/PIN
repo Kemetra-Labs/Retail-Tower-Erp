@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: 57314789faa4fb13b83f85c3a9739ab6b378fe22
+commit: 67e18b841f31c3e4e43773a6a3994bf7c08a0ada
 source: services/backend-core/packages/contracts/openapi
 file: ai-answer-feedback.openapi.yaml 90708bf19612f0401f80fbc26bb7e153d14f2422
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
@@ -24,7 +24,7 @@ file: catalog/stock-levels.yaml 609c88da00a3d5d8d3946a0157c1873f2a442db9
 file: catalog/tracking-profile.yaml 3b6817dbaa477f0288553e5b257388694630c1d5
 file: catalog/unknown-items.yaml 50233dc0592fd41159331f4293df75ac3ac266ec
 file: connector/connector-admin.yaml 8bd826ea3a5d391a37b60d119da4eb3bc6d8013e
-file: console-books-cutover.openapi.yaml 4733969aa8842c54b3c4a59684a9f4b39a08789f
+file: console-books-cutover.openapi.yaml 3be706e31b78d3cbf4fc3052dd03564e433a0382
 file: console-cash-differences.openapi.yaml 63282c67a16e974c9602785ac8198fabeacfa316
 file: console-cashier-exceptions.openapi.yaml 15e4460e4a03afe8fa97fddfd0f37f2a9d0a0610
 file: console-force-actions.openapi.yaml b56b8e836cc23b2365f6da139862edcf5626f1cf
@@ -41,7 +41,7 @@ file: console-unusual-results.openapi.yaml e5a516df1be1c5adbd87b3c5e6e10534d1642
 file: context.openapi.yaml df5537f486afde62acf69ca554940d6a4d919a96
 file: devices.openapi.yaml 00e999747e20603f521537e2cc0c4a5f090038b4
 file: erpnext-connector/connector-health.yaml 1e13445d8f3923ab7d0861ed0905c9a6b1338c43
-file: erpnext-reconciliation/reconciliation.yaml aaab67995a888495df01ae2a993fff48a3e9015b
+file: erpnext-reconciliation/reconciliation.yaml 398bd62993b1b2ebcc9d538afed2ebb8b2f1c5cd
 file: erpnext-sync-ops/console-sync-ops.yaml def252b626e49d561a0487394116ab01d2416f8f
 file: inventory/inventory.yaml 80007cbcb945ccdbddd5c24843a6f8e4de3184a5
 file: inventory/low-stock.yaml ed1feeb2b4cb6f9699ae22358d7590755a4a95df
@@ -61,6 +61,6 @@ file: shift-closes.openapi.yaml 54606c157e11f666164b88f1ad6f77ca9bd327fe
 file: stores.openapi.yaml 88ebbb33ba16d07cb5df3953c81dda05d86ff10d
 file: tenant-access-entitlement.openapi.yaml 99debdd1faa166550e4e5d14aba1cc15302f9843
 file: tenant-branding.openapi.yaml d65c37ff628f84657618e5d596e0ce19a9b17fc2
-file: tenant-vat-setting.openapi.yaml 2df48a09e6c0f65e1b6c149be4fc01cd42a74ae5
+file: tenant-vat-setting.openapi.yaml 1ea247973eb7a7d55bebffefa7d09fd6178a6343
 file: tenants.openapi.yaml dcf1cf7343134cb15d6f4c673843023ea1530f03
 file: vouchers-admin.openapi.yaml af249edfb6e8391dc9d7fbfca1612f2b7ab4eaf0

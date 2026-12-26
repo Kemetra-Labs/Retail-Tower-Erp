@@ -19,6 +19,7 @@
 import { Banner } from "@/components/Banner";
 import { FormField } from "@/components/FormField";
 import { GatedButton } from "@/components/GatedButton";
+import { ProductsWithoutCategory, WaitingSales } from "@/components/LineTreatmentFacts";
 import { ListState } from "@/components/ListState";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
@@ -138,6 +139,14 @@ function OutcomeNotice({ outcome }: Readonly<{ outcome: PublishOutcome | undefin
         <Banner
           variant="warning"
           message={t("vatSetting.unchanged")}
+          requestId={outcome.requestId}
+        />
+      );
+    case "productsOpen":
+      return (
+        <Banner
+          variant="warning"
+          message={t("vatSetting.productsOpen")}
           requestId={outcome.requestId}
         />
       );
@@ -404,6 +413,18 @@ function SectionBody({ tenantId, view }: Readonly<{ tenantId: string; view: VatS
       {read?.kind === "ok" ? (
         <PeopleNames ids={[read.setting.latestRevision?.createdByUserId ?? null]}>
           <SettingDetail setting={read.setting} />
+          {read.setting.lineTreatment ? (
+            <>
+              <h3>{t("vatSetting.lines.products")}</h3>
+              <ProductsWithoutCategory
+                lines={read.setting.lineTreatment}
+                registered={read.setting.vatRegistered}
+                linkProducts
+              />
+              <h3>{t("vatSetting.lines.sales")}</h3>
+              <WaitingSales lines={read.setting.lineTreatment} />
+            </>
+          ) : null}
           {view === "manage" ? (
             <ManageArea
               setting={read.setting}

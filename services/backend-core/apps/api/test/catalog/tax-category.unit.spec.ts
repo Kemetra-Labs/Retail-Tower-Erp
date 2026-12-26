@@ -37,6 +37,7 @@ describe("tax category converter", () => {
     ["معفاة من الضريبة", "exempt"],
     ["Other", "other"],
     ["5%", "other"],
+    ["150%", "other"],
     ["١٠٪", "other"],
     ["schedule tax", "other"],
     ["ضريبة الجدول", "other"],
