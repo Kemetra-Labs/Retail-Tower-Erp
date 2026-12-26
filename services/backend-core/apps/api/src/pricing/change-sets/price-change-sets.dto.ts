@@ -16,6 +16,7 @@
 import { z } from "zod";
 
 import { isRfc3339Instant } from "../pricing-query";
+import { boundedArray } from "../../common/bounded-array";
 
 const Uuid = z.string().uuid();
 
@@ -64,11 +65,11 @@ const DateTimeText = z.string().min(1).max(40);
 const ScopeSelector = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("book") }).strict(),
   z.object({ kind: z.literal("zone"), zoneId: Uuid }).strict(),
-  z.object({ kind: z.literal("stores"), storeIds: z.array(Uuid).min(1).max(1000) }).strict(),
+  z.object({ kind: z.literal("stores"), storeIds: boundedArray(1000, z.array(Uuid).min(1).max(1000)) }).strict(),
 ]);
-const StoresScope = z.object({ kind: z.literal("stores"), storeIds: z.array(Uuid).min(1).max(1000) }).strict();
+const StoresScope = z.object({ kind: z.literal("stores"), storeIds: boundedArray(1000, z.array(Uuid).min(1).max(1000)) }).strict();
 const ProductSelector = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("items"), productIds: z.array(Uuid).min(1).max(5000) }).strict(),
+  z.object({ kind: z.literal("items"), productIds: boundedArray(5000, z.array(Uuid).min(1).max(5000)) }).strict(),
   z.object({ kind: z.literal("category"), categoryId: Uuid }).strict(),
 ]);
 
@@ -140,7 +141,7 @@ function checkTimes(item: ParsedItem, ctx: z.RefinementCtx): void {
 
 const Title = z.string().min(1).max(200);
 const Reason = z.string().min(1).max(1000);
-const Items = z.array(PriceChangeItemSchema).max(500);
+const Items = boundedArray(500, z.array(PriceChangeItemSchema).max(500));
 const Version = z.number().int().min(1).max(2147483647);
 
 export const CreatePriceChangeSetBodySchema = z
@@ -181,8 +182,9 @@ export type VersionedBody = z.infer<typeof VersionedBodySchema>;
 
 // RT-1484 PR-10b: submit, approve and reject (`SubmitPriceChangeSetRequest`,
 // `ApprovePriceChangeSetRequest`, `RejectPriceChangeSetRequest`).
-const AcknowledgedFindings = z
+const AcknowledgedFindings = boundedArray(3, z
   .array(z.enum(["replaces", "invalidates_dependent", "rounded_price"]))
+  .max(3))
   .refine((v) => new Set(v).size === v.length, "must not repeat a finding");
 
 export const SubmitPriceChangeSetBodySchema = z
