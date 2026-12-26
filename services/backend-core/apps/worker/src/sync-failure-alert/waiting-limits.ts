@@ -19,6 +19,8 @@ export const WAITING_LIMITS = {
   silentMs: 72 * HOUR_MS,
   /** A silent till is only looked at when it made a sale within this long before its last contact. */
   recentSaleMs: 7 * 24 * HOUR_MS,
+  /** A sale's time is the till's clock, the last contact is ours: a sale may be stamped this much after it. */
+  tillClockSkewMs: 24 * 60 * 60 * 1000,
   /** A posting has waited this long for ERPNext. Time spent waiting for the opening balances does not count. */
   postingWaitMs: 4 * HOUR_MS,
   /** A condition that cleared and came back within this long keeps its window, so no second email is sent. */

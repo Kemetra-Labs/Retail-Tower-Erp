@@ -43,10 +43,18 @@ function lastContact(till: PairedTill, report: TillReport | undefined): Date | n
 
 /** How many sales were unsent for too long when the till last reported; 0 when none. */
 function oldUnsent(report: TillReport | undefined): number {
-  if (!report?.unsentSales || report.oldestUnsentAt === null) return 0;
-  // The till's own two times when it sent them, so its clock error cancels out.
-  const age = (report.tillClockAt ?? report.reportedAt).getTime() - report.oldestUnsentAt.getTime();
+  if (!report?.unsentSales || report.oldestUnsentAt === null || report.tillClockAt === null) return 0;
+  // Both times are the till's own, so its clock error cancels out; without its clock the age is unknown.
+  const age = report.tillClockAt.getTime() - report.oldestUnsentAt.getTime();
   return age > WAITING_LIMITS.unsentOldestMs ? report.unsentSales : 0;
+}
+
+/** The tills whose last beat cannot say how old their unsent sales are: that is no proof they were sent. */
+export async function tillsWithUnknownQueue(client: PoolClient, tenantId: string): Promise<Set<string>> {
+  const reports = [...(await lastTillReports(client, tenantId)).values()];
+  return new Set(
+    reports.filter((r) => r.unsentSales === null || (r.unsentSales > 0 && r.tillClockAt === null)).map((r) => r.deviceId),
+  );
 }
 
 export async function observeWaiting(
@@ -70,7 +78,11 @@ export async function observeWaiting(
   const sold = await tillsWithSaleSince(
     client,
     tenantId,
-    silent.map((s) => ({ deviceId: s.till.deviceId, since: new Date(s.contact.getTime() - WAITING_LIMITS.recentSaleMs) })),
+    silent.map((s) => ({
+      deviceId: s.till.deviceId,
+      since: new Date(s.contact.getTime() - WAITING_LIMITS.recentSaleMs),
+      until: new Date(s.contact.getTime() + WAITING_LIMITS.tillClockSkewMs),
+    })),
   );
 
   const found: WaitingObservation[] = [];

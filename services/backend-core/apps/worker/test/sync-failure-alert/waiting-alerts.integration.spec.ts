@@ -339,4 +339,70 @@ describe("RTV-153 waiting alerts (PostgreSQL)", () => {
     expect((await sweep(NOW, false)).sent).toEqual([]);
     expect(await open()).toEqual(["posting_waiting", "till_unsent_sales:21"]);
   });
+
+  it("postings: an opening that posted does not count as the backlog behind it moving", async () => {
+    if (!env) return;
+    await posting(ago(30));
+    await posting(ago(6), "posted");
+    await db().query(`UPDATE erpnext_posting_status SET kind = 'opening_ledger', sale_id = NULL WHERE status = 'posted'`);
+    await sweep();
+    expect(await open()).toEqual(["posting_waiting"]);
+  });
+
+  it("unsent sales: a beat that cannot say keeps the window; a beat without the till's clock opens none", async () => {
+    if (!env) return;
+    await beat(TILL_1, ago(0.1), 2, ago(3));
+    await db().query(`UPDATE device_health SET source_clock_at = NULL`);
+    await sweep();
+    expect(await open()).toEqual([]);
+
+    await beat(TILL_1, ago(0.1), 2, ago(3));
+    await sweep(ago(0.6));
+    await db().query(
+      `UPDATE device_health SET sale_queue_pending = NULL, sale_queue_dead_letter = NULL,
+              sale_queue_held = NULL, sale_queue_oldest_pending_at = NULL`,
+    );
+    await sweep();
+    expect(await open()).toEqual(["till_unsent_sales:21"]);
+  });
+
+  it("unsent sales: a send that only failed does not use up the catch-up time of the next time", async () => {
+    if (!env) return;
+    await beat(TILL_1, ago(0.1), 1, ago(3));
+    await sweep(ago(0.6));
+    await db().query(
+      `INSERT INTO sync_failure_alert_deliveries
+         (id, tenant_id, window_id, recipient_user_id, status, attempts, claimed_at, updated_at)
+       SELECT gen_random_uuid(), tenant_id, id, $1, 'failed', 1, $2, $2 FROM sync_failure_alert_windows`,
+      [U_A, ago(0.1)],
+    );
+    await beat(TILL_1, NOW, 0);
+    await sweep();
+    await beat(TILL_1, NOW, 1, ago(3));
+    expect((await sweep(new Date(NOW.getTime() + 0.1 * HOUR))).sent).toEqual([]);
+    expect((await sweep(new Date(NOW.getTime() + 0.7 * HOUR))).sent).toHaveLength(1);
+  });
+
+  it("silent: a sale stamped long after the till's last contact does not count as recent", async () => {
+    if (!env) return;
+    await beat(TILL_2, ago(200));
+    await sale(TILL_2, ago(100));
+    await sweep();
+    expect(await open()).toEqual([]);
+  });
+
+  it("a failing till read leaves the other alerts and the open waiting windows alone", async () => {
+    if (!env) return;
+    await posting(ago(5));
+    await sweep();
+    await posting(ago(5), "permanently_rejected");
+    await db().query(`ALTER TABLE device_health RENAME TO device_health_away`);
+    try {
+      const sent = await sweep();
+      expect(sent.sent.length).toBe(1);
+      expect(await open()).toEqual(["posting_permanently_rejected", "posting_waiting"]);
+    } finally {
+      await db().query(`ALTER TABLE device_health_away RENAME TO device_health`);
+    }
+  });
 });

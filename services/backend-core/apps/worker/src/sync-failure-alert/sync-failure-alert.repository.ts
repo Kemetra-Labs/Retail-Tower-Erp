@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
+import { Logger } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
 import { insertSystemAuditEvent } from "../audit";
@@ -42,7 +43,7 @@ import { isTenantActive, listAllTenantIds } from "../tenants";
 import { reconcileOpeningWindow } from "./opening-window";
 import type { StoreCondition, SyncFailureCondition } from "./sync-failure-alert.template";
 import { WAITING_LIMITS } from "./waiting-limits";
-import { isWaitingCondition, observeWaiting, WAITING_CONDITIONS } from "./waiting-observation";
+import { isWaitingCondition, observeWaiting, tillsWithUnknownQueue, WAITING_CONDITIONS } from "./waiting-observation";
 
 /** `audit_events.actor_label` of every alert audit row (no human actor). */
 export const SYNC_FAILURE_ALERT_ACTOR_LABEL = "system:sync-failure-alert-sweep";
@@ -168,6 +169,8 @@ const keyOf = (storeId: string, condition: string, deviceId?: string | null): st
   deviceId ? `${storeId}|${condition}|${deviceId}` : `${storeId}|${condition}`;
 
 export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository {
+  private readonly logger = new Logger(PgSyncFailureAlertRepository.name);
+
   /** `waiting` turns on the RTV-153 conditions; without it nothing about tills or waiting postings is read. */
   constructor(
     private readonly pool: Pool,
@@ -195,8 +198,21 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
         const storeName = names.get(c.storeId);
         return storeName === undefined ? [] : [{ storeId: c.storeId, storeName, condition: c.condition, failureCount: c.failureCount }];
       });
-      return this.options.waiting ? [...failures, ...(await observeWaiting(client, tenantId, now))] : failures;
+      return failures;
+    }).then(async (failures) => {
+      if (failures === null || !this.options.waiting) return failures;
+      // Its own transaction: a waiting read that fails must not hold back the failure alerts.
+      try {
+        return [...failures, ...(await this.inTenant(tenantId, (client) => observeWaiting(client, tenantId, now)))];
+      } catch (err) {
+        this.warnWaiting(tenantId, err);
+        return failures;
+      }
     });
+  }
+
+  private warnWaiting(tenantId: string, err: unknown): void {
+    this.logger.warn(`waiting checks failed for tenant ${tenantId}: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   reconcileWindows(
@@ -283,7 +299,8 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
       `UPDATE sync_failure_alert_windows w
           SET cleared_at = NULL, last_seen_at = $4, failure_count = $5,
               opened_at = CASE WHEN EXISTS (SELECT 1 FROM sync_failure_alert_deliveries d
-                                             WHERE d.tenant_id = w.tenant_id AND d.window_id = w.id)
+                                             WHERE d.tenant_id = w.tenant_id AND d.window_id = w.id
+                                               AND d.status <> 'failed')
                                THEN w.opened_at ELSE $4 END
         WHERE id = (SELECT id FROM sync_failure_alert_windows
                      WHERE tenant_id = $1 AND store_id = $2 AND condition_key = $3
@@ -330,11 +347,23 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
         !live.has(keyOf(w.store_id, w.condition_key, w.device_id)) &&
         (this.options.waiting || !isWaitingCondition(w.condition_key)),
     );
+    // Lock every candidate first (stable order), then read the waiting facts once for all of them.
+    const keyed = candidates
+      .map((w) => ({ ...w, key: keyOf(w.store_id, w.condition_key, w.device_id) }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+    for (const w of keyed) await this.lockCondition(client, tenantId, w.key);
+    const waiting = keyed.some((w) => isWaitingCondition(w.condition_key))
+      ? await this.recheckWaiting(client, tenantId, now)
+      : null;
     let closed = 0;
-    for (const w of candidates) {
-      const key = keyOf(w.store_id, w.condition_key, w.device_id);
-      await this.lockCondition(client, tenantId, key);
-      if (await this.conditionPresent(client, tenantId, w, now)) continue; // back: keep it open
+    for (const w of keyed) {
+      if (isWaitingCondition(w.condition_key)) {
+        // Unreadable, or back: keep it open.
+        if (waiting === null || waiting.present.has(w.key)) continue;
+        if (w.condition_key === "till_unsent_sales" && w.device_id !== null && waiting.unknown.has(w.device_id)) continue;
+      } else if (await this.failurePresent(client, tenantId, w.store_id, w.condition_key)) {
+        continue;
+      }
       const r = await client.query(
         `UPDATE sync_failure_alert_windows SET cleared_at = $3
           WHERE tenant_id = $1 AND id = $2 AND cleared_at IS NULL`,
@@ -345,18 +374,31 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     return closed;
   }
 
-  /** The condition still holds for a live store (erp-sync's or catalog's failure rows, stores' liveness). */
-  private async conditionPresent(
+  /** What still waits, read again under the locks; null when it cannot be read (the savepoint keeps the sweep alive). */
+  private async recheckWaiting(
     client: PoolClient,
     tenantId: string,
-    window: { readonly store_id: string; readonly condition_key: StoreCondition; readonly device_id: string | null },
     now: Date,
-  ): Promise<boolean> {
-    const { store_id: storeId, condition_key: condition, device_id: deviceId } = window;
-    if (isWaitingCondition(condition)) {
-      const key = keyOf(storeId, condition, deviceId);
-      return (await observeWaiting(client, tenantId, now)).some((o) => keyOf(o.storeId, o.condition, o.deviceId) === key);
+  ): Promise<{ present: Set<string>; unknown: Set<string> } | null> {
+    await client.query("SAVEPOINT waiting_recheck");
+    try {
+      const observed = await observeWaiting(client, tenantId, now);
+      const present = new Set(observed.map((o) => keyOf(o.storeId, o.condition, o.deviceId)));
+      return { present, unknown: await tillsWithUnknownQueue(client, tenantId) };
+    } catch (err) {
+      await client.query("ROLLBACK TO SAVEPOINT waiting_recheck");
+      this.warnWaiting(tenantId, err);
+      return null;
     }
+  }
+
+  /** The failure still holds for a live store (erp-sync's or catalog's failure rows, stores' liveness). */
+  private async failurePresent(
+    client: PoolClient,
+    tenantId: string,
+    storeId: string,
+    condition: StoreCondition,
+  ): Promise<boolean> {
     if (!(await syncFailurePresent(client, tenantId, storeId, condition))) return false;
     return (await liveStoreNames(client, tenantId, [storeId])).has(storeId);
   }

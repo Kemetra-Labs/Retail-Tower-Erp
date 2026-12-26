@@ -7,7 +7,8 @@
  * (a repaired or re-offered row starts again) AND nothing of the business has posted since it was last touched. A
  * credit sale and its voids and returns are never counted. Opening parts have their own business-wide alert, nothing is
  * counted while the postings wait for the opening, and time spent in that wait does not count. A posting with no store
- * (a supplier payment) is not counted: the alert is per store.
+ * (a supplier payment) is not counted: the alert is per store. An opening that posts says nothing about the rows that
+ * were waiting behind it, so it is not progress.
  */
 import { booksOpenedAtSql, booksWaitSql } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
@@ -30,7 +31,8 @@ export async function postingWaitingCounts(
         AND COALESCE(${booksOpenedAtSql("$1::uuid")}, s.created_at) < $2
         AND NOT ${booksWaitSql("$1::uuid")}
         AND NOT EXISTS (SELECT 1 FROM erpnext_posting_status p
-                         WHERE p.tenant_id = $1 AND p.posted_at IS NOT NULL AND p.posted_at > s.updated_at)
+                         WHERE p.tenant_id = $1 AND p.posted_at IS NOT NULL AND p.posted_at > s.updated_at
+                           AND p.kind NOT IN ('opening_stock', 'opening_ledger'))
         AND NOT EXISTS (SELECT 1 FROM ${salesRelationSql("sa")}
                          WHERE sa.tenant_id = $1 AND sa.id = s.sale_id AND sa.responsibility_count > 0)
       GROUP BY s.store_id
