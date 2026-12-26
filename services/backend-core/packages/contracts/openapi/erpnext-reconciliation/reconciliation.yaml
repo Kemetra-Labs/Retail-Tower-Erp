@@ -13,7 +13,8 @@ info:
     409 with the reason and writes nothing (before, a changed mapping could be
     recorded while the sale stayed held): `batch_expired_in_erpnext`,
     `batch_expired_in_retail_tower`, `erpnext_batch_expiry_unknown`,
-    `expired_release_owner_only` or `tracked_selling_off`. Unposted credit notes
+    `expired_release_owner_only`, `batch_not_linked_to_erpnext` (another line is
+    held for that reason) or `tracked_selling_off`. Unposted credit notes
     of a released sale are re-resolved with it.
 
     **1.11.0-draft (RTV-92, behaviour change; [GATED: contract]).** A posting row
@@ -798,8 +799,8 @@ components:
         resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its
         resolution version). For a sale held as expired (RTV-118):
         `batch_expired_in_erpnext`, `batch_expired_in_retail_tower`,
-        `erpnext_batch_expiry_unknown`, `expired_release_owner_only` or
-        `tracked_selling_off`. `idempotency_key_conflict` (409) — the same
+        `erpnext_batch_expiry_unknown`, `expired_release_owner_only`,
+        `batch_not_linked_to_erpnext` or `tracked_selling_off`. `idempotency_key_conflict` (409) — the same
         `Idempotency-Key` reused with a DIFFERENT body.
       content:
         application/json:
@@ -875,12 +876,14 @@ components:
           type: string
         nextStep:
           type: string
-          enum: [await_erpnext_date, correct_in_erpnext, correct_in_retail_tower, release]
+          enum: [await_erpnext_date, correct_in_erpnext, correct_in_retail_tower, await_batch_link, release]
           description: >
             The earliest step any line still needs. `await_erpnext_date`: no
             stock run has reported the batch's date. `correct_in_erpnext`:
             ERPNext's date has it expired on the sale date.
             `correct_in_retail_tower`: only Retail Tower's date does.
+            `await_batch_link`: the dates are right, but a line's batch has no
+            ERPNext Batch yet.
             `release`: the owner can release the sale. A batch that really was
             expired stays held and is settled by hand in ERPNext.
         lines:

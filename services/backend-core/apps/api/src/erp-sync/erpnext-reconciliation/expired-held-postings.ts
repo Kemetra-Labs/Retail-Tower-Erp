@@ -11,6 +11,7 @@ export type ExpiredHeldNextStep =
   | "await_erpnext_date"
   | "correct_in_erpnext"
   | "correct_in_retail_tower"
+  | "await_batch_link"
   | "release";
 
 interface ExpiredHeldLine {
@@ -40,19 +41,22 @@ interface LineRow {
   readonly erp_expiry_date: string | null;
   readonly retail_covers: boolean;
   readonly erp_covers: boolean;
+  readonly batch_unlinked: boolean;
 }
 
 const STEPS: readonly ExpiredHeldNextStep[] = [
   "await_erpnext_date",
   "correct_in_erpnext",
   "correct_in_retail_tower",
+  "await_batch_link",
   "release",
 ];
 
 function lineStep(row: LineRow): ExpiredHeldNextStep {
   if (!row.erp_expiry_known) return "await_erpnext_date";
   if (!row.erp_covers) return "correct_in_erpnext";
-  return row.retail_covers ? "release" : "correct_in_retail_tower";
+  if (!row.retail_covers) return "correct_in_retail_tower";
+  return row.batch_unlinked ? "await_batch_link" : "release";
 }
 
 /** The expired-held lines of each intent's current version, keyed by intent. */

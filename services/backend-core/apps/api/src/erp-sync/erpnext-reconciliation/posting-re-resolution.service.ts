@@ -48,7 +48,8 @@ type ReResolveRefusal =
   | "expired_release_owner_only"
   | "batch_expired_in_retail_tower"
   | "batch_expired_in_erpnext"
-  | "erpnext_batch_expiry_unknown";
+  | "erpnext_batch_expiry_unknown"
+  | "batch_not_linked_to_erpnext";
 
 const EXPIRED_REFUSALS: Readonly<Record<ExpiredHeldNextStep, readonly [ReResolveRefusal, string]>> = {
   await_erpnext_date: [
@@ -62,6 +63,10 @@ const EXPIRED_REFUSALS: Readonly<Record<ExpiredHeldNextStep, readonly [ReResolve
   correct_in_retail_tower: [
     "batch_expired_in_retail_tower",
     "Retail Tower still has the batch expired on the sale date; correct its expiry date",
+  ],
+  await_batch_link: [
+    "batch_not_linked_to_erpnext",
+    "another line's batch is not linked to an ERPNext Batch yet, so ERPNext is not offered this sale",
   ],
   release: ["expired_release_owner_only", "only the owner can release a sale of an expired batch"],
 };
@@ -234,8 +239,8 @@ async function hasExpiredHold(client: PoolClient, intentId: string, version: num
 }
 
 /**
- * RTV-118: success means the feed can offer the sale. Refuse (and roll the new version back) while a line is still
- * held as expired, or while tracked selling is off, which holds every tracked line.
+ * RTV-118: success means the feed can offer the sale. Refuse (and roll the new version back) while any line is still
+ * held, for this cause or another, or while tracked selling is off, which holds every tracked line.
  */
 async function assertExpiredHoldReleased(
   client: PoolClient,
@@ -250,6 +255,15 @@ async function assertExpiredHoldReleased(
     ]);
     const held = (await expiredHeldSales(client, input.tenantId, [input.workItemRef])).get(input.workItemRef);
     const [code, message] = EXPIRED_REFUSALS[held?.nextStep ?? "correct_in_retail_tower"];
+    throw new ReResolveConflictError(message, code);
+  }
+  const otherHold = await client.query(
+    `SELECT 1 FROM erpnext_posting_resolution
+      WHERE intent_id = $1 AND resolution_version = $2 AND erp_hold_cause IS NOT NULL LIMIT 1`,
+    [input.workItemRef, version],
+  );
+  if (otherHold.rows.length > 0) {
+    const [code, message] = EXPIRED_REFUSALS.await_batch_link;
     throw new ReResolveConflictError(message, code);
   }
   if (!(await readTrackedSellingOn(client, input.tenantId))) {

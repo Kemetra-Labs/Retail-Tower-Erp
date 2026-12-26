@@ -608,6 +608,40 @@ describe("RTV-118: the owner releases a sale held because its batch was expired"
     expect(await offered()).not.toBeNull();
   });
 
+  it("is refused while another line's batch has no ERPNext Batch, so success always means offered", async () => {
+    if (skip) return;
+    await trackedSelling(true, true);
+    await held("2026-12-24", "2027-12-20");
+    const a = pg().admin;
+    const other = "01960000-0000-7000-8000-0000000b5131";
+    await a.query(
+      `INSERT INTO tracking_identities (id, tenant_id, tenant_product_ref, kind, code, expiry_date)
+       VALUES ($1, $2, $3, 'batch', 'S6-LOT-B', '2027-12-31')`,
+      [other, TENANT_A, P_BATCH],
+    );
+    await a.query(
+      `UPDATE sale_lines SET tenant_product_ref = $3, tracking_identity_id = $2, tracking_code = 'S6-LOT-B',
+              tracking_selection = 'scanned', tracking_class = 'flagged'
+        WHERE id = $1`,
+      [untrackedLine, other, P_BATCH],
+    );
+    // As capture freezes it: each line its own batch, the second with no ERPNext Batch.
+    await freeze(
+      { mode: "batch", identity: other, hold: "edge_map_missing" },
+      { mode: "batch", identity: I_A, batch: "BATCH-S6-A", hold: "expired" },
+    );
+    const before = await currentVersion(POST_A_PENDING);
+    await expect(release()).rejects.toMatchObject({ code: "batch_not_linked_to_erpnext" });
+    expect(await currentVersion(POST_A_PENDING)).toEqual(before);
+    expect((await listed())[0]).toMatchObject({ workItemRef: POST_A_PENDING, nextStep: "await_batch_link" });
+    await a.query(
+      `UPDATE sale_lines SET tenant_product_ref = $2, tracking_identity_id = NULL, tracking_code = NULL,
+              tracking_selection = NULL, tracking_class = NULL
+        WHERE id = $1`,
+      [untrackedLine, P_NONE],
+    );
+  });
+
   // Keeps the last word on sale A-X's reversal for the block below (which adds its own).
   it("releases the credit note made while the sale was held, after the sale", async () => {
     if (skip) return;

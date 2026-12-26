@@ -152,7 +152,14 @@ export const EXPIRED_HELD_LINES_SQL = `SELECT s.id::text AS intent_id, r.sale_li
          e.expiry_date AS erp_expiry_date,
          ${expiryCoversSql("i.expiry_date", "f.business_date", "p.expiry_required")} AS retail_covers,
          (e.tracking_identity_id IS NOT NULL
-           AND ${expiryCoversSql("e.expiry_date::date", "f.business_date", "p.expiry_required")}) AS erp_covers
+           AND ${expiryCoversSql("e.expiry_date::date", "f.business_date", "p.expiry_required")}) AS erp_covers,
+         EXISTS (
+           SELECT 1 FROM erpnext_posting_resolution o
+            WHERE o.intent_id = s.id AND o.resolution_version = s.current_resolution_version
+              AND o.tracking_identity_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM erpnext_tracking_map om
+                               WHERE om.tracking_identity_id = o.tracking_identity_id
+                                 AND om.kind = 'batch')) AS batch_unlinked
     FROM erpnext_posting_status s
     JOIN erpnext_posting_resolution r
       ON r.intent_id = s.id AND r.resolution_version = s.current_resolution_version
