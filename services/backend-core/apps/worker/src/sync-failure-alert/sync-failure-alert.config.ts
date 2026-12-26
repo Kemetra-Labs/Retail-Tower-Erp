@@ -5,6 +5,10 @@
  *   - unset, blank or anything but the exact string `true` → the sweep job runs but does
  *     nothing (the alert is OFF by default, so a deploy of this code sends no mail).
  *
+ * `SYNC_FAILURE_ALERT_WAITING_ENABLED` (RTV-153)
+ *   - only the exact string `true` adds the three waiting conditions (tills and postings) to the sweep. It does
+ *     nothing without `SYNC_FAILURE_ALERT_ENABLED`, so turning failure emails on does not turn these on.
+ *
  * `SYNC_FAILURE_ALERT_SWEEP_INTERVAL_MS` (optional)
  *   - unset or blank → 300_000 (5 minutes: with BullMQ's retry window the worst-case delay
  *     from a failure state appearing to its email is well under the 10-minute AC3 target);
@@ -23,6 +27,10 @@ export const MAX_SYNC_FAILURE_ALERT_INTERVAL_MS = 9 * 60 * 1000;
 
 export function resolveSyncFailureAlertEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return (env[SYNC_FAILURE_ALERT_ENABLED_ENV] ?? "").trim() === "true";
+}
+
+export function resolveSyncFailureAlertWaitingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env["SYNC_FAILURE_ALERT_WAITING_ENABLED"] ?? "").trim() === "true";
 }
 
 /** The configured sweep interval in ms. Throws on an invalid value. */

@@ -30,6 +30,7 @@ import {
   type TenantRow,
   type TenantStatus,
 } from "@data-pulse-2/db/schema";
+import { LOCALE_V1 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -210,6 +211,8 @@ export class TenantsRepository {
         id: input.id,
         slug: input.slug,
         name: input.name,
+        // RTV-162: the column default is USD; a new shop starts in Egyptian pounds.
+        defaultCurrencyCode: LOCALE_V1.currency,
       })
       .returning();
     if (!rows[0]) {

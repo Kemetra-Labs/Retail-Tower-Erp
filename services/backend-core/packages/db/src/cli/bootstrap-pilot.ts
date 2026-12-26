@@ -84,6 +84,8 @@
 import { randomUUID } from 'node:crypto';
 import { Client, type ClientBase } from 'pg';
 
+import { LOCALE_V1 } from '../locale';
+
 const NIL_TENANT_ID = '00000000-0000-0000-0000-000000000000';
 
 /** Default tenant roles — byte-identical to TenantsRepository.DEFAULT_TENANT_ROLES. */
@@ -324,10 +326,12 @@ export async function seed(client: ClientBase, cfg: PilotConfig): Promise<Minted
   await setContext(client, tenantId, true);
 
   if (!existingTenant.rows[0]) {
-    await client.query('INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3)', [
+    // RTV-162: the column default is USD; a new shop starts in Egyptian pounds.
+    await client.query('INSERT INTO tenants (id, slug, name, default_currency_code) VALUES ($1, $2, $3, $4)', [
       tenantId,
       cfg.tenantSlug,
       cfg.tenantName,
+      LOCALE_V1.currency,
     ]);
   }
 

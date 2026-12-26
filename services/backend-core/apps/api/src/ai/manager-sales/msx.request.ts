@@ -9,6 +9,7 @@ import { z } from "zod";
 import { BusinessDateSchema, refineBusinessRange } from "../../console-sales";
 import { requireTemplateOrQuestion } from "../tier0/answer";
 import { MSX_CURRENCY_TEMPLATES, MSX_TEMPLATE_IDS } from "./msx.constants";
+import { boundedArray } from "../../common/bounded-array";
 
 const QUESTION_MAX = 500;
 const STORE_IDS_MAX = 500;
@@ -17,9 +18,9 @@ export const ManagerSalesExplainRequestSchema = z
   .object({
     templateId: z.enum(MSX_TEMPLATE_IDS).optional(),
     question: z.string().min(1).max(QUESTION_MAX).optional(),
-    storeIds: z
+    storeIds: boundedArray(STORE_IDS_MAX, z
       .array(z.string().uuid().transform((id) => id.toLowerCase()))
-      .max(STORE_IDS_MAX)
+      .max(STORE_IDS_MAX))
       .refine((ids) => new Set(ids).size === ids.length, "storeIds must be unique"),
     from: BusinessDateSchema,
     to: BusinessDateSchema,

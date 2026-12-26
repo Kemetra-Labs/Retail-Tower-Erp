@@ -129,6 +129,13 @@ afterAll(async () => {
 }, 60_000);
 
 describe("bootstrap-pilot seed", () => {
+  it("RTV-162: creates the pilot tenant in EGP, not the column default", async () => {
+    if (skip()) return;
+    const ids = await runSeed(config());
+    const r = await pg().admin.query<{ c: string }>(`SELECT default_currency_code AS c FROM tenants WHERE id = $1`, [ids.tenant_id]);
+    expect(r.rows).toEqual([{ c: "EGP" }]);
+  });
+
   it("writes the operator user and its ACTIVE identity link; a re-run is a no-op", async () => {
     if (skip()) return;
     const cfg = config();

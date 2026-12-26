@@ -84,3 +84,8 @@ function toPositionBody(
 export function asNotPosted(r: MovementRow): MovementRow {
   return { ...r, integration_state: NOT_POSTED, erp_confirmed_at: null };
 }
+
+/** RTV-32: a movement just written whose write-off posting waits for ERPNext. */
+export function asPending(r: MovementRow): MovementRow {
+  return { ...r, integration_state: 'pending', erp_confirmed_at: null };
+}

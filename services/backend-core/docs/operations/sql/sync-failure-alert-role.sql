@@ -49,6 +49,10 @@ GRANT SELECT (id, email, deleted_at) ON users TO :"alert_role";
 -- The opening balances: only which parts exist and where they stand, never a part's body or the accountant.
 GRANT SELECT (id, tenant_id, replaces_batch_id) ON books_cutover_batches TO :"alert_role";
 GRANT SELECT (tenant_id, batch_id, kind, posting_status_id) ON books_cutover_parts TO :"alert_role";
+-- RTV-153: which tills are paired (never a token hash) and what each last reported.
+GRANT SELECT (id, tenant_id, store_id, label, revoked_at, retired_at, last_seen_at) ON devices TO :"alert_role";
+GRANT SELECT (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_oldest_pending_at)
+  ON device_health TO :"alert_role";
 
 -- audit_events: INSERT (the alert's own audit rows, `ON CONFLICT (id) DO NOTHING`)
 -- and SELECT (the conflict arbiter and row security need it). The table is

@@ -64,6 +64,33 @@ const READ_COPY: Record<ReadError["kind"], MessageKey> = {
   generic: "purchasing.list.loadFailed",
 };
 
+/** A list that could not be read, in the reader's words. */
+export function ReadFailure({ error }: Readonly<{ error?: ReadError }>): React.JSX.Element | null {
+  const t = useT();
+  return error ? (
+    <Banner variant="danger" message={t(READ_COPY[error.kind])} requestId={error.requestId} />
+  ) : null;
+}
+
+/** "Show more", while the server has another page. */
+export function MoreButton<T>({
+  list,
+}: Readonly<{ list: PagedList<T> }>): React.JSX.Element | null {
+  const t = useT();
+  return list.hasMore ? (
+    <div className="surface__actions">
+      <BusyButton
+        type="button"
+        className="btn-secondary"
+        onClick={list.loadMore}
+        busy={list.isFetchingNextPage}
+      >
+        {t("purchasing.list.more")}
+      </BusyButton>
+    </div>
+  ) : null;
+}
+
 /** Loading, read error, empty and "show more" around a table the caller renders. */
 export function ListFrame<T>({
   list,
@@ -80,30 +107,13 @@ export function ListFrame<T>({
   const settled = !list.isLoading;
   return (
     <>
-      {list.error ? (
-        <Banner
-          variant="danger"
-          message={t(READ_COPY[list.error.kind])}
-          requestId={list.error.requestId}
-        />
-      ) : null}
+      <ReadFailure error={list.error} />
       {list.isLoading ? <ListState state="loading" label={noun} /> : null}
       {settled && !list.error && list.rows.length === 0 && !list.hasMore ? (
         <ListState state="empty" emptyMessage={t(emptyKey)} />
       ) : null}
       {settled && list.rows.length > 0 ? children(list.rows) : null}
-      {settled && list.hasMore ? (
-        <div className="surface__actions">
-          <BusyButton
-            type="button"
-            className="btn-secondary"
-            onClick={list.loadMore}
-            busy={list.isFetchingNextPage}
-          >
-            {t("purchasing.list.more")}
-          </BusyButton>
-        </div>
-      ) : null}
+      {settled ? <MoreButton list={list} /> : null}
     </>
   );
 }
