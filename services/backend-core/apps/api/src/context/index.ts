@@ -4,6 +4,7 @@
  * store-scoped Console route needs: the tenant-context guard and request type, and the caller's
  * store scope (RT-193) with the membership repository that resolves it.
  */
+export { consoleSession } from "./console-session";
 export {
   PLATFORM_ADMIN_EFFECTIVE_ROLE,
   effectiveRoleCode,

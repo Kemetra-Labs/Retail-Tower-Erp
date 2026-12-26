@@ -87,7 +87,7 @@ module reaches into another module instead of asking it for a port. It scans eve
 - **Enterprise Management**
   - Devices: `devices`, `pos-terminal-pairing`
   - People and roles: `cashier-suspensions`, `console-people`, `memberships`
-  - Tenants and stores: `signups`, `stores`, `tenant-access-entitlement`, `tenant-branding`, `tenants`
+  - Tenants and stores: `signups`, `store-receipt-details`, `stores`, `tenant-access-entitlement`, `tenant-branding`, `tenants`
 - **Intelligence**
   - AI entitlements and usage: `ai-entitlements`, `ai-usage`
   - AI gateway and skills: `ai`

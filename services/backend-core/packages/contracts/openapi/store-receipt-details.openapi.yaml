@@ -1,0 +1,507 @@
+openapi: 3.1.0
+info:
+  title: Backend-Core — Store receipt details API
+  version: "1.0.0-draft"
+  description: >
+    RTV-166: the shop name, address and tax registration id printed on a
+    store's receipts, kept per store so a correction reaches every till of the
+    store without pairing it again. `[GATED]` contract and migration.
+
+
+    **Surfaces.** `posGetStoreReceiptDetails` (POS terminals, `device`
+    bearer; the device's own store only, conditional with `ETag`) and the
+    Console `consoleGetStoreReceiptDetails` /
+    `consoleSetStoreReceiptDetails` (human `cookieAuth` session only).
+
+
+    **Who.** Setting the details is `owner` / `tenant_admin`, for a store
+    within the caller's store scope; reading is also open to `store_manager`.
+    Another tenant's store, a store outside the scope, an absent or deleted
+    one and a role outside the list are the same non-disclosing `404`.
+
+
+    **Never set.** A store with no saved details answers `details: null`. A
+    till keeps what it already prints (from pairing, or the last copy); it
+    never replaces a value with an empty one. There is no operation that
+    clears saved details.
+
+
+    **History.** Every save is an immutable revision and writes one
+    `audit_events` row, `store_receipt_details.changed`, with the old and new
+    values, in the same transaction. A save that changes nothing writes
+    nothing. `expectedRevisionId` is the revision the caller saw (`null` when
+    none): a stale one is `409 store_receipt_details_changed_concurrently`.
+
+
+    **Sold receipts.** A change applies to sales made after the till has read
+    it. A finished sale keeps the values it was sold with, on the till and on
+    the server.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: store-receipt-details-pos
+    description: POS read of the store's receipt details.
+  - name: store-receipt-details-console
+    description: Admin-Console read and save.
+
+paths:
+  /api/pos/v1/store/receipt-details:
+    get:
+      summary: Read the paired terminal's store receipt details.
+      operationId: posGetStoreReceiptDetails
+      tags: [store-receipt-details-pos]
+      security:
+        - device: []
+      description: >
+        The saved details of the device's own tenant and store, or
+        `details: null`. Tenant and store come only from the device row; no
+        query parameter is accepted. Send `If-None-Match` with the last `ETag`;
+        unchanged is `304` with no body.
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The store's details.
+          headers:
+            X-Device-Token-Rotate-After:
+              $ref: "#/components/headers/DeviceTokenRotateAfter"
+            X-Device-Token-Rotate-Stage:
+              $ref: "#/components/headers/DeviceTokenRotateStage"
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceStoreReceiptDetails"
+        "304":
+          description: Unchanged since the `If-None-Match` ETag. No body.
+          headers:
+            X-Device-Token-Rotate-After:
+              $ref: "#/components/headers/DeviceTokenRotateAfter"
+            X-Device-Token-Rotate-Stage:
+              $ref: "#/components/headers/DeviceTokenRotateStage"
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/DeviceUnauthorized"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/stores/{store_id}/receipt-details:
+    parameters:
+      - $ref: "#/components/parameters/StoreId"
+    get:
+      summary: Read a store's receipt details.
+      operationId: consoleGetStoreReceiptDetails
+      tags: [store-receipt-details-console]
+      security:
+        - cookieAuth: []
+      description: >
+        The saved details with who saved them and when, or `current: null`.
+        Roles `owner` / `tenant_admin` / `store_manager`.
+      responses:
+        "200":
+          description: The store's details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreReceiptDetails"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Save a store's receipt details.
+      operationId: consoleSetStoreReceiptDetails
+      tags: [store-receipt-details-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Saves a new revision and its audit row. Saving the values already
+        current changes nothing and answers them. Roles `owner` /
+        `tenant_admin`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetStoreReceiptDetailsRequest"
+      responses:
+        "200":
+          description: The details now current.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreReceiptDetails"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    device:
+      type: http
+      scheme: bearer
+      description: The paired terminal's `devices` pairing token. The device row supplies tenant and store.
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: The human dashboard session cookie, verified by `SessionOnlyAdminGuard`.
+
+  headers:
+    DeviceTokenRotateAfter:
+      description: >
+        RT-639. Present only when this device credential has 15 days or less
+        left: the ISO-8601 instant `expires_at - 15 days` (the same instant as
+        `rotate_after` in the `posRotateTerminalToken` response). The terminal
+        rotates at or after it. Absent while more than 15 days remain. Never
+        carries token material. See `pos-terminal-pairing.openapi.yaml`,
+        "Credential rotation".
+      required: false
+      schema:
+        type: string
+        format: date-time
+    DeviceTokenRotateStage:
+      description: >
+        RT-639. Sent with `X-Device-Token-Rotate-After`: `notice` (15 days or
+        less left), `warning` (10 or less), `urgent` (3 or less, or already
+        past `expires_at`). The server keeps no per-device state, so it sends
+        the stage on every response while it holds; the terminal shows each
+        stage the first time it sees it.
+      required: false
+      schema:
+        type: string
+        enum: [notice, warning, urgent]
+    CacheControl:
+      description: Always `no-cache, private`; the POS revalidates every read.
+      schema:
+        type: string
+        const: "no-cache, private"
+    IdempotentReplayed:
+      description: >
+        Present and `true` on a same-`Idempotency-Key` replay, which carries
+        the stored status (`200`). Absent on a first-time save.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600; it is not the POS
+        `RetryAfter` header.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+    ETag:
+      description: Strong ETag, the quoted lowercase hex SHA-256 of the response body's canonical JSON.
+      schema:
+        type: string
+        pattern: '^"[0-9a-f]{64}"$'
+
+  parameters:
+    StoreId:
+      name: store_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: >
+        A store of the session's tenant within the caller's store scope;
+        anything else is the non-disclosing 404.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED on every save (G5): 16 to 128 printable ASCII characters
+        with no whitespace, as the shared `IdempotencyInterceptor` enforces.
+        Keyed on the verified actor. An identical retry replays the stored
+        response with `Idempotent-Replayed: true`; key reuse with a different
+        body is 409 `idempotency_key_conflict`; a key still being processed is
+        425 `idempotency_in_progress`. A missing key is 400
+        `idempotency_key_required`, a malformed one 400
+        `idempotency_key_malformed`.
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^"[0-9a-f]{64}"$'
+      description: The last `ETag` received.
+
+  schemas:
+    ReceiptDetails:
+      type: object
+      additionalProperties: false
+      required: [revisionId, branchName, branchAddress, taxRegistrationId]
+      description: >
+        The three fields printed on a receipt, with the same bounds as the
+        pairing code's. Never blank.
+      properties:
+        revisionId:
+          type: string
+          format: uuid
+        branchName:
+          $ref: "#/components/schemas/BranchName"
+        branchAddress:
+          $ref: "#/components/schemas/BranchAddress"
+        taxRegistrationId:
+          $ref: "#/components/schemas/TaxRegistrationId"
+    BranchName:
+      type: string
+      minLength: 1
+      maxLength: 256
+      pattern: '\S'
+    BranchAddress:
+      type: string
+      minLength: 1
+      maxLength: 512
+      pattern: '\S'
+    TaxRegistrationId:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '\S'
+    DeviceStoreReceiptDetails:
+      type: object
+      additionalProperties: false
+      required: [details]
+      properties:
+        details:
+          oneOf:
+            - $ref: "#/components/schemas/ReceiptDetails"
+            - type: "null"
+    CurrentReceiptDetails:
+      type: object
+      additionalProperties: false
+      required: [revisionId, branchName, branchAddress, taxRegistrationId, updatedAt, updatedByUserId]
+      properties:
+        revisionId:
+          type: string
+          format: uuid
+        branchName:
+          $ref: "#/components/schemas/BranchName"
+        branchAddress:
+          $ref: "#/components/schemas/BranchAddress"
+        taxRegistrationId:
+          $ref: "#/components/schemas/TaxRegistrationId"
+        updatedAt:
+          type: string
+          format: date-time
+        updatedByUserId:
+          type: string
+          format: uuid
+    StoreReceiptDetails:
+      type: object
+      additionalProperties: false
+      required: [storeId, current]
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        current:
+          oneOf:
+            - $ref: "#/components/schemas/CurrentReceiptDetails"
+            - type: "null"
+    SetStoreReceiptDetailsRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedRevisionId, branchName, branchAddress, taxRegistrationId]
+      properties:
+        expectedRevisionId:
+          type: [string, "null"]
+          format: uuid
+        branchName:
+          $ref: "#/components/schemas/BranchName"
+        branchAddress:
+          $ref: "#/components/schemas/BranchAddress"
+        taxRegistrationId:
+          $ref: "#/components/schemas/TaxRegistrationId"
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Out-of-scope and cross-tenant refusals are
+        non-disclosing (§II, §XII).
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id.
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error, retryAfterSec]
+      description: The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope).
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+        retryAfterSec:
+          type: integer
+          minimum: 1
+
+  responses:
+    ReadValidationFailure:
+      description: 400 `validation_error`, a malformed path id, query or `If-None-Match`. Checked before any read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WriteValidationFailure:
+      description: >
+        400 `validation_error` (a malformed path id or body, a blank or too long
+        value, an unknown key), or the `IdempotencyInterceptor`'s
+        `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: 404 `not_found`, non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: >
+        409 `store_receipt_details_changed_concurrently` (reload and retry) or
+        `idempotency_key_conflict`. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        401 `unauthorized`: no human dashboard session. A bearer-only request
+        (`dashboard_api` included) is refused (`SessionOnlyAdminGuard`).
+        Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    DeviceUnauthorized:
+      description: >
+        401 `unauthorized`: a missing, invalid or revoked device token, or a
+        non-device credential. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: >
+        403 `origin_rejected` (RT-430): a cookie-authenticated save whose
+        `Origin` is missing or not allowed. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: >
+        425 `idempotency_in_progress`: the first request with this
+        `Idempotency-Key` is still being processed. Retry after `Retry-After`
+        seconds with the same key and body. Nothing is written by this
+        request.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: >
+        500 `internal_error`: an unexpected server error, recorded
+        server-side under `request_id` and never returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`; never auto-retry a mutation. A 429 is not a 401: it
+        never means the session ended. The console limit is
+        server-configured and may not be enforced, so a client must handle a
+        429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
