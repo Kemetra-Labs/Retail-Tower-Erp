@@ -127,7 +127,12 @@ beforeEach(() => {
   reads.cash.mockResolvedValue(cash());
   reads.tills.mockResolvedValue(tills());
   reads.quarantine.mockResolvedValue(ok({ items: [], nextCursor: null }));
-  reads.closes.mockResolvedValue(ok({ items: [], nextCursor: null }));
+  reads.closes.mockResolvedValue(
+    ok({
+      items: [{ deviceId: "d1", voidCashReported: true, voidCashToCheck: false }],
+      nextCursor: null,
+    }),
+  );
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-23T09:00:00Z"));
 });

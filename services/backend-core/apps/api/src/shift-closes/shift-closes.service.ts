@@ -112,7 +112,7 @@ export interface ListShiftClosesInput extends ScopedReadInput {
 const VOID_CASH_TO_CHECK_SQL = voidCashToCheckSql("c");
 
 const CLOSE_COLUMNS = `
-  c.shift_id, c.store_id, c.currency_code, c.closed_at,
+  c.shift_id, c.store_id, c.device_id, c.currency_code, c.closed_at,
   ${CLOSED_AT_KEY_SQL} AS closed_at_key,
   c.close_kind, c.forced_reason, c.closing_user_id, c.variance_approved_by_user_id,
   c.opening_float::text AS opening_float, c.cash_sales_total::text AS cash_sales_total,
@@ -174,7 +174,7 @@ const LIST_SQL = `
 const DETAIL_SQL = `
   SELECT ${CLOSE_COLUMNS},
          s.opened_at, s.opening_cashier_user_id AS opening_user_id,
-         c.recorded_by_user_id, c.device_id
+         c.recorded_by_user_id
   ${CLOSE_FROM}
    WHERE c.shift_id = $1::uuid
      AND c.tenant_id = $2::uuid

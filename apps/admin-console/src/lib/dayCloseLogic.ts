@@ -34,6 +34,7 @@ export type ReasonKey =
   | "revokedSilent"
   | "tillsUnheard"
   | "tillsNotConfirmed"
+  | "tillNotCounted"
   | "laterClose"
   | "laterShort"
   | "laterVoid"
@@ -77,8 +78,11 @@ export interface TillsRead {
   more: boolean;
 }
 
+/** A listed close; `deviceId` joins the generated type at the next client repin. */
+type DayShiftClose = ShiftCloseSummary & { deviceId?: string };
+
 export interface ClosesRead {
-  items: readonly ShiftCloseSummary[];
+  items: readonly DayShiftClose[];
   /** A further page of the day's closes exists. */
   more: boolean;
 }
@@ -241,9 +245,25 @@ function refusedCheck(input: DayCloseInput): Check {
 const countedCloses = (s: StoreCashDifferences): number =>
   s.currencies.reduce((total, c) => total + c.countedCloses, 0);
 
+/** Whether every till in use has a counted close on the day. */
+function tillCounts(inUse: TillsRead["devices"], closes: DayCloseInput["closes"]): Reason[] {
+  if (closes.state !== "ok") return [missing(closes) ?? { key: "noRead" }];
+  const { items, more } = closes.data;
+  // A missing till may be on the page not read.
+  if (more) return [{ key: "moreCloses" }];
+  if (items.some((c) => !c.deviceId)) {
+    // A server from before RTV-156 does not name the till.
+    return inUse.length > 1 ? [{ key: "tillsNotConfirmed", count: inUse.length }] : [];
+  }
+  const counted = new Set(items.map((c) => c.deviceId));
+  return inUse
+    .filter((t) => !counted.has(t.deviceId))
+    .map((t) => ({ key: "tillNotCounted", till: t.label, deviceId: t.deviceId }));
+}
+
 /**
- * What keeps the received closes from being the whole day. The closes do not say which till each
- * came from, so with more than one till in use no count shows that every till counted.
+ * What keeps the received closes from being the whole day. Cash-up is a setting on each till, off
+ * by default, so each till in use needs its own counted close.
  */
 function cashGaps(store: StoreCashDifferences, input: DayCloseInput): Reason[] {
   const gaps: Reason[] = [];
@@ -261,9 +281,7 @@ function cashGaps(store: StoreCashDifferences, input: DayCloseInput): Reason[] {
   const inUse = tills.data.devices.filter(
     (t) => isActive(t) || (t.heartbeatAt !== null && Date.parse(t.heartbeatAt) >= startMs),
   );
-  if (counted > 0 && inUse.length > 1) {
-    gaps.push({ key: "tillsNotConfirmed", count: inUse.length });
-  }
+  if (counted > 0) gaps.push(...tillCounts(inUse, input.closes));
   return gaps;
 }
 
@@ -332,9 +350,11 @@ function voidCash(closes: DayCloseInput["closes"]): { open: Reason[]; unknown: R
   return { open: toCheck > 0 ? [{ key: "voidCash", count: toCheck }] : [], unknown };
 }
 
-/** One reason once: the same read can be missed for two questions. */
+/** One reason once for each till: the same read can be missed for two questions. */
 const once = (reasons: Reason[]): Reason[] =>
-  reasons.filter((r, i) => reasons.findIndex((other) => other.key === r.key) === i);
+  reasons.filter(
+    (r, i) => reasons.findIndex((o) => o.key === r.key && o.deviceId === r.deviceId) === i,
+  );
 
 function shiftsCheck(input: DayCloseInput, tillsLine: Check): Check {
   const { cash } = input;
