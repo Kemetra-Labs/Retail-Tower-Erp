@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: d85d1e8b50f2c361d8a50a0ab315826a19b5f961
+commit: bd63559eec0b462d5b8fa5298dcd9e098ab73a6b
 source: services/backend-core/packages/contracts/openapi
 file: ai-answer-feedback.openapi.yaml 90708bf19612f0401f80fbc26bb7e153d14f2422
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
@@ -34,7 +34,7 @@ file: console-purchasing.openapi.yaml e69fbea03618bb081a3f56ff481dc719bb7897f0
 file: console-sales-by-store.openapi.yaml 35d286353623b5040ddf0e80ab8f6b1eaa6ffeb8
 file: console-sales-change.openapi.yaml 471723533348374b53136a51a6beee9e2eb9f0a7
 file: console-sales-summary.openapi.yaml 1caab5b09d25e4651e8a1fa735cacd6e37401b6a
-file: console-sales.openapi.yaml 50c65475451343944300bdeb765be2f198cd06cf
+file: console-sales.openapi.yaml a283476cd5a420594f57b22639ddf08af78a7bde
 file: console-system-status.openapi.yaml 15c3feeb68e94a649ea07762356d0512fee29ee4
 file: console-telemetry.openapi.yaml 3c28599418ec7a749641b214886c08c2cc49a1ba
 file: console-unusual-results.openapi.yaml e5a516df1be1c5adbd87b3c5e6e10534d1642b02
