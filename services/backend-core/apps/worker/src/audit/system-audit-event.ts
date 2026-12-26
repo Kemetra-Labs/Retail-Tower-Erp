@@ -12,7 +12,8 @@ export interface SystemAuditEvent {
   readonly id: string;
   readonly actorLabel: string;
   readonly tenantId: string;
-  readonly storeId: string;
+  /** Null for a fact about the whole business. */
+  readonly storeId: string | null;
   readonly action: string;
   readonly targetType: string;
   readonly targetId: string;
