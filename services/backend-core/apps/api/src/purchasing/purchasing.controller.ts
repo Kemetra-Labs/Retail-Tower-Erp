@@ -65,6 +65,7 @@ import { SupplierInvoiceService } from './supplier-invoices.service';
 import { SupplierPaymentService } from './supplier-payments.service';
 import { SupplierReturnRequestsService, type SupplierReturnRequestResult } from './supplier-return-requests.service';
 import { SupplierReturnService } from './supplier-returns.service';
+import { boundedArray } from '../common/bounded-array';
 
 /** Contract `SupplierFields`. */
 const SupplierFieldShape = {
@@ -106,10 +107,10 @@ const CreateReceiptSchema = z
     supplierDeliveryNote: z.string().max(140).optional(),
     note: Note.optional(),
     purchaseOrderId: Uuid.optional(),
-    lines: z
+    lines: boundedArray(200, z
       .array(GoodsLineSchema.extend({ orderLineRef: Uuid.optional(), acceptedExtraQuantity: PositiveDecimal.optional() }).strict())
       .min(1)
-      .max(200),
+      .max(200)),
   })
   .strict();
 
@@ -135,10 +136,10 @@ const CreateInvoiceSchema = z.discriminatedUnion('basis', [
     .object({
       basis: z.literal('receipts'),
       ...InvoiceHead,
-      receiptIds: z
+      receiptIds: boundedArray(50, z
         .array(Uuid)
         .min(1)
-        .max(50)
+        .max(50))
         .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, 'receiptIds must be unique'),
     })
     .strict(),
@@ -147,7 +148,7 @@ const CreateInvoiceSchema = z.discriminatedUnion('basis', [
       basis: z.literal('direct'),
       ...InvoiceHead,
       storeId: Uuid,
-      lines: z.array(GoodsLineSchema).min(1).max(200),
+      lines: boundedArray(200, z.array(GoodsLineSchema).min(1).max(200)),
     })
     .strict(),
 ]);
@@ -161,14 +162,14 @@ const CreatePaymentSchema = z
     storeId: Uuid.optional(),
     amount: PositiveDecimal,
     reference: z.string().max(140).optional(),
-    allocations: z
+    allocations: boundedArray(50, z
       .array(z.object({ invoiceId: Uuid, amount: PositiveDecimal }).strict())
       .min(1)
-      .max(50),
-    credits: z
+      .max(50)),
+    credits: boundedArray(50, z
       .array(z.object({ returnId: Uuid, amount: PositiveDecimal }).strict())
       .min(1)
-      .max(50)
+      .max(50))
       .optional(),
     note: Note.optional(),
   })
@@ -181,10 +182,10 @@ const CreateReturnSchema = z
     businessDate: z.string().date(),
     reason: z.enum(['damaged', 'expired', 'wrong_item', 'excess', 'recall', 'other']),
     note: Note.optional(),
-    lines: z
+    lines: boundedArray(200, z
       .array(z.object({ receiptLineRef: Uuid, quantity: PositiveDecimal }).strict())
       .min(1)
-      .max(200),
+      .max(200)),
   })
   .strict();
 /** Contract `RequestSupplierReturnRequest`. */

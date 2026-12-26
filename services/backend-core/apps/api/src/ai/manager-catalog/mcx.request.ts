@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { requireTemplateOrQuestion } from "../tier0/answer";
 import { MCX_PERIOD_MAX_DAYS, MCX_ROLES, MCX_TEMPLATE_IDS } from "./mcx.constants";
+import { boundedArray } from "../../common/bounded-array";
 
 const QUESTION_MAX = 500;
 const STORES_MAX = 500;
@@ -21,7 +22,7 @@ const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.is
 const fields = {
   templateId: z.enum(MCX_TEMPLATE_IDS).optional(),
   question: z.string().min(1).max(QUESTION_MAX).optional(),
-  storeIds: z.array(Uuid).max(STORES_MAX),
+  storeIds: boundedArray(STORES_MAX, z.array(Uuid).max(STORES_MAX)),
   batchId: Uuid.optional(),
   runId: z.union([Uuid, z.literal("latest")]).optional(),
   from: IsoDate.optional(),

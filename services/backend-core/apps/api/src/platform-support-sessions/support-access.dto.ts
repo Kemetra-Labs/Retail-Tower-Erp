@@ -10,6 +10,7 @@ import {
 } from "../common/cursor/opaque-cursor";
 import { NO_NUL_MESSAGE, codePointLength, hasNoNul, maxCodePoints, wellFormedText } from "../common/text-validation";
 import { TICKET_REF_PATTERN } from "./dto";
+import { boundedArray } from "../common/bounded-array";
 
 export const SUPPORT_ACCESS_STATUSES = ["requested", "lapsed", "active", "expired", "ended"] as const;
 export type SupportAccessStatus = (typeof SUPPORT_ACCESS_STATUSES)[number];
@@ -53,7 +54,7 @@ const ContactAttemptShape = z
   })
   .strict();
 
-export const StartEmergencySchema = RequestShape.extend({ contact_attempts: z.array(ContactAttemptShape).min(2).max(10) });
+export const StartEmergencySchema = RequestShape.extend({ contact_attempts: boundedArray(10, z.array(ContactAttemptShape).min(2).max(10)) });
 export type StartEmergencyInput = z.infer<typeof StartEmergencySchema>;
 
 export const ReportEmergencySchema = z.object({ report: boundedText(10, 2000) }).strict();
