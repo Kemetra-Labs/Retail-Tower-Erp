@@ -181,9 +181,9 @@ describe("the order", () => {
     await runWithTenantContext(env!.app, { tenantId: t.tenantId, isPlatformAdmin: false }, (c) => releaseWaitingPostings(c, t.tenantId));
     const took = Date.now() - started;
     process.stdout.write(`RTV-126 release of 50,001 rows: ${took} ms\n`);
-    // The worst case: all 50,000 wait. Alone it takes 4.5 to 5 s on 4 CPUs; the bound here leaves room for a loaded
-    // runner. `books-opening.db.spec.ts` holds the 5 s bound for a backlog that does not wait.
-    expect(took).toBeLessThan(10_000);
+    // The worst case: all 50,000 wait. Alone it takes 4.5 to 5 s on 4 CPUs and over 10 s on a loaded runner; the slow
+    // plan this guards against takes a minute.
+    expect(took).toBeLessThan(30_000);
     const wrong = await admin.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM (SELECT s.occurred_at, lag(s.occurred_at) OVER (ORDER BY p.sequence) AS before
           FROM erpnext_posting_status p JOIN sales s ON s.id = p.sale_id WHERE p.tenant_id = $1) x WHERE x.before > x.occurred_at`,

@@ -62,6 +62,7 @@ const LIVE_READ_CODES = [
   // changes no business data, which only the report does.
   "erpnext.stock_import.pulled",
   "erpnext_reconciliation.backlog.listed",
+  "erpnext_reconciliation.expired_held.listed",
   "erpnext_sync_ops.posting_backlog.listed",
   "erpnext_sync_ops.reconciliation_runs.listed",
   "erpnext_sync_ops.summary.read",
