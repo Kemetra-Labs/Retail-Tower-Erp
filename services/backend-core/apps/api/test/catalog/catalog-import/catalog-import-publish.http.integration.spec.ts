@@ -486,6 +486,35 @@ describe("a console write that holds a product while the publish runs", () => {
     }
   }, 30_000);
 
+  // RTV-165: a retire locks the category first and the offers lock second. The publish must therefore share-lock the categories
+  // of its updates too before its creates take the offers lock.
+  it("never deadlocks: a console transaction that holds a category an update moves into", async () => {
+    if (skip()) return;
+    const { admin } = h.env();
+    const u = uniq();
+    const category = `RTV165 Race ${u}`;
+    const created = await admin.query<{ id: string }>(
+      `INSERT INTO tenant_product_categories (id, tenant_id, name, created_by) VALUES (gen_random_uuid(), $1, $2, $3) RETURNING id`,
+      [TENANT_A, category, "0a000000-0000-7000-8000-0000001507e1"],
+    );
+    await seedProductA(admin, { name: `RTV165 Move ${u}`, sku: `MV-${u}` });
+    const batch = await c.validated(`SKU,Name,Category,Tax Category\nMV-${u},RTV165 Move ${u},${category},\nNW-${u},RTV165 New ${u},RT730 Drinks,standard\n`);
+    const other = await admin.connect();
+    try {
+      await other.query("BEGIN");
+      await other.query(`SELECT 1 FROM tenant_product_categories WHERE id = $1 FOR NO KEY UPDATE`, [created.rows[0]!.id]);
+      const publishing = c.publish(SES_OWNER_ALL, batch.batchId, bodyOf(batch)).then((r) => r);
+      await until(async () => ((await admin.query(`SELECT 1 FROM pg_locks WHERE NOT granted`)).rowCount ?? 0) > 0);
+      await other.query(`SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, [`offers:${TENANT_A}`]);
+      await other.query("COMMIT");
+      const res = await publishing;
+      expect(res.status).toBe(200);
+    } finally {
+      await other.query("ROLLBACK").catch(() => undefined);
+      other.release();
+    }
+  }, 30_000);
+
   it("answers a deadlock or a serialization failure inside the publish as 409 stale_validation", async () => {
     if (skip()) return;
     const s = await scenario();

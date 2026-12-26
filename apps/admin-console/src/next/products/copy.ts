@@ -2,12 +2,6 @@ import { type Locale, useLocale } from "@/i18n";
 import { arMinutes } from "../arabicCount";
 import { type PanelCopy, panelCopyFor } from "../panel/copy";
 
-/**
- * RT-1735 the Products workspace's own copy (RT-1734 design, D5: "Enabled / Off", with the note that
- * an enabled product also needs a price). Local to the workspace so the shared catalogs stay
- * untouched; Latin digits in both languages (owner decision 2026-12-05). No API identifier appears
- * in operator-facing text. Native Arabic review by a person is deferred to RT-1727.
- */
 /** The words one name list (brands or categories) says about itself. */
 export interface NameWords {
   search: string;
@@ -25,6 +19,12 @@ export interface NameWords {
   loadFailedBody: string;
 }
 
+/**
+ * RT-1735 the Products workspace's own copy (RT-1734 design, D5: "Enabled / Off", with the note that
+ * an enabled product also needs a price). Local to the workspace so the shared catalogs stay
+ * untouched; Latin digits in both languages (owner decision 2026-12-05). No API identifier appears
+ * in operator-facing text. Native Arabic review by a person is deferred to RT-1727.
+ */
 export interface ProductsCopy extends PanelCopy {
   title: string;
   views: string;

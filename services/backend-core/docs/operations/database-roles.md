@@ -992,6 +992,13 @@ never run by step 2.
   table scan; the brief swap lock only); it needs no maintenance window. Its
   down migration refuses while any import run is stored.
 
+- [`sql/tenant-product-categories-domain-grants.sql`](sql/tenant-product-categories-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `tenant_product_categories` and column-level `UPDATE` on its `name` and
+  `retired_at` only (the Console adds, renames and retires categories). Never
+  grant `DELETE` or `TRUNCATE`, nor a wider `UPDATE`.
 - **Migration `0097_tenant_product_brands` (RT-1334, RT-286 S1).** Run
   [`sql/tenant-product-brands-domain-grants.sql`](sql/tenant-product-brands-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
