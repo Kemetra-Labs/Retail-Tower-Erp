@@ -103,7 +103,16 @@ async function mockDay(page: Page, { clean }: { clean: boolean }) {
     ),
   );
   await page.route(/\/api\/v1\/shift-closes(\?|$)/, (r) =>
-    r.fulfill(json({ items: [], nextCursor: null })),
+    r.fulfill(
+      json({
+        items: ["d1", "d2"].map((deviceId) => ({
+          deviceId,
+          voidCashReported: true,
+          voidCashToCheck: false,
+        })),
+        nextCursor: null,
+      }),
+    ),
   );
   await page.route(/\/api\/v1\/device-health(\?|$)/, (r) =>
     r.fulfill(
@@ -123,25 +132,20 @@ async function mockDay(page: Page, { clean }: { clean: boolean }) {
               oldestPendingAt: null,
             },
           },
-          // Two tills can never be confirmed one by one, so the clean day has one.
-          ...(clean
-            ? []
-            : [
-                {
-                  deviceId: "d2",
-                  storeId: STORE,
-                  label: "Back till",
-                  trustState: "active",
-                  liveness: "delayed",
-                  heartbeatAt: "2026-10-22T18:00:00Z",
-                  saleQueue: {
-                    pending: 0,
-                    deadLetter: 0,
-                    heldPreviousPairing: 0,
-                    oldestPendingAt: null,
-                  },
-                },
-              ]),
+          {
+            deviceId: "d2",
+            storeId: STORE,
+            label: "Back till",
+            trustState: "active",
+            liveness: clean ? "online" : "delayed",
+            heartbeatAt: clean ? "2026-10-23T08:20:00Z" : "2026-10-22T18:00:00Z",
+            saleQueue: {
+              pending: 0,
+              deadLetter: 0,
+              heldPreviousPairing: 0,
+              oldestPendingAt: null,
+            },
+          },
         ],
         nextCursor: null,
       }),

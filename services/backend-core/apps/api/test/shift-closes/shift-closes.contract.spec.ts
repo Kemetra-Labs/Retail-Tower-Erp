@@ -50,6 +50,9 @@ const CONTRACT_AHEAD_OF_RUNTIME = ["frozenPolicy", "approvalRequiredByPolicy", "
 /** RTV-101: always sent, but not required, so the bump stays additive for a client pinned to 1.3.0-draft. */
 const VOID_CASH_KEYS = ["voidCashReported", "voidCashToCheck", "voidCashLines"] as const;
 
+/** RTV-156: always sent, not required, additive for a client pinned to 1.4.0-draft. */
+const TILL_KEYS = ["deviceId"] as const;
+
 /** The RT-383 required lists, pinned so the RT-384 bump stays strictly additive. */
 const RT383_SUMMARY_REQUIRED = [
   "shiftId",
@@ -234,9 +237,9 @@ function without<T extends object>(value: T, key: keyof T): Omit<T, typeof key> 
 // 1. Document + operations
 // ===========================================================================
 describe("shift-closes — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.4.0-draft (RTV-101, on RT-592)", () => {
+  it("is an OpenAPI 3.1 document at version 1.5.0-draft (RTV-156, on RTV-101)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.4.0-draft");
+    expect(doc.info?.version).toBe("1.5.0-draft");
   });
 
   it("carries an RT-384 note: additive, [GATED], non-breaking for Admin-Console RT-18", () => {
@@ -397,8 +400,8 @@ describe("shift-closes — list filters and paging", () => {
 describe("shift-closes — projections", () => {
   const PROJECTIONS: SchemaName[] = ["ShiftCloseSummary", "ShiftClosePage", "ShiftCloseDetail", "ShiftCashMovement"];
 
-  it("is strict, and every key is required except the RT-384 and RTV-101 fields", () => {
-    const optional: readonly string[] = [...CONTRACT_AHEAD_OF_RUNTIME, ...VOID_CASH_KEYS];
+  it("is strict, and every key is required except the RT-384, RTV-101 and RTV-156 fields", () => {
+    const optional: readonly string[] = [...CONTRACT_AHEAD_OF_RUNTIME, ...VOID_CASH_KEYS, ...TILL_KEYS];
     for (const name of PROJECTIONS) {
       const s = schema(name);
       expect(s.additionalProperties).toBe(false);
@@ -445,10 +448,12 @@ describe("shift-closes — projections", () => {
     expect([...(line["required"] as string[])].sort()).toEqual(Object.keys(line["properties"] as object).sort());
   });
 
-  it("carries no tenant id, device id, payload hash or credential", () => {
+  it("carries no tenant id, payload hash or credential; of devices, only a close's till id", () => {
     const forbidden = /tenant|device|payload|hash|token|pin|secret|email|phone|name$/i;
     for (const name of PROJECTIONS) {
-      expect(Object.keys(schema(name).properties ?? {}).filter((k) => forbidden.test(k))).toEqual([]);
+      // RTV-156: the close's till, so a reader can tell whether each till counted.
+      const tillId = name === "ShiftCloseSummary" || name === "ShiftCloseDetail" ? "deviceId" : null;
+      expect(Object.keys(schema(name).properties ?? {}).filter((k) => forbidden.test(k) && k !== tillId)).toEqual([]);
     }
   });
 
