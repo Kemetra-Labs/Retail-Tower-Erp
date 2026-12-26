@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 6936bdc41276b39dbd88c07be0ec4b83fc1754cd
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 53dd8f1490a089ae2e57cf8a1b807fa33247f3c9
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -9298,9 +9298,11 @@ export namespace ConsoleSalesByProductSchema {
       ProductSales: {
         /**
          * Format: uuid
-         * @description Null for a line sold with no catalog product.
+         * @description The product the line was sold against; null when the line carried none.
          */
         productRef: string | null;
+        /** @description False when there is no such product in the catalog; `name` is then the name it was sold under. */
+        inCatalog: boolean;
         name: string;
         unit: string;
         currencyCode: components["schemas"]["CurrencyCode"];

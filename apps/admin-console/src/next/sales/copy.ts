@@ -44,6 +44,8 @@ export interface SalesCopy {
   payOnAccount: string;
   payUnrecorded: string;
   downloadFailed: string;
+  loadMoreFailed: string;
+  changedWhileLoading: string;
   tStores: string;
   tReceipts: string;
   tVouchers: string;
@@ -212,7 +214,7 @@ const ar: SalesCopy = {
   allStores: "كل المتاجر",
   asOf: "حتى",
   productsRule:
-    "المبيعات الملغاة لا تُحسب، والمرتجع يُخصم في يوم عمله. لو أُلغيت عملية في يوم لاحق لبيعها فقد يختلف الإجمالي عن «يومًا بيوم».",
+    "المبيعات الملغاة لا تُحسب، والمرتجع يُخصم في يوم عمله. «يومًا بيوم» يعرض المبيعات المستلمة قبل خصم الإلغاءات والمرتجعات والمبالغ المردودة، لذلك قد يختلف رقمه.",
   product: "الصنف",
   notInCatalog: "غير موجود بالكتالوج",
   unit: "الوحدة",
@@ -221,7 +223,7 @@ const ar: SalesCopy = {
   qtyNet: "الصافي",
   valueNet: "صافي القيمة",
   netSales: "صافي المبيعات",
-  otherAdjustments: "تسويات أخرى (عروض على المرتجعات)",
+  otherAdjustments: "فرق بين إجمالي العمليات وبنود الأصناف",
   legacyRefunds: "مبالغ مردودة بلا أصناف",
   payTitle: "حسب طريقة الدفع",
   payType: "طريقة الدفع",
@@ -234,6 +236,8 @@ const ar: SalesCopy = {
   payOnAccount: "على الحساب",
   payUnrecorded: "غير مسجّل",
   downloadFailed: "تعذّر تنزيل الملف. حاول مرة أخرى.",
+  loadMoreFailed: "تعذّر تحميل المزيد. حاول مرة أخرى.",
+  changedWhileLoading: "وصلت مبيعات جديدة أثناء التحميل. حدّث الصفحة للحصول على قائمة كاملة.",
   tStores: "حسب المتجر",
   tReceipts: "الإيصالات",
   tVouchers: "القسائم",
@@ -404,7 +408,7 @@ const en: SalesCopy = {
   allStores: "All stores",
   asOf: "As of",
   productsRule:
-    "Voided sales are not counted. A return comes off on the day it was made. A sale voided on a later day can make the total differ from By day.",
+    "Voided sales are not counted. A return comes off on the day it was made. By day shows sales received before voids, returns and refunds are taken off, so its figure can differ.",
   product: "Product",
   notInCatalog: "Not in catalog",
   unit: "Unit",
@@ -413,7 +417,7 @@ const en: SalesCopy = {
   qtyNet: "Net quantity",
   valueNet: "Net value",
   netSales: "Net sales",
-  otherAdjustments: "Other adjustments (offers on returns)",
+  otherAdjustments: "Difference between sale totals and product lines",
   legacyRefunds: "Refunds with no products",
   payTitle: "By payment type",
   payType: "Payment type",
@@ -426,6 +430,8 @@ const en: SalesCopy = {
   payOnAccount: "On account",
   payUnrecorded: "Not recorded",
   downloadFailed: "The file could not be downloaded. Try again.",
+  loadMoreFailed: "Could not load more. Try again.",
+  changedWhileLoading: "New sales arrived while loading. Refresh for a complete list.",
   tStores: "By store",
   tReceipts: "Receipts",
   tVouchers: "Vouchers",

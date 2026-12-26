@@ -19,6 +19,7 @@ vi.mock("@/sales-core/downloadCsv", () => ({
 
 const row = (name: string, productRef: string | null, netValue: string) => ({
   productRef,
+  inCatalog: productRef !== null,
   name,
   unit: "unit",
   currencyCode: "EGP",
@@ -129,6 +130,36 @@ describe("By product", () => {
     expect(csv).toContain("Milk 1L,yes,unit,EGP,3,1,2,30.0000");
     expect(csv).toContain("Bread,yes,unit,EGP,3,1,2,2.0000");
     expect(get.mock.calls.at(-1)?.[1].params.query.page_size).toBe(999);
+  });
+});
+
+describe("By product, edges", () => {
+  test("a period with only money and no product rows still shows the totals", async () => {
+    get.mockResolvedValue(ok(body([], null)));
+    mount("?from=2026-10-01&to=2026-10-07");
+    expect(
+      await screen.findByText(/By payment type|حسب طريقة الدفع/, { selector: "h2" }),
+    ).toBeTruthy();
+  });
+
+  test("no file when the figures keep moving between pages", async () => {
+    let call = 0;
+    get.mockImplementation((_path, opts: { params: { query: { cursor?: string } } }) => {
+      call += 1;
+      const moved = body([row("Bread", "p2", "2.0000")], null);
+      return Promise.resolve(
+        ok(
+          opts.params.query.cursor
+            ? { ...moved, totals: moved.totals.map((t) => ({ ...t, netSales: `${call}.0000` })) }
+            : body([row("Milk 1L", "p1", "30.0000")], "next"),
+        ),
+      );
+    });
+    mount("?from=2026-10-01&to=2026-10-07");
+    await screen.findByText("Milk 1L");
+    fireEvent.click(screen.getByRole("button", { name: /Export CSV|تصدير CSV/ }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(download).not.toHaveBeenCalled();
   });
 });
 

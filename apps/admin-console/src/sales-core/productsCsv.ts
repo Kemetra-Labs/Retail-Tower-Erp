@@ -25,7 +25,7 @@ export function buildProductsCsv(report: SalesByProduct, text: ProductsCsvText):
     ...report.items.map((i) =>
       line([
         csvText(i.name),
-        i.productRef ? "yes" : csvText(text.notInCatalog),
+        i.inCatalog ? "yes" : csvText(text.notInCatalog),
         csvText(i.unit),
         i.currencyCode,
         i.soldQuantity,

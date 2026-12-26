@@ -95,6 +95,7 @@ const sale = {
 
 const item = (name: string, unit: string, sold: string, value: string, ref: string | null) => ({
   productRef: ref,
+  inCatalog: ref !== null,
   name,
   unit,
   currencyCode: "EGP",

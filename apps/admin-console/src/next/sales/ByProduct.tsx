@@ -135,6 +135,93 @@ function Totals({ c, report }: Readonly<{ c: SalesCopy; report: SalesByProduct }
   );
 }
 
+function Products({
+  c,
+  read,
+  download,
+  onExport,
+}: Readonly<{
+  c: SalesCopy;
+  read: ReturnType<typeof useSalesByProduct>;
+  download: Download;
+  onExport: () => void;
+}>) {
+  return (
+    <Panel
+      id="d-sales-products-h"
+      title={c.tProducts}
+      aside={
+        <button
+          type="button"
+          className="d-btn d-btn--sm"
+          aria-disabled={download === "busy"}
+          onClick={() => download !== "busy" && onExport()}
+        >
+          <Ic name="download" size="sm" />
+          {download === "busy" ? c.loadingLabel : c.export}
+        </button>
+      }
+    >
+      {download === "failed" ? <p role="alert">{c.downloadFailed}</p> : null}
+      {read.moreFailed ? <p role="alert">{c.loadMoreFailed}</p> : null}
+      {read.changed ? <output>{c.changedWhileLoading}</output> : null}
+      <ScrollRegion caption={c.tProducts} className="d-sales-tablewrap">
+        <table className="d-table">
+          <caption className="d-sr">{c.tProducts}</caption>
+          <thead>
+            <tr>
+              <th>{c.product}</th>
+              <th>{c.unit}</th>
+              <th className="r">{c.qtySold}</th>
+              <th className="r">{c.qtyReturned}</th>
+              <th className="r">{c.qtyNet}</th>
+              <th className="r">{c.valueNet}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {read.items.map((i) => (
+              <tr key={`${i.currencyCode}-${i.productRef ?? i.name}-${i.unit}`}>
+                <td>
+                  <bdi>{i.name}</bdi>{" "}
+                  {i.inCatalog ? null : <Pill kind="unknown">{c.notInCatalog}</Pill>}
+                </td>
+                <td>
+                  <bdi>{i.unit}</bdi>
+                </td>
+                <td className="r">
+                  <span className="d-num">{i.soldQuantity}</span>
+                </td>
+                <td className="r">
+                  <span className="d-num">{i.returnedQuantity}</span>
+                </td>
+                <td className="r">
+                  <span className="d-num">{i.netQuantity}</span>
+                </td>
+                <td className="r em">
+                  <Amt value={i.netValue} code={i.currencyCode} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
+      <div className="d-tfoot">
+        <span className="d-muted">{c.shown(read.items.length)}</span>
+        {read.hasMore ? (
+          <LoadMoreButton
+            busy={read.loadingMore}
+            onLoad={read.loadMore}
+            label={c.loadMore}
+            busyLabel={c.loadingLabel}
+          />
+        ) : null}
+      </div>
+    </Panel>
+  );
+}
+
+type Download = "idle" | "busy" | "failed";
+
 export function ByProduct({ c, scope, storeName, clock }: Readonly<Props>): React.JSX.Element {
   const locale = useLocale();
   const [range, change] = useRange(clock);
@@ -147,7 +234,7 @@ export function ByProduct({ c, scope, storeName, clock }: Readonly<Props>): Reac
       }
     : null;
   const read = useSalesByProduct(scope.tenantId, query);
-  const [download, setDownload] = useState<"idle" | "busy" | "failed">("idle");
+  const [download, setDownload] = useState<Download>("idle");
 
   const exportCsv = async () => {
     if (!query) return;
@@ -161,7 +248,7 @@ export function ByProduct({ c, scope, storeName, clock }: Readonly<Props>): Reac
             c.tProducts,
             storeName ?? c.allStores,
             `${range.from} – ${range.to}`,
-            c.productsRule,
+            `${c.productsRule} ${c.caveat}`,
             `${c.asOf} ${new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(all.asOf))}`,
           ],
           notInCatalog: c.notInCatalog,
@@ -183,7 +270,7 @@ export function ByProduct({ c, scope, storeName, clock }: Readonly<Props>): Reac
     body = <FailurePanel c={c} failure={read.error} retry={read.retry} label={c.tProducts} />;
   } else if (!read.report) {
     body = <Loading c={c} height={220} />;
-  } else if (read.items.length === 0) {
+  } else if (read.items.length === 0 && read.report.totals.length === 0) {
     body = (
       <section className="d-panel">
         <div className="d-empty">
@@ -195,74 +282,7 @@ export function ByProduct({ c, scope, storeName, clock }: Readonly<Props>): Reac
     body = (
       <>
         <Totals c={c} report={read.report} />
-        <Panel
-          id="d-sales-products-h"
-          title={c.tProducts}
-          aside={
-            <button
-              type="button"
-              className="d-btn d-btn--sm"
-              aria-disabled={download === "busy"}
-              onClick={() => download !== "busy" && void exportCsv()}
-            >
-              <Ic name="download" size="sm" />
-              {download === "busy" ? c.loadingLabel : c.export}
-            </button>
-          }
-        >
-          {download === "failed" ? <p role="alert">{c.downloadFailed}</p> : null}
-          <ScrollRegion caption={c.tProducts} className="d-sales-tablewrap">
-            <table className="d-table">
-              <caption className="d-sr">{c.tProducts}</caption>
-              <thead>
-                <tr>
-                  <th>{c.product}</th>
-                  <th>{c.unit}</th>
-                  <th className="r">{c.qtySold}</th>
-                  <th className="r">{c.qtyReturned}</th>
-                  <th className="r">{c.qtyNet}</th>
-                  <th className="r">{c.valueNet}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {read.items.map((i) => (
-                  <tr key={`${i.currencyCode}-${i.productRef ?? i.name}-${i.unit}`}>
-                    <td>
-                      <bdi>{i.name}</bdi>{" "}
-                      {i.productRef ? null : <Pill kind="unknown">{c.notInCatalog}</Pill>}
-                    </td>
-                    <td>
-                      <bdi>{i.unit}</bdi>
-                    </td>
-                    <td className="r">
-                      <span className="d-num">{i.soldQuantity}</span>
-                    </td>
-                    <td className="r">
-                      <span className="d-num">{i.returnedQuantity}</span>
-                    </td>
-                    <td className="r">
-                      <span className="d-num">{i.netQuantity}</span>
-                    </td>
-                    <td className="r em">
-                      <Amt value={i.netValue} code={i.currencyCode} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollRegion>
-          <div className="d-tfoot">
-            <span className="d-muted">{c.shown(read.items.length)}</span>
-            {read.hasMore ? (
-              <LoadMoreButton
-                busy={read.loadingMore}
-                onLoad={read.loadMore}
-                label={c.loadMore}
-                busyLabel={c.loadingLabel}
-              />
-            ) : null}
-          </div>
-        </Panel>
+        <Products c={c} read={read} download={download} onExport={() => void exportCsv()} />
       </>
     );
   }
