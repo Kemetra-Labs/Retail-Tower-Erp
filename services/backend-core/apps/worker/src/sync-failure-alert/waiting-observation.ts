@@ -9,7 +9,7 @@ import { lastTillReports, type TillReport } from "../device-health";
 import { pairedTills, type PairedTill } from "../devices";
 import { postingWaitingCounts } from "../erp-sync";
 import { tillsWithSaleSince } from "../sales";
-import { openStoreNames } from "../stores";
+import { liveStoreNames } from "../stores";
 import type { StoreCondition } from "./sync-failure-alert.template";
 import { WAITING_LIMITS } from "./waiting-limits";
 
@@ -57,9 +57,8 @@ export async function observeWaiting(
   const tills = await pairedTills(client, tenantId);
   const reports = await lastTillReports(client, tenantId);
   const postings = await postingWaitingCounts(client, tenantId, new Date(now.getTime() - WAITING_LIMITS.postingWaitMs));
-  const names = await openStoreNames(client, tenantId, [
-    ...new Set([...tills.map((t) => t.storeId), ...postings.map((p) => p.storeId)]),
-  ]);
+  const storeIds = [...new Set([...tills.map((t) => t.storeId), ...postings.map((p) => p.storeId)])];
+  const names = await liveStoreNames(client, tenantId, storeIds, { activeOnly: true });
 
   const silent = tills.flatMap((till) => {
     const report = reports.get(till.deviceId);
