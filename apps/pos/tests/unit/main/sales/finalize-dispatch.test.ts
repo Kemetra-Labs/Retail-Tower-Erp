@@ -48,6 +48,7 @@ const MIGRATIONS = [
   '0027_extend_terminal_assignment.sql',
   '0080_pricing_projection.sql',
   '0088_store_receipt_details_cache.sql',
+  '0089_tender_line_external_method.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;

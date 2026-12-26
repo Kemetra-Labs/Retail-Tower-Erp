@@ -40,7 +40,7 @@ import type { Lane } from '../config/lane-config.js';
  * `POS_PULSE_DEV_*` bypasses (each owns its own packaged-build guard).
  */
 
-/** All nine feature flags, always present. Same shape as `AppConfig['features']`. */
+/** All eleven feature flags, always present. Same shape as `AppConfig['features']`. */
 export type FeatureFlags = Required<NonNullable<AppConfig['features']>>;
 
 /** Flag → env-var name. The names are the contract for ops scripts. */
@@ -54,6 +54,8 @@ export const FEATURE_FLAG_ENV: Readonly<Record<keyof FeatureFlags, string>> = Ob
   shiftCashup: 'POS_PULSE_FEATURE_SHIFT_CASHUP',
   saleVoid: 'POS_PULSE_FEATURE_SALE_VOID',
   cardTender: 'POS_PULSE_FEATURE_CARD_TENDER',
+  walletTender: 'POS_PULSE_FEATURE_WALLET_TENDER',
+  instapayTender: 'POS_PULSE_FEATURE_INSTAPAY_TENDER',
 });
 
 const TRUTHY_VALUES: ReadonlySet<string> = new Set(['1', 'true', 'yes', 'on']);
@@ -112,6 +114,8 @@ export function parseFeatureFlags(env: Env, lane?: Lane): FeatureFlags {
     shiftCashup: parseSwitch('shiftCashup', env, lane),
     saleVoid: parseSwitch('saleVoid', env, lane),
     cardTender: parseSwitch('cardTender', env, lane),
+    walletTender: parseSwitch('walletTender', env, lane),
+    instapayTender: parseSwitch('instapayTender', env, lane),
   };
 }
 

@@ -11,7 +11,7 @@ import type { RecoverySetAsideView } from '../../../../shared/operator/recovery'
 import { formatCheckoutMoney } from '../../../ui/payments/format-checkout-money';
 import { recoveryTileCount } from '../../manager/home/tile-counts';
 import { RecoveryScreen } from '../RecoveryScreen';
-import { RECOVERY_COPY } from '../recovery-copy';
+import { RECOVERY_COPY, SET_ASIDE_OUTSIDE, recoveryOutsideCopy } from '../recovery-copy';
 import {
   OWNER_ID,
   fakeBridges,
@@ -163,6 +163,58 @@ describe('an unrecorded card charge that could not be set aside (the stuck payme
       payment_attempt_id: 'attempt-9',
       approval_id: 'approval-1',
       card_void_confirmed_on_terminal: true,
+    });
+  });
+});
+
+describe('RTV-170 — an unrecorded wallet or InstaPay payment', () => {
+  const transfer = { methods: ['mobile_wallet' as const], with_card: false };
+
+  it('asks for the store account and the money given back, never for the card machine', async () => {
+    const user = userEvent.setup();
+    const bridges = show(sale({ outside_payments: transfer }));
+    const copy = recoveryOutsideCopy(transfer);
+    const scope = await screen.findByRole('region', { name: SET_ASIDE_OUTSIDE.title });
+    expect(scope).toHaveTextContent(`${copy.uncertain} ${formatCheckoutMoney(5_000)}`);
+    expect(scope).not.toHaveTextContent('بطاقة غير مسجّلة');
+
+    await user.click(within(scope).getByRole('button', { name: RECOVERY_COPY.closeSale }));
+    const dialog = await screen.findByRole('dialog', { name: RECOVERY_COPY.closeSale });
+    expect(dialog).toHaveTextContent(copy.closeBody);
+    expect(dialog).not.toHaveTextContent('جهاز');
+    await user.type(
+      await within(dialog).findByLabelText(new RegExp(RECOVERY_COPY.pinLabel)),
+      '135790',
+    );
+    const approve = within(dialog).getByRole('button', { name: RECOVERY_COPY.approve });
+    expect(approve).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox', { name: copy.confirmUncertain }));
+    await user.click(approve);
+    expect(await screen.findByText(copy.closed)).toBeInTheDocument();
+    // The same confirmation main has always required for money taken outside the till.
+    expect(bridges.recovery.cancelAttempt).toHaveBeenCalledExactlyOnceWith({
+      payment_attempt_id: 'attempt-9',
+      approval_id: 'approval-1',
+      card_void_confirmed_on_terminal: true,
+    });
+  });
+
+  it('a sale with a card and a transfer names both', () => {
+    const { confirmRecorded, confirmUncertain } = recoveryOutsideCopy({
+      methods: ['instapay'],
+      with_card: true,
+    });
+    for (const line of [confirmRecorded, confirmUncertain]) {
+      expect(line).toContain('جهاز');
+      expect(line).toContain('المبلغ المحوَّل');
+    }
+  });
+
+  it('a card alone keeps the existing words', () => {
+    expect(recoveryOutsideCopy(undefined)).toMatchObject({
+      paid: RECOVERY_COPY.card,
+      confirmRecorded: RECOVERY_COPY.confirmCard,
+      closed: RECOVERY_COPY.closedSale,
     });
   });
 });

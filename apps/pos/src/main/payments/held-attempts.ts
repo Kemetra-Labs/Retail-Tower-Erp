@@ -87,6 +87,7 @@ interface AttemptRow {
 
 interface LineRow {
   tender_type: string;
+  external_method: string | null;
   amount_applied_minor: number;
   state: string;
 }
@@ -126,7 +127,7 @@ export function createHeldAttempts(deps: HeldAttemptsDeps): HeldAttempts {
   const liveLines = (row: AttemptRow): LineRow[] =>
     (
       db.prepare(
-        `SELECT tender_type, amount_applied_minor, state FROM payment_tender_lines
+        `SELECT tender_type, external_method, amount_applied_minor, state FROM payment_tender_lines
           WHERE payment_attempt_id = ? AND state IN ${LIVE} ORDER BY apply_order`,
       ) as All<LineRow>
     ).all(row.payment_attempt_id);
@@ -176,6 +177,7 @@ export function createHeldAttempts(deps: HeldAttemptsDeps): HeldAttempts {
         end_cause: cause ?? null,
         tender: liveLines(row).map((l) => ({
           tender_type: l.tender_type,
+          ...(l.external_method === null ? {} : { external_method: l.external_method }),
           amount_applied_minor: l.amount_applied_minor,
           state: l.state,
         })),

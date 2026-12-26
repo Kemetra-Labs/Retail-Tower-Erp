@@ -9,12 +9,15 @@ const PAYMENT_OPEN_HINT = 'أكمل الدفع أو ألغِه أولاً';
 const PAYMENT_HELD_HINT = 'اطلب من المدير مراجعة الدفع أولاً';
 // RTV-116 — an unrecorded card charge cannot be cancelled here.
 const PAYMENT_UNCERTAIN_HINT = 'سجّل البطاقة أو علّق البيع أولاً';
+// RTV-170 — the same for a wallet or InstaPay payment.
+const TRANSFER_UNCERTAIN_HINT = 'سجّل المبلغ المحوَّل أو علّق البيع أولاً';
 // RT-444 (RT-116 §3.4) — main refused: the session holds a payment with live tender.
 const PAYMENT_IN_PROGRESS = 'يوجد دفع جارٍ. أكمل الدفع أو ألغِه قبل تسجيل الخروج.';
 const HINT_ID = 'v5-sign-out-hint';
 const BLOCK_HINT = {
   open: PAYMENT_OPEN_HINT,
   uncertain: PAYMENT_UNCERTAIN_HINT,
+  uncertain_transfer: TRANSFER_UNCERTAIN_HINT,
   held: PAYMENT_HELD_HINT,
 } as const;
 

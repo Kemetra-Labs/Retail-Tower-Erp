@@ -8,7 +8,7 @@ import type {
 import { formatCheckoutMoney } from '../../ui/payments/format-checkout-money';
 import { parseCurrencyToMinor } from '../../ui/payments/parse-currency-to-minor';
 import { normalizeDigits } from '../shift/shift-format';
-import { RECOVERY_COPY, batchCancelled } from './recovery-copy';
+import { RECOVERY_COPY, batchCancelled, recoveryOutsideCopy } from './recovery-copy';
 
 /**
  * RT-441 (RT-116 §5.2) — the three manager recovery actions, without React:
@@ -195,12 +195,15 @@ export function performRecoveryAction(
     const { stuck } = action;
     // RTV-116: main closes the whole sale when its card charge was never recorded.
     const message =
-      stuck.uncertain_card_minor > 0 ? RECOVERY_COPY.closedSale : RECOVERY_COPY.cancelledPayment;
+      stuck.uncertain_card_minor > 0
+        ? recoveryOutsideCopy(stuck.outside_payments).closed
+        : RECOVERY_COPY.cancelledPayment;
     return cancelAttempt(bridge, tenderOf(stuck), { approval_id, extras }, message);
   }
   if (action.kind === 'close_set_aside') {
     const tender = tenderOf(action.sale);
-    return cancelAttempt(bridge, tender, { approval_id, extras }, RECOVERY_COPY.closedSale);
+    const { closed } = recoveryOutsideCopy(action.sale.outside_payments);
+    return cancelAttempt(bridge, tender, { approval_id, extras }, closed);
   }
   if (action.kind === 'cancel_parked_batch') {
     return cancelParkedBatch(bridge, action.batch, approval_id);

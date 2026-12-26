@@ -238,6 +238,28 @@ describe('RT-442 — no end cause ever reverses tender', () => {
     },
   );
 
+  it('names the wallet or InstaPay on the held payment, not a card machine (RTV-170)', async () => {
+    const app = boot();
+    const { attempt } = await midPayment(app);
+    db.exec(
+      `UPDATE payment_tender_lines
+          SET tender_type = 'external_card_terminal', external_method = 'mobile_wallet'
+        WHERE payment_attempt_id = '${attempt}'`,
+    );
+
+    app.sessions.end();
+
+    const held = app.paymentAudit.find((e) => e.action_category === 'payment.held_on_session_end');
+    expect(held?.payload['tender']).toEqual([
+      {
+        tender_type: 'external_card_terminal',
+        external_method: 'mobile_wallet',
+        amount_applied_minor: 5_000,
+        state: 'applied',
+      },
+    ]);
+  });
+
   it('a restart changes nothing at boot; the stuck attempt waits for its owner', async () => {
     const first = boot();
     const { attempt, cart, owner } = await midPayment(first);

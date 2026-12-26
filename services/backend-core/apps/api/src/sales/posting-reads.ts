@@ -168,7 +168,7 @@ export async function loadRefundTenders(
  * RT-1114 (RT-1098 decision 4A): `voucher` is a tender too, carrying its `redemptionId`.
  */
 export interface PostingSaleTender {
-  readonly method: "cash" | "card_external" | "voucher";
+  readonly method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
   readonly amount: string;
   /** card_external only — the card terminal's short reference. */
   readonly reference?: string;
@@ -196,7 +196,7 @@ export async function loadSaleTenders(
   // one transaction), so the pre-RT-77 feed does not depend on the new table's grant.
   if (expected === 0) return [];
   const st = await client.query<{
-    method: "cash" | "card_external" | "voucher";
+    method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
     amount: string;
     reference: string | null;
     tender_ref: string | null;

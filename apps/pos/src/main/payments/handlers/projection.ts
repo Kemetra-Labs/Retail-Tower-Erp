@@ -34,6 +34,7 @@ export function projectTenderLineRendererView(line: PaymentTenderLineRow): Tende
   };
   if (line.change_due_minor !== null) view.change_due_minor = line.change_due_minor;
   if (line.external_reference !== null) view.external_reference = line.external_reference;
+  if (line.external_method != null) view.external_method = line.external_method;
   if (line.voucher_authority_redemption_id !== null) {
     view.voucher_authority_redemption_id = line.voucher_authority_redemption_id;
   }

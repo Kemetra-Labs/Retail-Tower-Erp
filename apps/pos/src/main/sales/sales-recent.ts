@@ -31,8 +31,9 @@ import {
   type PrintEventOutcome,
   type SaleId,
   type SaleNumber,
-  type SalesTenderType,
+  type RecentTenderKind,
 } from '../../shared/sales/types.js';
+import { EXTERNAL_METHODS, isExternalMethod } from '../../shared/payments/types.js';
 import type { RecentSaleRow, SalesListRecentResponse } from '../../shared/bridge-api.js';
 import type { PrintEventsRepository } from './repositories/print-events.repository.js';
 import type {
@@ -73,7 +74,7 @@ export function planRecentList(req: Record<string, unknown>): PlanResult {
 }
 
 /** The distinct tender types of a stored summary, in order; never throws. */
-function tenderTypesOf(summaryJson: string): SalesTenderType[] {
+function tenderTypesOf(summaryJson: string): RecentTenderKind[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(summaryJson);
@@ -81,14 +82,14 @@ function tenderTypesOf(summaryJson: string): SalesTenderType[] {
     return [];
   }
   if (!Array.isArray(parsed)) return [];
-  const known: readonly unknown[] = SALES_TENDER_TYPES;
+  const known: readonly unknown[] = [...SALES_TENDER_TYPES, ...EXTERNAL_METHODS];
   const types = parsed
-    .map((line: unknown) =>
-      line !== null && typeof line === 'object'
-        ? (line as { tender_type?: unknown }).tender_type
-        : undefined,
-    )
-    .filter((type): type is SalesTenderType => known.includes(type));
+    .map((line: unknown) => {
+      if (line === null || typeof line !== 'object') return undefined;
+      const { tender_type, external_method } = line as Record<string, unknown>;
+      return isExternalMethod(external_method) ? external_method : tender_type;
+    })
+    .filter((kind): kind is RecentTenderKind => known.includes(kind));
   return [...new Set(types)];
 }
 

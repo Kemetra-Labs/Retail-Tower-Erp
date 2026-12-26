@@ -18,6 +18,7 @@
  */
 
 import type { SaleListItem } from '../bridge-api.js';
+import type { ExternalMethod } from '../payments/types.js';
 import type { SaleId } from '../sales/types.js';
 
 export const SALE_HISTORY_IPC_CHANNELS = {
@@ -179,7 +180,7 @@ export interface SaleHistoryLine {
 }
 
 export interface SaleHistoryTender {
-  method: 'cash' | 'card_external' | 'voucher';
+  method: 'cash' | 'card_external' | 'voucher' | ExternalMethod;
   /** Net of change, as captured. */
   amount_minor: number;
   reference: string | null;

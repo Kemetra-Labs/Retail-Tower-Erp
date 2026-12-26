@@ -4,7 +4,8 @@ import {
   usePaymentStore,
 } from '../../stores/payment-store.js';
 import type { PaymentAttemptRendererView, RefusalReason } from '../../../shared/payments/types.js';
-import { CARD_HELD_CANCEL_REFUSED_COPY, confirmEndedCopy } from './payment-read-copy.js';
+import { outsideCopy } from './outside-copy.js';
+import { confirmEndedCopy } from './payment-read-copy.js';
 import {
   CANCEL_FAILED_COPY,
   CANCEL_HOLD_COPY,
@@ -29,14 +30,15 @@ type TenderLines = PaymentAttemptRendererView['tender_lines'];
  * repeat can succeed, and the card may just have been voided, so the record button is closed too.
  */
 export function showCancelRefused(ctx: SurfaceContext): void {
-  if (!isCardChargeHeld(unrecordedCardCharge(usePaymentStore.getState()))) {
+  const charge = unrecordedCardCharge(usePaymentStore.getState());
+  if (!isCardChargeHeld(charge)) {
     ctx.setBridgeRefusalCopy(CANCEL_FAILED_COPY);
     return;
   }
   ctx.setAfterApply('idle');
   ctx.setSelectedTender(null);
   ctx.setPhase('tender_selection');
-  ctx.setBridgeRefusalCopy(CARD_HELD_CANCEL_REFUSED_COPY);
+  ctx.setBridgeRefusalCopy(outsideCopy(charge?.method).heldCancelRefused);
 }
 
 /**

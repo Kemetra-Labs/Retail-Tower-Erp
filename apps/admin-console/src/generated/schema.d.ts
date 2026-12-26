@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 8fbec755da3d03312bc77557ff913b9fbb723d56
+// Source: Kemetra-Labs/Retail-Tower-Erp @ b3d633cff8f76708ce1276749b194db3dfe624c5
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -8109,12 +8109,12 @@ export namespace ConsoleSalesSchema {
       /** @description A captured tender line (RT-10 D1); the amount is NET of change, as captured. */
       SaleTenderView: {
         /**
-         * @description `cash` - the till drawer. `card_external` - a standalone card terminal. RT-1343 (RT-1114, RT-1098 decision 4A): `voucher` - a promotional voucher redeemed through `pos-payments/vouchers.yaml`, as recorded by `pos-sales/sales.yaml` `SaleTender`. It pays part of the sale at full price. A history or detail read returns it only for a sale captured while `POS_SALE_VOUCHER_TENDER_ENABLED` was on (default OFF), so no read carries one until that flag is turned on.
+         * @description `cash` - the till drawer. `card_external` - a standalone card terminal. RT-1343 (RT-1114, RT-1098 decision 4A): `voucher` - a promotional voucher redeemed through `pos-payments/vouchers.yaml`, as recorded by `pos-sales/sales.yaml` `SaleTender`. It pays part of the sale at full price. A history or detail read returns it only for a sale captured while `POS_SALE_VOUCHER_TENDER_ENABLED` was on (default OFF), so no read carries one until that flag is turned on. RTV-170: `mobile_wallet` and `instapay` - paid from the customer's phone and recorded by the cashier, not checked with a provider; only on a sale captured while `POS_SALE_TRANSFER_TENDER_ENABLED` was on (default OFF).
          * @enum {string}
          */
-        method: "cash" | "card_external" | "voucher";
+        method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
         amount: components["schemas"]["DecimalAmount"];
-        /** @description The short card-terminal reference for `card_external`; never card data. Null for `voucher`. */
+        /** @description The short card-terminal reference for `card_external`, or the last characters of the transfer's number for `mobile_wallet` and `instapay`; never card data. Null for `voucher`. */
         reference: string | null;
         sequence: number | null;
       };
@@ -9340,7 +9340,7 @@ export namespace ConsoleSalesByProductSchema {
       };
       PaymentTotal: {
         currencyCode: components["schemas"]["CurrencyCode"];
-        /** @description The tender method as the till recorded it (today `cash`, `card_external`, `voucher`), `on_account` or `unrecorded`. Open on purpose: a client shows a value it does not know as it is. */
+        /** @description The tender method as the till recorded it (today `cash`, `card_external`, `mobile_wallet`, `instapay` (RTV-170), `voucher`), `on_account` or `unrecorded`. Open on purpose: a client shows a value it does not know as it is. */
         method: string;
         received: components["schemas"]["SignedAmount"];
         givenBack: components["schemas"]["SignedAmount"];

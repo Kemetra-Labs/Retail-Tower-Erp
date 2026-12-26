@@ -1,9 +1,10 @@
 import type { JSX, ReactNode } from 'react';
 
-import type { TenderLineRendererView, TenderType } from '../../../shared/payments/types';
+import type { TenderLineRendererView } from '../../../shared/payments/types';
 import { formatHumanMoney } from '../../ui/format/human-format';
 import { Notice } from '../foundation/Notice';
 import type { CashDraft } from './cash-draft';
+import type { TenderKind } from './TenderPicker';
 import '../foundation/ledger.css';
 
 /**
@@ -27,7 +28,7 @@ import '../foundation/ledger.css';
  * Recorded money (RT-243 F1, RT-241 packaged report 11249): the payment
  * projection's applied lines, one row per tender method in the order it was
  * first applied, with the sum of main's `amount_applied_minor` (for cash, the
- * amount received). Three methods bound the list however many split lines an
+ * amount received). The methods bound the list however many split lines an
  * attempt holds. A line still applying or reversed is not recorded money and is
  * not listed. The change is main's `change_due_minor` (M-P5), never recomputed.
  * Nothing here claims a settle, a print or a sync.
@@ -43,25 +44,28 @@ import '../foundation/ledger.css';
  */
 
 /** The method names on the tender tiles (`TenderPicker`). */
-const TENDER_LABEL: Record<TenderType, string> = {
+const TENDER_LABEL: Record<TenderKind, string> = {
   cash: 'نقدي',
   external_card_terminal: 'بطاقة',
   internal_voucher: 'قسيمة',
+  mobile_wallet: 'محفظة إلكترونية',
+  instapay: 'إنستاباي',
 };
 
 interface MethodTotal {
-  readonly type: TenderType;
+  readonly type: TenderKind;
   readonly amountMinor: number;
   readonly firstApplyOrder: number;
 }
 
 /** Sums per method; a non-safe sum renders as the formatter's dash. */
 function totalsByMethod(lines: readonly TenderLineRendererView[]): MethodTotal[] {
-  const byType = new Map<TenderType, MethodTotal>();
+  const byType = new Map<TenderKind, MethodTotal>();
   for (const line of lines) {
-    const prior = byType.get(line.tender_type);
-    byType.set(line.tender_type, {
-      type: line.tender_type,
+    const kind = line.external_method ?? line.tender_type;
+    const prior = byType.get(kind);
+    byType.set(kind, {
+      type: kind,
       amountMinor: (prior?.amountMinor ?? 0) + line.amount_applied_minor,
       firstApplyOrder: Math.min(prior?.firstApplyOrder ?? Infinity, line.apply_order),
     });

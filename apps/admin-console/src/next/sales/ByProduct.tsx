@@ -46,6 +46,8 @@ function methodText(c: SalesCopy, method: PaymentTotal["method"]): string {
   const known: Readonly<Record<string, string>> = {
     cash: c.payCash,
     card_external: c.payCard,
+    mobile_wallet: c.tenderWallet,
+    instapay: c.tenderInstapay,
     voucher: c.payVoucher,
     on_account: c.payOnAccount,
     unrecorded: c.payUnrecorded,

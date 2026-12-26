@@ -41,6 +41,7 @@ import type {
   ReceiptLineItem,
   ReceiptLinePromotion,
 } from '../../shared/receipts/types.js';
+import type { ExternalMethod } from '../../shared/payments/types.js';
 import type { TenderLineSummary, SalesTenderType } from '../../shared/sales/types.js';
 import type { ReceiptLineDiscount } from '../../shared/sales/sale-line-discount.js';
 import { promotionCopy } from '../../shared/offers/types.js';
@@ -113,6 +114,11 @@ const TENDER_LABELS: Record<SalesTenderType, string> = {
   cash: 'نقدًا — Cash',
   external_card_terminal: 'بطاقة — Card',
   internal_voucher: 'قسيمة — Voucher',
+};
+
+const EXTERNAL_METHOD_LABELS: Record<ExternalMethod, string> = {
+  mobile_wallet: 'محفظة إلكترونية — Mobile wallet',
+  instapay: 'إنستاباي — InstaPay',
 };
 
 /** Adds a band (or, for a dynamic value, one per wrapped line). */
@@ -280,7 +286,11 @@ function composeTenderBand(
 }
 
 function composeTender(t: TenderLineSummary, text: TextSink, value: TextSink): void {
-  text(`${TENDER_LABELS[t.tender_type]}   ${egp(t.amount_applied_minor)}`, 'ltr');
+  const label =
+    t.external_method === undefined
+      ? TENDER_LABELS[t.tender_type]
+      : EXTERNAL_METHOD_LABELS[t.external_method];
+  text(`${label}   ${egp(t.amount_applied_minor)}`, 'ltr');
   if (t.tender_type === 'cash' && t.change_due_minor !== undefined) {
     text(`Change due — الباقي   ${egp(t.change_due_minor)}`, 'ltr');
   }

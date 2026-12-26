@@ -82,6 +82,7 @@ import {
   type ManagerRecovery,
 } from '../recovery/manager-recovery.js';
 import type { SaleAuditEvent } from '../sales/audit-emitter.js';
+import type { ExternalMethod } from '../../shared/payments/types.js';
 import type { ActionCategory as Audit004ActionCategory } from '../../shared/audit/event-shape.js';
 import { createPriceList } from './pricing-stream.js';
 
@@ -415,12 +416,18 @@ export function registerPayments(deps: PaymentsDeps, core: PaymentsCore): void {
   const paymentsRead = createPaymentsReadHandler(paymentsReadDeps);
   // RT-700 (P-26-1) — card refused in main while the flag is off; read per call.
   const isCardTenderEnabled = (): boolean => resolveFeatureFlags().cardTender;
+  // RTV-170 — the same for a wallet and an InstaPay payment, each on its own switch.
+  const isExternalMethodEnabled = (method: ExternalMethod): boolean => {
+    const flags = resolveFeatureFlags();
+    return method === 'mobile_wallet' ? flags.walletTender : flags.instapayTender;
+  };
   const tenderApply = createTenderApplyHandler({
     ...paymentsWriteDeps,
     tenderLineFsm,
     uuid: paymentsUuid,
     logger: mainLogger,
     isCardTenderEnabled,
+    isExternalMethodEnabled,
   });
   const tenderReverse = createTenderReverseHandler({
     ...paymentsWriteDeps,

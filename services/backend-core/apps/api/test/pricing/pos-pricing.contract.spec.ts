@@ -355,7 +355,7 @@ describe("the additions to the existing contracts (RTV-20 B1)", () => {
 
   it("sales 1.33.0-draft: both capture fields are optional, strict, request-only and outside the payload hash", () => {
     const { version, text } = infoOf("sales");
-    expect(version).toBe("1.33.0-draft");
+    expect(version).toBe("1.34.0-draft");
     expect(text).toContain("RTV-20 slice B1 (1.33.0-draft; [GATED: contract]");
     expect(text).toContain("Neither is part of the `payload_hash`");
     for (const [owner, field, name] of [

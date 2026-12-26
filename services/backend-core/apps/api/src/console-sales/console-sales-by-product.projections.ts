@@ -8,7 +8,7 @@ import type { ProductSalesMoneyRow, ProductSalesRow } from "../sales";
 import { formatDecimal4, parseDecimal4 } from "./console-sales-summary.projections";
 
 /** The till's tender methods known today, in list order. A new one is read from the data. */
-const KNOWN_TENDERS = ["cash", "card_external", "voucher"] as const;
+const KNOWN_TENDERS = ["cash", "card_external", "mobile_wallet", "instapay", "voucher"] as const;
 
 export interface ProductSales {
   /** The product the line was sold against; null when the line carried none. */
@@ -41,7 +41,7 @@ export interface SalesByProductTotals {
 
 export interface PaymentTotal {
   readonly currencyCode: string;
-  /** A tender method as recorded (`cash`, `card_external`, `voucher`, ...), `on_account` or `unrecorded`. */
+  /** A tender method as recorded (`cash`, `card_external`, `mobile_wallet`, `instapay`, `voucher`, ...), `on_account` or `unrecorded`. */
   readonly method: string;
   readonly received: string;
   readonly givenBack: string;

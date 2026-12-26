@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — Console Sales by Product Read API
-  version: "1.0.0-draft"
+  version: "1.0.1-draft"
   description: >
     Jira RTV-167: what was sold, by product, for a day or a period, with the money
     taken by payment type. One read-only operation, `consoleGetSalesByProduct`.
@@ -54,8 +54,8 @@ info:
 
 
     **Payments.** Per currency and method over the same facts: `received` from
-    the counted sales (`cash`, `card_external`, `voucher`, `on_account` for a
-    payer's share, `unrecorded` for a sale with no payment record), and
+    the counted sales (`cash`, `card_external`, `mobile_wallet`,
+    `instapay`, `voucher`, `on_account` for a payer's share, `unrecorded` for a sale with no payment record), and
     `givenBack` on the returns of the range (what a return did not pay out came
     off the customer's account). The sum of `received` is the counted sales'
     total; the sum of `givenBack` is the returns' total. Legacy refunds have no
@@ -239,8 +239,8 @@ components:
         method:
           type: string
           description: >-
-            The tender method as the till recorded it (today `cash`, `card_external`, `voucher`),
-            `on_account` or `unrecorded`. Open on purpose: a client shows a value it does not know
+            The tender method as the till recorded it (today `cash`, `card_external`,
+            `mobile_wallet`, `instapay` (RTV-170), `voucher`), `on_account` or `unrecorded`. Open on purpose: a client shows a value it does not know
             as it is.
         received:
           $ref: "#/components/schemas/SignedAmount"

@@ -2,7 +2,11 @@ import { create } from 'zustand';
 
 import type { PaymentIntentEnvelope } from '../../shared/cart/handoff-envelope.js';
 import { freezeEnvelope } from '../../shared/cart/handoff-envelope.js';
-import type { PaymentAttemptRendererView, RefusalReason } from '../../shared/payments/types.js';
+import type {
+  ExternalMethod,
+  PaymentAttemptRendererView,
+  RefusalReason,
+} from '../../shared/payments/types.js';
 
 /**
  * 006-payments-tender — payment store.
@@ -104,11 +108,16 @@ export interface CancelRecovery {
   readonly hold: CancelHold;
 }
 
+/** RTV-170 — what an outside payment was: the card machine, a mobile wallet or InstaPay. */
+export type OutsideKind = 'card' | ExternalMethod;
+
 export interface CardSafety {
   readonly handoffId: string;
   readonly appliedCardLineIds: readonly string[];
   readonly cardApplyAttempted: boolean;
   readonly voidRequired: boolean;
+  /** RTV-170 — what those facts are about. Absent: only the card machine. */
+  readonly kinds?: readonly OutsideKind[];
 }
 
 /** RTV-84 — a card charged on the standalone machine for a cart, not recorded here. */
@@ -116,6 +125,8 @@ export interface UnrecordedCardCharge {
   readonly cartId: string;
   /** What the machine was told to charge; only this amount may be recorded for it. */
   readonly amountMinor: number;
+  /** RTV-170 — a wallet or InstaPay payment; absent for a card. */
+  readonly method?: ExternalMethod;
   /**
    * RTV-116 — main holds the charge on the sale's own payment: it is recorded, set
    * aside, or closed by a manager. Main refuses a cancel, so none is offered.
@@ -138,7 +149,7 @@ export interface PaymentStore extends PaymentState {
   /** Clear both slices (e.g. on void or new cart). */
   reset(): void;
   /** RT-256 — a card apply was sent for the mounted handoff (outcome unknown yet). */
-  recordCardApplyAttempted(): void;
+  recordCardApplyAttempted(method?: ExternalMethod): void;
   /** RT-256 — main confirmed a card line for the mounted handoff. */
   recordCardApplied(tenderLineId: string): void;
   /** RT-256 — a cancel reversed a card line of the mounted handoff (M-P13). */
@@ -176,10 +187,16 @@ function heldCardLine(
  * `held` — RT-298, the attempt is force-failed with live tender and only a
  * manager can move on (signing out would drop the attempt and its guidance).
  */
-export function signOutBlock(s: PaymentState): 'open' | 'uncertain' | 'held' | null {
+export function signOutBlock(
+  s: PaymentState,
+): 'open' | 'uncertain' | 'uncertain_transfer' | 'held' | null {
   const slice = s.paymentSlice;
   if (slice === null) return null;
-  if (slice.state === 'started') return heldCardLine(slice) === undefined ? 'open' : 'uncertain';
+  if (slice.state === 'started') {
+    const line = heldCardLine(slice);
+    if (line === undefined) return 'open';
+    return line.external_method === undefined ? 'uncertain' : 'uncertain_transfer';
+  }
   const held =
     s.cancelRecovery?.hold === 'live_tender' &&
     s.cancelRecovery.attemptId === slice.payment_attempt_id;
@@ -207,7 +224,12 @@ function chargesAfterRead(s: PaymentState, view: PaymentAttemptRendererView): Un
     const { cart_id: cartId } = s.envelope;
     return [
       ...withoutThisSale(s),
-      { cartId, amountMinor: held.amount_applied_minor, heldByMain: true },
+      {
+        cartId,
+        amountMinor: held.amount_applied_minor,
+        ...(held.external_method === undefined ? {} : { method: held.external_method }),
+        heldByMain: true,
+      },
     ];
   }
   const recorded = view.tender_lines.some(
@@ -219,6 +241,40 @@ function chargesAfterRead(s: PaymentState, view: PaymentAttemptRendererView): Un
 /** RTV-84 — the card charge that may stand for the mounted sale with nothing recorded here. */
 export function unrecordedCardCharge(s: PaymentState): UnrecordedCardCharge | null {
   return s.unrecordedCardCharges.find((c) => c.cartId === s.envelope?.cart_id) ?? null;
+}
+
+type OutsideFacts = Pick<PaymentState, 'cardSafety' | 'envelope' | 'paymentSlice'> &
+  Pick<PaymentState, 'unrecordedCardCharges'>;
+
+/** The kinds this Checkout's card-safety facts are about. */
+function safetyKinds(safety: CardSafety | null): readonly OutsideKind[] {
+  if (safety === null) return [];
+  if (safety.kinds !== undefined) return safety.kinds;
+  const card =
+    safety.cardApplyAttempted || safety.voidRequired || safety.appliedCardLineIds.length > 0;
+  return card ? ['card'] : [];
+}
+
+/**
+ * RTV-170 — every outside payment that may stand for the mounted sale: applied or sent in this
+ * Checkout, on main's own lines, or not recorded. Decides what a cancel asks the cashier to undo.
+ */
+export function outsideKinds(s: OutsideFacts): readonly OutsideKind[] {
+  const kinds = new Set(
+    s.cardSafety?.handoffId === s.envelope?.handoff_action_id ? safetyKinds(s.cardSafety) : [],
+  );
+  for (const line of s.paymentSlice?.tender_lines ?? []) {
+    if (line.tender_type !== 'external_card_terminal' || line.state === 'refused') continue;
+    kinds.add(line.external_method ?? 'card');
+  }
+  const charge = s.unrecordedCardCharges.find((c) => c.cartId === s.envelope?.cart_id);
+  if (charge !== undefined) kinds.add(charge.method ?? 'card');
+  return [...kinds];
+}
+
+/** The kinds as `CardSafety` keeps them: nothing to say while there is only a card. */
+function kindsField(kinds: readonly OutsideKind[]): Pick<CardSafety, 'kinds'> {
+  return kinds.some((kind) => kind !== 'card') ? { kinds } : {};
 }
 
 /** RTV-116 — main keeps that charge as a held line: a cancel is refused, a set-aside is possible. */
@@ -284,12 +340,16 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
     // RTV-84: the machine's charge outlives the session, so its record does too.
     set((s) => ({ ...INITIAL, unrecordedCardCharges: s.unrecordedCardCharges }));
   },
-  recordCardApplyAttempted: () => {
+  recordCardApplyAttempted: (method) => {
     set((s) => {
       const handoffId = s.envelope?.handoff_action_id;
       if (handoffId === undefined) return {};
       return {
-        cardSafety: { ...cardSafetyFor(s.cardSafety, handoffId), cardApplyAttempted: true },
+        cardSafety: {
+          ...cardSafetyFor(s.cardSafety, handoffId),
+          cardApplyAttempted: true,
+          ...kindsField([...new Set([...outsideKinds(s), method ?? ('card' as const)])]),
+        },
       };
     });
   },
@@ -314,7 +374,12 @@ export const usePaymentStore = create<PaymentStore>((set, get) => ({
       const handoffId = s.envelope?.handoff_action_id;
       if (handoffId === undefined) return {};
       return {
-        cardSafety: { ...cardSafetyFor(s.cardSafety, handoffId), voidRequired: true },
+        cardSafety: {
+          ...cardSafetyFor(s.cardSafety, handoffId),
+          voidRequired: true,
+          // The cancel clears the attempt, so what it leaves standing outside is kept here.
+          ...kindsField(outsideKinds(s)),
+        },
         unrecordedCardCharges: withoutThisSale(s),
       };
     });

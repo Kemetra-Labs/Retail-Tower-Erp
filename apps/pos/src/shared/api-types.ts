@@ -3386,7 +3386,8 @@ export namespace PosAuditEvents {
                  *                                     tender_type, reversed_at,
                  *                                     attribution_operator_id,
                  *                                     manual_void_required,
-                 *                                     reversal_pending_since? }
+                 *                                     reversal_pending_since?,
+                 *                                     external_method? }
                  *       tender.reversal_pending:    { tender_line_id, payment_attempt_id,
                  *                                     tender_type, reversal_pending_since,
                  *                                     attribution_operator_id }
@@ -3394,7 +3395,7 @@ export namespace PosAuditEvents {
                  *
                  *     `cart.discount.manager_authorized` (RT-740 DEP-2): the key set is CLOSED, and any other key is rejected with `schema_violation`. `cart_id`, `cart_line_id` and `placeholder_id` are required ids; every id is 1–128 characters of `[A-Za-z0-9_:.-]` (no spaces, nothing outside ASCII). `approval_id` is the consumed `cart.discount.manual` approval, present on the cashier path. `reason_code` is one of `promotion`, `loyal_or_contract_customer`, `near_expiry_or_damaged`, `price_correction` (the `sales.yaml` `CaptureSaleLineDiscount` list), and is never free text. `kind` is `percent` or `amount`. `value` is an integer: a whole percent 1–100 for `percent`, or the amount off in minor units (at least 1) for `amount`, equal to `amount_minor` when both are present; a `value` without `kind` is refused. `amount_minor` is the computed discount in minor units, an integer of at least 0. `approver_role` is `manager` or `admin`. The magnitude fields and `approver_role` are optional, because events written before they existed (RT-608) do not carry them. The requester is `acting_operator_id`, and the approver is `approving_supervisor_id`.
                  *
-                 *     RT-1230 categories (RT-160 D-2): each key set is CLOSED, and any other key, a missing required key or a malformed value is rejected with `schema_violation`. Every id (`*_id`, `subject_ref`) is 1–128 characters of `[A-Za-z0-9_:.-]`. `action_kind` is a dotted machine code of lower-case segments (`[a-z][a-z0-9_]*`, at most four, e.g. `recovery.cancel_attempt`); `reason_code` is a machine code matching `^[a-z][a-z0-9_]{0,39}$`, never the free-text note. Times (`*_at`, `reversal_pending_since`) are ISO 8601 date-times. `amount_minor` is an integer of at least 0 in minor units; `currency_code` is three upper-case letters; `business_date` is a `YYYY-MM-DD` calendar date; `policy_version` is 1–64 characters of `[A-Za-z0-9_:.-]`. `cart.held_cancelled_by_manager` `kind` is `draft` or `handed_off`; `tender_type` is `cash`, `external_card_terminal` or `internal_voucher`; `parked`, `cash_returned_confirmed`, `card_void_confirmed_on_terminal` and `manual_void_required` are booleans. For a manager-approved action the requester is `acting_operator_id` and the approver is `approving_supervisor_id`; on `payment.force_failed` the manager is `acting_operator_id` and the payload names both operators.
+                 *     RT-1230 categories (RT-160 D-2): each key set is CLOSED, and any other key, a missing required key or a malformed value is rejected with `schema_violation`. Every id (`*_id`, `subject_ref`) is 1–128 characters of `[A-Za-z0-9_:.-]`. `action_kind` is a dotted machine code of lower-case segments (`[a-z][a-z0-9_]*`, at most four, e.g. `recovery.cancel_attempt`); `reason_code` is a machine code matching `^[a-z][a-z0-9_]{0,39}$`, never the free-text note. Times (`*_at`, `reversal_pending_since`) are ISO 8601 date-times. `amount_minor` is an integer of at least 0 in minor units; `currency_code` is three upper-case letters; `business_date` is a `YYYY-MM-DD` calendar date; `policy_version` is 1–64 characters of `[A-Za-z0-9_:.-]`. `cart.held_cancelled_by_manager` `kind` is `draft` or `handed_off`; `tender_type` is `cash`, `external_card_terminal` or `internal_voucher`; `external_method` is `mobile_wallet` or `instapay` and only goes with `external_card_terminal`; `parked`, `cash_returned_confirmed`, `card_void_confirmed_on_terminal` and `manual_void_required` are booleans. For a manager-approved action the requester is `acting_operator_id` and the approver is `approving_supervisor_id`; on `payment.force_failed` the manager is `acting_operator_id` and the payload names both operators.
                  */
                 payload: Record<string, never>;
                 /**
@@ -5918,11 +5919,11 @@ export namespace PosSalesSaleHistory {
             SaleTenderView: {
                 amount: components["schemas"]["DecimalAmount"];
                 /**
-                 * @description `cash` - the till drawer. `card_external` - a standalone card terminal. RT-1343 (RT-1114, RT-1098 decision 4A): `voucher` - a promotional voucher redeemed through `pos-payments/vouchers.yaml`, as recorded by `pos-sales/sales.yaml` `SaleTender`. It pays part of the sale at full price. A history or detail read returns it only for a sale captured while `POS_SALE_VOUCHER_TENDER_ENABLED` was on (default OFF), so no read carries one until that flag is turned on.
+                 * @description `cash` - the till drawer. `card_external` - a standalone card terminal. RT-1343 (RT-1114, RT-1098 decision 4A): `voucher` - a promotional voucher redeemed through `pos-payments/vouchers.yaml`, as recorded by `pos-sales/sales.yaml` `SaleTender`. It pays part of the sale at full price. A history or detail read returns it only for a sale captured while `POS_SALE_VOUCHER_TENDER_ENABLED` was on (default OFF), so no read carries one until that flag is turned on. RTV-170: `mobile_wallet` and `instapay` - paid from the customer's phone and recorded by the cashier, not checked with a provider; only on a sale captured while `POS_SALE_TRANSFER_TENDER_ENABLED` was on (default OFF).
                  * @enum {string}
                  */
-                method: "cash" | "card_external" | "voucher";
-                /** @description The short card-terminal reference for `card_external`; never card data. Null for `voucher`. */
+                method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
+                /** @description The short card-terminal reference for `card_external`, or the last characters of the transfer's number for `mobile_wallet` and `instapay`; never card data. Null for `voucher`. */
                 reference: string | null;
                 sequence: number | null;
             };
@@ -7116,11 +7117,11 @@ export namespace PosSalesSales {
             CreditReversalRefundTender: {
                 amount: components["schemas"]["NonNegativeDecimalAmount"];
                 /**
-                 * @description The method of the sale tender this refund reverses. `card_external` is refunded on the standalone card terminal, never in cash. `voucher` (RT-1343 item 2, `void` only) mirrors a `voucher` sale tender: nothing is paid out; the void restores the voucher (its redemption is reversed and the voucher is `active` again, see `recordCreditSaleReversal`). Only `card_external` carries a `reference`: a `voucher` entry with one is a 400 (the schema keeps its RT-577 `if`/`then`, which names `cash` only).
+                 * @description The method of the sale tender this refund reverses. `card_external` is refunded on the standalone card terminal, never in cash. `voucher` (RT-1343 item 2, `void` only) mirrors a `voucher` sale tender: nothing is paid out; the void restores the voucher (its redemption is reversed and the voucher is `active` again, see `recordCreditSaleReversal`). `mobile_wallet` and `instapay` (RTV-170, `void` only) are paid back by a transfer outside the drawer. `cash` and `voucher` carry no `reference`: a `voucher` entry with one is a 400 (the schema keeps its RT-577 `if`/`then`, which names `cash` only).
                  * @enum {string}
                  */
-                method: "cash" | "card_external" | "voucher";
-                /** @description OPTIONAL, `card_external` only: the short reference the card terminal printed for the refund. NEVER a card number or any other card data. */
+                method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
+                /** @description OPTIONAL, `card_external`, `mobile_wallet` and `instapay` only: the short reference the card terminal printed for the refund, or the last characters of the refund transfer's number. NEVER a card number or any other card data. */
                 reference?: string;
                 /**
                  * Format: uuid
@@ -7801,10 +7802,10 @@ export namespace PosSalesSales {
             SaleTender: {
                 amount: components["schemas"]["NonNegativeDecimalAmount"];
                 /**
-                 * @description RT-10 D2 pilot methods. `cash` — the till drawer. `card_external` — a standalone card terminal (not integrated with the POS). RT-1114 (RT-1098 decision 4A): `voucher` — a promotional voucher redeemed through `pos-payments/vouchers.yaml`; it pays part of the sale at full price, carries `redemptionId`, and is accepted only while `POS_SALE_VOUCHER_TENDER_ENABLED` is on (default OFF, else 400).
+                 * @description RT-10 D2 pilot methods. `cash` — the till drawer. `card_external` — a standalone card terminal (not integrated with the POS). RT-1114 (RT-1098 decision 4A): `voucher` — a promotional voucher redeemed through `pos-payments/vouchers.yaml`; it pays part of the sale at full price, carries `redemptionId`, and is accepted only while `POS_SALE_VOUCHER_TENDER_ENABLED` is on (default OFF, else 400). RTV-170: `mobile_wallet` (a phone wallet) and `instapay`, which the customer paid from a phone and the cashier recorded; Retail Tower checks neither with a provider. Accepted only while `POS_SALE_TRANSFER_TENDER_ENABLED` is on (default OFF, else 400).
                  * @enum {string}
                  */
-                method: "cash" | "card_external" | "voucher";
+                method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
                 /**
                  * Format: uuid
                  * @description OPTIONAL (RT-1565, RT-285 F-1): who took this payment, the Backend-Core user id of a member of the tenant. Absent = the Transaction Operator (the default). NOT part of the payload hash, and not compared on a replay. Checked like `CaptureSaleLine.sellerUserId` (else 422 `sale_seller_refused`). On a read, present only when it was recorded.
@@ -7815,7 +7816,7 @@ export namespace PosSalesSales {
                  * @description RT-1114 — REQUIRED on a `voucher` tender and accepted on no other method (else 400): the `redemption_id` that `posRedeemVoucher` (`pos-payments/vouchers.yaml`) returned for this voucher. Unique within the sale (else 400); one redemption pays at most one tender, ever. On a first capture it must be un-reversed, of this tenant and store, and applied for exactly `amount` in the sale's currency, else 422 `sale_voucher_tender_invalid`. Part of the payload hash. Never a voucher code.
                  */
                 redemptionId?: string;
-                /** @description OPTIONAL, `card_external` only (else 400): the short reference the card terminal printed, as keyed by the cashier. NEVER a card number or any other card data. */
+                /** @description OPTIONAL, `card_external`, `mobile_wallet` and `instapay` only (else 400), as keyed by the cashier: the short reference the card terminal printed, or the last characters of the transfer's own number (RTV-170). NEVER a card number or any other card data, and never a phone number, an account or a payment address. */
                 reference?: string;
                 /** @description OPTIONAL (RT-359) — the line's 1-based position among the sale's tender lines, in the order they were applied. Unique within the sale. Gives a deterministic order to tenders that share a `method`. */
                 sequence?: number;

@@ -4,7 +4,7 @@ import { CompletionPanel } from '../../v5/checkout/CompletionPanel.js';
 import { OperatorBadge } from '../operator/OperatorBadge.js';
 import { DrawerNoticeInline } from '../receipts/DrawerNotice.js';
 import { SettledScanOwner } from './checkout-parts.js';
-import { BACK_REASON_COPY, COMPLETION_TEST_IDS } from './payment-surface-logic.js';
+import { COMPLETION_TEST_IDS } from './payment-surface-logic.js';
 import type { SettledSaleNumber } from './useSettledSaleNumber.js';
 
 /**
@@ -28,7 +28,8 @@ export interface SettledStageProps {
   readonly saleFinalization: boolean;
   /** RT-1322 — this sale's number, read on the exact handoff key. */
   readonly settledSaleNumber: SettledSaleNumber;
-  readonly cardVoidRequired: boolean;
+  /** M-P13, when a cancel left an outside payment standing. */
+  readonly cardVoidCopy: string | null;
   readonly hasAppliedCash: boolean;
   readonly displayName: string;
   readonly role: Parameters<typeof OperatorBadge>[0]['role'];
@@ -47,7 +48,7 @@ export function SettledStage(props: Readonly<SettledStageProps>): JSX.Element {
           props.settledSaleNumber.status === 'ok' ? props.settledSaleNumber.saleNumber : undefined
         }
         saleNumberUnavailable={props.settledSaleNumber.status === 'unavailable'}
-        cardVoidCopy={props.cardVoidRequired ? BACK_REASON_COPY.card_void : null}
+        cardVoidCopy={props.cardVoidCopy}
         // RT-241 (D-B1) — a drawer that did not open on this session's sale
         // shows here only inside CASH completion: the notice store knows the
         // failure happened this session, not that it belongs to this sale, so

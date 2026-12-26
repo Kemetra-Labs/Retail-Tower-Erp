@@ -88,7 +88,7 @@ interface BackControlInput {
  *                to void it there before any new charge and never suggests
  *                completing or retrying the payment (RT-256, M-P13).
  */
-type BackReason = 'recorded' | 'reversed' | 'blocked' | 'entry_open' | 'card_void';
+export type BackReason = 'recorded' | 'reversed' | 'blocked' | 'entry_open' | 'card_void';
 
 export const BACK_REASON_COPY: Readonly<Record<BackReason, string>> = {
   recorded: 'لا يمكن الرجوع إلى البيع بعد تسجيل مبلغ. أكمل الدفع أو ألغِه.',
@@ -401,4 +401,6 @@ export const TENDER_SELECTED_COPY: Record<TenderKind, string> = {
   cash: 'تم اختيار النقد',
   external_card_terminal: 'تم اختيار جهاز الشبكة',
   internal_voucher: 'تم اختيار القسيمة',
+  mobile_wallet: 'تم اختيار المحفظة الإلكترونية',
+  instapay: 'تم اختيار إنستاباي',
 };

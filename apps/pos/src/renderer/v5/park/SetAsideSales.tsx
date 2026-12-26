@@ -5,13 +5,19 @@ import { Icon } from '../../icons/Icon';
 import { formatHumanMoney } from '../../ui/format/human-format';
 import { Notice } from '../foundation/Notice';
 import { callPark, type SetAsideBridge } from './park-bridge';
-import { PARK_COPY, itemsLabel, parkedTime } from './park-copy';
+import { PARK_COPY, itemsLabel, parkedTime, uncertainTag } from './park-copy';
 
 /**
  * RTV-116 (design 32 §5) — this cashier's sales whose card charge the till could not record, above
  * the ordinary parked list. «متابعة» opens the sale again, so the same charge can be recorded; it
  * is never offered for a new payment, and the amount is shown as unrecorded, never as paid.
  */
+
+const METHOD_ICON = {
+  card: 'card',
+  mobile_wallet: 'wallet',
+  instapay: 'transfer',
+} as const;
 
 export interface SetAsideSalesState {
   /** Null until read, or when the read failed. */
@@ -68,6 +74,7 @@ export function SetAsideSales({
 }: Readonly<{ state: SetAsideSalesState }>): JSX.Element | null {
   const sales = state.sales ?? [];
   if (sales.length === 0 && state.notice === null) return null;
+  const onlyCards = sales.every((sale) => sale.uncertain_method === undefined);
   return (
     <section
       className="v5-park-panel v5-park-panel--card"
@@ -75,7 +82,9 @@ export function SetAsideSales({
       data-testid="set-aside-sales"
     >
       <div className="v5-park-panel__head">
-        <h2 id="v5-park-card-heading">{PARK_COPY.cardHeading}</h2>
+        <h2 id="v5-park-card-heading">
+          {onlyCards ? PARK_COPY.cardHeading : PARK_COPY.outsideHeading}
+        </h2>
       </div>
       {state.notice !== null && (
         <div className="v5-park-panel__state">
@@ -89,7 +98,9 @@ export function SetAsideSales({
               <SetAsideRow key={sale.payment_attempt_id} sale={sale} state={state} />
             ))}
           </ul>
-          <p className="v5-park-panel__foot">{PARK_COPY.cardFoot}</p>
+          <p className="v5-park-panel__foot">
+            {onlyCards ? PARK_COPY.cardFoot : PARK_COPY.outsideFoot}
+          </p>
         </>
       )}
     </section>
@@ -113,8 +124,8 @@ function SetAsideRow({
       </span>
       <span className="v5-park-row__stale">
         <span className="v5-park-tag v5-park-tag--stale">
-          <Icon name="card" />
-          {`${PARK_COPY.cardTag} `}
+          <Icon name={METHOD_ICON[sale.uncertain_method ?? 'card']} />
+          {`${uncertainTag(sale.uncertain_method)} `}
           <span className="v5-park-num">{formatHumanMoney(sale.uncertain_card_minor)}</span>
         </span>
       </span>

@@ -69,6 +69,8 @@ export const ICON_REGISTRY = {
   settings: { asset: 'settings', mirror: 'never', regular: [20], filled: [20] },
   cash: { asset: 'money', mirror: 'never', regular: [16, 20] },
   card: { asset: 'payment', mirror: 'never', regular: [20] },
+  wallet: { asset: 'wallet', mirror: 'never', regular: [20] },
+  transfer: { asset: 'arrow_swap', mirror: 'never', regular: [20] },
   voucher: { asset: 'ticket_diagonal', mirror: 'never', regular: [20] },
   terminal: { asset: 'desktop', mirror: 'never', regular: [24] },
   shift: { asset: 'clock', mirror: 'never', regular: [16, 20] },

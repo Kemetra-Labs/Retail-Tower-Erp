@@ -180,6 +180,21 @@ describe('RT-542 readHistoryDetail', () => {
     ]);
   });
 
+  it('reads a wallet and an InstaPay tender with their reference (RTV-170)', () => {
+    const parsed = readHistoryDetail(
+      wireDetail({
+        tenders: [
+          { method: 'mobile_wallet', amount: '10.00', reference: 'A1B2C3', sequence: 1 },
+          { method: 'instapay', amount: '15.50', reference: null, sequence: 2 },
+        ],
+      }),
+    );
+    expect(parsed?.detail.tenders).toEqual([
+      { method: 'mobile_wallet', amount_minor: 1000, reference: 'A1B2C3', sequence: 1 },
+      { method: 'instapay', amount_minor: 1550, reference: null, sequence: 2 },
+    ]);
+  });
+
   it('refuses a sale-history detail whose tender method is unknown (RT-1375)', () => {
     const tenders = [{ method: 'gift_card', amount: '1.00', reference: null, sequence: 1 }];
     expect(readHistoryDetail(wireDetail({ tenders }))).toBeNull();

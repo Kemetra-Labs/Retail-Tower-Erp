@@ -75,7 +75,9 @@ function handle(): DatabaseHandle {
   } as unknown as DatabaseHandle;
 }
 
-function addSale(id: string, padding = ''): void {
+const CASH = { tender_type: 'cash', amount_applied_minor: 1140 };
+
+function addSale(id: string, padding = '', tender: object = CASH): void {
   seq += 1;
   const at = `2026-12-01T10:00:${String(seq % 60).padStart(2, '0')}.000Z`;
   const lines = JSON.stringify([
@@ -86,7 +88,7 @@ function addSale(id: string, padding = ''): void {
       line_subtotal_minor: 1000,
     },
   ]);
-  const tenders = JSON.stringify([{ tender_type: 'cash', amount_applied_minor: 1140 }]);
+  const tenders = JSON.stringify([tender]);
   db.prepare(
     `INSERT INTO sales (sale_id, sale_number, receipt_number, envelope_handoff_action_id,
        payment_attempt_id, envelope_cart_id, tenant_id, branch_id, terminal_id, terminal_label,
@@ -366,6 +368,11 @@ describe('read-unsent-sales', () => {
     addSale('a');
     addSale('b');
     setState('b', 'dead_letter');
+    addSale('w', '', {
+      tender_type: 'external_card_terminal',
+      external_method: 'mobile_wallet',
+      amount_applied_minor: 1140,
+    });
     await copier().run();
     const copy = copyAt();
     const before = readFileSync(copy);
@@ -374,10 +381,13 @@ describe('read-unsent-sales', () => {
     expect(listed.unsent.map((s) => [s.saleNumber, s.status])).toEqual([
       ['T1-a', 'not sent'],
       ['T1-b', 'refused by the server'],
+      ['T1-w', 'not sent'],
     ]);
     const text = spawnSync(process.execPath, [SCRIPT, copy], { encoding: 'utf8' }).stdout;
     expect(text).toContain('2 x Item a @ 5.00 = 10.00');
     expect(text).toContain('paid 11.40 by cash');
+    // RTV-170: the wallet is named, not the card machine it is stored under.
+    expect(text).toContain('paid 11.40 by mobile_wallet');
     // The reader writes nothing, not even a journal beside the file.
     expect(readFileSync(copy).equals(before)).toBe(true);
     expect(readdirSync(backupsDir)).toEqual([path.basename(copy)]);

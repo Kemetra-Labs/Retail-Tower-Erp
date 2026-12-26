@@ -170,6 +170,8 @@ export interface SalesCopy {
   tenderCash: string;
   tenderCard: string;
   tenderVoucher: string;
+  tenderWallet: string;
+  tenderInstapay: string;
   tenderUnknown: string;
   tendersNotRecorded: string;
   change: string;
@@ -359,6 +361,8 @@ const ar: SalesCopy = {
   tenderCash: "نقدًا",
   tenderCard: "بطاقة (خارجية)",
   tenderVoucher: "قسيمة",
+  tenderWallet: "محفظة إلكترونية",
+  tenderInstapay: "إنستاباي",
   tenderUnknown: "طريقة أخرى",
   tendersNotRecorded: "لم تُسجَّل طرق الدفع لهذا الإيصال.",
   change: "الباقي للعميل",
@@ -555,6 +559,8 @@ const en: SalesCopy = {
   tenderCash: "Cash",
   tenderCard: "Card (external)",
   tenderVoucher: "Voucher",
+  tenderWallet: "Mobile wallet",
+  tenderInstapay: "InstaPay",
   tenderUnknown: "Other method",
   tendersNotRecorded: "Payment was not recorded for this receipt.",
   change: "Change given",

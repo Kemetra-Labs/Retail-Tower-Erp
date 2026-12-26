@@ -43,6 +43,18 @@ export type TenderLineState = (typeof TENDER_LINE_STATES)[number];
 export const TENDER_TYPES = ['cash', 'external_card_terminal', 'internal_voucher'] as const;
 export type TenderType = (typeof TENDER_TYPES)[number];
 
+/**
+ * RTV-170 — how an `external_card_terminal` payment was made, when it was not the card machine:
+ * the customer paid from a mobile wallet or by InstaPay, and the cashier records it. Absent (NULL
+ * in the row) means the card machine.
+ */
+export const EXTERNAL_METHODS = ['mobile_wallet', 'instapay'] as const;
+export type ExternalMethod = (typeof EXTERNAL_METHODS)[number];
+
+export function isExternalMethod(value: unknown): value is ExternalMethod {
+  return (EXTERNAL_METHODS as readonly unknown[]).includes(value);
+}
+
 // ── FailureReason (14) — FR-006 closed enum ──────────────────────────────────
 
 export const FAILURE_REASONS = [
@@ -97,6 +109,8 @@ export const REFUSAL_REASONS = [
   'tender_not_yet_supported',
   // RT-700 (P-26-1): a card tender while `POS_PULSE_FEATURE_CARD_TENDER` is off.
   'card_tender_disabled',
+  // RTV-170: a wallet or InstaPay tender while its own switch is off.
+  'external_method_disabled',
   // RT-998 (RT-276 c14719): cash while the shift cash-up is on and the terminal
   // has no open shift — `cash-shift-gate.ts`. Nothing is recorded or settled.
   'shift_not_open',
@@ -159,6 +173,8 @@ export interface TenderLineRendererView {
   readonly amount_applied_minor: number;
   readonly change_due_minor?: number;
   readonly external_reference?: string;
+  /** RTV-170: set on a wallet or InstaPay line; absent on a card line. */
+  readonly external_method?: ExternalMethod;
   readonly voucher_authority_redemption_id?: string;
   readonly state: TenderLineState;
   readonly applied_at?: string;
@@ -300,6 +316,8 @@ export interface SetAsideSaleView {
   readonly total_minor: number;
   /** What the card machine was told to charge; not recorded as paid. */
   readonly uncertain_card_minor: number;
+  /** RTV-170: set when that charge was a wallet or InstaPay payment, not a card. */
+  readonly uncertain_method?: ExternalMethod;
   readonly set_aside_at: string;
 }
 
@@ -315,6 +333,8 @@ export interface TenderApplyRequest {
   amount_applied_minor: number;
   /** Only for `external_card_terminal` (regex `^[A-Z0-9]{0,6}$`). */
   external_reference?: string;
+  /** RTV-170 — only for `external_card_terminal`: a wallet or InstaPay payment, not a card. */
+  external_method?: ExternalMethod;
   /** Only for `internal_voucher` (Slice 4 path). */
   voucher_code?: string;
   /**

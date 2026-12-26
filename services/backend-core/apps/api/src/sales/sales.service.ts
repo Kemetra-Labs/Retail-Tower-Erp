@@ -168,7 +168,7 @@ export interface SaleProjection {
  * RT-1114: `redemptionId` on a `voucher` tender only.
  */
 export interface SaleTenderProjection {
-  readonly method: "cash" | "card_external" | "voucher";
+  readonly method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
   readonly amount: string;
   readonly reference?: string;
   readonly tenderRef?: string;
@@ -277,7 +277,7 @@ interface SaleRow {
 }
 
 interface SaleTenderRow {
-  method: "cash" | "card_external" | "voucher";
+  method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
   amount: string;
   reference: string | null;
   tender_ref: string | null;

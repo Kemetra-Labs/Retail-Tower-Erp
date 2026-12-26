@@ -1134,3 +1134,24 @@ export function isRtv166ReceiptDetailsRepinExemptFile(branch: string, file: stri
     (RTV_166_RECEIPT_DETAILS_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
   );
 }
+
+/**
+ * RTV-170 (wallet and InstaPay at the till): the repin of the POS contract PIN to the contracts that
+ * carry the `mobile_wallet` and `instapay` tenders regenerates `src/shared/api-types.ts`.
+ *
+ * Authority: the owner allowed this on 2026-12-26 ("Allow it for this change only"). Exactly ONE file
+ * on exactly ONE branch (exact name, no `startsWith`). Narrowness is asserted by
+ * `source-scope-guard-rtv170-repin.test.ts`.
+ */
+export const RTV_170_TRANSFER_TENDER_REPIN_BRANCH = 'claude/project-thread-j0wy1u' as const;
+export const RTV_170_TRANSFER_TENDER_REPIN_EXEMPT_FILES = [
+  'src/shared/api-types.ts',
+] as const satisfies readonly string[];
+
+/** True when `file` is the file the RTV-170 repin exemption allows on `branch`. */
+export function isRtv170TransferTenderRepinExemptFile(branch: string, file: string): boolean {
+  return (
+    branch === RTV_170_TRANSFER_TENDER_REPIN_BRANCH &&
+    (RTV_170_TRANSFER_TENDER_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
+  );
+}

@@ -112,6 +112,8 @@ const TENDER_KEYS: Record<string, MessageKey> = {
   cash: "sales.tender.cash",
   card_external: "sales.tender.card_external",
   voucher: "sales.tender.voucher",
+  mobile_wallet: "sales.tender.mobile_wallet",
+  instapay: "sales.tender.instapay",
 };
 
 export function tenderMethodKey({ method }: { method: string }): MessageKey {

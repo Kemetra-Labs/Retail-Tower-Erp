@@ -58,6 +58,7 @@ import {
   isRtv20PricingRepinExemptFile,
   isRtv101VoidCashRepinExemptFile,
   isRtv166ReceiptDetailsRepinExemptFile,
+  isRtv170TransferTenderRepinExemptFile,
 } from './source-scope-guard.const';
 import { gitChangedFiles } from './source-scope-guard.git';
 
@@ -255,7 +256,8 @@ describe('source-scope guard (T006)', () => {
         !isRt1836LostDemandRepinExemptFile(currentBranch, file) &&
         !isRtv20PricingRepinExemptFile(currentBranch, file) &&
         !isRtv101VoidCashRepinExemptFile(currentBranch, file) &&
-        !isRtv166ReceiptDetailsRepinExemptFile(currentBranch, file),
+        !isRtv166ReceiptDetailsRepinExemptFile(currentBranch, file) &&
+        !isRtv170TransferTenderRepinExemptFile(currentBranch, file),
     );
 
     expect(violations, `Forbidden paths modified by this branch: ${violations.join(', ')}`).toEqual(

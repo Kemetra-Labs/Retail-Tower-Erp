@@ -16,6 +16,8 @@ import {
   RECOVERY_TEST_IDS,
   TENDER_SELECTED_COPY,
 } from './payment-surface-logic.js';
+import type { ExternalMethod } from '../../../shared/payments/types.js';
+import { cancelCopy, outsideCopy } from './outside-copy.js';
 import { BackBlockedReason, BackToSaleButton, CardCancelConfirm } from './checkout-parts.js';
 import { guardCommitKey, guardTileKey } from './checkout-key-guards.js';
 import { CheckoutFocusRules } from './CheckoutFocusRules.js';
@@ -110,7 +112,7 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
         changeDueMinor={view.appliedChangeDueMinor}
         saleFinalization={ctx.saleFinalizationFlag}
         settledSaleNumber={settledSaleNumber}
-        cardVoidRequired={cardVoidRequired}
+        cardVoidCopy={cardVoidRequired ? cancelCopy(ctx.outsideKinds).after : null}
         hasAppliedCash={view.hasAppliedCash}
         displayName={display_name}
         role={role}
@@ -160,10 +162,11 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
           </div>
         </header>
 
-        <BackBlockedReason back={back} />
+        <BackBlockedReason back={back} kinds={ctx.outsideKinds} />
 
         {ctx.confirmCardCancel && phase === 'entry' && !cancelOpen && (
           <CardCancelConfirm
+            kinds={ctx.outsideKinds}
             onDismiss={() => {
               ctx.setConfirmCardCancel(false);
             }}
@@ -193,6 +196,8 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
             selectedTender={ctx.selectedTender}
             voucherEnabled={ctx.voucherTenderFlag}
             cardEnabled={ctx.cardTenderFlag}
+            walletEnabled={ctx.walletTenderFlag}
+            instapayEnabled={ctx.instapayTenderFlag}
             onTileKeyDown={(event) => {
               guardTileKey(event, ctx.tileFocusedAtRef);
             }}
@@ -208,8 +213,8 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
               void handleLineApplied(ctx);
             }}
             unrecorded={ctx.unrecordedCharge}
-            onCardNotConfirmed={(amountMinor) => {
-              void handleCardNotConfirmed(ctx, amountMinor);
+            onCardNotConfirmed={(amountMinor, method) => {
+              void handleCardNotConfirmed(ctx, amountMinor, method);
             }}
             onOpenShift={props.onOpenShift}
           />
@@ -250,6 +255,13 @@ function PaymentSurfaceBody(props: PaymentSurfaceProps = {}): JSX.Element | null
 }
 
 /** RT-238 — the pinned action bar, wired to this render's flows. */
+/** RTV-170 — which outside payment a failed read leaves in doubt: the known one, else what is on. */
+function methodInDoubt(ctx: SurfaceContext): ExternalMethod | undefined {
+  if (ctx.unrecordedCharge !== null) return ctx.unrecordedCharge.method;
+  if (ctx.cardTenderFlag) return undefined;
+  return ctx.walletTenderFlag ? 'mobile_wallet' : 'instapay';
+}
+
 function actionBarFor(
   ctx: SurfaceContext,
   view: SurfaceView,
@@ -277,6 +289,7 @@ function actionBarFor(
       cancelOpen={cancelOpen}
       afterApply={ctx.afterApply}
       readAfter={ctx.readAfter}
+      outsideReadFailed={outsideCopy(methodInDoubt(ctx)).readFailed}
       onRetryRead={() => {
         retryFailedRead(ctx);
       }}

@@ -29,6 +29,7 @@ import {
 } from '../receipts/template-engine.js';
 import type { SaleRow } from '../sales/repositories/sales.repository.js';
 import { format as formatMoney, of as moneyOf } from '../../shared/money.js';
+import { isExternalMethod } from '../../shared/payments/types.js';
 import type { ReceiptLineItem, ReceiptPayload } from '../../shared/receipts/types.js';
 import type { SaleId, SaleNumber, TenderLineSummary } from '../../shared/sales/types.js';
 import type {
@@ -128,6 +129,7 @@ function receiptTenders(
     amount_applied_minor:
       index === lastCash ? tender.amount_minor + changeMinor : tender.amount_minor,
     ...(index === lastCash ? { change_due_minor: changeMinor } : {}),
+    ...(isExternalMethod(tender.method) ? { external_method: tender.method } : {}),
     ...(tender.reference === null ? {} : { external_reference: lineName(tender.reference) }),
   }));
 }
@@ -299,6 +301,8 @@ const TENDER_SLIP_LABELS: Record<SaleHistoryTender['method'], string> = {
   cash: 'Cash — نقدي',
   card_external: 'Card — بطاقة',
   voucher: 'Voucher — قسيمة',
+  mobile_wallet: 'Mobile wallet — محفظة إلكترونية',
+  instapay: 'InstaPay — إنستاباي',
 };
 
 function recordTenders(slip: SlipBuilder, detail: SaleHistoryDetail): void {

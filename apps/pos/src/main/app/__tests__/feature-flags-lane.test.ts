@@ -20,7 +20,14 @@ import {
  */
 
 const CASHIER_KEYS = ['cart', 'productSearch', 'payments', 'saleFinalization'] as const;
-const TRUTHY_ONLY_KEYS = ['voucherTender', 'cardTender', 'shiftCashup', 'saleVoid'] as const;
+const TRUTHY_ONLY_KEYS = [
+  'voucherTender',
+  'cardTender',
+  'walletTender',
+  'instapayTender',
+  'shiftCashup',
+  'saleVoid',
+] as const;
 const ALL_KEYS = Object.keys(FEATURE_FLAG_ENV) as (keyof FeatureFlags)[];
 
 const UNSET_OR_BLANK: readonly (string | undefined)[] = [undefined, '', '   '];
@@ -61,7 +68,7 @@ describe('parseFeatureFlags with the pilot lane (RT-1376 criterion 1)', () => {
     }
   });
 
-  it('keeps voucherTender, cardTender, shiftCashup and saleVoid off unless set', () => {
+  it('keeps every tender, shiftCashup and saleVoid off unless set', () => {
     const flags = parseFeatureFlags({}, 'pilot');
     for (const key of TRUTHY_ONLY_KEYS) expect(flags[key], key).toBe(false);
     for (const key of TRUTHY_ONLY_KEYS) {

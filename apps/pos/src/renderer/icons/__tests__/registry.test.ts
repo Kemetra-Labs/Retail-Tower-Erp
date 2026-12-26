@@ -53,6 +53,9 @@ const FROM_V5: Readonly<Record<string, IconName>> = {
   'manager-stuck': 'stuckShift',
 };
 
+/** Added after V5Icon was deleted: RTV-170, the wallet and InstaPay tiles. */
+const ADDED: readonly IconName[] = ['wallet', 'transfer'];
+
 /** Doc 25 §3, RTL column: only direction-implying meanings mirror. */
 const MIRRORED: readonly IconName[] = ['forward', 'back', 'return'];
 const VARIANT: readonly IconName[] = ['audit'];
@@ -91,7 +94,9 @@ describe('icon registry names', () => {
     // RT-695 (IC-2) deleted V5Icon; FROM_V5 keeps its 38 non-brand keys as the record.
     expect(existsSync(resolve(__dirname, '../../v5/foundation/V5Icon.tsx'))).toBe(false);
     expect(Object.keys(FROM_V5)).toHaveLength(38);
-    expect([...ICON_NAMES].sort()).toEqual([...new Set(Object.values(FROM_V5))].sort());
+    expect([...ICON_NAMES].sort()).toEqual(
+      [...new Set([...Object.values(FROM_V5), ...ADDED])].sort(),
+    );
   });
 
   it('declares no name that no renderer call site uses (doc 25 §6)', () => {

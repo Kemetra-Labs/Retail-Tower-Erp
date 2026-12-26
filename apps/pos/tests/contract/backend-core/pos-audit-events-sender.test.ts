@@ -1,6 +1,6 @@
 /**
  * RT-1231 — the POS audit sender against the PINNED Backend-Core contract
- * (`contracts/backend-core/openapi/pos-audit-events.openapi.yaml`, 1.3.0-draft
+ * (`contracts/backend-core/openapi/pos-audit-events.openapi.yaml`, 1.4.0-draft
  * at the commit in `contracts/backend-core/PIN`; refresh with
  * `npm run contracts:repin`).
  *
@@ -90,8 +90,8 @@ function checkItemField(key: string, value: unknown): void {
 }
 
 describe('RT-1231 audit sender conforms to the pinned pos-audit-events contract', () => {
-  it('pins pos-audit-events 1.3.0-draft (RT-1230)', () => {
-    expect(at(at(ROOT, 'info'), 'version').value).toBe('1.3.0-draft');
+  it('pins pos-audit-events 1.4.0-draft (RT-1230, RTV-170)', () => {
+    expect(at(at(ROOT, 'info'), 'version').value).toBe('1.4.0-draft');
   });
 
   it.each(CENTRAL_AUDIT_CATEGORIES)('%s is in the accepted action_category enum', (category) => {

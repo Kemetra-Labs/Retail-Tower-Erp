@@ -15,7 +15,12 @@ import { formatCheckoutMoney } from '../../ui/payments/format-checkout-money';
 import { Notice } from '../foundation/Notice';
 import { ScreenSection } from '../foundation/ScreenSection';
 import { Icon } from '../../icons/Icon';
-import { RECOVERY_COPY, recoveryRefusalMessage } from './recovery-copy';
+import {
+  RECOVERY_COPY,
+  SET_ASIDE_OUTSIDE,
+  recoveryOutsideCopy,
+  recoveryRefusalMessage,
+} from './recovery-copy';
 import { RecoveryActionDialog, type RecoveryAction } from './RecoveryActionDialog';
 import { RECOVERY_ACTION_KIND, recoverySubjectOf } from './recovery-actions';
 import { RecoveryAlert } from './RecoveryAlert';
@@ -496,6 +501,7 @@ function StuckFacts(
   props: Readonly<{ stuck: RecoveryStuckAttemptView; owner: string }>,
 ): JSX.Element {
   const { stuck } = props;
+  const outside = recoveryOutsideCopy(stuck.outside_payments);
   return (
     <dl className="v5-recovery-ledger">
       <Fact label={RECOVERY_COPY.owner} value={props.owner} text />
@@ -506,13 +512,10 @@ function StuckFacts(
         <Fact label={RECOVERY_COPY.cash} value={formatCheckoutMoney(stuck.cash_minor)} />
       )}
       {stuck.card_minor > 0 && (
-        <Fact label={RECOVERY_COPY.card} value={formatCheckoutMoney(stuck.card_minor)} />
+        <Fact label={outside.paid} value={formatCheckoutMoney(stuck.card_minor)} />
       )}
       {stuck.uncertain_card_minor > 0 && (
-        <Fact
-          label={RECOVERY_COPY.uncertainCard}
-          value={formatCheckoutMoney(stuck.uncertain_card_minor)}
-        />
+        <Fact label={outside.uncertain} value={formatCheckoutMoney(stuck.uncertain_card_minor)} />
       )}
       {stuck.voucher_minor > 0 && (
         <Fact label={RECOVERY_COPY.voucher} value={formatCheckoutMoney(stuck.voucher_minor)} />
@@ -550,15 +553,16 @@ function SetAsidePanel(
     onAction: (action: RecoveryAction) => void;
   }>,
 ): JSX.Element {
+  const onlyCards = props.sales.every((sale) => sale.outside_payments === undefined);
   return (
     <Panel
       id="recovery-set-aside"
-      title={RECOVERY_COPY.setAsideTitle}
+      title={onlyCards ? RECOVERY_COPY.setAsideTitle : SET_ASIDE_OUTSIDE.title}
       icon="card"
       className="v5-recovery-panel--card"
     >
       <Notice tone="warning" announce={false}>
-        {RECOVERY_COPY.setAsideLead}
+        {onlyCards ? RECOVERY_COPY.setAsideLead : SET_ASIDE_OUTSIDE.lead}
       </Notice>
       <ul className="v5-recovery-rows">
         {props.sales.map((sale) => (
@@ -582,10 +586,11 @@ function SetAsideRow(
   }>,
 ): JSX.Element {
   const { sale } = props;
+  const outside = recoveryOutsideCopy(sale.outside_payments);
   const amounts: readonly (readonly [string, number])[] = [
-    [RECOVERY_COPY.uncertainCard, sale.uncertain_card_minor],
+    [outside.uncertain, sale.uncertain_card_minor],
     [RECOVERY_COPY.cash, sale.cash_minor],
-    [RECOVERY_COPY.card, sale.card_minor],
+    [outside.paid, sale.card_minor],
     [RECOVERY_COPY.voucher, sale.voucher_minor],
   ];
   return (
@@ -608,7 +613,7 @@ function SetAsideRow(
           <span>
             {RECOVERY_COPY.setAsideAt} <Stamp iso={sale.set_aside_at} />
           </span>
-          {sale.own && <span>{RECOVERY_COPY.ownSetAside}</span>}
+          {sale.own && <span>{outside.own}</span>}
         </span>
       </div>
       <div className="v5-recovery-row__sum">

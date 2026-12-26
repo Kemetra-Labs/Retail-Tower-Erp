@@ -72,6 +72,8 @@ export function makeBridge(): { bridge: TestBridge; start: ReturnType<typeof vi.
 export interface TenderFlags {
   voucherTender?: boolean;
   cardTender?: boolean;
+  walletTender?: boolean;
+  instapayTender?: boolean;
 }
 
 function seedSurface(flags: TenderFlags): void {

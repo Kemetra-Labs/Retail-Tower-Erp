@@ -128,7 +128,7 @@ export interface DetailLineRow extends DiscountRow {
 }
 
 export interface DetailTenderRow {
-  readonly method: "cash" | "card_external" | "voucher";
+  readonly method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
   readonly amount: string;
   readonly reference: string | null;
   readonly sequence: number | null;
@@ -217,7 +217,7 @@ export interface SaleHistoryDetail {
   readonly lineOrder: "recorded" | "not_recorded";
   readonly tenderState: "recorded" | "unknown";
   readonly tenders: ReadonlyArray<{
-    readonly method: "cash" | "card_external" | "voucher";
+    readonly method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
     readonly amount: string;
     readonly reference: string | null;
     readonly sequence: number | null;

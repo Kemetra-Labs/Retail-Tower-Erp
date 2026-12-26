@@ -1,7 +1,7 @@
 /**
  * RT-1230 (RT-160 D-2; Jira RT-1230 comments 15798 and 15800) — the payload
  * rules of the privileged POS audit categories
- * (`pos-audit-events.openapi.yaml` 1.3.0-draft). Each valid fixture is the
+ * (`pos-audit-events.openapi.yaml` 1.4.0-draft). Each valid fixture is the
  * shape the POS writes today; each rule has a closed key set.
  */
 import { POS_AUDIT_ACTION_CATEGORIES } from "../../src/pos-audit-events/dto";
@@ -82,6 +82,27 @@ const VALID_PRIVILEGED_PAYLOADS: Record<string, Payload> = {
   },
 };
 
+describe("tender.reversed external_method (RTV-170)", () => {
+  /** The payload the till emits for a reversed wallet or InstaPay line. */
+  const outside = {
+    ...VALID_PRIVILEGED_PAYLOADS["tender.reversed"],
+    tender_type: "external_card_terminal",
+    manual_void_required: true,
+  };
+
+  it.each(["mobile_wallet", "instapay"])("accepts %s on an external line", (external_method) => {
+    expect(isPrivilegedPayloadValid("tender.reversed", { ...outside, external_method })).toBe(true);
+  });
+
+  it.each([
+    ["an unknown method", { ...outside, external_method: "cheque" }],
+    ["a null method", { ...outside, external_method: null }],
+    ["a method on a cash line", { ...outside, tender_type: "cash", external_method: "instapay" }],
+  ])("refuses %s", (_name, payload) => {
+    expect(isPrivilegedPayloadValid("tender.reversed", payload)).toBe(false);
+  });
+});
+
 /** One malformed value per category (beyond the generic unknown/missing-key checks). */
 const MALFORMED: ReadonlyArray<[string, string, Payload]> = [
   ["manager_approval.granted", "a free-text reason", { reason_code: "the customer left" }],
@@ -155,9 +176,9 @@ describe("RT-1230 — catalogue", () => {
     }
   });
 
-  it("the contract is 1.3.0-draft and its enum is the runtime catalogue, in order", () => {
+  it("the contract is 1.4.0-draft and its enum is the runtime catalogue, in order", () => {
     const doc = contract();
-    expect(doc?.info?.version).toBe("1.3.0-draft");
+    expect(doc?.info?.version).toBe("1.4.0-draft");
     const item = doc?.components?.schemas?.["AuditEventItem"];
     expect(item?.properties?.["action_category"]?.enum).toEqual([...POS_AUDIT_ACTION_CATEGORIES]);
   });

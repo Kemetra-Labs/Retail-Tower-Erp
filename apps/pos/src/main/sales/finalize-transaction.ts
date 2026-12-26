@@ -47,6 +47,7 @@ import type { SaleRow, SalesRepository } from './repositories/sales.repository.j
 import type { SaleSyncOutboxRepository } from '../sync-outbox/sale-sync-outbox.repository.js';
 import type { SaleNumberAllocator } from './sale-number-allocator.js';
 import type { SaleAuditEmitter } from './audit-emitter.js';
+import type { ExternalMethod } from '../../shared/payments/types.js';
 import type { SalesTenderType, SaleFinalizationRefusalReason } from '../../shared/sales/types.js';
 import type { SalePricingContext } from '../../shared/sales/sale-line-pricing.js';
 import type { SaleLineSnapshot } from './freeze-line-discounts.js';
@@ -81,6 +82,8 @@ export interface FinalizeTenderLineSummary {
   amount_applied_minor: number;
   change_due_minor?: number;
   external_reference?: string;
+  /** RTV-170 — a wallet or InstaPay payment; absent for a card. */
+  external_method?: ExternalMethod;
   voucher_authority_redemption_id?: string;
   /** RT-362: the line's identity; frozen with its rank as `sequence`, never as itself. */
   tender_line_id?: string;
@@ -208,13 +211,17 @@ const FINALIZE_FORBIDDEN_KEYS = new Set<string>([
 
 /**
  * The tender summary as persisted on the sale: card references masked, no
- * secrets. RT-362: each line's `tender_line_id` and `sequence` go last, so a
+ * secrets. RTV-170: a wallet or InstaPay reference is kept as typed, because the server stores it
+ * for matching the shop's statement; audits still mask it. RT-362: each line's `tender_line_id` and `sequence` go last, so a
  * legacy line is an exact prefix of the new shape.
  */
 function buildRedactedTenderLinesSummary(input: FinalizeInput): Array<Record<string, unknown>> {
   const identities = freezeTenderLineIdentities(input.tender_lines_summary);
   return input.tender_lines_summary.map((line, i) => ({
     ...redactTenderLine(line),
+    ...(line.external_method !== undefined && line.external_reference !== undefined
+      ? { external_reference: line.external_reference }
+      : {}),
     ...(line.tender_type === 'internal_voucher' &&
     line.voucher_authority_redemption_id !== undefined
       ? { voucher_authority_redemption_id: line.voucher_authority_redemption_id }

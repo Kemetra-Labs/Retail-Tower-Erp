@@ -32,6 +32,7 @@
 
 import { findForbiddenKey } from '../audit/find-forbidden-key.js';
 import { redactTenderLine } from './redact-tender-line.js';
+import type { ExternalMethod } from '../../shared/payments/types.js';
 import type { SalesTenderType, SaleFinalizationRefusalReason } from '../../shared/sales/types.js';
 import { SYSTEM_DEVICE_ACTOR_ID } from '../../shared/audit/event-shape.js';
 
@@ -103,6 +104,7 @@ export interface EmitSaleTenderLine {
   amount_applied_minor: number;
   change_due_minor?: number;
   external_reference?: string;
+  external_method?: ExternalMethod;
 }
 
 export interface EmitSaleFinalizedInput extends BaseAuditContext {

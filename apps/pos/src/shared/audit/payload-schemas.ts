@@ -20,6 +20,7 @@ import type { ActionCategory } from './event-shape.js';
 import type { SaleFinalizationRefusalReason } from '../sales/types.js';
 import type { DeviceRevokedSource } from '../pairing-types.js';
 import type { ManualDiscountKind, ManualDiscountReasonCode } from '../cart/manual-discount.js';
+import type { ExternalMethod } from '../payments/types.js';
 import type { PrinterSource, TestPrintFailure } from '../printer/types.js';
 
 // ─── shift.open ────────────────────────────────────────────────────────────
@@ -512,6 +513,8 @@ export interface SaleFinalizedPayload {
     change_due_minor?: number;
     /** Card-terminal reference; redacted to `*****` by the emitter. */
     external_reference?: string;
+    /** RTV-170 — a wallet or InstaPay payment; absent for a card. */
+    external_method?: ExternalMethod;
   }>;
 }
 

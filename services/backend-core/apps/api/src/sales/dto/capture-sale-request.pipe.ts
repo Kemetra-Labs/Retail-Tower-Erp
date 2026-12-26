@@ -8,6 +8,8 @@
  * RT-1114: with `POS_SALE_VOUCHER_TENDER_ENABLED` on as well → the matching
  * schema that also accepts `voucher` tenders. Off (the default, until R-4b is
  * deployed) a `voucher` tender is the same 400 as any unknown method.
+ * RTV-170: with `POS_SALE_TRANSFER_TENDER_ENABLED` on as well → the matching
+ * schema that also accepts `mobile_wallet` and `instapay` tenders.
  * A ZodError is rendered by the GlobalExceptionFilter, as for ZodValidationPipe.
  */
 import { Injectable, type ArgumentMetadata, type PipeTransform } from "@nestjs/common";
@@ -15,6 +17,7 @@ import { Injectable, type ArgumentMetadata, type PipeTransform } from "@nestjs/c
 import {
   isPosSaleTendersEnabled,
   isPosSaleTendersSameMethodEnabled,
+  isPosSaleTransferTenderEnabled,
   isPosSaleVoucherTenderEnabled,
 } from "../sale-tenders-gate";
 import {
@@ -22,6 +25,7 @@ import {
   CaptureSaleRequestWithSameMethodTendersSchema,
   CaptureSaleRequestWithSameMethodVoucherTendersSchema,
   CaptureSaleRequestWithTendersSchema,
+  CaptureSaleRequestWithTransferTendersSchemas,
   CaptureSaleRequestWithVoucherTendersSchema,
   type CaptureSaleRequestDto,
 } from "./capture-sale-request.dto";
@@ -37,7 +41,13 @@ export class CaptureSaleRequestPipe implements PipeTransform<unknown, CaptureSal
 export function captureSchema() {
   if (!isPosSaleTendersEnabled()) return CaptureSaleRequestSchema;
   const sameMethod = isPosSaleTendersSameMethodEnabled();
-  if (isPosSaleVoucherTenderEnabled()) {
+  const voucher = isPosSaleVoucherTenderEnabled();
+  if (isPosSaleTransferTenderEnabled()) {
+    const schemas = CaptureSaleRequestWithTransferTendersSchemas;
+    if (voucher) return sameMethod ? schemas.sameMethodVoucher : schemas.voucher;
+    return sameMethod ? schemas.sameMethod : schemas.base;
+  }
+  if (voucher) {
     return sameMethod ? CaptureSaleRequestWithSameMethodVoucherTendersSchema : CaptureSaleRequestWithVoucherTendersSchema;
   }
   return sameMethod ? CaptureSaleRequestWithSameMethodTendersSchema : CaptureSaleRequestWithTendersSchema;

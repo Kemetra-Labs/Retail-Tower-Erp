@@ -1,3 +1,4 @@
+import type { AppConfig } from '../../shared/app-config.js';
 import { create } from 'zustand';
 
 /**
@@ -49,22 +50,15 @@ export interface FeatureFlagsState {
    * `tender.apply` on its own read too (`card_tender_disabled`).
    */
   cardTender: boolean;
+  /** RTV-170: renders the mobile wallet and InstaPay tiles. Fail-closed; main refuses too. */
+  walletTender: boolean;
+  instapayTender: boolean;
   /** Whether the flag map has been hydrated from main (vs. boot defaults). */
   hydrated: boolean;
 }
 
 export interface FeatureFlagsStore extends FeatureFlagsState {
-  hydrate(flags: {
-    cart?: boolean;
-    payments?: boolean;
-    saleFinalization?: boolean;
-    productSearch?: boolean;
-    voucherTender?: boolean;
-    returns?: boolean;
-    shiftCashup?: boolean;
-    saleVoid?: boolean;
-    cardTender?: boolean;
-  }): void;
+  hydrate(flags: NonNullable<AppConfig['features']>): void;
   reset(): void;
 }
 
@@ -78,6 +72,8 @@ const INITIAL: FeatureFlagsState = {
   shiftCashup: false,
   saleVoid: false,
   cardTender: false,
+  walletTender: false,
+  instapayTender: false,
   hydrated: false,
 };
 
@@ -94,6 +90,8 @@ export const useFeatureFlagsStore = create<FeatureFlagsStore>((set) => ({
       shiftCashup: flags.shiftCashup === true,
       saleVoid: flags.saleVoid === true,
       cardTender: flags.cardTender === true,
+      walletTender: flags.walletTender === true,
+      instapayTender: flags.instapayTender === true,
       hydrated: true,
     });
   },

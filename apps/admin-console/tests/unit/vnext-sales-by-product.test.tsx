@@ -142,13 +142,24 @@ describe("By product, edges", () => {
     ).toBeTruthy();
   });
 
+  test.each([
+    ["mobile_wallet", /^(Mobile wallet|محفظة إلكترونية)$/],
+    ["instapay", /^(InstaPay|إنستاباي)$/],
+  ])("%s is named in the payment totals (RTV-170)", async (method, name) => {
+    const data = body([row("Milk 1L", "p1", "32.0000")], null);
+    get.mockResolvedValue(ok({ ...data, payments: data.payments.map((p) => ({ ...p, method })) }));
+    mount("?from=2026-10-01&to=2026-10-07");
+    expect(await screen.findByText(name)).toBeTruthy();
+    expect(screen.queryByText(method)).toBeNull();
+  });
+
   test("a payment type this build does not know is shown by its code", async () => {
     const data = body([row("Milk 1L", "p1", "32.0000")], null);
     get.mockResolvedValue(
-      ok({ ...data, payments: data.payments.map((p) => ({ ...p, method: "mobile_wallet" })) }),
+      ok({ ...data, payments: data.payments.map((p) => ({ ...p, method: "gift_card" })) }),
     );
     mount("?from=2026-10-01&to=2026-10-07");
-    expect(await screen.findByText("mobile_wallet")).toBeTruthy();
+    expect(await screen.findByText("gift_card")).toBeTruthy();
   });
 
   test("no file when the figures keep moving between pages", async () => {

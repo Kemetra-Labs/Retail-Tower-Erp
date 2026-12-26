@@ -169,7 +169,7 @@ function pairingMaxLengths(): (prop: string) => number {
  * RT-10 D2: the pilot tender methods, plus `voucher` from RT-1114 (RT-1098
  * decision 4A), accepted only behind its default-off deployment flag.
  */
-const TENDER_METHODS = ["card_external", "cash", "voucher"];
+const TENDER_METHODS = ["card_external", "cash", "instapay", "mobile_wallet", "voucher"];
 
 /**
  * Resolve the pos-sales contract directory from this spec file's location.
@@ -2073,7 +2073,7 @@ describe("pos-sales/sales.yaml — RT-577 owner rulings (D6, D8, N1)", () => {
       const t = schemaOf("CreditReversalRefundTender");
       expect(t?.additionalProperties).toBe(false);
       expect(t?.required?.slice().sort()).toEqual(["amount", "method"]);
-      expect((t?.properties?.["method"] as { enum?: string[] } | undefined)?.enum).toEqual(["cash", "card_external", "voucher"]);
+      expect((t?.properties?.["method"] as { enum?: string[] } | undefined)?.enum).toEqual(["cash", "card_external", "voucher", "mobile_wallet", "instapay"]);
       // RT-1343: the RT-577 cash rule is unchanged; the DTO refuses a voucher with a reference (400).
       expect(t?.["if"]).toEqual({ properties: { method: { const: "cash" } }, required: ["method"] });
       expect(t?.["then"]).toEqual({ not: { required: ["reference"] } });
@@ -2598,7 +2598,7 @@ describe("pos-sales/sales.yaml — RT-1114 voucher tender", () => {
 
   it("keeps the 1.23.0-draft note citing the authorization, decision 4A and the deployment gate", () => {
     // RT-1343 item 2 bumped the document to 1.24.0-draft, RT-1151 to 1.25.0-draft, RT-1403 to 1.26.0-draft, RT-1544 to 1.27.0-draft RT-1548 to 1.28.0-draft, RT-1565 to 1.29.0-draft and RT-1571 to 1.30.0-draft; the RT-1114 note still stands.
-    expect(salesDoc.info?.version).toBe("1.33.0-draft");
+    expect(salesDoc.info?.version).toBe("1.34.0-draft");
     const info = flat(salesDoc.info?.description);
     expect(info).toContain("RT-1114 (1.23.0-draft; [GATED: contract] owner authorization Jira RT-1114 comment 16670");
     expect(info).toContain("RT-1098 decision 4A");
@@ -2608,7 +2608,7 @@ describe("pos-sales/sales.yaml — RT-1114 voucher tender", () => {
   });
 
   it("adds `voucher` to the method enum and an OPTIONAL uuid redemptionId; the tender stays strict", () => {
-    expect(tenderProp("method")?.enum).toEqual(["cash", "card_external", "voucher"]);
+    expect(tenderProp("method")?.enum).toEqual(["cash", "card_external", "voucher", "mobile_wallet", "instapay"]);
     expect(schema("SaleTender")?.additionalProperties).toBe(false);
     expect(schema("SaleTender")?.required?.slice().sort()).toEqual(["amount", "method"]);
     expect(tenderProp("redemptionId")).toMatchObject({ type: "string", format: "uuid" });
@@ -2653,7 +2653,7 @@ describe("pos-sales/sales.yaml — RT-1343 credit-void voucher mirror", () => {
 
   it("bumped to 1.24.0-draft with a note citing the owner decisions and migration 0107", () => {
     // RT-1151 (RT-282 PR-07) bumped the document to 1.25.0-draft, RT-1403 to 1.26.0-draft, RT-1544 to 1.27.0-draft RT-1548 to 1.28.0-draft, RT-1565 to 1.29.0-draft and RT-1571 to 1.30.0-draft; the RT-1343 note still stands.
-    expect(salesDoc.info?.version).toBe("1.33.0-draft");
+    expect(salesDoc.info?.version).toBe("1.34.0-draft");
     const info = flat(salesDoc.info?.description);
     expect(info).toContain("RT-1343 (1.24.0-draft; [GATED: contract, migration] owner decisions in chat 2026-11-12");
     expect(info).toContain("`CreditReversalRefundTender.method` gains `voucher`");

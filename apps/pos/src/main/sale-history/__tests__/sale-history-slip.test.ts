@@ -137,6 +137,33 @@ describe('RT-542 duplicateFromDetail — tenders as the receipt printed them', (
     expect(duplicateFromDetail({ ...card, change_minor: 0 }, 2, AT)).not.toBeNull();
   });
 
+  it('a wallet or InstaPay payment keeps its method on the duplicate (RTV-170)', () => {
+    const payload = duplicateFromDetail(
+      detail({
+        change_minor: 0,
+        tenders: [
+          { method: 'mobile_wallet', amount_minor: 500, reference: 'A1', sequence: 1 },
+          { method: 'instapay', amount_minor: 1000, reference: null, sequence: 2 },
+        ],
+      }),
+      2,
+      AT,
+    );
+    expect(payload?.tender_lines_summary).toEqual([
+      {
+        tender_type: 'external_card_terminal',
+        amount_applied_minor: 500,
+        external_method: 'mobile_wallet',
+        external_reference: 'A1',
+      },
+      {
+        tender_type: 'external_card_terminal',
+        amount_applied_minor: 1000,
+        external_method: 'instapay',
+      },
+    ]);
+  });
+
   it('builds no duplicate when a voucher tender is present (RT-1375: no redemption id to rebuild)', () => {
     const withVoucher = detail({
       tenders: [

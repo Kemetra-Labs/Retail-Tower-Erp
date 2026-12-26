@@ -27,7 +27,7 @@ const TEXT_INPUT_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 function isRefuseKind(value: string | null): value is RefuseKind {
-  return value === 'amount' || value === 'pin' || value === 'reference';
+  return value === 'amount' || value === 'pin' || value === 'reference' || value === 'transfer';
 }
 
 /** The element as a text field, or null for buttons, rows, the body and non-text inputs. */

@@ -19,7 +19,7 @@ import type {
 import type { PaymentAttemptRendererView } from '../../../../shared/payments/types.js';
 import { useFeatureFlagsStore } from '../../../stores/feature-flags-store.js';
 import { useOperatorSessionStore } from '../../../stores/operator-session-store.js';
-import { usePaymentStore } from '../../../stores/payment-store.js';
+import { signOutBlock, usePaymentStore } from '../../../stores/payment-store.js';
 import { PaymentSurface } from '../PaymentSurface.js';
 import type { SurfaceContext } from '../payment-surface-state.js';
 import { handleSetAside } from '../surface-set-aside.js';
@@ -253,6 +253,38 @@ describe('RTV-116 — Checkout after a restart, with a held card charge', () => 
     expect(screen.getByTestId(WARNING)).toHaveTextContent(NO_RECHARGE);
     expect(screen.queryByTestId('payment-surface-bridge-refusal')).toBeNull();
     expect(screen.getByTestId('tender-cash')).toBeDisabled();
+  });
+});
+
+describe('RTV-170 — a held wallet or InstaPay payment', () => {
+  it.each([
+    ['mobile_wallet', 'tender-mobile-wallet', 'المحفظة'],
+    ['instapay', 'tender-instapay', 'إنستاباي'],
+  ] as const)(
+    '%s: warns in its own words and only its own tile records it, even switched off',
+    async (method, tile, name) => {
+      renderSurface(fakeMain({ lines: [{ ...HELD, external_method: method }] }));
+      await settle();
+      const warning = screen.getByTestId(WARNING);
+      expect(warning).toHaveTextContent(name);
+      expect(warning).toHaveTextContent('لا تطلبه من العميل مرة أخرى');
+      expect(warning).not.toHaveTextContent('البطاقة');
+      expect(warning).not.toHaveTextContent(CANCEL);
+      expect(screen.getByTestId('tender-external-card')).toBeDisabled();
+      expect(screen.getByTestId('tender-cash')).toBeDisabled();
+
+      await press(tile);
+      expect(screen.getByTestId(ENTRY_WARNING)).toHaveTextContent(name);
+      await press('external-card-confirm');
+      expect(screen.getByTestId('payment-surface-confirm')).toBeEnabled();
+      expect(screen.queryByTestId(WARNING)).toBeNull();
+    },
+  );
+
+  it('sign-out names the transfer, not a card', async () => {
+    renderSurface(fakeMain({ lines: [{ ...HELD, external_method: 'instapay' }] }));
+    await settle();
+    expect(signOutBlock(usePaymentStore.getState())).toBe('uncertain_transfer');
   });
 });
 

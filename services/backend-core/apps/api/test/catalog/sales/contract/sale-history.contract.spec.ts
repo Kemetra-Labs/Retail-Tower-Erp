@@ -156,7 +156,7 @@ describe("pos-sales/sale-history.yaml — loadability and document conventions",
   });
 
   it("is a 1.2.0-draft (RT-1571; RT-1343 was 1.1.0-draft) that cites the [GATED] approval and the owner decisions", () => {
-    expect(doc.info?.version).toBe("1.2.0-draft");
+    expect(doc.info?.version).toBe("1.3.0-draft");
     const info = doc.info?.description ?? "";
     expect(info).toContain("[GATED] approval Jira RT-537 comment 12057");
     expect(info).toContain("OD-534-1..8");
@@ -358,7 +358,7 @@ describe("pos-sales/sale-history.yaml — readSaleHistoryDetail", () => {
 
   it("RT-1343: a tender line's method lists voucher, the vocabulary of sales.yaml SaleTender (RT-1114)", () => {
     const method = schema("SaleTenderView").properties?.["method"];
-    expect(method).toMatchObject({ type: "string", enum: ["cash", "card_external", "voucher"] });
+    expect(method).toMatchObject({ type: "string", enum: ["cash", "card_external", "voucher", "mobile_wallet", "instapay"] });
     expect(String(method?.["description"])).toContain("POS_SALE_VOUCHER_TENDER_ENABLED");
   });
 

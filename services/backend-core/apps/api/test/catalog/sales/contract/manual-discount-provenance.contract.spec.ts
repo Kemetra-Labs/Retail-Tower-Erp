@@ -83,7 +83,7 @@ const historyLine = {
 
 describe("pos-sales/sales.yaml — RT-1571 version and note", () => {
   it("is 1.30.0-draft with a note citing the authorization, OQ-8, the unchanged hash and the read rule", () => {
-    expect(sales.info?.version).toBe("1.33.0-draft");
+    expect(sales.info?.version).toBe("1.34.0-draft");
     const info = flat(sales.info?.description);
     expect(info).toContain("RT-1571 (1.30.0-draft; [GATED: contract] authorized under the owner's delegation");
     expect(info).toContain("RT-1588 comment 18881 item 9 and RT-1571 comment 18901");
@@ -166,9 +166,9 @@ describe("pos-sales/sales.yaml — RT-1571 SaleLine.discount", () => {
 
 describe("sale history and console detail — RT-1571 SaleHistoryLine.discount", () => {
   it.each([
-    ["pos-sales/sale-history.yaml", () => history, "1.2.0-draft"],
+    ["pos-sales/sale-history.yaml", () => history, "1.3.0-draft"],
     // RT-1837 moved console-sales to 1.5.0-draft (an additive request filter); the RT-1571 line shape is unchanged.
-    ["console-sales.openapi.yaml", () => consoleSales, "1.6.0-draft"],
+    ["console-sales.openapi.yaml", () => consoleSales, "1.7.0-draft"],
   ] as const)("%s is %s with an optional discount without the approver's user id", (_name, doc, version) => {
     expect(doc().info?.version).toBe(version);
     const line = schemaOf(doc(), "SaleHistoryLine");

@@ -14,6 +14,8 @@
  *   - D2 methods, plus RT-1114 (0099) `voucher` (RT-1098 decision 4A: a
  *     voucher is a tender). Capture accepts it only behind the default-off
  *     `POS_SALE_VOUCHER_TENDER_ENABLED` deploy flag;
+ *     RTV-170 (0200) adds `mobile_wallet` and `instapay`, behind the
+ *     default-off `POS_SALE_TRANSFER_TENDER_ENABLED`;
  *   - `reference` is card_external only, in the contract shape;
  *   - RT-1114: `redemption_id` is set on a `voucher` tender and only there; it
  *     names a `voucher_redemptions` row of the same tenant AND store, and one
@@ -64,13 +66,13 @@ export const saleTenders = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    check("sale_tenders_method_valid", sql`${t.method} IN ('cash', 'card_external', 'voucher')`),
+    check("sale_tenders_method_valid", sql`${t.method} IN ('cash', 'card_external', 'voucher', 'mobile_wallet', 'instapay')`),
     check("sale_tenders_redemption_voucher_only", sql`(${t.method} = 'voucher') = (${t.redemptionId} IS NOT NULL)`),
     check("sale_tenders_amount_non_negative", sql`${t.amount} >= 0`),
     check("sale_tenders_currency_code_format", sql`${t.currencyCode} ~ '^[A-Z]{3}$'`),
     check(
       "sale_tenders_reference_card_only",
-      sql`${t.reference} IS NULL OR (${t.method} = 'card_external' AND ${t.reference} ~ '^[A-Z0-9]{1,6}$')`,
+      sql`${t.reference} IS NULL OR (${t.method} IN ('card_external', 'mobile_wallet', 'instapay') AND ${t.reference} ~ '^[A-Z0-9]{1,6}$')`,
     ),
     check("sale_tenders_sequence_positive", sql`${t.sequence} IS NULL OR ${t.sequence} >= 1`),
     uniqueIndex("uq_sale_tenders_sale_method_legacy")

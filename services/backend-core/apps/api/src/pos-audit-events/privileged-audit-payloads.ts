@@ -2,7 +2,7 @@
  * RT-1230 (RT-160 D-2; owner decisions on Jira RT-1230 comments 15798 and
  * 15800): payload rules for the privileged, security and exception POS audit
  * categories that reach central audit. Contract:
- * `pos-audit-events.openapi.yaml` 1.3.0-draft.
+ * `pos-audit-events.openapi.yaml` 1.4.0-draft.
  *
  * Each shape is the one the POS writes today (`apps/pos`), derived from where
  * the POS builds the payload:
@@ -49,6 +49,11 @@ const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
 /** The RT-114 approval policy version (POS `APPROVAL_POLICY_VERSION`, e.g. `rt114-2026-10-07`). */
 const PolicyVersion = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
 const TenderType = z.enum(["cash", "external_card_terminal", "internal_voucher"]);
+/**
+ * RTV-170: what an `external_card_terminal` line really was when it was not the
+ * card machine. Absent for a card.
+ */
+const ExternalMethod = z.enum(["mobile_wallet", "instapay"]);
 
 const managerApprovalRefused = z.object({ action_kind: ActionKind, subject_ref: Id }).strict();
 const recoveryCompleted = z
@@ -123,8 +128,10 @@ const PRIVILEGED_PAYLOAD_SCHEMAS = new Map<string, z.ZodTypeAny>([
         reversed_at: Timestamp,
         manual_void_required: z.boolean(),
         reversal_pending_since: Timestamp.optional(),
+        external_method: ExternalMethod.optional(),
       })
-      .strict(),
+      .strict()
+      .refine((p) => p.external_method === undefined || p.tender_type === "external_card_terminal"),
   ],
   ["tender.reversal_pending", tenderReversalPending],
 ]);

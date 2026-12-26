@@ -36,7 +36,8 @@ export async function resumeOpenAttempt(ctx: SurfaceContext): Promise<boolean> {
   // Known before the read, so a failed read offers the retry and never a new payment.
   recordStartedAttempt(attemptId, ctx.dueMinor);
   ctx.setBridgeRefusalCopy(null);
-  // Until it is read, a card may have been charged on it (M-P33).
-  await readAfterStart(ctx, attemptId, ctx.cardTenderFlag ? 'card' : 'start');
+  // Until it is read, a card may have been charged on it (M-P33), or a transfer made (RTV-170).
+  const outsideOn = ctx.cardTenderFlag || ctx.walletTenderFlag || ctx.instapayTenderFlag;
+  await readAfterStart(ctx, attemptId, outsideOn ? 'card' : 'start');
   return true;
 }

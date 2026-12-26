@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Sales — Transaction Capture API
-  version: "1.33.0-draft"
+  version: "1.34.0-draft"
   description: >
     Spec 008 Sales / Transaction Capture contract surface. Defines the first
     sale fact the SaaS owns: an immutable `sales` header + frozen `sale_lines`
@@ -843,6 +843,19 @@ info:
     (`pos-sales/sale-quarantine.yaml`) and the quarantine repair. Additive:
     two optional request fields and two new schemas; no existing field,
     `required` list, status or response changes.
+
+    RTV-170 (1.34.0-draft; [GATED: contract, migration 0200]), additive to a
+    request and to two response enums: `SaleTender.method` and
+    `CreditReversalRefundTender.method` gain `mobile_wallet` and `instapay`,
+    money the customer sent from a phone and the cashier recorded. No payment
+    provider is called and nothing confirms the transfer. Each may carry a
+    `reference` (the last 1 to 6 characters of the transfer's number). Both
+    are part of the payload hash like every tender field. ROLLOUT: capture
+    refuses either with 400 while the default-OFF deployment flag
+    `POS_SALE_TRANSFER_TENDER_ENABLED` is unset, so no sale or reversal
+    carries one. Turn it on only after the Connector knows both methods
+    (`erpnext-connector/posting-feed.yaml` 1.29.0-draft) and maps each to a
+    Mode of Payment.
 
 servers:
   - url: https://api.example.com
@@ -3952,14 +3965,16 @@ components:
       properties:
         method:
           type: string
-          enum: [cash, card_external, voucher]
+          enum: [cash, card_external, voucher, mobile_wallet, instapay]
           description: >
             The method of the sale tender this refund reverses. `card_external`
             is refunded on the standalone card terminal, never in cash.
             `voucher` (RT-1343 item 2, `void` only) mirrors a `voucher` sale
             tender: nothing is paid out; the void restores the voucher (its
             redemption is reversed and the voucher is `active` again, see
-            `recordCreditSaleReversal`). Only `card_external` carries a
+            `recordCreditSaleReversal`). `mobile_wallet` and `instapay`
+            (RTV-170, `void` only) are paid back by a transfer outside the
+            drawer. `cash` and `voucher` carry no
             `reference`: a `voucher` entry with one is a 400 (the schema keeps
             its RT-577 `if`/`then`, which names `cash` only).
         amount:
@@ -3976,9 +3991,10 @@ components:
           type: string
           pattern: '^[A-Z0-9]{1,6}$'
           description: >
-            OPTIONAL, `card_external` only: the short reference the card
-            terminal printed for the refund. NEVER a card number or any other
-            card data.
+            OPTIONAL, `card_external`, `mobile_wallet` and `instapay` only: the
+            short reference the card terminal printed for the refund, or the
+            last characters of the refund transfer's number. NEVER a card
+            number or any other card data.
 
     # -----------------------------------------------------------------------
     # Credit-sale reversal request (RT-577) — strict; the server computes all
@@ -4102,7 +4118,7 @@ components:
       properties:
         method:
           type: string
-          enum: [cash, card_external, voucher]
+          enum: [cash, card_external, voucher, mobile_wallet, instapay]
           description: >
             RT-10 D2 pilot methods. `cash` — the till drawer. `card_external` —
             a standalone card terminal (not integrated with the POS). RT-1114
@@ -4110,15 +4126,21 @@ components:
             through `pos-payments/vouchers.yaml`; it pays part of the sale at
             full price, carries `redemptionId`, and is accepted only while
             `POS_SALE_VOUCHER_TENDER_ENABLED` is on (default OFF, else 400).
+            RTV-170: `mobile_wallet` (a phone wallet) and `instapay`, which
+            the customer paid from a phone and the cashier recorded; Retail
+            Tower checks neither with a provider. Accepted only while
+            `POS_SALE_TRANSFER_TENDER_ENABLED` is on (default OFF, else 400).
         amount:
           $ref: "#/components/schemas/NonNegativeDecimalAmount"
         reference:
           type: string
           pattern: '^[A-Z0-9]{1,6}$'
           description: >
-            OPTIONAL, `card_external` only (else 400): the short reference the
-            card terminal printed, as keyed by the cashier. NEVER a card number
-            or any other card data.
+            OPTIONAL, `card_external`, `mobile_wallet` and `instapay` only (else
+            400), as keyed by the cashier: the short reference the card
+            terminal printed, or the last characters of the transfer's own
+            number (RTV-170). NEVER a card number or any other card data, and
+            never a phone number, an account or a payment address.
         tenderRef:
           type: string
           format: uuid

@@ -45,6 +45,7 @@ import type {
   DiscountPlaceholderSnapshot,
   LineSnapshot,
 } from '../../shared/cart/handoff-envelope.js';
+import type { ExternalMethod } from '../../shared/payments/types.js';
 import type { SalesTenderType } from '../../shared/sales/types.js';
 import type { FinalizeInput, FinalizeTenderLineSummary } from './finalize-transaction.js';
 import { freezeLinePromotions } from '../offers/freeze-line-promotions.js';
@@ -116,6 +117,7 @@ interface TenderLineRow {
   amount_applied_minor: number;
   change_due_minor: number | null;
   external_reference: string | null;
+  external_method: ExternalMethod | null;
   voucher_authority_redemption_id: string | null;
 }
 
@@ -220,6 +222,7 @@ function toTenderSummary(row: TenderLineRow): FinalizeTenderLineSummary {
     ...presentColumns({
       change_due_minor: row.change_due_minor,
       external_reference: row.external_reference,
+      external_method: row.external_method,
       voucher_authority_redemption_id: row.voucher_authority_redemption_id,
     }),
   };
@@ -268,7 +271,7 @@ function appliedTenders(
 ): Pick<FinalizeInput, 'tender_lines_summary' | 'total_change_due_minor'> {
   const tenderStmt = db.prepare(
     `SELECT tender_line_id, apply_order, tender_type, amount_applied_minor, change_due_minor,
-            external_reference, voucher_authority_redemption_id
+            external_reference, external_method, voucher_authority_redemption_id
        FROM payment_tender_lines
       WHERE payment_attempt_id = ? AND state = 'applied'
       ORDER BY apply_order ASC, tender_line_id ASC`,

@@ -1,15 +1,11 @@
 import { useState, type JSX } from 'react';
 
+import type { ExternalMethod } from '../../../shared/payments/types.js';
 import { validateExternalReference } from '../../../shared/payments/external-reference-format.js';
 import type { TenderApplyRequest, TenderApplyResponse } from '../../../shared/bridge-api.js';
 import { touchTarget } from '../tokens/touch.js';
 import { PinnedPrimary } from './CheckoutActionBar.js';
-import {
-  CARD_HELD_AMOUNT_CHANGED_COPY,
-  CARD_HELD_COPY,
-  CARD_UNRECORDED_AMOUNT_CHANGED_COPY,
-  CARD_UNRECORDED_COPY,
-} from './payment-read-copy.js';
+import { outsideCopy } from './outside-copy.js';
 import { mapDigits } from '../forms/normalize-digits.js';
 import { formatHumanMoney } from '../format/human-format.js';
 import { Notice } from '../../v5/foundation/Notice.js';
@@ -44,6 +40,9 @@ import { Notice } from '../../v5/foundation/Notice.js';
  * stand unrecorded the M-P6 instruction («أكمل العملية على جهاز البطاقات…»)
  * is not shown either.
  *
+ * RTV-170: with `method` the same entry records a mobile wallet or InstaPay payment. Only the
+ * wording and the method sent change; every rule above holds.
+ *
  * SECURITY (FR-007 / FR-008 / Constitution §P6 / §P7):
  *   - No PAN / CVV / track / cardholder / expiry / auth-payload fields.
  *   - external_reference is regex-bounded to ^[A-Z0-9]{0,6}$ which makes
@@ -54,6 +53,8 @@ import { Notice } from '../../v5/foundation/Notice.js';
 
 export interface ExternalCardTerminalEntryProps {
   remainingBalanceMinor: number;
+  /** RTV-170 — a wallet or InstaPay payment; absent for the card machine. */
+  method?: ExternalMethod;
   /**
    * Slice-2 callback. When `tenderApply` is provided, this is NOT invoked —
    * the bridge response is surfaced through `onApplied` instead.
@@ -75,11 +76,14 @@ export interface ExternalCardTerminalEntryProps {
 }
 
 /** M-P6, unless a charge may already stand: it would send the cashier back to the machine. */
-function CardInstruction({ hidden }: Readonly<{ hidden: boolean }>): JSX.Element | null {
+function OutsideInstruction({
+  hidden,
+  text,
+}: Readonly<{ hidden: boolean; text: string }>): JSX.Element | null {
   if (hidden) return null;
   return (
     <Notice tone="info" announce={false} testId="external-card-instruction">
-      أكمل العملية على جهاز البطاقات، ثم سجّل النتيجة.
+      {text}
     </Notice>
   );
 }
@@ -91,12 +95,18 @@ function isAnotherAmount(unrecordedMinor: number | null, owedMinor: number): boo
 
 /** M-P31, or M-P34 when the button beside it is closed because the amount owed changed. */
 function UnrecordedWarning(
-  props: Readonly<{ shown: boolean; amountChanged: boolean; held: boolean }>,
+  props: Readonly<{
+    shown: boolean;
+    amountChanged: boolean;
+    held: boolean;
+    method: ExternalMethod | undefined;
+  }>,
 ): JSX.Element | null {
   if (!props.shown) return null;
+  const copy = outsideCopy(props.method);
   const [sameAmount, amountChanged] = props.held
-    ? [CARD_HELD_COPY, CARD_HELD_AMOUNT_CHANGED_COPY]
-    : [CARD_UNRECORDED_COPY, CARD_UNRECORDED_AMOUNT_CHANGED_COPY];
+    ? [copy.held, copy.heldAmountChanged]
+    : [copy.unrecorded, copy.unrecordedAmountChanged];
   return (
     <Notice tone="danger" testId="external-card-bridge-refusal">
       {props.amountChanged ? amountChanged : sameAmount}
@@ -106,6 +116,7 @@ function UnrecordedWarning(
 
 export function ExternalCardTerminalEntry({
   remainingBalanceMinor,
+  method,
   onConfirm,
   onBack,
   paymentAttemptId,
@@ -115,6 +126,7 @@ export function ExternalCardTerminalEntry({
   unrecordedMinor = null,
   unrecordedHeld = false,
 }: Readonly<ExternalCardTerminalEntryProps>): JSX.Element {
+  const copy = outsideCopy(method);
   const [referenceInput, setReferenceInput] = useState<string>('');
   const [bridgeRefusal, setBridgeRefusal] = useState<boolean>(false);
   const [isApplying, setIsApplying] = useState<boolean>(false);
@@ -142,6 +154,7 @@ export function ExternalCardTerminalEntry({
         const request: TenderApplyRequest = {
           payment_attempt_id: paymentAttemptId,
           tender_type: 'external_card_terminal',
+          ...(method === undefined ? {} : { external_method: method }),
           amount_applied_minor: remainingBalanceMinor,
           idempotency_key: crypto.randomUUID(),
           ...(isReferenceProvided ? { external_reference: referenceInput } : {}),
@@ -175,14 +188,14 @@ export function ExternalCardTerminalEntry({
     <section
       className="external-card-terminal-entry v5-card"
       data-testid="external-card-terminal-entry"
-      aria-label="إدخال مرجع جهاز الشبكة"
+      aria-label={copy.entryLabel}
     >
       {/* M-P6: the instruction. The terminal does the charge; POS records it. */}
-      <CardInstruction hidden={warnUnrecorded} />
+      <OutsideInstruction hidden={warnUnrecorded} text={copy.instruction} />
 
       {/* The amount to key into the terminal: what is still owed, as a fact. */}
       <p className="v5-card__amount" data-testid="external-card-amount">
-        <span className="v5-card__amount-label">المبلغ المُقتطع</span>
+        <span className="v5-card__amount-label">{copy.amountLabel}</span>
         <bdi className="v5-card__amount-value" dir="ltr" data-testid="external-card-amount-value">
           {formatHumanMoney(remainingBalanceMinor)}
         </bdi>
@@ -190,14 +203,14 @@ export function ExternalCardTerminalEntry({
 
       <div className="v5-card__field">
         <label className="v5-card__label" htmlFor="external-card-reference-input">
-          المرجع (اختياري، حتى 6 خانات)
+          {copy.referenceLabel}
         </label>
         {/* SECURITY: the reference field accepts up to 6 chars ^[A-Z0-9]{0,6}$.
             This pattern makes a PAN literally unrepresentable in this field
             (FR-007 / Constitution §P6). A scan here is refused (M-S5). */}
         <input
           id="external-card-reference-input"
-          data-scan-refuse="reference"
+          data-scan-refuse={method === undefined ? 'reference' : 'transfer'}
           data-testid="external-card-reference-input"
           className="v5-card__input"
           type="text"
@@ -235,6 +248,7 @@ export function ExternalCardTerminalEntry({
             shown={warnUnrecorded}
             amountChanged={amountChanged}
             held={unrecordedHeld}
+            method={method}
           />
           <button
             type="button"
@@ -247,7 +261,7 @@ export function ExternalCardTerminalEntry({
               void handleConfirm();
             }}
           >
-            تأكيد معالجة جهاز البطاقات
+            {copy.confirm}
           </button>
         </PinnedPrimary>
         {onBack !== undefined && (

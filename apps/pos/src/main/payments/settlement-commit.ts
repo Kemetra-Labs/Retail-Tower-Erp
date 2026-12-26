@@ -57,6 +57,7 @@ export function appliedTenderBreakdown(
       };
       if (l.change_due_minor !== null) breakdown.change_due_minor = l.change_due_minor;
       if (l.external_reference !== null) breakdown.external_reference = l.external_reference;
+      if (l.external_method != null) breakdown.external_method = l.external_method;
       return breakdown;
     });
 }

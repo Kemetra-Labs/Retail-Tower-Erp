@@ -484,6 +484,27 @@ describe('RT-1189 — projection (§P15)', () => {
     expect(item.latest_print_outcome).toBe('none');
   });
 
+  it('names a wallet and an InstaPay payment, not the card they are stored beside (RTV-170)', async () => {
+    const line = { tender_type: 'external_card_terminal', amount_applied_minor: 100 };
+    seed({
+      id: 's1',
+      at: '2026-10-16T09:00:00.000Z',
+      tenders: JSON.stringify([
+        { ...line, external_method: 'mobile_wallet', external_reference: 'REF-1' },
+        line,
+        { ...line, external_method: 'instapay' },
+        { ...line, external_method: 'mobile_wallet' },
+      ]),
+    });
+    const res = okRes(await listRecent(MANAGER));
+    expect(res.items[0]?.tender_types).toEqual([
+      'mobile_wallet',
+      'external_card_terminal',
+      'instapay',
+    ]);
+    expect(JSON.stringify(res)).not.toContain('REF-1');
+  });
+
   it('never throws on an unreadable tender summary: no tender types', async () => {
     seed({ id: 'bad', at: '2026-10-16T09:00:00.000Z', tenders: '{not json' });
     seed({

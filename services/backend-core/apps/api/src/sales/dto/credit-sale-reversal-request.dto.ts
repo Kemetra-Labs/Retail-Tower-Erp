@@ -9,7 +9,7 @@
  *     tenders are cash only (`RefundTender`);
  *   - `kind: void` forbids `lines`; its refund tenders may mirror a card tender
  *     (`CreditReversalRefundTender`, D8) or, RT-1343 item 2, a voucher tender;
- *   - only a `card_external` tender carries a `reference` (never cash or voucher).
+ *   - a `cash` or `voucher` tender carries no `reference`.
  * `approval` (RT-530 shape) and a void's `businessDate` stay OPTIONAL in shape:
  * a missing one is the service's contract refusal, not a 400.
  */
@@ -47,13 +47,17 @@ const isCalendarDay = (v: string): boolean => {
 export const CreditReversalRefundTenderSchema = z
   .object({
     // RT-1343 item 2: `voucher` mirrors a voucher sale tender on a void (a return stays cash only).
-    method: z.enum(["cash", "card_external", "voucher"]),
+    // RTV-170: a wallet or InstaPay sale tender is mirrored the same way (paid back outside the drawer).
+    method: z.enum(["cash", "card_external", "voucher", "mobile_wallet", "instapay"]),
     amount: z.string().regex(AMOUNT_RE, "must be a non-negative exact-decimal string"),
     tenderRef: z.string().regex(UUID_RE_I, "must be a uuid").optional(),
     reference: z.string().regex(/^[A-Z0-9]{1,6}$/).optional(),
   })
   .strict()
-  .refine((t) => t.method === "card_external" || t.reference === undefined, "only a card refund carries a reference");
+  .refine(
+    (t) => (t.method !== "cash" && t.method !== "voucher") || t.reference === undefined,
+    "only a card, wallet or InstaPay refund carries a reference",
+  );
 
 export const CreditSaleReversalRequestSchema = z
   .object({

@@ -31,7 +31,8 @@
  * the session gate passed, keeps the charge: the machine may already have taken
  * the money. It becomes a line in `applying` (`tenderLineFsm.holdCard`), audited
  * `tender.charge_unrecorded`, and stands across a restart until the same charge
- * is recorded or a manager closes the sale. Never for `card_tender_disabled`.
+ * is recorded or a manager closes the sale. Never for a
+ * payment its own switch refused (`card_tender_disabled`, `external_method_disabled`).
  * Recording that held charge is allowed even with the flag switched off since.
  *
  * SECURITY:
@@ -56,7 +57,7 @@ import type { PaymentAuditEmitter } from '../audit-emitter.js';
 import type { PaymentAttemptsRepository } from '../repositories/payment-attempts.repository.js';
 import type { PaymentTenderLinesRepository } from '../repositories/payment-tender-lines.repository.js';
 import type { TenderApplyRequest, TenderApplyResponse } from '../../../shared/bridge-api.js';
-import type { RefusalReason } from '../../../shared/payments/types.js';
+import type { ExternalMethod, RefusalReason } from '../../../shared/payments/types.js';
 import type {
   ValidateVoucherInput,
   ValidateVoucherOutcome,
@@ -87,6 +88,11 @@ export interface TenderApplyHandlerDeps {
    * a card tender is refused `card_tender_disabled` (fail-closed).
    */
   isCardTenderEnabled?: () => boolean;
+  /**
+   * RTV-170 — `POS_PULSE_FEATURE_WALLET_TENDER` / `POS_PULSE_FEATURE_INSTAPAY_TENDER`, read per
+   * call. Absent means off: the tender is refused `external_method_disabled` (fail-closed).
+   */
+  isExternalMethodEnabled?: (method: ExternalMethod) => boolean;
   /**
    * RT-998 — a fresh cash apply needs an open shift on the attempt's terminal
    * while the shift cash-up is on (`cash-shift-gate.ts`). Absent means no gate:
@@ -140,6 +146,7 @@ function appliedAuditInput(ctx: {
       ? { change_due_minor: fsmOutcome.change_due_minor }
       : {}),
     ...(req.external_reference !== undefined ? { external_reference: req.external_reference } : {}),
+    ...methodField(req),
     applied_at: fsmOutcome.applied_at,
     attribution_operator_id: session.operator_id,
     tenant_id: attempt.tenant_id,
@@ -148,6 +155,17 @@ function appliedAuditInput(ctx: {
     session_id: session.operator_session_id,
   };
 }
+
+/** RTV-170 — the method travels only when there is one, so a card's records are unchanged. */
+function methodField(req: TenderApplyRequest): { external_method?: ExternalMethod } {
+  return req.external_method === undefined ? {} : { external_method: req.external_method };
+}
+
+type DisabledReason = 'card_tender_disabled' | 'external_method_disabled';
+const DISABLED_REASONS: ReadonlySet<RefusalReason> = new Set<DisabledReason>([
+  'card_tender_disabled',
+  'external_method_disabled',
+]);
 
 /** One apply the session gate let through. */
 interface GatedApply {
@@ -171,6 +189,7 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
     clock,
     logger,
     isCardTenderEnabled = () => false,
+    isExternalMethodEnabled = () => false,
     cashShiftGate,
   } = deps;
 
@@ -236,6 +255,7 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
       tender_line_id,
       payment_attempt_id: req.payment_attempt_id,
       tender_type: req.tender_type,
+      ...methodField(req),
       refusal_reason: reason,
       refused_at: now,
       attribution_operator_id: session.operator_id,
@@ -277,15 +297,16 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
     }
   }
 
-  /** RT-700 — refuse a card tender while the flag is off; audited, nothing persisted. */
-  function refuseDisabledCard(ctx: {
-    req: TenderApplyRequest;
-    attempt: AttemptRow;
-    session: OperatorSessionForPayments;
-    tender_line_id: string;
-    now: string;
-  }): TenderApplyResponse {
-    const reason = 'card_tender_disabled';
+  /** RT-700 / RTV-170 — the switch that keeps this outside payment off, or null when it is on. */
+  function disabledBy(req: TenderApplyRequest): DisabledReason | null {
+    if (req.external_method !== undefined) {
+      return isExternalMethodEnabled(req.external_method) ? null : 'external_method_disabled';
+    }
+    return isCardTenderEnabled() ? null : 'card_tender_disabled';
+  }
+
+  /** RT-700 — refuse an outside payment while its flag is off; audited, nothing persisted. */
+  function refuseDisabled(ctx: GatedApply, reason: DisabledReason): TenderApplyResponse {
     // `tender_line_id` is the id the line would have had; no row is written.
     emitRefusedAudit(ctx, reason);
     return { kind: 'refused', reason };
@@ -320,6 +341,7 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
         tender_line_id,
         payment_attempt_id: req.payment_attempt_id,
         amount_applied_minor: req.amount_applied_minor,
+        ...methodField(req),
         attribution_operator_id: session.operator_id,
         action_id: req.idempotency_key,
       });
@@ -337,6 +359,7 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
           tender_line_id,
           payment_attempt_id: req.payment_attempt_id,
           amount_applied_minor: req.amount_applied_minor,
+          ...methodField(req),
           refusal_reason: reason,
         },
       });
@@ -352,7 +375,7 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
   async function applyCardOrHold(ctx: GatedApply): Promise<TenderApplyResponse> {
     try {
       const answer = await applyGated(ctx);
-      if (answer.kind === 'refused' && answer.reason !== 'card_tender_disabled') {
+      if (answer.kind === 'refused' && !DISABLED_REASONS.has(answer.reason)) {
         holdCharge(ctx, answer.reason);
       }
       return answer;
@@ -440,10 +463,10 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
 
     if (
       req.tender_type === 'external_card_terminal' &&
-      !isCardTenderEnabled() &&
       heldCardLine(linesRepo.findByAttempt(req.payment_attempt_id)) === undefined
     ) {
-      return refuseDisabledCard({ req, attempt, session, tender_line_id, now });
+      const disabled = disabledBy(req);
+      if (disabled !== null) return refuseDisabled(ctx, disabled);
     }
 
     // RT-998 — after the replay answer, so a same-key retry of a cash line that
@@ -473,6 +496,7 @@ export function createTenderApplyHandler(deps: TenderApplyHandlerDeps): TenderAp
       ...(req.external_reference !== undefined
         ? { external_reference: req.external_reference }
         : {}),
+      ...methodField(req),
       ...(req.voucher_code !== undefined ? { voucher_code: req.voucher_code } : {}),
       attribution_operator_id: session.operator_id,
       applied_at: now,
