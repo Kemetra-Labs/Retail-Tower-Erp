@@ -1,7 +1,8 @@
 /**
  * RTV-154 — the drawer pulse through the Windows spooler. The process is faked here; the last
- * case runs the real script and needs Windows (the CI runner), where it proves the embedded C#
- * compiles under Windows PowerShell and a missing printer is a loud failure.
+ * case runs the real script and needs Windows, where it proves the embedded C# compiles under
+ * Windows PowerShell and a missing printer is a loud failure. CI runs Vitest on Linux, so that
+ * case runs only when someone runs this file on a Windows machine.
  */
 import { describe, expect, it, vi } from 'vitest';
 

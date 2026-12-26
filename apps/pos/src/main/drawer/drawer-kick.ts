@@ -2,7 +2,9 @@
  * T350 / T351 — drawer-kick dispatcher (008 Slice 4).
  *
  * RTV-154: on a till with a drawer, gate 2 (print success) does not apply to a
- * cash sale — a failed receipt still opens the drawer (`opensWithoutReceipt`).
+ * cash sale — a failed receipt still asks for the drawer (`opensWithoutReceipt`).
+ * It opens only if the printer can still take the pulse: an offline or
+ * out-of-paper printer is a drawer fault, never a pulse that waits.
  *
  * The main-process-only logic that decides whether a finalized sale's cash
  * drawer should pop, issues the kick via the injected `DrawerKickTransport`

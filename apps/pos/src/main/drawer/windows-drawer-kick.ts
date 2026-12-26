@@ -88,6 +88,8 @@ public static class PosDrawer {
   const uint PrinterBlocked = 0x5010DB;
   // Job: error 0x2, offline 0x20, paper out 0x40, blocked 0x200, user intervention 0x400.
   const uint JobFailed = 0x662;
+  // Job: deleting 0x4, deleted 0x100 (someone purged it before it printed).
+  const uint JobPurged = 0x104;
   // Job: printed 0x80, complete 0x1000.
   const uint JobDone = 0x1080;
 
@@ -106,18 +108,26 @@ public static class PosDrawer {
     } finally { Marshal.FreeHGlobal(buffer); }
   }
 
-  // True once the queue finished the job: marked printed, or gone from the queue.
+  // True once the queue finished the job: marked printed, or no longer in the queue (error 87).
+  // Any other answer from the spooler is not proof; error 122 means the job grew, so ask again.
   static bool Finished(IntPtr handle, int jobId, Stopwatch clock, int deadline) {
     while (true) {
       int needed;
       GetJobW(handle, jobId, 1, IntPtr.Zero, 0, out needed);
-      if (needed <= 0) return true;
+      int error = Marshal.GetLastWin32Error();
+      if (needed <= 0) return error == 87;
       IntPtr buffer = Marshal.AllocHGlobal(needed);
       try {
-        if (!GetJobW(handle, jobId, 1, buffer, needed, out needed)) return true;
-        JobHead job = (JobHead)Marshal.PtrToStructure(buffer, typeof(JobHead));
-        if ((job.Status & JobFailed) != 0) return false;
-        if ((job.Status & JobDone) != 0) return true;
+        bool read = GetJobW(handle, jobId, 1, buffer, needed, out needed);
+        error = Marshal.GetLastWin32Error();
+        if (read) {
+          JobHead job = (JobHead)Marshal.PtrToStructure(buffer, typeof(JobHead));
+          if ((job.Status & JobFailed) != 0) return false;
+          if ((job.Status & JobDone) != 0) return true;
+          if ((job.Status & JobPurged) != 0) return false;
+        } else if (error != 122) {
+          return error == 87;
+        }
       } finally { Marshal.FreeHGlobal(buffer); }
       if (clock.ElapsedMilliseconds >= deadline) return false;
       Thread.Sleep(100);
@@ -137,6 +147,8 @@ public static class PosDrawer {
       DocInfo info = new DocInfo();
       info.Name = "Cash drawer";
       info.DataType = "RAW";
+      // Asking the printer may have taken long: never send without time left to confirm.
+      if (deadline - clock.ElapsedMilliseconds < 500) return 1;
       int jobId = StartDocPrinterW(handle, 1, info);
       if (jobId <= 0) return 3;
       // ESC p m t1 t2, for both drawer pins.

@@ -123,12 +123,14 @@ function createSlipSender(
     return { kind: 'printed' };
   };
   return (slip) => {
-    const running = printing.get(slip.key);
+    // A copy asked for while the original is printing is its own paper.
+    const request = `${slip.key}:${String(slip.copy)}`;
+    const running = printing.get(request);
     if (running !== undefined) return running;
     const next = send(slip).finally(() => {
-      printing.delete(slip.key);
+      printing.delete(request);
     });
-    printing.set(slip.key, next);
+    printing.set(request, next);
     return next;
   };
 }

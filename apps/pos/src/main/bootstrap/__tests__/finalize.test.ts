@@ -226,6 +226,7 @@ describe('startFinalizeListener (RT-893 extraction 6b)', () => {
         salesRepo: unknown;
         printDispatcher: unknown;
         drawerKickDispatcher: unknown;
+        drawerSince?: string;
         logError: (err: unknown) => void;
       },
     ];

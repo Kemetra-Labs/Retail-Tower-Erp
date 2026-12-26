@@ -225,6 +225,22 @@ describe('T352 — drawer-kick chains after a successful first print', () => {
     expect(drawerKickDispatcher.dispatchOnFirstPrintSuccess).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['2000-01-01T00:00:00.000Z', 1],
+    ['2999-01-01T00:00:00.000Z', 0],
+  ])('opens only for a sale settled since %s (RTV-154)', async (drawerSince, kicks) => {
+    const d = deps(saleRow());
+    const drawerKickDispatcher = drawerDispatcherSpy();
+    await dispatchFirstPrintOnFinalize(FINALIZED, {
+      salesRepo: d.salesRepo,
+      printDispatcher: d.printDispatcher,
+      drawerKickDispatcher,
+      drawerSince,
+    });
+    expect(d.dispatchFirstPrint).toHaveBeenCalledTimes(1);
+    expect(drawerKickDispatcher.dispatchOnFirstPrintSuccess).toHaveBeenCalledTimes(kicks);
+  });
+
   it('does NOT chain the drawer-kick when the first print FAILED', async () => {
     // A print failure writes no drawer row — the drawer decision is deferred to
     // a later retry success (Slice 3 retry seam), not made on a failed print.
