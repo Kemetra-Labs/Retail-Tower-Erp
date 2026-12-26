@@ -57,6 +57,31 @@ export interface BooksCopy {
   summaryNote: string;
   backlogTitle: string;
   backlogNote: string;
+  /** RTV-118: sales held from ERPNext because their batch was expired on the sale date. */
+  heldTitle: string;
+  heldNote: string;
+  heldColSale: string;
+  heldColLines: string;
+  heldColNext: string;
+  heldSoldOn: string;
+  heldRetailExpiry: string;
+  heldErpnextExpiry: string;
+  heldNoDate: string;
+  heldNotRead: string;
+  heldStep: Readonly<
+    Record<
+      "await_erpnext_date" | "correct_in_erpnext" | "correct_in_retail_tower" | "release",
+      string
+    >
+  >;
+  heldRelease: string;
+  heldReleaseRef: (ref: string) => string;
+  heldOwnerOnly: string;
+  heldTrackingOff: string;
+  heldConfirmTitle: string;
+  heldConfirmBody: (ref: string) => string;
+  heldReleased: string;
+  heldRefused: string;
   /** RT-1810: the Sync summary tiles, each saying what it counts and over which window. */
   tilePosting: (n: number) => string;
   tileRecon: (n: number) => string;
@@ -179,6 +204,32 @@ const ar: BooksCopy = {
   backlogTitle: "رفضها ERPNext",
   backlogNote:
     "كل ترحيل مفتوح رفضه ERPNext نهائيًا، من أي تاريخ (عدد «اليوم» يغطي آخر 30 يومًا فقط).",
+  heldTitle: "موقوفة: التشغيلة منتهية يوم البيع",
+  heldNote:
+    "مبيعات محفوظة لم تصل إلى ERPNext. إذا كان تاريخ انتهاء التشغيلة مكتوبًا خطأ، صحّحه في ERPNext أولًا ثم في Retail Tower، ثم يُفرج المالك عن البيع. وإذا كانت التشغيلة منتهية فعلًا، سجّل البيع في ERPNext يدويًا.",
+  heldColSale: "البيع",
+  heldColLines: "التشغيلة المنتهية",
+  heldColNext: "الخطوة التالية",
+  heldSoldOn: "بيعت يوم",
+  heldRetailExpiry: "الانتهاء في Retail Tower:",
+  heldErpnextExpiry: "الانتهاء في ERPNext:",
+  heldNoDate: "لا يوجد",
+  heldNotRead: "لم يُقرأ بعد",
+  heldStep: {
+    await_erpnext_date: "انتظر مراجعة المخزون القادمة لقراءة تاريخ التشغيلة من ERPNext.",
+    correct_in_erpnext:
+      "صحّح تاريخ انتهاء التشغيلة في ERPNext. يصل إلى هنا مع مراجعة المخزون القادمة.",
+    correct_in_retail_tower: "صحّح تاريخ انتهاء التشغيلة في Retail Tower.",
+    release: "التاريخان يغطيان يوم البيع الآن.",
+  },
+  heldRelease: "إرسال إلى ERPNext",
+  heldReleaseRef: (ref) => `إرسال البيع \u2068${ref}\u2069 إلى ERPNext`,
+  heldOwnerOnly: "المالك وحده يمكنه الإفراج عن هذا البيع.",
+  heldTrackingOff: "البيع بالتتبع متوقف، لذلك لا يمكن إرسال هذا البيع الآن.",
+  heldConfirmTitle: "إرسال هذا البيع إلى ERPNext؟",
+  heldConfirmBody: (ref) => `سيُسجَّل البيع \u2068${ref}\u2069 في ERPNext بتاريخ بيعه وتشغيلته.`,
+  heldReleased: "تم الإفراج. يستلم ERPNext البيع في المزامنة القادمة.",
+  heldRefused: "لا يمكن الإفراج عن هذا البيع الآن. القائمة تعرض حالته الحالية.",
   tilePosting: (n) => `ترحيلات ما زال ERPNext يرفضها (كل التواريخ في هذا النطاق): ${fmtInt(n)}`,
   tileRecon: (n) => `نتائج مطابقة غير محسومة (كل المطابقات في هذا النطاق): ${fmtInt(n)}`,
   tileCount: (n) => `العدد: ${fmtInt(n)}`,
@@ -300,6 +351,33 @@ const en: BooksCopy = {
   backlogTitle: "Rejected by ERPNext",
   backlogNote:
     "Every open posting ERPNext rejected for good, of any date (Today's count covers the last 30 days only).",
+  heldTitle: "Held: batch expired on the sale date",
+  heldNote:
+    "Saved sales ERPNext has not received. If the batch's expiry date was typed wrong, correct it in ERPNext first, then in Retail Tower, and the owner releases the sale. If the batch really was expired, record the sale in ERPNext by hand.",
+  heldColSale: "Sale",
+  heldColLines: "Expired batch",
+  heldColNext: "Next step",
+  heldSoldOn: "Sold on",
+  heldRetailExpiry: "Expiry in Retail Tower:",
+  heldErpnextExpiry: "Expiry in ERPNext:",
+  heldNoDate: "none",
+  heldNotRead: "not read yet",
+  heldStep: {
+    await_erpnext_date: "Wait for the next stock check to read the batch's date from ERPNext.",
+    correct_in_erpnext:
+      "Correct the expiry date on the batch in ERPNext. It arrives here with the next stock check.",
+    correct_in_retail_tower: "Correct the batch's expiry date in Retail Tower.",
+    release: "Both dates now cover the sale.",
+  },
+  heldRelease: "Send to ERPNext",
+  heldReleaseRef: (ref) => `Send sale \u2068${ref}\u2069 to ERPNext`,
+  heldOwnerOnly: "Only the owner can release this sale.",
+  heldTrackingOff: "Tracked selling is off, so this sale can't be sent yet.",
+  heldConfirmTitle: "Send this sale to ERPNext?",
+  heldConfirmBody: (ref) =>
+    `Sale \u2068${ref}\u2069 will be recorded in ERPNext with its sale date and batch.`,
+  heldReleased: "Released. ERPNext receives the sale at its next collection.",
+  heldRefused: "This sale can't be released now. The list shows its current state.",
   tilePosting: (n) => `Postings ERPNext still rejects (any date, in this scope): ${fmtInt(n)}`,
   tileRecon: (n) => `Open reconciliation results (all runs in this scope): ${fmtInt(n)}`,
   tileCount: (n) => `Count: ${fmtInt(n)}`,

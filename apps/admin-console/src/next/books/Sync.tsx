@@ -31,6 +31,7 @@ import { Link } from "react-router";
 import { dateTimeLabel } from "../today/format";
 import type { ScopeStoreRow } from "../types";
 import { Pill, type PillKind } from "../ui";
+import { HeldSales } from "./HeldSales";
 import { QueueBody } from "./Queue";
 import type { BooksCopy } from "./copy";
 import { BooksPanel, FailureBlock, Loading, Mono, StatusPill, StoreName } from "./parts";
@@ -53,6 +54,8 @@ interface Props {
   valid: boolean;
   stores: readonly ScopeStoreRow[];
   allowed: ReadonlySet<string>;
+  /** RTV-118: only the owner releases a held sale. */
+  isOwner: boolean;
 }
 
 const ENV_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -466,6 +469,7 @@ export function Sync({
   valid,
   stores,
   allowed,
+  isOwner,
 }: Readonly<Props>): React.JSX.Element {
   const c3 = { tenantId, storeId, enabled: valid };
   const connections = useConnections({ tenantId, storeId: "", enabled: true });
@@ -490,6 +494,7 @@ export function Sync({
         )}
       </div>
       <div className="d-stack">
+        {valid ? <HeldSales c={c} query={c3} stores={stores} isOwner={isOwner} /> : null}
         {valid ? (
           <Backlog c={c} list={backlog} />
         ) : (
