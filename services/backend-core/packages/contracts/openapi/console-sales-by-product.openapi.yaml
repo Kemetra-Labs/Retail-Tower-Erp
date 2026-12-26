@@ -49,6 +49,8 @@ info:
     legacyRefunds`, except when a sale was voided on a later date than it was
     sold: the summary reports that void on the date of the void, this list
     leaves the sale out on the date it was sold.
+    Like the summary, this list still takes off a legacy amount-only refund that
+    was recorded against a sale voided afterwards.
 
 
     **Payments.** Per currency and method over the same facts: `received` from
